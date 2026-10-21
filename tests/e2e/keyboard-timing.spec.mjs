@@ -1359,3 +1359,95 @@ test('Z/X place selected or pointer-hit subtitle boundaries at the waveform poin
     { start: 25000, end: 30000 },
   ]);
 });
+
+// 叠加轨 Z/X 守卫矩阵：仅叠加选中 → 改叠加；主+叠加同选时跟随当前面板目标
+// （面板在主 → 改主，叠加选区被忽略；面板在叠加 → 不处理）；叠加多选 → 不处理。
+function readOverlayTimings(page) {
+  return page.evaluate(() => (MaweBoot.DATA.overlay_track?.segments || [])
+    .map(({ start, end }) => ({ start, end })));
+}
+
+function readAllTrackTimings(page) {
+  return page.evaluate(() => ({
+    main: MaweBoot.DATA.segments.map(({ start, end }) => ({ start, end })),
+    overlay: (MaweBoot.DATA.overlay_track?.segments || []).map(({ start, end }) => ({ start, end })),
+  }));
+}
+
+test('Z/X adjust an overlay cue only when the overlay track is selected alone', async ({ page }) => {
+  await loadAttachedCues(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.overlay_track = {
+      enabled: true,
+      segments: [
+        { id: 'overlay-kb-001', start: 6000, end: 12000, text: 'Overlay', items: [] },
+        { id: 'overlay-kb-002', start: 20000, end: 24000, text: 'Overlay 2', items: [] },
+      ],
+    };
+    MaweCuePanel.renderAll();
+  });
+  const overlayBlock = page.locator('.waveform-cue-block.waveform-overlay-block[data-overlay-idx="0"]').first();
+  await expect(overlayBlock).toBeVisible();
+
+  // 仅选中叠加字幕：Z/X 以波形指针时间为基准调整叠加段边界。
+  await page.locator('.overlay-track-cue[data-overlay-idx="0"]').click();
+  await expect(page.locator('#cue-panel-target')).toHaveText('叠加字幕');
+  await moveWaveformPointerToTime(page, overlayBlock, 7000);
+  await page.keyboard.press('z');
+  await expect.poll(() => readAllTrackTimings(page)).toEqual({
+    main: [
+      { start: 5000, end: 10000 },
+      { start: 10000, end: 18000 },
+      { start: 25000, end: 30000 },
+    ],
+    overlay: [{ start: 7000, end: 12000 }, { start: 20000, end: 24000 }],
+  });
+
+  await moveWaveformPointerToTime(page, overlayBlock, 9000);
+  await page.keyboard.press('x');
+  await expect.poll(() => readOverlayTimings(page)).toEqual([
+    { start: 7000, end: 9000 },
+    { start: 20000, end: 24000 },
+  ]);
+
+  // 主字幕同时选中且面板已切回主字幕：Z/X 沿用主字幕规则，叠加选区被忽略。
+  await page.locator('.cue[data-idx="0"]').click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.locator('#cue-panel-target')).toHaveText('主字幕');
+  await moveWaveformPointerToTime(page, overlayBlock, 7500);
+  await page.keyboard.press('z');
+  await expect.poll(() => readAllTrackTimings(page)).toEqual({
+    main: [
+      { start: 7500, end: 10000 },
+      { start: 10000, end: 18000 },
+      { start: 25000, end: 30000 },
+    ],
+    overlay: [{ start: 7000, end: 9000 }, { start: 20000, end: 24000 }],
+  });
+
+  // 主字幕同时选中且面板仍在叠加字幕上：守卫生效，Z/X 不改任何轨道。
+  await page.locator('.cue[data-idx="0"]').click();
+  await page.locator('.overlay-track-cue[data-overlay-idx="0"]').click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.locator('#cue-panel-target')).toHaveText('叠加字幕');
+  await moveWaveformPointerToTime(page, overlayBlock, 8000);
+  await page.keyboard.press('z');
+  await page.keyboard.press('x');
+  await expect.poll(() => readAllTrackTimings(page)).toEqual({
+    main: [
+      { start: 7500, end: 10000 },
+      { start: 10000, end: 18000 },
+      { start: 25000, end: 30000 },
+    ],
+    overlay: [{ start: 7000, end: 9000 }, { start: 20000, end: 24000 }],
+  });
+
+  // 叠加多选（Shift 范围选）时不执行边界调整。
+  await page.evaluate(() => MaweSelection.clearSelection());
+  await page.locator('.overlay-track-cue[data-overlay-idx="0"]').click();
+  await page.locator('.overlay-track-cue[data-overlay-idx="1"]').click({ modifiers: ['Shift'] });
+  await moveWaveformPointerToTime(page, overlayBlock, 6500);
+  await page.keyboard.press('z');
+  await expect.poll(() => readOverlayTimings(page)).toEqual([
+    { start: 7000, end: 9000 },
+    { start: 20000, end: 24000 },
+  ]);
+});

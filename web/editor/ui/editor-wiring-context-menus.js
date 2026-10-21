@@ -94,6 +94,11 @@ function showOverlayContextMenu(x, y, index) {
     () => MaweStickerPicker.toggleDisabled([index], 'overlay'),
   );
   addSep();
+  // 「左右添加字符」：与主字幕右键菜单同一子菜单（预设、自定义与 ASS 规则
+  // 完全一致），目标固定为当前叠加段，文本写入叠加轨（MaweTextProcess 支持
+  // { kind: 'overlay', index } 目标）。
+  MaweContextMenus.addWrapCharsSubmenu([{ kind: 'overlay', index }]);
+  addSep();
   addItem('删除此叠加字幕', () => deleteOverlayCues([index]), { danger: true });
   MaweDom.ctxmenu.classList.add('show');
   const rect = MaweDom.ctxmenu.getBoundingClientRect();

@@ -164,6 +164,47 @@ test('edits an independent overlay track, restores it through history, and expor
   expect(srt).toContain('00:00:00,500 --> 00:00:01,500\noverlay edited');
 });
 
+test('overlay cue context menu wraps the overlay segment with add-characters presets', async ({ page }) => {
+  const project = {
+    segments: [{ id: 'main-001', start: 0, end: 2000, text: 'main cue' }],
+    overlay_track: {
+      enabled: true,
+      segments: [{ id: 'overlay-001', start: 500, end: 1500, text: 'overlay cue' }],
+    },
+    waveform: generateWaveformPayload(3000),
+  };
+  await page.goto(server.url);
+  await dropProject(page, project);
+
+  // 叠加行右键菜单提供与主字幕一致的「左右添加字符」；预设作用于叠加段本身。
+  await page.locator('.overlay-track-cue[data-overlay-idx="0"]').click({ button: 'right' });
+  await expect(page.locator('#ctxmenu.show')).toBeVisible();
+  await page.getByText('左右添加字符', { exact: true }).click();
+  await page.locator('#ctxmenu').getByText('中括号', { exact: true }).click();
+
+  await expect(page.locator('.overlay-track-cue[data-overlay-idx="0"]')).toContainText('[overlay cue]');
+  const exported = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()));
+  expect(exported.overlay_track.segments[0].text).toBe('[overlay cue]');
+  expect(exported.segments[0].text).toBe('main cue');
+
+  // 撤销只还原叠加轨文本；自定义弹窗路径写入同一目标。
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.overlay-track-cue[data-overlay-idx="0"]')).toContainText('overlay cue');
+
+  await page.locator('.overlay-track-cue[data-overlay-idx="0"]').click({ button: 'right' });
+  await expect(page.locator('#ctxmenu.show')).toBeVisible();
+  await page.getByText('左右添加字符', { exact: true }).click();
+  await page.locator('#ctxmenu').getByText('自定义…', { exact: true }).click();
+  await expect(page.locator('#wrap-chars-modal')).toHaveClass(/show/);
+  await page.locator('#wrap-chars-left').fill('«');
+  await page.locator('#wrap-chars-right').fill('»');
+  await page.locator('#wrap-chars-confirm').click();
+  await expect(page.locator('.overlay-track-cue[data-overlay-idx="0"]')).toContainText('«overlay cue»');
+  const afterCustom = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()));
+  expect(afterCustom.overlay_track.segments[0].text).toBe('«overlay cue»');
+  expect(afterCustom.segments[0].text).toBe('main cue');
+});
+
 test('converts a selected main cue to overlay from the context menu with undo', async ({ page }) => {
   const project = {
     segments: [

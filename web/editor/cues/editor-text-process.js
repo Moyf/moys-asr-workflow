@@ -265,38 +265,68 @@
   }
 
 
-  // 「左右添加字符」：在主字幕文本两端插入字符（支持多选批量）。插入一律双符号形式；
+  // 「左右添加字符」目标描述：主字幕沿用纯下标（旧调用兼容），叠加字幕用
+  // { kind: 'overlay', index }。按 kind + index 去重排序，保证命令可复现。
+  function normalizeWrapCharTargets(scope) {
+    return [...new Map((Array.isArray(scope) ? scope : [])
+      .map((entry) => (entry && typeof entry === 'object'
+        ? { kind: entry.kind === 'overlay' ? 'overlay' : 'main', index: entry.index }
+        : { kind: 'main', index: entry }))
+      .filter((target) => Number.isInteger(target.index) && target.index >= 0)
+      .map((target) => [`${target.kind}:${target.index}`, target]))
+      .values()]
+      .sort((a, b) => (a.kind === b.kind ? a.index - b.index : a.kind === 'main' ? -1 : 1));
+  }
+
+  function wrapCharTargetSegments(target) {
+    return target.kind === 'overlay'
+      ? (getOverlayTrack()?.segments || [])
+      : MaweBoot.DATA.segments;
+  }
+
+  // 「左右添加字符」：在字幕文本两端插入字符（支持多选批量）。插入一律双符号形式；
   // 已用同一对符号包裹的条目跳过，不重复包裹。
+  // 叠加字幕目标写入叠加轨数组并同步叠加轨脏标志；字词时间码提醒只适用于
+  // 主字幕（叠加段不参与字词时间码联动）。
   // warnWordTimings=false 时不再提示字词时间码失配：右键快捷包裹属于刻意
   // 加装饰符号，字词时间码必然对不上，警告只会造成困扰。
   function applyWrapChars(scope, left, right, label = '左右添加字符', { warnWordTimings = true } = {}) {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-    const indexes = [...new Set((Array.isArray(scope) ? scope : [])
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < MaweBoot.DATA.segments.length))]
-      .sort((a, b) => a - b);
-    if (!indexes.length) return;
+    const targets = normalizeWrapCharTargets(scope);
+    if (!targets.length) return;
     const { wrapCharsAroundText } = window.AsrEditorUtils;
-    const previews = indexes.map((index) => ({
-      index,
-      ...wrapCharsAroundText(MaweBoot.DATA.segments[index]?.text, left, right,
-        MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule),
-    }));
+    const previews = [];
+    targets.forEach((target) => {
+      const segment = wrapCharTargetSegments(target)[target.index];
+      if (!segment) return;
+      previews.push({
+        target,
+        ...wrapCharsAroundText(segment.text, left, right,
+          MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule),
+      });
+    });
     const skipped = previews.filter((row) => row.skipped).length;
     if (!previews.some((row) => row.changed)) {
       MaweHint.flashHint(skipped ? '选中字幕已包裹相同符号，未重复添加' : '没有可添加字符的字幕', 'invalid');
       return;
     }
     return MaweCommands.run(label, (command) => {
-      let changed = 0, staleWordTimings = 0;
+      let changed = 0, staleWordTimings = 0, overlayChanged = false;
       previews.forEach((row) => {
         if (!row.changed) return;
-        const segment = MaweBoot.DATA.segments[row.index];
+        const segment = wrapCharTargetSegments(row.target)[row.target.index];
+        if (!segment) return;
         const previousText = segment.text;
         segment.text = row.text;
         segment._dirty = true;
         changed += 1;
-        if (window.AsrEditorUtils.planWordTimingTextSync(segment, previousText)?.warn) staleWordTimings += 1;
+        if (row.target.kind === 'overlay') overlayChanged = true;
+        else if (window.AsrEditorUtils.planWordTimingTextSync(segment, previousText)?.warn) staleWordTimings += 1;
       });
+      if (overlayChanged) {
+        const overlay = getOverlayTrack();
+        if (overlay) overlay._dirty = true;
+      }
       command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
       MaweHistory.updateUndoRedoButtons();
       MaweHint.flashHint(
@@ -312,8 +342,7 @@
 
   function openWrapCharsModal(scope) {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-    wrapCharsScope = (Array.isArray(scope) ? scope : [...MaweSelection.selectedIdxs])
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < MaweBoot.DATA.segments.length);
+    wrapCharsScope = normalizeWrapCharTargets(Array.isArray(scope) ? scope : [...MaweSelection.selectedIdxs]);
     if (!wrapCharsScope.length) {
       MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
       return;
