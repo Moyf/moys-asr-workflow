@@ -641,10 +641,11 @@
     padding: 3px 7px; border-radius: var(--radius-sm); font-size: 11px;
     color: #fff; background: rgba(0, 0, 0, .65);
   }
-  /* 安全区参考线：层盒 = 视频实际绘制矩形（contain 数学，由
-     editor-safe-area-guides.js 定位），内部矩形/刻线用百分比与屏幕像素
-     描述，随层盒自动缩放。白芯 + 黑晕双描边，深浅画面都可辨认；
-     纯视觉参考：不拦截指针与焦点，不参与导出 / 烧录 / 实际帧。 */
+  /* 安全区参考线：层盒 = 实际画面绘制矩形（普通播放时为视频、暂停叠加 ASS
+     实际帧时为该 PNG 的 contain 数学，由 editor-safe-area-guides.js 定位），
+     内部矩形/刻线用百分比与屏幕像素描述，随层盒自动缩放。白芯 + 黑晕双描边，
+     深浅画面都可辨认；纯视觉参考：不拦截指针与焦点，不参与导出 / 烧录 /
+     实际帧。 */
   .safe-area-guides {
     position: absolute; z-index: 5; display: block; pointer-events: none;
   }

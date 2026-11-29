@@ -1,6 +1,9 @@
 // 安全区参考线回归：默认关闭、开关立即生效并记忆、几何 = 视频实际绘制矩形的
 // 5% / 10% 双框（含内框中点刻线）、不拦截指针、横竖屏与留黑场景、全屏跟随、
-// 无视频（纯音频）隐藏，以及暂停叠加 ASS 实际帧时仍可见。
+// 无视频（纯音频）隐藏、自定义布局保持 contain 几何，以及暂停叠加 ASS 实际帧
+// 时锚到该 PNG 的实际绘制矩形（非方形像素素材上与底层视频画幅不同）、恢复
+// 播放后切回视频矩形。
+import { stubAssFontCoverage } from './ass-font-readiness.mjs';
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -13,10 +16,13 @@ let server;
 let portraitServer;
 let audioServer;
 let changeServer;
+let anamorphicServer;
+let hasLibassFilter = false;
 let hasVp9Encoder = false;
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 
 test.beforeAll(async () => {
+  hasLibassFilter = /\bass\s+V->V/u.test(execFileSync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8' }));
   tempDir = makeTempDir('safe-area-guides');
   const media = join(tempDir, 'landscape.mp4');
   execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error',
@@ -41,6 +47,20 @@ test.beforeAll(async () => {
   const audioMedia = join(tempDir, 'synthetic.wav');
   generateWav(audioMedia, 4);
   audioServer = await startServer(audioProject, audioMedia, await findFreePort());
+  // 非方形像素素材（setsar=2/1 的 360×640 存储）：Chromium 报告视频
+  // 720×640，而 libass 实际帧 PNG 保持解码尺寸 360×640。暂停叠加实际帧时
+  // 两个画面画幅不同，是参考线锚点必须跟随 PNG 的复现场景。
+  if (hasLibassFilter) {
+    const anamorphicMedia = join(tempDir, 'anamorphic.mp4');
+    execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=s=360x640:d=4:r=10', '-vf', 'setsar=2/1',
+      '-c:v', 'libx264', '-y', anamorphicMedia]);
+    const anamorphicProject = join(tempDir, 'anamorphic.json');
+    writeFileSync(anamorphicProject, JSON.stringify({ media: 'anamorphic.mp4',
+      segments: [{ start: 0, end: 4000, text: '非方形像素字幕 OwO' }],
+      waveform: generateWaveformPayload(4000) }));
+    anamorphicServer = await startServer(anamorphicProject, anamorphicMedia, await findFreePort());
+  }
   // 变画幅素材：两段不同分辨率 VP9 WebM 拼接（Chromium 解码到切换点会触发
   // <video> 的 resize 事件）；无 libvpx-vp9 编码器时跳过对应用例。
   hasVp9Encoder = /\blibvpx-vp9\b/.test(execFileSync(ffmpeg, ['-hide_banner', '-encoders'], { encoding: 'utf8' }));
@@ -64,6 +84,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
+  await anamorphicServer?.stop();
   await changeServer?.stop();
   await audioServer?.stop();
   await portraitServer?.stop();
@@ -86,6 +107,28 @@ async function toggleGuides(page, checked) {
   await closeSettingsPanels(page);
 }
 
+// 与 ass-frame-preview.spec.mjs 相同的真实入口：设置开关开启 ASS 模式，再经
+// 实际画面窗口打开「暂停时叠加到主播放器」。
+async function enableAss(page) {
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-mode-toggle').check();
+  await closeSettingsPanels(page);
+}
+
+async function enableStage(page) {
+  // 暂停叠加实际帧是窗口内开关且默认关闭；舞台相关断言先打开它。
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-frame-preview-open').click();
+  await page.locator('#ass-frame-stage-toggle').check();
+  await page.locator('#ass-frame-window-close').click();
+  await closeSettingsPanels(page);
+}
+
+async function seek(page, seconds) {
+  await page.evaluate((time) => { window.MaweCoreState.player.currentTime = time; }, seconds);
+  await expect.poll(() => page.evaluate(() => window.MaweCoreState.player.seeking)).toBe(false);
+}
+
 // 视频实际绘制矩形（object-fit: contain 的 contain 数学），与被测实现同一公式。
 async function expectedDisplayRect(page) {
   return page.evaluate(() => {
@@ -96,6 +139,25 @@ async function expectedDisplayRect(page) {
     const scale = Math.min(elementRect.width / player.videoWidth, elementRect.height / player.videoHeight);
     const width = player.videoWidth * scale;
     const height = player.videoHeight * scale;
+    return {
+      left: elementRect.left - stageRect.left + (elementRect.width - width) / 2,
+      top: elementRect.top - stageRect.top + (elementRect.height - height) / 2,
+      width, height,
+    };
+  });
+}
+
+// ASS 暂停实际帧 PNG 的实际绘制矩形（object-fit: contain 的 contain 数学），
+// 与被测实现同一公式；固有尺寸取自已载入的 #ass-stage-frame。
+async function expectedAssFrameRect(page) {
+  return page.evaluate(() => {
+    const frame = document.getElementById('ass-stage-frame');
+    const stage = document.querySelector('.player-stage');
+    const elementRect = frame.getBoundingClientRect();
+    const stageRect = stage.getBoundingClientRect();
+    const scale = Math.min(elementRect.width / frame.naturalWidth, elementRect.height / frame.naturalHeight);
+    const width = frame.naturalWidth * scale;
+    const height = frame.naturalHeight * scale;
     return {
       left: elementRect.left - stageRect.left + (elementRect.width - width) / 2,
       top: elementRect.top - stageRect.top + (elementRect.height - height) / 2,
@@ -132,9 +194,10 @@ function closeTo(actual, expected, tolerance = 1.5) {
   return Math.abs(actual - expected) <= tolerance;
 }
 
-// 轮询到布局过渡（全屏切换）后的稳定几何，再做结构断言。
-async function expectGuidesMatchDisplayRect(page) {
-  const display = await expectedDisplayRect(page);
+// 轮询到布局过渡（全屏切换）后的稳定几何，再做结构断言；display 允许传入
+// ASS 暂停实际帧 PNG 的绘制矩形（非视频矩形）作为对照基准。
+async function expectGuidesMatchDisplayRect(page, display = null) {
+  display = display || await expectedDisplayRect(page);
   await expect.poll(async () => {
     const guides = await guidesGeometry(page);
     if (guides.hidden) return Number.POSITIVE_INFINITY;
@@ -223,6 +286,24 @@ test('audio-only media keeps the guides hidden', async ({ page }) => {
   await expect(page.locator('#safe-area-guides')).toBeHidden();
 });
 
+test('audio-only media keeps the guides hidden even with a loaded green-screen ASS pause frame', async ({ page }) => {
+  // 纯音频时 ASS 实际帧按 greenScreenPreview 出绿幕并显示在主播放器：
+  // 「所见画面」是绿幕而非视频，参考线必须按「没有视频时不显示」保持隐藏，
+  // 不得锚到绿幕 PNG 的绘制矩形。
+  test.skip(!anamorphicServer, 'Requires a libass-enabled FFmpeg');
+  await stubAssFontCoverage(page);
+  await gotoEditor(page, audioServer.url);
+  await toggleGuides(page, true);
+  await enableAss(page);
+  await enableStage(page);
+  await seek(page, 1.5);
+  const frame = page.locator('#ass-stage-frame');
+  await expect(frame).toBeVisible();
+  // 绿幕帧已加载（非零固有尺寸）：此时参考线仍必须隐藏。
+  await expect.poll(() => frame.evaluate((el) => el.naturalWidth > 0 && el.naturalHeight > 0)).toBe(true);
+  await expect(page.locator('#safe-area-guides')).toBeHidden();
+});
+
 test('fullscreen keeps following the displayed rect', async ({ page }) => {
   await gotoEditor(page, server.url);
   await toggleGuides(page, true);
@@ -283,14 +364,59 @@ test('follows a mid-stream resolution change via the video element resize event'
   await page.locator('#media-play-toggle').click();
 });
 
-test('guides stay visible while the paused ASS actual frame overlays the stage', async ({ page }) => {
-  await gotoEditor(page, server.url);
+test('custom layout keeps contain drawing and the guides follow the displayed rect', async ({ page }) => {
+  // Greptile 曾质疑自定义布局把播放器移入嵌套容器后
+  // `.editor-workspace > .player-wrap video { object-fit: contain }` 不再匹配、
+  // 视频会按 fill 铺满。走真实「编辑布局」入口复现：播放器确实进入
+  // .layout-module-slot，但 video 的计算样式仍是 contain（HTML 渲染规则给
+  // video 的 UA 默认绘制方式），参考线层盒与实际绘制矩形保持一致。
+  await gotoEditor(page, portraitServer.url);
   await toggleGuides(page, true);
-  // ass-stage-ready 是「暂停实际帧叠加在播放器画面」状态：该状态隐藏 #overlay，
-  // 参考线必须保持可见且仍压在实际帧（无 z-index）之上。
-  await page.evaluate(() => document.querySelector('.player-stage').classList.add('ass-stage-ready'));
-  await expect(page.locator('#overlay')).toBeHidden();
+  await page.locator('#layout-edit-toggle').click();
+  await expect.poll(() => page.evaluate(() =>
+    document.querySelector('.editor-workspace').classList.contains('layout-custom'))).toBe(true);
+  const layout = await page.evaluate(() => ({
+    objectFit: getComputedStyle(document.getElementById('player')).objectFit,
+    insideModuleSlot: Boolean(document.querySelector('.layout-module-slot .player-wrap')),
+    workspaceDirectChild: Boolean(document.querySelector('.editor-workspace > .player-wrap')),
+  }));
+  expect(layout.insideModuleSlot).toBe(true);
+  expect(layout.workspaceDirectChild).toBe(false);
+  expect(layout.objectFit).toBe('contain');
+  // 不同比例素材（竖屏 360×640）：层盒 = 实际绘制矩形，比例等于素材画幅。
+  const guides = await expectGuidesMatchDisplayRect(page);
+  expect(Math.round((guides.layer.width / guides.layer.height) * 100) / 100)
+    .toBeCloseTo(9 / 16, 1);
+  await page.screenshot({ path: test.info().outputPath('safe-area-guides-custom-layout.png') });
+});
+
+test('paused ASS actual frame re-anchors the guides to the PNG rect; playback returns to the video rect', async ({ page }) => {
+  test.skip(!anamorphicServer, 'Requires a libass-enabled FFmpeg');
+  await stubAssFontCoverage(page);
+  await gotoEditor(page, anamorphicServer.url);
+  await toggleGuides(page, true);
+  // 底层视频被 Chromium 报告为 720×640（360×640 存储 + setsar=2/1）：暂停
+  // 且未叠加实际帧时参考线锚到视频显示矩形。
   await expectGuidesMatchDisplayRect(page);
+  const videoRect = await expectedDisplayRect(page);
+
+  // 走真实界面开启 ASS 模式与「暂停时叠加到主播放器」，暂停定位到字幕处。
+  await enableAss(page);
+  await enableStage(page);
+  await seek(page, 1.5);
+  const frame = page.locator('#ass-stage-frame');
+  await expect(frame).toBeVisible();
+  // libass PNG 保持解码尺寸 360×640：与视频显示尺寸不同，参考线必须跟随
+  // 所见 PNG 的实际绘制矩形，而不是底层视频。
+  await expect.poll(() => frame.evaluate((el) => [el.naturalWidth, el.naturalHeight]))
+    .toEqual([360, 640]);
+  await expect(page.locator('#overlay')).toBeHidden();
+  const frameRect = await expectedAssFrameRect(page);
+  // 两态画幅必须可区分：同一舞台上 PNG 绘制宽度约为视频矩形的一半。
+  expect(frameRect.width).toBeLessThan(videoRect.width * 0.75);
+  // 暂停（PNG）态：层盒与 5% / 10% 双框按 PNG 实际绘制矩形计算。
+  const pausedGuides = await expectGuidesMatchDisplayRect(page, frameRect);
+  // 叠放层级：参考线（z-index 5）压在实际帧（无 z-index）之上。
   const stacking = await page.evaluate(() => {
     const guides = document.getElementById('safe-area-guides');
     const frame = document.getElementById('ass-stage-frame');
@@ -307,5 +433,18 @@ test('guides stay visible while the paused ASS actual frame overlays the stage',
   });
   expect(stacking.guidesZ).toBeGreaterThan(stacking.frameZ);
   expect(stacking.guidesAfterFrame).toBe(true);
-  await page.evaluate(() => document.querySelector('.player-stage').classList.remove('ass-stage-ready'));
+  await page.screenshot({ path: test.info().outputPath('safe-area-guides-ass-frame-paused.png') });
+  await test.info().attach('safe-area-anchor-measurements', { body: JSON.stringify({
+    videoDisplayRect: videoRect, assFrameRect: frameRect,
+    guidesLayerPaused: pausedGuides.layer,
+  }, null, 2), contentType: 'application/json' });
+
+  // 恢复播放：实际帧隐藏，参考线切回视频实际绘制矩形，5% / 10% 边距按
+  // 视频显示尺寸重新计算。
+  await page.evaluate(() => window.MaweCoreState.player.play());
+  await expect(frame).toBeHidden();
+  const playingGuides = await expectGuidesMatchDisplayRect(page);
+  // 层盒确实从 PNG 矩形回到了更宽的视频矩形。
+  expect(playingGuides.layer.width).toBeGreaterThan(frameRect.width * 1.25);
+  await page.screenshot({ path: test.info().outputPath('safe-area-guides-ass-frame-playing.png') });
 });

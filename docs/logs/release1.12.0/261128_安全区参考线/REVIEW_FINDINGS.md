@@ -134,3 +134,124 @@
 - 真实全屏在 headless Chromium 完成，未做带窗口管理器的实机全屏；交互验证为自动化浏览器，
   人工肉眼观感（线的粗细 / 颜色偏好）留给 PR 评审。
 - 未参与实现的独立审查轮按任务约束留给 PR 评审（见顶部说明）。
+
+## PR 评审处置（2026-11-29 第三轮）
+
+人工独立审查（PR #464 评论）与 Greptile 的三项发现，处置如下；本轮改动
+`web/editor/media/editor-safe-area-guides.js`、`web/editor.css`（注释）、
+`tests/e2e/safe-area-guides.spec.mjs`、`tests/test_editor_audition.mjs`、
+`docs/user/EDITOR_GUIDE.md` 与本记录，由协调者独立审查后提交。
+
+### P1 · 已处置 · 暂停叠加 ASS 实际帧时参考线仍锚底层视频矩形
+
+- 问题：非方形像素素材（360×640 存储 + `setsar=2/1`）下，Chromium 报告视频 720×640 而
+  `/api/ass-frame` 的 libass PNG 为 360×640；暂停叠加实际帧时「所见画面」是 PNG，
+  参考线却仍按视频矩形绘制，外框左边缘实测偏出 PNG 左缘约 48 px（377×190 舞台）。
+- 处置：`editor-safe-area-guides.js` 新增 `stageFrameDisplayRect()`——复用模板内既有
+  `#ass-stage-frame` 元素（不经门面互调、不改服务端渲染），PNG 显示且载入完成
+  （`naturalWidth > 0`）时层盒锚到该 PNG 的 contain 绘制矩形，否则回退视频矩形；
+  `load` 事件与 `hidden` / `src` 属性 MutationObserver 覆盖载入、隐藏（播放恢复、
+  开关与能力失效）、换帧与媒体更换（`resetRenderedFrames` 移除 src）各路径，
+  播放器重绑定沿用 `observePlayer`。
+- e2e 替换：原第 7 例只切 `ass-stage-ready` class、无 PNG 来源（Greptile 指出即便
+  参考线被实际帧挡住也会通过），替换为真实界面入口（ASS 模式 + 实际画面窗口
+  「暂停时叠加到主播放器」开关 + seek），沿用 `ass-frame-preview.spec.mjs` 的
+  libass 环境检测（`ass V->V` filter 探测）与字体覆盖桩。
+- 红绿对照（同一新用例、同一素材）：
+  - 红（临时回退 `stageFrameDisplayRect`，仅旧视频矩形逻辑）：paused 态轮询
+    参考线层盒 vs PNG 绘制矩形差 `106.875px > 1.5px` 容差，1 failed；
+  - 绿（恢复修复）：spec 9 passed（原 8 例 + 本例 + 自定义布局新例）。
+- 实测数值（`.artifacts/measure-safe-area-anchor.mjs`，1280×720 视口，stage 高 150）：
+  - 暂停·视频态：video 720×640，绘制矩形 left 104.02 / 宽 168.75；层盒 left 104.016 / 宽 168.75；
+    外框水平边距 8.44（=5% 宽），内框 16.88（=10% 宽）；垂直 7.5 / 15（=5% / 10% 高）。
+  - 暂停·PNG 态：PNG 360×640，绘制矩形 left 146.21 / 宽 84.375；层盒 left 146.203 / 宽 84.375；
+    外框水平边距 4.22（=5% PNG 宽），内框 8.44；参考线压在实际帧上方（z-index 5 > 0）。
+  - 恢复播放：实际帧隐藏，层盒精确回到视频矩形（left 104.016 / 宽 168.75，边距同暂停·视频态）。
+
+### P2 · 已处置 · 试听单测夹具回归（No facade shim for observeSafeAreaGuidesPlayer）
+
+- 问题：`editor-media-playback.js` 静态导入 `observeSafeAreaGuidesPlayer` 后，
+  `tests/test_editor_audition.mjs` 的 `initModuleSource` 对无门面转发的导入生成抛错代理，
+  `bindPlayerEvents` 一执行就抛错，依赖播放器接线的 7 项断言未运行（定向 1/8）。
+- 处置：仅改隔离夹具——改用既有 `invokedInitModuleSource`（还原模块后真正调用
+  `initMediaPlaybackModule`），并在 VM 上下文注入 ASS 预览与安全区两个无操作观察器；
+  原有 8 项断言全部保留，未新增导出无消费方门面。
+- 验证：修复前 `node --test tests/test_editor_audition.mjs` → 1 pass / 7 fail
+  （`No facade shim for observeSafeAreaGuidesPlayer`）；修复后 8/8 pass。
+  `tests/test_gap_playback.mjs` 等其余消费方不经 `bindPlayerEvents`，不受影响。
+
+### P3 · 核对未复现 · Greptile「自定义布局子选择器不匹配退回 fill」
+
+- 质疑：自定义布局把播放器移入嵌套容器后 `.editor-workspace > .player-wrap video`
+  （`object-fit: contain`）不再匹配，`.layout-custom .player-wrap video` 又只设宽高，
+  视频会按默认 `fill` 铺满，参考线按 contain 计算就会错位。
+- 实测（真实「编辑布局」入口 → `.layout-module-slot .player-wrap`，Chromium）：
+  播放器确实不再是 workspace 直接子级（作者选择器失配成立），但计算样式仍为
+  `object-fit: contain`，层盒与视频实际绘制矩形一致。数值：video 720×640 绘制矩形
+  left 83.54 / 宽 206.21 / 高 183.30，层盒 left 83.531 / 宽 206.203 / 高 183.297，
+  外框边距 10.30 / 9.16、内框 20.61 / 18.33（=5% / 10%）。e2e 固化为
+  「custom layout keeps contain drawing and the guides follow the displayed rect」。
+- 归因：WHATWG HTML 渲染规则给 `video` 元素的 UA 默认样式就是
+  `video { object-fit: contain }`（html.spec.whatwg.org multipage/rendering.html），
+  Chromium 等现代内核都实现了该默认；作者规则失配后回落到的是 UA 默认 contain，
+  不是 CSS 初值 fill。人工审查实测一致。不做 CSS 改动；该默认若未来变化，
+  e2e 会先红。
+
+### 本轮验证摘要（实际执行的命令与结果）
+
+- `pnpm run build:editor` → `Editor: 121 ESM factories / 156 sources`；`pnpm run check:editor` → fresh。
+- `node --test tests/test_editor_audition.mjs` → 修复前 1 pass / 7 fail，修复后 8 pass；
+  与 `tests/test_gap_playback.mjs` `tests/test_editor_g11_g16f_imports.mjs`
+  `tests/test_editor_g16ac_imports.mjs` `tests/test_editor_script_syntax.mjs`
+  `tests/test_editor_script_order.mjs` 合跑 27 pass / 0 fail。
+- `pnpm run typecheck` → 通过。
+- e2e（`scripts/run_check.py` 包裹，Chromium headless，`--workers=1`）：
+  - `tests/e2e/safe-area-guides.spec.mjs` → 9 passed（含两个新用例）；
+  - 临时回退修复后单跑新增 ASS 用例 → 1 failed（层盒 vs PNG 矩形差 106.875px），
+    恢复后全 spec 9 passed；
+  - `tests/e2e/ass-frame-preview.spec.mjs` → 21 passed（实际帧区域无回归）。
+- 文档与安全：`python scripts/check_docs.py` → 0 新断链 / 0 结构错误（仅既有的
+  跨平台快捷键 checklist 未登记 WARNING，与本轮无关）；`python -m unittest tests.test_docs_check`
+  → 22 OK；`python scripts/check_personal_paths.py --diff-ref origin/main` → 无命中；
+  `git diff --check` → 干净。
+- 截图像素自查（`.artifacts/analyze-guides-shot.py`，PIL 检白芯竖线）：
+  暂停帧图 x=152/158/242/247（≈105px PNG 矩形的 5% / 10% 双对）、恢复播放图
+  x=104/115/285/296（≈213px 视频矩形）、自定义布局图 x=144/150/246/253（≈120px
+  竖屏矩形），均与 DOM 测量一致。
+
+### 本轮未验证 / 边界
+
+- 新增 ASS 实际帧用例依赖 libass FFmpeg（沿 ass-frame-preview 的 skip 策略）；
+  无 libass 环境下该用例 skip，其余 8 例不依赖。
+- PNG「显示中但尚未载入完成」的短暂间隙按文档行为回退视频矩形，载入完成后
+  load 事件刷新；数据 URL 帧在 capture 阶段已解码，实测无可感知闪烁，未单独断言该瞬态。
+- 完整 Chromium e2e 矩阵、`pnpm run test:unit` 全量与辅助巡检未在本轮重跑
+  （既有 17 项历史失败不属本轮范围；协调者合并前按 CI 政策把关）。
+
+### P4 · 已处置（2026-11-29 第四轮）· 绿幕帧让纯音频参考线可见（独立审查回归）
+
+- 问题：协调者独立审查指出 P1 实现 `refresh()` 先试 `stageFrameDisplayRect()`，
+  而 ASS 实际帧模块为无视频 / 无视频轨提供绿幕（`editor-wiring-ass-frame.js`
+  的 `greenScreenPreview`），纯音频 + ASS 暂停叠加时绿幕 PNG 显示在主播放器，
+  参考线随之锚上绿幕，违反「没有视频时不显示安全区参考线」。
+- 复现（真实 UI）：纯音频工程开启参考线 + ASS 模式 + 「暂停时叠加到主播放器」，
+  绿幕帧可见且加载（`naturalWidth > 0`），`#safe-area-guides` 仍可见——
+  新增用例在亏缺实现上真实失败。
+- 处置：`stageFrameDisplayRect()` 加有效视频门禁——当前播放器必须是
+  `<VIDEO>` 且 `videoWidth` / `videoHeight` > 0，否则返回 null 回退隐藏；
+  并补 `complete` 检查，换帧间隙（新 src 已写入、新图未解码）不再复用旧尺寸。
+  绿幕帧本身的生成与显示行为不变（`ass-frame-preview.spec.mjs` 21/21）。
+- 顺带合并：`videoDisplayRect` 与 `stageFrameDisplayRect` 原本各有一份相同的
+  contain 坐标公式，合并为 `containedDisplayRect(element, naturalWidth,
+  naturalHeight)`，两个入口只传各自元素与固有尺寸，避免公式漂移；
+  显隐状态选择（`stageFrameDisplayRect() ?? videoDisplayRect()`）与既有
+  监听（load + hidden/src MutationObserver、resize 全家）保持最小不动。
+- 红绿对照（同一新用例「audio-only media keeps the guides hidden even with
+  a loaded green-screen ASS pause frame」，真实 UI）：
+  - 红（仅移除有效视频门禁）：绿幕帧加载后 `#safe-area-guides` 可见，
+    `toBeHidden` 失败，1 failed；
+  - 绿（恢复门禁）：1 passed；全 spec 10 passed（原 9 例 + 本例）。
+- 复验：`pnpm run build:editor` / `check:editor` → fresh；`pnpm run typecheck` → 通过；
+  `node --test` 定向集合（试听 / gap-playback / 两个 imports / 脚本语法与装配）
+  27 pass；`tests/e2e/ass-frame-preview.spec.mjs` 21 passed（绿幕帧行为不变）；
+  `check_personal_paths --diff-ref origin/main` 无命中；`git diff --check` 干净。
