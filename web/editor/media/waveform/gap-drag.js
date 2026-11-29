@@ -313,7 +313,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    beginGapRangeDrag(event, row, { removed = !event.altKey } = {}) {
+    beginGapRangeDrag(event, row, { removed = !event.altKey, captureTarget = row, clipToRemoved = false } = {}) {
       event.preventDefault();
       event.stopPropagation();
       const startMs = this.gapRangePointerTime(event, row);
@@ -321,6 +321,8 @@ export function createWaveformModule(dependencies) {
       this.gapRangeDrag = {
         pointerId: event.pointerId,
         row,
+        captureTarget,
+        clipToRemoved,
         startClientX: event.clientX,
         startClientY: event.clientY,
         startMs,
@@ -329,7 +331,7 @@ export function createWaveformModule(dependencies) {
         moved: false,
         previews: [],
       };
-      row.setPointerCapture?.(event.pointerId);
+      captureTarget.setPointerCapture?.(event.pointerId);
       window.addEventListener('pointermove', this._gapRangeMove = (moveEvent) => this.moveGapRangeDrag(moveEvent));
       window.addEventListener('pointerup', this._gapRangeEnd = (upEvent) => this.endGapRangeDrag(upEvent), { once: true });
       window.addEventListener('pointercancel', this._gapRangeEnd, { once: true });
@@ -424,14 +426,17 @@ export function createWaveformModule(dependencies) {
       window.removeEventListener('pointermove', this._gapRangeMove);
       window.removeEventListener('pointerup', this._gapRangeEnd);
       window.removeEventListener('pointercancel', this._gapRangeEnd);
-      try { drag.row.releasePointerCapture?.(event.pointerId); } catch (_) {}
+      try { drag.captureTarget?.releasePointerCapture?.(event.pointerId); } catch (_) {}
       this.clearGapRangePreviews();
       this.gapRangeDrag = null;
       if (event.type === 'pointercancel' || !drag.moved) return;
+      // 已越过拖动阈值：收尾 click 会落在被捕获（或重绘重建）的空隙块上，
+      // 抑制它，避免把真正的恢复拖动误当 Alt 单击切换整段。
+      if (drag.clipToRemoved) this.suppressGapClickUntil = Date.now() + 250;
       const start = roundMs(Math.min(drag.startMs, drag.endMs));
       const end = roundMs(Math.max(drag.startMs, drag.endMs));
       if (end - start < ROUND_MS) return;
-      this.options.applyGapRange?.(start, end, drag.removed);
+      this.options.applyGapRange?.(start, end, drag.removed, { clipToRemoved: drag.clipToRemoved });
     }
   }
   const descriptors = Object.getOwnPropertyDescriptors(WaveformMethods.prototype);

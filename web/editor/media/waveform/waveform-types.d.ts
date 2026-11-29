@@ -112,6 +112,7 @@ export interface GapDragState {
   originalGaps?: Gap[]; nextGaps?: Gap[]; captureTarget?: HTMLElement;
   changed?: boolean; targetGap?: Gap; deltaMs?: number; startPointerMs?: number;
   edge?: string; mode?: string; valueMs?: number; removed?: boolean; previews?: HTMLElement[];
+  clipToRemoved?: boolean;
 }
 export interface NavigationSnapshot {
   cueListScrollTop?: number; waveformTopEdgeMs?: number;
