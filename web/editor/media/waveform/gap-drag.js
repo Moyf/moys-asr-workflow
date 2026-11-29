@@ -361,10 +361,18 @@ export function createWaveformModule(dependencies) {
         this.clearGapRangePreviews();
         return;
       }
-      const start = Math.min(drag.startMs, drag.endMs);
-      const end = Math.max(drag.startMs, drag.endMs);
       const previews = [];
       this.clearGapRangePreviews();
+      drag.previews = previews;
+      const removedRanges = drag.clipToRemoved ? (this.options.getRemovedGapRanges?.() || []) : null;
+      let start = Math.min(drag.startMs, drag.endMs);
+      let end = Math.max(drag.startMs, drag.endMs);
+      if (removedRanges) {
+        // 提交也会按同一粒度取整，避免预览与松手后的边界错位。
+        start = roundMs(start);
+        end = roundMs(end);
+        if (end - start < ROUND_MS) return;
+      }
       (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
         const rowStart = Number(row.dataset.startMs);
         const rowEnd = Number(row.dataset.endMs);
@@ -385,21 +393,26 @@ export function createWaveformModule(dependencies) {
           visibleEnd = Math.min(end, rowEnd);
         }
         if (visibleEnd <= visibleStart) return;
-
-        const preview = document.createElement('div');
-        preview.className = `waveform-gap-range-preview ${drag.removed ? 'remove' : 'restore'}`;
-        if (previews.length === 0) {
-          const label = document.createElement('span');
-          label.textContent = drag.removed ? '增加静音' : '恢复声音';
-          preview.appendChild(label);
-        }
+        const ranges = removedRanges
+          ? window.AsrGapRemoveCore.clipRemovedGapRanges(removedRanges, visibleStart, visibleEnd)
+          : [{ start: visibleStart, end: visibleEnd }];
         const duration = Math.max(1, rowEnd - rowStart);
-        preview.style.left = `${((visibleStart - rowStart) / duration) * 100}%`;
-        preview.style.width = `${Math.max(0.25, ((visibleEnd - visibleStart) / duration) * 100)}%`;
-        row.appendChild(preview);
-        previews.push(preview);
+        for (const range of ranges) {
+          const preview = document.createElement('div');
+          preview.className = `waveform-gap-range-preview ${drag.removed ? 'remove' : 'restore'}`;
+          preview.classList.toggle('clipped', drag.clipToRemoved);
+          if (previews.length === 0) {
+            const label = document.createElement('span');
+            label.textContent = drag.removed ? '增加静音' : '恢复声音';
+            preview.appendChild(label);
+          }
+          const width = ((range.end - range.start) / duration) * 100;
+          preview.style.left = `${((range.start - rowStart) / duration) * 100}%`;
+          preview.style.width = `${removedRanges ? width : Math.max(0.25, width)}%`;
+          row.appendChild(preview);
+          previews.push(preview);
+        }
       });
-      drag.previews = previews;
     }
 
 

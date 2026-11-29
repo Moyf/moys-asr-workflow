@@ -136,6 +136,7 @@ export interface WaveformOptions {
   getExtensionSelection?(): ReadonlySet<number>;
   getOverlaySelection?(): ReadonlySet<number>;
   getGapRemoveGaps?(): Gap[];
+  getRemovedGapRanges?(): Pick<Gap, 'start' | 'end'>[];
   getMarkers?(): Marker[];
   getCueTiming?(): Partial<Clock>;
   getBindingMarkerTargets?(): {main?: ReadonlySet<number>; extension?: ReadonlySet<number>};

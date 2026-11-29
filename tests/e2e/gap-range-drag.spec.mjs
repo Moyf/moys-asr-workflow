@@ -207,6 +207,62 @@ test('Alt+drag starting inside the gap and releasing on blank audio keeps kept r
   expect(result[1].end).toBe(19000);
 });
 
+test('Alt+drag highlights only the removed pieces, including across waveform rows', async ({ page }, testInfo) => {
+  await seed(page);
+  await page.evaluate(() => {
+    MaweGapRemoveUi.applyManualGapRange(11000, 13000, true);
+    MaweGapRemoveUi.applyManualGapRange(13500, 14500, true);
+    MaweGapRemoveUi.applyManualGapRange(13500, 14500, false);
+    MaweGapRemoveUi.applyManualGapRange(15000, 23000, true);
+  });
+  const before = await gaps(page);
+  const geometry = await rowGeometry(page);
+  const y = geometry.top + geometry.height * 0.75;
+  const previews = page.locator('.waveform-gap-range-preview.restore');
+  await page.keyboard.down('Alt');
+  await page.mouse.move(xAtMs(geometry, 12000), y);
+  await page.mouse.down();
+  await page.mouse.move(xAtMs(geometry, 22000), y, { steps: 8 });
+
+  const measured = await previews.evaluateAll((elements) => elements.map((element) => {
+    const row = element.closest('.waveform-row');
+    const rect = element.getBoundingClientRect();
+    const rowLeft = row.getBoundingClientRect().left + row.clientLeft;
+    const rowStart = Number(row.dataset.startMs);
+    const msPerPx = (Number(row.dataset.endMs) - rowStart) / row.clientWidth;
+    return {
+      start: rowStart + (rect.left - rowLeft) * msPerPx,
+      end: rowStart + (rect.right - rowLeft) * msPerPx,
+      width: rect.width,
+    };
+  }));
+  const expected = [[12000, 13000], [15000, 20000], [20000, 22000]];
+  expect(measured).toHaveLength(expected.length);
+  for (const [index, [start, end]] of expected.entries()) {
+    expect(Math.abs(measured[index].start - start)).toBeLessThanOrEqual(PX_TOLERANCE_MS);
+    expect(Math.abs(measured[index].end - end)).toBeLessThanOrEqual(PX_TOLERANCE_MS);
+  }
+  await expect(previews.first().locator('span')).toHaveText('恢复声音');
+  await expect(previews.locator('span')).toHaveCount(1);
+  expect(await gaps(page)).toEqual(before);
+  await testInfo.attach('preview-geometry', { body: JSON.stringify(measured), contentType: 'application/json' });
+  await page.screenshot({ path: testInfo.outputPath('restore-preview.png') });
+
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(previews).toHaveCount(0);
+  const result = (await gaps(page)).map(({ start, end, removed }) => [start, end, removed]);
+  // 松手后仍只有两段变化，且预览跨行的两块对应同一个恢复区段。
+  const firstStart = result[0][1];
+  const secondEnd = result.at(-1)[0];
+  expect(Math.abs(firstStart - measured[0].start)).toBeLessThanOrEqual(1);
+  expect(Math.abs(secondEnd - measured[2].end)).toBeLessThanOrEqual(1);
+  expect(result).toEqual([
+    [11000, firstStart, true], [firstStart, 13000, false], [13500, 14500, false],
+    [15000, secondEnd, false], [secondEnd, 23000, true],
+  ]);
+});
+
 test('English gap restore shows localized help, summary, preview and success feedback', async ({ page }) => {
   await seedWithRemovedGap(page);
   await page.locator('#editor-settings-toggle').click();

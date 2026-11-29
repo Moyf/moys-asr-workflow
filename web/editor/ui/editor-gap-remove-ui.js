@@ -429,9 +429,8 @@ export function initMaweGapRemoveUi() {
     const start = Math.min(Number(startMs), Number(endMs));
     const end = Math.max(Number(startMs), Number(endMs));
     const overrides = clipToRemoved
-      ? getRemovedGapRangesFrom(sourceGaps)
-        .map((gap) => ({ start: Math.max(gap.start, start), end: Math.min(gap.end, end), removed: false }))
-        .filter((gap) => gap.end > gap.start)
+      ? window.AsrGapRemoveCore.clipRemovedGapRanges(MaweGapRemoveData.getRemovedGapRanges(), start, end)
+        .map((range) => ({ ...range, removed: false }))
       : [{ start, end, removed }];
     if (overrides.length === 0 || (!clipToRemoved && JSON.stringify(
       window.AsrEditorUtils.applyGapRemoveRange(sourceGaps, start, end, removed),
