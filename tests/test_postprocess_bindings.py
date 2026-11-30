@@ -76,6 +76,34 @@ class PostprocessBindingTests(unittest.TestCase):
         self.assertEqual(result["multi_subtitle"]["bindings"], project["multi_subtitle"]["bindings"][1:])
         self.assertTrue(any("1 组" in warning and "主副字幕绑定" in warning for warning in warnings))
 
+    def test_proofread_fallback_keeps_an_unrelated_original_id_and_binding(self):
+        project = bound_project()
+        binding = project["multi_subtitle"]["bindings"][2]
+        binding["main_segment_ids"] = ["intro-part-001-2"]
+        project["multi_subtitle"]["bindings"] = [binding]
+        # Place the split and blocked merge before the unrelated bound cue,
+        # retaining the existing 50 ms binding offsets.
+        extension = project["multi_subtitle"]["tracks"][0]["segments"][2]
+        extension.update(start=4050, end=4950)
+        project["multi_subtitle"]["tracks"][0]["segments"] = [extension]
+        project["segments"] = [
+            {"id": "intro", "start": 0, "end": 400, "text": "first second"},
+            {"id": "intro-part-001", "start": 500, "end": 1000, "text": "keep"},
+            {"id": "tail", "start": 3000, "end": 3500, "text": "tail"},
+            {"id": "intro-part-001-2", "start": 4000, "end": 5000, "text": "bound"},
+        ]
+        result, _ = self.apply_groups(project, [
+            {"id": "c0001", "text": "first"},
+            {"id": "c0001", "text": "second"},
+            {"source_ids": ["c0002", "c0003"], "text": "do not merge"},
+            {"id": "c0004", "text": "bound"},
+        ], guard_proofread_merges=True)
+        self.assertEqual(
+            [cue["id"] for cue in result["segments"]],
+            ["intro-part-001-3", "intro-part-002", "intro-part-001", "tail", "intro-part-001-2"],
+        )
+        self.assertEqual(result["multi_subtitle"]["bindings"], [binding])
+
     def test_text_only_edit_and_translation_keep_all_links_and_offsets(self):
         for strict_translation in (False, True):
             with self.subTest(strict_translation=strict_translation):

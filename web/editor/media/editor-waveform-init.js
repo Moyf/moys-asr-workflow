@@ -244,6 +244,7 @@ export function initMaweWaveformInit() {
     toggleDisabled: (idxs, track = 'main') => MaweStickerPicker.toggleDisabled(idxs, track),
     getHideDisabled: () => MaweDom.hideDisabled,
     getGapRemoveGaps: MaweGapRemoveData.getGapRemoveGaps,
+    getRemovedGapRanges: MaweGapRemoveData.getRemovedGapRanges,
     getGapOperationMode: MaweGapRemoveUi.getGapRemoveOperationMode,
     toggleGapRemoved: MaweGapRemoveUi.toggleGapRemoved,
     applyGapRange: MaweGapRemoveUi.applyManualGapRange,
