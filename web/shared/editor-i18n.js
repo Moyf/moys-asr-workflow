@@ -1362,6 +1362,8 @@
     '静音空隙': 'Silent gaps', '空隙状态': 'Gap states', '移动与调整': 'Movement and adjustment', '批量操作': 'Batch actions', '清理空隙': 'Clear gap',
     'Alt+左键拖动': 'Alt+left-drag', 'Option+左键拖动': 'Option+left-drag', '左键拖动': 'left-drag', 'Ctrl+拖动': 'Ctrl+drag', 'Cmd+拖动': 'Cmd+drag',
     '切换空隙的启用/禁用状态': 'Toggle whether the gap is enabled', '添加新的移除空隙': 'Add a new removed gap',
+    '空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围': 'Add a gap on empty waveform space; inside a removed gap, restore audio only where you drag',
+    '（添加空隙也可以在右键中选择「添加空隙」）': '(You can also choose “Add gap” from the context menu)',
     '（也可以在右键中选择「添加空隙」）': '(You can also choose “Add gap” from the right-click menu)',
     '移动空隙': 'Move the gap', '复制空隙': 'Copy the gap', '调整空隙范围': 'Adjust the gap range',
     '添加静音区段；': 'add a silent region; ', '添加恢复区段': 'add a restored region',
@@ -1490,6 +1492,8 @@
     '已取消新增字幕': 'Subtitle creation canceled',
     '选择工具': 'Select tool', '分割工具': 'Razor tool',
     '增加静音区段': 'Add silent region',
+    '恢复声音': 'Restore audio',
+    '已人工恢复所选范围': 'Restored audio in the selected range',
     '填充区间空隙': 'Fill range into one gap',
     '当前没有已激活的空隙，无法填充区间空隙': 'No active gaps available; nothing to fill',
     '媒体时长尚不可用；请先导入媒体再填充区间空隙': 'Media duration is unavailable; import media before filling the gap range',
@@ -1889,7 +1893,7 @@
     '在多行波形中，为成组（颜色/表情包）字幕在块上方显示队长皇冠与组内序号': 'Show a leader crown and member index above grouped color/sticker subtitles in multi-row mode',
     '启用后，在波形空白区域按住左键拖动时，播放指针会实时跟随鼠标位置': 'When enabled, dragging with the left button on empty waveform areas moves the playhead along with the mouse',
     '移除静音空隙的人工修正方式；Alt+左键始终切换整段；中键拖动默认增加静音，按住 Alt 才恢复声音，边界碰到另一空隙时会合并': 'Manual silent-gap correction mode; Alt+click toggles a full region; middle-drag adds silence, Alt restores audio, and touching regions merge',
-    '静音空隙的人工修正方式；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙；空隙块左键或 Alt+左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction: Alt+left-click toggles a whole region; Alt+drag on empty space adds a gap; left-click or Alt+drag on a gap block moves it; Ctrl/Cmd+drag copies it; middle-button drag adds silence by default, while Alt restores audio; “Boundary and middle button” enables both methods.',
+    '静音空隙的人工修正方式（macOS 用 Option 键代替 Alt）；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙，已移除空隙内 Alt+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction (use Option instead of Alt on macOS): Alt+left-click toggles a whole gap. Alt+left-drag on empty space adds a gap; inside a removed gap it restores the selected audio. Left-drag moves a gap; Ctrl/Cmd+drag copies it. Middle-drag adds silence, or restores audio with Alt. “Boundary and middle button” enables both editing modes.',
     '边界与中键': 'Boundary and middle button',
     '勾选后按颜色导出会先选择一个 SRT 文件名作为前缀，再下载「前缀_颜色.srt」；取消勾选则逐个颜色弹出保存对话框': 'When enabled, choose an SRT filename as the prefix, then download prefix_color.srt files; otherwise choose each file separately',
     '拖动调整波形与字幕区域比例': 'Drag to resize waveform and subtitle areas',
@@ -2203,10 +2207,11 @@
     match = /^禁用位于空隙范围内的字幕（当前有\s*(\d+)\s*条未禁用）$/.exec(text);
     if (match) return `Disable subtitles within gap ranges (${match[1]} not disabled)`;
     // 空隙摘要（工具窗完整版）
-    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键空隙跳转播放头，Alt\+左键切换移除。$/.exec(text);
+    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，(Alt|Option)\+点击切换，空白处 \4\+左键拖动增加，已移除空隙内 \4\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl\/Cmd\+拖动复制。$/.exec(text);
     if (match) {
       return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total. `
-        + 'Left-click a gap to move the playhead; Alt+left-click toggles removal.';
+        + `Left-click to seek; ${match[4]}+click toggles a gap. ${match[4]}+drag adds a gap on empty space or restores audio inside removed gaps. `
+        + 'Left-drag to move a gap; Ctrl/Cmd+drag to copy it.';
     }
     // flashHint：已移除 N 段音量空隙，共 6秒（占比 2.1%）
     match = /^已移除\s+(\d+)\s+段音量空隙，共\s+(.+)$/.exec(text);

@@ -701,8 +701,8 @@ __WAVEFORM_CSS__
         <h5 class="help-subtitle">空隙状态</h5>
         <div class="help-category">
           <span><kbd data-alt-key>Alt+点击</kbd> 切换空隙的启用/禁用状态</span>
-          <span class="help-important"><kbd data-alt-key>Alt+左键拖动</kbd> 添加新的移除空隙</span>
-          <span class="help-note">（也可以在右键中选择「添加空隙」）</span>
+          <span class="help-important"><kbd data-alt-key>Alt+左键拖动</kbd> 空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围</span>
+          <span class="help-note">（添加空隙也可以在右键中选择「添加空隙」）</span>
         </div>
       </section>
       <section class="help-subgroup">
@@ -1534,7 +1534,7 @@ __WAVEFORM_CSS__
 <div class="editor-settings-group" role="group" aria-labelledby="gap-operation-mode-settings-title"><div class="editor-settings-sub-group">
 <div class="editor-settings-field">
     <div class="editor-settings-help-row">
-    <label class="editor-settings-item" title="静音空隙的人工修正方式；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙；空隙块左键或 Alt+左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式">
+    <label class="editor-settings-item" title="静音空隙的人工修正方式（macOS 用 Option 键代替 Alt）；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙，已移除空隙内 Alt+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式">
       空隙编辑
       <select id="gap-remove-operation-mode">
         <option value="none">无</option>
