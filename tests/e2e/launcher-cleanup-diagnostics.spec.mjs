@@ -1,19 +1,20 @@
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
-const launcherUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
+const launcherUrl = launcherFixtureUrl();
 
 test('automatic processing reports skipped AI steps at the end', async ({ page }, testInfo) => {
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.onPostprocessPipeline);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.evaluate(() => window.MAWLauncher.onPostprocessPipeline({
     stage: 'done', skippedSteps: ['cleanup'], warnings: ['AI 整理失败，已沿用上一步字幕；失败资料已保留。'],
   }));
   await expect(page.locator('#toolboxResult')).toContainText('AI 整理失败');
   await expect(page.locator('#toolboxResult')).toContainText('失败资料已保留');
-  await page.locator('#toolboxDrawer').screenshot({ path: testInfo.outputPath('automatic-ai-failure-report.png') });
+  await page.locator('#toolboxPanel').screenshot({ path: testInfo.outputPath('automatic-ai-failure-report.png') });
 });
 
 test('cleanup review defaults off, persists and reaches requests; reports never become processing targets', async ({ page }, testInfo) => {
@@ -32,8 +33,8 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());
-  await page.locator('#postprocessOperation').selectOption('ai_cleanup');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxCleanupTab').click();
   await expect(page.locator('#postprocessCleanupReviewEnabled')).not.toBeChecked();
   await page.evaluate(() => {
     window.__cleanupRequests = [];
@@ -56,7 +57,6 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
       return original(method, payload);
     };
   });
-  await page.locator('#postprocessProvider').selectOption('deepseek');
   await page.locator('#toolboxInputPath').fill('D:\\Demo\\source.mosp');
   await page.locator('#runLlmPostprocess').click();
   await expect.poll(() => page.evaluate(() => window.__cleanupRequests[0]?.reviewEnabled)).toBe(false);
@@ -74,7 +74,7 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
   expect(spacing.gap).toBeGreaterThanOrEqual(8);
   expect(spacing.hintGap).toBeGreaterThanOrEqual(8);
   console.log('cleanup review spacing', JSON.stringify(spacing));
-  await page.locator('#toolboxDrawer').screenshot({ path: testInfo.outputPath('cleanup-review.png') });
+  await page.locator('#toolboxPanel').screenshot({ path: testInfo.outputPath('cleanup-review.png') });
   await page.locator('#runLlmPostprocess').click();
   await expect.poll(() => page.evaluate(() => window.__cleanupRequests.at(-1)?.reviewEnabled)).toBe(true);
   const input = await page.locator('#toolboxInputPath').inputValue();
@@ -103,8 +103,8 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());
-  await page.locator('#postprocessOperation').selectOption('ai_cleanup');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxCleanupTab').click();
   await expect(page.locator('#postprocessCleanupReviewEnabled')).toBeChecked();
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(page.locator('label[for="postprocessCleanupReviewEnabled"]')).toHaveText('Run additional AI review');
@@ -116,7 +116,7 @@ for (const extension of ['mosp', 'srt']) {
     await page.goto(launcherUrl);
     await completeStaticLauncherDiscovery(page);
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-    await page.locator('#toolboxFab').click();
+    await page.locator('#navToolbox').click();
     await page.locator('#toolboxReplaceTab').click();
     const source = `D:\\Demo\\original.${extension}`;
     await page.locator('#toolboxInputPath').fill(source);
@@ -126,7 +126,7 @@ for (const extension of ['mosp', 'srt']) {
     await expect(original.locator('button')).toHaveText(extension === 'srt' ? 'SRT 字幕' : 'MOSP 工程');
     await expect(original.locator('button')).toHaveAttribute('data-artifact-path', source);
     await expect(page.locator('#toolboxChainList > :first-child')).toHaveId('toolboxChainOriginal');
-    await expect(page.locator('.toolbox-chain-heading')).toHaveText('处理结果（点击可切换输入，或查看报告）');
+    await expect(page.locator('[data-i18n="toolbox_chain_heading"]')).toHaveText('处理结果（点击可切换输入，或查看报告）');
     const fonts = await page.locator('.toolbox-chain-source').evaluate(element => ({
       actual: getComputedStyle(element).fontFamily,
       expected: getComputedStyle(document.body).fontFamily,
@@ -134,7 +134,7 @@ for (const extension of ['mosp', 'srt']) {
     expect(fonts.actual).toBe(fonts.expected);
     const gap = await original.evaluate(element => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
     expect(gap).toBeGreaterThanOrEqual(8);
-    await page.locator('#toolboxDrawer').screenshot({ path: testInfo.outputPath(`original-${extension}.png`) });
+    await page.locator('#toolboxPanel').screenshot({ path: testInfo.outputPath(`original-${extension}.png`) });
     await original.locator('button').click();
     await expect(page.locator('#toolboxInputPath')).toHaveValue(source);
     await expect(original.locator('button')).toHaveClass(/selected/);

@@ -1,7 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { buildBrowserEditorFixture, cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, addTextProcessStep, removeTextProcessPrefill } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, addTextProcessStep, removeTextProcessPrefill } from './helpers.mjs';
 
 let server, dir;
 test.beforeAll(async () => { dir = makeTempDir('warma'); server = await startBlankServer(await findFreePort(), dir); });
@@ -88,8 +86,10 @@ test('single cue style is independent and undoable', async ({ page }, info) => {
   await select.selectOption('');
   await select.selectOption('ass');
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assStyle?.id)).toBe('ass');
-  const output = await page.evaluate(() => {
+  const output = await page.evaluate(async () => {
     MaweSettings.EDITOR_SETTINGS.assMode = true;
+    await MaweAssFontAliases.ensureCoverage();
+    await MaweAssFontAliases.whenReady();
     return MaweExportSrt.buildAss();
   });
   expect(output).toContain('Style: Cue_0,');
@@ -185,8 +185,9 @@ test('deleting a complete cue keeps the project row and exports re-importable SR
       { id: 'empty-after', start: 1000, end: 2000, text: '嗯' },
       { id: 'next', start: 2500, end: 3500, text: '保留' },
     ];
-    MaweCuePanel.renderAll(); MaweTextProcess.openTextProcessModal();
+    MaweCuePanel.renderAll(); return MaweTextProcess.openTextProcessModal();
   });
+  await expect(page.locator('#text-preset-status')).toHaveAttribute('data-state', 'success');
   await page.getByRole('textbox', { name: '查找' }).fill('嗯');
   await expect(page.locator('#text-process-preview')).toContainText('预计修改 1 条');
   await page.locator('#text-process-confirm').click();
@@ -197,33 +198,6 @@ test('deleting a complete cue keeps the project row and exports re-importable SR
   expect(output.source).toEqual(['', '保留']);
   expect(output.parsed.map(segment => segment.text)).toEqual(['保留']);
   expect(output.parsed[0].start).toBe(0);
-});
-
-test.skip('portable pages reject a stale preset library save (unsupported in 2.0)', async ({ browser }) => {
-  const portable = buildBrowserEditorFixture(join(dir, 'portable.html'));
-  const context = await browser.newContext({ locale: 'zh-CN' });
-  try {
-    const first = await context.newPage();
-    const second = await context.newPage();
-    for (const tab of [first, second]) {
-      await disableOnboarding(tab);
-      await tab.goto(pathToFileURL(portable).href);
-      await tab.evaluate(() => {
-        AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments = [{ id: 'one', start: 0, end: 1000, text: 'test' }];
-        MaweCuePanel.renderAll(); MaweTextProcess.openTextProcessModal();
-      });
-      await expect(tab.locator('#text-preset-status')).toHaveText('仅保存在当前浏览器（便携模式）');
-      await addTextProcessStep(tab, 'trim');
-    }
-    first.once('dialog', dialog => dialog.accept('First'));
-    await first.locator('#text-preset-save-as').click();
-    await expect(first.locator('#text-preset-select option:checked')).toHaveText('First');
-    await expect(first.locator('#text-preset-status')).toHaveAttribute('data-state', 'local');
-    second.once('dialog', dialog => dialog.accept('Second'));
-    await second.locator('#text-preset-save-as').click();
-    await expect(second.locator('#text-preset-status')).toContainText('预设库已被其他页面修改');
-    await expect(second.locator('#text-preset-status')).toHaveAttribute('data-state', 'warning');
-  } finally { await context.close(); }
 });
 
 test('pending save cannot relabel a reopened custom form as the saved preset', async ({ page }) => {

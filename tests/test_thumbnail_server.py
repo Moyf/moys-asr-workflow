@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -128,6 +129,41 @@ class ThumbnailServerTests(unittest.TestCase):
             self.assertEqual(self.status()['state'],'ready')
             decode.assert_not_called()
 
+    def test_empty_status_does_not_wait_for_unrelated_cache_writer(self):
+        from maw import thumbnail_cache
+        from maw.thumbnail_jobs import source_key
+        manager = self.server.thumbnail_jobs
+        manager.info = thumbnail_cache.get_video_info(self.media)
+        manager.identity = source_key(self.media)
+        done, responses, errors = threading.Event(), [], []
+        with mock.patch.object(manager, '_start'):
+            first = self.status()
+            self.assertEqual(first['assets'], [])
+
+            def read_status():
+                try:
+                    responses.append(self.status(lease=first['lease']))
+                except Exception as error:
+                    errors.append(error)
+                finally:
+                    done.set()
+
+            with contextlib.closing(thumbnail_cache._connect()) as writer:
+                writer.execute('BEGIN IMMEDIATE')
+                writer.execute('INSERT INTO bases VALUES(?,?,?,?)', ('uncommitted', 'other', 1, 0))
+                thread = threading.Thread(target=read_status)
+                thread.start()
+                try:
+                    completed_before_release = done.wait(2)
+                finally:
+                    writer.rollback()
+                    thread.join(6)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(completed_before_release, 'empty HTTP status waited for unrelated cache writer')
+        self.assertEqual(errors, [])
+        self.assertEqual(responses[0]['assets'], [])
+        self.assertEqual(responses[0]['lease'], first['lease'])
+
     def test_project_payload_reports_base_readiness(self):
         self.assertFalse(self.server.project_binding_payload()["thumbnailBaseReady"])
         from maw.thumbnail_jobs import build_base
@@ -160,17 +196,23 @@ class ThumbnailServerTests(unittest.TestCase):
 
     def test_token_host_origin_paths_and_bounds(self):
         body={'binding':self.binding,'client_id':'test','requestToken':self.server.request_token}
-        for change,headers,expected in (({'requestToken':'bad'},None,403),
-            ({},{'Host':'evil.example'},403),({},{'Origin':'https://evil.example'},403),
-            ({'path':str(self.media)},None,400),({'lease':{}},None,400),
-            ({'playing':'false'},None,400),({'view':True},None,400),
-            ({'interval_ms':250,'ranges':[{'start_ms':0,'end_ms':7200000}]},None,400)):
-            status,_,_ = self.request('/api/thumbnails/demand',{**body,**change},headers=headers)
+        for headers, expected in (({'Host':'evil.example'},403),
+                                  ({'Origin':'https://evil.example'},403),
+                                  ({'Content-Length':'65537'},400)):
+            with self.subTest(headers=headers):
+                # The server makes these decisions from headers alone. A client
+                # sending a body during early close can get a Windows TCP reset.
+                status, response_headers, _ = self.request('/api/thumbnails/demand',headers=headers,method='POST')
+                self.assertEqual(status,expected)
+                self.assertEqual(response_headers.get('Connection'),'close')
+        for change,expected in (({'requestToken':'bad'},403),
+            ({'path':str(self.media)},400),({'lease':{}},400),
+            ({'playing':'false'},400),({'view':True},400),
+            ({'interval_ms':250,'ranges':[{'start_ms':0,'end_ms':7200000}]},400)):
+            status,_,_ = self.request('/api/thumbnails/demand',{**body,**change})
             self.assertEqual(status,expected)
         status,_,_ = self.request('/api/thumbnails/demand',{'requestToken':self.server.request_token,'binding':'old'})
         self.assertEqual(status,409)
-        status,_,_ = self.request('/api/thumbnails/demand',body,headers={'Content-Length':'65537'})
-        self.assertEqual(status,400)
 
     def test_head_revision_and_rebinding_are_isolated(self):
         result = self.ready()

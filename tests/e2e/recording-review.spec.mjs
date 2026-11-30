@@ -1,3 +1,4 @@
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -35,22 +36,17 @@ test('existing take review exposes independent ASR confirmation and blocks uncon
     await expect(gapRange).toBeVisible();
     await gapRange.click({modifiers:['Alt']});
     await expect(gapRange).toHaveClass(/restored/);
-    await expect.poll(()=>page.evaluate(()=>window.MAWRecordingReview.snapshot().gapRemove?.gaps.some(g=>g.removed===false))).toBe(true);
-    await expect.poll(()=>page.evaluate(()=>{
-      const signature=window.MAWRecordingReview.snapshot().inputSignature;
-      return JSON.parse(localStorage.getItem('maw.recording.review.v1.'+signature))?.gapRemove?.gaps.some(g=>g.removed===false);
-    })).toBe(true);
+    const state=await(await page.request.get(server.url+'api/state')).json();
+    const storageKey='maw.recording.review.v1.'+state.recordingInputSignature;
+    await expect.poll(()=>page.evaluate(key=>
+      JSON.parse(localStorage.getItem(key))?.gapRemove?.gaps.some(g=>g.removed===false),storageKey)).toBe(true);
     await page.reload();
     await expect(page.locator('#recording-enable')).toBeChecked();
     await expect(page.locator('#recording-lines input[data-line-id="line-002"]')).toBeChecked();
     await expect(page.locator('#recording-generate')).toBeEnabled();
     await expect(page.locator('#skip-gap-playback')).not.toBeChecked();
     await expect(page.locator('#gap-overlay .gap-range.restored')).toHaveCount(1);
-    expect(await page.evaluate(()=>{
-      const signature=window.MAWRecordingReview.snapshot().inputSignature;
-      return JSON.parse(localStorage.getItem('maw.recording.review.v1.'+signature)).requestToken;
-    })).toBeUndefined();
-    const state=await(await page.request.get(server.url+'api/state')).json();
+    expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).requestToken,storageKey)).toBeUndefined();
     const noToken=await page.request.post(server.url+'api/recording/start',{data:{inputSignature:state.recordingInputSignature}});
     expect(noToken.status()).toBe(403);
   } finally {await server?.stop();cleanupTempDir(dir);}
@@ -87,7 +83,7 @@ with mock.patch("maw.local_asr.create_local_engine",side_effect=AssertionError("
     const before=JSON.parse(readFileSync(result.projectPath,'utf8'));
     server=await startServer(result.projectPath,media,await findFreePort());
     await disableOnboarding(page);await page.goto(server.url);
-    await page.waitForFunction(()=>window.MAWE_EDITOR_BRIDGE?.data?.segments.length===2);
+    await page.waitForFunction(()=>window.MAWE_EDITOR_BRIDGE?.data && AsrEditorUtils.getMainTrack(window.MAWE_EDITOR_BRIDGE.data).segments.length===2);
     const take=()=>page.evaluate(()=>({
       segments:AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(({id,text,start,end,items})=>({id,text,start,end,items:items||[]})),
       gap:MaweBoot.DATA.gap_remove,recording:MaweBoot.DATA.script_alignment.recording,
@@ -95,9 +91,11 @@ with mock.patch("maw.local_asr.create_local_engine",side_effect=AssertionError("
     const initial=await take();
     expect(initial.segments.map(c=>c.text)).toEqual(['你好，世界。','额外说明']);
     expect(initial.segments[0].items.map(c=>[c.start,c.end])).toEqual([[600,800],[800,1000],[1100,1300],[1300,1600]]);
+    expect(initial.recording).toEqual(before.script_alignment.recording);
+    expect(initial.recording).toMatchObject({sourceEvidence:'asr-confirmed',replacedSourceIds:['source-1']});
     const saved=page.waitForResponse(r=>r.url().endsWith('/api/project')&&r.request().method()==='POST');
     await page.locator('#save-project').click();expect((await saved).ok()).toBe(true);
-    await page.reload();await page.waitForFunction(()=>window.MAWE_EDITOR_BRIDGE?.data?.segments.length===2);
+    await page.reload();await page.waitForFunction(()=>window.MAWE_EDITOR_BRIDGE?.data && AsrEditorUtils.getMainTrack(window.MAWE_EDITOR_BRIDGE.data).segments.length===2);
     expect(await take()).toEqual(initial);
     expect(JSON.parse(readFileSync(source,'utf8')).segments[0].text).toBe('你好世界');
     expect(before.gap_remove.gaps).toEqual(initial.gap.gaps);
@@ -106,9 +104,10 @@ with mock.patch("maw.local_asr.create_local_engine",side_effect=AssertionError("
 });
 
 test('Launcher recording mode reuses selected ASR settings and opens its raw project',async({page})=>{
-  await page.goto(pathToFileURL(resolve('web/launcher/index.html')).href);
+  await page.goto(launcherFixtureUrl());
   await page.waitForFunction(()=>window.MAWLauncher?.config?.postprocessProviders?.length>0);
-  await page.locator('#toolboxFab').click();await page.locator('#toolboxUtilitiesPrimaryTab').click();await page.locator('#toolboxAlignmentTab').click();
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxAlignmentTab').click();
   await page.locator('#toolboxRecordingInputMode').selectOption('recording');
   await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeHidden();
   await page.locator('#toolboxAlignmentScriptPath').fill('/tmp/script.txt');

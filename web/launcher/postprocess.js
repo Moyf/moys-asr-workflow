@@ -1,4 +1,4 @@
-(function () {
+export function initLauncherPostprocess(launcherRuntime) {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
@@ -59,6 +59,7 @@
   let postprocessCancelling = false;
   let postprocessSettingsActionVisible = false;
   let inputManual = false;
+  const comparisonByInput = new Map();
   let utilityMediaManual = false;
   let timestampMediaManual = false;
   let subtitleBurnManual = false;
@@ -90,7 +91,7 @@
   let redesignUI = null;
 
   function t(key) {
-    return window.MAWLauncher.translate(key);
+    return launcherRuntime.translate(key);
   }
 
   function resegmentMaxCharsValid() {
@@ -183,7 +184,7 @@
   function knownProviderId(providerId) {
     const id = String(providerId || "");
     if (!id) return "";
-    const providers = window.MAWLauncher.config?.postprocessProviders || [];
+    const providers = launcherRuntime.config?.postprocessProviders || [];
     return providers.some((item) => item.id === id) ? id : "";
   }
 
@@ -331,7 +332,7 @@
   }
 
   function bridge(method, payload = {}) {
-    return window.MAWLauncher.callBackend(method, payload);
+    return launcherRuntime.callBackend(method, payload);
   }
 
   function extension(path) {
@@ -356,9 +357,12 @@
 
   function hideSplitPreview() {
     $("postprocessSplitPreview").classList.add("hidden");
+    $("postprocessSplitPreviewPending").classList.add("hidden");
     $("postprocessSplitPreviewText").textContent = "";
     $("postprocessSplitPreviewLabel").textContent = t("toolbox_split_preview");
     $("postprocessScriptPreview")?.classList.add("full-width-preview");
+    $("scriptMatchReviewError").textContent = "";
+    $("scriptMatchReviewError").classList.remove("visible");
   }
 
   function setMatchStats(message, kind = "") {
@@ -370,13 +374,13 @@
   async function refreshScriptPreview() {
     const requestId = ++scriptPreviewRequest;
     splitPreviewRequest += 1;
+    hideSplitPreview();
+    setMatchStats("");
     const path = $("postprocessScriptPath").value.trim();
     const preview = $("postprocessScriptPreview");
     if (!path || !SCRIPT_EXTS.has(extension(path))) {
       preview.classList.add("hidden");
       $("postprocessScriptPreviewText").textContent = "";
-      hideSplitPreview();
-      setMatchStats("");
       return;
     }
     const result = await bridge("read_script_preview", {
@@ -389,8 +393,6 @@
     if (requestId !== scriptPreviewRequest || path !== $("postprocessScriptPath").value.trim()) return;
     if (!result.ok) {
       preview.classList.add("hidden");
-      hideSplitPreview();
-      setMatchStats("");
       return;
     }
     $("postprocessScriptPreviewText").textContent = `${result.preview}${result.truncated ? "\n…" : ""}`;
@@ -404,19 +406,32 @@
     const path = $("postprocessScriptPath").value.trim();
     const mode = $("postprocessMatchMode").value;
     const paths = inputPaths();
-    if (!path || mode !== "script" || !paths || (!paths.projectPath && !paths.srtPath)) {
+    if (!path || !paths || (!paths.projectPath && !paths.srtPath) || !validateMatchPunctuation()) {
       hideSplitPreview();
       setMatchStats("");
       return;
     }
-    const result = await bridge("preview_script_match", {
+    const button = $("openScriptMatchReview");
+    const previewText = $("postprocessSplitPreviewText");
+    const pending = $("postprocessSplitPreviewPending");
+    const previewTitle = t(mode === "script" ? "toolbox_split_preview" : "toolbox_text_match_preview");
+    button.disabled = true;
+    button.classList.add("hidden");
+    previewText.classList.add("hidden");
+    previewText.textContent = "";
+    $("postprocessSplitPreviewLabel").textContent = previewTitle;
+    pending.classList.remove("hidden");
+    preview.classList.remove("hidden");
+    $("postprocessScriptPreview")?.classList.remove("full-width-preview");
+    const payload = {
       ...paths,
       scriptPath: path,
       matchMode: mode,
       extraSplitPunctuation: punctuationLines("postprocessExtraSplitPunctuation"),
       preservePunctuation: punctuationLines("postprocessPreservePunctuation"),
       cleanMarkdownSymbols: $("postprocessCleanMarkdownSymbols").checked,
-    });
+    };
+    const result = await bridge("preview_script_match", payload);
     if (requestId !== splitPreviewRequest) return;
     if (!result.ok) {
       hideSplitPreview();
@@ -429,13 +444,34 @@
       );
       return;
     }
-    $("postprocessSplitPreviewText").textContent = result.preview;
+    pending.classList.add("hidden");
+    previewText.textContent = result.preview;
+    previewText.classList.remove("hidden");
+    button.classList.remove("hidden");
     const matchRate = Number.isFinite(Number(result.matchRate)) ? Math.round(Number(result.matchRate)) : null;
     $("postprocessSplitPreviewLabel").textContent = matchRate === null
-      ? t("toolbox_split_preview")
-      : `${t("toolbox_split_preview")}（${t("toolbox_match_rate")}：${matchRate}%）`;
-    preview.classList.remove("hidden");
-    $("postprocessScriptPreview")?.classList.remove("full-width-preview");
+      ? previewTitle
+      : `${previewTitle}（${t("toolbox_match_rate")}：${matchRate}%）`;
+    button.onclick = async () => {
+      if (requestId !== splitPreviewRequest) return;
+      button.disabled = true;
+      const status = $("scriptMatchReviewError");
+      status.textContent = "";
+      status.classList.remove("visible");
+      try {
+        const review = await bridge("open_script_match_review", { ...payload, lang: document.documentElement.lang });
+        if (requestId !== splitPreviewRequest) return;
+        if (!review.ok) throw new Error(review.detail || t("toolbox_match_preview_failed"));
+      } catch (error) {
+        if (requestId === splitPreviewRequest) {
+          status.textContent = error.message || t("toolbox_match_preview_failed");
+          status.classList.add("visible");
+        }
+      } finally {
+        if (requestId === splitPreviewRequest) button.disabled = false;
+      }
+    };
+    button.disabled = false;
     const originalCount = Number(result.originalSegmentCount);
     const matchedCount = Number(result.matchedSegmentCount);
     if (Number.isInteger(originalCount) && Number.isInteger(matchedCount) && originalCount > 0) {
@@ -469,7 +505,7 @@
   }
 
   function provider(providerId = $("postprocessProvider").value) {
-    const providers = window.MAWLauncher.config.postprocessProviders;
+    const providers = launcherRuntime.config.postprocessProviders;
     return providers.find((item) => item.id === providerId) || providers[0];
   }
 
@@ -488,7 +524,7 @@
 
   /** 重建两个供应商下拉：设置页显示全部槽位（未配置的也能选中补填），工具箱隐藏未填 URL 的 #2/#3。 */
   function fillProviderSelects(preferredProviderId = "") {
-    const providers = window.MAWLauncher.config?.postprocessProviders || [];
+    const providers = launcherRuntime.config?.postprocessProviders || [];
     [$("postprocessProvider"), $("llmProvider")].forEach((select) => {
       if (!select) return;
       const previous = select.value || preferredProviderId;
@@ -511,8 +547,8 @@
 
   function postprocessErrorText(result) {
     const detail = result?.detail || result?.error || "";
-    return window.MAWLauncher.errorText
-      ? window.MAWLauncher.errorText(result?.code || "", detail, result)
+    return launcherRuntime.errorText
+      ? launcherRuntime.errorText(result?.code || "", detail, result)
       : (detail || t("failed"));
   }
 
@@ -541,7 +577,7 @@
   }
 
   function syncProviderOptionLabels() {
-    const providers = window.MAWLauncher.config?.postprocessProviders || [];
+    const providers = launcherRuntime.config?.postprocessProviders || [];
     [$("postprocessProvider"), $("llmProvider")].forEach((select) => {
       providers.forEach((item) => {
         const option = Array.from(select.options).find((candidate) => candidate.value === item.id);
@@ -668,6 +704,7 @@
     name.textContent = hasPath ? fileName(path) : t("toolbox_input_empty");
     name.title = path;
     name.classList.toggle("empty", !hasPath);
+    renderChainSource(comparisonByInput.get(path)?.sourcePath);
   }
 
   function syncUtilityMediaName() {
@@ -718,6 +755,7 @@
       const next = autoSourcePath();
       if ($("toolboxInputPath").value !== next) {
         $("toolboxInputPath").value = next;
+        clearChainSelection();
         setFieldError("toolboxInputPath", "");
       }
     }
@@ -755,7 +793,7 @@
   }
 
   function renderOcrModel() {
-    const config = window.MAWLauncher.config || {};
+    const config = launcherRuntime.config || {};
     const models = Array.isArray(config.ocrModels) && config.ocrModels.length
       ? config.ocrModels
       : [
@@ -791,7 +829,7 @@
   }
 
   function renderAlignmentModelControls(selectId, statusId, runId, { scriptMode = false } = {}) {
-    const config = window.MAWLauncher.config || {};
+    const config = launcherRuntime.config || {};
     let models = Array.isArray(config.alignmentModels) && config.alignmentModels.length
       ? config.alignmentModels
       : [
@@ -860,12 +898,12 @@
     $("toolboxBackToTranscribe").classList.toggle("hidden", toolboxOpenMode !== "auto-config");
     syncPaths();
     if (open) {
-      window.MAWLauncher.showPage("toolbox");
+      launcherRuntime.showPage("toolbox");
       const activeTab = activeToolboxView().querySelector(".toolbox-tab.active:not(.hidden)")
         || activeToolboxView().querySelector(".toolbox-tab:not(.hidden)");
       if (activeTab) selectTool(activeTab.dataset.tool);
-    } else if (window.MAWLauncher.getActivePage() === "toolbox") {
-      window.MAWLauncher.navigateTo("transcribe");
+    } else if (launcherRuntime.getActivePage() === "toolbox") {
+      launcherRuntime.navigateTo("transcribe");
     }
   }
 
@@ -1011,7 +1049,7 @@
     result.classList.toggle("error", kind === "error");
     renderPostprocessResultActions();
     if (kind === "error" || options.revealWarning === true) {
-      window.MAWLauncher.revealFeedback?.(result, message);
+      launcherRuntime.revealFeedback?.(result, message);
     }
   }
 
@@ -1162,8 +1200,8 @@
     status.textContent = message;
     status.classList.toggle("success", kind === "success");
     status.classList.toggle("error", kind === "error");
-    if (kind === "error") window.MAWLauncher.revealFeedback?.(status, message);
-    else if (!message) window.MAWLauncher.revealFeedback?.(status, "");
+    if (kind === "error") launcherRuntime.revealFeedback?.(status, message);
+    else if (!message) launcherRuntime.revealFeedback?.(status, "");
     if (message && timeoutMs > 0) {
       saveStatusTimer = window.setTimeout(() => setSettingsSaveStatus(""), timeoutMs);
     }
@@ -1329,10 +1367,10 @@
     try {
       let inputs = paths;
       if ($("toolboxRecordingInputMode").value === "recording") {
-        const transcription = window.MAWLauncher.getTranscriptionPayload();
+        const transcription = launcherRuntime.getTranscriptionPayload();
         if (paths.mediaPath) {
           transcription.mediaPath = paths.mediaPath;
-          transcription.audioTrack = window.MAWLauncher.getAudioTrackForMedia(paths.mediaPath);
+          transcription.audioTrack = launcherRuntime.getAudioTrackForMedia(paths.mediaPath);
         }
         const started = await bridge("start_recording_review", {scriptPath:paths.scriptPath, transcription});
         if (!started.ok) { setResult(started.error || postprocessErrorText(started), "error"); return; }
@@ -1348,7 +1386,7 @@
         if (prepared.status !== "ready") { setResult(prepared.message || "ASR 准备失败", "error"); return; }
         inputs = {projectPath:prepared.projectPath, scriptPath:prepared.scriptPath, mediaPath:prepared.mediaPath};
         $("toolboxAlignmentProjectPath").value = prepared.projectPath;
-        window.MAWLauncher.setJsonPath(prepared.projectPath);
+        launcherRuntime.setJsonPath(prepared.projectPath);
       }
       const result = await bridge("start_alignment_server", { ...inputs, gapRemove, guiLang: document.documentElement.lang === "en" ? "en" : "zh" });
       if (!result.ok) {
@@ -1407,10 +1445,10 @@
         setResult(postprocessErrorText(result), "error");
         return;
       }
-      window.MAWLauncher.rememberRecentProject?.(result.projectPath);
+      launcherRuntime.rememberRecentProject?.(result.projectPath);
       if (openEditor) {
-        window.MAWLauncher.setJsonPath(result.projectPath);
-        await window.MAWLauncher.openServerEditor();
+        launcherRuntime.setJsonPath(result.projectPath);
+        await launcherRuntime.openServerEditor();
       }
       const warnings = Array.isArray(result.warnings) ? result.warnings : [];
       setResult(`${t("toolbox_done")}\n${result.projectPath}${warnings.length ? `\n${warnings.join("\n")}` : ""}`, "success", { revealWarning: warnings.length > 0 });
@@ -1453,7 +1491,7 @@
       hint.textContent = message;
       hint.classList.toggle("visible", Boolean(message));
     }
-    window.MAWLauncher.revealFeedback?.(hint, message);
+    launcherRuntime.revealFeedback?.(hint, message);
   }
 
   function clearSettingsErrors() {
@@ -1522,8 +1560,8 @@
     const inset = 8;
     const left = Math.min(Math.max(event.clientX, inset), window.innerWidth - rect.width - inset);
     const top = Math.min(Math.max(event.clientY, inset), window.innerHeight - rect.height - inset);
-    menu.style.left = `${window.MAWLauncher.viewportPixelsToPage(Math.max(inset, left))}px`;
-    menu.style.top = `${window.MAWLauncher.viewportPixelsToPage(Math.max(inset, top))}px`;
+    menu.style.left = `${launcherRuntime.viewportPixelsToPage(Math.max(inset, left))}px`;
+    menu.style.top = `${launcherRuntime.viewportPixelsToPage(Math.max(inset, top))}px`;
     menu.querySelector('[role="menuitem"]:not(.hidden)')?.focus({ preventScroll: true });
   }
 
@@ -1540,7 +1578,7 @@
   }
 
   function addChainResult(chain, result) {
-    window.MAWLauncher.rememberRecentProject?.(result.projectPath);
+    launcherRuntime.rememberRecentProject?.(result.projectPath);
     const artifacts = [
       { kind: "project", path: result.projectPath },
       { kind: "srt", path: result.srtPath },
@@ -1584,31 +1622,77 @@
     list.scrollTop = list.scrollHeight;
   }
 
-  function applySubtitleResult(result, chain) {
-    if (!$("toolboxChainOriginal")) {
-      const input = inputPaths();
-      const path = (input && (input.projectPath || input.srtPath)) || result.sourceProjectPath || result.sourceSrtPath;
-      if (path && SUBTITLE_EXTS.has(extension(path))) {
-        const original = document.createElement("div");
-        original.id = "toolboxChainOriginal";
-        original.className = "toolbox-chain-original";
-        const label = document.createElement("span");
-        label.className = "toolbox-chain-label";
-        label.dataset.i18n = "toolbox_chain_original";
-        label.textContent = t("toolbox_chain_original");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "toolbox-chain-source";
-        button.dataset.artifactKind = extension(path) === ".srt" ? "srt" : "project";
-        button.dataset.artifactName = fileName(path);
-        button.dataset.artifactPath = path;
-        renderArtifactButton(button);
-        button.addEventListener("click", () => selectChainPath(path, button));
-        button.addEventListener("contextmenu", event => openArtifactMenu(event, path, button));
-        original.append(label, button);
-        $("toolboxChainList").prepend(original);
-      }
+  function comparisonPreloadPaths() {
+    const input = inputPaths();
+    const path = input?.projectPath || input?.srtPath;
+    if (!path) return [];
+    const comparison = comparisonByInput.get(path);
+    if (!comparison) return [path];
+    const { sourcePath, resultPath } = comparison;
+    return sourcePath === resultPath ? [sourcePath] : [sourcePath, resultPath];
+  }
+
+  async function openCompareTool(tool, button) {
+    if (button.disabled) return;
+    const paths = comparisonPreloadPaths();
+    if (!paths.length) {
+      setFieldError("toolboxInputPath", t("toolbox_need_source"));
+      $("toolboxInputPath").focus();
+      return;
     }
+    button.disabled = true;
+    try {
+      const result = await bridge("open_compare_tool", { tool, paths, lang: document.documentElement.lang });
+      if (!result.ok) throw new Error(result.detail || t("failed"));
+    } catch (error) {
+      setResult(error.message || t("failed"), "error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function renderChainSource(path) {
+    const original = $("toolboxChainOriginal");
+    if (original?.querySelector("button").dataset.artifactPath === path) return;
+    original?.remove();
+    if (!path) return;
+
+    const item = document.createElement("div");
+    item.id = "toolboxChainOriginal";
+    item.className = "toolbox-chain-original";
+    const label = document.createElement("span");
+    label.className = "toolbox-chain-label";
+    label.dataset.i18n = "toolbox_chain_original";
+    label.textContent = t("toolbox_chain_original");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "toolbox-chain-source";
+    button.dataset.artifactKind = extension(path) === ".srt" ? "srt" : "project";
+    button.dataset.artifactName = fileName(path);
+    button.dataset.artifactPath = path;
+    renderArtifactButton(button);
+    button.addEventListener("click", () => selectChainPath(path, button));
+    button.addEventListener("contextmenu", event => openArtifactMenu(event, path, button));
+    item.append(label, button);
+    $("toolboxChainList").prepend(item);
+  }
+
+  function rememberComparison(input, result) {
+    const inputPath = [input.projectPath, input.srtPath, result.sourceProjectPath, result.sourceSrtPath]
+      .find(path => SUBTITLE_EXTS.has(extension(path)));
+    const resultPath = result.projectPath || result.srtPath;
+    if (!inputPath || !resultPath) return;
+
+    // The source opens the latest result; each historical result opens its own pair.
+    const sourcePath = comparisonByInput.get(inputPath)?.sourcePath || inputPath;
+    const comparison = { sourcePath, resultPath };
+    comparisonByInput.set(sourcePath, comparison);
+    if (result.projectPath) comparisonByInput.set(result.projectPath, comparison);
+    if (result.srtPath) comparisonByInput.set(result.srtPath, comparison);
+  }
+
+  function applySubtitleResult(result, chain, input) {
+    rememberComparison(input, result);
     if (result.projectPath) {
       $("jsonPath").value = result.projectPath;
       $("jsonPath").dispatchEvent(new Event("change", { bubbles: true }));
@@ -1629,6 +1713,13 @@
     setMatchStats(chain?.kind === "ai_cleanup" && result.stats ? aiCleanupStatsText(result.stats) : "");
     void refreshScriptPreview();
     const warnings = Array.isArray(result.warnings) ? [...result.warnings] : [];
+    if (chain?.kind === "match" && chain.scriptPath && (result.projectPath || result.srtPath)) {
+      for (const warning of warnings) launcherRuntime.appendLog?.(warning);
+      const overlaps = warnings.filter(warning => warning.includes("与匹配结果重叠") || warning.includes("与匹配结果完全重叠"));
+      setResult([t("toolbox_done"), t("toolbox_match_source").replace("{path}", () => chain.scriptPath),
+        t("toolbox_match_compare_hint"), ...overlaps].join("\n"), "success", { revealWarning: warnings.length > 0 });
+      return;
+    }
     if (result.comparisonPath) warnings.push(`${t("toolbox_comparison_path")} ${result.comparisonPath}`);
     if (result.diagnosticPath) warnings.push(`${t(chain?.operation === "resegment" ? "toolbox_resegment_record_path" : "toolbox_cleanup_record_path")} ${result.diagnosticPath}`);
     if (result.reportPath) warnings.push(`${t("toolbox_ocr_report_path")} ${result.reportPath}`);
@@ -1797,7 +1888,7 @@
     );
     if (!fresh.size) return;
     providerStatusApplied = request;
-    (window.MAWLauncher.config?.postprocessProviders || []).forEach((item) => {
+    (launcherRuntime.config?.postprocessProviders || []).forEach((item) => {
       const next = fresh.get(String(item?.id || ""));
       if (!next) return;
       for (const field of ["baseUrl", "model", "reasoningMode", "displayName", "label"]) {
@@ -1877,7 +1968,7 @@
     if (stepId === "replace") return parseReplacements().length > 0 || $("postprocessConversion").value !== "off";
     if (["cleanup", "proofread", "resegment", "translate"].includes(stepId)) return autoLlmReady(stepProviderId(stepId));
     if (stepId === "ocr") {
-      const config = window.MAWLauncher.config || {};
+      const config = launcherRuntime.config || {};
       const ocrModel = (Array.isArray(config.ocrModels) ? config.ocrModels : [])
         .find((item) => item.id === $("ocrModel").value);
       if (!config.ocrRuntime?.ready || !ocrModel?.installed) return false;
@@ -1960,14 +2051,14 @@
   }
 
   function stateLangSeparator() {
-    return window.MAWLauncher?.translate("auto_postprocess_title")?.includes("Post-") ? ", " : "、";
+    return launcherRuntime?.translate("auto_postprocess_title")?.includes("Post-") ? ", " : "、";
   }
 
   function persistAutoPlanSoon() {
     window.clearTimeout(autoPlanSaveTimer);
     autoPlanSaveTimer = window.setTimeout(async () => {
       const result = await bridge("save_postprocess_plan", { plan: autoPlanFromControls() });
-      if (result.ok && window.MAWLauncher.config) window.MAWLauncher.config.postprocessAutoPlan = result.plan;
+      if (result.ok && launcherRuntime.config) launcherRuntime.config.postprocessAutoPlan = result.plan;
     }, 180);
   }
 
@@ -2033,7 +2124,7 @@
         const hasModel = item?.hasModel || item?.model || $("llmModel")?.value.trim();
         setTestConnectionAttention(Boolean(hasApiKey && hasBaseUrl && hasModel && !item?.verified));
       }
-      window.MAWLauncher.openSettings("llmSettingsSection", focusId);
+      launcherRuntime.openSettings("llmSettingsSection", focusId);
       return;
     }
     toolboxOpenMode = "auto-config";
@@ -2136,7 +2227,7 @@
   }
 
   function initializeAutoPostprocess() {
-    const plan = window.MAWLauncher.config?.postprocessAutoPlan || defaultAutoPlan();
+    const plan = launcherRuntime.config?.postprocessAutoPlan || defaultAutoPlan();
     applyAutoPostprocessPlan(plan);
     const providerId = providerIdForTask(activeLlmOperation || $("postprocessOperation").value)
       || (plan.steps || []).find((step) => step.enabled && step.providerId)?.providerId;
@@ -2177,7 +2268,7 @@
         cleanMarkdownSymbols: $("postprocessCleanMarkdownSymbols").checked,
       });
       cancelled = result.code === "postprocess_cancelled";
-      if (result.ok) applySubtitleResult(result, { kind: "match" });
+      if (result.ok) applySubtitleResult(result, { kind: "match", scriptPath }, paths);
       else if (cancelled) setResult(t("toolbox_ai_cancelled"));
       else setResult(postprocessErrorText(result), "error");
     } finally {
@@ -2210,7 +2301,7 @@
         reviewEnabled: Boolean($("postprocessCleanupReviewEnabled")?.checked),
       });
       cancelled = result.code === "postprocess_cancelled";
-      if (result.ok) applySubtitleResult(result, { kind: "ai_cleanup" });
+      if (result.ok) applySubtitleResult(result, { kind: "ai_cleanup" }, paths);
       else if (result.code === "postprocess_cancelled") setResult(t("toolbox_ai_cancelled"));
       else setResult(postprocessErrorText(result), "error");
     } finally {
@@ -2293,9 +2384,9 @@
     }
     setFieldError("toolboxTimestampScriptPath", "");
     const modelId = $(scriptMode ? "toolboxScriptAlignmentModel" : "toolboxTimestampModel").value;
-    const model = (window.MAWLauncher.config?.alignmentModels || []).find((item) => item.id === modelId);
+    const model = (launcherRuntime.config?.alignmentModels || []).find((item) => item.id === modelId);
     const runtimeReady = model?.runtimeAvailable === undefined
-      ? Boolean(window.MAWLauncher.config?.localRuntime?.ready)
+      ? Boolean(launcherRuntime.config?.localRuntime?.ready)
       : Boolean(model?.runtimeAvailable);
     if (!model?.installed || !runtimeReady) {
       const message = t("toolbox_timestamp_model_not_ready");
@@ -2314,7 +2405,7 @@
         ...(scriptMode ? scriptAlignmentPayload() : {}),
       });
       if (result.ok) {
-        applySubtitleResult(result, { kind: scriptMode ? "scriptAlignment" : "timestamps" });
+        applySubtitleResult(result, { kind: scriptMode ? "scriptAlignment" : "timestamps" }, paths);
         if (scriptMode) setResult([t("toolbox_done"), scriptAlignmentSummary(result.report), ...(result.warnings || [])].filter(Boolean).join("\n"), "success", { revealWarning: Boolean(result.warnings?.length) });
       }
       else {
@@ -2368,7 +2459,7 @@
         report: $("ocrReport").checked,
         ...ocrRegionPayload(),
       });
-      if (result.ok) applySubtitleResult(result, { kind: "ocr" });
+      if (result.ok) applySubtitleResult(result, { kind: "ocr" }, paths);
       else setResult(result.error || result.detail || t("failed"), "error");
     } finally {
       setBusy(false);
@@ -2585,7 +2676,7 @@
         skipTargetLanguage: $("postprocessSkipTarget").checked,
       });
       cancelled = result.code === "postprocess_cancelled";
-      if (result.ok) applySubtitleResult(result, { kind: "llm", operation });
+      if (result.ok) applySubtitleResult(result, { kind: "llm", operation }, paths);
       else if (result.code === "postprocess_cancelled") setResult(t("toolbox_ai_cancelled"));
       else {
         const message = result.code === "custom_prompt_required"
@@ -2615,7 +2706,7 @@
     setBusy(true, "toolbox_status_starting");
     try {
       const result = await bridge("run_fixed_process", { ...paths, replacements, conversion });
-      if (result.ok) applySubtitleResult(result, { kind: "fixed" });
+      if (result.ok) applySubtitleResult(result, { kind: "fixed" }, paths);
       else setResult(result.error || result.detail || t("failed"), "error");
     } finally {
       setBusy(false);
@@ -2836,7 +2927,7 @@
   }
 
   function initialize() {
-    const config = window.MAWLauncher.config;
+    const config = launcherRuntime.config;
     if (!config?.postprocessProviders?.length) return;
     const selectedProvider = config.postprocessProviders.find((item) => item.selected)?.id || config.postprocessProviders[0].id;
     fillProviderSelects(selectedProvider);
@@ -2862,7 +2953,7 @@
     syncGreenScreenSizeFieldState();
   }
 
-  redesignUI = window.MAWLauncher.createPostprocessUI({
+  redesignUI = launcherRuntime.createPostprocessUI({
     steps: AUTO_STEP_ORDER, checkboxes: AUTO_STEP_CHECKBOXES, tools: AUTO_STEP_TOOLS, panels,
     label: autoStepLabel, ready: autoStepReady, selectTool, switchOperation: switchLlmOperation,
     render: renderAutoPostprocessState, persist: persistAutoPlanSoon,
@@ -2943,14 +3034,14 @@
   });
   $("runOcrDedup").addEventListener("click", runOcrDedup);
   $("ocrModel").addEventListener("change", renderOcrModel);
-  $("openOcrSettings").addEventListener("click", () => window.MAWLauncher.openSettings("ocrSettingsSection"));
-  $("openPunctSettings").addEventListener("click", () => window.MAWLauncher.openSettings("punctuationSettingsSection"));
+  $("openOcrSettings").addEventListener("click", () => launcherRuntime.openSettings("ocrSettingsSection"));
+  $("openPunctSettings").addEventListener("click", () => launcherRuntime.openSettings("punctuationSettingsSection"));
   $("runLlmPostprocess").addEventListener("click", runLlm);
   $("stopToolboxPostprocess").addEventListener("click", () => { void cancelAiPostprocess(); });
   $("toolboxPostprocessSettings").addEventListener("click", () => {
     const providerId = $("postprocessProvider").value;
     renderProvider(providerId, { syncToolbox: false });
-    window.MAWLauncher.openSettings("llmSettingsSection");
+    launcherRuntime.openSettings("llmSettingsSection");
     requestAnimationFrame(() => $("llmApiKey")?.focus());
   });
   $("runFixedProcess").addEventListener("click", runFixedProcess);
@@ -3055,6 +3146,8 @@
     syncInputName();
     void refreshScriptPreview();
   });
+  $("openTranscriptCompare").addEventListener("click", (event) => { void openCompareTool("transcript", event.currentTarget); });
+  $("openTimestampCompare").addEventListener("click", (event) => { void openCompareTool("timestamp", event.currentTarget); });
   $("toolboxUtilityMediaPath").addEventListener("input", () => {
     utilityMediaManual = Boolean($("toolboxUtilityMediaPath").value.trim());
     setFieldError("toolboxUtilityMediaPath", "");
@@ -3085,7 +3178,7 @@
   });
   $("ocrRegionMode").addEventListener("change", renderOcrRegion);
   $("ocrThreshold").addEventListener("input", () => setFieldError("ocrThreshold", ""));
-  $("openLlmSettings").addEventListener("click", () => { renderProvider(); window.MAWLauncher.openSettings("llmSettingsSection"); requestAnimationFrame(() => $("llmApiKey")?.focus()); });
+  $("openLlmSettings").addEventListener("click", () => { renderProvider(); launcherRuntime.openSettings("llmSettingsSection", "llmApiKey"); });
   $("postprocessScriptPath").addEventListener("input", () => { setFieldError("postprocessScriptPath", ""); renderAutoPostprocessState(); maybeEnablePendingAutoStep(); persistAutoPlanSoon(); });
   $("postprocessPrompt").addEventListener("input", () => {
     persistLlmPrompt();
@@ -3224,10 +3317,14 @@
     }
   }));
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.defaultPrevented || event.key !== "Escape") return;
     if (artifactMenuTarget) {
       event.preventDefault();
       closeArtifactMenu({ restoreFocus: true });
+      return;
+    }
+    if (launcherRuntime.getActivePage() === "transcribe" && autoStepCheckRequests.size) {
+      cancelPendingAutoStep();
       return;
     }
     if (busy) return;
@@ -3235,7 +3332,7 @@
       setModelChoicesOpen(false);
       return;
     }
-    if (toolboxOpenMode === "auto-config" && window.MAWLauncher.getActivePage() === "toolbox") setOpen(false);
+    if (toolboxOpenMode === "auto-config" && launcherRuntime.getActivePage() === "toolbox") setOpen(false);
   });
   window.addEventListener("mawpagechange", (event) => {
     // 离开工具箱页即退出「仅配置」模式，下次从导航进入是普通工具箱。
@@ -3246,31 +3343,31 @@
     }
   });
   window.addEventListener("mawlauncherready", initialize, { once: true });
-  window.MAWLauncher.onPostprocessStatus = renderPostprocessStatus;
-  window.MAWLauncher.onMediaToolLog = renderMediaToolLog;
-  window.MAWLauncher.onPostprocessStream = renderPostprocessStream;
-  window.MAWLauncher.onPostprocessPipeline = (event) => {
+  launcherRuntime.onPostprocessStatus = renderPostprocessStatus;
+  launcherRuntime.onMediaToolLog = renderMediaToolLog;
+  launcherRuntime.onPostprocessStream = renderPostprocessStream;
+  launcherRuntime.onPostprocessPipeline = (event) => {
     if (postprocessCancelling) return;
     if (event.stage === "step_start") setResult(`${autoStepLabel(event.step)}：${t("toolbox_running")}`);
     if (event.stage === "step_done") setResult(`${autoStepLabel(event.step)}：${t("toolbox_done")}`, "success");
     if (event.stage === "done" && event.warnings?.length) setResult(`${t("toolbox_done")}\n${event.warnings.join("\n")}`, "success", { revealWarning: true });
   };
-  window.MAWLauncher.getAutoPostprocessPayload = autoPlanFromControls;
-  window.MAWLauncher.openToolboxAiProcessing = () => {
+  launcherRuntime.getAutoPostprocessPayload = autoPlanFromControls;
+  launcherRuntime.openToolboxAiProcessing = () => {
     // DeepSeek 彩蛋提示里的「AI处理」入口：打开工具箱并切到 AI 处理标签页。
     toolboxOpenMode = "manual";
     setOpen(true);
     selectTool("llm");
   };
-  window.MAWLauncher.openToolbox = () => {
+  launcherRuntime.openToolbox = () => {
     redesignUI.close({ focus: false });
     toolboxOpenMode = "manual";
     setOpen(true);
   };
-  window.MAWLauncher.onLanguageChanged = () => {
+  launcherRuntime.onLanguageChanged = () => {
     clearScriptAlignmentCheck();
     syncProviderOptionLabels();
-    if (window.MAWLauncher.config?.postprocessProviders?.length) renderProviderKeyStatus(provider());
+    if (launcherRuntime.config?.postprocessProviders?.length) renderProviderKeyStatus(provider());
     renderOcrModel();
     renderTimestampModel();
     document.querySelectorAll(".toolbox-chain-file, .toolbox-chain-source").forEach(renderArtifactButton);
@@ -3283,14 +3380,13 @@
     renderAutoPostprocessState();
     updateBackfillLabels();
   };
-  window.MAWLauncher.onProjectPathChanged = () => {
-    if (!alignmentProjectManual) $("toolboxAlignmentProjectPath").value = $("jsonPath").value.trim();
-    syncAlignmentNames();
+  launcherRuntime.onProjectPathChanged = () => {
+    syncPaths();
   };
-  window.MAWLauncher.onAlignmentModelsChanged = () => {
+  launcherRuntime.onAlignmentModelsChanged = () => {
     renderTimestampModel();
   };
-  window.MAWLauncher.onMediaPathChanged = ({ refreshOcrVideo = false } = {}) => {
+  launcherRuntime.onMediaPathChanged = ({ refreshOcrVideo = false } = {}) => {
     if (refreshOcrVideo) {
       ocrVideoManual = false;
       $("ocrVideoPath").value = autoOcrVideoPath();
@@ -3307,18 +3403,18 @@
     $("runScriptMatch").disabled = batchMode || busy;
     $("configureAutoMatch").disabled = batchMode;
   }
-  window.MAWLauncher.onBatchModeChanged = (active) => {
+  launcherRuntime.onBatchModeChanged = (active) => {
     batchMode = Boolean(active);
     applyBatchModeLocks();
     if (batchMode && $("toolboxMatchTab").classList.contains("active")) selectTool("replace");
     renderAutoPostprocessState();
   };
-  window.MAWLauncher.openAutoPostprocessStep = openAutoStep;
-  window.MAWLauncher.onSettingsClosed = cancelPendingAutoStep;
-  window.MAWLauncher.onOcrRuntimeChanged = () => {
+  launcherRuntime.openAutoPostprocessStep = openAutoStep;
+  launcherRuntime.onSettingsClosed = cancelPendingAutoStep;
+  launcherRuntime.onOcrRuntimeChanged = () => {
     renderOcrModel();
     renderAutoPostprocessState();
     maybeEnablePendingAutoStep();
   };
-  if (window.MAWLauncher.config) initialize();
-})();
+  if (launcherRuntime.config) initialize();
+}

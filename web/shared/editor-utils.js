@@ -1,9 +1,9 @@
+import { AsrGapRemoveCore } from './gap-remove-core.js';
 import { TrackPolicy } from './utils/track-policy.js';
-// Compatibility facade: initialize domain factories once and retain the
-// historical API. ESM init module: the assembler calls this at the
-// file's original manifest position.
+// Assemble shared domain helpers with the capabilities supplied by the Editor entry.
 import { createUtilsModule as createDataModule } from './utils/data.js';
 import { createUtilsModule as createProjectTracksModule } from './utils/project-tracks.js';
+import { createTrackModule } from './utils/tracks.js';
 import * as speakerIdentity from './utils/speaker-identity.js';
 import { createUtilsModule as createSubtitleGroupsModule } from './utils/subtitle-groups.js';
 import { createUtilsModule as createMarkersModule } from './utils/markers.js';
@@ -15,6 +15,7 @@ import { createUtilsModule as createSpeakersModule } from './utils/speakers.js';
 import { createUtilsModule as createMediaMetadataModule } from './utils/media-metadata.js';
 import { createUtilsModule as createNavigationModule } from './utils/navigation.js';
 import { createUtilsModule as createAssStyleModule } from './utils/ass-style.js';
+import { createUtilsModule as createTrackStylesModule } from './utils/track-styles.js';
 import { createUtilsModule as createTextProcessingModule } from './utils/text-processing.js';
 import { createUtilsModule as createTimedTextCoreModule } from './utils/timed-text-core.js';
 import { createUtilsModule as createTimedTextPlansModule } from './utils/timed-text-plans.js';
@@ -41,21 +42,30 @@ import { createUtilsModule as createPreviewGeometryModule } from './utils/previe
 import { createUtilsModule as createLottieModule } from './utils/lottie.js';
 import { createUtilsModule as createOgrafModule } from './utils/ograf.js';
 
-export function initEditorUtils() {
-  'use strict';
+export let AsrEditorUtils;
 
-const trackHelpers = window.MAWE.resolve('project-tracks');
+/** @param {{
+ *   getNavigator?: () => Navigator | undefined,
+ *   getProject?: () => ProjectData | undefined,
+ *   getColorByName?: () => Record<string, {value: string}> | undefined,
+ *   getAssFontAliases?: () => {canonicalFor?: Function, resolveRuns?: Function, ensureCoverage?: Function, pending?: Function} | undefined,
+ * }} [dependencies] */
+export function initEditorUtils({ getNavigator = () => undefined, getProject, getColorByName, getAssFontAliases } = {}) {
+const trackHelpers = createTrackModule();
 const helpers = {
   TrackPolicy,
-  gapRemoveCore: window.AsrGapRemoveCore,
-  getNavigator: () => window.MaweHost.runtime.getNavigator(),
-  getProject: () => window.MaweBoot?.DATA,
+  gapRemoveCore: AsrGapRemoveCore,
+  getNavigator,
+  getProject,
+  getColorByName,
+  getAssFontAliases,
 };
-const projectTracksHelpers = createProjectTracksModule(helpers);
+const projectTracksHelpers = createProjectTracksModule();
 Object.assign(helpers, projectTracksHelpers);
 Object.assign(helpers, speakerIdentity);
-Object.assign(helpers, createDataModule(helpers));
-const subtitleGroupHelpers = createSubtitleGroupsModule(helpers);
+const dataHelpers = createDataModule(helpers);
+Object.assign(helpers, dataHelpers);
+const subtitleGroupHelpers = createSubtitleGroupsModule(dataHelpers);
 Object.assign(helpers, subtitleGroupHelpers);
 Object.assign(helpers, createFontsModule(helpers));
 Object.assign(helpers, createSpeakersModule(helpers));
@@ -64,6 +74,8 @@ Object.assign(helpers, createNavigationModule(helpers));
 // ass-style 需要先于 text-processing / word-timing / srt 解析：MASS 成对
 // 检测（strip / 拆分补齐 / 合并折叠 / 字词块归位）都复用它导出的 assMarkedRanges。
 Object.assign(helpers, createAssStyleModule(helpers));
+const trackStylesHelpers = createTrackStylesModule(helpers);
+Object.assign(helpers, trackStylesHelpers);
 Object.assign(helpers, createTextProcessingModule(helpers));
 Object.assign(helpers, createTimedTextCoreModule(helpers));
 Object.assign(helpers, createTimedTextPlansModule(helpers));
@@ -82,11 +94,14 @@ Object.assign(helpers, multiSubtitleHelpers);
 const wordTimingHelpers = createWordTimingModule(helpers);
 Object.assign(helpers, createWordSplitModule(helpers));
 Object.assign(helpers, createSrtModule(helpers));
-Object.assign(helpers, createLrcModule(helpers));
+Object.assign(helpers, createLrcModule());
 Object.assign(helpers, createAssAnimationModule(helpers));
 Object.assign(helpers, createAssCanvasLayoutModule(helpers));
 Object.assign(helpers, createStickerPlacementModule(helpers));
-Object.assign(helpers, createAssExportModule(helpers));
+// 卡拉 OK 导出单独接收字词时间码条目。
+Object.assign(helpers, createAssExportModule({
+  ...helpers, getWordTimingEntries: wordTimingHelpers.getWordTimingEntries,
+}));
 Object.assign(helpers, createExportPlanModule(helpers));
 Object.assign(helpers, createFcp7Module(helpers));
 Object.assign(helpers, createExportWorkflowModule(helpers));
@@ -94,7 +109,7 @@ Object.assign(helpers, createPlatformModule(helpers));
 Object.assign(helpers, createPreviewGeometryModule(helpers));
 Object.assign(helpers, createLottieModule(helpers));
 Object.assign(helpers, createOgrafModule(helpers));
-Object.assign(helpers, createMarkersModule(helpers));
+Object.assign(helpers, createMarkersModule());
 const {
   ASS_COLOR_STYLE_NAMES,
   ASS_DEFAULT_ANIMATIONS,
@@ -255,6 +270,7 @@ const {
   detectSubtitleSplitMode,
   effectiveColorName,
   ensureStableSegmentIds,
+  stableId,
   escapeAssText,
   escapeExportXml,
   exportMsToFrames,
@@ -262,6 +278,8 @@ const {
   exportPolicyMsToFrames,
   exportVideoSize,
   fileBasename,
+  assManagedFontText,
+  assCanvasPreviewText,
   filterFontFamilyOptions,
   filterMarkers,
   findAdjacentCueIndex,
@@ -370,6 +388,7 @@ const {
   rebuildBindingOffsets,
   setBindingIndexEnabled,
   isBindingIndexEnabled,
+  remapGroupRefsAfterMergeSplice,
   removeGapRemoveProvenanceRange,
   removeSubtitleBindings,
   repairGroupReferenceIndices,
@@ -380,10 +399,12 @@ const {
   resolveExportFrameProfile,
   resolveGapFillRange,
   resolveKeyboardOperationReference,
+  resolveMergedColorInheritance,
   resolveMergedGroupInheritance,
   sanitizeExportName,
   saveSequentialExportArtifacts,
   serializeFcp7Xml,
+  serializeFcp7PngXml,
   serializeMappedSrt,
   setSplitTrimSymbols,
   shiftGroupReferenceIndices,
@@ -412,12 +433,13 @@ const {
   wrapCharsAroundText,
 } = helpers;
 
-window.AsrEditorUtils = {
+AsrEditorUtils = {
   effectiveSegmentColor: helpers.effectiveSegmentColor,
   TrackPolicy,
   ...speakerIdentity,
   cloneJsonValue: helpers.cloneJsonValue,
   ...projectTracksHelpers,
+  ...trackStylesHelpers,
   ...multiSubtitleHelpers,
   ...subtitleGroupHelpers,
   ...historyHelpers,
@@ -430,6 +452,8 @@ SUBTITLE_FONT_FAMILY_PRESETS,
 subtitleFontFamilyStoredToInput,
 subtitleFontFamilyInputToStored,
 mergeFontFamilyOptions,
+assManagedFontText,
+assCanvasPreviewText,
 filterFontFamilyOptions,
   SPEAKER_LABEL_COLORS,
   DEFAULT_SPEAKER_LABELS,
@@ -483,6 +507,7 @@ filterFontFamilyOptions,
   joinSegmentTexts,
   subtitleTextLength,
   isShortSubtitleText,
+  isTimedTextNeutralToken,
   MARKER_DEFAULT_COLOR,
   MARKER_MIN_VISIBLE_PERCENT,
   MARKER_POINT_MIN_VISIBLE_PERCENT,
@@ -531,12 +556,14 @@ filterFontFamilyOptions,
   findAdjacentCueIndex,
   findCueNavigationTarget,
   findCueSelectionExtensionTarget,
+  resolveMergedColorInheritance,
   resolveMergedGroupInheritance,
   MULTI_SUBTITLE_SCHEMA,
   MULTI_SUBTITLE_TOLERANCE_MS,
   MULTI_SUBTITLE_DISPLAY_MODES,
   MULTI_SUBTITLE_SPLIT_MODES,
   ensureStableSegmentIds,
+  stableId,
   uniqueStableSegmentId,
   normalizeMultiSubtitle,
   normalizeMultiSubtitleProject,
@@ -562,6 +589,7 @@ filterFontFamilyOptions,
   rebuildBindingOffsets,
   setBindingIndexEnabled,
   isBindingIndexEnabled,
+  remapGroupRefsAfterMergeSplice,
   swapMainAndExtensionSubtitle,
   removeSubtitleBindings,
   matchSubtitleSegments,
@@ -594,7 +622,6 @@ filterFontFamilyOptions,
   normalizeMultiSubtitleRowHeight,
   normalizeClickBehavior,
   normalizeClickTarget,
-  normalizeKeyboardOperationReferenceMode,
   normalizeJklPlaybackMode,
   clampMediaSeekStepMs,
   clampCueMoveStepMs,
@@ -684,7 +711,6 @@ filterFontFamilyOptions,
   assStackPieceRootAt,
   ASS_SHAKE_INTERVAL_MS,
   buildAssPayload,
-  buildPlainTextPayload,
   fileBasename,
   normalizeGapRemoveGaps,
   applyGapRemoveRange,
@@ -722,6 +748,7 @@ filterFontFamilyOptions,
   exportVideoSize,
   serializeMappedSrt,
   serializeFcp7Xml,
+  serializeFcp7PngXml,
   buildFcp7ExportArtifacts,
   saveSequentialExportArtifacts,
   buildFfconcat,
@@ -739,7 +766,5 @@ normalizePreviewGeometry,
   buildLottieAnimation,
   buildOgrafGraphic,
 };
-if (window.MAWE?.register) {
-  window.MAWE.register('editor-utils', () => window.AsrEditorUtils);
-}
+
 }

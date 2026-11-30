@@ -1,7 +1,7 @@
 // 原型 v4 的工具导航、可见步骤和配置抽屉。移动真实面板，绝不克隆表单。
 function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, ready, selectTool, switchOperation, render, persist, onClose }) {
   const $ = (id) => document.getElementById(id);
-  const tr = (key) => window.MAWLauncher.translate(key);
+  const tr = (key) => launcherRuntime.translate(key);
   const storageKey = "maw.launcher.postprocess.visible_steps";
   const defaults = ["replace", "proofread", "resegment", "translate"];
   let pins = new Set(defaults);
@@ -106,7 +106,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   function savePins() {
     hasPreference = true;
     try { localStorage.setItem(storageKey, JSON.stringify(visibleSteps())); }
-    catch (_) { window.MAWLauncher.appendLog(tr("redesign_local_memory_unavailable")); }
+    catch (_) { launcherRuntime.appendLog(tr("redesign_local_memory_unavailable")); }
   }
   function restorePanel() {
     if (movedPanel && panelHome) panelHome.append(movedPanel);
@@ -192,11 +192,11 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   }));
   $("postprocessSheetToolbox").addEventListener("click", () => {
     const tool = tools[currentStep]; const operation = currentOperation;
-    close({ focus: false }); window.MAWLauncher.openToolbox(); selectTool(tool);
+    close({ focus: false }); launcherRuntime.openToolbox(); selectTool(tool);
     if (tool === "llm") switchOperation(operation);
     nav.querySelector(".toolbox-tab.active")?.focus();
   });
-  $("autoPostprocessManage").addEventListener("click", () => { window.MAWLauncher.openToolbox(); selectTool("match"); });
+  $("autoPostprocessManage").addEventListener("click", () => { launcherRuntime.openToolbox(); selectTool("match"); });
   document.addEventListener("keydown", (event) => {
     if (!currentStep) return;
     if (event.key === "Escape") { event.preventDefault(); close(); return; }

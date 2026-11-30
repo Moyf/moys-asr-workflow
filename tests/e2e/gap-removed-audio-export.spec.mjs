@@ -1,16 +1,14 @@
+import { handler } from './gap-export-handler.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { initModuleSource, invokedInitModuleSource } from '../helpers/init-module-source.mjs';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { makeTempDir, cleanupTempDir, generateWav, generateProjectJson, startServer, findFreePort } from './helpers.mjs';
 
-const source = fs.readFileSync(new URL('../../web/editor/io/editor-wiring-export-actions.js', import.meta.url), 'utf8');
-const first = source.indexOf("document.getElementById('download-gap-removed-video')");
-const last = source.indexOf("document.getElementById('download-gap-removed-regions-json')", first);
-const handler = source.slice(first, last);
-const projectLoad = fs.readFileSync(new URL('../../web/editor/io/editor-project-load.js', import.meta.url), 'utf8');
-const i18n = fs.readFileSync(new URL('../../web/shared/editor-i18n.js', import.meta.url), 'utf8');
+const projectLoad = invokedInitModuleSource('editor/io/editor-project-load.js', 'initMaweProjectLoad');
+const i18n = initModuleSource('shared/editor-i18n.js');
 
 async function fixture(page, mode, run) {
   const requests = [];
@@ -48,7 +46,10 @@ async function fixture(page, mode, run) {
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.evaluate(mode => {
       window.hints = []; window.saved = false; window.bytes = 0; window.writableCreated = false;
+      window.applyMediaSizeToResolutionModal = () => {};
+      window.dynamicExportCanvasSize = () => {};
       window.MaweInlineEdit = {};
+      window.MaweCoreState = {};
       window.MaweProjectLoad = { projectBindingEpoch: 1 };
       window.MaweBoot = { FILENAME_BASE: 'music', DATA: { media: 'source.mp3' }, SERVER_CONFIG: {
         canGapRemovedVideoExport: false, gapRemovedVideoSourceName: null,
@@ -57,7 +58,7 @@ async function fixture(page, mode, run) {
         gapRemovedVideoExportUrl: '/legacy', gapRemovedVideoJobsUrl: '/jobs', requestToken: 'audio',
         bindingGeneration: 1, sourceMediaId: 'audio-source',
       } };
-      window.MaweExportSrt = { gapRemovedExportContext: () => ({ intervals: [{ start: 123, end: 567 }, { start: 1001, end: 1502 }] }) };
+      window.MaweExportSrt = { gapRemovedExportContext: () => ({ durationMs: 1502, intervals: [{ start: 123, end: 567 }, { start: 1001, end: 1502 }] }) };
       window.MaweHint = { flashHint: (text, level) => window.hints.push({ text, level }) };
       window.MaweServerSave = { configureServerSaveControls() {}, scheduleAutoSave() {} };
       window.MaweDynamicExports = { updateLottieExportButton() {}, updateOgrafExportButton() {} };
@@ -82,10 +83,11 @@ test('audio source uses WAV picker, media capability, exact intervals and comple
     await expect(page.locator('#download-gap-removed-video')).toHaveText('重组后音频');
     await page.click('#download-gap-removed-video');
     await expect.poll(() => page.evaluate(() => window.saved)).toBe(true);
+    expect(await page.evaluate(() => window.hints.find(hint => hint.text.includes('精确裁切'))?.level)).toBe('info');
     const picker = await page.evaluate(() => window.picker);
     expect(picker.suggestedName).toBe('music_gap-removed.wav');
     expect(picker.types).toEqual([{ description: '重组后音频', accept: { 'audio/wav': ['.wav'] } }]);
-    expect(job.payload).toEqual({ requestToken: 'audio', bindingGeneration: 1, sourceMediaId: 'audio-source', selectedAudioTrack: 0,
+    expect(job.payload).toEqual({ requestToken: 'audio', bindingGeneration: 1, sourceMediaId: 'audio-source', selectedAudioTrack: 0, keepToSourceEnd: true, editorDurationMs: 1502,
       admissionToken: expect.stringMatching(/^[a-f0-9]{64}$/), admissionDeadline: expect.any(Number),
       intervals: [{ startMs: 123, endMs: 567 }, { startMs: 1001, endMs: 1502 }] });
     expect(await page.evaluate(() => window.bytes)).toBe(4);
@@ -196,7 +198,9 @@ test('detach clears all capabilities and label follows media and language change
   await fixture(page, 'save', async () => {
     await page.addScriptTag({ content: projectLoad });
     await page.addScriptTag({ content: i18n });
+    const bindingEpoch = await page.evaluate(() => MaweProjectLoad.projectBindingEpoch);
     await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
+    expect(await page.evaluate(() => MaweProjectLoad.projectBindingEpoch)).toBe(bindingEpoch + 1);
     expect(await page.evaluate(() => [MaweBoot.SERVER_CONFIG.canGapRemovedMediaExport, MaweBoot.SERVER_CONFIG.canGapRemovedVideoExport])).toEqual([false, false]);
     expect(await page.evaluate(() => [MaweBoot.SERVER_CONFIG.gapRemovedMediaKind, MaweBoot.SERVER_CONFIG.gapRemovedMediaSourceName,
       MaweBoot.SERVER_CONFIG.gapRemovedMediaOutputExtension, MaweBoot.SERVER_CONFIG.gapRemovedMediaOutputMime,

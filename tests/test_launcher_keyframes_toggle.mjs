@@ -30,6 +30,7 @@ function fixture() {
     document: {getElementById: control},
     window: {},
     launcherWorkflow: {refresh() { workflowRefreshes.push(true); }},
+    launcherRuntime: {},
     clearTimeout() {}, setTimeout() {},
     Option: class {
       constructor(label, value) { this.label = label; this.value = value; }

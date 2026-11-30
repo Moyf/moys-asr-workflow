@@ -1,9 +1,9 @@
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const launcherUrl = pathToFileURL(fileURLToPath(new URL('../../web/launcher/index.html', import.meta.url))).href;
+const launcherUrl = launcherFixtureUrl();
 // 改版阶段 2：编辑器卡片移到「工程」页，转写流程只保留 1–4 号徽章。
 const headings = ['mediaTitle', 'settingsTitle', 'autoPostprocessTitle', 'logTitle'];
 const labels = {

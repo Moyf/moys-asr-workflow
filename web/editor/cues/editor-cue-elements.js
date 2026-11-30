@@ -1,12 +1,28 @@
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweColors } from '../styles/editor-colors.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweSelection } from './editor-selection.js';
+import { selectOverlayCueRow } from './editor-overlay-cue-selection.js';
+export let MaweCueElements;
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { bindCueEvents } from './editor-cue-events.js';
+import { scrollCueToCenter, setCueListIdentity } from './editor-cue-list-anchor.js';
+import { bindExtensionCueEvents } from './editor-inline-edit.js';
+import { applySearch } from './editor-search.js';
+import { selectOnly, selectOnlyExtension, stickerUrl } from './editor-selection.js';
+import { openStickerPreview } from './editor-sticker-picker.js';
+import { formatTimelineTimecode, projectTimebase, timelineIsFrameMode } from './editor-timeline.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+
 // 字幕行元素构建：单列/双列 DOM、颜色与表情包呈现。
-// 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
-// window.MaweCueElements 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
-// 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
-(function initMaweCueElements(global) {
-  'use strict';
+// 由 split-cluster codemod 自 editor.js 拆出。
+// 字幕行元素构建：单列/双列 DOM、颜色与表情包呈现。
+// 由 split-cluster codemod 自 editor.js 拆出。
 
-
-
+export function initMaweCueElements() {
   function updateCueColorPresentation(el, colorBar, seg) {
   if (!el || !colorBar || !seg) return;
   const originalSegment = seg;
@@ -26,9 +42,9 @@
         isExtension ? `.cue[data-ext-idx="${headIndex}"]` : `.cue[data-idx="${headIndex}"]`,
       );
       if (!head) return;
-      MaweCueListAnchor.scrollCueToCenter(head);
-      if (isExtension) MaweSelection.selectOnlyExtension(headIndex);
-      else MaweSelection.selectOnly(headIndex);
+      scrollCueToCenter(head);
+      if (isExtension) selectOnlyExtension(headIndex);
+      else selectOnly(headIndex);
     });
     colorBar.dataset.colorRefHandlerBound = 'true';
   }
@@ -42,7 +58,7 @@
   el.style.removeProperty('--color-bar');
 
   if (MaweBoot.DATA.annotation_mode === 'speaker') {
-    const speaker = window.AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, originalSegment);
+    const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, originalSegment);
     colorBar.dataset.speakerProjectContent = '';
     if (speaker) {
       colorBar.classList.add('has-color');
@@ -85,12 +101,12 @@
   slotEl.replaceChildren();
   if (seg.sticker) {
     const img = document.createElement('img');
-    img.src = MaweSelection.stickerUrl(seg.sticker);
+    img.src = stickerUrl(seg.sticker);
     img.alt = seg.sticker.name || '表情包';
     img.title = seg.sticker.name || '表情包';
     img.addEventListener('click', (event) => {
       event.stopPropagation();
-      if (!isExtension) MaweStickerPicker.openStickerPreview(idx, { overlay: overlayTrack });
+      if (!isExtension) openStickerPreview(idx, { overlay: overlayTrack });
     });
     const nameEl = document.createElement('div');
     nameEl.className = 'sname';
@@ -114,10 +130,10 @@
             : `.cue[data-idx="${headIndex}"]`,
       );
       if (!head) return;
-      MaweCueListAnchor.scrollCueToCenter(head);
-      if (isExtension) MaweSelection.selectOnlyExtension(headIndex, extensionTrack);
-      else if (overlayTrack) window.MaweCuePanelWiring.selectOverlayCueRow(headIndex);
-      else MaweSelection.selectOnly(headIndex);
+      scrollCueToCenter(head);
+      if (isExtension) selectOnlyExtension(headIndex, extensionTrack);
+      else if (overlayTrack) selectOverlayCueRow(headIndex);
+      else selectOnly(headIndex);
     });
     slotEl.appendChild(refEl);
   }
@@ -125,7 +141,7 @@
 
 
 
-  function speakerUi(zh, en) { return window.MAWE_I18N?.language === 'en' ? en : zh; }
+  function speakerUi(zh, en) { return MAWE_I18N?.language === 'en' ? en : zh; }
 
   function speakerName(speaker) {
     return speaker ? (speaker.name || speakerUi('未命名说话人', 'Unnamed speaker'))
@@ -139,6 +155,7 @@
   }
 
   function refreshSpeakerBadge(badge, speaker) {
+    badge.hidden = !speaker;
     badge.textContent = speakerName(speaker);
     badge.title = speakerDescription(speaker);
     badge.classList.toggle('unassigned', !speaker);
@@ -147,7 +164,7 @@
   }
 
   function buildSpeakerBadge(segment) {
-    const speaker = window.AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment);
+    const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment);
     const badge = document.createElement('span');
     badge.className = 'cue-speaker-badge';
     badge.dataset.speakerProjectContent = '';
@@ -158,11 +175,11 @@
 
   document.addEventListener('mawe:languagechange', () => {
     document.querySelectorAll('.cue-speaker-badge').forEach(badge => {
-      const speaker = (MaweBoot.DATA.speakers || []).find(entry => entry.id === badge.dataset.speakerId) || null;
+      const speaker = (MaweBoot.DATA.speakers || []).find(entry => entry.id === /** @type {HTMLElement} */ (badge).dataset.speakerId) || null;
       refreshSpeakerBadge(badge, speaker);
       if (MaweBoot.DATA.annotation_mode === 'speaker') {
         const bar = badge.parentElement?.querySelector(':scope > .color-bar');
-        if (bar) bar.title = speakerDescription(speaker);
+        if (bar) /** @type {HTMLElement} */ (bar).title = speakerDescription(speaker);
       }
     });
   });
@@ -174,7 +191,7 @@
   // 叠加行不参与多重字幕的双列结构：不携带 multi-cue / data-mainIdx，
   // 否则会被列表的选中、搜索、hover 等主轨逻辑误当成一条主字幕行。
   el.className = MaweMultiSubtitleCore.multiSubtitleVisible() && !isOverlay ? 'cue multi-cue' : 'cue';
-  MaweCueListAnchor.setCueListIdentity(el, seg, extensionTrack);
+  setCueListIdentity(el, seg, extensionTrack);
   if (isExtension) {
     el.classList.add('multi-extension-cue');
     el.dataset.extIdx = String(idx);
@@ -232,8 +249,8 @@
   el.appendChild(textEl);
   el.appendChild(cntEl);
 
-  if (isExtension) MaweInlineEdit.bindExtensionCueEvents(el, idx, extensionTrack);
-  else if (!overlayTrack) MaweCueEvents.bindCueEvents(el, idx);
+  if (isExtension) bindExtensionCueEvents(el, idx, extensionTrack);
+  else if (!overlayTrack) bindCueEvents(el, idx);
   return el;
 }
 
@@ -248,7 +265,18 @@
 
 
 
-  function buildMultiCueColumn(segment, index, track, kind) {
+  // A fresh index per list render avoids scanning every binding for every row.
+  // Keep target IDs raw: bindingForSegment compares the normalized cue ID to
+  // target.segment_id with strict equality and filters by target.track_id.
+  function buildBoundExtensionIds(bindings, trackId) {
+    const ids = new Set();
+    (bindings || []).forEach((binding) => {
+      if (!trackId || binding.target?.track_id === trackId) ids.add(binding.target?.segment_id);
+    });
+    return ids;
+  }
+
+  function buildMultiCueColumn(segment, index, track, kind, boundExtensionIds = null) {
     const column = document.createElement('div');
     column.className = `multi-cue-column ${kind}`;
     if (!segment) {
@@ -269,8 +297,11 @@
     setTextHtml(text, segment.text || '', MaweDom.searchEl.value);
     column.append(header, text);
     if (kind === 'extension') {
-      const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
-      if (!binding) column.classList.add('unbound');
+      const id = boundExtensionIds ? AsrEditorUtils.stableId(segment.id) : null;
+      const bound = boundExtensionIds
+        ? Boolean(id && boundExtensionIds.has(id))
+        : Boolean(MaweMultiSubtitleCore.bindingForExtensionIndex(index, track));
+      if (!bound) column.classList.add('unbound');
       column.dataset.extIdx = String(index);
     } else {
       column.dataset.mainIdx = String(index);
@@ -288,13 +319,13 @@
 
 
 
-  function buildDualCueEl(mainIndex, extensionIndex, track) {
-    const main = mainIndex == null ? null : window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex];
+  function buildDualCueEl(mainIndex, extensionIndex, track, boundExtensionIds = null) {
+    const main = mainIndex == null ? null : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex];
     const extension = extensionIndex == null ? null : track.segments[extensionIndex];
     const el = document.createElement('div');
     el.className = 'cue multi-cue multi-dual-cue';
-    if (main) MaweCueListAnchor.setCueListIdentity(el, main);
-    if (extension) MaweCueListAnchor.setCueListIdentity(el, extension, track);
+    if (main) setCueListIdentity(el, main);
+    if (extension) setCueListIdentity(el, extension, track);
     if (mainIndex != null) {
       el.dataset.mainIdx = String(mainIndex);
       el.dataset.idx = String(mainIndex);
@@ -302,12 +333,12 @@
     if (extensionIndex != null) el.dataset.extIdx = String(extensionIndex);
     el.append(
       buildMultiCueColumn(main, mainIndex ?? -1, track, 'main'),
-      buildMultiCueColumn(extension, extensionIndex ?? -1, track, 'extension'),
+      buildMultiCueColumn(extension, extensionIndex ?? -1, track, 'extension', boundExtensionIds),
     );
-    if (main) MaweCueEvents.bindCueEvents(el, mainIndex);
+    if (main) bindCueEvents(el, mainIndex);
     if (extension) {
       const extensionColumn = el.querySelector('.multi-cue-column.extension');
-      MaweInlineEdit.bindExtensionCueEvents(extensionColumn, extensionIndex, track, el);
+      bindExtensionCueEvents(extensionColumn, extensionIndex, track, el);
     }
     return el;
   }
@@ -315,10 +346,10 @@
 
 
   function fmtShort(ms) {
-    if (MaweTimeline.timelineIsFrameMode()) {
-      return MaweTimeline.formatTimelineTimecode(
+    if (timelineIsFrameMode()) {
+      return formatTimelineTimecode(
         ms,
-        MaweTimeline.projectTimebase().fps,
+        projectTimebase().fps,
         MaweSettings.EDITOR_SETTINGS.timelineTimecodeSeparator,
       );
     }
@@ -379,8 +410,8 @@
   // === 字数 ===
   function calcCharWidth(text, mode = null) {
     return mode
-      ? window.AsrEditorUtils.countSubtitleUnits(text, mode)
-      : window.AsrEditorUtils.countTextUnits(text);
+      ? AsrEditorUtils.countSubtitleUnits(text, mode)
+      : AsrEditorUtils.countTextUnits(text);
   }
 
 
@@ -410,7 +441,7 @@
     updateTimedTextEditSingleGuide();
     refreshAllCharCounts();
     if (document.getElementById('filter-over').classList.contains('active')) {
-      MaweSearch.applySearch(MaweDom.searchEl.value);
+      applySearch(MaweDom.searchEl.value);
     }
   }
 
@@ -451,7 +482,7 @@
       : (element.dataset.idx != null ? Number(element.dataset.idx) : -1);
     const extensionIndex = element.dataset.extIdx != null ? Number(element.dataset.extIdx) : -1;
     if (Number.isInteger(mainIndex) && mainIndex >= 0) {
-      const key = splitCueVisibilityKey('main', window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex]);
+      const key = splitCueVisibilityKey('main', AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex]);
       if (key) keys.push(key);
     }
     const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
@@ -502,12 +533,12 @@
     if (!MaweSelection.temporaryVisibleSplitCueKeys.size) return;
     const segments = kind === 'extension'
       ? (track?.segments || MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || [])
-      : window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+      : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     const segment = segments[index];
     const key = splitCueVisibilityKey(kind, segment, kind === 'extension' ? track?.id : null);
     if (key && MaweSelection.temporaryVisibleSplitCueKeys.has(key)) return;
     clearTemporaryVisibleSplitCues();
-    MaweSearch.applySearch(MaweDom.searchEl.value);
+    applySearch(MaweDom.searchEl.value);
   }
 
 
@@ -520,7 +551,7 @@
       const cntEl = el.querySelector('.charcount');
       const segment = Number.isInteger(extensionIdx) && extensionTrack
         ? extensionTrack.segments[extensionIdx]
-        : (Number.isInteger(idx) ? window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx] : null);
+        : (Number.isInteger(idx) ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx] : null);
       const mode = Number.isInteger(extensionIdx) && extensionTrack
         ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(extensionTrack, segment)
         : MaweMultiSubtitleCore.getMainSubtitleSplitMode(segment);
@@ -528,7 +559,7 @@
     });
   }
 
-  global.MaweCueElements = Object.freeze({
+  MaweCueElements = Object.freeze({
     updateCueColorPresentation,
     updateCueStickerPresentation,
     speakerUi,
@@ -536,6 +567,7 @@
     speakerDescription,
     buildCueEl,
     buildMultiTimeEl,
+    buildBoundExtensionIds,
     buildMultiCueColumn,
     buildExtensionCueEl,
     buildDualCueEl,
@@ -558,4 +590,32 @@
     releaseTemporaryVisibleSplitCuesUnless,
     refreshAllCharCounts
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}
+
+export function updateCueColorPresentation(...args) { return MaweCueElements.updateCueColorPresentation(...args); }
+export function speakerName(...args) { return MaweCueElements.speakerName(...args); }
+export function updateCueStickerPresentation(...args) { return MaweCueElements.updateCueStickerPresentation(...args); }
+export function buildCueEl(...args) { return MaweCueElements.buildCueEl(...args); }
+export function buildMultiTimeEl(...args) { return MaweCueElements.buildMultiTimeEl(...args); }
+export function buildMultiCueColumn(...args) { return MaweCueElements.buildMultiCueColumn(...args); }
+export function buildExtensionCueEl(...args) { return MaweCueElements.buildExtensionCueEl(...args); }
+export function buildBoundExtensionIds(...args) { return MaweCueElements.buildBoundExtensionIds(...args); }
+export function buildDualCueEl(...args) { return MaweCueElements.buildDualCueEl(...args); }
+export function fmtShort(...args) { return MaweCueElements.fmtShort(...args); }
+export function fmtSrtTime(...args) { return MaweCueElements.fmtSrtTime(...args); }
+export function escapeHtml(...args) { return MaweCueElements.escapeHtml(...args); }
+export function setTextHtml(...args) { return MaweCueElements.setTextHtml(...args); }
+export function buildSearchRegex(...args) { return MaweCueElements.buildSearchRegex(...args); }
+export function calcCharWidth(...args) { return MaweCueElements.calcCharWidth(...args); }
+export function getCharCountThreshold(...args) { return MaweCueElements.getCharCountThreshold(...args); }
+export function syncCharCountThresholdInputs(...args) { return MaweCueElements.syncCharCountThresholdInputs(...args); }
+export function handleCharCountThresholdInput(...args) { return MaweCueElements.handleCharCountThresholdInput(...args); }
+export function updateTimedTextEditSingleGuide(...args) { return MaweCueElements.updateTimedTextEditSingleGuide(...args); }
+export function applyCharCount(...args) { return MaweCueElements.applyCharCount(...args); }
+export function splitCueVisibilityKey(...args) { return MaweCueElements.splitCueVisibilityKey(...args); }
+export function temporaryVisibleSplitCueKeysForElement(...args) { return MaweCueElements.temporaryVisibleSplitCueKeysForElement(...args); }
+export function cueElementHasTemporarySplitVisibility(...args) { return MaweCueElements.cueElementHasTemporarySplitVisibility(...args); }
+export function clearTemporaryVisibleSplitCues(...args) { return MaweCueElements.clearTemporaryVisibleSplitCues(...args); }
+export function rememberTemporaryVisibleSplitCues(...args) { return MaweCueElements.rememberTemporaryVisibleSplitCues(...args); }
+export function releaseTemporaryVisibleSplitCuesUnless(...args) { return MaweCueElements.releaseTemporaryVisibleSplitCuesUnless(...args); }
+export function refreshAllCharCounts(...args) { return MaweCueElements.refreshAllCharCounts(...args); }

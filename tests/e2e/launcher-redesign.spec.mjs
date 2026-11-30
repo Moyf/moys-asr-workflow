@@ -1,16 +1,74 @@
 import { test, expect } from '@playwright/test';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
-const launcherUrl = pathToFileURL(path.resolve('web/launcher/index.html')).href;
+const productionUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
 async function open(page) {
-  await page.goto(launcherUrl);
+  await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.rememberRecentProject);
+}
+async function openProduction(page) {
+  await page.goto(productionUrl);
+  await completeStaticLauncherDiscovery(page);
+  await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
 }
 async function toolbox(page, id) {
   await page.locator('#navToolbox').click();
   await page.locator(`#${id}`).click();
 }
+
+test('production toolbox availability toggles once and re-pin does not re-enable execution', async ({ page }) => {
+  await openProduction(page);
+  await toolbox(page, 'toolboxReplaceTab');
+  await page.locator('#postprocessReplacements').fill('old => new');
+  await page.locator('#navTranscribe').click();
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#autoStepReplace').check();
+
+  await toolbox(page, 'toolboxReplaceTab');
+  const pin = page.locator('#toolboxAutoAvailable');
+  await expect(pin).toBeChecked();
+  await pin.click();
+  await expect(pin).not.toBeChecked();
+  await page.locator('#navTranscribe').click();
+  const step = page.locator('[data-auto-step-row="replace"]');
+  await expect(step).toBeHidden();
+  await toolbox(page, 'toolboxReplaceTab');
+  await pin.click();
+  await expect(pin).toBeChecked();
+  await page.locator('#navTranscribe').click();
+  await expect(step).toBeVisible();
+  await expect(page.locator('#autoStepReplace')).not.toBeChecked();
+});
+
+test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.locator('#llmApiKey').fill('demo-key');
+  await page.locator('#testLlmConnection').click();
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('连接成功');
+  await toolbox(page, 'toolboxLlmTab');
+  await page.locator('#postprocessBackfill').check();
+  const original = await page.locator('#postprocessMergeBilingual').elementHandle();
+
+  await page.locator('#navTranscribe').click();
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoTranslate').click();
+  const sheet = page.locator('#postprocessSheet');
+  const bilingual = sheet.locator('#postprocessMergeBilingual');
+  await expect(bilingual).toBeVisible();
+  expect(await bilingual.evaluate((element, previous) => element === previous, original)).toBe(true);
+  await bilingual.click();
+  await expect(bilingual).toBeChecked();
+  await expect(sheet.locator('#postprocessBackfill')).not.toBeChecked();
+  await expect(sheet.locator('#postprocessBilingualOrder')).toBeVisible();
+
+  await sheet.locator('#postprocessSheetToolbox').click();
+  await expect(page.locator('#pageToolbox #postprocessMergeBilingual')).toBeChecked();
+  await expect(page.locator('#pageToolbox #postprocessBackfill')).not.toBeChecked();
+});
 
 test('configuration drawer moves the same form, traps focus and restores it on Escape', async ({ page }) => {
   await open(page);

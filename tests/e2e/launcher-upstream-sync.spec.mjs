@@ -1,11 +1,9 @@
 import { test, expect } from '@playwright/test';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
-const launcherUrl = pathToFileURL(path.resolve('web/launcher/index.html')).href;
 async function open(page) {
-  await page.goto(launcherUrl);
+  await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
 }

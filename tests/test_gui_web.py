@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 from tests.compact_assertions import CompactContainerAssertions
 from tests.launcher_sources import launcher_sources_dedented, launcher_sources_text
 
@@ -1267,6 +1268,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(config["perVideoSubfolder"])
         self.assertFalse(config["attachModelName"])
 
+    def test_save_prefs_persists_segmentation_and_get_config_restores_it(self) -> None:
+        """Given 断句与标点 fields, When saved, Then the single JSON key round-trips; blank clears a field; corrupt JSON falls back to defaults."""
+        os.environ.pop("MAW_GUI_SEGMENTATION", None)
+        fields = ("gapSplit", "minLen", "maxLen", "minWords", "maxWords")
+        self.assertEqual([self.api.get_config()[key] for key in fields], [""] * 5)
+
+        self.assertTrue(self.api.save_prefs({"gapSplit": " 500 ", "maxLen": "18"})["ok"])
+        self.assertIn("MAW_GUI_SEGMENTATION=", self.env_path.read_text(encoding="utf-8"))
+        config = self.api.get_config()
+        self.assertEqual(config["gapSplit"], "500")
+        self.assertEqual(config["maxLen"], "18")
+        self.assertEqual(config["minLen"], "")
+
+        # 空串清除单个字段，其余字段保留。
+        self.assertTrue(self.api.save_prefs({"gapSplit": "", "maxLen": "18"})["ok"])
+        config = self.api.get_config()
+        self.assertEqual(config["gapSplit"], "")
+        self.assertEqual(config["maxLen"], "18")
+
+        # 环境变量优先于文件值（与 effective_config 的 pick 语义一致）；env 空串回退文件值。
+        self.assertTrue(self.api.save_prefs({"gapSplit": "300"})["ok"])
+        with mock.patch.dict(os.environ, {"MAW_GUI_SEGMENTATION": '{"gapSplit":"999"}'}):
+            self.assertEqual(self.api.get_config()["gapSplit"], "999")
+        with mock.patch.dict(os.environ, {"MAW_GUI_SEGMENTATION": ""}):
+            self.assertEqual(self.api.get_config()["gapSplit"], "300")
+
+        # 坏 JSON / 非对象回退默认；未知键剔除、已知键保留。
+        for raw, expected_gap_split in (("{not json", ""), ("[]", ""), ('{"gapSplit":"500","alien":"x"}', "500")):
+            self.env_path.write_text(f"MAW_GUI_SEGMENTATION={raw}\n", encoding="utf-8")
+            config = self.api.get_config()
+            self.assertEqual(config["gapSplit"], expected_gap_split)
+            self.assertEqual([config[key] for key in fields if key != "gapSplit"], [""] * 4)
+
     def test_notify_preference_defaults_off_and_round_trips(self) -> None:
         """Given the completion-notification toggle, When saved, Then .env and config reflect it."""
         os.environ.pop("MAW_GUI_NOTIFY_ON_COMPLETE", None)
@@ -1815,7 +1849,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('setResult(postprocessErrorText(result), "error")', script)
         self.assertNotIn("t(result.code)", script)
         self.assertIn("if (openEditor) {", script)
-        self.assertIn("await window.MAWLauncher.openServerEditor()", script)
+        self.assertIn("await launcherRuntime.openServerEditor()", script)
 
     def test_launcher_toolbox_uses_primary_tabs_for_postprocessing_and_utilities(self) -> None:
         """Given Launcher assets, When rendering Toolbox, Then primary tabs split subtitle and media workflows."""
@@ -1903,7 +1937,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="pickToolboxUtilityMedia"', utilities_html)
         self.assertIn('function selectToolboxSection(section)', script)
         self.assertIn('function moveToolFocus(event)', script)
-        self.assertIn('window.MAWLauncher.showPage("toolbox");', script)
+        self.assertIn('launcherRuntime.showPage("toolbox");', script)
         self.assertIn('let utilityMediaManual = false;', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();', script)
         self.assertIn('bridge("choose_file", { kind: "media" })', script)
@@ -1990,10 +2024,10 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             "launcher.js": [
                 "function renderProviderNote(providerItem)",
                 'link.dataset.i18n = "toolbox_llm";',
-                "window.MAWLauncher?.openToolboxAiProcessing?.()",
+                "launcherRuntime?.openToolboxAiProcessing?.()",
             ],
             "postprocess.js": [
-                "window.MAWLauncher.openToolboxAiProcessing = () => {",
+                "launcherRuntime.openToolboxAiProcessing = () => {",
                 'selectTool("llm");',
             ],
         }
@@ -2085,7 +2119,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         html = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('} else if (window.MAWLauncher.getActivePage() === "toolbox") {\n      window.MAWLauncher.navigateTo("transcribe");', script)
+        self.assertIn('} else if (launcherRuntime.getActivePage() === "toolbox") {\n      launcherRuntime.navigateTo("transcribe");', script)
         self.assertIn('$("toolboxBackToTranscribe").classList.toggle("hidden", toolboxOpenMode !== "auto-config");', script)
         self.assertIn('id="postprocessFfconcatPath"', html)
         self.assertIn('id="postprocessFfconcatPathError"', html)
@@ -3147,7 +3181,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 return self.returncode or 0
 
         with mock.patch("maw.gui_web.subprocess.Popen", return_value=FakeProcess()) as popen:
-            with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]) as wait_for_server:
+            with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]) as wait_for_server, \
+                    mock.patch("maw.gui_web._server_startup_status", return_value="loading"):
                 result = self.api.start_server({
                     "jsonPath": str(project),
                     "mediaPath": str(media),
@@ -3168,9 +3203,10 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             [
                 mock.call(
                     "http://127.0.0.1:9876/",
-                    timeout=0.25,
+                    timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
                     probe_path=EDITOR_HEALTH_PROBE_PATH,
                     probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
+                    retry=False,
                 ),
                 mock.call(
                     "http://127.0.0.1:9876/",
@@ -3608,7 +3644,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         with mock.patch.object(sys, "frozen", True, create=True):
             with mock.patch.object(sys, "executable", str(executable)):
                 with mock.patch("maw.gui_web.subprocess.Popen", return_value=FakeProcess()) as popen:
-                    with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]):
+                    with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]), \
+                            mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
                         result = self.api.start_server({
                             "jsonPath": str(project),
                             "mediaPath": str(media),
@@ -3678,12 +3715,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             def wait(self, timeout: float | None = None) -> int:
                 return self.returncode or 0
 
-        def wait(_url: str, *, timeout: float, probe_path: str = "/", probe_timeout: float = 0.25) -> bool:
+        def wait(_url: str, *, timeout: float, probe_path: str = "/", probe_timeout: float = 0.25,
+                 retry: bool = True) -> bool:
             calls.append("wait")
             return len(calls) > 1
 
         with mock.patch("maw.gui_web.subprocess.Popen", return_value=FakeProcess()):
-            with mock.patch("maw.gui_web._wait_for_server", side_effect=wait):
+            with mock.patch("maw.gui_web._wait_for_server", side_effect=wait), \
+                    mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
                 result = self.api.start_server({"jsonPath": str(project), "mediaPath": str(media), "port": "9876"})
 
         self.assertTrue(result["ok"])
@@ -3700,8 +3739,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(detail, "HTTP 404")
 
     def test_start_server_returns_existing_server_url_without_spawning(self) -> None:
-        """Given a responding port, When starting server, Then it reports the existing server instead of spawning."""
-        with mock.patch("maw.gui_web._wait_for_server", return_value=True):
+        """Reuse a responding editor while its project is loading."""
+        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
+                mock.patch("maw.gui_web._server_startup_status", return_value="loading"):
             with mock.patch("maw.gui_web.subprocess.Popen") as popen:
                 result = self.api.start_server({"port": "9876", "guiLang": "zh"})
 
@@ -3710,8 +3750,74 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["url"], "http://127.0.0.1:9876/?lang=zh")
         popen.assert_not_called()
 
+    def test_start_server_accepts_slow_editor_identity_after_launch(self) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                time.sleep(0.4)
+                self.send_response(HTTPStatus.OK)
+                self.end_headers()
+                try:
+                    self.wfile.write(b'{"ok":true,"service":"maw-editor","status":"ready"}')
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        process = mock.Mock()
+        process.poll.return_value = None
+
+        def spawn(*_args: object, **_kwargs: object) -> object:
+            thread.start()
+            return process
+
+        try:
+            with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
+                    mock.patch("maw.gui_web.popen_process_tree", side_effect=spawn), \
+                    mock.patch.object(self.api, "_stop_owned_server") as stop:
+                result = self.api.start_server({"port": str(server.server_port)})
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(stop.call_count, 1)  # Only the pre-launch cleanup.
+        finally:
+            if thread.is_alive():
+                server.shutdown()
+                thread.join()
+            server.server_close()
+
+    def test_start_server_accepts_slow_existing_editor_identity(self) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                time.sleep(0.4)
+                self.send_response(HTTPStatus.OK)
+                self.end_headers()
+                try:
+                    self.wfile.write(b'{"ok":true,"service":"maw-editor","status":"loading"}')
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                    pass
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
+                    mock.patch("maw.gui_web.popen_process_tree", side_effect=AssertionError("unexpected launch")) as spawn:
+                result = self.api.start_server({"port": str(server.server_port)})
+            self.assertTrue(result["ok"], result)
+            self.assertTrue(result["serverAlreadyRunning"])
+            spawn.assert_not_called()
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
+
     def test_start_server_does_not_silently_ignore_manual_media_on_another_server(self) -> None:
         with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
+                mock.patch("maw.gui_web._server_startup_status", return_value="ready"), \
                 mock.patch("maw.gui_web.subprocess.Popen") as popen:
             result = self.api.start_server({
                 "jsonPath": str(self.root / "captions.mosp"),
@@ -3757,7 +3863,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.api.server_process = previous_process
 
         with mock.patch("maw.gui_web.subprocess.Popen", return_value=replacement_process) as popen:
-            with mock.patch("maw.gui_web._wait_for_server", side_effect=[True, True]):
+            with mock.patch("maw.gui_web._wait_for_server", side_effect=[True, True]), \
+                    mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
                 result = self.api.start_server({
                     "jsonPath": str(project),
                     "port": "9876",
@@ -3796,12 +3903,49 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     mock.patch("maw.gui_web._maw_server_process_id", return_value=4321), \
                     mock.patch("maw.gui_web.urlopen") as request:
                 response = request.return_value.__enter__.return_value
-                response.read.return_value = json.dumps({"ok": True, "status": status}).encode()
+                response.read.return_value = json.dumps({"ok": True, "status": status, "stage": status,
+                                                         "progress": 50, "error": ""}).encode()
                 result = self.api.get_server_status({"port": "9876"})
                 self.assertTrue(result["running"])
                 self.assertEqual(result["startupStatus"], status)
                 request.assert_called_once_with("http://127.0.0.1:9876/api/startup-status", timeout=0.25)
                 response.read.assert_called_once_with(4096)
+
+    def test_other_http_services_on_editor_port_are_not_opened_or_replaced(self) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(response_code)
+                self.end_headers()
+                self.wfile.write(response_body)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        payload = {"port": str(server.server_port)}
+        try:
+            with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
+                    mock.patch("maw.gui_web.popen_process_tree") as spawn:
+                for response_code, response_body in [(404, b"missing"), (200, b"other service"),
+                                                     (200, b'{"ok":true,"status":"ready"}')]:
+                    with self.subTest(response_code=response_code, body=response_body):
+                        result = self.api.start_server(payload)
+                        self.assertFalse(result["ok"])
+                        self.assertEqual(result["code"], "server_port_occupied")
+                        self.assertNotIn("url", result)
+                        self.assertFalse(self.api.get_server_status(payload)["running"])
+                response_code, response_body = 200, b'{"ok":true,"service":"maw-editor","status":"loading"}'
+                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                self.assertEqual(self.api.get_server_status(payload)["startupStatus"], "loading")
+                response_body = b'{"ok":true,"status":"ready","stage":"ready","progress":100,"error":""}'
+                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                spawn.assert_not_called()
+        finally:
+            server.shutdown()
+            thread.join()
+            server.server_close()
 
     def test_missing_or_malformed_startup_status_does_not_mark_live_server_offline(self) -> None:
         for payload in (b"not json", b"[]", b'{"status":"unexpected"}', b"\xff"):
@@ -3838,6 +3982,15 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW.exe" --server 9876'):
                 from maw.gui_web import _maw_server_process_id
                 self.assertEqual(_maw_server_process_id(9876), 4321)
+
+    def test_maw_server_pid_rejects_other_frozen_commands(self) -> None:
+        from maw.gui_web import _maw_server_process_id
+
+        for flag in ("--serve-alignment", "--server-other"):
+            with self.subTest(flag=flag), \
+                    mock.patch("maw.gui_web._listening_process_id", return_value=4321), \
+                    mock.patch("maw.gui_web._process_command_line", return_value=f'"D:\\Tools\\MAW.exe" {flag} --port 9876'):
+                self.assertIsNone(_maw_server_process_id(9876))
 
     def test_check_server_media_reports_existing_project_media(self) -> None:
         """Given JSON embeds existing media, When checked, Then media is usable."""
@@ -5163,7 +5316,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         pump.flush()
 
         self.assertEqual(len(self.window.scripts), 1)
-        self.assertIn("onBackendEvents", self.window.scripts[0])
+        self.assertIn("dispatchEvent(new CustomEvent('maw:backend-events'", self.window.scripts[0])
         self.assertLess(self.window.scripts[0].index("one"), self.window.scripts[0].index("two"))
 
     def test_ffprobe_start_failure_is_recognised_from_child_output(self) -> None:
@@ -6010,7 +6163,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('field.value = result.apiKey || "";', script)
         self.assertIn('void loadPostprocessApiKey(item.id, item.maskedApiKey || "");', script)
         self.assertIn('function postprocessErrorText(result)', script)
-        self.assertIn('window.MAWLauncher.errorText(result?.code || "", detail, result)', script)
+        self.assertIn('launcherRuntime.errorText(result?.code || "", detail, result)', script)
         self.assertIn('function postprocessFieldId(field)', script)
         self.assertIn('function renderSettingsError(result)', script)
         self.assertIn('setFieldError(field, message);\n      setSettingsSaveStatus("", "", 0);', script)
@@ -6125,7 +6278,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn('if (target === "serverMedia")', script)
         self.assertIn('setServerMedia(value)', script)
-        self.assertIn('!state.dropTarget && window.MAWLauncher?.onBatchDrop', script)
+        self.assertIn('!state.dropTarget && launcherRuntime?.onBatchDrop', script)
         self.assertIn("#serverMediaPath.drag-over", stylesheet)
 
     def test_launcher_exposes_segmentation_controls_and_payload_fields(self) -> None:
@@ -6250,13 +6403,13 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="batchSrtOnly" type="checkbox"', page)
         self.assertIn('bridge("cancel_transcription")', script)
         self.assertIn('batchSrtOnly', batch_script)
-        self.assertIn('window.MAWLauncher.confirm(t("batch_skip_completed_confirm"))', batch_script)
+        self.assertIn('launcherRuntime.confirm(t("batch_skip_completed_confirm"))', batch_script)
         self.assertIn('data-i18n="batch_confirm_yes">是', page)
         self.assertIn('data-i18n="batch_confirm_no">否', page)
         self.assertIn('batchDropNotice', page)
-        self.assertIn('window.MAWLauncher.appendLog?.(`[${message}]`, { inline: true })', batch_script)
-        self.assertIn('window.MAWLauncher.backend === "real"', batch_script)
-        self.assertLess(batch_script.index('if (window.MAWLauncher.backend === "real") return;'), batch_script.index('event.stopImmediatePropagation();'))
+        self.assertIn('launcherRuntime.appendLog?.(`[${message}]`, { inline: true })', batch_script)
+        self.assertIn('launcherRuntime.backend === "real"', batch_script)
+        self.assertLess(batch_script.index('if (launcherRuntime.backend === "real") return;'), batch_script.index('event.stopImmediatePropagation();'))
 
     def test_server_status_uses_clickable_link_and_independent_stop_control(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -6276,6 +6429,42 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("async function monitorServerStatus()", script)
         self.assertIn('server_disconnected', script)
         self.assertNotIn('state.serverRunning ? t("server_stop")', script)
+
+    def test_segmentation_preferences_persist_and_refill(self) -> None:
+        """Given 断句与标点 fields, When launcher sources are read, Then wiring, refill and preset-apply all persist them (issue #355)."""
+        wiring = (ROOT / "web" / "launcher" / "boot" / "launcher-notify-backend.js").read_text(encoding="utf-8")
+        startup = (ROOT / "web" / "launcher" / "boot" / "launcher-settings-startup.js").read_text(encoding="utf-8")
+        presets = (ROOT / "web" / "launcher" / "presets" / "launcher-presets.js").read_text(encoding="utf-8")
+        media_form = (ROOT / "web" / "launcher" / "forms" / "launcher-media-form.js").read_text(encoding="utf-8")
+        mock_api = (ROOT / "web" / "launcher" / "boot" / "launcher-mock-api.js").read_text(encoding="utf-8")
+
+        # 快照组装：五字段全量快照由 media-form 域模块提供。
+        self.assertIn("function segmentationPrefsPayload()", media_form)
+        snapshot_body = media_form.split("function segmentationPrefsPayload()")[1].split("}")[0]
+        for field in ("gapSplit", "minLen", "maxLen", "minWords", "maxWords"):
+            self.assertIn(f'"{field}"', snapshot_body)
+
+        # 字段监听：input 与 change 都触发防抖保存，并同步 state.config（openSettings 回填以此为源）；
+        # 非法值由任务提交校验拦截。
+        self.assertIn('["gapSplit", "minLen", "maxLen", "minWords", "maxWords"].forEach((field) =>', wiring)
+        self.assertIn("const snapshot = segmentationPrefsPayload();", wiring)
+        self.assertIn("savePrefsDebounced(snapshot);", wiring)
+        self.assertIn('$(field).addEventListener("input", persist)', wiring)
+        self.assertIn('$(field).addEventListener("change", persist)', wiring)
+        self.assertIn("Object.assign(state.config, snapshot)", wiring)
+
+        # 启动（init）与设置面板打开都回填；空值留空，占位符不受影响。五字段同构守护。
+        for field in ("gapSplit", "minLen", "maxLen", "minWords", "maxWords"):
+            self.assertEqual(startup.count(f'$("{field}").value = state.config.{field} || "";'), 2)
+
+        # 预设覆盖字段后显式持久化（value 赋值不触发 input 事件），并同步 state.config。
+        self.assertIn("const segmentationSnapshot = segmentationPrefsPayload();", presets)
+        self.assertIn("savePrefsDebounced(segmentationSnapshot);", presets)
+        self.assertIn("Object.assign(state.config, segmentationSnapshot);", presets)
+
+        # 浏览器 mock 与真实后端同构：config 载荷与 save_prefs 都支持五键。
+        self.assertIn('["gapSplit", "minLen", "maxLen", "minWords", "maxWords"]', mock_api)
+        self.assertIn('gapSplit: saved.gapSplit || ""', mock_api)
 
     def test_launcher_help_menu_and_topbar_links(self) -> None:
         """Given the redesigned shell, When reading the nav, Then GitHub/tutorial live in the help menu and support stays in the top bar."""
@@ -6329,15 +6518,13 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_workspace_select_is_owned_by_editor_not_waveform(self) -> None:
         script = (ROOT / "web" / "editor/ui/editor-workspaces.js").read_text(encoding="utf-8")
-        import edit
-
-        waveform = "\n".join(
-            edit.read_web_asset(name) for name in edit.read_editor_script_manifest()
-            if name.startswith("editor/media/waveform")
-        )
+        media = ROOT / "web/editor/media"
+        waveform = "\n".join(path.read_text(encoding="utf-8") for path in [
+            media / "waveform.js", *sorted((media / "waveform").glob("*.js")),
+        ])
 
         self.assertNotIn('layoutPresetSelect', waveform)
-        self.assertIn('const workspacePresetSelect = document.getElementById(\'workspace-preset\');', script)
+        self.assertRegex(script, r"const workspacePresetSelect = [^\n]*document\.getElementById\('workspace-preset'\)")
         self.assertIn("workspacePresetSelect?.addEventListener('change', () => applyWorkspaceSelection(workspacePresetSelect.value));", script)
 
     def test_builtin_workspace_save_uses_its_visible_name(self) -> None:
@@ -6718,7 +6905,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('bridge("open_runtime_folder"', script)
         self.assertIn('def open_runtime_folder(', backend)
         self.assertIn("repair: state.config.ocrRuntime?.status === \"broken\"", script)
-        self.assertIn('runtimeStatus !== "missing"', script)
+        self.assertIn('repair: Boolean(runtime.status && runtime.status !== "missing")', script)
         self.assertIn('event.type === "localRuntimeProgress"', script)
         self.assertIn('event.type === "localRuntimeReady"', script)
         self.assertIn('def install_local_runtime(', backend)
@@ -6990,7 +7177,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
     def test_launcher_refreshes_auto_postprocess_state_after_ocr_install(self) -> None:
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('window.MAWLauncher.onOcrRuntimeChanged = () => {', script)
+        self.assertIn('launcherRuntime.onOcrRuntimeChanged = () => {', script)
         self.assertIn('renderAutoPostprocessState();', script)
         self.assertIn('maybeEnablePendingAutoStep();', script)
 
@@ -7064,10 +7251,10 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('launcher/boot/launcher-navigation.js', (ROOT / "web" / "launcher-scripts.txt").read_text(encoding="utf-8"))
         self.assertIn('function showPage(page)', script)
         self.assertIn('function navigateTo(page)', script)
-        self.assertIn('window.MAWLauncher?.setTranscribeMode?.(page === "batch" ? "batch" : "single");', script)
+        self.assertIn('launcherRuntime?.setTranscribeMode?.(page === "batch" ? "batch" : "single");', script)
         close = script[script.index("function closeSettings()"):script.index("async function openServerEditor()")]
         self.assertIn('if (activePage !== "settings") return;', close)
-        self.assertIn('window.MAWLauncher?.onSettingsClosed?.();', close)
+        self.assertIn('if (leavingSettings) launcherRuntime?.onSettingsClosed?.();', script)
         self.assertIn('navigateTo(settingsReturnPage);', close)
         self.assertIn('function expandServer() { $("serverCard").classList.remove("collapsed"); renderChevron("serverCard"); showPage("projects"); }', script)
         # 窄窗口（< 760px）导航只显示图标，文字保留给读屏。

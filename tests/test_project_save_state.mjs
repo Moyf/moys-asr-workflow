@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
+import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
 
 const deferred = () => {
   let resolve, reject;
@@ -23,8 +23,7 @@ function fixture() {
     MaweHost: { server: {}, files: { hasSavePicker: () => true } },
   };
   context.window = context;
-  vm.createContext(context);
-  vm.runInContext(readFileSync(new URL('../web/editor/boot/editor-runtime.js', import.meta.url), 'utf8'), context);
+  vm.createContext(exposeWindowGlobals(context));
   vm.runInContext(invokedInitModuleSource('editor/state/editor-state.js', 'initMaweState'), context);
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
   context.MaweState.beginProjectSession();

@@ -48,7 +48,7 @@ function initializeLauncherProjects() {
       const actions = document.createElement("div"); actions.className = "recent-project-actions";
       if (entry.exists) {
         actions.append(button("redesign_use_toolbox", () => {
-          window.MAWLauncher.openToolbox();
+          launcherRuntime.openToolbox();
           $("toolboxInputPath").value = entry.path;
           $("toolboxInputPath").dispatchEvent(new Event("input", { bubbles: true }));
           $("toolboxInputPath").focus();
@@ -108,9 +108,9 @@ function initializeLauncherProjects() {
   $("aboutGithub").addEventListener("click", () => $("homeLink").click());
   $("aboutGuide").addEventListener("click", () => $("helpGuide").click());
   window.addEventListener("mawpagechange", (event) => { if (["projects", "settings"].includes(event.detail.page)) void load(); });
-  const previousLanguageChanged = window.MAWLauncher.onLanguageChanged;
-  window.MAWLauncher.onLanguageChanged = () => { previousLanguageChanged?.(); render(); };
+  const previousLanguageChanged = launcherRuntime.onLanguageChanged;
+  launcherRuntime.onLanguageChanged = () => { previousLanguageChanged?.(); render(); };
   launcherProjects = { renderServer, remember(path) { if (path && history.enabled) void update({ action: "remember", path }); } };
-  window.MAWLauncher.rememberRecentProject = (path) => launcherProjects.remember(path);
+  launcherRuntime.rememberRecentProject = (path) => launcherProjects.remember(path);
   void load();
 }

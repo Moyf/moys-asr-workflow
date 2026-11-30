@@ -1,4 +1,39 @@
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweGapPlayback } from '../media/editor-gap-playback.js';
+import { MaweJklPlayback } from '../media/editor-jkl.js';
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';
+import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweColors } from '../styles/editor-colors.js';
+import { MaweContextMenus } from '../ui/editor-context-menus.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweFloatingPanel } from '../ui/editor-floating-panel.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweNinja } from '../ui/editor-ninja.js';
+import { addExtensionAtWaveformTime, addCueAtWaveformTime } from './editor-add-cue.js';
+import { unbindSelectedSubtitlePair, bindSelectedSubtitlePair, beginPendingExtensionBinding, alignSelectedExtensionSubtitleRanges } from './editor-binding-align.js';
+import { MaweCueListAnchor } from './editor-cue-list-anchor.js';
+import { getCurrentCuePanelTarget, focusCuePanelText } from './editor-cue-panel.js';
+import { MaweInlineEdit } from './editor-inline-edit.js';
+import { isSpaceKey, isTextEditingTarget, isPlaybackKeyboardTarget, isNativeKeyboardControl } from './editor-keyboard-targets.js';
+import { mergeAdjacentSubtitle } from './editor-merge-adjacent.js';
+import { MaweNavPreview } from './editor-nav-preview.js';
+import { MaweSegmentOps } from './editor-segment-ops.js';
+import { MaweSelection } from './editor-selection.js';
+import { MaweShortcuts } from './editor-shortcuts.js';
+import { splitFromContextMenu } from './editor-split-context.js';
+import { MaweSplitCore } from './editor-split-core.js';
+import { MaweStickerPicker } from './editor-sticker-picker.js';
+import { seekFromWaveform } from './editor-text-cleanup.js';
+import { MaweTimeline } from './editor-timeline.js';
+import { openOverlaySplitModal } from './editor-split-core.js';
 import { deleteOverlayCues, getOverlayTrack, assignOverlayColor, clearOverlayColorOnTargets, mergeOverlayCues } from './overlay-track.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 export function initMaweEditShortcutsWiring() {
 'use strict';
@@ -14,8 +49,8 @@ document.addEventListener('click', (event) => {
 // 空格播放/暂停。捕获阶段先于原生媒体控件处理，避免控件获得焦点后执行默认行为。
 
 document.addEventListener('keydown', (e) => {
-  if (!MaweKeyboardTargets.isSpaceKey(e)) return;
-  if (MaweInlineEdit.editingState || MaweKeyboardTargets.isTextEditingTarget(e)) return;
+  if (!isSpaceKey(e)) return;
+  if (MaweInlineEdit.editingState || isTextEditingTarget(e)) return;
   if (MaweDom.textProcessModal.classList.contains('show')) return;
   if (MaweDom.stickerModal.classList.contains('show')) return;
   if (MaweDom.stickerPreviewModal.classList.contains('show')) return;
@@ -23,7 +58,7 @@ document.addEventListener('keydown', (e) => {
   // 拆分弹窗内空格用于确认/取消断点，交给弹窗自己的键盘处理。
   if (MaweDom.multiSubtitleSplitModal?.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
-  if (!MaweKeyboardTargets.isPlaybackKeyboardTarget(e) && MaweKeyboardTargets.isNativeKeyboardControl(e)) return;
+  if (!isPlaybackKeyboardTarget(e) && isNativeKeyboardControl(e)) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
   e.preventDefault();
   e.stopImmediatePropagation();
@@ -33,7 +68,7 @@ document.addEventListener('keydown', (e) => {
 }, true);
 
 document.addEventListener('keyup', (e) => {
-  if (!MaweKeyboardTargets.isSpaceKey(e) || !MaweShortcuts.interceptedSpace) return;
+  if (!isSpaceKey(e) || !MaweShortcuts.interceptedSpace) return;
   e.preventDefault();
   e.stopImmediatePropagation();
   MaweShortcuts.interceptedSpace = false;
@@ -61,7 +96,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (MaweJklPlayback.isJklDirectionMode()) {
     if (k === 'k') {
-      const wasPlaying = MaweJklPlayback.jklReversePlaying || !MaweCoreState.player.paused || window.MaweGapPlayback?.pendingPlayback;
+      const wasPlaying = MaweJklPlayback.jklReversePlaying || !MaweCoreState.player.paused || MaweGapPlayback?.pendingPlayback;
       if (!wasPlaying) {
         MaweJklPlayback.jklPlaybackRate = 1;
         MaweCoreState.player.playbackRate = 1;
@@ -71,7 +106,7 @@ document.addEventListener('keydown', (e) => {
       MaweJklPlayback.stopJklReversePlayback({ render: false });
       MaweJklPlayback.jklPlaybackRate = 1;
       MaweCoreState.player.playbackRate = 1;
-      window.MaweGapPlayback?.cancelPendingPlayback();
+      MaweGapPlayback?.cancelPendingPlayback();
       MaweCoreState.player.pause();
       MawePlaybackLoop.update();
       MaweCoreState.waveformEditor?.updatePlayback();
@@ -121,10 +156,10 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.metaKey) return;
   const direction = (key === 'a' || key === 'w') ? -1 : 1;
-  const panelTarget = MaweCuePanel.getCurrentCuePanelTarget();
+  const panelTarget = getCurrentCuePanelTarget();
   const extensionTarget = panelTarget?.kind === 'extension';
   const extensionTrack = extensionTarget ? panelTarget.track : null;
-  const segments = extensionTarget ? extensionTrack.segments : window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+  const segments = extensionTarget ? extensionTrack.segments : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
   const wasPlaying = !MaweCoreState.player.paused;
   const heldCueKey = (!e.shiftKey || key === 'a' || key === 'd')
     && MaweCoreState.waveformEditor?.handleHeldCueKey?.(
@@ -142,7 +177,7 @@ document.addEventListener('keydown', (e) => {
     ? -1
     : (extensionTarget ? panelTarget?.index ?? -1 : MaweCuePanelState.currentCuePanelIdx);
   let next = e.shiftKey
-    ? window.AsrEditorUtils.findCueSelectionExtensionTarget(
+    ? AsrEditorUtils.findCueSelectionExtensionTarget(
       segments,
       extensionTarget ? MaweSelection.selectedExtensionIdxs : MaweSelection.selectedIdxs,
       navigationIndex,
@@ -150,7 +185,7 @@ document.addEventListener('keydown', (e) => {
       direction,
       MaweDom.hideDisabled,
     )
-    : window.AsrEditorUtils.findCueNavigationTarget(
+    : AsrEditorUtils.findCueNavigationTarget(
       segments,
       navigationIndex,
       Math.round(MaweCoreState.player.currentTime * 1000),
@@ -185,7 +220,7 @@ document.addEventListener('keydown', (e) => {
   );
   if (cue) MaweCueListAnchor.scrollCueToCenter(cue);
   MaweCoreState.waveformEditor?.revealTime(segments[next].start, true);
-  MaweTextCleanup.seekFromWaveform(segments[next].start / 1000);
+  seekFromWaveform(segments[next].start / 1000);
   if (wasPlaying && MaweCoreState.player.paused) {
     const promise = MaweCoreState.player.play();
     if (promise && promise.catch) promise.catch(() => {});
@@ -210,7 +245,7 @@ document.addEventListener('keydown', (e) => {
       || MaweDom.ctxmenu.classList.contains('show')) return;
   e.preventDefault();
   e.stopPropagation();
-  MaweMergeAdjacent.mergeAdjacentSubtitle(e.key.toLowerCase() === 'a' ? -1 : 1);
+  mergeAdjacentSubtitle(e.key.toLowerCase() === 'a' ? -1 : 1);
 });
 
 // Ctrl(Cmd)+A：选中所有字幕。仅在「非编辑字幕」状态下生效；
@@ -310,13 +345,13 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-  const preferred = MaweCuePanel.getCurrentCuePanelTarget()?.kind;
+  const preferred = getCurrentCuePanelTarget()?.kind;
   if (preferred && !MaweState.selection.indices(preferred).size) return;
   const kinds = [...new Set([preferred, 'overlay', 'extension', 'main'])].filter(Boolean);
   const kind = kinds.find(value => MaweState.selection.indices(value).size);
   if (!kind) return;
   const track = kind === 'overlay' ? getOverlayTrack() : kind === 'extension'
-    ? MaweMultiSubtitleCore.getActiveExtensionTrack() : window.AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    ? MaweMultiSubtitleCore.getActiveExtensionTrack() : AsrEditorUtils.getMainTrack(MaweBoot.DATA);
   const indices = [...MaweState.selection.indices(kind)].sort((a, b) => a - b);
   if (!track) return;
   e.preventDefault();
@@ -326,8 +361,10 @@ document.addEventListener('keydown', (e) => {
   } else MaweStickerPicker.assignTrackColor(track, indices, color?.name ?? null);
 });
 
-// Enter：聚焦最后点击的主/副字幕对应的字幕编辑区，并把光标置于末尾。
-// 绑定字幕同时选中时仍以最后点击的一侧为准；内联编辑态、已聚焦编辑区或模态打开时不触发。
+// Enter：弹出最后点击的主/副/叠加字幕的快速编辑气泡（光标置于句尾）。
+// 绑定字幕同时选中时仍以最后点击的一侧为准；内联编辑态、已聚焦编辑区或模态打开时不触发；
+// 气泡无法锚定（字幕块未渲染等）时回退聚焦字幕面板文本框。字词时间码模式下主字幕同样放行：
+// 气泡提交与面板编辑一样走字词文本同步。
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState) return;  // 内联编辑态的 Enter 交给 split/commit 处理
@@ -346,7 +383,8 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.stickerPreviewModal.classList.contains('show')) return;
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
-  if (!MaweCuePanel.getCurrentCuePanelTarget()) {
+  const panelTarget = getCurrentCuePanelTarget();
+  if (!panelTarget) {
     e.preventDefault();
     e.stopPropagation();
     MaweShortcuts.showShortcutBlocked('请先选中字幕');
@@ -354,7 +392,19 @@ document.addEventListener('keydown', (e) => {
   }
   e.preventDefault();
   e.stopPropagation();
-  MaweCuePanel.focusCuePanelText();
+  // 选中后按 Enter：与双击波形字幕块一致，弹出快速编辑气泡（光标句尾）；
+  // 气泡无法锚定（字幕块被虚拟化等）时回退聚焦字幕面板文本框。
+  const editor = MaweCoreState.waveformEditor;
+  if (editor?.openCueQuickEditAtIndex) {
+    editor.openCueQuickEditAtIndex(
+      panelTarget?.kind === 'extension' ? 'extension'
+        : panelTarget?.kind === 'overlay' ? 'overlay' : 'main',
+      panelTarget?.index,
+      () => focusCuePanelText(),
+    );
+  } else {
+    focusCuePanelText();
+  }
 });
 
 // C：合并连续选中的字幕块。少于两条时只提示，不改动工程。
@@ -371,7 +421,7 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   e.preventDefault();
   e.stopPropagation();
-  const currentTarget = MaweCuePanel.getCurrentCuePanelTarget();
+  const currentTarget = getCurrentCuePanelTarget();
   if (
     MaweState.selection.indices('overlay').size > 1
     && (currentTarget?.kind === 'overlay' || (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size === 0))
@@ -492,10 +542,10 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-  const target = MaweCuePanel.getCurrentCuePanelTarget();
+  const target = getCurrentCuePanelTarget();
   const extensionTarget = target?.kind === 'extension';
   const selected = extensionTarget ? MaweSelection.selectedExtensionIdxs : MaweSelection.selectedIdxs;
-  const segments = extensionTarget ? target.track.segments : window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+  const segments = extensionTarget ? target.track.segments : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
   if (!selected.size) return;
   const first = Math.min(...selected);
   const segment = segments[first];
@@ -508,7 +558,7 @@ document.addEventListener('keydown', (e) => {
 // I/O：跳到当前字幕的开头/结尾并保持暂停。
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'i' && e.key !== 'I' && e.key !== 'o' && e.key !== 'O') return;
-  if (MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState || e.repeat || MaweKeyboardTargets.isTextEditingTarget(e)) return;
+  if (MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState || e.repeat || isTextEditingTarget(e)) return;
   if (MaweDom.textProcessModal.classList.contains('show')) return;
   if (MaweDom.stickerModal.classList.contains('show')) return;
   if (MaweDom.stickerPreviewModal.classList.contains('show')) return;
@@ -524,10 +574,10 @@ document.addEventListener('keydown', (e) => {
 });
 
 // N：仅在鼠标位于波形行时，从指针音频位置创建字幕；创建后单选新字幕，
-// 切换当前字幕面板并聚焦面板文本框。
+// 切换当前字幕面板，并在新字幕块上方弹出快速编辑气泡。
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'n' && e.key !== 'N') return;
-  if (MaweInlineEdit.editingState || e.repeat || MaweKeyboardTargets.isTextEditingTarget(e)) return;
+  if (MaweInlineEdit.editingState || e.repeat || isTextEditingTarget(e)) return;
   const a = document.activeElement;
   if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
   if (MaweDom.textProcessModal.classList.contains('show')) return;
@@ -545,9 +595,9 @@ document.addEventListener('keydown', (e) => {
   e.stopPropagation();
   MaweNavPreview.lastEditRegion = 'waveform';
   if (reference.track === 'extension' && MaweMultiSubtitleCore.multiSubtitleVisible()) {
-    MaweAddCue.addExtensionAtWaveformTime(reference.timeMs, MaweNavPreview.lastPointerPos?.x || 0, MaweNavPreview.lastPointerPos?.y || 0, MaweMultiSubtitleCore.getExtensionTrack(reference.trackId));
+    addExtensionAtWaveformTime(reference.timeMs, MaweNavPreview.lastPointerPos?.x || 0, MaweNavPreview.lastPointerPos?.y || 0, MaweMultiSubtitleCore.getExtensionTrack(reference.trackId));
   } else {
-    MaweAddCue.addCueAtWaveformTime(reference.timeMs, MaweNavPreview.lastPointerPos?.x || 0, MaweNavPreview.lastPointerPos?.y || 0);
+    addCueAtWaveformTime(reference.timeMs, MaweNavPreview.lastPointerPos?.x || 0, MaweNavPreview.lastPointerPos?.y || 0);
   }
 });
 
@@ -599,7 +649,7 @@ document.addEventListener('keydown', (e) => {
       MaweHint.flashHint('当前副字幕没有绑定关系', 'invalid');
       return;
     }
-    MaweBindingAlign.unbindSelectedSubtitlePair();
+    unbindSelectedSubtitlePair();
     return;
   }
   if (e.shiftKey) return;
@@ -612,9 +662,9 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   if (MaweSelection.selectedIdxs.size === 1) {
-    MaweBindingAlign.bindSelectedSubtitlePair();
+    bindSelectedSubtitlePair();
   } else {
-    MaweBindingAlign.beginPendingExtensionBinding(extensionIndex, track);
+    beginPendingExtensionBinding(extensionIndex, track);
   }
 });
 
@@ -644,7 +694,7 @@ document.addEventListener('keydown', (e) => {
   }
   e.preventDefault();
   e.stopPropagation();
-  MaweBindingAlign.alignSelectedExtensionSubtitleRanges();
+  alignSelectedExtensionSubtitleRanges();
 });
 
 // B：按当前键盘时间基准与指针所在区域分发——
@@ -705,15 +755,15 @@ document.addEventListener('keydown', (e) => {
     // B 打开弹窗后，事件仍会继续传播到后面注册的弹窗快捷键监听器；
     // 立即停止同一事件，避免“按 B 打开”被误当成“按 B 确认”。
     e.stopImmediatePropagation();
-    MaweSplitContext.splitFromContextMenu(idx, x, y, timeMs, { splitTextMode });
+    splitFromContextMenu(idx, x, y, timeMs, { splitTextMode });
   };
   // 多重字幕下，只有副字幕是当前编辑焦点时，B 才直接打开副字幕拆分流程。
   // 绑定关系会让点击主字幕时同时选中副字幕；不能仅凭 selectedExtensionIdxs
   // 判断当前轨道，否则主字幕 active 时会被误判成副字幕单独拆分。
-  const activeCuePanel = MaweCuePanel.getCurrentCuePanelTarget();
+  const activeCuePanel = getCurrentCuePanelTarget();
   const operationReference = MaweNavPreview.keyboardOperationReference();
   const pointerMainIndex = operationReference
-    ? MaweContextMenus.findWaveformCueAtTime(operationReference.timeMs, window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments) : -1;
+    ? MaweContextMenus.findWaveformCueAtTime(operationReference.timeMs, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments) : -1;
   const activeExtensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
   const pointerExtensionIndex = operationReference?.track === 'extension'
     ? MaweContextMenus.findWaveformCueAtTime(operationReference.timeMs, MaweMultiSubtitleCore.getExtensionTrack(operationReference.trackId)?.segments) : -1;
@@ -800,7 +850,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     // 同上：首次 B 只负责打开叠加字幕拆分弹窗。
     e.stopImmediatePropagation();
-    window.MaweOverlaySplitMerge.openOverlaySplitModal(
+    openOverlaySplitModal(
       overlayIndex,
       MaweSettings.EDITOR_SETTINGS.keyboardOperationReference === 'playhead'
         ? operationReference?.timeMs ?? null : timeMs,
@@ -810,14 +860,14 @@ document.addEventListener('keydown', (e) => {
   // 1) 字幕列表：需要单选 + 悬停提供文字位置
   if (MaweSelection.selectedIdxs.size === 1) {
     const context = MaweNavPreview.hoveredSelectedCueContext();
-    if (context && window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[context.idx]) {
+    if (context && AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[context.idx]) {
       splitAt(context.idx, context.x, context.y, null);
       return;
     }
   }
   // 2) 波形：指针音频位置
   if (operationReference?.source === 'pointer' || operationReference?.track === 'extension') {
-    const idx = MaweContextMenus.findWaveformCueAtTime(operationReference.timeMs, window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
+    const idx = MaweContextMenus.findWaveformCueAtTime(operationReference.timeMs, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
     if (idx >= 0) {
       splitAt(idx, 0, 0, operationReference.timeMs);
       return;
@@ -836,7 +886,7 @@ document.addEventListener('keydown', (e) => {
   }
   // 3) 播放头位置
   const timeMs = operationReference?.timeMs ?? Math.round(MaweCoreState.player.currentTime * 1000);
-  const idx = window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.findIndex((segment) => timeMs > segment.start && timeMs < segment.end);
+  const idx = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.findIndex((segment) => timeMs > segment.start && timeMs < segment.end);
   if (idx >= 0) {
     splitAt(idx, 0, 0, timeMs);
     return;

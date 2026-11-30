@@ -82,7 +82,7 @@ function initializeLauncherWorkflow() {
     if (!missing && state.audioTrackCount === 0) missing = errText("audio_tracks_missing", "");
     if (isDeepSeekProvider()) missing = t("redesign_choose_asr_provider");
     $("start").disabled = state.running || Boolean(missing);
-    const batchPage = window.MAWLauncher.getActivePage() === "batch";
+    const batchPage = launcherRuntime.getActivePage() === "batch";
     $("workflowReadiness").textContent = batchPage ? `${t("batch_queue")} · ${$("batchQueueCount").textContent}` : state.running ? t("running") : lastResult ? t("redesign_result_ready") : missing || t("redesign_ready");
     $("workflowStages").classList.toggle("hidden", batchPage || phase !== "running");
     $("transcriptionArtwork").dataset.state = phase;
@@ -143,7 +143,7 @@ function initializeLauncherWorkflow() {
     }
   }
   const route = () => {
-    const page = window.MAWLauncher.getActivePage();
+    const page = launcherRuntime.getActivePage();
     if (!["batch", "transcribe"].includes(page)) return;
     const batch = page === "batch";
     if (page !== footerPage) {
@@ -167,8 +167,8 @@ function initializeLauncherWorkflow() {
   ["localModelStatus", "localRuntimeCheckStatus"].forEach((id) => {
     if ($(id)) new MutationObserver(refresh).observe($(id), { childList: true, characterData: true, subtree: true });
   });
-  const oldLanguageChanged = window.MAWLauncher.onLanguageChanged;
-  window.MAWLauncher.onLanguageChanged = () => { oldLanguageChanged?.(); refresh(); };
+  const oldLanguageChanged = launcherRuntime.onLanguageChanged;
+  launcherRuntime.onLanguageChanged = () => { oldLanguageChanged?.(); refresh(); };
   launcherWorkflow = {
     refresh, onEvent, expandRecognition: () => setExpanded(true),
     revealMediaFields() { $("mediaCard").classList.add("media-fields-visible"); $("singleMediaFields").classList.remove("hidden"); },

@@ -15,9 +15,14 @@
 [打开正文](user/ASS_STYLES.md)
 
 <a name="user-cli"></a>
-### MAW 命令行与自动化
+### 用户 CLI 指南
 
-[打开正文](user/CLI.md)
+[MAW 命令行与自动化](user/CLI.md)
+
+<a name="user-mcp"></a>
+### 用户 MCP 指南（规划中）
+
+[查看接入状态](user/CLI.md#maw-mcp)
 
 <a name="user-editor"></a>
 ### MAWE 编辑器指南
@@ -86,7 +91,7 @@
 <a name="engineering-long-commands"></a>
 ### Agent 长命令防卡死指南（Windows / PowerShell 5.1）
 
-[打开正文](engineering/AGENT_LONG_COMMAND_GUIDE.md)
+[有界输出与分层调试](engineering/DEBUG_WORKFLOW.md) · [旧版 PowerShell 排障记录](https://github.com/Moyf/moys-asr-workflow/blob/6589c283770d24f593fd66c4801d2f2c41db084f/docs/engineering/AGENT_LONG_COMMAND_GUIDE.md)
 
 <a name="engineering-development"></a>
 ### MAW 开发概览
@@ -96,7 +101,7 @@
 <a name="engineering-e2e-lifecycle"></a>
 ### E2E 服务进程生命周期
 
-[打开正文](engineering/E2E_PROCESS_LIFECYCLE.md)
+[E2E 服务排障](engineering/E2E_SERVER_HANG.md) · [首次复现与验证记录](https://github.com/Moyf/moys-asr-workflow/blob/6589c283770d24f593fd66c4801d2f2c41db084f/docs/engineering/E2E_PROCESS_LIFECYCLE.md)
 
 <a name="engineering-e2e-hang"></a>
 ### E2E 残留服务进程与长命令挂起：排查与预防
@@ -128,6 +133,18 @@
 
 [打开正文](engineering/DESIGN.md)
 
+<a name="engineering-tool-pages"></a>
+### 浏览器工具页设计与交互规范
+
+[通用底线与按场景模式](../tools/TOOL_PAGE_GUIDE.md) · [性能与验证约定](../tools/AGENTS.md)
+
+[工具功能介绍与维护状态](../tools/index.html) · [工具目录说明](../tools/README.md)
+
+<a name="engineering-tool-markdown"></a>
+### 工具共享 Markdown 与说明阅读
+
+[成熟库封装、安全阅读弹窗与离线说明](../tools/shared/README.md)
+
 <a name="engineering-project-format"></a>
 ### 工程文件格式
 
@@ -137,6 +154,11 @@
 ### 有界输出与分层调试
 
 [打开正文](engineering/DEBUG_WORKFLOW.md)
+
+<a name="engineering-test-governance"></a>
+### 测试治理
+
+[打开正文](engineering/TEST_GOVERNANCE.md)
 
 <a name="engineering-prproj"></a>
 ### PRPROJ capability gate
@@ -151,9 +173,25 @@
 <a name="engineering-track-unification"></a>
 ### 字幕轨道统一设计调研（2026-10-27）
 
-[当前三容器数据模型证据、统一 Track/Binding 契约提案与 v1→v1.5→v2 分期迁移边界](engineering/research/2026-10-27-track-unification.md)
+[统一轨道迁移前的三容器证据、统一 Track/Binding 契约提案与 v1→v1.5→v2 分期迁移边界](engineering/research/2026-10-27-track-unification.md)
 
 ## 共享计划
+
+<a name="plan-ci-gate-correction-2dev"></a>
+### 2.0dev 日常 CI 准入纠偏
+
+[打开计划](plans/CI_GATE_CORRECTION_2DEV.md)
+
+<a name="plans-maw20-integration"></a>
+### MAW 2.0 集成与 Starlight 交付
+
+[总计划、阶段进度与验收门槛](plans/MAW_2_0_INTEGRATION_PLAN.md) · [执行手册、冲突分组与实现参考](plans/MAW_2_0_INTEGRATION_RUNBOOK.md)
+
+执行手册开头的[1.x → 2.0 双基线维护](https://github.com/Moyf/moys-asr-workflow/blob/2.0dev/docs/plans/MAW_2_0_INTEGRATION_RUNBOOK.md#dual-baseline)是跨线迁移的固定入口，链接到当前盘点和未完成项。
+
+包含 main 同步、Launcher 改版、Electron 与 Installer 迁移，以及抢先体验渠道的安全交付边界。计划不代表已实施或已授权发布。
+
+当前P1已随PR373合入`2.0dev@3b431e0b`并收口（合入范围），P2待安排、未启动；[收口证据与未验边界](logs/release1.10.0-beta.2/261112_MAW2整合/P1整合记录.md#p1-closeout)。P2接手基线和PR235来源约束见总计划8.0。
 
 <a name="plans-speaker-core"></a>
 ### 说话人核心与后续依赖
@@ -165,7 +203,17 @@
 
 [打开正文](plans/UNIFIED_TRACKS_PLAN.md)
 
+[工程轨道样式草案](plans/TRACK_STYLES_DRAFT.md)
+
 [v2 整合与验证](logs/release1.10.0-beta.2/261030_轨道v2整合/整合记录.md) · [人工核验](logs/release1.10.0-beta.2/261030_轨道v2整合/轨道v2.checklist.md)
+
+<a name="plan-fcp7-png-subtitles"></a>
+### FCP 7 XML 图片字幕导出
+
+[方案决定、现有渲染复用与分层验证提议](plans/FCP7_PNG_SUBTITLES.md)
+
+[无损 WebP 与通用入口验证](logs/release1.10.0-beta.2/261108_FCP7WebP/IMPLEMENTATION.md)
+[PNG/WebP 格式反馈与移除 Pillow](logs/release1.10.0-beta.2/261108_FCP7WebP/TEST_FEEDBACK_FORMATS.md)
 
 <a name="plan-release-pipeline"></a>
 ### 正式版本归档、官网与更新检测管线
@@ -188,6 +236,13 @@
 ### 编辑器设置整理实施计划
 
 [打开正文](plans/EDITOR_SETTINGS_PLAN.md)
+
+<a name="plan-command-palette"></a>
+### 编辑器命令面板（Command Palette）实施计划
+
+[设计与分期](plans/COMMAND_PALETTE_PLAN.md) · [命令盘点底稿](plans/command-palette/INVENTORY.md)
+
+命令注册契约、三条注册通道与分期。Phase 1 已实现 40 条常用命令；底稿盘点约 180–200 个现有命令入口与约 130 条键盘绑定。
 
 <a name="plan-launcher-redesign"></a>
 ### Launcher 现代化改版设计方案
@@ -214,6 +269,11 @@
 
 [评估结论、现成件清单与设计要点](plans/ASS_FRAME_STICKER_COMPOSE.md)；CSS 止血已实施，路线未实施，待 cue-left / 同屏多张成为日常再投入。
 
+<a name="plan-ocr-terms-tool"></a>
+### 视频术语提取工具（OCR → 热词）计划
+
+[打开正文](plans/OCR_TERMS_TOOL.md)；完整规格见 [tools/term-extract/SPEC.md](../tools/term-extract/SPEC.md)。M1 独立工具已完成，待实测后合并。
+
 <a name="engineering-server"></a>
 ### 源码服务与桌面开发
 
@@ -227,7 +287,7 @@
 <a name="engineering-releases"></a>
 ### 版本更新文档与发布管线
 
-[生成、校验与发布](releases/README.md)
+[2.0dev 版本准备](https://github.com/Moyf/moys-asr-workflow/blob/2.0dev/docs/releases/preparation/README.md) · [正文生成、校验与发布](releases/README.md)
 
 <a name="logs"></a>
 ## 日志与历史

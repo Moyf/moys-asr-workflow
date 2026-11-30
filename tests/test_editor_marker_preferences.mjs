@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
-import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
+import { invokedInitModuleSource, plainModuleSource } from './helpers/init-module-source.mjs';
 
 const utilsContext = { window: {}, TextDecoder, TextEncoder, Uint8Array };
 loadEditorModule(utilsContext, 'shared/editor-utils.js');
@@ -18,19 +17,18 @@ function fixture(storage = new Map([[key, JSON.stringify({ markerEditingEnabled:
     };
   }
   const context = { window: { AsrEditorUtils: utilsContext.window.AsrEditorUtils,
-    AsrGapRemoveCore: utilsContext.window.AsrGapRemoveCore },
+    AsrGapRemoveCore: utilsContext.window.AsrGapRemoveCore }, AsrEditorUtils: utilsContext.window.AsrEditorUtils,
   MaweHost: { storage: { getItem: name => storage.get(name), setItem: (name, value) => storage.set(name, value) } },
   MaweState: { preferences: { editor: {} }, changes: {} },
   MaweCoreState: { waveformEditor: { refreshMarkerOverlay() {} } },
   MaweDom: { markersManageButton: { hidden: true } },
   document: { getElementById: id => elements[id], addEventListener() {} },
   };
-  const evaluate = file => vm.runInNewContext(readFileSync(new URL('../web/' + file, import.meta.url), 'utf8'), context);
   vm.runInNewContext(invokedInitModuleSource('editor/state/editor-settings.js', 'initMaweSettings'), context);
   context.MaweSettings = context.window.MaweSettings;
-  evaluate('editor/markers/editor-marker-editing.js');
+  vm.runInNewContext(plainModuleSource('editor/markers/editor-marker-editing.js'), context);
   context.MaweMarkerEditing = context.window.MaweMarkerEditing;
-  evaluate('editor/markers/editor-wiring-markers.js');
+  vm.runInNewContext(invokedInitModuleSource('editor/markers/editor-wiring-markers.js', 'initMaweMarkersWiring'), context);
   return { storage, settings: context.MaweSettings, markers: context.MaweMarkerEditing, elements,
     saved: () => JSON.parse(storage.get(key)),
   };

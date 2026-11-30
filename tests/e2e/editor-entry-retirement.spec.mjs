@@ -7,13 +7,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav, makeTempDir } from './helpers.mjs';
 import { spawnServerProcess, stopServerProcess } from './server-process.mjs';
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 
 test('Launcher keeps the local editor while retiring standalone actions', async ({ page }, info) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(pathToFileURL(path.resolve('web/launcher/index.html')).href);
+  await page.goto(launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
-  await expect(page.locator('#openMenu')).toBeVisible();
+  await expect(page.locator('#openMawe')).toBeVisible();
   const config = await page.evaluate(() => window.MAWLauncher.config);
   // Deliver the capability through the initial backend response. Dispatching
   // a checkbox change after startup would conceal missing initialization.
@@ -43,6 +44,20 @@ test('Launcher keeps the local editor while retiring standalone actions', async 
   expect(errors).toEqual([]);
 });
 
+test('production Launcher initializes batch mode without a browser runtime global', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(pathToFileURL(path.resolve('web/launcher/index.html')).href);
+  await expect(page.locator('#openMawe')).toBeVisible();
+  await page.locator('#batchMode').click();
+  await expect(page.locator('#batchMediaFields')).toBeVisible();
+  await expect(page.locator('#batchMode')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => ['MAWLauncher', '__mawEsmInitializationTrace',
+    '__mockNotifications', '__openedRuntimeFolder', '__openedStickerFolder']
+    .filter(name => Object.hasOwn(window, name)))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('built website recommends the local app with spaced actions', async ({ page }, info) => {
   const root = path.resolve('website/dist');
   const server = createServer(async (req, res) => {
@@ -61,7 +76,10 @@ test('built website recommends the local app with spaced actions', async ({ page
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
-    await expect(page.locator('.hero-actions .button-primary')).toHaveText('下载本地应用 ↗');
+    const download = page.locator('.hero-actions .btn-primary');
+    await expect(download).toHaveText('免费下载');
+    await expect(download).toHaveAttribute('href', '#download');
+    await expect(page.locator('#download .btn-primary')).toHaveAttribute('href', /github\.com\/Moyf\/moys-asr-workflow\/releases/);
     await expect(page.locator('a[href$="/editor/"]')).toHaveCount(0);
     const spacing = await page.locator('.hero-actions').evaluate(element => {
       const [first, second] = [...element.children].map(child => child.getBoundingClientRect());
@@ -112,7 +130,10 @@ test('actual 2.0 source Server opens saves backs up and exports without a standa
       } catch { return 'starting'; }
     }, { timeout: 45000 }).toBe('ready');
     await disableOnboarding(page);
-    await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
+    await page.addInitScript(() => {
+      localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));
+      window.showSaveFilePicker = undefined;
+    });
     await page.goto(`${url}?lang=en`);
     expect(await page.content()).toContain('v2.0.0-beta.1');
     await page.locator('.cue .text').first().click();
@@ -121,10 +142,15 @@ test('actual 2.0 source Server opens saves backs up and exports without a standa
     await page.keyboard.press('Control+s');
     expect((await saved).ok()).toBe(true);
     const content = JSON.parse(readFileSync(project, 'utf8'));
-    expect(content.segments[0].text).toBe('Version two saved');
+    expect(content.schema).toBe('moy.asr.project.v2');
+    expect(content.tracks.find(track => track.role === 'main').segments[0].text).toBe('Version two saved');
     expect(content.extension_review).toEqual({ preserved: true });
     expect(existsSync(`${project}.bak`)).toBe(true);
-    expect(await page.evaluate(() => window.MaweExportSrt.buildSrt())).toContain('Version two saved');
+    await page.locator('#subtitle-export-btn').click();
+    const downloading = page.waitForEvent('download');
+    await page.locator('#download-full-srt').click();
+    const subtitles = await downloading;
+    expect(readFileSync(await subtitles.path(), 'utf8')).toContain('Version two saved');
     const beforeFailure = readFileSync(project, 'utf8');
     const rejected = await page.request.post(`${url}api/project`, { data: { schema: 'unknown.future.schema', segments: 'invalid' } });
     expect(rejected.status()).toBeGreaterThanOrEqual(400);

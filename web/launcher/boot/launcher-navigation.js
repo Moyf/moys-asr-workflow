@@ -9,10 +9,19 @@ function pageSection(page) { return page; }
 function showPage(page) {
   const previous = activePage;
   // Sidebar navigation is also a settings exit; invalidate in-flight verification.
-  if (previous === "settings" && page !== "settings") window.MAWLauncher?.onSettingsClosed?.();
+  const leavingSettings = previous === "settings" && page !== "settings";
+  if (leavingSettings) launcherRuntime?.onSettingsClosed?.();
   const section = pageSection(page);
   document.querySelectorAll(".page[data-page]").forEach((node) => node.classList.toggle("hidden", node.dataset.page !== section));
   activePage = page;
+  if (leavingSettings) {
+    const notice = $("errorNotice");
+    const hadFocus = notice.contains(document.activeElement);
+    if (restoreMainErrorNotice(notice)) {
+      if (hadFocus) $("settingsButton").focus({ preventScroll: true });
+      if (page === "transcribe" && !notice.classList.contains("hidden")) revealErrorNotice(notice);
+    }
+  }
   syncNavHighlight();
   if (section === "transcribe") syncFixedFooterClearance();
   if (previous !== page) window.dispatchEvent(new CustomEvent("mawpagechange", { detail: { page, previous } }));
@@ -27,11 +36,11 @@ function syncNavHighlight() {
 }
 function navigateTo(page) {
   if (page === "settings") { openSettings(); return; }
-  if (page === "toolbox" && window.MAWLauncher?.openToolbox) { window.MAWLauncher.openToolbox(); return; }
+  if (page === "toolbox" && launcherRuntime?.openToolbox) { launcherRuntime.openToolbox(); return; }
   if (page === "transcribe" || page === "batch") {
-    window.MAWLauncher?.setTranscribeMode?.(page === "batch" ? "batch" : "single");
+    launcherRuntime?.setTranscribeMode?.(page === "batch" ? "batch" : "single");
     // 批量运行中不能切换模式：导航跟随实际模式，而不是点击目标。
-    const mode = window.MAWLauncher?.getTranscribeMode?.() || "single";
+    const mode = launcherRuntime?.getTranscribeMode?.() || "single";
     showPage(mode === "batch" ? "batch" : "transcribe");
     return;
   }
@@ -70,7 +79,14 @@ $("helpGuide").addEventListener("click", () => bridge("open_url", { url: GUIDE_U
 document.addEventListener("click", (event) => { if (!event.target.closest(".help-wrap")) setHelpMenuOpen(false); });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || $("helpMenu").classList.contains("hidden")) return;
+  event.preventDefault();
   setHelpMenuOpen(false);
   $("helpButton").focus();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.defaultPrevented || event.key !== "Escape" || activePage !== "settings" || !$("supportModal").classList.contains("hidden")) return;
+  event.preventDefault();
+  closeSettings();
+  $("settingsButton").focus({ preventScroll: true });
 });
 $("themeToggle").addEventListener("click", () => setTheme(resolveTheme() === "dark" ? "light" : "dark"));
