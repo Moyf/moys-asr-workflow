@@ -74,6 +74,13 @@ class CjkWordBoundaryTests(unittest.TestCase):
             groups = _split_long_group(items, 5, {"、"})
         self.assertEqual(groups, [items[:1], items[1:]])
 
+    def test_japanese_counter_keeps_number_and_unit_together(self) -> None:
+        for number in ("10", "１０"):
+            with self.subTest(number=number):
+                items = self.items([*number, "個", "ぐらい"])
+                groups = _split_long_group(items, 2, set())
+                self.assertEqual(groups, [items[:3], items[3:]])
+
     def test_missing_jieba_still_preserves_limit_and_items(self) -> None:
         items = self.items(["甲乙丙", "丁戊己", "庚辛"])
         with mock.patch.dict("sys.modules", {"jieba": None}):

@@ -28,6 +28,7 @@ from maw.postprocess import (
     PostprocessStepError,
     Replacement,
     ReplacementRequest,
+    _apply_llm_groups_with_warnings,
     _is_already_target_language,
     run_fixed_process,
     apply_llm_groups,
@@ -499,6 +500,111 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(output_texts, ["酒很好喝", "改写下一句"])
         self.assertIn("网络/服务请求失败，该批字幕保留原文", "\n".join(result.warnings))
         self.assertNotIn("已跳过", "\n".join(result.warnings))
+
+    def test_proofread_preserves_unsafe_merges_without_discarding_other_corrections(self) -> None:
+        project = read_project(self.project_path)
+        cues = [
+            {"id": f"p{i}", "start": start, "end": end, "text": text,
+             "items": [{"start": start, "end": end, "text": text}]}
+            for i, (start, end, text) in enumerate([
+                (0, 1000, "啊"), (3000, 4000, "第一句"),
+                (4000, 9500, "前半"), (9500, 14500, "后半"),
+                (15000, 15500, "近"), (15500, 16100, "句"),
+                (17000, 18000, "错字"),
+            ], 1)
+        ]
+        project["segments"] = cues
+        self.project_path.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        result = run_llm_postprocess(
+            LlmPostprocessRequest(
+                project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
+                operation="proofread", custom_prompt="",
+            ),
+            complete=lambda _prompt, _cues: {"groups": [
+                {"source_ids": ["c0001", "c0002"], "text": "啊，第一句。"},
+                {"source_ids": ["c0003", "c0004"], "text": "前半、后半"},
+                {"source_ids": ["c0005", "c0006"], "text": "近句"},
+                {"source_ids": ["c0007"], "text": "正字"},
+            ]},
+        )
+        self.assertIsNotNone(result.project_path)
+        output = project_segments(read_project(result.project_path))
+        self.assertEqual(output[:4], cues[:4])
+        self.assertEqual([seg["text"] for seg in output[4:]], ["近句", "正字"])
+        self.assertIn("2 组", "\n".join(result.warnings))
+
+    def test_only_proofread_sends_a_boolean_for_gaps_of_at_least_two_seconds(self) -> None:
+        project = read_project(self.project_path)
+        project["segments"] = [
+            {"start": start, "end": end, "text": f"句{i}"}
+            for i, (start, end) in enumerate([
+                (0, 500), (2499, 3000), (5000, 5500), (5500, 6000), (7999, 9000),
+            ], 1)
+        ]
+        self.project_path.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        for operation in ("proofread", "custom", "translate_en"):
+            with self.subTest(operation=operation):
+                def complete(prompt, cues):
+                    self.assertEqual(["no_merge_before" in cue for cue in cues], [
+                        False, False, operation == "proofread", False, False,
+                    ])
+                    for cue in cues:
+                        self.assertLessEqual(set(cue), {"id", "text", "no_merge_before"})
+                    if operation == "proofread":
+                        self.assertIs(cues[2]["no_merge_before"], True)
+                        self.assertIn("no_merge_before", prompt)
+                    else:
+                        self.assertNotIn("no_merge_before", prompt)
+                    return {"groups": [{"id": cue["id"], "text": cue["text"]} for cue in cues]}
+
+                run_llm_postprocess(
+                    LlmPostprocessRequest(
+                        project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
+                        operation=operation, custom_prompt="",
+                    ),
+                    complete=complete,
+                )
+
+    def test_proofread_fallback_remaps_surviving_visual_head_and_clears_lost_head(self) -> None:
+        color = {"name": "黄色", "value": "#ffcc00"}
+        project = {"segments": [
+            {"start": 0, "end": 400, "text": "先前两句", "id": "intro"},
+            {"start": 500, "end": 1000, "text": "保留颜色头", "color": color},
+            {"start": 3000, "end": 3500, "text": "保留引用", "color_ref": {"headIdx": 1}},
+            {"start": 3600, "end": 4000, "text": "被合并的颜色头", "color": color},
+            {"start": 4000, "end": 4500, "text": "接下句"},
+            {"start": 4600, "end": 5000, "text": "失去引用", "color_ref": {"headIdx": 3}},
+            {"start": 7000, "end": 7500, "text": "最后一句"},
+        ]}
+        result, _ = _apply_llm_groups_with_warnings(project, {"groups": [
+            {"id": "c0001", "text": "先前"},
+            {"id": "c0001", "text": "两句"},
+            {"source_ids": ["c0002", "c0003"], "text": "不合并"},
+            {"source_ids": ["c0004", "c0005"], "text": "允许合并"},
+            {"source_ids": ["c0006", "c0007"], "text": "不合并"},
+        ]}, guard_proofread_merges=True)
+        output = project_segments(result)
+        self.assertEqual(output[2]["color"], color)
+        self.assertEqual(output[3]["color_ref"], {"headIdx": 2})
+        self.assertEqual(output[4]["text"], "允许合并")
+        self.assertEqual(output[5]["text"], "失去引用")
+        self.assertNotIn("color_ref", output[5])
+
+    def test_proofread_fallback_reserves_original_ids_before_splitting(self) -> None:
+        project = {"segments": [
+            {"start": 0, "end": 400, "text": "先前两句", "id": "intro"},
+            {"start": 500, "end": 1000, "text": "保留原句", "id": "intro-part-001"},
+            {"start": 3000, "end": 3500, "text": "后一句", "id": "tail"},
+        ]}
+        result, _ = _apply_llm_groups_with_warnings(project, {"groups": [
+            {"id": "c0001", "text": "先前"},
+            {"id": "c0001", "text": "两句"},
+            {"source_ids": ["c0002", "c0003"], "text": "不合并"},
+        ]}, guard_proofread_merges=True)
+        self.assertEqual(
+            [s["id"] for s in project_segments(result)],
+            ["intro-part-001-2", "intro-part-002", "intro-part-001", "tail"],
+        )
 
     def test_translation_network_failure_preserves_entire_source_batch(self) -> None:
         calls = 0
