@@ -1,3 +1,4 @@
+import { AsrEditorUtils } from '../../../shared/editor-utils.js';
 export function createWordBlocks(dependencies) {
   'use strict';
   const { colorForSegment, firstCueIndexOverlapping, resolveTiming, localizedWaveformMessage, wordTimingFullLane } = dependencies;
@@ -49,7 +50,7 @@ export function createWordBlocks(dependencies) {
       const segment = this.options.getSegments('main')[index];
       if (!segment || this.isSegmentHiddenForDisplay(segment)) return;
       const timing = resolveTiming(this.options.getCueTiming?.());
-      const entries = window.AsrEditorUtils.getWordTimingEntries(segment, timing);
+      const entries = AsrEditorUtils.getWordTimingEntries(segment, timing);
       const selection = this.options.wordTiming.getSelection(segment);
       // 与整句块采用相同分层条件，确保字词与整句的操作区域不重叠。
       // 判定真源：visibility.wordTimingFullLane。
@@ -66,8 +67,10 @@ export function createWordBlocks(dependencies) {
         block.style.setProperty('--cue-color', colorForSegment(segment));
         block.classList.toggle('selected', selection.has(entry.index));
         block.classList.toggle('disabled', Boolean(segment.disabled));
-        const time = `${timing.format(entry.start)} → ${timing.format(entry.end)}`;
-        block.title = `${entry.text}\n${time}`;
+        if (this.settings.showCueTooltip === true) {
+          const time = `${timing.format(entry.start)} → ${timing.format(entry.end)}`;
+          block.title = `${entry.text}\n${time}`;
+        }
         const label = document.createElement('span');
         label.className = 'waveform-word-label';
         label.dataset.wordProjectContent = 'true';
@@ -86,7 +89,8 @@ export function createWordBlocks(dependencies) {
           this.focusWaveform();
           this.options.wordTiming.showMenu(event.clientX, event.clientY, index, entry.index);
         });
-        block.addEventListener('dblclick', event => { event.preventDefault(); event.stopPropagation(); });
+        // 双击弹字词气泡在 beginWordDrag 里按 pointerdown 序列识别：
+        // 选中刷新会重建字词条带，原生 dblclick 的目标元素不可靠。
         row.append(block);
       });
       if (this.options.getAdjacentBoundaryMode?.() !== 'dual') return;
@@ -146,7 +150,7 @@ export function createWordBlocks(dependencies) {
       const index = this.options.getSegments('main').indexOf(drag.segment);
       if (index < 0) return;
       const timing = drag.timing;
-      const entries = window.AsrEditorUtils.getWordTimingEntries(drag.segment, timing);
+      const entries = AsrEditorUtils.getWordTimingEntries(drag.segment, timing);
       const byIndex = new Map(entries.map(entry => [entry.index, entry]));
       const blockSelector = `.waveform-word-block[data-segment-idx="${index}"]`;
       const zoneSelector = `.waveform-word-boundary[data-segment-idx="${index}"]`;
@@ -247,14 +251,40 @@ export function createWordBlocks(dependencies) {
       this.cancelWordDrag();
       this.cancelHoverSeekPreview();
       this.focusWaveform();
+      // 双击字词块 → 字词快速编辑气泡。字词条带在选中刷新时会重建替换
+      // 元素（原生 dblclick 的两次 click 目标不一致，不会触发），因此按
+      // pointerdown 序列自行识别双击（500ms 内两次按下同一字词，与系统
+      // 双击阈值一致）。光标映射用第一次按下的坐标对当前标签测量，与
+      // 字幕块行为一致；当前块找不到时回退 openWordQuickEditAtIndex
+      //（合成锚点 + rAF 重试）。
+      const now = Date.now();
+      const lastWordClick = this._wordQuickEditClick;
+      const handle = event.target.closest('.waveform-cue-handle');
+      const quickEditClick = !seam && !handle && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+      this._wordQuickEditClick = quickEditClick ? {
+        index, itemIndex, time: now, clientX: event.clientX, clientY: event.clientY,
+      } : null;
+      if (quickEditClick && lastWordClick && lastWordClick.index === index && lastWordClick.itemIndex === itemIndex
+          && now - lastWordClick.time <= 500) {
+        this._wordQuickEditClick = null;
+        this._wordQuickEditDoubleClickTime = now;
+        const block = this.firstVisibleWordBlock(index, itemIndex);
+        if (block) {
+          this.openWordQuickEdit(index, itemIndex, block, {
+            clientX: lastWordClick.clientX, clientY: lastWordClick.clientY,
+          });
+        } else {
+          this.openWordQuickEditAtIndex(index, itemIndex, null);
+        }
+        return;
+      }
       const geometry = this.captureRowGeometry(row);
       const timing = resolveTiming(this.options.getCueTiming?.());
       const pointer = timing.fromMs(this.pointerTimeMs(event, row, geometry));
-      const handle = event.target.closest('.waveform-cue-handle');
       this.options.wordTiming.select(index, itemIndex, event);
       if (event.ctrlKey || event.metaKey || event.shiftKey) return;
       const segment = this.options.getSegments('main')[index];
-      const entries = window.AsrEditorUtils.getWordTimingEntries(segment, timing);
+      const entries = AsrEditorUtils.getWordTimingEntries(segment, timing);
       const entry = entries.find(e => e.index === itemIndex);
       if (!entry) return;
       const edge = seam || handle?.classList.contains('right') ? 'end' : 'start';
@@ -286,11 +316,14 @@ export function createWordBlocks(dependencies) {
       if (!drag.moved && Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 3) return;
       event.preventDefault();
       drag.moved = true;
+      // A drag is not the first click of a double-click. Otherwise another
+      // fast gesture on this word opens the text popup instead of moving it.
+      this._wordQuickEditClick = null;
       const row = this.findVisibleWaveformRowAtPoint(event.clientX, event.clientY);
       const target = drag.timing.fromMs(row ? this.pointerTimeMs(event, row)
         : this.pointerTimeMs(event, drag.row, drag.geometry, true));
       const linked = drag.seam ? !event.altKey : !this.isSharedBoundaryHandleIndependent(event.altKey);
-      const items = window.AsrEditorUtils.editWordTiming(drag.original, drag.indices,
+      const items = AsrEditorUtils.editWordTiming(drag.original, drag.indices,
         drag.resize ? { kind: 'resize', edge: drag.edge, target, linked }
           : { kind: 'move', delta: target - drag.pointer }, drag.timing);
       if (!items) return;
@@ -523,7 +556,7 @@ export function createWordBlocks(dependencies) {
         if (segment.start >= unionEnd) break;
         if (segment.end <= unionStart) continue;
         if (this.isSegmentHiddenForDisplay(segment)) continue;
-        entriesByIndex.set(index, window.AsrEditorUtils.getWordTimingEntries(segment, timing));
+        entriesByIndex.set(index, AsrEditorUtils.getWordTimingEntries(segment, timing));
       }
       const blocks = [.../** @type {NodeListOf<HTMLElement>} */ (row.querySelectorAll('.waveform-word-block'))];
       for (const block of blocks) {
@@ -534,7 +567,7 @@ export function createWordBlocks(dependencies) {
           // 句消失/隐藏才视为结构变化。
           const segment = segments[index];
           if (!segment || this.isSegmentHiddenForDisplay(segment)) return false;
-          entries = window.AsrEditorUtils.getWordTimingEntries(segment, timing);
+          entries = AsrEditorUtils.getWordTimingEntries(segment, timing);
           entriesByIndex.set(index, entries);
         }
         const entry = entries.find(candidate => candidate.index === Number(block.dataset.itemIdx));
@@ -572,7 +605,7 @@ export function createWordBlocks(dependencies) {
           if (!entriesByIndex.has(index)) {
             const segment = segments[index];
             if (!segment || this.isSegmentHiddenForDisplay(segment)) return false;
-            entriesByIndex.set(index, window.AsrEditorUtils.getWordTimingEntries(segment, timing));
+            entriesByIndex.set(index, AsrEditorUtils.getWordTimingEntries(segment, timing));
           }
           const entries = entriesByIndex.get(index) || [];
           const left = entries.find(candidate => candidate.index === Number(zone.dataset.leftIdx));

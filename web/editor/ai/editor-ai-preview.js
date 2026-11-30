@@ -1,11 +1,21 @@
 // AI suggestions remain drafts until the user explicitly applies selected rows.
-(function initMaweAiPreview(global) {
-  'use strict';
+import { MaweCueElements } from '../cues/editor-cue-elements.js';
+import { MaweSplitCore } from '../cues/editor-split-core.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+
+export let MaweAiPreview;
+
+export function initMaweAiPreview() {
 
   let pending = null;
   const element = (id) => document.getElementById(`ai-preview-${id}`);
-  const text = (zh, en) => global.MAWE_I18N?.language === 'en' ? en : zh;
-  const translate = (value) => global.MAWE_I18N?.translateText?.(String(value)) || String(value);
+  const dialogElement = () => /** @type {HTMLDialogElement | null} */ (element('dialog'));
+  const button = (id) => /** @type {HTMLButtonElement | null} */ (element(id));
+  const selectAllInput = () => /** @type {HTMLInputElement | null} */ (element('select-all'));
+  const text = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+  const translate = (value) => MAWE_I18N?.translateText?.(String(value)) || String(value);
   const snapshot = (rows) => rows.map((row) => ({ ...row }));
 
   function normalizeRows(rows) {
@@ -55,7 +65,7 @@
     const number = Number.isInteger(row.index) ? row.index + 1 : fallbackIndex + 1;
     const title = text(`第 ${number} 条`, `Cue ${number}`);
     if (!Number.isFinite(row.start) || !Number.isFinite(row.end)) return title;
-    const format = (ms) => global.MaweCueElements?.fmtSrtTime?.(ms) || `${Math.round(ms)} ms`;
+    const format = (ms) => MaweCueElements?.fmtSrtTime?.(ms) || `${Math.round(ms)} ms`;
     return `${title} · ${format(row.start)} → ${format(row.end)}`;
   }
 
@@ -64,12 +74,12 @@
     const applicable = pending.rows.filter((row) => !row.conflict);
     const count = applicable.filter((row) => row.checked).length;
     const conflicts = pending.rows.length - applicable.length;
-    const selectAll = element('select-all');
+    const selectAll = selectAllInput();
     selectAll.checked = applicable.length > 0 && count === applicable.length;
     selectAll.indeterminate = count > 0 && count < applicable.length;
     selectAll.disabled = pending.busy || !applicable.length;
-    element('apply').disabled = pending.busy || !count;
-    element('discard').disabled = pending.busy;
+    button('apply').disabled = pending.busy || !count;
+    button('discard').disabled = pending.busy;
     element('apply').textContent = pending.busy
       ? text('正在应用…', 'Applying…')
       : text(`应用勾选 ${count} 条`, `Apply ${count} selected`);
@@ -115,7 +125,7 @@
       if (pending.multiple && pending.changedOnly && !rowHasChange(row)) return;
       const card = document.createElement(pending.multiple ? 'details' : 'section');
       card.className = `ai-preview-row${row.conflict ? ' is-conflict' : ''}`;
-      if (pending.multiple) {
+      if (card instanceof HTMLDetailsElement) {
         card.open = pending.expanded.has(row.id);
         card.addEventListener('toggle', () => {
           if (pending !== current || !card.isConnected) return;
@@ -153,7 +163,7 @@
       // Character changes aid correction review. Translation is shown as two
       // complete texts, because cross-language character diffs obscure meaning.
       const diff = !row.translation && row.before.length + row.after.length <= 4000
-        ? global.AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after) : null;
+        ? AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after) : null;
       const beforeLine = document.createElement('div');
       appendField(beforeLine, row.translation ? text('已有译文', 'Existing translation') : text('原文', 'Original'), row.before, diff?.before);
       body.appendChild(beforeLine);
@@ -210,17 +220,17 @@
           return;
         }
         if (row.before.length + row.after.length > 4000) return;
-        const updated = global.AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after);
+        const updated = AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after);
         beforeLine.replaceChildren();
         appendField(beforeLine, text('原文', 'Original'), row.before, updated?.before);
       });
       body.append(candidateLabel, editor, feedback);
       copy.addEventListener('click', async () => {
         try {
-          await global.navigator.clipboard.writeText(row.after);
+          await navigator.clipboard.writeText(row.after);
           setStatus(text('已复制建议', 'Suggestion copied'));
         } catch {
-          if (current.multiple) {
+          if (card instanceof HTMLDetailsElement) {
             current.expanded.add(row.id);
             card.open = true;
           }
@@ -253,7 +263,7 @@
   }
 
   function close() {
-    const dialog = element('dialog');
+    const dialog = dialogElement();
     if (dialog?.open) dialog.close();
   }
 
@@ -273,7 +283,7 @@
     const consumed = new Set(ids);
     pending.rows = pending.rows.filter((row) => !consumed.has(row.id));
     if (!pending.rows.length) { clear(); return; }
-    if (element('dialog')?.open) renderRows();
+    if (dialogElement()?.open) renderRows();
     syncEntry();
   }
 
@@ -288,8 +298,8 @@
 
   function open() {
     if (!hasPending()) return false;
-    if (global.MaweSplitCore?.pendingLinkedSplit || document.getElementById('multi-subtitle-split-modal')?.classList.contains('show')) {
-      global.MaweHint?.flashHint?.(text('请先关闭当前拆分窗口，再查看 AI 建议', 'Close the current split window before reviewing AI suggestions'), 'warning');
+    if (MaweSplitCore.pendingLinkedSplit || document.getElementById('multi-subtitle-split-modal')?.classList.contains('show')) {
+      MaweHint?.flashHint?.(text('请先关闭当前拆分窗口，再查看 AI 建议', 'Close the current split window before reviewing AI suggestions'), 'warning');
       return false;
     }
     try {
@@ -298,14 +308,14 @@
       setStatus('');
       renderHeading();
       renderRows();
-      if (!element('dialog').open) element('dialog').showModal();
+      if (!dialogElement().open) dialogElement().showModal();
       return true;
     } catch (error) {
       renderHeading();
       renderRows();
       setStatus(text(`无法检查建议：${error.message || error}`, `Could not check suggestions: ${error.message || error}`));
-      element('apply').disabled = true;
-      if (!element('dialog').open) element('dialog').showModal();
+      button('apply').disabled = true;
+      if (!dialogElement().open) dialogElement().showModal();
       return false;
     }
   }
@@ -344,6 +354,7 @@
 
   // Reject replacement rather than silently losing an earlier result.
   // refresh(rows) is synchronous; apply(selectedRows) resolves to processed IDs.
+  /** @param {{label?: string, rows?: Array<object>, refresh?: Function, apply?: Function, onDiscard?: Function}} [options] */
   function present({ label, rows, refresh, apply, onDiscard } = {}) {
     if (hasPending() || typeof apply !== 'function' || !element('dialog')) return false;
     const normalized = normalizeRows(rows);
@@ -368,22 +379,23 @@
     clear();
     onDiscard?.();
   });
-  element('select-all')?.addEventListener('change', (event) => {
+  const selectAll = selectAllInput();
+  selectAll?.addEventListener('change', () => {
     if (!pending || pending.busy) return;
-    pending.rows.forEach((row) => { row.checked = !row.conflict && event.target.checked; });
+    pending.rows.forEach((row) => { row.checked = !row.conflict && selectAll.checked; });
     renderRows();
   });
   // Registered before editor shortcut wiring: preserve native textarea editing
   // and dialog Tab/Escape behavior without triggering subtitle/playback actions.
   for (const type of ['keydown', 'keyup']) {
     document.addEventListener(type, (event) => {
-      if (element('dialog')?.open) event.stopImmediatePropagation();
+      if (dialogElement()?.open) event.stopImmediatePropagation();
     }, true);
   }
   document.addEventListener('mawe:languagechange', () => {
     syncEntry();
-    if (pending && element('dialog')?.open) { renderHeading(); renderRows(); }
+    if (pending && dialogElement()?.open) { renderHeading(); renderRows(); }
   });
 
-  global.MaweAiPreview = Object.freeze({ hasPending, token, present, clear, consume, open, close, syncEntry });
-})(window);
+  MaweAiPreview = Object.freeze({ hasPending, token, present, clear, consume, open, close, syncEntry });
+}

@@ -1,7 +1,8 @@
+import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
-const launcherUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
+const launcherUrl = launcherFixtureUrl();
 
 test('automatic processing reports skipped AI steps at the end', async ({ page }, testInfo) => {
   await page.goto(launcherUrl);
@@ -126,7 +127,7 @@ for (const extension of ['mosp', 'srt']) {
     await expect(original.locator('button')).toHaveText(extension === 'srt' ? 'SRT 字幕' : 'MOSP 工程');
     await expect(original.locator('button')).toHaveAttribute('data-artifact-path', source);
     await expect(page.locator('#toolboxChainList > :first-child')).toHaveId('toolboxChainOriginal');
-    await expect(page.locator('.toolbox-chain-heading')).toHaveText('处理结果（点击可切换输入，或查看报告）');
+    await expect(page.locator('[data-i18n="toolbox_chain_heading"]')).toHaveText('处理结果（点击可切换输入，或查看报告）');
     const fonts = await page.locator('.toolbox-chain-source').evaluate(element => ({
       actual: getComputedStyle(element).fontFamily,
       expected: getComputedStyle(document.body).fontFamily,

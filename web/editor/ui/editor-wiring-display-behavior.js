@@ -1,3 +1,22 @@
+import { MaweCueElements } from '../cues/editor-cue-elements.js';
+import { renderAll } from '../cues/editor-cue-panel.js';
+import { MaweSearch } from '../cues/editor-search.js';
+import { MaweTimeline } from '../cues/editor-timeline.js';
+import { MaweJklPlayback } from '../media/editor-jkl.js';
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';
+import { MaweMediaStep } from '../media/editor-media-step.js';
+import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweBehaviorHints } from './editor-behavior-hints.js';
+import { MaweDisplaySettings } from './editor-display-settings.js';
+import { MaweDom } from './editor-dom.js';
+import { MaweNinja } from './editor-ninja.js';
+import { getMaweDomPanels } from './editor-dom-panels.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+
+export function initMaweDisplayBehaviorWiring() {
 MaweDisplaySettings.bindCueListDisplayToggle(MaweDom.cueListShowIndexToggle, 'cueListShowIndex');
 MaweDisplaySettings.bindCueListDisplayToggle(MaweDom.cueListShowTimeToggle, 'cueListShowTime');
 MaweDisplaySettings.bindCueListDisplayToggle(MaweDom.cueListShowStickerToggle, 'cueListShowSticker');
@@ -52,8 +71,8 @@ MaweDom.stickerBurnModeSelect?.addEventListener('change', () => {
 MaweDom.clickTargetSelect?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ clickTarget: MaweSettings.normalizeClickTarget(MaweDom.clickTargetSelect.value) });
 });
-pauseOnMouseClickToggle?.addEventListener('change', () => {
-  MaweSettings.updateEditorSettings({ pauseOnMouseClick: pauseOnMouseClickToggle.checked });
+getMaweDomPanels().pauseOnMouseClickToggle?.addEventListener('change', () => {
+  MaweSettings.updateEditorSettings({ pauseOnMouseClick: getMaweDomPanels().pauseOnMouseClickToggle.checked });
 });
 MaweDom.keyboardOperationReferenceSelect?.addEventListener('change', () => {
   const mode = MaweSettings.normalizeKeyboardOperationReferenceMode(MaweDom.keyboardOperationReferenceSelect.value);
@@ -129,7 +148,7 @@ MaweDom.mediaSeekStepInput?.addEventListener('change', () => {
 MaweDom.cueMoveStepInput?.addEventListener('change', () => {
   const frameMode = MaweTimeline.timelineIsFrameMode();
   const value = frameMode
-    ? window.AsrEditorUtils.clampTimelineFrameStep(MaweDom.cueMoveStepInput.value, 1)
+    ? AsrEditorUtils.clampTimelineFrameStep(MaweDom.cueMoveStepInput.value, 1)
     : MaweSettings.clampCueMoveStepMs(MaweDom.cueMoveStepInput.value);
   MaweDom.cueMoveStepInput.value = String(value);
   MaweSettings.updateEditorSettings(frameMode ? { cueMoveStepFrames: value } : { cueMoveStepMs: value });
@@ -158,7 +177,7 @@ MaweDom.timelineTimecodeSeparatorInput?.addEventListener('change', () => {
   MaweCoreState.waveformEditor?.refreshPointerLine?.();
   // 时间码分隔符会影响字幕列表里的时间范围文本；设置变更后立即重建列表，
   // 不必等到下一次字幕编辑操作才看到新格式。
-  MaweCuePanel.renderAll({ waveform: 'none' });
+  renderAll({ waveform: 'none' });
 });
 MaweDom.autoSnapAdjacentCuesToggle?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ autoSnapAdjacentCues: MaweDom.autoSnapAdjacentCuesToggle.checked });
@@ -196,3 +215,4 @@ MaweDom.ninjaSlashRotateInput?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ ninjaSlashRotateAmplitude: MaweSettings.clampNinjaSlashRotateAmplitude(MaweDom.ninjaSlashRotateInput.value) });
   MaweDom.ninjaSlashRotateInput.value = String(MaweSettings.EDITOR_SETTINGS.ninjaSlashRotateAmplitude);
 });
+}

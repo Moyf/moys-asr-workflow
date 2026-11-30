@@ -2,8 +2,27 @@
 // 共同约束：LLM 只产生「内容建议」；一切字幕结构变更（合并、拆分、items 写入）
 // 都在前端走既有编辑命令完成，可撤销。任务提交时记录字幕快照（文本+时间范围），
 // 回写前逐条核对，任务期间被人工编辑过的条目跳过，绝不静默覆盖人工编辑。
-(function initMaweAiStructureTasks(global) {
-  'use strict';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
+import { MaweSelection } from '../cues/editor-selection.js';
+import { MaweSplitCore } from '../cues/editor-split-core.js';
+import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
+import { MaweCommands } from '../state/editor-commands.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweViewUpdates } from '../state/editor-view-updates.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { MaweAiPreview } from './editor-ai-preview.js';
+import { MaweAiSettings } from './editor-ai-settings.js';
+import { MaweAiTasks } from './editor-ai-tasks.js';
+import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
+
+export let MaweAiStructureTasks;
+
+export function initMaweAiStructureTasks() {
 
 
 
@@ -18,7 +37,7 @@
 
   // 升序去重的合法下标；结构任务统一按此顺序处理。
   function normalizeTargets(targets = []) {
-    const segments = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     return [...new Set(targets)]
       .filter((index) => Number.isInteger(index) && index >= 0 && index < segments.length)
       .sort((a, b) => a - b);
@@ -29,7 +48,7 @@
   function collectCues(targets, { withTime = false } = {}) {
     const cues = [];
     for (const index of normalizeTargets(targets)) {
-      const segment = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index];
+      const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index];
       const text = String(segment?.text ?? '');
       if (!text.trim()) continue;
       let id = String(segment?.id ?? '').trim();
@@ -67,7 +86,7 @@
   }
 
   function locateCue(cue) {
-    const segments = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     const index = cue.segmentId
       ? segments.findIndex((segment) => segment?.id === cue.segmentId)
       : segments.indexOf(cue.segment);
@@ -76,7 +95,7 @@
 
   function splitBindingSnapshot(cue) {
     const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
-    const mainTrack = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const mainTrack = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
     const bindings = (multi.bindings || []).filter((binding) => binding?.source?.track_id === mainTrack.id
       && binding?.source?.segment_id === cue.segmentId);
     const targets = bindings.map((binding) => {
@@ -93,7 +112,7 @@
   function splitBindingState(cue) {
     const current = locateCue(cue);
     if (!current) return 'changed';
-    const main = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
     const bindings = MaweMultiSubtitleCore.getMultiSubtitleState().bindings || [];
     const matches = bindings.filter((binding) => binding?.source?.track_id === main.id
       && binding?.source?.segment_id === cue.segmentId);
@@ -154,7 +173,7 @@
       return applyMergedPolish(chosen[0], { texts: { [chosen[0].id]: valid[0].after } });
     };
     const label = kind === 'ai-smart-merge' ? '已合并字幕 · AI 润色建议' : STRUCT_TASK_LABELS[kind];
-    if (!global.MaweAiPreview?.present({ label, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
+    if (!MaweAiPreview?.present({ label, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
   }
 
 
@@ -166,7 +185,7 @@
       MaweHint.flashHint('AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）', 'invalid');
       return;
     }
-    if (MaweAiTasks.active || global.MaweAiPreview?.hasPending()) {
+    if (MaweAiTasks.active || MaweAiPreview?.hasPending()) {
       MaweHint.flashHint('已有 AI 任务进行中，请等它完成或取消后再试', 'invalid');
       return;
     }
@@ -180,7 +199,7 @@
       MaweHint.flashHint('选中的字幕缺少可合并的文本', 'invalid');
       return;
     }
-    const segments = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     const segmentsBefore = segments.length;
     // 同步合并命令：不连续时内部已提示并直接返回。
     MaweSegmentOps.mergeSegments(indexes);
@@ -221,7 +240,7 @@
       const previousText = segment.text;
       segment.text = polished;
       segment._dirty = true;
-      const timing = global.AsrEditorUtils.planWordTimingTextSync(segment, previousText);
+      const timing = AsrEditorUtils.planWordTimingTextSync(segment, previousText);
       if (timing?.items) segment.items = timing.items;
       command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
       MaweHistory.updateUndoRedoButtons();
@@ -273,6 +292,7 @@
 
 
 
+  /** @param {(id: string, index: number) => boolean} [validateBeforeCommit] */
   function applySplitSuggestions(cues, texts, validateBeforeCommit = () => true) {
     const rows = [];
     const notes = [];
@@ -289,7 +309,7 @@
       if (offset == null) { invalid += 1; continue; }
       rows.push({ id: cue.id, index: current.index, segment, offset });
     }
-    const mainTrack = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const mainTrack = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
     const bindings = MaweMultiSubtitleCore.getMultiSubtitleState().bindings || [];
     const bindingsFor = (row) => bindings.filter((binding) => binding?.source?.track_id === mainTrack.id
       && binding?.source?.segment_id === row.segment.id);
@@ -310,11 +330,11 @@
         const state = MaweSplitCore.linkedSplitState(row.index, { mainOffset: row.offset });
         if (state) {
           MaweSplitCore.pendingLinkedSplit = state;
-          const previewToken = global.MaweAiPreview?.token?.();
-          state.onAiSplitCommitted = () => global.MaweAiPreview?.consume([row.id], previewToken);
-          state.onAiBeforeCommit = () => previewToken === global.MaweAiPreview?.token?.()
+          const previewToken = MaweAiPreview?.token?.();
+          state.onAiSplitCommitted = () => MaweAiPreview?.consume([row.id], previewToken);
+          state.onAiBeforeCommit = () => previewToken === MaweAiPreview?.token?.()
             && validateBeforeCommit(row.id, state.mainIndex);
-          global.MaweAiPreview?.close();
+          MaweAiPreview?.close();
           MaweDom.multiSubtitleSplitModal.classList.add('show');
           MaweSplitCore.renderLinkedSplitText(state);
           return [];
@@ -352,7 +372,7 @@
       const touched = [];
       // 从后往前拆：先处理大下标，避免插入段导致前面的下标位移。
       for (const row of [...pairs].sort((a, b) => b.index - a.index)) {
-        MaweSplitCore.replaceSegmentWithSplit(global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, row.index, row.pair);
+        MaweSplitCore.replaceSegmentWithSplit(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, row.index, row.pair);
         touched.push(row.pair.left, row.pair.right);
       }
       MaweMultiSubtitleCore.markMainSegmentsDirty(touched);
@@ -382,7 +402,7 @@
       return;
     }
     const config = MaweBoot.SERVER_CONFIG || {};
-    if (!config.sourceMediaId || global.MaweProjectMediaInputs?.currentMediaBlobUrl) {
+    if (!config.sourceMediaId || MaweProjectMediaInputs?.currentMediaBlobUrl) {
       MaweHint.flashHint('当前编辑器没有绑定媒体，无法做时间码对齐', 'invalid');
       return;
     }
@@ -393,7 +413,7 @@
     }
     beginStructureTask('ai-timecode-items', {
       cues: cues.map(({ id, text, start, end }) => ({ id, text, start, end })),
-      lang: global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).language || '',
+      lang: AsrEditorUtils.getMainTrack(MaweBoot.DATA).language || '',
       bindingGeneration: typeof config.bindingGeneration === 'number' ? config.bindingGeneration : null,
       sourceMediaId: config.sourceMediaId ?? null,
     }, (result, context) => presentStructure('ai-timecode-items', cues, result, context))
@@ -429,9 +449,9 @@
     }
     const timedCount = rows.filter(({ segment }) => segment.items?.length).length;
     if (timedCount) {
-      const message = global.MAWE_I18N?.translateText?.('将替换 {count} 条字幕已有的字词时间码。是否继续？')
+      const message = MAWE_I18N?.translateText?.('将替换 {count} 条字幕已有的字词时间码。是否继续？')
         || '将替换 {count} 条字幕已有的字词时间码。是否继续？';
-      if (!global.confirm(message.replace('{count}', String(timedCount)))) {
+      if (!window.confirm(message.replace('{count}', String(timedCount)))) {
         MaweHint.flashHint('已取消应用 AI 字词时间码', 'warning');
         return [];
       }
@@ -469,10 +489,10 @@
 
 
 
-  global.MaweAiStructureTasks = Object.freeze({
+  MaweAiStructureTasks = Object.freeze({
     runSmartMerge,
     runSuggestSplit,
     runTimecodeItems,
     collectCues,
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

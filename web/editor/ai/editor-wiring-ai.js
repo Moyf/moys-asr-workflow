@@ -1,8 +1,15 @@
 // AI 功能接线：设置面板事件、进度浮条取消按钮与 MaweAi 公共门面。
 // 门面（aiEnabled / appendContextMenu / begin）供右键菜单与后续任务入口
 // 统一调用；各能力分别委托给 MaweAiSettings 与 MaweAiTasks。
-(function initMaweAiWiring(global) {
-  'use strict';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
+import { MaweAiSettings } from './editor-ai-settings.js';
+import { MaweAiTasks } from './editor-ai-tasks.js';
+
+export let MaweAi;
+
+export function initMaweAiWiring() {
 
 
 
@@ -56,7 +63,7 @@
     element('editor-settings-tab-ai')?.addEventListener('mawe:settings-tab-activated', () => {
       if (!MaweAiSettings.serverSettings) void refreshSettingsPanel();
     });
-    const toggle = element('ai-feature-toggle');
+    const toggle = /** @type {HTMLInputElement | null} */ (element('ai-feature-toggle'));
     if (toggle) {
       toggle.checked = MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
       toggle.addEventListener('change', () => {
@@ -65,7 +72,7 @@
       });
     }
 
-    const providerSelect = element('ai-provider-select');
+    const providerSelect = /** @type {HTMLSelectElement | null} */ (element('ai-provider-select'));
     providerSelect?.addEventListener('change', () => {
       MaweAiSettings.applyProviderSelection(providerSelect.value);
     });
@@ -123,11 +130,11 @@
 
 
   // 公共门面：右键菜单等外部模块只感知 MaweAi，不直接依赖两个子门面。
-  global.MaweAi = Object.freeze({
+  MaweAi = Object.freeze({
     aiEnabled: () => MaweAiSettings.aiEnabled(),
     serverAvailable: () => MaweAiSettings.serverAvailable(),
     openSettings,
     appendContextMenu: (container, targets) => MaweAiTasks.appendContextMenu(container, targets),
     begin: (kind, payload, label) => MaweAiTasks.begin(kind, payload, label),
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

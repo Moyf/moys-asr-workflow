@@ -4,8 +4,28 @@
 // 回写：主字幕文本与副字幕结构变更都走 MaweCommands.run，可撤销。任务提交时
 // 附带字幕文本快照，回写前逐条核对，任务期间被人工编辑过的条目跳过。
 // 自定义提示词保存在本机浏览器（localStorage），留空使用后端内置预设。
-(function initMaweAiTextTasks(global) {
-  'use strict';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweHost } from '../boot/editor-host.js';
+import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
+import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
+import { MaweProjectLoad } from '../io/editor-project-load.js';
+import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
+import { MaweCommands } from '../state/editor-commands.js';
+import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { MaweAiPreview } from './editor-ai-preview.js';
+import { MaweAiSettings } from './editor-ai-settings.js';
+import { MaweAiTasks } from './editor-ai-tasks.js';
+
+export let MaweAiTextTasks;
+
+export function initMaweAiTextTasks() {
 
 
 
@@ -27,6 +47,7 @@
 
 
   const element = (id) => document.getElementById(id);
+  const promptInput = (id) => /** @type {HTMLTextAreaElement | null} */ (element(id));
 
 
 
@@ -64,7 +85,7 @@
       'ai-emoji': 'ai-prompt-emoji',
     };
     for (const [kind, inputId] of Object.entries(map)) {
-      const input = element(inputId);
+      const input = promptInput(inputId);
       if (input) input.value = customPrompts[kind] || '';
     }
   }
@@ -89,7 +110,7 @@
       'ai-emoji': 'ai-prompt-emoji',
     };
     for (const [kind, inputId] of Object.entries(map)) {
-      customPrompts[kind] = String(element(inputId)?.value || '').trim();
+      customPrompts[kind] = String(promptInput(inputId)?.value || '').trim();
     }
     saveCustomPrompts();
     closePromptsModal();
@@ -123,7 +144,7 @@
   function collectTaskCues(targets = [], extensionTrack = null) {
     const cues = [];
     const seen = new Set();
-    const segments = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     for (const target of targets) {
       if (!Number.isInteger(target) || target < 0 || target >= segments.length) continue;
       const segment = segments[target];
@@ -244,7 +265,7 @@
         const previousText = segment.text;
         segment.text = text;
         segment._dirty = true;
-        const timing = global.AsrEditorUtils.planWordTimingTextSync(segment, previousText);
+        const timing = AsrEditorUtils.planWordTimingTextSync(segment, previousText);
         if (timing?.items) segment.items = timing.items;
         if (timing?.warn) staleWordTimings += 1;
       });
@@ -313,7 +334,7 @@
   // 删除、切工程或文本被改都返回 null，由调用方按 stale 跳过（#4）。
   function locateTaskSegment(cue) {
     const id = cue.segmentId;
-    const segments = global.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     if (id) {
       const byId = segments.find((segment) => segment?.id === id);
       return byId && byId.text === cue.text ? byId : null;
@@ -325,15 +346,15 @@
     return {
       bindingGeneration: MaweBoot.SERVER_CONFIG?.bindingGeneration ?? null,
       sourceMediaId: MaweBoot.SERVER_CONFIG?.sourceMediaId ?? null,
-      localMedia: global.MaweProjectMediaInputs?.currentMediaBlobUrl ?? null,
-      projectBindingEpoch: global.MaweProjectLoad?.projectBindingEpoch,
-      projectLoadGeneration: global.MaweState?.projectLoadGeneration,
+      localMedia: MaweProjectMediaInputs?.currentMediaBlobUrl ?? null,
+      projectBindingEpoch: MaweProjectLoad?.projectBindingEpoch,
+      projectLoadGeneration: MaweState?.projectLoadGeneration,
     };
   }
 
   function taskContextCurrent(context) {
     const current = captureTaskContext();
-    return !global.MaweState?.projectLoadPending
+    return !MaweState?.projectLoadPending
       && Object.keys(context).every((key) => context[key] === current[key]);
   }
 
@@ -341,8 +362,8 @@
     let notified = false;
     const editing = () => {
       const focused = document.activeElement;
-      const panel = global.MaweDom;
-      return Boolean(global.MaweInlineEdit?.editingState || global.MaweInlineEdit?.extensionEditingState
+      const panel = MaweDom;
+      return Boolean(MaweInlineEdit?.editingState || MaweInlineEdit?.extensionEditingState
         || (focused && [panel?.cuePanelText, panel?.cuePanelStart, panel?.cuePanelDuration].includes(focused)));
     };
     while (editing()) {
@@ -354,7 +375,7 @@
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     if (!isCurrent() || !taskContextCurrent(context)) return false;
-    if (global.MaweCuePanelState?.cuePanelUndoPushed) global.MaweCuePanel?.commitCuePanelEdit();
+    if (MaweCuePanelState?.cuePanelUndoPushed) commitCuePanelEdit();
     return taskContextCurrent(context);
   }
 
@@ -435,9 +456,9 @@
     }
     const timedCount = rows.filter((row) => row.kind === 'update' && row.extension.items?.length).length;
     if (timedCount) {
-      const message = global.MAWE_I18N?.translateText?.('修改译文将清除 {count} 条副字幕的字词时间码。是否继续？')
+      const message = MAWE_I18N?.translateText?.('修改译文将清除 {count} 条副字幕的字词时间码。是否继续？')
         || '修改译文将清除 {count} 条副字幕的字词时间码。是否继续？';
-      if (!global.confirm(message.replace('{count}', String(timedCount)))) {
+      if (!window.confirm(message.replace('{count}', String(timedCount)))) {
         MaweHint.flashHint('已取消应用 AI 译文', 'warning');
         return [];
       }
@@ -463,7 +484,7 @@
         // 逐条插入后 track.segments 已包含此前新建的段，
         // uniqueStableSegmentId 会自动避开已占用的 id。
         const extension = {
-          id: window.AsrEditorUtils.uniqueStableSegmentId(
+          id: AsrEditorUtils.uniqueStableSegmentId(
             (MaweBoot.DATA.tracks || []).flatMap((track) => track.segments || []),
             `${targetTrack.id}-segment-${targetTrack.segments.length + 1}`,
             'extension',
@@ -574,7 +595,7 @@
         if (translation && done.length && expectedTrackId == null) expectedTrackId = MaweMultiSubtitleCore.getActiveExtensionTrack()?.id ?? null;
         return done;
       };
-      if (!global.MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
+      if (!MaweAiPreview?.present({ label: previewLabel, rows, refresh, apply })) throw new Error('无法保存 AI 建议，请先处理已有结果');
       presented = true;
       return true;
     };
@@ -590,7 +611,7 @@
 
 
 
-  global.MaweAiTextTasks = Object.freeze({
+  MaweAiTextTasks = Object.freeze({
     runTextTask,
     openPromptsModal,
     collectTaskCues,
@@ -601,4 +622,4 @@
     waitForTaskApply,
     get customPrompts() { return { ...customPrompts }; },
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

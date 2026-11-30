@@ -3,11 +3,38 @@
   "externalBridges": [],
   "modules": [
     {
+      "file": "shared/tooltip.js",
+      "kind": "init",
+      "name": "tooltip",
+      "exportName": "initMaweTooltip"
+    },
+    {
       "file": "launcher/theme/launcher-theme-keys.js",
       "kind": "transition",
       "name": "theme_keys",
       "exportName": "createThemeKeys",
       "binding": "createThemeKeys"
+    },
+    {
+      "file": "shared/utils/console-mirror.js",
+      "kind": "transition",
+      "name": "console_mirror",
+      "exportName": "createUtilsModule",
+      "binding": "createConsoleMirror"
+    },
+    {
+      "file": "launcher/batch.js",
+      "kind": "transition",
+      "name": "batch",
+      "exportName": "initLauncherBatch",
+      "binding": "initLauncherBatch"
+    },
+    {
+      "file": "launcher/postprocess.js",
+      "kind": "transition",
+      "name": "postprocess",
+      "exportName": "initLauncherPostprocess",
+      "binding": "initLauncherPostprocess"
     }
   ]
 }

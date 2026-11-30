@@ -3,8 +3,22 @@
 // queued → running → done/error/cancelled 状态机；前端提交后立即拿到
 // queued 快照，700ms 轮询 /api/ai/tasks 刷新进度，done 后把 result 交给
 // 调用方。同一时刻只跟踪一个任务，重复提交直接拒绝，避免进度 UI 混淆。
-(function initMaweAiTasks(global) {
-  'use strict';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweHost } from '../boot/editor-host.js';
+import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
+import { MaweContextMenus } from '../ui/editor-context-menus.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweAiPreview } from './editor-ai-preview.js';
+import { MaweAiSettings } from './editor-ai-settings.js';
+import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
+import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
+import { MaweAi } from './editor-wiring-ai.js';
+
+export let MaweAiTasks;
+
+export function initMaweAiTasks() {
 
 
 
@@ -89,10 +103,10 @@
     if (cancel) {
       const discard = ['waiting_edit', 'applying'].includes(task.stage);
       const action = discard ? '丢弃尚未应用的 AI 结果' : '取消此 AI 任务';
-      const translated = global.MAWE_I18N?.translateText?.(action) || action;
+      const translated = MAWE_I18N?.translateText?.(action) || action;
       cancel.title = translated;
       cancel.setAttribute('aria-label', translated);
-      cancel.textContent = global.MAWE_I18N?.translateText?.(discard ? '丢弃' : '取消') || (discard ? '丢弃' : '取消');
+      cancel.textContent = MAWE_I18N?.translateText?.(discard ? '丢弃' : '取消') || (discard ? '丢弃' : '取消');
     }
     // LLM 的 connecting / waiting_provider 是阶段而非可测的完成百分比。
     const percent = ['submitting', 'cancel_pending', 'queued', 'starting', 'connecting', 'waiting_provider', 'waiting_edit', 'applying'].includes(task.stage)
@@ -266,13 +280,13 @@
     }
     const label = element('ai-task-progress-label');
     if (label) {
-      const en = global.MAWE_I18N?.language === 'en';
+      const en = MAWE_I18N?.language === 'en';
       const detail = cancellationFailed
         ? (en ? 'Cancel failed; reconnect to check the task' : '取消失败，请重新连接检查任务')
         : current.phase === 'retrying'
         ? (en ? `Connection lost; retrying (${current.retryCount}/3)…` : `连接中断，正在重试（${current.retryCount}/3）…`)
         : (en ? 'Connection not restored; please take over' : '连接未恢复，请手动接管');
-      const taskLabel = global.MAWE_I18N?.translateText?.(current.label) || current.label;
+      const taskLabel = MAWE_I18N?.translateText?.(current.label) || current.label;
       label.textContent = `${taskLabel} · ${detail}`;
     }
     element('ai-task-progress-bar')?.removeAttribute('value');
@@ -281,7 +295,7 @@
     const retry = element('ai-task-progress-retry');
     if (retry) {
       retry.hidden = current.phase !== 'disconnected';
-      retry.textContent = global.MAWE_I18N?.language === 'en' ? 'Reconnect' : '重新连接';
+      retry.textContent = MAWE_I18N?.language === 'en' ? 'Reconnect' : '重新连接';
     }
   }
 
@@ -364,7 +378,7 @@
     if (active && !active.settled) {
       return Promise.reject(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
     }
-    if (global.MaweAiPreview?.hasPending()) {
+    if (MaweAiPreview?.hasPending()) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
     }
     hideProgress();
@@ -458,8 +472,8 @@
       hint: 'AI 为每条字幕开头添加一个贴切的 emoji（可撤销）',
     });
     addSeparator();
-    const structure = global.MaweAiStructureTasks;
-    const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !global.MaweProjectMediaInputs?.currentMediaBlobUrl);
+    const structure = MaweAiStructureTasks;
+    const timecodeReady = Boolean(MaweBoot.SERVER_CONFIG?.sourceMediaId && !MaweProjectMediaInputs?.currentMediaBlobUrl);
     addEntry('AI 拆分建议…', () => structure?.runSuggestSplit(targets), {
       disabled: !hasTargets,
       hint: 'AI 建议一个断句位置并直接拆分（可撤销）',
@@ -476,17 +490,17 @@
     });
     addSeparator();
     addEntry('AI 提示词设置…', () => {
-      if (global.MaweAiTextTasks?.openPromptsModal) global.MaweAiTextTasks.openPromptsModal();
+      MaweAiTextTasks.openPromptsModal();
     });
     addEntry('打开 AI 设置…', () => {
-      if (global.MaweAi?.openSettings) global.MaweAi.openSettings();
+      MaweAi?.openSettings();
     });
     container.appendChild(wrapper);
   }
 
 
 
-  global.MaweAiTasks = Object.freeze({
+  MaweAiTasks = Object.freeze({
     begin,
     cancelCurrent,
     retryCurrent,
@@ -498,4 +512,4 @@
       renderConnectionState(active, active.cancellationFailed);
     }
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

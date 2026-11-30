@@ -1,8 +1,9 @@
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { initModuleSource } from './helpers/init-module-source.mjs';
+import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
 
 function canvasFixture() {
   const paint = [];
@@ -23,7 +24,7 @@ function canvasFixture() {
     createElement() { const ctx = makeContext(); return { getContext: () => ctx }; },
     fonts: { addEventListener() {} },
   };
-  vm.runInNewContext(fs.readFileSync(new URL('../web/editor/styles/editor-wiring-ass-canvas.js', import.meta.url), 'utf8'), context);
+  vm.runInNewContext(initModuleSource('editor/styles/editor-wiring-ass-canvas.js'), exposeWindowGlobals(context));
   const style = context.window.AsrEditorUtils.normalizeAssStyle({ commentColor: '#111111', outline: 2, shadow: 0 });
   const track = { style, nativeFontSize: 72, runs: [{ text: 'comment', comment: true }] };
   const render = () => context.window.MaweAssCanvas.render({ playResX: 1920, playResY: 1080, tracks: [track] });
@@ -53,6 +54,26 @@ test('changing the comment color repaints the cached line bitmap', () => {
   render();
   assert.ok(paint.some(item => item.mode === 'fill' && item.color === '#ff0000'));
   // A subsequent unchanged frame should still reuse its rasterized bitmap.
+  paint.length = 0;
+  render();
+  assert.equal(paint.length, 0);
+});
+
+test('changing the secondary color repaints unsung karaoke line bitmaps', () => {
+  const { paint, track, render } = canvasFixture();
+  // 未唱的 KTV run 用样式次色填充；已唱 run 回到主色。
+  track.runs = [
+    { text: '你', karaoke: { flipMs: 0 }, ktvSung: false },
+    { text: '好', karaoke: { flipMs: 500 }, ktvSung: true },
+  ];
+  render();
+  assert.ok(paint.some(item => item.mode === 'fill' && item.color === '#ffffff' && item.text === '你'));
+  paint.length = 0;
+  track.style = { ...track.style, secondaryColor: '#00ff00' };
+  render();
+  assert.ok(paint.some(item => item.mode === 'fill' && item.color === '#00ff00' && item.text === '你'),
+    'a secondary-colour update cannot reuse the old unsung bitmap');
+  // 同一帧不变时仍应复用位图（含已唱 run 的主色位）。
   paint.length = 0;
   render();
   assert.equal(paint.length, 0);

@@ -1,12 +1,20 @@
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweSelection } from './editor-selection.js';
+import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
+export let MaweCueListAnchor;
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { isHiddenDisabled, selectOnly, selectOnlyExtension } from './editor-selection.js';
+
 // 列表滚动锚点：可视区bounds、锚点捕获与恢复补偿。
-// 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
-// window.MaweCueListAnchor 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
-// 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
-(function initMaweCueListAnchor(global) {
-  'use strict';
+// 由 split-cluster codemod 自 editor.js 拆出。
+// 列表滚动锚点：可视区bounds、锚点捕获与恢复补偿。
+// 由 split-cluster codemod 自 editor.js 拆出。
 
-
-
+export function initMaweCueListAnchor() {
   // === 滚动 ===
   function cueListVisibleBounds() {
     const containerRect = MaweCoreState.container.getBoundingClientRect();
@@ -56,13 +64,13 @@
       scrollTop: MaweCoreState.container.scrollTop,
     };
     // 锚点被删除时，优先保持附近存活字幕自己的屏幕位置。
-    anchor.neighbors = [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+    const neighbors = [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
       .filter(element => element !== cueEl)
       .map(element => ({ element, rect: element.getBoundingClientRect() }))
       .filter(entry => entry.rect.height > 0 && entry.rect.bottom > top && entry.rect.top < bottom)
       .sort((a, b) => Math.abs(a.rect.top - rect.top) - Math.abs(b.rect.top - rect.top))
       .map(entry => ({ ...cueListIdentity(entry.element), top: entry.rect.top - containerRect.top + correction }));
-    return anchor;
+    return { ...anchor, neighbors };
   }
 
 
@@ -200,7 +208,7 @@
     const hint = enabled
       ? '播放时列表会跟随当前字幕；手动翻看后会暂停跟随。'
       : '定位当前播放字幕并恢复跟随。';
-    const translate = (value) => global.MAWE_I18N?.translateText?.(value) || value;
+    const translate = (value) => MAWE_I18N?.translateText?.(value) || value;
     cueListFollowButton.textContent = translate(label);
     cueListFollowButton.title = translate(hint);
     cueListFollowButton.setAttribute('aria-label', translate(label));
@@ -294,7 +302,7 @@
         : cue.dataset.idx ?? cue.dataset.mainIdx))
       .filter((index, position, values) => (
         Number.isInteger(index)
-        && !MaweSelection.isHiddenDisabled(index, track)
+        && !isHiddenDisabled(index, track)
         && values.indexOf(index) === position
       ));
     const index = boundary === 'first' ? indexes[0] : indexes[indexes.length - 1];
@@ -310,23 +318,23 @@
 
 
   function navigateCueListBoundary(key) {
-    const target = MaweCuePanel.getCurrentCuePanelTarget();
+    const target = getCurrentCuePanelTarget();
     if (!target) return false;
     const boundary = renderedCueBoundaryTarget(target, key === 'Home' ? 'first' : 'last');
     if (!boundary) return false;
     interruptCueListFollowing();
     if (target.kind === 'extension') {
-      MaweSelection.selectOnlyExtension(boundary.index, target.track);
+      selectOnlyExtension(boundary.index, target.track);
       MaweSelection.lastClickedExtensionIdx = boundary.index;
     } else {
-      MaweSelection.selectOnly(boundary.index);
+      selectOnly(boundary.index);
       MaweSelection.lastClickedIdx = boundary.index;
     }
     MaweCueListAnchor.scrollCueToCenter(boundary.cue);
     return true;
   }
 
-  global.MaweCueListAnchor = Object.freeze({
+  MaweCueListAnchor = Object.freeze({
     cueListScroll,
     cueListFollowButton,
     setCueListFollowing,
@@ -350,4 +358,25 @@
     scrollCueToCenter,
     scrollCueIntoViewIfNeeded
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}
+
+export function setCueListFollowing(...args) { return MaweCueListAnchor.setCueListFollowing(...args); }
+export function interruptCueListFollowing(...args) { return MaweCueListAnchor.interruptCueListFollowing(...args); }
+export function setCueListIdentity(...args) { return MaweCueListAnchor.setCueListIdentity(...args); }
+export function cueListIdentity(...args) { return MaweCueListAnchor.cueListIdentity(...args); }
+export function rememberCueListMutation(...args) { return MaweCueListAnchor.rememberCueListMutation(...args); }
+export function playbackCueListElement(...args) { return MaweCueListAnchor.playbackCueListElement(...args); }
+export function playbackCueListKey(...args) { return MaweCueListAnchor.playbackCueListKey(...args); }
+export function resumeCueListFollowing(...args) { return MaweCueListAnchor.resumeCueListFollowing(...args); }
+export function renderedCueBoundaryTarget(...args) { return MaweCueListAnchor.renderedCueBoundaryTarget(...args); }
+export function navigateCueListBoundary(...args) { return MaweCueListAnchor.navigateCueListBoundary(...args); }
+export function cueListVisibleBounds(...args) { return MaweCueListAnchor.cueListVisibleBounds(...args); }
+export function invalidateCueListVisualAnchorRestore(...args) { return MaweCueListAnchor.invalidateCueListVisualAnchorRestore(...args); }
+export function captureCueListVisualAnchor(...args) { return MaweCueListAnchor.captureCueListVisualAnchor(...args); }
+export function captureVisibleCueListVisualAnchor(...args) { return MaweCueListAnchor.captureVisibleCueListVisualAnchor(...args); }
+export function captureCueListRenderAnchor(...args) { return MaweCueListAnchor.captureCueListRenderAnchor(...args); }
+export function findCueListRenderAnchor(...args) { return MaweCueListAnchor.findCueListRenderAnchor(...args); }
+export function restoreCueListRenderAnchor(...args) { return MaweCueListAnchor.restoreCueListRenderAnchor(...args); }
+export function restoreCueListVisualAnchor(...args) { return MaweCueListAnchor.restoreCueListVisualAnchor(...args); }
+export function scrollCueToCenter(...args) { return MaweCueListAnchor.scrollCueToCenter(...args); }
+export function scrollCueIntoViewIfNeeded(...args) { return MaweCueListAnchor.scrollCueIntoViewIfNeeded(...args); }

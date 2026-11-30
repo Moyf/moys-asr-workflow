@@ -364,7 +364,7 @@ class EditorAiTextTaskTests(_EditorAiTaskTestBase):
             return {"groups": [{"source_ids": ["c1"], "text": "x"}]}
 
         def runner(env_path, payload, report, cancel):  # noqa: ANN001, ANN202
-            return editor_ai.run_ai_text_task("ai-bold", env_path, payload, 
+            return editor_ai.run_ai_text_task("ai-bold", env_path, payload,
                                               lambda stage, percent: stages.append(stage), cancel)
 
         with mock.patch("maw.postprocess_llm.complete_subtitle_groups", fake_complete):

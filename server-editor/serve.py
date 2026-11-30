@@ -60,13 +60,21 @@ from maw.thumbnail_jobs import ThumbnailJobManager  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
 from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
+from maw.ass_font_coverage import font_coverage_payload, refresh_font_inventory  # noqa: E402
 from maw.ass_fonts import font_alias_payload, normalize_ass_text_fontnames  # noqa: E402
-from maw.ass_styles import load_ass_style_library, save_ass_style_library  # noqa: E402
+from maw.fcp7_png_api import handle_fcp7_png  # noqa: E402
+from maw.ass_styles import AssStyleConflict, read_ass_style_backup, read_ass_style_state, save_ass_style_state  # noqa: E402
 from maw.text_processing_presets import ProcessingConflict, load_library as load_text_presets, save_library as save_text_presets  # noqa: E402
 from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.media_jobs import (  # noqa: E402
-    MEDIA_JOB_ADMISSION_TTL, MediaJob, MediaJobBusy, MediaJobCancelled, MediaJobManager, MediaJobUnavailable,
+    MEDIA_JOB_ADMISSION_TTL, MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S, MediaJob, MediaJobBusy, MediaJobCancelled,
+    MediaJobManager, MediaJobUnavailable,
 )
+from maw.native_burn_api import (  # noqa: E402
+    SESSION_HEADER, NativeBurnJobs, check_native_origin, handle_native_burn,
+    native_host_proof, require_native_job_session,
+)
+from maw.native_burn_host import BURN_JOBS, BurnHostClient, BurnSessions  # noqa: E402
 from maw.media_export_audio import rebuild_gap_removed_audio  # noqa: E402
 from maw.media_export_video import (  # noqa: E402
     VideoNoOutput, VideoTimelineError, packet_filter, prepare_video_copy, verify_video_packets,
@@ -113,8 +121,11 @@ from maw.lottie_glyphs import LottieGlyphError, vectorize_lottie_animation  # no
 
 MAX_RECENT_PROJECTS = 10
 MAX_ASS_STYLE_LIBRARY_BYTES = 512 * 1024
-# 单帧预览请求携带整份 ASS 文本；超长内容更可能是误用而不是真实工程。
-MAX_ASS_FRAME_TEXT_BYTES = 8 * 1024 * 1024
+# 单帧预览和烧录携带整份 ASS。说话人底框可能将一条事件拆成两条并增加透明度标签。
+MAX_ASS_TEXT_BYTES = 24 * 1024 * 1024
+MAX_ASS_REQUEST_BYTES = 2 * MAX_ASS_TEXT_BYTES
+MAX_SRT_BURN_TEXT_BYTES = 8 * 1024 * 1024
+MAX_UNVERIFIED_ASS_REQUEST_BYTES = 16 * 1024 * 1024
 # 间隔列表由浏览器传入，仅含毫秒边界；限制数量避免不必要的 JSON/FFmpeg 清单负载。
 MAX_GAP_REMOVED_INTERVALS = 100_000
 # 烧录叠加的表情包输入数上限：每张唯一图片一个 FFmpeg 输入，防止误操作
@@ -1182,7 +1193,15 @@ def burn_ass_video(
             filter_args.extend(("-map", f"[burn_audio_{audio}]",
                                 f"-map_metadata:s:a:{audio}", f"0:s:a:{audio}",
                                 f"-disposition:a:{audio}", "+".join(stream.disposition) or "0"))
-        filter_args.extend(("-fps_mode", "vfr", "-t", format(Decimal(duration_ms).scaleb(-3), "f")))
+        duration = _burn_seconds(duration_ms)
+        # Older FFmpeg clears frame duration in setpts. Infer missing packet
+        # durations from decode spacing so MP4 retains the final visible frame.
+        # Bound the estimate by the remaining cut time, including one-frame cuts.
+        remaining = f'{duration}/TB-PTS'
+        spacing = f'if(gt(NEXT_DTS,DTS),NEXT_DTS-DTS,if(N,DTS-PREV_INDTS,{remaining}))'
+        packet_duration = f'if(gt(DURATION,0),DURATION,max(1,min({remaining},{spacing})))'
+        filter_args.extend(("-fps_mode", "vfr", "-bsf:v",
+                            f"setts=pts=PTS:dts=DTS:duration='{packet_duration}'", "-t", duration))
     elif stickers:
         duration_ms = _probe_media_duration_ms(source, ffprobe_path, job=job)
         graph_path = output_path.with_suffix(".filters")
@@ -1621,6 +1640,7 @@ def build_server_page(
     *,
     defer_reapeaks: bool = True,
     project_binding: dict[str, object] | None = None,
+    native_burn: bool = False,
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -1718,7 +1738,9 @@ def build_server_page(
         ),
         "gapRemovedVideoJobsUrl": "/api/exports/gap-removed-video/jobs",
         "canGapRemovedMediaExport": can_gap_media_export,
-        "burnVideoJobsUrl": "/api/exports/burned-video/jobs",
+        "burnVideoJobsUrl": BURN_JOBS,
+        "nativeBurnAvailable": native_burn,
+        "fcp7PngJobsUrl": "/api/exports/fcp7-png/jobs",
         "canBurnVideoExport": bool(
             project.json_path is not None
             and gap_video_source is not None
@@ -1765,6 +1787,7 @@ def build_server_page(
             "textProcessingPresetsUrl": "/api/text-processing-presets",
             "assFrameUrl": "/api/ass-frame",
             "assFontAliasesUrl": "/api/ass-font-aliases",
+            "assFontCoverageUrl": "/api/ass-font-coverage",
             "autoOpenLastProject": settings.auto_open_last_project,
             "savedWorkspaces": settings.saved_workspaces,
             "presetWorkspaces": settings.preset_workspaces,
@@ -1860,6 +1883,7 @@ class EditorServer(ThreadingHTTPServer):
         self.ass_frame_lock = threading.Lock()
         self.gap_removed_video_lock = threading.Lock()
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
+        self.native_burn: NativeBurnJobs | None = None
         self.thumbnail_jobs = ThumbnailJobManager()
         # 编辑器 AI 辅助：与 Launcher 共享同一份 .env 的 LLM 设置；后台任务
         # 注册表为常驻单线程，daemon 线程随进程退出，不需要显式关闭。
@@ -1909,6 +1933,8 @@ class EditorServer(ThreadingHTTPServer):
         with self.media_jobs.lock:
             if self.media_jobs.active:
                 self.media_jobs.cancel(self.media_jobs.active.id)
+        if self.native_burn is not None:
+            self.native_burn.targets.clear()
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
@@ -2042,6 +2068,7 @@ class EditorServer(ThreadingHTTPServer):
         with self.startup_lock:
             return {
                 "ok": True,
+                "service": "maw-editor",
                 "status": self.startup_status,
                 "stage": self.startup_stage,
                 "progress": self.startup_progress,
@@ -3018,6 +3045,12 @@ def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> Non
 class EditorRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def end_headers(self) -> None:
+        instance = os.environ.get("MAW_SERVER_INSTANCE_ID", "")
+        if instance.isascii() and instance.isalnum():
+            self.send_header("X-MAW-Instance", instance)
+        super().end_headers()
+
     def handle(self) -> None:
         """Ignore a browser closing a keep-alive connection while reading it.
 
@@ -3072,6 +3105,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.list_ai_models()
         elif path == "/api/ass-styles":
             self.update_ass_styles()
+        elif path == "/api/ass-font-aliases":
+            self.refresh_ass_font_aliases()
         elif path == "/api/text-processing-presets":
             self.update_text_processing_presets()
         elif path == "/api/ass-frame":
@@ -3079,7 +3114,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         elif path == "/api/audio/loudness":
             self.measure_audio_loudness()
         elif path == "/api/prproj":
-            self.send_json(HTTPStatus.NOT_IMPLEMENTED, PRPROJ_CAPABILITY)
+            # Consume a small, complete request before refusing it. Leaving a
+            # POST body unread can corrupt the next keep-alive request or reset
+            # the response when a Windows client closes the connection.
+            consumed = self.discard_unsupported_request_body()
+            self.send_json(HTTPStatus.NOT_IMPLEMENTED, PRPROJ_CAPABILITY,
+                           close_connection=not consumed)
         elif path == "/api/stickers/root":
             self.set_sticker_root()
         elif path == "/api/exports/sticker-otio":
@@ -3096,12 +3136,20 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.cancel_gap_removed_video_admission()
         elif path.startswith("/api/exports/gap-removed-video/jobs/"):
             self.gap_removed_video_job_request(path, cancel=True)
-        elif path == "/api/exports/burned-video/jobs":
+        elif path == BURN_JOBS:
             self.start_burn_video_job()
-        elif path == "/api/exports/burned-video/jobs/cancel-admission":
+        elif path == BURN_JOBS + "/cancel-admission":
             self.cancel_burn_video_admission()
-        elif path.startswith("/api/exports/burned-video/jobs/"):
-            self.burn_video_job_request(path, cancel=True)
+        elif path.startswith(BURN_JOBS + "/"):
+            if path.rsplit("/", 1)[-1] in {"native-session", "native-target", "native-save", "native-open"}:
+                try:
+                    handle_native_burn(self, path)
+                except ProjectBindingChangedError as error:
+                    self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            else:
+                self.burn_video_job_request(path, cancel=True)
+        elif path == "/api/exports/fcp7-png/jobs" or path.startswith("/api/exports/fcp7-png/jobs/"):
+            handle_fcp7_png(self, path, mutate=True, tools_factory=editor_ffmpeg_tools)
         elif path == "/api/exports/lottie":
             self.export_lottie()
         elif path == "/api/exports/ograf":
@@ -3112,8 +3160,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
     def thumbnail_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
         """Opaque assets and current binding only; client paths are never accepted."""
         manager = self.editor_server.thumbnail_jobs
+        body_pending = mutate
+
         def send(status, payload):
-            self.send_json(status, payload, include_body=include_body)
+            # A rejected POST may still have unread bytes. Close rather than
+            # treating those bytes as the next request on this connection.
+            self.send_json(status, payload, include_body=include_body, close_connection=body_pending)
         try:
             host = self.headers.get("Host", "")
             port = self.editor_server.server_address[1]
@@ -3127,6 +3179,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 if length > 65536:
                     raise ValueError("thumbnail request too large")
                 request = self.read_json_request(max_bytes=65536)
+                body_pending = False
                 self._check_request_token(request)
                 if "path" in request or "media_path" in request or "source_media_path" in request:
                     raise ValueError("thumbnail client paths are forbidden")
@@ -3171,8 +3224,15 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def shutdown_server(self) -> None:
         """Stop this loopback-only server from the MAW CLI."""
-        self.send_json(HTTPStatus.OK, {"ok": True, "service": "maw-editor"})
-        threading.Thread(target=self.editor_server.shutdown, daemon=True).start()
+        port = self.editor_server.server_address[1]
+        if (self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}")
+                or self.headers.get("Origin") is not None or self.headers.get("Sec-Fetch-Site") is not None):
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False}, close_connection=True)
+            return
+        try:
+            self.send_json(HTTPStatus.OK, {"ok": True, "service": "maw-editor"}, close_connection=True)
+        finally:
+            threading.Thread(target=self.editor_server.shutdown, daemon=True).start()
 
     def save_project(self) -> None:
         try:
@@ -3209,8 +3269,20 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def _check_request_token(self, request: dict) -> None:
         token = request.get("requestToken")
-        if not isinstance(token, str) or not compare_digest(token, self.editor_server.request_token):
+        if not isinstance(token, str) or not token.isascii() or not compare_digest(token, self.editor_server.request_token):
             raise PermissionError("请求令牌无效")
+
+    def refresh_ass_font_aliases(self) -> None:
+        try:
+            request = self.read_json_request(max_bytes=8192)
+            self._check_request_token(request)
+        except PermissionError as error:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        self.send_json(HTTPStatus.OK, refresh_font_inventory())
 
     def measure_audio_loudness(self) -> None:
         """Poll analysis of the current preview, never a client-supplied path."""
@@ -3466,6 +3538,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     raise MediaJobCancelled("媒体重组已停止")
             intervals = normalize_gap_removed_intervals(request.get("intervals"))
             source_snapshot = self.editor_server.gap_removed_media_source_snapshot(request)
+            keep_to_source_end = request.get('keepToSourceEnd', False)
+            editor_duration_ms = request.get('editorDurationMs')
+            if (not isinstance(keep_to_source_end, bool)
+                    or (keep_to_source_end and editor_duration_ms is None)
+                    or (editor_duration_ms is not None and (type(editor_duration_ms) is not int or editor_duration_ms <= 0))
+                    or (source_snapshot.kind != 'audio' and (keep_to_source_end or editor_duration_ms is not None))):
+                raise ValueError('Invalid audio end selection')
             source = source_snapshot.path
             tools = editor_ffmpeg_tools()
             if tools.ffmpeg is None or tools.ffprobe is None:
@@ -3479,7 +3558,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 if source_snapshot.kind == "audio":
                     rebuild_gap_removed_audio(job.source, list(job.intervals), job.output,
                         ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe, job=job,
-                        audio_track=source_snapshot.audio_track)
+                        audio_track=source_snapshot.audio_track, keep_to_source_end=keep_to_source_end,
+                        editor_duration_ms=editor_duration_ms)
                 else:
                     try:
                         rebuild_gap_removed_video(job.source, list(job.intervals), job.output,
@@ -3514,13 +3594,20 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         self._cancel_media_job_admission()
 
     def cancel_burn_video_admission(self) -> None:
-        self._cancel_media_job_admission()
+        self._cancel_media_job_admission(burn=True)
 
-    def _cancel_media_job_admission(self) -> None:
+    def _cancel_media_job_admission(self, *, burn: bool = False) -> None:
         try:
             request = self.read_json_request()
             self._check_request_token(request)
-            snapshot = self.editor_server.media_jobs.cancel_admission(request.get("admissionToken"))
+            def authorize(job: MediaJob) -> None:
+                if job.native_burn is not None:
+                    if not burn:
+                        raise PermissionError("烧录任务取消请求无效")
+                    check_native_origin(self)
+                    require_native_job_session(self.editor_server, job, request.get("nativeSession"))
+
+            snapshot = self.editor_server.media_jobs.cancel_admission(request.get("admissionToken"), authorize=authorize)
             self.send_json(HTTPStatus.OK, snapshot)
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
@@ -3533,8 +3620,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         """Burn the current project's ASS subtitles into a private MP4 export."""
         job = None
         try:
-            request = self.read_json_request(max_bytes=MAX_ASS_FRAME_TEXT_BYTES * 2)
+            request = self.read_ass_render_request()
             self._check_request_token(request)
+            native_request = "nativeTarget" in request or "nativeSession" in request
+            if native_request:
+                check_native_origin(self)
+                if self.editor_server.native_burn is None:
+                    raise PermissionError("启动器编辑器会话无效，请从启动器重新打开")
             audio_gain_db = validate_gain_db(request.get("audioGainDb", 0))
             admission_token = request.get("admissionToken")
             if "admissionToken" in request:
@@ -3549,8 +3641,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             ass_text = request.get(subtitle_format)
             if not isinstance(ass_text, str) or not ass_text.strip():
                 raise ValueError("缺少字幕内容")
-            if len(ass_text.encode("utf-8")) > MAX_ASS_FRAME_TEXT_BYTES:
-                raise ValueError(f"{subtitle_format.upper()} 字幕内容超过 {MAX_ASS_FRAME_TEXT_BYTES // (1024 * 1024)} MB")
+            limit = MAX_SRT_BURN_TEXT_BYTES if subtitle_format == "srt" else MAX_ASS_TEXT_BYTES
+            if len(ass_text.encode("utf-8")) > limit:
+                raise ValueError(f"{subtitle_format.upper()} 字幕内容超过 {limit // (1024 * 1024)} MB")
             stickers = _parse_burn_sticker_inputs(
                 request.get("stickers"), self.editor_server.project.sticker_root)
             raw_intervals = request.get("intervals")
@@ -3599,11 +3692,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     raise MediaJobCancelled("视频烧录已停止")
                 if binding != (self.editor_server.binding_generation, self.editor_server.source_media_id):
                     raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新打开工程后导出")
-                job = self.editor_server.media_jobs.start(source, binding, intervals, burn,
-                    output_extension=".mp4", admission_token=admission_token)
+                native = self.editor_server.native_burn if native_request else None
+                target = native.require_target(request, binding, source) if native else None
+                with self.editor_server.media_jobs.lock:
+                    job = self.editor_server.media_jobs.start(source, binding, intervals, burn,
+                        output_extension=".mp4", admission_token=admission_token)
+                    job.native_burn = target
+                if target is not None:
+                    del native.targets[request["nativeTarget"]]
             self.send_json(HTTPStatus.ACCEPTED, job.snapshot())
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)}, close_connection=True)
         except (ProjectBindingChangedError, MediaJobBusy) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
         except MediaJobCancelled as error:
@@ -3621,7 +3720,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             download_name=lambda job: f"{job.source.stem}_gap-removed{job.output.suffix.lower()}")
 
     def burn_video_job_request(self, path: str, *, cancel: bool = False, include_body: bool = True) -> None:
-        self._media_job_request(path, prefix="/api/exports/burned-video/jobs",
+        self._media_job_request(path, prefix=BURN_JOBS,
             cancel=cancel, include_body=include_body,
             download_name=lambda job: f"{job.source.stem}_subtitled{job.output.suffix.lower()}")
 
@@ -3637,16 +3736,24 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._check_request_token(request)
             manager = self.editor_server.media_jobs
             job = manager.get(parts[0])
+            if job.native_burn is not None:
+                if prefix != BURN_JOBS or (len(parts) == 2 and not cancel):
+                    raise PermissionError("任务需要使用启动器保存")
+                if cancel:
+                    check_native_origin(self)
+                require_native_job_session(self.editor_server, job, request.get("nativeSession") if cancel
+                                           else self.headers.get(SESSION_HEADER))
             if cancel:
                 self.send_json(HTTPStatus.OK, manager.cancel(job.id))
                 return
-            try:
-                self.editor_server.gap_removed_media_source_snapshot({
-                    "bindingGeneration": job.binding[0], "sourceMediaId": job.binding[1],
-                })
-            except ProjectBindingChangedError:
-                manager.cancel(job.id)
-                raise
+            if job.native_burn_output is None:
+                try:
+                    self.editor_server.gap_removed_media_source_snapshot({
+                        "bindingGeneration": job.binding[0], "sourceMediaId": job.binding[1],
+                    })
+                except ProjectBindingChangedError:
+                    manager.cancel(job.id)
+                    raise
             if len(parts) == 1:
                 self.send_json(HTTPStatus.OK, gap_removed_job_snapshot(job))
                 return
@@ -3685,6 +3792,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self._check_request_token(request)
             intervals = normalize_gap_removed_intervals(request.get("intervals"))
             source_snapshot = self.editor_server.gap_removed_media_source_snapshot(request)
+            keep_to_source_end = request.get('keepToSourceEnd', False)
+            editor_duration_ms = request.get('editorDurationMs')
+            if (not isinstance(keep_to_source_end, bool)
+                    or (keep_to_source_end and editor_duration_ms is None)
+                    or (editor_duration_ms is not None and (type(editor_duration_ms) is not int or editor_duration_ms <= 0))
+                    or (source_snapshot.kind != 'audio' and (keep_to_source_end or editor_duration_ms is not None))):
+                raise ValueError('Invalid audio end selection')
             source = source_snapshot.path
             if not self.editor_server.gap_removed_video_lock.acquire(blocking=False):
                 raise GapRemovedVideoExportInProgressError("另一个媒体导出任务正在进行，请完成或停止后再试")
@@ -3711,7 +3825,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     if source_snapshot.kind == "audio":
                         rebuild_gap_removed_audio(source, intervals, output_path,
                             ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe,
-                            audio_track=source_snapshot.audio_track)
+                            audio_track=source_snapshot.audio_track, keep_to_source_end=keep_to_source_end,
+                            editor_duration_ms=editor_duration_ms)
                     else:
                         rebuild_gap_removed_video(source, intervals, output_path,
                             ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe)
@@ -3804,6 +3919,40 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(ograf_bytes)
 
+    def discard_unsupported_request_body(self) -> bool:
+        """Drain only a bounded body, without interpreting paths or writing data."""
+        lengths = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") is not None or len(lengths) > 1:
+            return False
+        try:
+            length = int(lengths[0]) if lengths else 0
+        except ValueError:
+            return False
+        if not 0 <= length <= 65536:
+            return False
+        if not length:
+            return True
+        previous_timeout = self.connection.gettimeout()
+        deadline = time.monotonic() + 2.0
+        remaining = length
+        try:
+            while remaining:
+                budget = deadline - time.monotonic()
+                if budget <= 0:
+                    return False
+                self.connection.settimeout(budget if previous_timeout is None else min(previous_timeout, budget))
+                # read1 makes at most one underlying read, so a slow drip cannot
+                # repeatedly reset a per-recv timeout inside BufferedReader.read.
+                chunk = self.rfile.read1(min(remaining, 8192))
+                if not chunk:
+                    return False
+                remaining -= len(chunk)
+            return time.monotonic() <= deadline
+        except OSError:
+            return False
+        finally:
+            self.connection.settimeout(previous_timeout)
+
     def read_json_request(self, *, max_bytes: int = 64 * 1024 * 1024) -> dict:
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0 or length > max_bytes:
@@ -3816,6 +3965,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         if not isinstance(request, dict):
             raise ValueError("请求内容必须是对象")
         return request
+
+    def read_ass_render_request(self) -> dict:
+        # Existing clients can put the token in the JSON body. Verify the
+        # header first before accepting a body beyond the old size limit.
+        if int(self.headers.get("Content-Length", "0")) > MAX_UNVERIFIED_ASS_REQUEST_BYTES:
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+        return self.read_json_request(max_bytes=MAX_ASS_REQUEST_BYTES)
 
     def open_recent_project(self) -> None:
         try:
@@ -4001,7 +4157,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             # 共享样式库会覆盖用户级配置；与其它状态变更接口一样要求页面请求令牌，
             # 防止任意网页用 CORS-safelisted POST 直接改写本机 ass-styles.json。
             self._check_request_token(request)
-            library = save_ass_style_library(request)
+            library = save_ass_style_state(request, request.get("_revision"), backup=request.get("_backup") is True)
+        except AssStyleConflict as error:
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            return
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
@@ -4033,13 +4192,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         （base64）。只渲染服务器当前绑定的媒体；页面令牌与其它状态接口一致。
         """
         try:
-            request = self.read_json_request(max_bytes=MAX_ASS_FRAME_TEXT_BYTES * 2)
+            request = self.read_ass_render_request()
             self._check_request_token(request)
             ass_text = request.get("ass")
             if not isinstance(ass_text, str) or not ass_text.strip():
                 raise ValueError("缺少 ASS 字幕内容")
-            if len(ass_text.encode("utf-8")) > MAX_ASS_FRAME_TEXT_BYTES:
-                raise ValueError(f"ASS 字幕内容超过 {MAX_ASS_FRAME_TEXT_BYTES // (1024 * 1024)} MB")
+            if len(ass_text.encode("utf-8")) > MAX_ASS_TEXT_BYTES:
+                raise ValueError(f"ASS 字幕内容超过 {MAX_ASS_TEXT_BYTES // (1024 * 1024)} MB")
             time_ms = request.get("timeMs")
             if (isinstance(time_ms, bool) or not isinstance(time_ms, int)
                     or not 0 <= time_ms <= 9_007_199_254_740_991):
@@ -4064,7 +4223,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 )
             png_bytes, warnings = render_ass_frame_png(media_path, ass_text, time_ms, ffmpeg)
         except PermissionError as error:
-            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)}, close_connection=True)
             return
         except (UnicodeDecodeError, json.JSONDecodeError, AssFrameError, ValueError, OSError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error),
@@ -4167,13 +4326,19 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def handle_request(self, *, include_body: bool) -> None:
         path = urlsplit(self.path).path
+        if path.startswith("/api/exports/fcp7-png/jobs/"):
+            handle_fcp7_png(self, path, include_body=include_body, tools_factory=editor_ffmpeg_tools)
+            return
         if path == "/api/thumbnails" or path.startswith("/api/thumbnails/asset/"):
             self.thumbnail_request(path, include_body=include_body)
             return
         if path.startswith("/api/exports/gap-removed-video/jobs/"):
             self.gap_removed_video_job_request(path, include_body=include_body)
             return
-        if path.startswith("/api/exports/burned-video/jobs/"):
+        if path == BURN_JOBS + "/host-proof":
+            native_host_proof(self, include_body=include_body)
+            return
+        if path.startswith(BURN_JOBS + "/"):
             self.burn_video_job_request(path, include_body=include_body)
             return
         if path == "/api/prproj-capability":
@@ -4185,8 +4350,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/waveform":
             self.send_json(HTTPStatus.OK, self.editor_server.reapeaks_status_payload())
             return
+        if path == "/api/ass-styles-backup":
+            try:
+                self.send_json(HTTPStatus.OK, read_ass_style_backup())
+            except (OSError, ValueError, UnicodeError) as error:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
         if path == "/api/ass-styles":
-            self.send_json(HTTPStatus.OK, load_ass_style_library())
+            try:
+                self.send_json(HTTPStatus.OK, read_ass_style_state())
+            except (OSError, ValueError, UnicodeError) as error:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         if path == "/api/ai/settings":
             self.send_json(HTTPStatus.OK, read_settings(DEFAULT_ENV_PATH))
@@ -4199,6 +4373,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, load_text_presets())
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        if path == "/api/ass-font-coverage":
+            self.send_json(HTTPStatus.OK, font_coverage_payload() or {
+                "schema": "moy.asr.font_coverage.v1", "faces": [], "cmaps": [],
+                "fallbacks": [], "complete": False,
+            })
             return
         if path == "/api/ass-font-aliases":
             self.send_json(HTTPStatus.OK, font_alias_payload())
@@ -4215,6 +4395,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.editor_server.startup_status_payload(),
                 defer_reapeaks=self.editor_server.defer_reapeaks,
                 project_binding=project_binding,
+                native_burn=self.editor_server.native_burn is not None,
             )
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -4258,12 +4439,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return
         self.send_localized_error(HTTPStatus.NOT_FOUND, "未知资源")
 
-    def send_json(self, status: HTTPStatus, payload: dict, *, include_body: bool = True) -> None:
+    def send_json(self, status: HTTPStatus, payload: dict, *, include_body: bool = True,
+                  close_connection: bool = False) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if close_connection:
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         if include_body:
             self.wfile.write(body)
@@ -4278,7 +4464,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         disposition = f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(filename, safe="")} '
         previous_timeout = self.connection.gettimeout()
         if job:
-            self.connection.settimeout(2)
+            # 取消主路径是 abort_download 立即 shutdown socket，「停止」的响应速度
+            # 不受此超时影响；它只是客户端异常消失时的兜底，容忍慢速磁盘/杀软
+            # 造成的短暂写停顿，避免浏览器写盘慢时被服务端主动断流。
+            self.connection.settimeout(MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S)
         try:
             if job:
                 job.check_cancelled()
@@ -4476,6 +4665,7 @@ def open_editor_server(
 
 def main() -> int:
     configure_utf8_stdio()
+    native_host = BurnHostClient.from_environment(os.environ)
     parser = argparse.ArgumentParser(
         description="启动 MAWE localhost 编辑器（与自包含 HTML 共用 web/ 源码，支持媒体 Range seek）",
     )
@@ -4567,6 +4757,8 @@ def main() -> int:
     if port_advanced:
         print(f"[serve] 端口 {DEFAULT_EDITOR_PORT} 已被占用，已改用 {server.server_address[1]}")
     with server:
+        if native_host is not None:
+            server.native_burn = NativeBurnJobs(BurnSessions(native_host))
         host, port = server.server_address[:2]
         url = f"http://{host}:{port}/"
         print("MAWE 已启动（仅本机可访问）")

@@ -5,6 +5,8 @@ import vm from 'node:vm';
 import { createUtilsModule } from '../web/shared/utils/history.js';
 import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
+import { initRealEditorUtils } from './helpers/init-real-editor-utils.mjs';
+initRealEditorUtils();
 
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -25,6 +27,7 @@ function fixture() {
   MaweWordTiming: { clearSelection() {} },
   MaweMarkerEditing: { afterExternalMarkersChange() {} },
   });
+  context.afterExternalMarkersChange = (...args) => context.MaweMarkerEditing.afterExternalMarkersChange(...args);
   vm.runInContext(invokedInitModuleSource('editor/state/editor-history.js', 'initMaweHistory'), context);
   // Exercise the production cancellation path, including releasing the drag
   // and its transaction, rather than replacing cancelCueDrag with a spy.

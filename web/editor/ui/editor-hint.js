@@ -1,12 +1,18 @@
 // 提示卡系统（flashHint / dismissHintCard）与波形缩放限位提示状态。
-// 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
-// window.MaweHint 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
-// 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
+// 由 split-cluster codemod 自 editor.js 拆出。
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { createUtilsModule as createConsoleMirrorModule } from '../../shared/utils/console-mirror.js';
+export let MaweHint;
+
 export function initMaweHint() {
   'use strict';
 
   // 装配器无参调用；宿主对象固定为当前页面 window。
   const global = window;
+
+  // 报错类提示同时镜像到 DevTools 控制台：提示卡 1.8s 后消失，控制台
+  // 副本（含调用方透传的原始 error）供事后回查失败原因。
+  const consoleMirror = createConsoleMirrorModule({ prefix: '[MAWE][hint]' });
 
 
 
@@ -21,6 +27,8 @@ export function initMaweHint() {
 
   const HINT_FADE_OUT_MS = 200;
 
+  const hintTimers = new WeakMap();
+
     // 与 editor.css 的 hint-fade-out 时长一致
 
   function applyHintPosition(position) {
@@ -31,6 +39,8 @@ export function initMaweHint() {
 
   function dismissHintCard(card) {
     if (!card || card.dataset.dismissed) return;
+    const timer = hintTimers.get(card);
+    if (timer) clearTimeout(timer.id);
     card.dataset.dismissed = '1';
     card.classList.add('hide');
     setTimeout(() => card.remove(), HINT_FADE_OUT_MS);
@@ -124,16 +134,21 @@ export function initMaweHint() {
 
 
   function flashHint(msg, type = 'default', options = {}) {
-    let stack = document.getElementById('hint-stack');
+    const stackId = options.position === 'bottom-right' ? 'hint-stack-bottom-right' : 'hint-stack';
+    let stack = document.getElementById(stackId);
     if (!stack) {
-      stack = document.createElement('div'); stack.id = 'hint-stack';
+      stack = document.createElement('div'); stack.id = stackId;
+      stack.setAttribute('aria-live', 'polite');
       document.body.appendChild(stack);
     }
-    // 先挤掉最早的再插入新卡片：溢出项立即移除（不走退场动画），
-    // 保证视觉上始终最多 3 条，不会出现第 4 条先闪现再挤出的跳动。
-    while (stack.children.length >= HINT_MAX_VISIBLE) {
-      const oldest = stack.firstElementChild;
-      oldest.dataset.dismissed = '1';  // 让其到期定时器空转
+    // 永久提示以及正在阅读的提示不能被后来的普通消息挤掉。
+    const cards = /** @type {HTMLCollectionOf<HTMLElement>} */ (stack.children);
+    const transient = Array.from(cards).filter(card => !card.dataset.persistent && !card.dataset.paused);
+    while (transient.length >= HINT_MAX_VISIBLE) {
+      const oldest = transient.shift();
+      const timer = hintTimers.get(oldest);
+      if (timer) clearTimeout(timer.id);
+      oldest.dataset.dismissed = '1';
       oldest.remove();
     }
     const card = document.createElement('div');
@@ -144,11 +159,53 @@ export function initMaweHint() {
       : type === 'invalid' ? 'hint-invalid'
       : type === 'warning' ? 'hint-warning' : '';
     card.className = typeClass ? `hint-card ${typeClass}` : 'hint-card';
+    if (options.passive) card.classList.add('hint-passive');
     if (typeof options.contentBuilder === 'function') options.contentBuilder(card);
     else card.textContent = msg;
-    stack.appendChild(card);
     const durationMs = Number.isFinite(options.durationMs) ? options.durationMs : HINT_DURATION_MS;
-    if (durationMs > 0) setTimeout(() => dismissHintCard(card), durationMs);
+    if (durationMs <= 0) card.dataset.persistent = '1';
+    if (options.dismissible) {
+      card.classList.add('hint-dismissible');
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'hint-close';
+      close.textContent = '×';
+      close.setAttribute('aria-label', MAWE_I18N?.translateText?.('关闭') || '关闭');
+      close.addEventListener('click', () => dismissHintCard(card));
+      card.appendChild(close);
+    }
+    // 镜像放在卡片内容就绪之后：contentBuilder 路径 msg 可能为空，
+    // 回退用卡片文本兜底，保证保存失败这类富卡片报错不漏镜像。
+    consoleMirror.mirrorFeedback(String(msg || card.textContent || ''), type, options);
+    stack.appendChild(card);
+    if (durationMs > 0) {
+      let remaining = durationMs;
+      let started = 0;
+      let hovering = false;
+      let focused = false;
+      const resume = () => {
+        if (hovering || focused || card.dataset.dismissed) return;
+        delete card.dataset.paused;
+        started = performance.now();
+        const id = setTimeout(() => dismissHintCard(card), remaining);
+        hintTimers.set(card, { id });
+      };
+      const pause = () => {
+        if (card.dataset.paused || card.dataset.dismissed) return;
+        const timer = hintTimers.get(card);
+        if (timer) clearTimeout(timer.id);
+        remaining = Math.max(0, remaining - (performance.now() - started));
+        card.dataset.paused = '1';
+      };
+      card.addEventListener('mouseenter', () => { hovering = true; pause(); });
+      card.addEventListener('mouseleave', () => { hovering = false; resume(); });
+      card.addEventListener('focusin', () => { focused = true; pause(); });
+      card.addEventListener('focusout', event => {
+        if (event.relatedTarget && card.contains(/** @type {Node} */ (event.relatedTarget))) return;
+        focused = false; resume();
+      });
+      resume();
+    }
     return card;
   }
 
@@ -160,7 +217,7 @@ export function initMaweHint() {
 
   let lastScaleLimitAt = 0;
 
-  global.MaweHint = Object.freeze({
+  MaweHint = Object.freeze({
     HINT_MAX_VISIBLE,
     HINT_DURATION_MS,
     HINT_FADE_OUT_MS,
@@ -173,4 +230,5 @@ export function initMaweHint() {
     get lastScaleLimitAt() { return lastScaleLimitAt; },
     set lastScaleLimitAt(v) { lastScaleLimitAt = v; }
   });
+
 }

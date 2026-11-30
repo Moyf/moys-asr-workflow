@@ -1,22 +1,28 @@
-// ASS 预览的 Canvas 合成层。
-//
-// DOM/CSS 预览（-webkit-text-stroke）的描边是逐 span 居中描边：半透明描边
-// 在 run 交界处叠加出接缝，且在显示分辨率上直接描边，边缘不如 libass 的
-// 「原生分辨率渲染再缩小」平滑。本模块按 libass 的绘制顺序（阴影 → 描边 →
-// 填充）在 PlayRes 原生分辨率的画布上光栅化，整行一次描边消除接缝，再由
-// CSS 缩小到舞台大小获得抗锯齿边缘。
-//
-// 复刻范围锁定在 MAW 导出会产生的 tag 集合：fad/fade（合成透明度）、
-// \move（锚点位移）、\t 的 fs/fscx/fscy/frz/bord/shad/颜色插值、
-// BorderStyle 1/3、\fsp、强调/下划线/删除线 run。\frx/\fry 的 3D 透视
-// 是 Canvas 2D 做不到的，以轴向透视缩短近似保留动画表现（见 drawTrack）。
-//
-// 性能模型：行位图按 (文本 run + 样式快照) 缓存，fad/fade 只改合成
-// globalAlpha 不触发重光栅；播放时每帧成本是几次 drawImage，量级远低于
-// 视频解码。缓存溢出整体清空，由 document.fonts 载入事件主动失效。
-(function initMaweAssCanvas(global) {
-  'use strict';
-
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweAppearance } from './editor-appearance.js';
+import { MaweAssCuePosition } from './editor-wiring-ass-cue-position.js';
+import { MaweAssFontAliases } from './editor-wiring-ass-font-aliases.js';
+import { MaweAssPreview } from './editor-wiring-ass-preview.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+export let MaweAssCanvas;
+export function initWiringAssCanvasModule() {
+  // ASS 预览的 Canvas 合成层。
+  //
+  // DOM/CSS 预览（-webkit-text-stroke）的描边是逐 span 居中描边：半透明描边
+  // 在 run 交界处叠加出接缝，且在显示分辨率上直接描边，边缘不如 libass 的
+  // 「原生分辨率渲染再缩小」平滑。本模块按 libass 的绘制顺序（阴影 → 描边 →
+  // 填充）在 PlayRes 原生分辨率的画布上光栅化，整行一次描边消除接缝，再由
+  // CSS 缩小到舞台大小获得抗锯齿边缘。
+  //
+  // 复刻范围锁定在 MAW 导出会产生的 tag 集合：fad/fade（合成透明度）、
+  // \move（锚点位移）、\t 的 fs/fscx/fscy/frz/bord/shad/颜色插值、
+  // BorderStyle 1/3、\fsp、强调/下划线/删除线 run。\frx/\fry 的 3D 透视
+  // 是 Canvas 2D 做不到的，以轴向透视缩短近似保留动画表现（见 drawTrack）。
+  //
+  // 性能模型：行位图按 (文本 run + 样式快照) 缓存，fad/fade 只改合成
+  // globalAlpha 不触发重光栅；播放时每帧成本是几次 drawImage，量级远低于
+  // 视频解码。缓存溢出整体清空，由 document.fonts 载入事件主动失效。
+  const global = typeof window !== 'undefined' ? window : globalThis;
   const LINE_CACHE_MAX = 160;
   const lineCache = new Map();
   const fontRatioCache = new Map();
@@ -30,7 +36,7 @@
 
   function ensureCanvas() {
     if (canvasEl) return canvasEl;
-    const host = global.MaweDom?.overlayEl;
+    const host = MaweDom?.overlayEl;
     if (!host) return null;
     canvasEl = document.createElement('canvas');
     canvasEl.className = 'ass-preview-canvas';
@@ -57,13 +63,11 @@
 
   // subtitleFontFamilyCss 可能返回 var(--font-sans) 兜底；ctx.font 不解析
   // CSS 变量，这里解析成具体字体族列表。
-  // 字体别名表就绪时优先用别名链（"<存储值>", "<canonical>", "<其余别名>",
-  // sans-serif）：浏览器按列表顺序回退匹配，任一名字命中即与 libass 渲染
-  // 同一字形；链已是具体族名列表，无需再解析 var(--font-sans)。
+  // 字体别名仍优先匹配同一字体；缺字时恢复编辑器原有系统字体顺序，
+  // 不能直接跳到浏览器的 generic sans-serif。
   function fontFamilyCss(fontName) {
-    const aliasChain = global.MaweAssFontAliases?.chainCssFor?.(fontName) || '';
-    if (aliasChain) return aliasChain;
-    let family = global.MaweAppearance?.subtitleFontFamilyCss?.(fontName) || '';
+    let family = MaweAssFontAliases?.chainCssFor?.(fontName, { fallback: 'var(--font-sans)' })
+      || MaweAppearance?.subtitleFontFamilyCss?.(fontName) || '';
     if (family.includes('var(--font-sans)')) {
       if (!resolvedSansFamily) {
         resolvedSansFamily = (getComputedStyle(document.documentElement)
@@ -79,7 +83,7 @@
     const weight = style.bold ? '700' : '400';
     // 斜体 run（//…//）覆盖样式级斜体设置：任一为真即按斜体字体绘制/测量。
     const italic = style.italic || Boolean(run?.italic) ? 'italic ' : '';
-    return `${italic}${weight} ${cssSize}px ${fontFamilyCss(style.fontName)}`.trim();
+    return `${italic}${weight} ${cssSize}px ${fontFamilyCss(run?.fontName || style.fontName)}`.trim();
   }
 
 
@@ -102,7 +106,7 @@
       ratio = 0;
     }
     if (!Number.isFinite(ratio) || ratio <= 0) {
-      ratio = global.MaweAssPreview?.fontScale?.(style) || 1;
+      ratio = MaweAssPreview?.fontScale?.(style) || 1;
     }
     fontRatioCache.set(key, ratio);
     return ratio;
@@ -136,8 +140,10 @@
     // 一致时复用整轨比例，避免重复查表。
     const styleItalic = Boolean(track.style.italic);
     const runItalic = styleItalic || Boolean(run?.italic);
-    const effectiveRatio = runItalic === styleItalic ? ratio
-      : fontBoxRatio({ ...track.style, italic: runItalic });
+    const effectiveRatio = Number.isFinite(run?.fontEmRatio) && run.fontEmRatio > 0
+      ? run.fontEmRatio
+      : runItalic === styleItalic && (!run?.fontName || run.fontName === track.style.fontName) ? ratio
+        : fontBoxRatio({ ...track.style, fontName: run?.fontName || track.style.fontName, italic: runItalic });
     const nativeSize = runNativeSize(track, run);
     const cssSize = nativeSize * effectiveRatio;
     const spacingCss = track.fractionalFontSize ? Number(track.style.spacing) || 0
@@ -146,7 +152,8 @@
       cssSize,
       nativeSize,
       spacingCss,
-      perChar: spacingCss !== 0 && !supportsLetterSpacing(),
+      perChar: spacingCss !== 0 && !supportsLetterSpacing()
+        && AsrEditorUtils?.assManagedFontText?.(run?.text || ''),
     };
   }
 
@@ -161,6 +168,13 @@
 
   // 逐字符模式：前进量 = 字符宽 + 间距；宽度与绘制用同一测量，保证
   // measurer 与 rasterize 不漂移。
+  function graphemes(text) {
+    return MaweAssFontAliases?.graphemes?.(text)
+      || (typeof Intl.Segmenter === 'function'
+        ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), item => item.segment)
+        : [text]);
+  }
+
   function paintItemText(g, item, x, baseline, info, mode) {
     if (!info.perChar) {
       if (mode === 'stroke') g.strokeText(item.text, x, baseline);
@@ -168,7 +182,7 @@
       return;
     }
     let cursor = x;
-    for (const ch of item.text) {
+    for (const ch of graphemes(item.text)) {
       if (mode === 'stroke') g.strokeText(ch, cursor, baseline);
       else g.fillText(ch, cursor, baseline);
       cursor += g.measureText(ch).width + info.spacingCss;
@@ -179,7 +193,7 @@
   function measureItem(g, item, info) {
     if (!info.perChar) return g.measureText(item.text).width;
     let width = 0;
-    for (const ch of item.text) width += g.measureText(ch).width + info.spacingCss;
+    for (const ch of graphemes(item.text)) width += g.measureText(ch).width + info.spacingCss;
     return width;
   }
 
@@ -192,7 +206,7 @@
       g.letterSpacing = info.perChar || !info.spacingCss ? '0px' : `${info.spacingCss}px`;
       const metrics = g.measureText(text);
       const width = info.perChar
-        ? [...text].reduce((sum, ch) => sum + g.measureText(ch).width + info.spacingCss, 0)
+        ? graphemes(text).reduce((sum, ch) => sum + g.measureText(ch).width + info.spacingCss, 0)
         : metrics.width;
       let ascent = Number(metrics.fontBoundingBoxAscent) || info.cssSize * 0.8;
       let descent = Number(metrics.fontBoundingBoxDescent) || info.cssSize * 0.2;
@@ -218,6 +232,9 @@
 
 
   function runFillColor(style, run) {
+    // KTV 未唱字形渲染样式的次色：忽略说话人/注释/强调的 \1c 覆盖，与
+    // libass 的 \k 行为一致（像素 oracle 场景 5 实证）。
+    if (run?.karaoke && run.ktvSung === false) return style.secondaryColor || '#ffffff';
     if (run?.speakerColor) return run.speakerColor;
     if (run?.comment && style.commentStyle !== 'stroke') return style.commentColor;
     if (run?.emphasized && style.emphasisStyle === 'text') return style.emphasisColor;
@@ -226,6 +243,7 @@
 
 
   function runDecorColor(style, run) {
+    if (run?.karaoke && run.ktvSung === false) return style.secondaryColor || '#ffffff';
     if (run?.speakerColor) return run.speakerColor;
     if (run?.comment && style.commentStyle !== 'stroke') return style.commentColor;
     if ((run?.underlined || run?.struck) && run?.emphasized && style.emphasisStyle === 'text') {
@@ -250,14 +268,19 @@
     return JSON.stringify([
       line.items.map((item) => [item.text, Boolean(item.run.emphasized), Boolean(item.run.underlined),
         Boolean(item.run.struck), item.run.size || '', Boolean(item.run.comment),
-        Boolean(item.run.italic), item.run.speakerColor || '', quantize(item.width)]),
+        Boolean(item.run.italic), item.run.speakerColor || '', item.run.fontName || '',
+        item.run.fontEmRatio || 0, quantize(item.width),
+        // KTV 唱态改变 run 颜色：未唱/已唱必须分成不同缓存键。
+        item.run.karaoke === undefined ? '' : (item.run.ktvSung === false ? 'ktv-unsung' : 'ktv-sung')]),
       quantize(ratio), fontFamilyCss(style.fontName), Boolean(style.bold), Boolean(style.italic),
       Boolean(track.fractionalFontSize), track.fractionalFontSize
         ? Number((Number(track.nativeFontSize) || 1).toFixed(4)) : Math.round(Number(track.nativeFontSize) || 1),
       quantize(style.spacing), quantize(style.outline), style.outlineColor,
       quantize(style.outlineOpacity ?? 100), style.backColor, quantize(style.backOpacity ?? 100),
       quantize(style.shadow), Math.round(Number(style.borderStyle) || 1),
-      style.primaryColor, style.emphasisColor, style.emphasisStyle || 'text',
+      // 次色是 KTV 未唱字的填充/装饰色，必须参与缓存键：改次色后旧位图
+      // 不能复用（其余三个颜色早已在键内，次色在 \k 落地前不参与绘制）。
+      style.primaryColor, style.secondaryColor || '', style.emphasisColor, style.emphasisStyle || 'text',
       style.commentColor, style.commentStyle || 'text', style.commentScale,
       Boolean(style.underline), Boolean(style.strikeOut),
       style.smallTextScale, style.largeTextScale, style.emphasisScale,
@@ -290,6 +313,7 @@
     const g = bitmap.getContext('2d');
     const baseline = pad + line.ascent;
 
+    /** @returns {[HTMLCanvasElement, CanvasRenderingContext2D]} */
     const makeLayer = () => {
       const layer = document.createElement('canvas');
       layer.width = bitmap.width;
@@ -414,7 +438,7 @@
 
 
   function drawTrack(track, playResX, playResY) {
-    const u = global.AsrEditorUtils;
+    const u = AsrEditorUtils;
     const style = track.style || {};
     const animation = track.animation || {};
     const fade = Number.isFinite(Number(animation.opacity)) ? Number(animation.opacity) : 1;
@@ -427,7 +451,11 @@
       ? [{ text: String(track.speaker.text), emphasized: false, underlined: false,
         struck: false, size: null, speakerColor: track.speaker.color }, ...runs]
       : runs;
-    const layout = u.assCanvasLayoutLines(speaker, measurerFor(track, ratio));
+    const resolvedSpeaker = MaweAssFontAliases?.resolveRuns?.(speaker, style) || speaker;
+    // Never write display variation selectors into the shared export plan.
+    const displayRuns = resolvedSpeaker.map(run => ({ ...run,
+      text: u.assCanvasPreviewText?.(run.text) ?? run.text }));
+    const layout = u.assCanvasLayoutLines(displayRuns, measurerFor(track, ratio));
     if (!layout.blockHeight) return { skipped: true, opacity: alpha };
     // Secondary tracks override the vertical attachment while preserving
     // their horizontal alignment, matching the exported an/pos tags.
@@ -570,7 +598,7 @@
       records.push(drawTrack(track, width, height));
     });
     lastRender = { playResX: width, playResY: height, tracks: records };
-    global.MaweAssCuePosition?.sync();
+    MaweAssCuePosition?.sync();
   }
 
 
@@ -584,10 +612,13 @@
     const safeStyle = style || {};
     const ratio = fontBoxRatio(safeStyle);
     const track = { style: safeStyle, nativeFontSize: Math.max(1, Number(safeStyle.fontSize) || 24) };
-    const runs = [{ text: String(text ?? ''), emphasized: false, underlined: false,
+    const sourceRuns = [{ text: String(text ?? ''), emphasized: false, underlined: false,
       struck: false, size: null }];
-    const u = global.AsrEditorUtils;
-    const layout = u.assCanvasLayoutLines(runs, measurerFor(track, ratio));
+    const runs = MaweAssFontAliases?.resolveRuns?.(sourceRuns, safeStyle) || sourceRuns;
+    const u = AsrEditorUtils;
+    const displayRuns = runs.map(run => ({ ...run,
+      text: u.assCanvasPreviewText?.(run.text) ?? run.text }));
+    const layout = u.assCanvasLayoutLines(displayRuns, measurerFor(track, ratio));
     const dpr = Math.max(1, Math.min(3, Number(global.devicePixelRatio) || 1));
     const margin = 6;
     if (!layout.blockHeight) {
@@ -632,13 +663,24 @@
     const key = JSON.stringify([style.fontName, style.bold, style.italic, nativeFontSize,
       style.spacing, style.smallTextScale, style.largeTextScale, style.emphasisScale, style.commentScale, run, text]);
     if (stackMetricsCache.has(key)) return stackMetricsCache.get(key);
-    const measured = measurerFor({ style, nativeFontSize, fractionalFontSize: true }, fontBoxRatio(style))(run, text);
+    // Stack collision probes use alternate bold/italic styles. Re-resolve the
+    // face here instead of trusting a ratio captured for the cue's old style.
+    const runs = MaweAssFontAliases?.resolveRuns?.([{ ...run, text }], style) || [{ ...run, text }];
+    const measure = measurerFor({ style, nativeFontSize, fractionalFontSize: true }, fontBoxRatio(style));
+    const parts = runs.map(part => measure(part, part.text));
+    const measured = {
+      width: parts.reduce((sum, part) => sum + part.width, 0),
+      ascent: Math.max(0, ...parts.map(part => part.ascent)),
+      descent: Math.max(0, ...parts.map(part => part.descent)),
+      inkPadding: Math.max(0, ...parts.map(part => part.inkPadding)),
+    };
     if (stackMetricsCache.size >= 4096) stackMetricsCache.delete(stackMetricsCache.keys().next().value);
     stackMetricsCache.set(key, measured);
     return measured;
   }
 
   function clearCaches() {
+    resolvedSansFamily = '';
     stackMetricsCache.clear();
     lineCache.clear();
     fontRatioCache.clear();
@@ -646,7 +688,7 @@
 
   document.fonts?.addEventListener?.('loadingdone', clearCaches);
 
-  global.MaweAssCanvas = Object.freeze({
+  MaweAssCanvas = Object.freeze({
     render,
     renderSample,
     measureRun,
@@ -655,4 +697,4 @@
     // 渲染参数快照：e2e 迁移断言用（测试看到的就是画布实际消费的值）。
     get lastRender() { return lastRender; },
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

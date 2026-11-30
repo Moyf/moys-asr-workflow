@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { AsrGapRemoveCore } from '../web/shared/gap-remove-core.js';
+import { initModuleSource } from './helpers/init-module-source.mjs';
 
 function fixture({ mediaControls = false } = {}) {
   const timers = new Map(), gates = [], schedules = [], seeks = [];
@@ -23,9 +24,8 @@ function fixture({ mediaControls = false } = {}) {
     setTimeout(fn, delay) { timers.set(++nextTimer, { fn, delay }); return nextTimer; },
     clearTimeout(id) { timers.delete(id); } };
   context.window = context;
-  for (const path of ['web/shared/gap-remove-core.js', 'web/editor/media/editor-gap-playback.js']) {
-    vm.runInNewContext(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'), context);
-  }
+  context.AsrGapRemoveCore = AsrGapRemoveCore;
+  vm.runInNewContext(initModuleSource('editor/media/editor-gap-playback.js'), context);
   const api = context.MaweGapPlayback;
   if (mediaControls) {
     Object.assign(context, {
@@ -33,7 +33,7 @@ function fixture({ mediaControls = false } = {}) {
       MaweJklPlayback: { stopJklReversePlayback() {} }, MaweCueListAnchor: { resumeCueListFollowing() {} },
       MawePlaybackLoop: { update: () => api.refresh() },
     });
-    vm.runInNewContext(readFileSync(new URL('../web/editor/media/editor-media-playback.js', import.meta.url), 'utf8'), context);
+    vm.runInNewContext(initModuleSource('editor/media/editor-media-playback.js'), context);
   }
   api.bindPlayer(player);
   gates.length = 0;

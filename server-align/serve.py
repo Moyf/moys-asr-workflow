@@ -50,7 +50,7 @@ from maw.waveform import audio_track_from_payloads, waveform_matches_media  # no
 
 PAGE_PATH = Path(__file__).with_name("index.html")
 GAP_REMOVE_CORE_PATH = ROOT / "web" / "shared/gap-remove-core.js"
-PAGE_CORE_PLACEHOLDER = "/* __GAP_REMOVE_CORE_JS__ */"
+PAGE_CORE_PLACEHOLDER = "import { AsrGapRemoveCore } from '../web/shared/gap-remove-core.js';"
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
@@ -108,6 +108,12 @@ class AlignmentServer(ThreadingHTTPServer):
 
 class AlignmentRequestHandler(BaseHTTPRequestHandler):
     server: AlignmentServer
+
+    def end_headers(self) -> None:
+        instance = os.environ.get("MAW_SERVER_INSTANCE_ID", "")
+        if instance.isascii() and instance.isalnum():
+            self.send_header("X-MAW-Instance", instance)
+        super().end_headers()
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
         self.handle_request(include_body=True)

@@ -2,8 +2,13 @@
 // 后端（maw.editor_ai）与 Launcher 工具箱共享同一份 .env 配置，改一处两边
 // 同步；api_key 只保存、只以掩码回显，本模块不持有密钥原文。file:// 打开
 // 时无 requestToken，AI 服务端能力整体不可用，这里提供统一可用性判断。
-(function initMaweAiSettings(global) {
-  'use strict';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweHost } from '../boot/editor-host.js';
+import { MaweSettings } from '../state/editor-settings.js';
+
+export let MaweAiSettings;
+
+export function initMaweAiSettings() {
 
 
 
@@ -88,6 +93,7 @@
 
 
   const element = (id) => document.getElementById(id);
+  const field = (id) => /** @type {HTMLInputElement | HTMLSelectElement | null} */ (element(id));
 
 
   function apiKeyStatusText(entry) {
@@ -105,9 +111,9 @@
     if (!data) return;
     const entry = (data.providers || []).find((provider) => provider.id === providerId) || null;
     clearApiKeyInput();
-    const baseUrlInput = element('ai-base-url-input');
-    const modelInput = element('ai-model-input');
-    const reasoningSelect = element('ai-reasoning-select');
+    const baseUrlInput = field('ai-base-url-input');
+    const modelInput = field('ai-model-input');
+    const reasoningSelect = field('ai-reasoning-select');
     if (baseUrlInput) baseUrlInput.value = entry?.baseUrl || '';
     if (modelInput) modelInput.value = entry?.model || '';
     if (reasoningSelect && entry?.reasoningMode) reasoningSelect.value = entry.reasoningMode;
@@ -137,19 +143,19 @@
 
   // 读取面板当前表单值；空 API Key 转成 null 表示「保持现值不变」。
   function readFormValues() {
-    const apiKey = String(element('ai-api-key-input')?.value || '').trim();
+    const apiKey = String(field('ai-api-key-input')?.value || '').trim();
     return {
-      providerId: String(element('ai-provider-select')?.value || '').trim(),
-      baseUrl: String(element('ai-base-url-input')?.value || '').trim(),
-      model: String(element('ai-model-input')?.value || '').trim(),
-      reasoningMode: String(element('ai-reasoning-select')?.value || '').trim(),
+      providerId: String(field('ai-provider-select')?.value || '').trim(),
+      baseUrl: String(field('ai-base-url-input')?.value || '').trim(),
+      model: String(field('ai-model-input')?.value || '').trim(),
+      reasoningMode: String(field('ai-reasoning-select')?.value || '').trim(),
       apiKey: apiKey || null,
     };
   }
 
 
   function clearApiKeyInput() {
-    const input = element('ai-api-key-input');
+    const input = field('ai-api-key-input');
     if (input) input.value = '';
   }
 
@@ -168,7 +174,7 @@
   }
 
 
-  global.MaweAiSettings = Object.freeze({
+  MaweAiSettings = Object.freeze({
     aiEnabled,
     serverAvailable,
     ensureServerAvailable,
@@ -182,4 +188,4 @@
     fillModelDatalist,
     get serverSettings() { return serverSettings; },
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

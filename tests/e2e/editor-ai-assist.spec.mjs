@@ -42,6 +42,7 @@ test('智能合并经过真实合并命令、AI 回写并可撤销', async ({ pa
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(1);
   await expect.poll(() => submitted?.kind).toBe('ai-smart-merge');
   await openSuggestions(page);
+  await page.locator('#ai-preview-dialog').screenshot({ path: test.info().outputPath('ai-suggestion.png') });
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(submitted.payload.mergedText);
   await page.locator('#ai-preview-apply').click();
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('cannot');
@@ -446,8 +447,18 @@ test('多句翻译仅应用勾选并保留草稿，已有译文和后台人工�
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[3].text)).toBe('人工修改后的第四句');
 });
 
-test('启动时 AI 设置读取失败，进入设置页后可重试', async ({ page }) => {
+const productionTest = test.extend({
+  productionUrl: async ({}, use) => {
+    const production = await startBlankServer(await findFreePort(), join(directory, 'production-settings'), { production: true });
+    try { await use(production.url); }
+    finally { await production.stop(); }
+  },
+});
+
+productionTest('生产入口启动时 AI 设置读取失败，进入设置页后可重试', async ({ page, productionUrl }) => {
   await disableOnboarding(page);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
   let calls = 0;
   await page.route('**/api/ai/settings', route => {
     calls += 1;
@@ -456,7 +467,7 @@ test('启动时 AI 设置读取失败，进入设置页后可重试', async ({ p
       { id: 'custom', label: 'Custom', baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', reasoningMode: 'auto' },
     ] } });
   });
-  await page.goto(server.url);
+  await page.goto(productionUrl);
   await expect.poll(() => calls).toBe(1);
   await expect(page.locator('#ai-settings-status')).toHaveText('暂时无法读取');
   await page.locator('#editor-settings-toggle').click();
@@ -464,6 +475,15 @@ test('启动时 AI 设置读取失败，进入设置页后可重试', async ({ p
   await expect.poll(() => calls).toBe(2);
   await expect(page.locator('#ai-provider-select')).toHaveValue('custom');
   await expect(page.locator('#ai-settings-status')).toHaveText('');
+  await expect(page.locator('#ai-feature-toggle')).not.toBeChecked();
+  await page.locator('#ai-feature-toggle').check();
+  await expect(page.locator('#ai-feature-toggle')).toBeChecked();
+  expect(await page.evaluate(() => Object.hasOwn(window, 'MaweAi'))).toBe(false);
+  const gap = await page.locator('.ai-settings-actions').evaluate(actions =>
+    actions.children[1].getBoundingClientRect().left - actions.children[0].getBoundingClientRect().right);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.locator('#editor-settings-panel').screenshot({ path: test.info().outputPath('ai-settings.png') });
+  expect(errors).toEqual([]);
 });
 
 test('submitting cancellation failure keeps the original task recoverable', async ({ page }) => {

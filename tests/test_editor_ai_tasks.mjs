@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { TextDecoder, TextEncoder } from 'node:util';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
+import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 // Greptile #347 A 组回归测试：AI 文本任务的前端契约与状态机。
 // 夹具在无 DOM 的 vm 里装配真实 AsrEditorUtils + 忠实转接的
 // MaweMultiSubtitleCore 适配层（绑定语义与 web/editor/state 源码一致），
 // 断言对象是修复后的行为；每条测试注明对应的 finding 编号。
 
-const aiTasksSource = fs.readFileSync(new URL('../web/editor/ai/editor-ai-tasks.js', import.meta.url), 'utf8');
-const aiTextTasksSource = fs.readFileSync(new URL('../web/editor/ai/editor-ai-text-tasks.js', import.meta.url), 'utf8');
-const aiStructureTasksSource = fs.readFileSync(new URL('../web/editor/ai/editor-ai-structure-tasks.js', import.meta.url), 'utf8');
-const aiSettingsSource = fs.readFileSync(new URL('../web/editor/ai/editor-ai-settings.js', import.meta.url), 'utf8');
+const aiTasksSource = invokedInitModuleSource('editor/ai/editor-ai-tasks.js', 'initMaweAiTasks');
+const aiTextTasksSource = invokedInitModuleSource('editor/ai/editor-ai-text-tasks.js', 'initMaweAiTextTasks');
+const aiStructureTasksSource = invokedInitModuleSource('editor/ai/editor-ai-structure-tasks.js', 'initMaweAiStructureTasks');
+const aiSettingsSource = invokedInitModuleSource('editor/ai/editor-ai-settings.js', 'initMaweAiSettings');
 
 function flush() {
   // 两次 setImmediate：让 vm 内的 async fetch/poll 链走完
@@ -73,7 +73,12 @@ function createCoreAdapters(win) {
 }
 
 function createContext({ elements = {}, storedPrompts = null } = {}) {
-  const context = { TextDecoder, TextEncoder, Uint8Array, AbortController };
+  const context = {
+    TextDecoder, TextEncoder, Uint8Array, AbortController,
+    MAWE_I18N: undefined, MaweProjectMediaInputs: undefined, MaweProjectLoad: undefined,
+    MaweDom: undefined, MaweInlineEdit: undefined, MaweCuePanelState: undefined,
+    commitCuePanelEdit: () => context.MaweCuePanel?.commitCuePanelEdit(),
+  };
   context.window = context; // 与浏览器一致：window 即全局对象
   const state = { hints: [], timers: [], responses: [], fetches: [], beginCalls: [], listeners: {} };
   context.document = { getElementById: (id) => elements[id] || null,

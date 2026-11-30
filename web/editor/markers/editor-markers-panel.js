@@ -1,17 +1,25 @@
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweFloatingPanel } from '../ui/editor-floating-panel.js';
+import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
+import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import * as markerEditing from './editor-marker-editing.js';
+export let MaweMarkersPanel;
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
 // 「标记与区段」管理窗：搜索、过滤、定位试听与逐项编辑。
 // 列表与编辑卡片全部由本模块渲染（textContent 组装，不拼 HTML 字符串）；
 // 数据变更一律经 MaweMarkerEditing，撤销/重做、保存脏标记与波形轨道刷新
 // 都由那一层统一处理，这里只负责展示与输入采集。
-(function initMaweMarkersPanel(global) {
-  'use strict';
-
+export function initMaweMarkersPanel() {
   // 管理窗私有 UI 状态：过滤条件、选中高亮项与展开编辑项（不进工程数据）。
   const filter = { query: '', kind: 'all', color: 'all', review: 'all' };
   let selectedMarkerId = null;
   let editingMarkerId = null;
   let colorFilterSynced = false;
   let batchMode = false;
-  const showNotesToggle = document.getElementById('markers-show-notes');
+  const showNotesToggle = /** @type {HTMLInputElement} */ (document.getElementById('markers-show-notes'));
   const checkedMarkerIds = new Set();
 
   function renderBatchActions(visible = filteredMarkers()) {
@@ -38,7 +46,7 @@
   }
 
   function markerUtils() {
-    return window.AsrEditorUtils;
+    return AsrEditorUtils;
   }
 
 
@@ -68,7 +76,7 @@
 
 
   function filteredMarkers() {
-    return markerUtils().filterMarkers(MaweMarkerEditing.getMarkers(), currentFilter());
+    return markerUtils().filterMarkers(markerEditing.getMarkers(), currentFilter());
   }
 
 
@@ -179,7 +187,7 @@
   }
 
 
-  function aiCleanupReviewMuteState(markerId, marker = MaweMarkerEditing.findMarker(markerId)) {
+  function aiCleanupReviewMuteState(markerId, marker = markerEditing.findMarker(markerId)) {
     const state = MaweGapRemoveData.getGapRemoveData(false);
     const automatic = markerUtils().isAiCleanupRemovalMarker(marker);
     const ranges = state?.provenance?.sources?.ai_cleanup_review;
@@ -229,14 +237,14 @@
 
   function updateAiCleanupReviewMuteButton(button, markerId) {
     if (!button) return;
-    button.hidden = !isAiCleanupReviewMarker(MaweMarkerEditing.findMarker(markerId));
+    button.hidden = !isAiCleanupReviewMarker(markerEditing.findMarker(markerId));
     const status = aiCleanupReviewMuteState(markerId);
     if (status.automatic) {
       const removed = status.removed || status.partiallyRemoved;
       const label = removed ? '恢复' : '移除';
       const title = removed ? '恢复此区段声音；字幕启用状态单独设置' : '移除此区段声音';
-      button.textContent = window.MAWE_I18N?.translateText(label) || label;
-      button.title = window.MAWE_I18N?.translateText(title) || title;
+      button.textContent = MAWE_I18N?.translateText(label) || label;
+      button.title = MAWE_I18N?.translateText(title) || title;
       button.setAttribute('aria-pressed', String(removed));
       button.classList.toggle('is-muted', removed);
       return;
@@ -250,8 +258,8 @@
         ? '取消会仅撤销此 AI 复核项的静音来源'
         : '此复核区段已被编辑；点击仅撤销旧范围的 AI 静音来源'
       : '静音此 AI 复核项对应的媒体区段';
-    button.textContent = window.MAWE_I18N?.translateText(label) || label;
-    button.title = window.MAWE_I18N?.translateText(title) || title;
+    button.textContent = MAWE_I18N?.translateText(label) || label;
+    button.title = MAWE_I18N?.translateText(title) || title;
     button.setAttribute('aria-pressed', String(status.owned));
     button.classList.toggle('is-muted', status.owned);
   }
@@ -264,7 +272,7 @@
     button.dataset.aiCleanupReviewMute = markerId;
     updateAiCleanupReviewMuteButton(button, markerId);
     button.addEventListener('click', () => {
-      const marker = MaweMarkerEditing.findMarker(markerId);
+      const marker = markerEditing.findMarker(markerId);
       const result = marker && MaweGapRemoveUi.toggleAiCleanupReviewMute(marker);
       if (!result?.changed) {
         MaweHint.flashHint('无法静音此复核区段；请检查起止时间', 'warning');
@@ -292,7 +300,7 @@
       : partiallyRemoved ? '部分移除'
         : restored ? '已恢复'
         : markerUtils().markerReviewStatusLabel(marker);
-    button.textContent = window.MAWE_I18N?.translateText(label) || label;
+    button.textContent = MAWE_I18N?.translateText(label) || label;
     button.classList.toggle('pending', !removed && !partiallyRemoved && marker.review?.status === 'pending');
     button.classList.toggle('confirmed', !removed && !partiallyRemoved && marker.review?.status === 'confirmed');
     button.classList.toggle('removed', removed);
@@ -303,7 +311,7 @@
       : removed || partiallyRemoved
       ? (removed ? 'AI 复核区段已移除' : 'AI 复核区段已部分移除')
       : String(marker.review?.reason || '');
-    button.title = window.MAWE_I18N?.translateText(title) || title;
+    button.title = MAWE_I18N?.translateText(title) || title;
     if (marker.review?.reason && !removed && !partiallyRemoved && !status.automatic) {
       button.dataset.markerProjectReason = 'true';
     } else {
@@ -319,7 +327,7 @@
         updateAiCleanupReviewMuteButton(button, button.dataset.aiCleanupReviewMute);
       });
       list.querySelectorAll('[data-ai-cleanup-review-status]').forEach((button) => {
-        const marker = MaweMarkerEditing.findMarker(button.dataset.aiCleanupReviewStatus);
+        const marker = markerEditing.findMarker(button.dataset.aiCleanupReviewStatus);
         updateAiCleanupReviewStatusButton(button, marker);
       });
     }
@@ -343,7 +351,7 @@
     nameInput.maxLength = utils.MARKER_NAME_MAX_LENGTH;
     nameInput.placeholder = `${markerUtils().markerKind(marker) === 'region' ? '区段' : '标记'}名称`;
     nameInput.addEventListener('change', () => {
-      MaweMarkerEditing.updateMarkerFields(marker.id, { name: nameInput.value });
+      markerEditing.updateMarkerFields(marker.id, { name: nameInput.value });
     });
     nameLabel.append(nameSpan, nameInput);
 
@@ -364,7 +372,7 @@
       swatch.title = utils.markerPresetColorLabel(preset) || preset;
       swatch.setAttribute('aria-label', `使用颜色 ${swatch.title}`);
       swatch.addEventListener('click', () => {
-        MaweMarkerEditing.updateMarkerFields(marker.id, { color: preset });
+        markerEditing.updateMarkerFields(marker.id, { color: preset });
       });
       swatches.appendChild(swatch);
     }
@@ -383,7 +391,7 @@
         hexInput.value = utils.normalizeMarkerColor(marker.color);
         return;
       }
-      MaweMarkerEditing.updateMarkerFields(marker.id, { color: normalized });
+      markerEditing.updateMarkerFields(marker.id, { color: normalized });
     });
     const customColor = document.createElement('div');
     customColor.className = 'markers-custom-color';
@@ -401,7 +409,7 @@
       hexInput.value = colorPicker.value;
     });
     colorPicker.addEventListener('change', () => {
-      MaweMarkerEditing.updateMarkerFields(marker.id, { color: colorPicker.value });
+      markerEditing.updateMarkerFields(marker.id, { color: colorPicker.value });
     });
     customColor.append(customCaption, hexInput, colorPicker);
     colorRow.append(swatches, customColor);
@@ -416,7 +424,7 @@
     noteInput.value = marker.note || '';
     noteInput.placeholder = '可选备注';
     noteInput.addEventListener('change', () => {
-      MaweMarkerEditing.updateMarkerFields(marker.id, { note: noteInput.value });
+      markerEditing.updateMarkerFields(marker.id, { note: noteInput.value });
     });
     noteLabel.append(noteSpan, noteInput);
 
@@ -439,7 +447,7 @@
         startInput.value = String(marker.start);
         return;
       }
-      MaweMarkerEditing.updateMarkerFields(marker.id, { start: value });
+      markerEditing.updateMarkerFields(marker.id, { start: value });
     });
     startLabel.append(startSpan, startInput);
     const endLabel = document.createElement('label');
@@ -456,7 +464,7 @@
     endInput.addEventListener('change', () => {
       const raw = endInput.value.trim();
       if (!raw) {
-        MaweMarkerEditing.updateMarkerFields(marker.id, { end: null });
+        markerEditing.updateMarkerFields(marker.id, { end: null });
         return;
       }
       const value = Number(raw);
@@ -465,7 +473,7 @@
         endInput.value = marker.end != null ? String(marker.end) : '';
         return;
       }
-      MaweMarkerEditing.updateMarkerFields(marker.id, { end: value });
+      markerEditing.updateMarkerFields(marker.id, { end: value });
     });
     endLabel.append(endSpan, endInput);
     // 时长与终点双向联动：时长 = 终点 - 起点；改时长即改终点。
@@ -483,7 +491,7 @@
     durationInput.addEventListener('change', () => {
       const raw = durationInput.value.trim();
       if (!raw) {
-        MaweMarkerEditing.updateMarkerFields(marker.id, { end: null });
+        markerEditing.updateMarkerFields(marker.id, { end: null });
         return;
       }
       const value = Number(raw);
@@ -492,7 +500,7 @@
         durationInput.value = marker.end != null ? String(marker.end - marker.start) : '';
         return;
       }
-      MaweMarkerEditing.updateMarkerFields(marker.id, { end: marker.start + Math.round(value) });
+      markerEditing.updateMarkerFields(marker.id, { end: marker.start + Math.round(value) });
     });
     durationLabel.append(durationSpan, durationInput);
     timeRow.append(startLabel, endLabel, durationLabel);
@@ -513,7 +521,7 @@
       reviewToggle.dataset.markerProjectReason = 'true';
     }
     reviewToggle.addEventListener('click', () => {
-      MaweMarkerEditing.updateMarkerFields(marker.id, { review: utils.nextMarkerReviewStatus(marker) });
+      markerEditing.updateMarkerFields(marker.id, { review: utils.nextMarkerReviewStatus(marker) });
     });
     updateAiCleanupReviewStatusButton(reviewToggle, marker);
     reviewActions.appendChild(reviewToggle);
@@ -525,7 +533,7 @@
     locateButton.textContent = '定位试听';
     locateButton.addEventListener('click', () => {
       // 区段到终点暂停；单点从标记位置播放，列表项 / 波形点击仍只定位。
-      if (MaweMarkerEditing.locateMarker(marker.id, { play: true })) {
+      if (markerEditing.locateMarker(marker.id, { play: true })) {
         MaweHint.flashHint(`已定位到 ${formatMarkerTime(marker.start)} 并播放`, 'success');
       }
     });
@@ -534,13 +542,13 @@
     deleteButton.type = 'button';
     deleteButton.className = 'danger';
     deleteButton.textContent = '删除';
-    deleteButton.addEventListener('click', () => MaweMarkerEditing.deleteMarker(marker.id));
+    deleteButton.addEventListener('click', () => markerEditing.deleteMarker(marker.id));
     actions.appendChild(deleteButton);
 
     editor.append(nameLabel, colorRow, noteLabel, timeRow, actions);
     // 记录各控件展开时的初值：点「完成」时只提交真正改过的字段。
     editor.querySelectorAll('input, textarea').forEach((control) => {
-      control.dataset.editorInit = control.value;
+      /** @type {HTMLElement} */ (control).dataset.editorInit = /** @type {HTMLInputElement} */ (control).value;
     });
     return editor;
   }
@@ -623,7 +631,7 @@
       }
       selectedMarkerId = marker.id;
       render();
-      MaweMarkerEditing.locateMarker(marker.id);
+      markerEditing.locateMarker(marker.id);
     });
     // 双击列表项 = 展开 / 收起编辑框（等同「编辑」按钮）。
     main.addEventListener('dblclick', (event) => {
@@ -671,7 +679,7 @@
 
   function render() {
     if (!MaweDom.markersList) return;
-    const markers = MaweMarkerEditing.getMarkers();
+    const markers = markerEditing.getMarkers();
     syncColorFilterOptions(markers);
     const visible = filteredMarkers();
     const visibleIds = new Set(visible.map(marker => marker.id));
@@ -713,7 +721,7 @@
 
 
   // 工具窗控制器：复用浮动面板工厂（层级栈、拖动、位置持久化、Esc、工具栏按钮 active 态）。
-  const panelController = global.MaweFloatingPanel?.createFloatingPanel?.({
+  const panelController = MaweFloatingPanel?.createFloatingPanel?.({
     panel: MaweDom.markersPanel,
     dragHandle: MaweDom.markersDragHandle,
     manageButton: MaweDom.markersManageButton,
@@ -744,7 +752,7 @@
   function openAndLocate(markerId) {
     selectedMarkerId = markerId;
     openPanel();
-    MaweMarkerEditing.locateMarker(markerId);
+    markerEditing.locateMarker(markerId);
   }
 
 
@@ -767,7 +775,7 @@
   });
   showNotesToggle?.addEventListener('change', render);
   MaweDom.markersAddCurrentButton?.addEventListener('click', () => {
-    MaweMarkerEditing.addMarkerAtCurrentTime();
+    markerEditing.addMarkerAtCurrentTime();
   });
   MaweDom.markersBatchSelectButton?.addEventListener('click', () => {
     batchMode = !batchMode;
@@ -785,12 +793,12 @@
   MaweDom.markersDeleteSelectedButton?.addEventListener('click', () => {
     if (!batchMode) return;
     const ids = filteredMarkers().filter(marker => checkedMarkerIds.has(marker.id)).map(marker => marker.id);
-    MaweMarkerEditing.deleteMarkers(ids);
+    markerEditing.deleteMarkers(ids);
     checkedMarkerIds.clear();
     render();
   });
 
-  global.MaweMarkersPanel = Object.freeze({
+  MaweMarkersPanel = Object.freeze({
     render,
     openPanel,
     closePanel,
@@ -804,5 +812,9 @@
     updateAiCleanupReviewStatusButton,
     getSelectedMarkerId: () => selectedMarkerId,
   });
+
   document.addEventListener('mawe:languagechange', refreshAiCleanupReviewMuteButtons);
-})(typeof window !== 'undefined' ? window : globalThis);
+}
+
+export function resetSelection(...args) { return MaweMarkersPanel?.resetSelection?.(...args); }
+export function refreshAiCleanupReviewMuteButtons(...args) { return MaweMarkersPanel?.refreshAiCleanupReviewMuteButtons?.(...args); }
