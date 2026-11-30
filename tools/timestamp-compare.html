@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-tool-page="timestamp-compare">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MAW 时间码对比</title>
+<script src="shared/tool-page.js"></script>
 <style>
   :root {
     color-scheme: dark;
@@ -103,7 +104,7 @@
   }
   .brand-kicker {
     color: var(--muted);
-    font: 10px/1.1 var(--mono);
+    font: 11px/1.1 var(--mono);
     letter-spacing: 0.18em;
     text-transform: uppercase;
   }
@@ -158,57 +159,6 @@
     white-space: nowrap;
   }
   .toggle input { accent-color: var(--cyan); }
-  .toggle-switch {
-    position: relative;
-    gap: 8px;
-  }
-  .toggle-switch input {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    width: 100%;
-    height: 100%;
-    margin: 0;
-    cursor: pointer;
-    opacity: 0;
-    clip: auto;
-    clip-path: none;
-  }
-  .switch-ui {
-    position: relative;
-    width: 30px;
-    height: 17px;
-    flex: none;
-    border: 1px solid var(--line-strong);
-    border-radius: 99px;
-    background: var(--surface-soft);
-    pointer-events: none;
-    transition: background 120ms ease, border-color 120ms ease;
-  }
-  .switch-ui::after {
-    content: "";
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: background 120ms ease, transform 120ms ease;
-  }
-  .toggle-switch input:checked + .switch-ui {
-    border-color: var(--cyan);
-    background: var(--cyan-soft);
-  }
-  .toggle-switch input:checked + .switch-ui::after {
-    background: var(--cyan);
-    transform: translateX(13px);
-  }
-  .toggle-switch input:focus-visible + .switch-ui {
-    outline: 2px solid var(--cyan);
-    outline-offset: 2px;
-  }
-
   .search {
     width: min(260px, 30vw);
     min-height: 32px;
@@ -232,7 +182,7 @@
     white-space: nowrap;
   }
   .filter-control > span {
-    font: 10px/1 var(--mono);
+    font: 11px/1 var(--mono);
     letter-spacing: 0.06em;
     white-space: nowrap;
   }
@@ -267,7 +217,7 @@
   .eyebrow {
     margin: 0 0 5px;
     color: var(--cyan);
-    font: 10px/1 var(--mono);
+    font: 11px/1 var(--mono);
     letter-spacing: 0.2em;
   }
   h1 {
@@ -365,7 +315,7 @@
   .stat-label {
     display: block;
     color: var(--faint);
-    font: 10px/1.2 var(--mono);
+    font: 11px/1.2 var(--mono);
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
@@ -540,7 +490,7 @@
     border-right: 1px solid var(--line);
   }
   .head-cell:last-child { border-right: 0; }
-  .head-cell.index-head { color: var(--muted); font: 10px/1.2 var(--mono); letter-spacing: 0.1em; }
+  .head-cell.index-head { color: var(--muted); font: 11px/1.2 var(--mono); letter-spacing: 0.1em; }
   .head-file {
     display: flex;
     align-items: center;
@@ -579,6 +529,10 @@
     transition: background 120ms ease;
   }
   .row-cell:last-child { border-right: 0; }
+  .cue-group { padding: 0 !important; }
+  .cue-group > .row-cell { border-right: 0; }
+  .cue-group > .row-cell + .row-cell { border-top: 1px solid var(--border-subtle); }
+  .cue-number { display: block; margin-bottom: 8px; font: 11px/1.4 var(--mono); color: var(--muted); }
   .row-cell.cell-empty-items {
     background:
       repeating-linear-gradient(135deg, rgba(241, 187, 110, 0.055) 0 5px, transparent 5px 10px),
@@ -599,7 +553,7 @@
     background: var(--surface-raised);
   }
   .row-no { color: var(--ink); font: 700 14px/1 var(--mono); }
-  .row-range { margin-top: 6px; color: var(--faint); font: 10px/1.4 var(--mono); white-space: nowrap; }
+  .row-range { margin-top: 6px; color: var(--faint); font: 11px/1.4 var(--mono); white-space: nowrap; }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
   .chip {
     display: inline-flex;
@@ -608,7 +562,7 @@
     padding: 1px 6px;
     border: 1px solid currentColor;
     border-radius: 99px;
-    font-size: 10px;
+    font-size: 11px;
     line-height: 1.35;
     white-space: nowrap;
   }
@@ -641,9 +595,9 @@
     font: 11px/1.35 var(--mono);
   }
   .time-line code { color: var(--ink-soft); font: inherit; }
-  .subtitle-duration { color: var(--cyan); font-size: 10px; }
-  .delta-line { color: var(--amber); font-size: 10px; }
-  .ref-line { color: var(--faint); font-size: 10px; }
+  .subtitle-duration { color: var(--cyan); font-size: 11px; }
+  .delta-line { color: var(--amber); font-size: 11px; }
+  .ref-line { color: var(--faint); font-size: 11px; }
   .cell-missing {
     display: flex;
     align-items: center;
@@ -664,7 +618,7 @@
     border-radius: 99px;
     background: var(--surface-high);
     color: var(--ink-soft);
-    font: 10px/1.4 var(--mono);
+    font: 11px/1.4 var(--mono);
   }
   .item-badge.has-items { color: var(--cyan); background: var(--cyan-soft); }
   .item-badge.no-items {
@@ -769,7 +723,7 @@
   .item-label-duration {
     display: block;
     color: var(--muted);
-    font: 10px/1.1 var(--mono);
+    font: 11px/1.1 var(--mono);
     font-weight: 500;
   }
   .item-label-text {
@@ -784,7 +738,7 @@
     position: absolute;
     inset: 0;
     color: var(--faint);
-    font: 8px/11px var(--mono);
+    font: 11px/13px var(--mono);
     letter-spacing: 0.08em;
     text-align: center;
   }
@@ -793,7 +747,7 @@
     position: absolute;
     inset: 0;
     color: var(--faint);
-    font: 8px/11px var(--mono);
+    font: 11px/13px var(--mono);
     letter-spacing: 0.08em;
     text-align: center;
   }
@@ -821,7 +775,7 @@
     display: grid;
     grid-template-columns: 42px minmax(170px, 1.4fr) repeat(var(--file-count), minmax(155px, 1fr)) minmax(155px, 1fr);
   }
-  .items-head { background: var(--surface-raised); color: var(--muted); font-size: 10px; }
+  .items-head { background: var(--surface-raised); color: var(--muted); font-size: 11px; }
   .items-head > div, .item-row > div {
     min-width: 0;
     padding: 7px 9px;
@@ -830,11 +784,11 @@
   .items-head > div:last-child, .item-row > div:last-child { border-right: 0; }
   .item-row { border-top: 1px solid var(--line); background: var(--surface); font-size: 11px; }
   .item-row > div { color: var(--ink-soft); }
-  .item-seq { color: var(--faint) !important; font: 10px var(--mono); }
+  .item-seq { color: var(--faint) !important; font: 11px var(--mono); }
   .item-text { white-space: pre-wrap; word-break: break-word; }
   .item-text .side { display: block; }
   .item-text .side + .side { margin-top: 3px; color: var(--amber); }
-  .item-time { font: 10px/1.45 var(--mono); white-space: nowrap; }
+  .item-time { font: 11px/1.45 var(--mono); white-space: nowrap; }
   .item-time.missing, .item-delta.missing { color: var(--faint) !important; }
   .item-time.out-of-range { color: var(--coral) !important; }
   .item-range { display: block; }
@@ -842,10 +796,10 @@
     display: block;
     margin-top: 2px;
     color: var(--cyan);
-    font-size: 9px;
+    font-size: 11px;
   }
   .item-time.out-of-range .item-duration { color: var(--coral); }
-  .item-delta { color: var(--amber) !important; font: 10px/1.45 var(--mono); }
+  .item-delta { color: var(--amber) !important; font: 11px/1.45 var(--mono); }
 
   .statusbar {
     display: flex;
@@ -920,9 +874,48 @@
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
   }
 </style>
+<link rel="stylesheet" href="shared/tool-page.css">
+<style>
+  :root { --bg:var(--bg-base); --surface:var(--bg-panel); --surface-raised:var(--bg-raised); --surface-high:var(--bg-overlay); --surface-soft:var(--bg-input); --ink:var(--text-primary); --ink-soft:var(--text-secondary); --muted:var(--text-muted); --faint:var(--text-muted); --line:var(--border-subtle); --line-strong:var(--border); --cyan:var(--accent); --cyan-soft:var(--accent-soft); --coral:var(--red); --coral-soft:var(--red-soft); --blue:var(--info); --mono:var(--font-mono); --shadow:var(--shadow-2); }
+  body { background:var(--bg); font-family:var(--font-sans); }
+  .topbar { background:var(--surface); border-color:var(--line); backdrop-filter:none; flex-wrap:wrap; }
+  .brand-mark,.card-dot,.drop-icon { box-shadow:none; }
+  .file-card,.dropzone,.hero-note,.row-grid.row-diff { background:var(--surface); box-shadow:none; }
+  .table-head { background:var(--surface-raised); backdrop-filter:none; }
+  .file-card::after { color:var(--text-muted); }
+  .btn.primary { background:var(--accent); color:var(--accent-text); border-color:var(--accent); }
+  .btn { height:32px; padding:0 12px; font-size:13px; border-color:var(--border); border-radius:var(--radius-sm); background:var(--tool-control-raised); color:var(--text-secondary); }
+  .btn:hover:not(:disabled) { transform:none; background:var(--tool-control-hover); border-color:var(--border-strong); color:var(--text-primary); }
+  .btn:active:not(:disabled) { transform:translateY(1px); }
+  .btn.primary:hover { background:var(--accent-hover); color:var(--accent-text); }
+  .chip { border-color:transparent; }
+  .chip.items,.chip.count { background:color-mix(in srgb,var(--violet) 14%,transparent); }
+  .row-grid { cursor:pointer; }
+  .row-grid:hover .row-cell { background:var(--bg-raised); }
+  .row-cell.cell-empty-items { background:var(--amber-soft); box-shadow:inset 2px 0 var(--amber); }
+  .row-cell.cell-range-overflow { background:var(--red-soft); box-shadow:inset 2px 0 var(--red); }
+  .item-strip { background:var(--surface-soft); }
+  .item-label { font-family:var(--font-sans); text-shadow:0 0 3px var(--bg-panel),0 1px 2px var(--bg-panel); }
+  .item-block.odd { background:var(--file-color); }
+  .item-block.even { background:color-mix(in srgb,var(--file-color) 75%,var(--bg-panel)); }
+  .item-block.even { opacity:.6; }
+  .details { background:var(--surface); overflow-x:auto; }
+  #dropOverlay { background:var(--mask-bg); }
+  .file-cards { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .hero > div { min-width:0; }
+  h1 { overflow-wrap:anywhere; }
+  .item-text-switch { margin-left:0; }
+  .tool-compact .row-grid { min-height:72px; }
+  .tool-compact .row-cell { padding:8px 12px; }
+  .tool-compact .item-strip,.tool-compact .ref-line { display:none; }
+  .tool-compact .table-row { contain-intrinsic-size:auto 88px; }
+  @media(max-width:780px) { .file-cards { grid-template-columns:minmax(0,1fr); } }
+  @media(max-width:560px) { .topbar { position:static; } .search { width:100%; flex-basis:100%; } .brand { max-width:100%; } }
+  @media print { .table-row { content-visibility:visible; } }
+</style>
 </head>
 <body>
-<header class="topbar">
+<header class="topbar compare-topbar" data-tool-sticky>
   <div class="brand" aria-label="MAW 时间码对比">
     <span class="brand-mark" aria-hidden="true"></span>
     <div class="brand-copy">
@@ -935,9 +928,9 @@
     <input id="fileInput" type="file" accept=".srt,.mosp,.json" multiple hidden>
     <button id="clearBtn" class="btn danger" type="button" disabled>清空</button>
     <label class="toggle"><input id="diffOnly" type="checkbox" disabled>只看差异</label>
-    <label class="toggle toggle-switch" title="在时间条上显示 items 文本">
-      <input id="showItemText" type="checkbox">
-      <span class="switch-ui" aria-hidden="true"></span>
+    <label class="switch item-text-switch" title="在时间条上显示 items 文本">
+      <input id="showItemText" type="checkbox" role="switch">
+      <span class="switch-track" aria-hidden="true"></span>
       <span>显示 items 文本</span>
     </label>
     <label class="filter-control">
@@ -948,8 +941,11 @@
         <option value="overflow">仅越界 items</option>
       </select>
     </label>
-    <input id="search" class="search" type="search" placeholder="搜索字幕文本…" disabled>
+    <input id="search" class="search" type="search" aria-label="搜索字幕文本" placeholder="搜索字幕文本…" disabled>
+    <button id="resetFilters" class="btn" type="button" disabled>重置筛选</button>
+    <label class="switch tool-density"><input type="checkbox" data-tool-compact role="switch"><span class="switch-track" aria-hidden="true"></span>精简显示</label>
   </div>
+  <button class="tool-theme" data-tool-theme type="button">◐ 主题</button>
 </header>
 
 <main>
@@ -957,7 +953,7 @@
     <div>
       <p class="eyebrow">TIMEBASE INSPECTOR / MS</p>
       <h1 id="heading">把时间码差异摊开看</h1>
-      <p id="heroSubtitle" class="hero-subtitle">拖入一个工程查看字词时间码，或再加入一个工程按段序号对照。</p>
+      <p id="heroSubtitle" class="hero-subtitle">拖入一个工程查看字词时间码，或再加入一个工程按时间区间对照。</p>
     </div>
     <div class="hero-note"><b>比较真源</b><br>段与字词均按整数毫秒比较；帧字段不会替代毫秒投影。</div>
   </section>
@@ -971,7 +967,7 @@
     <div id="dropzone" class="dropzone">
       <div class="drop-icon" aria-hidden="true">⌁</div>
       <h2>拖入 SRT 或 .mosp 工程</h2>
-      <p>一次最多两个文件：A / B 按段序号对齐，点击行可展开字词明细。</p>
+      <p>一次最多两个文件：A / B 按时间区间分组，点击行可展开字词明细。</p>
       <button id="emptyAddBtn" class="btn primary" type="button">选择文件</button>
       <p class="hint">SRT 没有字词时间码，只会参与段级起止时间和文本比较。</p>
     </div>
@@ -983,10 +979,9 @@
 <div id="dropOverlay" hidden>松开以添加文件</div>
 <div id="toast" aria-live="polite"></div>
 
-<script>
-'use strict';
-
-const PALETTE = ['#72d5db', '#8aaeff'];
+<script id="timestamp-compare-data" type="application/json"></script>
+<script type="module">
+const PALETTE = ['var(--series-1)', 'var(--series-2)'];
 const ACCEPT_EXTENSIONS = new Set(['.srt', '.mosp', '.json']);
 const GRANULARITY_LABELS = {
   char: '字级',
@@ -1025,6 +1020,7 @@ function makeElement(tag, className, text) {
   if (text !== undefined) element.textContent = text;
   return element;
 }
+els.resetFilters = document.getElementById('resetFilters');
 
 function escapeHtml(value) {
   return String(value === undefined || value === null ? '' : value)
@@ -1183,6 +1179,12 @@ function parseItems(rawItems, segmentText, warnings, segmentNumber, segmentStart
 }
 
 function normaliseProjectObject(object) {
+  const timebase = object?.timebase;
+  if (object?.schema === 'moy.asr.project.v2') {
+    const main = Array.isArray(object.tracks) ? object.tracks.filter(track => track?.role === 'main') : [];
+    if (main.length !== 1) throw new Error('2.0 工程必须包含一条主字幕轨');
+    object = main[0];
+  }
   if (!object || typeof object !== 'object' || Array.isArray(object) || !Array.isArray(object.segments)) {
     throw new Error('缺少 segments 字段');
   }
@@ -1230,7 +1232,7 @@ function normaliseProjectObject(object) {
     warnings: warnings.filter(function onlyMessages(value) { return typeof value === 'string'; }),
     granularity: granularity,
     model: typeof object.model === 'string' && object.model.trim() ? object.model.trim() : '',
-    timebase: object.timebase && typeof object.timebase === 'object' ? object.timebase : null,
+    timebase: timebase && typeof timebase === 'object' ? timebase : null,
   };
 }
 
@@ -1303,8 +1305,7 @@ function assignColors() {
   });
 }
 
-function loadProjectObjects(source) {
-  const payload = source === undefined ? window.__MAW_TS_EMBED__ : source;
+function loadProjectObjects(payload) {
   const values = Array.isArray(payload) ? payload : payload && Array.isArray(payload.files) ? payload.files : null;
   if (!values) throw new Error('嵌入数据必须包含 files 数组');
   const entries = values.slice(0, 2).map(entryFromEmbedded);
@@ -1417,24 +1418,52 @@ function comparePair(left, right) {
   };
 }
 
+// Connected time intervals form one group. Touching subtitles are not
+// overlapping; zero-duration items can pair at the same isolated instant.
+function groupIntervals(sides) {
+  if (sides.length === 1) return sides[0].map(value => ({ start: value.start, end: value.end, sides: [[value]] }));
+  const intervals = sides.flatMap((values, side) => values.map(value => ({ value, side })));
+  intervals.sort((a, b) => a.value.start - b.value.start || a.value.end - b.value.end || a.side - b.side);
+  const groups = [];
+  let group;
+  for (const { value, side } of intervals) {
+    const samePoint = group && group.start === group.end && group.end === value.start && value.start === value.end;
+    if (!group || (value.start >= group.end && !samePoint)) {
+      group = { start: value.start, end: value.end, sides: [[], []] };
+      groups.push(group);
+    }
+    group.end = Math.max(group.end, value.end);
+    group.sides[side].push(value);
+  }
+  return groups;
+}
+
+let cachedFiles = [];
+let cachedRows = [];
 function buildRows() {
-  const count = state.files.reduce(function maxCount(maximum, entry) {
-    return Math.max(maximum, entry.segments.length);
-  }, 0);
-  const rows = [];
-  for (let index = 0; index < count; index += 1) {
-    const cells = state.files.map(function getCell(entry) { return entry.segments[index] || null; });
-    const comparison = state.files.length === 2 ? comparePair(cells[0], cells[1]) : { changes: [], itemStatus: 'single', exact: true };
-    rows.push({
-      index: index,
-      cells: cells,
-      comparison: comparison,
-      searchText: cells.filter(Boolean).map(function getText(cell) {
+  if (cachedFiles.length === state.files.length && cachedFiles.every((file, index) => state.files[index] === file)) return cachedRows;
+  cachedFiles = [...state.files];
+  cachedRows = groupIntervals(state.files.map(entry => entry.segments)).map((group, index) => {
+    const [left, right] = group.sides;
+    const paired = left.length === 1 && right?.length === 1;
+    let comparison = { changes: [], itemStatus: 'single', exact: true };
+    if (right) {
+      if (paired || !left.length || !right.length) {
+        comparison = comparePair(left[0], right[0]);
+      } else {
+        const changes = ['structure'];
+        if ([...left, ...right].some(hasOutOfRangeItems)) changes.push('overflow');
+        comparison = { changes, itemStatus: 'structure', exact: false };
+      }
+    }
+    return {
+      index, start: group.start, sides: group.sides, paired, comparison,
+      searchText: group.sides.flat().map(function getText(cell) {
         return [cell.text, cell.items.map(function getItem(item) { return item.text; }).join('')].join('\n');
       }).join('\n'),
-    });
-  }
-  return rows;
+    };
+  });
+  return cachedRows;
 }
 
 function rowMatchesSearch(row) {
@@ -1444,10 +1473,10 @@ function rowMatchesSearch(row) {
 
 function rowMatchesItemFilter(row) {
   if (state.itemFilter === 'empty') {
-    return row.cells.some(hasEmptyItems);
+    return row.sides.some(side => side.some(hasEmptyItems));
   }
   if (state.itemFilter === 'overflow') {
-    return row.cells.some(hasOutOfRangeItems);
+    return row.sides.some(side => side.some(hasOutOfRangeItems));
   }
   return true;
 }
@@ -1463,21 +1492,22 @@ function chipLabel(type, row) {
   if (type === 'time') return '时间';
   if (type === 'items') return '字词码';
   if (type === 'count') {
-    const left = row.cells[0] ? row.cells[0].items.length : 0;
-    const right = row.cells[1] ? row.cells[1].items.length : 0;
+    const left = row.sides[0][0].items.length;
+    const right = row.sides[1][0].items.length;
     return '词数 ' + left + '→' + right;
   }
   if (type === 'text') return '文本';
   if (type === 'wordTime') return '词时';
   if (type === 'overflow') return 'items 越界';
   if (type === 'missing') return '缺段';
+  if (type === 'structure') return row.sides[0].length + ' 对 ' + row.sides[1].length;
   return type;
 }
 
 function chipClass(type) {
   if (type === 'time' || type === 'wordTime') return 'time';
   if (type === 'items') return 'items';
-  if (type === 'count') return 'count';
+  if (type === 'count' || type === 'structure') return 'count';
   if (type === 'missing') return 'missing';
   if (type === 'overflow') return 'overflow';
   return 'text';
@@ -1546,21 +1576,21 @@ function renderSummary(rows) {
   els.summary.textContent = '';
   els.summary.hidden = state.files.length !== 2;
   if (state.files.length !== 2) return;
-  const pairCount = Math.min(state.files[0].segments.length, state.files[1].segments.length);
-  const segmentEqual = rows.slice(0, pairCount).filter(function isSegmentEqual(row) {
-    return row.cells[0] && row.cells[1] && row.cells[0].start === row.cells[1].start &&
-      row.cells[0].end === row.cells[1].end;
-  }).length;
-  const exact = rows.slice(0, pairCount).filter(function isExact(row) { return row.comparison.exact; }).length;
+  const pairs = rows.filter(row => row.paired);
+  const pairCount = pairs.length;
+  const segmentEqual = pairs.filter(row => !row.comparison.changes.includes('time')).length;
+  const exact = pairs.filter(row => row.comparison.exact).length;
   const counts = { none: 0, onlyA: 0, onlyB: 0, count: 0, text: 0, time: 0, same: 0 };
-  rows.slice(0, pairCount).forEach(function countStatus(row) { counts[row.comparison.itemStatus] += 1; });
+  pairs.forEach(function countStatus(row) { counts[row.comparison.itemStatus] += 1; });
 
   const intro = makeElement('div', 'summary-intro');
-  intro.appendChild(makeElement('strong', '', 'A / B 段序号对照'));
-  intro.appendChild(makeElement('span', '', pairCount + ' 对 · 末尾缺段会在表格中标记'));
+  intro.appendChild(makeElement('strong', '', 'A / B 时间区间对照'));
+  intro.appendChild(makeElement('span', '', '时间重叠归为一组；段级差值与一致性只统计一对一'));
   els.summary.appendChild(intro);
   const metrics = [
-    ['配对段', pairCount + ' / ' + rows.length, ''],
+    ['一对一组', pairCount + ' / ' + rows.length, ''],
+    ['拆分／合并组', String(rows.filter(row => row.comparison.itemStatus === 'structure').length), ''],
+    ['单侧组', String(rows.filter(row => row.comparison.itemStatus === 'missing').length), ''],
     ['段级时间一致', String(segmentEqual), segmentEqual === pairCount ? 'good' : 'warn'],
     ['双侧无 items', String(counts.none), ''],
     ['仅 A 有', String(counts.onlyA), counts.onlyA ? 'warn' : ''],
@@ -1590,7 +1620,7 @@ function renderWarnings() {
     });
     if (entry.stats.outOfOrder) {
       messages.push((state.files.length === 2 ? (index === 0 ? 'A' : 'B') + '：' : '') +
-        '有 ' + entry.stats.outOfOrder + ' 处段起点逆序，仍按原数组序号对齐。');
+        '有 ' + entry.stats.outOfOrder + ' 处段起点逆序，对照按时间排序。');
     }
     if (entry.stats.overflowItems) {
       messages.push((state.files.length === 2 ? (index === 0 ? 'A' : 'B') + '：' : '') +
@@ -1598,7 +1628,7 @@ function renderWarnings() {
     }
   });
   if (state.files.length === 2 && state.files[0].segments.length !== state.files[1].segments.length) {
-    messages.push('A / B 段数不同；比较按原数组序号进行，超出的一侧显示为缺段。');
+    messages.push('A / B 段数不同；时间区间不重叠的一侧会单独显示，不顺延配对。');
   }
   els.warning.textContent = '';
   els.warning.hidden = !messages.length;
@@ -1652,10 +1682,11 @@ function renderCell(segment, fileIndex, row) {
   const cell = makeElement('div', cellClasses.join(' '));
   cell.style.setProperty('--file-color', state.files[fileIndex].color);
   if (!segment) {
-    cell.appendChild(makeElement('div', 'cell-missing', '本文件缺少第 ' + (row.index + 1) + ' 段'));
+    cell.appendChild(makeElement('div', 'cell-missing', '此时间区间没有对应字幕'));
     cell.appendChild(renderItemStrip({ start: 0, end: 1, items: [], missing: true }, state.files[fileIndex].color));
     return cell;
   }
+  if (state.files.length === 2) cell.appendChild(makeElement('span', 'cue-number', '原第 ' + (segment.originalIndex + 1) + ' 段'));
   const text = makeElement('div', 'subtitle-text');
   text.innerHTML = highlightHtml(segment.text, state.search);
   cell.appendChild(text);
@@ -1663,13 +1694,13 @@ function renderCell(segment, fileIndex, row) {
   const timeLine = makeElement('div', 'time-line');
   timeLine.appendChild(makeElement('code', '', formatTime(segment.start) + ' — ' + formatTime(segment.end)));
   timeLine.appendChild(makeElement('span', 'subtitle-duration', '时长 ' + formatDuration(segment.end - segment.start)));
-  if (state.files.length === 2 && row.cells[0] && row.cells[1]) {
+  if (row.paired) {
     if (fileIndex === 0) {
       timeLine.appendChild(makeElement('span', 'ref-line', '基准 A'));
     } else {
       timeLine.appendChild(makeElement('span', 'delta-line',
-        'Δ 起 ' + formatDelta(segment.start - row.cells[0].start) +
-        ' · 止 ' + formatDelta(segment.end - row.cells[0].end)));
+        'Δ 起 ' + formatDelta(segment.start - row.sides[0][0].start) +
+        ' · 止 ' + formatDelta(segment.end - row.sides[0][0].end)));
     }
   }
   cell.appendChild(timeLine);
@@ -1709,14 +1740,12 @@ function renderDetails(row) {
   const details = makeElement('div', 'details');
   details.style.setProperty('--file-count', String(state.files.length));
   const head = makeElement('div', 'details-head');
-  head.appendChild(makeElement('strong', '', '第 ' + (row.index + 1) + ' 段 · 字词明细'));
-  head.appendChild(makeElement('span', '', state.files.length === 2 ? '同序号逐项配对；数量不同处不计算 Δ' : '原始 item 顺序'));
+  head.appendChild(makeElement('strong', '', '第 ' + (row.index + 1) + ' 组 · 字词明细'));
+  head.appendChild(makeElement('span', '', state.files.length === 2 ? '按字词时间区间分组；仅一对一计算 Δ' : '原始 item 顺序'));
   details.appendChild(head);
 
-  const count = Math.max.apply(null, state.files.map(function getCount(entry, index) {
-    return row.cells[index] ? row.cells[index].items.length : 0;
-  }));
-  if (!count) {
+  const itemGroups = groupIntervals(row.sides.map(side => side.flatMap(segment => segment.items)));
+  if (!itemGroups.length) {
     details.appendChild(makeElement('div', 'details-empty', '当前行没有可展开的字词时间码。'));
     return details;
   }
@@ -1733,39 +1762,39 @@ function renderDetails(row) {
   else header.appendChild(makeElement('div', '', '说明'));
   table.appendChild(header);
 
-  for (let index = 0; index < count; index += 1) {
+  itemGroups.forEach((group, index) => {
     const itemRow = makeElement('div', 'item-row');
     itemRow.style.setProperty('--file-count', String(state.files.length));
-    const items = state.files.map(function getItem(entry, fileIndex) {
-      return row.cells[fileIndex] ? row.cells[fileIndex].items[index] || null : null;
-    });
+    const [left, right] = group.sides;
+    const paired = left.length === 1 && right?.length === 1;
     itemRow.appendChild(makeElement('div', 'item-seq', String(index + 1).padStart(2, '0')));
     const textCell = makeElement('div', 'item-text');
-    if (state.files.length === 2 && items[0] && items[1] && items[0].text !== items[1].text) {
-      const left = makeElement('span', 'side');
-      left.innerHTML = '<b>A</b> ' + highlightHtml(items[0].text, state.search);
-      const right = makeElement('span', 'side');
-      right.innerHTML = '<b>B</b> ' + highlightHtml(items[1].text, state.search);
-      textCell.appendChild(left);
-      textCell.appendChild(right);
+    if (state.files.length === 2 && (!paired || left[0].text !== right[0].text)) {
+      group.sides.forEach((side, sideIndex) => {
+        if (!side.length) return;
+        const label = makeElement('span', 'side');
+        label.innerHTML = (sideIndex === 0 ? '<b>A</b> ' : '<b>B</b> ') + side.map(item => highlightHtml(item.text, state.search)).join(' · ');
+        textCell.appendChild(label);
+      });
     } else {
-      const item = items.find(Boolean);
-      textCell.innerHTML = highlightHtml(item ? item.text : '—', state.search);
+      textCell.innerHTML = highlightHtml(left[0].text, state.search);
     }
     itemRow.appendChild(textCell);
-    items.forEach(function addItemTime(item) {
-      itemRow.appendChild(renderItemTime(item));
+    group.sides.forEach(side => {
+      const times = makeElement('div');
+      (side.length ? side : [null]).forEach(item => times.appendChild(renderItemTime(item)));
+      itemRow.appendChild(times);
     });
-    const delta = makeElement('div', 'item-delta' + (items[0] && items[1] ? '' : ' missing'));
-    if (items[0] && items[1]) {
-      delta.textContent = formatDelta(items[1].start - items[0].start) + ' / ' +
-        formatDelta(items[1].end - items[0].end);
+    const delta = makeElement('div', 'item-delta' + (paired ? '' : ' missing'));
+    if (paired) {
+      delta.textContent = formatDelta(right[0].start - left[0].start) + ' / ' +
+        formatDelta(right[0].end - left[0].end);
     } else {
       delta.textContent = '—';
     }
     itemRow.appendChild(delta);
     table.appendChild(itemRow);
-  }
+  });
   details.appendChild(table);
   return details;
 }
@@ -1780,7 +1809,11 @@ function renderTable(rows) {
     if (state.diffOnly) emptyMessage = '没有时间码差异。';
     else if (state.itemFilter === 'empty') emptyMessage = '没有 items 为空的字幕段。';
     else if (state.itemFilter === 'overflow') emptyMessage = '没有 items 越过 subtitle 范围的段。';
-    els.tableWrap.appendChild(makeElement('div', 'table-empty', emptyMessage));
+    const empty = makeElement('div', 'table-empty', emptyMessage);
+    const reset = makeElement('button', 'btn', '重置筛选');
+    reset.type = 'button'; reset.addEventListener('click', resetFilters);
+    empty.appendChild(reset);
+    els.tableWrap.appendChild(empty);
     return;
   }
   const table = makeElement('div', 'compare-table');
@@ -1788,7 +1821,7 @@ function renderTable(rows) {
   table.style.setProperty('--columns', columns);
   const header = makeElement('div', 'table-head');
   header.style.setProperty('--columns', columns);
-  const indexHead = makeElement('div', 'head-cell index-head', '序号 / 段级时间');
+  const indexHead = makeElement('div', 'head-cell index-head', '组号 / 时间');
   header.appendChild(indexHead);
   state.files.forEach(function addHead(entry, index) {
     const head = makeElement('div', 'head-cell');
@@ -1805,6 +1838,7 @@ function renderTable(rows) {
 
   visible.forEach(function addRow(row) {
     const wrapper = makeElement('div', 'table-row');
+    wrapper.dataset.row = String(row.index);
     const rowGrid = makeElement('div', 'row-grid' + (row.comparison.changes.length ? ' row-diff' : ''));
     rowGrid.style.setProperty('--columns', columns);
     rowGrid.tabIndex = 0;
@@ -1812,19 +1846,32 @@ function renderTable(rows) {
     rowGrid.setAttribute('aria-expanded', String(state.expanded.has(row.index)));
     const indexCell = makeElement('div', 'row-cell index-cell');
     indexCell.appendChild(makeElement('div', 'row-no', String(row.index + 1).padStart(3, '0')));
-    const first = row.cells.find(Boolean);
-    indexCell.appendChild(makeElement('div', 'row-range', first ? formatTime(first.start) : '—'));
+    indexCell.appendChild(makeElement('div', 'row-range', formatTime(row.start)));
     indexCell.appendChild(renderChips(row));
     rowGrid.appendChild(indexCell);
-    state.files.forEach(function addCell(entry, index) {
-      rowGrid.appendChild(renderCell(row.cells[index], index, row));
+    row.sides.forEach((side, index) => {
+      if (side.length < 2) {
+        rowGrid.appendChild(renderCell(side[0], index, row));
+        return;
+      }
+      const cell = makeElement('div', 'row-cell cue-group');
+      side.forEach(segment => cell.appendChild(renderCell(segment, index, row)));
+      rowGrid.appendChild(cell);
     });
     const toggleRow = function toggleRow() {
-      if (state.expanded.has(row.index)) state.expanded.delete(row.index);
-      else state.expanded.add(row.index);
-      renderTable(rows);
+      if (state.expanded.has(row.index)) {
+        state.expanded.delete(row.index);
+        rowGrid.nextElementSibling?.remove();
+      } else {
+        state.expanded.add(row.index);
+        wrapper.appendChild(renderDetails(row));
+      }
+      rowGrid.setAttribute('aria-expanded', String(state.expanded.has(row.index)));
     };
-    rowGrid.addEventListener('click', toggleRow);
+    rowGrid.addEventListener('click', function(event) {
+      if (String(window.getSelection()) || event.target.closest('button,a,input,select,textarea')) return;
+      toggleRow();
+    });
     rowGrid.addEventListener('keydown', function onRowKeydown(event) {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
@@ -1843,7 +1890,7 @@ function renderStatus(rows) {
   els.status.hidden = !state.files.length;
   if (!state.files.length) return;
   const visible = shownRows(rows);
-  els.status.appendChild(makeElement('span', '', state.files.length + ' 个文件 · 显示 ' + visible.length + '/' + rows.length + ' 段'));
+  els.status.appendChild(makeElement('span', '', state.files.length + ' 个文件 · 显示 ' + visible.length + '/' + rows.length + ' 组'));
   if (state.files.length === 2) {
     els.status.appendChild(makeElement('span', '', '点击行展开字词明细'));
   }
@@ -1862,6 +1909,7 @@ function render() {
   els.empty.hidden = hasFiles;
   els.clearBtn.disabled = !hasFiles;
   els.search.disabled = !hasFiles;
+  els.resetFilters.disabled = !hasFiles;
   els.itemFilter.disabled = !hasFiles;
   els.diffOnly.disabled = state.files.length !== 2;
   if (state.files.length !== 2) {
@@ -1873,7 +1921,7 @@ function render() {
     state.itemFilter = 'all';
     els.itemFilter.value = 'all';
     els.heading.textContent = '把时间码差异摊开看';
-    els.heroSubtitle.textContent = '拖入一个工程查看字词时间码，或再加入一个工程按段序号对照。';
+    els.heroSubtitle.textContent = '拖入一个工程查看字词时间码，或再加入一个工程按时间区间对照。';
     els.cards.hidden = true;
     els.summary.hidden = true;
     els.warning.hidden = true;
@@ -1888,7 +1936,7 @@ function render() {
     : '时间码对比 · A / B';
   els.heroSubtitle.textContent = state.files.length === 1
     ? '按原工程顺序浏览段级范围与字词分布；点击一行展开明细。'
-    : '按段序号对齐；黄色看时间，紫色看字词码，红色看文本或缺段。';
+    : '按重叠时间区间分组；不相交的段单独显示，不强行配对。';
   document.title = state.files.length === 1 ? '时间码查看 · ' + state.files[0].name : 'MAW 时间码对比';
   renderCards();
   renderSummary(rows);
@@ -1939,6 +1987,7 @@ async function addFiles(fileList) {
     return;
   }
   if (accepted.length > room) toast('最多两个文件，超出的文件不会加载。', 'warn');
+  const countBefore = state.files.length;
   for (const file of accepted.slice(0, room)) {
     try {
       state.files.push(await buildFileEntry(file));
@@ -1946,6 +1995,7 @@ async function addFiles(fileList) {
       toast((error && error.message) || String(error), 'error');
     }
   }
+  if (state.files.length !== countBefore) state.expanded.clear();
   assignColors();
   render();
 }
@@ -1974,9 +2024,17 @@ els.itemFilter.addEventListener('change', function onItemFilterChange() {
   state.itemFilter = els.itemFilter.value;
   render();
 });
-els.search.addEventListener('input', function onSearchInput() {
-  state.search = els.search.value;
+let searchTimer = 0;
+function resetFilters() {
+  clearTimeout(searchTimer);
+  state.search = ''; state.diffOnly = false; state.itemFilter = 'all';
+  els.search.value = ''; els.diffOnly.checked = false; els.itemFilter.value = 'all';
   render();
+}
+els.resetFilters.addEventListener('click', resetFilters);
+els.search.addEventListener('input', function onSearchInput() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function() { state.search = els.search.value; render(); }, 180);
 });
 
 let dragHideTimer = 0;
@@ -2011,23 +2069,34 @@ window.addEventListener('drop', function onDrop(event) {
   if (event.dataTransfer && event.dataTransfer.files) void addFiles(event.dataTransfer.files);
 });
 
-window.MAWTsCompare = {
-  state: state,
-  loadProjectObjects: loadProjectObjects,
-  parseSrt: parseSrt,
-  parseProjectObject: normaliseProjectObject,
-  buildRows: buildRows,
-  comparePair: comparePair,
-};
-
 render();
-if (window.__MAW_TS_EMBED__) {
+const embedded = document.getElementById('timestamp-compare-data').textContent.trim();
+if (embedded) {
   try {
-    loadProjectObjects(window.__MAW_TS_EMBED__);
+    loadProjectObjects(JSON.parse(embedded));
   } catch (error) {
     toast((error && error.message) || String(error), 'error');
   }
 }
+
+// Launcher 原生窗口：pywebview 就绪后拉取预载工程。离线双击打开时该入口不触发。
+function initLauncherPreload() {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || typeof api.compare_preload !== 'function') return;
+  Promise.resolve(api.compare_preload()).then((payload) => {
+    if (!payload) return;
+    if (Array.isArray(payload.files) && payload.files.length) {
+      try {
+        loadProjectObjects(payload);
+      } catch (error) {
+        toast((error && error.message) || String(error), 'error');
+      }
+    }
+    if (payload.warning) toast(payload.warning, 'warn');
+  }).catch(() => {});
+}
+if (window.pywebview && window.pywebview.api) initLauncherPreload();
+else window.addEventListener('pywebviewready', initLauncherPreload, { once: true });
 </script>
 </body>
 </html>

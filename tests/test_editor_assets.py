@@ -1,5 +1,6 @@
 from __future__ import annotations
-from typing import ClassVar
+
+from tests.editor_source import editor_source_text
 
 from tests.compact_assertions import CompactContainerAssertions
 
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import edit  # noqa: E402
+from scripts.packaging.smoke_editor import is_inline_editor_bundle  # noqa: E402
 
 
 class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
@@ -36,193 +38,20 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(json.loads(encoded), data)
         self.assertNotIn("<", encoded)
 
-    def test_portable_about_gif_is_self_contained(self) -> None:
-        page = edit.build_blank_html()
+    def test_local_editor_about_gif_is_self_contained(self) -> None:
+        page = edit.render_empty_editor_page()
         match = re.search(r'src="data:image/gif;base64,([^"]+)"', page)
         self.assertIsNotNone(match)
         self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moi_dancing.gif').read_bytes())
 
-    # G06 后这些 composition 模块不再出现在清单里，
-    # 但仍是 waveform.js 的显式 import 与源码契约。
-    WAVEFORM_COMPOSITION_SOURCES: ClassVar[tuple[str, ...]] = (
-        "editor/media/editor-thumbnails.js",
-        "editor/media/waveform/thumbnails.js",
-        "editor/media/waveform/media.js",
-        "editor/media/waveform/render.js",
-        "editor/media/waveform/cue-blocks.js",
-        "editor/media/waveform/word-blocks.js",
-        "editor/media/waveform/canvas.js",
-        "editor/media/waveform/input.js",
-    )
+    def test_command_palette_entry_and_list_are_rendered(self) -> None:
+        page = edit.render_empty_editor_page()
+        self.assertIn('id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette"', page)
+        self.assertIn('<dialog id="command-palette"', page)
+        self.assertIn('id="command-palette-results" role="listbox"', page)
 
     def source_contract_text(self) -> str:
-        """Historical source-shape checks inspect sources, not esbuild printing."""
-        names = list(edit.read_editor_script_manifest()) + list(self.WAVEFORM_COMPOSITION_SOURCES)
-        return "\n\n".join(edit.read_web_asset(name) for name in names)
-
-    def test_editor_script_manifest_is_complete(self) -> None:
-        manifest = edit.read_editor_script_manifest()
-        self.assertEqual(len(manifest), len(set(manifest)))
-        self.assertEqual(
-            set(manifest),
-            {
-                "editor/boot/editor-boot.js",
-                "editor/boot/editor-runtime.js",
-                "editor/state/editor-state.js",
-                "editor/state/editor-view-updates.js",
-                "editor/state/editor-commands.js",
-                "editor/boot/editor-host.js",
-                "shared/gap-remove-core.js",
-                "shared/utils/tracks.js",
-                "shared/editor-utils.js",
-                "shared/utils/project-validation.js",
-                "shared/editor-i18n.js",
-                "shared/tooltip.js",
-                "editor/media/waveform/constants.js",
-                "editor/media/waveform/labels.js",
-                "editor/media/waveform/scale.js",
-                "editor/media/waveform/layout.js",
-                "editor/media/waveform/settings.js",
-                "editor/media/waveform/payload.js",
-                "editor/media/waveform/colors.js",
-                "editor/media/waveform/timing.js",
-                "editor/media/waveform/visibility.js",
-                "editor/media/waveform/controls.js",
-                "editor/media/waveform/pointer.js",
-                "editor/media/waveform/workspace.js",
-                "editor/media/waveform/scale-controls.js",
-                "editor/media/waveform/cue-drag.js",
-                "editor/media/waveform/cue-commands.js",
-                "editor/media/waveform/gap-drag.js",
-                "editor/media/waveform/markers.js",
-                "editor/media/waveform/cue-drag-update.js",
-                "editor/media/waveform/playback.js",
-                "editor/media/waveform.js",
-                "editor/ui/editor-hint.js",
-                "editor/media/editor-jkl.js",
-                "editor/state/editor-settings.js",
-                "editor/state/editor-project-settings.js",
-                "editor/state/editor-multi-subtitle-core.js",
-                "editor/ui/editor-gap-remove-data.js",
-                "editor/styles/editor-colors.js",
-                "editor/ui/editor-dom.js",
-                "editor/state/editor-cue-panel-state.js",
-                "editor/state/editor-history.js",
-                "editor/state/editor-core-state.js",
-                "editor/cues/editor-split-trim.js",
-                "editor/cues/editor-split-mode.js",
-                "editor/ui/editor-display-settings.js",
-                "editor/ui/editor-floating-panel.js",
-                "editor/ui/editor-settings-panels.js",
-                "editor/ui/editor-ninja.js",
-                "editor/media/editor-audio-processing.js",
-                "editor/media/editor-gap-playback.js",
-                "editor/media/editor-media-playback.js",
-                "editor/cues/editor-keyboard-targets.js",
-                "editor/cues/editor-shortcuts.js",
-                "editor/cues/editor-merge-adjacent.js",
-                "editor/styles/editor-appearance.js",
-                "editor/media/editor-preview-geometry.js",
-                "editor/media/editor-playback-loop.js",
-                "editor/media/editor-sticker-overlay.js",
-                "editor/io/editor-export-srt.js",
-                "editor/io/editor-export-timeline.js",
-                "editor/io/editor-server-save.js",
-                "editor/ui/editor-workspaces.js",
-                "editor/io/editor-project-save.js",
-                "editor/io/editor-dynamic-exports.js",
-                "editor/ui/editor-export-menus.js",
-                "editor/io/editor-project-media-inputs.js",
-                "editor/io/editor-project-load.js",
-                "editor/io/editor-loading-progress.js",
-                "editor/io/editor-multi-import.js",
-                "editor/media/editor-media-load.js",
-                "editor/io/editor-sticker-root.js",
-                "editor/cues/editor-text-process.js",
-                "editor/cues/editor-text-presets.js",
-                "editor/cues/editor-timed-text-edit.js",
-                "editor/cues/editor-sticker-picker.js",
-                "editor/cues/editor-add-cue.js",
-                "editor/cues/editor-bound-drag.js",
-                "editor/ui/editor-context-menus.js",
-                "editor/cues/editor-text-cleanup.js",
-                "editor/media/editor-waveform-init.js",
-                "editor/cues/editor-word-timing.js",
-                "editor/media/editor-media-step.js",
-                "editor/styles/editor-appearance-inputs.js",
-                "editor/ui/editor-behavior-hints.js",
-                "editor/io/editor-server-connection.js",
-                "editor/io/editor-drag-drop.js",
-                "editor/io/editor-sticker-otio-export.js",
-                "editor/io/editor-json-repair.js",
-                "editor/ui/editor-help-panel.js",
-                "editor/ui/editor-theme.js",
-                "editor/ui/editor-gap-remove-ui.js",
-                "editor/markers/editor-marker-editing.js",
-                "editor/markers/editor-markers-panel.js",
-                "editor/cues/editor-selection.js",
-                "editor/cues/editor-binding-align.js",
-                "editor/cues/editor-cue-panel.js",
-                "editor/cues/editor-cue-elements.js",
-                "editor/cues/editor-color-filter.js",
-                "editor/cues/editor-search.js",
-                "editor/cues/editor-inline-edit.js",
-                "editor/cues/editor-split-core.js",
-                "editor/cues/editor-split-context.js",
-                "editor/cues/editor-segment-ops.js",
-                "editor/cues/editor-nav-preview.js",
-                "editor/cues/editor-cue-events.js",
-                "editor/cues/editor-cue-list-anchor.js",
-                "editor/cues/editor-timeline.js",
-                "editor/styles/editor-speaker-labels.js",
-                "editor/styles/editor-speaker-manager.js",
-                "editor/boot/editor.js",
-                "editor/cues/editor-wiring-overlay-transfer.js",
-                "editor/styles/editor-wiring-ass-font-aliases.js",
-                "editor/styles/editor-wiring-ass-storage.js",
-                "editor/boot/editor-wiring-initial-config.js",
-                "editor/ui/editor-wiring-dom-panels.js",
-                "editor/styles/editor-wiring-ass-manager.js",
-                "editor/ui/editor-wiring-settings-init.js",
-                "editor/ui/editor-wiring-shortcut-settings.js",
-                "editor/ui/editor-wiring-settings-help.js",
-                "editor/ui/editor-wiring-theme-split-settings.js",
-                "editor/ui/editor-wiring-display-behavior.js",
-                "editor/styles/editor-wiring-appearance-settings.js",
-                "editor/ui/editor-wiring-gap-panel.js",
-                "editor/markers/editor-wiring-markers.js",
-                "editor/cues/editor-wiring-cue-panel.js",
-                "editor/cues/editor-wiring-search-filter.js",
-                "editor/cues/editor-wiring-overlay-split-merge.js",
-                "editor/cues/editor-wiring-list-navigation.js",
-                "editor/media/editor-wiring-keyboard-guards.js",
-                "editor/cues/editor-wiring-word-timing.js",
-                "editor/media/editor-wiring-media-controls.js",
-                "editor/cues/editor-wiring-edit-shortcuts.js",
-                "editor/styles/editor-wiring-font-geometry.js",
-                "editor/styles/editor-wiring-ass-preview.js",
-                "editor/styles/editor-wiring-ass-canvas.js",
-                "editor/styles/editor-wiring-ass-frame.js",
-                "editor/styles/editor-wiring-ass-cue-position.js",
-                "editor/media/editor-wiring-sticker-preview.js",
-                "editor/io/editor-wiring-export-context.js",
-                "editor/io/editor-wiring-export-actions.js",
-                "editor/io/editor-sticker-burn-plan.js",
-                "editor/io/editor-wiring-burn-video.js",
-                "editor/ui/editor-wiring-toolbar-menus.js",
-                "editor/io/editor-wiring-project-inputs.js",
-                "editor/media/editor-wiring-media-inputs.js",
-                "editor/io/editor-wiring-sticker-root.js",
-                "editor/cues/editor-wiring-text-tools.js",
-                "editor/cues/editor-wiring-overlay-actions.js",
-                "editor/ui/editor-wiring-context-menus.js",
-                "editor/media/editor-wiring-waveform-hints.js",
-                "editor/io/editor-wiring-server-events.js",
-                "editor/io/editor-wiring-file-drop.js",
-                "editor/boot/editor-startup.js",
-                "editor/boot/editor-onboarding.js",
-            },
-        )
+        return editor_source_text()
 
     # bundle 是构建产物（不入库）：本地未跑 pnpm install 时跳过，CI / 开发机在
     # postinstall 或显式 build 之后一定存在。
@@ -231,23 +60,32 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         "editor-bundle.js 未构建（pnpm install 的 postinstall 会自动构建）",
     )
     def test_editor_script_payload_is_one_complete_artifact(self) -> None:
-        with patch.object(edit, "read_editor_script_manifest", side_effect=AssertionError("runtime source assembly")):
-            payload = edit.build_editor_scripts()
-            page = edit.build_blank_html()
+        payload = edit.build_editor_scripts()
+        page = edit.render_empty_editor_page()
         self.assertEqual(payload, edit.read_web_asset("editor/boot/editor-bundle.js").rstrip())
         self.assertIn(payload.splitlines()[0], page)
+        scripts = re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", page)
+        self.assertEqual(sum(is_inline_editor_bundle(script) for script in scripts), 1)
+        self.assertFalse(is_inline_editor_bundle(payload.splitlines()[0]))
+        self.assertFalse(is_inline_editor_bundle("window.AsrEditorUtils; window.MAWE_I18N;"))
         metadata = json.loads(edit.read_web_asset("editor/boot/editor-bundle.meta.json"))
-        self.assertEqual(metadata["sourceFiles"], list(edit.read_editor_script_manifest()))
-        # G04 后清单不再是全部输入：retired 工厂经 import graph
-        # 进入 bundle，inputs 是 sourceFiles 的超集。
-        self.assertTrue(set(metadata["sourceFiles"]) <= set(metadata["inputs"]))
-        modules = json.loads(edit.read_web_asset("editor-modules.json"))["modules"]
-        # init 条目没有 MAWE.register 字面量（minify 也剥掉构建器注释）；
-        # 统一用 __mawEsmInitializationTrace.push 序列核对执行顺序，
-        # trace 覆盖全部清单文件且顺序即清单位次。
-        trace = re.findall(r'__mawEsmInitializationTrace\.push\("([^"]+)"\)', payload)
-        positions = [trace.index(item["file"]) for item in modules]
-        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(metadata["entry"], "editor/boot/editor-entry.mjs")
+        self.assertEqual(set(metadata["sourceFiles"]), set(metadata["inputs"]))
+        self.assertEqual(
+            {f"web/{source}" for source in metadata["inputs"]},
+            set(metadata["metafile"]["inputs"]),
+        )
+
+    def test_frozen_renderer_uses_bundled_file_without_source_build(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            web = root / "web"
+            artifact = web / "editor/boot/editor-bundle.js"
+            artifact.parent.mkdir(parents=True)
+            artifact.write_text("// packaged artifact\n", encoding="utf-8")
+            with patch.object(edit, "WEB_DIR", web), patch.object(edit.sys, "frozen", True, create=True):
+                with patch("maw.web_build._run_build", side_effect=AssertionError("frozen source build")):
+                    self.assertEqual(edit.build_editor_scripts(), "// packaged artifact")
 
     def test_ass_pop_animation_binds_template_profile_fields_and_unlocks_params(self) -> None:
         # 单句放大出现：模板 pop 卡片、解析/导出/预览接线与 fad/pop 参数解耦
@@ -272,6 +110,25 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("animation.popScale", canvas)
         styles_py = (ROOT / "maw" / "ass_styles.py").read_text(encoding="utf-8")
         self.assertIn('"pop": {"enabled": False, "fromScale": 0.7, "inMs": 120, "accel": 1}', styles_py)
+
+    def test_ass_karaoke_binds_profile_toggle_secondary_row_and_gate(self) -> None:
+        # 逐字换色（\k）：方案卡片、次色独占行（含提示文案）与「方案未开启时
+        # 禁用次色」的门控必须同时存在；改名后卡片文案与提示保持一致。
+        template = (ROOT / "web" / "editor-template.html").read_text(encoding="utf-8")
+        self.assertIn('data-ass-animation="karaoke.enabled"', template)
+        self.assertIn("\\k 逐字换色（卡拉OK）", template)
+        self.assertIn('id="ass-style-karaoke-row"', template)
+        self.assertIn('id="ass-style-secondary-color"', template)
+        # 提示文案点名开关所在位置；次色行不再藏在四个复选框中间，
+        # 也不再带 hidden 属性。
+        self.assertIn("仅在「输出方案」中勾选「\\k 逐字换色（卡拉OK）」时生效", template)
+        self.assertNotIn('id="ass-style-secondary-color-field" hidden', template)
+        manager = edit.read_web_asset("editor/styles/editor-wiring-ass-manager.js")
+        self.assertIn("ass-style-karaoke-row", manager)
+        self.assertIn("assExportProfileId", manager)
+        css = (ROOT / "web" / "editor.css").read_text(encoding="utf-8")
+        self.assertIn(".ass-style-karaoke-row", css)
+        self.assertIn(".ass-style-karaoke-row.is-disabled", css)
 
     def test_ass_frame_preview_wires_template_module_and_styles(self) -> None:
         # 单帧实际画面预览：设置页入口按钮、浮层窗口、接线模块与样式必须同时存在。
@@ -398,8 +255,9 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_hint_stack_stays_above_floating_surfaces(self) -> None:
         styles = edit.read_web_asset("editor.css")
-        hint_stack = styles[styles.index("#hint-stack {"):styles.index("  .hint-card {", styles.index("#hint-stack {"))]
-        self.assertIn("z-index: 490", hint_stack)
+        hint_stacks = re.search(r"(?m)^\s*#hint-stack\s*,\s*#hint-stack-bottom-right\s*\{([^}]*)\}", styles)
+        self.assertIsNotNone(hint_stacks)
+        self.assertRegex(hint_stacks.group(1), r"\bz-index\s*:\s*490\s*;")
 
     def test_server_onboarding_uses_user_settings_across_random_ports(self) -> None:
         script = edit.read_web_asset("editor/boot/editor-onboarding.js")
@@ -510,8 +368,8 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(edit.read_web_asset("editor/io/editor-server-save.js").count("MaweStickerOtioExport.syncStickerOtioExportMode();"), 1)
         self.assertNotIn("const portableStickerExportEnabled", script)
 
-    def test_generated_page_contains_compatibility_facades_in_order(self) -> None:
-        page = edit.build_blank_html()
+    def test_generated_page_contains_compatibility_facades(self) -> None:
+        page = edit.render_empty_editor_page()
         tokens = set(re.findall(r"__[A-Z][A-Z0-9_]+__",
                                 edit.read_web_asset("editor-template.html") + self.source_contract_text()))
         for token in tokens:
@@ -523,33 +381,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         # 便携页禁止携带「生成时间：…」式硬编码时间戳；「正在生成时间线 OTIOZ…」
         # 这类把「生成时间」作为前缀子串的普通文案不受限制。
         self.assertNotRegex(page, r"生成时间\s*[:：]")
-        # Bundle minification can rename local parameters and remove whitespace;
-        # assert the public facade assignments and their order, not source spelling.
-        # editor-utils 已是 init 模块：esbuild 把定义提升到 bundle 顶部，
-        # 静态扫描函数体内的 window.AsrEditorUtils= 不再反映运行时顺序。
-        # editor-utils 的顺序用 __mawEsmInitializationTrace.push 序列核对；
-        # 尚未 init 化的门面仍按静态标记核对相对位置。
-        pushed = re.findall(r'__mawEsmInitializationTrace\.push\("([^"]+)"\)', page)
-        self.assertIn("shared/gap-remove-core.js", pushed)
-        self.assertIn("shared/editor-utils.js", pushed)
-        self.assertLess(pushed.index("shared/gap-remove-core.js"),
-                        pushed.index("shared/editor-utils.js"))
-        # AsrWaveform 已随 G05 init 化：定义被 esbuild 提升，
-        # 运行时顺序由 trace 序列核对（见
-        # test_editor_script_payload_is_one_complete_artifact）；
-        # 其余仍 classic 的门面继续按静态标记核对相对位置。
-        markers = (
-            r'Object\.defineProperty\([^,]+,\s*["\']MAWE["\']',
-            r'\b[A-Za-z_$][\w$]*\.AsrGapRemoveCore\s*=',
-            r'\b[A-Za-z_$][\w$]*\.MAWE_I18N\s*=',
-            r'\bwindow\.MAWE_EDITOR_BRIDGE\s*=',
-            r'\bwindow\.MAWE_ONBOARDING\s*=',
-        )
-        indices = [re.search(marker, page).start() for marker in markers]
-        self.assertEqual(indices, sorted(indices))
-        self.assertIn('window.AsrWaveform=', page)
-        self.assertLess(pushed.index('editor/media/waveform.js'),
-                        pushed.index('editor/io/editor-sticker-otio-export.js'))
+        self.assertNotRegex(page, r'\bwindow\.(?:MAWE_I18N|MAWE_EDITOR_BRIDGE|MAWE_ONBOARDING|AsrWaveform|AsrGapRemoveCore)\s*=')
 
 class StickerScanTests(unittest.TestCase):
     def test_scan_stickers_keeps_images_when_dimensions_are_unreadable(self) -> None:

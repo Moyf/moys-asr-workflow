@@ -33,6 +33,9 @@ function renderMessage(container, message) {
   if (cursor < value.length) appendMessageText(container, value.slice(cursor));
 }
 const setStatus = (message) => { if (state.detectedServerUrl) setServerStatus(state.detectedServerUrl, true, message); else renderMessage($("status"), message); };
+// 错误面板内容同时镜像到 DevTools 控制台（带前缀、错误码与诊断），
+// 用户截图/反馈后维护者仍可回查；输出前先脱敏，与页内日志口径一致。
+const mawConsoleMirror = createConsoleMirror({ prefix: "[MAW Launcher]" });
 function syncFixedFooterClearance() {
   const footer = document.querySelector(".actions");
   if (!footer) return;
@@ -42,7 +45,7 @@ function syncFixedFooterClearance() {
   const shellScroll = document.querySelector(".shell-scroll");
   const notice = $("errorNotice");
   const status = $("status");
-  if (shellScroll && notice && !notice.classList.contains("hidden")) {
+  if (shellScroll?.contains(notice) && !notice.classList.contains("hidden")) {
     const noticeBottom = notice.getBoundingClientRect().bottom;
     const statusBottom = status?.getBoundingClientRect().bottom || noticeBottom;
     if (noticeBottom > footerTop || statusBottom > footerTop) shellScroll.scrollTop = shellScroll.scrollHeight;
@@ -113,23 +116,50 @@ function clearErrorReport() {
   const diagnostics = $("errorNoticeDiagnostics");
   if (diagnostics) { diagnostics.replaceChildren(); diagnostics.classList.add("hidden"); }
 }
+function placeErrorNoticeInSettings(notice) {
+  const settings = $("settingsModal");
+  if (settings.classList.contains("hidden")) return null;
+  const scroll = settings.querySelector(".settings-scroll");
+  if (!scroll.contains(notice)) {
+    scroll.prepend(notice);
+    $("errorNoticeDetails").tabIndex = 0;
+  }
+  return scroll;
+}
+function restoreMainErrorNotice(notice) {
+  if (!$("settingsModal").contains(notice)) return false;
+  $("errorNoticeDetails").removeAttribute("tabindex");
+  $("status").before(notice);
+  return true;
+}
 function hideErrorNotice() {
   const notice = $("errorNotice");
+  const hadFocus = notice.contains(document.activeElement);
   notice.classList.add("hidden");
+  if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
   notice.dataset.action = "";
   revealLauncherFeedback(notice, "");
   clearErrorReport();
 }
-function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null) {
+function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false } = {}) {
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
+  if (localRuntimeInstall) notice.classList.add("hidden");
+  const settingsScroll = localRuntimeInstall ? placeErrorNoticeInSettings(notice) : null;
+  if (!settingsScroll) {
+    const hadFocus = notice.contains(document.activeElement);
+    if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
+  }
   revealLauncherFeedback(notice, "");
   clearErrorReport();
   const diagnostic = diagnosticText(diagnostics);
+  mawConsoleMirror.mirrorFeedback(redactSensitive(message), "warning", {
+    detail: { code: code || "backend_error", detail: redactSensitive(detail), diagnostics: redactSensitive(diagnostic) },
+  });
   const version = context?.version || state.config?.appVersion || $("appVersion")?.textContent?.trim().replace(/^v/, "") || "unknown";
   const occurredAt = context?.occurredAt || new Date().toISOString();
-  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt };
+  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall };
   renderErrorContext();
   $("errorNoticeTitle").textContent = t("error_notice_title");
   renderMessage($("errorNoticeMessage"), message);
@@ -160,7 +190,8 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   const knownCode = Boolean(code && code !== "transcription_failed" && Object.prototype.hasOwnProperty.call(ERROR_TEXT.zh, code));
   issue.classList.toggle("hidden", knownCode);
   notice.classList.remove("hidden");
-  revealErrorNotice(notice);
+  if (settingsScroll) settingsScroll.scrollTop = 0;
+  else revealErrorNotice(notice);
 }
 function errorReportText() {
   const report = state.errorReport;
@@ -224,7 +255,7 @@ async function copyErrorReport() {
 }
 async function openErrorFaq() {
   try {
-    const result = await window.MAWLauncher.callBackend("open_faq");
+    const result = await launcherRuntime.callBackend("open_faq");
     if (result?.ok) return;
     const detail = result?.detail || result?.error || t("error_open_faq_failed");
     setStatus(detail);
@@ -237,7 +268,7 @@ async function openErrorFaq() {
 }
 async function openErrorIssue() {
   try {
-    const result = await window.MAWLauncher.callBackend("open_url", { url: "https://github.com/Moyf/moys-asr-workflow" });
+    const result = await launcherRuntime.callBackend("open_url", { url: "https://github.com/Moyf/moys-asr-workflow" });
     if (result?.ok) return;
     const detail = result?.detail || result?.error || t("error_open_issue_failed");
     setStatus(detail);

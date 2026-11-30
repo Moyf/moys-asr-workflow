@@ -1,5 +1,6 @@
 // 多重字幕 MVP 的浏览器回归：导入/匹配、列表开关、联动拆分和双 lane 操作。
 import { expect, test } from '@playwright/test';
+import { stubAssFontCoverage, waitForAssFonts } from './ass-font-readiness.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -170,15 +171,46 @@ test('creates an empty secondary track on enable and imports subtitles optionall
   await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
+  const displayStates = [];
+  const checkDisplaySection = async (stage, expectedDisplay) => {
+    // A hidden parent must not make these section-visibility assertions pass.
+    await expect(page.locator('#editor-settings-page-multi-subtitle')).toBeVisible();
+    const section = page.locator('#multi-subtitle-display-section');
+    const metrics = await section.evaluate(element => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return { display: style.display, hidden: element.hidden, width: rect.width, height: rect.height,
+        rowGap: parseFloat(style.rowGap), columnGap: parseFloat(style.columnGap),
+        above: rect.top - element.previousElementSibling.getBoundingClientRect().bottom,
+        below: element.nextElementSibling.getBoundingClientRect().top - rect.bottom };
+    });
+    displayStates.push({ stage, ...metrics });
+    writeFileSync(test.info().outputPath('secondary-display-states.json'), JSON.stringify(displayStates, null, 2));
+    expect(metrics.display, `${stage}: computed display with the bilingual settings page visible`).toBe(expectedDisplay);
+    if (expectedDisplay === 'none') {
+      await expect(section).toBeHidden();
+      expect(metrics.height).toBe(0);
+    } else {
+      await expect(section).toBeVisible();
+      expect(metrics.rowGap).toBe(8);
+      expect(metrics.columnGap).toBe(8);
+      expect(metrics.above).toBeGreaterThanOrEqual(8);
+      expect(metrics.below).toBeGreaterThanOrEqual(8);
+    }
+    await page.locator('#project-settings-panel').screenshot({ path: test.info().outputPath(`secondary-display-${stage}.png`) });
+  };
   const dialogs = [];
   page.on('dialog', async (dialog) => { dialogs.push(dialog.message()); await dialog.dismiss(); });
-  await expect(page.locator('#project-multi-subtitle-settings')).toBeHidden();
+  await openMultiSubtitleSettings(page);
+  await expect(page.locator('#multi-subtitle-toggle')).not.toBeChecked();
+  await expect(page.locator('#multi-subtitle-empty-hint')).toBeHidden();
+  await expect(page.locator('#multi-subtitle-swap')).toBeDisabled();
   await expect(page.locator('#multi-subtitle-toggle-label'))
     .toHaveAttribute('data-title', '开启后显示副字幕轨，可手动添加或导入第二条字幕。');
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', true);
-  await expect(page.locator('#project-multi-subtitle-settings')).not.toHaveAttribute('hidden');
-  await openSettingsPage(page, 'multi-subtitle');
+  await openMultiSubtitleSettings(page);
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeVisible();
+  await checkDisplaySection('empty', 'none');
   await closeSettingsPanels(page);
   const trackId = await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().id);
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments.length)).toBe(0);
@@ -206,19 +238,23 @@ test('creates an empty secondary track on enable and imports subtitles optionall
   });
   expect(importGap.above).toBeGreaterThanOrEqual(8);
   expect(importGap.horizontalGap).toBeGreaterThanOrEqual(8);
-  await page.locator('#project-multi-subtitle-settings').screenshot({ path: test.info().outputPath('empty-track-settings.png') });
+  writeFileSync(test.info().outputPath('secondary-import-spacing.json'), JSON.stringify(importGap, null, 2));
+  await page.locator('#editor-settings-page-multi-subtitle').screenshot({ path: test.info().outputPath('empty-track-settings.png') });
   const chooserPromise = page.waitForEvent('filechooser');
   await page.locator('#multi-subtitle-import').click();
   const chooser = await chooserPromise;
   await chooser.setFiles({ name: 'translation.srt', mimeType: 'text/plain', buffer: Buffer.from(extensionSrt, 'utf8') });
   await expect(page.locator('#multi-subtitle-import-modal')).toHaveClass(/show/);
   await page.locator('#multi-subtitle-import-result-confirm').click();
+  await openMultiSubtitleSettings(page);
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeHidden();
+  await checkDisplaySection('populated', 'grid');
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().id)).toBe(trackId);
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments.length)).toBe(3);
   await page.locator('#undo-btn').click();
-  await openSettingsPage(page, 'project-tracks');
+  await openMultiSubtitleSettings(page);
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeVisible();
+  await checkDisplaySection('cleared-by-undo', 'none');
   await closeSettingsPanels(page);
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments.length)).toBe(0);
 });
@@ -234,7 +270,7 @@ test('keeps the quick-import prompt when enabling an empty secondary track', asy
   const chooser = await chooserPromise;
   expect(prompt).toBe('是否导入第二条字幕？（后续也可以将字幕或工程拖入编辑器加载）');
   await expect(page.locator('#multi-subtitle-toggle')).toBeChecked();
-  await openSettingsPage(page, 'project-tracks');
+  await openMultiSubtitleSettings(page);
   await expect(page.locator('#multi-subtitle-empty-hint')).toBeVisible();
   await closeSettingsPanels(page);
   const trackId = await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().id);
@@ -288,7 +324,7 @@ test('saves an empty secondary track and supports manual creation, edits, undo a
   await page.mouse.click(box.x + box.width * 0.8, box.y + box.height - 2, { button: 'right' });
   await page.locator('#ctxmenu .item').filter({ hasText: '创建副字幕' }).click();
   expect(await page.evaluate(() => MaweCuePanel.getCurrentCuePanelTarget()?.kind)).toBe('extension');
-  const editor = page.locator('#cue-panel-text');
+  const editor = page.locator('.waveform-cue-quick-edit textarea');
   await expect(editor).toBeVisible();
   await expect(editor).toBeFocused();
   await editor.fill('手动副字幕');
@@ -466,7 +502,13 @@ test('waveform extension cue double-click focuses the extension editor', async (
   await cue.scrollIntoViewIfNeeded();
   await cue.dblclick();
   await expect(page.locator('#cue-panel-target')).toHaveText('副字幕');
-  await expect(page.locator('#cue-panel-text')).toBeFocused();
+  const editor = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('extension cue');
+  await editor.fill('edited extension cue');
+  await editor.press('ControlOrMeta+Enter');
+  await expect.poll(() => page.evaluate(() => AsrEditorUtils.getExtensionTrack(MaweBoot.DATA).segments[0].text))
+    .toBe('edited extension cue');
 });
 
 test('light theme keeps the main waveform subtitle white and secondary subtitle lightly gray', async ({ page }) => {
@@ -510,7 +552,7 @@ test('light theme keeps the main waveform subtitle white and secondary subtitle 
   });
   expect(colors.main.background).toBe('rgba(255, 255, 255, 0.82)');
   // 初始播放位置命中主字幕活动态，使用亮色主题的活动字幕深色令牌。
-  expect(colors.main.color).toBe('rgb(31, 37, 48)');
+  expect(colors.main.color).toBe('rgb(29, 29, 32)');
   expect(colors.extension.background).toBe('rgba(238, 240, 244, 0.68)');
   expect(colors.extension.background).not.toBe(colors.main.background);
 });
@@ -694,7 +736,7 @@ test('uses the same text editor box styling in single and dual-column modes', as
 
 test('reserves space for the dirty marker beside main dual-column text', async ({ page }) => {
   const project = {
-    segments: [{ id: 'dirty-main-001', start: 0, end: 2000, text: 'main dirty cue', _dirty: true }],
+    segments: [{ id: 'dirty-main-001', start: 0, end: 2000, text: 'main dirty cue' }],
     waveform: generateWaveformPayload(3000),
     multi_subtitle: {
       schema: 'moy.asr.multi_subtitle.v1',
@@ -721,6 +763,8 @@ test('reserves space for the dirty marker beside main dual-column text', async (
   }]);
 
   const main = page.locator('.multi-dual-cue .multi-cue-column.main').first();
+  await main.locator('.text').click();
+  await page.locator('#cue-panel-text').fill('edited main cue');
   await expect(main).toHaveClass(/dirty/);
   const geometry = await main.evaluate((element) => {
     const text = element.querySelector('.text');
@@ -1909,7 +1953,7 @@ test('auto-binds the earliest unbound main cue when an extension overlaps severa
       bindings: [{
         id: 'binding-001', track_id: 'extension-1',
         main_segment_ids: ['main-001'], extension_segment_ids: ['extension-001'],
-        start_offset_ms: 100, end_offset_ms: -100,
+        start_offset_ms: 50, end_offset_ms: -250,
       }],
     },
   };
@@ -2508,6 +2552,111 @@ test('merges selected extension cues from the context menu and C, with undo', as
   await expect(page.locator('.multi-cue-column.extension:not(.multi-cue-empty)')).toHaveCount(3);
 });
 
+const coloredMainSrt = [
+  '1', '00:00:00,000 --> 00:00:02,000', 'First main.', '',
+  '2', '00:00:03,000 --> 00:00:05,000', 'Second main.', '',
+  '3', '00:00:08,000 --> 00:00:09,000', 'Third main.', '',
+].join('\n');
+
+const coloredExtensionSrt = [
+  '1', '00:00:00,050 --> 00:00:01,950', '第一句。', '',
+  '2', '00:00:03,050 --> 00:00:04,950', '第二句。', '',
+  '3', '00:00:08,000 --> 00:00:09,000', '第三句。', '',
+  '4', '00:00:10,000 --> 00:00:11,000', '后置一。', '',
+  '5', '00:00:11,500 --> 00:00:12,500', '后置二。', '',
+].join('\n');
+
+// 从旧格式导入颜色组，再验证 v2 组引用在合并和删除后仍能正确物化。
+async function importColoredPair(page) {
+  await page.goto(server.url);
+  await dropFiles(page, [srtSpec('main.srt', coloredMainSrt)]);
+  await expect(page.locator('#cues-container > .cue')).toHaveCount(3);
+  await dropFiles(page, [srtSpec('translation.srt', coloredExtensionSrt)]);
+  await expect(page.locator('#multi-subtitle-import-modal')).toHaveClass(/show/);
+  await page.locator('#multi-subtitle-import-extension').click();
+  await page.locator('#multi-subtitle-import-result-confirm').click();
+  // 红色组横跨将被合并的副轨段（head@0 + 成员 1/2），绿色组整体位于合并点之后。
+  await page.evaluate(() => {
+    const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+    AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, track.segments, [0, 1, 2], 'color',
+      { name: 'red', value: '#e74c3c' });
+    AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, track.segments, [3, 4], 'color',
+      { name: 'green', value: '#2ecc71' });
+    MaweMultiSubtitleCore.markMultiSubtitleDirty();
+  });
+}
+
+function inspectExtensionColorRefs() {
+  const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+  const segments = AsrEditorUtils.materializeTrackSegments(MaweBoot.DATA, track.id);
+  const invalid = [];
+  segments.forEach((segment, index) => {
+    const ref = segment.color_ref;
+    if (!ref) return;
+    if (!Number.isInteger(ref.headIdx) || ref.headIdx < 0 || ref.headIdx >= index) {
+      invalid.push([index, 'earlier', ref.headIdx]);
+    } else if (!segments[ref.headIdx]?.color) {
+      invalid.push([index, 'not-head', ref.headIdx]);
+    }
+  });
+  return {
+    invalid,
+    count: segments.length,
+    refs: segments.map((segment) => segment.color_ref?.headIdx ?? null),
+    colors: segments.map((segment) => segment.color?.name ?? null),
+  };
+}
+
+async function extensionColorRefState(page) {
+  return page.evaluate(inspectExtensionColorRefs);
+}
+
+test('merging bound main cues keeps extension color group refs valid', async ({ page }) => {
+  await disableOnboarding(page);
+  await importColoredPair(page);
+
+  await page.locator('.multi-cue-column.main').filter({ hasText: 'First main.' }).click();
+  await page.locator('.multi-cue-column.main').filter({ hasText: 'Second main.' }).click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('c');
+
+  // 绑定副轨段 0/1 被联动合并成 1 条：红色组随合并产物延续，绿色组整体前移。
+  const merged = await extensionColorRefState(page);
+  expect(merged.invalid).toEqual([]);
+  expect(merged.count).toBe(4);
+  expect(merged.colors[0]).toBe('red');
+  expect(merged.refs[3]).toBe(2);
+
+  // 撤销必须完整恢复合并前的颜色组布局（拆组/平移都发生在同一条历史记录里）。
+  await page.keyboard.press('ControlOrMeta+z');
+  const undone = await extensionColorRefState(page);
+  expect(undone.invalid).toEqual([]);
+  expect(undone.count).toBe(5);
+  expect(undone.colors[0]).toBe('red');
+  expect(undone.refs[4]).toBe(3);
+});
+
+test('merging and deleting extension cues directly keeps color group refs valid', async ({ page }) => {
+  await disableOnboarding(page);
+  await importColoredPair(page);
+
+  await page.locator('.multi-cue-column.extension').filter({ hasText: '第二句。' }).click();
+  await page.locator('.multi-cue-column.extension').filter({ hasText: '第三句。' }).click({ modifiers: ['ControlOrMeta'] });
+  await page.keyboard.press('c');
+
+  const merged = await extensionColorRefState(page);
+  expect(merged.invalid).toEqual([]);
+  expect(merged.count).toBe(4);
+  expect(merged.refs[1]).toBe(0);
+  expect(merged.refs[3]).toBe(2);
+
+  // 数据层删除绿色组 head：剩余成员按删除语义晋升新 head，颜色不丢失。
+  await page.evaluate(() => window.MaweSegmentOps.deleteExtensionSegments([2]));
+  const deleted = await extensionColorRefState(page);
+  expect(deleted.invalid).toEqual([]);
+  expect(deleted.count).toBe(3);
+  expect(deleted.colors[2]).toBe('green');
+});
+
 test('hides the extension preview while the playhead is in its timing gap', async ({ page }) => {
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
@@ -2676,7 +2825,7 @@ test('ignores a tiny unbound extension overlap at the main merge boundary', asyn
     end: segment.end,
     text: segment.text,
   })))).toEqual([
-    { id: 'extension-001-merged', start: 1100, end: 1900, text: '已绑定副字幕' },
+    { id: 'extension-001', start: 1100, end: 1900, text: '已绑定副字幕' },
     { id: 'extension-002', start: 2990, end: 3990, text: '边界副字幕' },
   ]);
 });
@@ -2740,6 +2889,28 @@ test('拼合主字幕时同步延展绑定副字幕并支持撤销', async ({ pa
   await expect(firstRow.locator('.multi-cue-column.main .time')).toHaveText('00:00.000 → 00:01.100');
   await expect(firstRow.locator('.multi-cue-column.extension .time')).toHaveText('00:00.050 → 00:01.050');
   await page.keyboard.press('ControlOrMeta+z');
+});
+
+test('bilingual switch refreshes a paused preview and undo redo', async ({ page }) => {
+  await importPair(page);
+  await page.locator('#multi-subtitle-import-extension').click();
+  await page.locator('#multi-subtitle-import-result-confirm').click();
+  await page.evaluate(() => {
+    const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+    track.segments[0].start = 0;
+    MawePlaybackLoop.refreshSubtitlePreview();
+  });
+  const extension = page.locator('#overlay-extension-text');
+  await expect(extension).toContainText('你好');
+  await expect(extension).not.toHaveClass(/hidden/);
+  await page.locator('#multi-subtitle-quick-toggle').click();
+  await expect(extension).toHaveClass(/hidden/);
+  await page.locator('#multi-subtitle-quick-toggle').click();
+  await expect(extension).not.toHaveClass(/hidden/);
+  await page.evaluate(() => MaweHistory.performUndo());
+  await expect(extension).toHaveClass(/hidden/);
+  await page.evaluate(() => MaweHistory.performRedo());
+  await expect(extension).not.toHaveClass(/hidden/);
 });
 
 test('shows independent extension preview controls with yellow defaults', async ({ page }) => {
@@ -4431,7 +4602,8 @@ test('Z/X adjust one main or extension cue at the pointer and ignore multi-selec
   });
 });
 
-test('ASS mode previews and exports extension cues with the shared extension style', async ({ page }) => {
+test('ASS mode previews and exports extension cues with their track style', async ({ page }) => {
+  await stubAssFontCoverage(page);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error?.stack || error)));
   const project = {
@@ -4460,6 +4632,7 @@ test('ASS mode previews and exports extension cues with the shared extension sty
   }]);
   await expect(page.locator('.cue[data-idx="0"]')).toBeVisible();
 
+  await waitForAssFonts(page);
   const result = await page.evaluate(() => {
     MaweBoot.DATA.media_metadata = { video_width: 1920, video_height: 1080 };
     ASS_STYLE_LIBRARY = window.AsrEditorUtils.defaultAssStyleLibrary();
@@ -4485,7 +4658,7 @@ test('ASS mode previews and exports extension cues with the shared extension sty
     };
   });
   // 副字幕共用样式库的「ASS 副字幕样式」：字号 64（主样式 86 的 64/86）、
-  // 默认黄色，跟随其样式预设固定在主字幕下方（MarginV 36）。
+  // 默认黄色，跟随其样式预设固定在主字幕下方（MarginV 100）。
   expect(result.trackDebug).toEqual(['ok', 'ok', 'ok']);
   expect(result.mainNative).toBe(86);
   expect(result.extensionNative).toBe(64);
@@ -4494,10 +4667,10 @@ test('ASS mode previews and exports extension cues with the shared extension sty
   // 底部对齐时主文本块在锚点上方：副字幕锚点低于主字幕锚点即为主下方。
   expect(result.extensionAnchor.y).toBeGreaterThan(result.mainAnchor.y);
   expect(result.extensionAnchor.x).toBeCloseTo(960, 3);
-  // 叠加字幕固定锚定在主字幕上方（88 + round(1.2 * 86) = 191）。
+  // 叠加字幕固定锚定在主字幕上方（180 + round(1.2 * 86) = 283）。
   expect(result.overlayAnchor.y).toBeLessThan(result.mainAnchor.y - result.mainHeight);
   // 导出：副字幕 Layer 1 + 独立 Extension 样式；叠加轨 Layer 2 + 固化
-  // 主样式 marginV 88 + 1.2 × 字号 86 = 191 的 Overlay 样式。
+  // 主样式 marginV 180 + 1.2 × 字号 86 = 283 的 Overlay 样式。
   const dialogueLines = result.ass.split('\n').filter((line) => line.startsWith('Dialogue:'));
   expect(dialogueLines).toHaveLength(3);
   expect(dialogueLines[1]).toMatch(/^Dialogue: 1,/);
@@ -4506,19 +4679,22 @@ test('ASS mode previews and exports extension cues with the shared extension sty
   expect(dialogueLines[2]).toContain(`\\pos(${result.overlayAnchor.x},${result.overlayAnchor.y})`);
   const extensionStyleLine = result.ass.split('\n').find((line) => line.startsWith('Style: Extension,'));
   expect(extensionStyleLine).toBeTruthy();
-  expect(extensionStyleLine).toMatch(/,10,10,36,1$/);
+  expect(extensionStyleLine).toMatch(/,10,10,100,1$/);
   const overlayStyleLine = result.ass.split('\n').find((line) => line.startsWith('Style: Overlay,'));
   expect(overlayStyleLine).toBeTruthy();
-  expect(overlayStyleLine).toMatch(/,10,10,191,1$/);
+  expect(overlayStyleLine).toMatch(/,10,10,283,1$/);
 
   const variants = await page.evaluate(() => {
-    const main = ASS_STYLE_LIBRARY.styles.find((style) => style.id === 'ass');
-    const extension = ASS_STYLE_LIBRARY.styles.find((style) => style.id === 'ass-extension');
+    const mainStyle = ASS_STYLE_LIBRARY.styles.find((style) => style.id === 'ass');
+    const extensionStyle = ASS_STYLE_LIBRARY.styles.find((style) => style.id === 'ass-extension');
+    const mainTrack = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const extensionTrack = AsrEditorUtils.getExtensionTrack(MaweBoot.DATA);
     const results = [];
     for (const mainAlignment of [2, 5, 8]) {
       for (const extensionAlignment of [1, 6, 9]) {
-        Object.assign(main, { alignment: mainAlignment, marginV: 160 });
-        Object.assign(extension, { alignment: extensionAlignment, marginL: 40, marginR: 50 });
+        AsrEditorUtils.applyTrackStyle(MaweBoot.DATA, mainTrack, { ...mainStyle, alignment: mainAlignment, marginV: 160 });
+        AsrEditorUtils.applyTrackStyle(MaweBoot.DATA, extensionTrack,
+          { ...extensionStyle, alignment: extensionAlignment, marginL: 40, marginR: 50 });
         MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
         const tracks = window.MaweAssCanvas.lastRender.tracks;
         results.push({ mainAlignment, extensionAlignment,
@@ -4540,9 +4716,9 @@ test('ASS mode previews and exports extension cues with the shared extension sty
     expect(variant.overlay.alignment).toBe(overlayAlignment);
     const mainRow = windowRow(variant.main.alignment);
     const mainTop = variant.main.anchor.y - variant.main.height * mainRow / 2;
-    // 副字幕固定在其样式行位的预设位置（MarginV 36）；底部行位于主字幕下方。
+    // 副字幕固定在其样式行位的预设位置（MarginV 100）；底部行位于主字幕下方。
     const extRow = windowRow(variant.extensionAlignment);
-    const extExpectedY = [36, 540, 1080 - 36][extRow];
+    const extExpectedY = [100, 540, 1080 - 100][extRow];
     expect(variant.extension.anchor.y).toBeCloseTo(extExpectedY, 0);
     // 叠加字幕固定锚定在主字幕上方。
     expect(variant.overlay.anchor.y).toBeLessThan(mainTop);
@@ -4561,7 +4737,7 @@ test('ASS mode previews and exports extension cues with the shared extension sty
   expect(pageErrors, `Page errors: ${pageErrors.join(' | ')}`).toEqual([]);
 });
 
-test('ASS mode swaps subtitle style controls for library selectors and syncs assignments', async ({ page }) => {
+test('ASS mode uses track selectors that leave library defaults independent', async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error?.stack || error)));
   const project = {
@@ -4632,7 +4808,7 @@ test('ASS mode swaps subtitle style controls for library selectors and syncs ass
   await expect(page.locator('#subtitle-color-style-control')).toBeHidden();
   await page.locator('#ass-color-style').selectOption('speaker');
   await expect(page.locator('#ass-color-speaker-hint')).toBeVisible();
-  await expect(page.locator('#ass-color-speaker-hint')).toContainText('需要启用「颜色对应说话人」');
+  await expect(page.locator('#ass-color-speaker-hint')).toContainText('先分配说话人，并勾选');
   await expect(page.locator('#ass-color-speaker-export-link')).toHaveText('导出带上说话人');
   await page.locator('#ass-color-speaker-export-link').click();
   await expect(page.locator('#editor-settings-page-project-color')).toBeVisible();
@@ -4641,37 +4817,45 @@ test('ASS mode swaps subtitle style controls for library selectors and syncs ass
   await expect(page.locator('#ass-color-style')).toHaveValue('stroke');
   await openSettingsPage(page, 'subtitle-style');
 
-  // 主字幕选择同步到当前 ASS 输出方案关联的样式。
+  // 选择样式写入各自的轨道快照。用户级方案仍提供新工程的默认值。
   await page.locator('#main-ass-style-select').selectOption('default');
-  const profileStyleId = await page.evaluate(() => {
+  await page.locator('#extension-ass-style-select').selectOption('default');
+  const savedStyles = await page.evaluate(() => {
     const library = window.AsrEditorUtils.normalizeAssStyleLibrary(ASS_STYLE_LIBRARY);
     const profile = window.AsrEditorUtils.assProfileForId(
       library, library.assignments.assExportProfileId,
     );
-    return profile.styleId;
+    const project = JSON.parse(MaweJsonRepair.buildJson({ forFileExport: true }));
+    const main = AsrEditorUtils.getMainTrack(project);
+    const secondary = AsrEditorUtils.getExtensionTrack(project);
+    return {
+      profileStyleId: profile.styleId,
+      libraryExtensionStyleId: library.assignments.assExtensionStyleId,
+      main: AsrEditorUtils.resolveTrackStyle(project, main, library).libraryStyle?.id,
+      secondary: AsrEditorUtils.resolveTrackStyle(project, secondary, library).libraryStyle?.id,
+    };
   });
-  expect(profileStyleId).toBe('default');
+  expect(savedStyles).toEqual({ profileStyleId: 'ass', libraryExtensionStyleId: 'ass-extension',
+    main: 'default', secondary: 'default' });
 
-  // 副字幕选择同步到库的副字幕槽位；样式库窗口的方案表单（多重字幕模式下
-  // 可见）同步显示同一值。
-  await page.locator('#extension-ass-style-select').selectOption('default');
   await expect(page.locator('#ass-style-manager-open')).toBeVisible();
   await page.locator('#ass-style-manager-open').click();
   await page.locator('#ass-profile-list [data-ass-selection-kind="profile"]').first().click();
   await expect(page.locator('#ass-profile-form')).toBeVisible();
   await expect(page.locator('#ass-profile-extension-style-field')).toBeVisible();
-  await expect(page.locator('#ass-profile-extension-style')).toHaveValue('default');
+  await expect(page.locator('#ass-profile-extension-style')).toHaveValue('ass-extension');
 
-  // 从样式库窗口改回内置副字幕样式：设置页下拉同步；恢复默认，避免
-  // localStorage 里的选择影响后续测试。
-  await page.locator('#ass-profile-extension-style').selectOption('ass-extension');
+  await page.locator('#ass-style-window-close').click();
+  await expect(page.locator('#extension-ass-style-select')).toHaveValue('default');
+  await page.locator('#extension-ass-style-select').selectOption('ass-extension');
   await expect(page.locator('#extension-ass-style-select')).toHaveValue('ass-extension');
   await page.locator('#main-ass-style-select').selectOption('ass');
-  await expect(page.locator('#ass-profile-style-id')).toHaveValue('ass');
+  await expect(page.locator('#main-ass-style-select')).toHaveValue('ass');
   expect(pageErrors, `Page errors: ${pageErrors.join(' | ')}`).toEqual([]);
 });
 
 test('ASS export gates extension cues on the multi-subtitle toggle and keeps gap-removed ASS three-track', async ({ page }) => {
+  await stubAssFontCoverage(page);
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error?.stack || error)));
   const project = {
@@ -4715,6 +4899,11 @@ test('ASS export gates extension cues on the multi-subtitle toggle and keeps gap
 
   // 多重字幕关闭（轨道数据保留）：常规 ASS 与去空隙 ASS 都不输出副字幕；
   // 叠加轨照常导出，去空隙时间统一压缩。
+  // 此用例同时核对动画跨分片时钟；显式开启 fad，不依赖内置默认开关。
+  await page.evaluate(() => {
+    ASS_STYLE_LIBRARY.assProfiles.find(profile => profile.id === 'ass').animations.fad.enabled = true;
+  });
+  await waitForAssFonts(page);
   const disabled = await page.evaluate(() => ({
     ass: MaweExportSrt.buildAss(),
     gapRemoved: MaweExportSrt.buildGapRemovedAss(),

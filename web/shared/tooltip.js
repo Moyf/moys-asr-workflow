@@ -1,5 +1,5 @@
 // 共享悬停 tooltip：接管原生 title 属性，替换为跟随明暗主题的自定义气泡。
-// 编辑器（esbuild bundle）与 Launcher（classic script 引用）共用同一份实现；
+// Editor 与 Launcher 共用实现，由各自入口在装配时调用。
 // 样式位于 editor.css / launcher.css 末尾的 .mawe-tooltip 规则，只使用设计令牌。
 //
 // 设计要点：
@@ -10,10 +10,9 @@
 //   摘除来抑制原生气泡，必须让 DOM 里根本没有 title 可读；
 // - 空间不足时按 下 → 上 → 右 → 左 顺序换位，箭头随位置翻转；
 // - 下/上方向气泡与目标左对齐，箭头靠近目标左缘（锚点在左不在中间）。
-(function initMaweTooltip(global) {
-  'use strict';
-
-  const ATTACH_SELECTOR = '[data-title]:not(iframe):not(object):not(embed)';
+export function initMaweTooltip(global = window) {
+  const FOCUS_SELECTOR = '[data-tooltip-focus][aria-label]';
+  const ATTACH_SELECTOR = `:is([data-title],${FOCUS_SELECTOR}):not(iframe):not(object):not(embed)`;
   const FORCE_NATIVE_SELECTOR = '[data-tooltip-force-native]';
   const TITLE_SOURCE_ATTR = 'title';
   const TITLE_STORE_ATTR = 'data-title';
@@ -178,7 +177,8 @@
   }
 
   function currentTitleText(element) {
-    return element.getAttribute(TITLE_STORE_ATTR) || '';
+    return element.getAttribute(TITLE_STORE_ATTR)
+      || (element.matches(FOCUS_SELECTOR) ? element.getAttribute('aria-label') : '');
   }
 
   function hideNow() {
@@ -215,7 +215,12 @@
     return element;
   }
 
+  function targetHasFocus() {
+    return target?.matches(FOCUS_SELECTOR) && document.activeElement === target;
+  }
+
   function onPointerOver(event) {
+    if (targetHasFocus()) return;
     const element = hoverElement(event);
     if (!element) return;
     if (hideTimer) {
@@ -236,7 +241,7 @@
     const current = target || pendingTarget;
     if (!current || (event.relatedTarget && current.contains(event.relatedTarget))) return;
     if (pendingTarget) { hideNow(); return; }
-    if (!target || hideTimer) return;
+    if (!target || hideTimer || targetHasFocus()) return;
     hideTimer = global.setTimeout(() => {
       hideTimer = 0;
       hideNow();
@@ -252,6 +257,14 @@
     storeTitlesInTree(document.documentElement);
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerout', onPointerOut, true);
+    document.addEventListener('focusin', (event) => {
+      if (!event.target.matches(FOCUS_SELECTOR)) return;
+      hideNow();
+      show(event.target);
+    }, true);
+    document.addEventListener('focusout', (event) => {
+      if (target === event.target && target.matches(FOCUS_SELECTOR)) hideNow();
+    }, true);
     document.addEventListener('keydown', event => { if (event.key === 'Escape') hideNow(); }, true);
     // scroll 不冒泡：capture 才能覆盖内部滚动容器；位置失效立即收起。
     document.addEventListener('scroll', hideNow, true);
@@ -259,7 +272,5 @@
     global.addEventListener('blur', hideNow);
   }
 
-  global.MaweTooltip = Object.freeze({ start, hide: hideNow });
-})(window);
-
-window.MaweTooltip.start();
+  start();
+}

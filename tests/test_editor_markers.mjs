@@ -2,6 +2,7 @@
 // 覆盖 AGENTS 约定：整数毫秒、稳定 ID、Region 判定（end > start）、
 // 管理窗过滤、可见范围裁剪与波形跨行挑选 / 行内时间换算。
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
+import { initModuleSource } from './helpers/init-module-source.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runtimeProject } from './helpers/runtime-project.mjs';
@@ -257,13 +258,10 @@ test('markerRowTimeMs maps clientX to clamped in-row milliseconds', () => {
 // OTIO 导出：工程标记与区段 → Marker.2（name/comment/color/时长与区间裁剪）。
 // editor-export-timeline.js 是自足 IIFE：用 loader 构建 AsrEditorUtils 后直接装载。
 test('OTIO export writes marker fields as Marker.2 with name, comment and mapped colors', async () => {
-  const { readFileSync } = await import('node:fs');
   const vm = await import('node:vm');
-  const { fileURLToPath } = await import('node:url');
-  const exportPath = fileURLToPath(new URL('../web/editor/io/editor-export-timeline.js', import.meta.url));
   const utilsWindow = loadEditorModule({ window: {}, TextDecoder, TextEncoder, Uint8Array }, 'shared/editor-utils.js');
   const context = {
-    window: { AsrEditorUtils: utilsWindow.AsrEditorUtils, AsrGapRemoveCore: utilsWindow.AsrGapRemoveCore },
+    window: { AsrEditorUtils: utilsWindow.AsrEditorUtils, AsrGapRemoveCore: utilsWindow.AsrGapRemoveCore }, AsrEditorUtils: utilsWindow.AsrEditorUtils,
     document: { querySelectorAll: () => [] },
     MaweBoot: { DATA: runtimeProject([], { markers: [] }) },
     MaweSettings: { EDITOR_SETTINGS: {}, GAP_REMOVE_SCHEMA: 'moy.asr.gap_remove.v1' },
@@ -274,7 +272,7 @@ test('OTIO export writes marker fields as Marker.2 with name, comment and mapped
     MaweHint: { flashHint: () => {} },
     navigator: { userAgent: 'node' },
   };
-  vm.runInNewContext(readFileSync(exportPath, 'utf8'), context, { filename: 'editor-export-timeline.js' });
+  vm.runInNewContext(initModuleSource('editor/io/editor-export-timeline.js'), context, { filename: 'editor-export-timeline.js' });
   const otio = context.window.MaweExportTimeline;
   assert.ok(otio, 'MaweExportTimeline facade missing');
   const presetMarkers = utils.MARKER_PRESET_COLORS.map((color, index) => ({ id: `preset-${index}`, start: 1000 + index, color }));

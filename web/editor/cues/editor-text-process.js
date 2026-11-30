@@ -1,37 +1,56 @@
+import { isNativeDialogOpen } from './editor-shortcuts.js';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweHost } from '../boot/editor-host.js';
+import { MaweCommands } from '../state/editor-commands.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweInlineEdit } from './editor-inline-edit.js';
+import { MaweSelection } from './editor-selection.js';
+import { MaweProcessing } from './editor-text-presets.js';
+import { projectOverride, update, refresh, validateImport, setProjectOverride } from './editor-text-presets.js';
+export let MaweTextProcess;
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { finishEdit } from './editor-inline-edit.js';
+import { commitCuePanelEdit } from './editor-cue-panel.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { editorDialogs } from '../../shared/editor-dialogs.js';
 // Ordered subtitle processing, including the existing right-click wrapper.
-(function initMaweTextProcess(global) {
-  'use strict';
+
+export function initMaweTextProcess() {
   const $ = (id) => document.getElementById(id);
   const modal = $('text-process-modal');
   const preview = $('text-process-preview');
-  const apply = $('text-process-confirm');
-  const selectedOnly = $('text-process-selected-only');
+  const apply = /** @type {HTMLButtonElement} */ ($('text-process-confirm'));
+  const selectedOnly = /** @type {HTMLInputElement} */ ($('text-process-selected-only'));
   const scopeInfo = $('text-process-scope-info');
   const stepList = $('text-preset-rules');
-  const stepType = $('text-process-step-type');
-  const presetSelect = $('text-preset-select');
+  const stepType = /** @type {HTMLSelectElement} */ ($('text-process-step-type'));
+  const presetSelect = /** @type {HTMLSelectElement} */ ($('text-preset-select'));
   const storageStatus = $('text-preset-status');
-  const presetDefault = $('text-preset-default');
-  const presetFileMenu = $('text-preset-file-menu');
-  const projectMenu = $('text-process-project-menu');
-  const importFile = $('text-preset-import');
-  const importDialog = $('text-preset-import-dialog');
+  const presetDefault = /** @type {HTMLButtonElement} */ ($('text-preset-default'));
+  const presetFileMenu = /** @type {HTMLDetailsElement} */ ($('text-preset-file-menu'));
+  const projectMenu = /** @type {HTMLDetailsElement} */ ($('text-process-project-menu'));
+  const importFile = /** @type {HTMLInputElement} */ ($('text-preset-import'));
+  const importDialog = /** @type {HTMLDialogElement} */ ($('text-preset-import-dialog'));
   const importStatus = $('text-preset-import-status');
   const importPreview = $('text-preset-import-preview');
   const importTitle = $('text-preset-import-title');
   const importWarning = $('text-preset-import-warning');
-  const importConfirm = $('text-preset-import-confirm');
-  const importCancel = $('text-preset-import-cancel');
+  const importConfirm = /** @type {HTMLButtonElement} */ ($('text-preset-import-confirm'));
+  const importCancel = /** @type {HTMLButtonElement} */ ($('text-preset-import-cancel'));
   const projectStatus = $('text-process-project-status');
   const maxSteps = 110;
-  const wrapPresets = global.AsrEditorUtils.WRAP_CHAR_PRESETS;
+  const wrapPresets = AsrEditorUtils.WRAP_CHAR_PRESETS;
   const emptyPreview = '在左侧添加处理步骤，即可查看字幕改动。';
   const stepLabels = Object.fromEntries([...stepType.options].map(({ value, text }) => [value, text]));
-  const translate = (value) => global.MAWE_I18N?.translateText(value) ?? value;
+  const translate = (value) => MAWE_I18N?.translateText(value) ?? value;
 
   const wrapCharsModal = $('wrap-chars-modal');
-  const wrapCharsLeftInput = $('wrap-chars-left');
-  const wrapCharsRightInput = $('wrap-chars-right');
+  const wrapCharsLeftInput = /** @type {HTMLInputElement} */ ($('wrap-chars-left'));
+  const wrapCharsRightInput = /** @type {HTMLInputElement} */ ($('wrap-chars-right'));
   let wrapCharsScope = [];
 
   let steps = [];
@@ -144,7 +163,7 @@
         const next = index + offset;
         [steps[next], steps[index]] = [steps[index], steps[next]];
         renderSteps();
-        stepList.children[next]?.querySelector('button:not(:disabled)')?.focus();
+        /** @type {HTMLButtonElement} */ (stepList.children[next]?.querySelector('button:not(:disabled)'))?.focus();
       };
       const iconButton = (symbol, name, click) => {
         const control = button(symbol, click);
@@ -161,7 +180,7 @@
       header.append(label, enabled, up, down, iconButton('×', '删除步骤', () => {
         steps.splice(index, 1);
         renderSteps();
-        (stepList.children[index]?.querySelector('button:not(:disabled)') || $('text-preset-add-rule')).focus();
+        (/** @type {HTMLElement} */ (stepList.children[index]?.querySelector('button:not(:disabled)') || $('text-preset-add-rule'))).focus();
       }));
       row.append(header);
       const fields = document.createElement('div');
@@ -196,7 +215,7 @@
   function prepareStep(step, assMode = true) {
     if (step.type === 'replace') {
       if (!step.find) throw new IncompleteStepError('请输入查找内容');
-      const compiled = global.AsrEditorUtils.compileTextSearchPattern(step.find,
+      const compiled = AsrEditorUtils.compileTextSearchPattern(step.find,
         { useRegex: step.regex, caseSensitive: step.caseSensitive });
       if (compiled.error) throw new Error('正则表达式无效 ' + compiled.error);
       return compiled.regex;
@@ -223,19 +242,22 @@
     const valid = steps.length > 0 && !hasUntouchedPrefill();
     presetSelect.disabled = !available;
     importCancel.disabled = writing;
-    $('text-preset-export-current').disabled = !available || !saved;
-    for (const id of ['text-preset-export-library', 'text-preset-import-button', 'text-preset-import']) $(id).disabled = !available;
-    $('text-preset-add-rule').disabled = steps.length >= maxSteps;
-    $('text-preset-save-as').disabled = !available || !valid || presets.length >= 100;
-    $('text-preset-save').disabled = !available || !saved || !valid;
-    $('text-preset-rename').disabled = !available || !saved;
-    $('text-preset-delete').disabled = !available || !saved;
+    /** @type {HTMLButtonElement} */ ($('text-preset-export-current')).disabled = !available || !saved;
+    for (const id of ['text-preset-export-library', 'text-preset-import-button', 'text-preset-import']) {
+      const control = /** @type {HTMLButtonElement | HTMLInputElement} */ ($(id));
+      control.disabled = !available;
+    }
+    /** @type {HTMLButtonElement} */ ($('text-preset-add-rule')).disabled = steps.length >= maxSteps;
+    /** @type {HTMLButtonElement} */ ($('text-preset-save-as')).disabled = !available || !valid || presets.length >= 100;
+    /** @type {HTMLButtonElement} */ ($('text-preset-save')).disabled = !available || !saved || !valid;
+    /** @type {HTMLButtonElement} */ ($('text-preset-rename')).disabled = !available || !saved;
+    /** @type {HTMLButtonElement} */ ($('text-preset-delete')).disabled = !available || !saved;
     presetDefault.disabled = !available || !saved;
     presetDefault.textContent = saved && selectedPreset === defaultPresetId ? '取消默认' : '设为默认';
-    $('text-process-project-save').disabled = !valid;
-    const override = MaweProcessing.projectOverride('text');
-    $('text-process-project-reset').disabled = !available || override === undefined;
-    $('text-process-project-empty').disabled = Array.isArray(override) && !override.length;
+    /** @type {HTMLButtonElement} */ ($('text-process-project-save')).disabled = !valid;
+    const override = projectOverride('text');
+    /** @type {HTMLButtonElement} */ ($('text-process-project-reset')).disabled = !available || override === undefined;
+    /** @type {HTMLButtonElement} */ ($('text-process-project-empty')).disabled = Array.isArray(override) && !override.length;
     projectStatus.textContent = override === undefined ? '工程内继承默认预设'
       : override.length ? '已保存当前工程默认处理' : '工程内默认留空';
   }
@@ -262,7 +284,7 @@
   function loadDefault({ preserveScope = false } = {}) {
     const { presets, defaultPresetId } = MaweProcessing.library;
     const preset = presets.find(({ id }) => id === defaultPresetId);
-    const project = MaweProcessing.projectOverride('text');
+    const project = projectOverride('text');
     selectedPreset = project === undefined ? preset?.id || '' : '';
     steps = structuredClone(project ?? preset?.steps ?? []);
     if (!preserveScope) setPresetScope(project === undefined ? preset?.scope : undefined);
@@ -286,7 +308,7 @@
     writing = true;
     showStorageStatus(MaweProcessing.portable ? '正在保存到当前浏览器…' : '正在保存用户级预设库…', 'pending');
     refreshActions();
-    const status = await MaweProcessing.update(change);
+    const status = await update(change);
     writing = false;
     if (!modal.classList.contains('show')) return status;
     if (status === 'saved') {
@@ -303,7 +325,7 @@
   }
 
   function captureTargets(mainIndexes) {
-    const main = window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     const track = mainIndexes ? null : MaweMultiSubtitleCore.getActiveExtensionTrack();
     return [
       ...[...(mainIndexes ?? MaweSelection.selectedIdxs)].sort((a, b) => a - b)
@@ -314,7 +336,7 @@
   }
 
   function currentRows() {
-    const main = window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
     const rows = (segments, trackId) => segments.map((segment, index) => ({
       segment, index, trackId, before: String(segment.text ?? ''),
     }));
@@ -356,7 +378,7 @@
     // The existing substitution helper is pure and self-contained. Embedding
     // both functions in a Blob also supports the standalone file:// editor.
     const source = 'const run = ' + replaceBatch.toString()
-      + ';const expand = ' + global.AsrEditorUtils.expandTextSearchReplacement.toString()
+      + ';const expand = ' + AsrEditorUtils.expandTextSearchReplacement.toString()
       + ';self.onmessage = ({data}) => { try { self.postMessage({texts: run(...data, expand)}); }'
       + 'catch (error) { self.postMessage({error: error.message}); } };';
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -393,7 +415,7 @@
           if (step.enabled === false) continue;
           const operation = prepareStep(step, assMode);
           if (step.type !== 'replace') {
-            texts = texts.map((value) => global.AsrEditorUtils.applyTextProcessing(value,
+            texts = texts.map((value) => AsrEditorUtils.applyTextProcessing(value,
               { ...operation, assSpecialSymbolRule }));
           } else {
             worker ||= makeRegexWorker();
@@ -438,7 +460,7 @@
       const filter = button(showUnchanged ? '仅看有变化的字幕' : '查看全部字幕', () => {
         showUnchanged = !showUnchanged;
         showResult(rows);
-        preview.querySelector('.text-process-preview-filter')?.focus();
+        /** @type {HTMLElement} */ (preview.querySelector('.text-process-preview-filter'))?.focus();
       });
       filter.className = 'text-process-preview-filter';
       filter.setAttribute('aria-pressed', String(showUnchanged));
@@ -554,7 +576,7 @@
   // （空数组）时不预填；只在本函数被调用（打开弹窗/切换预设）时补一次，
   // 用户删除后不强制回填。
   function prefillEmptySteps() {
-    if (steps.length || MaweProcessing.projectOverride('text')?.length === 0) return;
+    if (steps.length || projectOverride('text')?.length === 0) return;
     prefilledStep = createStep('replace');
     steps = [prefilledStep];
   }
@@ -565,13 +587,14 @@
       && prefilledStep.enabled === undefined;
   }
 
+  /** @param {{replaceSelection?: number[]}} [options] */
   async function openTextProcessModal({ replaceSelection } = {}) {
-    if (!window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
+    if (!AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
       MaweHint.flashHint('当前没有可处理的字幕', 'invalid');
       return;
     }
-    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-    MaweCuePanel.commitCuePanelEdit();
+    if (MaweInlineEdit.editingState) finishEdit(true);
+    commitCuePanelEdit();
     const current = ++session;
     selection = captureTargets(replaceSelection);
     openRows.clear();
@@ -587,7 +610,7 @@
       setPresetScope('selected');
       renderPresets();
       renderSteps();
-      stepList.querySelector('.processing-replace-fields input')?.focus();
+      /** @type {HTMLElement} */ (stepList.querySelector('.processing-replace-fields input'))?.focus();
     } else {
       loadDefault();
       $('text-preset-add-rule').focus();
@@ -595,15 +618,23 @@
     const fingerprint = () => JSON.stringify([steps, selectedPreset]);
     const initial = fingerprint();
     const initialScope = selectedOnly.checked;
-    const ok = await MaweProcessing.refresh();
+    const presetsBeforeRefresh = MaweProcessing.library.presets;
+    const ok = await refresh();
     if (session !== current) return;
     reading = false;
     if (!writing) {
       if (ok) showStorageReady();
       else showStorageStatus('无法读取用户配置', 'error');
     }
-    if (!replaceSelection && fingerprint() === initial) loadDefault({ preserveScope: selectedOnly.checked !== initialScope });
+    // 不重建已获焦的文本框：输入法组字可能还没有触发 input。
+    const focused = document.activeElement;
+    const editingText = focused?.matches('input[type="text"]') && stepList.contains(focused);
+    if (!replaceSelection && !editingText && fingerprint() === initial) loadDefault({ preserveScope: selectedOnly.checked !== initialScope });
     else {
+      // 比较刷新前后已规范化的预设步骤，而不是把用户正在编辑的草稿拿来比较。
+      const previous = presetsBeforeRefresh.find(({ id }) => id === selectedPreset);
+      const refreshed = MaweProcessing.library.presets.find(({ id }) => id === selectedPreset);
+      if (previous && refreshed && JSON.stringify(previous.steps) !== JSON.stringify(refreshed.steps)) selectedPreset = '';
       renderPresets();
       schedulePreview();
     }
@@ -620,7 +651,7 @@
     const changes = result.filter(({ before, after }) => before !== after);
     if (!changes.length) return;
     const mappings = changes.map(({ segment, before, after }) =>
-      global.AsrEditorUtils.reconcileTimedTextItems(before, segment.items, after));
+      AsrEditorUtils.reconcileTimedTextItems(before, segment.items, after));
     closeTextProcessModal();
     MaweCommands.run('文本处理', (command) => {
       let affected = 0;
@@ -647,12 +678,12 @@
   $('text-process-cancel').addEventListener('click', () => closeTextProcessModal());
   modal.addEventListener('click', (event) => {
     for (const menu of [presetFileMenu, projectMenu]) {
-      if (!menu.contains(event.target)) menu.open = false;
+      if (!menu.contains(/** @type {Node} */ (event.target))) menu.open = false;
     }
     if (event.target === modal) closeTextProcessModal();
   });
   document.addEventListener('keydown', (event) => {
-    if (!modal.classList.contains('show') || event.key !== 'Escape' || MaweShortcuts.isNativeDialogOpen()) return;
+    if (!modal.classList.contains('show') || event.key !== 'Escape' || isNativeDialogOpen()) return;
     event.stopImmediatePropagation();
     event.preventDefault();
     if (importDialog.open) {
@@ -671,7 +702,7 @@
     steps = [...existing, createStep(stepType.value)];
     renderSteps();
     const row = stepList.lastElementChild;
-    (row?.querySelector('input[type="text"], .text-process-wrap-preset-buttons button') || row?.querySelector('input'))?.focus();
+    (/** @type {HTMLElement} */ (row?.querySelector('input[type="text"], .text-process-wrap-preset-buttons button') || row?.querySelector('input')))?.focus();
   });
   presetSelect.addEventListener('change', () => {
     selectedPreset = presetSelect.value;
@@ -683,7 +714,7 @@
   });
   const currentScope = () => selectedOnly.checked ? 'selected' : 'all';
   $('text-preset-save-as').addEventListener('click', () => {
-    const name = global.prompt('预设名称')?.trim();
+    const name = editorDialogs.prompt('预设名称')?.trim();
     if (!name) return;
     const id = crypto.randomUUID();
     const recipe = structuredClone(steps);
@@ -699,12 +730,12 @@
   $('text-preset-rename').addEventListener('click', () => {
     const id = selectedPreset;
     const current = MaweProcessing.library.presets.find((preset) => preset.id === id);
-    const name = global.prompt('预设名称', current.name)?.trim();
+    const name = editorDialogs.prompt('预设名称', current.name)?.trim();
     if (name) void saveLibrary((draft) => { draft.presets.find((preset) => preset.id === id).name = name; });
   });
   $('text-preset-delete').addEventListener('click', () => {
     const id = selectedPreset;
-    if (!global.confirm('删除这个预设？')) return;
+    if (!editorDialogs.confirm('删除这个预设？')) return;
     void saveLibrary((draft) => {
       draft.presets = draft.presets.filter((preset) => preset.id !== id);
       if (draft.defaultPresetId === id) draft.defaultPresetId = null;
@@ -834,7 +865,7 @@
       const text = await file.text();
       let parsed;
       try { parsed = JSON.parse(text); } catch { throw new Error('文件不是有效的 JSON'); }
-      const imported = MaweProcessing.validateImport(parsed);
+      const imported = validateImport(parsed);
       if (request !== importRequest) return;
       const single = imported.kind === 'single';
       importTitle.textContent = translate(single ? '导入单条处理预设' : '导入处理预设');
@@ -890,7 +921,7 @@
   $('text-process-project-save').addEventListener('click', () => {
     dismissMenu(projectMenu);
     try {
-      MaweProcessing.setProjectOverride('text', steps);
+      setProjectOverride('text', steps);
       refreshActions();
     } catch (error) {
       projectStatus.textContent = '保存失败：' + error.message;
@@ -898,12 +929,12 @@
   });
   $('text-process-project-empty').addEventListener('click', () => {
     dismissMenu(projectMenu);
-    MaweProcessing.setProjectOverride('text', []);
+    setProjectOverride('text', []);
     loadDefault();
   });
   $('text-process-project-reset').addEventListener('click', () => {
     dismissMenu(projectMenu);
-    MaweProcessing.setProjectOverride('text', undefined);
+    setProjectOverride('text', undefined);
     loadDefault();
   });
   MaweState.observeProjectLoad(() => closeTextProcessModal({ restoreFocus: false }));
@@ -922,15 +953,15 @@
   // warnWordTimings=false 时不再提示字词时间码失配：右键快捷包裹属于刻意
   // 加装饰符号，字词时间码必然对不上，警告只会造成困扰。
   function applyWrapChars(scope, left, right, label = '左右添加字符', { warnWordTimings = true } = {}) {
-    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    if (MaweInlineEdit.editingState) finishEdit(true);
     const indexes = [...new Set((Array.isArray(scope) ? scope : [])
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length))]
+      .filter((index) => Number.isInteger(index) && index >= 0 && index < AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length))]
       .sort((a, b) => a - b);
     if (!indexes.length) return;
-    const { wrapCharsAroundText } = window.AsrEditorUtils;
+    const { wrapCharsAroundText } = AsrEditorUtils;
     const previews = indexes.map((index) => ({
       index,
-      ...wrapCharsAroundText(window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index]?.text, left, right,
+      ...wrapCharsAroundText(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index]?.text, left, right,
         MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule),
     }));
     const skipped = previews.filter((row) => row.skipped).length;
@@ -942,12 +973,12 @@
       let changed = 0, staleWordTimings = 0;
       previews.forEach((row) => {
         if (!row.changed) return;
-        const segment = window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[row.index];
+        const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[row.index];
         const previousText = segment.text;
         segment.text = row.text;
         segment._dirty = true;
         changed += 1;
-        if (window.AsrEditorUtils.planWordTimingTextSync(segment, previousText)?.warn) staleWordTimings += 1;
+        if (AsrEditorUtils.planWordTimingTextSync(segment, previousText)?.warn) staleWordTimings += 1;
       });
       command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
       MaweHistory.updateUndoRedoButtons();
@@ -963,9 +994,9 @@
 
 
   function openWrapCharsModal(scope) {
-    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    if (MaweInlineEdit.editingState) finishEdit(true);
     wrapCharsScope = (Array.isArray(scope) ? scope : [...MaweSelection.selectedIdxs])
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length);
+      .filter((index) => Number.isInteger(index) && index >= 0 && index < AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length);
     if (!wrapCharsScope.length) {
       MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
       return;
@@ -985,9 +1016,14 @@
     wrapCharsModal?.classList.remove('show');
   }
 
-  global.MaweTextProcess = Object.freeze({
+  MaweTextProcess = Object.freeze({
     wrapCharsModal, wrapCharsLeftInput, wrapCharsRightInput,
     get wrapCharsScope() { return wrapCharsScope; },
     openTextProcessModal, applyWrapChars, openWrapCharsModal, closeWrapCharsModal,
   });
-})(window);
+}
+
+export function openTextProcessModal(...args) { return MaweTextProcess.openTextProcessModal(...args); }
+export function applyWrapChars(...args) { return MaweTextProcess.applyWrapChars(...args); }
+export function openWrapCharsModal(...args) { return MaweTextProcess.openWrapCharsModal(...args); }
+export function closeWrapCharsModal(...args) { return MaweTextProcess.closeWrapCharsModal(...args); }

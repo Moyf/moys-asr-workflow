@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import { join } from 'node:path';
+import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import {
   cleanupTempDir,
   findFreePort,
@@ -12,6 +12,7 @@ import {
 } from './helpers.mjs';
 
 let tempDir;
+let projectPath;
 let server;
 let legacyProjectPath;
 
@@ -26,10 +27,9 @@ test.beforeEach(async ({ page }) => {
 test.beforeAll(async () => {
   tempDir = makeTempDir('timed-text-edit');
   const mediaPath = join(tempDir, 'synthetic.wav');
-  const projectPath = join(tempDir, 'timed-text.json');
-  legacyProjectPath = projectPath;
+  projectPath = join(tempDir, 'timed-text.json');
   generateWav(mediaPath, 3);
-  writeFileSync(projectPath, JSON.stringify({
+  const fixture = {
     media: 'synthetic.wav',
     waveform: generateWaveformPayload(3000),
     segments: [
@@ -53,13 +53,85 @@ test.beforeAll(async () => {
         items: [{ start: 2300, end: 2800, text: 'disabled' }],
       },
     ],
-  }, null, 2), 'utf8');
+  };
+  const { importProject } = createUtilsModule();
+  legacyProjectPath = join(tempDir, 'timed-text-legacy.json');
+  writeFileSync(legacyProjectPath, JSON.stringify(fixture, null, 2), 'utf8');
+  writeFileSync(projectPath, JSON.stringify(importProject(fixture).project, null, 2), 'utf8');
   server = await startServer(projectPath, mediaPath, await findFreePort());
 });
 
 test.afterAll(async () => {
   await server?.stop();
   cleanupTempDir(tempDir);
+});
+
+async function openWithPausedClock(page) {
+  const clockStart = Date.now();
+  await page.clock.install({time: clockStart});
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
+  await page.goto(server.url);
+  await page.clock.pauseAt(clockStart + 60_000);
+}
+
+test('opening focus preserves an early search and ignores a closed dialog', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  await page.keyboard.press('Control+f');
+  const search = page.locator('#timed-text-edit-find');
+  await search.fill('abc');
+  await page.clock.runFor(50);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('abc');
+  await page.keyboard.press('Escape');
+  await page.locator('#timed-text-edit-btn').click();
+  await page.keyboard.press('Escape');
+  await page.clock.runFor(50);
+  await expect(page.locator('#timed-text-edit-modal')).not.toHaveClass(/show/);
+  expect(await page.evaluate(() => MaweDom.timedTextEditModal.contains(document.activeElement))).toBe(false);
+});
+
+test('rapid reopen locates the newly selected cue rather than the previous one', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.timed_text_edit_view = 'single';
+    MaweSelection.selectOnly(0);
+    MaweTimedTextEdit.openTimedTextEdit();
+  });
+  await page.clock.runFor(20);
+  await page.evaluate(() => {
+    MaweTimedTextEdit.closeTimedTextEdit();
+    MaweSelection.selectOnly(1);
+    MaweTimedTextEdit.openTimedTextEdit();
+  });
+  const editor = page.locator('#timed-text-edit-single-textarea');
+  await page.clock.runFor(30);
+  await expect(editor).not.toBeFocused();
+  await page.clock.runFor(20);
+  await expect(editor).toBeFocused();
+  expect(await editor.evaluate(el => el.selectionStart)).toBe('就是这颗'.length + 1);
+});
+
+test('view focus follows mouse and keyboard without overriding a later selection', async ({ page }) => {
+  await openWithPausedClock(page);
+  await page.locator('#timed-text-edit-btn').click();
+  await page.clock.runFor(50);
+  const single = page.locator('#timed-text-edit-view [data-view="single"]');
+  const rowsButton = page.locator('#timed-text-edit-view [data-view="rows"]');
+  await single.click();
+  await page.clock.runFor(1);
+  await expect(page.locator('#timed-text-edit-single-textarea')).toBeFocused();
+  await rowsButton.click();
+  const rows = page.locator('#timed-text-edit-rows textarea');
+  await rows.nth(1).focus();
+  await page.clock.runFor(1);
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.insertText('X');
+  await expect(rows.nth(1)).toHaveValue(/X/);
+  await single.focus();
+  await page.keyboard.press('Enter');
+  await page.clock.runFor(1);
+  await expect(single).toBeFocused();
 });
 
 test('overall editing completes MASS styles in both preview and saved word timings', async ({ page }) => {
@@ -442,13 +514,13 @@ test('regex replacement uses captures, single replacement advances, and changes 
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('XX是这颗');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1].text)).toBe('aabbcc');
   const applied = await page.evaluate(() => JSON.parse(JSON.stringify(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments)));
-  const withoutHighlights = value => JSON.parse(JSON.stringify(value, (key, item) => key === '_dirty' ? undefined : item));
+  const withoutHighlights = segments => segments.map(({ _dirty, ...segment }) => segment);
   await page.keyboard.press('Control+z');
-  const undone = await page.evaluate(() => JSON.parse(JSON.stringify(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments)));
+  const undone = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
   expect(withoutHighlights(undone)).toEqual(withoutHighlights(before));
   expect(undone.slice(0, 2).map(segment => segment._dirty)).toEqual([true, true]);
   await page.keyboard.press('Control+Shift+z');
-  const redone = await page.evaluate(() => JSON.parse(JSON.stringify(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments)));
+  const redone = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
   expect(withoutHighlights(redone)).toEqual(withoutHighlights(applied));
   expect(redone.slice(0, 2).map(segment => segment._dirty)).toEqual([true, true]);
 });
@@ -648,42 +720,46 @@ test('timed-text view preference survives save and reopen and rows is omitted', 
 
 test('legacy view preference requires migration save-as without overwriting its source', async ({ page }) => {
   const source = readFileSync(legacyProjectPath);
-  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
-  await page.goto(server.url);
-  expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
-  await page.locator('#timed-text-edit-btn').click();
-  await page.locator('#timed-text-edit-view [data-view="single"]').click();
-  await page.evaluate(() => {
-    window.__migrationWrites = [];
-    window.__migrationNames = [];
-    window.showSaveFilePicker = async options => {
-      window.__migrationNames.push(options.suggestedName);
-      return { name: 'timed-text_v2.mosp', getFile: async () => ({ size: 0 }),
-        createWritable: async () => ({ write: async blob => window.__migrationWrites.push(JSON.parse(await blob.text())), close: async () => {} }) };
-    };
-  });
-  expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
-  const saved = await page.evaluate(() => ({ names: window.__migrationNames, writes: window.__migrationWrites,
-    pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }));
-  expect(saved.names).toEqual(['timed-text_v2.mosp']);
-  expect(saved.writes).toHaveLength(1);
-  expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
-  expect(saved.writes[0].timed_text_edit_view).toBe('single');
-  expect(saved.pending).toBe(false);
-  expect(saved.dirty).toBe(false);
-  expect(readFileSync(legacyProjectPath)).toEqual(source);
+  const legacyServer = await startServer(legacyProjectPath, join(tempDir, 'synthetic.wav'), await findFreePort());
+  try {
+    await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
+    await page.goto(legacyServer.url);
+    expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
+    await page.locator('#timed-text-edit-btn').click();
+    await page.locator('#timed-text-edit-view [data-view="single"]').click();
+    await page.evaluate(() => {
+      window.__migrationWrites = [];
+      window.__migrationNames = [];
+      window.showSaveFilePicker = async options => {
+        window.__migrationNames.push(options.suggestedName);
+        return { name: 'timed-text-legacy_v2.mosp', getFile: async () => ({ size: 0 }),
+          createWritable: async () => ({ write: async blob => window.__migrationWrites.push(JSON.parse(await blob.text())), close: async () => {} }) };
+      };
+    });
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
+    const saved = await page.evaluate(() => ({ names: window.__migrationNames, writes: window.__migrationWrites,
+      pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }));
+    expect(saved.names).toEqual(['timed-text-legacy_v2.mosp']);
+    expect(saved.writes).toHaveLength(1);
+    expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
+    expect(saved.writes[0].timed_text_edit_view).toBe('single');
+    expect(saved.pending).toBe(false);
+    expect(saved.dirty).toBe(false);
+    expect(readFileSync(legacyProjectPath)).toEqual(source);
+  } finally {
+    await legacyServer.stop();
+  }
 });
 
 test('unavailable single view falls back only at runtime and loading another project clears its preference', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
   await page.goto(server.url);
-  await page.evaluate(() => {
-    const project = JSON.parse(MaweJsonRepair.buildJson());
-    window.__defaultViewProject = structuredClone(project);
+  const defaultViewProject = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()));
+  await page.evaluate(project => {
     project.timed_text_edit_view = 'single';
     AsrEditorUtils.getMainTrack(project).segments[0].text = '甲\n乙';
     MaweProjectLoad.applyCanonicalProject(project, 'multiline.mosp');
-  });
+  }, defaultViewProject);
   await page.locator('#timed-text-edit-btn').click();
   await expect(page.locator('#timed-text-edit-rows')).toBeVisible();
   await expect(page.locator('#timed-text-edit-view [data-view="single"]')).toBeDisabled();
@@ -699,10 +775,10 @@ test('unavailable single view falls back only at runtime and loading another pro
   expect(await page.evaluate(() => MaweBoot.DATA.timed_text_edit_view)).toBeUndefined();
   expect(await page.evaluate(() => MaweState.hasProjectChanges())).toBe(false);
   expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).timed_text_edit_view)).toBeUndefined();
-  await page.evaluate(() => {
+  await page.evaluate(project => {
     MaweTimedTextEdit.closeTimedTextEdit();
-    MaweProjectLoad.applyCanonicalProject(window.__defaultViewProject, 'default-view.mosp');
-  });
+    MaweProjectLoad.applyCanonicalProject(project, 'default-view.mosp');
+  }, defaultViewProject);
   await page.locator('#timed-text-edit-btn').click();
   await expect(page.locator('#timed-text-edit-rows')).toBeVisible();
 });

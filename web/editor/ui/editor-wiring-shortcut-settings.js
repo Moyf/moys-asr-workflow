@@ -1,3 +1,10 @@
+import { editorDialogs } from '../../shared/editor-dialogs.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
+import { refreshSplitKeyHelp } from '../cues/editor-split-mode.js';
+import { MaweHint } from './editor-hint.js';
+import { MaweSettingsPanels } from './editor-settings-panels.js';
+
 // Record physical keys before any command handler sees them.
 export function initMaweShortcutSettingsWiring() {
 (function wireShortcutSettings() {
@@ -10,7 +17,7 @@ export function initMaweShortcutSettingsWiring() {
   let keyFilter = null;
   const filter = document.getElementById('shortcuts-filter');
   const keySearch = document.getElementById('shortcuts-key-search');
-  const translate = text => window.MAWE_I18N.translateText(text);
+  const translate = text => MAWE_I18N.translateText(text);
   const savedWarnings = MaweShortcuts.takeSavedBindingWarnings();
   if (savedWarnings.length) {
     const template = translate('已忽略无效的已保存快捷键设置：{label}（{chord}）：{reason}{detail}；其余有效自定义快捷键已保留。');
@@ -29,7 +36,7 @@ export function initMaweShortcutSettingsWiring() {
   let renderedFiltering = false;
   function groupFor(entry) {
     if (['play', 'reverse', 'stop', 'forward'].includes(entry.id)) return 'playback';
-    if (/^(nav-|extend-|track-)/.test(entry.id) || ['home', 'end', 'select-all', 'deselect', 'preview', 'cue-start', 'cue-end'].includes(entry.id)) return 'navigation';
+    if (/^(nav-|extend-|track-)/.test(entry.id) || ['home', 'end', 'select-all', 'deselect', 'preview', 'cue-start', 'cue-end', 'command-palette'].includes(entry.id)) return 'navigation';
     if (/^(seek-|snap-|start-|end-|independent-|trim-)/.test(entry.id)) return 'timing';
     if (['bind', 'unbind', 'align'].includes(entry.id)) return 'bilingual';
     if (entry.id === 'sticker' || entry.id.startsWith('color-')) return 'appearance';
@@ -56,8 +63,22 @@ export function initMaweShortcutSettingsWiring() {
   }
   function change(id, value) {
     try {
-      MaweShortcuts.setBinding(id, value);
-      MaweSplitMode.refreshSplitKeyHelp();
+      try {
+        MaweShortcuts.setBinding(id, value);
+      } catch (error) {
+        if (!error.shortcutCompetitors) throw error;
+        const occupants = error.shortcutCompetitors.map(translate).join(' / ');
+        message(translate('快捷键冲突：') + occupants, true);
+        const prompt = translate('该快捷键已分配给 {actions}。移除冲突的绑定并重新分配吗？')
+          .replace('{actions}', occupants);
+        if (!editorDialogs.confirm(prompt)) {
+          cancel();
+          return;
+        }
+        MaweShortcuts.setBinding(id, value, { transfer: true });
+      }
+      refreshSplitKeyHelp();
+      document.dispatchEvent(new Event('mawe:shortcutchange'));
       recording = null;
       render();
       const entry = MaweShortcuts.commands.find(item => item.id === id);
@@ -236,7 +257,8 @@ export function initMaweShortcutSettingsWiring() {
   document.getElementById('shortcuts-reset').addEventListener('click', () => {
     try {
       MaweShortcuts.resetBindings();
-      MaweSplitMode.refreshSplitKeyHelp();
+      refreshSplitKeyHelp();
+      document.dispatchEvent(new Event('mawe:shortcutchange'));
       cancel();
       message('已恢复默认快捷键');
     } catch (_) { message('无法保存快捷键，请检查浏览器存储权限', true); }

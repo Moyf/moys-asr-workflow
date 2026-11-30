@@ -131,7 +131,7 @@ __WAVEFORM_CSS__
       <button id="extra-export-btn" title="更多导出" aria-expanded="false" aria-controls="extra-export-menu" aria-haspopup="menu">更多导出 ▾</button>
       <div class="dropdown-menu" id="extra-export-menu" role="menu">
         <div class="dropdown-item" id="download-green-screen-video" role="menuitem" tabindex="0" hidden>生成绿幕视频</div>
-        <div class="dropdown-item" id="download-fcp7-export" role="menuitem" tabindex="0" title="实验性 Premiere 交接：导出 FCP 7 XML">Premiere FCP 7 XML</div>
+        <div class="dropdown-item" id="download-fcp7-export" role="menuitem" tabindex="0" title="导出 FCP 7 XML">FCP 7 XML</div>
         <div class="dropdown-submenu" role="none">
           <div class="dropdown-item dropdown-submenu-toggle" role="menuitem" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="extra-otio-menu">OTIO</div>
           <div class="dropdown-menu dropdown-submenu-menu" id="extra-otio-menu" role="menu">
@@ -199,11 +199,25 @@ __WAVEFORM_CSS__
   <span class="info">当前 <b id="now">00:00.000</b></span>
   <span class="info">已选 <b id="sel-count">0</b></span>
   <span class="toolbar-utility-group" role="group" aria-label="编辑器工具">
+    <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette"><span>搜索命令</span> <kbd>Ctrl+K</kbd></button>
     <button type="button" id="project-settings-toggle" title="打开工程设置窗口" aria-expanded="false" aria-controls="project-settings-panel">工程设置</button>
 <button type="button" id="editor-settings-toggle" title="打开全局设置窗口" aria-expanded="false" aria-controls="editor-settings-panel">全局设置</button>
     <button type="button" id="help-toggle" title="查看鼠标操作与键盘快捷键" aria-expanded="false" aria-controls="help-panel">帮助</button>
   </span>
 </div>
+
+<dialog id="command-palette" aria-label="命令面板">
+  <div class="command-palette-body">
+    <input type="text" id="command-palette-query" role="combobox" aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false" aria-label="搜索命令" placeholder="搜索命令…" autocomplete="off" spellcheck="false" autofocus>
+    <ul id="command-palette-results" role="listbox" aria-label="可用命令"></ul>
+    <p id="command-palette-empty" role="status" hidden>未找到匹配的命令</p>
+    <footer class="command-palette-keys">
+      <span><kbd>↑</kbd> <kbd>↓</kbd> <span>选择</span></span>
+      <span><kbd>Enter</kbd> <span>执行</span></span>
+      <span><kbd>Esc</kbd> <span>关闭</span></span>
+    </footer>
+  </div>
+</dialog>
 
 <!-- 可拖动的非模态静音空隙工具窗 -->
 <aside class="gap-remove-panel" id="gap-remove-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="gap-remove-panel-title">
@@ -548,11 +562,13 @@ __WAVEFORM_CSS__
       <button type="button" class="editor-settings-nav-tab" id="help-tab-basic" role="tab" aria-selected="true" aria-controls="help-tab-panel-basic" data-help-tab="basic">基础操作</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-shortcuts" role="tab" aria-selected="false" aria-controls="help-tab-panel-shortcuts" data-help-tab="shortcuts" tabindex="-1">快捷操作</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-waveform" role="tab" aria-selected="false" aria-controls="help-tab-panel-waveform" data-help-tab="waveform" tabindex="-1">波形区</button>
+      <button type="button" class="editor-settings-nav-tab" id="help-tab-quick-edit" role="tab" aria-selected="false" aria-controls="help-tab-panel-quick-edit" data-help-tab="quick-edit" tabindex="-1">快捷编辑</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-playback" role="tab" aria-selected="false" aria-controls="help-tab-panel-playback" data-help-tab="playback" tabindex="-1">播放与导航</button>
       <div class="help-nav-group-label" aria-hidden="true">进阶</div>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-fine-tuning" role="tab" aria-selected="false" aria-controls="help-tab-panel-fine-tuning" data-help-tab="fine-tuning" tabindex="-1">微调字幕</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-gap" role="tab" aria-selected="false" aria-controls="help-tab-panel-gap" data-help-tab="gap" tabindex="-1">空隙操作</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-ass" role="tab" aria-selected="false" aria-controls="help-tab-panel-ass" data-help-tab="ass" tabindex="-1">ASS 字幕样式</button>
+      <button type="button" class="editor-settings-nav-tab" id="help-tab-word-timing" role="tab" aria-selected="false" aria-controls="help-tab-panel-word-timing" data-help-tab="word-timing" tabindex="-1">字词时间码</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-multi" role="tab" aria-selected="false" aria-controls="help-tab-panel-multi" data-help-tab="multi" tabindex="-1">双语字幕</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-export" role="tab" aria-selected="false" aria-controls="help-tab-panel-export" data-help-tab="export" tabindex="-1">导出与烧录</button>
       <button type="button" class="editor-settings-nav-tab" id="help-tab-markers" role="tab" aria-selected="false" aria-controls="help-tab-panel-markers" data-help-tab="markers" tabindex="-1">标记与区段</button>
@@ -638,14 +654,6 @@ __WAVEFORM_CSS__
     <section class="help-group help-tab-panel" id="help-tab-panel-waveform" role="tabpanel" aria-labelledby="help-tab-waveform" data-help-tab-panel="waveform" tabindex="0" hidden>
       <h4 class="help-title">波形区操作</h4>
       <section class="help-subgroup">
-        <h5 class="help-subtitle">字词时间码</h5>
-        <div class="help-category">
-          <span>开启「字词时间码」后，可以查看和调整主字幕的字词时间。Q 快速切换开关。</span>
-          <span>点击选中，Ctrl(Cmd) 多选，Shift 范围选择；拖动移动或调整边界，C 合并同句内连续块，Esc 取消拖动。F 试听选中的字幕或字词。</span>
-          <span>显示字词时间码时，可在右键菜单的「高级操作」中，将选中字幕的字词逐个转为独立字幕。</span>
-        </div>
-      </section>
-      <section class="help-subgroup">
         <h5 class="help-subtitle">空白波形区</h5>
         <div class="help-category">
           <span><kbd>双击波形</kbd> 播放/暂停</span>
@@ -663,20 +671,11 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">波形区字幕操作</h5>
         <div class="help-category">
-          <span class="help-note">通用快捷键见「快捷操作」；此处只列出波形区特有的操作</span>
+          <span class="help-note">通用快捷键见「快捷操作」。双击字幕块打开快捷编辑弹窗；新建字幕后也会打开弹窗。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Esc</kbd> 清除字幕选择（非编辑状态）</span>
           <span><kbd id="help-split-key">Enter</kbd>（编辑字幕文本时）在文字光标处拆分</span>
           <span class="help-important"><kbd id="help-waveform-split-key">B</kbd> 按当前时间基准拆分字幕</span>
-        </div>
-      </section>
-      <h4 class="help-title">双语字幕</h4>
-      <section class="help-subgroup">
-        <div class="help-category">
-          <span class="help-important"><kbd>G</kbd> 绑定到主副字幕（自动匹配）</span>
-          <span><kbd>Shift+G</kbd> 解绑当前副字幕</span>
-          <span class="help-break" aria-hidden="true"></span>
-          <span class="help-important"><kbd>H</kbd> 将选中的副字幕的时长对齐到绑定主字幕</span>
         </div>
       </section>
       <h4 class="help-title">波形外观调整</h4>
@@ -813,7 +812,7 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">配置与使用</h5>
         <div class="help-category">
-          <span>在「工程设置 → 字幕样式」开启 ASS 字幕模式，点击「管理 ASS 样式」。</span>
+          <span>在 <button type="button" class="help-inline-action" data-settings-page="subtitle-style">工程设置 → 字幕样式</button> 开启 ASS 字幕模式，点击「管理 ASS 样式」。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span>基础样式设置字体、颜色、描边和位置；输出方案关联样式并设置动画。选定「ASS 导出方案」，按需配置副字幕默认槽位，然后保存样式库。</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -839,12 +838,65 @@ __WAVEFORM_CSS__
         </div>
       </section>
     </section>
+    <section class="help-group help-tab-panel" id="help-tab-panel-quick-edit" role="tabpanel" aria-labelledby="help-tab-quick-edit" data-help-tab-panel="quick-edit" tabindex="0" hidden>
+      <h4 class="help-title">快捷编辑</h4>
+      <section class="help-subgroup">
+        <h5 class="help-subtitle">快捷编辑弹窗</h5>
+        <div class="help-category">
+          <span>双击波形中的字幕块或字词块，就地编辑文字。新建字幕、选中字幕后按 <kbd>Enter</kbd> ，或在叠加字幕右键菜单中选择「编辑文本」，也可打开弹窗。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd id="help-quick-split-key">Enter</kbd> 在光标处拆分字幕，默认继续编辑后半句</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd id="help-quick-confirm-key">Ctrl+Enter</kbd> 保存并关闭</span>
+          <span class="help-note">可在 <button type="button" class="help-inline-action" data-settings-page="split-merge" data-settings-target="split-key">全局设置 → 拆分合并</button> 中设置拆分、保存按键及拆分后是否继续编辑。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>Shift+Enter</kbd> 换行</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> 切换同轨的下一句 / 上一句；编辑字词时切换同句字词</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>Esc</kbd> 或点击弹窗外部，关闭并保留修改</span>
+        </div>
+      </section>
+      <section class="help-subgroup">
+        <h5 class="help-subtitle">字词时间码编辑</h5>
+        <div class="help-category">
+          <span>启用字词时间码时，同样可以双击字词显示弹窗。使用 <kbd>Enter</kbd> 保存；字词时间仍通过拖动调整。</span>
+        </div>
+      </section>
+    </section>
+    <section class="help-group help-tab-panel" id="help-tab-panel-word-timing" role="tabpanel" aria-labelledby="help-tab-word-timing" data-help-tab-panel="word-timing" tabindex="0" hidden>
+      <h4 class="help-title">字词时间码</h4>
+      <section class="help-subgroup">
+        <h5 class="help-subtitle">显示与选择</h5>
+        <div class="help-category">
+          <span><kbd>Q</kbd> 切换主字幕字词时间码；也可点击波形工具栏的「字词」。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>也可在 <button type="button" class="help-inline-action" data-settings-page="project-tracks">工程设置 → 字幕轨道</button> 中切换字词时间码。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>点击选中字词；按住 <kbd data-mod-key>Ctrl</kbd> 点击多选，按住 <kbd>Shift</kbd> 点击范围选择。拖动字词块移动时间，拖动边缘调整起止时间。</span>
+        </div>
+      </section>
+      <section class="help-subgroup">
+        <h5 class="help-subtitle">编辑字词</h5>
+        <div class="help-category">
+          <span>双击字词块可在快捷编辑弹窗修改文字； <kbd>Tab</kbd> 在同句字词之间切换。修改文字不会移动时间。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>C</kbd> 合并同句内连续选中的字词；</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>Esc</kbd> 取消拖动；</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>F</kbd> 试听选中的字幕或字词。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>显示字词时间码时，可在右键菜单的「高级操作」中，将选中字幕的字词逐个转为独立字幕。</span>
+        </div>
+      </section>
+    </section>
     <section class="help-group help-tab-panel" id="help-tab-panel-multi" role="tabpanel" aria-labelledby="help-tab-multi" data-help-tab-panel="multi" tabindex="0" hidden>
       <h4 class="help-title">双语字幕</h4>
       <section class="help-subgroup">
         <h5 class="help-subtitle">启用与导入</h5>
         <div class="help-category">
-          <span>在「工程设置 → 双语字幕」开启副轨，导入副字幕并检查匹配预览；也可在副轨空白处右键创建。重新导入会替换副轨。</span>
+          <span>在 <button type="button" class="help-inline-action" data-settings-page="multi-subtitle">工程设置 → 双语字幕</button> 开启副轨，导入副字幕并检查匹配预览；也可在副轨空白处右键创建。重新导入会替换副轨。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span>按语言选择单词型或字符型拆分，并选择主轨、副轨或双列显示。关闭双语字幕只隐藏副轨，保留内容与绑定。</span>
         </div>
@@ -852,7 +904,11 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">绑定与导出</h5>
         <div class="help-category">
-          <span>G 绑定，Shift+G 解绑，H 将副字幕时长对齐到绑定的主字幕。自动匹配依据时间，需人工检查；时间联动在工程设置中调整。</span>
+          <span><kbd>G</kbd> 自动匹配并绑定主副字幕；</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>Shift+G</kbd> 解绑当前副字幕；</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span><kbd>H</kbd> 将选中的副字幕时长对齐到绑定的主字幕。自动匹配依据时间，需人工检查；时间联动在工程设置中调整。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span>SRT（双语合并）合并主副文本；ASS 可分别设置主副样式。导出前检查显隐、位置和同步，保留工程以便继续编辑。</span>
         </div>
@@ -892,7 +948,9 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">创建与编辑</h5>
         <div class="help-category">
-          <span>按 M 或点击波形「标记编辑」，打开「标记与区段」。可创建单点标记或有起止时间的区段，填写名称、备注和颜色。</span>
+          <span>按 <kbd>M</kbd> 或点击波形「标记编辑」启用标记轨道，再点击「标记与区段」打开管理窗。可创建单点标记或有起止时间的区段，填写名称、备注和颜色。</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>也可在 <button type="button" class="help-inline-action" data-settings-page="project-tracks" data-settings-target="project-marker-track-toggle">工程设置 → 字幕轨道</button> 中切换标记轨道。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span>点击列表，或双击 / 右键波形标记进行编辑，完成后点击「完成」。批量删除前检查筛选与选中范围；支持撤销。</span>
         </div>
@@ -1159,11 +1217,12 @@ __WAVEFORM_CSS__
         </label>
     </div>
     <div class="subtitle-preview-settings-fields" id="main-ass-style-fields" hidden>
-        <div class="subtitle-preview-setting-row ass-style-select-row" title="ASS 字幕模式下主字幕使用的样式；即当前 ASS 输出方案关联的样式，与样式库中的选择同步">
+        <div class="subtitle-preview-setting-row ass-style-select-row" title="选择主字幕轨的工程样式">
           <span>使用 ASS 样式</span>
           <select id="main-ass-style-select" aria-label="主字幕 ASS 样式"></select>
-          <button type="button" class="editor-settings-inline-action ass-style-edit-open" id="main-ass-style-edit" title="打开样式库并定位到当前选中的样式">编辑样式</button>
+          <button type="button" class="editor-settings-inline-action ass-style-edit-open" id="main-ass-style-edit" title="编辑工程样式">编辑样式</button>
         </div>
+        <div class="subtitle-preview-setting-row"><small id="main-ass-style-status"></small><button type="button" class="editor-settings-inline-action" id="main-ass-style-save-library">存回样式库</button></div>
     </div>
   </div>
   <span class="editor-settings-group-heading" id="extension-subtitle-preview-title" hidden>副字幕</span>
@@ -1217,12 +1276,17 @@ __WAVEFORM_CSS__
         </label>
     </div>
     <div class="subtitle-preview-settings-fields" id="extension-ass-style-fields" hidden>
-        <div class="subtitle-preview-setting-row ass-style-select-row" title="ASS 字幕模式下副字幕使用的样式；双语字幕的副字幕共用一个样式，与样式库「副字幕样式」槽位同步">
+        <div class="subtitle-preview-setting-row ass-style-select-row" title="选择副字幕轨的工程样式">
           <span>使用 ASS 样式</span>
           <select id="extension-ass-style-select" aria-label="副字幕 ASS 样式"></select>
-          <button type="button" class="editor-settings-inline-action ass-style-edit-open" id="extension-ass-style-edit" title="打开样式库并定位到当前选中的样式">编辑样式</button>
+          <button type="button" class="editor-settings-inline-action ass-style-edit-open" id="extension-ass-style-edit" title="编辑工程样式">编辑样式</button>
         </div>
+        <div class="subtitle-preview-setting-row"><small id="extension-ass-style-status"></small><button type="button" class="editor-settings-inline-action" id="extension-ass-style-save-library">存回样式库</button></div>
     </div>
+  </div>
+  <div class="subtitle-preview-settings-fields" id="overlay-ass-style-fields" hidden>
+    <div class="subtitle-preview-setting-row ass-style-select-row"><span>叠加字幕样式</span><select id="overlay-ass-style-select" aria-label="叠加字幕 ASS 样式"></select><button type="button" id="overlay-ass-style-edit">编辑样式</button></div>
+    <div class="subtitle-preview-setting-row"><small id="overlay-ass-style-status"></small><button type="button" id="overlay-ass-style-save-library">存回样式库</button></div>
   </div>
   </div><div class="editor-settings-page" id="editor-settings-page-project-color" role="tabpanel" aria-labelledby="editor-settings-tab-project-color" hidden>
 
@@ -1654,6 +1718,9 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="split-use-word-timestamps" checked> 主字幕自动使用时间码拆分
     </label>
     <small class="editor-settings-hint" id="split-use-word-timestamps-hint">开启时，自动按可用时间码拆分；关闭后将打开拆分弹窗，手动拆分。</small>
+    <label class="toggle editor-settings-item">
+      <input type="checkbox" id="quick-edit-split-focus-next" checked> 快捷编辑拆分后自动聚焦后半句
+    </label>
     </div>
   </div>
   <span class="editor-settings-group-heading" id="merge-join-settings-title">合并字幕时插入字符</span>
@@ -1928,10 +1995,13 @@ __WAVEFORM_CSS__
             <label class="ass-style-field">字号<input type="number" id="ass-style-font-size" data-ass-style-field="fontSize" min="1" max="512" step="1"></label>
             <label class="ass-style-field">字距<input type="number" id="ass-style-spacing" data-ass-style-field="spacing" min="-100" max="100" step="1"><span class="ass-style-unit">px</span></label>
             <label class="toggle ass-style-check"><input type="checkbox" id="ass-style-bold" data-ass-style-field="bold"> 加粗</label>
-            <label class="ass-style-color-field" id="ass-style-secondary-color-field" hidden title="次色仅在 \k 卡拉 OK 标签中使用，当前未支持">次色<input type="color" id="ass-style-secondary-color" data-ass-style-field="secondaryColor"></label>
             <label class="toggle ass-style-check"><input type="checkbox" id="ass-style-italic" data-ass-style-field="italic"> 斜体</label>
             <label class="toggle ass-style-check"><input type="checkbox" id="ass-style-underline" data-ass-style-field="underline"> 下划线</label>
             <label class="toggle ass-style-check"><input type="checkbox" id="ass-style-strike-out" data-ass-style-field="strikeOut"> 删除线</label>
+          </div>
+          <div class="ass-style-karaoke-row" id="ass-style-karaoke-row">
+            <label class="ass-style-color-field" id="ass-style-secondary-color-field" title="未唱字词的颜色（ASS 次色）">次色<input type="color" id="ass-style-secondary-color" data-ass-style-field="secondaryColor"></label>
+            <small class="editor-settings-hint">仅在「输出方案」中勾选「\k 逐字换色（卡拉OK）」时生效</small>
           </div>
           <div class="ass-style-subheading ass-style-subheading-nested" id="ass-style-border-shadow-heading">边框与阴影</div>
           <div class="ass-style-fields ass-style-fields-border-shadow" aria-labelledby="ass-style-border-shadow-heading">
@@ -2015,6 +2085,10 @@ __WAVEFORM_CSS__
           <div class="ass-animation-fields"><label>起点倍率<input type="number" id="ass-animation-pop-from" data-ass-animation="pop.fromScale" min="0.3" max="10" step="0.1"><span>×</span></label><label>入场<input type="number" id="ass-animation-pop-in" data-ass-animation="pop.inMs" min="0" max="60000" step="10"><span>ms</span></label><label>加速度<input type="number" id="ass-animation-pop-accel" data-ass-animation="pop.accel" min="0.01" max="100" step="0.1"></label></div>
           <small>文字从起点倍率对应的字号缓动落定到正常字号（默认 0.8，从小放大；大于 1 则从大缩小）。句级 <code>{{文字}}</code> 标记复用这组参数（不受上方开关影响）；开关只控制每句自动应用。</small>
         </div>
+        <div class="ass-animation-card">
+          <label class="toggle ass-animation-title"><input type="checkbox" id="ass-animation-karaoke-enabled" data-ass-animation="karaoke.enabled"> <code>\k</code> 逐字换色（卡拉OK）</label>
+          <small>按字词时间码逐字词从次色跳变到主色；未唱颜色用关联样式的「次色」。仅有字词时间码的主字幕生效，没有时间码或文本失配的句子保持普通输出。</small>
+        </div>
         <details class="ass-animation-advanced-group" id="ass-animation-advanced-group">
           <summary>进阶动画</summary>
           <div>
@@ -2045,9 +2119,32 @@ __WAVEFORM_CSS__
       <span id="ass-style-library-path-hint">样式库将根据打开方式保存。</span>
       <span id="ass-style-project-hint" role="status" hidden>工程内修改，未同步到用户级配置</span>
     </div>
-    <div class="ass-style-library-actions"><button type="button" id="ass-style-save" class="primary">保存样式库</button><button type="button" id="ass-style-window-close-footer">完成</button></div>
+    <div class="ass-style-library-actions">
+      <button type="button" id="ass-style-export-library">导出样式库</button>
+      <button type="button" id="ass-style-import-library">导入样式库</button>
+      <details class="ass-style-more-actions">
+        <summary>更多</summary>
+        <div class="ass-style-more-menu">
+          <button type="button" id="ass-style-restore-backup">恢复导入前副本</button>
+          <button type="button" id="ass-style-reload-library">重新加载</button>
+        </div>
+      </details>
+      <button type="button" id="ass-style-save" class="primary">保存样式库</button>
+      <button type="button" id="ass-style-window-close-footer">完成</button>
+    </div>
+    <input type="file" id="ass-style-import-file" accept=".json,application/json" hidden>
   </footer>
 </aside>
+
+<dialog class="modal ass-style-transfer-dialog" id="ass-style-import-dialog" aria-labelledby="ass-style-import-title">
+  <h3 id="ass-style-import-title">导入 ASS 样式库</h3>
+  <p class="modal-hint">样式库不包含字体文件、工程或特殊文本解析开关。请在目标电脑检查字体和实际效果。</p>
+  <label><input type="radio" name="ass-style-import-mode" value="merge" checked> 合并到当前库，保留当前默认设置</label>
+  <label><input type="radio" name="ass-style-import-mode" value="restore"> 恢复整个库，替换当前样式、方案和默认设置</label>
+  <p id="ass-style-import-summary" class="ass-style-import-summary" aria-live="polite"></p>
+  <pre id="ass-style-import-preview" class="ass-style-import-preview" aria-live="polite"></pre>
+  <div class="actions"><button type="button" id="ass-style-import-cancel">取消</button><button type="button" id="ass-style-import-confirm" class="primary">确认导入</button></div>
+</dialog>
 
 <aside class="editor-settings-window ass-frame-window" id="ass-frame-window" role="dialog" aria-modal="false" aria-label="ASS 实际画面预览" aria-hidden="true">
   <header class="editor-settings-window-header" id="ass-frame-drag-handle">
@@ -2195,6 +2292,9 @@ __WAVEFORM_CSS__
     <div class="toolbar waveform-toolbar">
       <span class="info layout-toolbar-label">波形</span>
       <div class="settings-anchor waveform-settings" id="waveform-settings">
+        <span id="ass-emoji-warning" class="ass-emoji-warning" tabindex="0" role="img" data-tooltip-focus aria-label="字幕含有 emoji。当前 ASS 烧录不支持彩色 emoji，可能只呈单色或缺字。请用「实际画面预览」检查。" hidden>
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 2 21h20Z" fill="currentColor"/><path d="M12 9v5m0 3v.1" stroke="var(--panel-toolbar-bg)" stroke-width="2" stroke-linecap="round"/></svg>
+        </span>
         <button type="button" id="ass-frame-quick-open" title="打开 ASS 实际画面预览窗口" aria-label="ASS 实际画面预览" aria-expanded="false" aria-controls="ass-frame-window" aria-haspopup="dialog" hidden>📷</button>
         <button type="button" id="ass-style-quick-open" title="打开 ASS 样式库" aria-label="打开 ASS 样式库" hidden>🎨</button>
         <button type="button" id="ass-mode-quick-toggle" class="waveform-quick-toggle" title="切换 ASS 字幕模式" aria-pressed="false">ASS 字幕模式</button>
@@ -2211,11 +2311,12 @@ __WAVEFORM_CSS__
                 <option value="reapeaks" selected>REAPER 波形</option>
               </select>
             </label>
-            <label class="toggle editor-settings-item" title="使用频谱缓存按主频给波形着色；关闭时使用原来的纯色波形">
+            <label class="toggle editor-settings-item waveform-inline-checkbox" title="使用频谱缓存按主频给波形着色；关闭时使用原来的纯色波形">
               <input type="checkbox" id="waveform-spectral-color" aria-describedby="waveform-spectral-status"> 频谱颜色
               <span class="waveform-spectral-status" id="waveform-spectral-status" role="status" aria-live="polite" aria-atomic="true" hidden></span>
             </label>
-            <label class="editor-settings-item waveform-settings-toggle-row" id="waveform-thumbnail-setting" title="在波形上方显示视频缩略图导航；本机 Server 绑定视频时可用">
+            <div class="waveform-thumbnail-row" id="waveform-thumbnail-setting">
+              <label class="editor-settings-item" title="在波形上方显示视频缩略图导航；本机 Server 绑定视频时可用">
               <span>视频缩略图</span>
               <select id="waveform-thumbnail-mode" aria-label="视频缩略图" aria-describedby="waveform-thumbnail-status">
                 <option value="strip">铺满画面带</option>
@@ -2223,10 +2324,11 @@ __WAVEFORM_CSS__
                 <option value="hidden">隐藏画面带</option>
               </select>
               <span id="waveform-thumbnail-status" class="waveform-thumbnail-status" role="status" aria-live="polite" aria-atomic="true"></span>
-            </label>
-            <label class="toggle editor-settings-item waveform-settings-toggle-row" id="waveform-thumbnail-decode-setting" title="铺满模式下为当前视图实时解码缺失的画面格；关闭后只读取并显示已有缓存画面。关键帧标记模式不参与实时解码">
-              <input type="checkbox" id="waveform-thumbnail-decode" aria-label="实时生成补间" aria-describedby="waveform-thumbnail-status" checked> 实时生成补间
-            </label>
+              </label>
+              <label class="toggle editor-settings-item waveform-inline-checkbox" id="waveform-thumbnail-decode-setting" title="铺满模式下为当前视图实时解码缺失的画面格；关闭后只读取并显示已有缓存画面。关键帧标记模式不参与实时解码">
+                <input type="checkbox" id="waveform-thumbnail-decode" aria-label="实时生成补间" aria-describedby="waveform-thumbnail-status" checked> 实时生成补间
+              </label>
+            </div>
             <span class="editor-settings-item">振幅
               <span class="editor-settings-stepper">
                 <button type="button" id="waveform-scale-down" title="减小波形振幅">−</button>
@@ -2268,6 +2370,12 @@ __WAVEFORM_CSS__
             <small class="settings-panel-hint" id="waveform-row-height-scope">单轨使用此行高；双语行高在双语字幕设置中配置。</small>
             <label class="toggle editor-settings-item" title="在多行波形中，为成组（颜色/表情包）字幕在块上方显示队长皇冠与组内序号">
               <input type="checkbox" id="waveform-show-group-badges" checked> 分组标记
+            </label>
+            <label class="toggle editor-settings-item waveform-cue-tooltip-setting">
+              <input type="checkbox" id="waveform-cue-tooltip"> 悬浮显示完整字幕文本
+            </label>
+            <label class="toggle editor-settings-item waveform-cue-tooltip-setting">
+              <input type="checkbox" id="waveform-extension-colors"> 双语副字幕显示颜色
             </label>
             <label class="editor-settings-item" title="被禁用字幕的波形显示方式">禁用项
               <select id="waveform-disabled-display">
@@ -2368,16 +2476,42 @@ __WAVEFORM_CSS__
   </div>
 </div>
 
-<!-- Premiere FCP 7 XML 实验性交接导出。 -->
+<!-- FCP 7 XML（PR / VEGAS） 实验性交接导出。 -->
 <div class="modal-mask" id="fcp7-export-modal">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="fcp7-export-title" aria-describedby="fcp7-export-description">
-    <h3 id="fcp7-export-title">Premiere FCP 7 XML</h3>
-    <p class="modal-desc" id="fcp7-export-description">导出 FCP 7 XML 供 Premiere 交接。此交接尚未完成目标应用验证。</p>
-    <label for="fcp7-export-timeline-mode">导出时间线模式</label>
-    <select id="fcp7-export-timeline-mode">
-      <option value="gap_removed" selected>去空隙时间线</option>
-      <option value="source">原始时间线</option>
+    <h3 id="fcp7-export-title">FCP 7 XML 工程和字幕导出</h3>
+    <p class="modal-desc" id="fcp7-export-description">导出 FCP 7 XML 工程文件，供 Premiere、Vegas 等剪辑软件使用。</p>
+    <label for="fcp7-export-format">导出形式</label>
+    <select id="fcp7-export-format">
+      <option value="native" selected>FCP7XML 工程（PR 可用）</option>
+      <option value="webp">透明 WebP 图片字幕（目标软件需支持 WebP）</option>
+      <option value="png">透明 PNG 图片字幕（FCP7XML，可用于 PR / VEGAS）</option>
     </select>
+    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
+      <label><input type="radio" id="fcp7-export-timeline-mode" name="fcp7-export-timeline-mode" value="gap_removed" checked> 去空隙时间线</label>
+      <label><input type="radio" name="fcp7-export-timeline-mode" value="source"> 原始时间线</label>
+    </fieldset>
+    <div id="fcp7-export-png-options" hidden style="margin-top: 12px">
+      <fieldset class="fcp7-radio-group"><legend>输出范围</legend>
+        <label><input type="radio" name="fcp7-export-scope" value="subtitles" checked> 仅字幕</label>
+        <label><input type="radio" name="fcp7-export-scope" value="media"> 字幕与源媒体</label>
+      </fieldset>
+      <p class="modal-hint" id="fcp7-export-format-hint" style="margin-top: 8px">动态部分输出序列帧，静止部分保持单张 PNG 图片；字幕与 XML 保存在工程旁的新目录。源媒体使用引用，图片模式不包含贴图。</p>
+      <label for="fcp7-export-resolution">图片尺寸</label>
+      <select id="fcp7-export-resolution">
+        <option value="1920x1080">1920 × 1080（横屏）</option>
+        <option value="1080x1920">1080 × 1920（竖屏）</option>
+        <option value="3840x2160">3840 × 2160（4K 横屏）</option>
+        <option value="custom">自定义…</option>
+      </select>
+      <div class="row" id="fcp7-export-custom-size" hidden>
+        <input type="number" id="fcp7-export-custom-width" min="1" max="8192" step="1" value="1920" aria-label="宽度">
+        <span aria-hidden="true">×</span>
+        <input type="number" id="fcp7-export-custom-height" min="1" max="8192" step="1" value="1080" aria-label="高度">
+      </div>
+      <p class="modal-hint" id="fcp7-export-ratio-warning" role="status" hidden>图片尺寸与源画面的宽高比不同，字幕的位置和布局可能发生变化。</p>
+    </div>
+    <div class="fcp7-columns"><div>
     <label for="fcp7-export-fps">导出帧率</label>
     <select id="fcp7-export-fps">
       <option value="24">24 fps</option>
@@ -2388,21 +2522,26 @@ __WAVEFORM_CSS__
       <option value="60">60 fps</option>
       <option value="60000/1001">60000/1001 fps</option>
     </select>
+    </div><div>
+    <label for="fcp7-export-subtitle-tracks">导出字幕轨</label>
+    <select id="fcp7-export-subtitle-tracks">
+      <option value="main">主轨字幕</option>
+      <option value="main_and_extension">主轨与副轨字幕</option>
+      <option value="overlay">叠加轨字幕</option>
+      <option value="all" selected>全部字幕轨（各占一轨）</option>
+    </select>
+    </div></div>
     <label class="row" for="fcp7-export-native-text">
       <input type="checkbox" id="fcp7-export-native-text" checked> 写入原生字幕文本对象
     </label>
-    <label for="fcp7-export-subtitle-tracks">导出字幕轨</label>
-    <select id="fcp7-export-subtitle-tracks">
-      <option value="main" selected>主轨字幕</option>
-      <option value="main_and_extension">主轨与副轨字幕</option>
-      <option value="overlay">叠加轨字幕</option>
-      <option value="all">全部字幕轨（各占一轨）</option>
-    </select>
-    <p class="modal-hint">原生文本仅作为可选交接数据，不承诺样式或位置还原；SRT 可通过独立按钮导出。未写入原生文本时「导出字幕轨」不生效。</p>
+    <p id="fcp7-export-native-hint" class="modal-hint">原生文本仅作为可选交接数据，不承诺样式或位置还原；SRT 可通过独立按钮导出。未写入原生文本时「导出字幕轨」不生效。</p>
     <div class="actions">
+      <button type="button" id="fcp7-export-stop" hidden>停止导出</button>
       <button type="button" id="fcp7-export-cancel">取消</button>
       <button type="button" id="fcp7-export-confirm" class="primary">导出 XML</button>
     </div>
+    <p id="fcp7-export-status" class="fcp7-export-status" role="status"></p>
+    <progress id="fcp7-export-progress" max="1" aria-label="字幕图片生成进度" hidden></progress>
   </div>
 </div>
 
@@ -2411,15 +2550,11 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lottie-export-title" aria-describedby="lottie-export-description">
     <h3 id="lottie-export-title">Lottie 动态字幕</h3>
     <p class="modal-desc" id="lottie-export-description">导出单个 .lottie 文件，可直接拖入 DaVinci Resolve 21 的 Media Pool 或时间线。当前版本使用逐字/逐词高亮，并沿用 MAW 的字幕预览字体、颜色和位置。</p>
-    <label for="lottie-export-track">字幕轨道</label>
-    <select id="lottie-export-track">
-      <option value="main" selected>主轨字幕</option>
-      <option value="extension">副字幕轨</option>
-    </select>
-    <label class="row" for="lottie-export-gap-removed">
-      <input type="checkbox" id="lottie-export-gap-removed"> 去除间隙
-    </label>
-    <p class="modal-hint">勾选后将字幕和字词时间映射到去除静音空隙后的压缩时间线。</p>
+    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
+      <label><input type="radio" name="lottie-export-timeline-mode" value="source" checked> 原始时间线</label>
+      <label><input type="radio" id="lottie-export-gap-removed" name="lottie-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
+    </fieldset>
+    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
     <label for="lottie-export-resolution">合成尺寸</label>
     <select id="lottie-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>
@@ -2432,6 +2567,7 @@ __WAVEFORM_CSS__
       <span aria-hidden="true">×</span>
       <input type="number" id="lottie-export-custom-height" min="16" max="7680" step="1" value="1080" aria-label="高度">
     </div>
+    <div class="fcp7-columns"><div>
     <label for="lottie-export-fps">导出帧率</label>
     <select id="lottie-export-fps">
       <option value="24">24 fps</option>
@@ -2442,6 +2578,13 @@ __WAVEFORM_CSS__
       <option value="60">60 fps</option>
       <option value="60000/1001">60000/1001 fps</option>
     </select>
+    </div><div>
+    <label for="lottie-export-track">导出字幕轨</label>
+    <select id="lottie-export-track">
+      <option value="main" selected>主轨字幕</option>
+      <option value="extension">副字幕轨</option>
+    </select>
+    </div></div>
     <label for="lottie-export-render-mode">文字渲染</label>
     <select id="lottie-export-render-mode">
       <option value="text" selected>文本模式（依赖系统字体）</option>
@@ -2460,15 +2603,11 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ograf-export-title" aria-describedby="ograf-export-description">
     <h3 id="ograf-export-title">OGraf 动态字幕</h3>
     <p class="modal-desc" id="ograf-export-description">导出符合 OGraf 规范的 .ograf.zip；解压后保持 .ograf.json 与 .mjs 同目录，再把 .ograf.json 拖入 DaVinci Resolve 21。字幕由 Canvas Web Component 渲染。</p>
-    <label for="ograf-export-track">字幕轨道</label>
-    <select id="ograf-export-track">
-      <option value="main" selected>主轨字幕</option>
-      <option value="extension">副字幕轨</option>
-    </select>
-    <label class="row" for="ograf-export-gap-removed">
-      <input type="checkbox" id="ograf-export-gap-removed"> 去除间隙
-    </label>
-    <p class="modal-hint">勾选后将字幕和字词时间映射到去除静音空隙后的压缩时间线。</p>
+    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
+      <label><input type="radio" name="ograf-export-timeline-mode" value="source" checked> 原始时间线</label>
+      <label><input type="radio" id="ograf-export-gap-removed" name="ograf-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
+    </fieldset>
+    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
     <label for="ograf-export-resolution">合成尺寸</label>
     <select id="ograf-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>
@@ -2481,6 +2620,7 @@ __WAVEFORM_CSS__
       <span aria-hidden="true">×</span>
       <input type="number" id="ograf-export-custom-height" min="16" max="7680" step="1" value="1080" aria-label="高度">
     </div>
+    <div class="fcp7-columns"><div>
     <label for="ograf-export-fps">导出帧率</label>
     <select id="ograf-export-fps">
       <option value="24">24 fps</option>
@@ -2491,6 +2631,13 @@ __WAVEFORM_CSS__
       <option value="60">60 fps</option>
       <option value="60000/1001">60000/1001 fps</option>
     </select>
+    </div><div>
+    <label for="ograf-export-track">导出字幕轨</label>
+    <select id="ograf-export-track">
+      <option value="main" selected>主轨字幕</option>
+      <option value="extension">副字幕轨</option>
+    </select>
+    </div></div>
     <p class="modal-hint">这是包含两个文件的压缩包，不是可单独使用的 JSON；解压后不要分离或改名。Canvas 使用 Resolve 所在机器的系统字体回退链，适合验证中文显示。</p>
     <div class="actions">
       <button type="button" id="ograf-export-cancel">取消</button>
@@ -2874,10 +3021,7 @@ __WAVEFORM_CSS__
 <!-- 字幕忍者刀光：默认不参与布局与鼠标交互，仅在成功拆分时短暂显示。 -->
 <div id="ninja-slash-flash" aria-hidden="true"></div>
 
-<script>
-// 调色板单一来源：maw/speaker.py SPEAKER_COLOR_PALETTE，由 edit.py / serve.py 渲染时注入。
-window.ASR_EDITOR_PALETTE = __PALETTE_JSON__;
-</script>
+<script id="maw-editor-palette" type="application/json">__PALETTE_JSON__</script>
 
 <script>
 __EDITOR_SCRIPTS_JS__

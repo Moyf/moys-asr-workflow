@@ -1,29 +1,20 @@
 // 烧录视频任务流回归：两个入口的请求契约、停止取消与保存校验。
 // 与 gap-removed-media-jobs.spec.mjs 同一模式：注入编辑器接线源码 + 本地假任务服务器。
+import { initModuleSource } from '../helpers/init-module-source.mjs';
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import http from 'node:http';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { compileSources, readSources, readModules } from '../../scripts/build-editor.mjs';
+import { compileEditorFixture } from '../helpers/editor-entry.mjs';
 import { makeTempDir, cleanupTempDir } from './helpers.mjs';
 
-const source = fs.readFileSync(new URL('../../web/editor/io/editor-wiring-burn-video.js', import.meta.url), 'utf8');
-// 整个模块可安全注入：初始化只读取 SERVER_CONFIG 并绑定按钮，业务入口都是点击回调。
-const handler = source;
-
-// Compile the real DOM-free shared modules through the production translator,
-// as tests/helpers/editor-module-loader.mjs does for Node fixtures.
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const utilityFiles = readSources(root).filter(name => name === 'editor/boot/editor-runtime.js'
-  || name === 'editor/boot/editor-host.js' || name.startsWith('shared/host/')
-  || name === 'shared/gap-remove-core.js' || name === 'shared/editor-utils.js'
-  || name.startsWith('shared/utils/'));
-const utilitySource = (await compileSources(root, utilityFiles,
-  readModules(root).filter(module => utilityFiles.includes(module.file)),
-  file => fs.readFileSync(join(root, 'web', file), 'utf8'),
-  { beforeEntry: 'shared/editor-utils.js' })).code;
-const stickerPlanSource = fs.readFileSync(new URL('../../web/editor/io/editor-sticker-burn-plan.js', import.meta.url), 'utf8');
+const utilitySource = await compileEditorFixture([
+  'shared/gap-remove-core.js', 'editor/boot/editor-host.js',
+  'shared/editor-utils.js',
+], { beforeEntry: 'shared/editor-utils.js' });
+const projectLoadSource = await compileEditorFixture(['editor/io/editor-project-load.js']);
+const handler = await compileEditorFixture(['editor/io/editor-wiring-burn-video.js']);
+const stickerPlanSource = initModuleSource('editor/io/editor-sticker-burn-plan.js');
 
 
 async function fixture(mode, run) {
@@ -346,7 +337,7 @@ for (const phase of ['admission-body', 'write-pending']) {
           createWritable: async () => ({ write: () => new Promise(() => { window.writeStarted = true; }),
             close: async () => { window.saved = true; }, abort: async () => { window.fileAborted = true; } }) });
       }, phase);
-      await page.addScriptTag({ content: fs.readFileSync(new URL('../../web/editor/io/editor-project-load.js', import.meta.url), 'utf8') });
+      await page.addScriptTag({ content: projectLoadSource });
       await page.click('#burn-video-export-btn');
       await expect.poll(() => state.jobs.size).toBe(1);
       if (phase === 'write-pending') await expect.poll(() => page.evaluate(() => window.writeStarted)).toBe(true);

@@ -31,6 +31,145 @@ async function closeSettings(page) {
   await page.locator('#editor-settings-close').click();
   await page.locator('body').click({ position: { x: 4, y: 4 } });
 }
+
+const storedShortcuts = page => page.evaluate(() =>
+  JSON.parse(localStorage.getItem('moy.asr.editor.shortcuts.v1') ?? '{}'));
+
+test('palette chord transfer names the occupant, cancels safely, and dispatches once after acceptance and reload', async ({ page }) => {
+  const palette = page.locator('#command-palette');
+  const toolbar = page.locator('#command-palette-open');
+  const reassign = async accept => {
+    let prompt;
+    page.once('dialog', async dialog => {
+      prompt = { type: dialog.type(), message: dialog.message() };
+      await (accept ? dialog.accept() : dialog.dismiss());
+    });
+    await record(page, 'nav-d', accept ? 'Meta+k' : 'Control+k');
+    expect(prompt.type).toBe('confirm');
+    expect(prompt.message).toContain('搜索命令');
+  };
+  await reassign(false);
+  await expect(page.locator('#shortcuts-status')).toContainText('快捷键冲突：搜索命令');
+  await expect(keyButton(page, 'nav-d')).toHaveText('D');
+  await expect(keyButton(page, 'command-palette')).toHaveText(/^(Ctrl|Cmd)\+K$/);
+  expect(await storedShortcuts(page)).toEqual({});
+  await closeSettings(page);
+  await page.keyboard.press('Control+k');
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+
+  await reassign(true);
+  await expect(keyButton(page, 'nav-d')).toHaveText(/^(Ctrl|Cmd)\+K$/);
+  await expect(keyButton(page, 'command-palette')).toHaveText('未分配');
+  expect(await storedShortcuts(page)).toEqual({ 'nav-d': ['Mod+k'], 'command-palette': [] });
+  await closeSettings(page);
+  for (const key of ['Control+k', 'Meta+k']) {
+    await page.evaluate(() => MaweSelection.selectOnly(0));
+    await page.keyboard.press(key);
+    await expect.poll(() => page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([1]);
+    await expect(palette).not.toBeVisible();
+    if (key === 'Control+k') await page.reload();
+  }
+  await expect(toolbar.locator('kbd')).toBeHidden();
+  await toolbar.click();
+  await expect(palette).toBeVisible();
+});
+
+test('palette can be explicitly unbound, and an unmodified remap does not intercept typing', async ({ page }) => {
+  const toolbar = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  await page.locator('[data-shortcut-id="command-palette"][data-shortcut-control="clear"]').click();
+  expect(await storedShortcuts(page)).toEqual({ 'command-palette': [] });
+  await closeSettings(page);
+  await page.keyboard.press('Control+k');
+  await expect(palette).not.toBeVisible();
+  await toolbar.click();
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  await record(page, 'command-palette', 'e');
+  const filter = page.locator('#shortcuts-filter');
+  await filter.press('e');
+  await expect(filter).toHaveValue('e');
+  await expect(palette).not.toBeVisible();
+  await closeSettings(page);
+  await page.keyboard.press('e');
+  await expect(palette).toBeVisible();
+  await palette.getByRole('combobox').press('e');
+  await expect(palette.getByRole('combobox')).toHaveValue('e');
+  await expect(palette).toBeVisible();
+});
+
+test('existing Ctrl/Cmd+K overrides retain ownership without a settings write', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1', '{"nav-d":["Mod+k"]}'));
+  await page.reload();
+  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await page.keyboard.press('Control+k');
+  await expect.poll(() => page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([1]);
+  await expect(page.locator('#command-palette')).not.toBeVisible();
+  await expect(page.locator('#command-palette-open kbd')).toBeHidden();
+  expect(await storedShortcuts(page)).toEqual({ 'nav-d': ['Mod+k'] });
+});
+
+for (const key of ['Enter', 'Space']) {
+  test(`palette remapped to ${key} leaves native keyboard activation and palette input intact`, async ({ page }) => {
+    const palette = page.locator('#command-palette');
+    const settings = page.locator('#editor-settings-toggle');
+    page.once('dialog', dialog => dialog.accept());
+    await record(page, 'command-palette', key);
+    await expect(keyButton(page, 'command-palette')).toHaveText(key);
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveAttribute('aria-expanded', 'false');
+
+    await settings.focus();
+    await page.keyboard.press(key);
+    await expect(settings).toHaveAttribute('aria-expanded', 'true');
+    await expect(palette).not.toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const toolbar = page.locator('#command-palette-open');
+    await toolbar.focus();
+    await page.keyboard.press('Enter');
+    await expect(palette).toBeVisible();
+    const search = palette.getByRole('combobox');
+    await expect(search).toBeFocused();
+    if (key === 'Space') {
+      await page.keyboard.press('Space');
+      await expect(search).toHaveValue(' ');
+      await expect(palette).toBeVisible();
+    }
+    await page.keyboard.type('shortcuts');
+    await expect(palette.getByRole('option').first()).toContainText('快捷操作');
+    await page.keyboard.press('Enter');
+    await expect(palette).not.toBeVisible();
+    await expect(page.locator('#help-tab-shortcuts')).toHaveAttribute('aria-selected', 'true');
+  });
+}
+
+test('modified palette remap toggles from its own search but not from an unrelated text field', async ({ page }) => {
+  const palette = page.locator('#command-palette');
+  const shortcut = 'Control+Shift+e';
+  const filter = page.locator('#shortcuts-filter');
+  await record(page, 'command-palette', shortcut);
+  await expect(keyButton(page, 'command-palette')).toHaveText(/^(Ctrl|Cmd)\+Shift\+E$/);
+  await filter.focus();
+  await page.keyboard.press(shortcut);
+  await expect(filter).toBeFocused();
+  await expect(palette).not.toBeVisible();
+  await page.keyboard.type('query');
+  await expect(filter).toHaveValue('query');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press(shortcut);
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.press('Meta+Shift+e');
+  await expect(palette).not.toBeVisible();
+});
+
 test('records, checks conflicts, cancels, persists and resets with real command dispatch', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -518,7 +657,7 @@ test('grouped layout uses smaller labels, collapses and preserves expanded group
   const groups = page.locator('.shortcut-settings-group');
   await expect(groups).toHaveCount(7);
   expect(await groups.evaluateAll(els => els.filter(el => el.open).map(el => el.dataset.shortcutGroup))).toEqual(['playback', 'navigation', 'timing', 'editing', 'bilingual', 'appearance', 'project']);
-  expect(await groups.evaluateAll(els => els.reduce((count, el) => count + el.querySelectorAll('.shortcut-settings-row').length, 0))).toBe(64);
+  expect(await groups.evaluateAll(els => els.reduce((count, el) => count + el.querySelectorAll('.shortcut-settings-row').length, 0))).toBe(65);
   await expect(page.locator('.shortcut-settings-label').first()).toHaveCSS('font-size', '13px');
   const metrics = await page.locator('[data-shortcut-group="playback"]').evaluate(group => {
     const summary = group.querySelector('summary').getBoundingClientRect();
@@ -762,7 +901,6 @@ test('shifted playback and delete derived keys reject collisions', async ({ page
   await record(page, 'delete', 'F6');
   await record(page, 'preview', 'Shift+F2');
   await expect(page.locator('#shortcuts-status')).toContainText('快捷键冲突');
-  await page.keyboard.press('Escape');
   await record(page, 'preview', 'Shift+F6');
   await expect(page.locator('#shortcuts-status')).toContainText('快捷键冲突');
 });

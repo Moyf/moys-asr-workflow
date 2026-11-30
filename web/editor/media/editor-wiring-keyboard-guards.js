@@ -1,3 +1,15 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
+import { getConfiguredEnterAction } from '../cues/editor-cue-events.js';
+import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
+import { MaweSelection } from '../cues/editor-selection.js';
+import { MaweSplitCore } from '../cues/editor-split-core.js';
+import { requestCloseTimedTextEdit } from '../cues/editor-timed-text-edit.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweFloatingPanel } from '../ui/editor-floating-panel.js';
+import { MaweHint } from '../ui/editor-hint.js';
+export function bindMaweKeyboardGuards() {
 
 
 // === 全局键盘 ===
@@ -10,7 +22,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target === MaweDom.cuePanelText) return;
   if (!MaweInlineEdit.editingState) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); MaweInlineEdit.finishEdit(false); return; }
-  const action = MaweCueEvents.getConfiguredEnterAction(e);
+  const action = getConfiguredEnterAction(e);
   if (!action || action === 'newline') return;
   e.preventDefault();
   // 拆分会在当前 keydown 事件内打开弹窗；阻止同一 document 上后注册的
@@ -29,7 +41,7 @@ document.addEventListener('keydown', (event) => {
     MaweInlineEdit.finishExtensionEdit(false);
     return;
   }
-  const action = MaweCueEvents.getConfiguredEnterAction(event);
+  const action = getConfiguredEnterAction(event);
   if (!action || action === 'newline') return;
   event.preventDefault();
   event.stopImmediatePropagation();
@@ -54,7 +66,7 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.timedTextEditModal.classList.contains('show')) {
     e.preventDefault();
     e.stopPropagation();
-    MaweTimedTextEdit.requestCloseTimedTextEdit();
+    requestCloseTimedTextEdit();
     return;
   }
   if (MaweShortcuts.isModalOpen()) return;
@@ -90,85 +102,4 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.stopPropagation();
 });
-
-
-
-
-
-
-
-
-
-
-
-function isPlaybackActive() {
-  return MaweJklPlayback.jklReversePlaying || !MaweCoreState.player.paused || window.MaweGapPlayback?.pendingPlayback;
 }
-
-function pausePlaybackAfterMouseClick() {
-  if (!MaweSettings.EDITOR_SETTINGS.pauseOnMouseClick || !isPlaybackActive()) return;
-  if (MaweJklPlayback.jklReversePlaying) MaweJklPlayback.stopJklReversePlayback({ render: false });
-  window.MaweGapPlayback?.cancelPendingPlayback();
-  MaweCoreState.player.pause();
-  MaweMediaPlayback.syncMediaControls();
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-let assPreviewRefreshFrame = 0;
-let assPreviewRefreshTimer = 0;
-function queueAssSubtitlePreviewRefresh() {
-  if (assPreviewRefreshFrame) return;
-  const refresh = () => {
-    assPreviewRefreshFrame = 0;
-    if (MaweSettings.EDITOR_SETTINGS.assMode === true) MawePlaybackLoop.refreshSubtitlePreview();
-  };
-  if (typeof requestAnimationFrame === 'function') assPreviewRefreshFrame = requestAnimationFrame(refresh);
-  else refresh();
-}
-function scheduleAssSubtitlePreviewRefresh() {
-  if (MaweSettings.EDITOR_SETTINGS.assMode !== true) return;
-  // ResizeObserver runs after layout. Draw the overlay and Canvas together on
-  // the next frame, even while fullscreen/resize events keep arriving. A trailing
-  // debounce used to starve paused previews until the entire transition ended.
-  queueAssSubtitlePreviewRefresh();
-  // One bounded follow-up also covers fullscreenchange arriving before layout.
-  // Repeated events never postpone it and no polling continues after it fires.
-  if (!assPreviewRefreshTimer) {
-    assPreviewRefreshTimer = window.setTimeout(() => {
-      assPreviewRefreshTimer = 0;
-      if (MaweSettings.EDITOR_SETTINGS.assMode === true) queueAssSubtitlePreviewRefresh();
-    }, 100);
-  }
-}
-
-let assPreviewObservedPlayer = null;
-const assPreviewStageObserver = typeof ResizeObserver === 'function'
-  ? new ResizeObserver(scheduleAssSubtitlePreviewRefresh) : null;
-function observeAssSubtitlePreviewPlayer(player) {
-  if (!assPreviewStageObserver || assPreviewObservedPlayer === player) return;
-  if (assPreviewObservedPlayer) assPreviewStageObserver.unobserve(assPreviewObservedPlayer);
-  assPreviewObservedPlayer = player?.tagName === 'VIDEO' ? player : null;
-  if (assPreviewObservedPlayer) assPreviewStageObserver.observe(assPreviewObservedPlayer);
-}
-if (MaweDom.playerStage) assPreviewStageObserver?.observe(MaweDom.playerStage);
-observeAssSubtitlePreviewPlayer(MaweCoreState.player);
-window.addEventListener('resize', scheduleAssSubtitlePreviewRefresh);
-
-// G07：init 化模块经 window 延迟取用本文件的运行时入口；classic 调用方不受影响。
-window.MaweKeyboardGuards = window.MaweKeyboardGuards || Object.freeze({
-  isPlaybackActive,
-  pausePlaybackAfterMouseClick,
-});

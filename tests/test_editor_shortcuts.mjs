@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initMaweShortcuts } from '../web/editor/cues/editor-shortcuts.js';
+import { readFileSync } from 'node:fs';
+import { compileFunction } from 'node:vm';
+
+const source = readFileSync(new URL('../web/editor/cues/editor-shortcuts.js', import.meta.url), 'utf8')
+  .replace(/^import .*$/gm, '').replace(/^export /gm, '');
+const initFixture = compileFunction(`${source}\ninitMaweShortcuts(); return MaweShortcuts;`,
+  ['window', 'document', 'MaweHost', 'isTextEditingTarget', 'MaweInlineEdit', 'MaweDom']);
+
 function setup(saved = '{}', denied = false, platform = 'Linux') {
   let stored = saved;
   let modal = false;
@@ -10,17 +17,14 @@ function setup(saved = '{}', denied = false, platform = 'Linux') {
       if (denied) throw new Error('Storage denied');
       stored = value;
     } } },
-    MaweKeyboardTargets: { isTextEditingTarget: event => !!event.editing },
     document: { querySelector: selector => { modalSelector = selector; return modal; } },
     navigator: { platform },
+    addEventListener() {},
   };
-  context.window = context;
-  globalThis.window = context;
-  globalThis.MaweHost = context.MaweHost;
-  globalThis.MaweKeyboardTargets = context.MaweKeyboardTargets;
-  globalThis.document = context.document;
-  initMaweShortcuts();
-  return { api: context.MaweShortcuts, stored: () => stored, modal: value => { modal = value; }, modalSelector: () => modalSelector };
+  const live = name => new Proxy({}, { get: (_, property) => context[name]?.[property] });
+  const api = initFixture(context, context.document, context.MaweHost, event => !!event.editing,
+    live('MaweInlineEdit'), live('MaweDom'));
+  return { api, window: context, stored: () => stored, modal: value => { modal = value; }, modalSelector: () => modalSelector };
 }
 function event(key, flags = {}) { return { key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...flags }; }
 test('all default commands survive validation and reset; aliases remain active', () => {
@@ -30,6 +34,22 @@ test('all default commands survive validation and reset; aliases remain active',
   for (const entry of api.commands) for (const binding of entry.defaults) assert.equal(api.validChord(binding), true, binding);
   assert.equal(api.resolveEvent(event('Backspace')).key, 'Backspace');
   assert.equal(api.resolveEvent(event('y', { ctrlKey: true })).key, 'y');
+});
+test('confirmed transfer removes only conflicting physical bindings and writes once', () => {
+  const { api, stored } = setup('{"redo":["Mod+Shift+z","Mod+y"]}');
+  assert.throws(() => api.setBinding('save', 'Mod+y'), {
+    shortcutCompetitors: ['重做'],
+  });
+  assert.deepEqual(JSON.parse(stored()), { redo: ['Mod+Shift+z', 'Mod+y'] });
+  api.setBinding('save', 'Mod+y', { transfer: true });
+  assert.deepEqual(JSON.parse(stored()), { redo: ['Mod+Shift+z'], save: ['Mod+y'] });
+});
+test('denied transfer leaves both live bindings intact', () => {
+  const { api, stored } = setup('{}', true);
+  assert.throws(() => api.setBinding('save', 'Mod+k', { transfer: true }), /denied/);
+  assert.equal(stored(), '{}');
+  assert.deepEqual(api.bindings(api.commands.find(entry => entry.id === 'command-palette')), ['Mod+k']);
+  assert.deepEqual(api.bindings(api.commands.find(entry => entry.id === 'save')), ['Mod+s']);
 });
 test('palette shortcut defaults preserve 0 clear and all nine 2.0dev slots', () => {
   const { api } = setup();
@@ -213,7 +233,7 @@ test('typing, IME and modal input keep their own context; save also remaps while
   assert.equal(dialog.key, 'q');
 });
 test('Mod+S saves inline edits without stealing a different non-editing binding', () => {
-  const { api } = setup();
+  const { api, window } = setup();
   api.setBinding('save', 'F2');
   api.setBinding('merge', 'Mod+s');
   const outside = api.resolveEvent(event('s', { ctrlKey: true }));
@@ -380,7 +400,7 @@ test('modal projection suppresses global consumers for all keys and modifiers wh
 
 test('remapped save chords do not execute during subtitle text editing', () => {
   for (const surface of ['inline', 'extension', 'panel']) {
-    const { api } = setup();
+    const { api, window } = setup();
     api.setBinding('save', 'Mod+e');
     api.setBinding('save-as', 'Mod+Shift+e');
     const panel = {};

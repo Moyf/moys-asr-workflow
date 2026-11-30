@@ -1,8 +1,103 @@
+import { editorDialogs } from '../../shared/editor-dialogs.js';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweBurnVideoExport } from '../io/editor-wiring-burn-video.js';
+import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MawePreviewGeometry } from '../media/editor-preview-geometry.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { syncTrackControls } from '../state/editor-project-settings.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweFloatingPanel } from '../ui/editor-floating-panel.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
+import { MaweAppearance } from './editor-appearance.js';
+import { MaweAssCanvas } from './editor-wiring-ass-canvas.js';
+import { MaweAssFrame } from './editor-wiring-ass-frame.js';
+import { MaweFontGeometryWiring } from './editor-wiring-font-geometry.js';
+import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
+export let MaweAssManagerWiring;
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { getAssStyleLibrary, isAssStyleLibraryReady, hasAssStyleLibraryLoaded, canEditAssStyleLibrary, incrementAssStyleLibraryRevision,
+  setAssStyleLibrary, updateAssStyleLibrarySummary, scheduleAssStyleLibrarySave,
+  loadAssStyleLibrary, persistAssStyleLibrary } from './editor-wiring-ass-storage.js';
+
+const managerService = {};
+
+export function assStyleLibraryUsesServerStorage() { return managerService.usesServerStorage(); }
+export function setAssStyleLibraryStatus(text, state) { managerService.setStatus(text, state); }
+export function syncAssStyleManager(options) { managerService.sync(options); }
+export function initializeProjectStyles(options) { return managerService.initializeProjectStyles(options); }
+
+export function initAssManagerWiring() {
+const {
+  assColorSpeakerHint,
+  assColorStyleRow,
+  assColorStyleSelect,
+  assDefaultProfileSelect,
+  assInlineTextSettings,
+  assInlineTextTitle,
+  assInlineTextToggles,
+  assModeToggle,
+  assProfileBuiltinBadge,
+  assProfileCount,
+  assProfileDeleteSlot,
+  assProfileExtensionStyleField,
+  assProfileExtensionStyleSelect,
+  assProfileForm,
+  assProfileFormTitle,
+  assProfileList,
+  assProfileNewButton,
+  assProfilePreviewSummary,
+  assProfileStyleSelect,
+  assSrtDefaultStyleSelect,
+  assStyleBuiltinBadge,
+  assStyleCount,
+  assStyleDeleteButton,
+  assStyleDeleteSlot,
+  assStyleDragHandle,
+  assStyleDuplicateButton,
+  assStyleEditorEmpty,
+  assStyleFontToggle,
+  assStyleForm,
+  assStyleFormTitle,
+  assStyleLibraryPathHint,
+  assStyleLibraryStatus,
+  assStyleList,
+  assStyleLocalFontScanButton,
+  assStyleManagerOpenButton,
+  assStyleNewButton,
+  assStylePreviewModeHint,
+  assStylePreviewSample,
+  assStyleProjectHint,
+  assStyleResetButton,
+  assStyleSaveButton,
+  assStyleSettingsLink,
+  assStyleSrtHint,
+  assStyleWindow,
+  assStyleWindowClose,
+  assStyleWindowCloseFooter,
+  extensionAssStyleEditButton,
+  extensionAssStyleFields,
+  extensionAssStyleSelect,
+  extensionSubtitleCssFields,
+  mainAssStyleEditButton,
+  mainAssStyleFields,
+  mainAssStyleSelect,
+  mainSubtitleCssFields,
+  subtitleColorAssModeHint,
+  subtitleStyleAssModeHint,
+} = getMaweDomPanels();
 
 
 
 const ASS_STYLE_WINDOW_POSITION_KEY = 'moy.asr.ass_style.window.v1';
 let assStyleManagerSelection = { kind: 'style', id: 'ass' };
+let assProjectStyleTrackId = null;
+let assProjectStyleEpoch = null;
+let assProjectStyleInvalid = false;
 let assStyleLibraryStatusText = '';
 let assStyleLibraryStatusState = 'idle';
 
@@ -18,10 +113,11 @@ function setAssStyleLibraryStatus(text, state = 'idle') {
 
 function updateAssStyleProjectHint() {
   if (!assStyleProjectHint) return;
+  /** @type {any} */
   const project = MaweBoot.DATA;
-  const snapshotKey = window.AsrEditorUtils.assStyleSnapshotKey;
-  const styleKeys = new Map(ASS_STYLE_LIBRARY.styles.map(style => [style.id, snapshotKey(style)]));
-  assStyleProjectHint.hidden = ![...window.AsrEditorUtils.iterSegments(project)].some(({ assStyle }) =>
+  const snapshotKey = AsrEditorUtils.assStyleSnapshotKey;
+  const styleKeys = new Map(getAssStyleLibrary().styles.map(style => [style.id, snapshotKey(style)]));
+  assStyleProjectHint.hidden = ![...AsrEditorUtils.iterSegments(project)].some(({ assStyle }) =>
     assStyle && snapshotKey(assStyle) !== styleKeys.get(assStyle.id));
 }
 
@@ -29,19 +125,22 @@ function updateAssStyleLibraryStatus() {
   if (!assStyleLibraryStatus) return;
   const usesServerStorage = assStyleLibraryUsesServerStorage();
   const fallback = usesServerStorage
-    ? (ASS_STYLE_LIBRARY_READY ? '已与用户级配置同步' : '使用本地副本，尚未同步')
+    ? (isAssStyleLibraryReady() ? '已与用户级配置同步' : '使用本地副本，尚未同步')
     : '仅保存在当前浏览器（便携模式）';
   const status = assStyleLibraryStatusText || fallback;
-  assStyleLibraryStatus.textContent = window.MAWE_I18N?.translateText?.(status) || status;
+  assStyleLibraryStatus.textContent = MAWE_I18N?.translateText?.(status) || status;
   assStyleLibraryStatus.dataset.state = !usesServerStorage && assStyleLibraryStatusState === 'success'
     ? 'local' : assStyleLibraryStatusState;
   if (assStyleLibraryPathHint) {
-    const pathHint = !usesServerStorage
-      ? '便携 Editor 仅保存到当前浏览器；请用 server-editor 打开后，才会与 Launcher 共享。'
-      : ASS_STYLE_LIBRARY_READY
-        ? '已保存到本机用户级配置；Launcher 与 Editor 共享。'
-        : '当前使用本地副本；服务器恢复后可再次点击保存同步。';
-    assStyleLibraryPathHint.textContent = window.MAWE_I18N?.translateText?.(pathHint) || pathHint;
+    let pathHint = '尚未与服务器同步；请检查当前样式并重试保存。';
+    if (!usesServerStorage) {
+      pathHint = '便携 Editor 仅保存到当前浏览器；请用 server-editor 打开后，才会与 Launcher 共享。';
+    } else if (isAssStyleLibraryReady()) {
+      pathHint = '已保存到本机用户级配置；Launcher 与 Editor 共享。';
+    } else if (!canEditAssStyleLibrary()) {
+      pathHint = assStyleLibraryStatusState === 'pending' ? '' : '尚未读取本机样式库，请重新加载';
+    }
+    assStyleLibraryPathHint.textContent = MAWE_I18N?.translateText?.(pathHint) || pathHint;
   }
   updateAssStyleProjectHint();
 }
@@ -59,20 +158,31 @@ function assStyleManagerId(prefix, items) {
   return id.slice(0, 64);
 }
 
+function projectStyleTarget() {
+  if (!assProjectStyleTrackId || assProjectStyleInvalid) return null;
+  const track = assProjectStyleEpoch === MaweState.projectEpoch
+    ? (MaweBoot.DATA.tracks || []).find(item => item.id === assProjectStyleTrackId) : null;
+  if (!track) assProjectStyleInvalid = true;
+  return track || null;
+}
+
 function selectedAssStyle() {
+  const track = projectStyleTarget();
+  if (assProjectStyleTrackId) return track ? AsrEditorUtils.resolveTrackStyle(MaweBoot.DATA, track, getAssStyleLibrary()).style : null;
   const id = assStyleManagerSelection.kind === 'style' ? assStyleManagerSelection.id : '';
-  return window.AsrEditorUtils.assStyleForId(ASS_STYLE_LIBRARY, id || 'ass');
+  return AsrEditorUtils.assStyleForId(getAssStyleLibrary(), id || 'ass');
 }
 
 function selectedAssProfile() {
   const id = assStyleManagerSelection.kind === 'profile' ? assStyleManagerSelection.id : '';
-  return window.AsrEditorUtils.assProfileForId(ASS_STYLE_LIBRARY, id || 'ass');
+  return AsrEditorUtils.assProfileForId(getAssStyleLibrary(), id || 'ass');
 }
 
 function assStyleManagerSetSelection(kind, id) {
-  const collection = kind === 'profile' ? ASS_STYLE_LIBRARY.assProfiles : ASS_STYLE_LIBRARY.styles;
+  const collection = kind === 'profile' ? getAssStyleLibrary().assProfiles : getAssStyleLibrary().styles;
   const item = (Array.isArray(collection) ? collection : []).find((candidate) => candidate?.id === id);
   if (!item) return;
+  assProjectStyleTrackId = null;
   assStyleManagerSelection = { kind, id };
   syncAssStyleManager({ force: true });
 }
@@ -91,13 +201,13 @@ function updateAssStylePreviewModeHints() {
   const prefix = '需要启用 ASS 字幕模式来预览效果。';
   const status = enabled ? '当前已启用。' : '当前未启用。';
   const text = assStylePreviewModeHintText();
-  const translated = window.MAWE_I18N?.translateText?.(text) || text;
-  document.querySelectorAll('[data-ass-style-preview-hint]').forEach((element) => {
+  const translated = MAWE_I18N?.translateText?.(text) || text;
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-ass-style-preview-hint]')).forEach((element) => {
     const prefixElement = element.querySelector('.ass-style-preview-mode-hint-prefix');
-    const statusElement = element.querySelector('.ass-style-preview-mode-hint-status');
+    const statusElement = /** @type {HTMLElement | null} */ (element.querySelector('.ass-style-preview-mode-hint-status'));
     if (prefixElement && statusElement) {
-      prefixElement.textContent = window.MAWE_I18N?.translateText?.(prefix) || prefix;
-      statusElement.textContent = window.MAWE_I18N?.translateText?.(status) || status;
+      prefixElement.textContent = MAWE_I18N?.translateText?.(prefix) || prefix;
+      statusElement.textContent = MAWE_I18N?.translateText?.(status) || status;
       statusElement.dataset.assPreviewMode = enabled ? 'enabled' : 'disabled';
     } else {
       element.textContent = translated;
@@ -114,10 +224,10 @@ function renderAssStyleList(list, items, kind, selectedId) {
   list.setAttribute('aria-busy', 'false');
   // 主样式 = 当前 ASS 导出方案关联的样式；副样式 = 双语字幕启用时的副字幕槽位。
   const mainStyleId = kind === 'style'
-    ? String(ASS_STYLE_LIBRARY.assProfiles?.find((profile) => profile.id === (ASS_STYLE_LIBRARY.assignments?.assExportProfileId || 'ass'))?.styleId || 'ass')
+    ? String(getAssStyleLibrary().assProfiles?.find((profile) => profile.id === (getAssStyleLibrary().assignments?.assExportProfileId || 'ass'))?.styleId || 'ass')
     : '';
   const extensionStyleId = kind === 'style'
-    ? String(ASS_STYLE_LIBRARY.assignments?.assExtensionStyleId || 'ass-extension')
+    ? String(getAssStyleLibrary().assignments?.assExtensionStyleId || 'ass-extension')
     : '';
   const extensionActive = kind === 'style' && MaweMultiSubtitleCore.multiSubtitleVisible();
   (Array.isArray(items) ? items : []).forEach((item) => {
@@ -153,12 +263,19 @@ function assStyleFormValue(field) {
   return field.value;
 }
 
-function updateAssStyleManagerLibrary(mutator, { persist = true } = {}) {
-  const next = assStyleManagerClone(ASS_STYLE_LIBRARY);
+function updateAssStyleManagerLibrary(mutator, { persist = true, recordProjectHistory = true } = {}) {
+  if (!canEditAssStyleLibrary()) return;
+  const previous = getAssStyleLibrary();
+  const next = assStyleManagerClone(getAssStyleLibrary());
   if (!next) return;
   mutator(next);
-  assStyleLibraryRevision += 1;
+  incrementAssStyleLibraryRevision();
   setAssStyleLibrary(next, { persistLocal: true });
+  const history = MaweHistory.captureSegmentsRecord('更新联动样式');
+  if (AsrEditorUtils.updateLinkedTrackStyles(MaweBoot.DATA, previous, getAssStyleLibrary())) {
+    if (recordProjectHistory) MaweHistory.commitRecord(history);
+    MaweState.markProjectDirty();
+  }
   if (persist) scheduleAssStyleLibrarySave();
   syncAssStyleManager();
   MawePlaybackLoop.refreshSubtitlePreview?.();
@@ -171,6 +288,18 @@ function setNestedAssProfileValue(profile, path, value) {
 }
 
 function updateAssStyleField(field, value) {
+  const track = projectStyleTarget();
+  if (assProjectStyleTrackId && !track) return;
+  if (track) {
+    const history = MaweHistory.captureSegmentsRecord('编辑工程样式');
+    if (AsrEditorUtils.updateTrackStyle(MaweBoot.DATA, track, { [field]: value })) {
+      MaweHistory.commitRecord(history);
+      MaweState.markProjectDirty();
+      syncAssStyleManager();
+      MawePlaybackLoop.refreshSubtitlePreview?.();
+    }
+    return;
+  }
   const styleId = assStyleManagerSelection.kind === 'style' ? assStyleManagerSelection.id : '';
   if (!styleId) return;
   updateAssStyleManagerLibrary((library) => {
@@ -195,7 +324,8 @@ function updateAssProfileField(path, value) {
 
 function syncAssStyleForm(style) {
   if (!assStyleForm) return;
-  const safeStyle = window.AsrEditorUtils.normalizeAssStyle(style);
+  const canEdit = canEditAssStyleLibrary();
+  const safeStyle = AsrEditorUtils.normalizeAssStyle(style);
   const borderBox = Number(safeStyle.borderStyle) === 3;
   for (const [id, text] of [
     ['ass-style-outline-color-label', borderBox ? '底框颜色' : '描边颜色'],
@@ -203,20 +333,33 @@ function syncAssStyleForm(style) {
     ['ass-style-outline-opacity-label', borderBox ? '底框不透明度' : '描边不透明度'],
   ]) {
     const label = document.getElementById(id);
-    if (label) label.textContent = window.MAWE_I18N?.translateText?.(text) || text;
+    if (label) label.textContent = MAWE_I18N?.translateText?.(text) || text;
   }
-  if (assStyleFormTitle) assStyleFormTitle.textContent = safeStyle.name;
+  if (assStyleFormTitle) assStyleFormTitle.textContent = assProjectStyleTrackId ? `${safeStyle.name}（工程样式）` : safeStyle.name;
   if (assStyleBuiltinBadge) assStyleBuiltinBadge.hidden = !safeStyle.builtin;
   const isSrtDefault = safeStyle.id === 'default';
   if (assStyleSrtHint) assStyleSrtHint.hidden = !isSrtDefault;
   if (assStylePreviewModeHint) assStylePreviewModeHint.hidden = isSrtDefault;
   assStyleForm.querySelectorAll('[data-ass-style-field]').forEach((field) => {
+    field.disabled = !canEdit;
     if (document.activeElement === field) return;
     const value = safeStyle[field.dataset.assStyleField];
     if (field.type === 'checkbox') field.checked = value === true;
     else if (field.type === 'radio') field.checked = String(value) === field.value;
     else if (value !== undefined && value !== null) field.value = String(value);
   });
+  // 次色需要同时满足样式库可编辑和当前导出方案开启逐字换色。
+  // 放在通用字段同步之后，避免通用的 disabled 状态覆盖此门控。
+  const secondaryInput = /** @type {HTMLInputElement | null} */ (document.getElementById('ass-style-secondary-color'));
+  const secondaryRow = document.getElementById('ass-style-karaoke-row');
+  if (secondaryInput && secondaryRow) {
+    const library = getAssStyleLibrary();
+    const profileId = library.assignments?.assExportProfileId || 'ass';
+    const profile = (library.assProfiles || []).find(item => item?.id === profileId);
+    const disabled = !canEdit || profile?.animations?.karaoke?.enabled !== true;
+    secondaryInput.disabled = disabled;
+    secondaryRow.classList.toggle('is-disabled', disabled);
+  }
   const emphasisSection = document.getElementById('ass-style-emphasis-section');
   if (emphasisSection) emphasisSection.hidden = MaweSettings.EDITOR_SETTINGS.assMode !== true;
   const emphasisOptions = document.getElementById('ass-style-emphasis-options');
@@ -228,17 +371,19 @@ function syncAssStyleForm(style) {
   if (assStylePreviewSample) {
     // 样例与视频预览共用 Canvas 光栅管线：描边/底框/阴影观感一致。
     // style.fontSize 即样例画布上的字形高度（ascent+descent 语义）。
-    window.MaweAssCanvas?.renderSample(assStylePreviewSample, safeStyle, 'ASS 字幕预览 OwO');
+    MaweAssCanvas?.renderSample(assStylePreviewSample, safeStyle, 'ASS 字幕预览 OwO');
   }
   updateAssStylePreviewModeHints();
 }
 
 function syncAssProfileForm(profile) {
   if (!assProfileForm) return;
-  const safeProfile = window.AsrEditorUtils.normalizeAssProfile(profile);
+  const canEdit = canEditAssStyleLibrary();
+  const safeProfile = AsrEditorUtils.normalizeAssProfile(profile);
   if (assProfileFormTitle) assProfileFormTitle.textContent = safeProfile.name;
   if (assProfileBuiltinBadge) assProfileBuiltinBadge.hidden = !safeProfile.builtin;
   assProfileForm.querySelectorAll('[data-ass-profile-field]').forEach((field) => {
+    field.disabled = !canEdit;
     if (document.activeElement === field) return;
     const value = safeProfile[field.dataset.assProfileField];
     if (value !== undefined && value !== null) field.value = String(value);
@@ -253,22 +398,33 @@ function syncAssProfileForm(profile) {
     }
     // fad / pop 的数值参数供单句标记（`>>…<<`、`{{…}}`）在全局开关关闭时
     // 复用，不随 enabled 联动禁用；fade / move / t 保持开关联动。
-    field.disabled = key !== 'enabled' && group !== 'fad' && group !== 'pop'
-      && safeProfile.animations?.[group]?.enabled !== true;
+    field.disabled = !canEdit || (key !== 'enabled' && group !== 'fad' && group !== 'pop'
+      && safeProfile.animations?.[group]?.enabled !== true);
   });
   if (assProfilePreviewSummary) {
-    const tags = window.AsrEditorUtils.assAnimationOverrideTags(safeProfile);
-    const style = window.AsrEditorUtils.assStyleForId(ASS_STYLE_LIBRARY, safeProfile.styleId);
-    const summary = `${style.name} · ${tags || '无逐句动画'}`;
-    assProfilePreviewSummary.textContent = window.MAWE_I18N?.translateText?.(summary) || summary;
+    const tags = AsrEditorUtils.assAnimationOverrideTags(safeProfile);
+    const style = AsrEditorUtils.assStyleForId(getAssStyleLibrary(), safeProfile.styleId);
+    // 逐字换色不是逐句时钟动画，不在 assAnimationOverrideTags 里；摘要按
+    // 片段拼接翻译（整串动态拼接无法命中键），未唱颜色提示取自样式次色。
+    const translate = text => MAWE_I18N?.translateText?.(text) || text;
+    const tagsLabel = tags || translate('无逐句动画');
+    const karaokeLabel = safeProfile.animations?.karaoke?.enabled === true
+      ? translate('逐字换色（未唱色 = 样式次色；仅有字词时间码的主字幕生效）') : '';
+    const summary = `${style.name} · ${tagsLabel}${karaokeLabel ? ` · ${karaokeLabel}` : ''}`;
+    assProfilePreviewSummary.textContent = summary;
   }
 }
 
 function syncAssStyleManager({ force = false } = {}) {
   if (!assStyleWindow) return;
-  ASS_STYLE_LIBRARY = window.AsrEditorUtils.normalizeAssStyleLibrary(ASS_STYLE_LIBRARY);
-  const styles = ASS_STYLE_LIBRARY.styles || [];
-  const profiles = ASS_STYLE_LIBRARY.assProfiles || [];
+  const canEdit = canEditAssStyleLibrary();
+  for (const control of [assStyleNewButton, assStyleDuplicateButton, assProfileNewButton, assStyleResetButton, assStyleFontToggle,
+    assStyleSaveButton, assSrtDefaultStyleSelect, assDefaultProfileSelect, assProfileExtensionStyleSelect]) {
+    if (control) control.disabled = !canEdit;
+  }
+  setAssStyleLibrary(AsrEditorUtils.normalizeAssStyleLibrary(getAssStyleLibrary()));
+  const styles = getAssStyleLibrary().styles || [];
+  const profiles = getAssStyleLibrary().assProfiles || [];
   const selectedCollection = assStyleManagerSelection.kind === 'profile' ? profiles : styles;
   if (!selectedCollection.some((item) => item.id === assStyleManagerSelection.id)) {
     assStyleManagerSelection = assStyleManagerSelection.kind === 'profile'
@@ -278,16 +434,20 @@ function syncAssStyleManager({ force = false } = {}) {
   if (assStyleCount) assStyleCount.textContent = String(styles.length);
   if (assProfileCount) assProfileCount.textContent = String(profiles.length);
   updateAssStyleLibrarySummary();
-  renderAssStyleList(assStyleList, styles, 'style', assStyleManagerSelection.kind === 'style' ? assStyleManagerSelection.id : '');
+  const projectTrack = projectStyleTarget();
+  const selectedStyleId = assProjectStyleTrackId
+    ? (projectTrack && AsrEditorUtils.resolveTrackStyle(MaweBoot.DATA, projectTrack, getAssStyleLibrary()).libraryStyle?.id) || ''
+    : (assStyleManagerSelection.kind === 'style' ? assStyleManagerSelection.id : '');
+  renderAssStyleList(assStyleList, styles, 'style', selectedStyleId);
   renderAssStyleList(assProfileList, profiles, 'profile', assStyleManagerSelection.kind === 'profile' ? assStyleManagerSelection.id : '');
   if (assSrtDefaultStyleSelect) {
-    const active = ASS_STYLE_LIBRARY.assignments?.srtBurnStyleId || 'default';
+    const active = getAssStyleLibrary().assignments?.srtBurnStyleId || 'default';
     assSrtDefaultStyleSelect.replaceChildren();
     styles.forEach((style) => appendAssStyleOption(assSrtDefaultStyleSelect, style.id, style.name));
     assSrtDefaultStyleSelect.value = active;
   }
   if (assDefaultProfileSelect) {
-    const active = ASS_STYLE_LIBRARY.assignments?.assExportProfileId || 'ass';
+    const active = getAssStyleLibrary().assignments?.assExportProfileId || 'ass';
     assDefaultProfileSelect.replaceChildren();
     profiles.forEach((profile) => appendAssStyleOption(assDefaultProfileSelect, profile.id, profile.name));
     assDefaultProfileSelect.value = active;
@@ -298,7 +458,7 @@ function syncAssStyleManager({ force = false } = {}) {
   if (assProfileExtensionStyleSelect) {
     assProfileExtensionStyleSelect.replaceChildren();
     styles.forEach((style) => appendAssStyleOption(assProfileExtensionStyleSelect, style.id, style.name));
-    assProfileExtensionStyleSelect.value = ASS_STYLE_LIBRARY.assignments?.assExtensionStyleId || 'ass-extension';
+    assProfileExtensionStyleSelect.value = getAssStyleLibrary().assignments?.assExtensionStyleId || 'ass-extension';
   }
   if (assProfileStyleSelect) {
     const selectedProfile = selectedAssProfile();
@@ -307,8 +467,9 @@ function syncAssStyleManager({ force = false } = {}) {
     assProfileStyleSelect.value = selectedProfile.styleId;
   }
   const isStyle = assStyleManagerSelection.kind === 'style';
-  if (assStyleEditorEmpty) assStyleEditorEmpty.hidden = selectedCollection.length > 0;
-  if (assStyleForm) assStyleForm.hidden = !isStyle;
+  const staleProjectStyle = Boolean(assProjectStyleTrackId && !projectTrack);
+  if (assStyleEditorEmpty) assStyleEditorEmpty.hidden = !staleProjectStyle && selectedCollection.length > 0;
+  if (assStyleForm) assStyleForm.hidden = !isStyle || staleProjectStyle;
   if (assProfileForm) assProfileForm.hidden = isStyle;
   const deleteSlot = isStyle ? assStyleDeleteSlot : assProfileDeleteSlot;
   if (deleteSlot && assStyleDeleteButton && assStyleDeleteButton.parentElement !== deleteSlot) {
@@ -320,87 +481,88 @@ function syncAssStyleManager({ force = false } = {}) {
     // 内置条目右上角显示「重置」（恢复默认值）；「删除当前」只对自定义条目生效。
     const builtin = selected?.builtin === true;
     assStyleDeleteButton.hidden = builtin;
-    assStyleDeleteButton.disabled = !selected;
+    assStyleDeleteButton.disabled = !canEdit || !selected;
     assStyleDeleteButton.title = '删除当前条目';
     if (assStyleResetButton) {
       assStyleResetButton.hidden = !builtin;
       assStyleResetButton.title = '恢复此内置条目的默认值';
     }
+    if (assProjectStyleTrackId) {
+      assStyleDeleteButton.hidden = true;
+      if (assStyleResetButton) assStyleResetButton.hidden = true;
+    }
   }
-  if (isStyle) syncAssStyleForm(selectedAssStyle());
+  if (isStyle) { if (!staleProjectStyle) syncAssStyleForm(selectedAssStyle()); }
   else syncAssProfileForm(selectedAssProfile());
   updateAssStyleLibraryStatus();
   // 样式库变化后，设置页「字幕样式」里的 ASS 样式选择器同步刷新。
   syncSubtitleStyleAssControls();
+  syncTrackControls?.();
   if (force) assStyleWindow.querySelector('.ass-style-editor')?.scrollTo({ top: 0 });
 }
 
 function createAssStyle() {
-  if ((ASS_STYLE_LIBRARY.styles || []).length >= 64) {
-    MaweHint.flashHint('样式数量已达到上限（64 个）', 'warning');
+  if ((getAssStyleLibrary().styles || []).length >= 65) {
+    MaweHint.flashHint('样式数量已达到上限（65 个）', 'warning');
     return;
   }
-  const id = assStyleManagerId('style', ASS_STYLE_LIBRARY.styles);
+  const id = assStyleManagerId('style', getAssStyleLibrary().styles);
   updateAssStyleManagerLibrary((library) => {
     library.styles.push({
-      ...assStyleManagerClone(window.AsrEditorUtils.ASS_DEFAULT_ASS_STYLE),
+      ...assStyleManagerClone(AsrEditorUtils.ASS_DEFAULT_ASS_STYLE),
       id, name: '新样式', builtin: false,
     });
   }, { persist: false });
-  assStyleManagerSelection = { kind: 'style', id };
   scheduleAssStyleLibrarySave();
-  syncAssStyleManager({ force: true });
+  assStyleManagerSetSelection('style', id);
 }
 
 function duplicateAssStyle() {
   const source = selectedAssStyle();
-  if (!source || (ASS_STYLE_LIBRARY.styles || []).length >= 64) {
+  if (!source || (getAssStyleLibrary().styles || []).length >= 65) {
     MaweHint.flashHint('无法复制样式：已达到数量上限', 'warning');
     return;
   }
-  const id = assStyleManagerId('style', ASS_STYLE_LIBRARY.styles);
+  const id = assStyleManagerId('style', getAssStyleLibrary().styles);
   updateAssStyleManagerLibrary((library) => {
     library.styles.push({ ...assStyleManagerClone(source), id, name: `${source.name} 副本`, builtin: false });
   }, { persist: false });
-  assStyleManagerSelection = { kind: 'style', id };
   scheduleAssStyleLibrarySave();
-  syncAssStyleManager({ force: true });
+  assStyleManagerSetSelection('style', id);
 }
 
 function duplicateAssProfile() {
   const source = selectedAssProfile();
-  if (!source || (ASS_STYLE_LIBRARY.assProfiles || []).length >= 64) {
+  if (!source || (getAssStyleLibrary().assProfiles || []).length >= 64) {
     MaweHint.flashHint('无法复制方案：已达到数量上限', 'warning');
     return;
   }
-  const id = assStyleManagerId('profile', ASS_STYLE_LIBRARY.assProfiles);
+  const id = assStyleManagerId('profile', getAssStyleLibrary().assProfiles);
   updateAssStyleManagerLibrary((library) => {
     library.assProfiles.push({
       ...assStyleManagerClone(source),
       id, name: `${source.name} 副本`, builtin: false,
     });
   }, { persist: false });
-  assStyleManagerSelection = { kind: 'profile', id };
   scheduleAssStyleLibrarySave();
-  syncAssStyleManager({ force: true });
+  assStyleManagerSetSelection('profile', id);
 }
 
 function createAssProfile() {
-  if ((ASS_STYLE_LIBRARY.assProfiles || []).length >= 64) {
+  if ((getAssStyleLibrary().assProfiles || []).length >= 64) {
     MaweHint.flashHint('ASS 方案数量已达到上限（64 个）', 'warning');
     return;
   }
-  const id = assStyleManagerId('profile', ASS_STYLE_LIBRARY.assProfiles);
+  const id = assStyleManagerId('profile', getAssStyleLibrary().assProfiles);
   updateAssStyleManagerLibrary((library) => {
     library.assProfiles.push({
-      ...assStyleManagerClone(window.AsrEditorUtils.ASS_DEFAULT_PROFILE),
+      ...assStyleManagerClone(AsrEditorUtils.ASS_DEFAULT_PROFILE),
       id, name: '新 ASS 方案', builtin: false,
-      animations: assStyleManagerClone(window.AsrEditorUtils.ASS_DEFAULT_ANIMATIONS),
+      animations: assStyleManagerClone(AsrEditorUtils.ASS_DEFAULT_ANIMATIONS),
     });
   }, { persist: false });
-  assStyleManagerSelection = { kind: 'profile', id };
   scheduleAssStyleLibrarySave();
-  syncAssStyleManager({ force: true });
+  assStyleManagerSetSelection('profile', id);
 }
 
 function resetSelectedAssEntry() {
@@ -408,13 +570,13 @@ function resetSelectedAssEntry() {
   // 重置恢复出厂默认值：三个内置样式各用专属默认，内置 ASS 方案连同逐句动画。
   const defaults = kind === 'style'
     ? {
-        default: window.AsrEditorUtils.ASS_DEFAULT_STYLE,
-        ass: window.AsrEditorUtils.ASS_DEFAULT_ASS_STYLE,
-        'ass-extension': window.AsrEditorUtils.ASS_DEFAULT_EXTENSION_STYLE,
+        default: AsrEditorUtils.ASS_DEFAULT_STYLE,
+        ass: AsrEditorUtils.ASS_DEFAULT_ASS_STYLE,
+        'ass-extension': AsrEditorUtils.ASS_DEFAULT_EXTENSION_STYLE,
       }[id]
-    : window.AsrEditorUtils.ASS_DEFAULT_PROFILE;
+    : AsrEditorUtils.ASS_DEFAULT_PROFILE;
   if (!defaults) return;
-  if (!confirm(`确定将「${defaults.name}」恢复为默认值吗？`)) return;
+  if (!editorDialogs.confirm(`确定将「${defaults.name}」恢复为默认值吗？`)) return;
   updateAssStyleManagerLibrary((library) => {
     // assStyleManagerClone 是深拷贝，动画等嵌套对象一并还原。
     const restored = assStyleManagerClone(defaults);
@@ -429,13 +591,13 @@ function resetSelectedAssEntry() {
 
 function deleteSelectedAssEntry() {
   const { kind, id } = assStyleManagerSelection;
-  const collection = kind === 'profile' ? ASS_STYLE_LIBRARY.assProfiles : ASS_STYLE_LIBRARY.styles;
+  const collection = kind === 'profile' ? getAssStyleLibrary().assProfiles : getAssStyleLibrary().styles;
   const item = collection?.find((candidate) => candidate.id === id);
   if (!item || item.builtin) {
     MaweHint.flashHint('内置条目不能删除；可以直接修改其参数', 'warning');
     return;
   }
-  if (!confirm(`确定删除“${item.name}”吗？`)) return;
+  if (!editorDialogs.confirm(`确定删除“${item.name}”吗？`)) return;
   updateAssStyleManagerLibrary((library) => {
     if (kind === 'profile') {
       library.assProfiles = library.assProfiles.filter((profile) => profile.id !== id);
@@ -466,6 +628,7 @@ const assStyleFloatingPanel = MaweFloatingPanel.createFloatingPanel({
   anchorButton: assStyleManagerOpenButton,
   positionKey: ASS_STYLE_WINDOW_POSITION_KEY,
   onOpen: () => {
+    assProjectStyleTrackId = null;
     syncAssStyleManager({ force: true });
     void loadAssStyleLibrary({ force: true });
   },
@@ -495,37 +658,97 @@ assStyleSaveButton?.addEventListener('click', () => {
 assSrtDefaultStyleSelect?.addEventListener('change', () => updateAssStyleAssignment('srtBurnStyleId', assSrtDefaultStyleSelect.value));
 assDefaultProfileSelect?.addEventListener('change', () => updateAssStyleAssignment('assExportProfileId', assDefaultProfileSelect.value));
 assProfileExtensionStyleSelect?.addEventListener('change', () => updateAssStyleAssignment('assExtensionStyleId', assProfileExtensionStyleSelect.value));
-// 设置页「字幕样式」的 ASS 选择器：主字幕改的是当前 ASS 输出方案关联的
-// 样式（与样式库窗口中方案表单的样式下拉同步）；副字幕改库中的副字幕槽位。
-mainAssStyleSelect?.addEventListener('change', () => {
-  updateAssStyleManagerLibrary((library) => {
-    const profileId = library.assignments?.assExportProfileId || 'ass';
-    const profile = (library.assProfiles || []).find((item) => item.id === profileId);
-    if (profile) profile.styleId = mainAssStyleSelect.value;
-  });
-});
-extensionAssStyleSelect?.addEventListener('change', () => {
-  updateAssStyleAssignment('assExtensionStyleId', extensionAssStyleSelect.value);
-});
-// 「使用 ASS 样式」旁的「编辑样式」：打开样式库窗口并定位到下拉当前选中的样式。
-function openAssStyleManagerForStyle(select) {
-  if (!select?.value) return;
-  assStyleManagerSetSelection('style', select.value);
-  assStyleFloatingPanel.open();
+function projectStyleTrack(role) {
+  return (MaweBoot.DATA.tracks || []).find(track => track.role === role) || null;
 }
-mainAssStyleEditButton?.addEventListener('click', () => openAssStyleManagerForStyle(mainAssStyleSelect));
+
+function initializeProjectStyles({ includeInCheckpoint = false } = {}) {
+  if (!hasAssStyleLibraryLoaded()) return false;
+  const trackIds = new Set((MaweBoot.DATA.tracks || []).filter(track => !track.style).map(track => track.id));
+  if (!trackIds.size) return false;
+  const profile = AsrEditorUtils.assProfileForId(getAssStyleLibrary(), getAssStyleLibrary().assignments?.assExportProfileId || 'ass');
+  const main = AsrEditorUtils.assStyleForId(getAssStyleLibrary(), profile.styleId);
+  const secondary = AsrEditorUtils.assStyleForId(getAssStyleLibrary(), getAssStyleLibrary().assignments?.assExtensionStyleId || 'ass-extension');
+  const applyDefaults = project => {
+    let changed = false;
+    for (const track of project.tracks || []) {
+      if (track.style || !trackIds.has(track.id)) continue;
+      const source = track.role === 'secondary' ? secondary : main;
+      if (AsrEditorUtils.applyTrackStyle(project, track, source)) {
+        // Only the built-in system font is implicit, including in default styles.
+        if (source.fontName === AsrEditorUtils.ASS_DEFAULT_ASS_STYLE.fontName) track.style.font_default = true;
+        changed = true;
+      }
+    }
+    return changed;
+  };
+  const changed = applyDefaults(MaweBoot.DATA);
+  if (changed && includeInCheckpoint) MaweState.includeProjectStyleDefaults(applyDefaults);
+  return changed;
+}
+
+function applyProjectStyleSelection(role, styleId) {
+  const track = projectStyleTrack(role);
+  const style = getAssStyleLibrary().styles.find(item => item.id === styleId);
+  if (!track || !style) return;
+  const history = MaweHistory.captureSegmentsRecord('切换工程样式');
+  if (AsrEditorUtils.applyTrackStyle(MaweBoot.DATA, track, style)) {
+    MaweHistory.commitRecord(history);
+    MaweState.markProjectDirty();
+    syncAssStyleManager();
+    MawePlaybackLoop.refreshSubtitlePreview?.();
+  }
+}
+mainAssStyleSelect?.addEventListener('change', () => applyProjectStyleSelection('main', mainAssStyleSelect.value));
+extensionAssStyleSelect?.addEventListener('change', () => applyProjectStyleSelection('secondary', extensionAssStyleSelect.value));
+document.getElementById('overlay-ass-style-select')?.addEventListener('change', event => applyProjectStyleSelection('overlay', /** @type {HTMLSelectElement} */ (event.target).value));
+
+function openProjectStyleEditor(role) {
+  const track = projectStyleTrack(role);
+  const resolved = track && AsrEditorUtils.resolveTrackStyle(MaweBoot.DATA, track, getAssStyleLibrary());
+  if (!resolved?.style) return;
+  assStyleManagerSelection = { kind: 'style', id: resolved.libraryStyle?.id || getAssStyleLibrary().styles[0]?.id || 'ass' };
+  assStyleFloatingPanel.open();
+  assProjectStyleTrackId = track.id;
+  assProjectStyleEpoch = MaweState.projectEpoch;
+  assProjectStyleInvalid = false;
+  syncAssStyleManager({ force: true });
+}
+function saveProjectStyleToLibrary(role) {
+  if (!canEditAssStyleLibrary()) return;
+  const track = projectStyleTrack(role);
+  if (!track) return;
+  const history = MaweHistory.captureSegmentsRecord('存回工程样式');
+  let result = AsrEditorUtils.saveTrackStyleToLibrary(MaweBoot.DATA, track, getAssStyleLibrary());
+  if (result.reason === 'conflict' && editorDialogs.confirm('样式库中已有同名但参数不同的样式。要覆盖它吗？')) {
+    result = AsrEditorUtils.saveTrackStyleToLibrary(MaweBoot.DATA, track, getAssStyleLibrary(), { replace: true });
+  }
+  if (!result.ok) {
+    if (result.reason !== 'conflict') MaweHint.flashHint('无法存回样式库：请检查同名样式或样式数量。', 'warning');
+    return;
+  }
+  updateAssStyleManagerLibrary(library => Object.assign(library, result.library), { recordProjectHistory: false });
+  MaweHistory.commitRecord(history);
+  MaweState.markProjectDirty();
+  MaweHint.flashHint('工程样式已存回样式库', 'success');
+}
+document.getElementById('main-ass-style-save-library')?.addEventListener('click', () => saveProjectStyleToLibrary('main'));
+document.getElementById('extension-ass-style-save-library')?.addEventListener('click', () => saveProjectStyleToLibrary('secondary'));
+mainAssStyleEditButton?.addEventListener('click', () => openProjectStyleEditor('main'));
 document.getElementById('ass-special-style-edit')?.addEventListener('click', async () => {
   assStyleFloatingPanel.open();
   await loadAssStyleLibrary({ force: true });
   if (!assStyleWindow.classList.contains('show')) return;
-  const profileId = ASS_STYLE_LIBRARY.assignments?.assExportProfileId || 'ass';
-  const profile = ASS_STYLE_LIBRARY.assProfiles?.find((entry) => entry.id === profileId);
+  const profileId = getAssStyleLibrary().assignments?.assExportProfileId || 'ass';
+  const profile = getAssStyleLibrary().assProfiles?.find((entry) => entry.id === profileId);
   assStyleManagerSetSelection('style', profile?.styleId || 'ass');
   requestAnimationFrame(() => {
     document.getElementById('ass-style-emphasis-section')?.scrollIntoView({ block: 'start', inline: 'nearest' });
   });
 });
-extensionAssStyleEditButton?.addEventListener('click', () => openAssStyleManagerForStyle(extensionAssStyleSelect));
+extensionAssStyleEditButton?.addEventListener('click', () => openProjectStyleEditor('secondary'));
+document.getElementById('overlay-ass-style-edit')?.addEventListener('click', () => openProjectStyleEditor('overlay'));
+document.getElementById('overlay-ass-style-save-library')?.addEventListener('click', () => saveProjectStyleToLibrary('overlay'));
 // 「读取本机字体」：与设置页共用同一个本机字体扫描；扫描结果进入共享的
 // subtitleLocalFontFamilies，ASS 字体下拉在下次展开时即包含这些字体。
 assStyleLocalFontScanButton?.addEventListener('click', async () => {
@@ -536,7 +759,7 @@ assStyleLocalFontScanButton?.addEventListener('click', async () => {
   } finally {
     assStyleLocalFontScanButton.disabled = false;
   }
-  rebuildAssFontNameOptions();
+  MaweFontGeometryWiring.rebuildAssFontNameOptions();
   const hintByState = {
     success: () => MaweHint.flashHint(`已读取 ${MaweAppearance.subtitleFontFamilyScanCount} 种本机字体`, 'success'),
     empty: () => MaweHint.flashHint('未读取到可用的本机字体', 'warning'),
@@ -553,9 +776,10 @@ function showAssListContextMenu(event, kind) {
   // 阻止冒泡：document 级 contextmenu 监听会关闭非 cue 上的菜单，
   // 不拦截的话刚显示的菜单会立即被吞掉。
   event.preventDefault();
+  if (!canEditAssStyleLibrary()) return;
   event.stopPropagation();
   assStyleManagerSetSelection(kind, button.dataset.assSelectionId);
-  const collection = kind === 'profile' ? ASS_STYLE_LIBRARY.assProfiles : ASS_STYLE_LIBRARY.styles;
+  const collection = kind === 'profile' ? getAssStyleLibrary().assProfiles : getAssStyleLibrary().styles;
   const item = collection?.find((candidate) => candidate.id === button.dataset.assSelectionId);
   if (!item) return;
   MaweDom.ctxmenu.innerHTML = '';
@@ -595,7 +819,7 @@ function showAssListContextMenu(event, kind) {
   addSeparator();
   addItem('创建副本', () => (kind === 'profile' ? duplicateAssProfile() : duplicateAssStyle()));
   addItem('重命名', () => {
-    const input = document.getElementById(kind === 'profile' ? 'ass-profile-name' : 'ass-style-name');
+    const input = /** @type {HTMLInputElement | null} */ (document.getElementById(kind === 'profile' ? 'ass-profile-name' : 'ass-style-name'));
     if (!input) return;
     input.focus();
     input.select();
@@ -635,9 +859,7 @@ assProfileForm?.addEventListener('change', (event) => {
 });
 
 function syncSubtitleStyleAssControls() {
-  // ASS 字幕模式接管预览样式后，「字幕样式」页的主/副字幕 CSS 控件换成
-  // 样式库选择器；主字幕选择即当前 ASS 输出方案关联的样式，与样式库窗口
-  // 中的选择同步，副字幕选择对应库中的「副字幕样式」槽位。
+  // ASS 模式用工程轨道样式替换主、副字幕原有的 CSS 控件。
   const assMode = MaweSettings.EDITOR_SETTINGS.assMode === true;
   if (assInlineTextSettings) assInlineTextSettings.hidden = !assMode;
   if (assInlineTextTitle) assInlineTextTitle.hidden = !assMode;
@@ -650,21 +872,28 @@ function syncSubtitleStyleAssControls() {
   if (extensionSubtitleCssFields) extensionSubtitleCssFields.hidden = assMode;
   // 副字幕 ASS 样式只在 ASS 模式 + 双语字幕（多重字幕）启用时才有意义。
   if (extensionAssStyleFields) extensionAssStyleFields.hidden = !assMode || !MaweMultiSubtitleCore.multiSubtitleVisible();
-  const library = window.AsrEditorUtils.normalizeAssStyleLibrary(ASS_STYLE_LIBRARY);
+  const overlayAssStyleFields = document.getElementById('overlay-ass-style-fields');
+  if (overlayAssStyleFields) overlayAssStyleFields.hidden = !assMode || !projectStyleTrack('overlay');
+  const library = AsrEditorUtils.normalizeAssStyleLibrary(getAssStyleLibrary());
   const styles = library.styles || [];
-  if (mainAssStyleSelect) {
-    mainAssStyleSelect.replaceChildren();
-    styles.forEach((style) => appendAssStyleOption(mainAssStyleSelect, style.id, style.name));
-    const profile = window.AsrEditorUtils.assProfileForId(
-      library, library.assignments?.assExportProfileId || 'ass',
-    );
-    mainAssStyleSelect.value = profile.styleId;
-  }
-  if (extensionAssStyleSelect) {
-    extensionAssStyleSelect.replaceChildren();
-    styles.forEach((style) => appendAssStyleOption(extensionAssStyleSelect, style.id, style.name));
-    extensionAssStyleSelect.value = library.assignments?.assExtensionStyleId || 'ass-extension';
-  }
+  const canEdit = canEditAssStyleLibrary();
+  const syncTrack = (role, select, prefix) => {
+    if (!select) return;
+    const track = projectStyleTrack(role);
+    const resolved = AsrEditorUtils.resolveTrackStyle(MaweBoot.DATA, track, library);
+    select.disabled = !canEdit;
+    select.replaceChildren();
+    if (resolved.style && !resolved.libraryStyle) appendAssStyleOption(select, '', `${resolved.style.name}（工程样式）`);
+    styles.forEach(style => appendAssStyleOption(select, style.id, style.name));
+    select.value = resolved.libraryStyle?.id || '';
+    const status = document.getElementById(`${prefix}-ass-style-status`);
+    if (status) status.textContent = resolved.status === 'linked' ? '与样式库联动' : resolved.style ? '工程样式已分离' : '尚未设置工程样式';
+    const save = /** @type {HTMLButtonElement | null} */ (document.getElementById(`${prefix}-ass-style-save-library`));
+    if (save) save.disabled = !canEdit || !resolved.style;
+  };
+  syncTrack('main', mainAssStyleSelect, 'main');
+  syncTrack('secondary', extensionAssStyleSelect, 'extension');
+  syncTrack('overlay', document.getElementById('overlay-ass-style-select'), 'overlay');
 }
 
 function syncAssModeDependentControls() {
@@ -684,7 +913,7 @@ function syncAssModeDependentControls() {
   syncSubtitleStyleAssControls();
 }
 
-const assSpecialSymbolRule = document.getElementById('ass-special-symbol-rule');
+const assSpecialSymbolRule = /** @type {HTMLSelectElement | null} */ (document.getElementById('ass-special-symbol-rule'));
 function syncAssSymbolRule() {
   const rule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
   if (assSpecialSymbolRule) assSpecialSymbolRule.value = rule;
@@ -698,10 +927,10 @@ function syncAssSymbolRule() {
     const sentence = rule === 'none' ? '符号规则已关闭，字幕中的符号将保留原文。'
       : '你可以使用 **强调**、~~删除~~、--缩小--、++放大++、!!震动!!、>>淡入淡出<<、{{放大出现}} 来添加特殊样式。';
     // 整句查翻译表：英文界面下动态重建也能得到英文提示。
-    formatHint.textContent = window.MAWE_I18N?.translateText?.(sentence) || sentence;
+    formatHint.textContent = MAWE_I18N?.translateText?.(sentence) || sentence;
     if (menuHint) menuHint.hidden = rule === 'none';
   }
-  document.querySelectorAll('[data-ass-symbol]').forEach((hint) => {
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-ass-symbol]')).forEach((hint) => {
     const { assSymbol: marker, assSymbolLabel: label } = hint.dataset;
     if (hint.dataset.assSymbolFixed === 'true') {
       hint.textContent = `${marker}${label}${marker}`;
@@ -714,7 +943,7 @@ function syncAssSymbolRule() {
 assSpecialSymbolRule?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ assSpecialSymbolRule: assSpecialSymbolRule.value });
   // 字词块归位的 MASS 成对检测与识别规则保持同源（见 editor-wiring-initial-config）。
-  window.AsrEditorUtils.setMassSymbolRule(assSpecialSymbolRule.value);
+  AsrEditorUtils.setMassSymbolRule(assSpecialSymbolRule.value);
   syncAssSymbolRule();
   MawePlaybackLoop.refreshSubtitlePreview();
 });
@@ -727,8 +956,9 @@ function syncAssModeControl() {
   }
   const quickOpen = document.getElementById('ass-style-quick-open');
   if (quickOpen) quickOpen.hidden = !enabled;
+  MaweAssFrame?.syncAssFrameControls?.();
   // 工具栏「烧录视频」按钮只在 ASS 字幕模式下显示。
-  window.MaweBurnVideoExport?.syncButton?.();
+  MaweBurnVideoExport?.syncButton?.();
   syncAssSymbolRule();
   syncAssModeDependentControls();
   updateAssStylePreviewModeHints();
@@ -763,12 +993,22 @@ assInlineTextToggles.forEach((input) => {
     MawePlaybackLoop.refreshSubtitlePreview();
   });
 });
-// G07：init 化的 UI 模块经 window 延迟取用本文件的
-// 运行时入口；classic 调用方不受影响。
-window.MaweAssManagerWiring = window.MaweAssManagerWiring || Object.freeze({
+managerService.usesServerStorage = assStyleLibraryUsesServerStorage;
+managerService.setStatus = setAssStyleLibraryStatus;
+managerService.sync = syncAssStyleManager;
+managerService.initializeProjectStyles = initializeProjectStyles;
+MaweAssManagerWiring = Object.freeze({
+  initializeProjectStyles,
+  projectStyleOptions: role => ({ styles: getAssStyleLibrary().styles, ...AsrEditorUtils.resolveTrackStyle(MaweBoot.DATA, projectStyleTrack(role), getAssStyleLibrary()) }),
+  applyProjectStyleSelection,
+  openProjectStyleEditor,
+  saveProjectStyleToLibrary,
   syncAssModeDependentControls,
   syncAssStyleManager,
   syncAssModeControl,
   updateAssStyleLibraryStatus,
   updateAssStylePreviewModeHints,
 });
+
+
+}

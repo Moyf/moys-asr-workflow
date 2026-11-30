@@ -1,11 +1,18 @@
-// 启动数据块：模板注入的工程/表情包/服务器配置 token 与调试工具。
-// 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
-// window.MaweBoot 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
-// 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
-  /** @param {Window & typeof globalThis} global */
-(function initMaweBoot(global) {
-  'use strict';
+export let MaweBoot;
+const onboardingEditor = { value: null };
 
+export function setOnboardingEditor(editor) {
+  onboardingEditor.value = editor;
+}
+
+export function getOnboardingEditor() {
+  return onboardingEditor.value;
+}
+
+export function initMaweBoot() {
+  // 启动数据块：模板注入的工程/表情包/服务器配置 token 与调试工具。
+  // 由 split-cluster codemod 自 editor.js 拆出。
+  /** @param {Window & typeof globalThis} global */
   /** @type {ProjectData} */
   const DATA = __DATA_JSON__;
 
@@ -60,7 +67,7 @@
   /** @type {string} */
   let PROJECT_NAME = FILENAME_BASE;
 
-  global.MaweBoot = Object.freeze({
+  MaweBoot = Object.freeze({
     DATA,
     get FILENAME_BASE() { return FILENAME_BASE; },
     set FILENAME_BASE(v) { FILENAME_BASE = v; },
@@ -77,4 +84,4 @@
     maweDebug,
     maweDomContractCheck
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}

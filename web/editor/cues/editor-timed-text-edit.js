@@ -1,12 +1,33 @@
-// 整轨定时编辑：逐行 diff 呈现、时间映射与覆盖统计。
-// 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
-// window.MaweTimedTextEdit 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
-// 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
-(function initMaweTimedTextEdit(global) {
-  'use strict';
+import { editorDialogs } from '../../shared/editor-dialogs.js';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
+import { MaweCommands } from '../state/editor-commands.js';
+import { MaweHistory } from '../state/editor-history.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweInlineEdit } from './editor-inline-edit.js';
+import { MaweSelection } from './editor-selection.js';
+import { fmtSrtTime, syncCharCountThresholdInputs, updateTimedTextEditSingleGuide } from './editor-cue-elements.js';
+let MaweTimedTextEdit;
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
+import { finishEdit } from './editor-inline-edit.js';
+import { releaseClosedUiFocus } from './editor-keyboard-targets.js';
+import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
+import { clearSelection } from './editor-selection.js';
+import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
-  const timedTextEditFindInput = document.getElementById('timed-text-edit-find');
-  const timedTextEditReplaceInput = document.getElementById('timed-text-edit-replace');
+// 整轨定时编辑：逐行 diff 呈现、时间映射与覆盖统计。
+// 由 split-cluster codemod 自 editor.js 拆出。
+// 整轨定时编辑：逐行 diff 呈现、时间映射与覆盖统计。
+// 由 split-cluster codemod 自 editor.js 拆出。
+
+export function initMaweTimedTextEdit() {
+  const timedTextEditFindInput = /** @type {HTMLInputElement} */ (document.getElementById('timed-text-edit-find'));
+  const timedTextEditReplaceInput = /** @type {HTMLInputElement} */ (document.getElementById('timed-text-edit-replace'));
   const timedTextEditSearchCount = document.getElementById('timed-text-edit-search-count');
   const timedTextEditSearchError = document.getElementById('timed-text-edit-search-error');
   const timedTextEditSearchMirror = document.getElementById('timed-text-edit-search-mirror');
@@ -17,8 +38,8 @@
   const timedTextEditSearchRegex = document.getElementById('timed-text-edit-regex');
   const timedTextEditSearchPrevious = document.getElementById('timed-text-edit-find-previous');
   const timedTextEditSearchNext = document.getElementById('timed-text-edit-find-next');
-  const timedTextEditSearchReplaceOne = document.getElementById('timed-text-edit-replace-one');
-  const timedTextEditSearchReplaceAll = document.getElementById('timed-text-edit-replace-all');
+  const timedTextEditSearchReplaceOne = /** @type {HTMLButtonElement} */ (document.getElementById('timed-text-edit-replace-one'));
+  const timedTextEditSearchReplaceAll = /** @type {HTMLButtonElement} */ (document.getElementById('timed-text-edit-replace-all'));
   let timedTextEditSearchIndex = -1;
   // 搜索导航把焦点移入命中所在 textarea 后记录的「待续导航」状态：
   // 此时按 Enter 继续跳下一个/上一个命中，而不是往字幕里插入换行。
@@ -29,7 +50,7 @@
 
   // === 纯文本编辑（支持调整字幕行结构的 MVP） ===
   function timedTextEditSegments(kind) {
-    return kind === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || [] : window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    return kind === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || [] : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
   }
 
 
@@ -50,7 +71,7 @@
 
 
   function currentTimedTextEditKind() {
-    const panelTarget = MaweCuePanel.getCurrentCuePanelTarget?.();
+    const panelTarget = getCurrentCuePanelTarget();
     if (panelTarget?.kind === 'extension' && panelTarget.track?.segments?.length) return 'extension';
     if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size > 0
         && MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) return 'extension';
@@ -74,7 +95,7 @@
     labelEl.textContent = label;
     const valueEl = filterKey && count > 0 ? document.createElement('button') : document.createElement('strong');
     if (filterKey && count > 0) {
-      valueEl.type = 'button';
+      /** @type {HTMLButtonElement} */ (valueEl).type = 'button';
       valueEl.className = 'timed-text-edit-stat-filter';
       valueEl.classList.toggle('active', MaweDom.timedTextEditDraft?.filter === filterKey);
       valueEl.addEventListener('click', () => {
@@ -145,29 +166,29 @@
       timing.appendChild(document.createTextNode('时间范围：'));
       if (beforeStart !== afterStart && beforeEnd !== afterEnd) {
         timing.append(
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(beforeStart), 'before'),
+          timedTextEditTimingPill(fmtSrtTime(beforeStart), 'before'),
           document.createTextNode(' – '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(beforeEnd), 'before'),
+          timedTextEditTimingPill(fmtSrtTime(beforeEnd), 'before'),
           document.createTextNode(' → '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(afterStart), 'after'),
+          timedTextEditTimingPill(fmtSrtTime(afterStart), 'after'),
           document.createTextNode(' – '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(afterEnd), 'after'),
+          timedTextEditTimingPill(fmtSrtTime(afterEnd), 'after'),
         );
       } else if (beforeStart !== afterStart) {
         timing.append(
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(beforeStart), 'before'),
+          timedTextEditTimingPill(fmtSrtTime(beforeStart), 'before'),
           document.createTextNode(' – '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(afterStart), 'after'),
+          timedTextEditTimingPill(fmtSrtTime(afterStart), 'after'),
           document.createTextNode(' → '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(afterEnd)),
+          timedTextEditTimingPill(fmtSrtTime(afterEnd)),
         );
       } else {
         timing.append(
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(beforeStart)),
+          timedTextEditTimingPill(fmtSrtTime(beforeStart)),
           document.createTextNode(' → '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(beforeEnd), 'before'),
+          timedTextEditTimingPill(fmtSrtTime(beforeEnd), 'before'),
           document.createTextNode(' – '),
-          timedTextEditTimingPill(MaweCueElements.fmtSrtTime(afterEnd), 'after'),
+          timedTextEditTimingPill(fmtSrtTime(afterEnd), 'after'),
         );
       }
       if (timingEstimated) timing.appendChild(timedTextEditEstimatedBadge());
@@ -331,12 +352,12 @@
       const time = document.createElement('span');
       time.className = 'timed-text-edit-row-time';
       time.textContent = segment
-        ? `${MaweCueElements.fmtSrtTime(segment.start)}\n${MaweCueElements.fmtSrtTime(segment.end)}` : '—\n—';
+        ? `${fmtSrtTime(segment.start)}\n${fmtSrtTime(segment.end)}` : '—\n—';
       const coverage = document.createElement('span');
-      const coverageData = window.AsrEditorUtils.timedTextItemCoverage(
+      const coverageData = AsrEditorUtils.timedTextItemCoverage(
         textValue, segment?.items,
       );
-      const reuseData = window.AsrEditorUtils.timedTextItemReuse(
+      const reuseData = AsrEditorUtils.timedTextItemReuse(
         textValue, segment?.items, textValue, segment?.items, 'full',
       );
       renderTimedTextEditMetric(
@@ -410,7 +431,7 @@
     if (singleOption) {
       singleOption.disabled = !canUseSingle;
       const reason = canUseSingle ? '' : '当前字幕包含换行，暂不能切换到整体编辑视图';
-      singleOption.parentElement.title = window.MAWE_I18N?.translateText?.(reason) || reason;
+      singleOption.parentElement.title = MAWE_I18N?.translateText?.(reason) || reason;
     }
     if (!canUseSingle && MaweDom.timedTextEditDraft.view === 'single') MaweDom.timedTextEditDraft.view = 'rows';
     const single = MaweDom.timedTextEditDraft.view === 'single' && canUseSingle;
@@ -425,9 +446,9 @@
     MaweDom.timedTextEditSingleTextarea.hidden = !single;
     MaweDom.timedTextEditSingleHint.hidden = !single || !MaweDom.timedTextEditDraft.singleLineError;
     if (single) {
-      MaweCueElements.syncCharCountThresholdInputs();
+      syncCharCountThresholdInputs();
       MaweDom.timedTextEditSingleTextarea.value = MaweDom.timedTextEditDraft.singleText;
-      MaweCueElements.updateTimedTextEditSingleGuide();
+      updateTimedTextEditSingleGuide();
     }
     updateTimedTextEditGutter();
     refreshTimedTextEditSearch({ preserveIndex: true });
@@ -440,7 +461,7 @@
   // 结果无关。数字列不横向滚动：只在 textarea 滚动时同步 scrollTop。
   function updateTimedTextEditGutter() {
     if (!timedTextEditGutter || !MaweDom.timedTextEditDraft) return;
-    const numbers = window.AsrEditorUtils.timedTextEditGutterNumbers(
+    const numbers = AsrEditorUtils.timedTextEditGutterNumbers(
       MaweDom.timedTextEditSingleTextarea?.value ?? '',
     );
     // 序号始终是 1..N 的位置编号，行数没变就没有任何可见变化。
@@ -467,7 +488,7 @@
 
   function collectTimedTextEditSearchMatches() {
     if (!MaweDom.timedTextEditDraft) return { error: null, matches: [] };
-    return window.AsrEditorUtils.collectTextSearchMatches(
+    return AsrEditorUtils.collectTextSearchMatches(
       MaweDom.timedTextEditDraft.texts,
       timedTextEditFindInput?.value || '',
       timedTextEditSearchOptions(),
@@ -559,7 +580,7 @@
 
     if (timedTextEditSearchError) {
       timedTextEditSearchError.textContent = result.error
-        ? `${window.MAWE_I18N?.translateText?.('正则表达式无效') || '正则表达式无效'}：${result.error}` : '';
+        ? `${MAWE_I18N?.translateText?.('正则表达式无效') || '正则表达式无效'}：${result.error}` : '';
       timedTextEditSearchError.hidden = !result.error;
     }
     if (timedTextEditSearchCount) {
@@ -658,11 +679,11 @@
     const replacement = timedTextEditReplaceInput?.value || '';
     const currentLine = draft.texts[current.lineIndex] || '';
     const inserted = options.useRegex
-      ? window.AsrEditorUtils.expandTextSearchReplacement(replacement, current, currentLine)
+      ? AsrEditorUtils.expandTextSearchReplacement(replacement, current, currentLine)
       : replacement;
     const nextLines = replaceAll
-      ? window.AsrEditorUtils.replaceAllTextSearchMatches(draft.texts, matches, replacement, options)
-      : window.AsrEditorUtils.replaceTextSearchMatch(draft.texts, current, replacement, options);
+      ? AsrEditorUtils.replaceAllTextSearchMatches(draft.texts, matches, replacement, options)
+      : AsrEditorUtils.replaceTextSearchMatch(draft.texts, current, replacement, options);
     draft.texts.splice(0, draft.texts.length, ...normalizeTimedTextEditDraftLines(nextLines));
     draft.singleText = draft.texts.join('\n');
     draft.singleLineError = '';
@@ -696,7 +717,7 @@
     timedTextEditSearchReplaceRow.hidden = !open;
     timedTextEditSearchReplaceToggle.setAttribute('aria-expanded', String(open));
     timedTextEditSearchReplaceToggle.textContent = open ? '▾' : '▸';
-    timedTextEditSearchReplaceToggle.title = window.MAWE_I18N?.translateText?.(open ? '隐藏替换' : '显示替换')
+    timedTextEditSearchReplaceToggle.title = MAWE_I18N?.translateText?.(open ? '隐藏替换' : '显示替换')
       || (open ? '隐藏替换' : '显示替换');
     if (focus) (open ? timedTextEditReplaceInput : timedTextEditFindInput)?.focus();
   }
@@ -799,10 +820,10 @@
     if (!MaweDom.timedTextEditDraft) return;
     const draftTexts = timedTextEditEffectiveTexts();
     // 传入上一轮报告供逐行复用：draft.report 每轮整体替换，此刻仍是上一轮结果。
-    const report = window.AsrEditorUtils.buildTimedTextEditReport(
+    const report = AsrEditorUtils.buildTimedTextEditReport(
       MaweDom.timedTextEditDraft.sourceSegments,
       draftTexts,
-      { reservedSegments: window.AsrEditorUtils.subtitleGroupTracks(MaweBoot.DATA).flatMap(track => track.segments), rule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule },
+      { reservedSegments: AsrEditorUtils.subtitleGroupTracks(MaweBoot.DATA).flatMap(track => track.segments), rule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule },
       MaweDom.timedTextEditDraft.report,
     );
     MaweDom.timedTextEditDraft.report = report;
@@ -897,7 +918,7 @@
       const items = report.structure?.valid ? preview?.items : preview;
       const effectiveText = draftTexts[index];
       const coverageData = rowReport?.itemCoverageData
-        || window.AsrEditorUtils.timedTextItemCoverage(effectiveText, items);
+        || AsrEditorUtils.timedTextItemCoverage(effectiveText, items);
       const reuseData = rowReport?.itemReuseData || {
         percent: 0,
         reusedCharacters: 0,
@@ -981,7 +1002,7 @@
 
   function refreshTimedTextEditButton() {
     if (!MaweDom.timedTextEditButton) return;
-    const hasMain = window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0;
+    const hasMain = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0;
     const hasExtension = Boolean(MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length);
     MaweDom.timedTextEditButton.disabled = !hasMain && !hasExtension;
   }
@@ -996,7 +1017,7 @@
     MaweDom.timedTextEditRows.replaceChildren();
     const returnFocus = MaweDom.timedTextEditReturnFocus;
     if (returnFocus?.matches('button, input, select, textarea, a')) {
-      MaweKeyboardTargets.releaseClosedUiFocus(MaweDom.timedTextEditModal, returnFocus);
+      releaseClosedUiFocus(MaweDom.timedTextEditModal, returnFocus);
     } else returnFocus?.focus();
     MaweDom.timedTextEditReturnFocus = null;
   }
@@ -1151,23 +1172,15 @@
       bindingsChanged = (multi.bindings || []).length !== beforeBindingCount;
 
       if (removedIndexList.length) {
-        // 与删除字幕相同的分组语义：来源行离开后，颜色 / 表情包组在切点处拆开。
-        MaweSegmentOps.splitGroupsAtCutPoints(removeSet, 'sticker', 'sticker_ref');
-        MaweSegmentOps.splitGroupsAtCutPoints(removeSet, 'color', 'color_ref');
-        window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.forEach((segment, index) => {
-          if (removeSet.has(index)) return;
-          if (segment.sticker_ref && removeSet.has(segment.sticker_ref.headIdx)) {
-            segment.sticker_ref = null;
-          }
-          if (segment.color_ref && removeSet.has(segment.color_ref.headIdx)) {
-            segment.color_ref = null;
-          }
-        });
+        // Canonical group identities survive index changes; clear only the
+        // members being deleted and retain groups used on any track.
+        splitGroupsAtCutPoints(removeSet, 'sticker', 'sticker_ref');
+        splitGroupsAtCutPoints(removeSet, 'color', 'color_ref');
       }
     }
 
     // 结构发生变化后，旧下标选中态和字幕编辑面板都必须失效，避免渲染后指向相邻字幕。
-    MaweSelection.clearSelection({ silent: true });
+    clearSelection({ silent: true });
     MaweCuePanelState.currentCuePanelKind = 'main';
     MaweCuePanelState.currentCuePanelIdx = -1;
     MaweCuePanelState.currentCuePanelTrackId = null;
@@ -1177,26 +1190,22 @@
     targetSegments.splice(0, targetSegments.length, ...publishedSegments);
 
     if (kind !== 'extension') {
-      const shiftHeadIdx = (ref) => {
-        let shift = 0;
-        for (const removedIndex of removedIndexList) {
-          if (removedIndex < ref.headIdx) shift += 1;
-          else break;
-        }
-        if (shift) ref.headIdx -= shift;
-      };
-      window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.forEach((segment) => {
-        if (segment.sticker_ref) shiftHeadIdx(segment.sticker_ref);
-        if (segment.color_ref) shiftHeadIdx(segment.color_ref);
-      });
-      window.AsrEditorUtils.repairGroupReferenceIndices(window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
       if (extensionTrack && pairedExtensionIndices.size) {
-        [...pairedExtensionIndices].sort((a, b) => b - a)
-          .forEach((index) => extensionTrack.segments.splice(index, 1));
+        const pairedSorted = [...pairedExtensionIndices].sort((a, b) => a - b);
+        splitGroupsAtCutPoints(new Set(pairedSorted), 'color', 'color_ref', extensionTrack.segments);
+        splitGroupsAtCutPoints(new Set(pairedSorted), 'sticker', 'sticker_ref', extensionTrack.segments);
+        for (let i = pairedSorted.length - 1; i >= 0; i--) {
+          extensionTrack.segments.splice(pairedSorted[i], 1);
+        }
       }
+    } else if (removedIndexes.size) {
+      // Direct secondary edits replace the whole array. Collect groups that
+      // have lost their last member after publishing the replacement.
+      AsrEditorUtils.clearSubtitleGroupMembers(MaweBoot.DATA, [], [], 'color');
+      AsrEditorUtils.clearSubtitleGroupMembers(MaweBoot.DATA, [], [], 'sticker');
     }
     if (bindingsChanged || pairedExtensionIndices.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    return removedIndexes.length;
+    return removedIndexes.size;
   }
 
 
@@ -1206,13 +1215,13 @@
     try {
       const draft = MaweDom.timedTextEditDraft;
       if (!draft) return false;
-      MaweTimedTextEdit.syncTimedTextEditDraftFromDom();
-      MaweTimedTextEdit.flushTimedTextEditReport();
+      syncTimedTextEditDraftFromDom();
+      flushTimedTextEditReport();
       if (!draft.report?.valid) {
         MaweHint.flashHint('无法应用文本修改，请检查编辑报告；草稿已保留', 'warning');
         return false;
       }
-      const targetSegments = MaweTimedTextEdit.timedTextEditSegments(draft.kind);
+      const targetSegments = timedTextEditSegments(draft.kind);
       const snapshotSegments = Array.isArray(draft.allSourceSegments)
         ? draft.allSourceSegments : draft.sourceSegments;
       // The edit is derived from the entire captured subtitle, including words
@@ -1227,11 +1236,11 @@
         if (!allowUnchanged) MaweHint.flashHint('当前没有文本修改，未作改动', 'invalid');
         return 'unchanged';
       }
-      const effectiveTexts = MaweTimedTextEdit.timedTextEditEffectiveTexts();
-      const nextSegments = window.AsrEditorUtils.applyTimedTextEdit(
+      const effectiveTexts = timedTextEditEffectiveTexts();
+      const nextSegments = AsrEditorUtils.applyTimedTextEdit(
         draft.sourceSegments,
         effectiveTexts,
-        { reservedSegments: [...window.AsrEditorUtils.iterSegments(MaweBoot.DATA)], rule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule },
+        { reservedSegments: [...AsrEditorUtils.iterSegments(MaweBoot.DATA)], rule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule },
       );
       if (!nextSegments) {
         MaweHint.flashHint('无法应用文本修改：字幕行结构发生了变化', 'warning');
@@ -1239,7 +1248,7 @@
       }
       let refreshFailed = false;
       MaweCommands.run('纯文本编辑', (command) => {
-        const dirtyFlags = window.AsrEditorUtils.timedTextEditDirtyFlags(
+        const dirtyFlags = AsrEditorUtils.timedTextEditDirtyFlags(
           draft.sourceSegments,
           nextSegments,
           draft.report,
@@ -1248,7 +1257,7 @@
           if (dirtyFlags[index]) segment._dirty = true;
           else delete segment._dirty;
         });
-        const removedCount = MaweTimedTextEdit.applyTimedTextEditSegments(
+        const removedCount = applyTimedTextEditSegments(
           draft.kind,
           draft.sourceSegments,
           targetSegments,
@@ -1276,7 +1285,7 @@
           refreshFailed = true;
         }
       });
-      MaweTimedTextEdit.closeTimedTextEdit();
+      closeTimedTextEdit();
       if (refreshFailed) MaweHint.flashHint('文本修改已应用，但界面刷新失败；请保存后重新打开工程', 'warning');
       return 'applied';
     } catch (_) {
@@ -1287,7 +1296,7 @@
 
   function requestCloseTimedTextEdit() {
     if (timedTextEditHasUnappliedChanges()
-        && !window.confirm('当前有未应用的文本修改，确定关闭编辑窗口吗？')) return false;
+        && !editorDialogs.confirm('当前有未应用的文本修改，确定关闭编辑窗口吗？')) return false;
     closeTimedTextEdit();
     return true;
   }
@@ -1312,11 +1321,11 @@
 
 
   function openTimedTextEdit() {
-    if (!window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
+    if (!AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length && !MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments?.length) {
       MaweHint.flashHint('当前没有可编辑的字幕', 'invalid');
       return;
     }
-    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    if (MaweInlineEdit.editingState) finishEdit(true);
     MaweDom.timedTextEditReturnFocus = document.activeElement instanceof HTMLElement
       ? document.activeElement : null;
     timedTextEditFindInput.value = '';
@@ -1327,8 +1336,15 @@
     setTimedTextEditReplaceExpanded(false);
     loadTimedTextEditTrack(currentTimedTextEditKind());
     MaweDom.timedTextEditModal.classList.add('show');
+    const openedDraft = MaweDom.timedTextEditDraft;
+    const openedView = openedDraft.view;
     const scrollRowIndex = timedTextEditInitialScrollRowIndex();
     setTimeout(() => {
+      // Closing/reopening or replacing the draft invalidates this callback.
+      if (!MaweDom.timedTextEditModal.classList.contains('show')
+        || MaweDom.timedTextEditDraft !== openedDraft
+        || openedDraft.view !== openedView
+        || MaweDom.timedTextEditModal.contains(document.activeElement)) return;
       // 整体视图没有行元素可滚（Greptile P2：此前无条件查 rows 容器，single
       // 视图下为空导致选中字幕留在屏外）：把 caret 预置到选中行首再聚焦，
       // 浏览器随焦点滚动到该行；逐条视图维持 scrollIntoView 原路径。
@@ -1451,12 +1467,12 @@
   document.addEventListener('mawe:languagechange', () => {
     if (timedTextEditSearchReplaceToggle) {
       const open = timedTextEditSearchReplaceToggle.getAttribute('aria-expanded') === 'true';
-      timedTextEditSearchReplaceToggle.title = window.MAWE_I18N?.translateText?.(open ? '隐藏替换' : '显示替换')
+      timedTextEditSearchReplaceToggle.title = MAWE_I18N?.translateText?.(open ? '隐藏替换' : '显示替换')
         || (open ? '隐藏替换' : '显示替换');
     }
   });
 
-  global.MaweTimedTextEdit = Object.freeze({
+  MaweTimedTextEdit = Object.freeze({
     timedTextEditSegments,
     timedTextEditSourceSelection,
     currentTimedTextEditKind,
@@ -1497,4 +1513,44 @@
     requestCloseTimedTextEdit,
     openTimedTextEdit
   });
-})(typeof window !== 'undefined' ? window : globalThis);
+}
+
+export function timedTextEditSegments(...args) { return MaweTimedTextEdit.timedTextEditSegments(...args); }
+export function timedTextEditSourceSelection(...args) { return MaweTimedTextEdit.timedTextEditSourceSelection(...args); }
+export function currentTimedTextEditKind(...args) { return MaweTimedTextEdit.currentTimedTextEditKind(...args); }
+export function timedTextEditTrackLabel(...args) { return MaweTimedTextEdit.timedTextEditTrackLabel(...args); }
+export function appendTimedTextEditStat(...args) { return MaweTimedTextEdit.appendTimedTextEditStat(...args); }
+export function appendTimedTextEditDivider(...args) { return MaweTimedTextEdit.appendTimedTextEditDivider(...args); }
+export function appendTimedTextEditDiffLine(...args) { return MaweTimedTextEdit.appendTimedTextEditDiffLine(...args); }
+export function appendTimedTextEditTimingChange(...args) { return MaweTimedTextEdit.appendTimedTextEditTimingChange(...args); }
+export function renderTimedTextEditRowDiff(...args) { return MaweTimedTextEdit.renderTimedTextEditRowDiff(...args); }
+export function timedTextEditMappingLabel(...args) { return MaweTimedTextEdit.timedTextEditMappingLabel(...args); }
+export function timedTextEditCoverageClass(...args) { return MaweTimedTextEdit.timedTextEditCoverageClass(...args); }
+export function renderTimedTextEditMetric(...args) { return MaweTimedTextEdit.renderTimedTextEditMetric(...args); }
+export function renderTimedTextEditChangeList(...args) { return MaweTimedTextEdit.renderTimedTextEditChangeList(...args); }
+export function renderTimedTextEditRows(...args) { return MaweTimedTextEdit.renderTimedTextEditRows(...args); }
+export function timedTextEditCanUseSingleView(...args) { return MaweTimedTextEdit.timedTextEditCanUseSingleView(...args); }
+export function renderTimedTextEditView(...args) { return MaweTimedTextEdit.renderTimedTextEditView(...args); }
+export function refreshTimedTextEditSearch(...args) { return MaweTimedTextEdit.refreshTimedTextEditSearch(...args); }
+export function moveTimedTextEditSearchMatch(...args) { return MaweTimedTextEdit.moveTimedTextEditSearchMatch(...args); }
+export function applyTimedTextEditSearchReplacement(...args) { return MaweTimedTextEdit.applyTimedTextEditSearchReplacement(...args); }
+export function revealTimedTextEditSearchMatch(...args) { return MaweTimedTextEdit.revealTimedTextEditSearchMatch(...args); }
+export function timedTextEditRowFilterKey(...args) { return MaweTimedTextEdit.timedTextEditRowFilterKey(...args); }
+export function timedTextEditDraftRowReports(...args) { return MaweTimedTextEdit.timedTextEditDraftRowReports(...args); }
+export function normalizeTimedTextEditDraftLines(...args) { return MaweTimedTextEdit.normalizeTimedTextEditDraftLines(...args); }
+export function syncTimedTextEditDraftFromDom(...args) { return MaweTimedTextEdit.syncTimedTextEditDraftFromDom(...args); }
+export function timedTextEditEffectiveTexts(...args) { return MaweTimedTextEdit.timedTextEditEffectiveTexts(...args); }
+export function cancelTimedTextEditReport(...args) { return MaweTimedTextEdit.cancelTimedTextEditReport(...args); }
+export function flushTimedTextEditReport(...args) { return MaweTimedTextEdit.flushTimedTextEditReport(...args); }
+export function scheduleTimedTextEditReport(...args) { return MaweTimedTextEdit.scheduleTimedTextEditReport(...args); }
+export function updateTimedTextEditReport(...args) { return MaweTimedTextEdit.updateTimedTextEditReport(...args); }
+export function refreshTimedTextEditTrackOptions(...args) { return MaweTimedTextEdit.refreshTimedTextEditTrackOptions(...args); }
+export function loadTimedTextEditTrack(...args) { return MaweTimedTextEdit.loadTimedTextEditTrack(...args); }
+export function refreshTimedTextEditButton(...args) { return MaweTimedTextEdit.refreshTimedTextEditButton(...args); }
+export function closeTimedTextEdit(...args) { return MaweTimedTextEdit.closeTimedTextEdit(...args); }
+export function timedTextEditHasUnappliedChanges(...args) { return MaweTimedTextEdit.timedTextEditHasUnappliedChanges(...args); }
+export function mergeTimedTextEditSegmentsWithHidden(...args) { return MaweTimedTextEdit.mergeTimedTextEditSegmentsWithHidden(...args); }
+export function applyTimedTextEditSegments(...args) { return MaweTimedTextEdit.applyTimedTextEditSegments(...args); }
+export function applyTimedTextEdit(...args) { return MaweTimedTextEdit.applyTimedTextEdit(...args); }
+export function requestCloseTimedTextEdit(...args) { return MaweTimedTextEdit.requestCloseTimedTextEdit(...args); }
+export function openTimedTextEdit(...args) { return MaweTimedTextEdit.openTimedTextEdit(...args); }

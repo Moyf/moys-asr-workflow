@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import { initModuleSource } from './helpers/init-module-source.mjs';
@@ -20,12 +19,14 @@ function playbackHarness() {
   function emit(name) { for (const fn of listeners.get(name) || []) fn(); }
   const updates = [];
   const context = {
-    window: {}, document: {},
+    window: { MaweAssPreviewRefresh: {
+      observeAssSubtitlePreviewPlayer() {},
+      scheduleAssSubtitlePreviewRefresh() {},
+    } }, document: {},
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
     clearTimeout(id) { timers.delete(id); }, cancelAnimationFrame() {},
-    // ASS geometry observation belongs to the keyboard-guards module; this
+    // ASS geometry observation belongs to the preview refresh module; this
     // isolated playback fixture exercises audition timing, not that scheduler.
-    observeAssSubtitlePreviewPlayer() {},
     MaweCoreState: { player }, MaweDom: {},
     MaweTimeline: { timelineMediaSeekStepValue: () => 100, timelineIsFrameMode: () => false },
     MaweJklPlayback: { stopJklReversePlayback() {}, isJklDirectionMode: () => false },
@@ -37,7 +38,7 @@ function playbackHarness() {
           && player.currentTime >= 2 && player.currentTime < 4) player.currentTime = 4;
     } },
   };
-  vm.runInNewContext(fs.readFileSync(new URL('../web/editor/media/editor-media-playback.js', import.meta.url), 'utf8'), context);
+  vm.runInNewContext(initModuleSource('editor/media/editor-media-playback.js'), context);
   const api = context.window.MaweMediaPlayback;
   api.bindPlayerEvents(player);
   return { api, player, emit, updates, timers };
@@ -102,4 +103,31 @@ test('both playback refresh paths suspend gap skipping only while auditioning', 
       assert.equal(captured.skipPlayback, !active);
     }
   }
+});
+
+for (const seek of ['setPlayerCurrentTime', 'seekMediaTo', 'seekMediaBy']) test(`${seek} cancels the audition boundary before queued media events`, () => {
+  const { api, player, emit, timers } = playbackHarness();
+  api.auditionRange(1000, 3500);
+  emit('seeking'); emit('seeked');
+  api[seek](seek === 'seekMediaBy' ? 4 : 5);
+  // Browsers deliver media events asynchronously. A timeupdate already queued
+  // for playback must not stop the user's new position at the old boundary.
+  emit('timeupdate');
+  assert.equal(player.currentTime, 5);
+  assert.equal(player.paused, false);
+  assert.equal(api.isAuditioning, false);
+  assert.equal(timers.size, 0);
+});
+
+
+test('a second seek before the audition start events also cancels its boundary', () => {
+  const { api, player, emit, timers } = playbackHarness();
+  api.auditionRange(1000, 3500);
+  api.setPlayerCurrentTime(5);
+  emit('timeupdate');
+  emit('seeking'); emit('seeked');
+  assert.equal(player.currentTime, 5);
+  assert.equal(player.paused, false);
+  assert.equal(api.isAuditioning, false);
+  assert.equal(timers.size, 0);
 });

@@ -19,7 +19,7 @@ function fixture() {
   const context = vm.createContext({$, state: {
     lang: 'zh', serverRunning: true, serverProjectPath: 'captions.mosp',
   }, serverRestartProjectPath: null, serverStatusRequest: 0,
-  window: {}, clearTimeout() {},
+  window: {}, launcherRuntime: {}, clearTimeout() {},
   refreshServerMedia: async () => ({hasMedia: false, mediaExists: false}),
   bridge: async (method, payload) => { calls.push({method, ...payload}); return {ok: false}; },
   applyErrorResult() {}, expandServer() {}, syncFlvHints() {},
@@ -49,6 +49,7 @@ test('without a new media selection the existing bound editor can be reused', as
   await vm.runInContext('openServerEditor()', context);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'open_url');
+  assert.equal(calls[0].editor, true);
 });
 
 test('resetting the project clears stale manual media and restores remember default', () => {

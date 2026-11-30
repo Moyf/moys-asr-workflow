@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
+import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
 
 function deferred() {
   let resolve;
@@ -30,8 +30,7 @@ function fixture() {
         writeBlob: async (handle, makeBlob) => { calls.writes.push({ handle, project: JSON.parse(await makeBlob().text()) }); } } },
   };
   context.window = context;
-  vm.createContext(context);
-  vm.runInContext(readFileSync(new URL('../web/editor/boot/editor-runtime.js', import.meta.url), 'utf8'), context);
+  vm.createContext(exposeWindowGlobals(context));
   vm.runInContext(invokedInitModuleSource('editor/state/editor-state.js', 'initMaweState'), context);
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
   context.MaweState.beginProjectSession();
@@ -87,6 +86,45 @@ test('successful migration saves a v2 file and later saves use its handle', asyn
   assert.equal(calls.writes.length, 2);
   assert.equal(calls.writes[1].handle, handle);
   assert.equal(projectModel.getMainTrack(calls.writes[1].project).segments[0].text, 'later');
+});
+
+test('migration save commits the waveform quick edit before choosing and writing a new file', async () => {
+  const { context: c, calls } = fixture();
+  const handle = { name: 'old_v2.mosp', getFile: async () => ({ size: 0 }) };
+  let commits = 0;
+  c.MaweCoreState.waveformEditor = {
+    commitCueQuickEdit() {
+      commits++;
+      projectModel.getMainTrack(c.MaweBoot.DATA).segments[0].text = 'quick edit';
+    },
+  };
+  c.MaweHost.files.pickSaveFile = async options => {
+    calls.pick.push(options);
+    assert.equal(projectModel.getMainTrack(c.MaweBoot.DATA).segments[0].text, 'quick edit');
+    return handle;
+  };
+  await c.MaweProjectSave.saveCurrentProject();
+  assert.equal(calls.pick[0].suggestedName, 'old_v2.mosp');
+  assert.equal(projectModel.getMainTrack(calls.writes[0].project).segments[0].text, 'quick edit');
+  assert.ok(commits >= 1);
+  assert.equal(c.MaweServerSave.requiresMigrationSaveAs, false);
+});
+
+test('migration download fallback includes the waveform quick edit and leaves the source pending', async () => {
+  const { context: c } = fixture();
+  let downloaded;
+  c.MaweCoreState.waveformEditor = {
+    commitCueQuickEdit() { projectModel.getMainTrack(c.MaweBoot.DATA).segments[0].text = 'quick edit'; },
+  };
+  c.MaweHost.files.hasSavePicker = () => false;
+  c.MaweExportTimeline = {
+    async downloadFile(json, name) { downloaded = { project: JSON.parse(json), name }; },
+  };
+  await c.MaweProjectSave.saveCurrentProject();
+  assert.equal(downloaded.name, 'old_v2.mosp');
+  assert.equal(projectModel.getMainTrack(downloaded.project).segments[0].text, 'quick edit');
+  assert.equal(c.MaweServerSave.requiresMigrationSaveAs, true);
+  assert.equal(c.MaweServerSave.projectFileHandle, null);
 });
 
 test('an old in-flight migration save cannot clear the replacement project migration flag', async () => {

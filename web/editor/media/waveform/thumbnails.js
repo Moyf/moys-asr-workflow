@@ -3,7 +3,7 @@
 export function createWaveformModule(dependencies) {
   'use strict';
   const THUMBNAIL_FADE_MS = 200;
-  const { thumbnailCore, ROW_GAP, localizedWaveformMessage } = dependencies;
+  const { thumbnailCore, ROW_GAP, localizedWaveformMessage, getThumbnailBinding } = dependencies;
   class WaveformMethods {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     initThumbnails() {
@@ -47,7 +47,7 @@ export function createWaveformModule(dependencies) {
       document.addEventListener('mawe:languagechange', () => this.updateThumbnailStatus());
       window.addEventListener('online', () => this.thumbnailController.retry());
       window.addEventListener('pagehide', () => this.thumbnailController.close());
-      this.setThumbnailBinding(window.MaweBoot?.SERVER_CONFIG?.thumbnailBinding || '');
+      this.setThumbnailBinding(getThumbnailBinding?.() || '');
     }
     /** @this {import('./waveform-types.js').WaveformInstance} */
     thumbnailStatusText() {
@@ -83,7 +83,8 @@ export function createWaveformModule(dependencies) {
       const modeSelect = /** @type {HTMLSelectElement | null} */ (document.getElementById('waveform-thumbnail-mode'));
       const decodeToggle = /** @type {HTMLInputElement | null} */ (document.getElementById('waveform-thumbnail-decode'));
       const status = document.getElementById('waveform-thumbnail-status');
-      const hasBinding = !!window.MaweBoot?.SERVER_CONFIG?.thumbnailBinding;
+      const decodeSetting = document.getElementById('waveform-thumbnail-decode-setting');
+      const hasBinding = !!getThumbnailBinding?.();
       const mode = this.thumbnailController.mode;
       const text = !hasBinding
         ? localizedWaveformMessage('从本机 Server 加载视频后可用', 'Available after loading video through the local Server')
@@ -93,6 +94,7 @@ export function createWaveformModule(dependencies) {
         modeSelect.disabled = !hasBinding;
         if (modeSelect.parentElement) modeSelect.parentElement.title = text;
       }
+      if (decodeSetting) decodeSetting.hidden = mode === 'hidden';
       if (decodeToggle) {
         decodeToggle.checked = this.thumbnailController.decodeEnabled;
         decodeToggle.disabled = !hasBinding || mode !== 'strip';
