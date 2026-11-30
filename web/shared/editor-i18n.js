@@ -1664,7 +1664,7 @@ export function initEditorI18n() {
     '保存设置': 'Save settings', '测试连接': 'Test connection', '拉取模型': 'Fetch models',
     'AI 提示词设置': 'AI prompt settings',
     '供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。': 'The provider, model and key are shared with the Launcher toolbox; changes apply to both. The key is stored in the local .env file and never uploaded.',
-    '自定义各 AI 文本任务发给模型的系统提示词；留空时使用内置预设。自定义内容只保存在本机浏览器，不会上传。': 'Customize the system prompt sent to the model for each AI text task; leave blank to use the built-in preset. Custom prompts stay in this browser and are never uploaded.',
+    '自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。': 'Custom prompts are saved in this browser. When an AI text task uses a custom prompt, the prompt is sent to your configured AI provider with the request. Leave blank to use the built-in preset.',
     '加粗关键词': 'Bold keywords', '翻译为副字幕': 'Translate to secondary subtitles', 'Emoji 点缀': 'Emoji decoration',
     '留空使用内置加粗预设提示词': 'Leave blank to use the built-in bold prompt',
     '留空使用内置翻译预设提示词': 'Leave blank to use the built-in translate prompt',

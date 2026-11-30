@@ -257,6 +257,44 @@ class EditorAiHandlerTests(_EditorAiTaskTestBase):
         stored = load_env(self.env_path)
         self.assertEqual(stored.get("MAW_POSTPROCESS_CUSTOM_MODEL"), "test-model")
 
+    def test_settings_responses_never_disclose_provider_key_fragments(self) -> None:
+        with (
+            mock.patch.object(server_editor, "DEFAULT_ENV_PATH", self.env_path),
+            mock.patch.object(editor_ai, "os", mock.Mock(environ={})),
+        ):
+            for length in (*range(1, 10), 24):
+                with self.subTest(length=length):
+                    key = "ZXCVBNMASDFGHJKLQWERTYUI"[:length]
+                    save_env(self.env_path, {"MAW_POSTPROCESS_CUSTOM2_API_KEY": key.lower()})
+                    save = self._handler({
+                        "requestToken": "test-token", "providerId": "custom", "apiKey": key,
+                    })
+                    save.update_ai_settings()
+                    read = self._handler({})
+                    read.path = "/api/ai/settings"
+                    read.handle_request(include_body=True)
+                    for handler in (save, read):
+                        status, payload = handler.send_json.call_args.args
+                        self.assertEqual(status, 200)
+                        providers = {entry["id"]: entry for entry in payload["providers"]}
+                        for entry in (payload, providers["custom"], providers["custom2"]):
+                            self.assertTrue(entry["hasApiKey"])
+                            self.assertEqual(entry["maskedApiKey"], "••••••••")
+                            self.assertNotIn("apiKey", entry)
+                        self.assertFalse(providers["deepseek"]["hasApiKey"])
+                        self.assertEqual(providers["deepseek"]["maskedApiKey"], "")
+
+    def test_server_creates_ai_manager_only_on_first_access(self) -> None:
+        with (
+            mock.patch.object(server_editor, "DEFAULT_ENV_PATH", self.env_path),
+            mock.patch.object(editor_ai, "AiTaskManager") as manager,
+            server_editor.EditorServer(("127.0.0.1", 0), server_editor.load_blank_project(None), no_waveform=True) as server,
+        ):
+            manager.assert_not_called()
+            self.assertIs(server.ai_tasks, manager.return_value)
+            self.assertIs(server.ai_tasks, manager.return_value)
+            manager.assert_called_once_with(self.env_path)
+
     def test_start_ai_task_requires_token_and_kind(self) -> None:
         handler = self._handler({"requestToken": "wrong", "kind": "test-connection"})
         handler.start_ai_task()

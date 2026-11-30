@@ -33,7 +33,7 @@ from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from hmac import compare_digest
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -80,8 +80,6 @@ from maw.media_export_video import (  # noqa: E402
     VideoNoOutput, VideoTimelineError, packet_filter, prepare_video_copy, verify_video_packets,
 )
 from maw.gui_config import DEFAULT_ENV_PATH, load_env  # noqa: E402
-from maw.editor_ai import AiTaskError, AiTaskManager, read_settings, write_settings  # noqa: E402
-from maw.postprocess_llm import LlmClientError  # noqa: E402
 from maw.gui_platform import creationflags, restore_host_library_path, startupinfo  # noqa: E402
 from maw.postprocess_ffmpeg import (  # noqa: E402
     ASS_FALLBACK_PLAY_RESOLUTION, DEFAULT_BURN_AUDIO_BITRATE, DEFAULT_BURN_CRF, DEFAULT_BURN_PRESET,
@@ -1842,6 +1840,10 @@ def _attach_segments_match(server_project: dict, browser_project: dict) -> bool:
     return server_segments == browser_segments
 
 
+if TYPE_CHECKING:
+    from maw.editor_ai import AiTaskManager
+
+
 class EditorServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -1885,9 +1887,7 @@ class EditorServer(ThreadingHTTPServer):
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
         self.native_burn: NativeBurnJobs | None = None
         self.thumbnail_jobs = ThumbnailJobManager()
-        # 编辑器 AI 辅助：与 Launcher 共享同一份 .env 的 LLM 设置；后台任务
-        # 注册表为常驻单线程，daemon 线程随进程退出，不需要显式关闭。
-        self.ai_tasks = AiTaskManager(DEFAULT_ENV_PATH)
+        self._ai_tasks: AiTaskManager | None = None
         self.loudness_analyzer = LoudnessAnalyzer()
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
                                  f"{self.binding_generation}:{self.source_media_id}")
@@ -1906,6 +1906,16 @@ class EditorServer(ThreadingHTTPServer):
         self.startup_progress = 0 if project_loader is not None else 100
         self.startup_error = ""
         super().__init__(address, EditorRequestHandler)
+
+    @property
+    def ai_tasks(self) -> AiTaskManager:
+        """Start one AI worker on demand; ordinary editor routes do not load its client."""
+        from maw.editor_ai import AiTaskManager
+
+        with self.settings_lock:
+            if self._ai_tasks is None:
+                self._ai_tasks = AiTaskManager(DEFAULT_ENV_PATH)
+            return self._ai_tasks
 
     def shutdown(self) -> None:
         try:
@@ -4049,6 +4059,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def update_ai_settings(self) -> None:
         """读写与 Launcher 共享的编辑器 LLM 设置；api_key 只存不回。"""
+        from maw.editor_ai import write_settings
+
         try:
             request = self.read_json_request(max_bytes=65536)
             self._check_request_token(request)
@@ -4084,6 +4096,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def start_ai_task(self) -> None:
         """提交一个 AI 后台任务；立即返回 queued 快照供进度轮询。"""
+        from maw.editor_ai import AiTaskError
+
         try:
             request = self.read_json_request(max_bytes=2 * 1024 * 1024)
             self._check_request_token(request)
@@ -4130,14 +4144,15 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def list_ai_models(self) -> None:
         """拉取当前供应商的模型列表；网络失败按 400 返回可读错误。"""
+        from maw.editor_ai import list_models
+        from maw.postprocess_llm import LlmClientError
+
         try:
             request = self.read_json_request(max_bytes=65536)
             self._check_request_token(request)
             provider_id = request.get("providerId")
             if provider_id is not None and not isinstance(provider_id, str):
                 raise ValueError("providerId 必须是字符串")
-            from maw.editor_ai import list_models
-
             models = list_models(DEFAULT_ENV_PATH, provider_id or None)
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
@@ -4363,6 +4378,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
         if path == "/api/ai/settings":
+            from maw.editor_ai import read_settings
+
             self.send_json(HTTPStatus.OK, read_settings(DEFAULT_ENV_PATH))
             return
         if path == "/api/ai/tasks":

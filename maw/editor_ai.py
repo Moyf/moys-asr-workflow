@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from maw.gui_config import load_env, masked_secret, save_env
+from maw.gui_config import load_env, save_env
 from maw.postprocess_llm import (
     DEFAULT_REASONING_MODE,
     PRESETS,
@@ -40,6 +40,8 @@ from maw.postprocess_llm import (
 )
 
 LAST_PROVIDER_ENV_KEY = "MAW_POSTPROCESS_LAST_PROVIDER"
+# The Editor API exposes no key characters or length, including for very short keys.
+_API_KEY_MASK = "••••••••"
 # 任务历史：编辑器只在任务进行中与结束后短时间内读取；超出保留量的旧任务
 # 直接丢弃，避免长时间运行的编辑器会话累积无界内存。
 MAX_TASK_HISTORY = 40
@@ -89,7 +91,7 @@ def provider_payloads(env_path: Path) -> list[dict[str, Any]]:
             "baseUrl": values["baseUrl"],
             "model": values["model"],
             "reasoningMode": normalize_reasoning_mode(values["reasoningMode"]),
-            "maskedApiKey": masked_secret(values["apiKey"]),
+            "maskedApiKey": _API_KEY_MASK if values["apiKey"] else "",
             "hasApiKey": bool(values["apiKey"]),
             "apiKeyRequired": postprocess_api_key_required(preset.id, values["baseUrl"]),
             "custom": is_custom_slot(preset.id),
@@ -110,7 +112,7 @@ def read_settings(env_path: Path) -> dict[str, Any]:
         "baseUrl": values["baseUrl"],
         "model": values["model"],
         "reasoningMode": normalize_reasoning_mode(values["reasoningMode"]),
-        "maskedApiKey": masked_secret(values["apiKey"]),
+        "maskedApiKey": _API_KEY_MASK if values["apiKey"] else "",
         "hasApiKey": bool(values["apiKey"]),
         "apiKeyRequired": postprocess_api_key_required(provider_id, values["baseUrl"]),
     }

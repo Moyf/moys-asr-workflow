@@ -4,11 +4,19 @@ import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlan
 
 let directory;
 let server;
+const mockProviderSettings = { ok: true, providerId: 'custom', providers: [
+  { id: 'custom', label: 'Custom', baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', reasoningMode: 'auto' },
+] };
+
 test.beforeAll(async () => {
   directory = makeTempDir('editor-ai-assist');
-  server = await startBlankServer(await findFreePort(), join(directory, 'settings'));
+  server = await startBlankServer(await findFreePort(), join(directory, 'settings'), { isolateAiSettings: true });
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/ai/settings', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: mockProviderSettings }) : route.abort());
+});
 
 async function openSuggestions(page) {
   await expect(page.locator('#ai-preview-open')).toBeVisible();
@@ -449,7 +457,9 @@ test('多句翻译仅应用勾选并保留草稿，已有译文和后台人工�
 
 const productionTest = test.extend({
   productionUrl: async ({}, use) => {
-    const production = await startBlankServer(await findFreePort(), join(directory, 'production-settings'), { production: true });
+    const production = await startBlankServer(await findFreePort(), join(directory, 'production-settings'), {
+      production: true, isolateAiSettings: true,
+    });
     try { await use(production.url); }
     finally { await production.stop(); }
   },
@@ -463,9 +473,7 @@ productionTest('生产入口启动时 AI 设置读取失败，进入设置页后
   await page.route('**/api/ai/settings', route => {
     calls += 1;
     if (calls === 1) return route.fulfill({ status: 503, json: { ok: false, error: '暂时无法读取' } });
-    return route.fulfill({ json: { ok: true, providerId: 'custom', providers: [
-      { id: 'custom', label: 'Custom', baseUrl: 'http://127.0.0.1:1234/v1', model: 'test', reasoningMode: 'auto' },
-    ] } });
+    return route.fulfill({ json: mockProviderSettings });
   });
   await page.goto(productionUrl);
   await expect.poll(() => calls).toBe(1);
@@ -484,6 +492,20 @@ productionTest('生产入口启动时 AI 设置读取失败，进入设置页后
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#editor-settings-panel').screenshot({ path: test.info().outputPath('ai-settings.png') });
   expect(errors).toEqual([]);
+});
+
+test('自定义提示词的中英文说明都披露请求发送范围', async ({ page }) => {
+  await disableOnboarding(page);
+  for (const [lang, notice] of [
+    ['zh', '它会随请求发送给所配置的 AI 供应商'],
+    ['en', 'the prompt is sent to your configured AI provider with the request'],
+  ]) {
+    await page.goto(`${server.url}?lang=${lang}`);
+    await page.waitForFunction(() => Boolean(window.MaweAiTextTasks));
+    await page.evaluate(() => MaweAiTextTasks.openPromptsModal());
+    await expect(page.locator('#ai-prompts-modal')).toBeVisible();
+    await expect(page.locator('#ai-prompts-modal')).toContainText(notice);
+  }
 });
 
 test('submitting cancellation failure keeps the original task recoverable', async ({ page }) => {
