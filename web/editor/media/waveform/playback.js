@@ -53,9 +53,12 @@ export function createWaveformModule(dependencies) {
         const relative = (now - this.basicWindowStartMs) / Math.max(1, windowMs);
         if (now < this.basicWindowStartMs || now > this.basicWindowStartMs + windowMs ||
             (this.player && !this.player.paused && Date.now() > this.manualFollowUntil && (relative < 0.2 || relative > 0.8))) {
-          this.centerBasicOnCurrentTime();
-          this.renderBasic();
-          return;
+          const previousStart = this.basicWindowStartMs;
+          this.centerBasicOnCurrentTime(now);
+          if (this.basicWindowStartMs !== previousStart) {
+            this.renderBasic({ reuseRow: true });
+            return;
+          }
         }
       }
 

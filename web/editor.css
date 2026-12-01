@@ -1613,6 +1613,7 @@
   :is(a, button).editor-settings-about-entry:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
   button.editor-settings-about-entry { font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
   .editor-settings-about-entry[hidden] { display: none; }
+  #editor-performance-report { box-sizing: border-box; width: 100%; }
   .editor-settings-about-entry > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .editor-settings-about-action { flex: 0 0 auto; color: var(--accent); white-space: nowrap; }
   /* The visible state button fills the entire About grid cell, including its padding. */
