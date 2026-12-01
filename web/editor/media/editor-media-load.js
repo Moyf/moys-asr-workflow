@@ -164,8 +164,10 @@ export function initMediaLoadModule() {
     // The waveform status handles optional decoding progress once playback is ready.
     finishLoading();
     if (MaweCoreState.waveformEditor && !MaweCoreState.waveformEditor.hasPayloadForFile(file)) {
+      // A project open can fail before it replaces the player. Keep decoding
+      // for the committed player unless it is replaced or a new cache wins.
       const isCurrentWaveform = () => waveformGeneration === waveformLoadGeneration
-        && epoch === MaweProjectLoad.projectBindingEpoch && projectLoad === MaweState.projectLoadGeneration;
+        && MaweCoreState.player === candidatePlayer;
       void prepareMediaWaveform(file, isCurrentWaveform);
     }
     MaweGapRemoveUi.updateGapRemoveUi();

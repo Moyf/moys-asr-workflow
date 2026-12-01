@@ -14,6 +14,7 @@
 | Major | 损坏 ReaPeaks 在解析前取消已绑定媒体的浏览器解码，停留在「正在分析波形」。 | `web/editor/media/editor-media-load.js` 校验成功且仍属当前媒体后才更新波形代数。`project-async-lifecycle.spec.mjs` 使用真实 Web Audio 解码并控制完成时机，校验坏缓存后仍得到 2000 ms 的峰值。有效缓存替换仍保留组合导入的 SRT。 |
 | Minor | 无法播放的候选媒体取消当前仍在播放的媒体的解码。 | 浏览器解码只受已成功接管的媒体或有效 ReaPeaks 更新影响。`project-async-lifecycle.spec.mjs` 载入无效 WAV 后，旧媒体仍获得 2000 ms 的峰值。 |
 | Minor | 启动失败时，绑定代数检查将 `disabled` 遮盖为 `pending`，页面持续重试。 | `server-editor/serve.py` 优先处理 `disabled`，并在发布启动错误前结束波形轮询状态。真实 localhost 失败启动测试验证 `/api/waveform` 返回 `disabled`。 |
+| Minor | [PR 复审](https://github.com/Moyf/moys-asr-workflow/pull/473#issuecomment-7299556111) 从工程选择器打开损坏的 `.mosp`。`824166a9` 中原媒体仍可播放，但波形保持「正在分析」且无法扫描静音。 | `web/editor/media/editor-media-load.js` 将在途解码绑定到已接管的播放器及波形代数。`project-async-lifecycle.spec.mjs` 延后实际 Web Audio 解码的返回，验证工程打开失败后分析结束并可扫描静音，切换有效工程或媒体仍拒绝旧峰值。 |
 
 ## 验证边界
 
@@ -21,7 +22,6 @@
 - 协调者安排的独立复审也检查了 `5d421560`。定向 Chromium 13 项通过，对照 `517d10da` 为 4 项预期失败、1 项后到顺序通过。真实波形待提取期间保存后刷新，字幕结束时间仍为 3050 ms。换绑 2 秒 WAV 再释放旧服务端响应和旧缓存读取时，活动扫描时长为 2000 ms，缓存仍为空。
 - 接受基线 P2。合法 WAV、合法 SRT 和损坏 ReaPeaks 同批拖入时，导入媒体并提示坏缓存，之后 `web/editor/io/editor-drag-drop.js` 在字幕处理前退出。Chromium 在原始 `31b500d1` 与 `5d421560` 均得到 `triple-drop-with-corrupt-cache {"media":"dropped.wav","clips":[],"subtitleModal":null}`。SRT 可单独重试。此路径与先组合导入媒体和字幕、再另行导入有效缓存的本次修复分开跟踪。
 - 接受状态栏文案 nit。`web/editor/media/waveform/media.js` 的状态显示主波形峰值数。Chromium 中状态从 `1 peaks` 变为 `1,200 peaks`，实际绘制和静音扫描仍使用 1 峰的手动层。来源文案留待后续调整。
-- 接受一项既有 Minor。媒体解码期间打开无效 `.mosp`，工程加载代数会提前递增。Chromium 在 `5d421560` 与 `517d10da` 均复现原媒体仍可播放、时间轴可编辑，但波形停在「正在分析」且无原生峰值。证据来自复审运行 `playwright test --project=chromium -g 'invalid project file'`，输出 `duration: 8, native: null, status: '正在分析波形：first.wav'`。因为该路径属于坏工程打开和回滚，且不影响本次基本字幕编辑，留在本次交付的已知边界。重新选择当前媒体可重新分析。
 - 修订复验中，Chromium 40 项、相关 Python 138 项、波形 Node 104 项通过。编辑器 bundle 新鲜度与类型检查、官网检查与构建、发布文档检查通过。
 - Chromium 扩展波形回归中的 Home/End 搜索框用例在首版和独立 `31b500d1` 副本均得到 `Expected: 0 / Received: 11`，已隔离为本机基线失败。
 - Chromium 使用 macOS。Windows、Linux、Safari/WebKit、Firefox、冻结版和长媒体性能未实测。画面带沿用自己的缩略图状态和加载逻辑，本次验收覆盖字幕时间轴。

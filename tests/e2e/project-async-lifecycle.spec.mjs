@@ -338,6 +338,77 @@ for (const invalid of ['ReaPeaks', 'media candidate']) {
   });
 }
 
+for (const next of ['invalid project', 'valid project', 'replacement media']) {
+  test(`pending native waveform decode follows the active binding after ${next}`, async ({ page }) => {
+    await page.evaluate(() => {
+      let held = false;
+      window.AudioContext = class extends window.AudioContext {
+        async decodeAudioData(bytes) {
+          const decoded = await super.decodeAudioData(bytes);
+          if (!held) {
+            held = true;
+            this.heldForTest = true;
+            await new Promise(resolve => { window.releaseBindingDecode = resolve; });
+          }
+          return decoded;
+        }
+        async close() {
+          await super.close();
+          if (this.heldForTest) window.bindingDecodeClosed = true;
+        }
+      };
+    });
+    const mediaInput = page.locator('#load-media-file');
+    const status = page.locator('#waveform-status');
+    await mediaInput.setInputFiles(join(dir, 'a.wav'));
+    await page.waitForFunction(() => Boolean(window.releaseBindingDecode));
+    await expect(page.locator('#editor-loading')).toBeHidden();
+    await expect(status).toContainText('正在分析波形：a.wav');
+    const originalSrc = await page.locator('#player').evaluate(player => player.currentSrc);
+    expect(originalSrc).toMatch(/^blob:/);
+
+    if (next === 'replacement media') {
+      await mediaInput.setInputFiles(join(dir, 'b.wav'));
+      await expect.poll(() => page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe('b.wav');
+    } else {
+      page.on('dialog', dialog => dialog.accept());
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.locator('#open-project').click(),
+      ]);
+      const project = next === 'invalid project' ? '{' : JSON.stringify({
+        segments: [{ start: 0, end: 1000, text: 'new waveform owner' }],
+      });
+      await chooser.setFiles({ name: 'next.mosp', mimeType: 'application/json', buffer: Buffer.from(project) });
+      if (next === 'invalid project') {
+        await expect(page.getByText(/打开了错误的文件/)).toBeVisible();
+        await expect(page.locator('#json-name')).toHaveText('a.mosp');
+        expect(await page.locator('#player').evaluate(player => player.currentSrc)).toBe(originalSrc);
+      } else {
+        await expect(page.locator('#json-name')).toHaveText('next.mosp');
+        await expect(page.locator('#cues-container')).toContainText('new waveform owner');
+      }
+    }
+
+    await page.evaluate(() => window.releaseBindingDecode());
+    await page.waitForFunction(() => window.bindingDecodeClosed);
+    await expect(status).not.toContainText('正在分析波形');
+    if (next === 'valid project') {
+      expect(await page.evaluate(() => MaweBoot.DATA.waveform)).toBeNull();
+      expect(await page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData())).toBeNull();
+    } else {
+      const expectedMedia = next === 'invalid project' ? 'a.wav' : 'b.wav';
+      expect(await page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe(expectedMedia);
+      expect(await page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData()?.duration_ms)).toBe(2000);
+    }
+    if (next === 'invalid project') {
+      await page.locator('#gap-remove-manage').click();
+      await page.locator('#gap-remove-scan').click();
+      expect(await page.evaluate(() => MaweBoot.DATA.gap_remove?.detector)).toBe('audio_gate');
+    }
+  });
+}
+
 test('late waveform decode and late reapeaks reads cannot publish into a newer project', async ({page}) => {
   await page.evaluate(bytes => {
     MaweCoreState.waveformEditor.setPayload(null);
