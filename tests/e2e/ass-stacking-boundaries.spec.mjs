@@ -92,8 +92,14 @@ async function configure(page, fixture) {
   await disableOnboarding(page);
   await page.goto(server.url);
   await page.waitForFunction(() => window.MaweAssCanvas?.render);
+  await page.evaluate(async () => {
+    await window.MaweAssFontAliases?.ensureCoverage?.();
+    await window.MaweAssFontAliases?.whenReady?.();
+  });
   await page.evaluate(async f => {
+    console.debug('[ass-stacking-configure] style-load:start');
     await loadAssStyleLibrary({ force: true });
+    console.debug('[ass-stacking-configure] style-load:done fixture:start');
     ASS_STYLE_LIBRARY = window.AsrEditorUtils.defaultAssStyleLibrary();
     const main = ASS_STYLE_LIBRARY.styles.find(s => s.id === 'ass');
     const extension = ASS_STYLE_LIBRARY.styles.find(s => s.id === 'ass-extension');
@@ -138,9 +144,13 @@ async function configure(page, fixture) {
       exportSpeakerLabels: Boolean(f.speaker) });
     MaweDom.overlayToggle.checked = true;
     MaweDom.extensionOverlayToggle.checked = true;
+    console.debug('[ass-stacking-configure] fonts.load:start');
     await document.fonts.load('64px Arial');
+    console.debug('[ass-stacking-configure] fonts.ready:start');
     await document.fonts.ready;
+    console.debug('[ass-stacking-configure] refresh:start');
     MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+    console.debug('[ass-stacking-configure] complete');
   }, fixture);
 }
 
@@ -581,7 +591,12 @@ test('cumulative fixed secondary overflow refuses export instead of silently ove
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0].message).toMatch(/固定副字幕.*同时容纳/);
   expect(result.painted).toBe(0);
-  await expect(page.evaluate(() => MaweExportSrt.buildAss())).rejects.toThrow(/固定副字幕.*同时容纳/);
+  const exportError = await page.evaluate(() => {
+    try { MaweExportSrt.buildAss(); }
+    catch (error) { return { code: error.code, message: error.message }; }
+    return null;
+  });
+  expect(exportError).toEqual({ code: 'ass-fixed-track-overlap', message: expect.stringMatching(/固定副字幕.*同时容纳/) });
 });
 
 test('positive spacing and coloured outline shadow keep complete multiline edge paint visible', async ({ page }, testInfo) => {
@@ -785,10 +800,11 @@ for (const diagnostic of ['raw 3D perspective', 'negative base spacing', 'negati
       try { MaweExportSrt.buildAss(); return ''; } catch (error) { return String(error.message); }
     }, diagnostic);
     expect.soft(expectedDiagnostic, 'real project invokes the production planner diagnostic').not.toBe('');
-    for (const [menu, button] of [['#subtitle-export-btn', '#download-full-ass'],
-      ['#gap-removed-export-btn', '#download-gap-removed-ass']]) {
+    for (const gap of [false, true]) {
+      const button = '#download-full-ass';
+      await page.locator('#gap-export-checkbox').setChecked(gap);
       await page.evaluate(() => document.querySelector('#hint-stack')?.replaceChildren());
-      await page.locator(menu).click();
+      await page.locator('#subtitle-export-btn').click();
       await page.locator(button).click();
       // Observe the real handler, DOM hint, browser picker and rejection event;
       // none of the production export or diagnostic functions are substituted.

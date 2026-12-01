@@ -40,57 +40,26 @@ export function initMaweAssPreviewWiring() {
 
 
 
-let lastStableAssPreviewGeometry = null;
 function assPreviewMetrics() {
   const resolution = MaweExportSrt.currentAssVideoResolution()
     || { width: 1920, height: 1080 };
-  const rect = MaweDom.playerStage?.getBoundingClientRect?.();
-  const boxWidth = Math.max(1, Number(rect?.width) || Number(MaweDom.playerStage?.clientWidth) || resolution.width);
-  const boxHeight = Math.max(1, Number(rect?.height) || Number(MaweDom.playerStage?.clientHeight) || resolution.height);
+  const stage = MaweDom.playerStage.getBoundingClientRect();
+  if (!stage.width || !stage.height) return null;
   const player = MaweCoreState.player;
-  const aspect = player?.videoWidth && player?.videoHeight
+  const hasVideo = Boolean(player?.videoWidth && player?.videoHeight);
+  const box = hasVideo ? player.getBoundingClientRect() : stage;
+  if (!box.width || !box.height) return null;
+  // 视频与 object-fit: contain 对齐；纯音频按 PlayRes 在舞台内等比居中。
+  const aspect = hasVideo
     ? player.videoWidth / player.videoHeight : resolution.width / resolution.height;
-  const video = player?.tagName === 'VIDEO';
-  const stageWidth = video ? Math.min(boxWidth, boxHeight * aspect) : boxWidth;
-  const stageHeight = video ? Math.min(boxHeight, boxWidth / aspect) : boxHeight;
-  if (stageWidth >= 48 && stageHeight >= 48) {
-    lastStableAssPreviewGeometry = {
-      stageWidth,
-      stageHeight,
-      offsetX: (boxWidth - stageWidth) / 2,
-      offsetY: (boxHeight - stageHeight) / 2,
-    };
-  } else if (lastStableAssPreviewGeometry) {
-    // Playback refreshes the ASS canvas every frame, including while a fullscreen
-    // layout transition briefly collapses the stage. Keep the last usable geometry
-    // until ResizeObserver's settled refresh supplies the new dimensions.
-    return {
-      resolution,
-      ...lastStableAssPreviewGeometry,
-      scaleX: lastStableAssPreviewGeometry.stageWidth / resolution.width,
-      scaleY: lastStableAssPreviewGeometry.stageHeight / resolution.height,
-    };
-  } else {
-    // A first render can race the initial layout. Use the native canvas size until
-    // the stage has a meaningful rectangle rather than squeezing ASS into a few px.
-    return {
-      resolution,
-      stageWidth: resolution.width,
-      stageHeight: resolution.height,
-      offsetX: 0,
-      offsetY: 0,
-      scaleX: 1,
-      scaleY: 1,
-    };
-  }
+  const stageWidth = Math.min(box.width, box.height * aspect);
+  const stageHeight = Math.min(box.height, box.width / aspect);
   return {
     resolution,
     stageWidth,
     stageHeight,
-    offsetX: (boxWidth - stageWidth) / 2,
-    offsetY: (boxHeight - stageHeight) / 2,
-    scaleX: stageWidth / resolution.width,
-    scaleY: stageHeight / resolution.height,
+    offsetX: box.left - stage.left + (box.width - stageWidth) / 2,
+    offsetY: box.top - stage.top + (box.height - stageHeight) / 2,
   };
 }
 
@@ -126,7 +95,7 @@ function assPreviewFontScale(style) {
   // the paused Server preview uses libass itself for exact shaping/layout.
   // 预览优先用字体别名链：浏览器对样式存储名的匹配不可预测，把 canonical
   // 与其余别名一并列入可让预览与 libass 尽量渲染同一字形。
-  const family = window.MaweAssFontAliases?.chainCssFor?.(style.fontName)
+  const family = window.MaweAssFontAliases?.chainCssFor?.(style.fontName, { fallback: 'var(--font-sans)' })
     || MaweAppearance.subtitleFontFamilyCss(style.fontName);
   const key = JSON.stringify([family, style.bold, style.italic]);
   if (assPreviewFontMetrics.has(key)) return assPreviewFontMetrics.get(key);
@@ -201,7 +170,7 @@ function restoreCssSubtitlePreviewImpl() {
   clearAssEmphasisPreview(MaweDom.overlayExtensionTextEl);
   clearAssEmphasisPreview(getMaweDomPanels().overlayTrackTextEl);
   MaweDom.overlayEl.removeAttribute('data-ass-mode');
-  MaweDom.overlayEl.classList.remove('ass-preview-active');
+  MaweDom.overlayEl.classList.remove('ass-preview-active', 'ass-preview-no-area');
   delete MaweDom.overlayTextEl.dataset.colorUnderline;
   delete MaweDom.overlayTextEl.dataset.colorText;
   delete MaweDom.overlayTextEl.dataset.colorStroke;
@@ -284,6 +253,13 @@ document.fonts?.addEventListener('loadingdone', () => { assStackFontRevision += 
 
 function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
   const metrics = assPreviewMetrics();
+  MaweDom.overlayEl.dataset.assMode = 'true';
+  MaweDom.overlayEl.classList.add('ass-preview-active');
+  // 全屏等布局过渡可能暂时压塌舞台；下次尺寸刷新会重新测量并绘制。
+  MaweDom.overlayEl.classList.toggle('ass-preview-no-area', !metrics);
+  if (!metrics) return;
+
+  void window.MaweAssFontAliases?.ensureCoverage?.();
   // Snapshot only project inputs: measurements and animation envelopes are
   // computed once per revision, never once per playback frame. Direct edits
   // to mutable imported cue/style records also invalidate this snapshot.
@@ -305,8 +281,6 @@ function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
     if (frame.diagnostic) MaweHint.flashHint(frame.diagnostic, 'warning');
     lastAssStackDiagnostic = frame.diagnostic;
   }
-  MaweDom.overlayEl.dataset.assMode = 'true';
-  MaweDom.overlayEl.classList.add('ass-preview-active');
   // ASS 的坐标系覆盖整个 PlayRes 画布；旧版 CSS 预览保存的自定义字幕盒
   // 只在 CSS 模式下生效，否则会把 Alignment / Margin 的语义再次套一层。
   // overlayEl 只是 Canvas 的定位容器，文字绘制全部在画布内完成。
@@ -348,8 +322,15 @@ function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
     const style = { ...animated, spacing: animated.spacing * scale,
       outline: animated.outline * scale, shadow: animated.shadow * scale,
       __assMove: item.legacy && !item.manual && item.role === 'main' && profile.animations.move.enabled ? { x: animation.moveX, y: animation.moveY } : null };
+    // KTV：逐 run 标注已唱/未唱（翻转时刻 ≤ 当前播放进度即已唱）；包裹后的
+    // runs 经 assStackWrappedRuns 展开继承 karaoke 元数据，这里只加只读标记。
+    const karaokeElapsed = item.karaoke ? Number(tMs) - item.start : 0;
+    const runs = item.karaoke
+      ? item.runs.map(run => run.karaoke === undefined ? run
+        : { ...run, ktvSung: karaokeElapsed >= run.karaoke.flipMs })
+      : item.runs;
     return { visible: true, role: item.role, cueId: item.segment.id ?? item.index,
-      runs: item.runs, style, animation,
+      runs, style, animation,
       shakeOffset: item.shakeOffset || null,
       fractionalFontSize: !item.legacy || item.sharedStackCue,
       nativeFontSize: Math.max(1, animated.fontSize * scale), alignment: item.alignment,

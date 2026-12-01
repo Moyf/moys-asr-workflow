@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import multiprocessing
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -9,7 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from maw.thumbnail_jobs import ThumbnailCoordinator, ThumbnailJobManager, plan_targets, source_key
+from maw.thumbnail_jobs import LauncherThumbnailQueue, ThumbnailCoordinator, ThumbnailJobManager, plan_targets, source_key
 
 
 def _lease_process(database, source, ready):
@@ -39,6 +41,114 @@ class ThumbnailCoordinatorTests(unittest.TestCase):
             db.execute('UPDATE leases SET expires=?', (time.time()-1,))
         self.assertFalse(self.coordinator.paused('video'))
 
+    def test_launcher_queue_marks_job_and_deduplicates_until_close(self):
+        media = self.root / 'test.mp4'
+        media.write_bytes(b'fixture')
+        entered = threading.Event()
+
+        def blocked_build(path, *, cancel, **kwargs):
+            entered.set()
+            if not cancel.wait(5):
+                raise TimeoutError('queue did not cancel')
+
+        queue = LauncherThumbnailQueue(lambda _message: None, coordinator=self.coordinator)
+        with mock.patch('maw.thumbnail_jobs.cleanup_base_cache'), mock.patch(
+            'maw.thumbnail_jobs.build_base', side_effect=blocked_build
+        ) as build:
+            queue.submit(media, exact=True)
+            try:
+                self.assertTrue(entered.wait(3))
+                thread = queue.thread
+                self.assertFalse(thread.daemon)
+                self.assertTrue(ThumbnailCoordinator(self.path).background_pending(source_key(media)))
+                self.assertTrue(queue.submit(media, exact=True))
+            finally:
+                queue.close()
+                if queue.thread:
+                    queue.thread.join(5)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(build.call_count, 1)
+            self.assertTrue(build.call_args.kwargs["background_batches"])
+            self.assertFalse(self.coordinator.background_pending(source_key(media)))
+
+    def test_pending_queue_renews_leases_and_reports_overflow(self):
+        entered = threading.Event()
+        renewed = threading.Event()
+        files = [self.root / f"test-{i}.mp4" for i in range(34)]
+        for path in files:
+            path.write_bytes(b"fixture")
+
+        def blocked_build(_path, *, cancel, **_kwargs):
+            entered.set()
+            cancel.wait(5)
+
+        original_renew = self.coordinator.renew_background
+
+        def renew(owner, sources):
+            original_renew(owner, sources)
+            if source_key(files[-2]) in sources:
+                renewed.set()
+
+        queue = LauncherThumbnailQueue(lambda _message: None, coordinator=self.coordinator)
+        with mock.patch("maw.thumbnail_jobs.BACKGROUND_HEARTBEAT_SECONDS", .01), mock.patch(
+            "maw.thumbnail_jobs.cleanup_base_cache"
+        ) as cleanup, mock.patch("maw.thumbnail_jobs.build_base", side_effect=blocked_build), mock.patch.object(
+            self.coordinator, "renew_background", side_effect=renew
+        ):
+            try:
+                self.assertTrue(queue.submit(files[0], exact=True))
+                self.assertTrue(entered.wait(3))
+                worker = queue.thread
+                self.assertTrue(all(queue.submit(path, exact=True) for path in files[1:-1]))
+                self.assertFalse(queue.submit(files[-1], exact=True))
+                self.assertTrue(renewed.wait(3))
+                self.assertTrue(self.coordinator.background_pending(source_key(files[-2])))
+                cleanup.assert_called_once()
+            finally:
+                thread = queue.thread
+                queue.close()
+                if thread:
+                    thread.join(5)
+            self.assertFalse(worker.is_alive())
+            self.assertFalse(self.coordinator.background_pending(source_key(files[-2])))
+
+    def test_closing_launcher_queue_reaps_running_thumbnail_subprocess(self):
+        from maw.thumbnails import _run
+
+        media = self.root / "fixture.mp4"
+        media.write_bytes(b"fixture")
+        started = threading.Event()
+        children = []
+        popen = subprocess.Popen
+
+        def capture(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            children.append(child)
+            started.set()
+            return child
+
+        def build(_path, *, cancel, **_kwargs):
+            _run([sys._base_executable, "-c", "import time; time.sleep(10)"], timeout_s=12, cancel=cancel)
+
+        queue = LauncherThumbnailQueue(lambda _message: None, coordinator=self.coordinator)
+        with mock.patch("maw.thumbnail_jobs.cleanup_base_cache"), mock.patch(
+            "maw.thumbnail_jobs.build_base", side_effect=build
+        ), mock.patch("maw.thumbnails.subprocess.Popen", side_effect=capture):
+            self.assertTrue(queue.submit(media, exact=False))
+            thread = queue.thread
+            try:
+                self.assertTrue(started.wait(3))
+            finally:
+                queue.close()
+                thread.join(4)
+                reaped = bool(children) and children[0].poll() is not None
+                for child in children:
+                    if child.poll() is None:
+                        child.kill()
+                        child.wait(3)
+            self.assertFalse(thread.is_alive())
+            self.assertTrue(reaped)
+
     def test_foreground_priority_and_duplicate_claim(self):
         self.coordinator.lease('view', 'video', visible=True)
         self.assertTrue(self.coordinator.paused('video', background=True))
@@ -57,17 +167,29 @@ class ThumbnailCoordinatorTests(unittest.TestCase):
         from maw.thumbnail_jobs import build_base
         source = self.root / "video.mp4"
         source.write_bytes(b"source")
-        messages = []
-        def build(path, **kwargs):
-            kwargs["before_batch"]([0])
-            return {"state": "ready"}
-        with mock.patch.object(self.coordinator, "paused", side_effect=[True, True, False]), mock.patch("maw.thumbnail_jobs.time.sleep"), mock.patch.object(thumbnail_cache, "load_or_build_base", side_effect=build):
-            result = build_base(source, coordinator=self.coordinator, progress=messages.append)
-        self.assertEqual(result["state"], "ready")
-        self.assertEqual(messages, [
-            "[thumbnails] 同源播放或可见画面需求优先，基础画面生成已暂停",
-            "[thumbnails] 同源优先需求已释放，继续生成基础画面",
-        ])
+        for background in (False, True):
+            with self.subTest(background=background):
+                messages = []
+
+                def build(_path, **kwargs):
+                    self.assertEqual(kwargs["background_batches"], background)
+                    kwargs["before_batch"]([0])
+                    return {"state": "ready"}
+
+                options = {"background_batches": True} if background else {}
+                with mock.patch.object(self.coordinator, "paused", side_effect=[True, True, False]), \
+                     mock.patch("maw.thumbnail_jobs.time.sleep"), \
+                     mock.patch("maw.thumbnail_jobs.time.monotonic", side_effect=[10, 10, 10, 10, 10.25]), \
+                     mock.patch.object(thumbnail_cache, "load_or_build_base", side_effect=build):
+                    result = build_base(source, coordinator=self.coordinator, progress=messages.append, **options)
+                self.assertEqual(result["state"], "ready")
+                self.assertEqual(messages[:2], [
+                    "[thumbnails] 同源播放或可见画面需求优先，基础画面生成已暂停",
+                    "[thumbnails] 同源优先需求已释放，继续生成基础画面",
+                ])
+                self.assertEqual(len(messages), 3 if background else 2)
+                if background:
+                    self.assertRegex(messages[2], r"^\[thumbnails\] CPU threads=\d+ .*\bpause=0\.25s\b")
 
     def test_claim_batch_and_lease_limits(self):
         # 上限测试与真实时长解耦：逐个创建 64 个租约一旦跨过 8s TTL，早期租约
@@ -169,6 +291,64 @@ class ThumbnailCoordinatorTests(unittest.TestCase):
 
 
 class ThumbnailDemandTests(unittest.TestCase):
+    def test_hidden_playback_pauses_only_its_source_without_starting_a_worker(self):
+        from maw import thumbnail_cache
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'media.mp4'
+            path.write_bytes(b'media')
+            coord = ThumbnailCoordinator(Path(temp) / 'jobs.sqlite3')
+            manager = ThumbnailJobManager()
+            manager.bind(path, 'binding')
+            control = {'binding': 'binding', 'client_id': 'tab', 'view': 1,
+                       'visible': False, 'decode': False, 'playing': True}
+            try:
+                with mock.patch('maw.thumbnail_jobs.ThumbnailCoordinator', return_value=coord), \
+                     mock.patch.object(manager, '_start') as start, \
+                     mock.patch.object(thumbnail_cache, 'sample_manifest') as manifest:
+                    first = manager.demand(control)
+                    self.assertTrue(coord.paused(source_key(path), background=True))
+                    self.assertFalse(coord.paused('other-source', background=True))
+                    expires = manager.leases[first['lease']]['expires']
+                    with mock.patch('maw.thumbnail_jobs.time.monotonic', return_value=expires - 1):
+                        manager.status('binding', client='tab', view=0)
+                    self.assertEqual(manager.leases[first['lease']]['expires'], expires)
+                    manager.release('binding', first['lease'], client='tab', view=0)
+                    self.assertTrue(coord.paused(source_key(path), background=True))
+                    manager.demand(dict(control, lease=first['lease'], view=2, playing=False))
+                    manager.demand(control)  # A late play request must not undo the pause.
+                    self.assertFalse(coord.paused(source_key(path), background=True))
+                    start.assert_not_called()
+                    manifest.assert_not_called()
+            finally:
+                manager.close()
+
+    def test_empty_pins_skip_release_only_until_first_protection_attempt(self):
+        from maw import thumbnail_cache
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'media.mp4'
+            path.write_bytes(b'media')
+            manager = ThumbnailJobManager()
+            manager.bind(path, 'binding')
+            manager.identity = source_key(path)
+            manager.info = SimpleNamespace(stream_index=0, duration_ms=10000)
+            lease = manager._lease(None, 'client')
+            with mock.patch.object(thumbnail_cache, 'release_owner') as release, \
+                 mock.patch.object(thumbnail_cache, 'protect_assets') as protect:
+                manager._pins(lease, set())
+                release.assert_not_called()
+                manager._pins(lease, {'a'})
+                manager._pins(lease, {'a'})
+                self.assertEqual(protect.call_count, 2, 'live pins must still be renewed')
+                manager._pins(lease, set())
+                manager._pins(lease, set())
+                self.assertEqual(release.call_count, 2, 'release must be retried after any attempt')
+                other = manager._lease(None, 'other')
+                protect.side_effect = OSError('unexpected failure')
+                with self.assertRaises(OSError):
+                    manager._pins(other, {'b'})
+                manager._pins(other, set())
+                self.assertEqual(release.call_count, 3, 'failed pin attempt must still be cleaned up')
+
     def test_source_zero_union_end_excluded_and_priority(self):
         targets = plan_targets([{'start_ms': 1750, 'end_ms': 4000},
                                 {'start_ms': 2500, 'end_ms': 6000}], 1000, 6000, [3500])
@@ -236,12 +416,71 @@ class ThumbnailDemandTests(unittest.TestCase):
             fresh = thumbnails.FrameResult(0,0,"target",b"jpeg")
             with mock.patch.object(thumbnail_cache,"lookup_frames",return_value=[None]), \
                  mock.patch.object(thumbnail_cache,"sample_key",return_value="frame-key"), \
+                 mock.patch.object(thumbnail_cache,"get_video_info",return_value=SimpleNamespace(stream_index=0,duration_ms=9000)), \
                  mock.patch.object(thumbnail_cache,"register_frames",return_value=[]), \
                  mock.patch.object(thumbnail_cache,"get_or_extract_frames",side_effect=AssertionError("fresh frame lost")), \
                  mock.patch.object(thumbnails,"extract_frames",return_value=[fresh]) as decode:
                 result = coordinated_extract(path,[0],coordinator=coord,background=True)
             self.assertEqual(result,[fresh])
             decode.assert_called_once()
+
+    def test_visible_decode_reuses_cached_video_info(self):
+        from maw import thumbnail_cache, thumbnails
+        from maw.thumbnail_jobs import coordinated_extract
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'video.mp4'
+            path.write_bytes(b'source')
+            coord = ThumbnailCoordinator(Path(temp) / 'jobs.sqlite3')
+            video = SimpleNamespace(stream_index=0, duration_ms=9000)
+            frame = thumbnails.FrameResult(0, 0, 'target', b'jpeg')
+            with mock.patch.object(thumbnail_cache, 'lookup_frames', side_effect=[[None], [frame]]), \
+                 mock.patch.object(thumbnail_cache, 'sample_key', return_value='frame-key'), \
+                 mock.patch.object(thumbnail_cache, 'get_video_info', return_value=video) as get_info, \
+                 mock.patch.object(thumbnail_cache, 'register_frames'), \
+                 mock.patch.object(thumbnails, 'extract_frames', return_value=[frame]) as extract:
+                self.assertEqual(coordinated_extract(path, [0], coordinator=coord), [frame])
+            self.assertIs(extract.call_args.kwargs['info'], video)
+            get_info.assert_called_once()
+
+    def test_cached_info_is_not_used_after_source_replacement(self):
+        from maw import thumbnail_cache, thumbnails
+        from maw.thumbnail_jobs import coordinated_extract
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'video.mp4'
+            path.write_bytes(b'source')
+            coord = ThumbnailCoordinator(Path(temp) / 'jobs.sqlite3')
+            def replace_source(*_args, **_kwargs):
+                path.write_bytes(b'replacement source')
+                return SimpleNamespace(stream_index=0, duration_ms=9000)
+            with mock.patch.object(thumbnail_cache, 'lookup_frames', return_value=[None]), \
+                 mock.patch.object(thumbnail_cache, 'sample_key', return_value='frame-key'), \
+                 mock.patch.object(thumbnail_cache, 'get_video_info', side_effect=replace_source), \
+                 mock.patch.object(thumbnail_cache, 'register_frames') as register, \
+                 mock.patch.object(thumbnails, 'extract_frames') as extract:
+                self.assertEqual(coordinated_extract(path, [0], coordinator=coord), [])
+            extract.assert_not_called()
+            register.assert_not_called()
+
+    def test_cancel_during_cached_info_lookup_does_not_start_decode(self):
+        from maw import thumbnail_cache, thumbnails
+        from maw.thumbnail_jobs import coordinated_extract
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'video.mp4'
+            path.write_bytes(b'source')
+            coord = ThumbnailCoordinator(Path(temp) / 'jobs.sqlite3')
+            cancel = threading.Event()
+            def cancel_lookup(*_args, **_kwargs):
+                cancel.set()
+                return SimpleNamespace(stream_index=0, duration_ms=9000)
+            with mock.patch.object(thumbnail_cache, 'lookup_frames', return_value=[None]), \
+                 mock.patch.object(thumbnail_cache, 'sample_key', return_value='frame-key'), \
+                 mock.patch.object(thumbnail_cache, 'get_video_info', side_effect=cancel_lookup), \
+                 mock.patch.object(thumbnail_cache, 'register_frames') as register, \
+                 mock.patch.object(thumbnails, 'extract_frames') as extract:
+                with self.assertRaises(thumbnails.ThumbnailCancelled):
+                    coordinated_extract(path, [0], coordinator=coord, cancel=cancel)
+            extract.assert_not_called()
+            register.assert_not_called()
 
     def test_visible_decode_demand_can_extend_beyond_limited_base(self):
         """共享的限长基础缓存不能限制当前工程的可见区补帧。"""
@@ -327,12 +566,13 @@ class ThumbnailDemandTests(unittest.TestCase):
         import threading
         # 加固（v1.9.0 macOS CI 首跑超时）：产品契约是“取消最终会发生”（watcher 50ms 轮询），
         # 没有任何秒级时限保证；负载重的 runner 上线程调度停顿可以超过 2s。
-        # 宽限放大到 10s；真实回归（lease 永远不取消）仍由下方 worker.join + is_alive 断言在 ~3s 内暴露。
+        # 宽限放大到 10s；真实回归（lease 永远不取消）仍由下方 worker.join + is_alive 断言暴露。
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/"media.mp4"
             path.write_bytes(b"source")
             coord = ThumbnailCoordinator(Path(temp)/"jobs.sqlite3")
             started = threading.Event()
+            cancelled = threading.Event()
             attempts = []
             result = []
             def tile(jpegs, **kwargs):
@@ -341,6 +581,7 @@ class ThumbnailDemandTests(unittest.TestCase):
                     started.set()
                     self.assertTrue(kwargs["cancel"].wait(10),
                                     "playing lease did not cancel sprite decode within 10s")
+                    cancelled.set()
                     raise thumbnails.ThumbnailCancelled("playing")
                 return b"sprite"
             def wait(_targets):
@@ -355,7 +596,11 @@ class ThumbnailDemandTests(unittest.TestCase):
                 worker.start()
                 self.assertTrue(started.wait(10), "worker did not reach sprite decode within 10s")
                 coord.lease("playing",source_key(path),playing=True)
-                time.sleep(.15)
+                # 1.11.4 macOS 发布实测：固定 150ms 的持有窗口可被 watcher 整段错过（线程调度
+                # 停顿），cancel 永不触发。持有 lease 直到取消确实被观察到再释放；取消契约
+                # 本身仍由 tile 内的 10s 宽限约束（LEASE_SECONDS=8s 内 watcher 必须轮询到）。
+                self.assertTrue(cancelled.wait(10),
+                                "watcher never paused the in-flight decode while the playing lease was held")
                 self.assertTrue(worker.is_alive())
                 coord.release("playing")
                 worker.join(10)

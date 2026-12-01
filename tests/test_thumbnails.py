@@ -68,6 +68,50 @@ class ThumbnailTests(unittest.TestCase):
                 with self.assertRaises(t.ThumbnailError):
                     t.probe_video(path)
 
+    def test_optional_tail_failures_preserve_valid_header_duration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "video.mkv"
+            path.write_bytes(b"video")
+            header = json.dumps({"streams": [{"index": 0, "codec_type": "video", "start_time": "5"}],
+                "format": {"format_name": "matroska,webm", "start_time": "5", "duration": "720"}}).encode()
+            for failure in (t.ThumbnailError("thumbnail command exceeded output budget"),
+                            t.ThumbnailError("thumbnail probe exceeded output budget"),
+                            t.ThumbnailError("thumbnail command timed out"), OSError("probe unavailable"),
+                            subprocess.CompletedProcess([], 1, b"", b"seek failed"),
+                            subprocess.CompletedProcess([], 0, b"{truncated", b"")):
+                with self.subTest(failure=failure), \
+                     mock.patch.object(t, "resolve_ffmpeg_tool", return_value=Path("ffprobe")), \
+                     mock.patch.object(t, "_run", side_effect=[
+                         subprocess.CompletedProcess([], 0, header, b""), failure]):
+                    self.assertEqual(t.probe_video(path), t.VideoInfo(0, 720_000, 5000))
+
+    def test_probe_cancellation_and_initial_failures_still_propagate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "video.mkv"
+            path.write_bytes(b"video")
+            header = json.dumps({"streams": [{"index": 0, "codec_type": "video"}],
+                "format": {"format_name": "matroska", "duration": "720"}}).encode()
+            for initial, error in ((True, t.ThumbnailError("thumbnail command timed out")),
+                                   (True, t.ThumbnailCancelled("thumbnail request cancelled")),
+                                   (False, t.ThumbnailCancelled("thumbnail request cancelled"))):
+                responses = [error] if initial else [subprocess.CompletedProcess([], 0, header, b""), error]
+                with self.subTest(initial=initial, error=error), \
+                     mock.patch.object(t, "resolve_ffmpeg_tool", return_value=Path("ffprobe")), \
+                     mock.patch.object(t, "_run", side_effect=responses):
+                    with self.assertRaises(type(error)):
+                        t.probe_video(path, cancel=threading.Event())
+
+            cancel = threading.Event()
+            def cancel_tail(command, **kwargs):
+                if "-read_intervals" in command:
+                    cancel.set()
+                    raise t.ThumbnailError("thumbnail command exceeded output budget")
+                return subprocess.CompletedProcess(command, 0, header, b"")
+            with mock.patch.object(t, "resolve_ffmpeg_tool", return_value=Path("ffprobe")), \
+                 mock.patch.object(t, "_run", side_effect=cancel_tail):
+                with self.assertRaises(t.ThumbnailCancelled):
+                    t.probe_video(path, cancel=cancel)
+
     def test_keyframe_scan_does_not_start_another_chunk_after_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "long.mp4"
@@ -228,6 +272,36 @@ class ThumbnailTests(unittest.TestCase):
         result = t._run([sys.executable, "-c", "import sys; sys.stderr.write('a'*1000000); print('done')"], timeout_s=5)
         self.assertEqual(result.returncode, 0)
         self.assertEqual(len(result.stderr), 8192)
+
+    def test_child_output_is_measured_without_querying_the_shared_cursor(self):
+        real_temporary_file = tempfile.TemporaryFile
+        class CursorGuard:
+            def __init__(self):
+                self.file = real_temporary_file()
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return self.file.__exit__(*args)
+            def __getattr__(self, name):
+                if name == 'tell':
+                    raise AssertionError('child output size must not depend on a shared file cursor')
+                return getattr(self.file, name)
+        with mock.patch.object(t.tempfile, 'TemporaryFile', side_effect=CursorGuard):
+            result = t._run([sys.executable, '-c', "import sys; sys.stdout.buffer.write(b'complete'); sys.stderr.write('x'*9000)"], timeout_s=5)
+        self.assertEqual(result.stdout, b'complete')
+        self.assertEqual(result.stderr, b'x'*8192)
+
+    def test_exited_child_cannot_bypass_output_limits(self):
+        real_spawn = subprocess.Popen
+        def spawn_and_wait(*args, **kwargs):
+            process = real_spawn(*args, **kwargs)
+            process.wait(timeout=10)
+            return process
+        for stream in ('stdout', 'stderr'):
+            with self.subTest(stream=stream), mock.patch.object(t.subprocess, 'Popen', side_effect=spawn_and_wait):
+                script = f"import sys; sys.{stream}.buffer.write(b'x' * (8*1024*1024+1))"
+                with self.assertRaises(t.ThumbnailError):
+                    t._run([sys.executable, '-c', script], timeout_s=10)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")

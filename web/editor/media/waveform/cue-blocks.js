@@ -227,7 +227,21 @@ export function createWaveformModule(dependencies) {
         }
         this.layoutGapBlock(block, gap, startMs, endMs);
         block.addEventListener('pointerdown', (event) => {
+          if (event.button === 0) this.suppressGapClickUntil = 0;
           const handle = (/** @type {Element | null} */ ((/** @type {HTMLElement} */ (event.target)).closest('.waveform-gap-handle')));
+          // 保留块作为捕获目标：未超过拖动阈值时，Alt+单击仍在块上切换整段。
+          if (
+            event.button === 0 &&
+            event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            !handle &&
+            gap.removed !== false
+          ) {
+            this.beginGapRangeDrag(event, row, { removed: false, captureTarget: block, clipToRemoved: true });
+            return;
+          }
           if (event.button === 0 && !handle) {
             this.beginGapMoveDrag(
               event,

@@ -28,9 +28,12 @@ class ProcessTreeFixtureTests(unittest.TestCase):
         server.serve_forever.side_effect = lambda: events.append(('serve',))
 
         def write(path, text, *_args, **_kwargs):
-            if path.name == 'owned-pids.json':
+            if path.name == 'owned-pids.tmp':
                 events.append(('pids-written', json.loads(text)))
             return len(text)
+
+        def replace(path, target):
+            events.append(('pids-published', path.name, target.name))
 
         def read(size):
             events.append(('read', size))
@@ -46,6 +49,8 @@ class ProcessTreeFixtureTests(unittest.TestCase):
               mock.patch.dict(os.environ, {'MAW_APP_DATA_ROOT': '/test/settings'}),
               mock.patch.object(Path, 'read_text', return_value='ready'),
               mock.patch.object(Path, 'write_text', new=write),
+              mock.patch.object(Path, 'replace', new=replace),
+              mock.patch.object(Path, 'is_file', return_value=True),
               mock.patch('subprocess.Popen', return_value=child) as spawn,
               mock.patch('threading.Timer', return_value=watchdog),
               mock.patch('http.server.ThreadingHTTPServer', side_effect=listen)):
@@ -61,6 +66,7 @@ class ProcessTreeFixtureTests(unittest.TestCase):
         self.assertIsNone(exit_code)
         self.assertEqual(spawn.call_args.kwargs.get('stdin'), subprocess.PIPE)
         self.assertEqual(events, [('pids-written', [os.getpid(), 24680]),
+                                  ('pids-published', 'owned-pids.tmp', 'owned-pids.json'),
                                   ('release', b'1'), ('close',), ('wait',)])
 
     def test_leaf_reads_release_before_listening(self):

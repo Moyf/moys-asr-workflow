@@ -39,14 +39,13 @@ from maw.asr.common import (
     parse_duration,
 )
 from maw.asr.segmentation import (
-    _DEFAULT_EXTRA_STRONG_PUNCT,
+    add_split_punctuation_argument,
     _DEFAULT_STRIP_TAIL_PUNCT,
     configure_extra_strong_punct,
     WESTERN_MAX_WORDS,
     WESTERN_MIN_WORDS,
     repair_nonpositive_duration_segments,
     split_coarse_segments,
-    _zero_duration_range,
     build_segments_preserving_speakers,
     build_segments_from_api_sentences,
 )
@@ -703,12 +702,8 @@ def parse_transcription_result(result: dict) -> dict:
                 continue
             raw_word_texts.append(item_text)
             timestamp = normalize_timestamp_range(
-                word.get("begin_time"), word.get("end_time")
+                word.get("begin_time"), word.get("end_time"), allow_zero=True
             )
-            if timestamp is None:
-                timestamp = _zero_duration_range(
-                    word.get("begin_time"), word.get("end_time")
-                )
             if timestamp is None:
                 invalid_word_timestamp = True
                 continue
@@ -746,12 +741,8 @@ def parse_transcription_result(result: dict) -> dict:
             sentence_texts.append(segment_text)
 
         sentence_range = normalize_timestamp_range(
-            sent.get("begin_time"), sent.get("end_time")
+            sent.get("begin_time"), sent.get("end_time"), allow_zero=True
         )
-        if sentence_range is None:
-            sentence_range = _zero_duration_range(
-                sent.get("begin_time"), sent.get("end_time")
-            )
         if sentence_range is None and valid_item_range is not None:
             # Even when one word is malformed, the valid word envelope is a
             # useful conservative sentence range.  Never expose those words
@@ -849,12 +840,8 @@ def parse_funasr_transcription_result(result: dict) -> dict:
                 continue
             raw_word_texts.append(item_text)
             timestamp = normalize_timestamp_range(
-                word.get("begin_time"), word.get("end_time")
+                word.get("begin_time"), word.get("end_time"), allow_zero=True
             )
-            if timestamp is None:
-                timestamp = _zero_duration_range(
-                    word.get("begin_time"), word.get("end_time")
-                )
             if timestamp is None:
                 invalid_word_timestamp = True
                 continue
@@ -894,12 +881,8 @@ def parse_funasr_transcription_result(result: dict) -> dict:
             max(item["end"] for item in raw_items),
         ) if raw_items else None
         sentence_range = normalize_timestamp_range(
-            sentence.get("begin_time"), sentence.get("end_time")
+            sentence.get("begin_time"), sentence.get("end_time"), allow_zero=True
         )
-        if sentence_range is None:
-            sentence_range = _zero_duration_range(
-                sentence.get("begin_time"), sentence.get("end_time")
-            )
         if sentence_range is None and valid_item_range is not None:
             # A malformed word list still has usable outer bounds in some
             # responses.  Keep the sentence as coarse, never partial words.
@@ -1156,16 +1139,13 @@ def main():
     )
     parser.add_argument(
         "--keep-punct", action="store_true",
-        help="保留每条字幕末尾的逗号和句号（默认去除）",
+        help="保留全部句尾标点，覆盖 --strip-tail-punct 的显式删除设置",
     )
     parser.add_argument(
         "--strip-tail-punct", default=_DEFAULT_STRIP_TAIL_PUNCT,
-        help="句尾剥除的标点集合；传空串禁用剥除（默认 = 共享断句配置默认清单 − 默认保留符号）",
+        help="句尾剥除的标点集合；传空串禁用剥除（默认保留全部标点）",
     )
-    parser.add_argument(
-        "--extra-strong-punct", default=_DEFAULT_EXTRA_STRONG_PUNCT,
-        help="强断句符号集合（与 Launcher 共享断句配置默认清单一致；每个字符并入强断句符号，仅换行始终生效）",
-    )
+    add_split_punctuation_argument(parser)
     parser.add_argument(
         "--gap-split", type=int, default=500,
         help="静音切句阈值（毫秒），相邻字停顿超过此值则切句（默认 500）",

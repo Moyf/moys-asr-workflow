@@ -22,7 +22,7 @@ function fixture() {
   window: {}, clearTimeout() {},
   refreshServerMedia: async () => ({hasMedia: false, mediaExists: false}),
   bridge: async (method, payload) => { calls.push({method, ...payload}); return {ok: false}; },
-  applyErrorResult() {}, expandServer() {}, syncFlvHints() {},
+   applyErrorResult() {}, expandServer() {}, syncFlvHints() {}, renderMessage() {},
   });
   for (const file of ['forms/launcher-form-sync.js', 'forms/launcher-media-form.js', 'boot/launcher-settings-startup.js']) {
     vm.runInContext(readFileSync(new URL(`../web/launcher/${file}`, import.meta.url), 'utf8'), context);
@@ -49,6 +49,7 @@ test('without a new media selection the existing bound editor can be reused', as
   await vm.runInContext('openServerEditor()', context);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'open_url');
+  assert.equal(calls[0].editor, true);
 });
 
 test('resetting the project clears stale manual media and restores remember default', () => {
@@ -64,7 +65,6 @@ function pendingMediaFixture() {
   const pending = [];
   const hidden = new Map();
   $('serverMediaField').classList.toggle = (name, value) => hidden.set(name, value);
-  context.renderMessage = () => {};
   context.bridge = (_method, payload) => new Promise(resolve => pending.push({payload, resolve}));
   vm.runInContext(readFileSync(new URL('../web/launcher/server/launcher-media-server.js', import.meta.url), 'utf8'), context);
   return {context, $, pending, hidden};

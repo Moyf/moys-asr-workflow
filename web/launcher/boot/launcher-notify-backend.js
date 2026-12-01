@@ -84,7 +84,35 @@ function notifySingleFailure(event) {
   sendSystemNotification(t("notify_single_failed_title"), body);
 }
 
+function localRuntimeIsInstalling() {
+  return state.localRuntimeInstalling || state.config?.localRuntime?.status === "installing";
+}
+
+function handleBackendEvents(events) {
+  let progress = null;
+  const logs = [];
+  function flushRuntimeUpdates() {
+    if (progress) handleBackendEvent(progress);
+    if (logs.length) appendRuntimeLogLines(logs);
+    progress = null;
+    logs.length = 0;
+  }
+  for (const event of events) {
+    if (localRuntimeIsInstalling()) {
+      if (event.type === "localRuntimeProgress") { progress = event; continue; }
+      if (event.type === "log" && event.message?.startsWith("[runtime] ")) { logs.push(event.message); continue; }
+    }
+    flushRuntimeUpdates();
+    handleBackendEvent(event);
+  }
+  flushRuntimeUpdates();
+}
+
 function handleBackendEvent(event) {
+  if (event.type === "editorShutdownPending") {
+    setStatus(errText("server_stop_pending"));
+    return;
+  }
   if (event.type === "batch_started" || event.type === "batchStarted") {
     resetBatchNotification(event.total);
   }
@@ -148,11 +176,11 @@ function handleBackendEvent(event) {
     setStatus(t("alignment_model_cancelled"));
   }
   if (event.type === "localRuntimeProgress") {
-    const runtime = state.config?.localRuntime || {};
-    if (state.localRuntimeInstalling || runtime.status === "installing") {
+    if (localRuntimeIsInstalling()) {
       state.localRuntimeProgress = Number(event.percent || 0);
       state.localRuntimeProgressMessage = event.message || "";
-      renderLocalRuntime();
+      if ($("localRuntimeProgress").classList.contains("hidden")) renderLocalRuntime();
+      else renderLocalRuntimeProgress();
     }
   }
   if (event.type === "localRuntimeReady") {
@@ -163,6 +191,7 @@ function handleBackendEvent(event) {
     state.localRuntimeProgressMessage = "";
     renderLocalRuntime();
     if (wasInstalling) {
+      if (state.errorReport?.localRuntimeInstall) hideErrorNotice();
       void refreshLocalModels();
       if (!isLocalProvider()) void refreshLocalRuntime();
       void refreshAlignmentModels();
@@ -239,7 +268,13 @@ function handleBackendEvent(event) {
       void refreshLocalModels();
       if (!isLocalProvider()) void refreshLocalRuntime();
       renderLocalRuntime();
-      if (event.code === "local_runtime_install_failed") $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (event.code === "local_runtime_cancelled") {
+        setStatus(t("local_runtime_cancelled"));
+        appendLog(t("local_runtime_cancelled"));
+        if (event.detail) appendLog(`[detail] ${redactSensitive(event.detail)}`);
+        return;
+      }
+      if ($("settingsModal").classList.contains("hidden")) $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } else {
       return;
     }
@@ -269,7 +304,9 @@ function handleBackendEvent(event) {
     setStatus(message);
     if (detail) appendLog(`[detail] ${detail}`);
     if (diagnostics) appendLog("[diagnostics] " + diagnostics);
-    showErrorNotice(message, event.code || "", detail, diagnostics, event.errorContext);
+    showErrorNotice(message, event.code || "", detail, diagnostics, event.errorContext, {
+      localRuntimeInstall: event.code === "local_runtime_install_failed",
+    });
     renderLocalModelStatus();
   }
   if (event.type === "done") {
@@ -288,9 +325,11 @@ function handleBackendEvent(event) {
   }
   if (event.type === "dropMedia" && !state.dropTarget && window.MAWLauncher?.onBatchDrop?.(event.path || "")) return;
   if (event.type === "dropReject" && !state.dropTarget && window.MAWLauncher?.onBatchDropReject?.(event.path || "")) return;
-  if (event.type === "dropMedia" || event.type === "dropJson" || event.type === "dropSubtitle" || event.type === "dropHotwordFile" || event.type === "dropFfconcat" || event.type === "dropReject") handleRoutedDrop(event.path || "");
+  if (event.type === "dropMedia" || event.type === "dropJson" || event.type === "dropSubtitle" || event.type === "dropHotwordFile" || event.type === "dropFfconcat" || event.type === "dropReject") handleRoutedDrop(event.path || "", event.fileCount, event.targetId);
 }
-window.MAWLauncher = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents(events) { events.forEach(handleBackendEvent); }, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {} };
+window.MAWLauncher = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents: handleBackendEvents, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {} };
+window.MAWLauncher.getRecordingReviewTranscriptionPayload = recordingReviewTranscriptionPayload;
+window.MAWLauncher.setInputSourceMode = setInputSourceMode;
 
 $("langZh").addEventListener("click", () => setLanguage("zh"));
 $("langEn").addEventListener("click", () => setLanguage("en"));
@@ -304,7 +343,19 @@ document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "system") applyTheme(); });
 $("homeLink").addEventListener("click", () => bridge("open_url", { url: HOME_URL }));
 $("tutorialVideoLink").addEventListener("click", () => bridge("open_url", { url: TUTORIAL_VIDEO_URL }));
-$("supportLink").addEventListener("click", () => { $("supportModal").classList.remove("hidden"); $("supportClose").focus(); });
+const supportGitHubStar = bindGitHubStar({
+  entry: $("supportGitHubActions"),
+  button: $("supportGitHubStar"),
+  thanks: $("supportGitHubThanks"),
+  fallbackFocus: $("supportClose"),
+  check: () => api?.github_star_status?.({}),
+  write: () => api?.github_star?.({}),
+});
+$("supportLink").addEventListener("click", () => {
+  $("supportModal").classList.remove("hidden");
+  $("supportClose").focus();
+  void supportGitHubStar.open();
+});
 $("supportClose").addEventListener("click", () => $("supportModal").classList.add("hidden"));
 $("supportBackdrop").addEventListener("click", () => $("supportModal").classList.add("hidden"));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") $("supportModal").classList.add("hidden"); });
@@ -339,9 +390,13 @@ $("pickMedia").addEventListener("click", async () => { const result = await brid
 $("qwenAudioHotwordsModeText").addEventListener("click", () => { setHotwordsMode("text"); setError("qwenAudioHotwordsFile", ""); }); $("qwenAudioHotwordsModeFile").addEventListener("click", () => { setHotwordsMode("file"); setError("qwenAudioHotwordsFile", ""); }); $("pickQwenAudioHotwordsFile").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "hotwords" }); if (result.ok) await loadHotwordFile(result.path || "", false); });
 $("pickJson").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "json" }); if (result.ok) setJsonPath(result.path); });
 $("jsonPath").addEventListener("input", () => { setError("jsonPath", ""); resetServerMediaSelection(); }); $("jsonPath").addEventListener("change", refreshServerMedia); $("pickServerMedia").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "media" }); if (result.ok) setServerMedia(result.path || ""); });
-["apiKey", "openaiBaseUrl", "openaiModel", "openaiPrompt", "openaiKeywords", "workspaceId", "qwenAudioContext", "qwenAudioHotwords", "qwenAudioHotwordsFile", "qwenAudioHotwordWeight", "sonioxContextGeneral", "sonioxContextText", "sonioxContextTerms", "sonioxContextTranslationTerms", "serverMediaPath", "port", "ffmpegPath", "stickerDir"].forEach((field) => { const el = $(field); el?.addEventListener("input", () => { setError(field, ""); if (field === "openaiBaseUrl") { renderModelNote(); syncOpenAiAdvancedOptions(selectedModel()); } if (field === "qwenAudioContext") renderPromptCharacterCount(); if (field.startsWith("sonioxContext")) renderSonioxContextCharacterCount(); if (field === "qwenAudioHotwords") renderHotwordWarnings(); if (field === "qwenAudioHotwordWeight") renderHotwordWarnings(); if (field === "serverMediaPath") syncFlvHints(); if (field === "port") { stopServerStatusMonitor(); serverRestartProjectPath = null; state.serverRunning = false; state.serverProjectPath = ""; state.detectedServerUrl = ""; renderServerButton(); } }); el?.addEventListener("change", () => { setError(field, ""); if (field === "openaiBaseUrl") { renderModelNote(); syncOpenAiAdvancedOptions(selectedModel()); } if (field.startsWith("sonioxContext")) renderSonioxContextCharacterCount(); if (field === "qwenAudioHotwordWeight") renderHotwordWarnings(); if (field === "serverMediaPath") syncFlvHints(); if (field === "port") void checkExistingServer(); }); });
+$("recentProjectsToggle").addEventListener("click", (event) => {
+  setRecentProjectsExpanded(event.currentTarget.getAttribute("aria-expanded") !== "true");
+});
+["apiKey", "openaiBaseUrl", "openaiModel", "openaiPrompt", "openaiKeywords", "mossKeyterms", "workspaceId", "qwenAudioContext", "qwenAudioHotwords", "qwenAudioHotwordsFile", "qwenAudioHotwordWeight", "sonioxContextGeneral", "sonioxContextText", "sonioxContextTerms", "sonioxContextTranslationTerms", "serverMediaPath", "port", "ffmpegPath", "stickerDir"].forEach((field) => { const el = $(field); el?.addEventListener("input", () => { setError(field, ""); if (field === "openaiBaseUrl") { renderModelNote(); syncOpenAiAdvancedOptions(selectedModel()); } if (field === "qwenAudioContext") renderPromptCharacterCount(); if (field.startsWith("sonioxContext")) renderSonioxContextCharacterCount(); if (field === "qwenAudioHotwords") renderHotwordWarnings(); if (field === "qwenAudioHotwordWeight") renderHotwordWarnings(); if (field === "serverMediaPath") syncFlvHints(); if (field === "port") { stopServerStatusMonitor(); serverRestartProjectPath = null; state.serverRunning = false; state.serverProjectPath = ""; state.detectedServerUrl = ""; renderServerButton(); } }); el?.addEventListener("change", () => { setError(field, ""); if (field === "openaiBaseUrl") { renderModelNote(); syncOpenAiAdvancedOptions(selectedModel()); } if (field.startsWith("sonioxContext")) renderSonioxContextCharacterCount(); if (field === "qwenAudioHotwordWeight") renderHotwordWarnings(); if (field === "serverMediaPath") syncFlvHints(); if (field === "port") void checkExistingServer(); }); });
 $("refreshServerStatus").addEventListener("click", async () => { $("refreshServerStatus").disabled = true; try { await checkExistingServer(); } finally { $("refreshServerStatus").disabled = false; } });
 $("openKeyUrl").addEventListener("click", () => bridge("open_url", { url: provider().keyUrl }));
+$("mossCreditsUrl").addEventListener("click", () => bridge("open_url", { url: provider().secondaryKeyUrl || "https://create.moss.cn/" }));
 $("openRouterKeyUrl").addEventListener("click", () => bridge("open_url", { url: provider().secondaryKeyUrl || "https://openrouter.ai/keys" }));
 $("pickLocalModelPath").addEventListener("click", async () => { const result = await bridge("choose_folder", { kind: "model" }); if (result.ok) { $("localModelPath").value = result.path; state.localModelPaths[selectedModel().id] = result.path; setError("localModelPath", ""); await savePrefsNow({ localModelPaths: { ...state.localModelPaths } }); await refreshLocalModels(); } });
 $("pickLocalModelCachePath").addEventListener("click", async () => { const result = await bridge("choose_folder", { kind: "model-cache" }); if (result.ok) { $("localModelCachePath").value = result.path; await saveLocalModelCache(result.path); } });
@@ -397,7 +452,22 @@ for (const [buttonId, modelId] of [
 $("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));
 $("openLanguageSettings").addEventListener("click", () => openSettings("settingsLanguageSection"));
 $("saveDashscopeRegionSettings").addEventListener("click", async () => { const payload = formPayload(); const result = await bridge("save_settings", payload); if (!result.ok) { applyErrorResult(result); return; } state.config.region = payload.region; state.config.workspaceId = payload.workspaceId; setStatus(t("saved")); });
-$("installLocalRuntime").addEventListener("click", async () => { const runtime = state.config?.localRuntime || {}; if (state.localRuntimeInstalling || runtime.status === "installing") { await bridge("cancel_local_runtime"); return; } state.localRuntimeInstalling = true; state.localRuntimeProgress = 0; state.localRuntimeProgressMessage = t("local_runtime_installing"); renderLocalRuntime(); appendLog(t("local_runtime_installing")); const runtimeStatus = state.config.localRuntime?.status || ""; const result = await bridge("install_local_runtime", { modelId: localRuntimeModelId(), repair: Boolean(runtimeStatus && runtimeStatus !== "missing") }); if (!result.ok) { state.localRuntimeInstalling = false; state.localRuntimeProgressMessage = ""; applyErrorResult(result); renderLocalRuntime(); } });
+$("installLocalRuntime").addEventListener("click", async () => {
+  const runtime = state.config?.localRuntime || {};
+  if (state.localRuntimeInstalling || runtime.status === "installing") { await bridge("cancel_local_runtime"); return; }
+  state.localRuntimeInstalling = true;
+  state.localRuntimeProgress = 0;
+  state.localRuntimeProgressMessage = t("local_runtime_installing");
+  renderLocalRuntime();
+  appendLog(t("local_runtime_installing"));
+  const result = await bridge("install_local_runtime", { modelId: localRuntimeModelId(), repair: Boolean(runtime.status && runtime.status !== "missing") });
+  if (!result.ok) {
+    state.localRuntimeInstalling = false;
+    state.localRuntimeProgressMessage = "";
+    applyErrorResult(result, true, { localRuntimeInstall: true });
+    renderLocalRuntime();
+  }
+});
  $("refreshLocalModels").addEventListener("click", async () => { $("refreshLocalModels").disabled = true; try { await refreshLocalModels(); } finally { $("refreshLocalModels").disabled = false; } });
  $("prepareLocalModel").addEventListener("click", async () => { if (!isLocalProvider()) return; if (state.localPreparing) { state.localProgressMessage = t("local_prepare_cancelling"); renderLocalModelStatus(); appendLog(t("local_prepare_cancelling")); const result = await bridge("cancel_local_model"); if (!result.ok) { state.localProgressMessage = t("local_prepare_running"); applyErrorResult(result); renderLocalModelStatus(); } return; } state.localPreparing = true; state.localProgressMessage = t("local_prepare_running"); state.localProgress = null; renderLocalModelStatus(); appendLog(t("local_prepare_running")); const result = await bridge("prepare_local_model", { modelId: $("model").value, modelPath: $("localModelPath").value.trim(), device: $("localDevice").value }); if (!result.ok) { state.localPreparing = false; state.localProgressMessage = ""; state.localProgress = null; applyErrorResult(result); renderLocalModelStatus(); } else if (result.alreadyInstalled) { state.localPreparing = false; state.localProgressMessage = ""; state.localProgress = null; renderLocalModelStatus(); setStatus(t("local_installed")); } });
 $("recognitionAlignmentModel").addEventListener("change", () => { state.alignmentModelSelection = $("recognitionAlignmentModel").value; setError("recognitionAlignmentModel", ""); renderLocalAlignmentModel(); });

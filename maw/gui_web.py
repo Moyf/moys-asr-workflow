@@ -13,12 +13,15 @@ import tempfile
 import time
 import webbrowser
 from urllib.error import HTTPError, URLError
+from urllib.parse import unquote, urlsplit
 from urllib.request import urlopen
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from threading import Event, Lock
-from typing import BinaryIO, Final, final
+from typing import TYPE_CHECKING, BinaryIO, Final, final
 
 from send2trash import send2trash
 
@@ -39,6 +42,7 @@ from maw.asr_presets import (
 from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
+from maw.github_star import check_maw_starred, star_maw
 from maw.media_cache import embed_media_caches
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
@@ -68,6 +72,8 @@ from maw.gui_config import (
 from maw.gui_platform import apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
+from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
+from maw.thumbnail_jobs import LauncherThumbnailQueue
 from maw.output_naming import format_elapsed, maw_root
 from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, install_stdio_tee, redact_sensitive_text
 from maw.diagnostics import app_version, error_context
@@ -93,7 +99,9 @@ from maw.local_models import (
     local_model_payload,
     prepare_local_model as prepare_model,
 )
-from maw.media import probe_audio_tracks, resolve_project_media
+from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
+from maw.native_burn_host import BurnDialogBusy, BurnHost
+from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
 from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMode, PostprocessStepError, Replacement, run_fixed_process as process_fixed_process, run_llm_postprocess as process_llm_postprocess
 from maw.postprocess_io import PostprocessFileError, read_project, read_srt
@@ -116,7 +124,9 @@ from maw.postprocess_ffmpeg import (
     run_extract_audio as process_extract_audio,
     run_ffconcat_rebuild as process_ffconcat_rebuild,
 )
-from maw.postprocess_match import DEFAULT_SPLIT_PUNCTUATION, SCRIPT_EXTENSIONS, MatchCancelledError, MatchCoverageError, ScriptMatchRequest, SubtitleMatchError, _has_complete_item_timings, _match_project, _match_project_with_character_timings, _read_script, prepare_script_text, processed_script_text, run_script_match as process_script_match
+from maw.postprocess_match import SCRIPT_EXTENSIONS, MatchCancelledError, MatchCoverageError, ScriptMatchRequest, ScriptMatchTrace, SubtitleMatchError, match_script_project, processed_script_text, read_match_script, run_script_match as process_script_match
+from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
+from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion
 from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
 from maw.postprocess_pipeline import (
@@ -144,11 +154,16 @@ from maw.ocr_runtime import OCR_MODEL_ID, OCR_MODEL_IDS, OCR_MODEL_LABELS, OCR_M
 from maw.waveform import is_waveform_payload
 from maw.project_preview import JsonValue
 from maw.soniox import SonioxContextError, build_soniox_context
+from maw.moss import MAX_KEYTERM_CHARS, MAX_KEYTERMS
+
+if TYPE_CHECKING:
+    from webview import Window
 
 
 OPEN_DIALOG = 10
 SAVE_DIALOG = 30
 FOLDER_DIALOG = 20
+_FILE_DIALOG_LOCK = Lock()
 WINDOW_TITLE = "MAW Launcher"
 MEDIA_EXTS: Final = frozenset({".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v", ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"})
 # 服务端先监听再在后台准备工程；这里的窗口只负责兜底探测进程是否已响应。
@@ -214,6 +229,7 @@ ERROR_MESSAGES: Final[dict[str, str]] = {
     "alignment_server_start_failed": "Speech-alignment server failed to start.",
     "server_stop_not_maw": "The process using this port is not a MAW editor server.",
     "server_stop_failed": "Unable to stop the MAW editor server.",
+    "server_stop_pending": "The editor has not finished shutting down. Wait a moment and retry.",
     "sticker_dir_invalid": "Sticker directory does not exist.",
     "config_save_failed": "Local configuration could not be saved.",
     "burn_settings_invalid": "压制参数无效：CRF 需为 0–51 整数，预设与音频码率需从列表中选择。",
@@ -465,6 +481,14 @@ def _independent_app_child_environment() -> dict[str, str]:
     return environment
 
 
+def _alignment_server_child_environment() -> dict[str, str]:
+    from maw.ffmpeg import _ALIGNMENT_ORIGINAL_PATH_ENV
+
+    environment = _independent_app_child_environment()
+    environment[_ALIGNMENT_ORIGINAL_PATH_ENV] = os.environ.get("PATH", "")
+    return environment
+
+
 def _launcher_icon_path() -> Path:
     """返回当前平台的 Launcher 图标，避免 macOS 使用 Windows ICO。"""
 
@@ -503,15 +527,26 @@ class LauncherApi:
         self.ocr_runtime_cancel_event: Event | None = None
         self.ocr_runtime_worker: threading.Thread | None = None
         self.server_process: subprocess.Popen[str] | None = None
+        self._stop_server_lock = Lock()
         self.server_log_file: BinaryIO | None = None
+        self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
+        self._native_project_picker: Callable[[], Path | None] | None = None
+        self._native_media_picker: Callable[[str], Path | None] | None = None
+        self._native_sticker_picker: Callable[[], Path | None] | None = None
+        self._github_star_source: Callable[[], bool] | None = None
+        self._native_burn_host: BurnHost | None = None
+        self._native_burn_port: int | None = None
         self._recording_preparation = None
         self.alignment_process: subprocess.Popen[str] | None = None
+        self._alignment_server_lock = Lock()
+        self._alignment_manuscript: tempfile.TemporaryDirectory[str] | None = None
         self.alignment_log_file: BinaryIO | None = None
         self.alignment_server_port: int | None = None
         self.alignment_project_path: Path | None = None
         self.alignment_script_path: Path | None = None
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
+        self.alignment_auto_mark_silence = True
         self._media_tool_lock = Lock()
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
@@ -525,6 +560,7 @@ class LauncherApi:
         self._postprocess_operations_lock = Lock()
         self._postprocess_operations: dict[str, _PostprocessOperation] = {}
         self.pump = EventPump(window_getter=self.window_getter)
+        self.thumbnail_queue = LauncherThumbnailQueue(lambda message: self._emit({"type": "log", "message": message}))
         _sync_local_runtime_root(self.paths.env_path)
 
     def _begin_postprocess_operation(
@@ -1100,24 +1136,37 @@ class LauncherApi:
         from maw.script_timestamp_alignment import ScriptAlignmentRequest, check_script_alignment
 
         media_path = _optional_path(payload.get("mediaPath"))
-        if not media_path or not _optional_path(payload.get("scriptPath")):
-            return _error_result("toolboxTimestampScriptPath", "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
+        script_path = _optional_path(payload.get("scriptPath"))
+        inline = _inline_manuscript(payload)
+        field = "toolboxTimestampScriptText" if inline is not None else "toolboxTimestampScriptPath"
+        if not media_path or (not script_path and inline is None):
+            return _error_result(field, "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
         self._emit_postprocess_status("toolbox_status_reading")
+        temporary = None
         try:
-            report = check_script_alignment(ScriptAlignmentRequest(media_path=media_path, **self._script_alignment_options(payload)))
+            if inline is not None:
+                temporary, script_path = _stage_inline_manuscript(inline)
+            tools = _postprocess_ffmpeg_tools(self.paths.env_path)
+            report = check_script_alignment(
+                ScriptAlignmentRequest(media_path=media_path, script_path=script_path, **self._script_alignment_options(payload)),
+                ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe,
+            )
             return {"ok": True, "report": report.to_payload()}
         except (OSError, UnicodeError, ValueError, RuntimeError) as error:
-            return _error_result("toolboxTimestampScriptPath", "alignment_failed", str(error))
+            return _error_result(field, "alignment_failed", str(error))
+        finally:
+            if temporary is not None:
+                temporary.cleanup()
 
     @staticmethod
     def _script_alignment_options(payload: Mapping[str, object]) -> dict[str, object]:
         track = str(payload.get("audioTrack") if payload.get("audioTrack") is not None else "").strip()
+        anchors = _optional_path(payload.get("anchorsPath"))
         return {
-            "script_path": _optional_path(payload.get("scriptPath")),
             "language": str(payload.get("language") or "zh"),
             "silence_db": float(str(payload.get("silenceDb", -35))),
             "silence_ms": int(str(payload.get("silenceMs", 500))),
-            "anchors_path": _optional_path(payload.get("anchorsPath")),
+            "anchors_path": anchors.expanduser().resolve() if anchors is not None else None,
             "audio_track": int(track) if track else None,
         }
 
@@ -1131,11 +1180,14 @@ class LauncherApi:
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         media_path = _optional_path(payload.get("mediaPath"))
+        script_path = _optional_path(payload.get("scriptPath")) if script_mode else None
+        inline = _inline_manuscript(payload) if script_mode else None
+        script_field = "toolboxTimestampScriptText" if inline is not None else "toolboxTimestampScriptPath"
         if script_mode:
             if model.engine != "qwen":
                 return _error_result("toolboxTimestampModel", "alignment_failed", "文稿驱动对齐仅支持 Qwen ForcedAligner（不调用 ASR）。")
-            if not media_path or not _optional_path(payload.get("scriptPath")):
-                return _error_result("toolboxTimestampScriptPath", "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
+            if not media_path or (not script_path and inline is None):
+                return _error_result(script_field, "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
         status = inspect_alignment_model(
@@ -1152,6 +1204,7 @@ class LauncherApi:
             code = "local_runtime_missing" if not status.runtime_available else "alignment_model_missing"
             return _error_result("alignmentModel", code, status.detail)
         self._emit_postprocess_status("toolbox_status_reading")
+        temporary = None
         try:
             self._emit_postprocess_status("toolbox_status_aligning")
             alignment_mode = str(payload.get("alignmentMode") or "fill")
@@ -1159,9 +1212,21 @@ class LauncherApi:
             # 输入完全相同。时间码工具固定只更新工程，忽略共享输出选择。
             output_mode = OutputMode.JSON.value
             requested_model_path = _optional_path(payload.get("modelPath"))
+            output_directory = _optional_path(payload.get("outputDirectory"))
             script_options = {}
             if script_mode:
-                script_options = self._script_alignment_options(payload)
+                assert media_path is not None
+                media_path = media_path.expanduser().resolve()
+                if output_directory is not None:
+                    output_directory = output_directory.expanduser().resolve()
+                if inline is not None:
+                    # Both runtimes use the script stem when naming outputs. Keep
+                    # the private snapshot out of the output path and metadata.
+                    temporary, script_path = _stage_inline_manuscript(inline, f"{media_path.stem}.txt")
+                    output_directory = output_directory or media_path.parent
+                elif script_path is not None:
+                    script_path = script_path.expanduser().resolve()
+                script_options = {"script_path": script_path, **self._script_alignment_options(payload)}
             if runtime.ready:
                 worker_result = run_timestamp_alignment_in_runtime(
                     project_path=project_path,
@@ -1171,9 +1236,10 @@ class LauncherApi:
                     output_mode=output_mode,
                     alignment_mode=alignment_mode,
                     model_path=requested_model_path,
-                    output_directory=_optional_path(payload.get("outputDirectory")),
+                    output_directory=output_directory,
                     device=str(payload.get("device") or "auto"),
                     model_cache_root=model_cache_root,
+                    ffmpeg_path=effective_config_value(self.paths.env_path, "FFMPEG_PATH") or None,
                     on_event=lambda line: self._emit({"type": "log", "message": line}),
                     **script_options,
                 )
@@ -1186,14 +1252,15 @@ class LauncherApi:
             if script_mode:
                 from maw.script_timestamp_alignment import ScriptAlignmentRequest, run_script_alignment
 
+                tools = _postprocess_ffmpeg_tools(self.paths.env_path)
                 artifact, report = run_script_alignment(ScriptAlignmentRequest(
                     media_path=media_path,
                     model_path=requested_model_path,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=str(payload.get("device") or "auto"),
-                    output_directory=_optional_path(payload.get("outputDirectory")),
+                    output_directory=output_directory,
                     **script_options,
-                ))
+                ), ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe)
                 self._emit_postprocess_status("toolbox_status_writing")
                 return {**_subtitle_artifact_result(artifact), "report": report.to_payload()}
             artifact, report = process_timestamp_alignment(
@@ -1207,12 +1274,15 @@ class LauncherApi:
                     model_path=requested_model_path,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=str(payload.get("device") or "auto"),
-                    output_directory=_optional_path(payload.get("outputDirectory")),
-                )
+                    output_directory=output_directory,
+                ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path)
             )
             self._emit_postprocess_status("toolbox_status_writing")
         except (OSError, UnicodeError, ValueError, RuntimeError, TimestampAlignmentError) as error:
-            return _error_result("postprocessInput", "alignment_failed", str(error))
+            return _error_result(script_field if script_mode else "postprocessInput", "alignment_failed", str(error))
+        finally:
+            if temporary is not None:
+                temporary.cleanup()
         return {**_subtitle_artifact_result(artifact), "report": report.to_payload()}
 
     def run_fixed_replacement(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1231,8 +1301,11 @@ class LauncherApi:
         self, payload: Mapping[str, object], operation: _PostprocessOperation
     ) -> dict[str, object]:
         script_path = _optional_path(payload.get("scriptPath"))
-        if script_path is None:
-            return _error_result("postprocessScriptPath", "script_invalid", "A script file is required.")
+        script_text = payload.get("scriptText")
+        inline_text = script_text if isinstance(script_text, str) else None
+        field = "postprocessScriptText" if inline_text is not None else "postprocessScriptPath"
+        if (inline_text is not None and not inline_text.strip()) or (inline_text is None and script_path is None):
+            return _error_result(field, "script_invalid", "A manuscript is required.")
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         def emit_status(key: str) -> None:
@@ -1249,7 +1322,8 @@ class LauncherApi:
                     extra_split_punctuation=tuple(str(value) for value in payload.get("extraSplitPunctuation", ()) if str(value)),
                     preserve_punctuation=tuple(str(value) for value in payload.get("preservePunctuation", ()) if str(value)),
                     match_mode=str(payload.get("matchMode") or "script"),
-                    clean_markdown_symbols=payload.get("cleanMarkdownSymbols", True) is not False,
+                    clean_markdown_symbols=payload.get("cleanMarkdownSymbols") is True,
+                    script_text=inline_text,
                 ),
                 is_cancelled=operation.cancel_event.is_set,
                 begin_commit=operation.begin_commit,
@@ -1258,7 +1332,7 @@ class LauncherApi:
         except MatchCancelledError:
             return {"ok": False, "code": "postprocess_cancelled", "detail": "Script matching was cancelled."}
         except MatchCoverageError as error:
-            return _match_coverage_error_result("postprocessScriptPath", error)
+            return _match_coverage_error_result(field, error)
         except PostprocessFileError as error:
             code = _script_match_input_error_code(
                 error,
@@ -1266,13 +1340,13 @@ class LauncherApi:
                 project_path=project_path,
                 srt_path=srt_path,
             )
-            return _error_result("postprocessScriptPath", code, str(error))
+            return _error_result(field, code, str(error))
         except ProjectValidationFailed as error:
-            return _error_result("postprocessScriptPath", "subtitle_invalid", str(error))
+            return _error_result(field, "subtitle_invalid", str(error))
         except SubtitleMatchError as error:
-            return _error_result("postprocessScriptPath", "subtitle_invalid", str(error))
+            return _error_result(field, "subtitle_invalid", str(error))
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "field": "postprocessScriptPath", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            return {"ok": False, "field": field, "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
         return _subtitle_artifact_result(result)
 
     def run_ai_cleanup(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1983,35 +2057,78 @@ class LauncherApi:
     def read_script_preview(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Return the bounded, processed manuscript preview used by matching."""
 
-        value = str(payload.get("path") or "").strip()
-        path = Path(value).expanduser()
-        if not value or not path.is_file() or path.suffix.lower() not in SCRIPT_EXTENSIONS:
-            return _error_result("postprocessScriptPath", "script_invalid", "文稿文件不存在或格式不支持。")
+        script_text = payload.get("scriptText")
+        inline_text = script_text if isinstance(script_text, str) else None
+        field = "postprocessScriptText" if inline_text is not None else "postprocessScriptPath"
         try:
-            _script_path, script_text = _read_script(path)
+            path, text = read_match_script(_optional_path(payload.get("scriptPath") or payload.get("path")), inline_text)
+        except (OSError, ValueError) as error:
+            return _error_result(field, "script_invalid", str(error))
+        try:
             match_mode = str(payload.get("matchMode") or "script")
             extra_split = tuple(str(value) for value in payload.get("extraSplitPunctuation", ()) if str(value))
             preserve = tuple(str(value) for value in payload.get("preservePunctuation", ()) if str(value))
             text = processed_script_text(
-                script_text,
+                text,
                 match_mode=match_mode,
                 extra_split_punctuation=extra_split,
                 preserve_punctuation=preserve,
-                clean_markdown_symbols=payload.get("cleanMarkdownSymbols", True) is not False,
+                clean_markdown_symbols=payload.get("cleanMarkdownSymbols") is True,
             )
-        except PostprocessFileError as error:
-            return _error_result("postprocessScriptPath", "script_invalid", str(error))
         except (OSError, UnicodeError, ValueError) as error:
-            return _error_result("postprocessScriptPath", "match_invalid", str(error))
+            return _error_result(field, "match_invalid", str(error))
         preview_limit = 240
-        preview = text.replace("\r\n", "\n").replace("\r", "\n")[:preview_limit]
-        return {"ok": True, "path": str(path), "preview": preview, "truncated": len(text) > preview_limit}
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        return {"ok": True, "path": str(path) if path else "", "preview": text[:preview_limit], "truncated": len(text) > preview_limit}
 
     def preview_script_match(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._preview_script_match(payload, open_review=False)
+
+    def open_script_match_review(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._preview_script_match(payload, open_review=True)
+
+    def open_compare_tool(self, payload: Mapping[str, object]) -> dict[str, object]:
+        """Open a maintained comparison page preloaded with local files."""
+        tool = str(payload.get("tool") or "")
+        lang = "en" if payload.get("lang") == "en" else "zh"
+        paths: list[Path] = []
+        for value in payload.get("paths") or ():
+            text = str(value or "").strip()
+            if text:
+                candidate = Path(text).expanduser()
+                if candidate not in paths:
+                    paths.append(candidate)
+        if not paths:
+            detail = "没有可对比的文件。" if lang != "en" else "No files to compare."
+            return {"ok": False, "detail": detail}
+        titles = {
+            "transcript": ("MAW 转写对比", "MAW Transcript Compare"),
+            "timestamp": ("MAW 时间码对比", "MAW Timestamp Compare"),
+        }
+        if tool not in titles:
+            return {"ok": False, "detail": f"Unknown comparison tool: {tool}"}
+        try:
+            if tool == "transcript":
+                preload = transcript_compare_payload(paths, lang=lang)
+                page = self.paths.root / "tools" / "compare.html"
+            else:
+                preload = timestamp_compare_payload(paths, lang=lang)
+                page = self.paths.root / "tools" / "timestamp-compare.html"
+            if not preload["files"]:
+                detail = "没有可对比的工程文件。" if lang != "en" else "No comparable project files."
+                return {"ok": False, "detail": f"{detail}{preload['warning']}"}
+            open_comparison_window(self.paths.root, page=page, title=titles[tool][lang == "en"], payload=preload)
+            return {"ok": True}
+        except (OSError, RuntimeError, ValueError) as error:
+            return {"ok": False, "detail": str(error)}
+
+    def _preview_script_match(self, payload: Mapping[str, object], *, open_review: bool) -> dict[str, object]:
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         script_path = _optional_path(payload.get("scriptPath"))
-        if script_path is None or (project_path is None and srt_path is None):
+        script_text = payload.get("scriptText")
+        inline_text = script_text if isinstance(script_text, str) else None
+        if (script_path is None and inline_text is None) or (project_path is None and srt_path is None):
             return {"ok": False, "preview": "", "errorCode": "missing_source"}
         try:
             try:
@@ -2019,34 +2136,30 @@ class LauncherApi:
             except (PostprocessFileError, ProjectValidationFailed) as error:
                 return {"ok": False, "preview": "", "errorCode": "subtitle_invalid", "code": "subtitle_invalid", "detail": str(error)}
             try:
-                _, script_text = _read_script(script_path)
-            except PostprocessFileError as error:
+                script_path, script_text = read_match_script(script_path, inline_text)
+            except (OSError, ValueError) as error:
                 return {"ok": False, "preview": "", "errorCode": "script_invalid", "code": "script_invalid", "detail": str(error)}
             match_mode = str(payload.get("matchMode") or "script")
             extra_split = tuple(str(value) for value in payload.get("extraSplitPunctuation", ()) if str(value))
             preserve = tuple(str(value) for value in payload.get("preservePunctuation", ()) if str(value))
-            clean_markdown_symbols = payload.get("cleanMarkdownSymbols", True) is not False
-            prepared, _warning = prepare_script_text(
-                script_text,
-                extra_split if match_mode == "script" else (),
-                preserve if match_mode == "script" else (),
+            clean_markdown_symbols = payload.get("cleanMarkdownSymbols") is True
+            request = ScriptMatchRequest(
+                project_path, srt_path, script_path, OutputMode.JSON,
+                media_path=_optional_path(payload.get("mediaPath")),
+                extra_split_punctuation=extra_split, preserve_punctuation=preserve, match_mode=match_mode,
                 clean_markdown_symbols=clean_markdown_symbols,
             )
-            if match_mode == "script" and project_path is not None and _has_complete_item_timings(project):
-                matched, warnings = _match_project_with_character_timings(
-                    project,
-                    prepared,
-                    extra_split,
-                    preserve,
+            trace = ScriptMatchTrace() if open_review else None
+            matched, warnings = match_script_project(project, project_path is not None, script_text, request, trace=trace)
+            if trace is not None:
+                source_path = project_path or srt_path
+                assert source_path is not None
+                review = ScriptMatchReview(
+                    project, matched, trace, source_path, script_path, warnings, match_mode,
+                    media=request.media_path, lang="en" if payload.get("lang") == "en" else "zh",
                 )
-            else:
-                matched, warnings = _match_project(
-                    project,
-                    prepared,
-                    DEFAULT_SPLIT_PUNCTUATION | frozenset(extra_split if match_mode == "script" else ()),
-                    frozenset(preserve if match_mode == "script" else ()),
-                    match_mode,
-                )
+                _open_script_match_review(self.paths.root, review)
+                return {"ok": True}
             segments = matched.get("segments", [])
             preview = "\n".join(
                 f"{index + 1}. {segment.get('text', '')}"
@@ -2089,8 +2202,8 @@ class LauncherApi:
             return {"ok": False, "preview": "", "errorCode": "subtitle_invalid", "code": "subtitle_invalid", "detail": str(error)}
         except ValueError as error:
             return {"ok": False, "preview": "", "errorCode": "match_invalid", "code": "match_invalid", "detail": str(error)}
-        except (OSError, UnicodeError):
-            return {"ok": False, "preview": "", "errorCode": "preview_failed"}
+        except (OSError, UnicodeError, RuntimeError) as error:
+            return {"ok": False, "preview": "", "errorCode": "preview_failed", "detail": str(error)}
 
     def choose_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         chosen = _folder_dialog()
@@ -2103,10 +2216,37 @@ class LauncherApi:
         chosen = _file_dialog(open_dialog=False, save_filename=filename, file_types=("SRT (*.srt)",))
         return _dialog_result(chosen)
 
+    def _is_github_star_source(self) -> bool:
+        source = self._github_star_source
+        if source is None:
+            return False
+        try:
+            return source()
+        except Exception:
+            return False
+
+    def github_star_status(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return {"starred": check_maw_starred() if payload == {} and self._is_github_star_source() else None}
+
+    def github_star(self, payload: Mapping[str, object]) -> dict[str, object]:
+        starred = payload == {} and self._is_github_star_source() and star_maw()
+        return {"starred": True if starred else None}
+
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
             return {"ok": False, "error": "Invalid URL."}
+        host, port, process = self._native_burn_host, self._native_burn_port, self.server_process
+        if payload.get("editor") is True and host and port and process and process.poll() is None:
+            parts = urlsplit(url)
+            if (parts.scheme, parts.netloc, parts.path, parts.fragment) == ("http", f"127.0.0.1:{port}", "/", ""):
+                if not host.owns_editor(port):
+                    return _error_result("port", "server_no_response", url)
+                try:
+                    grant = host.launch_grant()
+                except PermissionError:
+                    return _error_result("port", "server_stop_pending")
+                url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
         _open_external(url)
         return {"ok": True}
 
@@ -2124,6 +2264,8 @@ class LauncherApi:
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
+        if not json_text:
+            return _error_result("jsonPath", "server_project_required")
         port = _port(payload)
         url = f"http://127.0.0.1:{port}/"
         launch_url = f"{url}?lang={_gui_lang(payload)}"
@@ -2134,40 +2276,52 @@ class LauncherApi:
             timeout=0.25,
             probe_path=EDITOR_HEALTH_PROBE_PATH,
             probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
-        ) and (not json_text or not owned_server_running):
-            if json_text:
-                return _error_result("port", "server_media_busy", "")
-            return {"ok": True, "url": launch_url, "serverAlreadyRunning": True}
-        if not json_text:
-            # 无工程：不带 JSON 路径启动，由服务器按「自动打开上次工程」设置恢复最近工程或回落为空白编辑器
-            command = build_serve_command(None, None, port)
-        else:
-            json_path = Path(json_text).expanduser()
-            if not json_path.exists():
-                return _error_result("jsonPath", "json_not_found", str(json_path))
-            media_state = self.check_server_media({"jsonPath": str(json_path)})
-            media_text = str(payload.get("mediaPath") or "").strip()
-            media_path = Path(media_text).expanduser() if media_text else None
-            if media_path and not media_path.exists():
-                media_path = None
-            if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
-                return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
-            command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
+        ) and not owned_server_running:
+            return _error_result("port", "server_media_busy", "")
+        json_path = Path(json_text).expanduser()
+        media_state = self.check_server_media({"jsonPath": str(json_path)})
+        if media_state.get("field") == "jsonPath":
+            return media_state
+        media_text = str(payload.get("mediaPath") or "").strip()
+        media_path = Path(media_text).expanduser() if media_text else None
+        if media_path and not media_path.exists():
+            media_path = None
+        if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
+            return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
+        command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
         command.append("--no-open")
-        _ = self._stop_owned_server()
+        if self._stop_owned_server() is None:
+            return _error_result("port", "server_stop_pending")
         self.server_log_file = tempfile.TemporaryFile(mode="w+b")
         try:
+            environment = _independent_app_child_environment()
+            picker = self._native_burn_picker
+            if picker is not None:
+                self._native_burn_host = BurnHost(
+                    picker, pick_project=self._native_project_picker, pick_media=self._native_media_picker,
+                    pick_sticker_root=self._native_sticker_picker,
+                )
+                self._native_burn_port = port
+                environment.update(self._native_burn_host.environment())
             self.server_process = popen_process_tree(
                 command,
                 stdout=self.server_log_file,
                 stderr=subprocess.STDOUT,
                 text=True,
-                env=_independent_app_child_environment(),
+                env=environment,
                 cwd=str(self.paths.root),
                 **process_group_kwargs(),
             )
+            if self._native_burn_host is not None:
+                process, host = self.server_process, self._native_burn_host
+
+                def close_burn_host_after_exit() -> None:
+                    process.wait()
+                    host.close()
+
+                threading.Thread(target=close_burn_host_after_exit, name="maw-burn-host-watch", daemon=True).start()
         except OSError as error:
-            self._close_server_log()
+            _ = self._stop_owned_server()
             detail = f"{url} | {error}"
             context = self._persist_start_failure("server_start_failed", detail)
             return _error_result("port", "server_start_failed", detail, context=context)
@@ -2202,7 +2356,12 @@ class LauncherApi:
         return {"ok": True, "url": launch_url}
 
     def start_alignment_server(self, payload: Mapping[str, object]) -> dict[str, object]:
-        gap_remove = normalize_gap_remove_settings(payload.get("gapRemove"))
+        with self._alignment_server_lock:
+            return self._start_owned_alignment_server(payload)
+
+    def _start_owned_alignment_server(self, payload: Mapping[str, object]) -> dict[str, object]:
+        auto_mark_silence = payload.get("autoMarkSilence") is not False
+        gap_remove = normalize_gap_remove_settings(payload.get("gapRemove")) if auto_mark_silence else None
         project_path = _optional_path(payload.get("projectPath"))
         if project_path is None:
             return _error_result(
@@ -2226,20 +2385,13 @@ class LauncherApi:
             return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
 
         script_path = _optional_path(payload.get("scriptPath"))
-        if script_path is None:
-            return _error_result(
-                "toolboxAlignmentScriptPath",
-                "alignment_script_missing",
-                "",
-            )
-        script_path = script_path.expanduser()
-        if not script_path.is_file() or script_path.suffix.lower() not in SCRIPT_EXTENSIONS:
-            return _error_result("toolboxAlignmentScriptPath", "alignment_script_missing", str(script_path))
-        script_path = script_path.resolve()
+        inline = _inline_manuscript(payload)
+        script_field = "toolboxAlignmentScriptText" if inline is not None else "toolboxAlignmentScriptPath"
         try:
-            script_path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeError) as error:
-            return _error_result("toolboxAlignmentScriptPath", "alignment_script_missing", str(error))
+            script_path, inline_bytes = _validate_recording_manuscript(script_path, inline)
+        except (OSError, ValueError) as error:
+            return _error_result(script_field, "alignment_script_missing", str(error))
+        script_name = str(script_path or "")
 
         media_path = _optional_path(payload.get("mediaPath"))
         if media_path is not None:
@@ -2250,11 +2402,21 @@ class LauncherApi:
 
         existing_process = self.alignment_process
         if existing_process is not None and existing_process.poll() is None:
+            same_script = self._alignment_manuscript is None and self.alignment_script_path == script_path
+            if inline_bytes is not None:
+                try:
+                    same_script = (
+                        self._alignment_manuscript is not None and self.alignment_script_path is not None
+                        and self.alignment_script_path.read_bytes() == inline_bytes
+                    )
+                except OSError:
+                    same_script = False
             same_inputs = (
                 self.alignment_project_path == project_path
-                and self.alignment_script_path == script_path
+                and same_script
                 and self.alignment_media_path == media_path
                 and self.alignment_gap_remove == gap_remove
+                and self.alignment_auto_mark_silence == auto_mark_silence
                 and self.alignment_server_port is not None
             )
             if same_inputs:
@@ -2265,7 +2427,7 @@ class LauncherApi:
                         "url": f"{url}?lang={_gui_lang(payload)}",
                         "serverAlreadyRunning": True,
                         "projectPath": str(project_path),
-                        "scriptPath": str(script_path),
+                        "scriptPath": script_name,
                         "mediaPath": str(media_path or ""),
                         "gapRemove": gap_remove,
                     }
@@ -2279,22 +2441,33 @@ class LauncherApi:
             return _error_result("", "alignment_server_start_failed", str(error))
         url = f"http://127.0.0.1:{port}/"
         launch_url = f"{url}?lang={_gui_lang(payload)}"
+        environment = _alignment_server_child_environment()
+        if inline is not None:
+            from maw.script_timestamp_alignment import INLINE_MANUSCRIPT_PATH_ENV
+
+            try:
+                self._alignment_manuscript, script_path = _stage_inline_manuscript(inline)
+            except (OSError, UnicodeError, ValueError) as error:
+                return _error_result("toolboxAlignmentScriptText", "alignment_script_missing", str(error))
+            environment[INLINE_MANUSCRIPT_PATH_ENV] = str(script_path)
+        assert script_path is not None
         command = build_alignment_serve_command(
             project_path,
             script_path,
             media_path,
             port,
             gap_remove=gap_remove,
+            auto_mark_silence=auto_mark_silence,
         )
         command.append("--no-open")
-        self.alignment_log_file = tempfile.TemporaryFile(mode="w+b")
         try:
+            self.alignment_log_file = tempfile.TemporaryFile(mode="w+b")
             self.alignment_process = popen_process_tree(
                 command,
                 stdout=self.alignment_log_file,
                 stderr=subprocess.STDOUT,
                 text=True,
-                env=_independent_app_child_environment(),
+                env=environment,
                 cwd=str(self.paths.root),
                 **process_group_kwargs(),
             )
@@ -2303,14 +2476,9 @@ class LauncherApi:
             self.alignment_script_path = script_path
             self.alignment_media_path = media_path
             self.alignment_gap_remove = gap_remove
+            self.alignment_auto_mark_silence = auto_mark_silence
         except OSError as error:
-            self._close_alignment_log()
-            self.alignment_process = None
-            self.alignment_server_port = None
-            self.alignment_project_path = None
-            self.alignment_script_path = None
-            self.alignment_media_path = None
-            self.alignment_gap_remove = None
+            _ = self._stop_owned_alignment_server()
             detail = f"{url} | {error}"
             context = self._persist_start_failure("alignment_server_start_failed", detail)
             return _error_result("", "alignment_server_start_failed", detail, context=context)
@@ -2336,7 +2504,7 @@ class LauncherApi:
             "url": launch_url,
             "port": port,
             "projectPath": str(project_path),
-            "scriptPath": str(script_path),
+            "scriptPath": script_name,
             "mediaPath": str(media_path or ""),
             "gapRemove": gap_remove,
         }
@@ -2352,7 +2520,12 @@ class LauncherApi:
             probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
         ):
             return {"ok": True, "running": False, "url": url}
-        pid = _maw_server_process_id(port)
+        process, host = self.server_process, self._native_burn_host
+        if (process is not None and host is not None and port == self._native_burn_port
+                and host.owns_editor(port) and process.poll() is None):
+            pid = process.pid
+        else:
+            pid = _maw_server_process_id(port)
         return {
             "ok": True, "running": pid is not None, "url": url, "pid": pid,
             "startupStatus": _server_startup_status(url) if pid is not None else "",
@@ -2369,15 +2542,18 @@ class LauncherApi:
 
     def check_server_media(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
+        no_media = {"hasMedia": False, "mediaPath": "", "mediaExists": False}
         if not json_text:
-            return {"ok": False, "hasMedia": False, "mediaPath": "", "mediaExists": False, "error": "Project file is required."}
+            return {**no_media, **_error_result("jsonPath", "server_project_required")}
         json_path = Path(json_text).expanduser()
         try:
             data = json.loads(json_path.read_text(encoding="utf-8"))
-        except (FileNotFoundError, OSError, json.JSONDecodeError) as error:
-            return {"ok": False, "hasMedia": False, "mediaPath": "", "mediaExists": False, "error": str(error)}
+        except (FileNotFoundError, NotADirectoryError):
+            return {**no_media, **_error_result("jsonPath", "json_not_found", str(json_path))}
+        except (OSError, ValueError) as error:
+            return {**no_media, **_error_result("jsonPath", "server_project_unreadable", str(error))}
         if not isinstance(data, dict):
-            return {"ok": False, "hasMedia": False, "mediaPath": "", "mediaExists": False, "error": "Project file must contain a JSON object."}
+            return {**no_media, **_error_result("jsonPath", "server_project_unreadable", "Project file must contain a JSON object.")}
         resolution = resolve_project_media(json_path, data)
         resolved = resolution.resolved_path
         requested = resolution.requested_path
@@ -2391,20 +2567,38 @@ class LauncherApi:
             "detail": resolution.message,
         }
 
-    def _stop_owned_server(self, *, close_log: bool = True) -> bool:
-        process = self.server_process
-        self.server_process = None
-        stopped = False
-        try:
-            if process and process.poll() is None:
-                terminate_process_tree(process)
-                stopped = True
-            return stopped
-        finally:
-            if process is not None:
-                release_process_tree(process)
-            if close_log:
-                self._close_server_log()
+    def _stop_owned_server(self, *, close_log: bool = True) -> bool | None:
+        """Stop an owned editor, or return None while native cleanup may still be running."""
+        with self._stop_server_lock:
+            process, host, port = self.server_process, self._native_burn_host, self._native_burn_port
+            stopped = process is not None and process.poll() is None
+            stopped_gracefully = False
+            if stopped and host is not None:
+                may_be_saving = host.stop_issuing_grants()
+                acknowledged = port is not None and host.request_editor_shutdown(port)
+                if acknowledged or may_be_saving:
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        # Receipt (or a lost ACK) cannot confirm save cleanup.
+                        if may_be_saving:
+                            return None
+                    else:
+                        stopped_gracefully = True
+            self.server_process = None
+            self._native_burn_host = None
+            self._native_burn_port = None
+            try:
+                if stopped and not stopped_gracefully:
+                    terminate_process_tree(process)
+                return stopped
+            finally:
+                if process is not None:
+                    release_process_tree(process)
+                if host is not None:
+                    host.close()
+                if close_log:
+                    self._close_server_log()
 
     def _read_server_log(self) -> str:
         log_file = self.server_log_file
@@ -2451,6 +2645,8 @@ class LauncherApi:
 
     def _stop_owned_alignment_server(self, *, close_log: bool = True) -> bool:
         process = self.alignment_process
+        temporary = self._alignment_manuscript
+        self._alignment_manuscript = None
         self.alignment_process = None
         self.alignment_server_port = None
         self.alignment_project_path = None
@@ -2466,6 +2662,8 @@ class LauncherApi:
         finally:
             if process is not None:
                 release_process_tree(process)
+            if temporary is not None:
+                temporary.cleanup()
             if close_log:
                 self._close_alignment_log()
 
@@ -2496,7 +2694,10 @@ class LauncherApi:
                 pass
 
     def stop_server(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        if self._stop_owned_server():
+        stopped = self._stop_owned_server()
+        if stopped is None:
+            return _error_result("port", "server_stop_pending")
+        if stopped:
             return {"ok": True, "stopped": True}
         port = _port(payload or {})
         url = f"http://127.0.0.1:{port}/"
@@ -2514,39 +2715,45 @@ class LauncherApi:
         return _error_result("port", "server_stop_failed", url)
 
     def stop_alignment_server(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        if self._stop_owned_alignment_server():
-            return {"ok": True, "stopped": True}
-        return {"ok": True, "stopped": False}
+        with self._alignment_server_lock:
+            return {"ok": True, "stopped": self._stop_owned_alignment_server()}
 
     def start_recording_review(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw.recording_preparation import RecordingPreparation
-        from maw.script_timestamp_alignment import read_script_lines
         if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
             return {"ok": False, "error": "已有转写正在运行，请先完成或停止。"}
         try:
-            script = Path(str(payload.get("scriptPath") or "")).expanduser().resolve()
-            read_script_lines(script)
+            script, _ = _validate_recording_manuscript(_optional_path(payload.get("scriptPath")), _inline_manuscript(payload))
             config = payload.get("transcription")
             if not isinstance(config, Mapping):
                 raise ValueError("缺少所选 ASR 配置。")
             request = _request_from_payload({**dict(config), "testRun": False,
-                                            "autoPostprocess": None}, self.paths.env_path)
+                                             "autoPostprocess": None}, self.paths.env_path,
+                                            default_output_if_missing=True)
             ffmpeg_error = _frozen_ffmpeg_preflight(self.paths.env_path)
             if ffmpeg_error:
                 return ffmpeg_error
             job = RecordingPreparation(request, script)
-        except (OSError, ValueError, PreflightError) as error:
+        except PreflightError as error:
+            return error.as_result()
+        except (OSError, ValueError) as error:
             return {"ok": False, "error": str(error)}
         self._recording_preparation = job
         self.worker = job.thread
         job.thread.start()
         return {"ok": True, **job.snapshot()}
 
-    def recording_review_status(self) -> dict[str, object]:
+    def recording_review_status(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         job = self._recording_preparation
-        return {"ok": True, **job.snapshot()} if job else {"ok": True, "status": "idle"}
+        if job is None:
+            return {"ok": True, "status": "idle"}
+        snapshot = job.snapshot()
+        # Do not offer a retry until the worker has actually released the transcription slot.
+        if snapshot["status"] != "running" and job.thread.is_alive():
+            return {"ok": True, "status": "running"}
+        return {"ok": True, **snapshot}
 
-    def cancel_recording_review(self) -> dict[str, object]:
+    def cancel_recording_review(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         job = self._recording_preparation
         if job:
             job.cancel.set()
@@ -2729,6 +2936,7 @@ class LauncherApi:
                 manifest_path=manifest_path,
                 cancel_event=cancel_event,
                 on_event=self._emit,
+                transcribe=self._transcribe_with_background_thumbnails,
                 env_path=self.paths.env_path,
                 ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path),
                 ocr_runtime_root=self._ocr_runtime_status().path,
@@ -3211,10 +3419,17 @@ class LauncherApi:
             return _error_result("", "sticker_dir_invalid", str(directory))
         return _open_existing_path(directory.resolve())
 
-    def shutdown(self) -> None:
+    def shutdown(self) -> bool | None:
+        native_editor = self._native_burn_host is not None
+        if native_editor and self._stop_owned_server() is None:
+            # pywebview treats False as a veto. Exiting now would close the
+            # Windows Job handle and kill the editor before its save unwinds.
+            self._emit({"type": "editorShutdownPending"})
+            return False
         # closing runs on the GUI thread. Stop UI delivery before cancellation
         # wakes workers. Joining a worker here could block the GUI thread.
         self.pump.shutdown()
+        self.thumbnail_queue.close()
         self.cancel_recording_review()
         self.cancel_transcription()
         self.cancel_batch_transcription()
@@ -3227,13 +3442,31 @@ class LauncherApi:
             self.local_runtime_cancel_event.set()
         if self.ocr_runtime_cancel_event:
             self.ocr_runtime_cancel_event.set()
-        _ = self.stop_server()
+        if not native_editor:
+            _ = self.stop_server()
         _ = self.stop_alignment_server()
         if self._log_sink is not None:
             for stream in (sys.stdout, sys.stderr):
                 if isinstance(stream, TeeWriter) and stream._sink is self._log_sink:
                     stream.flush()
             self._log_sink.close()
+
+    def _transcribe_with_background_thumbnails(self, request: TranscriptionRequest, **kwargs) -> TranscriptionResult:
+        result = run_transcription(replace(request, generate_keyframes=False, generate_thumbnails=False), **kwargs)
+        if (request.generate_keyframes and os.environ.get("MAW_MEDIA_KEYFRAMES", "1") != "0"
+                and not (kwargs.get("cancel_event") and kwargs["cancel_event"].is_set())):
+            try:
+                ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
+                queued = self.thumbnail_queue.submit(
+                    request.media_path, ffmpeg_path=str(ffmpeg) if ffmpeg else None,
+                    exact=request.generate_thumbnails and os.environ.get("MAW_MEDIA_THUMBNAILS", "1") != "0",
+                    duration_limit_sec=TEST_RUN_KEYFRAME_LIMIT_SEC if request.test_run else None,
+                )
+                if not queued:
+                    self._emit({"type": "log", "message": "[thumbnails] 后台队列已满或已关闭；可在编辑器中按需补帧。"})
+            except Exception as error:  # noqa: BLE001 - optional cache must not hide saved subtitles
+                self._emit({"type": "log", "message": f"[thumbnails] 无法安排后台画面缓存：{error}"})
+        return result
 
     def _worker_main(self, request: TranscriptionRequest, cancel_event: Event) -> None:
         child_output: list[str] = []
@@ -3244,7 +3477,7 @@ class LauncherApi:
             self._emit({"type": "log", "message": redact_asr_text(line, request.api_key)})
 
         try:
-            result = run_transcription(
+            result = self._transcribe_with_background_thumbnails(
                 request,
                 on_event=on_child_event,
                 cancel_event=cancel_event,
@@ -3436,6 +3669,7 @@ class LauncherApi:
                 model_path=request.alignment_model_path or None,
                 device=request.device,
                 model_cache_root=model_cache_root,
+                ffmpeg_path=effective_config_value(self.paths.env_path, "FFMPEG_PATH") or None,
                 cancel_event=cancel_event,
                 on_event=lambda line: self._emit({"type": "log", "message": line}),
             )
@@ -3463,7 +3697,7 @@ class LauncherApi:
                     model_path=Path(request.alignment_model_path) if request.alignment_model_path else None,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=request.device,
-                )
+                ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path)
             )
             artifact = {
                 "projectPath": str(artifact_obj.project_path or ""),
@@ -3866,11 +4100,153 @@ class LauncherApi:
             self._log_sink.append(event)
         self.pump.enqueue(event)
 
-    def handle_drop_paths(self, paths: Sequence[str]) -> None:
+    def handle_drop_paths(self, paths: Sequence[str], *, file_count: int | None = None, target_id: str = "") -> None:
         for path in paths:
             if path:
-                self._emit(_route_dropped_path(path))
+                self._emit({**_route_dropped_path(path), "targetId": target_id,
+                            "fileCount": file_count if file_count is not None else len(paths)})
                 self.pump.flush()
+
+
+def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:
+    import webview
+
+    page = root / "web" / "launcher" / "script-match-review" / "index.html"
+    if not page.is_file():
+        raise OSError("Script match review page is missing.")
+    window: Window | None = None
+
+    def pick() -> Path | None:
+        if window is None or not _FILE_DIALOG_LOCK.acquire(blocking=False):
+            raise ValueError("文件选择窗口正在使用。" if review.lang != "en" else "A file dialog is already open.")
+        try:
+            suffix = "reviewed" if review.lang == "en" else "文稿核对"
+            selected = window.create_file_dialog(
+                SAVE_DIALOG, directory=str(review.source.parent),
+                save_filename=f"{review.source.stem}.{suffix}.mosp", file_types=("MOSP (*.mosp)",),
+            )
+            return Path(selected[0]) if selected else None
+        finally:
+            _FILE_DIALOG_LOCK.release()
+
+    title = "MAW Script Match Review" if review.lang == "en" else "MAW 文稿匹配对照"
+    window = webview.create_window(
+        title, url=page.resolve().as_uri(), js_api=ScriptMatchReviewApi(review, pick),
+        width=1240, height=830, min_size=(480, 520), background_color="#1c1c20", text_select=True,
+    )
+    if window is None:
+        raise RuntimeError("Could not open the script match review window.")
+
+
+def _pick_editor_path(window: Window, dialog: int, *, file_types: tuple[str, ...] = (),
+                      confirmation: tuple[str, str] | None = None) -> Path | None:
+    if not _FILE_DIALOG_LOCK.acquire(blocking=False):
+        raise BurnDialogBusy
+    try:
+        window.show()
+        if confirmation is not None and window.create_confirmation_dialog(*confirmation) is not True:
+            return None
+        selected = window.create_file_dialog(dialog, allow_multiple=False, file_types=file_types)
+        return Path(selected[0]) if selected else None
+    finally:
+        _FILE_DIALOG_LOCK.release()
+
+
+def _pick_editor_project(window: Window) -> Path | None:
+    return _pick_editor_path(window, OPEN_DIALOG, file_types=("MAW Project (*.mosp;*.json)",))
+
+
+def _pick_editor_media(window: Window, lang: str) -> Path | None:
+    confirmation = (
+        ("Locate linked media?", "MAW could not locate the linked source. Select the original audio or video to continue?")
+        if lang == "en" else ("重新定位关联媒体？", "无法自动定位工程的关联媒体。是否选择原始音视频后继续打开工程？")
+    )
+    patterns = ";".join(f"*{suffix}" for suffix in sorted(MEDIA_EXTENSIONS))
+    return _pick_editor_path(window, OPEN_DIALOG, file_types=(f"Audio / Video ({patterns})",),
+                             confirmation=confirmation)
+
+
+def _pick_cocoa_burn_path(window: Window, name: str, directory: Path, lang: str) -> str | None:
+    import AppKit
+    from Foundation import NSURL
+    from PyObjCTools import AppHelper
+
+    result: Future[str | None] = Future()
+
+    def present() -> None:
+        try:
+            parent = window.native
+            if parent.attachedSheet() is not None:
+                raise BurnDialogBusy
+            if parent.isMiniaturized():
+                parent.deminiaturize_(None)
+                parent.makeKeyAndOrderFront_(None)
+            panel = AppKit.NSSavePanel.savePanel()
+            panel.setTitle_("Save Burned Video" if lang == "en" else "保存烧录视频")
+            panel.setDirectoryURL_(NSURL.fileURLWithPath_(str(directory)))
+            panel.setNameFieldStringValue_(name)
+
+            def complete(response: int) -> None:
+                try:
+                    path = str(panel.URL().path()) if response == AppKit.NSModalResponseOK else None
+                    panel.orderOut_(None)
+                except Exception as error:
+                    result.set_exception(error)
+                else:
+                    result.set_result(path)
+
+            panel.beginSheetModalForWindow_completionHandler_(parent, complete)
+        except Exception as error:
+            result.set_exception(error)
+
+    # Only the BurnHost request thread waits. Cocoa keeps its normal event loop.
+    AppHelper.callAfter(present)
+    return result.result()
+
+
+def _pick_burn_target(window: Window, name: str, source: Path, lang: str) -> BurnDestination | None:
+    if not _FILE_DIALOG_LOCK.acquire(blocking=False):
+        raise BurnDialogBusy
+    try:
+        window.show()
+        if getattr(window.gui, "__name__", "") == "webview.platforms.cocoa":
+            path = _pick_cocoa_burn_path(window, name, source.parent, lang)
+        else:
+            selected = window.create_file_dialog(SAVE_DIALOG, directory=str(source.parent),
+                                                 save_filename=name, file_types=("MP4 (*.mp4)",))
+            path = selected[0] if selected else None
+        if not path:
+            return None
+        target = BurnDestination.capture(Path(path), source)
+        if target.original is not None:
+            # The picker reports a path, with no identity or overwrite decision.
+            # Confirm the captured file explicitly, including on GTK backends.
+            title = "Overwrite video?" if lang == "en" else "覆盖视频？"
+            message = (f"Overwrite the existing file {str(target.path)!r}?" if lang == "en"
+                       else f"是否覆盖已有文件 {str(target.path)!r}？")
+            if window.create_confirmation_dialog(title, message) is not True:
+                return None
+            target.validate()
+        return target
+    finally:
+        _FILE_DIALOG_LOCK.release()
+
+
+def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
+    if not current or not expected:
+        return False
+    if current == expected:
+        return True
+    # WebView2 exposes the display form of System.Uri, which may unescape
+    # spaces in file paths. Keep loopback URLs and all other URLs exact.
+    current_url, expected_url = urlsplit(current), urlsplit(expected)
+    return (
+        current_url.scheme == expected_url.scheme == "file"
+        and current_url.netloc == expected_url.netloc
+        and current_url.query == expected_url.query
+        and current_url.fragment == expected_url.fragment
+        and unquote(current_url.path, errors="strict") == unquote(expected_url.path, errors="strict")
+    )
 
 
 def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | None = None) -> None:
@@ -3906,6 +4282,10 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         text_select=True,
     )
     if window is not None:
+        api._native_burn_picker = partial(_pick_burn_target, window)
+        api._native_project_picker = partial(_pick_editor_project, window)
+        api._native_media_picker = partial(_pick_editor_media, window)
+        api._native_sticker_picker = partial(_pick_editor_path, window, FOLDER_DIALOG)
         window.events.closing += lambda: api.shutdown()
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
         window.events.shown += lambda: apply_dark_title_bar(WINDOW_TITLE)
@@ -3913,6 +4293,14 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         def _on_loaded() -> None:
             api.pump.start()
 
+        def _trusted_launcher_page() -> bool:
+            # pywebview may serve a file through its private loopback server.
+            current = window.get_current_url()
+            return window.original_url == launcher_url and _launcher_url_matches(
+                str(current) if current else None, window.real_url
+            )
+
+        api._github_star_source = _trusted_launcher_page
         window.events.loaded += _on_loaded
     icon = _launcher_icon_path()
     webview.start(
@@ -3931,7 +4319,10 @@ def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:
         return
 
     def on_drop(event: Mapping[str, object]) -> None:
-        api.handle_drop_paths(_drop_paths_from_event(event))
+        files = _drop_files_from_event(event)
+        target = event.get("target")
+        target_id = str(target.get("id") or "") if isinstance(target, Mapping) else ""
+        api.handle_drop_paths(_drop_paths_from_event(event), file_count=len(files), target_id=target_id)
 
     window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
 
@@ -4002,7 +4393,9 @@ def _transcribe_extra_strong_punct(env_path: Path) -> str:
     return "".join(_match_step_symbols(env_path, "extraSplitPunctuation"))
 
 
-def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> TranscriptionRequest:
+def _request_from_payload(
+    payload: Mapping[str, object], env_path: Path, *, default_output_if_missing: bool = False,
+) -> TranscriptionRequest:
     media_text = str(payload.get("mediaPath") or "").strip()
     srt_text = str(payload.get("srtPath") or "").strip()
     media = Path(media_text).expanduser()
@@ -4015,7 +4408,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
         raise PreflightError(
             "provider",
             "deepseek_transcribe_unsupported",
-            "🐳 蓝色大肥鱼不支持语音转写，它是个文本模型！请在「AI处理」中使用它来翻译。",
+            "🐳 蓝色大肥鱼的语音识别只回纯文本（无时间码），做不了字幕！请在「AI处理」中使用它来翻译。",
         )
     requested_model = str(payload.get("modelId") or "")
     model = next(
@@ -4047,7 +4440,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
             raise PreflightError(
                 "openaiBaseUrl",
                 "deepseek_transcribe_unsupported",
-                "🐳 蓝色大肥鱼不支持语音转写，它是个文本模型！请在「AI处理」中使用它来翻译。",
+                "🐳 蓝色大肥鱼的语音识别只回纯文本（无时间码），做不了字幕！请在「AI处理」中使用它来翻译。",
             )
     openai_prompt = ""
     openai_keywords: tuple[str, ...] = ()
@@ -4076,13 +4469,37 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
                     "OpenRouter 不支持 gpt-4o-transcribe-diarize，请改用 OpenAI 官方 Base URL。",
                 )
             openai_diarize = True
+    moss_keyterms: tuple[str, ...] = ()
+    if provider.id == "moss" and model.supports_keywords:
+        raw_keyterms = str(payload.get("mossKeyterms") or "")
+        moss_keyterms = tuple(
+            keyterm.strip()
+            for keyterm in raw_keyterms.splitlines()
+            if keyterm.strip()
+        )
+        # keyterms 官方限制（提交前拦截，避免任务建好才被 400 打回）。
+        if len(moss_keyterms) > MAX_KEYTERMS:
+            raise PreflightError(
+                "mossKeyterms",
+                "moss_keyterms_too_many",
+                f"MOSS keyterms 最多 {MAX_KEYTERMS} 个（当前 {len(moss_keyterms)} 个）；请删减后再试。",
+            )
+        for keyterm in moss_keyterms:
+            if len(keyterm) > MAX_KEYTERM_CHARS:
+                raise PreflightError(
+                    "mossKeyterms",
+                    "moss_keyterm_too_long",
+                    f"MOSS keyterm 不能超过 {MAX_KEYTERM_CHARS} 字符：「{keyterm[:MAX_KEYTERM_CHARS]}…」请拆分或精简。",
+                )
     api_key = str(payload.get("apiKey") or "").strip() or api_key_for_provider(provider.id, env_path)
     region = str(payload.get("region") or "beijing") if provider.id == "qwen" else ""
     workspace_id = str(payload.get("workspaceId") or "").strip()
     runtime_python = ""
     if not media_text or not media.exists():
         raise PreflightError("mediaPath", "media_not_found", "Media file does not exist.")
-    if not srt_text or not srt.name:
+    if not srt_text and default_output_if_missing:
+        srt = default_srt_path(media, provider=provider.id, model=model.id, test_run=test_run)
+    elif not srt_text or not srt.name:
         raise PreflightError("srtPath", "output_missing", "SRT output path is required.")
     raw_audio_track_count = payload.get("audioTrackCount")
     audio_track_count = (
@@ -4332,6 +4749,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
         base_url=custom_base_url,
         openai_prompt=openai_prompt,
         openai_keywords=openai_keywords,
+        moss_keyterms=moss_keyterms,
         openai_diarize=openai_diarize,
         runtime_python=runtime_python,
         postprocess_plan=auto_plan,
@@ -4346,7 +4764,8 @@ def _file_dialog(*, open_dialog: bool, file_types: tuple[str, ...], save_filenam
         return None
     dialog_type = OPEN_DIALOG if open_dialog else SAVE_DIALOG
     extra = {"directory": directory} if directory else {}
-    selected = webview.windows[0].create_file_dialog(dialog_type, save_filename=save_filename, file_types=file_types, allow_multiple=multiple, **extra)
+    with _FILE_DIALOG_LOCK:
+        selected = webview.windows[0].create_file_dialog(dialog_type, save_filename=save_filename, file_types=file_types, allow_multiple=multiple, **extra)
     return tuple(selected) if selected else None
 
 
@@ -4355,7 +4774,8 @@ def _folder_dialog() -> tuple[str, ...] | None:
 
     if not webview.windows:
         return None
-    selected = webview.windows[0].create_file_dialog(FOLDER_DIALOG)
+    with _FILE_DIALOG_LOCK:
+        selected = webview.windows[0].create_file_dialog(FOLDER_DIALOG)
     return tuple(selected) if selected else None
 
 
@@ -4546,6 +4966,39 @@ def _postprocess_pipeline_error_event(
         event["diagnostic"] = diagnostic
     return event
 
+def _inline_manuscript(payload: Mapping[str, object]) -> str | None:
+    value = payload.get("scriptText")
+    return value if isinstance(value, str) else None
+
+
+def _validate_recording_manuscript(path: Path | None, inline: str | None) -> tuple[Path | None, bytes | None]:
+    """Review accepts any nonblank lines; model-specific checks run at generation."""
+    if inline is None:
+        source = path.expanduser().resolve() if path is not None else None
+        if source is None or not source.is_file() or source.suffix.lower() not in SCRIPT_EXTENSIONS:
+            raise ValueError(str(source or ""))
+        text = source.read_text(encoding="utf-8-sig")
+    else:
+        source, text = None, inline.removeprefix("\ufeff")
+    if not text.strip():
+        raise ValueError("文稿没有非空行。")
+    return source, inline.encode("utf-8") if inline is not None else None
+
+
+def _stage_inline_manuscript(text: str, filename: str = "manuscript.txt") -> tuple[tempfile.TemporaryDirectory[str], Path]:
+    """Give the existing file-based child processes a private UTF-8 snapshot."""
+    if not text.removeprefix("\ufeff").strip():
+        raise ValueError("文稿没有非空行。")
+    temporary = tempfile.TemporaryDirectory(prefix="maw-manuscript-")
+    try:
+        path = (Path(temporary.name) / filename).resolve()
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except (OSError, ValueError):
+        temporary.cleanup()
+        raise
+    return temporary, path
+
+
 def _optional_path(value: object) -> Path | None:
     text = str(value or "").strip()
     return Path(text) if text else None
@@ -4678,15 +5131,19 @@ def _route_dropped_path(path: str) -> dict[str, object]:
     return {"type": "dropReject", "path": path}
 
 
-def _drop_paths_from_event(event: Mapping[str, object]) -> list[str]:
+def _drop_files_from_event(event: Mapping[str, object]) -> Sequence[object]:
     data_transfer = event.get("dataTransfer")
     if not isinstance(data_transfer, Mapping):
-        return []
+        return ()
     files = data_transfer.get("files")
     if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
-        return []
+        return ()
+    return files
+
+
+def _drop_paths_from_event(event: Mapping[str, object]) -> list[str]:
     paths: list[str] = []
-    for file_item in files:
+    for file_item in _drop_files_from_event(event):
         if not isinstance(file_item, Mapping):
             continue
         value = file_item.get("pywebviewFullPath")

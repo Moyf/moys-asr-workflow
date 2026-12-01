@@ -158,7 +158,14 @@
     "开启 ASS 模式使用当前 ASS 方案；关闭时将当前 SRT 按样式库指定的 SRT 烧录样式转为 ASS。进度窗口可停止任务；更换工程或媒体后旧任务失效。": "ASS mode uses the current ASS profile; otherwise the current SRT is converted with the library’s assigned SRT burn style. Stop a task in its progress window; switching the project or media invalidates the old task.",
     "需要已绑定的视频源、支持 libass 的 FFmpeg、FFprobe 和浏览器文件保存选择器；便携页面或仅上传到浏览器的媒体不可用。烧录会重新编码。": "Requires a bound video source, FFmpeg with libass, FFprobe and a browser file save picker. Unavailable for portable pages or browser-only media. Burning re-encodes the video.",
     "纯音频可用「更多导出 → 生成绿幕视频」；在全局设置的「绿幕视频导出」中选择是否附带音轨。": "For audio projects, use More exports → Generate green-screen video. Choose whether to include audio under Green-screen video export in global settings.",
-    "去空隙导出": "Gap-removed export",
+    "导出去空隙版本": "Export without gaps",
+    "当前工程共 {count} 个空隙，总时长 {duration}": "Project gaps: {count} · Total duration: {duration}",
+    "其中 {count} 个会在导出时移除，共 {duration}": "Removed on export: {count} · {duration}",
+    "Resolve JSON 仅支持原始时间线": "Resolve JSON only supports the source timeline",
+    "Resolve JSON（仅原始时间线）": "Resolve JSON (source timeline only)",
+    "空隙区间已变化，请重新导出。": "Gap intervals changed. Please export again.",
+    "按保留区域重新编码并烧录当前字幕；切点帧级精确。": "Re-encode the kept intervals and burn in the current subtitles, with frame-accurate cuts.",
+    "勾选工具栏「导出去空隙版本」，字幕、媒体与时间线使用去空隙结果。「更多导出 → 重组视频（近似裁剪）」按安全切点流复制，可能保留额外画面，可保存匹配字幕。勾选后点击「烧录视频」则会重新编码并精确裁剪。": "Check Export without gaps in the toolbar to use the shortened timeline for subtitles, media, and timelines. More exports → Rebuild video (approximate cuts) copies streams at safe cut points and may retain extra footage; save its matching SRT if needed. Burn video re-encodes and cuts precisely when the option is checked.",
     "「重组后视频」按安全切点流复制，可能保留额外画面，可导出匹配结果视频的 SRT。「重组后烧录视频」解码后精确裁剪，使用去空隙字幕的收缩时间轴。": "Rebuilt video copies streams at safe cut points and may retain extra footage; export its matching SRT when needed. Rebuilt subtitled video precisely cuts decoded media and uses the shortened subtitle timeline.",
     "创建与编辑": "Create and edit",
     "按 M 或点击波形「标记编辑」，打开「标记与区段」。可创建单点标记或有起止时间的区段，填写名称、备注和颜色。": "Press M or click Marker editing in the waveform, then open Markers and ranges. Create a point marker or a timed range with a name, note and color.",
@@ -169,6 +176,23 @@
     "FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。": "FFmpeg will re-encode the source video with current subtitles; long videos may take a while.",
     "将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。": "Burn current subtitles into the source video as MP4; with ASS mode off, use the library’s assigned SRT burn style.",
     '主字幕 ASS 定位': 'Main ASS cue positioning',
+    '副字幕 ASS 定位': 'Secondary ASS cue positioning',
+    '选择副字幕，选中后拖动 ASS 位置': 'Select the secondary cue, then drag its ASS position',
+    '烧录编码设置': 'Burn encoding settings',
+    '画质 CRF': 'Quality CRF',
+    '数值越大，画质越低、文件通常越小；不保证与原片同大小。': 'Higher values lower quality and usually produce smaller files. Output may still be larger than the source.',
+    '编码预设': 'Encoder preset',
+    '仅 CPU 编码使用；较慢的预设通常压缩得更好。': 'CPU encoding only. Slower presets usually compress better.',
+    '音频码率': 'Audio bitrate',
+    '每条音轨的码率；数值越高，音频通常越大。': 'Bitrate per audio track. Higher rates usually produce larger audio streams.',
+    '保存为默认参数': 'Save as defaults',
+    '已保存为默认参数': 'Saved as defaults',
+    '无法保存默认参数': 'Could not save defaults',
+    '选择保存位置…': 'Choose save location…',
+    '请稍等片刻，在 Launcher 的文件选择器中选择保存路径。': 'Please wait a moment, then choose where to save in the Launcher file picker.',
+    '请在 Launcher 的文件选择器中选择工程。如果提示重新定位媒体，请选择原始音视频。': 'Choose the project in the Launcher file picker. If prompted to locate media, select the original audio or video.',
+    '请在 Launcher 的文件夹选择器中选择表情包目录。': 'Choose the sticker folder in the Launcher folder picker.',
+    '当前工程已有表情包。更换目录可能导致部分表情包无法显示或导出；原有引用不会删除。确定更换吗？': 'This project already uses stickers. Changing the folder may make some stickers unavailable for preview or export. Existing references will remain. Change the folder?',
     '重置定位': 'Reset position', '重置大小': 'Reset size', '倍率': 'Scale',
     'ASS 字幕缩放倍率': 'ASS subtitle scale multiplier',
     'ASS 锚点 X': 'ASS anchor X', 'ASS 锚点 Y': 'ASS anchor Y',
@@ -278,6 +302,9 @@
     '观看视频 ↗': 'Watch video ↗',
     '项目与社区': 'Project and community',
     'GitHub 仓库': 'GitHub repository',
+    '星标': 'Star',
+    '⭐️ 一键加星': '⭐️ Add Star',
+    '⭐️ 感谢你的星星！': '⭐️ Thanks!',
     '打开仓库 ↗': 'Open repository ↗',
     '加入社区 ↗': 'Join community ↗',
     '打开小店 ↗': 'Open shop ↗',
@@ -334,6 +361,16 @@
     '英文按词拆，中文按字拆。': 'English splits by word; Chinese splits by character.',
     '显示字词时间码': 'Show word timings', '显示标记轨道': 'Show marker track',
     '预设符号': 'Preset symbols',
+    '搜索命令': 'Search commands', '搜索命令…': 'Search commands…',
+    '命令面板': 'Command palette', '可用命令': 'Available commands',
+    '未找到匹配的命令': 'No matching commands', '最近使用': 'Recent',
+    '无法执行命令': 'Unable to run command',
+    '文件与工程': 'Files & projects', '另存为': 'Save as',
+    '后退': 'Step back', '前进': 'Step forward', '跳到开头': 'Jump to start', '跳到结尾': 'Jump to end',
+    '视图与工具': 'View & tools', '多行波形': 'Multiline waveform', '单行波形': 'Single-line waveform',
+    '重叠字幕': 'Overlapping subtitles', '标记编辑': 'Marker editing', '列表跟随播放': 'Follow playback in subtitle list',
+    '选择工作区': 'Choose workspace', '工具面板': 'Tool panels', '标记与区段': 'Markers & regions',
+    '设置与帮助': 'Settings & help', '拆分与合并': 'Split & merge', '播放预览': 'Playback & preview',
     '搜索设置…': 'Search settings…',
     '搜索设置（跨全局设置与工程设置）': 'Search settings (across global and project settings)',
     '设置搜索结果': 'Settings search results',
@@ -547,7 +584,7 @@
     '按颜色导出字幕': 'Export by color', '按颜色导出字幕（SRT）': 'Export by color (SRT)',
     'SRT（按颜色拆分）': 'SRT (split by color)',
     '导出纯文本（TXT）': 'Export plain text (TXT)',
-    '导出工程': 'Export project', '去空隙导出 ▾': 'Export gap-removed ▾',
+    '导出工程': 'Export project',
     '字幕 SRT': 'Subtitle SRT', '时间线 OTIO': 'Timeline OTIO', '时间线 OTIOZ': 'Timeline OTIOZ bundle',
     '表情包 OTIO': 'Sticker OTIO', '表情包 OTIOZ': 'Sticker OTIOZ bundle',
     '同时导出 SRT': 'Also export SRT',
@@ -558,14 +595,12 @@
     '把每条字幕的文本与时间作为标记写入时间线片段': 'Write each subtitle text and timing as markers on the timeline clips',
     'OpenTimeline': 'OpenTimeline', 'OpenTimelineIO': 'OpenTimelineIO', 'OTIO': 'OTIO', '数据': 'Data', '数据文件': 'Data files',
     '彩蛋': 'Easter eggs', '动态图形': 'Dynamic graphics',
-    '导出时间线模式': 'Export timeline mode', '去空隙时间线': 'Gap-removed timeline', '原始时间线': 'Source timeline',
     '导出帧率': 'Export frame rate', '写入原生字幕文本对象': 'Write native subtitle text objects',
     '导出 FCP 7 XML': 'Export FCP 7 XML', '图片尺寸': 'Image size', '导出 XML + 图片': 'Export XML + images',
     '导出形式': 'Export format', 'FCP7XML 工程（PR 可用）': 'FCP7XML project (for PR)',
     'FCP 7 XML 工程和字幕导出': 'Export FCP 7 XML project and subtitles',
     '已保存 {count} 张字幕图片与对应工程 XML 文件': 'Saved {count} subtitle images and the corresponding XML project files',
     '点击打开导出文件夹：': 'Click to open the export folder: ', '无法打开导出文件夹': 'Could not open the export folder',
-    '去空隙时间线将字幕和字词时间映射到压缩后的时间线。': 'The gap-removed timeline maps subtitle and word timing to the compressed timeline.',
     '图片尺寸不能超过 33554432 像素': 'Image size cannot exceed 33554432 pixels',
     '自定义图片尺寸需要 16–8192 之间的整数宽高': 'Custom image size needs integer width and height between 16 and 8192',
     '导出 FCP 7 XML 工程文件，供 Premiere、Vegas 等剪辑软件使用。': 'Export an FCP 7 XML project for Premiere, Vegas, and other editing applications.',
@@ -633,6 +668,8 @@
     'FFconcat 文件': 'FFconcat file', '保留区域 JSON': 'Kept-regions JSON',
     '重组后视频': 'Reconstructed video',
     '重组后音频': 'Reconstructed audio',
+    '重组视频（近似裁剪）': 'Rebuild video (approximate cuts)',
+    '重组音频（精确）': 'Rebuild audio (precise cuts)',
     '视频包含无效的媒体起始时间，请检查源文件后重试': 'The video start time is invalid; check the source file and retry',
     '没有生成有效的视频文件，请检查源文件或保留区间后重试': 'No valid video file was generated; check the source or kept intervals and retry',
     '选择的音轨无效，请重新加载工程后再试': 'The selected audio track is invalid; reload the project and retry',
@@ -680,7 +717,7 @@
     '音频导出失败，请检查磁盘空间或源文件': 'Audio export failed; check available disk space and the source file',
 
     '按保留区域精确裁切音频，导出为 WAV。': 'Cut the kept audio intervals precisely and export as WAV.',
-    '按保留区域重组视频；切点可能受关键帧影响。': 'Reconstruct the kept video intervals; cuts may be affected by keyframes.',
+    '不重新编码。切点受关键帧限制，可能保留部分原本要移除的空隙。': 'No re-encoding. Cuts are limited by keyframes, so some gaps marked for removal may remain.',
     '用 FFmpeg (libass) 将当前工程的 ASS 字幕烧录进源视频；输出 MP4，需已绑定源媒体。': 'Burns the current ASS subtitles into the source video with FFmpeg (libass); outputs MP4, bound source media required.',
     '按保留区域重新编码并烧录当前 ASS 字幕；重新编码使切点帧级精确，输出 MP4。': 'Re-encodes kept intervals and burns the current ASS subtitles; re-encoding makes cuts frame-accurate, outputs MP4.',
     '请从启动器打开关联源媒体的工程，再导出重组结果': 'Open a project with its source media from the launcher, then export the reconstructed media',
@@ -783,12 +820,13 @@
     '附带音轨': 'Include audio track',
     '正在生成绿幕字幕视频…': 'Generating green screen subtitle video…',
     '绿幕视频已保存': 'Green screen video saved',
-    '默认导出静音绿幕视频；勾选后附带当前源媒体的音轨。输出 1080P，时长为最后字幕结束后半秒。': 'Exports a silent green screen video by default; enable to include the current source audio. Output is 1080P and ends half a second after the last subtitle.',
+    '默认导出静音绿幕视频；勾选后附带当前源媒体的音轨。输出 1080P；原始版本到最后一条字幕结束后半秒，去空隙版本按保留区间总时长导出。': 'Exports a silent 1080p green screen video by default. Enable to include the selected source audio. The source-timeline version ends half a second after the last subtitle; the gap-removed version uses the total duration of the kept intervals.',
     '绿幕视频和附带音轨选项必须是布尔值': 'Green screen and include audio options must be booleans',
-    '绿幕视频暂不支持去空隙区间': 'Green screen video does not support gap removal intervals',
     '重组后烧录视频': 'Burn reconstructed video',
     '请从启动器打开关联源媒体的工程，再烧录视频': 'Open a project with bound source media from the launcher before burning video',
-    '当前浏览器或环境不支持烧录视频保存': 'This browser or environment does not support saving a burned video',
+    '当前页面没有有效的启动器保存会话，浏览器也未提供文件保存选择器。请回到 MAW 启动器，点击「打开编辑器」后重试。': 'This page has no valid launcher save session, and the browser provides no file save picker. Return to the MAW launcher, click “Open editor,” and try again.',
+    '当前页面不是安全上下文，浏览器无法在这里打开文件保存选择器。请从 MAW 启动器点击「打开编辑器」，使用它打开的本机地址。': 'The browser requires a secure context to open a file save picker. Click “Open editor” in the MAW launcher and use the local page it opens.',
+    '当前浏览器未提供文件保存选择器。请从 MAW 启动器点击「打开编辑器」，或用桌面版 Chrome 打开本机编辑器。': 'This browser provides no file save picker. Click “Open editor” in the MAW launcher or open the local editor in desktop Chrome.',
     '无法准备 ASS 字幕内容': 'Could not prepare ASS subtitle content',
     '请检查字幕样式后重试': 'Check the subtitle styles and retry',
     '工程或媒体绑定已变更，请重新发起视频烧录': 'The project or media binding changed; start the burn again',
@@ -800,6 +838,79 @@
     '烧录视频已保存': 'The burned video was saved',
     '重组后烧录视频已保存': 'The reconstructed burn video was saved',
     '烧录视频导出失败': 'Burned video export failed',
+    '正在准备字幕…': 'Preparing subtitles…',
+    '正在准备视频滤镜…': 'Preparing video filters…',
+    '上一次编码失败，正在换编码器从头烧录…': 'The previous encoder failed. Restarting the burn with another encoder…',
+    '烧录完成，正在下载并保存…': 'Burn complete. Downloading and saving…',
+    '启动任务': 'Start job',
+    '查询任务状态': 'Check job status',
+    '读取源文件': 'Read source file',
+    '准备字幕': 'Prepare subtitles',
+    'ASS 自动堆叠无法可靠排布负字距；请将样式及变换的字距改为非负值后导出。': 'ASS auto-stacking cannot lay out negative letter spacing reliably. Set letter spacing to zero or higher in styles and transforms before exporting.',
+    'ASS 自动堆叠不支持此方案的 3D 透视或自定义几何标签；请关闭这些变换后导出。': 'ASS auto-stacking does not support this profile’s 3D perspective or custom geometry tags. Disable those transforms before exporting.',
+    'ASS 固定副字幕超出可用画面；请减少同时显示的文字或调小副字幕样式后重试。': 'Fixed secondary subtitles extend beyond the frame. Reduce the visible text or shrink the secondary subtitle style and retry.',
+    'ASS 固定副字幕无法在画面中同时容纳；请减少重叠字幕或调小副字幕样式后重试。': 'Fixed secondary subtitles cannot all fit in the frame. Reduce overlapping subtitles or shrink the secondary subtitle style and retry.',
+    'ASS 字幕组过大，缩放后字号低于可读范围；请减少同时显示的文字或调小样式后重试。': 'The ASS subtitle group is too large to fit at a readable size. Reduce the visible text or shrink the style and retry.',
+    '准备视频滤镜': 'Prepare video filters',
+    '烧录编码': 'Encode video',
+    '选择保存位置': 'Choose save location',
+    '下载视频': 'Download video',
+    '写入文件': 'Write file',
+    '准备导出': 'Prepare export',
+    'HTTP 请求失败': 'HTTP request failed',
+    '无法写入所选文件，请检查保存位置后重试': 'Could not write the selected file. Check the save location and retry',
+    '没有可显示的错误摘要': 'No error summary is available',
+    '无法创建烧录任务，请检查源媒体目录': 'Could not create the burn job. Check the source media folder',
+    '与本地服务的连接中断，无法确认保存结果，请先检查目标文件': 'The local connection was interrupted. Check the destination file before retrying; the save result is unknown',
+    '保存位置空间或配额不足，请释放空间或换一个保存位置': 'The save destination is out of space or quota. Free up space or choose a different destination',
+    '源媒体所在盘空间或配额不足，请释放空间后重试': 'The source media drive is out of space or quota. Free up space and retry',
+    '无法写入保存位置，请检查权限或更换目录': 'Cannot write to the save destination. Check permissions or choose a different directory',
+    '没有访问权限，请检查源媒体及其所在目录的权限': 'Access denied. Check permissions for the source media and its folder',
+    '无法解码源媒体，请检查源文件能否正常播放': 'Cannot decode the source media. Check whether the source file plays correctly',
+    '视频传输中断，请重试': 'The video transfer was interrupted. Please retry',
+    'FFmpeg 编码异常退出': 'FFmpeg exited with an error',
+    '源媒体所在盘空间不足，请释放空间后重试': 'The source media drive is out of space. Free up space and retry',
+    'FFmpeg 未输出错误详情': 'FFmpeg produced no error details',
+    'FFmpeg 有输出，但没有可安全分享的已知报错': 'FFmpeg produced output, but no recognized error could be safely shared',
+    '退出码': 'Exit code',
+    '查看诊断详情': 'View diagnostic details',
+    '复制诊断': 'Copy diagnostics',
+    '已复制': 'Copied',
+    '复制失败，请手动选中诊断文字': 'Could not copy diagnostics. Select and copy the text manually',
+    '当前环境无法直接打开已保存的文件或文件夹，请在保存位置手动打开。': 'This environment cannot open the saved file or folder directly. Open it manually from the save location.',
+    '打开文件': 'Open file',
+    '打开文件夹': 'Open folder',
+    '正在写入烧录视频…': 'Writing the burned video…',
+    '无法确认保存位置的更新已同步到磁盘。': 'Could not confirm that the save location was synced to disk.',
+    '无法打开已保存的烧录视频': 'Could not open the saved video',
+    '已向系统发出打开请求': 'Open request sent to the system',
+    '无法向系统发出打开请求，请从保存位置手动打开': 'Could not send the open request. Open it manually from the save location',
+    '打开操作已过期，请从保存位置手动打开': 'This open action has expired. Open it manually from the save location',
+    '启动器编辑器会话无效，请从启动器重新打开': 'The Launcher editor session is unavailable. Reopen the editor from the Launcher',
+    '烧录保存位置已失效，请重新选择': 'The burn save location has expired. Select it again',
+    '保存目标或所在文件夹已变更，请重新选择位置后导出': 'The save target or its folder changed. Select the location again',
+    '请选择普通的 MP4 保存目标，且不能覆盖工程或源媒体': 'Choose a regular MP4 file without overwriting the project or source media',
+    '保存的视频已移走或变更，无法从此处打开': 'The saved video moved or changed and cannot be opened from here',
+    '已写入视频，但无法确认保存目标的身份': 'The video was written, but its saved location could not be verified',
+    '无法完成烧录文件操作，请检查保存位置权限或可用空间后重试': 'Could not finish the video file operation. Check the save location permissions and available space',
+    '无法打开启动器保存对话框': 'Could not open the Launcher save dialog',
+    '启动器已有保存对话框，请先完成或关闭': 'A Launcher save dialog is already open. Complete or close it first',
+    '启动器已有文件对话框，请先完成或关闭': 'A Launcher file dialog is already open. Complete or close it first',
+    '无法打开启动器工程选择对话框': 'Could not open the Launcher project picker',
+    '无法打开启动器媒体选择对话框': 'Could not open the Launcher media picker',
+    '无法打开启动器文件夹选择对话框': 'Could not open the Launcher folder picker',
+    '选择文件夹': 'Choose folder',
+    '所选表情包目录不存在或无法访问': 'The selected sticker folder is missing or inaccessible.',
+    '请选择工程对应的原始音视频文件。': 'Choose the original audio or video for this project.',
+    '当前有未保存的改动，是否确定打开新工程？将丢失未保存内容。': 'Open another project and discard your unsaved changes?',
+    '请选择一个 .mosp 或 .json 工程文件。': 'Choose a .mosp or .json project file.',
+    '工程选择已失效，请重新选择': 'The project selection has expired. Select it again.',
+    '所选工程在打开期间已变更，请重新选择': 'The selected project changed while opening. Select it again.',
+    '所选文件已移动或不存在': 'The selected file was moved or no longer exists.',
+    '无法访问所选位置，请检查文件权限': 'Could not access the selection. Check its permissions.',
+    '无法读取所选位置': 'Could not read the selected location.',
+    '关联媒体在打开期间已移动或不存在，请重新选择工程': 'The linked media moved or no longer exists. Select the project again.',
+    'ASS 样式库尚未保存，请先处理样式库保存错误': 'The ASS style library is not saved. Resolve the save error first.',
     '与本地服务的连接中断，请重试': 'The connection to the local server was interrupted. Please try again',
     'FFmpeg 将重新编码源视频并烧录当前 ASS 字幕；长视频可能需要较长时间。': 'FFmpeg re-encodes the source video and burns the current ASS subtitles; long videos may take a while.',
     '按保留区域重新编码并烧录当前 ASS 字幕；切点帧级精确。': 'Re-encodes kept intervals and burns the current ASS subtitles; cuts are frame-accurate.',
@@ -891,8 +1002,24 @@
     '调整播放器画面内副字幕预览背景的不透明度，设为 0 时隐藏背景': 'Adjust the secondary subtitle preview background opacity in the player; set it to 0 to hide the background',
     '样式会保存到工程的 preview.subtitle；旧工程默认使用原来的响应式字号。': 'Styles are saved in preview.subtitle; legacy projects keep the original responsive font size.',
     'ASS 样式库': 'ASS style library',
+    '样式数量已达到上限（65 个）': 'The style limit has been reached (65)',
+    '导出样式库': 'Export style library', '导入样式库': 'Import style library',
+    '恢复导入前副本': 'Restore pre-import backup', '重新加载': 'Reload', '更多': 'More',
+    '导入 ASS 样式库': 'Import ASS style library', '确认导入': 'Import',
+    '样式库不包含字体文件、工程或特殊文本解析开关。请在目标电脑检查字体和实际效果。': 'The library does not include font files, projects, or special-text parsing settings. Check fonts and rendered results on the destination computer.',
+    '合并到当前库，保留当前默认设置': 'Merge into the current library and keep its defaults',
+    '恢复整个库，替换当前样式、方案和默认设置': 'Restore the entire library, replacing current styles, profiles, and defaults',
+    '样式库已导入；已保留导入前副本': 'Style library imported; a pre-import backup was kept',
+    '样式库已被其他窗口修改，请先重新加载': 'The library was changed in another window; reload it first',
+    '样式库已被其他窗口修改，请先导出当前副本，再重新加载': 'The library was changed in another window; export the current copy, then reload',
+    '尚未读取本机样式库，请重新加载': 'The local library has not been loaded; reload it first',
+    '本地有更新改动，等待再次同步': 'New local changes are waiting to sync',
+    '浏览器存储不可用或样式库损坏，样式尚未保存': 'Browser storage is unavailable or the library is damaged; styles have not been saved',
+    '重新加载失败，保留当前样式': 'Reload failed; keeping the current styles',
     '样式库正在加载…': 'Loading the style library…', 'SRT 渲染样式': 'SRT render style', '无逐句动画': 'No per-cue animations',
     'ASS 字幕模式': 'ASS subtitle mode',
+    'ASS 彩色 emoji 提醒': 'ASS color emoji warning',
+    '字幕含有 emoji。当前 ASS 烧录不支持彩色 emoji，可能只呈单色或缺字；请用「实际画面预览」检查。': 'Subtitles contain emoji. Current ASS burn-in does not support color emoji; they may appear monochrome or be missing. Check the actual-frame preview.',
     '当前由': 'Preview styling is controlled by', '控制预览样式': 'for preview styling',
     '⬆️ 当前预览样式由 ASS 字幕模式控制': '⬆️ Current preview styling is controlled by ASS subtitle mode',
     '使用 ASS 样式': 'Use ASS style', '主字幕 ASS 样式': 'Main-subtitle ASS style', '副字幕 ASS 样式': 'Extension-subtitle ASS style',
@@ -912,7 +1039,7 @@
     '如果想要查看当前画面实际的 ASS 字幕效果，可以': 'To see the actual ASS subtitle rendering for the current frame,',
     '打开 ASS 实际画面预览窗口': 'open the ASS actual-frame preview window',
     '编辑 ASS 字幕样式': 'Edit ASS subtitle styles',
-    '点击下方按钮，用 libass 渲染当前播放位置的实际画面。': 'Click the button below to render the actual frame at the playhead with libass.',
+    '首次打开实际画面渲染，请稍等片刻。勾选左下角按钮可以自动更新渲染。': 'The first actual-frame render may take a moment. Check the box at the bottom left to update the preview automatically.',
     '📷 渲染当前帧': '📷 Render current frame', 'libass 实际渲染': 'Actual libass render',
     '暂停后重新渲染': 'Re-renders once paused',
     '画面已过期': 'Frame is out of date',
@@ -944,7 +1071,16 @@
     '这里用来配置 SRT 字幕默认烧录样式，用于工具箱的「烧录字幕」功能。': 'Configure the default SRT burn-in style here for the Toolbox “Burn subtitles” feature.',
     'ASS 导出': 'ASS export', 'ASS 导出默认方案': 'Default profile for ASS export', 'ASS 导出使用此方案及其动画。': 'ASS export uses this profile and its animations.',
     'ASS 导出使用此方案及其动画；双语字幕的副字幕样式在该方案的表单中配置。': 'ASS export uses this profile and its animations; for bilingual subtitles, the extension-subtitle style is configured in the profile form.',
-    '次色仅在 \\k 卡拉 OK 标签中使用，当前未支持': 'Secondary color is only used by \\k karaoke tags; not supported yet',
+    '未唱字词的颜色（ASS 次色）': 'Colour of unsung words (the ASS secondary colour)',
+    '仅在「输出方案」中勾选「\\k 逐字换色（卡拉OK）」时生效': 'Only takes effect when “\\k word-by-word colouring (karaoke)” is enabled in the ASS profile',
+    // 方案卡片标签会被逐文本节点匹配拆成 “\k” 与 “逐字换色（卡拉OK）”，
+    // 两个节点各需要独立键（同 \\fad 的先例）。
+    '\\k': '\\k',
+    '逐字换色（卡拉OK）': 'Word-by-word colouring (karaoke)',
+    // 方案摘要按片段拼接翻译（见 editor-wiring-ass-manager.js）；「无逐句动画」
+    // 复用既有键。
+    '逐字换色（未唱色 = 样式次色；仅有字词时间码的主字幕生效）': 'Word-by-word colouring (unsung = style secondary colour; only main subtitles with word timings)',
+    '按字词时间码逐字词从次色跳变到主色；未唱颜色用关联样式的「次色」。仅有字词时间码的主字幕生效，没有时间码或文本失配的句子保持普通输出。': 'Fills each word from the secondary colour to the primary colour following word timings; the unsung colour comes from the linked style’s secondary colour. Only main subtitles with word timings are affected; cues without timings keep plain output.',
     '主字幕样式': 'Main subtitle style', '副字幕默认样式': 'Default extension-subtitle style',
     '从左侧选择一个样式或 ASS 方案。': 'Choose a style or ASS profile on the left.', 'STYLE / PROFILE': 'STYLE / PROFILE',
     '名称': 'Name',  '字距': 'Letter spacing', '颜色': 'Colors', '主': 'Main', '副': 'Secondary', '主色': 'Primary', '次色': 'Secondary',
@@ -986,7 +1122,7 @@
     '已与用户级配置同步': 'Synced with user-level config', '仅保存在当前浏览器（便携模式）': 'Saved only in this browser (portable mode)',
     '使用本地副本，尚未同步': 'Using a local copy; not synced yet', '本地已保存，服务器同步失败：未知错误': 'Saved locally; server sync failed: unknown error',
     '本地已保存，服务器同步失败：HTTP 403（页面已失效，请刷新网页后重试）': 'Saved locally; server sync failed: HTTP 403 (the page is stale; refresh it and try again)',
-    '当前使用本地副本；服务器恢复后可再次点击保存同步。': 'Using a local copy; click Save again after the server is available.',
+    '尚未与服务器同步；请检查当前样式并重试保存。': 'Not synced with the server yet; check the current styles and try saving again.',
     '使用本地副本，服务器同步失败': 'Using a local copy; server sync failed',
     '已开启 ASS 字幕模式预览': 'ASS subtitle preview enabled', '已恢复原有字幕预览': 'Original subtitle preview restored',
     '已保存到本机用户级配置；Launcher 与 Editor 共享。': 'Saved to local user-level config; shared by Launcher and Editor.',
@@ -1049,6 +1185,7 @@
     '描边颜色': 'Outline color', '文本颜色': 'Text color',
     '媒体': 'Media',  '语言': 'Language', '主题': 'Theme', '浅色': 'Light', '深色': 'Dark', '自动': 'Auto', '预览字幕': 'Subtitle preview', '预览副字幕': 'Secondary subtitle preview', '预览表情包': 'Sticker preview', '媒体播放控制': 'Media playback controls',
       '悬停预览画面': 'Preview frame on hover', 'JKL 播放键': 'JKL playback keys',
+    '显示安全区参考线': 'Show safe area guides', '在视频画面上叠加 5% 与 10% 安全区参考线，用于判断字幕距画面边缘的距离': 'Overlay 5% and 10% safe area guides on the video to judge how far subtitles sit from the frame edges',
     '在播放器画面内预览主字幕': 'Preview the main subtitle in the player', '在波形区悬停鼠标时，播放器自动预览指针位置的画面': 'While hovering the waveform, the player automatically previews the frame at the pointer',
     '跳转时长': 'Seek duration', '每次跳转': 'Each jump', '跳转步长': 'Seek step', '媒体控制按钮和左右方向键每次跳转的毫秒数': 'Milliseconds to jump with the media controls and left/right arrow keys', '媒体控制按钮和左右方向键每次跳转的时间幅度': 'Time amount to jump with the media controls and left/right arrow keys', '控制按钮和左右方向键的跳转步长（单位：ms）': 'Seek step for the transport controls and left/right arrow keys (unit: ms)', '控制按钮和左右方向键的跳转步长。': 'Seek step for the transport controls and arrow keys.',
     '时间基准': 'Timebase', '时间单位': 'Time unit', '毫秒': 'Milliseconds', '帧': 'Frames',
@@ -1196,7 +1333,7 @@
     '显示范围': 'Visible range', '振幅': 'Amplitude',
     '5 秒': '5 sec', '10 秒': '10 sec', '20 秒': '20 sec', '30 秒': '30 sec',
     '每行长度': 'Seconds per row', '每行高度': 'Row height', '静音空隙': 'Silent gaps',
-    '空隙编辑': 'Gap editing', 'Alt+点击': 'Alt+click',
+    '空隙编辑': 'Gap editing', 'Alt+点击': 'Alt+click', 'Option+点击': 'Option+click',
     '中键拖动': 'Middle-button drag', '分组标记': 'Group markers', '允许拖动指针': 'Drag to move playhead',
     '彩色字幕统一导出': 'Export colored subtitles together',
     '选中时，会将所有不同颜色的字幕按「文件名_颜色」格式统一导出；否则每个颜色都会弹出单独的保存框。': 'When enabled, export all color groups as filename_color; otherwise each color opens its own save dialog.',
@@ -1224,8 +1361,10 @@
     'Ctrl+Shift+滚轮': 'Ctrl+Shift+wheel',
     '（编辑字幕文本时）在文字光标处拆分': 'Split at the text cursor (while editing)',
     '静音空隙': 'Silent gaps', '空隙状态': 'Gap states', '移动与调整': 'Movement and adjustment', '批量操作': 'Batch actions', '清理空隙': 'Clear gap',
-    'Alt+左键拖动': 'Alt+left-drag', '左键拖动': 'left-drag', 'Ctrl+拖动': 'Ctrl+drag', 'Cmd+拖动': 'Cmd+drag',
+    'Alt+左键拖动': 'Alt+left-drag', 'Option+左键拖动': 'Option+left-drag', '左键拖动': 'left-drag', 'Ctrl+拖动': 'Ctrl+drag', 'Cmd+拖动': 'Cmd+drag',
     '切换空隙的启用/禁用状态': 'Toggle whether the gap is enabled', '添加新的移除空隙': 'Add a new removed gap',
+    '空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围': 'Add a gap on empty waveform space; inside a removed gap, restore audio only where you drag',
+    '（添加空隙也可以在右键中选择「添加空隙」）': '(You can also choose “Add gap” from the context menu)',
     '（也可以在右键中选择「添加空隙」）': '(You can also choose “Add gap” from the right-click menu)',
     '移动空隙': 'Move the gap', '复制空隙': 'Copy the gap', '调整空隙范围': 'Adjust the gap range',
     '添加静音区段；': 'add a silent region; ', '添加恢复区段': 'add a restored region',
@@ -1241,7 +1380,7 @@
     '操作支持撤销/重做。': 'Operations support undo/redo.',
     '在「': 'In “', '」中点击「全部清理」 清除所有空隙': '”, click “Clear all” to clear all gaps',
     '在空隙上右键选择「清理空隙」 清除当前空隙': 'Right-click a gap and choose “Clear gap” to clear the current gap',
-    'Alt+中键拖动': 'Alt+middle-button drag',
+    'Alt+中键拖动': 'Alt+middle-button drag', 'Option+中键拖动': 'Option+middle-button drag',
     '选中': 'Select', '双击': 'Double-click', '编辑': 'Edit',
     '原地编辑已选字幕（最后点击在列表）': 'Edit the selected subtitle in place (last click in the list)',
     '聚焦字幕编辑区（其它区域）': 'Focus the subtitle editor (other regions)',
@@ -1354,6 +1493,8 @@
     '已取消新增字幕': 'Subtitle creation canceled',
     '选择工具': 'Select tool', '分割工具': 'Razor tool',
     '增加静音区段': 'Add silent region',
+    '恢复声音': 'Restore audio',
+    '已人工恢复所选范围': 'Restored audio in the selected range',
     '填充区间空隙': 'Fill range into one gap',
     '当前没有已激活的空隙，无法填充区间空隙': 'No active gaps available; nothing to fill',
     '媒体时长尚不可用；请先导入媒体再填充区间空隙': 'Media duration is unavailable; import media before filling the gap range',
@@ -1432,7 +1573,8 @@
     '添加规则': 'Add rule', '启用': 'Enabled', '正则': 'Regex', '上移': 'Move up', '下移': 'Move down',
     '单句 ASS 样式': 'Cue ASS style', '继承默认样式': 'Inherit default style',
     '（工程内保存）': ' (saved in project)',
-    '工程内修改，未同步到用户级配置': 'Project styles differ and are not synced to user settings',
+    '工程内句子的样式与样式库不一致': 'Cue styles in the project differ from the style library',
+    '用样式库更新': 'Update from style library',
     '正在加载预设库…': 'Loading preset library…', '正在保存用户级预设库…': 'Saving the user-level preset library…',
     '请先选择要处理的字幕': 'Select subtitles to process first', '正在生成预览…': 'Preparing preview…',
     '预设名称': 'Preset name', '删除这个预设？': 'Delete this preset?',
@@ -1599,6 +1741,16 @@
     '蓝色对应的说话人名称': 'Speaker name for blue',
     '字幕预览设置': 'Subtitle preview settings',
     '点击复制工程文件名': 'Click to copy the project file name',
+    '有未保存的修改；点击复制工程文件名': 'Unsaved changes; click to copy the project file name',
+    '点击复制工程完整路径': 'Click to copy the full project path',
+    '有未保存的修改；点击复制工程完整路径': 'Unsaved changes; click to copy the full project path',
+    '已复制工程文件名': 'Copied the project file name',
+    '已复制工程完整路径': 'Copied the full project path',
+    '点击复制媒体文件名': 'Click to copy the media file name',
+    '点击复制媒体完整路径': 'Click to copy the full media path',
+    '已复制媒体文件名': 'Copied the media file name',
+    '已复制媒体完整路径': 'Copied the full media path',
+    '复制失败，请检查剪贴板权限。': 'Copy failed. Check your clipboard permissions.',
     '点击替换；右键删除': 'Click to replace; right-click to remove',
     '点击选择表情包；右键删除引用': 'Click to pick a sticker; right-click to remove the reference',
     '点击添加表情包': 'Click to add a sticker',
@@ -1621,7 +1773,7 @@
     '🦊 表情包': '🦊 Stickers',
     '另存为到当前工程目录（Ctrl(Cmd)+Shift+S）': 'Save as in the current project folder (Ctrl(Cmd)+Shift+S)',
     '选择本地媒体文件并加载到播放器': 'Choose a local media file and load it in the player',
-    '单独打开工程；浏览器无法自动读取关联媒体时会提示选择': 'Open a project by itself; the browser will prompt when it cannot read related media automatically',
+    '打开 .mosp 或 .json 工程': 'Open a .mosp or .json project',
     '设置表情包根目录': 'Set sticker root folder',
     '过滤字幕': 'Filter subtitles', '清空': 'Clear', '正在加载…': 'Loading…',
     '只显示超过阈值的字幕（再次点击关闭）': 'Show only subtitles over the threshold (click again to turn off)',
@@ -1742,7 +1894,7 @@
     '在多行波形中，为成组（颜色/表情包）字幕在块上方显示队长皇冠与组内序号': 'Show a leader crown and member index above grouped color/sticker subtitles in multi-row mode',
     '启用后，在波形空白区域按住左键拖动时，播放指针会实时跟随鼠标位置': 'When enabled, dragging with the left button on empty waveform areas moves the playhead along with the mouse',
     '移除静音空隙的人工修正方式；Alt+左键始终切换整段；中键拖动默认增加静音，按住 Alt 才恢复声音，边界碰到另一空隙时会合并': 'Manual silent-gap correction mode; Alt+click toggles a full region; middle-drag adds silence, Alt restores audio, and touching regions merge',
-    '静音空隙的人工修正方式；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙；空隙块左键或 Alt+左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction: Alt+left-click toggles a whole region; Alt+drag on empty space adds a gap; left-click or Alt+drag on a gap block moves it; Ctrl/Cmd+drag copies it; middle-button drag adds silence by default, while Alt restores audio; “Boundary and middle button” enables both methods.',
+    '静音空隙的人工修正方式（macOS 用 Option 键代替 Alt）；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙，已移除空隙内 Alt+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction (use Option instead of Alt on macOS): Alt+left-click toggles a whole gap. Alt+left-drag on empty space adds a gap; inside a removed gap it restores the selected audio. Left-drag moves a gap; Ctrl/Cmd+drag copies it. Middle-drag adds silence, or restores audio with Alt. “Boundary and middle button” enables both editing modes.',
     '边界与中键': 'Boundary and middle button',
     '勾选后按颜色导出会先选择一个 SRT 文件名作为前缀，再下载「前缀_颜色.srt」；取消勾选则逐个颜色弹出保存对话框': 'When enabled, choose an SRT filename as the prefix, then download prefix_color.srt files; otherwise choose each file separately',
     '拖动调整波形与字幕区域比例': 'Drag to resize waveform and subtitle areas',
@@ -1934,6 +2086,8 @@
     }
     let directory = /^目录已应用，读取 (\d+) 张图片。$/.exec(text);
     if (directory) return `Directory applied; loaded ${directory[1]} images.`;
+    directory = /^选择表情包目录失败：(.+)$/.exec(text);
+    if (directory) return `Could not choose a sticker folder: ${translateText(directory[1], EN)}`;
     let mediaLoaded = /^已加载媒体：(.+)$/.exec(text);
     if (mediaLoaded) return `Loaded media: ${mediaLoaded[1]}`;
     directory = /^读取失败：(.+)。当前有效目录和表情包保持不变。$/.exec(text);
@@ -1986,6 +2140,10 @@
     if (match) return `${match[1]} changed (${match[2]} unchanged)`;
     match = /^(\d+)\s*个样式\s*·\s*(\d+)\s*个 ASS 方案$/.exec(text);
     if (match) return `${match[1]} styles · ${match[2]} ASS profiles`;
+    match = /^工程内\s*(\d+)\s*句的样式与样式库不一致$/.exec(text);
+    if (match) return `${match[1]} cues in the project differ from the style library`;
+    match = /^已更新\s*(\d+)\s*句的样式$/.exec(text);
+    if (match) return `Updated styles for ${match[1]} cues`;
     match = /^(.+?)\s+·\s*无逐句动画$/.exec(text);
     if (match) return `${match[1]} · No per-cue animations`;
     match = /^第\s*(\d+)\s*条\s*字幕文本$/.exec(text);
@@ -2028,14 +2186,14 @@
     if (match) return `${translateText(match[1], EN)} (press ${match[2]})`;
     // 时长片段（供下面各摘要规则递归调用，必须排在它们之前，且只匹配纯时长，
     //  不能吞掉前缀文字，否则会抢先匹配整句）：6秒 / 6秒（占比 2.1%） / 1分 6秒
+    match = /^(\d+)小时(?:(\d+)分)?(?:(\d+)秒)?(?:（占比\s+([\d.]+%)）)?$/.exec(text);
+    if (match) return `${match[1]}h${match[2] ? ` ${match[2]}m` : ''}${match[3] ? ` ${match[3]}s` : ''}${match[4] ? ` (${match[4]} of media)` : ''}`;
     match = /^(\d+(?:\.\d+)?)\s*秒（占比\s+(.+?)）$/.exec(text);
     if (match) return `${match[1]}s (${match[2]} of media)`;
-    match = /^(\d+)\s*分\s*(\d+(?:\.\d+)?)\s*秒（占比\s+(.+?)）$/.exec(text);
-    if (match) return `${match[1]}m ${match[2]}s (${match[3]} of media)`;
+    match = /^(\d+)\s*分(?:\s*(\d+(?:\.\d+)?)\s*秒)?(?:（占比\s+([\d.]+%)）)?$/.exec(text);
+    if (match) return `${match[1]}m${match[2] ? ` ${match[2]}s` : ''}${match[3] ? ` (${match[3]} of media)` : ''}`;
     match = /^(\d+(?:\.\d+)?)\s*秒$/.exec(text);
     if (match) return `${match[1]}s`;
-    match = /^(\d+)\s*分\s*(\d+(?:\.\d+)?)\s*秒$/.exec(text);
-    if (match) return `${match[1]}m ${match[2]}s`;
     // 空隙摘要（工具栏紧凑版）：已移除 4/4 段 · 6秒（占比 2.1%）[ · 人工修正]
     // 先剥离可选的「· 人工修正」尾巴，再整体翻译中间的时长片段。
     {
@@ -2050,10 +2208,11 @@
     match = /^禁用位于空隙范围内的字幕（当前有\s*(\d+)\s*条未禁用）$/.exec(text);
     if (match) return `Disable subtitles within gap ranges (${match[1]} not disabled)`;
     // 空隙摘要（工具窗完整版）
-    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键空隙跳转播放头，Alt\+左键切换移除。$/.exec(text);
+    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，(Alt|Option)\+点击切换，空白处 \4\+左键拖动增加，已移除空隙内 \4\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl\/Cmd\+拖动复制。$/.exec(text);
     if (match) {
       return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total. `
-        + 'Left-click a gap to move the playhead; Alt+left-click toggles removal.';
+        + `Left-click to seek; ${match[4]}+click toggles a gap. ${match[4]}+drag adds a gap on empty space or restores audio inside removed gaps. `
+        + 'Left-drag to move a gap; Ctrl/Cmd+drag to copy it.';
     }
     // flashHint：已移除 N 段音量空隙，共 6秒（占比 2.1%）
     match = /^已移除\s+(\d+)\s+段音量空隙，共\s+(.+)$/.exec(text);
@@ -2076,7 +2235,7 @@
     match = /^定位到第\s*(\d+)\s*条字幕$/.exec(text);
     if (match) return `Go to subtitle ${match[1]}`;
     match = /^保存失败：(.+)$/.exec(text);
-    if (match) return `Save failed: ${match[1]}`;
+    if (match) return `Save failed: ${translateText(match[1], EN)}`;
     match = /^本地已保存，服务器同步失败：(.+)$/.exec(text);
     if (match) return `Saved locally; server sync failed: ${translateText(match[1], EN)}`;
     match = /^打开工程失败：(.+)$/.exec(text);
@@ -2116,6 +2275,10 @@
     if (match) return `Merge ${match[1]} subtitles`;
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return `Merged ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? '; previous bindings were removed' : ''}`;
+    match = /^(已)?删除\s+(\d+)\s+条副字幕$/.exec(text);
+    if (match) return `${match[1] ? 'Deleted' : 'Delete'} ${match[2]} secondary subtitle${match[2] === '1' ? '' : 's'}`;
+    match = /^已删除 (\d+) 条副字幕，已解除 (\d+) 组绑定，主字幕已保留$/.exec(text);
+    if (match) return `Deleted ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'} and removed ${match[2]} binding${match[2] === '1' ? '' : 's'}. Main subtitles were kept.`;
     match = /^已绑定主字幕\s+(\d+)\s+与副字幕\s+(\d+)$/.exec(text);
     if (match) return `Bound main subtitle ${match[1]} to secondary subtitle ${match[2]}`;
     match = /^已替换主字幕\s+(\d+)\s+的绑定，改为副字幕\s+(\d+)$/.exec(text);

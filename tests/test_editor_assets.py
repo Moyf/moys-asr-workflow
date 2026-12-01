@@ -36,11 +36,33 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(json.loads(encoded), data)
         self.assertNotIn("<", encoded)
 
+    def test_generated_html_does_not_implicitly_clean_project_punctuation(self) -> None:
+        # Generated 1.x HTML embeds the same startup as Server mode. Do not
+        # regenerate the tracked release snapshot to verify this contract.
+        page = edit.build_blank_html()
+        self.assertNotIn("MaweTextCleanup.cleanPunctuation();", page)
+        self.assertIn("cleanPunctuation", page)  # explicit cleanup stays available
+
     def test_portable_about_gif_is_self_contained(self) -> None:
         page = edit.build_blank_html()
         match = re.search(r'src="data:image/gif;base64,([^"]+)"', page)
         self.assertIsNotNone(match)
         self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moi_dancing.gif').read_bytes())
+
+    def test_about_credits_footer_keeps_single_source_line(self) -> None:
+        # 关于页署名与其它 UI 字符串走同一套 i18n 单源翻译：模板只保留
+        # 中文原文，英文由 editor-i18n 词条提供，不再双语并列两行。
+        template = edit.read_web_asset("editor-template.html")
+        self.assertIn("<p>来自 Moy 的用爱发电 ❤️</p>", template)
+        self.assertNotIn("Made with love by Moy", template)
+        i18n = edit.read_web_asset("shared/editor-i18n.js")
+        self.assertIn("'来自 Moy 的用爱发电 ❤️': 'Made with love by Moy ❤️'", i18n)
+
+    def test_command_palette_entry_and_list_are_rendered(self) -> None:
+        page = edit.build_blank_html()
+        self.assertIn('id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette"', page)
+        self.assertIn('<dialog id="command-palette"', page)
+        self.assertIn('id="command-palette-results" role="listbox"', page)
 
     # G06 后这些 composition 模块不再出现在清单里，
     # 但仍是 waveform.js 的显式 import 与源码契约。
@@ -180,7 +202,9 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
                 "editor/boot/editor-wiring-initial-config.js",
                 "editor/ui/editor-dom-panels.js",
                 "editor/ui/editor-wiring-dom-panels.js",
+                "editor/styles/editor-wiring-ass-cue-sync.js",
                 "editor/styles/editor-wiring-ass-manager.js",
+                "editor/styles/editor-wiring-ass-transfer.js",
                 "editor/ui/editor-wiring-settings-init.js",
                 "editor/ui/editor-wiring-settings-help.js",
                 "editor/ui/editor-wiring-theme-split-settings.js",
@@ -193,6 +217,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
                 "editor/cues/editor-wiring-overlay-split-merge.js",
                 "editor/cues/editor-wiring-list-navigation.js",
                 "editor/media/editor-ass-preview-refresh.js",
+                "editor/media/editor-safe-area-guides.js",
                 "editor/media/editor-wiring-keyboard-guards.js",
                 "editor/cues/editor-wiring-word-timing.js",
                 "editor/media/editor-wiring-media-controls.js",
@@ -219,6 +244,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
                 "editor/io/editor-wiring-file-drop.js",
                 "editor/boot/editor-startup.js",
                 "editor/boot/editor-onboarding.js",
+                "editor/ui/editor-command-palette.js",
             },
         )
 
@@ -270,6 +296,25 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("animation.popScale", canvas)
         styles_py = (ROOT / "maw" / "ass_styles.py").read_text(encoding="utf-8")
         self.assertIn('"pop": {"enabled": False, "fromScale": 0.7, "inMs": 120, "accel": 1}', styles_py)
+
+    def test_ass_karaoke_binds_profile_toggle_secondary_row_and_gate(self) -> None:
+        # 逐字换色（\k）：方案卡片、次色独占行（含提示文案）与「方案未开启时
+        # 禁用次色」的门控必须同时存在；改名后卡片文案与提示保持一致。
+        template = (ROOT / "web" / "editor-template.html").read_text(encoding="utf-8")
+        self.assertIn('data-ass-animation="karaoke.enabled"', template)
+        self.assertIn("\\k 逐字换色（卡拉OK）", template)
+        self.assertIn('id="ass-style-karaoke-row"', template)
+        self.assertIn('id="ass-style-secondary-color"', template)
+        # 提示文案点名开关所在位置；次色行不再藏在四个复选框中间，
+        # 也不再带 hidden 属性。
+        self.assertIn("仅在「输出方案」中勾选「\\k 逐字换色（卡拉OK）」时生效", template)
+        self.assertNotIn('id="ass-style-secondary-color-field" hidden', template)
+        manager = edit.read_web_asset("editor/styles/editor-wiring-ass-manager.js")
+        self.assertIn("ass-style-karaoke-row", manager)
+        self.assertIn("assExportProfileId", manager)
+        css = (ROOT / "web" / "editor.css").read_text(encoding="utf-8")
+        self.assertIn(".ass-style-karaoke-row", css)
+        self.assertIn(".ass-style-karaoke-row.is-disabled", css)
 
     def test_ass_frame_preview_wires_template_module_and_styles(self) -> None:
         # 单帧实际画面预览：设置页入口按钮、浮层窗口、接线模块与样式必须同时存在。
@@ -396,8 +441,9 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_hint_stack_stays_above_floating_surfaces(self) -> None:
         styles = edit.read_web_asset("editor.css")
-        hint_stack = styles[styles.index("#hint-stack {"):styles.index("  .hint-card {", styles.index("#hint-stack {"))]
-        self.assertIn("z-index: 490", hint_stack)
+        hint_stacks = re.search(r"(?m)^\s*#hint-stack\s*,\s*#hint-stack-bottom-right\s*\{([^}]*)\}", styles)
+        self.assertIsNotNone(hint_stacks)
+        self.assertRegex(hint_stacks.group(1), r"\bz-index\s*:\s*490\s*;")
 
     def test_server_onboarding_uses_user_settings_across_random_ports(self) -> None:
         script = edit.read_web_asset("editor/boot/editor-onboarding.js")
@@ -442,7 +488,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("window.addEventListener('pagehide', flushAssStyleLibraryOnUnload)", script)
         self.assertIn("if (document.visibilityState === 'hidden') {\n    flushAssStyleLibraryOnUnload();", script)
 
-    def test_sticker_root_uses_server_validation_without_browser_picker(self) -> None:
+    def test_sticker_root_uses_server_validation_and_launcher_picker(self) -> None:
         template = edit.read_web_asset("editor-template.html")
         script = self.source_contract_text()
         sticker_root = edit.read_web_asset("editor/io/editor-sticker-root.js")
@@ -450,7 +496,12 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="sticker-root-input"', template)
         self.assertIn('id="sticker-root-read"', template)
         self.assertIn('id="sticker-root-status"', template)
-        self.assertIn("SERVER_CONFIG.stickerRootUrl", script)
+        self.assertIn('id="sticker-root-browse" hidden', template)
+        self.assertIn('id="project-sticker-root-browse" hidden', template)
+        self.assertIn("'/api/stickers/native-pick-root'", sticker_root)
+        self.assertIn("const { stickerRootUrl, requestToken } = MaweBoot.SERVER_CONFIG", sticker_root)
+        self.assertIn("MaweHost.server.fetch(stickerRootUrl", sticker_root)
+        self.assertIn("...MaweServerSave.currentServerBinding", sticker_root)
         self.assertIn("MaweBoot.STICKERS.splice(0, MaweBoot.STICKERS.length, ...result.stickers)", script)
         self.assertIn('id="project-sticker-root-override"', template)
         self.assertIn('id="project-sticker-root-input"', template)
@@ -538,12 +589,16 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         # 其余仍 classic 的门面继续按静态标记核对相对位置。
         markers = (
             r'Object\.defineProperty\([^,]+,\s*["\']MAWE["\']',
-            r'\b[A-Za-z_$][\w$]*\.AsrGapRemoveCore\s*=',
-            r'\b[A-Za-z_$][\w$]*\.MAWE_I18N\s*=',
+            r'(?<![\w$])[A-Za-z_$][\w$]*\.AsrGapRemoveCore\s*=',
+            r'(?<![\w$])[A-Za-z_$][\w$]*\.MAWE_I18N\s*=',
             r'\bwindow\.MAWE_EDITOR_BRIDGE\s*=',
             r'\bwindow\.MAWE_ONBOARDING\s*=',
         )
-        indices = [re.search(marker, page).start() for marker in markers]
+        indices = []
+        for marker in markers:
+            match = re.search(marker, page)
+            self.assertIsNotNone(match, f"Missing facade assignment: {marker}")
+            indices.append(match.start())
         self.assertEqual(indices, sorted(indices))
         self.assertIn('window.AsrWaveform=', page)
         self.assertLess(pushed.index('editor/media/waveform.js'),

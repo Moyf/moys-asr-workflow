@@ -34,6 +34,9 @@ from maw.asr.common import (
     parse_duration,
 )
 from maw.asr.segmentation import (
+    add_split_punctuation_argument,
+    configure_extra_strong_punct,
+    split_coarse_segments,
     WESTERN_MAX_WORDS,
     WESTERN_MIN_WORDS,
 )
@@ -72,11 +75,11 @@ def main():
     parser.add_argument("--min-words", type=int, default=WESTERN_MIN_WORDS, help="英文短句合并阈值（单词数）")
     parser.add_argument(
         "--keep-punct", action="store_true",
-        help="保留每条字幕末尾的逗号和句号（默认去除）",
+        help="保留全部句尾标点，覆盖 --strip-tail-punct 的显式删除设置",
     )
     parser.add_argument(
-        "--strip-tail-punct", default="，。；,.;",
-        help="句尾剥除的标点集合；传空串禁用剥除（默认 = 共享断句配置默认清单 − 默认保留符号）",
+        "--strip-tail-punct", default="",
+        help="句尾剥除的标点集合；传空串禁用剥除（默认保留全部标点）",
     )
     parser.add_argument(
         "--gap-split", type=int, default=500,
@@ -123,7 +126,9 @@ def main():
         "--no-model-tag", action="store_true",
         help="默认输出文件名不附加供应商标识段（默认附加 bcut）",
     )
+    add_split_punctuation_argument(parser)
     args = parser.parse_args()
+    configure_extra_strong_punct(args.extra_strong_punct)
     if args.audio_track < 0:
         parser.error("--audio-track 必须是非负整数")
     if args.default_audio_track is not None and args.default_audio_track < 0:
@@ -236,7 +241,13 @@ def main():
 
         if result.get("timestamp_granularity") == "segment" and result.get("segments"):
             print("[解析] 云端返回了混合或句级时间码，保留服务端字幕段边界...")
-            segments = [dict(segment) for segment in result["segments"]]
+            segments = split_coarse_segments(
+                [dict(segment) for segment in result["segments"]],
+                max_len=args.max_len, min_len=args.min_len, gap_split_ms=args.gap_split,
+                max_words=args.max_words, min_words=args.min_words,
+                split_mode=split_mode_for_text(result.get("text", ""), result.get("language")),
+                punctuation_only=True,
+            )
         elif not items:
             print("[警告] 未获得时间戳，输出整段为单条字幕")
             segments = [{"start": 0, "end": int(duration * 1000), "text": result["text"]}]

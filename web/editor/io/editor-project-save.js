@@ -1,4 +1,7 @@
 // 工程保存：服务器、文件句柄、另存为路径与脏标记清理。
+// 注意：修改本文件会触发 CI 的 scoped 阻塞准入——真实浏览器恢复旅程
+// （tests/e2e/editor-save-recovery.spec.mjs）会在合并前强制运行并通过
+// Change acceptance 验收（见 scripts/ci_impact.py 的 RECOVERY_E2E_SOURCES）。
 // ESM init 模块：initMaweProjectSave 在原清单位次执行原 IIFE 体（挂
 // window.MaweProjectSave 冻结门面——classic 侧出接口）；底部具名导出经门面
 // 在调用时转发，兄弟模块可静态 import。
@@ -78,14 +81,20 @@ MaweCoreState.container.querySelectorAll('.dirty').forEach(element => element.cl
 MaweBoot.PROJECT_NAME = filename.replace(/\.(json|mosp)$/i, '');
 MaweBoot.FILENAME_BASE = MaweBoot.PROJECT_NAME;
 const jsonEl = document.getElementById('json-name');
-if (jsonEl) {
-jsonEl.textContent = filename;
-jsonEl.title = `点击复制工程文件名：${filename}`;
-jsonEl.classList.remove('empty');
+ if (jsonEl) {
+ jsonEl.textContent = filename;
+ jsonEl.classList.remove('empty');
 }
 updateProjectDirtyIndicator();
-if (!silent) MaweHint.flashHint('保存成功！', 'success');
-}
+ if (!silent) MaweHint.flashHint('保存成功！', 'success');
+ }
+
+ function boundProjectPath() {
+   const config = MaweBoot.SERVER_CONFIG;
+   // Browser file handles supersede the server binding, but expose no path.
+   return config?.canSave && !MaweServerSave.projectFileHandle && typeof config.projectFilePath === 'string'
+     ? config.projectFilePath : '';
+ }
 
 // 工程「未保存」指示：右上角文件名前加琥珀色圆点（CSS ::before，不进 textContent，
 // 不影响点击复制），title 提示有未保存的修改。#json-name 在 i18n 的属性跳过名单里，
@@ -96,9 +105,9 @@ const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) return;
 const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 jsonEl.classList.toggle('dirty', dirty);
-const filename = String(jsonEl.textContent || '').trim();
-if (!filename) return;
-const text = dirty ? `有未保存的修改；点击复制工程文件名：${filename}` : `点击复制工程文件名：${filename}`;
+ if (!jsonEl.textContent.trim()) return;
+  const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
+ const text = dirty ? `有未保存的修改；${action}` : action;
 jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
 }
 
@@ -208,6 +217,13 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
 
 
+  async function exportProjectToFile() {
+    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
+      desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
+    });
+  }
+
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
   // 与「导出工程」的区别：保存成功后当前工程名跟随新文件（标题、导出默认名随之更新），
   // 且后续 Ctrl(Cmd)+S / 自动保存都写回这个新选定的文件。
@@ -223,14 +239,14 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     // 同样处理在 writeBlob 回调里的 flushInlineEditsForSave。
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
     const suggested = `${MaweBoot.FILENAME_BASE}.mosp`;
-    // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
-    if (!MaweHost.files.hasSavePicker()) {
-      await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), suggested, 'application/json', {
-        desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-      });
-      return;
-    }
     try {
+      // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
+      if (!MaweHost.files.hasSavePicker()) {
+        const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
+        return await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
+          desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
+        });
+      }
       const handle = await MaweHost.files.pickSaveFile({
         suggestedName: suggested,
         types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
@@ -250,20 +266,57 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       markProjectSaved(handle.name, null, { fingerprint, contentFingerprint });
       MaweServerSave.configureServerSaveControls();
       MaweServerSave.scheduleAutoSave();
+      return true;
     } catch (error) {
       if (!current()) return false;
-      if (error && error.name === 'AbortError') return;  // 用户取消保存对话框
+      if (error && error.name === 'AbortError') return false;  // 用户取消保存对话框
       MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
+      return false;
     }
   }
 
 
 
   const mediaNameEl = document.getElementById('media-name');
+  function mediaCopyTarget() {
+    const reference = String(MaweBoot.DATA.media || '');
+    const filename = mediaNameEl?.classList.contains('empty')
+      ? reference.split(/[\\/]/).at(-1) || ''
+      : mediaNameEl?.textContent || '';
+    if (!filename.trim()) return null;
+    // A browser-local replacement cannot reuse the old server media path.
+    if (window.MaweProjectMediaInputs?.currentMediaBlobUrl) return { filename, path: '' };
+    const path = MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath
+      || (/^(?:[A-Za-z]:[\\/]|\/|\\\\)/.test(reference) ? reference : '');
+    return { filename, path };
+  }
+
+  function updateMediaCopyHint() {
+    if (!mediaNameEl) return;
+    const target = mediaCopyTarget();
+    mediaNameEl.title = target
+      ? translatedEditorText(target.path ? '点击复制媒体完整路径' : '点击复制媒体文件名')
+      : '';
+  }
+
+  mediaNameEl?.addEventListener('click', () => {
+    const target = mediaCopyTarget();
+    if (!target) return;
+    MaweExportTimeline.copyText(target.path || target.filename,
+      translatedEditorText(target.path ? '已复制媒体完整路径' : '已复制媒体文件名'));
+  });
 
 
 
   const jsonNameEl = document.getElementById('json-name');
+  jsonNameEl?.addEventListener('click', () => {
+    if (jsonNameEl.classList.contains('empty')) return;
+    const filename = jsonNameEl.textContent;
+    if (!filename.trim()) return;
+    const path = boundProjectPath();
+    MaweExportTimeline.copyText(path || filename,
+      translatedEditorText(path ? '已复制工程完整路径' : '已复制工程文件名'));
+  });
 
 
 
@@ -291,6 +344,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       updateProjectDirtyIndicator();
     }, 1000);
     document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
+    document.addEventListener('mawe:languagechange', updateMediaCopyHint);
   }
 
 global.MaweProjectSave = Object.freeze({
@@ -299,8 +353,10 @@ saveProjectToServer,
 saveProjectToHandle,
 saveCurrentProject,
 saveProjectAsToFile,
+exportProjectToFile,
 inlineEditHasUncommittedText,
-updateProjectDirtyIndicator,
+ updateProjectDirtyIndicator,
+ updateMediaCopyHint,
 mediaNameEl,
 jsonNameEl,
 translatedEditorText

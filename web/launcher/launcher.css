@@ -535,10 +535,35 @@ body:not(.launcher-ready) .shell {
 
 /* 最近工程：serverCard 工程文件输入框下方的紧凑列表；空列表时整块隐藏。
    顶部间距由 .field 的 margin-top 提供（.field 只有上边距，见 UI 间距约定）。 */
+.recent-projects-field {
+  gap: 8px;
+}
+
+.recent-projects-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .recent-projects-label {
   color: var(--text-muted);
   font-size: 13px;
   line-height: 1;
+}
+
+.recent-projects-toggle {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.recent-projects-toggle:hover {
+  background: var(--bg-input);
+  color: var(--text-primary);
 }
 
 .recent-projects-list {
@@ -619,7 +644,7 @@ label {
 /* API Key 获取提示行：与参考价 callout 同款结构，蓝色（--info，独立于强调色）。 */
 .key-hint-callout {
   display: block;
-  margin-top: 6px;
+  margin-top: 8px;
   padding: 5px 10px;
   border-left: 3px solid color-mix(in srgb, var(--info) 55%, transparent);
   border-radius: var(--radius-sm);
@@ -1275,6 +1300,10 @@ label {
   display: block;
 }
 
+#jsonPathError {
+  margin-top: 8px;
+}
+
 .invalid {
   border-color: var(--red)!important;
   box-shadow: 0 0 0 2px var(--red-soft)!important;
@@ -1535,9 +1564,13 @@ textarea::placeholder {
   gap: 12px;
 }
 
-.qwen-audio-hotwords-source {
+.input-source {
   display: grid;
   gap: 6px;
+}
+
+.field.manuscript-source {
+  gap: 8px;
 }
 
 #qwenAudioHotwordsSection {
@@ -1600,7 +1633,9 @@ textarea::placeholder {
 #ocrRuntimePath.drag-over,
 #ffmpegPath.drag-over,
 #stickerDir.drag-over,
-#postprocessScriptPath.drag-over {
+#postprocessScriptPath.drag-over,
+#toolboxTimestampScriptDropZone.drag-over input,
+#toolboxAlignmentScriptDropZone.drag-over input {
   border-color: var(--accent);
   background-color: var(--bg-raised);
   box-shadow: 0 0 0 2px var(--accent-soft);
@@ -1636,6 +1671,8 @@ textarea::placeholder {
   background: var(--bg-raised);
 }
 
+.match-review-link { margin-top: 8px; }
+.match-preview-pending { margin: 8px 0 0; color: var(--text-secondary); }
 .script-preview pre {
   max-height: 120px;
   margin: 6px 0 0;
@@ -2326,6 +2363,30 @@ textarea::placeholder {
   overflow-y: auto;
 }
 
+.toolbox-compare-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.toolbox-compare-row .toolbox-chain-heading {
+  margin: 0;
+}
+
+.toolbox-compare-row .ghost {
+  color: var(--info);
+  border-color: color-mix(in srgb, var(--info) 55%, var(--border-subtle));
+  background: var(--info-tint);
+}
+
+.toolbox-compare-row .ghost:hover:not(:disabled) {
+  color: var(--info);
+  border-color: var(--info);
+  background: var(--info-soft);
+}
+
 .toolbox-chain-item,
 .toolbox-chain-original {
   display: flex;
@@ -2580,6 +2641,14 @@ textarea::placeholder {
   margin-top: 12px;
 }
 
+#toolboxAlignmentGapParameters {
+  margin-top: 8px;
+}
+
+#toolboxInputDropNotice {
+  margin-top: 8px;
+}
+
 .toolbox-alignment-gap-settings .toolbox-grid {
   row-gap: 12px;
 }
@@ -2677,11 +2746,6 @@ textarea::placeholder {
   row-gap: 8px;
 }
 
-.toolbox-script-guidance {
-  gap: 8px;
-  margin: 0 0 12px;
-}
-
 .toolbox-preset-prompt {
   margin-top: 10px;
   padding: 9px 10px 8px;
@@ -2759,6 +2823,11 @@ textarea::placeholder {
   background: var(--amber-soft);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.toolbox-script-guidance {
+  gap: 8px;
+  margin: 0 0 12px;
 }
 
 .toolbox-media-log {
@@ -2922,6 +2991,25 @@ textarea::placeholder {
   min-block-size: min(680px, calc(100dvh - 36px));
 }
 
+.settings-scroll > .error-notice {
+  scroll-margin-bottom: 0;
+}
+
+/* Keep the alert title and actions visible while long installer output scrolls. */
+.settings-modal-card .error-notice-details {
+  max-block-size: min(8rem, 18dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.settings-modal-card .error-notice-details:focus-visible {
+  outline-offset: -2px;
+}
+
+.settings-modal-card .error-notice-detail {
+  max-height: none;
+}
+
 .batch-confirm-card {
   width: min(480px, calc(100vw - 32px));
 }
@@ -2962,6 +3050,14 @@ textarea::placeholder {
   color: var(--text-primary);
   line-height: 1.6;
 }
+
+.support-github {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.support-github[hidden], .support-github [hidden] { display: none; }
 
 .support-note {
   margin: 0;

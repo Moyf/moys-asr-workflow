@@ -1,3 +1,5 @@
+import { stubAssFontCoverage } from './ass-font-readiness.mjs';
+import { observeAssRequests } from './ass-request-diagnostics.mjs';
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -48,6 +50,32 @@ async function seek(page, seconds) {
   await page.evaluate((time) => { window.MaweCoreState.player.currentTime = time; }, seconds);
   await expect.poll(() => page.evaluate(() => window.MaweCoreState.player.seeking)).toBe(false);
 }
+
+test('shows a readable hint while waiting for the first actual frame', async ({ page }) => {
+  const { promise, resolve } = Promise.withResolvers();
+  await page.route('**/api/ass-frame', async (route) => {
+    await promise;
+    await route.continue();
+  });
+  try {
+    await enableAss(page);
+    await seek(page, 1.5);
+    await page.locator('#ass-frame-quick-open').click();
+    const hint = page.locator('#ass-frame-placeholder');
+    await expect(hint).toBeVisible();
+    await expect(hint).toHaveText('首次打开实际画面渲染，请稍等片刻。勾选左下角按钮可以自动更新渲染。');
+    await expect(hint).toHaveCSS('font-size', '16px');
+    await expect(hint).toHaveCSS('line-height', '24px');
+    const bounds = await hint.boundingBox();
+    const controls = await page.locator('.ass-frame-options').boundingBox();
+    expect(controls.y - bounds.y - bounds.height).toBeGreaterThanOrEqual(8);
+    await page.locator('#ass-frame-window').screenshot({ path: test.info().outputPath('ass-frame-first-render-hint.png') });
+  } finally {
+    resolve();
+  }
+  await expect(page.locator('#ass-frame-image')).toBeVisible();
+  await expect(page.locator('#ass-frame-placeholder')).toBeHidden();
+});
 
 test('only auto-renders while the comparison window or stage overlay needs a frame', async ({ page }) => {
   let requests = 0;
@@ -537,6 +565,14 @@ test('keeps the presented frame timestamp when playback pauses between frame cal
   await seek(page, 1);
   const paused = await page.evaluate(() => new Promise((resolve) => {
     const video = window.MaweCoreState.player;
+    // Keep an independent observer running: another presented frame can be
+    // delivered after the trigger callback, including after pause().
+    const observation = window.__pauseFrameObservation = { latest: null, handle: null };
+    const observePresentedFrame = (now, metadata) => {
+      observation.latest = metadata.mediaTime;
+      observation.handle = video.requestVideoFrameCallback(observePresentedFrame);
+    };
+    observation.handle = video.requestVideoFrameCallback(observePresentedFrame);
     const onFrame = (now, metadata) => {
       if (metadata.mediaTime < 1.2) { video.requestVideoFrameCallback(onFrame); return; }
       setTimeout(() => {
@@ -548,8 +584,17 @@ test('keeps the presented frame timestamp when playback pauses between frame cal
     void video.play();
   }));
   await expect(page.locator('#ass-stage-frame')).toBeVisible();
-  const time = await page.locator('#ass-stage-frame').evaluate((element) => Number(element.dataset.timeMs));
-  expect(time, JSON.stringify(paused)).toBeCloseTo(paused.pts * 1000, 2);
+  await expect.poll(() => page.evaluate(() => {
+    const pts = window.__pauseFrameObservation.latest;
+    const frame = document.getElementById('ass-stage-frame');
+    if (pts === null || pts < 1.2 || !frame || frame.hidden) return NaN;
+    return Number(frame.dataset.timeMs) - pts * 1000;
+  }), { message: JSON.stringify(paused) }).toBeCloseTo(0, 2);
+  await page.evaluate(() => {
+    const video = window.MaweCoreState.player;
+    video.cancelVideoFrameCallback(window.__pauseFrameObservation.handle);
+    delete window.__pauseFrameObservation;
+  });
 });
 
 for (const finishWhilePlaying of [true, false]) {
@@ -719,4 +764,18 @@ test('overlays the sticker layer on the actual frame window following the previe
   await seek(page, 1.5);
   await expect(page.locator('#ass-frame-window-status')).toHaveText('渲染完成');
   await expect(layer).toBeVisible();
+});
+
+// Observe only: do not start font loading or change the original assertion deadlines.
+const assDiagnostics = new WeakMap();
+test.beforeEach(async ({ page }) => {
+  assDiagnostics.set(page, observeAssRequests(page));
+  await stubAssFontCoverage(page);
+});
+test.afterEach(async ({ page }, info) => {
+  const report = assDiagnostics.get(page)?.finish();
+  if (report) {
+    await info.attach('ass-request-phases', { body: JSON.stringify(report, null, 2), contentType: 'application/json' });
+    if (info.status !== info.expectedStatus) console.log('ASS request phases:', JSON.stringify(report));
+  }
 });

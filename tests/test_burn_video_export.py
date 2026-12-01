@@ -4,7 +4,9 @@ from __future__ import annotations
 from tests.compact_assertions import CompactContainerAssertions
 
 import importlib.util
+import errno
 import json
+import os
 import shutil
 import struct
 import subprocess
@@ -32,6 +34,8 @@ SPEC.loader.exec_module(server_editor)
 
 ASS_TEXT = (
     "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n"
+    "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+    "Style: Default,Arial,40,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n\n"
     "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,你好\n"
 )
@@ -52,7 +56,7 @@ class BurnAssVideoTests(CompactContainerAssertions, unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
-    def _run_full_video(self, source: Path | None = None):
+    def _run_full_video(self, source: Path | None = None, **encoding):
         source = source or self.source
 
         def run(command, **kwargs):
@@ -66,7 +70,7 @@ class BurnAssVideoTests(CompactContainerAssertions, unittest.TestCase):
         with mock.patch.object(server_editor.subprocess, "run", side_effect=run):
             return server_editor.burn_ass_video(
                 source, [], ASS_TEXT, self.output,
-                ffmpeg_path=Path("ffmpeg"), ffprobe_path=Path("ffprobe"),
+                ffmpeg_path=Path("ffmpeg"), ffprobe_path=Path("ffprobe"), **encoding,
             )
 
     def test_full_video_burn_builds_launcher_style_encoder_command(self) -> None:
@@ -89,6 +93,12 @@ class BurnAssVideoTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(command[command.index("-movflags") + 1], "+faststart")
         self.assertNotIn("-progress", command)
         self.assertEqual(command[-1], str(self.output))
+
+    def test_full_video_burn_passes_custom_quality_preset_and_audio_bitrate(self):
+        self._run_full_video(crf=26, preset="slow", audio_bitrate="128k")
+        command = next(command for command in self.calls if "-crf" in command)
+        self.assertEqual([command[command.index(flag) + 1] for flag in ("-crf", "-preset", "-b:a")],
+                         ["26", "slow", "128k"])
 
     def test_fixed_gain_full_green_and_interval_audio_is_applied_once(self):
         def run(command, **kwargs):
@@ -138,7 +148,7 @@ class BurnAssVideoTests(CompactContainerAssertions, unittest.TestCase):
         # 样式；样式库读取用户级真实配置，空缺时又回退到按操作系统选择的
         # 默认字体，断言会随机器漂移。这里把样式库隔离为仅含雅黑字体的
         # default 样式，让「别名表改写字体名」的断言在所有平台走同一路径。
-        ass = ASS_TEXT.replace("[Events]", "[V4+ Styles]\nStyle: Default,Microsoft YaHei,86\n[Events]")
+        ass = ASS_TEXT.replace("Style: Default,Arial,", "Style: Default,Microsoft YaHei,")
         ass = ass.replace("你好", r"{\i1}你好{\i0}")
         entries = ({"canonical": "Example Local", "names": ["Microsoft YaHei"]},)
 
@@ -277,7 +287,7 @@ class BurnAssVideoTests(CompactContainerAssertions, unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, stdout="", stderr="encoder dead")
 
         with mock.patch.object(server_editor.subprocess, "run", side_effect=run):
-            with self.assertRaisesRegex(server_editor.BurnVideoExportError, "视频烧录失败") as context:
+            with self.assertRaisesRegex(server_editor.BurnVideoExportError, "FFmpeg 编码异常退出") as context:
                 server_editor.burn_ass_video(self.source, [], ASS_TEXT, self.output,
                     ffmpeg_path=Path("ffmpeg"), ffprobe_path=Path("ffprobe"))
         self.assertIn("encoder dead", context.exception.details or "")
@@ -409,10 +419,12 @@ class BurnVideoJobHttpTests(unittest.TestCase):
         self.thread.join(2)
         self.temp.cleanup()
 
-    def request(self, path, payload=None, token=True):
+    def request(self, path, payload=None, token=True, *, origin=None):
         headers = {"Content-Type": "application/json"}
         if token:
             headers["X-MAW-Request-Token"] = self.server.request_token
+        if origin is not None:
+            headers["Origin"] = origin
         data = json.dumps(payload).encode() if payload is not None else None
         request = urllib.request.Request(self.origin + path, data=data, headers=headers)
         try:
@@ -442,6 +454,57 @@ class BurnVideoJobHttpTests(unittest.TestCase):
     def tools(self):
         return mock.Mock(ffmpeg=Path("ffmpeg"), ffprobe=Path("ffprobe"))
 
+    def test_burn_job_uses_source_folder_instead_of_system_temp(self):
+        system_temp = self.root / "system-temp"
+        system_temp.mkdir()
+        self.server.media_jobs.temp_root = system_temp
+
+        def burn(source, intervals, ass, output, **kwargs):
+            output.write_bytes(b"burned")
+
+        with mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+             mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True), \
+             mock.patch.object(self.server_editor, "burn_ass_video", side_effect=burn):
+            status, started = self.request(self.base, self.payload())
+            self.assertEqual(status, 202, started)
+            self.wait(started["jobId"], "ready")
+
+        job = self.server.media_jobs.get(started["jobId"])
+        self.assertEqual(job.output.parent.parent.resolve(), self.source.parent.resolve())
+        self.assertEqual(list(system_temp.iterdir()), [])
+        status, output = self.request(f"{self.base}/{job.id}/download")
+        self.assertEqual((status, output), (200, b"burned"))
+        self.assertTrue(self.wait(job.id, "completed")["cleanupComplete"])
+        self.assertFalse(job.directory.exists())
+        self.assertEqual(self.source.read_bytes(), b"unchanged source")
+
+    def test_burn_job_does_not_clean_a_replacement_directory(self):
+        def burn(source, intervals, ass, output, **kwargs):
+            output.write_bytes(b"burned")
+
+        with mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+             mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True), \
+             mock.patch.object(self.server_editor, "burn_ass_video", side_effect=burn):
+            status, started = self.request(self.base, self.payload())
+            self.assertEqual(status, 202, started)
+            self.wait(started["jobId"], "ready")
+
+        job = self.server.media_jobs.get(started["jobId"])
+        retained = job.directory.with_name("retained")
+        job.directory.rename(retained)
+        job.directory.mkdir()
+        unrelated = job.directory / "unrelated.mp4"
+        unrelated.write_bytes(b"unrelated")
+        try:
+            status, _ = self.request(f"{self.base}/{job.id}/download")
+            self.assertEqual(status, 409)
+            self.request(f"{self.base}/{job.id}/cancel", self.payload())
+            self.assertEqual(unrelated.read_bytes(), b"unrelated")
+        finally:
+            if job.directory.exists():
+                job.directory.rename(self.root / "replacement")
+            retained.rename(job.directory)
+
     def test_http_gain_validation_and_job_snapshot(self):
         for gain in (True, '6', None, -61, 25, float('nan'), float('inf'), 10**400):
             with self.subTest(gain=gain):
@@ -458,6 +521,26 @@ class BurnVideoJobHttpTests(unittest.TestCase):
             self.assertEqual(status, 202)
             self.wait(started['jobId'], 'ready')
             self.assertEqual(captured['audio_gain_db'], 6)
+
+    def test_http_encoding_validation_and_job_snapshot(self):
+        for encoding in ([], None, {"crf": True}, {"crf": 9.5}, {"crf": 52},
+                         {"preset": "invalid"}, {"audioBitrate": "1k"}):
+            with self.subTest(encoding=encoding):
+                self.assertEqual(self.request(self.base, self.payload(encoding=encoding))[0], 400)
+        captured = {}
+
+        def burn(source, intervals, ass, output, **kwargs):
+            captured.update(kwargs)
+            output.write_bytes(b"burned")
+
+        with mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+             mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True), \
+             mock.patch.object(self.server_editor, "burn_ass_video", side_effect=burn):
+            settings = {"crf": 0, "preset": "slow", "audioBitrate": "128k"}
+            status, started = self.request(self.base, self.payload(encoding=settings))
+            self.assertEqual(status, 202)
+            self.wait(started["jobId"], "ready")
+        self.assertEqual([captured[key] for key in ("crf", "preset", "audio_bitrate")], [0, "slow", "128k"])
 
     def test_http_loudness_pins_preview_media_and_rejects_stale_binding(self):
         preview = self.root / 'converted.mp4'
@@ -552,6 +635,61 @@ class BurnVideoJobHttpTests(unittest.TestCase):
             status, error = self.request(self.base, self.payload())
             self.assertEqual(status, 503)
             self.assertIn("libass", error["error"])
+            self.assertEqual(error["code"], "libass-missing")
+        with mock.patch.object(self.server_editor, "editor_ffmpeg_tools",
+                               return_value=mock.Mock(ffmpeg=None, ffprobe=None)):
+            status, error = self.request(self.base, self.payload())
+            self.assertEqual((status, error["code"]), (503, "media-tools-missing"))
+
+    def test_http_admission_reports_temp_disk_errors_without_leaking_paths(self):
+        for number, code in ((errno.ENOSPC, "disk-full"), (errno.EACCES, "permission")):
+            with self.subTest(number=number), \
+                 mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+                 mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True), \
+                 mock.patch("maw.media_jobs.tempfile.mkdtemp",
+                            side_effect=OSError(number, "fixture failure", str(self.root / "private-dir"))):
+                status, body = self.request(self.base, self.payload())
+                self.assertEqual((status, body["code"]), (503, code))
+                self.assertIn("源媒体", body["error"])
+                self.assertNotIn("private-dir", json.dumps(body))
+                self.assertIsNone(self.server.media_jobs.active)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX source directory permissions")
+    def test_burn_job_rejects_an_unprotected_shared_source_folder(self):
+        self.root.chmod(0o777)
+        try:
+            with mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+                 mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True):
+                status, body = self.request(self.base, self.payload())
+                self.assertEqual((status, body["code"]), (503, "permission"))
+                self.assertIsNone(self.server.media_jobs.active)
+        finally:
+            self.root.chmod(0o700)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS directory ACLs")
+    def test_burn_job_rejects_an_acl_that_allows_replacing_work_directories(self):
+        subprocess.run(["chmod", "+a", "nobody allow search,add_subdirectory,delete_child", str(self.root)], check=True)
+        try:
+            self.assertEqual(self.root.stat().st_mode & 0o777, 0o700)
+            with mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+                 mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True):
+                status, body = self.request(self.base, self.payload())
+                self.assertEqual((status, body["code"]), (503, "permission"))
+                self.assertIsNone(self.server.media_jobs.active)
+        finally:
+            subprocess.run(["chmod", "-N", str(self.root)], check=True)
+
+    def test_http_admission_preserves_authorization_guidance(self):
+        native = self.server_editor.NativeBurnJobs(self.server_editor.BurnSessions(mock.Mock()))
+        with mock.patch.object(self.server, "native_burn", native), \
+             mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
+             mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True):
+            status, body = self.request(self.base, self.payload(nativeSession="expired"), origin=self.origin)
+            self.assertEqual((status, body["code"]), (403, "burn-authorization"))
+            self.assertIn("请从启动器重新打开", body["error"])
+        status, body = self.request(self.base, self.payload(requestToken="invalid"), token=False)
+        self.assertEqual((status, body["code"]), (403, "burn-authorization"))
+        self.assertIn("请求令牌无效", body["error"])
 
     def test_http_green_screen_accepts_bound_audio_and_rejects_invalid_options(self):
         audio = self.root / "song.wav"
@@ -561,20 +699,22 @@ class BurnVideoJobHttpTests(unittest.TestCase):
             source_media_path=audio, sticker_root=None, stickers=[], audio_track=1)
         captured = {}
         def burn(source, intervals, ass, output, **kwargs):
-            captured.update(kwargs)
+            captured.update(intervals=intervals, **kwargs)
             output.write_bytes(b"green")
         with mock.patch.object(self.server_editor, "editor_ffmpeg_tools", return_value=self.tools()), \
              mock.patch.object(self.server_editor.EditorServer, "ensure_libass_supported", return_value=True), \
              mock.patch.object(self.server_editor, "burn_ass_video", side_effect=burn):
             for options in ({"greenScreen": "true"}, {"greenScreen": True, "includeAudio": 1},
-                            {"greenScreen": True, "intervals": [{"startMs": 0, "endMs": 100}]}):
+                            {"greenScreen": True, "intervals": [{"startMs": 100, "endMs": 0}]}):
                 self.assertEqual(self.request(self.base, self.payload(**options))[0], 400)
-            status, result = self.request(self.base, self.payload(greenScreen=True, includeAudio=True))
+            status, result = self.request(self.base, self.payload(greenScreen=True, includeAudio=True,
+                intervals=[{"startMs": 0, "endMs": 100}, {"startMs": 300, "endMs": 800}]))
             self.assertEqual(status, 202)
             self.wait(result["jobId"], "ready")
             self.assertTrue(captured["green_screen"])
             self.assertTrue(captured["include_audio"])
             self.assertEqual(captured["audio_track"], 1)
+            self.assertEqual(captured["intervals"], [(0, 100), (300, 800)])
 
     def test_http_srt_uses_the_same_bound_job_and_rejects_ambiguous_input(self):
         captured = {}
@@ -755,6 +895,37 @@ class BurnVideoPrecisionTests(CompactContainerAssertions, unittest.TestCase):
                         "-show_format", "-of", "json", str(output)]).stdout)
                     self.assertEqual(sum(s["codec_type"] == "audio" for s in probe["streams"]), int(include_audio))
                     self.assertLess(abs(float(probe["format"]["duration"]) - 1.5), .1)
+
+    def test_real_green_screen_gap_removal_trims_audio_and_uses_kept_duration(self):
+        import array
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            source = root / "tone-with-loud-middle.wav"
+            self.run_tool([self.ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i",
+                "aevalsrc=sin(2*PI*440*t)*(0.08+0.32*between(t\\,1\\,2)):s=48000:d=3", str(source)])
+            for include_audio in (False, True):
+                output = root / str(include_audio) / "green.mp4"
+                with mock.patch.object(server_editor, "video_encoder_attempts", return_value=("cpu",)), \
+                     mock.patch.object(server_editor, "_green_screen_size_resolution", return_value=(160, 90)):
+                    server_editor.burn_ass_video(source, [(200, 1000), (2000, 2900)],
+                        ASS_TEXT.replace("你好", "GAP"), output,
+                        ffmpeg_path=Path(self.ffmpeg), ffprobe_path=Path(self.ffprobe),
+                        green_screen=True, include_audio=include_audio)
+                probe = json.loads(self.run_tool([self.ffprobe, "-v", "error", "-show_streams",
+                    "-show_format", "-of", "json", str(output)]).stdout)
+                self.assertAlmostEqual(float(probe["format"]["duration"]), 1.7, delta=.04)
+                self.assertEqual(sum(s["codec_type"] == "audio" for s in probe["streams"]), int(include_audio))
+                if include_audio:
+                    samples = array.array('f')
+                    samples.frombytes(self.run_tool([self.ffmpeg, "-v", "error", "-i", str(output),
+                        "-map", "0:a:0", "-f", "f32le", "-"]).stdout)
+                    self.assertGreater(len(samples), 80_000)
+                    self.assertLess(max(map(abs, samples)), .15)
+                    # Both kept spans contain a quiet tone. A mute or a missing
+                    # span must not pass just because the loud middle is gone.
+                    for start, end in ((9600, 28800), (48000, 67200)):
+                        span = samples[start:end]
+                        self.assertGreater(sum(value * value for value in span) / len(span), .001)
 
     def test_sticker_overlay_burns_in_window_and_keeps_full_duration(self):
         """真实编码回归：表情包输入无限化 + shortest=1 不截断输出，overlay 只在
@@ -1079,6 +1250,109 @@ class BurnVideoPrecisionTests(CompactContainerAssertions, unittest.TestCase):
 
 
 class BurnVideoDiagnosticTests(unittest.TestCase):
+    def test_disk_full_during_hardware_encode_stops_before_cpu(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "clip.mp4"
+            source.write_bytes(b"source")
+            manager = server_editor.MediaJobManager(temp_root=root)
+            unlink = Path.unlink
+
+            def refuse_direct_removal(path, *args, **kwargs):
+                # A failed per-attempt cleanup used to replace the disk error.
+                if path.name == "restructured.mp4" and path.exists():
+                    raise PermissionError(errno.EACCES, "locked")
+                return unlink(path, *args, **kwargs)
+
+            def burn(job):
+                def run(command, **kwargs):
+                    if command[-1] == "-version":
+                        return subprocess.CompletedProcess(command, 0, "ffmpeg version 8.1.2\n", "")
+                    job.output.write_bytes(b"partial")
+                    return subprocess.CompletedProcess(command, 1, "", "[out#0/mp4] Error muxing a packet: No space left on device\n")
+
+                job.run_command = run
+                server_editor.burn_ass_video(source, [], ASS_TEXT, job.output,
+                    ffmpeg_path=Path("ffmpeg"), ffprobe_path=Path("ffprobe"), job=job)
+
+            try:
+                with mock.patch.object(server_editor, "video_encoder_attempts", return_value=("nvenc", "cpu")), \
+                     mock.patch.object(server_editor, "_probe_media_duration_ms", return_value=1000), \
+                     mock.patch.object(Path, "unlink", refuse_direct_removal), \
+                     mock.patch("maw.media_jobs._diagnostic_sink"):
+                    job = manager.start(source, (1, "bound"), [], burn, output_extension=".mp4")
+                    job.thread.join(10)
+                state = job.snapshot()
+                self.assertEqual(state["state"], "failed")
+                self.assertEqual([item["encoder"] for item in state["burnDiagnostic"]["attempts"]], ["nvenc"])
+                self.assertEqual(state["burnDiagnostic"]["failure"]["kind"], "disk-full")
+                self.assertFalse(job.output.exists())
+            finally:
+                manager.close()
+
+    def test_disk_diagnostic_uses_error_context_not_input_names_or_subtitles(self):
+        diagnostic = server_editor.ffmpeg_diagnostic
+        self.assertEqual(diagnostic(
+            "Error opening input file no space left on device.mp4.\n"
+            "[in#0] Error opening input: No such file or directory\n"
+            "[Parsed_ass_0] Error reading event: no space left on device\n"
+            "Dialogue: no space left on device\n",
+        )["reasons"], ["error opening input", "no such file or directory"])
+        self.assertIn("no space left on device",
+            diagnostic("[out#0] Error writing trailer: No space left on device\n")["reasons"])
+
+    def test_fallback_attempt_history_and_empty_stderr_survive_terminal_state(self):
+        for cpu_exit_code in (0, 1):
+            with self.subTest(cpu_exit_code=cpu_exit_code), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                source = root / 'private-title.mp4'
+                source.write_bytes(b'source')
+                manager = server_editor.MediaJobManager(temp_root=root)
+                seen = []
+
+                def burn(job):
+                    def run(command, **kwargs):
+                        if command[-1] == '-version':
+                            return subprocess.CompletedProcess(command, 0, 'ffmpeg version 8.0-full\n', '')
+                        seen.append(job.snapshot())
+                        if command[command.index('-c:v') + 1] == 'h264_nvenc':
+                            job.update('burning', .99)
+                            return subprocess.CompletedProcess(command, 7, '',
+                                '[vist#0:0/h264] Error while decoding stream: Invalid data found when processing input\n'
+                                f'Cannot load nvcuda.dll from "{source}"\nDialogue: sensitive caption')
+                        if cpu_exit_code == 0:
+                            job.output.write_bytes(b'video')
+                        return subprocess.CompletedProcess(command, cpu_exit_code, '', '')
+
+                    job.run_command = run
+                    server_editor.burn_ass_video(source, [], ASS_TEXT, job.output,
+                        ffmpeg_path=Path('ffmpeg'), ffprobe_path=Path('ffprobe'), job=job)
+
+                try:
+                    with mock.patch.object(server_editor, 'video_encoder_attempts', return_value=('nvenc', 'cpu')), \
+                         mock.patch.object(server_editor, '_probe_media_duration_ms', return_value=1000), \
+                         mock.patch('maw.media_jobs._diagnostic_sink') as sink:
+                        job = manager.start(source, (1, 'bound'), [], burn, output_extension='.mp4')
+                        job.thread.join(10)
+                        sink.return_value.write_text.assert_called_once()
+                        log = sink.return_value.write_text.call_args.args[0]
+                    self.assertFalse(job.thread.is_alive())
+                    self.assertIsNone(seen[1]['progress'])
+                    self.assertEqual(seen[1]['burnDiagnostic']['encoder'], 'cpu')
+                    report = job.snapshot()['burnDiagnostic']
+                    self.assertEqual(job.state, 'failed' if cpu_exit_code else 'ready')
+                    self.assertEqual(report['ffmpegVersion'], '8.0-full')
+                    self.assertEqual([item['exitCode'] for item in report['attempts']], [7, cpu_exit_code])
+                    self.assertEqual(report['attempts'][0]['reasons'], [
+                        'error while decoding', 'invalid data found when processing input', 'cannot load nvcuda.dll',
+                    ])
+                    self.assertFalse(report['attempts'][1]['stderrPresent'])
+                    self.assertNotIn(str(source), log)
+                    self.assertNotIn('sensitive caption', log)
+                    self.assertIsNone(job.error_details)
+                finally:
+                    manager.close()
+
     def test_early_split_glyph_warning_survives_later_stderr_and_blocks_output(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -1095,13 +1369,16 @@ class BurnVideoDiagnosticTests(unittest.TestCase):
             def burn(job):
                 original = job.run_command
                 def run(command, **kwargs):
+                    if command[-1] == '-version':
+                        return subprocess.CompletedProcess(command, 0, 'ffmpeg version 8.0', '')
                     return original([sys.executable, str(script), command[-1]], **kwargs)
                 job.run_command = run
                 server_editor.burn_ass_video(source, [], ASS_TEXT, job.output,
                     ffmpeg_path=Path('ffmpeg'), ffprobe_path=Path('ffprobe'), job=job)
             try:
                 with mock.patch.object(server_editor, 'video_encoder_attempts', return_value=('cpu',)), \
-                     mock.patch.object(server_editor, '_probe_media_duration_ms', return_value=1000):
+                     mock.patch.object(server_editor, '_probe_media_duration_ms', return_value=1000), \
+                     mock.patch('maw.media_jobs._diagnostic_sink'):
                     job = manager.start(source, (1, 'bound'), [], burn, output_extension='.mp4')
                     job.thread.join(10)
                 self.assertFalse(job.thread.is_alive())
