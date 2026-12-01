@@ -61,7 +61,7 @@ export function initWiringAssCuePositionModule() {
   function singleSelected(id) {
     const current = target();
     const selected = MaweState.selection.indices(current?.kind || 'main');
-    return selected.size === 1 && current?.segment.id === id;
+    return current?.kind !== 'extension' && selected.size === 1 && current?.segment.id === id;
   }
   function recordFor(segment, kind = target()?.kind || 'main') {
     return MaweAssCanvas.lastRender?.tracks.find(item => item.role === kind && item.cueId === segment.id && !item.skipped);
@@ -283,13 +283,13 @@ export function initWiringAssCuePositionModule() {
     const override = current?.segment.assOverride;
     // 叠加字幕行常驻倍率入口：ASS 模式选中叠加 cue 即可输入缩放，无需先在
     // 画布上改出覆盖；主字幕保持「有覆盖才显示」的既有行为，不增加编辑区高度。
-    const secondaryOrOverlay = current?.kind === 'overlay' || current?.kind === 'extension';
-    panel.hidden = !enabled() || !current || (!secondaryOrOverlay && !override?.pos && !override?.scale);
+    const showScale = current?.kind === 'overlay' || (current?.kind === 'main' && Boolean(override?.scale));
+    panel.hidden = !enabled() || !current || (!override?.pos && !showScale);
     if (current) {
       panel.setAttribute('aria-label', translated(`${trackLabel(current.kind)} ASS 定位`));
     }
     positionControls.hidden = !override?.pos;
-    scaleControls.hidden = !override?.scale && !secondaryOrOverlay;
+    scaleControls.hidden = !showScale;
     if (!panel.hidden) {
       const anchor = anchorFor(current.segment);
       if (override?.pos) {
@@ -328,6 +328,7 @@ export function initWiringAssCuePositionModule() {
       // Hit targets follow the same bottom-to-top order as the Canvas records.
       Object.assign(box.style, { zIndex: String(8 + layerIndex), left: `${bounds.left / frame.playResX * 100}%`, top: `${bounds.top / frame.playResY * 100}%`,
         width: `${(bounds.right - bounds.left) / frame.playResX * 100}%`, height: `${(bounds.bottom - bounds.top) / frame.playResY * 100}%` });
+      if (kind === 'extension') continue;
       let cueHandles = handles.get(key);
       if (!cueHandles) {
         cueHandles = ['nw', 'ne', 'sw', 'se'].map(corner => {
