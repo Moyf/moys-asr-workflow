@@ -1352,6 +1352,8 @@
     '只把第一条导出字幕的起点拉到 00:00，保留其结束时间和后续字幕时间码；不改动工程或 OTIO 的时间轴': 'Only move the first exported subtitle to 00:00; keep its end time and all later timecodes unchanged in the project and OTIO',
      '请选择你要执行的行为：': 'Choose what to do:',
     '替换当前字幕': 'Replace current subtitles', '作为副字幕': 'Use as secondary subtitles', '导入': 'Import',
+    '替换副轨': 'Replace secondary track',
+    '使用工程字幕作为副字幕': 'Use project subtitles as secondary subtitles',
     '联动拆分副字幕': 'Split linked secondary subtitle', '主字幕拆分': 'Main subtitle split', '副字幕拆分': 'Secondary subtitle split',
     '当前切分位置固定为波形指针位置': 'The split position is fixed to the waveform pointer', '当前切分位置由字词时间码推定': 'The split position is inferred from word timestamps', '默认位置参考主字幕字词时间码，可继续调整': 'The default position follows the main subtitle word timestamps and can be adjusted',
     '移动鼠标并点击选择拆分断点。': 'Move the mouse and click to choose a split boundary.',

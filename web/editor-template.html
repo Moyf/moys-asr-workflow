@@ -2887,11 +2887,12 @@ __WAVEFORM_CSS__
 <!-- 导入副字幕时的语义选择/匹配预览 -->
 <div class="modal-mask" id="multi-subtitle-import-modal">
   <div class="modal multi-subtitle-import-modal" role="dialog" aria-modal="true" aria-labelledby="multi-subtitle-import-title">
-    <h3 id="multi-subtitle-import-title">导入字幕</h3>
+    <h3 id="multi-subtitle-import-title" tabindex="-1">导入字幕</h3>
     <p class="modal-desc" id="multi-subtitle-import-description">请选择你要执行的行为：</p>
-    <div class="actions multi-subtitle-import-choice-actions" id="multi-subtitle-import-choice-actions">
-      <button type="button" id="multi-subtitle-import-replace">替换当前字幕</button>
-      <button type="button" id="multi-subtitle-import-extension">作为副字幕</button>
+    <div class="multi-subtitle-import-choice-actions" id="multi-subtitle-import-choice-actions"
+         role="group" aria-labelledby="multi-subtitle-import-description">
+      <button type="button" id="multi-subtitle-import-replace" aria-pressed="false">替换当前字幕</button>
+      <button type="button" id="multi-subtitle-import-extension" aria-pressed="false">作为副字幕</button>
     </div>
     <div id="multi-subtitle-import-preview" class="multi-subtitle-import-preview"></div>
     <div class="actions multi-subtitle-import-result-actions" id="multi-subtitle-import-result-actions">
