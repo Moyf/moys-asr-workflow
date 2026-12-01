@@ -601,6 +601,12 @@
       "exportName": "initMaweDomPanelsWiring"
     },
     {
+      "file": "editor/styles/editor-wiring-ass-cue-sync.js",
+      "kind": "init",
+      "name": "editor-wiring-ass-cue-sync-init",
+      "exportName": "initAssCueStyleSyncWiring"
+    },
+    {
       "file": "editor/styles/editor-wiring-ass-manager.js",
       "kind": "init",
       "name": "editor-wiring-ass-manager-init",
@@ -641,6 +647,12 @@
       "kind": "init",
       "name": "ass-preview-refresh-init",
       "exportName": "initMaweAssPreviewRefresh"
+    },
+    {
+      "file": "editor/media/editor-safe-area-guides.js",
+      "kind": "init",
+      "name": "safe-area-guides-init",
+      "exportName": "initMaweSafeAreaGuides"
     },
     {
       "file": "editor/cues/editor-wiring-edit-shortcuts.js",
@@ -695,6 +707,12 @@
       "kind": "init",
       "name": "context-menus-wiring-init",
       "exportName": "initMaweContextMenusWiring"
+    },
+    {
+      "file": "editor/ui/editor-command-palette.js",
+      "kind": "init",
+      "name": "command-palette-init",
+      "exportName": "initMaweCommandPalette"
     }
   ],
   "externalBridges": []

@@ -28,6 +28,7 @@ from maw.postprocess import (
     PostprocessStepError,
     Replacement,
     ReplacementRequest,
+    _apply_llm_groups_with_warnings,
     _is_already_target_language,
     run_fixed_process,
     apply_llm_groups,
@@ -499,6 +500,111 @@ class PostprocessTests(unittest.TestCase):
         self.assertEqual(output_texts, ["酒很好喝", "改写下一句"])
         self.assertIn("网络/服务请求失败，该批字幕保留原文", "\n".join(result.warnings))
         self.assertNotIn("已跳过", "\n".join(result.warnings))
+
+    def test_proofread_preserves_unsafe_merges_without_discarding_other_corrections(self) -> None:
+        project = read_project(self.project_path)
+        cues = [
+            {"id": f"p{i}", "start": start, "end": end, "text": text,
+             "items": [{"start": start, "end": end, "text": text}]}
+            for i, (start, end, text) in enumerate([
+                (0, 1000, "啊"), (3000, 4000, "第一句"),
+                (4000, 9500, "前半"), (9500, 14500, "后半"),
+                (15000, 15500, "近"), (15500, 16100, "句"),
+                (17000, 18000, "错字"),
+            ], 1)
+        ]
+        project["segments"] = cues
+        self.project_path.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        result = run_llm_postprocess(
+            LlmPostprocessRequest(
+                project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
+                operation="proofread", custom_prompt="",
+            ),
+            complete=lambda _prompt, _cues: {"groups": [
+                {"source_ids": ["c0001", "c0002"], "text": "啊，第一句。"},
+                {"source_ids": ["c0003", "c0004"], "text": "前半、后半"},
+                {"source_ids": ["c0005", "c0006"], "text": "近句"},
+                {"source_ids": ["c0007"], "text": "正字"},
+            ]},
+        )
+        self.assertIsNotNone(result.project_path)
+        output = project_segments(read_project(result.project_path))
+        self.assertEqual(output[:4], cues[:4])
+        self.assertEqual([seg["text"] for seg in output[4:]], ["近句", "正字"])
+        self.assertIn("2 组", "\n".join(result.warnings))
+
+    def test_only_proofread_sends_a_boolean_for_gaps_of_at_least_two_seconds(self) -> None:
+        project = read_project(self.project_path)
+        project["segments"] = [
+            {"start": start, "end": end, "text": f"句{i}"}
+            for i, (start, end) in enumerate([
+                (0, 500), (2499, 3000), (5000, 5500), (5500, 6000), (7999, 9000),
+            ], 1)
+        ]
+        self.project_path.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        for operation in ("proofread", "custom", "translate_en"):
+            with self.subTest(operation=operation):
+                def complete(prompt, cues):
+                    self.assertEqual(["no_merge_before" in cue for cue in cues], [
+                        False, False, operation == "proofread", False, False,
+                    ])
+                    for cue in cues:
+                        self.assertLessEqual(set(cue), {"id", "text", "no_merge_before"})
+                    if operation == "proofread":
+                        self.assertIs(cues[2]["no_merge_before"], True)
+                        self.assertIn("no_merge_before", prompt)
+                    else:
+                        self.assertNotIn("no_merge_before", prompt)
+                    return {"groups": [{"id": cue["id"], "text": cue["text"]} for cue in cues]}
+
+                run_llm_postprocess(
+                    LlmPostprocessRequest(
+                        project_path=self.project_path, srt_path=None, output_mode=OutputMode.JSON,
+                        operation=operation, custom_prompt="",
+                    ),
+                    complete=complete,
+                )
+
+    def test_proofread_fallback_remaps_surviving_visual_head_and_clears_lost_head(self) -> None:
+        color = {"name": "黄色", "value": "#ffcc00"}
+        project = {"segments": [
+            {"start": 0, "end": 400, "text": "先前两句", "id": "intro"},
+            {"start": 500, "end": 1000, "text": "保留颜色头", "color": color},
+            {"start": 3000, "end": 3500, "text": "保留引用", "color_ref": {"headIdx": 1}},
+            {"start": 3600, "end": 4000, "text": "被合并的颜色头", "color": color},
+            {"start": 4000, "end": 4500, "text": "接下句"},
+            {"start": 4600, "end": 5000, "text": "失去引用", "color_ref": {"headIdx": 3}},
+            {"start": 7000, "end": 7500, "text": "最后一句"},
+        ]}
+        result, _ = _apply_llm_groups_with_warnings(project, {"groups": [
+            {"id": "c0001", "text": "先前"},
+            {"id": "c0001", "text": "两句"},
+            {"source_ids": ["c0002", "c0003"], "text": "不合并"},
+            {"source_ids": ["c0004", "c0005"], "text": "允许合并"},
+            {"source_ids": ["c0006", "c0007"], "text": "不合并"},
+        ]}, guard_proofread_merges=True)
+        output = project_segments(result)
+        self.assertEqual(output[2]["color"], color)
+        self.assertEqual(output[3]["color_ref"], {"headIdx": 2})
+        self.assertEqual(output[4]["text"], "允许合并")
+        self.assertEqual(output[5]["text"], "失去引用")
+        self.assertNotIn("color_ref", output[5])
+
+    def test_proofread_fallback_reserves_original_ids_before_splitting(self) -> None:
+        project = {"segments": [
+            {"start": 0, "end": 400, "text": "先前两句", "id": "intro"},
+            {"start": 500, "end": 1000, "text": "保留原句", "id": "intro-part-001"},
+            {"start": 3000, "end": 3500, "text": "后一句", "id": "tail"},
+        ]}
+        result, _ = _apply_llm_groups_with_warnings(project, {"groups": [
+            {"id": "c0001", "text": "先前"},
+            {"id": "c0001", "text": "两句"},
+            {"source_ids": ["c0002", "c0003"], "text": "不合并"},
+        ]}, guard_proofread_merges=True)
+        self.assertEqual(
+            [s["id"] for s in project_segments(result)],
+            ["intro-part-001-2", "intro-part-002", "intro-part-001", "tail"],
+        )
 
     def test_translation_network_failure_preserves_entire_source_batch(self) -> None:
         calls = 0
@@ -3763,6 +3869,76 @@ class MediaToolTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("h264_amf", command)
         self.assertIn("cqp", command)
         self.assertEqual(result.video_encoder, "amf")
+
+    def test_burn_subtitles_does_not_retry_file_failures(self) -> None:
+        subtitle = self.root / "clip.ass"
+        subtitle.write_text("[Script Info]\n", encoding="utf-8")
+        for stderr, message in (
+            ("[out#0/mp4] Error muxing a packet: No space left on device", "输出目录空间"),
+            ("Error opening output file demo.mp4: Permission denied", "输出目录权限"),
+            ("[mov] moov atom not found", "无法解码源媒体"),
+        ):
+            with self.subTest(stderr=stderr):
+                def failed_process(command, **kwargs):
+                    process = self._fake_process(command, **kwargs)
+                    process.stderr = StringIO(stderr)
+                    process.wait = lambda: 1
+                    return process
+
+                with mock.patch("maw.postprocess_ffmpeg._video_encoder_attempts", return_value=("nvenc", "cpu")), \
+                     mock.patch("maw.postprocess_ffmpeg.subprocess.Popen", side_effect=failed_process) as popen:
+                    with self.assertRaisesRegex(MediaToolError, message):
+                        run_burn_subtitles(
+                            BurnSubtitleRequest(media_path=self.media, subtitle_path=subtitle),
+                            ffmpeg_path=Path("ffmpeg"),
+                        )
+                self.assertEqual(popen.call_count, 1)
+                self.assertFalse(list(self.root.glob("*.part.mp4")))
+
+    def test_srt_preparation_reports_disk_full_without_a_private_path(self) -> None:
+        import errno
+
+        with mock.patch(
+            "maw.postprocess_ffmpeg.tempfile.mkstemp",
+            side_effect=OSError(errno.ENOSPC, "No space left on device", "private-source.srt"),
+        ):
+            with self.assertRaisesRegex(MediaToolError, "输出目录空间") as context:
+                run_burn_subtitles(
+                    BurnSubtitleRequest(media_path=self.media, subtitle_path=self.subtitle, video_encoder="cpu"),
+                    ffmpeg_path=Path("ffmpeg"),
+                )
+        self.assertNotIn("private-source", str(context.exception))
+
+    def test_srt_conversion_reports_ffmpeg_disk_full_without_a_private_path(self) -> None:
+        def failed_conversion(command, **kwargs):
+            process = self._fake_process(command, **kwargs)
+            process.stderr = StringIO("Error opening output file private-source.ass: No space left on device\n")
+            process.wait = lambda: 1
+            return process
+
+        with mock.patch("maw.postprocess_ffmpeg.subprocess.Popen", side_effect=failed_conversion) as popen:
+            with self.assertRaisesRegex(MediaToolError, "输出目录空间") as context:
+                run_burn_subtitles(
+                    BurnSubtitleRequest(media_path=self.media, subtitle_path=self.subtitle, video_encoder="cpu"),
+                    ffmpeg_path=Path("ffmpeg"),
+                )
+        self.assertEqual(popen.call_count, 1)
+        self.assertNotIn("private-source", str(context.exception))
+        self.assertFalse(list(self.root.glob("*.ass")))
+
+    def test_srt_conversion_preserves_subtitle_input_errors(self) -> None:
+        def failed_conversion(command, **kwargs):
+            process = self._fake_process(command, **kwargs)
+            process.stderr = StringIO("Error opening input: Invalid data found when processing input\n")
+            process.wait = lambda: 1
+            return process
+
+        with mock.patch("maw.postprocess_ffmpeg.subprocess.Popen", side_effect=failed_conversion):
+            with self.assertRaisesRegex(MediaToolError, "Error opening input"):
+                run_burn_subtitles(
+                    BurnSubtitleRequest(media_path=self.media, subtitle_path=self.subtitle, video_encoder="cpu"),
+                    ffmpeg_path=Path("ffmpeg"),
+                )
 
     def test_auto_burn_prefers_an_available_hardware_encoder(self) -> None:
         encoders = mock.Mock(returncode=0, stdout=" V....D h264_amf AMD AMF H.264 Encoder\n", stderr="")

@@ -3,7 +3,7 @@
 // 取消与临时文件确认），但只支持 jobs API：烧录总是重新编码并输出 MP4。
 // 三个入口共享本模块的 runBurnVideoJob：
 // - 工具栏「烧录视频」：完整源视频 + 原时间轴 ASS；
-// - 「去空隙导出 → 重组后烧录视频」：ffconcat 保留区间 + 收缩时间轴 ASS（帧级精确切点）。
+// - 工具栏勾选去空隙时：保留区间 + 收缩时间轴字幕（帧级精确切点）。
 // - 「更多导出 → 生成绿幕视频」：音视频工程的字幕 + 可选源音轨。
 
 const BURN_VIDEO_MIME = 'video/mp4';
@@ -54,7 +54,8 @@ async function nativeBurnPost(url, requestToken, fields) {
   return data;
 }
 
-function connectNativeBurn() {
+// Reuse the per-tab Launcher grant for native file dialogs, not just exports.
+function connectLauncherSession() {
   const config = MaweBoot.SERVER_CONFIG;
   if (config?.nativeBurnAvailable !== true) return null;
   const { hash, pathname, search } = window.location;
@@ -124,8 +125,9 @@ function burnVideoSafeError(error, fallback) {
 
 function burnProgressText(state) {
   const { encoder, attempts } = state.burnDiagnostic || {};
-  if (state.stage === 'burning' && encoder && attempts?.some(attempt => attempt.encoder !== encoder)) {
-    return `${burnVideoText('上一次编码失败，正在换编码器重新烧录…')} (${encoder.toUpperCase()})`;
+  const previous = attempts?.at(-1);
+  if (state.stage === 'burning' && encoder && previous && previous.encoder !== encoder) {
+    return `${burnVideoText('上一次编码失败，正在换编码器从头烧录…')} (${previous.encoder.toUpperCase()} → ${encoder.toUpperCase()})`;
   }
   return burnVideoText(BURN_VIDEO_STAGES[state.stage] || '正在准备导出…');
 }
@@ -139,23 +141,34 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
   const tr = burnVideoText;
   const failure = diagnostic?.failure;
   if (failure) stage = failure.stage;
-  const kind = failure?.kind || error?.code;
+  const browserFileError = error?.name === 'QuotaExceededError' ? 'disk-full'
+    : ['NotAllowedError', 'SecurityError'].includes(error?.name) ? 'permission' : null;
+  const kind = failure?.kind || browserFileError || error?.code;
   const showKnownSubtitleError = stage === 'subtitles' && BURN_ASS_LAYOUT_ERRORS.has(kind);
-  const summary = kind === 'disk-full' || error?.name === 'QuotaExceededError'
-    ? tr('磁盘空间或配额不足，请释放空间或换一个保存位置')
-    : kind === 'permission' || ['NotAllowedError', 'SecurityError'].includes(error?.name)
-      ? tr('没有访问权限，请检查文件或保存位置的权限')
-      : kind === 'native-write-unconfirmed'
-        ? tr('与本地服务的连接中断，无法确认保存结果，请先检查目标文件')
-        : kind === 'local-connection' || (stage === 'download' && error?.name === 'TypeError')
-          ? tr(stage === 'download' ? '视频传输中断，请重试' : '与本地服务的连接中断，请重试')
-          : error?.burnMessage || showKnownSubtitleError
-            ? burnVideoSafeError(error, '没有可显示的错误摘要')
-            : tr({
-              write: '无法写入所选文件，请检查保存位置后重试',
-              picker: '无法打开视频保存位置选择器',
-              subtitles: '无法准备字幕内容',
-            }[stage] || '没有可显示的错误摘要');
+  const saving = stage === 'write' || stage === 'picker' || error?.name === 'QuotaExceededError';
+  const diskFull = saving
+    ? '保存位置空间或配额不足，请释放空间或换一个保存位置'
+    : '源媒体所在盘空间或配额不足，请释放空间后重试';
+  const permission = saving
+    ? '无法写入保存位置，请检查权限或更换目录'
+    : '没有访问权限，请检查源媒体及其所在目录的权限';
+  const knownSummary = {
+    'disk-full': diskFull,
+    permission,
+    'media-decode': '无法解码源媒体，请检查源文件能否正常播放',
+    'native-write-unconfirmed': '与本地服务的连接中断，无法确认保存结果，请先检查目标文件',
+  };
+  const summary = Object.hasOwn(knownSummary, kind)
+    ? tr(knownSummary[kind])
+    : kind === 'local-connection' || (stage === 'download' && error?.name === 'TypeError')
+      ? tr(stage === 'download' ? '视频传输中断，请重试' : '与本地服务的连接中断，请重试')
+      : error?.burnMessage || showKnownSubtitleError
+        ? burnVideoSafeError(error, '没有可显示的错误摘要')
+        : tr({
+          write: '无法写入所选文件，请检查保存位置后重试',
+          picker: '无法打开视频保存位置选择器',
+          subtitles: '无法准备字幕内容',
+        }[stage] || '没有可显示的错误摘要');
   const stageTitle = `${tr('烧录视频导出失败')} · ${tr(BURN_FAILURE_STAGES[stage] || '准备导出')}`;
   const headline = `${stageTitle}：${summary}`;
   // Only include structured fields, never arbitrary JS exceptions, request
@@ -166,7 +179,7 @@ function showBurnVideoFailure(error, { stage, mode, jobId, diagnostic, received,
     ffmpegVersion: cleanCode(diagnostic?.ffmpegVersion),
     mode: diagnostic?.mode || mode, stage, jobId: cleanCode(jobId),
     errorType: cleanCode(failure?.type || error?.name),
-    errorCode: cleanCode(failure?.kind || error?.code),
+    errorCode: cleanCode(kind),
     httpStatus: Number.isInteger(error?.status) ? error.status : null,
     occurredAt: new Date().toISOString(),
   };
@@ -281,7 +294,103 @@ function showBurnVideoSuccess(message, name, open = null, syncWarning = false) {
   });
 }
 
-async function runBurnVideoJob({ button, label, buildRequest, suggestedName, startHint, successText, greenScreen = false, gapRemoved = false }) {
+function openBurnEncodingDialog(options) {
+  if (window.__maweBurnVideoTask || nativeBurnPicking || document.getElementById('burn-video-encoding')) return;
+  const tr = burnVideoText;
+  const config = MaweBoot.SERVER_CONFIG;
+  if (!burnVideoMediaCurrent(config)) return;
+  const binding = {
+    jobsUrl: config.burnVideoJobsUrl, requestToken: config.requestToken,
+    bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId,
+    sourceName: config.burnVideoSourceName, bindingEpoch: window.MaweProjectLoad?.projectBindingEpoch,
+  };
+  const defaultsKey = 'mawe.burnVideoEncoding';
+  const presets = ['veryfast', 'fast', 'medium', 'slow', 'veryslow'];
+  const bitrates = ['96k', '128k', '160k', '192k', '224k', '256k', '320k'];
+  const storage = MaweHost.storage;
+  let defaults;
+  try { defaults = JSON.parse(storage.getItem(defaultsKey)); } catch { /* storage unavailable */ }
+  const dialog = document.createElement('dialog');
+  dialog.id = 'burn-video-encoding';
+  dialog.className = 'modal burn-video-encoding';
+  dialog.setAttribute('aria-labelledby', 'burn-video-encoding-title');
+  dialog.innerHTML = `<h3 id="burn-video-encoding-title"></h3>
+    <form>
+      <div class="burn-video-encoding-fields">
+        <div><label for="burn-video-crf"></label>
+          <input id="burn-video-crf" type="number" required min="0" max="51" step="1" aria-describedby="burn-video-crf-help">
+          <small id="burn-video-crf-help"></small></div>
+        <div><label for="burn-video-preset"></label>
+          <select id="burn-video-preset" aria-describedby="burn-video-preset-help"></select>
+          <small id="burn-video-preset-help"></small></div>
+        <div><label for="burn-video-audio-bitrate"></label>
+          <select id="burn-video-audio-bitrate" aria-describedby="burn-video-audio-help"></select>
+          <small id="burn-video-audio-help"></small></div>
+      </div>
+      <p role="status" hidden></p>
+      <div class="actions">
+        <button type="button" data-save-defaults></button>
+        <button type="button" data-cancel></button>
+        <button type="submit" class="primary"></button>
+      </div>
+    </form>`;
+  const find = selector => dialog.querySelector(selector);
+  const labels = {
+    h3: '烧录编码设置',
+    '[for="burn-video-crf"]': '画质 CRF',
+    '#burn-video-crf-help': '数值越大，画质越低、文件通常越小；不保证与原片同大小。',
+    '[for="burn-video-preset"]': '编码预设',
+    '#burn-video-preset-help': '仅 CPU 编码使用；较慢的预设通常压缩得更好。',
+    '[for="burn-video-audio-bitrate"]': '音频码率',
+    '#burn-video-audio-help': '每条音轨的码率；数值越高，音频通常越大。',
+    '[data-save-defaults]': '保存为默认参数',
+    '[data-cancel]': '取消',
+    '[type="submit"]': '选择保存位置…',
+  };
+  for (const [selector, text] of Object.entries(labels)) find(selector).textContent = tr(text);
+  const crf = find('#burn-video-crf');
+  crf.value = Number.isInteger(defaults?.crf) && defaults.crf >= 0 && defaults.crf <= 51 ? defaults.crf : 21;
+  const preset = find('#burn-video-preset');
+  preset.append(...presets.map(value => new Option(value, value)));
+  preset.value = presets.includes(defaults?.preset) ? defaults.preset : 'medium';
+  const audioBitrate = find('#burn-video-audio-bitrate');
+  audioBitrate.append(...bitrates.map(value => new Option(`${parseInt(value, 10)} kbps`, value)));
+  audioBitrate.value = bitrates.includes(defaults?.audioBitrate) ? defaults.audioBitrate : '192k';
+  const form = find('form');
+  const values = () => ({ crf: crf.valueAsNumber, preset: preset.value, audioBitrate: audioBitrate.value });
+  const status = find('[role="status"]');
+  dialog.addEventListener('keydown', event => event.stopPropagation());
+  form.addEventListener('input', () => { status.hidden = true; });
+  find('[data-save-defaults]').addEventListener('click', () => {
+    if (!form.reportValidity()) return;
+    status.hidden = false;
+    try {
+      storage.setItem(defaultsKey, JSON.stringify(values()));
+      status.textContent = tr('已保存为默认参数');
+    } catch {
+      status.textContent = tr('无法保存默认参数');
+    }
+  });
+  find('[data-cancel]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    dialog.close();
+    if (!burnVideoBindingCurrent(config, binding)) {
+      MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
+      return;
+    }
+    // Call directly from the submit gesture so the browser save picker has activation.
+    void runBurnVideoJob({ ...options, encoding: values() });
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+async function runBurnVideoJob({
+  button, label, buildRequest, suggestedName, startHint, successText,
+  greenScreen = false, gapRemoved = false, encoding = null,
+}) {
   const tr = burnVideoText;
   const config = MaweBoot.SERVER_CONFIG;
   if (window.__maweBurnVideoTask) return;
@@ -293,10 +402,17 @@ async function runBurnVideoJob({ button, label, buildRequest, suggestedName, sta
     MaweHint.flashHint(tr('请从启动器打开关联源媒体的工程，再烧录视频'), 'warning');
     return;
   }
-  const nativeSession = nativeBurnConnection ? await nativeBurnConnection : null;
+  const nativeSession = launcherSessionConnection ? await launcherSessionConnection : null;
   if (window.__maweBurnVideoTask || nativeBurnPicking) return;
+  const mode = greenScreen ? 'green-screen' : gapRemoved ? 'gap-removed' : 'full';
+  const failBeforeAdmission = (stage, error) => showBurnVideoFailure(error, { stage, mode });
   if (!nativeSession && !MaweHost.files.hasSavePicker()) {
-    MaweHint.flashHint(tr('当前浏览器或环境不支持烧录视频保存'), 'warning');
+    const reason = config.nativeBurnAvailable === true
+      ? '当前页面没有有效的启动器保存会话，浏览器也未提供文件保存选择器。请回到 MAW 启动器，点击「打开编辑器」后重试。'
+      : window.isSecureContext === false
+        ? '当前页面不是安全上下文，浏览器无法在这里打开文件保存选择器。请从 MAW 启动器点击「打开编辑器」，使用它打开的本机地址。'
+        : '当前浏览器未提供文件保存选择器。请从 MAW 启动器点击「打开编辑器」，或用桌面版 Chrome 打开本机编辑器。';
+    failBeforeAdmission('picker', burnResponseError(reason, undefined, 'burn-save-unavailable'));
     return;
   }
   const requestToken = config.requestToken;
@@ -320,12 +436,13 @@ async function runBurnVideoJob({ button, label, buildRequest, suggestedName, sta
   const fontsReady = needsAssFonts ? window.MaweAssFontAliases?.ensureCoverage?.() : null;
   const deferRequest = needsAssFonts && window.MaweAssFontAliases?.pending?.();
   const audioGainDb = window.MaweAudioProcessing?.settings().gain_db || 0;
-  const mode = greenScreen ? 'green-screen' : gapRemoved ? 'gap-removed' : 'full';
-  const failBeforeAdmission = (stage, error) => showBurnVideoFailure(error, { stage, mode });
   let request;
   const prepareRequest = () => {
     request = buildRequest();
-    if (request) request.audioGainDb = audioGainDb;
+    if (request) {
+      request.audioGainDb = audioGainDb;
+      if (encoding) request.encoding = encoding;
+    }
   };
   if (!deferRequest) {
     try { prepareRequest(); }
@@ -336,11 +453,13 @@ async function runBurnVideoJob({ button, label, buildRequest, suggestedName, sta
     if (!request) return;
   }
 
-  MaweHint.flashHint(tr(startHint), 'info');
+  if (!nativeSession) MaweHint.flashHint(tr(startHint), 'info');
+  let pickerHint;
   let handle;
   try {
     if (nativeSession) {
       nativeBurnPicking = true;
+      pickerHint = MaweHint.flashHint(tr('请稍等片刻，在 Launcher 的文件选择器中选择保存路径。'), 'info', { durationMs: 0 });
       const basename = suggestedName.slice(0, -4).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 220);
       handle = await nativeBurnPost(`${jobsUrl}/native-target`, requestToken, {
         nativeSession, admissionToken, bindingGeneration, sourceMediaId, suggestedName: `${basename || 'export'}.mp4`,
@@ -362,6 +481,7 @@ async function runBurnVideoJob({ button, label, buildRequest, suggestedName, sta
     return;
   } finally {
     if (nativeSession) nativeBurnPicking = false;
+    if (pickerHint) MaweHint.dismissHintCard(pickerHint);
   }
   if (deferRequest) {
     try {
@@ -523,6 +643,7 @@ async function runBurnVideoJob({ button, label, buildRequest, suggestedName, sta
   try {
     // 选择器等待期间另一个入口可能已经开始任务；二次确认避免并发。
     if (window.__maweBurnVideoTask) return;
+    if (nativeSession) MaweHint.flashHint(tr(startHint), 'info');
     task = { id: null, controller: new AbortController(), stopRequested: false, cancelRequest: null, requestStop };
     window.__maweBurnVideoTask = task;
     button.disabled = true;
@@ -713,26 +834,18 @@ function buildBurnVideoSubtitles(gapRemoved = false) {
 }
 
 document.getElementById('burn-video-export-btn')?.addEventListener('click', () => {
-  void runBurnVideoJob({
+  const gapRemoved = window.MaweGapRemoveUi.usesGapExport();
+  const gapTag = gapRemoved ? `${window.MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}_` : '';
+  openBurnEncodingDialog({
     button: document.getElementById('burn-video-export-btn'),
-    label: '烧录视频',
-    startHint: 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
-    successText: '烧录视频已保存',
-    suggestedName: `${MaweBoot.FILENAME_BASE}_${window.MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`,
-    buildRequest: () => buildBurnVideoSubtitles(),
-  });
-});
-
-// 入口二：「去空隙导出 → 重组后烧录视频」。保留区间 + 收缩时间轴 ASS；重新编码使切点帧级精确。
-document.getElementById('download-gap-removed-burn-video')?.addEventListener('click', () => {
-  void runBurnVideoJob({
-    button: document.getElementById('download-gap-removed-burn-video'),
-    label: '重组后烧录视频',
-    gapRemoved: true,
-    startHint: '按保留区域重新编码并烧录当前 ASS 字幕；切点帧级精确。',
-    successText: '重组后烧录视频已保存',
-    suggestedName: `${MaweBoot.FILENAME_BASE}_${window.MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}_${window.MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`,
+    label: gapRemoved ? '重组后烧录视频' : '烧录视频',
+    gapRemoved,
+    startHint: gapRemoved ? '按保留区域重新编码并烧录当前字幕；切点帧级精确。'
+      : 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
+    successText: gapRemoved ? '重组后烧录视频已保存' : '烧录视频已保存',
+    suggestedName: `${MaweBoot.FILENAME_BASE}_${gapTag}${window.MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`,
     buildRequest: () => {
+      if (!gapRemoved) return buildBurnVideoSubtitles();
       const context = MaweExportSrt.gapRemovedExportContext();
       if (!context) return null;
       const subtitles = buildBurnVideoSubtitles(true);
@@ -750,15 +863,23 @@ if (greenScreenAudioToggle) {
   });
 }
 document.getElementById('download-green-screen-video')?.addEventListener('click', () => {
+  const gapRemoved = window.MaweGapRemoveUi.usesGapExport();
+  const gapTag = gapRemoved ? `${window.MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}_` : '';
   void runBurnVideoJob({
     button: document.getElementById('download-green-screen-video'),
-    greenScreen: true,
+    greenScreen: true, gapRemoved,
     label: '生成绿幕视频',
     startHint: '正在生成绿幕字幕视频…（绿幕导出不含表情包）',
     successText: '绿幕视频已保存',
-    suggestedName: `${MaweBoot.FILENAME_BASE}_${window.MAWE_I18N?.exportTag?.('green-screen') || 'green-screen'}.mp4`,
-    buildRequest: () => ({ ass: MaweExportSrt.buildAss(), greenScreen: true,
-      includeAudio: MaweSettings.EDITOR_SETTINGS.greenScreenIncludeAudio === true }),
+    suggestedName: `${MaweBoot.FILENAME_BASE}_${gapTag}${window.MAWE_I18N?.exportTag?.('green-screen') || 'green-screen'}.mp4`,
+    buildRequest: () => {
+      const request = { greenScreen: true, includeAudio: MaweSettings.EDITOR_SETTINGS.greenScreenIncludeAudio === true };
+      if (!gapRemoved) return { ...request, ass: MaweExportSrt.buildAss() };
+      const context = MaweExportSrt.gapRemovedExportContext();
+      if (!context) return null;
+      const ass = MaweExportSrt.buildGapRemovedAss({ alignFirstStart: false });
+      return ass ? { ...request, ass, intervals: context.intervals.map(({ start, end }) => ({ startMs: start, endMs: end })) } : null;
+    },
   });
 });
 
@@ -770,8 +891,6 @@ function updateBurnVideoButton() {
   const visible = burnVideoMediaCurrent(config);
   const button = document.getElementById('burn-video-export-btn');
   if (button) button.hidden = !visible;
-  const gapButton = document.getElementById('download-gap-removed-burn-video');
-  if (gapButton) gapButton.hidden = !visible;
   const greenVisible = burnVideoMediaCurrent(config, true);
   const greenButton = document.getElementById('download-green-screen-video');
   if (greenButton) {
@@ -796,6 +915,10 @@ function invalidateBurnVideoBinding() {
   // Cancel through the task's captured URL/token, not the invalidated config.
   window.__maweBurnVideoTask?.requestStop?.();
 }
-const nativeBurnConnection = connectNativeBurn();
+let launcherSessionRejected = false;
+const launcherSessionConnection = connectLauncherSession()?.then(session => {
+  launcherSessionRejected = !session;
+  return session;
+});
 updateBurnVideoButton();
 window.MaweBurnVideoExport = Object.freeze({ syncButton: updateBurnVideoButton, invalidateBinding: invalidateBurnVideoBinding });

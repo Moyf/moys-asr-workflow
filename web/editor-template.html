@@ -50,7 +50,7 @@ __WAVEFORM_CSS__
 </div>
 <div class="toolbar row-actions">
   <button type="button" id="new-project" title="创建并保存一个空白工程">新建工程</button>
-  <button id="open-project" title="单独打开工程；浏览器无法自动读取关联媒体时会提示选择">打开工程</button>
+  <button id="open-project" title="打开 .mosp 或 .json 工程">打开工程</button>
   <span class="dropdown" id="import-dropdown">
     <button type="button" id="import-btn" title="导入媒体 / 字幕 / 歌词" aria-expanded="false" aria-controls="import-menu" aria-haspopup="menu">导入 ▾</button>
     <div class="dropdown-menu" id="import-menu" role="menu">
@@ -85,6 +85,7 @@ __WAVEFORM_CSS__
 
 
   <span class="right-group">
+    <label id="gap-export-option" class="toggle" hidden><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
     <span class="dropdown" id="subtitle-export-dropdown">
       <button id="subtitle-export-btn" title="导出 SRT/ASS 字幕，或按颜色拆分导出" aria-expanded="false" aria-controls="subtitle-export-menu" aria-haspopup="menu">导出字幕 ▾</button>
       <div class="dropdown-menu" id="subtitle-export-menu" role="menu">
@@ -98,45 +99,17 @@ __WAVEFORM_CSS__
     </span>
     <button id="download-json">导出工程</button>
     <button type="button" id="burn-video-export-btn" hidden title="将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。">烧录视频</button>
-    <span class="dropdown gap-removed-export-dropdown" id="gap-removed-export-dropdown" hidden>
-      <button id="gap-removed-export-btn" title="导出应用当前空隙移除结果的字幕、时间线或保留区域计划" aria-expanded="false" aria-controls="gap-removed-export-menu" aria-haspopup="menu">去空隙导出 ▾</button>
-      <div class="dropdown-menu" id="gap-removed-export-menu" role="menu">
-        <div class="dropdown-item" id="download-gap-removed-srt" role="menuitem" tabindex="0" title="按移除静音空隙后的时间轴导出字幕；原工程时间不变">SRT</div>
-        <div class="dropdown-item" id="download-gap-removed-color-srt" role="menuitem" tabindex="0" hidden title="按移除静音空隙后的时间轴，为每种已使用颜色分别导出一份字幕">SRT（按颜色拆分）</div>
-        <div class="dropdown-separator" id="gap-removed-subtitle-export-separator" role="separator" hidden></div>
-        <div class="dropdown-item" id="download-gap-removed-ass" role="menuitem" tabindex="0" title="按移除静音空隙后的时间轴导出带样式的 ASS 字幕；原工程时间不变">ASS（带样式）</div>
-        <div class="dropdown-item" id="download-gap-removed-video" role="menuitem" tabindex="0" title="按保留区域重组视频；切点可能受关键帧影响。">重组后视频</div>
-        <div class="dropdown-item" id="download-gap-removed-burn-video" role="menuitem" tabindex="0" hidden title="按保留区域重新编码并烧录当前 ASS 字幕；重新编码使切点帧级精确，输出 MP4。">重组后烧录视频</div>
-        <div class="dropdown-submenu" role="none">
-          <div class="dropdown-item dropdown-submenu-toggle" role="menuitem" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="gap-removed-otio-menu">OTIO</div>
-          <div class="dropdown-menu dropdown-submenu-menu" id="gap-removed-otio-menu" role="menu">
-            <div class="dropdown-item" id="download-gap-removed-otio" role="menuitem" tabindex="0" title="导出原视频/音频的去空隙 OTIO 时间线，供支持 OTIO 的剪辑工具或工作流使用">时间线 OTIO</div>
-            <div class="dropdown-item" id="download-gap-removed-otioz" role="menuitem" tabindex="0" title="导出原视频/音频的去空隙 OTIOZ 时间线；服务器只打包当前工程媒体文件">时间线 OTIOZ</div>
-            <div class="dropdown-item" id="download-gap-removed-sticker-otio" role="menuitem" tabindex="0" title="按移除静音空隙后的时间轴导出表情包图片轨道 OTIO；完全落在空隙内的表情包会被丢弃">表情包 OTIO</div>
-            <div class="dropdown-item" id="download-gap-removed-sticker-otioz" role="menuitem" tabindex="0" title="按移除静音空隙后的时间轴导出表情包图片轨道 OTIOZ 打包工程（服务器打包图片进 zip，需校验表情包根目录）；完全落在空隙内的表情包会被丢弃">表情包 OTIOZ</div>
-            <div class="dropdown-separator" role="separator"></div>
-            <button type="button" class="dropdown-item" role="menuitem" data-settings-page="export-more" data-settings-target="export-otio-options">OTIO 导出选项…</button>
-          </div>
-        </div>
-        <div class="dropdown-submenu" role="none">
-          <div class="dropdown-item dropdown-submenu-toggle" role="menuitem" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="gap-removed-data-menu">数据文件</div>
-          <div class="dropdown-menu dropdown-submenu-menu" id="gap-removed-data-menu" role="menu">
-          <div class="dropdown-item" id="download-gap-removed-ffconcat" role="menuitem" tabindex="0" title="导出 FFmpeg concat demuxer 可读取的保留区间；流复制切点可能出现重复帧或时间戳边界">FFconcat 文件</div>
-            <div class="dropdown-item" id="download-gap-removed-regions-json" role="menuitem" tabindex="0" title="以毫秒为单位导出原媒体中的全部保留区域，供自定义脚本或工具读取">保留区域 JSON</div>
-          </div>
-        </div>
-      </div>
-    </span>
     <span class="dropdown" id="extra-export-dropdown">
       <button id="extra-export-btn" title="更多导出" aria-expanded="false" aria-controls="extra-export-menu" aria-haspopup="menu">更多导出 ▾</button>
       <div class="dropdown-menu" id="extra-export-menu" role="menu">
+        <div class="dropdown-item" id="download-gap-removed-video" role="menuitem" tabindex="0" data-gap-export-only hidden>重组视频（近似裁剪）</div>
         <div class="dropdown-item" id="download-green-screen-video" role="menuitem" tabindex="0" hidden>生成绿幕视频</div>
         <div class="dropdown-item" id="download-fcp7-export" role="menuitem" tabindex="0" title="导出 FCP 7 XML">FCP 7 XML</div>
         <div class="dropdown-submenu" role="none">
           <div class="dropdown-item dropdown-submenu-toggle" role="menuitem" tabindex="0" aria-haspopup="menu" aria-expanded="false" aria-controls="extra-otio-menu">OTIO</div>
           <div class="dropdown-menu dropdown-submenu-menu" id="extra-otio-menu" role="menu">
-            <div class="dropdown-item" id="download-otio" role="menuitem" tabindex="0" title="导出原视频/音频的完整 OTIO 时间线，供支持 OTIO 的剪辑工具或工作流使用">时间线 OTIO</div>
-            <div class="dropdown-item" id="download-otioz" role="menuitem" tabindex="0" title="导出原视频/音频的完整 OTIOZ 时间线；服务器只打包当前工程媒体文件">时间线 OTIOZ</div>
+            <div class="dropdown-item" id="download-otio" role="menuitem" tabindex="0">时间线 OTIO</div>
+            <div class="dropdown-item" id="download-otioz" role="menuitem" tabindex="0">时间线 OTIOZ</div>
             <div class="dropdown-item" id="download-sticker-otio" role="menuitem" tabindex="0" title="导出只包含表情包图片轨道的 OTIO 工程">表情包 OTIO</div>
             <div class="dropdown-item" id="download-sticker-otioz" role="menuitem" tabindex="0" title="导出表情包图片轨道 OTIOZ 打包工程（服务器打包图片进 zip，需校验表情包根目录）">表情包 OTIOZ</div>
             <div class="dropdown-separator" role="separator"></div>
@@ -155,6 +128,8 @@ __WAVEFORM_CSS__
           <div class="dropdown-menu dropdown-submenu-menu" id="extra-data-menu" role="menu">
             <div class="dropdown-item" id="download-plain-text" role="menuitem" tabindex="0" title="导出纯文本 TXT 字幕">TXT 文本</div>
             <div class="dropdown-item" id="download-resolve-json" role="menuitem" tabindex="0" title="导出颜色与表情包的 Resolve JSON，供兼容执行脚本批量导入">Resolve JSON</div>
+            <div class="dropdown-item" id="download-gap-removed-ffconcat" role="menuitem" tabindex="0" data-gap-export-only hidden title="导出 FFmpeg concat demuxer 可读取的保留区间；流复制切点可能出现重复帧或时间戳边界">FFconcat 文件</div>
+            <div class="dropdown-item" id="download-gap-removed-regions-json" role="menuitem" tabindex="0" data-gap-export-only hidden title="以毫秒为单位导出原媒体中的全部保留区域，供自定义脚本或工具读取">保留区域 JSON</div>
           </div>
         </div>
       </div>
@@ -199,11 +174,25 @@ __WAVEFORM_CSS__
   <span class="info">当前 <b id="now">00:00.000</b></span>
   <span class="info">已选 <b id="sel-count">0</b></span>
   <span class="toolbar-utility-group" role="group" aria-label="编辑器工具">
+    <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette"><span>搜索命令</span> <kbd>Ctrl+K</kbd></button>
     <button type="button" id="project-settings-toggle" title="打开工程设置窗口" aria-expanded="false" aria-controls="project-settings-panel">工程设置</button>
 <button type="button" id="editor-settings-toggle" title="打开全局设置窗口" aria-expanded="false" aria-controls="editor-settings-panel">全局设置</button>
     <button type="button" id="help-toggle" title="查看鼠标操作与键盘快捷键" aria-expanded="false" aria-controls="help-panel">帮助</button>
   </span>
 </div>
+
+<dialog id="command-palette" aria-label="命令面板">
+  <div class="command-palette-body">
+    <input type="text" id="command-palette-query" role="combobox" aria-autocomplete="list" aria-controls="command-palette-results" aria-expanded="false" aria-label="搜索命令" placeholder="搜索命令…" autocomplete="off" spellcheck="false" autofocus>
+    <ul id="command-palette-results" role="listbox" aria-label="可用命令"></ul>
+    <p id="command-palette-empty" role="status" hidden>未找到匹配的命令</p>
+    <footer class="command-palette-keys">
+      <span><kbd>↑</kbd> <kbd>↓</kbd> <span>选择</span></span>
+      <span><kbd>Enter</kbd> <span>执行</span></span>
+      <span><kbd>Esc</kbd> <span>关闭</span></span>
+    </footer>
+  </div>
+</dialog>
 
 <!-- 可拖动的非模态静音空隙工具窗 -->
 <aside class="gap-remove-panel" id="gap-remove-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="gap-remove-panel-title">
@@ -610,7 +599,7 @@ __WAVEFORM_CSS__
           <span class="help-important"><kbd>B</kbd> 拆分字幕（取决于鼠标位置）</span>
           <span class="help-important"><kbd>C</kbd> 合并所选字幕</span>
           <span class="help-break" aria-hidden="true"></span>
-          <span><kbd>Alt+点击</kbd> 启用/禁用字幕</span>
+          <span><kbd data-alt-key>Alt+点击</kbd> 启用/禁用字幕</span>
           <span class="help-break" aria-hidden="true"></span>
           <span class="help-important"><kbd>Enter</kbd> 编辑选中字幕（根据最后点击区域）</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -696,7 +685,7 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">按住字幕</h5>
         <div class="help-category">
-          <span><kbd>A</kbd>/<kbd>D</kbd> 向前/后微调移动字幕（按住 <kbd>Alt</kbd> 临时反转相邻字幕联动）</span>
+          <span><kbd>A</kbd>/<kbd>D</kbd> 向前/后微调移动字幕（按住 <kbd data-alt-key>Alt</kbd> 临时反转相邻字幕联动）</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Shift+A</kbd> 将字幕起点贴到前一条结尾</span>
           <span><kbd>Shift+D</kbd> 将字幕终点贴到后一条开头</span>
@@ -711,9 +700,9 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">空隙状态</h5>
         <div class="help-category">
-          <span><kbd>Alt+点击</kbd> 切换空隙的启用/禁用状态</span>
-          <span class="help-important"><kbd>Alt+左键拖动</kbd> 添加新的移除空隙</span>
-          <span class="help-note">（也可以在右键中选择「添加空隙」）</span>
+          <span><kbd data-alt-key>Alt+点击</kbd> 切换空隙的启用/禁用状态</span>
+          <span class="help-important"><kbd data-alt-key>Alt+左键拖动</kbd> 空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围</span>
+          <span class="help-note">（添加空隙也可以在右键中选择「添加空隙」）</span>
         </div>
       </section>
       <section class="help-subgroup">
@@ -724,7 +713,7 @@ __WAVEFORM_CSS__
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>拖动边界</kbd> 调整空隙范围</span>
           <span class="help-note">仅在拖动边界模式生效</span>
-          <span><kbd>中键拖动</kbd> 添加静音区段；<kbd>Alt+中键拖动</kbd> 添加恢复区段</span>
+          <span><kbd>中键拖动</kbd> 添加静音区段；<kbd data-alt-key>Alt+中键拖动</kbd> 添加恢复区段</span>
           <span class="help-note">仅在中键拖动模式生效</span>
           <span class="help-note">具体操作取决于
             <button type="button" class="help-inline-action" id="help-open-gap-settings" data-help-open-editor-settings aria-controls="editor-settings-panel">全局设置</button>
@@ -922,9 +911,9 @@ __WAVEFORM_CSS__
         </div>
       </section>
       <section class="help-subgroup">
-        <h5 class="help-subtitle">去空隙导出</h5>
+        <h5 class="help-subtitle">导出去空隙版本</h5>
         <div class="help-category">
-          <span>「重组后视频」按安全切点流复制，可能保留额外画面，可导出匹配结果视频的 SRT。「重组后烧录视频」解码后精确裁剪，使用去空隙字幕的收缩时间轴。</span>
+          <span>勾选工具栏「导出去空隙版本」，字幕、媒体与时间线使用去空隙结果。「更多导出 → 重组视频（近似裁剪）」按安全切点流复制，可能保留额外画面，可保存匹配字幕。勾选后点击「烧录视频」则会重新编码并精确裁剪。</span>
         </div>
       </section>
     </section>
@@ -1347,7 +1336,7 @@ __WAVEFORM_CSS__
       在导出的字幕开头加上说话人。只影响导出后的字幕，不会改动工程里的字幕文本。
     </small>
     </div></div><div class="editor-settings-page" id="editor-settings-page-project-sticker" role="tabpanel" aria-labelledby="editor-settings-tab-project-sticker" hidden><span class="editor-settings-group-heading" id="project-sticker-root-title">表情包目录</span>
-<div class="editor-settings-group" role="group" aria-labelledby="project-sticker-root-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item"><input type="checkbox" id="project-sticker-root-override"> 覆盖默认文件夹</label><label class="editor-settings-item" for="project-sticker-root-input">工程目录</label><div class="sticker-root-controls"><input type="text" id="project-sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="project-sticker-root-status"><button type="button" id="project-sticker-root-read">应用</button></div><p class="editor-settings-hint" id="project-sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">关闭覆盖时使用<button type="button" class="editor-settings-inline-action" data-settings-page="sticker" title="打开全局设置的表情包页">全局默认目录</button>，不把默认路径写入工程。</small></div></div>
+<div class="editor-settings-group" role="group" aria-labelledby="project-sticker-root-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item"><input type="checkbox" id="project-sticker-root-override"> 覆盖默认文件夹</label><label class="editor-settings-item" for="project-sticker-root-input">工程目录</label><div class="sticker-root-controls"><input type="text" id="project-sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="project-sticker-root-status"><button type="button" id="project-sticker-root-browse" hidden>选择文件夹</button><button type="button" id="project-sticker-root-read">应用</button></div><p class="editor-settings-hint" id="project-sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">关闭覆盖时使用<button type="button" class="editor-settings-inline-action" data-settings-page="sticker" title="打开全局设置的表情包页">全局默认目录</button>，不把默认路径写入工程。</small></div></div>
 </div>
 </div></div></section>
 <section class="editor-settings-panel editor-settings-window" id="editor-settings-panel" role="dialog" aria-modal="false" aria-label="全局设置" aria-hidden="true">
@@ -1545,7 +1534,7 @@ __WAVEFORM_CSS__
 <div class="editor-settings-group" role="group" aria-labelledby="gap-operation-mode-settings-title"><div class="editor-settings-sub-group">
 <div class="editor-settings-field">
     <div class="editor-settings-help-row">
-    <label class="editor-settings-item" title="静音空隙的人工修正方式；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙；空隙块左键或 Alt+左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式">
+    <label class="editor-settings-item" title="静音空隙的人工修正方式（macOS 用 Option 键代替 Alt）；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙，已移除空隙内 Alt+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式">
       空隙编辑
       <select id="gap-remove-operation-mode">
         <option value="none">无</option>
@@ -1626,6 +1615,7 @@ __WAVEFORM_CSS__
 <label class="toggle editor-settings-item" title="在播放器画面内预览主字幕"><input type="checkbox" id="overlay-toggle" checked> 预览字幕</label>
 <label class="toggle editor-settings-item" id="extension-overlay-toggle-wrap" hidden><input type="checkbox" id="extension-overlay-toggle" checked> 预览副字幕</label>
 <label class="toggle editor-settings-item" title="在视频画面右上角预览当前时间的表情包"><input type="checkbox" id="sticker-overlay-toggle"> 预览表情包</label>
+<label class="toggle editor-settings-item" title="在视频画面上叠加 5% 与 10% 安全区参考线，用于判断字幕距画面边缘的距离"><input type="checkbox" id="safe-area-guides-toggle"> 显示安全区参考线</label>
   </div></div>
   <span class="editor-settings-group-heading" id="playback-controls-title">播放控制</span>
   <div class="editor-settings-group playback-controls-group" role="group" aria-labelledby="playback-controls-title"><div class="editor-settings-sub-group">
@@ -1756,7 +1746,7 @@ __WAVEFORM_CSS__
   </div></div><span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>
 <div class="editor-settings-group" role="group" aria-labelledby="export-green-screen-title"><div class="editor-settings-sub-group">
 <label class="toggle editor-settings-item"><input type="checkbox" id="green-screen-include-audio"> 附带音轨</label>
-<small class="editor-settings-hint">默认导出静音绿幕视频；勾选后附带当前源媒体的音轨。输出 1080P，时长为最后字幕结束后半秒。</small>
+<small class="editor-settings-hint">默认导出静音绿幕视频；勾选后附带当前源媒体的音轨。输出 1080P；原始版本到最后一条字幕结束后半秒，去空隙版本按保留区间总时长导出。</small>
 <button type="button" data-settings-export="download-green-screen-video">生成绿幕视频</button>
   </div></div><span class="editor-settings-group-heading" id="export-format-options-title">格式参数</span>
 <div class="editor-settings-group" role="group" aria-labelledby="export-format-options-title"><div class="editor-settings-sub-group">
@@ -1800,7 +1790,7 @@ __WAVEFORM_CSS__
 <div class="sticker-background-controls" id="sticker-background-controls" hidden><label class="editor-settings-item" for="sticker-background-color">背景颜色</label><input type="color" id="sticker-background-color" class="editor-settings-item" value="#000000" title="底衬颜色"><label class="editor-settings-item" for="sticker-background-opacity">不透明度</label><input type="number" id="sticker-background-opacity" class="editor-settings-item" min="0" max="100" step="1" value="35" title="0–100%"><span class="editor-settings-item">%</span></div>
 <small class="editor-settings-hint">底衬垫在表情包图片的 contain 显示矩形上，贴纸透明区域透出底衬颜色，预览与烧录一致；开启后舞台小窗的默认阴影与圆角一并取消。</small></div></div>
 <span class="editor-settings-group-heading" id="default-sticker-root-title">默认文件夹</span>
-<div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
+<div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-browse" hidden>选择文件夹</button><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
 </div>
   <div class="editor-settings-page" id="editor-settings-page-easter-eggs" role="tabpanel" aria-labelledby="editor-settings-tab-easter-eggs" hidden>
 
@@ -1855,7 +1845,11 @@ __WAVEFORM_CSS__
     <div class="editor-settings-group">
       <span class="editor-settings-group-heading">项目与社区</span>
       <div class="editor-settings-about-grid" role="group" aria-label="项目与社区">
-        <a class="editor-settings-about-entry" href="https://github.com/Moyf/moys-asr-workflow" target="_blank" rel="noopener noreferrer"><span>GitHub 仓库</span><span class="editor-settings-about-action">打开仓库 ↗</span></a>
+        <a id="editor-about-github-repository" class="editor-settings-about-entry" href="https://github.com/Moyf/moys-asr-workflow" target="_blank" rel="noopener noreferrer"><span>GitHub 仓库</span><span class="editor-settings-about-action">打开仓库 ↗</span></a>
+        <div id="editor-about-github-star-entry" hidden>
+          <button id="editor-about-github-star" class="editor-settings-about-entry" type="button" hidden><span>星标</span><span class="editor-settings-about-action">⭐️ 一键加星</span></button>
+          <button id="editor-about-github-thanks" class="editor-settings-about-entry" type="button" hidden><span>星标</span><span class="editor-settings-about-action">⭐️ 感谢你的星星！</span></button>
+        </div>
         <a class="editor-settings-about-entry editor-settings-about-locale-zh" href="https://qm.qq.com/q/4YtxZIpzxC" target="_blank" rel="noopener noreferrer"><span>QQ 交流群</span><span class="editor-settings-about-action">加入群聊 ↗</span></a>
         <a class="editor-settings-about-entry editor-settings-about-locale-en" href="https://discord.gg/6gupuGA6qR" target="_blank" rel="noopener noreferrer"><span>Discord community</span><span class="editor-settings-about-action">加入社区 ↗</span></a>
         <a class="editor-settings-about-entry editor-settings-about-locale-zh" href="https://mall.bilibili.com/neul-next/detailuniversal/detail.html?page=detailuniversal_detail&itemsId=41955597&loadingShow=1&noTitleBar=1#noReffer=true" target="_blank" rel="noopener noreferrer"><span>B 站小店赞助</span><span class="editor-settings-about-action">打开小店 ↗</span></a>
@@ -1865,7 +1859,7 @@ __WAVEFORM_CSS__
       </div>
       <div class="editor-settings-about-credits">
         <img src="__ABOUT_GIF_URL__" alt="" width="120" height="120" loading="lazy">
-        <p>来自 Moy 的用爱发电 ❤️<br>Made with love by Moy ❤️</p>
+        <p>来自 Moy 的用爱发电 ❤️</p>
       </div>
     </div>
   </div>
@@ -2076,7 +2070,8 @@ __WAVEFORM_CSS__
   <footer class="ass-style-window-footer">
     <div class="ass-style-library-notes">
       <span id="ass-style-library-path-hint">样式库将根据打开方式保存。</span>
-      <span id="ass-style-project-hint" role="status" hidden>工程内修改，未同步到用户级配置</span>
+      <span id="ass-style-project-hint" role="status" hidden>工程内句子的样式与样式库不一致</span>
+      <button type="button" id="ass-style-project-update" hidden>用样式库更新</button>
     </div>
     <div class="ass-style-library-actions">
       <button type="button" id="ass-style-export-library">导出样式库</button>
@@ -2115,7 +2110,7 @@ __WAVEFORM_CSS__
     <div class="ass-frame-image-wrap">
       <img class="ass-frame-image" id="ass-frame-image" alt="ASS 实际渲染画面" hidden>
       <div class="ass-frame-sticker-layer" id="ass-frame-sticker-layer" hidden aria-hidden="true"><div class="ass-frame-sticker-geometry" id="ass-frame-sticker-geometry"><div class="sticker-overlay-content"></div></div></div>
-      <p class="ass-frame-placeholder" id="ass-frame-placeholder">点击下方按钮，用 libass 渲染当前播放位置的实际画面。</p>
+      <p class="ass-frame-placeholder" id="ass-frame-placeholder">首次打开实际画面渲染，请稍等片刻。勾选左下角按钮可以自动更新渲染。</p>
       <div class="ass-frame-stale" id="ass-frame-stale" hidden><span>暂停后重新渲染</span></div>
     </div>
     <div class="ass-frame-caption-row">
@@ -2374,6 +2369,7 @@ __WAVEFORM_CSS__
     <div class="waveform-scroll" id="waveform-scroll">
       <div class="waveform-content" id="waveform-content"></div>
     </div>
+    <div class="waveform-drag-feedback" hidden role="status"></div>
         <div class="waveform-empty" id="waveform-empty">拖入媒体后显示波形</div>
   </section>
   <div class="workspace-divider" id="workspace-divider" title="拖动调整波形与字幕区域比例"></div>
@@ -2444,10 +2440,6 @@ __WAVEFORM_CSS__
       <option value="webp">透明 WebP 图片字幕（目标软件需支持 WebP）</option>
       <option value="png">透明 PNG 图片字幕（FCP7XML，可用于 PR / VEGAS）</option>
     </select>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" id="fcp7-export-timeline-mode" name="fcp7-export-timeline-mode" value="gap_removed" checked> 去空隙时间线</label>
-      <label><input type="radio" name="fcp7-export-timeline-mode" value="source"> 原始时间线</label>
-    </fieldset>
     <div id="fcp7-export-png-options" hidden style="margin-top: 12px">
       <fieldset class="fcp7-radio-group"><legend>输出范围</legend>
         <label><input type="radio" name="fcp7-export-scope" value="subtitles" checked> 仅字幕</label>
@@ -2507,11 +2499,6 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lottie-export-title" aria-describedby="lottie-export-description">
     <h3 id="lottie-export-title">Lottie 动态字幕</h3>
     <p class="modal-desc" id="lottie-export-description">导出单个 .lottie 文件，可直接拖入 DaVinci Resolve 21 的 Media Pool 或时间线。当前版本使用逐字/逐词高亮，并沿用 MAW 的字幕预览字体、颜色和位置。</p>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" name="lottie-export-timeline-mode" value="source" checked> 原始时间线</label>
-      <label><input type="radio" id="lottie-export-gap-removed" name="lottie-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
-    </fieldset>
-    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
     <label for="lottie-export-resolution">合成尺寸</label>
     <select id="lottie-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>
@@ -2560,11 +2547,6 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ograf-export-title" aria-describedby="ograf-export-description">
     <h3 id="ograf-export-title">OGraf 动态字幕</h3>
     <p class="modal-desc" id="ograf-export-description">导出符合 OGraf 规范的 .ograf.zip；解压后保持 .ograf.json 与 .mjs 同目录，再把 .ograf.json 拖入 DaVinci Resolve 21。字幕由 Canvas Web Component 渲染。</p>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" name="ograf-export-timeline-mode" value="source" checked> 原始时间线</label>
-      <label><input type="radio" id="ograf-export-gap-removed" name="ograf-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
-    </fieldset>
-    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
     <label for="ograf-export-resolution">合成尺寸</label>
     <select id="ograf-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>

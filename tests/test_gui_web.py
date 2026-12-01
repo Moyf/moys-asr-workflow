@@ -3395,6 +3395,49 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(invalid_media["code"], "alignment_media_invalid")
         self.assertEqual(invalid_media["field"], "toolboxUtilityMediaPath")
 
+    def test_inline_alignment_server_reuses_unchanged_text_and_cleans_snapshots(self) -> None:
+        from maw.script_timestamp_alignment import INLINE_MANUSCRIPT_PATH_ENV
+
+        project = self.root / "project.mosp"
+        script = self.root / "script.md"
+        project.write_text(json.dumps({"segments": []}), encoding="utf-8")
+        payload = {"projectPath": str(project), "scriptText": "第一句。\n---\n第二句！"}
+        script.write_text(payload["scriptText"], encoding="utf-8")
+        staged = []
+
+        with mock.patch("maw.gui_web._request_from_payload") as build_request:
+            invalid = self.api.start_recording_review({"scriptText": "\ud800", "transcription": {}})
+            self.assertFalse(invalid["ok"])
+            self.assertIn("utf-8", invalid["error"])
+            build_request.assert_not_called()
+
+        def start(command, *, env, **_kwargs):
+            path = Path(env.get(INLINE_MANUSCRIPT_PATH_ENV, str(script.resolve())))
+            self.assertIn(str(path), command)
+            self.assertNotIn(payload["scriptText"], command)
+            staged.append((path, path.read_text(encoding="utf-8")))
+            return mock.Mock(poll=mock.Mock(return_value=None))
+
+        with mock.patch("maw.gui_web.popen_process_tree", side_effect=start), mock.patch(
+            "maw.gui_web.terminate_process_tree"
+        ), mock.patch("maw.gui_web.release_process_tree"), mock.patch(
+            "maw.gui_web._wait_for_server", return_value=True
+        ):
+            self.assertEqual(self.api.start_alignment_server(payload)["scriptPath"], "")
+            first_path, first_text = staged[0]
+            self.assertEqual(first_text, payload["scriptText"])
+            self.assertTrue(self.api.start_alignment_server(payload)["serverAlreadyRunning"])
+            self.assertEqual(len(staged), 1)
+            self.assertTrue(self.api.start_alignment_server({**payload, "scriptText": "改过的文稿。"})["ok"])
+            self.assertFalse(first_path.exists())
+            self.assertEqual(staged[1][1], "改过的文稿。")
+            self.assertTrue(self.api.stop_alignment_server()["stopped"])
+            self.assertFalse(staged[1][0].exists())
+            self.assertTrue(self.api.start_alignment_server({"projectPath": str(project), "scriptPath": str(script)})["ok"])
+            self.assertEqual(staged[2], (script.resolve(), first_text))
+            self.assertTrue(self.api.stop_alignment_server()["stopped"])
+            self.assertTrue(script.exists())
+
     def test_start_alignment_server_reuses_owned_server_for_same_inputs(self) -> None:
         project = self.root / "project.mosp"
         script = self.root / "script.md"
@@ -3844,6 +3887,22 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["running"])
         self.assertEqual(result["pid"], 4321)
         self.assertEqual(result["url"], "http://127.0.0.1:9876/")
+
+    def test_server_status_recognizes_the_owned_editor_without_windows_process_lookup(self) -> None:
+        self.api.server_process = mock.Mock(pid=4321)
+        self.api.server_process.poll.return_value = None
+        self.api._native_burn_port = 9876
+        host = self.api._native_burn_host = mock.Mock()
+        host.owns_editor.return_value = True
+        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
+                mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
+                mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
+            result = self.api.get_server_status({"port": "9876"})
+            self.assertTrue(result["running"])
+            self.assertEqual(result["pid"], 4321)
+            self.assertFalse(self.api.get_server_status({"port": "9877"})["running"])
+            host.owns_editor.return_value = False
+            self.assertFalse(self.api.get_server_status({"port": "9876"})["running"])
 
     def test_stop_server_can_stop_a_verified_external_maw_process(self) -> None:
         with mock.patch("maw.gui_web._wait_for_server", return_value=True):
@@ -5678,9 +5737,13 @@ class _FakeLauncherWindow:
     def __init__(self) -> None:
         self.events = SimpleNamespace(closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook())
         self.loaded_urls: list[str] = []
+        self.original_url = self.real_url = self.current_url = None
 
     def load_url(self, url: str) -> None:
         self.loaded_urls.append(url)
+
+    def get_current_url(self) -> str | None:
+        return self.current_url
 
 
 @final
@@ -5740,7 +5803,7 @@ class LauncherRuntimeTests(unittest.TestCase):
         paths = LauncherPaths(
             root=Path("launcher-root"),
             env_path=Path("launcher-root/.env"),
-            launcher_html=Path("launcher-root/launcher.html"),
+            launcher_html=Path("launcher-root/MAW Editor/launcher.html"),
         )
         fake_window = _FakeLauncherWindow()
         fake_webview = mock.Mock()
@@ -5761,6 +5824,17 @@ class LauncherRuntimeTests(unittest.TestCase):
         create_kwargs = fake_webview.create_window.call_args.kwargs
         self.assertEqual(create_kwargs["url"], paths.launcher_html.resolve().as_uri())
         self.assertNotIn("html", create_kwargs)
+        trust = launcher_api_cls.return_value._github_star_source
+        fake_window.original_url = fake_window.real_url = create_kwargs["url"]
+        fake_window.current_url = fake_window.real_url.replace("MAW%20Editor", "MAW Editor")
+        self.assertTrue(trust())
+        for current in ("https://example.test/launcher.html", fake_window.current_url + "?other", None):
+            fake_window.current_url = current
+            self.assertFalse(trust())
+        fake_window.real_url = fake_window.current_url = "http://127.0.0.1:1234/launcher.html"
+        self.assertTrue(trust())
+        fake_window.current_url = "http://127.0.0.1:4321/launcher.html"
+        self.assertFalse(trust())
         fake_window.events.shown.fire()
         fake_window.events.loaded.fire()
         launcher_api_cls.return_value.pump.start.assert_called_once_with()
@@ -6220,7 +6294,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
         self.assertIn(
-            '{ id: "match", enabled: false, scriptPath: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";"], cleanMarkdownSymbols: false },',
+            'matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], cleanMarkdownSymbols: false',
             script,
         )
         self.assertIn('subtitle_invalid: (detail) => `字幕或工程解析失败：', launcher_script)

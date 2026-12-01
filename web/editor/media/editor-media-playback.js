@@ -1,4 +1,5 @@
 import { observeAssSubtitlePreviewPlayer, scheduleAssSubtitlePreviewRefresh } from './editor-ass-preview-refresh.js';
+import { observeSafeAreaGuidesPlayer } from './editor-safe-area-guides.js';
 
 export function initMediaPlaybackModule() {
 // 媒体播放：播放器事件、占位符、速率与 seek 控制。
@@ -208,12 +209,23 @@ export function initMediaPlaybackModule() {
 
 
 
+  function bindAutoLoadedMediaReady(mediaElement, mediaName) {
+    if (!mediaElement || !mediaName) return;
+    const notify = () => {
+      if (mediaElement !== MaweCoreState.player) return;
+      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+    };
+    if (mediaElement.readyState >= 1) queueMicrotask(notify);
+    else mediaElement.addEventListener('loadedmetadata', notify, { once: true });
+  }
+
   function bindPlayerEvents(mediaElement) {
     if (!mediaElement) return;
     window.MaweAudioProcessing?.bindPlayer(mediaElement);
     window.MaweGapPlayback?.bindPlayer(mediaElement);
     window.MaweAssFrame?.bindPlayer(mediaElement);
     observeAssSubtitlePreviewPlayer(mediaElement);
+    observeSafeAreaGuidesPlayer(mediaElement);
     mediaElement.addEventListener('timeupdate', MawePlaybackLoop.update);
     mediaElement.addEventListener('timeupdate', () => watchAuditionBoundary(mediaElement));
     mediaElement.addEventListener('seeking', () => {
@@ -233,7 +245,6 @@ export function initMediaPlaybackModule() {
     mediaElement.addEventListener('loadedmetadata', () => {
       MaweTimeline.captureProjectVideoDimensions(mediaElement);
       scheduleAssSubtitlePreviewRefresh();
-      MaweTextCleanup.notifyAutoLoadedMediaReady(mediaElement);
       MaweTextCleanup.flushPendingMediaSeek(mediaElement);
     });
     mediaElement.addEventListener('canplay', () => MaweTextCleanup.flushPendingMediaSeek(mediaElement));
@@ -269,7 +280,6 @@ MawePlaybackLoop.update();
     if (mediaElement.readyState >= 1) {
       queueMicrotask(() => {
         MaweTimeline.captureProjectVideoDimensions(mediaElement);
-        MaweTextCleanup.notifyAutoLoadedMediaReady(mediaElement);
         MaweTextCleanup.flushPendingMediaSeek(mediaElement);
       });
     }
@@ -383,6 +393,7 @@ MaweCoreState.waveformEditor?.revealTime(targetSeconds * 1000, true);
     syncMediaControls,
     stopPlaybackRefresh,
     startPlaybackRefresh,
+    bindAutoLoadedMediaReady,
     bindPlayerEvents,
     setPlayerCurrentTime,
     seekMediaBy,

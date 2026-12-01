@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import struct
 import subprocess
 import sys
@@ -1097,6 +1098,32 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="media-name" title="">未导入媒体</span>', page)
         self.assertIn('"canSave": true', page)
 
+    def test_editor_home_exposes_bound_project_path_only_to_loopback_host(self) -> None:
+        project = server_editor.load_project(
+            self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+        )
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+            thread.start()
+            port = server.server_address[1]
+            connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+            try:
+                for method in ("GET", "HEAD"):
+                    connection.request(method, "/", headers={"Host": f"untrusted.invalid:{port}"})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 403)
+                    self.assertNotIn(b"projectFilePath", response.read())
+                for host in ("127.0.0.1", "localhost"):
+                    connection.request("GET", "/", headers={"Host": f"{host}:{port}"})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    encoded_path = json.dumps(str(project.json_path), ensure_ascii=False)
+                    self.assertIn(f'"projectFilePath": {encoded_path}', response.read().decode("utf-8"))
+            finally:
+                connection.close()
+                server.shutdown()
+                thread.join(timeout=2)
+
     def test_startup_page_shows_project_loading_overlay_before_javascript_runs(self) -> None:
         project = server_editor.ServerProject(
             data={"segments": []},
@@ -1385,7 +1412,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"autoLoadedMediaName": "clip.mp3"', page)
         self.assertIn('"recentProjectsUrl": "/api/recent-projects/open"', page)
         self.assertIn('"attachUrl": "/api/project/attach", "settingsUrl": "/api/settings", ', page)
-        self.assertIn('"settingsUrl": "/api/settings", "recentProjects": [{"path": "', page)
+        self.assertIn('"githubStarUrl": "/api/github-star"', page)
+        self.assertIn('"recentProjects": [{"path": "', page)
         self.assertIn('"name": "clip.json"}], "assStylesUrl": "/api/ass-styles", "textProcessingPresetsUrl": "/api/text-processing-presets", "assFrameUrl": "/api/ass-frame", "assFontAliasesUrl": "/api/ass-font-aliases", "assFontCoverageUrl": "/api/ass-font-coverage", "autoOpenLastProject": true, "savedWorkspaces": {}, ', page)
         self.assertIn('"presetWorkspaces": {}, ', page)
         self.assertIn('"activeWorkspaceName": "", "onboardingStatus": ""}', page)
@@ -3238,6 +3266,25 @@ def _blank_project() -> "server_editor.ServerProject":
 
 
 class EditorPortSelectionTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "POSIX address reuse after an active close")
+    def test_open_editor_server_reuses_port_after_the_previous_editor_closes(self) -> None:
+        with server_editor.EditorServer(("127.0.0.1", 0), _blank_project()) as previous:
+            address = previous.server_address
+            with socket.create_connection(address, timeout=2) as client:
+                accepted, _ = previous.socket.accept()
+                with accepted:
+                    # The server sends the first FIN and owns the TIME_WAIT socket.
+                    accepted.shutdown(socket.SHUT_WR)
+                    self.assertEqual(client.recv(1), b"")
+                    client.shutdown(socket.SHUT_WR)
+                    accepted.settimeout(2)
+                    self.assertEqual(accepted.recv(1), b"")
+
+        server, advanced = server_editor.open_editor_server(*address, _blank_project())
+        with server:
+            self.assertFalse(advanced)
+            self.assertEqual(server.server_address, address)
+
     def test_open_editor_server_advances_when_omitted_port_is_busy(self) -> None:
         """Given 端口省略且起始端口被占用，When 绑定服务，Then 自动顺延到之后的空闲端口并标记 advanced。"""
         blocker = server_editor.EditorServer(("127.0.0.1", 0), _blank_project())

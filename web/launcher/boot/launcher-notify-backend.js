@@ -329,6 +329,7 @@ function handleBackendEvent(event) {
 }
 window.MAWLauncher = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents: handleBackendEvents, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {} };
 window.MAWLauncher.getRecordingReviewTranscriptionPayload = recordingReviewTranscriptionPayload;
+window.MAWLauncher.setInputSourceMode = setInputSourceMode;
 
 $("langZh").addEventListener("click", () => setLanguage("zh"));
 $("langEn").addEventListener("click", () => setLanguage("en"));
@@ -342,7 +343,19 @@ document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "system") applyTheme(); });
 $("homeLink").addEventListener("click", () => bridge("open_url", { url: HOME_URL }));
 $("tutorialVideoLink").addEventListener("click", () => bridge("open_url", { url: TUTORIAL_VIDEO_URL }));
-$("supportLink").addEventListener("click", () => { $("supportModal").classList.remove("hidden"); $("supportClose").focus(); });
+const supportGitHubStar = bindGitHubStar({
+  entry: $("supportGitHubActions"),
+  button: $("supportGitHubStar"),
+  thanks: $("supportGitHubThanks"),
+  fallbackFocus: $("supportClose"),
+  check: () => api?.github_star_status?.({}),
+  write: () => api?.github_star?.({}),
+});
+$("supportLink").addEventListener("click", () => {
+  $("supportModal").classList.remove("hidden");
+  $("supportClose").focus();
+  void supportGitHubStar.open();
+});
 $("supportClose").addEventListener("click", () => $("supportModal").classList.add("hidden"));
 $("supportBackdrop").addEventListener("click", () => $("supportModal").classList.add("hidden"));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") $("supportModal").classList.add("hidden"); });

@@ -363,6 +363,56 @@
   min-width: 100%;
   min-height: 100%;
 }
+.waveform-drag-feedback {
+  position: absolute;
+  inset: calc(var(--waveform-content-top) + 12px) 16px auto auto;
+  z-index: 19;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - var(--waveform-content-top) - 24px);
+  overflow: hidden;
+  display: grid;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bg-wave-row);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 3px solid var(--amber);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.waveform-drag-feedback[hidden] { display: none; }
+.waveform-drag-feedback-summary {
+  color: var(--text-primary);
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.waveform-drag-feedback-line {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.waveform-drag-feedback-line strong { color: var(--text-primary); }
+.waveform-drag-feedback-text { overflow: hidden; text-overflow: ellipsis; }
+.waveform-drag-impact-range {
+  position: absolute;
+  z-index: 11;
+  bottom: var(--multi-subtitle-bottom-inset);
+  height: var(--multi-subtitle-lane-height);
+  min-width: 2px;
+  border: 2px dashed var(--amber);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+.waveform-drag-impact-range.remove {
+  border-color: var(--red-hover);
+  background: repeating-linear-gradient(-45deg,
+    transparent 0 5px, color-mix(in srgb, var(--red-hover) 25%, transparent) 5px 7px);
+}
 .waveform-empty {
   position: absolute;
   inset: var(--waveform-content-top) 0 0;
@@ -776,6 +826,12 @@
 .waveform-gap-range-preview.remove {
   border-color: rgba(255, 168, 76, 0.98);
   background: rgba(218, 116, 51, 0.34);
+}
+.waveform-gap-range-preview.clipped {
+  min-width: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(132, 190, 226, 0.95);
+  overflow: hidden;
 }
 .waveform-gap-range-preview > span {
   position: absolute;

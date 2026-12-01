@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import {
   cleanupTempDir,
   addBwfTimeReference,
@@ -19,7 +18,7 @@ let server;
 
 test.beforeAll(async () => {
   // Match the server's resolved path, including Windows filesystem casing.
-  tempDir = realpathSync.native(makeTempDir('history'));
+  tempDir = realpathSync.native(makeTempDir('history 中文 # %20'));
   const mediaPath = join(tempDir, 'synthetic.wav');
   const projectPath = join(tempDir, 'project.json');
   generateWav(mediaPath, DURATION_MS / 1000);
@@ -2101,10 +2100,10 @@ test('subtitle export keeps a stable menu and hides colors without enabled color
     MaweGapRemoveUi.updateGapRemoveUi();
     MaweCuePanel.renderAll();
   });
-  await expect(page.locator('#gap-removed-export-dropdown')).toBeVisible();
-  await page.locator('#gap-removed-export-btn').click();
-  await expect(page.locator('#download-gap-removed-color-srt')).toBeHidden();
-  await expect(page.locator('#gap-removed-subtitle-export-separator')).toBeHidden();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await expect(page.locator('#download-color-srt')).toBeHidden();
+  await expect(page.locator('#subtitle-export-separator')).toBeHidden();
 });
 
 test('nested export menus preserve pointer reachability and keyboard focus', async ({ page }) => {
@@ -2311,18 +2310,19 @@ test('gap-removed export includes color SRT and names OTIO as a timeline project
       window.showSaveFilePicker = undefined;
     });
 
-    await page.locator('#gap-removed-export-btn').click();
-    await expect(page.locator('#download-gap-removed-color-srt')).toBeVisible();
-    await expect(page.locator('#download-gap-removed-otio')).toHaveText(expectedByLang[lang].otioLabel);
+    await page.locator('#gap-export-checkbox').check();
+    await page.locator('#subtitle-export-btn').click();
+    await expect(page.locator('#download-color-srt')).toBeVisible();
+    await expect(page.locator('#download-otio')).toHaveText(expectedByLang[lang].otioLabel);
 
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#download-gap-removed-color-srt').click();
+    await page.locator('#download-color-srt').click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe(expectedByLang[lang].colorSrtName);
   }
 });
 
-test('server media loads from the resolved project path and OTIO keeps its absolute source URL', async ({ page }) => {
+test('server media loads from the resolved project path and OTIO keeps its literal absolute source path', async ({ page }) => {
   await page.goto(server.url);
   const state = await page.evaluate(() => ({
     media: MaweBoot.DATA.media,
@@ -2336,6 +2336,7 @@ test('server media loads from the resolved project path and OTIO keeps its absol
   expect(state.currentSrc).toBe(`${server.url}media`);
 
   await page.evaluate(() => {
+    MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt = true;
     MaweBoot.DATA.media_metadata = {
       audio_tracks: [
         { audio_index: 0, stream_index: 1, channels: 2, sample_rate: 48000 },
@@ -2365,12 +2366,15 @@ test('server media loads from the resolved project path and OTIO keeps its absol
     MaweCuePanel.renderAll();
     window.showSaveFilePicker = undefined;
   });
-  const downloadPromise = page.waitForEvent('download');
-  await page.locator('#gap-removed-export-btn').click();
-  await page.locator('#gap-removed-export-menu > .dropdown-submenu').first()
+  const timelineDownload = page.waitForEvent('download', (download) => download.suggestedFilename().endsWith('.otio'));
+  const subtitleDownload = page.waitForEvent('download', (download) => download.suggestedFilename().endsWith('.srt'));
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#extra-export-btn').click();
+  await page.locator('#extra-export-menu > .dropdown-submenu').first()
     .locator(':scope > .dropdown-submenu-toggle').click();
-  await page.locator('#download-gap-removed-otio').click();
-  const download = await downloadPromise;
+  await page.locator('#download-otio').click();
+  const [download, subtitle] = await Promise.all([timelineDownload, subtitleDownload]);
+  expect(subtitle.suggestedFilename()).toBe(download.suggestedFilename().replace(/\.otio$/, '.srt'));
   const payload = await download.createReadStream().then(async (stream) => {
     const chunks = [];
     for await (const chunk of stream) chunks.push(chunk);
@@ -2378,8 +2382,7 @@ test('server media loads from the resolved project path and OTIO keeps its absol
   });
   const targetUrl = payload.tracks.children[0].children[0]
     .media_references.DEFAULT_MEDIA.target_url;
-  expect(targetUrl).toMatch(/^file:\/\/\//);
-  expect(targetUrl).toBe(pathToFileURL(state.sourcePath).href);
+  expect(targetUrl).toBe(state.sourcePath.replaceAll('\\', '/'));
 
   const clips = payload.tracks.children[0].children.filter((child) => child.OTIO_SCHEMA === 'Clip.2');
   const mediaStart = 1234 / 8000 * 60;

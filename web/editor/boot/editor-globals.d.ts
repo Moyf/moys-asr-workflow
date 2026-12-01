@@ -213,6 +213,8 @@ interface Window {
 interface Window {
   AsrEditorUtils: any;
   MAWE_I18N: any;
+  // 单句 ASS 样式跟随样式库（editor-wiring-ass-cue-sync.js 注入）。
+  MaweAssCueStyleSync?: any;
   MaweMarkersPanel?: {
     createAiCleanupReviewMuteButton?: (markerId: string) => HTMLButtonElement;
     updateAiCleanupReviewMuteButton?: (button: HTMLElement, markerId: string) => void;
@@ -233,7 +235,7 @@ interface MaweHostApi {
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
     writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;
-    downloadBlob(blob: Blob, filename: string): void;
+    downloadBlob(blob: Blob, filename: string, options?: { separateFrame?: boolean }): void;
   };
   server: { fetch(url: string | URL, options?: RequestInit): Promise<Response> };
   runtime: { getNavigator(): Navigator | undefined; hasUserActivation(): boolean };
@@ -266,7 +268,7 @@ interface MaweStateApi {
   };
   readonly preferences: { editor: Record<string, unknown> };
   readonly runtime: { player: HTMLMediaElement | null; waveformEditor: any;
-    playbackFrameId: number; playbackFramePlayer: HTMLMediaElement | null; waveformLoadedFromProject: boolean };
+    playbackFrameId: number; playbackFramePlayer: HTMLMediaElement | null };
   readonly panel: { gapPreviewRange: any; gapRemovePanelDrag: any;
     currentCuePanelIdx: number; currentCuePanelKind: SelectionTrack; currentCuePanelTrackId: string | null;
     cuePanelUndoPushed: boolean; cuePanelUndoRecord: any; cuePanelTextEditSnapshot: any; cuePanelCanceling: boolean };
@@ -318,6 +320,7 @@ interface Window {
   MaweAssFrame?: { notifyProjectChanged?(): void };
   webkitAudioContext?: typeof AudioContext;
   AsrGapRemoveCore: {
+    clipRemovedGapRanges(ranges: { start: number; end: number }[], start: number, end: number): { start: number; end: number }[];
     projectCleanupRetainedSegments(segments: ProjectSegment[], gapRemove: unknown): ProjectSegment[];
     getCleanupScopeItems(segment: ProjectSegment, gap: unknown): ProjectSegmentItem[];
     isGapRemoveDisplayProtected(gap: import('../media/waveform/waveform-types.js').Gap): boolean;
