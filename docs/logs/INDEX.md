@@ -37,6 +37,53 @@
 | 1.11.2 之后；PR 373 | 2026-11-13 | [审查评论与 CI 核对](release1.11.2/261113_PR373审查CI/TEST_FEEDBACK_PR373审查CI.md) / [独立复核](release1.11.2/261113_PR373审查CI/REVIEW_FINDINGS.md) | 主题等待超时及Windows长路径图片夹具已修，本地7工具页65/65；失败证据上传补齐，远端门禁另核对，不宣称完整审查放行 |
 | 1.11.2 之后；2.0 P1 | 2026-11-13 | [MAW 2.0 人工反馈](release1.11.2/261113_MAW2人工反馈/TEST_FEEDBACK_MAW2人工反馈.md) / [独立审查](release1.11.2/261113_MAW2人工反馈/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261113_MAW2人工反馈/编辑器显示反馈.checklist.md) | 说话人九色与双击入口核对；紧凑菜单、标签、波形间距与副轨着色；主轨权威的绑定赋值及联动合并 |
 | 2.0dev；1.10.0-beta.2 之后 | 2026-11-12 | [MAW 2.0 整合 P0 基线与决策](release1.10.0-beta.2/261112_MAW2整合/P0基线与决策.md) / [P1 整合记录](release1.10.0-beta.2/261112_MAW2整合/P1整合记录.md) / [独立审查](release1.10.0-beta.2/261112_MAW2整合/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261112_MAW2整合/P1整合.checklist.md) | 整合及反馈改进已本地提交，主轨权威契约同步总计划；维护者基本验收，交接目标2.0dev的新PR；逐项与环境边界保留 |
+| 1.12.0 之后 | 2026-11-26 | [转写断句改进](release1.12.0/261126_转写断句改进/实施与验证.md) / [独立审查](release1.12.0/261126_转写断句改进/REVIEW_FINDINGS.md) | 符号配置、零时长归并、引语保护、字数口径、超长补切与极短逗号片段；含 PR 核对底稿 |
+| 1.12.0 之后 | 2026-11-24 | [ASS 逐字换色底框独立审查](release1.12.0/261124_ASS逐字换色底框/REVIEW_FINDINGS.md) | 半透明底框分层、libass 像素对照与首次实际帧提示 |
+| 1.12.0 之后 | 2026-11-24 | [统一去空隙导出独立审查](release1.12.0/261124_统一去空隙导出/REVIEW_FINDINGS.md) | 工具栏统一时间轴，涵盖双语字幕与带可选音轨的绿幕导出 |
+| 1.12.0 之后 | 2026-11-24 | [Launcher 文稿输入独立审查](release1.12.0/261124_Launcher文稿输入/REVIEW_FINDINGS.md) | 三处文稿入口共用来源切换，含预览、分块检查、口播和旧版对照 |
+| 1.11.4 之后 | 2026-11-23 | [编辑器原生选址核对清单](release1.11.4/261123_EditorNativePickers/editor-native-pickers.checklist.md) / [独立审查](release1.11.4/261123_EditorNativePickers/REVIEW_FINDINGS.md) | 媒体重定位与表情包文件夹选择；Draft 待定是否合入 main |
+| 1.12.0 之后 | 2026-11-24 | [烧录失败提示审查](release1.12.0/261124_烧录失败提示/REVIEW_FINDINGS.md) | 区分临时盘和保存盘，保留首次失败原因，防止磁盘满后继续换编码器 |
+| 1.12.0 之后 | 2026-11-24 | [达芬奇 OTIO 媒体链接独立审查](release1.12.0/261124_达芬奇OTIO媒体链接/REVIEW_FINDINGS.md) | 直接引用带特殊字符的媒体路径，macOS 导入实测，Windows 路径自动化验证 |
+| 1.12.0 之后 | 2026-11-24 | [Soniox 词级时间码修复审查](release1.12.0/261124_Soniox词级时间码/REVIEW_FINDINGS.md) | 模拟云端返回经 CLI 写出 SRT 和 MOSP，覆盖零宽词、空白分隔及审查发现的边界 |
+| 1.11.4 之后 | 2026-11-23 | [单句样式跟随样式库](release1.11.4/261123_单句样式跟随样式库/REVIEW_FINDINGS.md) / [人工清单](release1.11.4/261123_单句样式跟随样式库/单句样式跟随样式库.checklist.md) | 单句 ASS 样式改为快照 + 跟随：改库即跟、改名不分叉、旧句按钮一键更新；含 5000 句性能实测与独立审查（0 blocker/major，6 nit），人工核验待维护者 |
+| 1.12.0 之后 | 2026-11-24 | [烧录保存与 OTIO 导出独立审查](release1.12.0/261124_烧录保存与OTIO导出/REVIEW_FINDINGS.md) | macOS 原生选址、POSIX 重启、烧录失败提示与 WebKit 配套下载。 |
+| 1.12.0 之后 | 2026-11-24 | [macOS 跨平台快捷键](release1.12.0/261124_跨平台快捷键/REVIEW_FINDINGS.md) | 对照工具 Cmd+点击跳转修复、Alt→Option 提示适配与 Alt+拖动 e2e 回归；含独立审查与双向红绿证据 |
+| 1.11.4 之后 | 2026-11-23 | [1.12.0 发布记录](release1.11.4/261123_1.12.0发布/发布记录.md) | minor 版本发布：CL 编辑器升格流程与两个小修复随版；macOS 编辑器子进程冷启动竞态修复后移动 tag 重发布，双层核验通过 |
+| 1.11.4 之后 | 2026-11-23 | [GitHub Star 审查](release1.11.4/261123_GitHubStar/REVIEW_FINDINGS.md) / [人工核对](release1.11.4/261123_GitHubStar/GitHubStar.checklist.md) | Launcher 和本地编辑器星标入口，覆盖点击写入、回退及仓库导航；不调用真实 Star API |
+| 1.11.4 之后 | 2026-11-22 | [口播与文稿匹配核验](release1.11.4/261122_口播与文稿匹配核验/口播与文稿匹配.checklist.md) / [独立审查与处置](release1.11.4/261122_口播与文稿匹配核验/REVIEW_FINDINGS.md) | 口播准备、运行环境升级交互、逐字差异和多字符断句保留字词码 |
+| 1.11.4 之后 | 2026-11-22 | [缩略图后台化](release1.11.4/261122_缩略图后台化/缩略图后台化.checklist.md) / [独立审查](release1.11.4/261122_缩略图后台化/REVIEW_FINDINGS.md) | 编辑不等待缩略图，含抽帧测速与人工核验 |
+| 1.11.4 之后 | 2026-11-23 | [字幕编辑与烧录人工核对](release1.11.4/261123_字幕编辑与烧录/字幕编辑与烧录.checklist.md) / [独立审查](release1.11.4/261123_字幕编辑与烧录/REVIEW_FINDINGS.md) | 副字幕批删、ASS 逐句坐标、编辑器烧录参数 |
+| 1.11.4 之后 | 2026-11-19 | [MOSS 云端供应商](release1.11.4/261119_MOSS云端供应商/MOSS_API_SUPPORT.md) / [独立审查](release1.11.4/261119_MOSS云端供应商/REVIEW_FINDINGS.md) / [人工清单](release1.11.4/261119_MOSS云端供应商/MOSS云端供应商.checklist.md) | 新增 moss-transcribe-diarize-pro 供应商（说话人 + keyterms + 自动断句）；本地验证 + 维护者实测一轮，字词时间码仍待实测补齐 |
+| 1.11.4 之后 | 2026-11-22 | [Launcher 最近工程展开与收起](release1.11.4/261122_Launcher最近工程/REVIEW_FINDINGS.md) | 默认 3 条、展开最多 10 条；含双向回归与审查结果 |
+| 1.11.4 之后 | 2026-11-21 | [文稿匹配对照](release1.11.4/261121_文稿匹配对照/文稿匹配对照.checklist.md) / [提交前自审](release1.11.4/261121_文稿匹配对照/REVIEW_FINDINGS.md) | 修复吞停顿/碎片替换/重叠失败三处匹配缺陷；Launcher 预览入口、三栏对照、底部双轨时间线与完整 MOSP 另存；原生选址待人工验收 |
+| 1.11.4 之后 | 2026-11-20 | [ASS 逐字换色独立审查](release1.11.4/261120_ASS逐字换色KTV/REVIEW_FINDINGS.md) / [方案](../plans/ASS_KTV_KARAOKE.md) | `\k` 卡拉 OK 全链路的提交前自审：无 blocker/major，libass 语义与分片重定基独立像素级复证，关闭态零回归 |
+| 1.11.4 之后 | 2026-11-21 | [官网单一真源](release1.11.4/261121_官网单一真源/实施与验证.md) / [独立审查](release1.11.4/261121_官网单一真源/REVIEW_FINDINGS.md) / [候选复核与授权](release1.11.4/261121_官网单一真源/候选复核与后续授权.md) / [增量盲审修复](release1.11.4/261121_官网单一真源/增量盲审修复与验证.md) | 官网从工作树隔离生成；候选修复、staging 授权与验证边界见后续记录 |
+| 1.11.4 之后 | 2026-11-20 | [faster-whisper 缺 CUDA 库反馈](release1.11.4/261120_faster-whisper缺CUDA库/TEST_FEEDBACK_faster-whisper.md) / [独立审查](release1.11.4/261120_faster-whisper缺CUDA库/REVIEW_FINDINGS.md) | cuBLAS 12 DLL 加载错误与运行环境/回退责任核对及实施；推理期缺库 auto 单次 CPU 回退与显式 CUDA 可操作报错，含红绿证据与审查处置 |
+| 1.11.4 之后 | 2026-11-19 | [Issue 408 本地运行环境安装](release1.11.4/261119_Issue408/TEST_FEEDBACK_Issue408.md) / [独立审查](release1.11.4/261119_Issue408/REVIEW_FINDINGS.md) | 锁定依赖的镜像回退与设置内错误提示 |
+| 1.11.3 之后 | 2026-11-18 | [1.11.4 发布记录](release1.11.3/261118_1.11.4发布/发布记录.md) | 补丁版本发布：macOS 缩略图测试竞态修复后移动 tag 重发布；含首次官网部署卡死与恢复、本机 winsecurity 环境问题定位 |
+| 1.11.3 之后 | 2026-11-18 | [PR405 Windows 预览异常](release1.11.3/261118_PR405预览异常/TEST_FEEDBACK_PR405预览异常.md) / [独立审查](release1.11.3/261118_PR405预览异常/REVIEW_FINDINGS.md) | 夹具修复后 Windows lite 预览通过；合并审阅补齐非托管回退接口，含真实签名反向验证，完整版模型端到端仍未测 |
+| 1.11.3 之后 | 2026-11-16 | [全屏预览测试同步](release1.11.3/261116_全屏预览测试同步/REVIEW_FINDINGS.md) | 受控延迟对照与独立审查，等待舞台和字幕覆盖层几何就绪 |
+| 1.11.3 之后 | 2026-11-16 | [编辑器服务就绪探测](release1.11.3/261116_编辑器服务就绪探测/REVIEW_FINDINGS.md) | 轻量状态端点、受控慢首页对照与未确认的 CI 根因 |
+| 1.11.3 之后 | 2026-11-17 | [CI门禁纠偏实施](release1.11.3/261117_CI门禁纠偏/TEST_FEEDBACK_CI门禁纠偏.md) / [覆盖撤回核对](release1.11.3/261117_CI门禁纠偏/COVERAGE_WITHDRAWAL_AUDIT.md) / [准入清单](release1.11.3/261117_CI门禁纠偏/ADMISSION.md) / [独立审查](release1.11.3/261117_CI门禁纠偏/REVIEW_FINDINGS.md) / [人工清单](release1.11.3/261117_CI门禁纠偏/CI门禁纠偏.checklist.md) / [方案](../plans/CI_GATE_CORRECTION.md) | 撤销PR/main自动覆盖扩张，区分稳定合并检查与完整辅助巡检；进度以账本为准 |
+| 1.11.3 之后 | 2026-11-17 | [忍者拆分反馈测试](release1.11.3/261117_忍者反馈测试/REVIEW_FINDINGS.md) | 先观察实际刀光状态变化，保留短暂反馈与负向证据 |
+| 1.11.3 之后 | 2026-11-17 | [缩略图缓存读取等待](release1.11.3/261117_缩略图缓存读取等待/REVIEW_FINDINGS.md) | 受控写事务下的读取回归、独立审查与 HTTP 未决边界 |
+| 1.11.3 之后 | 2026-11-17 | [右键跳转播放验证](release1.11.3/261117_右键跳转播放验证/REVIEW_FINDINGS.md) | 同步记录原生 seek 位置并确认完成事件，避免播放推进后误判 |
+| 1.11.3 之后 | 2026-11-17 | [试听手动定位竞态](release1.11.3/261117_试听手动定位竞态/REVIEW_FINDINGS.md) | 手动定位同步取消旧试听边界；受控复现，不等同 CI 唯一根因 |
+| 1.11.3 之后 | 2026-11-16 | [PR377 字体就绪](release1.11.3/261116_PR377字体就绪/验证记录.md) / [人工核验](release1.11.3/261116_PR377字体就绪/字体就绪.checklist.md) / [独立审查](release1.11.3/261116_PR377字体就绪/REVIEW_FINDINGS.md) | 测试就绪契约、工程解绑与延迟预览取消，Windows 冷启动待验证 |
+| 1.11.3 之后 | 2026-11-16 | [Filmstrip 稳定性候选](release1.11.3/261116_Filmstrip稳定性/验证记录.md) / [独立复审](release1.11.3/261116_Filmstrip稳定性/REVIEW_FINDINGS.md) | 子进程输出完整性及元数据复用对照；线上慢请求根因待确认 |
+| 1.11.3 之后 | 2026-11-16 | [测试可靠性指南复审](release1.11.3/261116_测试可靠性指南/REVIEW_FINDINGS.md) | 用户流程、实际就绪、隔离与失败证据；未宣称 CI 全部修复 |
+| 1.11.3 之后 | 2026-11-16 | [PR386 同步主线](release1.11.3/261116_PR386_同步主线/REVIEW_FINDINGS.md) | 摘要与失败证据、预算门禁兼容审查 |
+| 1.11.3 之后 | 2026-11-16 | [PR384 输入焦点与截帧状态](release1.11.3/261116_PR384_输入焦点与截帧状态/REVIEW_FINDINGS.md) | 保留迟到预设加载时的输入焦点，确定性覆盖播放/结束截帧状态及失败证据 |
+| 1.11.3 之后 | 2026-11-16 | [PR384 保存与字体同步](release1.11.3/261116_PR384_保存与字体同步/REVIEW_FINDINGS.md) | 修复持有边界时保存重放旧面板值，统一字号比较的字体就绪状态；CI 待验收 |
+| 1.11.3 之后 | 2026-11-16 | [PR374 CI修复](release1.11.3/261116_PR374_CI修复/TEST_FEEDBACK_CI.md) / [ASS参照核对](release1.11.3/261116_PR374_CI修复/ASS参照核对.md) / [独立审查](release1.11.3/261116_PR374_CI修复/REVIEW_FINDINGS.md) | Ubuntu像素参照与Windows JKL停止采样，保留严格裁切/时钟语义及真实正负对照 |
+| 1.11.3 之后 | 2026-11-15 | [ASS 样式库迁移复审](release1.11.3/261115_ASS样式库迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.3/261115_ASS样式库迁移/ASS样式库迁移.checklist.md) | 整库导入导出、历史格式、并发和恢复副本；跨机字体与 2.0 同步待验收 |
+| 1.11.3 之后 | 2026-11-14 | [1.x 标点保留](release1.11.3/261114_1x标点保留/验证记录.md) / [审查](release1.11.3/261114_1x标点保留/REVIEW_FINDINGS.md) / [人工核验](release1.11.3/261114_1x标点保留/标点保留.checklist.md) | 取消启动隐式清理，独立回移默认保留语义及 2.0 集成演练 |
+| 1.11.3 之后 | 2026-11-14 | [ASS 预览字体回退独立审查](release1.11.3/261114_ASS预览字体回退/REVIEW_FINDINGS.md) / [回退清单](release1.11.3/261114_ASS预览字体回退/fallback.checklist.md) | 保留字体别名并恢复系统回退顺序、Canvas / DOM 测量一致性及验证边界 |
+| 1.11.3 之后 | 2026-11-13 | [测试治理三阶段实施](release1.11.3/261113_测试成本与稳定性/实施结果报告.md) / [实施账本](release1.11.3/261113_测试成本与稳定性/IMPLEMENTATION_PLAN.md) / [独立审查](release1.11.3/261113_测试成本与稳定性/REVIEW_FINDINGS_三阶段.md) / [核对清单](release1.11.3/261113_测试成本与稳定性/测试治理.checklist.md) / [浏览器成本](release1.11.3/261113_测试成本与稳定性/浏览器成本分析.md) | 稳定性回归、确定性去重、保守补充矩阵与严格报告门禁；最终状态以实施账本和报告为准 |
+| 1.11.3 之后 | 2026-11-13 | [烧录、焦点与颜色测试修复](release1.11.3/261113_测试成本与稳定性/BROWSER_FIXES.md) / [独立审查](release1.11.3/261113_测试成本与稳定性/REVIEW_FINDINGS_浏览器回归.md) | 修复5项旧测试失败，补真实解绑、气泡/面板回退及明暗对比度验证；相关4个spec共94项通过，不含工具页任务 |
+| 1.11.3 之后 | 2026-11-13 | [main 测试成本与稳定性分析](release1.11.3/261113_测试成本与稳定性/分析报告.md) / [核对账本](release1.11.3/261113_测试成本与稳定性/TEST_FEEDBACK_测试分析.md) / [工具页夹具复核](release1.11.3/261113_测试成本与稳定性/REVIEW_FINDINGS_工具页夹具.md) | 浏览器红灯、Python/Node实测、CI成本及8项优化候选；CHANGELOG测试固定夹具与空态回归，7个spec共63项通过；未删除测试 |
+| 1.11.2 之后 | 2026-11-12 | [Actions 失败与测试隔离](release1.11.2/261112_Actions失败调查/TEST_FEEDBACK_Actions失败.md) / [独立审查](release1.11.2/261112_Actions失败调查/REVIEW_FINDINGS.md) | 测试配置隔离、缩略图连接探针与全量测试失败记录 |
+| 1.11.2 之后 | 2026-11-12 | [1.11.3 发布准备独立审查](release1.11.2/261112_1.11.3发布/REVIEW_FINDINGS.md) | 版本、归档和便携页核对；记录补丁正文的既定展示范围 |
 | 1.11.2 之后 | 2026-11-12 | [合并后副轨颜色引用损坏](release1.11.2/261112_合并后颜色引用损坏/TEST_FEEDBACK_合并后颜色引用损坏.md) / [独立自审](release1.11.2/261112_合并后颜色引用损坏/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261112_合并后颜色引用损坏/颜色引用修复.checklist.md) | 双语工程合并/删除/整理副轨时 `color_ref.headIdx` 不平移导致保存校验失败；补充跨组同色合并保色，含用户工程对照与保存/撤销回归 |
 | 1.11.2 之后 | 2026-11-12 | [报错输出到控制台提交前自审](release1.11.2/261112_报错输出到控制台/REVIEW_FINDINGS.md) | 报错类 toast / 错误面板镜像到 DevTools 控制台；warning→warn 映射守住 e2e 零 error 契约，1 major（6 处 error 透传遗漏）已修复复验 |
 | 1.11.2 之后 | 2026-11-12 | [OCR 路径回归补充](release1.11.2/261112_OCR路径回归/验证记录.md) / [独立自审](release1.11.2/261112_OCR路径回归/REVIEW_FINDINGS.md) | 发布故障注入命中断言、路径别名回归及精确平台 skip，不重复已合并修复 |
