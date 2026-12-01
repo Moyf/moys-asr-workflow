@@ -426,6 +426,7 @@ function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
       jsonEl.textContent = `导入字幕：${displayName}`;
       jsonEl.title = '导入的字幕只能通过导出下载保存为工程文件';
       jsonEl.classList.add('empty');
+      jsonEl.disabled = true;
     }
     MaweServerSave.configureServerSaveControls();
     MaweServerSave.scheduleAutoSave();
