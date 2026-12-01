@@ -18,8 +18,11 @@
 ## 验证边界
 
 - 第三轮独立复审覆盖暂存树 `5d421560`，无未处置 Blocker 或 Major。独立 Chromium 主批次 35 项、追加探针 2 项通过，包含有效 ReaPeaks 取消浏览器提取但保留 SRT，以及已换绑媒体拒绝旧缓存文件。
+- 协调者安排的独立复审也检查了 `5d421560`。定向 Chromium 13 项通过，对照 `517d10da` 为 4 项预期失败、1 项后到顺序通过。真实波形待提取期间保存后刷新，字幕结束时间仍为 3050 ms。换绑 2 秒 WAV 再释放旧服务端响应和旧缓存读取时，活动扫描时长为 2000 ms，缓存仍为空。
+- 接受基线 P2。合法 WAV、合法 SRT 和损坏 ReaPeaks 同批拖入时，导入媒体并提示坏缓存，之后 `web/editor/io/editor-drag-drop.js` 在字幕处理前退出。Chromium 在原始 `31b500d1` 与 `5d421560` 均得到 `triple-drop-with-corrupt-cache {"media":"dropped.wav","clips":[],"subtitleModal":null}`。SRT 可单独重试。此路径与先组合导入媒体和字幕、再另行导入有效缓存的本次修复分开跟踪。
+- 接受状态栏文案 nit。`web/editor/media/waveform/media.js` 的状态显示主波形峰值数。Chromium 中状态从 `1 peaks` 变为 `1,200 peaks`，实际绘制和静音扫描仍使用 1 峰的手动层。来源文案留待后续调整。
 - 接受一项既有 Minor。媒体解码期间打开无效 `.mosp`，工程加载代数会提前递增。Chromium 在 `5d421560` 与 `517d10da` 均复现原媒体仍可播放、时间轴可编辑，但波形停在「正在分析」且无原生峰值。证据来自复审运行 `playwright test --project=chromium -g 'invalid project file'`，输出 `duration: 8, native: null, status: '正在分析波形：first.wav'`。因为该路径属于坏工程打开和回滚，且不影响本次基本字幕编辑，留在本次交付的已知边界。重新选择当前媒体可重新分析。
 - 修订复验中，Chromium 40 项、相关 Python 138 项、波形 Node 104 项通过。编辑器 bundle 新鲜度与类型检查、官网检查与构建、发布文档检查通过。
 - Chromium 扩展波形回归中的 Home/End 搜索框用例在首版和独立 `31b500d1` 副本均得到 `Expected: 0 / Received: 11`，已隔离为本机基线失败。
-- Chromium 使用 macOS。Windows、Linux 和 WebKit 交互未在本机验证。画面带沿用自己的缩略图状态和加载逻辑，本次验收覆盖字幕时间轴。
+- Chromium 使用 macOS。Windows、Linux、Safari/WebKit、Firefox、冻结版和长媒体性能未实测。画面带沿用自己的缩略图状态和加载逻辑，本次验收覆盖字幕时间轴。
 - 1280 × 800 视口下，无波形视频的时间轴行实测为 822.20 × 597 px，画布 822 × 597 px，字幕块高 72 px，距行底 8 px。截图中可见刻度、播放头、选中字幕和静音扫描提示。
