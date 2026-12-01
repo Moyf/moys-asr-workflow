@@ -753,6 +753,34 @@ test('exports main, secondary and combined bilingual SRT from one menu', async (
   await page.locator('#download-full-srt').click();
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(3);
   expect(await page.evaluate(() => window.__exportSaves[2].content)).not.toContain('Secondary line');
+  await page.evaluate(() => {
+    MaweBoot.DATA.gap_remove = {
+      schema: 'moy.asr.gap_remove.v1', detector: 'audio_gate', minimum_ms: 500,
+      threshold_db: -24, hysteresis_db: 2, lead_in_ms: 40, lead_out_ms: 80,
+      skip_playback: true, operation_mode: 'boundary_drag', manual_corrections: false,
+      gaps: [{ start: 2000, end: 3000, removed: true }],
+    };
+    MaweGapRemoveUi.updateGapRemoveUi();
+  });
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-bilingual-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(4);
+  const compressedBilingual = await page.evaluate(() => window.__exportSaves[3]);
+  expect(compressedBilingual.suggestedName).toBe('project_去空隙_bilingual.srt');
+  expect(compressedBilingual.content).toBe([
+    '1', '00:00:01,000 --> 00:00:02,000', 'Main line\nSecondary line', '',
+    '2', '00:00:02,000 --> 00:00:03,000', 'Unmatched secondary', '',
+  ].join('\n'));
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-multi-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(5);
+  const compressedSecondary = await page.evaluate(() => window.__exportSaves[4]);
+  expect(compressedSecondary.suggestedName).toBe('project_去空隙_extension.srt');
+  expect(compressedSecondary.content).toContain('00:00:02,000 --> 00:00:03,000');
+  expect(compressedSecondary.content).toContain('Unmatched secondary');
+  expect(compressedSecondary.content).not.toContain('Disabled secondary');
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', false);
   await page.locator('#subtitle-export-btn').click();
   await expect(page.locator('#download-full-srt')).toHaveText('SRT');
