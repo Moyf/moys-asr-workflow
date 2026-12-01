@@ -1164,7 +1164,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("const multiVisible = MaweMultiSubtitleCore.multiSubtitleVisible();", source)
         self.assertIn('id="multi-subtitle-toggle"', page)
         self.assertIn("cuePanelText?.addEventListener('keydown'", source)
-        self.assertIn('const action = MaweCueEvents.getConfiguredEnterAction(event);', source)
+        self.assertIn('const action = cueEditEnterAction(MaweCueEvents.getConfiguredEnterAction(event), edges);', source)
         self.assertIn("if (action === 'split') MaweCuePanel.splitCuePanelAtCursor();", source)
         self.assertIn('if (e.target === MaweDom.cuePanelText) return;', source)
         self.assertIn('.cue .sticker-slot {\n    flex: 0 1 80px; min-width: 40px;', page)
