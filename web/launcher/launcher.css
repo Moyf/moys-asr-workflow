@@ -1844,25 +1844,6 @@ textarea::placeholder {
   min-width: 180px;
 }
 
-.split-wrap {
-  position: relative;
-  display: flex;
-}
-
-.split-main {
-  border-radius: var(--radius-md) 0 0 var(--radius-md);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.split-caret {
-  width: 34px;
-  padding: 0;
-  border-left: 0;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-}
-
 .server-stop {
   border-color: var(--red);
   color: var(--red);
@@ -1872,37 +1853,6 @@ textarea::placeholder {
   border-color: var(--red-hover);
   background: var(--red-soft);
   color: var(--red-hover);
-}
-
-.split-menu {
-  position: absolute;
-  bottom: 40px;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  width: max-content;
-  padding: 6px;
-  background: var(--bg-overlay);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-3);
-}
-
-.split-menu button {
-  width: auto;
-  height: 30px;
-  border: 0;
-  background: transparent;
-  color: var(--btn-text);
-  text-align: left;
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-}
-
-.split-menu button:hover:not(:disabled) {
-  background: var(--btn-bg-hover);
-  color: var(--text-primary);
 }
 
 .status {
@@ -2021,44 +1971,6 @@ textarea::placeholder {
 
 .hidden {
   display: none!important;
-}
-
-.toolbox-fab {
-  position: fixed;
-  right: 20px;
-  bottom: 78px;
-  z-index: 38;
-  width: 48px;
-  height: 48px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  color: var(--text-secondary);
-  background: var(--bg-overlay);
-  box-shadow: var(--shadow-2);
-  transition: transform var(--t-fast), background var(--t-fast), color var(--t-fast), border-color var(--t-fast), box-shadow var(--t-fast);
-}
-
-.toolbox-fab span {
-  display: block;
-  font-size: 22px;
-  line-height: 1;
-  transform: translateY(-1px);
-}
-
-.toolbox-fab:hover:not(:disabled) {
-  transform: translateY(-1px);
-  border-color: var(--accent);
-  color: var(--text-primary);
-  background: var(--bg-input);
-}
-
-.toolbox-fab[aria-expanded="true"] {
-  color: var(--text-primary);
-  border-color: var(--accent);
-  background: var(--bg-input);
-  box-shadow: var(--shadow-2), 0 0 0 2px var(--accent-soft);
 }
 
 .toolbox-drawer {
@@ -3243,10 +3155,6 @@ code {
   .hero-links {
     justify-content: flex-start;
   }
-  .toolbox-fab {
-    right: 12px;
-    bottom: 122px;
-  }
   .toolbox-drawer {
     right: 12px;
     bottom: 186px;
@@ -3731,3 +3639,118 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .mawe-tooltip .mawe-tooltip-arrow.above { clip-path: polygon(0px 7px, 14px 7px, 7px 14px); }
 .mawe-tooltip .mawe-tooltip-arrow.right { clip-path: polygon(7px 0px, 7px 14px, 0px 7px); }
 .mawe-tooltip .mawe-tooltip-arrow.left  { clip-path: polygon(7px 0px, 7px 14px, 14px 7px); }
+
+/* Launcher pages share one set of task controls and feedback. */
+.shell {
+  --launcher-nav-width: clamp(88px, 16vw, 156px);
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / var(--launcher-nav-width) minmax(0, 1fr);
+}
+
+.launcher-nav {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 8px;
+  overflow-y: auto;
+  background: var(--bg-panel);
+  border-inline-end: 1px solid var(--border-subtle);
+}
+
+.launcher-nav button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+
+.launcher-nav svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.launcher-nav [aria-current="page"] {
+  color: var(--text-primary);
+  border-color: var(--accent);
+  background: var(--bg-input);
+}
+
+.launcher-nav-settings { margin-top: auto; }
+.shell-scroll { padding-inline: max(12px, calc((100vw - var(--launcher-nav-width) - 744px) / 2)); }
+.shell > .actions { grid-column: 2; flex-flow: row wrap; align-items: center; }
+.shell > .actions > .primary { min-width: min(180px, 100%); }
+
+.shell[data-launcher-page="transcribe"] [data-launcher-view]:not([data-launcher-view~="transcribe"]),
+.shell[data-launcher-page="batch"] [data-launcher-view]:not([data-launcher-view~="batch"]),
+.shell[data-launcher-page="projects"] [data-launcher-view]:not([data-launcher-view~="projects"]),
+.shell[data-launcher-page="toolbox"] [data-launcher-view]:not([data-launcher-view~="toolbox"]) {
+  display: none;
+}
+
+button.drop-zone { width: 100%; color: var(--text-secondary); }
+.launcher-result { display: grid; justify-items: start; gap: 8px; }
+.launcher-result p { margin: 0; overflow-wrap: anywhere; }
+#batchCard > .hint { margin-block: 8px; }
+
+.toolbox-config-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 45%);
+  z-index: 35;
+}
+
+.toolbox-drawer.toolbox-config {
+  inset: auto 8px 8px auto;
+  inline-size: min(640px, calc(100vw - 16px));
+  block-size: min(760px, calc(100dvh - 16px));
+  min-inline-size: 0;
+  min-block-size: 0;
+  max-inline-size: calc(100vw - 16px);
+  max-block-size: calc(100dvh - 16px);
+}
+
+.toolbox-drawer.toolbox-page {
+  position: relative;
+  inset: auto;
+  inline-size: 100%;
+  block-size: auto;
+  min-inline-size: 0;
+  min-block-size: 0;
+  max-inline-size: none;
+  max-block-size: none;
+  z-index: auto;
+  margin-bottom: 8px;
+}
+
+.toolbox-page .toolbox-content { overflow: visible; }
+.toolbox-page :is(.toolbox-resize-y, .toolbox-resize-x) { display: none; }
+.toolbox-config-steps { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+.toolbox-config-steps [aria-current="step"] { border-color: var(--accent); }
+.toolbox-config :is(.toolbox-primary-tabs, .toolbox-tabs, #toolboxInputDropZone, #toolboxChain) { display: none; }
+#recentProjectsSearch { width: 100%; margin-block: 8px; }
+#recentProjectsNoMatch { margin-top: 8px; }
+.recent-projects-list { gap: 8px; }
+.recent-project-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.recent-project-row .recent-project-item { flex: 1 1 160px; min-width: 0; }
+.recent-project-action { max-width: 100%; }
+.project-blank-action { margin-top: 8px; }
+.project-server-state { margin-block: 8px; }
+.project-switch-actions { flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 759px) {
+  .shell { --launcher-nav-width: 56px; }
+  .launcher-nav { padding-inline: 6px; }
+  .launcher-nav button { justify-content: center; padding-inline: 5px; }
+  .launcher-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

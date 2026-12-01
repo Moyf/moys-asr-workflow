@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -526,6 +527,12 @@ class LauncherApi:
         self.ocr_runtime_worker: threading.Thread | None = None
         self.server_process: subprocess.Popen[str] | None = None
         self._stop_server_lock = Lock()
+        self._start_server_lock = Lock()
+        self._editor_server_port: int | None = None
+        self._project_switch: tuple[object, tuple[object, ...], str] | None = None
+        self._postprocess_settings_lock = Lock()
+        self._postprocess_settings_epoch = 0
+        self._postprocess_connection: tuple[str, dict[str, object]] | None = None
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._native_burn_host: BurnHost | None = None
@@ -936,6 +943,12 @@ class LauncherApi:
         return {"ok": True, "sent": send_system_notification(title, message)}
 
     def save_postprocess_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._postprocess_settings_lock:
+            self._postprocess_settings_epoch += 1
+            self._postprocess_connection = None
+            return self._save_postprocess_settings(payload)
+
+    def _save_postprocess_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         file_values = _postprocess_values(self.paths.env_path, preset.env_prefix)
         previous_values = {
@@ -1013,7 +1026,13 @@ class LauncherApi:
 
     def test_postprocess_connection(self, payload: Mapping[str, object]) -> dict[str, object]:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
-        file_values = _postprocess_values(self.paths.env_path, preset.env_prefix)
+        save = bool(payload.get("save"))
+        with self._postprocess_settings_lock:
+            if save:
+                self._postprocess_settings_epoch += 1
+                self._postprocess_connection = None
+            epoch = self._postprocess_settings_epoch
+            file_values = _postprocess_values(self.paths.env_path, preset.env_prefix)
         try:
             reasoning_mode = _postprocess_reasoning_mode(payload, file_values)
         except ValueError as error:
@@ -1041,27 +1060,23 @@ class LauncherApi:
                 operation="connection test",
                 preserve_provider_response_code=False,
             )
-        if bool(payload.get("save")):
-            saved = self.save_postprocess_settings({
+        if save:
+            verified_payload = {
                 "providerId": preset.id,
                 "apiKey": settings.api_key,
                 "baseUrl": settings.base_url,
                 "model": settings.model,
                 "reasoningMode": reasoning_mode,
                 "displayName": str(payload.get("displayName") or "").strip(),
-            })
-            if not saved.get("ok"):
-                return saved
-            record_llm_verification(self.paths.env_path, preset.id, {
-                "apiKey": settings.api_key,
-                "baseUrl": settings.base_url,
-                "model": settings.model,
-            })
-            return {
-                **saved,
-                "saved": True,
-                "verified": True,
             }
+            with self._postprocess_settings_lock:
+                if epoch != self._postprocess_settings_epoch:
+                    return {"ok": False, "stale": True}
+                if payload.get("deferSave") is True:
+                    token = secrets.token_urlsafe(24)
+                    self._postprocess_connection = (token, verified_payload)
+                    return {"ok": True, "connectionToken": token}
+                return self._save_verified_postprocess_connection(verified_payload)
         stored = _postprocess_values(self.paths.env_path, preset.env_prefix)
         if (
             stored["apiKey"] == settings.api_key
@@ -1074,6 +1089,25 @@ class LauncherApi:
                 "model": settings.model,
             })
         return {"ok": True, "providerId": preset.id, "verified": is_llm_verified(self.paths.env_path, preset.id)}
+
+    def finish_postprocess_connection(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._postprocess_settings_lock:
+            pending = self._postprocess_connection
+            if pending is None or pending[0] != payload.get("connectionToken"):
+                return {"ok": False, "stale": True}
+            self._postprocess_connection = None
+            if payload.get("save") is not True:
+                return {"ok": True, "saved": False}
+            return self._save_verified_postprocess_connection(pending[1])
+
+    def _save_verified_postprocess_connection(self, payload: dict[str, object]) -> dict[str, object]:
+        saved = self._save_postprocess_settings(payload)
+        if not saved.get("ok"):
+            return saved
+        record_llm_verification(self.paths.env_path, str(payload["providerId"]), {
+            key: str(payload[key]) for key in ("apiKey", "baseUrl", "model")
+        })
+        return {**saved, "saved": True, "verified": True}
 
     def get_postprocess_models(self, payload: Mapping[str, object]) -> dict[str, object]:
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
@@ -2204,12 +2238,21 @@ class LauncherApi:
         return _open_existing_path(path.resolve().parent)
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._start_server_lock:
+            return self._start_server(payload)
+
+    def _start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
+        media_text = str(payload.get("mediaPath") or "").strip()
+        blank = payload.get("blank") is True and not json_text and not media_text
+        remember_media = payload.get("rememberMedia") is True
         port = _port(payload)
         url = f"http://127.0.0.1:{port}/"
-        launch_url = f"{url}?lang={_gui_lang(payload)}"
+        lang = _gui_lang(payload)
+        launch_url = f"{url}?lang={lang}"
 
-        owned_server_running = self.server_process is not None and self.server_process.poll() is None
+        process = self.server_process
+        owned_server_running = process is not None and process.poll() is None
         if _wait_for_server(
             url,
             timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
@@ -2219,26 +2262,35 @@ class LauncherApi:
         ):
             if not _is_editor_listener(url, port):
                 return _error_result("port", "server_port_occupied", url)
-            if not json_text:
+            if not json_text and not blank:
                 return {"ok": True, "url": launch_url, "serverAlreadyRunning": True}
-            if not owned_server_running:
+            if not owned_server_running or not self._owns_editor_listener(port):
                 return _error_result("port", "server_media_busy", "")
         if not json_text:
             # 无工程：不带 JSON 路径启动，由服务器按「自动打开上次工程」设置恢复最近工程或回落为空白编辑器
             command = build_serve_command(None, None, port)
+            if blank:
+                command.append("--blank")
         else:
             json_path = Path(json_text).expanduser()
             if not json_path.exists():
                 return _error_result("jsonPath", "json_not_found", str(json_path))
             media_state = self.check_server_media({"jsonPath": str(json_path)})
-            media_text = str(payload.get("mediaPath") or "").strip()
             media_path = Path(media_text).expanduser() if media_text else None
             if media_path and not media_path.exists():
                 media_path = None
             if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
                 return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
-            command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
+            command = build_serve_command(json_path, media_path, port, remember_media=remember_media)
         command.append("--no-open")
+        if owned_server_running and process is not None and process.poll() is None:
+            target = (json_text, media_text, blank, remember_media, port, lang)
+            pending = self._project_switch
+            if pending is None or pending[0] is not process or pending[1] != target or pending[2] != payload.get("projectSwitchToken"):
+                token = secrets.token_urlsafe(24)
+                self._project_switch = (process, target, token)
+                return {"ok": False, "code": "project_switch_confirmation_required", "projectSwitchToken": token}
+        self._project_switch = None
         if self._stop_owned_server() is None:
             return _error_result("port", "server_stop_pending")
         self.server_log_file = tempfile.TemporaryFile(mode="w+b")
@@ -2258,6 +2310,7 @@ class LauncherApi:
                 cwd=str(self.paths.root),
                 **process_group_kwargs(),
             )
+            self._editor_server_port = port
             if self._native_burn_host is not None:
                 process, host = self.server_process, self._native_burn_host
 
@@ -2298,11 +2351,21 @@ class LauncherApi:
             result = _error_result("port", "server_no_response", url, context=context)
             result["diagnostics"] = diagnostics
             return result
-        if not _is_editor_listener(url, port):
+        if not _is_editor_listener(url, port) or not self._owns_editor_listener(port):
             self._stop_owned_server()
             return _error_result("port", "server_port_occupied", url)
         self._close_server_log()
         return {"ok": True, "url": launch_url}
+
+    def _owns_editor_listener(self, port: int) -> bool:
+        process = self.server_process
+        if process is None or process.poll() is not None or self._editor_server_port != port:
+            return False
+        if self._native_burn_host is not None:
+            return self._native_burn_host.owns_editor(port)
+        # Headless consumers have no native host; use the listener PID when observable.
+        pid = _listening_process_id(port)
+        return pid is None or pid == getattr(process, "pid", None)
 
     def start_alignment_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         gap_remove = normalize_gap_remove_settings(payload.get("gapRemove"))
@@ -2514,6 +2577,7 @@ class LauncherApi:
                     else:
                         stopped_gracefully = True
             self.server_process = None
+            self._editor_server_port = None
             self._native_burn_host = None
             self._native_burn_port = None
             try:
@@ -2618,12 +2682,20 @@ class LauncherApi:
                 pass
 
     def stop_server(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        stopped = self._stop_owned_server()
-        if stopped is None:
-            return _error_result("port", "server_stop_pending")
-        if stopped:
-            return {"ok": True, "stopped": True}
+        with self._start_server_lock:
+            return self._stop_requested_server(payload)
+
+    def _stop_requested_server(self, payload: Mapping[str, object] | None) -> dict[str, object]:
         port = _port(payload or {})
+        if payload is None or self._editor_server_port == port:
+            process = self.server_process
+            if payload is not None and process is not None and process.poll() is None and not self._owns_editor_listener(port):
+                return _error_result("port", "server_stop_pending")
+            stopped = self._stop_owned_server()
+            if stopped is None:
+                return _error_result("port", "server_stop_pending")
+            if stopped or payload is None:
+                return {"ok": True, "stopped": stopped}
         url = f"http://127.0.0.1:{port}/"
         if not _wait_for_server(
             url,
@@ -3341,6 +3413,10 @@ class LauncherApi:
         return _open_existing_path(directory.resolve())
 
     def shutdown(self) -> bool | None:
+        if self._start_server_lock.locked():
+            # The GUI close callback must not wait behind a browser/startup request.
+            self._emit({"type": "editorShutdownPending"})
+            return False
         native_editor = self._native_burn_host is not None
         if native_editor and self._stop_owned_server() is None:
             # pywebview treats False as a veto. Exiting now would close the
@@ -3363,7 +3439,7 @@ class LauncherApi:
         if self.ocr_runtime_cancel_event:
             self.ocr_runtime_cancel_event.set()
         if not native_editor:
-            _ = self.stop_server()
+            _ = self._stop_owned_server()
         _ = self.stop_alignment_server()
         if self._log_sink is not None:
             for stream in (sys.stdout, sys.stderr):
@@ -4004,10 +4080,12 @@ class LauncherApi:
         self.pump.enqueue(event)
 
     def handle_drop_paths(self, paths: Sequence[str]) -> None:
-        for path in paths:
-            if path:
-                self._emit(_route_dropped_path(path))
-                self.pump.flush()
+        events = [_route_dropped_path(path) for path in paths if path]
+        if len(events) > 1 and all(event["type"] == "dropMedia" for event in events):
+            events[0]["mediaCount"] = len(events)
+        for event in events:
+            self._emit(event)
+            self.pump.flush()
 
 
 def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:

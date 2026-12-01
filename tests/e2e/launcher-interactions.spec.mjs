@@ -30,12 +30,27 @@ async function runReplacement(page, { outputMode = 'both' } = {}) {
   await expect(page.locator('.toolbox-chain-item')).toHaveCount(previousCount + 1);
 }
 
+test('a generated toolbox project never inherits the previous project’s media override', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.locator('#projectsPageButton').click();
+  await page.locator('#jsonPath').fill('D:\\Demo\\previous.mosp');
+  await page.locator('#serverMediaPath').evaluate((field) => {
+    field.value = 'D:\\Demo\\previous.wav';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.locator('#toolboxFab').click();
+  await runReplacement(page);
+  await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\source.fixed.mosp');
+  await expect(page.locator('#serverMediaPath')).toHaveValue('');
+});
+
 test('alignment model shortcut opens the selected model without changing the ASR provider', async ({ page }, testInfo) => {
-  await openLauncher(page);
+  await gotoLauncher(page);
   await page.locator('#provider').selectOption('qwen');
-  await page.locator('#toolboxTimestampsTab').click();
   const provider = await page.locator('#provider').inputValue();
   const asrModel = await page.locator('#model').inputValue();
+  await page.locator('#toolboxFab').click();
+  await page.locator('#toolboxTimestampsTab').click();
   const modelId = await page.evaluate(() => window.MAWLauncher.config.alignmentModels.at(-1).id);
   await page.locator('#toolboxTimestampModel').selectOption(modelId);
   const hint = page.locator('#toolboxAlignmentModelHint');
@@ -331,7 +346,7 @@ for (const scenario of ['worker failure in settings', 'start refusal moved to la
 }
 
 test('runtime upgrade and alignment model states distinguish files, validation, and dependencies', async ({ page }, testInfo) => {
-  await openLauncher(page);
+  await gotoLauncher(page);
   await page.evaluate(() => {
     const names = ['faster_whisper', 'funasr', 'qwen_asr', 'jieba', 'torch', 'torchaudio', 'quapeaks', 'sherpa_onnx', 'soundfile'];
     window.MAWLauncher.config.localRuntime = {
@@ -401,7 +416,7 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
 });
 
 test('OpenAI ASR exposes official and OpenRouter models with a conditional Custom input', async ({ page }) => {
-  await openLauncher(page);
+  await gotoLauncher(page);
   await page.locator('#provider').selectOption('openai');
 
   await expect(page.locator('#provider option[value="openai"]')).toHaveText('OpenAI 格式通用接口');
@@ -459,7 +474,7 @@ test('OpenAI ASR exposes official and OpenRouter models with a conditional Custo
 
 test('cloud ASR models show provider-specific price hints', async ({ page }) => {
   // Retain the native 1800ms fallback journey.
-  await openLauncher(page, { realTimeStartup: true });
+  await gotoLauncher(page, { realTimeStartup: true });
 
   // A host arriving after fallback must not replace the settled bridge.
   const lateReady = await page.evaluate(async () => {
@@ -546,7 +561,7 @@ test('OCR video source follows a newly dropped video media', async ({ page }) =>
 });
 
 test('automatic OCR video source is not persisted as a manual override', async ({ page }) => {
-  await openLauncher(page);
+  await gotoLauncher(page);
   await page.locator('#mediaPath').fill('D:\\Demo\\1.mov');
 
   const ocrStep = await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload()
@@ -561,7 +576,7 @@ test('automatic OCR video source is not persisted as a manual override', async (
 });
 
 test('automatic subtitle burning follows the selected video', async ({ page }) => {
-  await openLauncher(page);
+  await gotoLauncher(page);
   await page.locator('#mediaPath').fill('D:\\Demo\\clip.mp4');
   await page.locator('#autoPostprocessEnabled').check();
   await expect(page.locator('[data-auto-step-row="burn"]')).toBeVisible();
@@ -1876,9 +1891,10 @@ test('artifact rows localize type labels while preserving MOSP-first and SRT-onl
 
 test('server media accepts a dropped file even when batch mode is selected', async ({ page }) => {
   await gotoLauncher(page);
+  await page.locator('#batchMode').click();
+  await page.locator('#projectsPageButton').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\missing-media.mosp');
   await page.locator('#serverMediaField').evaluate((element) => element.classList.remove('hidden'));
-  await page.locator('#batchMode').click();
 
   await page.locator('#serverMediaPath').evaluate((input) => {
     const dataTransfer = { types: ['Files'], files: [{ path: 'D:\\Demo\\clip.mp4' }] };
@@ -1963,7 +1979,8 @@ test('artifact context menu remains inside the viewport and reports failed bridg
     );
   });
 
-  const artifact = page.locator('.toolbox-chain-file').nth(0);
+  const artifact = page.locator('.toolbox-chain-file').nth(1);
+  await artifact.click();
   await artifact.evaluate((element) => {
     element.dispatchEvent(new MouseEvent('contextmenu', {
       bubbles: true,
@@ -2224,9 +2241,11 @@ test('artifact context menu opens at the viewport pointer after Launcher zoom', 
   expect(Math.abs(bounds.y - pointer.y)).toBeLessThanOrEqual(2);
 });
 
-test('toolbox resize preserves the other axis and converts pointer deltas through CSS zoom', async ({ page }) => {
-  // Given: an open toolbox at 125% zoom with a stable explicit size.
-  await openLauncher(page);
+test('configuration drawer resize preserves the other axis and converts pointer deltas through CSS zoom', async ({ page }) => {
+  // The toolbox is now a page. The configuration drawer keeps the resize handles.
+  await gotoLauncher(page);
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoReplace').click();
   await page.evaluate(() => {
     for (let index = 0; index < 5; index += 1) {
       document.dispatchEvent(new WheelEvent('wheel', {

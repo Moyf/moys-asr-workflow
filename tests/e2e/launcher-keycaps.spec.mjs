@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const launcherUrl = pathToFileURL(fileURLToPath(new URL('../../web/launcher/index.html', import.meta.url))).href;
-const headings = ['mediaTitle', 'settingsTitle', 'autoPostprocessTitle', 'logTitle', 'serverTitle'];
+const headings = ['mediaTitle', 'settingsTitle', 'autoPostprocessTitle', 'logTitle'];
 const labels = {
-  zh: ['选择媒体', '识别设置', '转写后自动处理', '日志', '编辑器'],
-  en: ['Choose media', 'Recognition Settings', 'Post-transcription processing', 'Logs', 'Editor'],
+  zh: ['选择媒体', '识别设置', '转写后自动处理', '日志'],
+  en: ['Choose media', 'Recognition Settings', 'Post-transcription processing', 'Logs'],
 };
 
 test('section badges survive language changes and follow light/dark themes with measured spacing', async ({ page }, testInfo) => {
@@ -57,6 +57,10 @@ test('section badges survive language changes and follow light/dark themes with 
         measurements.push({theme, language, id, ...geometry});
         await heading.locator('..').screenshot({path:testInfo.outputPath(`section-${index + 1}-${language}-${theme}.png`)});
       }
+      await page.locator('#projectsPageButton').click();
+      await expect(page.locator('#serverTitle')).toHaveText(language === 'zh' ? '工程' : 'Projects');
+      await expect(page.locator('#serverTitle .keycap')).toHaveCount(0);
+      await page.locator('#singleMode').click();
     }
   }
   const measurementPath = testInfo.outputPath('keycap-measurements.json');

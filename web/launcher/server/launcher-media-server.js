@@ -100,6 +100,7 @@ function handleRoutedDrop(path) {
     return;
   }
   if (PROJECT_EXTS.has(suffix)) {
+    navigateLauncher("projects");
     setJsonPath(value);
     setStatus(t("json_project"));
     return;
@@ -109,6 +110,7 @@ function handleRoutedDrop(path) {
     return;
   }
   if (MEDIA_EXTS.has(suffix)) {
+    if (state.running) return;
     setMedia(value, { refreshOcrVideo: true });
     setStatus(t("media"));
     return;
@@ -129,9 +131,18 @@ async function refreshServerMedia() {
 async function refreshFfmpeg() { const requestId = ++ffmpegRequest; const result = await bridge("check_ffmpeg"); if (requestId !== ffmpegRequest) return result; $("modalFfmpegFound").classList.toggle("hidden", !result.found); $("modalFfmpegMissing").classList.toggle("hidden", Boolean(result.found)); $("ffmpegPathBox").classList.toggle("hidden", Boolean(result.found)); $("settingsDot").classList.toggle("hidden", Boolean(result.found)); $("modalFfmpegFound").title = result.directory || ""; $("ffmpegDir").textContent = result.directory || ""; return result; }
 function ffmpegSaveError(result) { if (result.code) return errText(result.code, result.detail || result.error); if (result.found === false) return t("ffmpeg_missing"); return compactDetail(result.error) || t("failed"); }
 // 最近工程：读取编辑器持久化的 recent_projects，点击条目即填入工程文件输入框
-// 并走 setJsonPath 既有的 refreshServerMedia 流程；失效条目置灰但仍可点击尝试。
-// 失效徽标挂 data-i18n：语言切换由 renderLanguage() 的通用扫描接管
-//（MAWLauncher.onLanguageChanged 会被 batch.js/postprocess.js 覆盖，不能依赖）。
+// 并走 setJsonPath 既有的 refreshServerMedia 流程。
+function filterRecentProjects() {
+  const query = $("recentProjectsSearch").value.trim().toLocaleLowerCase();
+  let matches = 0;
+  for (const row of $("recentProjectsList").children) {
+    const show = row.dataset.searchText.includes(query);
+    row.classList.toggle("hidden", !show);
+    if (show) matches += 1;
+  }
+  $("recentProjectsNoMatch").classList.toggle("hidden", !query || matches > 0);
+}
+
 function renderRecentProjects(projects) {
   const list = $("recentProjectsList");
   const field = $("recentProjectsField");
@@ -141,6 +152,9 @@ function renderRecentProjects(projects) {
   field.classList.toggle("hidden", !items.length);
   items.forEach((project) => {
     if (!project || typeof project.path !== "string" || typeof project.name !== "string") return;
+    const row = document.createElement("div");
+    row.className = "recent-project-row";
+    row.dataset.searchText = `${project.name} ${project.path}`.toLocaleLowerCase();
     const item = document.createElement("button");
     item.type = "button";
     item.className = "recent-project-item";
@@ -159,8 +173,25 @@ function renderRecentProjects(projects) {
     }
     item.title = project.path;
     item.addEventListener("click", () => setJsonPath(project.path));
-    list.append(item);
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "ghost small recent-project-action";
+    action.dataset.i18n = project.exists === false ? "launcher_relocate_project" : "batch_open_folder";
+    action.textContent = t(action.dataset.i18n);
+    action.addEventListener("click", async () => {
+      if (project.exists === false) {
+        const current = $("jsonPath").value;
+        const chosen = await bridge("choose_file", { kind: "json" });
+        if (chosen.ok && launcherPage() === "projects" && $("jsonPath").value === current) setJsonPath(chosen.path);
+      } else {
+        const result = await bridge("open_containing_folder", { path: project.path });
+        if (!result.ok) applyErrorResult(result);
+      }
+    });
+    row.append(item, action);
+    list.append(row);
   });
+  filterRecentProjects();
 }
 let recentProjectsRequest = 0;
 async function loadRecentProjects() {

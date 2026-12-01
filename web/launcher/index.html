@@ -41,9 +41,25 @@
     <symbol id="keycap-2" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">2</text></symbol>
     <symbol id="keycap-3" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">3</text></symbol>
     <symbol id="keycap-4" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">4</text></symbol>
-    <symbol id="keycap-5" viewBox="0 0 64 64"><rect class="keycap-bg" x="3" y="3" width="58" height="58" rx="16"></rect><text class="keycap-num" x="32" y="44" text-anchor="middle" font-size="34" font-weight="700">5</text></symbol>
   </svg>
-  <main class="shell" inert aria-busy="true">
+  <main class="shell" data-launcher-page="transcribe" inert aria-busy="true">
+    <nav class="launcher-nav" aria-label="Launcher">
+      <button id="singleMode" type="button" class="ghost active" aria-pressed="true" aria-current="page" aria-controls="mediaCard" data-i18n-title="launcher_page_transcribe">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h2l2-6 3 12 3-12 3 12 2-6h3"/></svg><span class="launcher-nav-label" data-i18n="launcher_page_transcribe">转写</span>
+      </button>
+      <button id="batchMode" type="button" class="ghost" aria-pressed="false" aria-controls="batchCard" data-i18n-title="mode_batch">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h1m-1 6h1m-1 6h1"/></svg><span class="launcher-nav-label" data-i18n="mode_batch">批量</span>
+      </button>
+      <button id="toolboxFab" type="button" class="ghost" aria-controls="toolboxDrawer" aria-expanded="false" data-i18n-title="toolbox_title">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 13h18m-11 0v2h4v-2"/></svg><span class="launcher-nav-label" data-i18n="toolbox_title">工具箱</span>
+      </button>
+      <button id="projectsPageButton" type="button" class="ghost" aria-controls="serverCard" data-i18n-title="launcher_page_projects">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span class="launcher-nav-label" data-i18n="launcher_page_projects">工程</span>
+      </button>
+      <button id="settingsButton" class="ghost launcher-nav-settings" type="button" aria-haspopup="dialog" data-i18n-title="settings_title" title="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-5 2v4"/></svg><span class="launcher-nav-label" data-i18n="settings_button">设置</span><span id="settingsDot" class="settings-dot hidden"></span>
+      </button>
+    </nav>
     <div class="shell-scroll">
     <header class="hero">
       <div class="hero-brand">
@@ -54,9 +70,6 @@
           <span id="demoBadge" class="demo-badge hidden" data-i18n="demo_mode">演示模式</span>
         </div>
       </div>
-      <nav class="hero-links" aria-label="links">
-        <button id="settingsButton" class="ghost small" type="button" aria-label="settings" data-i18n-title="settings_title" title="设置">⚙️<span data-i18n="settings_button">设置</span><span id="settingsDot" class="settings-dot hidden"></span></button>
-      </nav>
       <div class="hero-home-links">
         <button id="homeLink" class="text-link" type="button" data-i18n="github_link">Github</button>
         <button id="tutorialVideoLink" class="text-link" type="button" data-i18n="tutorial_video">教程视频</button>
@@ -64,16 +77,14 @@
       </div>
     </header>
 
-    <section id="mediaCard" class="card drop-card" aria-labelledby="mediaTitle">
+    <section id="transcriptionResult" class="card launcher-result hidden" data-launcher-view="transcribe" aria-labelledby="transcriptionResultTitle">
+      <h2 id="transcriptionResultTitle" data-i18n="done">转写完成</h2>
+      <p id="transcriptionResultFile"></p>
+      <button id="reviewTranscription" class="primary hidden" type="button" data-i18n="launcher_review_result">在编辑器中校对</button>
+    </section>
+    <section id="mediaCard" class="card drop-card" data-launcher-view="transcribe" aria-labelledby="mediaTitle">
       <h2 id="mediaTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-1"></use></svg><span data-i18n="media_output">选择媒体</span></h2>
-      <div class="mode-switch-row">
-        <div class="segmented" role="group" aria-label="转写模式" data-i18n-aria-label="mode_label">
-          <button type="button" class="segment active" id="singleMode" aria-pressed="true" data-i18n="mode_single">单文件</button>
-          <button type="button" class="segment" id="batchMode" aria-pressed="false" data-i18n="mode_batch">批量</button>
-        </div>
-        <p id="modeHint" class="hint" data-i18n="mode_single_hint">一次转写一个文件。</p>
-      </div>
-      <div id="dropZone" class="drop-zone" data-i18n="drop_hint">拖入视频或音频，也可点击选择。</div>
+      <button id="dropZone" type="button" class="drop-zone" data-i18n="drop_hint">拖入视频或音频，也可点击选择。</button>
       <div id="singleMediaFields">
       <div class="field">
         <label for="mediaPath" data-i18n="media">媒体文件</label>
@@ -95,12 +106,11 @@
         <p id="srtPathError" class="field-error"></p>
         <p id="srtPathNotice" class="hint warn hidden" aria-live="polite"></p>
       </div>
-      <!-- 当前以 Server 版编辑器为主；单文件 HTML 入口保留兼容，但暂不在 Launcher 中开放。 -->
-      <label class="check-field generate-html hidden" for="generateHtml" data-i18n-title="generate_html_title" hidden>
-        <input id="generateHtml" type="checkbox">
-        <span data-i18n="generate_html">同时生成单文件版网页编辑器（html）</span>
-      </label>
       </div>
+    </section>
+    <section id="batchCard" class="card drop-card" data-launcher-view="batch" aria-labelledby="batchTitle">
+      <h2 id="batchTitle" data-i18n="mode_batch">批量</h2>
+      <p id="modeHint" class="hint" data-i18n="mode_batch_hint">队列中的文件共用识别设置。</p>
       <div id="batchMediaFields" class="batch-media hidden">
         <div class="batch-toolbar">
           <div>
@@ -123,7 +133,7 @@
       </div>
     </section>
 
-    <section id="recognitionCard" class="card" aria-labelledby="settingsTitle">
+    <section id="recognitionCard" class="card" data-launcher-view="transcribe batch" aria-labelledby="settingsTitle">
       <h2 id="settingsTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-2"></use></svg><span data-i18n="recognition">识别设置</span></h2>
       <div class="provider-row">
         <div class="field provider-field">
@@ -365,7 +375,7 @@
       </div>
      </section>
 
-    <section id="autoPostprocessCard" class="card" aria-labelledby="autoPostprocessTitle">
+    <section id="autoPostprocessCard" class="card" data-launcher-view="transcribe batch" aria-labelledby="autoPostprocessTitle">
       <h2 id="autoPostprocessTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-3"></use></svg><span data-i18n="auto_postprocess_title">转写后自动处理</span></h2>
       <p class="hint" data-i18n="auto_postprocess_hint">转写完成后自动执行；需先在工具箱进行配置。</p>
       <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note" data-i18n="batch_manuscript_disabled">批量模式不支持逐文件文稿映射。本次批量运行会跳过文稿匹配；单文件设置保持不变。</p>
@@ -470,7 +480,7 @@
       </div>
     </section>
 
-    <section class="card" aria-labelledby="logTitle">
+    <section class="card" data-launcher-view="transcribe batch" aria-labelledby="logTitle">
       <h2 id="logTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-4"></use></svg><span data-i18n="logs">日志</span></h2>
       <div id="progress" class="progress hidden" aria-hidden="true"><span></span></div>
       <p id="logLatest" class="log-latest hidden" aria-live="polite"></p>
@@ -480,8 +490,9 @@
       </div>
     </section>
 
-    <section id="serverCard" class="card" aria-labelledby="serverTitle">
-      <h2 id="serverTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-5"></use></svg><span data-i18n="server">编辑器</span></h2>
+    <section id="serverCard" class="card" data-launcher-view="projects" aria-labelledby="serverTitle">
+      <h2 id="serverTitle" data-i18n="launcher_page_projects">工程</h2>
+      <p id="projectServerState" class="hint project-server-state" data-i18n="launcher_server_idle">编辑器服务未运行</p>
       <div id="serverBody">
         <div class="field">
           <label for="jsonPath" data-i18n="json_project">工程文件</label>
@@ -492,8 +503,10 @@
           <p id="jsonPathError" class="field-error"></p>
         </div>
         <div id="recentProjectsField" class="field recent-projects-field hidden">
-          <span class="recent-projects-label" data-i18n="recent_projects">最近工程</span>
+          <label class="recent-projects-label" for="recentProjectsSearch" data-i18n="recent_projects">最近工程</label>
+          <input id="recentProjectsSearch" type="search" autocomplete="off" data-i18n-placeholder="launcher_search_projects" placeholder="按名称或路径筛选">
           <div id="recentProjectsList" class="recent-projects-list"></div>
+          <p id="recentProjectsNoMatch" class="hint hidden" data-i18n="launcher_no_project_match" role="status">没有匹配的工程。</p>
         </div>
         <div id="serverMediaField" class="field hidden">
           <label for="serverMediaPath" data-i18n="server_media">媒体文件（可选）</label>
@@ -511,6 +524,7 @@
           <p id="serverMediaPathError" class="field-error"></p>
         </div>
         <div class="field"><label for="port" data-i18n="port">端口</label><div class="port-row"><input id="port" type="number" min="1" max="65535" value="8250"><button id="refreshServerStatus" class="ghost small" type="button" data-i18n="server_refresh" title="刷新当前端口的服务器状态">刷新</button></div><p id="portError" class="field-error"></p></div>
+        <button id="openBlankProject" class="ghost project-blank-action" type="button" data-i18n="launcher_open_blank_project">新建空白工程</button>
       </div>
     </section>
     <div id="errorNotice" class="error-notice hidden" role="alert" aria-live="assertive">
@@ -534,27 +548,18 @@
     </div>
 
     <footer class="actions">
-      <button id="start" class="primary" type="button" data-i18n="start">开始生成</button>
+      <button id="start" class="primary" type="button" data-launcher-view="transcribe" data-i18n="start">开始生成</button>
       <button id="stop" class="ghost server-stop hidden" type="button" data-i18n="stop">停止</button>
-      <button id="startBatch" class="primary hidden" type="button" data-i18n="batch_start">开始批量生成</button>
+      <button id="startBatch" class="primary hidden" type="button" data-launcher-view="batch" data-i18n="batch_start">开始批量生成</button>
       <button id="stopBatch" class="ghost server-stop hidden" type="button" data-i18n="batch_stop">停止全部</button>
-      <div class="split-wrap">
-        <button id="openMawe" class="ghost split-main" type="button" data-i18n="start_server_editor">打开编辑器</button>
-        <button id="openMenu" class="ghost split-caret" type="button" aria-haspopup="true">▾</button>
-        <div id="htmlMenu" class="split-menu hidden">
-          <button id="openHtml" class="hidden" type="button" data-i18n="open_html">用便携编辑器打开</button>
-          <button id="openBlankHtml" type="button" data-i18n="open_blank_html">打开空白编辑器</button>
-        </div>
-      </div>
+      <button id="openMawe" class="ghost" type="button" data-i18n="start_server_editor">打开编辑器</button>
       <button id="stopServer" class="ghost server-stop hidden" type="button" data-i18n="server_stop">停止服务器</button>
       <button id="openFolder" class="ghost hidden" type="button" data-i18n="open_folder">打开输出文件夹</button>
       <button id="retryPostprocess" class="ghost hidden" type="button" data-i18n="retry_postprocess">重新尝试自动处理</button>
     </footer>
   </main>
 
-  <button id="toolboxFab" class="toolbox-fab" type="button" aria-controls="toolboxDrawer" aria-expanded="false" data-i18n-title="toolbox_open" title="打开工具箱">
-    <span aria-hidden="true">🧰</span>
-  </button>
+  <div id="toolboxConfigBackdrop" class="toolbox-config-backdrop hidden"></div>
   <aside id="toolboxDrawer" class="toolbox-drawer hidden" role="dialog" aria-modal="false" aria-labelledby="toolboxTitle">
     <div class="toolbox-sticky">
       <header class="toolbox-header">
@@ -565,6 +570,7 @@
         </nav>
         <button id="toolboxClose" class="ghost small" type="button" aria-label="close">×</button>
       </header>
+      <nav id="toolboxConfigSteps" class="toolbox-config-steps hidden" aria-labelledby="toolboxTitle"></nav>
       <section id="toolboxPostprocessView" class="toolbox-primary-view" role="tabpanel" aria-labelledby="toolboxPostprocessPrimaryTab">
         <div id="toolboxInputDropZone" class="field toolbox-input">
           <div class="toolbox-input-heading">
@@ -1655,7 +1661,20 @@
       </footer>
     </section>
   </div>
-  <div id="batchConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batchConfirmTitle">
+  <div id="projectSwitchModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="projectSwitchTitle" aria-describedby="projectSwitchMessage">
+    <div id="projectSwitchBackdrop" class="modal-backdrop"></div>
+    <div class="modal-card batch-confirm-card">
+      <h2 id="projectSwitchTitle" data-i18n="launcher_switch_title">切换工程？</h2>
+      <p id="projectSwitchMessage" class="batch-confirm-message" data-i18n="launcher_switch_message">切换会关闭当前本机编辑器服务。Launcher 无法判断编辑器里是否有未保存修改，请先检查并保存。</p>
+      <div class="modal-actions project-switch-actions">
+        <button id="projectSwitchSave" class="ghost" type="button" data-i18n="launcher_switch_save">先保存，稍后重试</button>
+        <button id="projectSwitchDiscard" class="ghost" type="button" data-i18n="launcher_switch_discard">不保存，继续切换</button>
+        <button id="projectSwitchCancel" class="primary" type="button" data-i18n="launcher_switch_cancel">取消</button>
+      </div>
+    </div>
+  </div>
+
+   <div id="batchConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batchConfirmTitle">
     <div class="modal-backdrop"></div>
     <section class="modal-card batch-confirm-card">
       <header class="modal-header">

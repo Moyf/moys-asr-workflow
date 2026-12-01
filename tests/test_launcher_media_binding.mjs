@@ -19,7 +19,7 @@ function fixture() {
   const context = vm.createContext({$, state: {
     lang: 'zh', serverRunning: true, serverProjectPath: 'captions.mosp',
   }, serverRestartProjectPath: null, serverStatusRequest: 0,
-  window: {}, clearTimeout() {},
+  window: {}, document: { activeElement: null, body: {} }, clearTimeout() {},
   refreshServerMedia: async () => ({hasMedia: false, mediaExists: false}),
   bridge: async (method, payload) => { calls.push({method, ...payload}); return {ok: false}; },
   applyErrorResult() {}, expandServer() {}, syncFlvHints() {},
@@ -50,6 +50,21 @@ test('without a new media selection the existing bound editor can be reused', as
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'open_url');
   assert.equal(calls[0].editor, true);
+});
+
+test('explicit blank project opens a browser even after a blank editor disconnected', async () => {
+  const {context, calls} = fixture();
+  context.serverRestartProjectPath = '';
+  context.bridge = async (method, payload) => {
+    calls.push({method, ...payload});
+    return {ok: true, url: 'http://127.0.0.1:8250/'};
+  };
+  context.startServerStatusMonitor = () => {};
+  context.setServerStatus = () => {};
+  context.setError = () => {};
+  await vm.runInContext('openServerEditor({ blank: true })', context);
+  assert.deepEqual(calls.map(call => call.method), ['start_server', 'open_url']);
+  assert.equal(calls[0].blank, true);
 });
 
 test('resetting the project clears stale manual media and restores remember default', () => {

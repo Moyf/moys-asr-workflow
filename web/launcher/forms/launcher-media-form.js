@@ -99,7 +99,7 @@ function getDefaultAudioTrackForMedia(path) {
   const defaultTrack = state.audioTracks.find(audioTrackIsDefault) || state.audioTracks[0];
   return audioTrackIndex(defaultTrack) ?? 0;
 }
-function setMedia(path, { refreshOcrVideo = false } = {}) { clearTimeout(state.audioTrackProbeTimer); $("mediaPath").value = path; setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path); window.MAWLauncher?.onMediaPathChanged?.({ refreshOcrVideo }); }
+function setMedia(path, { refreshOcrVideo = false } = {}) { clearTimeout(state.audioTrackProbeTimer); $("mediaPath").value = path; syncTranscriptionResult(); setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path); window.MAWLauncher?.onMediaPathChanged?.({ refreshOcrVideo }); }
 function setDroppedPath(field, path, eventType = "input") {
   const value = String(path || "").trim();
   const input = $(field);
@@ -118,7 +118,7 @@ function setServerMedia(path) {
   return setDroppedPath("serverMediaPath", value);
 }
 function resetServerMediaSelection() { $("serverMediaPath").value = ""; $("serverRememberMedia").checked = true; syncFlvHints(); }
-function setJsonPath(path) { if ($("jsonPath").value !== path) resetServerMediaSelection(); $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); window.MAWLauncher?.onProjectPathChanged?.(); }
+function setJsonPath(path) { if ($("jsonPath").value !== path) { serverLaunchRevision += 1; resetServerMediaSelection(); } $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); window.MAWLauncher?.onProjectPathChanged?.(); }
 function applyErrorResult(result, logDetail = true, noticeOptions) {
   const detail = result.detail || result.error || "";
   const diagnostics = diagnosticText(result.diagnostics);
@@ -156,4 +156,4 @@ function setupScrollbarFlash() {
   else bind(window, document.documentElement);
   document.querySelectorAll(".batch-queue, .batch-details pre, .llm-model-options, .script-preview pre, .replace-rule-preview pre, .log, .modal-card, .settings-scroll, .toolbox-content, .toolbox-chain-list, .toolbox-result, .toolbox-stream-text, select[multiple], textarea").forEach((el) => bind(el, el));
 }
-function expandServer() { $("serverCard").classList.remove("collapsed"); renderChevron("serverCard"); }
+function expandServer() { navigateLauncher("projects"); $("serverCard").classList.remove("collapsed"); renderChevron("serverCard"); }

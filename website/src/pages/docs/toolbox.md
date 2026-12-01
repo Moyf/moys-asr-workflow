@@ -7,7 +7,7 @@ source: "docs/user/TOOLBOX.md"
 
 <!-- Generated from docs/user/TOOLBOX.md. Run pnpm run sync:docs to refresh. -->
 
-工具箱分为「字幕处理」与「媒体工具」。前者处理字幕文字或时间码，后者处理媒体。希望转写后自动执行多个步骤时，使用 [自动处理链](../postprocess-pipeline/)。
+从 Launcher 左栏打开「工具箱」。工具分为「字幕处理」与「媒体工具」；前者处理字幕文字或时间码，后者处理媒体。在转写页为自动后处理点「配置」时，会在右侧抽屉复用同一组设置；抽屉用于配置，不单独运行任务。希望转写后自动执行多个步骤时，使用 [自动处理链](../postprocess-pipeline/)。
 
 ## 选择输入与输出
 

@@ -21,4 +21,5 @@ launcher/forms/launcher-media-form.js
 launcher/server/launcher-media-server.js
 launcher/boot/launcher-settings-startup.js
 launcher/boot/launcher-notify-backend.js
+launcher/boot/launcher-navigation.js
 launcher/boot/launcher-wiring.js

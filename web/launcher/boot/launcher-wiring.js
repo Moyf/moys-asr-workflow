@@ -7,12 +7,57 @@ $("perVideoSubfolder").addEventListener("change", async () => { await saveOutput
 $("attachModelName").addEventListener("change", async () => { await saveOutputPref("attachModelName"); syncDefaultOutputPreview(); });
 $("notifyOnComplete").addEventListener("change", async () => { const wasEnabled = completionNotificationsEnabled(); const result = await saveOutputPref("notifyOnComplete"); if (result.ok && !wasEnabled && completionNotificationsEnabled()) sendSystemNotification(t("notify_enabled_title"), t("notify_enabled_body")); });
 $("languageReset").addEventListener("click", () => { const el = $("language"); Array.from(el.options).forEach((o) => { o.selected = false; }); savePrefsDebounced({ language: "" }); });
+$("recentProjectsSearch").addEventListener("input", filterRecentProjects);
+["jsonPath", "serverMediaPath", "serverRememberMedia", "port"].forEach((id) => {
+  for (const event of ["input", "change"]) $(id).addEventListener(event, () => { serverLaunchRevision += 1; });
+});
+$("openBlankProject").addEventListener("click", () => { void openServerEditor({ blank: true }); });
+$("projectSwitchCancel").addEventListener("click", () => finishProjectSwitch("cancel"));
+$("projectSwitchBackdrop").addEventListener("click", () => finishProjectSwitch("cancel"));
+$("projectSwitchSave").addEventListener("click", () => finishProjectSwitch("save"));
+$("projectSwitchDiscard").addEventListener("click", () => finishProjectSwitch("discard"));
+$("projectSwitchModal").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    finishProjectSwitch("cancel");
+  } else if (event.key === "Tab") {
+    const first = $("projectSwitchSave");
+    const last = $("projectSwitchCancel");
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+});
 $("saveSettings").addEventListener("click", async () => { const payload = formPayload(); const result = await bridge("save_settings", payload); if (result.ok) { const current = provider(); current.apiKey = $("apiKey").value.trim(); current.maskedApiKey = result.maskedApiKey; state.config.apiKey = current.apiKey; state.config.maskedApiKey = result.maskedApiKey; if (current.id === "openai") { state.config.openaiBaseUrl = payload.openaiBaseUrl; state.config.openaiModel = payload.openaiModel; } renderKeyStatus(); setStatus(t("saved")); } else applyErrorResult(result); });
-$("start").addEventListener("click", async () => { if (!validateLocal()) return; hideErrorNotice(); $("retryPostprocess")?.classList.add("hidden"); $("log").textContent = ""; state.lastLogMessage = ""; const latest = $("logLatest"); latest.textContent = ""; latest.classList.add("hidden"); setRunning(true); $("logTitle").scrollIntoView({ behavior: "smooth", block: "start" }); const result = await bridge("start_transcription", formPayload()); if (!result.ok) { setRunning(false); applyErrorResult(result, false); } else if (result.outputPath) { $("srtPath").value = result.outputPath; if (result.outputRenamed) setOutputNotice(t("output_collision")); } });
+$("start").addEventListener("click", async () => {
+  if (!validateLocal()) return;
+  const payload = formPayload();
+  hideErrorNotice();
+  $("retryPostprocess")?.classList.add("hidden");
+  $("log").textContent = "";
+  state.lastLogMessage = "";
+  const latest = $("logLatest");
+  latest.textContent = "";
+  latest.classList.add("hidden");
+  setRunning(true);
+  $("logTitle").scrollIntoView({ behavior: "smooth", block: "start" });
+  const result = await bridge("start_transcription", payload);
+  if (!result.ok) {
+    setRunning(false);
+    applyErrorResult(result, false);
+  } else if (result.outputPath && state.running && payload.mediaPath === $("mediaPath").value.trim() && payload.srtPath === $("srtPath").value.trim()) {
+    $("srtPath").value = result.outputPath;
+    if (result.outputRenamed) setOutputNotice(t("output_collision"));
+  }
+});
 $("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription"); if (!result.ok) { $("stop").disabled = false; setStatus(result.detail || result.error || t("failed")); } });
-$("retryPostprocess").addEventListener("click", async () => { hideErrorNotice(); $("retryPostprocess").classList.add("hidden"); setRunning(true); const result = await bridge("retry_postprocess"); if (!result.ok) { setRunning(false); applyErrorResult(result, false); } });
+$("retryPostprocess").addEventListener("click", async () => { if (state.running || window.MAWLauncher.isBatchRunning?.()) return; navigateLauncher("transcribe"); hideErrorNotice(); $("retryPostprocess").classList.add("hidden"); setRunning(true, { retry: true }); const result = await bridge("retry_postprocess"); if (!result.ok) { setRunning(false); applyErrorResult(result, false); } });
 $("openMawe").addEventListener("click", openServerEditor); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));
-$("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hidden")); $("openHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_html"); }); $("openBlankHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_blank_html"); }); document.addEventListener("click", (event) => { if (!event.target.closest(".split-wrap")) $("htmlMenu").classList.add("hidden"); });
 $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEventListener("dragleave", onDragLeave);
 bindDropField("mediaPath", "media");
 bindDropField("qwenAudioHotwordsTextField", "text", "qwenAudioHotwords");
@@ -44,6 +89,7 @@ document.addEventListener("drop", (event) => {
   if (window.MAWLauncher.backend === "real") return;
   const files = Array.from(event.dataTransfer?.files || []);
   const file = files[0];
+  if ((!state.dropTarget || state.dropTarget === "media") && files.every((item) => MEDIA_EXTS.has(ext(item.path || item.name)))) maybeNavigateToBatch(files.length);
   if (state.dropTarget) {
     handleRoutedDrop(file?.path || file?.name || "");
     return;

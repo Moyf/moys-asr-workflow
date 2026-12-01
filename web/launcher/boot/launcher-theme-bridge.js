@@ -38,4 +38,4 @@ function waitForBackend(timeoutMs = 1800) {
   });
 }
 
-function setRunning(running) { state.running = running; $("progress").classList.toggle("hidden", !running); $("start").classList.toggle("hidden", running); $("stop").classList.toggle("hidden", !running); $("start").disabled = running; $("stop").disabled = !running; setStatus(running ? t("running") : t("ready")); }
+function setRunning(running, { retry = false } = {}) { state.running = running; if (running) { if (!retry) resultMedia = $("mediaPath").value.trim(); renderTranscriptionResult(); } $("progress").classList.toggle("hidden", !running); $("start").classList.toggle("hidden", running); $("stop").classList.toggle("hidden", !running); $("start").disabled = running; $("stop").disabled = !running; setStatus(running ? t("running") : t("ready")); }

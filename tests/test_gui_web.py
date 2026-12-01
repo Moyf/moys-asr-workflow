@@ -1588,6 +1588,31 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertNotIn("apiKey", result)
                 self.assertNotIn("sk-fallback-secret", str(result))
 
+    def test_outdated_connection_cannot_overwrite_a_newer_settings_save(self) -> None:
+        older = {"providerId": "deepseek", "apiKey": "demo-old", "model": "older", "save": True}
+
+        def finish_older_probe(_settings):
+            self.assertTrue(self.api.save_postprocess_settings({
+                "providerId": "deepseek", "apiKey": "demo-new", "model": "newer",
+            })["ok"])
+
+        with mock.patch("maw.gui_web.test_llm_connection", side_effect=finish_older_probe):
+            self.assertEqual(self.api.test_postprocess_connection(older), {"ok": False, "stale": True})
+        self.assertEqual(self.api.get_postprocess_settings({"providerId": "deepseek"})["model"], "newer")
+
+    def test_deferred_postprocess_connection_only_saves_with_current_single_use_confirmation(self) -> None:
+        payload = {"providerId": "deepseek", "apiKey": "demo-key", "model": "verified-test", "save": True, "deferSave": True}
+        with mock.patch("maw.gui_web.test_llm_connection"):
+            rejected = self.api.test_postprocess_connection(payload)["connectionToken"]
+            self.assertTrue(self.api.finish_postprocess_connection({"connectionToken": rejected, "save": False})["ok"])
+            self.assertNotEqual(self.api.get_postprocess_settings({"providerId": "deepseek"})["model"], "verified-test")
+            accepted = self.api.test_postprocess_connection(payload)["connectionToken"]
+            result = self.api.finish_postprocess_connection({"connectionToken": accepted, "save": True})
+        self.assertTrue(result["saved"])
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["model"], "verified-test")
+        self.assertFalse(self.api.finish_postprocess_connection({"connectionToken": accepted, "save": True})["ok"])
+
     def test_postprocess_connection_does_not_save_when_check_fails(self) -> None:
         with mock.patch(
             "maw.gui_web.test_llm_connection",
@@ -1847,7 +1872,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('setResult(postprocessErrorText(result), "error")', script)
         self.assertNotIn("t(result.code)", script)
         self.assertIn("if (openEditor) {", script)
-        self.assertIn("await window.MAWLauncher.openServerEditor()", script)
+        self.assertIn("await window.MAWLauncher.openProject(result.projectPath)", script)
 
     def test_launcher_toolbox_uses_primary_tabs_for_postprocessing_and_utilities(self) -> None:
         """Given Launcher assets, When rendering Toolbox, Then primary tabs split subtitle and media workflows."""
@@ -1935,7 +1960,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="pickToolboxUtilityMedia"', utilities_html)
         self.assertIn('function selectToolboxSection(section)', script)
         self.assertIn('function moveToolFocus(event)', script)
-        self.assertIn('if (!open && wasOpen) $("toolboxFab").focus();', script)
+        self.assertIn('window.MAWLauncher.syncToolboxPlacement?.(open ? toolboxOpenMode : null);', script)
         self.assertIn('let utilityMediaManual = false;', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();', script)
         self.assertIn('bridge("choose_file", { kind: "media" })', script)
@@ -2118,7 +2143,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
         self.assertIn('const wasOpen = !$("toolboxDrawer").classList.contains("hidden");', script)
-        self.assertIn('if (!open && wasOpen) $("toolboxFab").focus();', script)
+        self.assertIn('const focus = config && toolboxReturnFocus?.isConnected ? toolboxReturnFocus : $("toolboxFab");', script)
+        self.assertIn('focus.focus({ preventScroll: true });', script)
         self.assertIn('id="postprocessFfconcatPath"', html)
         self.assertIn('id="postprocessFfconcatPathError"', html)
         self.assertIn('id="toolboxFfconcatDropZone"', html)
@@ -3178,7 +3204,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             def wait(self, timeout: float | None = None) -> int:
                 return self.returncode or 0
 
-        with mock.patch("maw.gui_web.subprocess.Popen", return_value=FakeProcess()) as popen:
+        with mock.patch("maw.gui_web.popen_process_tree", return_value=FakeProcess()) as popen:
             with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]) as wait_for_server, \
                     mock.patch("maw.gui_web._server_startup_status", return_value="loading"):
                 result = self.api.start_server({
@@ -3641,7 +3667,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
 
         with mock.patch.object(sys, "frozen", True, create=True):
             with mock.patch.object(sys, "executable", str(executable)):
-                with mock.patch("maw.gui_web.subprocess.Popen", return_value=FakeProcess()) as popen:
+                with mock.patch("maw.gui_web.popen_process_tree", return_value=FakeProcess()) as popen:
                     with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]), \
                             mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
                         result = self.api.start_server({
@@ -3718,7 +3744,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             calls.append("wait")
             return len(calls) > 1
 
-        with mock.patch("maw.gui_web.subprocess.Popen", return_value=FakeProcess()):
+        with mock.patch("maw.gui_web.popen_process_tree", return_value=FakeProcess()):
             with mock.patch("maw.gui_web._wait_for_server", side_effect=wait), \
                     mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
                 result = self.api.start_server({"jsonPath": str(project), "mediaPath": str(media), "port": "9876"})
@@ -3764,7 +3790,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
-        process = mock.Mock()
+        process = mock.Mock(pid=os.getpid())
         process.poll.return_value = None
 
         def spawn(*_args: object, **_kwargs: object) -> object:
@@ -3838,7 +3864,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         release.assert_called_once_with(process)
 
     def test_start_server_restarts_owned_server_for_a_new_project(self) -> None:
-        """Given an owned server, When another project opens, Then the server is rebound to that project."""
+        """A replacement stops an owned editor only after confirmation of that exact target."""
         project = self.root / "second.json"
         media = self.root / "second.mp4"
         project.write_text(json.dumps({"media": str(media), "segments": []}), encoding="utf-8")
@@ -3859,15 +3885,28 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         previous_process = RunningProcess()
         replacement_process = RunningProcess()
         self.api.server_process = previous_process
+        self.api._editor_server_port = 9876
 
-        with mock.patch("maw.gui_web.subprocess.Popen", return_value=replacement_process) as popen:
-            with mock.patch("maw.gui_web._wait_for_server", side_effect=[True, True]), \
+        with mock.patch("maw.gui_web.popen_process_tree", return_value=replacement_process) as popen:
+            with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
                     mock.patch("maw.gui_web._server_startup_status", return_value="ready"):
-                result = self.api.start_server({
+                payload = {
                     "jsonPath": str(project),
                     "port": "9876",
                     "guiLang": "zh",
-                })
+                }
+                pending = self.api.start_server(payload)
+                self.assertEqual(pending["code"], "project_switch_confirmation_required")
+                self.assertIsNone(previous_process.returncode)
+                changed = self.api.start_server({**payload, "port": "9877", "projectSwitchToken": pending["projectSwitchToken"]})
+                self.assertEqual(changed["code"], "server_media_busy")
+                self.assertIsNone(previous_process.returncode)
+                changed = self.api.start_server({**payload, "rememberMedia": True, "projectSwitchToken": pending["projectSwitchToken"]})
+                self.assertEqual(changed["code"], "project_switch_confirmation_required")
+                self.assertIsNone(previous_process.returncode)
+                popen.assert_not_called()
+                pending = self.api.start_server(payload)
+                result = self.api.start_server({**payload, "projectSwitchToken": pending["projectSwitchToken"]})
 
         self.assertTrue(result["ok"])
         self.assertEqual(previous_process.returncode, -15)
@@ -3884,6 +3923,35 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["running"])
         self.assertEqual(result["pid"], 4321)
         self.assertEqual(result["url"], "http://127.0.0.1:9876/")
+
+    def test_server_does_not_reuse_a_foreign_listener_or_stop_an_unselected_editor(self) -> None:
+        process = mock.Mock(pid=100)
+        process.poll.return_value = None
+        self.api.server_process = process
+        self.api._editor_server_port = 9876
+        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
+                mock.patch("maw.gui_web._is_editor_listener", return_value=True), \
+                mock.patch("maw.gui_web._listening_process_id", return_value=200), \
+                mock.patch.object(self.api, "_stop_owned_server") as stop_local, \
+                mock.patch("maw.gui_web._stop_external_maw_server", return_value=True) as stop_external:
+            result = self.api.start_server({"port": "9876", "blank": True})
+            self.assertEqual(result["code"], "server_media_busy")
+            self.assertEqual(self.api.stop_server({"port": "9876"})["code"], "server_stop_pending")
+            self.assertTrue(self.api.stop_server({"port": "9877"})["stopped"])
+        stop_local.assert_not_called()
+        stop_external.assert_called_once_with(9877)
+        self.api.server_process = None
+
+    def test_ready_foreign_listener_does_not_report_dead_child_as_launched(self) -> None:
+        dead = mock.Mock(pid=101)
+        dead._maw_job_handle = None
+        dead.poll.return_value = 1
+        with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]), \
+                mock.patch("maw.gui_web._is_editor_listener", return_value=True), \
+                mock.patch("maw.gui_web.popen_process_tree", return_value=dead):
+            result = self.api.start_server({"port": "9876", "blank": True})
+        self.assertEqual(result["code"], "server_port_occupied")
+        self.assertIsNone(self.api.server_process)
 
     def test_stop_server_can_stop_a_verified_external_maw_process(self) -> None:
         with mock.patch("maw.gui_web._wait_for_server", return_value=True):
@@ -5569,6 +5637,17 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(hotwords, {"type": "dropHotwordFile", "path": r"D:\Videos\clip.txt"})
         self.assertEqual(ffconcat, {"type": "dropFfconcat", "path": r"D:\Videos\clip.ffconcat"})
 
+    def test_native_drop_marks_only_the_first_path_of_an_all_media_group(self) -> None:
+        with mock.patch.object(self.api, "_emit") as emit, mock.patch.object(self.api.pump, "flush"):
+            self.api.handle_drop_paths(["first.wav", "second.mp4"])
+            self.api.handle_drop_paths(["other.wav", "other.mosp"])
+        self.assertEqual(emit.call_args_list, [
+            mock.call({"type": "dropMedia", "path": "first.wav", "mediaCount": 2}),
+            mock.call({"type": "dropMedia", "path": "second.mp4"}),
+            mock.call({"type": "dropMedia", "path": "other.wav"}),
+            mock.call({"type": "dropJson", "path": "other.mosp"}),
+        ])
+
 
 @final
 class LauncherLogSinkTests(unittest.TestCase):
@@ -5909,7 +5988,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('$("jsonPath").value = result.projectPath', script)
         self.assertIn('$("srtPath").value = result.srtPath', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = result.mediaPath', script)
-        self.assertIn(".toolbox-fab", stylesheet)
+        self.assertIn(".toolbox-drawer.toolbox-page", stylesheet)
         self.assertIn(".toolbox-drawer", stylesheet)
         self.assertIn(".toolbox-content", stylesheet)
         self.assertIn("max-height: 360px", stylesheet)
@@ -5955,7 +6034,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('--bg-base: #1c1c20;', stylesheet)
         self.assertIn('html[data-theme="light"]', page)
         self.assertIn('pointer-events: none;', page)
-        self.assertIn('<main class="shell" inert aria-busy="true">', page)
+        self.assertIn('<main class="shell" data-launcher-page="transcribe" inert aria-busy="true">', page)
         self.assertIn('body:not(.launcher-ready) .shell', stylesheet)
         self.assertIn('pointer-events: none;', stylesheet)
         self.assertIn('function revealLauncher()', script)
@@ -6367,26 +6446,21 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="port" type="number" min="1" max="65535" value="8250"', page)
         self.assertIn('id="refreshServerStatus"', page)
 
-    def test_single_file_editor_controls_are_opt_in_and_contextual(self) -> None:
+    def test_launcher_keeps_debug_controls_without_generating_standalone_editor(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('id="generateHtml" type="checkbox"', page)
+        self.assertNotIn('id="generateHtml"', page)
         self.assertIn('id="debugRaw" type="checkbox"', page)
         self.assertIn('data-i18n-title="debug_raw_title"', page)
         self.assertIn('data-i18n="test_run">快速测试', page)
         self.assertIn('data-i18n="test_run_override">快速测试模式：只转写前 2 分钟内容', page)
         self.assertGreater(page.index('id="debugRaw"'), page.index('id="speakerColorsField"'))
         self.assertGreater(page.index('id="debugRawField"'), page.index('id="advancedCard"'))
-        self.assertIn('data-i18n-title="generate_html_title"', page)
-        self.assertIn('id="openHtml" class="hidden"', page)
-        self.assertIn('generateHtml: $("generateHtml").checked', script)
+        self.assertIn('generateHtml: false', script)
         self.assertIn('debugRaw: $("debugRaw").checked', script)
         self.assertIn('test_run: "快速测试"', script)
         self.assertIn('test_run: "Quick test"', script)
-        self.assertIn('function syncHtmlMenu()', script)
-        self.assertIn('$("openHtml").classList.toggle("hidden", !enabled)', script)
-        self.assertIn('$("openHtml").disabled = enabled && !state.result?.htmlPath', script)
 
     def test_launcher_batch_and_single_stop_controls_are_wired(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -6519,26 +6593,27 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('已保存工作区：${displayName}', script)
         self.assertIn('[currentBuiltinWorkspaceName]: workspace };', script)
 
-    def test_html_editor_menu_uses_current_labels_and_closes_outside_the_menu(self) -> None:
+    def test_launcher_blank_project_uses_server_and_has_no_portable_menu(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = launcher_sources_text(ROOT)
 
-        self.assertIn("用便携编辑器打开", page)
-        self.assertIn("打开空白编辑器", page)
-        self.assertIn('event.target.closest(".split-wrap")', script)
+        for legacy in ("openHtml", "openBlankHtml", "htmlMenu"):
+            self.assertNotIn(f'id="{legacy}"', page)
+        self.assertIn('id="openBlankProject"', page)
+        self.assertIn('openServerEditor({ blank: true })', script)
 
     def test_launcher_uses_server_as_default_and_hides_mose_in_menu(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('id="openMawe" class="ghost split-main" type="button" data-i18n="start_server_editor"', page)
+        self.assertIn('id="openMawe" class="ghost" type="button" data-i18n="start_server_editor"', page)
         self.assertNotIn('id="openMose"', page)
         self.assertNotIn("在 MOSE 中打开", page)
         self.assertIn('$("openMawe").addEventListener("click", openServerEditor)', script)
         self.assertNotIn("openMose", script)
         self.assertNotIn("open_mose", script)
         self.assertFalse(hasattr(LauncherApi, 'open_mose'))
-        self.assertIn('function openServerEditor()', script)
+        self.assertIn('function openServerEditor({ blank = false } = {})', script)
         self.assertIn('bridge("start_server"', script)
 
     def _assert_retired_tauri_entrypoints_absent(self, root: Path) -> None:
@@ -6791,11 +6866,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
             ("2", "识别设置"),
             ("3", "转写后自动处理"),
             ("4", "日志"),
-            ("5", "编辑器"),
         ):
             self.assertIn(f'<use href="#keycap-{number}"></use>', page)
             self.assertIn(f">{expected}</span>", page)
         self.assertIn('id="keycap-1"', page)
+        self.assertIn('id="serverTitle" data-i18n="launcher_page_projects"', page)
         # 改版令牌：卡片标题 15px、主文字色（docs/plans/LAUNCHER_REDESIGN.md 字号规则）。
         self.assertIn(".card h2 {\n  margin: 0 0 12px;\n  color: var(--text-primary);\n  font-size: 15px;", stylesheet)
 

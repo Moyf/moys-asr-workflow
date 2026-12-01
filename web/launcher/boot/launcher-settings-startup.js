@@ -4,6 +4,7 @@ function selectSettingsTab(tabName) {
   const tabs = [...document.querySelectorAll("[data-settings-tab]")];
   const tab = tabs.find((item) => item.dataset.settingsTab === tabName);
   if (!tab) return;
+  if (activeSettingsTab === "llm" && tabName !== "llm") window.MAWLauncher?.onSettingsClosed?.();
   activeSettingsTab = tabName;
   tabs.forEach((item) => {
     const active = item === tab;
@@ -89,6 +90,7 @@ function openSettings(sectionId = "", focusId = "") {
   }
 }
 function closeSettings() {
+  if ($("settingsModal").classList.contains("hidden")) return;
   $("settingsModal").classList.add("hidden");
   const notice = document.querySelector("#settingsModal #errorNotice");
   if (notice) {
@@ -98,13 +100,40 @@ function closeSettings() {
   }
   window.MAWLauncher?.onSettingsClosed?.();
 }
-async function openServerEditor() {
-  clearErrors();
-  $("htmlMenu").classList.add("hidden");
+let serverLaunchRevision = 0;
+let projectSwitchResolve = null;
+
+function confirmProjectSwitch() {
+  $("projectSwitchModal").classList.remove("hidden");
+  $("projectSwitchCancel").focus();
+  return new Promise((resolve) => { projectSwitchResolve = resolve; });
+}
+
+function finishProjectSwitch(decision) {
+  if (!projectSwitchResolve) return;
+  $("projectSwitchModal").classList.add("hidden");
+  const resolve = projectSwitchResolve;
+  projectSwitchResolve = null;
+  resolve(decision);
+}
+
+function openLauncherProject(path) {
+  if (state.serverStarting || !path) return;
+  setJsonPath(path);
+  return openServerEditor();
+}
+
+async function openServerEditor({ blank = false } = {}) {
   if (state.serverStarting) return;
-  const projectPath = $("jsonPath").value.trim();
+  clearErrors();
+  const snapshot = serverPayload();
+  const revision = serverLaunchRevision;
+  const isCurrent = () => revision === serverLaunchRevision && JSON.stringify(serverPayload()) === JSON.stringify(snapshot);
+  const requested = blank ? { ...snapshot, jsonPath: "", mediaPath: "", rememberMedia: false, blank: true } : snapshot;
+  const projectPath = requested.jsonPath;
   const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
-  if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
+  if (!blank && !requested.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
+  const returnFocus = document.activeElement;
   const restartProjectPath = serverRestartProjectPath;
   serverStatusRequest += 1;
   state.serverStarting = true;
@@ -112,14 +141,29 @@ async function openServerEditor() {
   try {
     if (projectPath) {
       const mediaState = await refreshServerMedia();
-      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+      if (!isCurrent()) return;
+      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !requested.mediaPath) {
         expandServer();
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
     }
-    const result = await bridge("start_server", serverPayload());
+    let result = await bridge("start_server", requested);
+    if (result.code === "project_switch_confirmation_required" && result.projectSwitchToken) {
+      if (!isCurrent()) return;
+      const decision = await confirmProjectSwitch();
+      if (decision === "save") setStatus(t("launcher_switch_save_first"));
+      if (decision !== "discard" || !isCurrent()) return;
+      result = await bridge("start_server", { ...requested, projectSwitchToken: result.projectSwitchToken });
+      if (result.code === "project_switch_confirmation_required") {
+        setStatus(t("launcher_switch_changed"));
+        return;
+      }
+    }
     if (result.ok) {
-      $("serverMediaPath").value = "";
+      if (isCurrent()) {
+        if (blank) setJsonPath("");
+        else $("serverMediaPath").value = "";
+      }
       serverRestartProjectPath = null;
       state.serverRunning = !result.serverAlreadyRunning;
       state.serverProjectPath = state.serverRunning ? projectPath : "";
@@ -128,7 +172,7 @@ async function openServerEditor() {
       renderServerButton();
       // HTTP 可用时工程仍可能在后台加载；由状态监控在 ready 后刷新最近工程。
       if (result.url) {
-        if (restartProjectPath !== null && projectPath === restartProjectPath) {
+        if (!blank && restartProjectPath !== null && projectPath === restartProjectPath) {
           // 断线重启：编辑器页面通常还开着且 URL 不变，不重复打开新页面，
           // 只更新提示；用户刷新原页面即可继续编辑（未保存内容仍在页面里）。
           startServerStatusMonitor();
@@ -145,6 +189,7 @@ async function openServerEditor() {
   } finally {
     state.serverStarting = false;
     renderServerButton();
+    if (document.activeElement === document.body && returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
 }
 
@@ -196,7 +241,6 @@ async function init() {
   applyTheme();
   state.config.zoomPercent = applyZoomPercent(state.config.zoomPercent);
   window.MAWLauncher.config = state.config;
-  syncHtmlMenu();
   state.lang = state.config.guiLang || systemLanguage();
   if (!state.config.guiLang) {
     const result = await bridge("save_prefs", { guiLang: state.lang });

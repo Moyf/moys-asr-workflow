@@ -29,6 +29,7 @@ async function openLauncher(page, entries = projects) {
         const exists = !payload.jsonPath.includes('missing');
         return {ok: exists, hasMedia: exists, mediaExists: exists};
       }
+      if (method === 'choose_file') return {ok: true, path: 'D:/Moved/relocated.mosp'};
       if (method === 'get_server_status') {
         window.__statusReads++;
         return {ok: true, running: window.__serverStarted, url: 'http://127.0.0.1:8250/', pid: 123,
@@ -44,11 +45,12 @@ async function openLauncher(page, entries = projects) {
   await page.reload();
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
   await page.waitForFunction(() => window.__recentReads > 0);
+  await page.locator('#projectsPageButton').click();
 }
 
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);
-  const items = page.locator('#recentProjectsList button');
+  const items = page.locator('.recent-project-item');
   await expect(items).toHaveCount(2);
   await items.first().click();
   await expect(page.locator('#jsonPath')).toHaveValue(projects[0].path);
@@ -62,20 +64,30 @@ test('recent projects select paths, check media and translate missing badges', a
   const spacing = await page.locator('#recentProjectsField').evaluate(field => ({
     above: field.getBoundingClientRect().top - field.previousElementSibling.getBoundingClientRect().bottom,
     below: field.nextElementSibling.getBoundingClientRect().top - field.getBoundingClientRect().bottom,
+    rows: field.querySelectorAll('.recent-project-row')[1].getBoundingClientRect().top
+      - field.querySelector('.recent-project-row').getBoundingClientRect().bottom,
   }));
   expect(spacing.above).toBeGreaterThanOrEqual(8);
   expect(spacing.below).toBeGreaterThanOrEqual(8);
+  expect(spacing.rows).toBeGreaterThanOrEqual(8);
   await testInfo.attach('recent-project-spacing', {body: JSON.stringify(spacing), contentType: 'application/json'});
   await page.locator('#serverCard').screenshot({path: testInfo.outputPath('recent-projects-zh.png')});
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(page.locator('.recent-projects-label')).toHaveText('Recent projects');
   await expect(items.last()).toContainText('Missing');
   await page.locator('#serverCard').screenshot({path: testInfo.outputPath('recent-projects-en.png')});
+  await page.locator('#recentProjectsSearch').fill('MISSING');
+  await expect(items.first()).toBeHidden();
+  await expect(items.last()).toBeVisible();
+  await page.getByRole('button', {name: 'Locate moved project'}).click();
+  await expect(page.locator('#jsonPath')).toHaveValue('D:/Moved/relocated.mosp');
+  await page.locator('#recentProjectsSearch').fill('no such project');
+  await expect(page.locator('#recentProjectsNoMatch')).toBeVisible();
 });
 
 test('recent projects refresh after slow project readiness and when the launcher regains focus', async ({page}) => {
   await openLauncher(page);
-  await page.locator('#recentProjectsList button').first().click();
+  await page.locator('.recent-project-item').first().click();
   await page.locator('#openMawe').click();
   const before = await page.evaluate(() => window.__recentReads);
   await page.waitForFunction(() => window.__statusReads >= 3);

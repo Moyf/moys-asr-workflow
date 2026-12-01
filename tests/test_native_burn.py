@@ -435,11 +435,22 @@ class NativeBurnSystemOpenTests(unittest.TestCase):
 
 
 class NativeBurnLauncherStopTests(unittest.TestCase):
+    def test_launcher_close_does_not_wait_behind_editor_start(self):
+        from maw.gui_web import LauncherApi
+
+        api = LauncherApi.__new__(LauncherApi)
+        api._start_server_lock = threading.Lock()
+        api._emit = mock.Mock()
+        with api._start_server_lock:
+            self.assertIs(api.shutdown(), False)
+        api._emit.assert_called_once_with({"type": "editorShutdownPending"})
+
     def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
         from maw.gui_web import LauncherApi
 
         api = LauncherApi.__new__(LauncherApi)
         api._stop_server_lock = threading.Lock()
+        api._start_server_lock = threading.Lock()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None

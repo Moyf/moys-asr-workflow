@@ -147,7 +147,7 @@
 
       const actions = document.createElement("div");
       actions.className = "batch-row-actions";
-      if (item.result?.jsonPath) actions.append(actionButton("batch_open_project", () => window.MAWLauncher.callBackend("open_file", { path: item.result.jsonPath })));
+      if (item.result?.jsonPath) actions.append(actionButton("batch_open_project", () => window.MAWLauncher.openProject(item.result.jsonPath)));
       if (item.result?.videoPath) actions.append(actionButton("batch_open_video", () => window.MAWLauncher.callBackend("open_file", { path: item.result.videoPath })));
       if (item.result?.srtPath || item.result?.jsonPath || item.result?.videoPath) {
         const resultPath = item.result.videoPath || item.result.jsonPath || item.result.srtPath;
@@ -203,7 +203,7 @@
   }
 
   function lockControls(locked) {
-    ["mediaCard", "recognitionCard", "autoPostprocessCard"].forEach((id) => {
+    ["mediaCard", "batchCard", "recognitionCard", "autoPostprocessCard"].forEach((id) => {
       $(id).querySelectorAll("button, input, select, textarea").forEach((control) => {
         control.disabled = locked;
       });
@@ -230,7 +230,6 @@
     $("start").classList.toggle("hidden", batch);
     $("startBatch").classList.toggle("hidden", !batch);
     $("modeHint").textContent = t(batch ? "mode_batch_hint" : "mode_single_hint");
-    $("dropZone").textContent = t(batch ? "batch_drop_zone" : "drop_hint");
     $("batchManuscriptNotice").classList.toggle("hidden", !batch);
     window.MAWLauncher.onBatchModeChanged?.(batch);
     renderQueue();
@@ -385,21 +384,21 @@
   }
 
   function initialize() {
-    $("singleMode").addEventListener("click", () => setMode("single"));
-    $("batchMode").addEventListener("click", () => setMode("batch"));
+    window.MAWLauncher.setTranscribeMode = setMode;
+    window.MAWLauncher.isBatchRunning = () => state.running;
     $("batchAddFiles").addEventListener("click", chooseFiles);
     $("batchClear").addEventListener("click", () => { state.items = []; renderQueue(); });
     $("startBatch").addEventListener("click", startBatch);
     $("stopBatch").addEventListener("click", stopBatch);
-    $("mediaCard").addEventListener("drop", handleDrop, true);
+    $("batchCard").addEventListener("drop", handleDrop, true);
     window.MAWLauncher.onBatchEvent = handleBatchEvent;
     window.MAWLauncher.onBatchDrop = (path) => {
-      if (state.mode !== "batch" || state.running || !path) return false;
+      if (state.mode !== "batch" || state.running || !path || !window.MAWLauncher.isBatchPage?.()) return false;
       addPaths([path]);
       return true;
     };
     window.MAWLauncher.onBatchDropReject = (path) => {
-      if (state.mode !== "batch" || state.running) return false;
+      if (state.mode !== "batch" || state.running || !window.MAWLauncher.isBatchPage?.()) return false;
       showDropNotice(t("batch_rejected").replace("{count}", "1"));
       return true;
     };

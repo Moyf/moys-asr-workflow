@@ -72,7 +72,7 @@ function notifyBatchComplete(event) {
 
 function notifySingleFailure(event) {
   if (!state.running || ["transcription_cancelled", "postprocess_cancelled"].includes(event.code)) return;
-  const name = baseName($("mediaPath")?.value || event.originalSrtPath || event.originalProjectPath || "");
+  const name = baseName(resultMedia || event.originalSrtPath || event.originalProjectPath || "");
   const rawDetail = redactSensitive(compactDetail(event.detail || event.message || ""));
   const friendly = event.code ? errText(event.code, rawDetail, event) : rawDetail || t("failed");
   const error = [friendly, rawDetail && friendly !== rawDetail && !friendly.includes(rawDetail) ? rawDetail : ""]
@@ -268,10 +268,11 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "error") {
+    const sameMedia = !state.running || $("mediaPath").value.trim() === resultMedia;
     setRunning(false);
     $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
-    if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-    if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+    if (sameMedia && event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
+    if (sameMedia && event.originalProjectPath) setJsonPath(String(event.originalProjectPath));
     if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
@@ -286,24 +287,32 @@ function handleBackendEvent(event) {
     renderLocalModelStatus();
   }
   if (event.type === "done") {
+    if (!state.running) return;
+    const sameMedia = $("mediaPath").value.trim() === resultMedia;
+    if (sameMedia) renderTranscriptionResult(event.result);
     state.result = event.result;
     setRunning(false);
     hideErrorNotice();
     $("retryPostprocess")?.classList.add("hidden");
-    if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
-    setJsonPath(event.result?.jsonPath || "");
-    $("openMawe").classList.add("attention");
+    if (sameMedia) {
+      if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
+      setJsonPath(event.result?.jsonPath || "");
+      $("openMawe").classList.add("attention");
+    }
     $("openFolder").classList.remove("hidden");
-    syncHtmlMenu();
     appendLog(t("done"));
     if (event.result?.videoPath) appendLog(`${t("toolbox_burn_done")}\n${event.result.videoPath}`);
     void checkExistingServer(t("done"));
   }
-  if (event.type === "dropMedia" && !state.dropTarget && window.MAWLauncher?.onBatchDrop?.(event.path || "")) return;
+  if (event.type === "dropMedia" && (!state.dropTarget || (state.dropTarget === "media" && event.mediaCount > 1))) {
+    maybeNavigateToBatch(event.mediaCount);
+    if (window.MAWLauncher?.onBatchDrop?.(event.path || "")) return;
+  }
   if (event.type === "dropReject" && !state.dropTarget && window.MAWLauncher?.onBatchDropReject?.(event.path || "")) return;
   if (event.type === "dropMedia" || event.type === "dropJson" || event.type === "dropSubtitle" || event.type === "dropHotwordFile" || event.type === "dropFfconcat" || event.type === "dropReject") handleRoutedDrop(event.path || "");
 }
 window.MAWLauncher = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents(events) { events.forEach(handleBackendEvent); }, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {} };
+window.MAWLauncher.openProject = openLauncherProject;
 
 $("langZh").addEventListener("click", () => setLanguage("zh"));
 $("langEn").addEventListener("click", () => setLanguage("en"));
@@ -345,13 +354,17 @@ $("provider").addEventListener("change", () => applyProvider(true)); $("model").
 ["gapSplit", "minLen", "maxLen", "minWords", "maxWords"].forEach((field) => { const persist = () => { setError(field, ""); const snapshot = segmentationPrefsPayload(); savePrefsDebounced(snapshot); Object.assign(state.config, snapshot); }; $(field).addEventListener("input", persist); $(field).addEventListener("change", persist); });
 $("testRun").addEventListener("change", syncTestRun);
 $("openaiModel").addEventListener("input", () => { if (isCustomOpenAiModel()) state.config.openaiCustomModel = $("openaiModel").value.trim(); });
-$("generateHtml").addEventListener("change", syncHtmlMenu);
 $("generateKeyframes").addEventListener("change", syncThumbnailFields);
 $("mediaPath").addEventListener("input", () => { setError("mediaPath", ""); setOutputNotice(""); syncFlvHints(); syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe($("mediaPath").value); }); $("srtPath").addEventListener("input", () => { state.srtAuto = false; state.testSuffixAdded = false; setError("srtPath", ""); setOutputNotice(""); });
 $("pickMedia").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "media" }); if (!result.ok) return; if (!MEDIA_EXTS.has(ext(result.path))) { setError("mediaPath", mediaDropError()); return; } setMedia(result.path); });
 $("qwenAudioHotwordsModeText").addEventListener("click", () => { setHotwordsMode("text"); setError("qwenAudioHotwordsFile", ""); }); $("qwenAudioHotwordsModeFile").addEventListener("click", () => { setHotwordsMode("file"); setError("qwenAudioHotwordsFile", ""); }); $("pickQwenAudioHotwordsFile").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "hotwords" }); if (result.ok) await loadHotwordFile(result.path || "", false); });
 $("pickJson").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "json" }); if (result.ok) setJsonPath(result.path); });
-$("jsonPath").addEventListener("input", () => { setError("jsonPath", ""); resetServerMediaSelection(); }); $("jsonPath").addEventListener("change", refreshServerMedia); $("pickServerMedia").addEventListener("click", async () => { const result = await bridge("choose_file", { kind: "media" }); if (result.ok) setServerMedia(result.path || ""); });
+$("jsonPath").addEventListener("input", () => { setError("jsonPath", ""); resetServerMediaSelection(); }); $("jsonPath").addEventListener("change", refreshServerMedia); $("pickServerMedia").addEventListener("click", async () => {
+  const revision = serverLaunchRevision;
+  const projectPath = $("jsonPath").value;
+  const result = await bridge("choose_file", { kind: "media" });
+  if (result.ok && revision === serverLaunchRevision && $("jsonPath").value === projectPath) setServerMedia(result.path || "");
+});
 ["apiKey", "openaiBaseUrl", "openaiModel", "openaiPrompt", "openaiKeywords", "workspaceId", "qwenAudioContext", "qwenAudioHotwords", "qwenAudioHotwordsFile", "qwenAudioHotwordWeight", "sonioxContextGeneral", "sonioxContextText", "sonioxContextTerms", "sonioxContextTranslationTerms", "serverMediaPath", "port", "ffmpegPath", "stickerDir"].forEach((field) => { const el = $(field); el?.addEventListener("input", () => { setError(field, ""); if (field === "openaiBaseUrl") { renderModelNote(); syncOpenAiAdvancedOptions(selectedModel()); } if (field === "qwenAudioContext") renderPromptCharacterCount(); if (field.startsWith("sonioxContext")) renderSonioxContextCharacterCount(); if (field === "qwenAudioHotwords") renderHotwordWarnings(); if (field === "qwenAudioHotwordWeight") renderHotwordWarnings(); if (field === "serverMediaPath") syncFlvHints(); if (field === "port") { stopServerStatusMonitor(); serverRestartProjectPath = null; state.serverRunning = false; state.serverProjectPath = ""; state.detectedServerUrl = ""; renderServerButton(); } }); el?.addEventListener("change", () => { setError(field, ""); if (field === "openaiBaseUrl") { renderModelNote(); syncOpenAiAdvancedOptions(selectedModel()); } if (field.startsWith("sonioxContext")) renderSonioxContextCharacterCount(); if (field === "qwenAudioHotwordWeight") renderHotwordWarnings(); if (field === "serverMediaPath") syncFlvHints(); if (field === "port") void checkExistingServer(); }); });
 $("refreshServerStatus").addEventListener("click", async () => { $("refreshServerStatus").disabled = true; try { await checkExistingServer(); } finally { $("refreshServerStatus").disabled = false; } });
 $("openKeyUrl").addEventListener("click", () => bridge("open_url", { url: provider().keyUrl }));
@@ -462,7 +475,13 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
   }
 });
 $("ffmpegHelp").addEventListener("click", () => bridge("open_url", { url: "https://ffmpeg.org/download.html" }));
-$("settingsButton").addEventListener("click", openSettings); $("settingsClose").addEventListener("click", closeSettings); $("settingsBackdrop").addEventListener("click", closeSettings); document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeSettings(); });
+$("settingsButton").addEventListener("click", openSettings); $("settingsClose").addEventListener("click", closeSettings); $("settingsBackdrop").addEventListener("click", closeSettings);
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("settingsModal").classList.contains("hidden")) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  closeSettings();
+});
 $("batchConfirmYes").addEventListener("click", () => finishConfirm(true)); $("batchConfirmNo").addEventListener("click", () => finishConfirm(false));
 $("changeFfmpeg").addEventListener("click", () => $("ffmpegPathBox").classList.remove("hidden"));
 $("saveFfmpeg").addEventListener("click", async () => { const result = await bridge("save_ffmpeg_path", { path: $("ffmpegPath").value.trim() }); if (!result.ok) { const message = ffmpegSaveError(result); setError("ffmpegPath", message); setStatus(message); return; } setError("ffmpegPath", ""); await refreshFfmpeg(); setStatus(t("saved")); });
