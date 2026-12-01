@@ -131,6 +131,10 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   // Retain the project object's identity while replacing its sole track tree.
   for (const key of Object.keys(MaweBoot.DATA)) delete MaweBoot.DATA[key];
   Object.assign(MaweBoot.DATA, data, { timebase });
+  // This is a page-local export choice, never part of a project.  Reset only
+  // after the replacement has been accepted; a cancelled or invalid open must
+  // leave the current project's export choice untouched.
+  MaweGapRemoveUi.resetGapExport();
   MaweAudioProcessing?.loadProject(data.audio_processing);
   // A browser-imported project is not the server's native media binding.
   if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;

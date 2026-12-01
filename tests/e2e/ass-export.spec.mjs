@@ -690,6 +690,56 @@ test('groups SRT, color-split SRT and styled ASS exports in order', async ({ pag
     .resolves.toEqual(['SRT', 'SRT（按颜色拆分）', 'ASS（带样式）']);
 });
 
+test('resets the gap-export choice only after a replacement project opens', async ({ page }) => {
+  await disableOnboarding(page);
+  await stubSavePicker(page);
+  await page.goto(server.url);
+  const first = {
+    media: '',
+    segments: [{ start: 4000, end: 5000, text: 'first project after gap' }],
+    gap_remove: { gaps: [{ start: 2000, end: 3500, removed: true }] },
+  };
+  const second = {
+    media: '',
+    segments: [{ start: 4000, end: 5000, text: 'second project original timeline' }],
+    gap_remove: { gaps: [{ start: 2000, end: 3500, removed: true }] },
+  };
+  const open = (name, project) => page.evaluate(async ({ name, project }) => (
+    MaweMultiImport.openProjectFile(
+      new File([JSON.stringify(project)], name, { type: 'application/json' }),
+      { suppressMediaPrompt: true },
+    )
+  ), { name, project });
+
+  expect(await open('first.mosp', first)).toBe(true);
+  await expect(page.locator('#gap-export-checkbox')).toBeVisible();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-full-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
+  expect(await page.evaluate(() => window.__exportSaves[0])).toMatchObject({
+    suggestedName: 'first_去空隙.srt',
+    content: expect.stringContaining('00:00:02,500 --> 00:00:03,500'),
+  });
+
+  // A rejected file leaves the current project and its deliberate choice intact.
+  expect(await page.evaluate(() => MaweMultiImport.openProjectFile(
+    new File(['{not json'], 'broken.mosp', { type: 'application/json' }),
+    { suppressMediaPrompt: true },
+  ))).toBe(false);
+  await expect(page.locator('#gap-export-checkbox')).toBeChecked();
+
+  expect(await open('second.mosp', second)).toBe(true);
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-full-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(2);
+  expect(await page.evaluate(() => window.__exportSaves[1])).toMatchObject({
+    suggestedName: 'second.srt',
+    content: expect.stringContaining('00:00:04,000 --> 00:00:05,000'),
+  });
+});
+
 test('exports main, secondary and combined bilingual SRT from one menu', async ({ page }) => {
   await disableOnboarding(page);
   await stubSavePicker(page);

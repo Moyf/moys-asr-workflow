@@ -38,10 +38,12 @@ def _mac_directory_acl_can_change_entries(path: Path) -> bool:
             return False
         raise OSError(code, os.strerror(code))
     try:
-        entry = pointer(); entry_id = 0
+        entry = pointer()
+        entry_id = 0
         mutation_mask = (1 << 2) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 12) | (1 << 13)
         while libc.acl_get_entry(acl, entry_id, ctypes.byref(entry)) == 0:
-            tag = ctypes.c_int(); permissions = ctypes.c_uint64()
+            tag = ctypes.c_int()
+            permissions = ctypes.c_uint64()
             if (libc.acl_get_tag_type(entry, ctypes.byref(tag)) != 0
                     or libc.acl_get_permset_mask_np(entry, ctypes.byref(permissions)) != 0):
                 raise PermissionError(errno.EACCES, "无法确认源媒体目录的 ACL")
