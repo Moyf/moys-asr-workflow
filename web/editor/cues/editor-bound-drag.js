@@ -69,7 +69,7 @@ export function initMaweBoundDrag() {
 
 
 
-  // Alt 主字幕拖动中的副字幕挤压是临时预览：同一次拖动把主字幕拉回去时，
+  // 主字幕拖动中的副字幕挤压是临时预览：同一次拖动把主字幕拉回去时，
   // 副字幕轨也必须从拖动开始时的完整快照恢复，而不能只恢复当前绑定的跟随字幕。
   function ensureBoundDragTimelineOriginals(drag) {
     if (drag?.track !== 'main' || drag.boundDragTimelineOriginals) return;
@@ -141,7 +141,7 @@ export function initMaweBoundDrag() {
     const boundEntries = drag.indices.map((index) => ({
       index,
       bound: getBoundDragTarget(index, sourceSegments),
-      sourceOriginal: drag.originals.get(index),
+      sourceOriginal: drag.shiftMainOriginal ?? drag.originals.get(index),
     })).filter((entry) => entry.bound && entry.sourceOriginal
       && !drag.selectedMoveSegments?.has(entry.bound.target));
     const movedFollowerSegments = new Set([
@@ -182,17 +182,20 @@ export function initMaweBoundDrag() {
         dragEdge?.mode === 'edge' ? dragEdge.edge : dragEdge?.mode,
         targetTrack,
         movedFollowerSegments,
-        { sortSegments: false },
+        {
+          sortSegments: false,
+          onImpact(segment, action, trackId) {
+            const previous = drag.boundDragImpacts.get(segment);
+            drag.boundDragImpacts.set(segment, {
+              segment, trackId,
+              action: action === 'unbind' ? previous?.action ?? action : action,
+              unbound: action === 'unbind' || previous?.unbound === true,
+              start: previous?.start ?? segment.start,
+              end: previous?.end ?? segment.end,
+            });
+          },
+        },
       );
-      if (resolved.squeezedCount > 0 || resolved.removedCount > 0) {
-        const details = [];
-        if (resolved.squeezedCount) details.push(`挤压 ${resolved.squeezedCount} 条副字幕`);
-        if (resolved.removedCount) details.push(`删除 ${resolved.removedCount} 条副字幕`);
-        MaweMultiSubtitleCore.notifyBoundSyncWarning(
-          drag,
-          `副字幕发生冲突，已${details.join('，')}${resolved.unboundCount ? '并解除绑定' : ''}`,
-        );
-      }
       target.start = resolved.start;
       target.end = resolved.end;
       target.items = remapPanelItems(
@@ -219,7 +222,11 @@ export function initMaweBoundDrag() {
           return bound && !drag.selectedMoveSegments.has(bound.target);
         })) return;
     ensureBoundDragTimelineOriginals(drag);
-    if (drag.allowSqueeze || drag.selectedMoveSegments) restoreBoundDragTimelineOriginals(drag);
+    if (drag.allowSqueeze || drag.selectedMoveSegments || drag.boundDragImpacts?.size) {
+      restoreBoundDragTimelineOriginals(drag);
+    }
+    drag.boundDragImpacts ??= new Map();
+    drag.boundDragImpacts.clear();
     // 多轨预览会先写入选中副字幕及被挤压邻居；提前保存未选中的绑定
     // 跟随字幕，避免在同步绑定时把已经调整过的时间当成拖动起点。
     if (drag.selectedMoveSegments) {
