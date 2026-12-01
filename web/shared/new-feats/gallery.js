@@ -70,7 +70,7 @@ export function mountGallery({ surface, version, entry, storage, language, ready
   let lastActivity = performance.now();
   let announcementTimer;
   const pointers = new Set();
-  const activityEvents = ['keydown', 'input', 'pointerdown', 'pointerup', 'pointercancel', 'dragover', 'drop', 'wheel', 'focusin', 'visibilitychange'];
+  const activityEvents = ['keydown', 'input', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragover', 'drop', 'wheel', 'focusin', 'visibilitychange'];
 
   const read = Promise.resolve().then(() => storage.read()).then(prefs => {
     if (!prefs || typeof prefs.enabled !== 'boolean' || !Array.isArray(prefs.seen)
@@ -335,7 +335,8 @@ export function mountGallery({ surface, version, entry, storage, language, ready
     const active = document.activeElement;
     if (dialog.open || document.hidden || !document.hasFocus() || pointers.size || active?.isContentEditable
         || active?.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')
-        || performance.now() - lastActivity < 1500 || !readyAndIdle()) return;
+        || performance.now() - lastActivity < 1500
+        || document.querySelector('.mawe-tooltip[aria-hidden="false"]') || !readyAndIdle()) return;
     const candidate = recommendFeature(list(), preferences, shown, used);
     if (candidate) {
       shown = true;

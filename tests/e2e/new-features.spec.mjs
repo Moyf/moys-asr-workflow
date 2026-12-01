@@ -23,14 +23,25 @@ test('Editor prioritizes onboarding, persists across port changes and only focus
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => { window.downloadsOrCopies++; } } });
     });
     server = await startServer(project, media, await findFreePort());
+    await page.clock.install();
     await page.goto(`${server.url}?lang=zh`);
     const onboarding = page.locator('#onboarding-layer');
     await expect(onboarding).toBeVisible();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
     // Hold an open onboarding dialog past the automatic quiet period.
-    await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(2100);
+    await page.clock.runFor(2500);
     await expect(dialog(page)).toBeHidden();
     await page.keyboard.press('Escape');
+    // Start hovering just before the idle threshold, then keep reading the tooltip.
+    await page.clock.runFor(1450);
+    await page.locator('#import-btn').hover();
+    await page.clock.runFor(2100);
+    await expect(dialog(page)).toBeHidden();
+    await expect(page.locator('.mawe-tooltip[aria-hidden="false"]')).toHaveText('导入媒体 / 字幕 / 歌词');
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(2000);
     await expect(title(page)).toHaveText('新功能，从这里找');
+    await page.clock.resume();
     await expect(title(page)).toBeFocused();
     await expect(dialog(page).getByRole('button', { name: '上一张' })).toBeDisabled();
     await page.keyboard.press('ArrowLeft');

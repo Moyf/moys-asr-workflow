@@ -245,6 +245,8 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
                 "editor/boot/editor-startup.js",
                 "editor/boot/editor-onboarding.js",
                 "editor/ui/editor-command-palette.js",
+                "shared/new-feats/gallery.js",
+                "editor/ui/editor-new-features.js",
             },
         )
 
