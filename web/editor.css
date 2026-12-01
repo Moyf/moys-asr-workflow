@@ -4452,8 +4452,11 @@
   }
   .hint-card.hint-project-error {
     width: min(440px, calc(100vw - 32px));
-    max-width: none;
+    max-width: 100%;
+    box-sizing: border-box;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
     gap: 7px;
     padding: 12px 14px 14px;
   }
@@ -4569,6 +4572,7 @@
   .hint-project-action:disabled { opacity: .55; cursor: wait; }
   .hint-project-action {
     justify-self: start; margin-top: 2px; padding: 6px 9px;
+    min-width: 0; max-width: 100%; overflow-wrap: anywhere;
     background: var(--btn-bg); color: var(--accent-hover); border: 1px solid var(--accent-strong);
     border-radius: var(--radius-sm); font-size: 12px; cursor: pointer;
     transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);

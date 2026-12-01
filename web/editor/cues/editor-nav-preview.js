@@ -26,9 +26,6 @@ export function initMaweNavPreview() {
   let pendingMediaSeekTimeSec = null;
 
 
-  let autoLoadedMediaReadyNotified = false;
-
-
   let cueListPointer = null;
 
 
@@ -287,8 +284,6 @@ export function initMaweNavPreview() {
     set seekWarned(v) { seekWarned = v; },
     get pendingMediaSeekTimeSec() { return pendingMediaSeekTimeSec; },
     set pendingMediaSeekTimeSec(v) { pendingMediaSeekTimeSec = v; },
-    get autoLoadedMediaReadyNotified() { return autoLoadedMediaReadyNotified; },
-    set autoLoadedMediaReadyNotified(v) { autoLoadedMediaReadyNotified = v; },
     get cueListPointer() { return cueListPointer; },
     set cueListPointer(v) { cueListPointer = v; },
     get lastEditRegion() { return lastEditRegion; },

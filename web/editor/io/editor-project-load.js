@@ -35,10 +35,10 @@ export function initMaweProjectLoad() {
     emptyPlayer.style.cssText = 'width:100%;display:block;';
     oldPlayer?.parentNode?.replaceChild(emptyPlayer, oldPlayer);
     MaweCoreState.player = emptyPlayer;
+    MaweHint.clearMediaSuccessHint();
     MaweMediaPlayback.bindPlayerEvents(MaweCoreState.player);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
     MaweCoreState.waveformEditor?.attachPlayer(MaweCoreState.player);
     MaweMediaPlayback.syncPlayerPlaceholder();
   }
