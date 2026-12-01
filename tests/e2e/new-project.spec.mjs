@@ -369,7 +369,8 @@ test('blank project media label is not a copy target', async ({ page }) => {
   await page.goto(server.url);
   const mediaName = page.locator('#media-name');
   await expect(mediaName).toHaveText('未导入媒体');
-  await expect(mediaName).toHaveAttribute('data-title', '');
+  await expect(mediaName).not.toHaveAttribute('data-title');
+  await expect(mediaName).not.toHaveAttribute('title');
   await mediaName.click({ force: true });
   expect(await page.evaluate(() => window.__copiedMediaValues)).toEqual([]);
 });
