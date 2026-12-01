@@ -120,7 +120,7 @@ function updateAssStyleProjectHint() {
     AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA), getAssStyleLibrary(),
   ).length;
   assStyleProjectHint.textContent = MAWE_I18N?.language === 'en'
-    ? `${count} cue style${count === 1 ? '' : 's'} differ from the style library`
+    ? `${count} cue style${count === 1 ? ' differs' : 's differ'} from the style library`
     : `工程内 ${count} 句的样式与样式库不一致`;
   assStyleProjectHint.hidden = count === 0;
   if (assStyleProjectUpdateButton) {

@@ -3419,6 +3419,17 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (event.stage === "done" && event.warnings?.length) setResult(`${t("toolbox_done")}\n${event.warnings.join("\n")}`, "success", { revealWarning: true });
   };
   launcherRuntime.getAutoPostprocessPayload = autoPlanFromControls;
+  launcherRuntime.openDroppedMosp = (path) => {
+    if (busy || mediaToolRunning) return false;
+    toolboxOpenMode = "manual";
+    selectToolboxSection("postprocess");
+    if ($("toolboxDrawer").classList.contains("hidden")) setOpen(true);
+    const input = $("toolboxInputPath");
+    input.value = path;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    $("toolboxInputDropNotice").classList.remove("hidden");
+    return true;
+  };
   launcherRuntime.openToolboxAiProcessing = () => {
     // DeepSeek 彩蛋提示里的「AI处理」入口：打开工具箱并切到 AI 处理标签页。
     toolboxOpenMode = "manual";

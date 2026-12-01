@@ -66,7 +66,10 @@ function assPreviewMetrics() {
   const player = MaweCoreState.player;
   const hasVideo = Boolean(player?.videoWidth && player?.videoHeight);
   const box = hasVideo ? player.getBoundingClientRect() : stage;
-  if (!box?.width || !box?.height) return null;
+  // Fullscreen and video replacement can expose a one-frame 1-2px box. Do
+  // not draw a visibly compressed ASS frame; ResizeObserver refreshes once the
+  // real viewport settles.
+  if (!box?.width || !box?.height || box.width < 48 || box.height < 48) return null;
   const aspect = hasVideo ? player.videoWidth / player.videoHeight : resolution.width / resolution.height;
   const stageWidth = Math.min(box.width, box.height * aspect);
   const stageHeight = Math.min(box.height, box.width / aspect);
