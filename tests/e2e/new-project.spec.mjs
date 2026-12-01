@@ -204,7 +204,9 @@ test('project name copies only the active bound path and reports clipboard denia
     const name = document.getElementById('json-name');
     name.textContent = '绑定工程.mosp';
     name.classList.remove('empty');
-    MaweProjectSave.updateProjectDirtyIndicator();
+    // Production bundle does not expose the save facade as a public global.
+    // Language changes are the supported page event that refreshes this title.
+    document.dispatchEvent(new Event('mawe:languagechange'));
   });
   await page.goto(boundServer.url);
   await installBoundProjectName();
@@ -218,7 +220,6 @@ test('project name copies only the active bound path and reports clipboard denia
     buffer: Buffer.from(JSON.stringify({ media: '', segments: [{ start: 0, end: 1000, text: 'Browser project' }] })),
   });
   await expect(projectName).toHaveAttribute('data-title', /^(有未保存的修改；)?点击复制工程文件名$/);
-  expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.projectFilePath)).toBeNull();
   await projectName.click();
   await expect.poll(() => page.evaluate(() => window.__copiedProjectValues))
     .toEqual([boundProjectPath, '浏览器 工程.mosp']);
@@ -269,7 +270,7 @@ test('project name never copies the old bound path while attach is pending', asy
     const name = document.getElementById('json-name');
     name.textContent = 'old-bound.mosp';
     name.classList.remove('empty');
-    MaweProjectSave.updateProjectDirtyIndicator();
+    document.dispatchEvent(new Event('mawe:languagechange'));
   });
   const projectName = page.locator('#json-name');
   const opening = page.locator('#open-project-file').setInputFiles({
@@ -284,7 +285,11 @@ test('project name never copies the old bound path while attach is pending', asy
   await expect.poll(() => page.evaluate(() => window.__copiedProjectValues)).toEqual(['pending-attach.mosp']);
   releaseAttach();
   await opening;
-  await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.projectFilePath)).toBeNull();
+  await expect(page.locator('#hint-stack')).toContainText('等待选择关联媒体：pending.wav');
+  await expect(projectName).toHaveAttribute('data-title', /点击复制工程文件名$/);
+  await page.evaluate(() => document.getElementById('json-name').click());
+  await expect.poll(() => page.evaluate(() => window.__copiedProjectValues))
+    .toEqual(['pending-attach.mosp', 'pending-attach.mosp']);
 });
 
 test('English project path hint does not repeat the project file name', async ({ page }) => {
@@ -294,7 +299,7 @@ test('English project path hint does not repeat the project file name', async ({
     const name = document.getElementById('json-name');
     name.textContent = 'bound-project.mosp';
     name.classList.remove('empty');
-    MaweProjectSave.updateProjectDirtyIndicator();
+    document.dispatchEvent(new Event('mawe:languagechange'));
   });
   await expect(page.locator('#json-name')).toHaveAttribute('data-title', 'Click to copy the full project path');
 });

@@ -109,6 +109,10 @@ async function install(page, origin, mode) {
       currentAssVideoResolution: () => ({ width: 1920, height: 1080 }),
     };
     window.MaweHint = { flashHint: (text) => window.hints.push(text) };
+    // editor-project-load 生产装配会静态引入保存门面；局部解绑夹具也要提供同一依赖，
+    // 并让断言能确认解绑后提示随绑定状态刷新。
+    window.projectIndicatorRefreshes = 0;
+    window.MaweProjectSave = { updateProjectDirtyIndicator() { window.projectIndicatorRefreshes += 1; } };
     window.MaweHost = { server: { fetch: (...args) => fetch(...args) }, files: {
       hasSavePicker: () => true,
       pickSaveFile: async ({ suggestedName }) => {
@@ -374,6 +378,7 @@ for (const phase of ['admission-body', 'write-pending']) {
       await expect.poll(() => state.jobs.size).toBe(1);
       if (phase === 'write-pending') await expect.poll(() => page.evaluate(() => window.writeStarted)).toBe(true);
       await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
+      expect(await page.evaluate(() => window.projectIndicatorRefreshes)).toBe(1);
       await expect.poll(() => [...state.jobs.values()][0].state).toBe('cancelled');
       await expect.poll(() => page.evaluate(() => window.__maweBurnVideoTask)).toBeNull();
       expect(await page.evaluate(() => window.saved)).toBe(false);

@@ -60,6 +60,10 @@ async function fixture(page, mode, run) {
       } };
       window.MaweExportSrt = { gapRemovedExportContext: () => ({ durationMs: 1502, intervals: [{ start: 123, end: 567 }, { start: 1001, end: 1502 }] }) };
       window.MaweHint = { flashHint: (text, level) => window.hints.push({ text, level }) };
+      // editor-project-load 在生产入口依赖保存门面；此局部导出夹具显式提供它，
+      // 以验证解绑也会刷新工程名的路径/文件名提示。
+      window.projectIndicatorRefreshes = 0;
+      window.MaweProjectSave = { updateProjectDirtyIndicator() { window.projectIndicatorRefreshes += 1; } };
       window.MaweServerSave = { configureServerSaveControls() {}, scheduleAutoSave() {} };
       window.MaweDynamicExports = { updateLottieExportButton() {}, updateOgrafExportButton() {} };
       const handle = { name: mode === 'wrong-extension' ? 'result.mp3' : 'result.wav', createWritable: async () => {
@@ -200,6 +204,7 @@ test('detach clears all capabilities and label follows media and language change
     await page.addScriptTag({ content: i18n });
     const bindingEpoch = await page.evaluate(() => MaweProjectLoad.projectBindingEpoch);
     await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
+    expect(await page.evaluate(() => window.projectIndicatorRefreshes)).toBe(1);
     expect(await page.evaluate(() => MaweProjectLoad.projectBindingEpoch)).toBe(bindingEpoch + 1);
     expect(await page.evaluate(() => [MaweBoot.SERVER_CONFIG.canGapRemovedMediaExport, MaweBoot.SERVER_CONFIG.canGapRemovedVideoExport])).toEqual([false, false]);
     expect(await page.evaluate(() => [MaweBoot.SERVER_CONFIG.gapRemovedMediaKind, MaweBoot.SERVER_CONFIG.gapRemovedMediaSourceName,
