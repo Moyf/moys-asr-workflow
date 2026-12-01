@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
@@ -16,7 +17,8 @@ let tempDir;
 let server;
 
 test.beforeAll(async () => {
-  tempDir = makeTempDir('history');
+  // Match the server's resolved path, including Windows filesystem casing.
+  tempDir = realpathSync.native(makeTempDir('history 中文 # %20'));
   const mediaPath = join(tempDir, 'synthetic.wav');
   const projectPath = join(tempDir, 'project.json');
   generateWav(mediaPath, DURATION_MS / 1000);
@@ -2389,8 +2391,7 @@ test('server media loads from the resolved project path and OTIO keeps its absol
   });
   const targetUrl = payload.tracks.children[0].children[0]
     .media_references.DEFAULT_MEDIA.target_url;
-  expect(targetUrl).toMatch(/^file:\/\/\//);
-  expect(decodeURI(targetUrl)).toContain('synthetic.wav');
+  expect(targetUrl).toBe(state.boundMediaPath.replaceAll('\\', '/'));
 
   const clips = payload.tracks.children[0].children.filter((child) => child.OTIO_SCHEMA === 'Clip.2');
   const mediaStart = 1234 / 8000 * 60;
