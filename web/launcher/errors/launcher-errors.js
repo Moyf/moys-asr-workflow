@@ -79,6 +79,13 @@ function revealLauncherFeedback(element, message) {
   });
 }
 function revealErrorNotice(notice) {
+  if (notice.closest("#pageProjects")) {
+    // The port field may also request scrolling. Leave this report in view.
+    window.requestAnimationFrame(() => {
+      if (notice.getClientRects().length) notice.scrollIntoView({ behavior: "instant", block: "center" });
+    });
+    return;
+  }
   syncFixedFooterClearance();
   const shellScroll = document.querySelector(".shell-scroll");
   if (shellScroll) {

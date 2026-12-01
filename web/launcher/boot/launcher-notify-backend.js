@@ -276,9 +276,11 @@ function handleBackendEvent(event) {
   if (event.type === "error") {
     setRunning(false);
     $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
-    if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-    if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
-    if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    if (launcherWorkflow?.taskMatchesSelection() !== false) {
+      if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
+      if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+      if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    }
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
     const message = event.code ? errText(event.code, detail, event) : detail || t("failed");
@@ -292,19 +294,22 @@ function handleBackendEvent(event) {
     renderLocalModelStatus();
   }
   if (event.type === "done") {
-    state.result = event.result;
     launcherProjects?.remember(event.result?.jsonPath);
     setRunning(false);
     hideErrorNotice();
     $("retryPostprocess")?.classList.add("hidden");
-    if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
-    setJsonPath(event.result?.jsonPath || "");
-    $("openMawe").classList.add("attention");
-    $("openFolder").classList.remove("hidden");
-    syncHtmlMenu();
+    const matches = launcherWorkflow?.taskMatchesSelection() === true;
+    if (matches) {
+      state.result = event.result;
+      if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
+      setJsonPath(event.result?.jsonPath || "");
+      $("openMawe").classList.add("attention");
+      $("openFolder").classList.remove("hidden");
+      syncHtmlMenu();
+    }
     appendLog(t("done"));
     if (event.result?.videoPath) appendLog(`${t("toolbox_burn_done")}\n${event.result.videoPath}`);
-    void checkExistingServer(t("done"));
+    void checkExistingServer(t(matches ? "done" : "ready"));
   }
   launcherWorkflow?.onEvent(event);
   if (event.type === "dropMedia" && !state.dropTarget && launcherRuntime?.onBatchDrop?.(event.path || "")) return;

@@ -3064,7 +3064,8 @@ textarea::placeholder {
   padding: 16px;
 }
 
-.settings-scroll > .error-notice {
+.settings-scroll > .error-notice,
+#pageProjects .error-notice {
   scroll-margin-bottom: 0;
 }
 

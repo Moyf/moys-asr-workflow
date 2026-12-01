@@ -276,6 +276,55 @@ test('transcription states show truthful results and invalidate them for new med
   await expect(page.locator('#transcriptionResult')).toBeHidden();
 });
 
+for (const retry of [false, true]) {
+  test(`completion for replaced media does not show the old result (${retry ? 'after retry' : 'initial run'})`, async ({ page }) => {
+    await open(page);
+    const config = await page.evaluate(() => window.MAWLauncher.config);
+    await page.addInitScript(initialConfig => {
+      window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
+        if (method === 'get_config') return initialConfig;
+        if (method === 'default_output') return { ok: true, path: payload.mediaPath.replace(/\.wav$/, '.srt') };
+        if (method === 'get_audio_tracks') return { ok: true, tracks: [{ index: 0 }] };
+        if (method === 'get_recent_projects' || method === 'update_recent_projects') {
+          if (payload.path) window.recentPath = payload.path;
+          return { ok: true, enabled: true, entries: window.recentPath ? [{ path: window.recentPath, exists: true }] : [] };
+        }
+        if (method === 'start_transcription') return new Promise(resolve => { window.finishStart = resolve; });
+        return { ok: true };
+      } }) };
+    }, config);
+    await page.reload();
+    await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
+    await page.locator('#recognitionExpand').click();
+    await page.locator('#apiKey').fill('test-key');
+    await page.locator('#start').click();
+    await page.waitForFunction(() => typeof window.finishStart === 'function');
+    await page.evaluate(() => {
+      window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\two.wav' });
+      window.finishStart({ ok: true, outputPath: 'D:\\Demo\\one.srt' });
+    });
+    if (retry) {
+      await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+        type: 'error', code: 'postprocess_failed', canRetry: true, originalSrtPath: 'D:\\Demo\\one.srt',
+        originalProjectPath: 'D:\\Demo\\one.mosp',
+      }));
+      await page.locator('#retryPostprocess').click();
+    }
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+      type: 'done', result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+    }));
+    await expect(page.locator('#selectedMediaName')).toHaveText('two.wav');
+    await expect(page.locator('#transcriptionResult')).toBeHidden();
+    await expect(page.locator('#reviewTranscription')).toBeHidden();
+    await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'ready');
+    await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\two.srt');
+    await expect(page.locator('#jsonPath')).not.toHaveValue('D:\\Demo\\one.mosp');
+    await page.locator('#navProjects').click();
+    await expect(page.locator('#recentProjectList')).toContainText('one.mosp');
+  });
+}
+
 test('recent projects can search, fill Toolbox, disable recording and clear without deleting files', async ({ page }) => {
   await open(page);
   await page.evaluate(() => window.MAWLauncher.rememberRecentProject('D:\\Demo\\subtitle.mosp'));

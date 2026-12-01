@@ -58,6 +58,7 @@ test('all editor-open entries confirm before replacing the current project', asy
     let runningProject = null;
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return initialConfig;
+      if (method === 'default_output') return { ok: true, path: 'D:\\Demo\\result.srt' };
       if (method === 'start_server') {
         window.serverStarts.push(payload.jsonPath);
         runningProject = payload.jsonPath;
@@ -90,8 +91,12 @@ test('all editor-open entries confirm before replacing the current project', asy
   await expect(page.locator('#batchConfirmModal')).toBeVisible();
   await page.locator('#batchConfirmNo').click();
   // The completed-transcription entry must use the same guard, not bypass it.
-  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'done', result: { jsonPath: 'D:\\Demo\\result.mosp' } }));
   await page.locator('#navTranscribe').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\result.wav' }));
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#apiKey').fill('test-key');
+  await page.locator('#start').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'done', result: { jsonPath: 'D:\\Demo\\result.mosp' } }));
   await page.locator('#reviewTranscription').click();
   await expect(page.locator('#batchConfirmModal')).toBeVisible();
   expect(await page.evaluate(() => window.serverStarts)).toHaveLength(1);
@@ -121,6 +126,52 @@ test('projects portable entry obeys the standalone retirement flag', async ({ pa
   await page.locator('#navProjects').click();
   await expect(page.locator('#projectOpenPortable')).toBeHidden();
   await expect(page.locator('#openBlankHtml')).toBeHidden();
+});
+
+test('project stop failures show the actionable error report on the Projects page', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 480, height: 560 });
+  await open(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initialConfig => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async writeText(text) { window.copiedReport = text; },
+    } });
+    let running = false;
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return initialConfig;
+      if (method === 'get_recent_projects') return { ok: true, enabled: true, entries: [] };
+      if (method === 'start_server') {
+        running = true;
+        return { ok: true, url: 'http://127.0.0.1:8250/' };
+      }
+      if (method === 'get_server_status') return { ok: true, running, url: running ? 'http://127.0.0.1:8250/' : '' };
+      if (method === 'stop_server') {
+        window.stopRequested = true;
+        return { ok: false, field: 'port', code: 'server_stop_failed', detail: 'demo stop refusal' };
+      }
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
+  await page.locator('#navProjects').click();
+  await page.locator('#projectOpenBlank').click();
+  await page.locator('#projectStopServer').click();
+  await page.waitForFunction(() => window.stopRequested);
+  const alert = page.locator('#pageProjects').getByRole('alert');
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('无法停止当前端口上的 MAW 字幕编辑服务器');
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(alert.getByRole('button', { name: '复制错误报告' })).toBeInViewport();
+  const gap = await alert.evaluate(node => node.getBoundingClientRect().top - node.previousElementSibling.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: testInfo.outputPath('project-stop-error.png') });
+  await alert.getByRole('button', { name: '复制错误报告' }).click();
+  await expect.poll(() => page.evaluate(() => window.copiedReport)).toContain('server_stop_failed');
+  expect(await page.evaluate(() => window.copiedReport)).toContain('demo stop refusal');
+  await expect(page.locator('#projectStopServer')).toBeEnabled();
+  await alert.getByRole('button', { name: '关闭提示' }).click();
+  await expect(alert).toBeHidden();
 });
 
 test('immediately refused automatic-postprocess retry leaves running state', async ({ page }) => {

@@ -6,7 +6,9 @@ function initializeLauncherWorkflow() {
   let startedAt = 0;
   let elapsed = 0;
   let lastResult = null;
-  let resultMedia = "";
+  let taskMedia = null;
+  const selectedMedia = () => $("mediaPath").value.trim();
+  const taskMatchesSelection = () => taskMedia === null ? undefined : taskMedia === selectedMedia();
   let footerPage = "transcribe";
   const pageStatusNodes = { transcribe: [], batch: [] };
   const artifacts = [];
@@ -30,7 +32,7 @@ function initializeLauncherWorkflow() {
   $("dropZone").addEventListener("click", () => $("pickMedia").click());
   $("dropZone").addEventListener("keydown", (event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); $("pickMedia").click(); } });
   $("reviewTranscription").addEventListener("click", async () => {
-    if (!lastResult?.jsonPath) return;
+    if (!lastResult?.jsonPath || !taskMatchesSelection()) return;
     setJsonPath(lastResult.jsonPath);
     await openServerEditor();
   });
@@ -69,8 +71,8 @@ function initializeLauncherWorkflow() {
   function refresh() {
     if (!state.config) return;
     const current = provider();
-    const media = $("mediaPath").value.trim();
-    if (lastResult && media !== resultMedia) { lastResult = null; phase = media ? "ready" : "empty"; }
+    const media = selectedMedia();
+    if (lastResult && !taskMatchesSelection()) { lastResult = null; phase = media ? "ready" : "empty"; }
     if (!["running", "done", "failed"].includes(phase)) phase = media ? "ready" : "empty";
     const keyRequired = current.requiresApiKey !== false && !isLocalProvider();
     const keyReady = !keyRequired || Boolean($("apiKey").value.trim() || current.apiKey || current.maskedApiKey);
@@ -132,8 +134,10 @@ function initializeLauncherWorkflow() {
   }
   function onEvent(event) {
     if (event.type === "done") {
-      lastResult = event.result || null; resultMedia = $("mediaPath").value.trim();
-      phase = "done"; elapsed = startedAt ? performance.now() - startedAt : 0;
+      const matches = taskMatchesSelection();
+      lastResult = matches ? event.result || null : null;
+      phase = matches ? "done" : "ready";
+      elapsed = startedAt ? performance.now() - startedAt : 0;
       refresh();
     } else if (event.type === "error" && phase === "running") {
       phase = "failed"; refresh();
@@ -144,6 +148,11 @@ function initializeLauncherWorkflow() {
   }
   const route = () => {
     const page = launcherRuntime.getActivePage();
+    if (page === "projects") {
+      const notice = $("errorNotice");
+      $("projectServerState").parentElement.after(notice);
+      return;
+    }
     if (!["batch", "transcribe"].includes(page)) return;
     const batch = page === "batch";
     if (page !== footerPage) {
@@ -172,7 +181,10 @@ function initializeLauncherWorkflow() {
   launcherWorkflow = {
     refresh, onEvent, expandRecognition: () => setExpanded(true),
     revealMediaFields() { $("mediaCard").classList.add("media-fields-visible"); $("singleMediaFields").classList.remove("hidden"); },
-    setRunning(running) {
+    taskMatchesSelection,
+    setRunning(running, mediaPath) {
+      // Retry has no new input: the backend resumes the original failed run.
+      if (mediaPath !== undefined) taskMedia = mediaPath;
       if (running) { startedAt = performance.now(); phase = "running"; lastResult = null; artifacts.length = 0; $("workflowStages").textContent = t("redesign_stage_recognition"); }
       refresh();
     },

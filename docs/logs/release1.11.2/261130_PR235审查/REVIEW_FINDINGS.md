@@ -19,3 +19,8 @@
 - Chromium 重点组 96 项通过；运行环境报告在 480 × 560 视口与标签区相隔 22 px、与设置区相隔 12 px，核对了截图及打开、复制、关闭、重开与重试行为。
 - Launcher / Editor bundle、Launcher 单元与契约、TypeScript、Ruff、文档链接和网站检查/构建通过。Windows 按影响选测的 Python 集合另有 5 个原生烧录失败和 30 个跳过；5 个失败均在同机 `fecbbf88` 快照重现，并非本 PR 引入。真实 Windows 烧录发布行为不据此验收。
 - 原始输出及截图留在 `.artifacts/`。云端推理、真实 PyWebView 窗口与原片体验不在自动化验证内。
+
+## 12 月 1 日：Greptile P1 复审
+
+- [更换媒体后显示旧结果](https://github.com/Moyf/moys-asr-workflow/pull/235#discussion_r4739452956)：在 `7939eaae` 启动 A、换为 B，再完成 A；正常完成及重试完成都显示了 A 的结果卡。现在以提交转写时的媒体路径关联结果，重试沿用该路径；旧任务仍可写入最近工程，但不会更新 B 的结果卡、校对入口或输出路径。
+- [工程页错误不可见](https://github.com/Moyf/moys-asr-workflow/pull/235#discussion_r4739452976)：停止服务失败时原卡片留在隐藏的转写页。现在工程页在服务状态卡下复用同一个错误报告，保留诊断、复制和关闭操作。Chromium 在 480 × 560 下核对截图、报告操作和至少 8 px 的相邻间距。

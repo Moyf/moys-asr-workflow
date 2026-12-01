@@ -6422,7 +6422,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="stopServer" class="ghost server-stop hidden"', page)
         self.assertIn('$("stopServer").addEventListener("click", stopEditorServer)', script)
         self.assertIn('bridge("stop_server", serverPayload())', script)
-        self.assertIn('void checkExistingServer(t("done"));', script)
+        self.assertIn('void checkExistingServer(t(matches ? "done" : "ready"));', script)
         self.assertIn('id="refreshServerStatus"', page)
         self.assertIn("SERVER_STATUS_MONITOR_INTERVAL_MS", script)
         self.assertIn("SERVER_STATUS_MONITOR_FAILURE_THRESHOLD", script)
