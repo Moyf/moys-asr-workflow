@@ -37,6 +37,7 @@
 ## 开发与验证
 
 - Agent 的 `uv run` 一律加 `--no-sync`。新工作树先[核对环境与依赖](docs/engineering/DEBUG_WORKFLOW.md#开始前只做一次环境确认)，只修缺失层。用[有界执行入口](docs/engineering/DEBUG_WORKFLOW.md#有界执行入口)运行测试，保留原始输出、摘要和退出状态。
+- Windows 上 Agent shell 统一用 **PowerShell 7（pwsh 7.6+）**，不用 Windows PowerShell 5.1 或 Git Bash。长文本、含反引号或中文的内容走 UTF-8 文件传给原生 CLI（如 `git commit -F`、`gh --body-file`）。
 - [按影响选测](docs/engineering/DEBUG_WORKFLOW.md#本地按影响选测)，先跑最小相关集合；行为修复用最小回归用例验证旧行为失败、修复后通过，已有合适用例就复用。连续两轮同类失败先分诊，自动化反复挂起时标记未测并转人工验收。结束时运行 `git diff --check`。
 - 长命令分开执行并限时。[后台服务](docs/engineering/DEBUG_WORKFLOW.md#长命令与后台服务)独立启动、探活、用后停止。E2E 中断或失败后只清理[已确认属于本次的残留进程](docs/engineering/E2E_SERVER_HANG.md#残留进程清理)，再重跑。
 - 2.0dev 日常准入看 `Change acceptance`；缺报告、错 SHA、取消或意外跳过均失败。按[分支 CI 约定](docs/engineering/DEVELOPMENT.md#日常变更准入与手动辅助检查20dev)分诊辅助失败。分别报告实际验证层及失败、超时、跳过和未测项的原因、影响与下一步；不能以其他层通过代替。

@@ -28,8 +28,11 @@ function pythonCommandArgs(args) {
   return [...PYTHON_RUNNER.prefixArgs, ...args];
 }
 
-function buildE2EProcessEnv(extra = {}) {
-  const environment = { ...process.env, ...extra };
+function buildE2EProcessEnv(extra = {}, { isolateAiSettings = false } = {}) {
+  const inherited = isolateAiSettings ? Object.fromEntries(Object.keys(process.env)
+    .filter((key) => !/^(MAW_POSTPROCESS_|DASHSCOPE_API_KEY$|MAW_ENV_FILE$)/i.test(key))
+    .map((key) => [key, process.env[key]])) : process.env;
+  const environment = { ...inherited, ...extra };
   // An inherited PYTHONPATH can reintroduce packages from a different
   // interpreter. The explicit MAW_E2E_PYTHON escape hatch keeps its old
   // behavior, while the default uv path stays isolated and reproducible.
@@ -452,7 +455,7 @@ export async function startServer(projectJsonPath, mediaPath, port, { readinessT
 
 // 空白服务器（--blank）：用于「浏览器打开工程后由服务器接管」的回归测试。
 // settingsRoot 隔离本机最近工程记录，保证每次都以空白状态启动。
-export async function startBlankServer(port, settingsRoot, { production = false } = {}) {
+export async function startBlankServer(port, settingsRoot, { production = false, isolateAiSettings = false } = {}) {
   mkdirSync(settingsRoot, { recursive: true });
   const pythonArgs = [
     ...editorServerEntry(production),
@@ -466,7 +469,8 @@ export async function startBlankServer(port, settingsRoot, { production = false 
     LOCALAPPDATA: settingsRoot,
     XDG_CONFIG_HOME: settingsRoot,
     MAW_APP_DATA_ROOT: settingsRoot,
-  }));
+    ...(isolateAiSettings ? { MAW_ENV_FILE: join(settingsRoot, 'fixture.env') } : {}),
+  }, { isolateAiSettings }));
 }
 
 export function editorServerEntry(production = false) {
