@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import vm from 'node:vm';
+import { compileEditorFixture } from './helpers/editor-entry.mjs';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
 import { runtimeProject } from './helpers/runtime-project.mjs';
+import { createWaveformModule as createWaveformPlayback } from '../web/editor/media/waveform/playback.js';
 import { createWaveformModule as createWaveformMedia } from '../web/editor/media/waveform/media.js';
+import { initRealEditorUtils } from './helpers/init-real-editor-utils.mjs';
+initRealEditorUtils();
 
 function waveformContext() {
   const utilities = { window: {} };
@@ -31,15 +36,14 @@ test('split helpers share live trim state while separately created factories rem
   assert.equal(utils.applySplitEdgeTrim('#hello#'), '#hello');
 });
 
-test('utility consumers preserve a custom runtime method receiver and observe its current navigator', () => {
-  const context = { window: {} };
+test('utility consumers preserve a custom runtime method receiver and observe its current navigator', async () => {
   const runtime = {
     navigator: { platform: 'Win32' },
     getNavigator() { return this.navigator; },
   };
-  loadEditorModule(context, 'shared/editor-utils.js', browser => {
-    browser.MaweHost = { runtime };
-  });
+  const context = { window: { MaweHost: { runtime } } };
+  const fixture = await compileEditorFixture(['shared/gap-remove-core.js', 'shared/editor-utils.js']);
+  vm.runInNewContext(fixture, context);
   const utils = context.window.AsrEditorUtils;
   assert.equal(utils.ASS_DEFAULT_ASS_STYLE.fontName, 'Microsoft YaHei');
   assert.equal(utils.isMacPlatform(), false);
@@ -48,11 +52,8 @@ test('utility consumers preserve a custom runtime method receiver and observe it
 });
 
 test('waveform composition preserves getter and non-enumerable class method descriptors', () => {
-  const context = waveformContext();
-  // G06 后注册表条目退役：media 描述符契约直接对
-  // 工厂实例核对；playback 仍走注册表（G05 叶子）。
   const media = createWaveformMedia({});
-  const playback = context.window.MAWE.resolve('waveform-playback', {});
+  const playback = createWaveformPlayback({});
   assert.equal(media.durationMs.enumerable, false);
   assert.equal(media.durationMs.configurable, true);
   assert.equal(typeof media.durationMs.get, 'function');
@@ -67,7 +68,7 @@ test('waveform composition preserves getter and non-enumerable class method desc
 
 test('palette consumers observe replacements through the same private module state', () => {
   const context = waveformContext();
-  const colors = context.window.MAWE.resolve('waveform-colors', {
+  const colors = context.waveformColors.createWaveformModule({
     getSubtitleGroupValue: (segment, kind) => context.window.AsrEditorUtils.getSubtitleGroupValue(context.window.MaweBoot.DATA, segment, kind),
   });
   const segment = context.window.AsrEditorUtils.getMainTrack(context.window.MaweBoot.DATA).segments[0];

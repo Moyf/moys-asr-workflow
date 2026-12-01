@@ -14,6 +14,7 @@
 
 | 版本 / 范围 | 任务日期 | 主题与原文 | 说明 |
 | --- | --- | --- | --- |
+| 1.11.2 之后；2.0dev | 2026-11-25 | [浏览器全局门面迁移](release1.11.2/261125_门面直引迁移/IMPLEMENTATION.md) · [提交前自审](release1.11.2/261125_门面直引迁移/REVIEW_FINDINGS.md) | 记录来源分支继承、生产入口与离线工具迁移、全局审计及上游合并预演 |
 | 1.x → 2.0；#373 以后 | 2026-11-23 | [双基线产品迁移盘点](release1.11.2/261123_双基线维护/迁移盘点.md) · [独立复核](release1.11.2/261123_双基线维护/REVIEW_FINDINGS.md) · [人工核验](release1.11.2/261123_双基线维护/双基线迁移.checklist.md) | main 来源区间、逐项适配提交、2.0 的保护条件与验收结果 |
 | 1.11.2 之后；2.0dev | 2026-11-23 | [工具箱校对、断句与文稿匹配复核](release1.11.2/261123_工具箱字幕时间与文稿匹配/REVIEW_FINDINGS.md) | 字词时间码、未匹配原句与静音边界的输入输出对照 |
 | 1.11.2 之后；2.0dev | 2026-11-19 | [命令面板人工核验](release1.11.2/261119_命令面板/命令面板.checklist.md) / [独立审查](release1.11.2/261119_命令面板/REVIEW_FINDINGS.md) / [PR 410 有界跟进](release1.11.2/261119_命令面板/TEST_FEEDBACK_PR410跟进.md) | 首批 40 条命令；真实输入法、文件选择器、播放与窄屏验收；最新 CI 与评论核对 |
@@ -26,7 +27,7 @@
 | 1.11.2 之后；2.0dev | 2026-11-21 | [PR 412 辅助失败分诊](release1.11.2/261121_PR412辅助失败/TEST_FEEDBACK_PR412辅助失败.md) / [独立自审](release1.11.2/261121_PR412辅助失败/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261121_PR412辅助失败/辅助失败修复.checklist.md) | 规范 v2 夹具、双语合并契约、文本处理时序、可携字体夹具与拖动期间保存护栏（10 项）的跟进 |
 | 1.11.2 之后；2.0dev | 2026-11-21 | [清理撤销／重做后的字幕预览](release1.11.2/261121_清理撤销字幕预览/TEST_FEEDBACK_清理撤销字幕预览.md) / [独立自审](release1.11.2/261121_清理撤销字幕预览/REVIEW_FINDINGS.md) | 暂停时预览刷新遗漏、旧回滚背景及浏览器回归验证 |
 | 1.11.2 之后；2.0dev | 2026-11-20 | [Playwright 全量收集修复](release1.11.2/261120_Playwright全量收集修复/TEST_FEEDBACK_Playwright全量收集.md) / [基线失败分诊](release1.11.2/261120_Playwright全量收集修复/TEST_FEEDBACK_基线失败分诊.md) / [独立自审](release1.11.2/261120_Playwright全量收集修复/REVIEW_FINDINGS.md) | 收集阻塞解除（1261 项/133 文件）+ 39 项远端失败样本分诊：32/45 修复（fixture 迁 v2、主轨读取、契约断言更新、1 处有证据产品回归：timed_text_edit_view rows 省略）；自审无 blocker/major、6 nit 已处置；剩 multi-subtitle 11 + nested menus 2 + timed-text-edit 同类 3 待续 |
-| 1.11.2 之后；2.0dev | 2026-11-21 | [G16-E/H 及启动准备](release1.11.2/261121_G16剩余迁移/IMPLEMENTATION.md) / [独立审查](release1.11.2/261121_G16剩余迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261121_G16剩余迁移/G16_EH.checklist.md) | 叠加轨消费边、面板与字幕操作装配、启动入口剩余依赖 |
+| 1.11.2 之后；2.0dev | 2026-11-21 | [G16 与 G17 Editor 迁移](release1.11.2/261121_G16剩余迁移/IMPLEMENTATION.md) / [独立审查](release1.11.2/261121_G16剩余迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261121_G16剩余迁移/G16_EH.checklist.md) | 叠加轨与面板接线、ESM 入口、旧清单退役及发布验收 |
 | 1.11.2 之后；2.0dev | 2026-11-20 | [G16-B/G/D 接线迁移](release1.11.2/261120_G16接线迁移/IMPLEMENTATION.md) / [独立自审](release1.11.2/261120_G16接线迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261120_G16接线迁移/G16_BGD.checklist.md) | 播放消费者、媒体与导入事件、导出及烧录接线，含真实 Server 门槛与基线对照 |
 | 1.11.2 之后；2.0dev | 2026-11-18 | [集中报错审阅](release1.11.2/261118_集中报错/REVIEW_FINDINGS.md) | 独立组继续、准备范围复核及失败证据 |
 | 1.11.2 之后；2.0dev | 2026-11-18 | [模块依赖选测审阅](release1.11.2/261118_模块依赖选测/REVIEW_FINDINGS.md) | 共享影响计划、有限准入兼容、按需辅助消费者与过度选择清理；真实失败和后续集中报错边界单列 |
