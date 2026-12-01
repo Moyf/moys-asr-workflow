@@ -67,17 +67,19 @@ from maw.ass_styles import AssStyleConflict, read_ass_style_backup, read_ass_sty
 from maw.text_processing_presets import ProcessingConflict, load_library as load_text_presets, save_library as save_text_presets  # noqa: E402
 from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.github_star import check_maw_starred, star_maw  # noqa: E402
-from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_version  # noqa: E402
+from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
 from maw.media_jobs import (  # noqa: E402
     MEDIA_JOB_ADMISSION_TTL, MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S, MediaJob, MediaJobBusy, MediaJobCancelled,
     MediaJobManager, MediaJobUnavailable,
 )
 from maw.native_burn_api import (  # noqa: E402
-    SESSION_HEADER, NativeBurnJobs, check_native_origin, handle_native_burn,
+    SESSION_HEADER, SESSION_REQUIRED, NativeBurnJobs, check_native_origin, handle_native_burn,
     native_host_proof, require_native_job_session,
 )
-from maw.native_burn_host import BURN_JOBS, BurnHostClient, BurnSessions  # noqa: E402
+from maw.native_burn_host import (  # noqa: E402
+    BURN_JOBS, BurnDialogBusy, BurnDialogUnavailable, BurnHostClient, BurnSessions,
+)
 from maw.media_export_audio import rebuild_gap_removed_audio  # noqa: E402
 from maw.media_export_video import (  # noqa: E402
     VideoNoOutput, VideoTimelineError, packet_filter, prepare_video_copy, verify_video_packets,
@@ -184,6 +186,19 @@ class ServerProject:
     reapeaks_path: Path | None = None
     audio_track: int = 0
     default_audio_track: int = 0
+
+
+@dataclass(frozen=True)
+class NativeProjectSelection:
+    expires: float
+    token: str
+    project: ServerProject
+    file_revision: tuple[int, ...]
+
+
+def _project_file_revision(path: Path) -> tuple[int, ...]:
+    info = path.stat()
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 ProjectLoadProgressCallback = Callable[[str, int], None]
@@ -432,9 +447,10 @@ class GapRemovedVideoExportInProgressError(RuntimeError):
 class BurnVideoExportError(ValueError):
     """ASS burn-in request or its FFmpeg output is invalid."""
 
-    def __init__(self, message: str, *, details: object = None) -> None:
+    def __init__(self, message: str, *, details: object = None, kind: str | None = None) -> None:
         super().__init__(message)
         self.details = str(details).strip()[-4000:] if details else None
+        self.kind = kind
 
 
 class ProjectBindingChangedError(RuntimeError):
@@ -513,7 +529,9 @@ def normalize_gap_removed_intervals(value: object) -> list[tuple[int, int]]:
     return intervals
 
 
-def _probe_gap_removed_video(path: Path, ffprobe_path: Path, *, job: MediaJob | None = None) -> GapRemovedVideoProbe:
+def _probe_gap_removed_video(
+    path: Path, ffprobe_path: Path, *, job: MediaJob | None = None, require_video: bool = True,
+) -> GapRemovedVideoProbe:
     command = [
         str(ffprobe_path), "-v", "error", "-show_entries",
         "stream=codec_type,codec_name,profile,codec_tag_string,width,height,channels,sample_rate,channel_layout,nal_length_size"
@@ -560,7 +578,7 @@ def _probe_gap_removed_video(path: Path, ffprobe_path: Path, *, job: MediaJob | 
             metadata.get("title") or metadata.get("name"),
             metadata.get("handler_name"),
         ))
-    if not any(item.codec_signature[0] == "video" for item in signature):
+    if require_video and not any(item.codec_signature[0] == "video" for item in signature):
         raise GapRemovedVideoExportError("当前媒体没有视频流")
     format_info = payload.get("format", {})
     if not isinstance(format_info, dict):
@@ -1022,6 +1040,28 @@ def _burn_sticker_input_args(stickers: list[dict]) -> list[str]:
     return args
 
 
+def _burn_audio_interval_lines(
+    intervals: list[tuple[int, int]], input_index: int, audio: int, audio_gain_db: float,
+) -> list[str]:
+    inputs = [f'cut_audio_{audio}_{index}' for index in range(len(intervals))]
+    base = f'base_audio_{audio}'
+    # Fill leading delay and pad each branch even if it has no source samples.
+    graph = [f'[{input_index}:a:{audio}]aresample=async=1:first_pts=0,apad[{base}]']
+    if len(intervals) > 1:
+        graph.append(f'[{base}]asplit={len(intervals)}' + ''.join(f'[{name}]' for name in inputs))
+    else:
+        inputs = [base]
+    outputs = []
+    for index, ((start, end), name) in enumerate(zip(intervals, inputs)):
+        output = f'kept_audio_{audio}_{index}'
+        outputs.append(f'[{output}]')
+        graph.append(f'[{name}]atrim=start={_burn_seconds(start)}:end={_burn_seconds(end)},'
+                     f'asetpts=PTS-{_burn_seconds(start)}/TB[{output}]')
+    gain = f',{volume_filter(audio_gain_db)}' if audio_gain_db else ''
+    graph.append(''.join(outputs) + f'concat=n={len(intervals)}:v=0:a=1{gain}[burn_audio_{audio}]')
+    return graph
+
+
 def _burn_interval_filter(
     intervals: list[tuple[int, int]],
     audio_count: int,
@@ -1046,24 +1086,7 @@ def _burn_interval_filter(
     else:
         graph = [head + ",ass=filename='burn.ass'[burn_video]"]
     for audio in range(audio_count):
-        inputs = [f'cut_audio_{audio}_{index}' for index in range(len(intervals))]
-        base = f'base_audio_{audio}'
-        # Fill leading stream delay before splitting, including intervals that
-        # contain no source samples at all; per-cut padding cannot fill an
-        # empty branch. Infinite trailing padding is bounded by each atrim.
-        graph.append(f'[0:a:{audio}]aresample=async=1:first_pts=0,apad[{base}]')
-        if len(intervals) > 1:
-            graph.append(f'[{base}]asplit={len(intervals)}' + ''.join(f'[{name}]' for name in inputs))
-        else:
-            inputs = [base]
-        outputs = []
-        for index, ((start, end), name) in enumerate(zip(intervals, inputs)):
-            output = f'kept_audio_{audio}_{index}'
-            outputs.append(f'[{output}]')
-            graph.append(f'[{name}]atrim=start={_burn_seconds(start)}:end={_burn_seconds(end)},'
-                         f'asetpts=PTS-{_burn_seconds(start)}/TB[{output}]')
-        gain = f',{volume_filter(audio_gain_db)}' if audio_gain_db else ''
-        graph.append(''.join(outputs) + f'concat=n={len(intervals)}:v=0:a=1{gain}[burn_audio_{audio}]')
+        graph.extend(_burn_audio_interval_lines(intervals, 0, audio, audio_gain_db))
     return ';\n'.join(graph) + '\n'
 
 
@@ -1124,12 +1147,14 @@ def burn_ass_video(
     if intervals and any(end <= start for start, end in intervals):
         raise BurnVideoExportError("去空隙保留区间无效")
     stickers = list(stickers or [])
-    if green_screen and intervals:
-        raise BurnVideoExportError("绿幕视频暂不支持去空隙区间")
+    if intervals:
+        intervals = normalize_gap_removed_intervals([
+            {"startMs": start, "endMs": end} for start, end in intervals
+        ])
     if green_screen and stickers:
         # 绿幕画布是固定尺寸档位，而表情包 placements 按源视频分辨率换算，
         # 直接烧会整体错位；正确支持需要前端按绿幕档位重新生成几何，先明确拒绝
-        # （与「绿幕 + 去空隙」同一策略）。若未来放开：表情包 overlay 仍应在 ass
+        # 若未来放开：表情包 overlay 仍应在 ass
         # 之前，保持字幕显示在表情包之上、与编辑器预览 z-order 一致。
         raise BurnVideoExportError("绿幕视频暂不支持表情包烧录")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1170,10 +1195,33 @@ def burn_ass_video(
     ass_path.write_text(ass_text, encoding="utf-8", newline="\n")
     sticker_input_args = _burn_sticker_input_args(stickers)
     input_args = ["-i", str(source), *sticker_input_args]
-    if green_screen:
-        # 绿幕：lavfi 绿色画布生成纯字幕视频，源媒体仅在 include_audio 时提供
-        # 音轨。互斥检查已拒绝表情包与去空隙组合，因此这里保持主线简单的
-        # -vf 形状；表情包若未来放开，再以 filter_complex 形式挂在 ass 之前。
+    if green_screen and intervals:
+        # Subtitles already use the kept clock. Generate the canvas on that
+        # clock directly; only the optional source audio needs to be cut.
+        duration_ms = sum(end - start for start, end in intervals)
+        duration = _burn_seconds(duration_ms)
+        width, height = _green_screen_size_resolution("1080p")
+        input_args = ["-f", "lavfi", "-i", f"color=c=0x00ff00:s={width}x{height}:r=30:d={duration}"]
+        filter_args = ["-map", "0:v:0", "-vf", "ass=filename='burn.ass'", "-t", duration]
+        if include_audio:
+            if job:
+                job.update("preparing")
+            probe = probe or _probe_gap_removed_video(source, ffprobe_path, job=job, require_video=False)
+            audio_count = sum(stream.codec_signature[0] == "audio" for stream in probe.streams)
+        else:
+            audio_count = 0
+        if 0 <= audio_track < audio_count:
+            seek_start, seek_end = intervals[0][0], intervals[-1][1]
+            input_args.extend(("-ss", _burn_seconds(seek_start), "-t", _burn_seconds(seek_end - seek_start),
+                               "-i", str(source)))
+            relative_intervals = [(start - seek_start, end - seek_start) for start, end in intervals]
+            graph_path = output_path.with_suffix(".filters")
+            graph_path.write_text(';\n'.join(_burn_audio_interval_lines(
+                relative_intervals, 1, audio_track, audio_gain_db)) + '\n', encoding="utf-8", newline="\n")
+            filter_args.extend(("-/filter_complex", str(graph_path), "-map", f"[burn_audio_{audio_track}]"))
+        else:
+            filter_args.append("-an")
+    elif green_screen:
         input_args, _ = _green_screen_input(ass_path, _green_screen_size_resolution("1080p"))
         duration = input_args[-1].rsplit("d=", 1)[1]
         duration_ms = round(float(duration) * 1000)
@@ -1184,9 +1232,6 @@ def burn_ass_video(
         else:
             filter_args.append("-an")
     elif intervals:
-        intervals = normalize_gap_removed_intervals([
-            {"startMs": start, "endMs": end} for start, end in intervals
-        ])
         if probe is None:
             if job:
                 job.update("preparing")
@@ -1326,13 +1371,18 @@ def burn_ass_video(
                 f"字幕字体「{family}」缺少字形{glyph}，已中止烧录以避免输出方框；"
                 "请在字幕样式中更换可用字体。", details=stderr)
         if completed.returncode != 0:
-            reasons = ffmpeg_diagnostic(stderr)["reasons"]
-            message = ("烧录临时目录空间不足，请释放空间后重试"
-                       if {"no space left on device", "disk quota exceeded"}.intersection(reasons)
-                       else "FFmpeg 编码异常退出")
-            last_error = BurnVideoExportError(message, details=stderr)
-            if requested_encoder != "auto" or encoder == "cpu":
-                output_path.unlink(missing_ok=True)
+            kind = ffmpeg_failure_kind(stderr)
+            message = {
+                "disk-full": "源媒体所在盘空间不足，请释放空间后重试",
+                "permission": "无法访问烧录文件，请检查文件权限",
+                "media-decode": "无法解码源媒体，请检查源文件能否正常播放",
+            }.get(kind, "FFmpeg 编码异常退出")
+            last_error = BurnVideoExportError(message, details=stderr, kind=kind)
+            if kind or requested_encoder != "auto" or encoder == "cpu":
+                # The job manager cleans partial output and reports cleanup
+                # failures separately from the original FFmpeg error.
+                if not job:
+                    output_path.unlink(missing_ok=True)
                 raise last_error
             continue
         break
@@ -1706,7 +1756,7 @@ def build_server_page(
         filename_base = project.json_path.stem if project.json_path else source_media.stem
         json_display = project.json_path.name if project.json_path else "未加载工程"
         media_display = source_media.name
-        media_title = f"点击复制媒体名：{source_media.name}"
+        media_title = "点击复制媒体完整路径"
         json_class = "" if project.json_path else "empty"
         media_class = ""
     else:
@@ -1810,6 +1860,7 @@ def build_server_page(
             "startupProgress": startup_status.get("progress", 100),
             "startupError": startup_status.get("error", ""),
             "canSave": project.json_path is not None,
+            "projectFilePath": str(project.json_path) if project.json_path is not None else None,
             "canPortableStickerExport": project.json_path is not None,
             "canOtozStickerExport": project.json_path is not None,
             "canOtozTimelineExport": project.json_path is not None,
@@ -1921,6 +1972,8 @@ class EditorServer(ThreadingHTTPServer):
         self.gap_removed_video_lock = threading.Lock()
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
         self.native_burn: NativeBurnJobs | None = None
+        # Prepared native opens are short-lived and never contain a browser-supplied path.
+        self.native_project_selections: dict[str, NativeProjectSelection] = {}
         self.thumbnail_jobs = ThumbnailJobManager()
         self.loudness_analyzer = LoudnessAnalyzer()
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
@@ -1969,6 +2022,7 @@ class EditorServer(ThreadingHTTPServer):
                 self.media_jobs.cancel(self.media_jobs.active.id)
         if self.native_burn is not None:
             self.native_burn.targets.clear()
+        self.native_project_selections.clear()
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
@@ -2158,11 +2212,14 @@ class EditorServer(ThreadingHTTPServer):
             with self.reapeaks_lock:
                 self.reapeaks_status = "disabled"
 
-    def set_sticker_root(self, raw_path: str) -> tuple[Path | None, list[dict]]:
+    def set_sticker_root(self, raw_path: str, *, binding: dict | None = None) -> tuple[Path | None, list[dict]]:
         """Scan a root before atomically making it the active sticker scope."""
         with self.sticker_lock:
+            with self.settings_lock:
+                self._check_project_binding_locked(binding)
             root, stickers = validate_sticker_root(raw_path) if raw_path else (None, [])
             with self.settings_lock:
+                self._check_project_binding_locked(binding)
                 self.project = replace(self.project, sticker_root=root, stickers=stickers)
             return root, stickers
 
@@ -2378,6 +2435,81 @@ class EditorServer(ThreadingHTTPServer):
                 self.settings = replace(self.settings, preset_workspaces=workspaces)
             self.persist_settings()
 
+    def _load_switch_project(self, path: Path, explicit_media: str | None = None) -> ServerProject:
+        project = load_project(
+            path,
+            explicit_media,
+            self.stickers_dir,
+            no_waveform=self.no_waveform,
+            load_reapeaks=not self.defer_reapeaks,
+            peaks_per_second=self.peaks_per_second,
+        )
+        return without_deferred_reapeaks(project) if self.defer_reapeaks else project
+
+    def prepare_native_project(self, sessions: BurnSessions, session: str, language: str) -> str | None:
+        with self.settings_lock:
+            binding = {"bindingGeneration": self.binding_generation, "sourceMediaId": self.source_media_id}
+            self.native_project_selections.pop(session, None)
+        selected = sessions.host.choose_project()
+        if selected is None:
+            return None
+        if not selected.is_absolute() or selected.suffix.lower() not in {".mosp", ".json"}:
+            raise ValueError("请选择一个 .mosp 或 .json 工程文件。")
+        selected = selected.resolve(strict=True)
+        if selected.suffix.lower() not in {".mosp", ".json"} or not selected.is_file():
+            raise ValueError("请选择一个 .mosp 或 .json 工程文件。")
+        revision = _project_file_revision(selected)
+        try:
+            project = self._load_switch_project(selected)
+        except MediaResolutionError:
+            with self.settings_lock:
+                sessions.require(session)
+                self._check_project_binding_locked(binding)
+            media = sessions.host.choose_media(language)
+            if media is None:
+                return None
+            if not media.is_absolute() or media.suffix.lower() not in MEDIA_EXTENSIONS or not media.is_file():
+                raise ValueError("请选择工程对应的原始音视频文件。")
+            project = self._load_switch_project(selected, str(media))
+        with self.settings_lock:
+            sessions.require(session)
+            self._check_project_binding_locked(binding)
+            now = time.monotonic()
+            pending = self.native_project_selections
+            for key, record in list(pending.items()):
+                if record.expires <= now:
+                    del pending[key]
+            if len(pending) >= 8:
+                del pending[next(iter(pending))]
+            selection = secrets.token_urlsafe(32)
+            pending[session] = NativeProjectSelection(now + 120, selection, project, revision)
+            return selection
+
+    def commit_native_project(self, session: str, request: dict) -> dict:
+        with self.settings_lock:
+            self._check_project_switch_locked(request)
+            self._check_project_binding_locked(request)
+            record = self.native_project_selections.get(session)
+            if record is None or record.expires <= time.monotonic() or record.token != request.get("selection"):
+                raise ProjectBindingChangedError("工程选择已失效，请重新选择")
+            del self.native_project_selections[session]
+            project = record.project
+            assert project.json_path is not None
+            # The current project can still be saved while the picker or
+            # discard prompt is open. Do not publish a snapshot of old bytes.
+            if _project_file_revision(project.json_path) != record.file_revision:
+                raise ProjectBindingChangedError("所选工程在打开期间已变更，请重新选择")
+            if any(not path.is_file() for path in {project.source_media_path, project.media_path} if path is not None):
+                raise ProjectBindingChangedError("关联媒体在打开期间已移动或不存在，请重新选择工程")
+            settings = remember_project(self.settings, project.json_path)
+            if self.settings_path:
+                write_server_settings(self.settings_path, settings)
+            self.settings = settings
+            self._bind_project_locked(project)
+            binding = self._project_binding_payload_locked()
+        self.start_deferred_reapeaks_load()
+        return binding
+
     def open_recent_project(self, project_path: str, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
         candidate = Path(project_path).expanduser().resolve()
         with self.settings_lock:
@@ -2386,16 +2518,7 @@ class EditorServer(ThreadingHTTPServer):
             known = next((item for item in self.settings.recent_projects if item.path == candidate), None)
             if not known:
                 raise RecentProjectError("该工程不在本机最近打开记录中")
-        project = load_project(
-            known.path,
-            None,
-            self.stickers_dir,
-            no_waveform=self.no_waveform,
-            load_reapeaks=not self.defer_reapeaks,
-            peaks_per_second=self.peaks_per_second,
-        )
-        if self.defer_reapeaks:
-            project = without_deferred_reapeaks(project)
+        project = self._load_switch_project(known.path)
         with self.settings_lock:
             self._check_project_switch_locked(switch_intent)
             self._check_project_binding_locked(binding)
@@ -2449,16 +2572,7 @@ class EditorServer(ThreadingHTTPServer):
             normalized_browser = normalize_project(browser_data)
         except ProjectValidationFailed as error:
             raise AttachProjectError(f"打开的工程内容无效：{error}") from error
-        project = load_project(
-            project_path,
-            None,
-            self.stickers_dir,
-            no_waveform=self.no_waveform,
-            load_reapeaks=not self.defer_reapeaks,
-            peaks_per_second=self.peaks_per_second,
-        )
-        if self.defer_reapeaks:
-            project = without_deferred_reapeaks(project)
+        project = self._load_switch_project(project_path)
         if not _attach_segments_match(project.data, normalized_browser):
             raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
         with self.settings_lock:
@@ -3095,6 +3209,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.advance_project_switch()
         elif path == "/api/project/attach":
             self.attach_project()
+        elif path in ("/api/project/native-pick", "/api/project/native-bind"):
+            self.open_native_project(commit=path.endswith("/native-bind"))
         elif path == "/api/recent-projects/open":
             self.open_recent_project()
         elif path == "/api/settings":
@@ -3118,6 +3234,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                            close_connection=not consumed)
         elif path == "/api/stickers/root":
             self.set_sticker_root()
+        elif path == "/api/stickers/native-pick-root":
+            self.pick_native_sticker_root()
         elif path == "/api/exports/sticker-otio":
             self.export_sticker_otio()
         elif path == "/api/exports/sticker-otioz":
@@ -3375,6 +3493,24 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return
         self.send_json(HTTPStatus.OK, {"ok": True})
 
+    def pick_native_sticker_root(self) -> None:
+        try:
+            sessions, session, _ = self._read_launcher_picker_request(set())
+            path = sessions.host.choose_sticker_root()
+            sessions.require(session)
+            if path is None:
+                result = {"cancelled": True}
+            elif not path.is_absolute() or not path.is_dir():
+                raise ValueError("所选表情包目录不存在或无法访问")
+            else:
+                # Selection only fills the existing settings field. The
+                # explicit Apply action still validates and scans the folder.
+                result = {"root": path.as_posix()}
+        except (PermissionError, ValueError, BurnDialogUnavailable, OSError) as error:
+            self._send_launcher_picker_error(error)
+            return
+        self.send_json(HTTPStatus.OK, {"ok": True, **result})
+
     def set_sticker_root(self) -> None:
         try:
             request = self.read_json_request()
@@ -3386,9 +3522,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if not isinstance(activate, bool):
                 raise ValueError("表情包目录应用方式格式不正确")
             if activate:
-                root, stickers = self.editor_server.set_sticker_root(path)
+                binding = request if "bindingGeneration" in request or "sourceMediaId" in request else None
+                root, stickers = self.editor_server.set_sticker_root(path, binding=binding)
             else:
                 root, stickers = validate_sticker_root(path) if path else (None, [])
+        except ProjectBindingChangedError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            return
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
@@ -3671,8 +3811,6 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             include_audio = request.get("includeAudio", False)
             if type(green_screen) is not bool or type(include_audio) is not bool:
                 raise ValueError("绿幕视频和附带音轨选项必须是布尔值")
-            if green_screen and intervals:
-                raise ValueError("绿幕视频暂不支持去空隙区间")
             if green_screen and stickers:
                 raise ValueError("绿幕视频暂不支持表情包烧录")
             if source_snapshot.kind != "video" and not green_screen:
@@ -3710,7 +3848,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 target = native.require_target(request, binding, source) if native else None
                 with self.editor_server.media_jobs.lock:
                     job = self.editor_server.media_jobs.start(source, binding, intervals, burn,
-                        output_extension=".mp4", admission_token=admission_token)
+                        output_extension=".mp4", admission_token=admission_token, temp_root=source.parent.resolve())
                     job.native_burn = target
                 if target is not None:
                     del native.targets[request["nativeTarget"]]
@@ -3721,7 +3859,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                                close_connection=True)
             else:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "code": "permission", "error": "无法访问烧录文件，请检查文件权限",
+                    "ok": False, "code": "permission", "error": "无法创建烧录任务，请检查源媒体目录的写入权限",
                 })
         except (ProjectBindingChangedError, MediaJobBusy) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
@@ -3734,9 +3872,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.editor_server.media_jobs.cancel(job.id)
             kind = burn_error_kind(error)
             message = {
-                "disk-full": "烧录临时目录空间不足，请释放空间后重试",
-                "permission": "无法访问烧录文件，请检查文件权限",
-            }.get(kind, "无法创建烧录任务，请检查临时目录")
+                "disk-full": "源媒体所在盘空间不足，请释放空间后重试",
+                "permission": "无法创建烧录任务，请检查源媒体目录的写入权限",
+            }.get(kind, "无法创建烧录任务，请检查源媒体目录")
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
                 "ok": False, "code": kind or "burn-admission-unavailable", "error": message,
             })
@@ -3808,7 +3946,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return
         success = False
         try:
-            success = self.send_video_attachment(job.output, download_name(job), job=job)
+            with job.hold_directory():
+                success = self.send_video_attachment(job.output, download_name(job), job=job)
+        except (OSError, ValueError, MediaJobUnavailable):
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": "无法读取媒体导出文件，请重新导出"})
         finally:
             manager.finish_download(job, success=success)
 
@@ -3998,6 +4139,53 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         if int(self.headers.get("Content-Length", "0")) > MAX_UNVERIFIED_ASS_REQUEST_BYTES:
             self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
         return self.read_json_request(max_bytes=MAX_ASS_REQUEST_BYTES)
+
+    def _read_launcher_picker_request(self, allowed_fields: set[str]) -> tuple[BurnSessions, str, dict]:
+        check_native_origin(self)
+        native = self.editor_server.native_burn
+        if native is None:
+            raise PermissionError(SESSION_REQUIRED)
+        request = self.read_json_request(max_bytes=4096)
+        self._check_request_token(request)
+        if not request.keys() <= allowed_fields | {"requestToken", "nativeSession"}:
+            raise ValueError("不能通过浏览器指定本地路径")
+        return native.sessions, native.sessions.require(request.get("nativeSession")), request
+
+    def _send_launcher_picker_error(self, error: Exception) -> None:
+        if isinstance(error, PermissionError):
+            status, message = ((HTTPStatus.FORBIDDEN, SESSION_REQUIRED) if error.errno is None
+                               else (HTTPStatus.SERVICE_UNAVAILABLE, "无法访问所选位置，请检查文件权限"))
+        elif isinstance(error, (ProjectBindingChangedError, BurnDialogBusy)):
+            status, message = HTTPStatus.CONFLICT, str(error)
+        elif isinstance(error, ValueError):
+            status, message = HTTPStatus.BAD_REQUEST, str(error)
+        elif isinstance(error, BurnDialogUnavailable):
+            status, message = HTTPStatus.SERVICE_UNAVAILABLE, str(error)
+        else:
+            status, message = HTTPStatus.SERVICE_UNAVAILABLE, "无法读取所选位置"
+        self.send_json(status, {"ok": False, "error": message}, close_connection=True)
+
+    def open_native_project(self, *, commit: bool) -> None:
+        server = self.editor_server
+        try:
+            fields = ({"selection", "switchPageId", "switchGeneration", "bindingGeneration", "sourceMediaId"}
+                      if commit else {"language"})
+            sessions, session, request = self._read_launcher_picker_request(fields)
+            if commit:
+                result = server.commit_native_project(session, request)
+            else:
+                language = request.get("language", "zh")
+                if language not in ("zh", "en"):
+                    raise ValueError("无效的对话框语言")
+                selection = server.prepare_native_project(sessions, session, language)
+                result = {"cancelled": True} if selection is None else {"selection": selection}
+        except FileNotFoundError:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "所选文件已移动或不存在"}, close_connection=True)
+            return
+        except (OSError, RuntimeError, ValueError) as error:
+            self._send_launcher_picker_error(error)
+            return
+        self.send_json(HTTPStatus.OK, {"ok": True, **result})
 
     def open_recent_project(self) -> None:
         try:
@@ -4301,6 +4489,15 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, font_alias_payload())
             return
         if path == "/":
+            # The bootstrap HTML includes local paths and the request token.
+            port = self.editor_server.server_address[1]
+            hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            if port == 80:
+                hosts.update(("127.0.0.1", "localhost"))
+            host = self.headers.get_all("Host", [])
+            if len(host) != 1 or host[0].lower() not in hosts:
+                self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "invalid editor host"}, include_body=include_body)
+                return
             with self.editor_server.settings_lock:
                 project = self.editor_server.project
                 settings = self.editor_server.settings

@@ -71,8 +71,19 @@ class QwenMediaExtractionTests(unittest.TestCase):
 
 
 class QwenTimestampRepairTests(unittest.TestCase):
+    def test_zero_duration_sentence_without_words_keeps_text(self) -> None:
+        segments = build_segments_from_api_sentences(
+            [{"start": 100, "end": 100, "text": "嗯。", "speaker": "1"}],
+            max_len=18, min_len=5, gap_split_ms=500,
+        )
+
+        self.assertEqual(segments, [
+            {"start": 100, "end": 100, "text": "嗯。", "speaker": "1"},
+        ])
+
     def test_isolated_zero_duration_item_merges_into_next_segment(self) -> None:
         # 与 CLI 默认一致的强断句配置（模块级状态按测试显式设置）。
+        self.addCleanup(configure_extra_strong_punct, None)
         configure_extra_strong_punct("，。？！；,.")
         items = [
             {"text": "正常。", "start": 0, "end": 1000},
@@ -573,7 +584,7 @@ class QwenExtraStrongPunctTests(unittest.TestCase):
         configure_extra_strong_punct("")
 
     def tearDown(self) -> None:
-        configure_extra_strong_punct("")
+        configure_extra_strong_punct(None)
 
     def test_extra_punct_breaks_cjk_groups(self) -> None:
         items = [

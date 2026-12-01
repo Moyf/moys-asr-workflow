@@ -150,6 +150,7 @@ if (MaweDom.exportSpeakerNamesAsSuffixToggle) {
 if (MaweDom.autoSaveProjectToggle) MaweDom.autoSaveProjectToggle.checked = MaweSettings.EDITOR_SETTINGS.autoSaveProject;
 if (MaweDom.autoSaveIntervalInput) MaweDom.autoSaveIntervalInput.value = String(MaweSettings.EDITOR_SETTINGS.autoSaveIntervalSeconds);
 if (MaweDom.stickerOverlayToggle) MaweDom.stickerOverlayToggle.checked = MaweSettings.EDITOR_SETTINGS.stickerOverlayEnabled;
+if (MaweDom.safeAreaGuidesToggle) MaweDom.safeAreaGuidesToggle.checked = MaweSettings.EDITOR_SETTINGS.safeAreaGuidesEnabled;
 if (MaweDom.clickBehaviorSelect) MaweDom.clickBehaviorSelect.value = MaweSettings.EDITOR_SETTINGS.clickBehavior;
 if (MaweDom.stickerBurnModeSelect) MaweDom.stickerBurnModeSelect.value = MaweSettings.EDITOR_SETTINGS.stickerBurnMode === 'cue-left' ? 'cue-left' : 'fixed';
 if (MaweDom.clickTargetSelect) MaweDom.clickTargetSelect.value = MaweSettings.EDITOR_SETTINGS.clickTarget;
@@ -206,16 +207,10 @@ MaweDom.multiSubtitleToggle?.addEventListener('change', () => {
     command.commit({ cueList: true, waveform: 'full', preview: 'refresh' });
     // 先启用空副轨；快速导入询问只决定是否立即选择 SRT。
     if (!promptImportSecondSrt || !confirm(MaweMultiSubtitleCore.MULTI_SUBTITLE_IMPORT_PROMPT)) return;
-    MaweMultiSubtitleCore.pendingSrtImportAsExtension = true;
-    MaweProjectMediaInputs.loadSrtFileInput.value = '';
-    MaweProjectMediaInputs.loadSrtFileInput.click();
+    window.MaweMediaFileActions.importExtensionSubtitle();
   });
 });
-document.getElementById('multi-subtitle-import')?.addEventListener('click', () => {
-  MaweMultiSubtitleCore.pendingSrtImportAsExtension = true;
-  MaweProjectMediaInputs.loadSrtFileInput.value = '';
-  MaweProjectMediaInputs.loadSrtFileInput.click();
-});
+document.getElementById('multi-subtitle-import')?.addEventListener('click', () => window.MaweMediaFileActions.importExtensionSubtitle());
 MaweDom.multiSubtitleDisplayMode?.addEventListener('change', () => {
   const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
   const next = MaweDom.multiSubtitleDisplayMode.value;
