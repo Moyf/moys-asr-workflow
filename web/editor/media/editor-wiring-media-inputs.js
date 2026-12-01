@@ -1,4 +1,18 @@
+import { editorDialogs } from '../../shared/editor-dialogs.js';
+import { isSpaceKey } from '../cues/editor-keyboard-targets.js';
+import { MaweSplitCore } from '../cues/editor-split-core.js';
 import { bindFileInputAction } from '../io/editor-file-input-action.js';
+import { MaweLoadingProgress } from '../io/editor-loading-progress.js';
+import { MaweMultiImport } from '../io/editor-multi-import.js';
+import { MaweProjectLoad } from '../io/editor-project-load.js';
+import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
+import { MaweProjectSave } from '../io/editor-project-save.js';
+import { MaweServerSave } from '../io/editor-server-save.js';
+import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
+import { MaweState } from '../state/editor-state.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweMediaLoad } from './editor-media-load.js';
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 
 export function initMaweMediaInputsWiring() {
@@ -9,7 +23,7 @@ export function initMaweMediaInputsWiring() {
 function openSubtitleImportInput(pickFile, confirmMessage, waitForResult) {
   return pickFile(waitForResult, () => {
     MaweMultiSubtitleCore.pendingSrtImportAsExtension = false;
-    return !MaweServerSave.hasUnsavedProjectChanges() || confirm(confirmMessage);
+    return !MaweServerSave.hasUnsavedProjectChanges() || editorDialogs.confirm(confirmMessage);
   });
 }
 
@@ -141,7 +155,7 @@ document.addEventListener('keydown', (event) => {
     MaweSplitCore.confirmLinkedSplit();
     return;
   }
-  if (MaweKeyboardTargets.isSpaceKey(event)) {
+  if (isSpaceKey(event)) {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (onNativeControl || event.repeat) return;
     const lane = MaweSplitCore.splitKeyboardActiveLane(state);

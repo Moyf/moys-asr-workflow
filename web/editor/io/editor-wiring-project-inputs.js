@@ -1,5 +1,12 @@
+import { editorDialogs } from '../../shared/editor-dialogs.js';
+import { MaweDom } from '../ui/editor-dom.js';
+import { MaweHint } from '../ui/editor-hint.js';
+import { MaweDragDrop } from './editor-drag-drop.js';
 import { bindFileInputAction } from './editor-file-input-action.js';
-
+import { MaweMultiImport } from './editor-multi-import.js';
+import { MaweProjectLoad } from './editor-project-load.js';
+import { MaweProjectMediaInputs } from './editor-project-media-inputs.js';
+import { MaweServerSave } from './editor-server-save.js';
 export function initMaweProjectInputsWiring() {
 // === 打开工程 ===
 
@@ -94,7 +101,7 @@ document.addEventListener('keydown', (event) => {
 
 function newProject() {
   if (MaweServerSave.hasUnsavedProjectChanges()
-      && !confirm('当前有未保存的改动，是否确定新建工程？将丢失未保存内容。')) return false;
+      && !editorDialogs.confirm('当前有未保存的改动，是否确定新建工程？将丢失未保存内容。')) return false;
   return MaweProjectLoad.createProjectCheckpoint(MaweProjectLoad.buildBlankProject(), MaweProjectLoad.suggestedProjectName());
 }
 
@@ -108,7 +115,7 @@ const pickProjectFile = bindFileInputAction(MaweProjectMediaInputs.openProjectFi
 });
 
 const openProject = waitForResult => pickProjectFile(waitForResult, () => !MaweServerSave.hasUnsavedProjectChanges()
-  || confirm('当前有未保存的改动，是否确定打开新工程？将丢失未保存内容。'));
+  || editorDialogs.confirm('当前有未保存的改动，是否确定打开新工程？将丢失未保存内容。'));
 document.getElementById('new-project')?.addEventListener('click', newProject);
 document.getElementById('open-project')?.addEventListener('click', () => openProject(false));
 return { newProject, openProject: () => openProject(true) };

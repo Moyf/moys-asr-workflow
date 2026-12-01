@@ -125,7 +125,7 @@ test('opening a v2 project from the palette preserves its recent after server at
   });
   writeFileSync(attachedPath, JSON.stringify(project), 'utf-8');
   // The earlier attach test leaves its server bound to a legacy project.
-  const paletteServer = await startBlankServer(await findFreePort(), join(tempDir, 'palette-settings'));
+  const paletteServer = await startBlankServer(await findFreePort(), join(tempDir, 'palette-settings'), { production: true });
   try {
     await disableOnboarding(page);
     await page.goto(paletteServer.url);
@@ -139,10 +139,9 @@ test('opening a v2 project from the palette preserves its recent after server at
     await expect(page.locator('#json-name')).toHaveText('palette-attach.mosp');
     await expect(page.locator('#media-name')).toHaveText('synthetic.wav');
     await expect(page.locator('#save-project')).toBeEnabled();
-    expect(await page.evaluate(() => ({
-      attached: window.MaweServerSave.serverProjectSavingEnabled(),
-      recent: window.MaweCommandPalette.list().find(row => row.command.id === 'file.open').recent >= 0,
-    }))).toEqual({ attached: true, recent: true });
+    await expect(page.locator('#player')).toHaveJSProperty('currentSrc', new URL('media', paletteServer.url).href);
+    await page.locator('#command-palette-open').click();
+    await expect(page.locator('#command-palette').getByRole('option', { name: /打开工程.*最近使用/ })).toBeVisible();
   } finally {
     await paletteServer.stop();
   }
