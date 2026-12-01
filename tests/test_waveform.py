@@ -563,8 +563,14 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"web/sfx/"', page)
         self.assertIn('const NINJA_SFX_HISTORY = [];', source)
         self.assertIn('function triggerNinjaSplitFeedback(', source)
-        # 帮助按钮改用 🤔 文本图标后，SVG 工具图标只剩选择/分割两个
-        self.assertEqual(page.count('class="toolbar-button-icon"'), 2)
+        for button in (
+            'data-waveform-tool="select"',
+            'data-waveform-tool="razor"',
+            'id="undo-btn"',
+            'id="redo-btn"',
+            'id="command-palette-open"',
+        ):
+            self.assertRegex(page, rf'<button\b[^>]*{button}[^>]*>\s*<svg class="toolbar-button-icon"')
         self.assertIn('.waveform-cue-block.selected,', page)
         # 选中字幕块只用 outline + 阴影高亮（颜色走 --selection-* 变量），不再改 border-color
         self.assertIn('outline: 2px solid var(--selection-yellow);', page)
@@ -1123,8 +1129,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('autoSnapAdjacentCues: saved.autoSnapAdjacentCues !== false', source)
         self.assertIn('id="auto-snap-adjacent-cues" checked> 联动调整相邻字幕', page)
         self.assertNotIn('id="auto-snap-adjacent-cues"> 联动调整相邻字幕', page)
-        self.assertIn('当前为相邻字幕自动吸附模式，按住 Alt 可以临时解除吸附。', page)
-        self.assertIn('当前未启用相邻字幕自动吸附，按住 Alt 可以临时启用。', page)
+        self.assertIn('当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。', page)
+        self.assertIn('当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。', page)
         self.assertNotIn('altSnapReversal', page)
         self.assertNotIn('cancelSubtitleDragOnEscape', page)
         self.assertIn('if (MaweSettings.EDITOR_SETTINGS.cueEditorCancelOnEscape) MaweCuePanel.cancelCuePanelTextEdit();', source)
