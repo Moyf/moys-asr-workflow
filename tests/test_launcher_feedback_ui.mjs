@@ -305,7 +305,12 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
   const noop = () => {};
   const storage = new Map([["maw.launcher.llm.provider_by_task", JSON.stringify(remembered)]]);
   const context = vm.createContext({
-    $: element, launcherRuntime: { config: { postprocessProviders: providers } }, window: { localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } },
+    $: element,
+    launcherRuntime: {
+      config: { postprocessProviders: providers },
+      setInputSourceMode(prefix, mode) { element(`${prefix}Mode`).value = mode; },
+    },
+    window: { localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } },
     Option: function Option(text, value) { this.textContent = text; this.value = value; },
     t: key => key, postprocessApiKeyRequest: 0, llmProviderByTask: remembered,
     LLM_PROVIDER_TASK_GROUPS: { proofread: "proofread", ai_cleanup: "cleanup" },
@@ -322,13 +327,15 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     updateBackfillLabels: noop, autoOcrVideoPath: () => "", ocrRegionPayload: () => ({}),
     punctuationLines: () => [], parseReplacements: () => [], replacementRuleText: () => "", getLlmPrompt: () => "",
     saveLlmProviderByTask: noop,
+    SCRIPT_EXTS: new Set([".txt"]),
+    extension: path => path.slice(path.lastIndexOf(".")),
   });
   const functions = [
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
     "renderProviderKeyStatus", "loadPostprocessApiKey",
     "updateCustomDisplayName", "renderProvider", "knownProviderId", "llmTaskGroup",
-    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
+    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   context.fillProviderSelects("deepseek");

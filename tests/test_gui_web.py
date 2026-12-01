@@ -2040,7 +2040,12 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('const ALIGNMENT_GAP_REMOVE_KEY = "maw.launcher.alignment.gap_remove";', postprocess_script)
         self.assertIn("function initializeAlignmentGapRemove()", postprocess_script)
         self.assertIn("saveAlignmentGapRemove(alignmentGapRemove);", postprocess_script)
-        self.assertIn("const gapRemove = alignmentGapRemoveFromControls({ normalizeFields: true });", postprocess_script)
+        self.assertIn('const autoMarkSilence = alignmentAutoMarkSilence();', postprocess_script)
+        self.assertIn(
+            'const gapRemove = autoMarkSilence ? alignmentGapRemoveFromControls({ normalizeFields: true }) : undefined;',
+            postprocess_script,
+        )
+        self.assertIn('...inputs, autoMarkSilence, ...(gapRemove ? { gapRemove } : {}),', postprocess_script)
         self.assertIn('.toolbox-alignment-inputs {\n  display: grid;\n  gap: 10px;\n}', styles)
         self.assertIn('.toolbox-panel .toolbox-alignment-gap-settings {\n  margin-top: 12px;\n}', styles)
         self.assertIn('.toolbox-utilities-content {\n  display: grid;\n  gap: 12px;', styles)
