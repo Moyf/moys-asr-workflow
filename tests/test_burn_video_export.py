@@ -1207,6 +1207,52 @@ class BurnVideoDiagnosticTests(unittest.TestCase):
         )["reasons"], ["error opening input", "no such file or directory"])
         self.assertIn("no space left on device",
             diagnostic("[out#0] Error writing trailer: No space left on device\n")["reasons"])
+        self.assertEqual(server_editor.ffmpeg_failure_kind(
+            "Error opening output file demo.mp4: Permission denied\n"), "permission")
+        self.assertEqual(server_editor.ffmpeg_failure_kind(
+            "[mov] moov atom not found\n"), "media-decode")
+        self.assertIsNone(server_editor.ffmpeg_failure_kind(
+            "Error while decoding stream: Invalid data found when processing input\n"))
+
+    def test_disk_full_during_hardware_encode_stops_before_cpu(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "clip.mp4"
+            source.write_bytes(b"source")
+            manager = server_editor.MediaJobManager(temp_root=root)
+            unlink = Path.unlink
+
+            def refuse_direct_removal(path, *args, **kwargs):
+                # A failed per-attempt cleanup used to replace the disk error.
+                if path.name == "restructured.mp4" and path.exists():
+                    raise PermissionError(errno.EACCES, "locked")
+                return unlink(path, *args, **kwargs)
+
+            def burn(job):
+                def run(command, **kwargs):
+                    if command[-1] == "-version":
+                        return subprocess.CompletedProcess(command, 0, "ffmpeg version 8.1.2\n", "")
+                    job.output.write_bytes(b"partial")
+                    return subprocess.CompletedProcess(command, 1, "", "[out#0/mp4] Error muxing a packet: No space left on device\n")
+
+                job.run_command = run
+                server_editor.burn_ass_video(source, [], ASS_TEXT, job.output,
+                    ffmpeg_path=Path("ffmpeg"), ffprobe_path=Path("ffprobe"), job=job)
+
+            try:
+                with mock.patch.object(server_editor, "video_encoder_attempts", return_value=("nvenc", "cpu")), \
+                     mock.patch.object(server_editor, "_probe_media_duration_ms", return_value=1000), \
+                     mock.patch.object(Path, "unlink", refuse_direct_removal), \
+                     mock.patch("maw.media_jobs._diagnostic_sink"):
+                    job = manager.start(source, (1, "bound"), [], burn, output_extension=".mp4")
+                    job.thread.join(10)
+                state = job.snapshot()
+                self.assertEqual(state["state"], "failed")
+                self.assertEqual([item["encoder"] for item in state["burnDiagnostic"]["attempts"]], ["nvenc"])
+                self.assertEqual(state["burnDiagnostic"]["failure"]["kind"], "disk-full")
+                self.assertFalse(job.output.exists())
+            finally:
+                manager.close()
 
     def test_fallback_attempt_history_and_empty_stderr_survive_terminal_state(self):
         for cpu_exit_code in (0, 1):
