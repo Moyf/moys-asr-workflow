@@ -48,6 +48,8 @@ export function initMaweContextMenus() {
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
   const global = window;
 
+  const altClickHint = () => `${window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt'}+点击`;
+
 
 
   function findWaveformCueAtTime(timeMs, segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments) {
@@ -516,7 +518,7 @@ export function initMaweContextMenus() {
     // 组 3：状态与删除
     addItem(
       AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx].disabled ? '启用此条' : '禁用此条',
-      'Alt+点击',
+      altClickHint(),
       () => MaweStickerPicker.toggleDisabled([idx])
     );
     addItem('删除字幕', 'Delete', () => {
@@ -624,7 +626,7 @@ export function initMaweContextMenus() {
       () => MaweStickerPicker.toggleDisabled([index], track),
       false,
       false,
-      'Alt+点击',
+      altClickHint(),
     );
     addItem('删除副字幕', () => MaweSegmentOps.deleteExtensionSegments([index]), true);
     if (binding) addItem('对齐主字幕时间范围', () => alignExtensionToMainTimeRange(index, track), false, false, 'H');
