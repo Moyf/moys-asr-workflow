@@ -972,6 +972,13 @@ def _editor_process(root: Path) -> None:
 
     with ExitStack() as stack:
         stack.enter_context(mock.patch("maw.media_jobs.shutil.rmtree"))
+        # This child fixture deliberately retains every artifact for assertions.
+        # #448 now uses a flat source-adjacent cleanup rather than rmtree; keep
+        # the retention boundary at the job method instead of rejecting its
+        # legitimate final rmdir through the process-wide audit hook.
+        def retain_job_directory(job):
+            server_module.shutil.rmtree(job.directory)
+        stack.enter_context(mock.patch("maw.media_jobs.MediaJob.remove_directory", new=retain_job_directory))
         stack.enter_context(mock.patch("pathlib.Path.unlink", side_effect=lambda **_options: None))
         stack.enter_context(mock.patch("os.unlink", side_effect=retain_stage_unlink))
         stack.enter_context(mock.patch.object(os, "replace", side_effect=retain_before_replace))
