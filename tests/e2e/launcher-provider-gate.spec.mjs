@@ -1,12 +1,15 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 
 async function openLauncher(page) {
   await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxCleanupTab').click();
+  await page.locator('#toolboxAutoAvailable').check();
+  await page.locator('#navTranscribe').click();
   await page.locator('#autoPostprocessEnabled').check();
 }
 
@@ -14,34 +17,33 @@ test('mock local provider stays ready after testing and refreshing another autom
   await page.addInitScript(() => localStorage.setItem('maw.launcher.llm.provider_by_task', JSON.stringify({ cleanup: 'deepseek', proofread: 'deepseek' })));
   await openLauncher(page);
   await page.locator('#autoStepCleanup').click();
-  await expect(page.locator('#settingsModal')).toBeVisible();
+  await expect(page.locator('#pageSettings')).toBeVisible();
   await page.locator('#llmProvider').selectOption('custom');
   await page.locator('#llmApiKey').fill('');
   await page.locator('#llmBaseUrl').fill('http://127.0.0.1:1234/v1');
   await page.locator('#llmModel').fill('local-model');
   await page.locator('#testLlmConnection').click();
   await expect(page.locator('#autoStepCleanup')).toBeChecked();
-  await page.locator('#settingsClose').click();
+  await page.locator('#navTranscribe').click();
   await page.locator('#autoStepProofread').click();
-  await expect(page.locator('#settingsModal')).toBeVisible();
+  await expect(page.locator('#pageSettings')).toBeVisible();
   await expect(page.locator('#llmProvider')).toHaveValue('deepseek');
-  await page.locator('#settingsClose').click();
+  await page.locator('#navTranscribe').click();
   await page.locator('#autoStepCleanup').uncheck();
   await page.locator('#autoStepCleanup').check();
   await expect(page.locator('#autoStepCleanup')).toBeChecked();
-  await expect(page.locator('#settingsModal')).toBeHidden();
+  await expect(page.locator('#pageSettings')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('local-provider-ready.png') });
 });
 
-for (const dismiss of ['close', 'backdrop', 'escape']) {
+for (const dismiss of ['sidebar', 'escape']) {
   test(`dismissed automatic setup stays disabled after an unrelated test via ${dismiss}`, async ({ page }) => {
     await openLauncher(page);
     await page.locator('#autoStepCleanup').click();
-    await expect(page.locator('#settingsModal')).toBeVisible();
-    if (dismiss === 'close') await page.locator('#settingsClose').click();
-    if (dismiss === 'backdrop') await page.locator('#settingsBackdrop').click({ position: { x: 2, y: 2 } });
+    await expect(page.locator('#pageSettings')).toBeVisible();
+    if (dismiss === 'sidebar') await page.locator('#navTranscribe').click();
     if (dismiss === 'escape') await page.keyboard.press('Escape');
-    await expect(page.locator('#settingsModal')).toBeHidden();
+    await expect(page.locator('#pageSettings')).toBeHidden();
     await page.locator('#settingsButton').click();
     await page.locator('#settingsLlmTab').click();
     await page.locator('#llmApiKey').fill('demo-key');
@@ -64,7 +66,7 @@ test('canceling a checkbox during the provider refresh does not open settings', 
   await page.locator('#autoStepCleanup').uncheck();
   await page.evaluate(() => window.finishProviderRefresh({ postprocessProviders: window.MAWLauncher.config.postprocessProviders }));
   await expect(page.locator('#autoStepCleanup')).not.toBeChecked();
-  await expect(page.locator('#settingsModal')).toBeHidden();
+  await expect(page.locator('#pageSettings')).toBeHidden();
 });
 
 test('Escape cancels and unchecks a step before its provider refresh returns', async ({ page }) => {
@@ -83,6 +85,6 @@ test('Escape cancels and unchecks a step before its provider refresh returns', a
   await page.keyboard.press('Escape');
   await expect(page.locator('#autoStepCleanup')).not.toBeChecked();
   await page.evaluate(() => window.finishProviderRefresh({ postprocessProviders: window.MAWLauncher.config.postprocessProviders }));
-  await expect(page.locator('#settingsModal')).toBeHidden();
+  await expect(page.locator('#pageSettings')).toBeHidden();
   await expect.poll(() => page.evaluate(() => window.savedCancelPlans.at(-1)?.steps.find(step => step.id === 'cleanup')?.enabled)).toBe(false);
 });
