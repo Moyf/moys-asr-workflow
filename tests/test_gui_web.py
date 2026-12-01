@@ -5684,16 +5684,26 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"targetId": "mediaPath"', payload)
         self.assertIn('"type": "dropMedia"', payload)
 
-    def test_native_media_batch_preserves_redesigned_queue_with_drop_facts(self) -> None:
+    def test_native_media_batch_preserves_redesigned_queue(self) -> None:
         self.api.handle_drop_paths(
             [r"D:\Videos\first.wav", r"D:\Videos\second.mp4"],
-            file_count=2,
-            target_id="dropZone",
         )
         payload = self.window.scripts[-1]
         self.assertIn('"type": "dropMediaBatch"', payload)
         self.assertIn("first.wav", payload)
         self.assertIn("second.mp4", payload)
+
+    def test_native_targeted_media_drop_keeps_facts_without_generic_batch(self) -> None:
+        self.api.handle_drop_paths(
+            [r"D:\Videos\first.wav", r"D:\Videos\second.mp4"],
+            file_count=2,
+            target_id="mediaPath",
+        )
+        payload = self.window.scripts[-1]
+        self.assertNotIn('"type": "dropMediaBatch"', payload)
+        self.assertIn('"type": "dropMedia"', payload)
+        self.assertIn('"fileCount": 2', payload)
+        self.assertIn('"targetId": "mediaPath"', payload)
 
 
 @final

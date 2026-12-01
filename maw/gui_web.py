@@ -4113,12 +4113,13 @@ class LauncherApi:
         self, paths: Sequence[str], *, file_count: int | None = None, target_id: str | None = None,
     ) -> None:
         """Route native drops with the same batch/target facts as browser drops."""
-        count = len(paths) if file_count is None else max(0, file_count)
+        nonempty_paths = [path for path in paths if path]
         media_paths = [path for path in paths if path and _route_dropped_path(path).get("type") == "dropMedia"]
-        if len(media_paths) > 1 and len(media_paths) == len([path for path in paths if path]):
+        if file_count is None and target_id is None and len(media_paths) > 1 and len(media_paths) == len(nonempty_paths):
             self._emit({"type": "dropMediaBatch", "paths": media_paths})
             self.pump.flush()
             return
+        count = len(paths) if file_count is None else max(0, file_count)
         for path in paths:
             if path:
                 event = _route_dropped_path(path)

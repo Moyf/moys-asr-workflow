@@ -51,6 +51,7 @@ async function openLauncher(page, entries = projects) {
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
   await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
+  await page.locator('#navProjects').click();
 }
 
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {

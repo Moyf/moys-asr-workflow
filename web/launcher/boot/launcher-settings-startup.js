@@ -159,7 +159,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
           startServerStatusMonitor();
           setStatus(t("server_restarted_hint"));
         } else {
-          setServerStatus(result.url, false);
+          setServerStatus(result.url, Boolean(result.serverAlreadyRunning));
           startServerStatusMonitor();
           await openEditorInBrowser(result.url);
         }

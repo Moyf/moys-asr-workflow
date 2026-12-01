@@ -3411,7 +3411,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (busy || mediaToolRunning) return false;
     toolboxOpenMode = "manual";
     selectToolboxSection("postprocess");
-    if ($("toolboxDrawer").classList.contains("hidden")) setOpen(true);
+    setOpen(true);
     const input = $("toolboxInputPath");
     input.value = path;
     input.dispatchEvent(new Event("input", { bubbles: true }));

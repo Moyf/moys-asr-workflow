@@ -406,6 +406,7 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
 
 test('MOSS API key and credit links share one callout', async ({ page }, testInfo) => {
   await gotoLauncher(page);
+  await page.locator('#recognitionExpand').click();
   await page.evaluate(() => {
     window.openedKeyUrls = [];
     window.open = url => { window.openedKeyUrls.push(url); };
@@ -424,11 +425,11 @@ test('MOSS API key and credit links share one callout', async ({ page }, testInf
   await page.locator('#apiKeyField').screenshot({ path: testInfo.outputPath('moss-key-callout.png') });
   await page.locator('#settingsButton').click();
   await page.locator('#langEn').click();
-  await page.locator('#settingsClose').click();
+  await page.keyboard.press('Escape');
   await expect(callout).toHaveText('Get or view an API Key from MOSS Console and claim free credits at MOSS Create ↗', { useInnerText: true });
   await page.locator('#settingsButton').click();
   await page.locator('#langZh').click();
-  await page.locator('#settingsClose').click();
+  await page.keyboard.press('Escape');
   await page.locator('#provider').selectOption('qwen');
   await expect(callout.locator('#mossCreditsUrl')).toBeHidden();
   await expect(callout).toContainText('获取或查看 API Key ↗');
@@ -569,12 +570,15 @@ test('support link opens the sponsor QR modal and closes on Escape or backdrop',
 for (const route of ['browser drop zone', 'native media field', 'native mixed drop', 'project field', 'batch drop zone']) {
   test(`single MOSP subtitle routing: ${route}`, async ({ page }, testInfo) => {
     await gotoLauncher(page);
-    await page.locator('#mediaPath').fill('D:\\Demo\\keep.wav');
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\keep.wav' }));
+    await expect(page.locator('#mediaPath')).toHaveValue('D:\\Demo\\keep.wav');
     const project = 'D:\\Demo\\incoming.MOSP';
     const files = route === 'native mixed drop' ? [project, 'D:\\Demo\\other.wav'] : [project];
-    if (route === 'batch drop zone') await page.locator('#batchMode').click();
+    if (route === 'batch drop zone') await page.locator('#navBatch').click();
+    if (route === 'project field') await page.locator('#navProjects').click();
     const target = route === 'project field' ? '#jsonPath'
-      : route.startsWith('native') ? '#mediaPath' : '#dropZone';
+      : route === 'batch drop zone' ? '#batchDropZone'
+        : route.startsWith('native') ? '#mediaPath' : '#dropZone';
     await page.locator(target).evaluate((node, { route, files }) => {
       if (route.startsWith('native')) window.MAWLauncher.backend = 'real';
       const transfer = new DataTransfer();
@@ -594,7 +598,7 @@ for (const route of ['browser drop zone', 'native media field', 'native mixed dr
     }, { route, files });
 
     if (['browser drop zone', 'native media field'].includes(route)) {
-      await expect(page.locator('#toolboxDrawer')).toBeVisible();
+      await expect(page.locator('#pageToolbox')).toBeVisible();
       await expect(page.locator('#toolboxPostprocessPrimaryTab')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#toolboxInputPath')).toHaveValue(project);
       const notice = page.locator('#toolboxInputDropNotice');
@@ -605,9 +609,9 @@ for (const route of ['browser drop zone', 'native media field', 'native mixed dr
       const spacing = await notice.evaluate(node => node.getBoundingClientRect().top -
         node.closest('#toolboxInputDropZone').querySelector('.path-row').getBoundingClientRect().bottom);
       expect(spacing).toBeGreaterThanOrEqual(8);
-      await page.locator('#toolboxDrawer').screenshot({ path: testInfo.outputPath('mosp-drop.png') });
+      await page.locator('#pageToolbox').screenshot({ path: testInfo.outputPath('mosp-drop.png') });
     } else {
-      await expect(page.locator('#toolboxDrawer')).toBeHidden();
+      await expect(page.locator('#pageToolbox')).toBeHidden();
       if (route === 'project field') await expect(page.locator('#jsonPath')).toHaveValue(project);
     }
   });
@@ -615,6 +619,8 @@ for (const route of ['browser drop zone', 'native media field', 'native mixed dr
 
 test('delayed native MOSP events use their own drop target', async ({ page }) => {
   await gotoLauncher(page);
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\keep.wav' }));
+  await expect(page.locator('#mediaPath')).toHaveValue('D:\\Demo\\keep.wav');
   await page.evaluate(() => {
     window.MAWLauncher.backend = 'real';
     const first = 'D:\\Demo\\editor.mosp';

@@ -7,7 +7,7 @@ import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 test('manuscript source switch keeps both inputs and uses only the selected one', async ({ page }, testInfo) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
