@@ -781,9 +781,11 @@ export function initMaweGapRemoveUi() {
     const removed = gaps.filter((gap) => gap.removed);
     const total = gapRemoveTotalMs(removed);
     const duration = gapRemoveMediaDurationMs();
+    // formatGapRemoveTotal 已会附带媒体占比；此处单独提供导出提示的占比，避免重复。
+    const totalText = AsrEditorUtils.formatGapRemoveDuration(total);
     const percent = duration > 0 ? `，约占 ${(total / duration * 100).toFixed(1)}%` : '';
     const restored = gaps.length - removed.length;
-    const text = `导出时移除 ${removed.length} 段空隙，共 ${formatGapRemoveTotal(total)}${percent}`
+    const text = `导出时移除 ${removed.length} 段空隙，共 ${totalText}${percent}`
       + (restored ? `；另有 ${restored} 段已恢复，不会移除。` : '。')
       + ' 只改变导出时间线，不会修改工程或媒体。';
     label.title = MAWE_I18N?.translateText?.(text) || text;
@@ -829,6 +831,16 @@ export function initMaweGapRemoveUi() {
         || (enabled ? 'Resolve JSON（仅原始时间线）' : 'Resolve JSON');
       resolve.title = MAWE_I18N?.translateText?.(enabled ? 'Resolve JSON 仅支持原始时间线' : '导出颜色与表情包的 Resolve JSON，供兼容执行脚本批量导入')
         || (enabled ? 'Resolve JSON 仅支持原始时间线' : '导出颜色与表情包的 Resolve JSON，供兼容执行脚本批量导入');
+    }
+    // 常规 OTIO / OTIOZ 由同一个工具栏开关选择完整或压缩时间线，不能在压缩时仍提示“完整”。
+    const otioTitle = '导出遵循工具栏的「导出去空隙版本」开关；关闭时为完整时间线，开启时为压缩时间线。';
+    for (const id of ['download-otio', 'download-otioz']) {
+      const item = document.getElementById(id);
+      if (!item) continue;
+      const detail = id === 'download-otioz'
+        ? `${otioTitle.slice(0, -1)}；服务器只打包当前工程媒体文件。`
+        : otioTitle;
+      item.title = MAWE_I18N?.translateText?.(detail) || detail;
     }
   }
 

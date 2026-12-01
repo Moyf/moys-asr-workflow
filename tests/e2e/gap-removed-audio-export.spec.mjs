@@ -239,6 +239,7 @@ test('rendered audio editor offers WAV and saves the real server output', async 
       MaweBoot.DATA.gap_remove = { gaps: [{ start: 567, end: 1001, removed: true }] };
       MaweGapRemoveUi.updateGapRemoveUi();
     });
+    await page.locator('#gap-export-checkbox').check();
     await page.click('#gap-removed-export-btn');
     await expect(page.locator('#download-gap-removed-video')).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath('real-audio-export-menu.png') });

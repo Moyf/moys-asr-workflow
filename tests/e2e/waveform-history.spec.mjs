@@ -2290,7 +2290,7 @@ test('gap-removed OTIO exports subtitle text as clip markers with Resolve colors
   ]);
 });
 
-test('gap-removed export includes color SRT and names OTIO as a timeline project', async ({ page }) => {
+test('unified gap export includes color SRT and names OTIO as a timeline project', async ({ page }) => {
   // 关闭「彩色字幕统一导出」，回到逐个下载的行为（默认勾选时会走目录选择器，自动化无法处理）
   await page.addInitScript(() => {
     const key = 'moy.asr.editor.settings.v1';
@@ -2328,12 +2328,24 @@ test('gap-removed export includes color SRT and names OTIO as a timeline project
       window.showSaveFilePicker = undefined;
     });
 
+    await page.locator('#gap-export-checkbox').check();
+    // 统一开关不重新暴露旧的第二套字幕/OTIO 项；专有菜单只保留媒体与数据。
     await page.locator('#gap-removed-export-btn').click();
-    await expect(page.locator('#download-gap-removed-color-srt')).toBeVisible();
-    await expect(page.locator('#download-gap-removed-otio')).toHaveText(expectedByLang[lang].otioLabel);
+    await expect(page.locator('#gap-removed-export-menu')).toBeVisible();
+    await expect(page.locator('#download-gap-removed-srt')).toBeHidden();
+    await expect(page.locator('#download-gap-removed-ass')).toBeHidden();
+    await expect(page.locator('#gap-removed-otio-menu').locator('xpath=..')).toBeHidden();
+    await page.locator('#gap-removed-export-btn').click();
+    await page.locator('#subtitle-export-btn').click();
+    await expect(page.locator('#download-color-srt')).toBeVisible();
+    await page.locator('#subtitle-export-btn').click();
+    await page.locator('#extra-export-btn').click();
+    await page.locator('[aria-controls="extra-otio-menu"]').hover();
+    await expect(page.locator('#download-otio')).toHaveText(expectedByLang[lang].otioLabel);
 
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#download-gap-removed-color-srt').click();
+    await page.locator('#subtitle-export-btn').click();
+    await page.locator('#download-color-srt').click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe(expectedByLang[lang].colorSrtName);
   }

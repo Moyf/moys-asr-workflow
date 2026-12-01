@@ -354,27 +354,29 @@ async function saveTelemetry(page, testInfo, name, telemetry, shot) {
   if (shot) await page.screenshot({ path: join(artifacts, `${name}-${shot}.png`) });
 }
 
-test('real resizer drag keeps flat-player ASS Canvas on the picture and recovers', async ({ page }) => {
+test('real resizer drag hides a too-flat ASS Canvas and recovers on the picture', async ({ page }) => {
   await prepare(page);
   const telemetry = [];
   try {
     telemetry.push({ phase: 'baseline', ...await expectPreviewOnPicture(page) });
     await dragRowTopResizer(page, await page.evaluate(
       () => document.querySelector('.editor-workspace').getBoundingClientRect().top + 4));
-    const sample = await expectPreviewOnPicture(page);
+    await expect(page.locator('#overlay')).toBeHidden();
+    const sample = await measurePreview(page);
     telemetry.push({ phase: 'flat-paused', ...sample });
     // 场景自证：真实拖动把画面高度压到 48px 以下并稳定停住。
     expect(sample.stage.height).toBeLessThan(48);
     expect(sample.picture.height).toBeLessThan(48);
-    expect(sample.canvasInner).toEqual([640, 360]);
-    expect(sample.overlay.width / sample.overlay.height).toBeCloseTo(16 / 9, 2);
+    // 极短的真实布局过渡不应以原生 PlayRes 溢出；稳定后由观察器重新绘制。
+    expect(sample.overlay).toMatchObject({ width: 0, height: 0 });
     await page.screenshot({ path: test.info().outputPath('landscape-flat.png') });
     // 播放中的稳定小态同样对齐（每帧刷新不再冻结旧几何）。
     await page.evaluate(async () => {
       MaweCoreState.player.playbackRate = 0.25;
       await MaweCoreState.player.play();
     });
-    telemetry.push({ phase: 'flat-playing', ...await expectPreviewOnPicture(page) });
+    await expect(page.locator('#overlay')).toBeHidden();
+    telemetry.push({ phase: 'flat-playing', ...await measurePreview(page) });
     // 拖回恢复：画面回到可用高度后重新对齐，尺寸随之变大。
     await dragRowTopResizer(page, await page.evaluate(() => {
       const rect = document.querySelector('.editor-workspace').getBoundingClientRect();
@@ -389,20 +391,20 @@ test('real resizer drag keeps flat-player ASS Canvas on the picture and recovers
   }
 });
 
-test('real resizer drag keeps flat portrait-player ASS Canvas on the picture and recovers', async ({ page }) => {
+test('real resizer drag hides a too-flat portrait ASS Canvas and recovers on the picture', async ({ page }) => {
   await prepare(page, portraitServer.url, 360);
   const telemetry = [];
   try {
     await expectPreviewOnPicture(page);
     await dragRowTopResizer(page, await page.evaluate(
       () => document.querySelector('.editor-workspace').getBoundingClientRect().top + 4));
-    const sample = await expectPreviewOnPicture(page);
+    await expect(page.locator('#overlay')).toBeHidden();
+    const sample = await measurePreview(page);
     telemetry.push({ phase: 'flat-paused', ...sample });
     expect(sample.picture.height).toBeLessThan(48);
     expect(sample.picture.width).toBeLessThan(48);
-    // 显示尺寸变小，画布仍用竖屏素材的 PlayRes 绘制。
-    expect(sample.canvasOuter.width / sample.canvasOuter.height).toBeCloseTo(360 / 640, 2);
-    expect(sample.canvasInner).toEqual([360, 640]);
+    // 低于 48px 时画布不以竖屏 PlayRes 1:1 绘制，避免溢出。
+    expect(sample.overlay).toMatchObject({ width: 0, height: 0 });
     await page.screenshot({ path: test.info().outputPath('portrait-flat.png') });
     await dragRowTopResizer(page, await page.evaluate(() => {
       const rect = document.querySelector('.editor-workspace').getBoundingClientRect();
@@ -426,11 +428,15 @@ test('opening ASS mode in an already-flat player never paints native PlayRes 1:1
     () => document.querySelector('.editor-workspace').getBoundingClientRect().top + 4));
   await expect(page.locator('.ass-preview-canvas')).toHaveCount(0);
   await page.locator('#ass-mode-quick-toggle').click();
-  const sample = await measurePreview(page);
-  expect(onPicture(sample), JSON.stringify(sample)).toBe(true);
-  expect(sample.picture.height).toBeLessThan(48);
-  expect(sample.canvasInner).toEqual([640, 360]);
-  await saveTelemetry(page, test.info(), 'first-open-flat', [sample], 'opened');
+  await expect(page.locator('#overlay')).toBeHidden();
+  // 进入时尚未创建 canvas，避免首次小面积渲染成原生 PlayRes。
+  await expect(page.locator('.ass-preview-canvas')).toHaveCount(0);
+  const geometry = await page.evaluate(() => ({
+    stageHeight: MaweDom.playerStage.getBoundingClientRect().height,
+    playerHeight: MaweCoreState.player.getBoundingClientRect().height,
+  }));
+  expect(geometry.playerHeight).toBeLessThan(48);
+  await saveTelemetry(page, test.info(), 'first-open-flat', [geometry], 'opened');
 });
 
 test('pure audio scales the ASS PlayRes canvas uniformly and centered in the player area', async ({ page }) => {
@@ -457,15 +463,16 @@ test('pure audio scales the ASS PlayRes canvas uniformly and centered in the pla
   await saveTelemetry(page, test.info(), 'audio-letterbox', samples);
 });
 
-test('forced ultra-narrow stage settles onto the picture (CSS injection; real UI clamps wider)', async ({ page }) => {
+test('forced ultra-narrow stage hides ASS until a usable picture returns (CSS injection)', async ({ page }) => {
   await prepare(page);
   // 真实 UI 无法把 wave-right 列拖到 48px 宽以下（列钳制 30–75%，≤820px
   // 还有最小高度保护）；极窄场景按任务约定显式注入并标注。
   await page.evaluate(() => { MaweDom.playerStage.style.width = '30px'; });
-  const sample = await expectPreviewOnPicture(page);
+  await expect(page.locator('#overlay')).toBeHidden();
+  const sample = await measurePreview(page);
   expect(sample.picture.width).toBeLessThan(48);
   expect(sample.picture.height).toBeLessThan(48);
-  expect(sample.overlay.width / sample.overlay.height).toBeCloseTo(16 / 9, 2);
+  expect(sample.overlay).toMatchObject({ width: 0, height: 0 });
   // 模拟全屏等过渡中的短暂零面积：隐藏整个层（包括交互框），再恢复。
   await page.locator('.player-stage').evaluate(stage => { stage.style.width = '0'; });
   await expect(page.locator('#overlay')).toBeHidden();

@@ -11,6 +11,16 @@ export function initEditorI18n() {
   // The editor keeps one source template. Exact UI strings are translated at
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
+    '导出去空隙版本': 'Export gap-removed version',
+    '去空隙媒体与数据 ▾': 'Gap-removed media & data ▾',
+    '仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。': 'Available when at least one gap is marked for removal. The switch changes only the export timeline, never the project or media.',
+    '导出当前去空隙时间线专有的重组媒体与保留区域数据': 'Export reconstructed media and kept-region data specific to the current gap-removed timeline',
+    'Resolve JSON（仅原始时间线）': 'Resolve JSON (original timeline only)',
+    'Resolve JSON 仅支持原始时间线': 'Resolve JSON supports only the original timeline',
+    '导出遵循工具栏的「导出去空隙版本」开关；关闭时为完整时间线，开启时为压缩时间线。': 'Export follows the toolbar Export gap-removed version switch: full timeline when off, compressed timeline when on.',
+    '导出遵循工具栏的「导出去空隙版本」开关；关闭时为完整时间线，开启时为压缩时间线；服务器只打包当前工程媒体文件。': 'Export follows the toolbar Export gap-removed version switch: full timeline when off, compressed timeline when on. The server packages only the current project media file.',
+    '导出时间线由工具栏的「导出去空隙版本」统一控制；该开关不会修改工程或媒体。': 'The toolbar Export gap-removed version switch controls the export timeline; it never changes the project or media.',
+    '导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。': 'The toolbar Export gap-removed version switch controls the export timeline; when enabled, subtitles and words are mapped to the compressed timeline.',
     '副字幕说话人已按主字幕统一': 'Secondary subtitle speakers now match the main subtitles',
     '不同说话人的字幕不能合并，请先统一归属': 'Subtitles with different speakers cannot be merged; assign them to the same speaker first.',
     '副字幕候选之间存在未参与合并的字幕，请调整选择或绑定后再合并': 'Secondary merge candidates have a retained subtitle between them; adjust the selection or binding first.',
@@ -2195,6 +2205,14 @@ export function initEditorI18n() {
     // flashHint：已移除 N 段音量空隙，共 6秒（占比 2.1%）
     match = /^已移除\s+(\d+)\s+段音量空隙，共\s+(.+)$/.exec(text);
     if (match) return `Removed ${match[1]} loudness gaps, ${translateText(match[2], EN)} total`;
+    // 统一去空隙导出开关的动态 hover/focus 提示。
+    match = /^导出时移除\s*(\d+)\s*段空隙，共\s*(.+?)(?:，约占\s*(.+?))?(?:；另有\s*(\d+)\s*段已恢复，不会移除。|。) 只改变导出时间线，不会修改工程或媒体。$/.exec(text);
+    if (match) {
+      const suffix = match[4] ? `; ${match[4]} restored gap${match[4] === '1' ? '' : 's'} will be kept` : '';
+      return `Exporting removes ${match[1]} gap${match[1] === '1' ? '' : 's'}, totaling ${translateText(match[2], EN)}`
+        + (match[3] ? `, about ${match[3]} of media` : '')
+        + `${suffix}. This changes only the export timeline, never the project or media.`;
+    }
     // flashHint：已填充并合并为 6秒（占比 2.1%）静音空隙
     match = /^已填充并合并为\s+(.+)\s+静音空隙$/.exec(text);
     if (match) return `Filled and merged into ${translateText(match[1], EN)} of silent gaps`;

@@ -209,8 +209,9 @@ test('emits GraphicAndType text clips with the default opt-in', async ({ page })
 
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
   const saves = await page.evaluate(() => window.__exportSaves);
-  expect((saves[0].content.match(/<clipitem id="text-main-/g) || []).length).toBe(3);
-  expect((saves[0].content.match(/<effectid>GraphicAndType<\/effectid>/g) || []).length).toBe(3);
+  // 默认关闭统一去空隙开关：完整时间线保留四条可导出的主轨字幕。
+  expect((saves[0].content.match(/<clipitem id="text-main-/g) || []).length).toBe(4);
+  expect((saves[0].content.match(/<effectid>GraphicAndType<\/effectid>/g) || []).length).toBe(4);
   expect(saves[0].content).not.toContain('<generatoritem>');
   // 上一用例的面板编辑会被服务器自动保存，文本以当前工程状态为准。
   expect(saves[0].content).toMatch(/<value>[A-Za-z0-9+/=]+<\/value>/);
