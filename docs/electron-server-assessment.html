@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MAW 同时支持 Electron 与 Server 模式的工作量、开发影响和收益评估。">
+  <meta name="color-scheme" content="dark">
+  <title>MAW Electron + Server 决策简报</title>
+  <style>
+    :root {
+      --brief-bg: #0d1117;
+      --brief-surface: #151b23;
+      --brief-surface-raised: #1b2430;
+      --brief-border: #2d3947;
+      --brief-text: #edf3f8;
+      --brief-muted: #9eabb8;
+      --brief-accent: #5ea7ff;
+      --brief-positive: #75c9a7;
+      --brief-caution: #e5b567;
+      --brief-danger: #ef8b83;
+      --page-width: 1120px;
+      --radius-sm: 8px;
+      --radius-md: 16px;
+      --space-1: 4px;
+      --space-2: 8px;
+      --space-3: 12px;
+      --space-4: 16px;
+      --space-5: 20px;
+      --space-6: 24px;
+      --space-8: 32px;
+      --space-10: 40px;
+      --space-12: 48px;
+    }
+
+    * { box-sizing: border-box; }
+    html { background: var(--brief-bg); }
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      color: var(--brief-text);
+      background:
+        radial-gradient(circle at 78% 2%, rgb(94 167 255 / 12%), transparent 34rem),
+        linear-gradient(180deg, #101721 0, var(--brief-bg) 28rem);
+      font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      line-height: 1.55;
+    }
+
+    main {
+      width: min(calc(100% - 32px), var(--page-width));
+      margin-inline: auto;
+      padding-block: clamp(32px, 6vw, 72px) 64px;
+    }
+
+    header {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(280px, .65fr);
+      gap: var(--space-8);
+      align-items: end;
+      margin-bottom: var(--space-8);
+    }
+
+    .eyebrow,
+    .section-label,
+    .metric-label,
+    .impact-level {
+      color: var(--brief-accent);
+      font-family: Consolas, "SFMono-Regular", monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 760px;
+      margin: var(--space-3) 0 var(--space-4);
+      font-size: clamp(36px, 6vw, 72px);
+      line-height: 1.02;
+      letter-spacing: -.045em;
+    }
+
+    h1 span { color: var(--brief-accent); }
+
+    .lead {
+      max-width: 680px;
+      margin: 0;
+      color: var(--brief-muted);
+      font-size: clamp(16px, 2vw, 20px);
+    }
+
+    .branch-note {
+      padding: var(--space-5);
+      border: 1px solid var(--brief-border);
+      border-radius: var(--radius-md);
+      background: linear-gradient(145deg, rgb(255 255 255 / 4%), rgb(255 255 255 / 1%));
+    }
+
+    .branch-note strong {
+      display: block;
+      margin-bottom: var(--space-2);
+      color: var(--brief-caution);
+      font-size: 14px;
+    }
+
+    .branch-note p { margin: 0; color: var(--brief-muted); font-size: 14px; }
+
+    .verdict {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: var(--space-5);
+      align-items: start;
+      padding: clamp(24px, 4vw, 40px);
+      border: 1px solid rgb(94 167 255 / 45%);
+      border-radius: var(--radius-md);
+      background:
+        linear-gradient(130deg, rgb(94 167 255 / 16%), transparent 46%),
+        var(--brief-surface);
+      box-shadow: 0 24px 80px rgb(0 0 0 / 24%);
+    }
+
+    .verdict-mark {
+      display: grid;
+      width: 48px;
+      height: 48px;
+      place-items: center;
+      border-radius: 50%;
+      color: var(--brief-bg);
+      background: var(--brief-accent);
+      font: 800 24px/1 Consolas, monospace;
+    }
+
+    .verdict h2 { margin: 0 0 var(--space-2); font-size: clamp(22px, 3vw, 32px); }
+    .verdict p { max-width: 760px; margin: 0; color: var(--brief-muted); }
+    .verdict b { color: var(--brief-text); }
+
+    section { margin-top: var(--space-12); }
+    section h2 { margin: var(--space-2) 0 var(--space-6); font-size: clamp(24px, 3vw, 34px); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-4);
+    }
+
+    .metric {
+      min-width: 0;
+      padding: var(--space-6);
+      border-top: 3px solid var(--brief-border);
+      border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+      background: var(--brief-surface);
+    }
+
+    .metric.recommended {
+      border-color: var(--brief-accent);
+      background: linear-gradient(180deg, rgb(94 167 255 / 10%), transparent 70%), var(--brief-surface-raised);
+    }
+
+    .metric-value {
+      display: block;
+      margin-block: var(--space-3) var(--space-2);
+      font-size: clamp(30px, 4vw, 44px);
+      font-weight: 750;
+      letter-spacing: -.04em;
+    }
+
+    .metric p { margin: 0; color: var(--brief-muted); font-size: 14px; }
+
+    .architecture {
+      display: grid;
+      grid-template-columns: 1fr auto 1fr auto 1fr;
+      gap: var(--space-3);
+      align-items: center;
+      padding: var(--space-6);
+      border: 1px solid var(--brief-border);
+      border-radius: var(--radius-md);
+      background: var(--brief-surface);
+    }
+
+    .architecture-node {
+      padding: var(--space-4);
+      border: 1px solid var(--brief-border);
+      border-radius: var(--radius-sm);
+      background: var(--brief-surface-raised);
+      text-align: center;
+    }
+
+    .architecture-node strong { display: block; margin-bottom: var(--space-1); }
+    .architecture-node small { color: var(--brief-muted); }
+    .architecture-arrow { color: var(--brief-accent); font: 700 20px/1 Consolas, monospace; }
+
+    .impact-list {
+      overflow: hidden;
+      border: 1px solid var(--brief-border);
+      border-radius: var(--radius-md);
+      background: var(--brief-surface);
+    }
+
+    .impact-row {
+      display: grid;
+      grid-template-columns: minmax(150px, .8fr) minmax(220px, 1.3fr) minmax(90px, auto);
+      gap: var(--space-5);
+      align-items: center;
+      padding: var(--space-5) var(--space-6);
+      border-bottom: 1px solid var(--brief-border);
+    }
+
+    .impact-row:last-child { border-bottom: 0; }
+    .impact-row p { margin: 0; color: var(--brief-muted); font-size: 14px; }
+    .impact-level { justify-self: end; }
+    .impact-level.low { color: var(--brief-positive); }
+    .impact-level.medium { color: var(--brief-caution); }
+    .impact-level.high { color: var(--brief-danger); }
+
+    .benefits {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-4);
+    }
+
+    .benefit {
+      padding: var(--space-6);
+      border-left: 3px solid var(--brief-positive);
+      background: var(--brief-surface);
+    }
+
+    .benefit h3 { margin: 0 0 var(--space-2); font-size: 18px; }
+    .benefit p { margin: 0; color: var(--brief-muted); font-size: 14px; }
+
+    .tradeoff {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--space-6);
+      padding: var(--space-6);
+      border: 1px solid var(--brief-border);
+      border-radius: var(--radius-md);
+      background: linear-gradient(115deg, rgb(229 181 103 / 8%), transparent 48%), var(--brief-surface);
+    }
+
+    .tradeoff h3 { margin: 0 0 var(--space-3); color: var(--brief-caution); font-size: 16px; }
+    .tradeoff ul { margin: 0; padding-left: 20px; color: var(--brief-muted); }
+    .tradeoff li + li { margin-top: var(--space-2); }
+
+    .next-step {
+      display: flex;
+      gap: var(--space-5);
+      align-items: center;
+      justify-content: space-between;
+      padding: var(--space-6);
+      border-radius: var(--radius-md);
+      color: var(--brief-bg);
+      background: var(--brief-accent);
+    }
+
+    .next-step h2 { margin: 0 0 var(--space-1); color: var(--brief-bg); font-size: 22px; }
+    .next-step p { margin: 0; color: #172638; }
+    .next-step code {
+      flex: 0 0 auto;
+      padding: var(--space-3) var(--space-4);
+      border: 1px solid rgb(13 17 23 / 20%);
+      border-radius: var(--radius-sm);
+      background: rgb(13 17 23 / 10%);
+      color: var(--brief-bg);
+      font-weight: 700;
+    }
+
+    footer { margin-top: var(--space-8); color: var(--brief-muted); font-size: 12px; text-align: center; }
+
+    @media (max-width: 760px) {
+      main { width: min(calc(100% - 24px), var(--page-width)); padding-top: 28px; }
+      header, .metrics, .benefits, .tradeoff { grid-template-columns: 1fr; }
+      header { gap: var(--space-5); }
+      .verdict { grid-template-columns: 1fr; }
+      .architecture { grid-template-columns: 1fr; }
+      .architecture-arrow { transform: rotate(90deg); justify-self: center; }
+      .impact-row { grid-template-columns: 1fr; gap: var(--space-2); }
+      .impact-level { justify-self: start; }
+      .next-step { align-items: flex-start; flex-direction: column; }
+      .next-step code { width: 100%; overflow-wrap: anywhere; }
+    }
+
+    @media print {
+      body { background: var(--brief-bg); print-color-adjust: exact; }
+      main { padding-block: 24px; }
+      section { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <div class="eyebrow">Starlit branch assessment</div>
+        <h1>Electron + Server<br><span>双模式评估</span></h1>
+        <p class="lead">不做第二套编辑器。Electron 只负责窗口和系统集成，继续复用现有 Server 与 web 前端。</p>
+      </div>
+      <aside class="branch-note" aria-label="分支状态">
+        <strong>不能直接合并 starlit</strong>
+        <p>双方已经明显分叉。建议抽取桌面壳架构，针对当前代码重新接入。</p>
+      </aside>
+    </header>
+
+    <article class="verdict">
+      <div class="verdict-mark" aria-hidden="true">✓</div>
+      <div>
+        <h2>建议支持，先做 Windows 桌面壳</h2>
+        <p><b>Server 保持基础能力和开发入口</b>，Electron 作为普通用户的推荐入口。第一阶段先完成窗口、单实例、工程打开、退出清理和打包；Installer 与自动更新后置。</p>
+      </div>
+    </article>
+
+    <section aria-labelledby="effort-title">
+      <div class="section-label">01 / Workload</div>
+      <h2 id="effort-title">需要多少工作量？</h2>
+      <div class="metrics">
+        <article class="metric">
+          <span class="metric-label">开发 MVP</span>
+          <span class="metric-value">3–5 人日</span>
+          <p>启动 Server、打开窗口、传递工程路径、退出时清理进程。</p>
+        </article>
+        <article class="metric recommended">
+          <span class="metric-label">推荐范围</span>
+          <span class="metric-value">7–12 人日</span>
+          <p>加入单实例、文件关联、下载对话框、安全边界和完整测试。</p>
+        </article>
+        <article class="metric">
+          <span class="metric-label">完整发布</span>
+          <span class="metric-value">12–20 人日</span>
+          <p>再加入 Installer、签名、自动更新、CI 和升级卸载验证。</p>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="architecture-title">
+      <div class="section-label">02 / Architecture</div>
+      <h2 id="architecture-title">只增加一层壳</h2>
+      <div class="architecture" aria-label="Electron 复用 Server 和 web 前端的架构">
+        <div class="architecture-node"><strong>Electron</strong><small>窗口、单实例、系统对话框</small></div>
+        <div class="architecture-arrow" aria-hidden="true">→</div>
+        <div class="architecture-node"><strong>Server</strong><small>保存、媒体、波形、导出</small></div>
+        <div class="architecture-arrow" aria-hidden="true">→</div>
+        <div class="architecture-node"><strong>web/</strong><small>唯一编辑器前端真源</small></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="impact-title">
+      <div class="section-label">03 / Daily impact</div>
+      <h2 id="impact-title">平时开发受多大影响？</h2>
+      <div class="impact-list">
+        <article class="impact-row">
+          <strong>普通 UI / 字幕逻辑</strong>
+          <p>仍然只改 `web/`，Electron 会自动继承。</p>
+          <span class="impact-level low">+5%–15% / 低</span>
+        </article>
+        <article class="impact-row">
+          <strong>保存 / 导出 / 媒体 API</strong>
+          <p>要同时验证浏览器与 Electron 容器中的行为。</p>
+          <span class="impact-level medium">+15%–30% / 中</span>
+        </article>
+        <article class="impact-row">
+          <strong>桌面与发布能力</strong>
+          <p>涉及进程生命周期、安装、更新和 Windows 签名。</p>
+          <span class="impact-level high">+30%–70% / 高</span>
+        </article>
+      </div>
+    </section>
+
+    <section aria-labelledby="benefits-title">
+      <div class="section-label">04 / Benefits</div>
+      <h2 id="benefits-title">Electron 额外带来什么？</h2>
+      <div class="benefits">
+        <article class="benefit"><h3>像正常桌面软件</h3><p>独立窗口、任务栏图标、开始菜单、卸载入口和 `.mosp` 双击打开。</p></article>
+        <article class="benefit"><h3>浏览器环境固定</h3><p>统一 Chromium 版本，减少插件、浏览器差异和下载设置导致的问题。</p></article>
+        <article class="benefit"><h3>生命周期完整</h3><p>自动启动随机端口 Server，等待就绪；关闭窗口时清理自己的后端。</p></article>
+        <article class="benefit"><h3>系统能力更自然</h3><p>原生文件选择与保存、单实例、外链控制，未来可加最近文件和系统通知。</p></article>
+      </div>
+    </section>
+
+    <section aria-labelledby="tradeoff-title">
+      <div class="section-label">05 / Trade-offs</div>
+      <h2 id="tradeoff-title">代价主要在发布，不在业务开发</h2>
+      <div class="tradeoff">
+        <div>
+          <h3>新增维护责任</h3>
+          <ul>
+            <li>Electron / Chromium 安全升级</li>
+            <li>更大的安装包和 CI 缓存</li>
+            <li>代码签名与 SmartScreen</li>
+          </ul>
+        </div>
+        <div>
+          <h3>不会自动获得</h3>
+          <ul>
+            <li>ASR 不会因此变快或离线</li>
+            <li>Python Server 依然存在</li>
+            <li>字幕算法不会因此改善</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="next-step" aria-labelledby="next-title">
+      <div>
+        <h2 id="next-title">推荐落地顺序</h2>
+        <p>先投入 7–12 人日做稳定桌面版；确认用户采用后，再做 Installer 与自动更新。</p>
+      </div>
+      <code>Server first · Electron shell</code>
+    </section>
+
+    <footer>基于 starlit 分支实现与当前分支差异评估 · 2026-09-07</footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOSE Electron 相对 Server 版的增量能力报告</title>
+<style>
+  :root {
+    --bg: #16181d;
+    --panel: #1d2026;
+    --panel-2: #23272f;
+    --border: #2e333d;
+    --text: #d7dbe2;
+    --muted: #9aa3af;
+    --accent: #7dd3fc;
+    --green: #4ade80;
+    --orange: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    line-height: 1.7;
+    padding: 32px 16px 64px;
+  }
+  main { max-width: 1080px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 40px 0 12px; border-left: 4px solid var(--accent); padding-left: 10px; }
+  p.sub { color: var(--muted); margin: 0 0 24px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin: 14px 0;
+  }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 8px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--panel-2); color: var(--accent); font-weight: 600; }
+  td.yes { color: var(--green); white-space: nowrap; }
+  td.no { color: var(--muted); white-space: nowrap; }
+  code, .mono { font-family: Consolas, monospace; font-size: 13px; background: var(--panel-2); border-radius: 4px; padding: 1px 6px; }
+  .ref { color: var(--muted); font-size: 12px; font-family: Consolas, monospace; }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 5px 0; }
+  .num { color: var(--orange); font-weight: 700; margin-right: 6px; }
+  .note { color: var(--muted); font-size: 13px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 800px) { .cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>MOSE Electron 相对 Server 版的增量能力</h1>
+  <p class="sub">对比对象：<code>desktop/src/main.cjs</code> Electron 壳 vs 手动启动的 <code>server-editor/serve.py</code> 浏览器版 · 2026-10-08 · 基于 merge/starlit-main 代码实测</p>
+
+  <h2>结论速览</h2>
+  <div class="card">
+    <p style="margin:0">
+      两个版本共用<b>同一前端</b>（<code>web/</code>）与<b>同一后端</b>（<code>server-editor/serve.py</code>），编辑能力完全一致。
+      Electron 的全部增量都在「壳」上：把「用户自己开终端、开浏览器、管端口」变成一个
+      <b>开箱即用、进程自管、深度系统集成、且安全边界更严</b>的桌面应用。共 <b>6 组 18 项</b>增量能力。
+    </p>
+  </div>
+
+  <h2>总对比表</h2>
+  <div class="card">
+    <table>
+      <tr><th style="width:34%">能力</th><th style="width:22%">Server 浏览器版</th><th>MOSE Electron</th></tr>
+      <tr><td>编辑器功能（波形/导出/工程契约）</td><td class="yes">✓ 相同</td><td class="yes">✓ 相同</td></tr>
+      <tr><td>后端启动与进程托管</td><td class="no">用户手动</td><td class="yes">✓ 全自动</td></tr>
+      <tr><td>令牌强制（写操作保护）</td><td class="no">弱（本机信任）</td><td class="yes">✓ 强制</td></tr>
+      <tr><td>导航来源控制</td><td class="no">无</td><td class="yes">✓ 白名单锁死</td></tr>
+      <tr><td><code>.mosp</code> 双击启动</td><td class="no">—</td><td class="yes">✓ 经更新检查自动打开</td></tr>
+      <tr><td>单实例与窗口复用</td><td class="no">浏览器自己管</td><td class="yes">✓ 单实例锁 + 路径转发</td></tr>
+      <tr><td>发布形态</td><td class="no">需源码/ZIP + 终端</td><td class="yes">✓ 统一套件 / Installer / 更新器</td></tr>
+    </table>
+  </div>
+
+  <h2>1 · 后端进程生命周期（最大的增量）</h2>
+  <div class="card">
+    <ul>
+      <li><span class="num">1</span><b>自动启动后端</b> ： 启动 MOSE 即拉起同套件 <code>MAW.exe</code>（内部走 <code>serve.py</code>），用户全程不见终端。<span class="ref">desktop/src/main.cjs:95 startBackend()</span></li>
+      <li><span class="num">2</span><b>系统随机端口</b> ： 每次由系统分配端口，避免端口冲突；浏览器版默认从 8250 起探测。<span class="ref">runtime_helpers.cjs buildServeArgs()</span></li>
+      <li><span class="num">3</span><b>一次性令牌注入</b> ： <code>MAW_DESKTOP_TOKEN</code> 经环境变量传给后端（32 字节随机），不出现在命令行或日志；所有内部请求必须携带。<span class="ref">main.cjs:96, 103</span></li>
+      <li><span class="num">4</span><b>就绪门槛</b> ： 只有读到后端 <code>MAW_DESKTOP_READY</code> 记录才允许加载页面，未就绪不渲染（后端加载大工程时先出准备页）。<span class="ref">main.cjs:20 注释 + backend_runtime.cjs</span></li>
+      <li><span class="num">5</span><b>优雅退出 + 强杀兜底</b> ： 退出先 POST <code>/api/shutdown</code>，超时才对<b>本次启动并核对过 PID 的</b>子进程树 <code>taskkill /T</code>；绝不按端口/窗口名误杀。<span class="ref">main.cjs:282 stopBackend()</span></li>
+      <li><span class="num">6</span><b>后端崩溃监测</b> ： 后端意外退出时弹错误框并退出应用，不留「白窗口 + 死后端」状态。<span class="ref">main.cjs:337 monitorBackendExit()</span></li>
+      <li><span class="num">7</span><b>管道背压保护</b> ： 后端 stdout/stderr 持续读取并入有界缓冲，防止日志填满 Windows 管道缓冲把后端卡死。<span class="ref">main.cjs:131 注释 + appendBoundedOutput</span></li>
+    </ul>
+  </div>
+
+  <h2>2 · 系统集成</h2>
+  <div class="card">
+    <ul>
+      <li><span class="num">8</span><b>独立桌面窗口</b> ： 专属任务栏图标/标题、尺寸记忆（1280×800，min 960×600）、主题背景色，不是浏览器标签页。<span class="ref">main.cjs:227 createWindow()</span></li>
+      <li><span class="num">9</span><b>单实例锁</b> ： 二次启动不重复开进程，把新工程路径经进程间通信转发给现有窗口并聚焦还原。<span class="ref">main.cjs:428 requestSingleInstanceLock + second-instance</span></li>
+      <li><span class="num">10</span><b><code>.mosp</code> 文件关联</b> ： 双击工程 → <code>MAW.exe --open-project</code> → Launcher 完成每日更新检查 → 自动打开 MOSE 并加载工程；仅当前用户注册，不覆盖已有默认应用。<span class="ref">maw/gui_web.py _register_mosp_association</span></li>
+      <li><span class="num">11</span><b>原生文件对话框</b> ： 「打开工程」经 IPC 走系统对话框，支持 <code>.mosp</code> / 旧 <code>.json</code> 过滤。<span class="ref">preload.cjs + main.cjs:329 chooseProject()</span></li>
+      <li><span class="num">12</span><b>下载接管</b> ： 网页导出（SRT/ASS/OTIO 等）自动弹<b>原生保存对话框</b>并写入选定路径；取消选择即取消下载。<span class="ref">main.cjs:164 will-download</span></li>
+    </ul>
+  </div>
+
+  <h2>3 · 安全边界（比浏览器更严）</h2>
+  <div class="card">
+    <ul>
+      <li><span class="num">13</span><b>渲染进程全沙箱</b> ： <code>contextIsolation</code> + <code>sandbox</code> + 禁 <code>nodeIntegration</code>，页面 JS 只能经最小 contextBridge 访问三个显式方法。<span class="ref">main.cjs:236 + preload.cjs</span></li>
+      <li><span class="num">14</span><b>导航白名单</b> ： 只允许加载本次启动的<b>精确</b> <code>http://127.0.0.1:&lt;port&gt;</code> origin；<code>will-navigate</code> 与 <code>will-redirect</code> 双重守卫，<code>window.open</code> 一律拒绝并转系统浏览器。<span class="ref">main.cjs:198 attachWindowGuards()</span></li>
+      <li><span class="num">15</span><b>令牌对页面不可见</b> ： 令牌由 session 层自动附加请求头，页面 JavaScript 永远拿不到，泄漏面比 URL/表单方案小。<span class="ref">main.cjs:158 configureSession()</span></li>
+    </ul>
+  </div>
+
+  <h2>4 · 工程流增强</h2>
+  <div class="card">
+    <ul>
+      <li><span class="num">16</span><b>启动参数直开工程</b> ： 命令行/关联启动携带的工程路径进入渲染进程消息队列，页面就绪后精确投递，不丢启动参数。<span class="ref">main.cjs:219 sendProjectToRenderer + 消息队列</span></li>
+      <li><span class="num">17</span><b>桌面切工程桥</b> ： preload 把单实例转发来的路径以 window message 投给编辑器；编辑器经 <code>desktopOpenProjectUrl</code> 原地换工程（带未保存确认，切换后重载免二次确认）。<span class="ref">preload.cjs forwardProjectPath + web/editor/boot/editor-startup.js</span></li>
+    </ul>
+  </div>
+
+  <h2>5 · Server 侧桌面模式配套</h2>
+  <div class="card">
+    <ul>
+      <li><span class="num">18</span><b><code>--desktop-mode</code></b> ： 后端感知桌面运行形态；「快速上手」完成/跳过状态改存用户级 <code>server-editor-settings.json</code>，MOSE 每次随机端口不再重复弹引导（浏览器版按端口隔离 localStorage，会重复出现）。<span class="ref">server-editor/serve.py:774 desktop_mode 分支</span></li>
+    </ul>
+  </div>
+
+  <h2>6 · 验证与发布链</h2>
+  <div class="card">
+    <ul>
+      <li><b><code>--mose-smoke</code></b> ： 无 GPU / 无交互桌面环境下可确定性验证「后端启动 → 鉴权页面加载 → 干净退出」，CI 与打包后质检共用。<span class="ref">main.cjs:34, 395 bootstrap(smoke)</span></li>
+      <li><b>发布链</b> ： electron-builder win-unpacked → <code>stage-mose-bundle.ps1</code> 统一套件 → Inno Setup Installer（免管理员、按用户安装）→ 软件内更新器（Release 清单 + SHA-256 校验）。浏览器版没有对应发布形态。</li>
+    </ul>
+  </div>
+
+  <h2>浏览器版保留的价值（公平对比）</h2>
+  <div class="card cols">
+    <div>
+      <b>Server 浏览器版更适合</b>
+      <ul>
+        <li>零安装：源码 <code>uv run</code> 即用，开发调试首选</li>
+        <li>浏览器自身能力：多窗口、标签复用、扩展、DevTools</li>
+        <li>跨平台一致（macOS/Linux 无桌面壳依赖）</li>
+      </ul>
+    </div>
+    <div>
+      <b>代价即 Electron 增量的镜像</b>
+      <ul>
+        <li>启动需手动命令 + 固定/探测端口</li>
+        <li>无文件关联、无单实例语义</li>
+        <li>无令牌强制与导航白名单</li>
+      </ul>
+    </div>
+  </div>
+
+  <p class="note">注：以上能力清单对应 <code>merge/starlit-main</code> 分支的 Electron 实现（main 的桌面壳代码待集成分支回流后到位）。行号为编写时快照，重构后以函数名为准。</p>
+</main>
+</body>
+</html>

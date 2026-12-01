@@ -212,3 +212,38 @@ Readability is a product constraint, not optional polish.
   exception.
 - `web/` is the source of truth. After changing editor CSS, regenerate
   `blank-editor.html` with `uv run python edit.py --blank`.
+
+## 8. Standalone decision briefs
+
+Technical assessment pages under `docs/` may use a compact editorial variant of
+the MAWE dark theme. These pages are documentation artifacts, not editor source,
+and therefore do not require regenerating `blank-editor.html`.
+
+### Tokens
+
+| Token | Value | Purpose |
+|---|---|---|
+| `--brief-bg` | `#0d1117` | Page background |
+| `--brief-surface` | `#151b23` | Primary report surface |
+| `--brief-surface-raised` | `#1b2430` | Highlighted decision blocks |
+| `--brief-border` | `#2d3947` | Structural rules and card borders |
+| `--brief-text` | `#edf3f8` | Primary text |
+| `--brief-muted` | `#9eabb8` | Supporting text |
+| `--brief-accent` | `#5ea7ff` | Recommendation and focus state |
+| `--brief-positive` | `#75c9a7` | Low-impact / beneficial signals |
+| `--brief-caution` | `#e5b567` | Cost and maintenance signals |
+| `--brief-danger` | `#ef8b83` | Explicit cautions |
+
+### Primitives
+
+| Primitive | Purpose | States |
+|---|---|---|
+| `.verdict` | Lead with the recommendation and architectural boundary | default |
+| `.metric` | Show one estimate with a large value and short qualifier | default, highlighted |
+| `.impact-row` | Compare development areas by relative maintenance impact | low, medium, high |
+| `.architecture` | Explain the shared Electron → Server → web path | default |
+| `.benefit` | Pair a concrete desktop benefit with its user outcome | default |
+
+The report uses one-column reading order below `760px`, never relies on hover to
+reveal information, and keeps paragraphs short enough to scan without retaining
+context from earlier sections.
