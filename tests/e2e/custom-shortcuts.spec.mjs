@@ -115,6 +115,33 @@ test('existing Ctrl/Cmd+K overrides retain ownership without a settings write', 
   expect(await storedShortcuts(page)).toEqual({ 'nav-d': ['Mod+k'] });
 });
 
+test('Enter remapped to Delete activates the focused Search Commands button before it can delete a cue', async ({ page }) => {
+  page.once('dialog', dialog => dialog.accept());
+  await record(page, 'delete', 'Enter');
+  await expect(keyButton(page, 'delete')).toHaveText('Enter');
+  await closeSettings(page);
+
+  const cues = page.locator('.cue[data-idx]');
+  const palette = page.locator('#command-palette');
+  const searchCommands = page.locator('#command-palette-open');
+  await expect(cues).toHaveCount(6);
+  await cues.first().click();
+  await searchCommands.focus();
+  await expect(searchCommands).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(palette).toBeVisible();
+  await expect(cues).toHaveCount(6);
+  expect(await page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([0]);
+
+  await page.keyboard.press('Escape');
+  await expect(palette).not.toBeVisible();
+  await cues.first().click();
+  await expect(searchCommands).not.toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cues).toHaveCount(5);
+  await expect(palette).not.toBeVisible();
+});
+
 for (const key of ['Enter', 'Space']) {
   test(`palette remapped to ${key} leaves native keyboard activation and palette input intact`, async ({ page }) => {
     const palette = page.locator('#command-palette');

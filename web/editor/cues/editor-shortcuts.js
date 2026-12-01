@@ -3,7 +3,7 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweInlineEdit } from './editor-inline-edit.js';
-import { isTextEditingTarget } from './editor-keyboard-targets.js';
+import { isNativeActivationTarget, isTextEditingTarget } from './editor-keyboard-targets.js';
 
 export function isShortcutRecordingTarget(event) {
   return Boolean(event.target?.closest?.(
@@ -473,9 +473,8 @@ export function initMaweShortcuts() {
         && suppressesOldChord(item, physical));
       const localArrow = /^Arrow(?:Left|Right|Up|Down)$/.test(event.key)
         && event.target?.closest?.('#ass-cue-position, .ass-cue-drag-target, .geo-box, .editor-settings-nav-tab');
-      const localSettingsEnter = physical === 'Enter'
-        && event.target?.closest?.('#editor-settings-toggle, #editor-settings-panel button');
-      if (localArrow || localSettingsEnter) {
+      const localEnter = physical === 'Enter' && isNativeActivationTarget(event);
+      if (localArrow || localEnter) {
         // Local controls receive the original physical event; editor-wide
         // consumers must not also react during capture or bubbling.
         result = projectedEvent(event, 'Unidentified');

@@ -9,7 +9,7 @@ import { MaweHelpPanel } from './editor-help-panel.js';
 import { registerBuiltinCommands } from './editor-command-defs.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweShortcuts, isShortcutRecordingTarget } from '../cues/editor-shortcuts.js';
-import { isNativeKeyboardControl, isPlaybackKeyboardTarget, isTextEditingTarget } from '../cues/editor-keyboard-targets.js';
+import { isNativeActivationTarget, isPlaybackKeyboardTarget, isTextEditingTarget } from '../cues/editor-keyboard-targets.js';
 
 const RECENTS_KEY = 'mawe-command-palette-recents';
 const RECENTS_LIMIT = 8;
@@ -239,8 +239,7 @@ export function initMaweCommandPalette() {
       // Capture precedes document guards, so leave physical native activation
       // alone. Enter also executes the selected command inside the palette.
       if (dialog.open && chord === 'Enter') return false;
-      if (event.target?.closest?.('summary')) return false;
-      if (isNativeKeyboardControl(event) && (chord === 'Enter' || !isPlaybackKeyboardTarget(event))) return false;
+      if (isNativeActivationTarget(event) && (chord === 'Enter' || !isPlaybackKeyboardTarget(event))) return false;
     }
     if (!isTextEditingTarget(event) || paletteShortcut.defaults.includes(chord)) return true;
     // A Ctrl/Cmd remap can close the palette from its own search input, but

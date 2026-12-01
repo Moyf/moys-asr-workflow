@@ -6,7 +6,7 @@ import { compileFunction } from 'node:vm';
 const source = readFileSync(new URL('../web/editor/cues/editor-shortcuts.js', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const initFixture = compileFunction(`${source}\ninitMaweShortcuts(); return MaweShortcuts;`,
-  ['window', 'document', 'MaweHost', 'isTextEditingTarget', 'MaweInlineEdit', 'MaweDom']);
+  ['window', 'document', 'MaweHost', 'isTextEditingTarget', 'MaweInlineEdit', 'MaweDom', 'isNativeActivationTarget']);
 
 function setup(saved = '{}', denied = false, platform = 'Linux') {
   let stored = saved;
@@ -23,7 +23,7 @@ function setup(saved = '{}', denied = false, platform = 'Linux') {
   };
   const live = name => new Proxy({}, { get: (_, property) => context[name]?.[property] });
   const api = initFixture(context, context.document, context.MaweHost, event => !!event.editing,
-    live('MaweInlineEdit'), live('MaweDom'));
+    live('MaweInlineEdit'), live('MaweDom'), event => !!event.nativeActivation);
   return { api, window: context, stored: () => stored, modal: value => { modal = value; }, modalSelector: () => modalSelector };
 }
 function event(key, flags = {}) { return { key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...flags }; }
@@ -533,12 +533,11 @@ test('invalid saved arrows do not discard a valid sibling binding', () => {
 });
 
 
-test('settings button Enter stays local even if the physical key is reassigned', () => {
+test('native control Enter stays local even if the physical key is reassigned', () => {
   const { api } = setup();
   api.setBinding('edit', '');
   api.setBinding('delete', 'Enter');
-  const button = { closest: selector => selector.includes('#editor-settings-toggle') };
-  const original = event('Enter', { target: button });
+  const original = event('Enter', { nativeActivation: true });
   assert.equal(api.resolveEvent(original).key, 'Unidentified');
   assert.equal(original.key, 'Enter');
   assert.equal(api.resolveEvent(event('Enter')).key, 'Delete');
