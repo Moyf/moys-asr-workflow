@@ -288,8 +288,58 @@ test('does not report an intermediate shortening overwritten by another bound fo
   }
 });
 
+test('keeps Shift drags on the main track while overlap is disabled', async ({ page }) => {
+  await load(page, { crossTrackSnap: true });
+  const toggle = page.locator('#overlay-quick-toggle');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments[0].end = 2503;
+    MaweBoot.DATA.segments[0].items = [{ start: 1000, end: 2503, text: '主字幕 A' }];
+    MaweBoot.DATA.segments[1].start = 6007;
+    MaweBoot.DATA.overlay_track.segments.push({ id: 'hidden-overlay', start: 9000, end: 10500, text: '隐藏的叠加字幕' });
+    MaweCuePanel.renderAll({ waveform: 'full' });
+  });
+  const before = await readProject(page);
+  const mainBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]', { hasText: '主字幕 A' }).first();
+  await mainBlock.click();
+  const range = await beginDrag(page, 'main', 1, 'Shift');
+  await range.release();
+  expect(await page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([0, 1]);
+
+  const drag = await beginDrag(page, 'main', 0, 'Shift');
+  await drag.move(50);
+  expect((await readProject(page)).main[0].start).toBe(1050);
+  await drag.move(5000, 12);
+  await expect(mainBlock).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.waveform-cue-block[data-track="overlay"]')).toHaveCount(0);
+  await expect(page.locator('.waveform-drag-impact-range.unbind')).toHaveCount(0);
+  const preview = await readProject(page);
+  expect(preview).toMatchObject({
+    main: [{ ...before.main[0], start: 4504, end: 6007,
+      items: [{ start: 4504, end: 6007, text: '主字幕 A' }] }, before.main[1]],
+    overlay: before.overlay,
+    bindings: before.bindings,
+  });
+  await drag.release();
+  expect(await readProject(page)).toEqual({
+    ...preview,
+    extension: [...preview.extension].sort((a, b) => a.start - b.start),
+  });
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await readProject(page)).toEqual(before);
+
+  const backward = await beginDrag(page, 'main', 1, 'Shift');
+  await backward.move(-5000, 12);
+  await backward.release();
+  const savedMain = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).segments.map(({ start, end }) => [start, end]));
+  expect(savedMain).toEqual([[1000, 2503], [2503, 3996]]);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('previews and undoes only the final Shift transfer and unbinding', async ({ page }) => {
   await load(page);
+  await page.locator('#overlay-quick-toggle').click();
   const before = await readProject(page);
   const panel = page.locator('.waveform-drag-feedback');
   const mark = page.locator('.waveform-drag-impact-range.unbind[data-cue-id="translation-b"]');

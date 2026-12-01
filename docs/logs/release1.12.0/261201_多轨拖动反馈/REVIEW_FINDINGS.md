@@ -12,3 +12,9 @@
 - 最终复验：`MAW_DRAG_FEEDBACK_SCREENSHOTS=1 python scripts/run_check.py --timeout 240 -- pnpm test multi-subtitle-drag-feedback.spec.mjs --output .artifacts/drag-overflow-final`，6 项通过（`20261201T011955Z-f0d5fb7b`）。同样视口下面板高 316 px、内容高 595 px，13 条明细完整可见；摘要完整可见，距工具栏 12 px、距首条明细 8 px。截图 `.artifacts/drag-feedback-overflow-fixed.png` 已自查。
 - 新用例核对中英文摘要均为 26 条，保留 26 个波形范围标记。松手实际移除 26 条并解除 1 项绑定，撤销一次复原；拖回和 Escape 也会恢复工程并清除预览。单条影响不出现摘要。
 - `pnpm run build:editor`、`pnpm run check:editor`、`pnpm typecheck`、`node --test tests/test_editor_utils.mjs`（374 项）及 `uv run --no-sync python scripts/check_docs.py` 通过。文档检查仍提示既有日志索引警告；本轮未跑完整跨平台矩阵。
+
+## F2 · 关闭重叠时的 Shift 拖动
+
+- 独立审查复现：合法主轨 `[1000, 2503]`、`[6007, 7500]` 上，先按邻居边界夹住再按 10 ms 写回，向两侧拖动都能造成 3 ms 重叠，服务端保存校验拒绝。
+- 处置：关闭「重叠」时，Shift 仍关闭吸附；相邻字幕夹住位移后，直接用同一个整数毫秒位移移动主字幕和字词。帧模式继续用帧适配器。Chromium 回归覆盖两个方向、字词、撤销和序列化时间，并先点击建立锚点后检查 Shift 点击的完整选区。
+- 最终复验：`multi-subtitle-drag-feedback.spec.mjs` 与 `overlay-track.spec.mjs` 36/36；独立探针和本地保存实测均确认右拖停在 6007 ms，左拖停在 2503 ms，服务器接受写入。
