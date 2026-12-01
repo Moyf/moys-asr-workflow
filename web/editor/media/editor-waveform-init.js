@@ -31,6 +31,7 @@ export function initMaweWaveformInit() {
         ? (overlayTrackVisible() ? (getOverlayTrack()?.segments || []) : [])
         : MaweBoot.DATA.segments,
     getExtensionSegments: (trackId = null) => MaweMultiSubtitleCore.getExtensionTrack(trackId)?.segments || [],
+    getActiveExtensionTrackId: () => MaweMultiSubtitleCore.getActiveExtensionTrack()?.id,
     getCrossTrackSnapTargets: (track = 'main', excludedSegments = new Set()) => {
       if (!MaweSettings.EDITOR_SETTINGS.crossTrackSnap) return [];
       const collectEdges = (segments) => (segments || [])
@@ -189,9 +190,33 @@ export function initMaweWaveformInit() {
       }, { invalidate: { cueList: true, waveform: 'overlay', preview: 'update' } });
     },
     // Shift+拖动逃逸：主轨邻居挡路时把被拖字幕迁入叠加轨，返回新下标。
-    convertCueToOverlay: (idx) => convertMainCueToOverlayForDrag(idx),
+    convertCueToOverlay: (idx, drag) => {
+      if (drag.boundDragTimelineOriginals || MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
+        // 放弃主轨期间的临时跟随；叠加字幕不再驱动副轨。
+        MaweBoundDrag.ensureBoundDragTimelineOriginals(drag);
+        MaweBoundDrag.restoreBoundDragTimelineOriginals(drag);
+      }
+      return convertMainCueToOverlayForDrag(idx, (removedBindings) => {
+        drag.boundDragImpacts?.clear();
+        drag.boundOriginals?.clear();
+        if (removedBindings.length) drag.shiftMainOriginal ??= drag.originals.get(idx);
+        drag.shiftUnbound = removedBindings.flatMap((binding) => {
+          const track = MaweMultiSubtitleCore.getExtensionTrack(binding.track_id);
+          return binding.extension_segment_ids.map((id) => MaweMultiSubtitleCore.extensionSegmentById(id, track))
+            .filter(Boolean);
+        });
+      });
+    },
     // Shift+拖动往返：叠加轨字幕拖回主轨空隙时移回主轨，返回新下标。
-    convertOverlayCueToMainDrag: (idx) => convertOverlayCueToMainForDrag(idx),
+    convertOverlayCueToMainDrag: (idx, drag) => {
+      const mainIndex = convertOverlayCueToMainForDrag(idx);
+      if (mainIndex >= 0 && drag.shiftMainOriginal) {
+        // 回主轨就恢复绑定；随后按主字幕相对手势起点的位移继续跟随。
+        MaweBoundDrag.restoreBoundDragTimelineOriginals(drag);
+        drag.shiftUnbound = [];
+      }
+      return mainIndex;
+    },
     showOverlayContextMenu: (x, y, idx) => window.MaweContextMenusWiring.showOverlayContextMenu(x, y, idx),
     selectCue: (idx) => {
       MaweBindingAlign.selectCueByClick(idx);
@@ -357,6 +382,23 @@ export function initMaweWaveformInit() {
       if (command && !command.commit(listInvalidation)) return;
       if (!command) MaweViewUpdates.invalidate(listInvalidation);
       MaweViewUpdates.invalidate({ preview: 'update' });
+      if (details?.transferred) {
+        MaweHint.flashHint(track === 'main' ? '已转为主字幕'
+          : details.shiftUnbound ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
+        return;
+      }
+      if (details?.dragImpacts?.length) {
+        const shortened = details.dragImpacts.filter(({ action }) => action === 'shorten').length;
+        const removed = details.dragImpacts.filter(({ action }) => action === 'remove').length;
+        const unbound = details.dragImpacts.filter((impact) => impact.unbound).length;
+        const results = [
+          shortened && `已裁短 ${shortened} 条副字幕`,
+          removed && `已移除 ${removed} 条副字幕`,
+          unbound && `已解绑 ${unbound} 条副字幕`,
+        ].filter(Boolean);
+        MaweHint.flashHint(results.map((text) => window.MAWE_I18N?.translateText(text) || text).join(' · '), 'warning');
+        return;
+      }
       MaweHint.flashHint(kind === 'move'
         ? details?.moveTracks
           ? `已移动 ${editedTracks.reduce((total, entry) => total + entry.indices.length, 0)} 条字幕`

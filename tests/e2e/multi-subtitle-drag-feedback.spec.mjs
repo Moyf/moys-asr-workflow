@@ -1,0 +1,363 @@
+import { expect, test } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  cleanupTempDir, closeSettingsPanels, disableOnboarding, findFreePort, generateWav,
+  generateWaveformPayload, makeTempDir, openSettingsPage, startServer,
+} from './helpers.mjs';
+
+const main = [
+  { id: 'main-a', start: 1000, end: 2500, text: '主字幕 A', items: [] },
+  { id: 'main-d', start: 6000, end: 7500, text: '主字幕 D', items: [] },
+];
+const extension = [
+  { id: 'translation-b', start: 1000, end: 2500, text: 'Translation B', items: [] },
+  { id: 'translation-c', start: 3200, end: 4000, text: 'Translation C',
+    items: [{ start: 3200, end: 3800, text: 'Translation' }, { start: 3800, end: 4000, text: 'C' }] },
+];
+const bindings = [
+  { id: 'a-b', track_id: 'en', main_segment_ids: ['main-a'], extension_segment_ids: ['translation-b'] },
+  { id: 'd-c', track_id: 'en', main_segment_ids: ['main-d'], extension_segment_ids: ['translation-c'] },
+];
+
+let directory;
+let server;
+test.beforeAll(async () => {
+  directory = makeTempDir('multi-subtitle-drag-feedback');
+  const media = generateWav(join(directory, 'bilingual.wav'), 12);
+  const project = join(directory, 'bilingual.json');
+  writeFileSync(project, JSON.stringify({
+    segments: main,
+    waveform: generateWaveformPayload(12000),
+    multi_subtitle: {
+      schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both', active_track_id: 'en',
+      tracks: [{ id: 'en', role: 'extension', name: 'English', language: 'English', segments: extension }],
+      bindings,
+    },
+  }));
+  server = await startServer(project, media, await findFreePort());
+});
+test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
+
+async function load(page, { crossTrackSnap = false, language = 'zh', url = server.url } = {}) {
+  await disableOnboarding(page);
+  await page.goto(url);
+  await page.evaluate((lang) => window.MAWE_I18N.applyLanguage(lang), language);
+  await page.locator('[data-waveform-mode="basic"]').click();
+  await openSettingsPage(page, 'multi-subtitle');
+  await page.locator('#multi-subtitle-select-bound-pair').uncheck();
+  await page.locator('#multi-subtitle-cross-track-snap').setChecked(crossTrackSnap);
+  await closeSettingsPanels(page);
+}
+
+async function readProject(page) {
+  return page.evaluate(() => {
+    const { segments, overlay_track, multi_subtitle } = MaweBoot.DATA;
+    const cues = (track) => track.map(({ id, start, end, text, items }) => ({
+      id, start, end, text,
+      items: items?.map(({ start, end, text }) => ({ start, end, text })),
+    }));
+    return {
+      main: cues(segments),
+      extension: cues(multi_subtitle.tracks[0].segments),
+      overlay: cues(overlay_track.segments),
+      bindings: multi_subtitle.bindings.map(({ id, track_id, main_segment_ids, extension_segment_ids }) =>
+        ({ id, track_id, main_segment_ids, extension_segment_ids })),
+    };
+  });
+}
+
+async function beginDrag(page, track, index = 0, modifier) {
+  const indexAttr = track === 'extension' ? 'data-ext-idx' : 'data-idx';
+  const block = page.locator(`.waveform-cue-block[data-track="${track}"][${indexAttr}="${index}"]`).first();
+  await expect(block).toBeVisible();
+  const box = await block.boundingBox();
+  const pxPerMs = await block.evaluate((element) => {
+    const row = element.closest('.waveform-row');
+    return row.getBoundingClientRect().width / (Number(row.dataset.endMs) - Number(row.dataset.startMs));
+  });
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  if (modifier) await page.keyboard.down(modifier);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  return {
+    move: (ms, steps = 1) => page.mouse.move(x + ms * pxPerMs, y, { steps }),
+    async release() {
+      await page.mouse.up();
+      if (modifier) await page.keyboard.up(modifier);
+    },
+    async cancel() {
+      if (modifier) await page.keyboard.up(modifier);
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+    },
+  };
+}
+
+test('cross-track snapping changes the landing point independently of binding follow', async ({ page }) => {
+  await load(page, { crossTrackSnap: true });
+  const before = await readProject(page);
+  const dragB = await beginDrag(page, 'extension');
+  await dragB.move(50);
+  await dragB.release();
+  expect(await readProject(page)).toEqual(before);
+  const dragA = await beginDrag(page, 'main');
+  await dragA.move(50);
+  await dragA.release();
+  expect(await readProject(page)).toEqual(before);
+
+  await openSettingsPage(page, 'multi-subtitle');
+  await page.locator('#multi-subtitle-cross-track-snap').uncheck();
+  await closeSettingsPanels(page);
+  const freeB = await beginDrag(page, 'extension');
+  await freeB.move(50);
+  await freeB.release();
+  const afterB = await readProject(page);
+  expect(afterB.main).toEqual(before.main);
+  expect(afterB.extension[0]).toMatchObject({ start: 1050, end: 2550 });
+  expect(afterB.bindings).toEqual(before.bindings);
+
+  const freeA = await beginDrag(page, 'main');
+  await freeA.move(300);
+  await freeA.release();
+  const afterA = await readProject(page);
+  expect(afterA.main[0]).toMatchObject({ start: 1300, end: 2800 });
+  expect(afterA.extension[0]).toMatchObject({ start: 1350, end: 2850 });
+  expect(afterA.bindings).toEqual(before.bindings);
+  await expect(page.locator('.waveform-drag-feedback')).toBeHidden();
+  await expect(page.locator('.hint-card', { hasText: /裁短|移除|解绑/ })).toHaveCount(0);
+});
+
+for (const [action, delta, label, message, modifier] of [
+  ['shorten', 950, '将裁短', '已裁短 1 条副字幕'],
+  ['remove', 2000, 'Will remove and unbind', 'Removed 1 secondary subtitle · Unbound 1 secondary subtitle', 'Alt'],
+]) {
+  test(`previews, commits and undoes a bound drag that would ${action} another translation`, async ({ page }) => {
+    await load(page, { language: action === 'remove' ? 'en' : 'zh' });
+    const before = await readProject(page);
+    const drag = await beginDrag(page, 'main', 0, modifier);
+    await drag.move(delta, 4);
+    const panel = page.locator('.waveform-drag-feedback');
+    const cue = panel.locator('[data-cue-id="translation-c"]');
+    await expect(cue).toBeVisible();
+    await expect(panel.locator('.waveform-drag-feedback-summary')).toHaveCount(0);
+    await expect(cue.locator('strong')).toHaveText(label);
+    await expect(cue).toContainText('Translation C');
+    await expect(page.locator(`.waveform-drag-impact-range.${action}[data-cue-id="translation-c"]`)).toBeVisible();
+    await expect(page.locator('.hint-card.hint-warning')).toHaveCount(0);
+    if (action === 'remove') {
+      await expect(page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="1"]')).toHaveCount(0);
+    }
+
+    // 只在本机显式打开时保留截图，避免把媒体/证据写入工作树源码。
+    if (process.env.MAW_DRAG_FEEDBACK_SCREENSHOTS) {
+      const spacing = await panel.evaluate((element) => {
+        const panelRect = element.getBoundingClientRect();
+        const toolbar = element.parentElement.querySelector('.waveform-toolbar').getBoundingClientRect();
+        return { belowToolbar: panelRect.top - toolbar.bottom, fontSize: getComputedStyle(element).fontSize };
+      });
+      expect(spacing.belowToolbar).toBeGreaterThanOrEqual(8);
+      console.log(`${action} preview geometry: ${JSON.stringify(spacing)}`);
+      await page.locator('.waveform-pane').screenshot({ path: `.artifacts/drag-feedback-${action}.png` });
+    }
+    const preview = await readProject(page);
+    await drag.release();
+    await expect(panel).toBeHidden();
+    await expect(page.locator('.waveform-drag-impact-range')).toHaveCount(0);
+    await expect(page.locator('.hint-card.hint-warning')).toHaveText(message);
+    const after = await readProject(page);
+    expect(after).toEqual(preview);
+    const { start, end } = after.main[0];
+    expect(Math.abs(start - (1000 + delta))).toBeLessThanOrEqual(20);
+    expect(after.main[0]).toMatchObject({ id: 'main-a', text: '主字幕 A', end: start + 1500 });
+    expect(after.main[1]).toEqual(before.main[1]);
+    expect(after.extension[0]).toMatchObject({ id: 'translation-b', text: 'Translation B', start, end });
+    expect(after.overlay).toEqual([]);
+    if (action === 'shorten') {
+      expect(after.extension[1]).toMatchObject({ id: 'translation-c', text: 'Translation C', start: end, end: 4000 });
+      expect(after.bindings).toEqual(before.bindings);
+    } else {
+      expect(after.extension).toHaveLength(1);
+      expect(after.bindings).toEqual(before.bindings.slice(0, 1));
+    }
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await readProject(page)).toEqual(before);
+  });
+}
+
+test('removes conflict feedback and restores translations on drag-back and cancellation', async ({ page }) => {
+  await load(page);
+  const before = await readProject(page);
+  const panel = page.locator('.waveform-drag-feedback');
+  const drag = await beginDrag(page, 'main');
+  await drag.move(2000, 4);
+  await expect(panel).toContainText('将移除并解绑');
+  await drag.move(0, 4);
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.waveform-drag-impact-range')).toHaveCount(0);
+  expect(await readProject(page)).toEqual(before);
+  await drag.release();
+  await expect(page.locator('.hint-card.hint-warning')).toHaveCount(0);
+
+  const cancelled = await beginDrag(page, 'main');
+  await cancelled.move(2000, 4);
+  await expect(panel).toContainText('将移除并解绑');
+  await cancelled.cancel();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('.waveform-drag-impact-range')).toHaveCount(0);
+  await expect(page.locator('.hint-card.hint-warning')).toHaveCount(0);
+  expect(await readProject(page)).toEqual(before);
+});
+
+test('previews and undoes only the final Shift transfer and unbinding', async ({ page }) => {
+  await load(page);
+  const before = await readProject(page);
+  const panel = page.locator('.waveform-drag-feedback');
+  const transferMessage = '已转为叠加字幕并解除副字幕绑定';
+  const transferHint = page.locator('.hint-card', { hasText: transferMessage });
+  const shiftClick = await beginDrag(page, 'main', 0, 'Shift');
+  await shiftClick.release();
+  const staysMain = await beginDrag(page, 'main', 0, 'Shift');
+  await staysMain.move(300);
+  await expect(panel).toBeHidden();
+  await staysMain.release();
+  await expect(transferHint).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await readProject(page)).toEqual(before);
+
+  const roundTrip = await beginDrag(page, 'main', 0, 'Shift');
+  await roundTrip.move(5000, 12);
+  await expect(panel.locator('[data-cue-id="main-a"]')).toContainText('将转为叠加字幕');
+  await expect(panel.locator('[data-cue-id="translation-b"]')).toContainText('将解绑');
+  await roundTrip.move(0, 12);
+  await expect(panel).toBeHidden();
+  const returned = await readProject(page);
+  expect(returned).toMatchObject({ overlay: [], bindings: before.bindings });
+  expect(returned.main[1]).toEqual(before.main[1]);
+  expect(returned.extension[1]).toEqual(before.extension[1]);
+  expect(returned.extension[0]).toMatchObject({ start: returned.main[0].start, end: returned.main[0].end });
+  await roundTrip.release();
+  await expect(transferHint).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await readProject(page)).toEqual(before);
+
+  const cancelled = await beginDrag(page, 'main', 0, 'Shift');
+  await cancelled.move(5000, 12);
+  await expect(panel).toContainText('将解绑');
+  await cancelled.cancel();
+  await expect(panel).toBeHidden();
+  await expect(transferHint).toHaveCount(0);
+  expect(await readProject(page)).toEqual(before);
+
+  const drag = await beginDrag(page, 'main', 0, 'Shift');
+  await drag.move(5000, 12);
+  await expect(panel.locator('[data-cue-id="main-a"]')).toContainText('将转为叠加字幕');
+  await expect(panel.locator('[data-cue-id="translation-b"]')).toContainText('Translation B');
+  await expect(transferHint).toHaveCount(0);
+  const preview = await readProject(page);
+  if (process.env.MAW_DRAG_FEEDBACK_SCREENSHOTS) {
+    await page.locator('.waveform-pane').screenshot({ path: '.artifacts/drag-feedback-shift.png' });
+  }
+  await drag.release();
+  await expect(panel).toBeHidden();
+  await expect(transferHint).toBeVisible();
+  const after = await readProject(page);
+  expect(after).toEqual(preview);
+  expect(after).toEqual({
+    main: before.main.slice(1),
+    overlay: [{ ...before.main[0], start: after.overlay[0].start, end: after.overlay[0].start + 1500 }],
+    extension: before.extension,
+    bindings: before.bindings.slice(1),
+  });
+  expect(Math.abs(after.overlay[0].start - 6000)).toBeLessThanOrEqual(20);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await readProject(page)).toEqual(before);
+});
+
+test('keeps the total of affected subtitles visible when a small waveform clips the details', async ({ page }) => {
+  const media = generateWav(join(directory, 'many-affected.wav'), 16);
+  const project = join(directory, 'many-affected.json');
+  const affected = Array.from({ length: 26 }, (_, index) => ({
+    id: `affected-${index + 1}`, start: 6000 + 170 * index, end: 6160 + 170 * index,
+    text: `Translation ${index + 1}`, items: [],
+  }));
+  writeFileSync(project, JSON.stringify({
+    segments: [{ ...main[0], end: 5500 }, { ...main[1], start: 12000, end: 13000 }],
+    waveform: generateWaveformPayload(16000),
+    multi_subtitle: {
+      schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+      tracks: [{ id: 'en', role: 'extension', name: 'English', segments: [
+        { ...extension[0], end: 5500 }, ...affected,
+      ] }],
+      bindings: [bindings[0], { ...bindings[1], extension_segment_ids: [affected[0].id] }],
+    },
+  }));
+  const manyServer = await startServer(project, media, await findFreePort());
+  try {
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await load(page, { url: manyServer.url });
+    const before = await readProject(page);
+    const panel = page.locator('.waveform-drag-feedback');
+    const summary = panel.locator('.waveform-drag-feedback-summary');
+    const marks = page.locator('.waveform-drag-impact-range.remove');
+
+    const first = await beginDrag(page, 'main');
+    await first.move(5000, 8);
+    await expect(summary).toHaveText('将影响 26 条字幕');
+    await expect(marks).toHaveCount(26);
+    await expect(panel.locator('.waveform-drag-feedback-line').first()).toContainText('将移除并解绑');
+    const geometry = await panel.evaluate((element) => {
+      const panelRect = element.getBoundingClientRect();
+      const summaryRect = element.querySelector('.waveform-drag-feedback-summary').getBoundingClientRect();
+      const toolbar = element.parentElement.querySelector('.waveform-toolbar').getBoundingClientRect();
+      const details = [...element.querySelectorAll('.waveform-drag-feedback-line')];
+      return {
+        panelHeight: element.clientHeight, contentHeight: element.scrollHeight,
+        detailsVisible: details.filter((line) => line.getBoundingClientRect().bottom <= panelRect.bottom).length,
+        toolbarGap: panelRect.top - toolbar.bottom,
+        detailsGap: details[0].getBoundingClientRect().top - summaryRect.bottom,
+        summaryFits: summaryRect.top >= panelRect.top && summaryRect.bottom <= panelRect.bottom,
+        pointerEvents: getComputedStyle(element).pointerEvents,
+      };
+    });
+    expect(geometry.contentHeight).toBeGreaterThan(geometry.panelHeight);
+    expect(geometry.detailsVisible).toBeLessThan(26);
+    expect(geometry.detailsVisible).toBeGreaterThan(0);
+    expect(geometry.toolbarGap).toBeGreaterThanOrEqual(8);
+    expect(geometry.detailsGap).toBeGreaterThanOrEqual(8);
+    expect(geometry.summaryFits).toBe(true);
+    expect(geometry.pointerEvents).toBe('none');
+    console.log(`small waveform feedback: ${JSON.stringify(geometry)}`);
+    if (process.env.MAW_DRAG_FEEDBACK_SCREENSHOTS) {
+      await page.locator('.waveform-pane').screenshot({ path: '.artifacts/drag-feedback-overflow-fixed.png' });
+    }
+    await first.move(0, 8);
+    await expect(panel).toBeHidden();
+    await expect(marks).toHaveCount(0);
+    expect(await readProject(page)).toEqual(before);
+    await first.move(5000, 8);
+    await expect(summary).toHaveText('将影响 26 条字幕');
+    await first.cancel();
+    await expect(panel).toBeHidden();
+    await expect(marks).toHaveCount(0);
+    await expect(page.locator('.hint-card.hint-warning')).toHaveCount(0);
+    expect(await readProject(page)).toEqual(before);
+
+    await page.evaluate(() => window.MAWE_I18N.applyLanguage('en'));
+    const commit = await beginDrag(page, 'main');
+    await commit.move(5000, 8);
+    await expect(summary).toHaveText('Will affect 26 subtitles');
+    await commit.release();
+    await expect(panel).toBeHidden();
+    await expect(page.locator('.hint-card.hint-warning')).toHaveText('Removed 26 secondary subtitles · Unbound 1 secondary subtitle');
+    const after = await readProject(page);
+    expect(before.extension.length - after.extension.length).toBe(26);
+    expect(after.extension.map(({ id }) => id)).toEqual([extension[0].id]);
+    expect(after.bindings).toEqual([bindings[0]]);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await readProject(page)).toEqual(before);
+  } finally {
+    await manyServer.stop();
+  }
+});

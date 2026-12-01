@@ -56,10 +56,25 @@ export function createWaveformModule(dependencies) {
       else if (drag.kind === 'resize-boundary') this.applyBoundaryDrag(drag, deltaTime, drag.independent);
       else if (drag.kind === 'resize-boundary-independent') this.applyIndependentBoundaryDrag(drag, deltaTime);
       else this.applyResizeDrag(drag, deltaTime, drag.independent);
-      if (!drag.moveTracks) this.options.syncBoundCueDrag?.(drag);
+      if (!drag.moveTracks) {
+        this.options.syncBoundCueDrag?.(drag);
+        this.updateCueDragImpacts(drag, drag);
+      }
       drag.changed = true;
       if (this.isCueBoundaryDrag(drag)) this.refreshBoundaryDragPointerLine();
       this.scheduleRefreshCueBlocks();
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    updateCueDragImpacts(drag, move) {
+      if (!drag.dragImpacts?.length && !move?.boundDragImpacts?.size) return;
+      const previous = (drag.dragImpacts || []).filter(({ action }) => action === 'remove');
+      drag.dragImpacts = [...(move?.boundDragImpacts?.values() || [])];
+      const removed = drag.dragImpacts.filter(({ action }) => action === 'remove');
+      if (previous.length !== removed.length || removed.some((impact, index) => impact.segment !== previous[index].segment)) {
+        drag.rebuildFollowerOverlay = true;
+      }
     }
 
 
@@ -117,7 +132,7 @@ export function createWaveformModule(dependencies) {
                     return copy;
                   });
                 }
-                const overlayIndex = this.options.convertCueToOverlay(drag.index);
+                const overlayIndex = this.options.convertCueToOverlay(drag.index, drag);
                 if (Number.isInteger(overlayIndex) && overlayIndex >= 0) {
                   this.rebaseCueDragToTrack(drag, 'overlay', overlayIndex, clock, rawDelta);
                   return;
@@ -138,7 +153,7 @@ export function createWaveformModule(dependencies) {
               currentEnd <= clock.getStart(other) || currentStart >= clock.getEnd(other)
             ));
             if (fitsMain) {
-              const mainIndex = this.options.convertOverlayCueToMainDrag(drag.index);
+              const mainIndex = this.options.convertOverlayCueToMainDrag(drag.index, drag);
               if (Number.isInteger(mainIndex) && mainIndex >= 0) {
                 this.rebaseCueDragToTrack(drag, 'main', mainIndex, clock, rawDelta);
                 return;
@@ -323,6 +338,7 @@ export function createWaveformModule(dependencies) {
         move.commitIndices.forEach((idx) => { if (segments[idx]) move.moveCommitSegments.add(segments[idx]); });
       });
       moves.forEach((move) => this.options.syncBoundCueDrag?.(move));
+      this.updateCueDragImpacts(drag, moves.find((move) => move.track === 'main'));
       this.reindexSelectedMoveTracks(drag);
       if (moves.some((move, index) => {
         const segments = this.options.getSegments(move.track);
@@ -431,6 +447,7 @@ export function createWaveformModule(dependencies) {
       this.pane.classList.remove('cue-drag-active');
       this.pane.classList.remove('shared-boundary-drag-active');
       this.drag = null;
+      this.refreshCueDragFeedback();
       if (event.type === 'pointercancel') {
         this.restoreSelectedMoveDrag(drag);
         this.options.onCancelEdit?.();
@@ -470,7 +487,13 @@ export function createWaveformModule(dependencies) {
       });
       this.options.markProjectDirty?.();
       this.options.onCommitEdit(commitIndices, drag.kind, drag.track || 'main', drag.independent === true,
-        { trackChanged: drag.trackChanged === true, moveTracks: drag.moveTracks ? tracks : null });
+        {
+          trackChanged: drag.trackChanged === true,
+          transferred: Boolean(drag.transferOriginTrack && drag.transferOriginTrack !== drag.track),
+          shiftUnbound: drag.shiftUnbound?.length || 0,
+          dragImpacts: drag.dragImpacts,
+          moveTracks: drag.moveTracks ? tracks : null,
+        });
       this.refreshCueOverlay();
       restorePointerLine();
     }
