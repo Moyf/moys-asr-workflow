@@ -72,6 +72,7 @@ from maw.gui_config import (
 from maw.gui_platform import apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
+from maw.launcher_recent import RecentProjects
 from maw.output_naming import format_elapsed, maw_root
 from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, install_stdio_tee, redact_sensitive_text
 from maw.diagnostics import app_version, error_context
@@ -545,6 +546,7 @@ class LauncherApi:
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
+        self.launcher_recent_projects = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
         self.result: TranscriptionResult | None = None
@@ -2204,6 +2206,15 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path)
 
+    def get_recent_projects(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        return self.launcher_recent_projects.get()
+
+    def update_recent_projects(self, payload: Mapping[str, object]) -> dict[str, object]:
+        try:
+            return self.launcher_recent_projects.update(dict(payload))
+        except (OSError, ValueError) as error:
+            return _error_result("recentProjectStatus", "recent_projects_failed", str(error))
+
     def open_containing_folder(self, payload: Mapping[str, object]) -> dict[str, object]:
         path = Path(str(payload.get("path") or "").strip()).expanduser()
         if not path.is_file():
@@ -2234,13 +2245,15 @@ class LauncherApi:
                 command.append("--remember-media")
         if project is not None:
             command.extend(["--", str(project.resolve())])
+        elif payload.get("blank") is True:
+            command.append("--blank")
 
         with self._webview_editor_lock:
             process = self._webview_editor_process
             if process is not None and process.poll() is None:
                 return _error_result("port", "webview_editor_already_open")
             try:
-                self._webview_editor_process = subprocess.Popen(
+                process = subprocess.Popen(
                     command,
                     cwd=self.paths.root,
                     env=_independent_app_child_environment(),
@@ -2255,7 +2268,18 @@ class LauncherApi:
                 )
             except OSError as error:
                 return _error_result("port", "server_start_failed", redact_sensitive_text(str(error)))
+            self._webview_editor_process = process
+            threading.Thread(
+                target=self._watch_webview_editor, args=(process,), name="maw-webview-editor-watch", daemon=True,
+            ).start()
         return {"ok": True}
+
+    def _watch_webview_editor(self, process: subprocess.Popen[bytes]) -> None:
+        exit_code = process.wait()
+        if exit_code:
+            with self._webview_editor_lock:
+                if self._webview_editor_process is process:
+                    self._emit({"type": "webviewEditorExited", "exitCode": exit_code})
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
@@ -4058,6 +4082,11 @@ class LauncherApi:
         self.pump.enqueue(event)
 
     def handle_drop_paths(self, paths: Sequence[str]) -> None:
+        media_paths = [path for path in paths if path and _route_dropped_path(path).get("type") == "dropMedia"]
+        if len(media_paths) > 1 and len(media_paths) == len([path for path in paths if path]):
+            self._emit({"type": "dropMediaBatch", "paths": media_paths})
+            self.pump.flush()
+            return
         for path in paths:
             if path:
                 self._emit(_route_dropped_path(path))

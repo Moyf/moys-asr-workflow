@@ -8,6 +8,7 @@ import importlib.util
 import sys
 import traceback
 from collections.abc import Callable, Sequence
+from contextlib import redirect_stderr
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -130,10 +131,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if raw_argv and raw_argv[0] == _DESKTOP_EDITOR_FLAG:
         from maw.editor_webview import EditorAlreadyOpenError, editor_instance, run_editor_window
+        from maw.local_log import LocalLogSink, TeeWriter
 
         try:
             with editor_instance(default_app_data_root() / "webview-editor.lock"):
-                return _run_internal_serve(raw_argv[1:], window_runner=run_editor_window)
+                # Detached and windowed builds may have no console. Keep the Editor's
+                # diagnostics in the same log directory the Launcher exposes.
+                log_sink = LocalLogSink()
+                with (
+                    TeeWriter(log_sink, sys.stderr, label="webview-editor") as diagnostics,
+                    redirect_stderr(diagnostics),
+                ):
+                    try:
+                        return _run_internal_serve(raw_argv[1:], window_runner=run_editor_window)
+                    except Exception:
+                        log_sink.write_text(traceback.format_exc(), label="webview-editor")
+                        raise
         except EditorAlreadyOpenError as error:
             if sys.platform == "win32":
                 import ctypes

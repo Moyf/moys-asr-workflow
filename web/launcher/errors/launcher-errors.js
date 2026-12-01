@@ -79,6 +79,14 @@ function revealLauncherFeedback(element, message) {
   });
 }
 function revealErrorNotice(notice) {
+  if (notice.parentElement === $("webviewEditorFeedback")) return;
+  if (notice.closest("#pageProjects")) {
+    // The port field may also request scrolling. Leave this report in view.
+    window.requestAnimationFrame(() => {
+      if (notice.getClientRects().length) notice.scrollIntoView({ behavior: "instant", block: "center" });
+    });
+    return;
+  }
   syncFixedFooterClearance();
   const shellScroll = document.querySelector(".shell-scroll");
   if (shellScroll) {
@@ -92,6 +100,9 @@ function revealErrorNotice(notice) {
     const overlap = notice.getBoundingClientRect().bottom - footer.getBoundingClientRect().top + 1;
     if (overlap > 0) window.scrollBy({ top: overlap, behavior: "smooth" });
   });
+}
+function placeWebviewErrorNotice(notice) {
+  if (activePage === "toolbox" || activePage === "settings") $("webviewEditorFeedback").append(notice);
 }
 function redactSensitive(value) {
   // Cover common key/value forms and HTTP Authorization: Bearer <token>
@@ -117,7 +128,7 @@ function clearErrorReport() {
   if (diagnostics) { diagnostics.replaceChildren(); diagnostics.classList.add("hidden"); }
 }
 function placeErrorNoticeInSettings(notice) {
-  const settings = $("settingsModal");
+  const settings = $("pageSettings");
   if (settings.classList.contains("hidden")) return null;
   const scroll = settings.querySelector(".settings-scroll");
   if (!scroll.contains(notice)) {
@@ -127,16 +138,17 @@ function placeErrorNoticeInSettings(notice) {
   return scroll;
 }
 function restoreMainErrorNotice(notice) {
-  if (!$("settingsModal").contains(notice)) return false;
+  if (!$("pageSettings").contains(notice)) return false;
   $("errorNoticeDetails").removeAttribute("tabindex");
-  $("status").before(notice);
+  // The redesigned workflow moves status into the footer; the notice stays with the log.
+  $("logCard").after(notice);
   return true;
 }
 function hideErrorNotice() {
   const notice = $("errorNotice");
   const hadFocus = notice.contains(document.activeElement);
   notice.classList.add("hidden");
-  if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
+  if (restoreMainErrorNotice(notice) && hadFocus) $("settingsButton").focus({ preventScroll: true });
   notice.dataset.action = "";
   revealLauncherFeedback(notice, "");
   clearErrorReport();
@@ -145,11 +157,13 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
+  if (code === "webview_editor_exited") placeWebviewErrorNotice(notice);
+  else if (notice.parentElement === $("webviewEditorFeedback")) $("logCard").after(notice);
   if (localRuntimeInstall) notice.classList.add("hidden");
   const settingsScroll = localRuntimeInstall ? placeErrorNoticeInSettings(notice) : null;
   if (!settingsScroll) {
     const hadFocus = notice.contains(document.activeElement);
-    if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
+    if (restoreMainErrorNotice(notice) && hadFocus) $("settingsButton").focus({ preventScroll: true });
   }
   revealLauncherFeedback(notice, "");
   clearErrorReport();
@@ -179,6 +193,10 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   } else if (["asr_empty_result_multitrack", "audio_tracks_missing", "audio_track_invalid", "audio_extraction_failed"].includes(code)) {
     notice.dataset.action = "audio-track";
     action.textContent = t("error_check_audio_track");
+    action.classList.remove("hidden");
+  } else if (code === "webview_editor_exited") {
+    notice.dataset.action = "log-folder";
+    action.textContent = t("open_log_folder");
     action.classList.remove("hidden");
   } else {
     notice.dataset.action = "";

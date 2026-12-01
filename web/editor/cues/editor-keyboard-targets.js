@@ -150,6 +150,9 @@ export function isPlayerKeyboardTarget(...args) { return MaweKeyboardTargets.isP
 export function isTextEditingTarget(...args) { return MaweKeyboardTargets.isTextEditingTarget(...args); }
 export function isPlaybackKeyboardTarget(...args) { return MaweKeyboardTargets.isPlaybackKeyboardTarget(...args); }
 export function isNativeKeyboardControl(...args) { return MaweKeyboardTargets.isNativeKeyboardControl(...args); }
+export function isNativeActivationTarget(event) {
+  return isNativeKeyboardControl(event) || Boolean(event.target?.closest?.('summary'));
+}
 export function releaseClosedUiFocus(...args) { return MaweKeyboardTargets.releaseClosedUiFocus(...args); }
 export function subtitleTemporalOverlap(...args) { return MaweKeyboardTargets.subtitleTemporalOverlap(...args); }
 export function nearestSubtitleIndex(...args) { return MaweKeyboardTargets.nearestSubtitleIndex(...args); }

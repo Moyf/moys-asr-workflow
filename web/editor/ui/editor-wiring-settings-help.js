@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
 import { MaweSearch } from '../cues/editor-search.js';
@@ -316,7 +317,7 @@ document.addEventListener('pointerdown', (event) => {
   }
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') return;
+  if (event.key !== 'Escape' || MaweShortcuts.wasModalOpen(event)) return;
   if (!MaweDom.cueListSettingsPanel?.hidden) {
     event.preventDefault();
     MaweSettingsPanels.setCueListSettingsPanelOpen(false);

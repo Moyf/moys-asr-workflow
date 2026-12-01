@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from urllib.request import urlopen
 import maw_gui
 from maw.editor_webview import EditorAlreadyOpenError, editor_instance
 from maw.gui_web import LauncherApi, LauncherPaths
+from tests.test_local_editor_server import server_editor
 
 
 class EditorWebviewTests(unittest.TestCase):
@@ -72,6 +74,7 @@ class EditorWebviewTests(unittest.TestCase):
                 self.assertFalse(LauncherApi(paths=paths).open_webview_editor(payload)["ok"])
                 api = LauncherApi(paths=paths, webview_editor=True)
                 popen.return_value.poll.return_value = None
+                popen.return_value.wait.return_value = 0
                 self.assertEqual(api.open_webview_editor(payload), {"ok": True})
                 self.assertEqual(api.open_webview_editor(payload)["code"], "webview_editor_already_open")
                 popen.assert_called_once()
@@ -80,3 +83,56 @@ class EditorWebviewTests(unittest.TestCase):
                     "--desktop-editor", "--lang", "en", "--media", str(media.resolve()),
                     "--remember-media", "--", str(project.resolve()),
                 ])
+                popen.return_value.poll.return_value = 0
+                self.assertEqual(api.open_webview_editor({"blank": True, "guiLang": "en"}), {"ok": True})
+                self.assertEqual(popen.call_args.args[0][2:], ["--desktop-editor", "--lang", "en", "--blank"])
+
+    def test_missing_editor_bundle_writes_repair_instructions_without_a_console(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            os.environ, {"MAW_APP_DATA_ROOT": directory, "HOME": directory, "USERPROFILE": directory}, clear=True,
+        ), mock.patch.dict(sys.modules, {"serve": server_editor}), mock.patch.object(
+            server_editor, "ROOT", Path(directory),
+        ), mock.patch.object(sys, "stderr", None), mock.patch.object(server_editor, "open_editor_server") as open_server:
+            self.assertEqual(maw_gui.main(["--desktop-editor", "--blank"]), 1)
+            open_server.assert_not_called()
+            log, = (Path(directory) / "logs").glob("maw-*.log")
+            diagnostics = log.read_text(encoding="utf-8")
+            self.assertIn("[webview-editor]", diagnostics)
+            self.assertIn("pnpm run build:editor", diagnostics)
+
+    def test_native_window_exception_is_logged_without_a_console(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+            os.environ, {"MAW_APP_DATA_ROOT": directory},
+        ), mock.patch.object(sys, "stderr", None), mock.patch(
+            "maw.editor_webview.run_editor_window", side_effect=ModuleNotFoundError("native WebView unavailable"),
+        ):
+            with self.assertRaisesRegex(ModuleNotFoundError, "native WebView unavailable"):
+                maw_gui.main(["--desktop-editor", "--blank"])
+            log, = (Path(directory) / "logs").glob("maw-*.log")
+            self.assertIn("native WebView unavailable", log.read_text(encoding="utf-8"))
+
+    def test_launcher_reports_nonzero_editor_exit_asynchronously(self) -> None:
+        release_editor = threading.Event()
+        reported = threading.Event()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            api = LauncherApi(paths=LauncherPaths(root, root / ".env", root / "launcher.html"), webview_editor=True)
+            process = mock.Mock()
+            process.poll.return_value = None
+
+            def wait() -> int:
+                return 1 if release_editor.wait(5) else 0
+
+            def emit(event: dict[str, object]) -> None:
+                api.pump.enqueue(event)
+                reported.set()
+
+            process.wait.side_effect = wait
+            with mock.patch("maw.gui_web.subprocess.Popen", return_value=process), mock.patch.object(api, "_emit", side_effect=emit):
+                try:
+                    self.assertEqual(api.open_webview_editor({}), {"ok": True})
+                    self.assertFalse(reported.is_set())
+                finally:
+                    release_editor.set()
+                self.assertTrue(reported.wait(5))
+            self.assertEqual(api.pump.events, [{"type": "webviewEditorExited", "exitCode": 1}])
