@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { getCurrentCuePanelTarget, commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
@@ -395,16 +396,18 @@ export function initWiringAssCuePositionModule() {
   // One pointer gesture owns one snapshot. Keyboard navigation cannot publish
   // a second edit while the pointer is held; Escape and focus loss cancel it.
   global.addEventListener('keydown', event => {
+    if (MaweShortcuts.isModalOpen()) return;
     const active = drag || scaleDrag;
     if (active) {
       event.preventDefault(); event.stopImmediatePropagation();
-      if (event.key === 'Escape') { if (drag) finish(true); else finishScaleDrag(true); }
-      else if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-        const key = event.key.toLowerCase();
+      const effective = MaweShortcuts.resolveEvent(event);
+      if (effective.key === 'Escape') { if (drag) finish(true); else finishScaleDrag(true); }
+      else if ((effective.ctrlKey || effective.metaKey) && !effective.altKey) {
+        const key = effective.key.toLowerCase();
         if (key === 'z') {
-          if (event.shiftKey) MaweHistory.performRedo();
+          if (effective.shiftKey) MaweHistory.performRedo();
           else MaweHistory.performUndo();
-        } else if (key === 'y' && !event.shiftKey) MaweHistory.performRedo();
+        } else if (key === 'y' && !effective.shiftKey) MaweHistory.performRedo();
       }
       return;
     }

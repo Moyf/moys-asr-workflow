@@ -7,7 +7,7 @@ import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 test('manuscript source switch keeps both inputs and uses only the selected one', async ({ page }, testInfo) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
@@ -71,7 +71,7 @@ test('manuscript source switch keeps both inputs and uses only the selected one'
 test('complete comparison opens from the current preview without starting a write', async ({ page }, testInfo) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
@@ -113,7 +113,7 @@ test('complete comparison opens from the current preview without starting a writ
 test('match preview shows a pending hint until the current result is ready', async ({ page }, testInfo) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
@@ -166,7 +166,7 @@ test('match preview shows a pending hint until the current result is ready', asy
 test('script match completion points to the comparison tools and keeps diagnostics in the log', async ({ page }, testInfo) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
@@ -214,7 +214,7 @@ test('script match completion points to the comparison tools and keeps diagnosti
 async function openLauncherComparisonFixture(page) {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
   await page.locator('#toolboxMatchTab').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
