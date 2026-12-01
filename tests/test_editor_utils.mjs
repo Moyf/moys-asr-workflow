@@ -5427,6 +5427,23 @@ test('characterizes removed-gap mapping and sticker inheritance without mutation
   assert.equal(JSON.stringify(segments), before);
 });
 
+test('clips an Alt-drag restore selection to removed gap ranges only', () => {
+  const removed = [
+    { start: 1000, end: 1600 },
+    { start: 2200, end: 2600 },
+    { start: 4000, end: 4500 },
+  ];
+  const before = JSON.stringify(removed);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 1200, 4300))), [
+    { start: 1200, end: 1600 },
+    { start: 2200, end: 2600 },
+    { start: 4000, end: 4300 },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 1600, 2200))), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 4500, 4000))), []);
+  assert.equal(JSON.stringify(removed), before, 'clipping must not mutate cached removed ranges');
+});
+
 test('builds an immutable gap-removed export plan with cue and sticker projection', () => {
   const project = {
     media: { path: 'C:\\Media\\测试 & take.mp4', type: 'video', durationMs: 6000 },
