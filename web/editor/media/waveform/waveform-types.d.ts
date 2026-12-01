@@ -112,6 +112,7 @@ export interface GapDragState {
   originalGaps?: Gap[]; nextGaps?: Gap[]; captureTarget?: HTMLElement;
   changed?: boolean; targetGap?: Gap; deltaMs?: number; startPointerMs?: number;
   edge?: string; mode?: string; valueMs?: number; removed?: boolean; previews?: HTMLElement[];
+  clipToRemoved?: boolean;
 }
 export interface NavigationSnapshot {
   cueListScrollTop?: number; waveformTopEdgeMs?: number;
@@ -135,6 +136,7 @@ export interface WaveformOptions {
   getExtensionSelection?(): ReadonlySet<number>;
   getOverlaySelection?(): ReadonlySet<number>;
   getGapRemoveGaps?(): Gap[];
+  getRemovedGapRanges?(): Pick<Gap, 'start' | 'end'>[];
   getMarkers?(): Marker[];
   getCueTiming?(): Partial<Clock>;
   getBindingMarkerTargets?(): {main?: ReadonlySet<number>; extension?: ReadonlySet<number>};

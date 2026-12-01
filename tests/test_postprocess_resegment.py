@@ -140,6 +140,40 @@ class ResegmentTests(unittest.TestCase):
     def last_boundary(self, _prompt, rows):
         return {"draft": f"[{rows[-1]['items'][-1]['id']}]"}
 
+    def test_pause_boundary_is_readonly_context_in_separate_requests(self):
+        first = timed("前半", ["前半"])
+        second = timed("後半", ["後半"], start=1700)
+        third = timed("次の話", ["次の話"], start=3401)
+        calls = []
+
+        def complete(prompt, rows):
+            calls.append(rows)
+            return self.last_boundary(prompt, rows)
+
+        result, _ = self.run_case([first, second, third], complete)
+        self.assertEqual([[row["id"] for row in rows] for rows in calls], [
+            ["c0001", "c0002"], ["c0003"],
+        ])
+        self.assertEqual(calls[0][-1]["contextAfter"], "次の話")
+        self.assertEqual(calls[1][0]["contextBefore"], "前半後半")
+        for batch in calls:
+            for row in batch:
+                self.assertLessEqual(set(row), {"id", "text", "items", "contextBefore", "contextAfter"})
+                self.assertTrue(all(set(item) == {"id", "text"} for item in row["items"]))
+        self.assertEqual([(s["start"], s["end"], s["text"]) for s in result], [
+            (0, 1900, "前半後半"), (3401, 3601, "次の話"),
+        ])
+
+    def test_resegment_cannot_split_a_japanese_number_from_its_counter(self):
+        from maw.postprocess_resegment import parse_boundaries
+
+        source = timed("10個です", ["10", "個", "です"])
+        with self.assertRaisesRegex(ValueError, "数字.*单位"):
+            parse_boundaries({"draft": "[c0001a0001]\n[c0001a0003]"}, source_units(source, 0))
+        result, _ = self.run_case([source], self.last_boundary, max_chars=3)
+        self.assertEqual([cue["text"] for cue in result], ["10個", "です"])
+        self.assertEqual([i for cue in result for i in cue["items"]], source["items"])
+
     def test_itemless_cue_cannot_remove_cut_cue_word_bindings(self):
         import copy
         from maw.postprocess_ai_cleanup import _build_gap_remove

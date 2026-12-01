@@ -172,7 +172,7 @@ export function initMaweGapRemoveUi() {
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
     const altLabel = window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
-    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
+    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
     MaweDom.gapRemoveList.appendChild(summary);
   }
 
@@ -423,20 +423,24 @@ export function initMaweGapRemoveUi() {
 
 
 
-  function applyManualGapRange(startMs, endMs, removed) {
+  function applyManualGapRange(startMs, endMs, removed, { clipToRemoved = false } = {}) {
     const state = MaweGapRemoveData.getGapRemoveData(true);
     const sourceGaps = window.AsrGapRemoveCore.normalizeGapRemoveGaps(state.gaps);
-    const nextGaps = window.AsrEditorUtils.applyGapRemoveRange(sourceGaps, startMs, endMs, removed);
-    if (JSON.stringify(nextGaps) === JSON.stringify(sourceGaps)) {
+    const start = Math.min(Number(startMs), Number(endMs));
+    const end = Math.max(Number(startMs), Number(endMs));
+    const overrides = clipToRemoved
+      ? window.AsrGapRemoveCore.clipRemovedGapRanges(MaweGapRemoveData.getRemovedGapRanges(), start, end)
+        .map((range) => ({ ...range, removed: false }))
+      : [{ start, end, removed }];
+    if (overrides.length === 0 || (!clipToRemoved && JSON.stringify(
+      window.AsrEditorUtils.applyGapRemoveRange(sourceGaps, start, end, removed),
+    ) === JSON.stringify(sourceGaps))) {
       MaweHint.flashHint(removed ? '所选范围已经处于移除状态' : '所选范围内没有已移除的静音空隙', 'invalid');
       return;
     }
     MaweHistory.pushGapRemoveUndo(removed ? '人工移除范围' : '人工恢复范围');
     state.detector = 'audio_gate';
-    commitManualGapRemoveChange(
-      state,
-      [{ start: Math.min(Number(startMs), Number(endMs)), end: Math.max(Number(startMs), Number(endMs)), removed }],
-    );
+    commitManualGapRemoveChange(state, overrides);
     MaweHint.flashHint(removed ? '已人工移除所选范围' : '已人工恢复所选范围', 'success');
   }
 
