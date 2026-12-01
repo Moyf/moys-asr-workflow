@@ -33,7 +33,7 @@ from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from hmac import compare_digest
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -1855,6 +1855,10 @@ def _attach_segments_match(server_project: dict, browser_project: dict) -> bool:
     return server_segments == browser_segments
 
 
+if TYPE_CHECKING:
+    from maw.editor_ai import AiTaskManager
+
+
 class EditorServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -1898,6 +1902,7 @@ class EditorServer(ThreadingHTTPServer):
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
         self.native_burn: NativeBurnJobs | None = None
         self.thumbnail_jobs = ThumbnailJobManager()
+        self._ai_tasks: AiTaskManager | None = None
         self.loudness_analyzer = LoudnessAnalyzer()
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
                                  f"{self.binding_generation}:{self.source_media_id}")
@@ -1916,6 +1921,16 @@ class EditorServer(ThreadingHTTPServer):
         self.startup_progress = 0 if project_loader is not None else 100
         self.startup_error = ""
         super().__init__(address, EditorRequestHandler)
+
+    @property
+    def ai_tasks(self) -> AiTaskManager:
+        """Start one AI worker on demand; ordinary editor routes do not load its client."""
+        from maw.editor_ai import AiTaskManager
+
+        with self.settings_lock:
+            if self._ai_tasks is None:
+                self._ai_tasks = AiTaskManager(DEFAULT_ENV_PATH)
+            return self._ai_tasks
 
     def shutdown(self) -> None:
         try:
@@ -3106,6 +3121,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.open_recent_project()
         elif path == "/api/settings":
             self.update_settings()
+        elif path == "/api/ai/settings":
+            self.update_ai_settings()
+        elif path == "/api/ai/task":
+            self.start_ai_task()
+        elif path == "/api/ai/task/cancel":
+            self.cancel_ai_task()
+        elif path == "/api/ai/models":
+            self.list_ai_models()
         elif path == "/api/ass-styles":
             self.update_ass_styles()
         elif path == "/api/ass-font-aliases":
@@ -4050,6 +4073,114 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             "onboardingStatus": settings.onboarding_status,
         })
 
+    def update_ai_settings(self) -> None:
+        """读写与 Launcher 共享的编辑器 LLM 设置；api_key 只存不回。"""
+        from maw.editor_ai import write_settings
+
+        try:
+            request = self.read_json_request(max_bytes=65536)
+            self._check_request_token(request)
+            payload = write_settings(DEFAULT_ENV_PATH, request)
+        except PermissionError as error:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        self.send_json(HTTPStatus.OK, payload)
+
+    def _inject_timecode_media(self, payload: dict, kind: str) -> None:
+        """时间码对齐任务的媒体/FFmpeg 路径由服务端从当前工程绑定解析。
+
+        前端只回传 bindingGeneration/sourceMediaId 做提交时一致性校验；客户端
+        提供的任何路径字段都会被覆盖，避免该任务变成任意文件路径入口。
+        """
+        if kind != "ai-timecode-items":
+            return
+        server = self.editor_server
+        with server.settings_lock:
+            binding = (server.binding_generation, server.source_media_id)
+            if (type(payload.get("bindingGeneration")) is not int
+                    or (payload.get("bindingGeneration"), payload.get("sourceMediaId")) != binding):
+                raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新执行时间码对齐")
+            media = server.project.media_path
+        if media is None:
+            raise ValueError("当前工程没有可用于时间码对齐的媒体")
+        tools = editor_ffmpeg_tools()
+        payload["mediaPath"] = str(media)
+        payload["ffmpegPath"] = str(tools.ffmpeg) if tools.ffmpeg else ""
+
+    def start_ai_task(self) -> None:
+        """提交一个 AI 后台任务；立即返回 queued 快照供进度轮询。"""
+        from maw.editor_ai import AiTaskError
+
+        try:
+            request = self.read_json_request(max_bytes=2 * 1024 * 1024)
+            self._check_request_token(request)
+            kind = request.get("kind")
+            if not isinstance(kind, str) or not kind.strip():
+                raise ValueError("缺少 AI 任务类型")
+            payload = request.get("payload")
+            if payload is not None and not isinstance(payload, dict):
+                raise ValueError("AI 任务负载必须是对象")
+            payload = dict(payload or {})
+            self._inject_timecode_media(payload, kind.strip())
+            snapshot = self.editor_server.ai_tasks.submit(kind.strip(), payload)
+        except PermissionError as error:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
+        except ProjectBindingChangedError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            return
+        except AiTaskError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        # 成功也走 ok 包络：前端 begin() 以 body.ok + body.task 识别提交结果，
+        # 与轮询接口的 {ok, tasks} 保持同一契约。
+        self.send_json(HTTPStatus.OK, {"ok": True, "task": snapshot})
+
+    def cancel_ai_task(self) -> None:
+        try:
+            request = self.read_json_request(max_bytes=65536)
+            self._check_request_token(request)
+            task_id = request.get("id")
+            if not isinstance(task_id, str) or not task_id:
+                raise ValueError("缺少任务 ID")
+            cancelled = self.editor_server.ai_tasks.cancel(task_id)
+        except PermissionError as error:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        self.send_json(HTTPStatus.OK, {"ok": cancelled})
+
+    def list_ai_models(self) -> None:
+        """拉取当前供应商的模型列表；网络失败按 400 返回可读错误。"""
+        from maw.editor_ai import list_models
+        from maw.postprocess_llm import LlmClientError
+
+        try:
+            request = self.read_json_request(max_bytes=65536)
+            self._check_request_token(request)
+            provider_id = request.get("providerId")
+            if provider_id is not None and not isinstance(provider_id, str):
+                raise ValueError("providerId 必须是字符串")
+            models = list_models(DEFAULT_ENV_PATH, provider_id or None)
+        except PermissionError as error:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+            return
+        except LlmClientError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        self.send_json(HTTPStatus.OK, {"ok": True, "models": models})
+
     def update_ass_styles(self) -> None:
         """Persist the shared user-level style library used by Editor and Launcher."""
         try:
@@ -4261,6 +4392,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.OK, read_ass_style_state())
             except (OSError, ValueError, UnicodeError) as error:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+            return
+        if path == "/api/ai/settings":
+            from maw.editor_ai import read_settings
+
+            self.send_json(HTTPStatus.OK, read_settings(DEFAULT_ENV_PATH))
+            return
+        if path == "/api/ai/tasks":
+            self.send_json(HTTPStatus.OK, self.editor_server.ai_tasks.snapshot())
             return
         if path == "/api/text-processing-presets":
             try:

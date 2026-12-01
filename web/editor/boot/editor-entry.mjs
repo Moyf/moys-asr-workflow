@@ -1,4 +1,10 @@
 import { initMaweTooltip } from '../../shared/tooltip.js';
+import { initMaweAiPreview } from '../ai/editor-ai-preview.js';
+import { initMaweAiSettings } from '../ai/editor-ai-settings.js';
+import { initMaweAiStructureTasks } from '../ai/editor-ai-structure-tasks.js';
+import { initMaweAiTasks } from '../ai/editor-ai-tasks.js';
+import { initMaweAiTextTasks } from '../ai/editor-ai-text-tasks.js';
+import { initMaweAiWiring } from '../ai/editor-wiring-ai.js';
 
 import { initMaweBoot, MaweBoot } from './editor-boot.js';
 import { initMaweState } from '../state/editor-state.js';
@@ -78,6 +84,7 @@ import { initMaweDomPanelsWiring } from '../ui/editor-wiring-dom-panels.js';
 import { initAssManagerWiring } from '../styles/editor-wiring-ass-manager.js';
 import { initAssStyleTransfer } from '../styles/editor-wiring-ass-transfer.js';
 import { initMaweSettingsInitWiring } from '../ui/editor-wiring-settings-init.js';
+import { initMaweShortcutSettingsWiring } from '../ui/editor-wiring-shortcut-settings.js';
 import { initMaweSettingsHelpWiring } from '../ui/editor-wiring-settings-help.js';
 import { initMaweThemeSplitSettingsWiring } from '../ui/editor-wiring-theme-split-settings.js';
 import { initMaweDisplayBehaviorWiring } from '../ui/editor-wiring-display-behavior.js';
@@ -194,6 +201,11 @@ function initializeEditorServices() {
   initMaweTimeline();
   initMaweSpeakerLabels();
   initMaweSpeakerManager();
+  initMaweAiSettings();
+  initMaweAiPreview();
+  initMaweAiTasks();
+  initMaweAiTextTasks();
+  initMaweAiStructureTasks();
 }
 
 // Listener order matters for keyboard capture and modal dismissal.
@@ -209,6 +221,7 @@ function bindEditorEvents() {
   initAssManagerWiring();
   initAssStyleTransfer();
   initMaweSettingsInitWiring();
+  initMaweShortcutSettingsWiring();
   initMaweSettingsHelpWiring();
   initMaweThemeSplitSettingsWiring();
   initMaweDisplayBehaviorWiring();
@@ -240,6 +253,7 @@ function bindEditorEvents() {
   initMaweTextToolsWiring();
   initOverlayActionsWiring();
   initMaweContextMenusWiring();
+  initMaweAiWiring();
   initMaweWaveformHintsWiring();
   initMaweServerEventsWiring();
   initMaweFileDropWiring();
