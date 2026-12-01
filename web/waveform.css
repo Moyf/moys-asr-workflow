@@ -777,6 +777,12 @@
   border-color: rgba(255, 168, 76, 0.98);
   background: rgba(218, 116, 51, 0.34);
 }
+.waveform-gap-range-preview.clipped {
+  min-width: 0;
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(132, 190, 226, 0.95);
+  overflow: hidden;
+}
 .waveform-gap-range-preview > span {
   position: absolute;
   left: 4px;

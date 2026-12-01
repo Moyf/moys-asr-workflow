@@ -2,12 +2,13 @@ import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload,
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, generateWaveformPayload,
   makeTempDir, startServer } from './helpers.mjs';
 
 let tempDir;
 let server;
 let portraitServer;
+let audioServer;
 test.beforeAll(async () => {
   tempDir = makeTempDir('ass-preview-geometry');
   const media = join(tempDir, 'video.mp4');
@@ -26,8 +27,18 @@ test.beforeAll(async () => {
     segments: [{ start: 0, end: 4000, text: '竖屏字幕 OwO' }],
     waveform: generateWaveformPayload(4000) }));
   portraitServer = await startServer(portraitProject, portraitMedia, await findFreePort());
+  const audioMedia = join(tempDir, 'audio.wav');
+  generateWav(audioMedia, 4);
+  const audioProject = join(tempDir, 'audio.json');
+  writeFileSync(audioProject, JSON.stringify({ media: 'audio.wav',
+    segments: [{ start: 0, end: 4000, text: '纯音频字幕 OwO' }],
+    waveform: generateWaveformPayload(4000) }));
+  audioServer = await startServer(audioProject, audioMedia, await findFreePort());
 });
-test.afterAll(async () => { await portraitServer?.stop(); await server?.stop(); if (tempDir) cleanupTempDir(tempDir); });
+test.afterAll(async () => {
+  await portraitServer?.stop(); await server?.stop(); await audioServer?.stop();
+  if (tempDir) cleanupTempDir(tempDir);
+});
 
 async function prepare(page, url = server.url, videoWidth = 640) {
   await disableOnboarding(page);
@@ -42,23 +53,21 @@ async function prepare(page, url = server.url, videoWidth = 640) {
 test('paused video refreshes resized ASS geometry during repeated layout events', async ({ page }) => {
   await prepare(page);
   const frames = await page.evaluate(async () => {
-    const stage = MaweDom.playerStage;
-    const rect = stage.getBoundingClientRect();
-    // The browser supplies successive transition boxes, all with usable sizes.
-    // Dispatch resize on every frame so a trailing debounce cannot settle.
-    stage.getBoundingClientRect = () => ({ ...rect.toJSON(), width: 480, height: 270 });
+    const player = MaweCoreState.player;
+    const overlay = MaweDom.overlayEl;
+    player.style.width = '240px';
+    player.style.height = '135px';
     const result = [];
     for (let i = 0; i < 8; i++) {
       window.dispatchEvent(new Event('resize'));
       await new Promise(resolve => requestAnimationFrame(resolve));
-      result.push({ width: Number.parseFloat(MaweDom.overlayEl.style.width),
-        height: Number.parseFloat(MaweDom.overlayEl.style.height) });
+      result.push({ width: overlay.getBoundingClientRect().width,
+        height: overlay.getBoundingClientRect().height });
     }
-    delete stage.getBoundingClientRect;
     return result;
   });
-  expect(frames[1].width).toBeCloseTo(480, 0);
-  expect(frames[1].height).toBeCloseTo(270, 0);
+  expect(frames[1].width).toBeCloseTo(240, 0);
+  expect(frames[1].height).toBeCloseTo(135, 0);
   for (const frame of frames.slice(1)) expect(frame.width / frame.height).toBeCloseTo(16 / 9, 3);
 });
 
@@ -205,4 +214,189 @@ test('ASS stores CSS geometry without applying it and restores it immediately wh
   expect(result.duringAss).toEqual(result.before);
   expect(result.restored).toEqual({ left: '20%', top: '30%', width: '40%', height: '20%' });
   expect(result.ordinaryCss).toEqual({ left: '10%', top: '10%', width: '50%', height: '30%' });
+});
+
+// === 过窄/过扁播放器中的即时 ASS 预览 ===
+// 断言用屏幕坐标与 canvas 内外宽高比对齐实际画面矩形，而非 CSS 内联值。
+
+async function measurePreview(page) {
+  return page.evaluate(() => {
+    const rect = element => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return { left, top, width, height };
+    };
+    const stage = rect(MaweDom.playerStage);
+    const media = MaweCoreState.player;
+    const canvas = document.querySelector('.ass-preview-canvas');
+    const video = media.tagName === 'VIDEO';
+    const box = video ? rect(media) : stage;
+    const [width, height] = video ? [media.videoWidth, media.videoHeight] : [1920, 1080];
+    const scale = Math.min(box.width / width, box.height / height);
+    const picture = { width: width * scale, height: height * scale,
+      left: box.left + (box.width - width * scale) / 2, top: box.top + (box.height - height * scale) / 2 };
+    return { stage, picture, overlay: rect(MaweDom.overlayEl), canvasOuter: rect(canvas),
+      canvasInner: [canvas.width, canvas.height] };
+  });
+}
+
+function onPicture(sample, epsilon = 1) {
+  return ['left', 'top', 'width', 'height'].every(key =>
+    Math.abs(sample.overlay[key] - sample.picture[key]) < epsilon
+    && Math.abs(sample.canvasOuter[key] - sample.picture[key]) < epsilon);
+}
+
+async function expectPreviewOnPicture(page) {
+  let last = null;
+  try {
+    await expect.poll(async () => {
+      last = await measurePreview(page);
+      return onPicture(last);
+    }, { timeout: 4000 }).toBe(true);
+    return last;
+  } catch (error) {
+    error.message += `\nlast sample: ${JSON.stringify(last)}`;
+    throw error;
+  }
+}
+
+// 真实指针拖动「播放器 ↔ 当前字幕」分割条（wave-right 行顶 resizer，
+// workspace.js 钳制 12–76%），不注入 CSS。
+async function dragRowTopResizer(page, targetY) {
+  const box = await page.locator('#layout-resizer-h1').boundingBox();
+  const x = box.x + box.width / 2;
+  await page.mouse.move(x, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, targetY, { steps: 12 });
+  await page.mouse.up();
+}
+
+async function saveTelemetry(page, testInfo, name, telemetry, shot) {
+  const artifacts = join(process.cwd(), '.artifacts', 'ass-preview-geometry');
+  mkdirSync(artifacts, { recursive: true });
+  const json = JSON.stringify(telemetry, null, 2);
+  writeFileSync(join(artifacts, `${name}.json`), json);
+  writeFileSync(testInfo.outputPath(`${name}.json`), json);
+  if (shot) await page.screenshot({ path: join(artifacts, `${name}-${shot}.png`) });
+}
+
+test('real resizer drag keeps flat-player ASS Canvas on the picture and recovers', async ({ page }) => {
+  await prepare(page);
+  const telemetry = [];
+  try {
+    telemetry.push({ phase: 'baseline', ...await expectPreviewOnPicture(page) });
+    await dragRowTopResizer(page, await page.evaluate(
+      () => document.querySelector('.editor-workspace').getBoundingClientRect().top + 4));
+    const sample = await expectPreviewOnPicture(page);
+    telemetry.push({ phase: 'flat-paused', ...sample });
+    // 场景自证：真实拖动把画面高度压到 48px 以下并稳定停住。
+    expect(sample.stage.height).toBeLessThan(48);
+    expect(sample.picture.height).toBeLessThan(48);
+    expect(sample.canvasInner).toEqual([640, 360]);
+    expect(sample.overlay.width / sample.overlay.height).toBeCloseTo(16 / 9, 2);
+    await page.screenshot({ path: test.info().outputPath('landscape-flat.png') });
+    // 播放中的稳定小态同样对齐（每帧刷新不再冻结旧几何）。
+    await page.evaluate(async () => {
+      MaweCoreState.player.playbackRate = 0.25;
+      await MaweCoreState.player.play();
+    });
+    telemetry.push({ phase: 'flat-playing', ...await expectPreviewOnPicture(page) });
+    // 拖回恢复：画面回到可用高度后重新对齐，尺寸随之变大。
+    await dragRowTopResizer(page, await page.evaluate(() => {
+      const rect = document.querySelector('.editor-workspace').getBoundingClientRect();
+      return rect.top + rect.height * 0.4;
+    }));
+    const restored = await expectPreviewOnPicture(page);
+    telemetry.push({ phase: 'restored-playing', ...restored });
+    expect(restored.overlay.height).toBeGreaterThan(48);
+    expect(await page.evaluate(() => MaweCoreState.player.paused)).toBe(false);
+  } finally {
+    await saveTelemetry(page, test.info(), 'flat-drag-landscape', telemetry, 'restored');
+  }
+});
+
+test('real resizer drag keeps flat portrait-player ASS Canvas on the picture and recovers', async ({ page }) => {
+  await prepare(page, portraitServer.url, 360);
+  const telemetry = [];
+  try {
+    await expectPreviewOnPicture(page);
+    await dragRowTopResizer(page, await page.evaluate(
+      () => document.querySelector('.editor-workspace').getBoundingClientRect().top + 4));
+    const sample = await expectPreviewOnPicture(page);
+    telemetry.push({ phase: 'flat-paused', ...sample });
+    expect(sample.picture.height).toBeLessThan(48);
+    expect(sample.picture.width).toBeLessThan(48);
+    // 显示尺寸变小，画布仍用竖屏素材的 PlayRes 绘制。
+    expect(sample.canvasOuter.width / sample.canvasOuter.height).toBeCloseTo(360 / 640, 2);
+    expect(sample.canvasInner).toEqual([360, 640]);
+    await page.screenshot({ path: test.info().outputPath('portrait-flat.png') });
+    await dragRowTopResizer(page, await page.evaluate(() => {
+      const rect = document.querySelector('.editor-workspace').getBoundingClientRect();
+      return rect.top + rect.height * 0.4;
+    }));
+    const restored = await expectPreviewOnPicture(page);
+    telemetry.push({ phase: 'restored', ...restored });
+    expect(restored.overlay.height).toBeGreaterThan(48);
+    expect(restored.canvasOuter.width / restored.canvasOuter.height).toBeCloseTo(360 / 640, 2);
+  } finally {
+    await saveTelemetry(page, test.info(), 'flat-drag-portrait', telemetry, 'restored');
+  }
+});
+
+test('opening ASS mode in an already-flat player never paints native PlayRes 1:1', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.waitForFunction(width => window.MaweCoreState?.player?.videoWidth === width, 640);
+  // 先拖扁，再经工具栏快捷开关首次打开 ASS（真实用户路径，无历史几何）。
+  await dragRowTopResizer(page, await page.evaluate(
+    () => document.querySelector('.editor-workspace').getBoundingClientRect().top + 4));
+  await expect(page.locator('.ass-preview-canvas')).toHaveCount(0);
+  await page.locator('#ass-mode-quick-toggle').click();
+  const sample = await measurePreview(page);
+  expect(onPicture(sample), JSON.stringify(sample)).toBe(true);
+  expect(sample.picture.height).toBeLessThan(48);
+  expect(sample.canvasInner).toEqual([640, 360]);
+  await saveTelemetry(page, test.info(), 'first-open-flat', [sample], 'opened');
+});
+
+test('pure audio scales the ASS PlayRes canvas uniformly and centered in the player area', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(audioServer.url);
+  await page.waitForFunction(() => Boolean(window.MawePlaybackLoop)
+    && window.MaweCoreState?.player?.tagName === 'AUDIO');
+  await page.evaluate(() => {
+    MaweSettings.EDITOR_SETTINGS.assMode = true;
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+  });
+  const samples = [];
+  for (const [width, height] of [[300, 60], [60, 150]]) {
+    await page.locator('.player-stage').evaluate((stage, dimensions) => {
+      Object.assign(stage.style, { width: `${dimensions[0]}px`, height: `${dimensions[1]}px`, flex: 'none' });
+    }, [width, height]);
+    const sample = await expectPreviewOnPicture(page);
+    expect(sample.stage).toMatchObject({ width, height });
+    expect(sample.canvasInner).toEqual([1920, 1080]);
+    expect(sample.canvasOuter.width / 1920).toBeCloseTo(sample.canvasOuter.height / 1080, 4);
+    samples.push(sample);
+    await page.screenshot({ path: test.info().outputPath(`audio-${width}x${height}.png`) });
+  }
+  await saveTelemetry(page, test.info(), 'audio-letterbox', samples);
+});
+
+test('forced ultra-narrow stage settles onto the picture (CSS injection; real UI clamps wider)', async ({ page }) => {
+  await prepare(page);
+  // 真实 UI 无法把 wave-right 列拖到 48px 宽以下（列钳制 30–75%，≤820px
+  // 还有最小高度保护）；极窄场景按任务约定显式注入并标注。
+  await page.evaluate(() => { MaweDom.playerStage.style.width = '30px'; });
+  const sample = await expectPreviewOnPicture(page);
+  expect(sample.picture.width).toBeLessThan(48);
+  expect(sample.picture.height).toBeLessThan(48);
+  expect(sample.overlay.width / sample.overlay.height).toBeCloseTo(16 / 9, 2);
+  // 模拟全屏等过渡中的短暂零面积：隐藏整个层（包括交互框），再恢复。
+  await page.locator('.player-stage').evaluate(stage => { stage.style.width = '0'; });
+  await expect(page.locator('#overlay')).toBeHidden();
+  await page.locator('.player-stage').evaluate(stage => { stage.style.width = ''; });
+  await expect(page.locator('.ass-preview-canvas')).toBeVisible();
+  const restored = await expectPreviewOnPicture(page);
+  expect(restored.overlay.width).toBeGreaterThan(48);
+  await saveTelemetry(page, test.info(), 'forced-narrow', [sample, restored], 'restored');
 });
