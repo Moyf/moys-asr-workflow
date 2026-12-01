@@ -162,6 +162,7 @@ MawePreviewGeometry.setStickerGeometry(MawePreviewGeometry.getStickerGeometry(),
 MawePreviewGeometry.refreshPreviewGeometryEditable();
 
 MaweMediaPlayback.bindPlayerEvents(MaweCoreState.player);
+MaweMediaPlayback.bindAutoLoadedMediaReady(MaweCoreState.player, MaweBoot.SERVER_CONFIG?.autoLoadedMediaName);
 MaweDom.overlayToggle.addEventListener('change', () => {
   // change 触发时 checked 已是新值；其它预览样式和副字幕开关仍从当前快照保留。
   const previous = MaweHistory.snapshotPreviewState();
