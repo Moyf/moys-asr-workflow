@@ -135,6 +135,11 @@
 
 这些阶段方案保留原始基线与状态；是否继续实施以本分支代码、后续记录和维护者确认为准。编辑器设置方案已有实施记录，旧前端方案不代表当前代码布局。
 
+<a name="plan-maw-2-tech-debt"></a>
+### MAW 2.0 技术债与破坏性修改取舍
+
+[打开候选建议](plans/MAW_2_0_TECH_DEBT.md)
+
 <a name="plan-ai-processing-review"></a>
 ### AI 核对页与通用工程备注
 

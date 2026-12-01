@@ -57,7 +57,8 @@ run_script_alignment(ScriptAlignmentRequest(Path(sys.argv[1]), Path(sys.argv[2])
     server = await startServer(legacyPath, media, await findFreePort());
     await page.goto(server.url);
     await page.waitForFunction(() => window.MAWE_EDITOR_BRIDGE?.data?.segments.length === 2);
-    expect((await snapshot()).text[0]).toBe('你好  世界');
+    expect((await snapshot()).text).toEqual(expected.text);
+    expect((await snapshot()).items).toEqual(expected.items);
   } finally {
     await server?.stop();
     cleanupTempDir(directory);
