@@ -769,7 +769,7 @@ export function initMaweGapRemoveUi() {
 
 
   function usesGapExport() {
-    const checkbox = document.getElementById('gap-export-checkbox');
+    const checkbox = /** @type {HTMLInputElement|null} */ (document.getElementById('gap-export-checkbox'));
     return checkbox?.checked === true && !checkbox.disabled;
   }
 
@@ -791,7 +791,7 @@ export function initMaweGapRemoveUi() {
   }
 
   function syncGapExportOption(available) {
-    const checkbox = document.getElementById('gap-export-checkbox');
+    const checkbox = /** @type {HTMLInputElement|null} */ (document.getElementById('gap-export-checkbox'));
     const label = checkbox?.closest('label');
     if (!checkbox || !label) return;
     if (available !== undefined) {
@@ -869,7 +869,7 @@ export function initMaweGapRemoveUi() {
   MaweGapRemoveUi = Object.freeze({
     usesGapExport,
     resetGapExport() {
-      const checkbox = document.getElementById('gap-export-checkbox');
+      const checkbox = /** @type {HTMLInputElement|null} */ (document.getElementById('gap-export-checkbox'));
       if (checkbox) checkbox.checked = false;
       syncGapExportOption();
     },
