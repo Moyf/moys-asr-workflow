@@ -1042,7 +1042,7 @@ def _burn_interval_filter(
     shifts = [_burn_seconds(intervals[0][0])]
     for (_, previous_end), (start, _) in zip(intervals, intervals[1:]):
         shifts.append(f'if(gte(T,{_burn_seconds(start)}),{_burn_seconds(start - previous_end)},0)')
-    head = f"[0:v:0]select='{selected}',setpts='PTS-({'+'.join(shifts)})/TB'"
+    head = f"[0:v:0]select='{selected}',settb=AVTB,setpts='PTS-({'+'.join(shifts)})/TB'"
     if stickers:
         graph = [head + '[burn_base]'] + _burn_sticker_chain_lines(stickers, '[burn_base]')
     else:
