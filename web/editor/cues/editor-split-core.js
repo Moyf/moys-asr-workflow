@@ -1768,6 +1768,7 @@ export function commitMainWaveformSplit(
     rememberTemporaryVisibleSplitCues({ mainSegments: [pair.left, pair.right] });
     closeLinkedSplitModal();
     command.commit({ cueList: true });
+    state.onAiSplitCommitted?.();
     selectOnly(mainIndex + 1);
     MaweSelection.lastClickedIdx = mainIndex + 1;
     MaweViewUpdates.invalidate({ preview: 'update' });
@@ -1900,6 +1901,11 @@ export function commitExtensionSplit(
 export function confirmLinkedSplit({ duplicateText = false } = {}) {
   const state = pendingLinkedSplit;
   if (!state) return;
+  if (state.onAiBeforeCommit && !state.onAiBeforeCommit()) {
+    closeLinkedSplitModal();
+    MaweHint.flashHint('字幕已修改，请重新查看 AI 建议', 'warning');
+    return;
+  }
   const previewLane = state.kind === 'main' ? 'main' : 'extension';
   const previewOffset = state.kind === 'main' ? state.mainOffset : state.offset;
   const previewValid = updateLinkedSplitPreview(previewOffset, previewLane);
@@ -2016,6 +2022,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
     closeLinkedSplitModal();
     clearSelection({ commitCuePanel: false });
     command.commit({ cueList: true });
+    state.onAiSplitCommitted?.();
     selectOnly(mainIndex);
     MaweSelection.lastClickedIdx = mainIndex;
     MaweViewUpdates.invalidate({ preview: 'update' });

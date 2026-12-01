@@ -1,4 +1,10 @@
 import { initMaweTooltip } from '../../shared/tooltip.js';
+import { initMaweAiPreview } from '../ai/editor-ai-preview.js';
+import { initMaweAiSettings } from '../ai/editor-ai-settings.js';
+import { initMaweAiStructureTasks } from '../ai/editor-ai-structure-tasks.js';
+import { initMaweAiTasks } from '../ai/editor-ai-tasks.js';
+import { initMaweAiTextTasks } from '../ai/editor-ai-text-tasks.js';
+import { initMaweAiWiring } from '../ai/editor-wiring-ai.js';
 
 import { initMaweBoot, MaweBoot } from './editor-boot.js';
 import { initMaweState } from '../state/editor-state.js';
@@ -194,6 +200,11 @@ function initializeEditorServices() {
   initMaweTimeline();
   initMaweSpeakerLabels();
   initMaweSpeakerManager();
+  initMaweAiSettings();
+  initMaweAiPreview();
+  initMaweAiTasks();
+  initMaweAiTextTasks();
+  initMaweAiStructureTasks();
 }
 
 // Listener order matters for keyboard capture and modal dismissal.
@@ -240,6 +251,7 @@ function bindEditorEvents() {
   initMaweTextToolsWiring();
   initOverlayActionsWiring();
   initMaweContextMenusWiring();
+  initMaweAiWiring();
   initMaweWaveformHintsWiring();
   initMaweServerEventsWiring();
   initMaweFileDropWiring();
