@@ -17,6 +17,7 @@ function fixture() {
         add() {}, remove() {},
         classList: {toggle() {}, add() {}, remove() {}},
         addEventListener() {},
+        setAttribute() {},
       });
     }
     return controls.get(id);

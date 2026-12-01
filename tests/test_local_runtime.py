@@ -40,7 +40,8 @@ class LocalRuntimeTests(unittest.TestCase):
                 asr_root / "local.py",
             )
             source_package = Path(__file__).resolve().parents[1] / "maw"
-            for relative in ("asr/segmentation.py", "colors.py", "speaker.py", "subtitle_segmentation.py"):
+            for relative in ("asr/segmentation.py", "colors.py", "speaker.py", "speaker_identity.py",
+                             "subtitle_segmentation.py"):
                 shutil.copyfile(source_package / relative, package_root / relative)
             (package_root / "__init__.py").write_text("\n", encoding="utf-8")
             shutil.copyfile(

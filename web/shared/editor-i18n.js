@@ -1561,6 +1561,7 @@ export function initEditorI18n() {
     '单句 ASS 样式': 'Cue ASS style', '继承默认样式': 'Inherit default style', '继承轨道样式': 'Inherit track style',
     '（工程内保存）': ' (saved in project)',
     '工程内修改，未同步到用户级配置': 'Project styles differ and are not synced to user settings',
+    '用样式库更新': 'Update from style library',
     '正在加载预设库…': 'Loading preset library…', '正在保存用户级预设库…': 'Saving the user-level preset library…',
     '正在生成预览…': 'Preparing preview…',
     '预设名称': 'Preset name', '删除这个预设？': 'Delete this preset?',

@@ -76,8 +76,8 @@ test('transcript compare retains reference and data across filter reset and them
   ]);
   await page.getByRole('button',{name:'设为基准'}).first().click();
   await page.locator('#search').fill('no-match');
-  await expect(page.locator('.tool-empty')).toBeVisible();
-  await page.locator('.tool-empty button').click();
+  await expect(page.locator('.tool-empty:not([hidden])')).toBeVisible();
+  await page.locator('.tool-empty:not([hidden]) button').click();
   await expect(page.locator('#search')).toHaveValue('');
   await expect(page.getByRole('button',{name:'取消基准'})).toHaveCount(1);
   await captureStates(page,testInfo,'compare');

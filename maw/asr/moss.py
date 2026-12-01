@@ -47,6 +47,7 @@ from maw.asr.segmentation import (
     split_coarse_segments,
 )
 from maw.console import configure_utf8_stdio
+from maw.editor_entry_policy import should_generate_standalone_editor
 from maw.energy_valley import snap_cue_boundaries
 from maw.ffmpeg import resolve_ffmpeg_tool
 from maw.language import resolve_language, split_mode_for_text
@@ -500,7 +501,7 @@ def main() -> int:
         )
         print(f"工程文件已保存到: {json_path}")
 
-        if not args.no_html:
+        if should_generate_standalone_editor(not args.no_html):
             edit_script = Path(__file__).resolve().parents[2] / "edit.py"
             if not edit_script.exists():
                 print("[警告] 找不到 edit.py，跳过 HTML 生成")

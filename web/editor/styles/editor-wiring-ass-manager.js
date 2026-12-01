@@ -119,9 +119,14 @@ function updateAssStyleProjectHint() {
   const count = AsrEditorUtils.planAssStyleCueRefresh(
     AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA), getAssStyleLibrary(),
   ).length;
-  assStyleProjectHint.textContent = `工程内 ${count} 句的样式与样式库不一致`;
+  assStyleProjectHint.textContent = MAWE_I18N?.language === 'en'
+    ? `${count} cue style${count === 1 ? '' : 's'} differ from the style library`
+    : `工程内 ${count} 句的样式与样式库不一致`;
   assStyleProjectHint.hidden = count === 0;
-  if (assStyleProjectUpdateButton) assStyleProjectUpdateButton.hidden = count === 0;
+  if (assStyleProjectUpdateButton) {
+    assStyleProjectUpdateButton.textContent = MAWE_I18N?.language === 'en' ? 'Update from style library' : '用样式库更新';
+    assStyleProjectUpdateButton.hidden = count === 0;
+  }
 }
 
 function replaceCueStyleSnapshots(updates) {

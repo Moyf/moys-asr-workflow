@@ -62,7 +62,7 @@ test('deleting a middle cue uses stable groups and restores the complete project
   Object.assign(f.context, {
     MaweCuePanel: { commitCuePanelEdit() {} }, MaweCuePanelState: { resetCuePanelEditState() {} },
     MaweMultiSubtitleCore: { getMultiSubtitleState: () => f.data, multiSubtitleVisible: () => false,
-      removeBindingsForSegmentIds() {}, markMultiSubtitleDirty() {} },
+      removeBindingsForSegmentIds() {}, markMultiSubtitleDirty() {}, markMultiSubtitleStateDirty() {} },
     MaweCommands: { run(_label, mutate) { history = utils.buildSegmentsHistorySnapshot(f.data); return mutate({ commit() {} }); } },
     MaweSelection: { clearSelection() {} }, MawePlaybackLoop: {}, MaweHint: { flashHint() {} },
   });

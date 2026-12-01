@@ -52,12 +52,12 @@ source: "docs/user/CLI.md"
 | `--provider VALUE` | `qwen`（默认）、`soniox`、`doubao`、`moss`、`tencent`、`openai`、`bcut`。 |
 | `--model MODEL` | 覆盖模型；各供应商默认值见 [PROVIDERS](../providers/)。 |
 | `--language VALUE` | 语言提示；Soniox 可用 `zh,en`；必剪与 MOSS 不支持（MOSS 自动识别语言）。 |
-| `--max-len N` / `--min-len N` | 字符型最大长度/短句合并阈值，生成器默认 18 / 5。完整词与 item 边界间局部重平衡，减少孤立短尾；保护常见数字单位、小数、比例和版本号。不可拆 item 或保护表达自身超限时完整保留并打印提示。 |
-| `--max-words N` / `--min-words N` | 单词型最大长度/短句阈值，默认 13 / 3。 |
+| `--max-len N` / `--min-len N` | 字符型最大长度/短句阈值，默认 18 / 5。只计正文，标点和空白不占字数；超长时优先在配置的标点处补切，并尽量减少孤立短尾。 |
+| `--max-words N` / `--min-words N` | 单词型最大长度/短句阈值，默认 13 / 3；已生效的标点切点不因短句而撤销。 |
 | `--gap-split MS` | 停顿切句阈值，默认 500 毫秒。 |
 | `--keep-punct` | 保留全部句尾标点；默认已保留，此开关还可覆盖显式 `--strip-tail-punct`。 |
 | `--strip-tail-punct CHARS` | 显式指定要删除的句尾标点；默认不剥除。`--keep-punct` 可覆盖显式删除；高级模块命令也接受空字符串禁用剥除。 |
-| `--extra-strong-punct CHARS` | 额外强断句符号，仅向 Qwen 下发。 |
+| `--extra-strong-punct CHARS` | 所有转写供应商通用；逐字符替换默认断句符号。传空串时不按标点断句，仍按换行、停顿和长度整理。 |
 | `--speaker` / `--speaker-colors` | 请求说话人分离；后者同时启用按真实身份着色，无需重复前者。单次结果超过五人自动扩九色，身份独立于分类颜色。能力取决于模型。 |
 | `-ll` / `--length-limit VALUE` | 限制处理时长，支持 `90`、`20s`、`2m`、`1h`。 |
 | `--json` | 兼容旧调用；输出仍为 `.mosp`。 |
