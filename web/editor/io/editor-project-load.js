@@ -35,10 +35,10 @@ export function initMaweProjectLoad() {
     emptyPlayer.style.cssText = 'width:100%;display:block;';
     oldPlayer?.parentNode?.replaceChild(emptyPlayer, oldPlayer);
     MaweCoreState.player = emptyPlayer;
+    MaweHint.clearMediaSuccessHint();
     MaweMediaPlayback.bindPlayerEvents(MaweCoreState.player);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
     MaweCoreState.waveformEditor?.attachPlayer(MaweCoreState.player);
     MaweMediaPlayback.syncPlayerPlaceholder();
   }
@@ -147,7 +147,7 @@ function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
     MaweDisplaySettings.applyEditorDisplaySettings(MaweBoot.DATA.workspace?.editorDisplay);
     MaweWorkspaces.restoreWorkspaceSelection();
     MaweWorkspaces.syncWorkspaceControls();
-    MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform, { render: false });
+    MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform, { render: false });
     MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
     MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
     MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });

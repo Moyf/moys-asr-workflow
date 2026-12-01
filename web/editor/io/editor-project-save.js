@@ -115,6 +115,24 @@ jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
 
 
 
+  // Waveform gestures update the preview model before finalizing track order
+  // and bindings. Only a completed gesture is safe to serialize.
+  function prepareWaveformDragForSave(silent, backupOnly = false) {
+    const waveform = MaweCoreState.waveformEditor;
+    const drag = waveform?.drag;
+    if (!drag) return true;
+    if (silent || backupOnly) {
+      if (!backupOnly) MaweServerSave.scheduleAutoSaveFlush();
+      return false;
+    }
+    waveform.endCueDrag({
+      type: drag.changed ? 'pointerup' : 'pointercancel',
+      pointerId: drag.pointerId,
+      ...drag.lastPointerPosition,
+    });
+    return true;
+  }
+
   async function saveProjectToServer({ silent = false, backupOnly = false } = {}) {
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
@@ -126,6 +144,7 @@ jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
       return false;
     }
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
+if (!prepareWaveformDragForSave(silent, backupOnly)) return false;
 flushInlineEditsForSave();
 const projectJson = MaweJsonRepair.buildJson();
 const fingerprint = projectSaveFingerprint();
@@ -182,6 +201,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
     if (MaweState.projectLoadPending) return false;
     if (!MaweServerSave.projectFileHandle) return false;
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
+if (!prepareWaveformDragForSave(silent)) return false;
 flushInlineEditsForSave();
 const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
 const fingerprint = projectSaveFingerprint();
@@ -234,6 +254,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     const generation = MaweState.projectLoadGeneration;
     const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
+    prepareWaveformDragForSave(false);
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     if (MaweInlineEdit.extensionEditingState) MaweInlineEdit.finishExtensionEdit(true);
     MaweCuePanel.commitCuePanelEdit();
@@ -257,6 +278,8 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       let fingerprint, contentFingerprint;
       await MaweHost.files.writeBlob(handle, () => {
         if (!current()) throw new DOMException('工程已切换', 'AbortError');
+        // A new drag can start while the picker or writable stream is pending.
+        prepareWaveformDragForSave(false);
         flushInlineEditsForSave();
         const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
         fingerprint = projectSaveFingerprint();
