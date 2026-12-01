@@ -1,3 +1,7 @@
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweSettings } from '../state/editor-settings.js';
+import { MaweDom } from '../ui/editor-dom.js';
+
 const guidesService = {};
 
 export function observeSafeAreaGuidesPlayer(player) {
@@ -43,7 +47,7 @@ export function initMaweSafeAreaGuides() {
   // ASS 暂停实际帧（#ass-stage-frame）由 editor-wiring-ass-frame.js 维护：
   // 暂停且帧匹配时显示 PNG，播放 / 失效 / 媒体更换时隐藏。这是模板内固定
   // 元素，直接复用既有 DOM，不经门面互调。
-  const stageFrame = document.getElementById('ass-stage-frame');
+  const stageFrame = /** @type {HTMLImageElement | null} */ (document.getElementById('ass-stage-frame'));
 
   // object-fit: contain 的实际绘制矩形（stage 坐标系）：元素盒内按固有
   // 宽高比取最小缩放后居中的子矩形。视频与 ASS 暂停实际帧 PNG 共用这一

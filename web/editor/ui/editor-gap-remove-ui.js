@@ -9,6 +9,7 @@ import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweDom } from './editor-dom.js';
+import { MaweDisplaySettings } from './editor-display-settings.js';
 import { MaweFloatingPanel } from './editor-floating-panel.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
 import { MaweHint } from './editor-hint.js';
@@ -187,7 +188,7 @@ export function initMaweGapRemoveUi() {
     const total = gapRemoveTotalMs(gaps);
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
-    const altLabel = window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
+    const altLabel = MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
     summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
     MaweDom.gapRemoveList.appendChild(summary);
   }

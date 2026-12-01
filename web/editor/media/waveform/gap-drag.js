@@ -1,5 +1,6 @@
 // gap-drag: waveform class methods with explicit dependencies.
 import { AsrEditorUtils } from '../../../shared/editor-utils.js';
+import { AsrGapRemoveCore } from '../../../shared/gap-remove-core.js';
 export function createWaveformModule(dependencies) {
   'use strict';
   const { POINTER_DRAG_THRESHOLD_PX, ROUND_MS, clamp, gapOperationAllowsBoundary, roundMs } = dependencies;
@@ -395,7 +396,7 @@ export function createWaveformModule(dependencies) {
         }
         if (visibleEnd <= visibleStart) return;
         const ranges = removedRanges
-          ? window.AsrGapRemoveCore.clipRemovedGapRanges(removedRanges, visibleStart, visibleEnd)
+          ? AsrGapRemoveCore.clipRemovedGapRanges(removedRanges, visibleStart, visibleEnd)
           : [{ start: visibleStart, end: visibleEnd }];
         const duration = Math.max(1, rowEnd - rowStart);
         for (const range of ranges) {

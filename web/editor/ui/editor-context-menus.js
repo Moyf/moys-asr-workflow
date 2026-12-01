@@ -48,7 +48,7 @@ export function initMaweContextMenus() {
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
   const global = window;
 
-  const altClickHint = () => `${window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt'}+点击`;
+  const altClickHint = () => `${MaweDisplaySettings?.altKeyLabel?.() || 'Alt'}+点击`;
 
 
 

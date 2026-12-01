@@ -404,7 +404,7 @@ export function initMaweDisplaySettings() {
 
   // macOS 用 ⌥（Option）替代 Alt；Win/Linux 仍显示 Alt。
   function altKeyLabel() {
-    return window.AsrEditorUtils?.isMacPlatform() ? 'Option' : 'Alt';
+    return AsrEditorUtils?.isMacPlatform() ? 'Option' : 'Alt';
   }
 
 
