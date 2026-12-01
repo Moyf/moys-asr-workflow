@@ -227,6 +227,7 @@ test('Shift+drag converts to overlay on overlap and returns to the main track wh
   };
   await page.goto(server.url);
   await dropProject(page, project);
+  await page.locator('#overlay-quick-toggle').click();
   await expect(page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]')).toBeVisible();
 
   const rowGeometry = await page.evaluate(() => {
@@ -346,6 +347,7 @@ test('keeps the selection on the converted cue after a Shift+drag track change',
   };
   await page.goto(server.url);
   await dropProject(page, project);
+  await page.locator('#overlay-quick-toggle').click();
   const draggedBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]');
   await expect(draggedBlock).toBeVisible();
 
@@ -452,6 +454,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
   };
   await page.goto(server.url);
   await dropProject(page, project);
+  await page.locator('#overlay-quick-toggle').click();
   const draggedBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]');
   await expect(draggedBlock).toBeVisible();
 
