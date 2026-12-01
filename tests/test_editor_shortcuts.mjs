@@ -6,7 +6,7 @@ import { compileFunction } from 'node:vm';
 const source = readFileSync(new URL('../web/editor/cues/editor-shortcuts.js', import.meta.url), 'utf8')
   .replace(/^import .*$/gm, '').replace(/^export /gm, '');
 const initFixture = compileFunction(`${source}\ninitMaweShortcuts(); return MaweShortcuts;`,
-  ['window', 'document', 'MaweHost', 'isTextEditingTarget', 'MaweInlineEdit', 'MaweDom']);
+  ['window', 'document', 'MaweHost', 'isTextEditingTarget', 'MaweInlineEdit', 'MaweDom', 'isNativeKeyboardControl']);
 
 function setup(saved = '{}', denied = false, platform = 'Linux') {
   let stored = saved;
@@ -23,7 +23,7 @@ function setup(saved = '{}', denied = false, platform = 'Linux') {
   };
   const live = name => new Proxy({}, { get: (_, property) => context[name]?.[property] });
   const api = initFixture(context, context.document, context.MaweHost, event => !!event.editing,
-    live('MaweInlineEdit'), live('MaweDom'));
+    live('MaweInlineEdit'), live('MaweDom'), event => Boolean(event.nativeControl));
   return { api, window: context, stored: () => stored, modal: value => { modal = value; }, modalSelector: () => modalSelector };
 }
 function event(key, flags = {}) { return { key, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...flags }; }
@@ -533,15 +533,35 @@ test('invalid saved arrows do not discard a valid sibling binding', () => {
 });
 
 
-test('settings button Enter stays local even if the physical key is reassigned', () => {
-  const { api } = setup();
+test('bare Enter remains with the edit command and is not projected for native controls', () => {
+  const { api, stored } = setup();
+  const edit = api.commands.find(entry => entry.id === 'edit');
+  api.setBinding('edit', 'F2');
+  assert.deepEqual(api.bindings(edit), ['Enter', 'F2']);
+  assert.equal(api.resolveEvent(event('F2')).key, 'Enter');
   api.setBinding('edit', '');
-  api.setBinding('delete', 'Enter');
-  const button = { closest: selector => selector.includes('#editor-settings-toggle') };
-  const original = event('Enter', { target: button });
+  assert.deepEqual(api.bindings(edit), ['Enter']);
+  assert.throws(() => api.setBinding('delete', 'Enter', { transfer: true }), /裸 Enter/);
+  assert.throws(() => api.setBinding('split', 'Enter'), /裸 Enter/);
+  assert.equal(stored(), '{}');
+  const original = event('Enter', { nativeControl: true });
   assert.equal(api.resolveEvent(original).key, 'Unidentified');
   assert.equal(original.key, 'Enter');
-  assert.equal(api.resolveEvent(event('Enter')).key, 'Delete');
+  assert.equal(api.resolveEvent(event('Enter')).key, 'Enter');
+  api.setBinding('delete', 'Shift+Enter');
+  assert.equal(api.resolveEvent(event('Enter', { shiftKey: true })).key, 'Delete');
+});
+
+test('restoring reserved Enter preserves an alternate editor chord and previously transferred defaults', () => {
+  const { api, stored } = setup('{"edit":["F2"],"play":["Enter"],"delete":["Space"]}');
+  assert.equal(api.resolveEvent(event('Enter')).key, 'Enter');
+  assert.equal(api.resolveEvent(event('F2')).key, 'Enter');
+  assert.equal(api.resolveEvent(event(' ')).key, 'Delete');
+  assert.deepEqual(api.takeSavedBindingWarnings(), [
+    { label: '播放 / 暂停', chord: 'Enter', reason: '裸 Enter 固定用于激活字幕编辑区' },
+  ]);
+  api.setBinding('add', 'F3');
+  assert.deepEqual(JSON.parse(stored()), { edit: ['F2'], play: [], delete: ['Space'], add: ['F3'] });
 });
 
 

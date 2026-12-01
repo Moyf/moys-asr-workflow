@@ -102,7 +102,7 @@ export function initMaweShortcutSettingsWiring() {
             ? translate(duplicatePrefix) + messageText.slice(duplicatePrefix.length)
           : messageText.startsWith(altDuplicatePrefix)
             ? translate(altDuplicatePrefix) + messageText.slice(altDuplicatePrefix.length)
-          : translate(messageText === '该按键不可用'
+          : translate(['该按键不可用', '裸 Enter 固定用于激活字幕编辑区'].includes(messageText)
             ? messageText : '无法保存快捷键，请检查浏览器存储权限'), true);
     }
   }
@@ -176,7 +176,7 @@ export function initMaweShortcutSettingsWiring() {
             list.querySelector(`[data-shortcut-id="${entry.id}"][data-shortcut-control="key"]`).focus();
             message('请按下新快捷键，Esc 取消');
           }],
-          ['clear', translate('清除'), () => change(entry.id, '')],
+          ...(entry.id !== 'edit' || customized ? [['clear', translate('清除'), () => change(entry.id, '')]] : []),
           ...(customized ? [['reset', translate('恢复默认'), () => change(entry.id, null)]] : []),
         ]) {
           const button = document.createElement('button');
@@ -188,7 +188,8 @@ export function initMaweShortcutSettingsWiring() {
           if (kind === 'key') {
             button.className = 'shortcut-settings-key';
             button.setAttribute('aria-pressed', String(recording === entry.id));
-            button.title = translate('默认：') + entry.defaults.map(MaweShortcuts.displayChord).join(' / ');
+            button.title = entry.id === 'edit' ? translate('裸 Enter 固定用于激活字幕编辑区')
+              : translate('默认：') + entry.defaults.map(MaweShortcuts.displayChord).join(' / ');
           }
           button.addEventListener('click', action);
           controls.append(button);

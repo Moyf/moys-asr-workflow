@@ -3,7 +3,7 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweInlineEdit } from './editor-inline-edit.js';
-import { isTextEditingTarget } from './editor-keyboard-targets.js';
+import { isNativeKeyboardControl, isTextEditingTarget } from './editor-keyboard-targets.js';
 
 export function isShortcutRecordingTarget(event) {
   return Boolean(event.target?.closest?.(
@@ -45,6 +45,7 @@ export function initMaweShortcuts() {
   // physical chord onto it, so domain handlers retain their selection/focus guards
   // and operate on the original event (no synthetic keyboard dispatch).
   const BINDINGS_KEY = 'moy.asr.editor.shortcuts.v1';
+  const enterReservation = '裸 Enter 固定用于激活字幕编辑区';
   const commands = [];
   function command(id, label, ...defaults) {
     commands.push(Object.freeze({ id, label, defaults: Object.freeze(defaults) }));
@@ -138,9 +139,15 @@ export function initMaweShortcuts() {
 
   let overrides = {};
   const savedBindingWarnings = [];
-  function bindings(entry, source = overrides) { return source[entry.id] || entry.defaults; }
+  function bindings(entry, source = overrides) {
+    if (entry.id === 'edit' && source.edit) {
+      return [...new Set([...entry.defaults, ...source.edit])];
+    }
+    return source[entry.id] || entry.defaults;
+  }
   function effectiveBindings(entry, source = overrides) {
     const active = bindings(entry, source);
+    if (entry.id !== 'edit' && active.includes('Enter')) throw new Error(enterReservation);
     if (entry.id !== 'split') {
       const preserveAltSemantics = /^(?:nav|extend)-[adws]$/.test(entry.id)
         || /^snap-Arrow(?:Left|Right)$/.test(entry.id);
@@ -318,6 +325,7 @@ export function initMaweShortcuts() {
     const saved = JSON.parse(MaweHost.storage.getItem(BINDINGS_KEY) || '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
       const candidate = {};
+      const removedEnterBindings = [];
       for (const entry of commands) {
         if (Object.hasOwn(saved, entry.id)) {
           const value = saved[entry.id];
@@ -339,7 +347,18 @@ export function initMaweShortcuts() {
                 savedBindingWarnings.push(describeSavedBindingWarning(entry, [chordValue], error));
               }
             }
-            if (value.length && !accepted.length) continue;
+            if (entry.id === 'edit') {
+              const additional = accepted.filter(chordValue => chordValue !== 'Enter');
+              if (additional.length) candidate.edit = additional;
+              continue;
+            }
+            if (value.length && !accepted.length) {
+              if (value.includes('Enter')) {
+                candidate[entry.id] = [];
+                removedEnterBindings.push(entry.id);
+              }
+              continue;
+            }
             const isolated = { [entry.id]: accepted };
             for (const binding of effectiveBindings(entry, isolated)) {
               if (!validChord(binding.chord)) throw invalidChordError();
@@ -391,6 +410,12 @@ export function initMaweShortcuts() {
           }
         }
       }
+      // Restore defaults only when they do not displace a valid saved binding
+      // (a default key may have been transferred before Enter was reserved).
+      for (const id of removedEnterBindings) {
+        delete candidate[id];
+        try { validate(candidate); } catch (_) { candidate[id] = []; }
+      }
       overrides = candidate;
     }
   } catch (_) { /* Unavailable storage or invalid saved data: use defaults. */ }
@@ -398,7 +423,7 @@ export function initMaweShortcuts() {
   function setBinding(id, value, { transfer = false } = {}) {
     if (!commands.some(entry => entry.id === id)) throw new Error('Unknown shortcut');
     const next = { ...overrides };
-    if (value === null) delete next[id];
+    if (value === null || (id === 'edit' && (value === '' || value === 'Enter'))) delete next[id];
     else next[id] = value === '' ? [] : [value];
     const competitors = new Map();
     while (true) {
@@ -473,9 +498,9 @@ export function initMaweShortcuts() {
         && suppressesOldChord(item, physical));
       const localArrow = /^Arrow(?:Left|Right|Up|Down)$/.test(event.key)
         && event.target?.closest?.('#ass-cue-position, .ass-cue-drag-target, .geo-box, .editor-settings-nav-tab');
-      const localSettingsEnter = physical === 'Enter'
-        && event.target?.closest?.('#editor-settings-toggle, #editor-settings-panel button');
-      if (localArrow || localSettingsEnter) {
+      const localEnter = physical === 'Enter'
+        && (isNativeKeyboardControl(event) || event.target?.closest?.('summary'));
+      if (localArrow || localEnter) {
         // Local controls receive the original physical event; editor-wide
         // consumers must not also react during capture or bubbling.
         result = projectedEvent(event, 'Unidentified');

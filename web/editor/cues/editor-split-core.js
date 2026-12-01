@@ -1652,9 +1652,11 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
     }
     if (extensionParts && !mainOnly) {
       const extensionText = String(extension.text || '');
-      const previewParts = state.splitTextMode === 'duplicate'
+      // In a linked split the text mode applies only to the main subtitle.
+      const extensionTextMode = extensionOnly ? state.splitTextMode : null;
+      const previewParts = extensionTextMode === 'duplicate'
         ? { ...extensionParts, left: extensionText, right: extensionText }
-        : state.splitTextMode === 'progressive' ? { ...extensionParts, right: extensionText } : extensionParts;
+        : extensionTextMode === 'progressive' ? { ...extensionParts, right: extensionText } : extensionParts;
       setSplitPreviewLine('副', previewParts);
     }
     if (!mainValid || !extensionValid) {
@@ -2001,7 +2003,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
     extension.id || `extension-${extensionIndex}`,
     true,
     state.extensionMode,
-    { preserveCutMs: true, forceCut: force, duplicateText, splitTextMode: state.splitTextMode, headIndex: extensionIndex },
+    { preserveCutMs: true, forceCut: force, duplicateText, headIndex: extensionIndex },
   );
   if (!mainPair || !extensionPair || extensionIndex < 0) {
     // 前置时长检查已拦截常见不可拆场景；这里兜底提示，避免弹窗内按键完全无反应。

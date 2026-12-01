@@ -1053,9 +1053,13 @@ test('word selection permits keyboard settings tab navigation without changing s
   expect(await page.locator('.waveform-word-block.selected').count()).toBeGreaterThanOrEqual(2);
 });
 
-test('settings Enter does not dispatch a reassigned background delete', async ({ page }) => {
+test('settings Enter preserves word selection after migrating a legacy Enter binding', async ({ page }) => {
+  await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({
+    edit: [], delete: ['Enter'],
+  })));
+  await page.reload();
+  await expect(page.locator('#hint-stack .hint-warning').last()).toContainText('裸 Enter 固定用于激活字幕编辑区');
   await prepareWordSelectionAndShortcutPage(page);
-  await page.evaluate(() => { MaweShortcuts.setBinding('edit', ''); MaweShortcuts.setBinding('delete', 'Enter'); });
   const before = await page.evaluate(() => structuredClone(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments));
   await page.keyboard.press('Enter');
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments)).toEqual(before);
