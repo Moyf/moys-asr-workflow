@@ -186,6 +186,44 @@ for (const [action, delta, label, message, modifier] of [
   });
 }
 
+test('basic playback recenter remaps the impact overlay of a held drag', async ({ page }) => {
+  await load(page);
+  const before = await readProject(page);
+  await page.evaluate(() => {
+    const wave = MaweCoreState.waveformEditor;
+    wave.settings.visibleSeconds = 6;
+    wave.basicWindowStartMs = 0;
+    wave.renderBasic();
+  });
+  const drag = await beginDrag(page, 'main', 0, 'Alt');
+  await drag.move(2000, 4);
+  const marker = page.locator('.waveform-drag-impact-range.remove[data-cue-id="translation-c"]');
+  await expect(marker).toBeVisible();
+  const result = await marker.evaluate(async (element) => {
+    const wave = MaweCoreState.waveformEditor;
+    const player = MaweCoreState.player;
+    const row = element.closest('.waveform-row');
+    const beforeLeft = parseFloat(element.style.left);
+    await player.play();
+    player.currentTime = 5;
+    wave.manualFollowUntil = 0;
+    wave.updatePlayback();
+    const activeRow = wave.renderedRows[0];
+    const impact = activeRow.querySelector('.waveform-drag-impact-range.remove[data-cue-id="translation-c"]');
+    const result = { beforeLeft, afterLeft: parseFloat(impact.style.left),
+      startMs: Number(activeRow.dataset.startMs), retained: activeRow === row };
+    player.pause();
+    return result;
+  });
+  expect(result.startMs).toBe(2000);
+  expect(result.retained).toBe(true);
+  expect(result.beforeLeft).toBeCloseTo(3200 / 6000 * 100, 2);
+  expect(result.afterLeft).toBeCloseTo(20, 2);
+  await drag.cancel();
+  await expect(marker).toHaveCount(0);
+  expect(await readProject(page)).toEqual(before);
+});
+
 test('removes conflict feedback and restores translations on drag-back and cancellation', async ({ page }) => {
   await load(page);
   const before = await readProject(page);

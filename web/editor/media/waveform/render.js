@@ -212,6 +212,7 @@ export function createWaveformModule(dependencies) {
         row.classList.remove('waveform-row-has-markers');
         this.appendGapBlocks(row, this.basicWindowStartMs, endMs);
         this.appendCueBlocks(row, this.basicWindowStartMs, endMs, groupBadges);
+        this.refreshCueDragImpactRanges(row);
         this.appendMarkerTrack(row, this.basicWindowStartMs, endMs);
         this.refreshPointerLine(pointerGeometry);
       } else {
