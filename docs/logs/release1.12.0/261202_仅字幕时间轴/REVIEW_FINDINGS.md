@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | Major | `web/editor/io/editor-export-srt.js` 改用实际媒体优先的 `sourceDurationMs` 后，旧夹具的波形时长回退丢失，导出上下文变成 `null`。独立复核中基线 4/4 通过，修复前 3/4 通过，错误为 `Cannot read properties of null (reading 'durationMs')`。多音轨时，容器长度也不能代替所选音轨的波形时长。 | `tests/test_editor_export_srt.mjs` 用真实波形 getter，区分播放器时长、波形缓存、所选音轨和字幕延长后的时间轴。常规导出优先保留实际媒体时长；多音轨优先取与所选音轨对应的有效缓存。新增断言验证字幕本身的时长不会供给去空隙媒体区间。导出、编辑器结构、AI 去空隙与字幕保存相关 Node 用例共 25 条通过。 |
 | Minor | 全量 Node 检查发现 `web/editor/cues/editor-nav-preview.js` 跨同域兄弟模块调用了全局函数，触发 `test_editor_cues_imports.mjs` 的静态装配门禁。 | 改用 `editor-text-cleanup.js` 的具名导出，装配及相邻定向检查 27 条通过。 |
+| Minor | [草稿首轮 CI](https://github.com/Moyf/moys-asr-workflow/actions/runs/46694810824) 的编辑器 Job 运行了 48 条 Node 测试，0 失败、0 跳过；收据因两个新标题未登记而拒绝验证。 | 同步 `scripts/ci_node_tests.json` 中该文件的标题，保留原有的精确覆盖和失败校验；用首轮官方 `node.xml` 验证新清单与实际执行的 48 条测试完全一致。 |
 
 ## 覆盖边界
 
