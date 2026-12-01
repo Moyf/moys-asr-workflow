@@ -48,6 +48,7 @@ export function initEditorI18n() {
     "该快捷键已分配给 {actions}。移除冲突的绑定并重新分配吗？": "This shortcut is assigned to {actions}. Remove the conflicting binding and reassign it?",
     "固定快捷键 M（切换标记编辑）": "Fixed shortcut M (toggle marker editing)",
     "固定快捷键 Q（切换字词时间码）": "Fixed shortcut Q (toggle word timing)",
+    "裸 Enter 固定用于激活字幕编辑区": "Unmodified Enter is reserved for activating the subtitle editor",
     "固定快捷键 C（字词选区合并）": "Fixed shortcut C (merge selected words)",
     "固定快捷键 Shift+C（字词选区合并）": "Fixed shortcut Shift+C (merge selected words)",
     "固定快捷键 F（字词选区试听）": "Fixed shortcut F (audition selected words)",

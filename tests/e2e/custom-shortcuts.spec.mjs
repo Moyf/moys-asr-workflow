@@ -115,67 +115,121 @@ test('existing Ctrl/Cmd+K overrides retain ownership without a settings write', 
   expect(await storedShortcuts(page)).toEqual({ 'nav-d': ['Mod+k'] });
 });
 
-test('Enter remapped to Delete activates the focused Search Commands button before it can delete a cue', async ({ page }) => {
-  page.once('dialog', dialog => dialog.accept());
+test('bare Enter cannot be transferred to Delete and still activates the focused control or subtitle editor', async ({ page }) => {
+  let transferPrompts = 0;
+  page.on('dialog', async dialog => {
+    transferPrompts++;
+    await dialog.accept();
+  });
   await record(page, 'delete', 'Enter');
-  await expect(keyButton(page, 'delete')).toHaveText('Enter');
+  expect.soft(transferPrompts).toBe(0);
+  await expect.soft(page.locator('#shortcuts-status')).toContainText('激活字幕编辑区', { timeout: 1500 });
+  expect.soft(await storedShortcuts(page)).toEqual({});
+  if (await keyButton(page, 'delete').getAttribute('aria-pressed') === 'true') {
+    await page.keyboard.press('Escape');
+  }
   await closeSettings(page);
 
-  const cues = page.locator('.cue[data-idx]');
+  const cue = page.locator('.cue[data-idx="0"]');
+  const cueCount = await page.locator('.cue').count();
+  await cue.click();
+  await page.locator('#command-palette-open').press('Enter');
   const palette = page.locator('#command-palette');
-  const searchCommands = page.locator('#command-palette-open');
-  await expect(cues).toHaveCount(6);
-  await cues.first().click();
-  await searchCommands.focus();
-  await expect(searchCommands).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(palette).toBeVisible();
-  await expect(cues).toHaveCount(6);
-  expect(await page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([0]);
-
+  await expect.soft(page.locator('.cue')).toHaveCount(cueCount, { timeout: 1500 });
+  await expect(palette).toBeVisible({ timeout: 1500 });
   await page.keyboard.press('Escape');
-  await expect(palette).not.toBeVisible();
-  await cues.first().click();
-  await expect(searchCommands).not.toBeFocused();
+
+  await cue.click();
   await page.keyboard.press('Enter');
-  await expect(cues).toHaveCount(5);
-  await expect(palette).not.toBeVisible();
+  const editor = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => MaweSegmentOps.openSubtitleTimeOffsetModal([0]));
+  const dialog = page.locator('#subtitle-time-offset-dialog');
+  await expect(dialog).toBeVisible();
+  await page.locator('#subtitle-time-offset-cancel').press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(editor).not.toBeVisible();
+  await expect(page.locator('.cue')).toHaveCount(cueCount);
+
+  await page.evaluate(() => MaweTimedTextEdit.openTimedTextEdit());
+  const draft = page.locator('#timed-text-edit-rows textarea').first();
+  await draft.fill('第一行');
+  await draft.press('End');
+  await draft.press('Enter');
+  await page.keyboard.type('第二行');
+  await expect(draft).toHaveValue('第一行\n第二行');
+  await expect(editor).not.toBeVisible();
+  await expect(page.locator('.cue')).toHaveCount(cueCount);
 });
 
-for (const key of ['Enter', 'Space']) {
-  test(`palette remapped to ${key} leaves native keyboard activation and palette input intact`, async ({ page }) => {
-    const palette = page.locator('#command-palette');
-    const settings = page.locator('#editor-settings-toggle');
-    page.once('dialog', dialog => dialog.accept());
-    await record(page, 'command-palette', key);
-    await expect(keyButton(page, 'command-palette')).toHaveText(key);
-    await page.keyboard.press('Escape');
-    await expect(settings).toHaveAttribute('aria-expanded', 'false');
-
-    await settings.focus();
-    await page.keyboard.press(key);
-    await expect(settings).toHaveAttribute('aria-expanded', 'true');
-    await expect(palette).not.toBeVisible();
-    await page.keyboard.press('Escape');
-
-    const toolbar = page.locator('#command-palette-open');
-    await toolbar.focus();
-    await page.keyboard.press('Enter');
-    await expect(palette).toBeVisible();
-    const search = palette.getByRole('combobox');
-    await expect(search).toBeFocused();
-    if (key === 'Space') {
-      await page.keyboard.press('Space');
-      await expect(search).toHaveValue(' ');
-      await expect(palette).toBeVisible();
-    }
-    await page.keyboard.type('shortcuts');
-    await expect(palette.getByRole('option').first()).toContainText('快捷操作');
-    await page.keyboard.press('Enter');
-    await expect(palette).not.toBeVisible();
-    await expect(page.locator('#help-tab-shortcuts')).toHaveAttribute('aria-selected', 'true');
+test('legacy bare Enter conflicts reset independently and keep modified Enter bindings', async ({ page }, testInfo) => {
+  await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({
+    edit: [], delete: ['Enter', 'F2'], 'command-palette': ['Enter'],
+    'nav-d': ['Mod+Enter'], preview: ['Alt+Enter'], add: ['Shift+Enter'],
+  })));
+  await page.reload();
+  const warning = page.locator('#hint-stack .hint-warning').last();
+  await expect(warning).toContainText('删除选中字幕');
+  await expect(warning).toContainText('搜索命令');
+  await expect(warning).toContainText('激活字幕编辑区');
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  await expect(keyButton(page, 'edit')).toHaveText('Enter');
+  await expect(keyButton(page, 'delete')).toHaveText('F2');
+  await expect(keyButton(page, 'command-palette')).toHaveText(/^(Ctrl|Cmd)\+K$/);
+  await expect(keyButton(page, 'nav-d')).toHaveText(/^(Ctrl|Cmd)\+Enter$/);
+  await expect(keyButton(page, 'preview')).toHaveText('Alt+Enter');
+  await expect(keyButton(page, 'add')).toHaveText('Shift+Enter');
+  const editRow = page.locator('.shortcut-settings-row').filter({ has: keyButton(page, 'edit') });
+  await expect(editRow.locator('[data-shortcut-control="clear"]')).toHaveCount(0);
+  await editRow.scrollIntoViewIfNeeded();
+  const gap = await editRow.evaluate(row =>
+    row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: testInfo.outputPath('maw-shortcuts-reserved-enter.png') });
+  await record(page, 'play', 'F3');
+  expect(await storedShortcuts(page)).toEqual({
+    delete: ['F2'], 'nav-d': ['Mod+Enter'], preview: ['Alt+Enter'], add: ['Shift+Enter'], play: ['F3'],
   });
-}
+  await closeSettings(page);
+  await page.locator('.cue[data-idx="0"]').click();
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(() => page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([1]);
+});
+
+test('palette remapped to Space leaves native keyboard activation and palette input intact', async ({ page }) => {
+  const palette = page.locator('#command-palette');
+  const settings = page.locator('#editor-settings-toggle');
+  page.once('dialog', dialog => dialog.accept());
+  await record(page, 'command-palette', 'Space');
+  await expect(keyButton(page, 'command-palette')).toHaveText('Space');
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+
+  await settings.press('Space');
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(palette).not.toBeVisible();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  const group = page.locator('[data-shortcut-group="playback"]');
+  await group.locator('summary').press('Enter');
+  await expect(group).not.toHaveAttribute('open');
+  await page.keyboard.press('Escape');
+
+  await page.locator('#command-palette-open').press('Space');
+  await expect(palette).toBeVisible();
+  const search = palette.getByRole('combobox');
+  await expect(search).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(search).toHaveValue(' ');
+  await expect(palette).toBeVisible();
+  await page.keyboard.type('shortcuts');
+  await expect(palette.getByRole('option').first()).toContainText('快捷操作');
+  await page.keyboard.press('Enter');
+  await expect(palette).not.toBeVisible();
+  await expect(page.locator('#help-tab-shortcuts')).toHaveAttribute('aria-selected', 'true');
+});
 
 test('modified palette remap toggles from its own search but not from an unrelated text field', async ({ page }) => {
   const palette = page.locator('#command-palette');

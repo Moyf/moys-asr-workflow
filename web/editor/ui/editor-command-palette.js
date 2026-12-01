@@ -235,11 +235,10 @@ export function initMaweCommandPalette() {
   document.addEventListener('mawe:languagechange', () => { if (dialog.open) render(true); });
 
   function canToggleFrom(event, chord) {
-    if (chord === 'Enter' || chord === 'Space') {
+    if (chord === 'Space') {
       // Capture precedes document guards, so leave physical native activation
-      // alone. Enter also executes the selected command inside the palette.
-      if (dialog.open && chord === 'Enter') return false;
-      if (isNativeActivationTarget(event) && (chord === 'Enter' || !isPlaybackKeyboardTarget(event))) return false;
+      // alone except on playback controls where Space already toggles playback.
+      if (isNativeActivationTarget(event) && !isPlaybackKeyboardTarget(event)) return false;
     }
     if (!isTextEditingTarget(event) || paletteShortcut.defaults.includes(chord)) return true;
     // A Ctrl/Cmd remap can close the palette from its own search input, but
