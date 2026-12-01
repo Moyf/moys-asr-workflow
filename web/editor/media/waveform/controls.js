@@ -34,8 +34,8 @@ export function createWaveformModule(dependencies) {
         return '中缝联动：中缝拖动两侧一起移动，手柄只调整单侧字幕。';
       }
       return this.options.getAutoSnapAdjacentCues?.() === true
-        ? '当前为相邻字幕自动吸附模式，按住 Alt 可以临时解除吸附。'
-        : '当前未启用相邻字幕自动吸附，按住 Alt 可以临时启用。';
+        ? '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。'
+        : '当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。';
     }
 
 
