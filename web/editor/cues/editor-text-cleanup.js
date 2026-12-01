@@ -105,14 +105,6 @@ export function initMaweTextCleanup() {
 
 
 
-  function notifyAutoLoadedMediaReady(mediaElement) {
-    if (mediaElement !== MaweCoreState.player || MaweNavPreview.autoLoadedMediaReadyNotified || !MaweBoot.SERVER_CONFIG?.autoLoadedMediaName) return;
-    MaweNavPreview.autoLoadedMediaReadyNotified = true;
-    MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已加载媒体：${MaweBoot.SERVER_CONFIG.autoLoadedMediaName}`), 'success');
-  }
-
-
-
   function flushPendingMediaSeek(mediaElement) {
     if (mediaElement !== MaweCoreState.player || MaweNavPreview.pendingMediaSeekTimeSec === null) return;
     const timeSec = MaweNavPreview.pendingMediaSeekTimeSec;
@@ -124,7 +116,6 @@ export function initMaweTextCleanup() {
     cleanPunctuation,
     syncTimelineGroupRanges,
     seekFromWaveform,
-    notifyAutoLoadedMediaReady,
     flushPendingMediaSeek
   });
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -133,5 +124,4 @@ export function initMaweTextCleanup() {
 export function cleanPunctuation(...args) { return window.MaweTextCleanup.cleanPunctuation(...args); }
 export function syncTimelineGroupRanges(...args) { return window.MaweTextCleanup.syncTimelineGroupRanges(...args); }
 export function seekFromWaveform(...args) { return window.MaweTextCleanup.seekFromWaveform(...args); }
-export function notifyAutoLoadedMediaReady(...args) { return window.MaweTextCleanup.notifyAutoLoadedMediaReady(...args); }
 export function flushPendingMediaSeek(...args) { return window.MaweTextCleanup.flushPendingMediaSeek(...args); }
