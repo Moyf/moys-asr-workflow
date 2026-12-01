@@ -420,5 +420,5 @@ test('ASS download and burn keep the save picker active while coverage loads', (
   assert.ok(downloads.indexOf('await MaweHost.files.pickSaveFile') < downloads.indexOf('await loading'), 'ASS downloads retain picker activation');
   const burn = read('io/editor-wiring-burn-video.js');
   assert.ok(burn.indexOf('await MaweHost.files.pickSaveFile') < burn.indexOf('await fontsReady'), 'picker retains user activation while coverage loads');
-  assert.match(burn, /if \(deferRequest\) {\s*await fontsReady/);
+  assert.match(burn, /if \(deferRequest\) {\s*(?:try {\s*)?await fontsReady/);
 });

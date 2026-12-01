@@ -87,6 +87,7 @@ uv run --no-sync python -m maw.asr.local "clip.mp4" --engine whisper --model lar
 | `--alignment-model ID` / `--alignment-model-path PATH` | 为缺少字词时间码的转写选择共享对齐器。 |
 | `--alignment-mode fill\|generate` | 补缺失或重新生成。 |
 | `--forced-aligner ID` | QwenASR 自身配套对齐模型。 |
+| `--extra-strong-punct CHARS` | 所有本地引擎通用，逐字符替换默认断句符号；传空串禁用标点断句。 |
 | `--audio-track N` | 音频流序号，从 0 开始。 |
 | `-ll` / `--length-limit` | 截取短样本。 |
 | `-o` / `--output PATH` | SRT 输出，工程同名。 |
@@ -108,6 +109,8 @@ Qwen/FunASR/FireRed 分块后恢复原时间偏移。MOSS 不分块，避免不�
 ## MOSS 与 FireRed 的额外说明
 
 MOSS 使用 `trust_remote_code`。默认 Hugging Face 模型固定提交 `e8681d68e7042738ffca8ac8212bc8fcb1131ab8`，推理包固定 `e607537b1b870475e7898969d40b864de8b691b6`；ModelScope 回退不对齐 HF 提交，自定义模型也不套用默认 revision。首次加载前确认模型代码来源。
+
+不想配置本地运行环境时，也可在 Launcher 选择「MOSS（模思智能 / 说话人分离）」云端供应商，见 [PROVIDERS](../providers/)。
 
 MOSS 日志显示准备阶段和真实生成 token 数，无法预知最终长度，不给伪百分比。MOSS runtime 不含 quapeaks，缺少内核时跳过该容器生成；工程照常保存，波形可使用 `.mopeaks` 回退或由编辑器重建，不写进落盘工程。
 

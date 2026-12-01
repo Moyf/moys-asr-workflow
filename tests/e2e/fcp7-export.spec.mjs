@@ -114,7 +114,7 @@ test('opens the export modal defaulting to native XML and all available tracks',
     '透明 WebP 图片字幕（目标软件需支持 WebP）', '透明 PNG 图片字幕（FCP7XML，可用于 PR / VEGAS）']);
   await expect(page.locator('#fcp7-export-png-options')).toBeHidden();
   await expect(page.locator('#fcp7-export-native-text')).toBeVisible();
-  await expect(page.locator('#fcp7-export-timeline-mode')).toBeChecked();
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
   await expect(page.locator('#fcp7-export-fps')).toHaveValue('30');
 
   const fpsValues = await page.locator('#fcp7-export-fps option').evaluateAll(
@@ -148,13 +148,16 @@ test('opens the export modal defaulting to native XML and all available tracks',
   await expect(page.locator('#fcp7-export-modal')).not.toHaveClass(/show/);
 });
 
-test('opens the single FCP 7 XML entry with the gap-removed timeline by default', async ({ page }) => {
+test('uses the unified gap-export switch instead of a modal-local timeline choice', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
   await expect(page.locator('#extra-export-dropdown')).toBeVisible();
 
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
+  await page.locator('#gap-export-checkbox').check();
   await openFcp7Modal(page);
-  await expect(page.locator('#fcp7-export-timeline-mode')).toBeChecked();
+  await expect(page.locator('#fcp7-export-modal')).toContainText('由工具栏的「导出去空隙版本」统一控制');
 
   await page.locator('#fcp7-export-cancel').click();
   await expect(page.locator('#fcp7-export-modal')).not.toHaveClass(/show/);
@@ -164,6 +167,7 @@ test('commits the active panel edit, then saves XML without exporting SRT', asyn
   await disableOnboarding(page);
   await stubSavePicker(page);
   await page.goto(server.url);
+  await page.locator('#gap-export-checkbox').check();
 
   // 打开弹窗前仍在编辑面板文本：导出必须先提交这条编辑再构建计划。
   await page.locator('.cue[data-idx="3"]').click();
@@ -205,8 +209,9 @@ test('emits GraphicAndType text clips with the default opt-in', async ({ page })
 
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
   const saves = await page.evaluate(() => window.__exportSaves);
-  expect((saves[0].content.match(/<clipitem id="text-main-/g) || []).length).toBe(3);
-  expect((saves[0].content.match(/<effectid>GraphicAndType<\/effectid>/g) || []).length).toBe(3);
+  // 默认关闭统一去空隙开关：完整时间线保留四条可导出的主轨字幕。
+  expect((saves[0].content.match(/<clipitem id="text-main-/g) || []).length).toBe(4);
+  expect((saves[0].content.match(/<effectid>GraphicAndType<\/effectid>/g) || []).length).toBe(4);
   expect(saves[0].content).not.toContain('<generatoritem>');
   // 上一用例的面板编辑会被服务器自动保存，文本以当前工程状态为准。
   expect(saves[0].content).toMatch(/<value>[A-Za-z0-9+/=]+<\/value>/);

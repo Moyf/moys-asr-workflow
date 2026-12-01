@@ -28,7 +28,7 @@ async function open(page, format = 'png') {
   await page.locator('#download-fcp7-export').click();
   await page.locator('#fcp7-export-format').selectOption(format);
   await expect(page.locator('#fcp7-export-native-text')).toBeHidden();
-  await page.locator('input[name="fcp7-export-timeline-mode"][value="source"]').check();
+  if (await page.locator('#gap-export-checkbox').isChecked()) await page.locator('#gap-export-checkbox').uncheck();
   await page.locator('#fcp7-export-fps').selectOption('25');
 }
 
@@ -154,18 +154,7 @@ for (const format of ['png', 'webp']) test(`real ${format} job publishes subtitl
   await expect(page.locator('#fcp7-export-custom-size')).toBeVisible();
   await page.locator('#fcp7-export-custom-width').fill('320');
   await page.locator('#fcp7-export-custom-height').fill('180');
-  const spacing = await page.evaluate(() => {
-    const form = document.getElementById('fcp7-export-format').closest('.modal');
-    const fieldset = [...form.querySelectorAll('fieldset')]
-      .find(el => el.querySelector('legend')?.textContent.includes('导出时间线模式'));
-    const columns = form.querySelector('.fcp7-columns');
-    return {
-      beforeTimeline: fieldset.getBoundingClientRect().top - fieldset.previousElementSibling.getBoundingClientRect().bottom,
-      beforeColumns: columns.getBoundingClientRect().top - fieldset.getBoundingClientRect().bottom,
-    };
-  });
-  expect(spacing.beforeTimeline).toBeGreaterThanOrEqual(8);
-  expect(spacing.beforeColumns).toBeGreaterThanOrEqual(8);
+  await expect(page.locator('#fcp7-export-modal')).toContainText('由工具栏的「导出去空隙版本」统一控制');
   const columns = await page.locator('#fcp7-export-fps').evaluate(el => {
     const left = el.getBoundingClientRect();
     const right = document.getElementById('fcp7-export-subtitle-tracks').getBoundingClientRect();
@@ -250,7 +239,9 @@ for (const format of ['png', 'webp']) test(`${format} options and completed stat
 
 test('gap-removed PNG and source media share the compressed frame clock', async ({ page }) => {
   await open(page);
-  await page.locator('input[name="fcp7-export-timeline-mode"][value="gap_removed"]').check();
+  await page.locator('#fcp7-export-cancel').click();
+  await page.locator('#gap-export-checkbox').check();
+  await page.evaluate(() => MaweDynamicExports.openFcp7ExportModal());
   await page.locator('input[name="fcp7-export-scope"][value="media"]').check();
   const published = page.waitForResponse(r => r.url().endsWith('/publish'));
   await page.locator('#fcp7-export-confirm').click();

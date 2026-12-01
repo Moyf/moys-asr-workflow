@@ -30,6 +30,9 @@ test('direct editor keeps the completed browser burn visible until dismissed', a
     const toggle = page.locator('#ass-mode-quick-toggle');
     if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
     await page.locator('#burn-video-export-btn').click();
+    const encoding = page.locator('#burn-video-encoding');
+    await expect(encoding).toBeVisible();
+    await encoding.locator('button[type="submit"]').click();
     const actions = page.locator('.hint-burn-actions');
     await expect(actions).toBeVisible({ timeout: 90000 });
     const card = actions.locator('..');
@@ -82,6 +85,9 @@ for (const kind of ['audio', 'video']) {
         });
       });
       await burnButton.click();
+      const encoding = page.locator('#burn-video-encoding');
+      await expect(encoding).toBeVisible();
+      await encoding.locator('button[type="submit"]').click();
       await page.waitForFunction(() => typeof window.finishBurnPicker === 'function');
       await page.evaluate(async ({ bytes, kind }) => {
         await MaweMediaLoad.loadMediaFile(new File([new Uint8Array(bytes)],
