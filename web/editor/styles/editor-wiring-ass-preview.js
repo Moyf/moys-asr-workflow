@@ -58,57 +58,24 @@ export function initMaweAssPreviewWiring() {
 
 
 
-let lastStableAssPreviewGeometry = null;
 function assPreviewMetrics() {
   const resolution = MaweExportSrt.currentAssVideoResolution()
     || { width: 1920, height: 1080 };
-  const rect = MaweDom.playerStage?.getBoundingClientRect?.();
-  const boxWidth = Math.max(1, Number(rect?.width) || Number(MaweDom.playerStage?.clientWidth) || resolution.width);
-  const boxHeight = Math.max(1, Number(rect?.height) || Number(MaweDom.playerStage?.clientHeight) || resolution.height);
+  const stage = MaweDom.playerStage?.getBoundingClientRect?.();
+  if (!stage?.width || !stage?.height) return null;
   const player = MaweCoreState.player;
-  const aspect = player?.videoWidth && player?.videoHeight
-    ? player.videoWidth / player.videoHeight : resolution.width / resolution.height;
-  const video = player?.tagName === 'VIDEO';
-  const stageWidth = video ? Math.min(boxWidth, boxHeight * aspect) : boxWidth;
-  const stageHeight = video ? Math.min(boxHeight, boxWidth / aspect) : boxHeight;
-  if (stageWidth >= 48 && stageHeight >= 48) {
-    lastStableAssPreviewGeometry = {
-      stageWidth,
-      stageHeight,
-      offsetX: (boxWidth - stageWidth) / 2,
-      offsetY: (boxHeight - stageHeight) / 2,
-    };
-  } else if (lastStableAssPreviewGeometry) {
-    // Playback refreshes the ASS canvas every frame, including while a fullscreen
-    // layout transition briefly collapses the stage. Keep the last usable geometry
-    // until ResizeObserver's settled refresh supplies the new dimensions.
-    return {
-      resolution,
-      ...lastStableAssPreviewGeometry,
-      scaleX: lastStableAssPreviewGeometry.stageWidth / resolution.width,
-      scaleY: lastStableAssPreviewGeometry.stageHeight / resolution.height,
-    };
-  } else {
-    // A first render can race the initial layout. Use the native canvas size until
-    // the stage has a meaningful rectangle rather than squeezing ASS into a few px.
-    return {
-      resolution,
-      stageWidth: resolution.width,
-      stageHeight: resolution.height,
-      offsetX: 0,
-      offsetY: 0,
-      scaleX: 1,
-      scaleY: 1,
-    };
-  }
+  const hasVideo = Boolean(player?.videoWidth && player?.videoHeight);
+  const box = hasVideo ? player.getBoundingClientRect() : stage;
+  if (!box?.width || !box?.height) return null;
+  const aspect = hasVideo ? player.videoWidth / player.videoHeight : resolution.width / resolution.height;
+  const stageWidth = Math.min(box.width, box.height * aspect);
+  const stageHeight = Math.min(box.height, box.width / aspect);
   return {
     resolution,
     stageWidth,
     stageHeight,
-    offsetX: (boxWidth - stageWidth) / 2,
-    offsetY: (boxHeight - stageHeight) / 2,
-    scaleX: stageWidth / resolution.width,
-    scaleY: stageHeight / resolution.height,
+    offsetX: box.left - stage.left + (box.width - stageWidth) / 2,
+    offsetY: box.top - stage.top + (box.height - stageHeight) / 2,
   };
 }
 
@@ -217,7 +184,7 @@ function restoreCssSubtitlePreviewImpl() {
   clearAssEmphasisPreview(MaweDom.overlayExtensionTextEl);
   clearAssEmphasisPreview(getMaweDomPanels().overlayTrackTextEl);
   MaweDom.overlayEl.removeAttribute('data-ass-mode');
-  MaweDom.overlayEl.classList.remove('ass-preview-active');
+  MaweDom.overlayEl.classList.remove('ass-preview-active', 'ass-preview-no-area');
   delete MaweDom.overlayTextEl.dataset.colorUnderline;
   delete MaweDom.overlayTextEl.dataset.colorText;
   delete MaweDom.overlayTextEl.dataset.colorStroke;
@@ -300,8 +267,12 @@ function assStackInputRevision(tracks, identityTracks = tracks) {
 document.fonts?.addEventListener('loadingdone', () => { assStackFontRevision += 1; cachedAssStackKey = ''; });
 
 function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
-  void MaweAssFontAliases?.ensureCoverage?.();
   const metrics = assPreviewMetrics();
+  MaweDom.overlayEl.dataset.assMode = 'true';
+  MaweDom.overlayEl.classList.add('ass-preview-active');
+  MaweDom.overlayEl.classList.toggle('ass-preview-no-area', !metrics);
+  if (!metrics) return;
+  void MaweAssFontAliases?.ensureCoverage?.();
   // Snapshot only project inputs: measurements and animation envelopes are
   // computed once per revision, never once per playback frame. Direct edits
   // to mutable imported cue/style records also invalidate this snapshot.
@@ -333,8 +304,6 @@ function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
     if (frame.diagnostic) MaweHint.flashHint(frame.diagnostic, 'warning');
     lastAssStackDiagnostic = frame.diagnostic;
   }
-  MaweDom.overlayEl.dataset.assMode = 'true';
-  MaweDom.overlayEl.classList.add('ass-preview-active');
   // ASS 的坐标系覆盖整个 PlayRes 画布；旧版 CSS 预览保存的自定义字幕盒
   // 只在 CSS 模式下生效，否则会把 Alignment / Margin 的语义再次套一层。
   // overlayEl 只是 Canvas 的定位容器，文字绘制全部在画布内完成。
