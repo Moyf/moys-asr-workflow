@@ -136,12 +136,6 @@ if (MaweProjectSave.mediaNameEl && !MaweProjectSave.mediaNameEl.classList.contai
 }
 
 
-if (MaweProjectSave.jsonNameEl && !MaweProjectSave.jsonNameEl.classList.contains('empty')) {
-  MaweProjectSave.jsonNameEl.addEventListener('click', () => {
-    const name = MaweProjectSave.jsonNameEl.textContent.trim();
-    if (name) MaweExportTimeline.copyText(name, `已复制：${name}`);
-  });
-}
 
 
 

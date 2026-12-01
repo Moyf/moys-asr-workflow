@@ -88,7 +88,6 @@ MaweBoot.FILENAME_BASE = MaweBoot.PROJECT_NAME;
 const jsonEl = document.getElementById('json-name');
 if (jsonEl) {
 jsonEl.textContent = filename;
-jsonEl.title = `点击复制工程文件名：${filename}`;
 jsonEl.classList.remove('empty');
 }
 updateProjectDirtyIndicator();
@@ -100,15 +99,45 @@ return true;
 // 不影响点击复制），title 提示有未保存的修改。#json-name 在 i18n 的属性跳过名单里，
 // title 需在此处按当前语言手动翻译；调用方为 markProjectDirty 事件回调（即时）、
 // 保存完成的直接刷新与 O(1) 轮询兜底（见文件底部），回调内部按当前工程状态整体重算。
+function boundProjectPath() {
+const config = MaweBoot.SERVER_CONFIG;
+// 浏览器文件句柄会接管保存目标，但不会也不应暴露本地路径。
+return config?.canSave && !MaweState.projectLoadPending && !MaweServerSave.projectFileHandle
+  && typeof config.projectFilePath === 'string'
+  ? config.projectFilePath : '';
+}
+
+function copyProjectName() {
+const jsonEl = document.getElementById('json-name');
+if (!jsonEl || jsonEl.classList.contains('empty')) return;
+const filename = String(jsonEl.textContent || '');
+if (!filename.trim()) return;
+const path = boundProjectPath();
+const hint = translatedEditorText(path ? '已复制工程完整路径' : '已复制工程文件名');
+const copied = () => MaweHint.flashHint(hint, 'success');
+const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+try {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') {
+    failed();
+    return;
+  }
+  Promise.resolve(writeText.call(navigator.clipboard, path || filename)).then(copied, failed);
+} catch (_) {
+  failed();
+}
+}
+
 function updateProjectDirtyIndicator() {
 const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) return;
 const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 jsonEl.classList.toggle('dirty', dirty);
-const filename = String(jsonEl.textContent || '').trim();
-if (!filename) return;
-const text = dirty ? `有未保存的修改；点击复制工程文件名：${filename}` : `点击复制工程文件名：${filename}`;
+if (!String(jsonEl.textContent || '').trim()) return;
+const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
+const text = dirty ? `有未保存的修改；${action}` : action;
 jsonEl.title = MAWE_I18N?.translateText?.(text) || text;
+jsonEl.onclick = copyProjectName;
 }
 
 
@@ -374,6 +403,9 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
   }
 
+  // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
+  updateProjectDirtyIndicator();
+
 MaweProjectSave = Object.freeze({
 markProjectSaved,
 saveProjectToServer,
@@ -383,6 +415,7 @@ saveProjectAsToFile,
 exportProjectToFile,
 inlineEditHasUncommittedText,
 updateProjectDirtyIndicator,
+copyProjectName,
 mediaNameEl,
 jsonNameEl,
 translatedEditorText

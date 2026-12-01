@@ -186,9 +186,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   const jsonEl = document.getElementById('json-name');
   if (jsonEl) {
     jsonEl.textContent = filename;
-    jsonEl.title = `点击复制工程文件名：${filename}`;
     jsonEl.classList.remove('empty');
-    jsonEl.onclick = () => MaweExportTimeline.copyText(filename, `已复制：${filename}`);
   }
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;
@@ -276,6 +274,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     MaweCoreState.waveformEditor?.setThumbnailBinding('');
     if (MaweBoot.SERVER_CONFIG) {
       MaweBoot.SERVER_CONFIG.canSave = false;
+      MaweBoot.SERVER_CONFIG.projectFilePath = null;
       MaweBoot.SERVER_CONFIG.canPortableStickerExport = false;
       MaweBoot.SERVER_CONFIG.canLottieExport = false;
       MaweBoot.SERVER_CONFIG.canOgrafExport = false;
@@ -289,6 +288,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       MaweBoot.SERVER_CONFIG.gapRemovedVideoSourceName = null;
       MaweBoot.SERVER_CONFIG.sourceMediaId = null;
     }
+    MaweProjectSave.updateProjectDirtyIndicator();
     MaweBurnVideoExport?.invalidateBinding();
     MaweGapRemovedMediaExport?.updateButton();
     MaweServerSave.configureServerSaveControls();

@@ -1856,6 +1856,9 @@ def build_server_page(
             "startupProgress": startup_status.get("progress", 100),
             "startupError": startup_status.get("error", ""),
             "canSave": project.json_path is not None,
+            # 只随受信任 localhost 首页的启动配置下发；前端据此在仍绑定
+            # 本地工程时复制完整路径。其他接口不回传该本机路径。
+            "projectFilePath": str(project.json_path) if project.json_path is not None else None,
             "projectImportChanges": list(project.import_changes),
             "requiresMigrationSaveAs": project.source_schema != PROJECT_SCHEMA or project.requires_identity_upgrade,
             "canPortableStickerExport": project.json_path is not None,
@@ -4397,6 +4400,19 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, font_alias_payload())
             return
         if path == "/":
+            # 启动页含请求令牌及本机工程/媒体路径，不能因任意 Host 头回显。
+            port = self.editor_server.server_address[1]
+            hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            if port == 80:
+                hosts.update(("127.0.0.1", "localhost"))
+            host = self.headers.get_all("Host", [])
+            if len(host) != 1 or host[0].lower() not in hosts:
+                self.send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"ok": False, "error": "invalid editor host"},
+                    include_body=include_body,
+                )
+                return
             with self.editor_server.settings_lock:
                 project = self.editor_server.project
                 settings = self.editor_server.settings

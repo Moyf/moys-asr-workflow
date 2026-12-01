@@ -19,7 +19,9 @@ let tempDir;
 let server;       // 便携版（SERVER_CONFIG = null）
 let blankServer;  // 服务器空白页形态（saveUrl 存在，canSave=false）
 let boundServer;  // 服务器已绑定工程形态（saveUrl + canSave=true）
+let boundAttachServer;
 let mediaPath;
+const boundProjectPath = 'C:\\fixture\\工程 空格\\绑定工程.mosp';
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('new-project');
@@ -47,7 +49,20 @@ test.beforeAll(async () => {
   );
   boundServer = await makeLocalhost(
     'localhost-bound.html',
-    '{ "saveUrl": "/api/project", "requestToken": "request-token", "canSave": true, "canGapRemovedVideoExport": true, "gapRemovedVideoExportUrl": "/api/exports/gap-removed-video", "gapRemovedVideoSourceName": "old.mp4" }',
+    JSON.stringify({
+      saveUrl: '/api/project', requestToken: 'request-token', canSave: true,
+      projectFilePath: boundProjectPath,
+      canGapRemovedVideoExport: true, gapRemovedVideoExportUrl: '/api/exports/gap-removed-video',
+      gapRemovedVideoSourceName: 'old.mp4',
+    }),
+  );
+  boundAttachServer = await makeLocalhost(
+    'localhost-bound-attach.html',
+    JSON.stringify({
+      saveUrl: '/api/project', requestToken: 'request-token', canSave: true,
+      projectFilePath: boundProjectPath, attachUrl: '/api/project/attach', projectSwitchPageId: 'page-id',
+      bindingGeneration: 1, sourceMediaId: 'old-media',
+    }),
   );
 });
 
@@ -55,6 +70,7 @@ test.afterAll(async () => {
   await server?.stop();
   await blankServer?.stop();
   await boundServer?.stop();
+  await boundAttachServer?.stop();
   cleanupTempDir(tempDir);
 });
 
@@ -166,6 +182,112 @@ test('opening a browser project detaches the previous server-bound video export'
   await page.evaluate(() => document.getElementById('download-gap-removed-video').click());
   expect(await page.evaluate(() => window.__savePickerCalls)).toBe(0);
   expect(exportRequests).toEqual([]);
+});
+
+test('project name copies only the active bound path and reports clipboard denial', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__copiedProjectValues = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.__copiedProjectValues.push(text); } },
+    });
+  });
+  const installBoundProjectName = () => page.evaluate(() => {
+    const name = document.getElementById('json-name');
+    name.textContent = '绑定工程.mosp';
+    name.classList.remove('empty');
+    MaweProjectSave.updateProjectDirtyIndicator();
+  });
+  await page.goto(boundServer.url);
+  await installBoundProjectName();
+  const projectName = page.locator('#json-name');
+  await expect(projectName).toHaveAttribute('data-title', '点击复制工程完整路径');
+  await projectName.click();
+  await expect.poll(() => page.evaluate(() => window.__copiedProjectValues)).toEqual([boundProjectPath]);
+
+  await page.locator('#open-project-file').setInputFiles({
+    name: '浏览器 工程.mosp', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ media: '', segments: [{ start: 0, end: 1000, text: 'Browser project' }] })),
+  });
+  await expect(projectName).toHaveAttribute('data-title', /^(有未保存的修改；)?点击复制工程文件名$/);
+  expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.projectFilePath)).toBeNull();
+  await projectName.click();
+  await expect.poll(() => page.evaluate(() => window.__copiedProjectValues))
+    .toEqual([boundProjectPath, '浏览器 工程.mosp']);
+
+  await page.goto(boundServer.url);
+  await installBoundProjectName();
+  await expect(projectName).toHaveAttribute('data-title', '点击复制工程完整路径');
+  await projectName.click();
+  await expect.poll(() => page.evaluate(() => window.__copiedProjectValues))
+    .toEqual([boundProjectPath]);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+    window.__execCopyCalls = 0;
+    const unrelated = document.createElement('span');
+    unrelated.textContent = 'Unrelated selected text';
+    document.body.append(unrelated);
+    const selection = getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(unrelated);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.execCommand = () => { window.__execCopyCalls += 1; return true; };
+    document.querySelector('#hint-stack')?.replaceChildren();
+  });
+  await projectName.click();
+  await expect(page.locator('.hint-warning')).toContainText('复制失败，请检查剪贴板权限。');
+  await expect(page.locator('.hint-success').filter({ hasText: '已复制工程完整路径' })).toHaveCount(0);
+  expect(await page.evaluate(() => window.__execCopyCalls)).toBe(0);
+});
+
+test('project name never copies the old bound path while attach is pending', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__copiedProjectValues = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.__copiedProjectValues.push(text); } },
+    });
+  });
+  let releaseAttach;
+  const attachStarted = new Promise(resolve => { releaseAttach = resolve; });
+  await page.route('**/api/project/switch-intent', route => route.fulfill({ json: { ok: true } }));
+  await page.route('**/api/project/attach', async route => {
+    releaseAttach();
+    await new Promise(resolve => { releaseAttach = resolve; });
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ ok: false }) });
+  });
+  await page.goto(boundAttachServer.url);
+  await page.evaluate(() => {
+    const name = document.getElementById('json-name');
+    name.textContent = 'old-bound.mosp';
+    name.classList.remove('empty');
+    MaweProjectSave.updateProjectDirtyIndicator();
+  });
+  const projectName = page.locator('#json-name');
+  const opening = page.locator('#open-project-file').setInputFiles({
+    name: 'pending-attach.mosp', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ media: 'C:/fixture/pending.wav', segments: [{ start: 0, end: 1000, text: 'Pending attach' }] })),
+  });
+  await attachStarted;
+  await expect(projectName).toHaveAttribute('data-title', /点击复制工程文件名$/);
+  // 等待 attach 时加载层会拦截真实指针；直接触发已绑定的点击处理，验证即使
+  // 未来加载层样式变化也不会把旧服务器路径作为复制目标。
+  await page.evaluate(() => document.getElementById('json-name').click());
+  await expect.poll(() => page.evaluate(() => window.__copiedProjectValues)).toEqual(['pending-attach.mosp']);
+  releaseAttach();
+  await opening;
+  await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.projectFilePath)).toBeNull();
+});
+
+test('English project path hint does not repeat the project file name', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
+  await page.goto(boundServer.url);
+  await page.evaluate(() => {
+    const name = document.getElementById('json-name');
+    name.textContent = 'bound-project.mosp';
+    name.classList.remove('empty');
+    MaweProjectSave.updateProjectDirtyIndicator();
+  });
+  await expect(page.locator('#json-name')).toHaveAttribute('data-title', 'Click to copy the full project path');
 });
 
 test('replacing media detaches the previous server-bound video export', async ({ page }) => {
