@@ -451,7 +451,7 @@ document.getElementById('download-otio')?.addEventListener('click', async () => 
   if (MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt) {
     await MaweExportTimeline.downloadFile(MaweExportSrt.buildSrt(), `${MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
       desc: '完整 SRT 字幕文件', types: { 'text/plain': ['.srt'] }
-    });
+    }, { separateFrame: true });
   }
 });
 document.getElementById('download-otioz')?.addEventListener('click', async () => {
@@ -466,7 +466,7 @@ document.getElementById('download-otioz')?.addEventListener('click', async () =>
   if (saved && MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt) {
     await MaweExportTimeline.downloadFile(MaweExportSrt.buildSrt(), `${MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
       desc: '完整 SRT 字幕文件', types: { 'text/plain': ['.srt'] }
-    });
+    }, { separateFrame: true });
   }
 });
 document.getElementById('download-gap-removed-otio')?.addEventListener('click', async () => {
@@ -483,7 +483,7 @@ document.getElementById('download-gap-removed-otio')?.addEventListener('click', 
     if (srtPayload) {
       await MaweExportTimeline.downloadFile(srtPayload, `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}.srt`, 'text/plain', {
         desc: '去空隙字幕 SRT', types: { 'text/plain': ['.srt'] }
-      });
+      }, { separateFrame: true });
     }
   }
 });
@@ -501,7 +501,7 @@ document.getElementById('download-gap-removed-otioz')?.addEventListener('click',
     if (srtPayload) {
       await MaweExportTimeline.downloadFile(srtPayload, `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}.srt`, 'text/plain', {
         desc: '去空隙字幕 SRT', types: { 'text/plain': ['.srt'] }
-      });
+      }, { separateFrame: true });
     }
   }
 });
