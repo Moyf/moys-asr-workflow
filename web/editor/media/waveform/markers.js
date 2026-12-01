@@ -166,7 +166,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshMarkerOverlay() {
-      if (!this.payload) return;
+      if (!this.renderedRows.length) return;
       // 标记编辑未启用时不渲染标记轨道（工具栏 🔖 / 项目设置镜像控制）。
       if (!markerEditingEnabled()) {
         const drag = this.markerDrag || this.markerCreateDrag;

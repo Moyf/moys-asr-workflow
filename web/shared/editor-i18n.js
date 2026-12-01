@@ -46,6 +46,10 @@
     '全局设置 → 拆分合并': 'Global settings → Split & merge',
     '在光标处拆分字幕，拆分后继续编辑后半句': 'Split at the cursor and continue editing the second subtitle',
     '在光标处拆分字幕，默认继续编辑后半句': 'Split at the cursor and, by default, continue editing the second subtitle',
+    '光标在句首或句尾时，拆分键改为保存并关闭。': 'At the start or end of a subtitle, the split key saves and closes the editor.',
+    '句首按': 'At the start, press',
+    '向前合并；句尾按': 'to merge with the previous subtitle. At the end, press',
+    '向后合并。': 'to merge with the next subtitle.',
     '中设置拆分、保存按键及拆分后是否继续编辑。': 'to configure split and save shortcuts and whether to continue editing after a split.',
     '保存并关闭': 'Save and close',
     '切换同轨的下一句 / 上一句；编辑字词时切换同句字词': 'Switch to the next / previous subtitle on this track, or between words in the same subtitle',
@@ -578,6 +582,9 @@
     '副轨为空，可手动添加或导入': 'Secondary track is empty; add or import subtitles',
     '在波形副轨空白处右键创建副字幕，或从双语字幕设置导入 SRT。': 'Right-click an empty area of the secondary waveform lane to add a subtitle, or import SRT from bilingual subtitle settings.',
     '导入副字幕': 'Import secondary subtitles',
+    '编辑器不支持导入 ASS/SSA 字幕。可在 Launcher 的「烧录字幕」中使用。': 'The editor does not support importing ASS/SSA subtitles. Use Burn subtitles in the Launcher.',
+    '请选择 SRT 或 LRC 字幕文件。': 'Choose an SRT or LRC subtitle file.',
+    '请选择 SRT、LRC、JSON 或 MOSP 文件。': 'Choose an SRT, LRC, JSON, or MOSP file.',
     '导入 SRT 到副轨；已有副字幕时可预览并确认替换': 'Import SRT into the secondary track; preview and confirm replacement of existing subtitles',
     'SRT（双语合并）': 'SRT (bilingual merge)',
     '按两轨实际时间合并；重叠时主字幕在上、副字幕在下': 'Combine both tracks at their actual times; overlapping main text appears above secondary text',
@@ -1268,6 +1275,8 @@
     '工作区配置 ▾': 'Workspace configuration ▾', '导出工作区配置': 'Export workspace configuration', '导入工作区配置': 'Import workspace configuration',
     '全局设置': 'Global settings', '字幕时间调整': 'Subtitle timing adjustment', '联动调整相邻字幕': 'Link adjacent subtitles', '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 Alt 临时解除。关闭后默认独立调整；按住 Alt 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold Alt to temporarily separate them. When disabled, they adjust independently by default; hold Alt to temporarily link them.', '关闭后默认独立调整相邻字幕；按住 Alt 临时反转为联动。开启后默认吸附联动；按住 Alt 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold Alt to temporarily link them. When enabled, linking is the default; hold Alt to temporarily separate them.', '贴合字幕边界': 'Attached-cue boundary', '中缝联动': 'Seam link', '传统模式': 'Classic', '设置相接字幕边界的拖动方式：新模式拖动贴合中缝时两侧联动，传统模式沿用自动吸附开关': 'Choose how attached-cue boundaries react to dragging: the new mode links both sides when you drag the seam between attached cues; the classic mode follows the auto-snap toggle.', '拖动贴合字幕中间的中缝：两侧边界一起联动；单独拖动左右手柄只调整当前字幕（类似达芬奇）。': 'Drag the seam between attached cues to move both edges together; drag either side handle to trim only that cue (similar to DaVinci Resolve).', '操作': 'Behavior', 'Esc 放弃修改': 'Esc discards edits', '开启后，按 Esc 会恢复当前字幕编辑前的文本；关闭后按 Esc 保留文本改动并退出编辑': 'When enabled, Esc restores the text from before editing; when disabled, Esc keeps text changes and exits editing.', '关闭后按 Esc 保留文本改动；开启后恢复编辑前的文本。': 'When disabled, Esc keeps text changes; when enabled, it restores the text from before editing.', '快捷键时间基准': 'Keyboard operation reference', 'B/Z/X/N 快捷键使用鼠标位置或当前播放头作为时间基准': 'B/Z/X/N keyboard operations use the pointer position or current playhead as their time reference', '帮助': 'Help',
     '等待波形数据': 'Waiting for waveform data', '波形处理': 'Waveform processing',
+    '波形暂不可用': 'Waveform unavailable',
+    '波形数据尚不可用，无法按音量判断空隙。': 'Waveform data is unavailable. Silence detection requires audio peaks.',
     '扫描参数': 'Scan parameters',
     '按波形音量扫描内部空隙，不改写原时间轴': 'Scan internal gaps from waveform volume without changing the original timeline',
     '最短静音': 'Minimum silence', '短于此值不处理': 'Ignore shorter gaps',
@@ -1491,6 +1500,15 @@
     '当前没有可用的叠加字幕轨': 'No overlay subtitle track is available',
     '转为主字幕': 'Convert to main subtitle', '转为叠加字幕': 'Convert to overlay subtitle',
     '已转为主字幕': 'Converted to main subtitle',
+    '已转为叠加字幕': 'Converted to overlay subtitle',
+    '已转为叠加字幕并解除副字幕绑定': 'Converted to overlay subtitle and unbound secondary subtitles',
+    '将转为叠加字幕': 'Will move to overlay',
+    '将转为主字幕': 'Will move to main track',
+    '将裁短': 'Will shorten',
+    '将裁短并解绑': 'Will shorten and unbind',
+    '将移除': 'Will remove',
+    '将移除并解绑': 'Will remove and unbind',
+    '将解绑': 'Will unbind',
     '叠加字幕转为主字幕': 'Convert overlay subtitle to main',
     '已取消新增字幕': 'Subtitle creation canceled',
     '选择工具': 'Select tool', '分割工具': 'Razor tool',
@@ -1950,7 +1968,7 @@
     '.cue .text', '.multi-cue-column .text', '.waveform-cue-label',
     '.timed-text-edit-diff-part', '#timed-text-edit-search-mirror', '[data-word-project-content]',
     '.multi-subtitle-split-char',
-    '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right',
+    '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right', '.waveform-drag-feedback-text',
     '.cue .sticker-slot .sname', '.cue .sticker-slot img', '#sticker-preview-name',
   ].join(',');
   const SKIP_SELECTOR = [
@@ -2289,6 +2307,13 @@
     if (match) return `Multiple main subtitles overlap this secondary subtitle; automatically bound the earliest unbound main subtitle (subtitle ${match[1]})`;
     match = /^已批量对齐\s*(\d+)\s*条副字幕(?:，跳过\s*(\d+)\s*条未绑定副字幕)?$/.exec(text);
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
+    match = /^将影响 (\d+) 条字幕$/.exec(text);
+    if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
+    if (match) {
+      const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
+      return `${action} ${match[2]} secondary subtitle${match[2] === '1' ? '' : 's'}`;
+    }
     match = /^(已对齐到主字幕范围|副字幕发生冲突，已)(?:，)?(?:挤压\s*(\d+)\s*条副字幕)?(?:，删除\s*(\d+)\s*条副字幕)?(并解除绑定)?$/.exec(text);
     if (match && (match[2] || match[3])) {
       const parts = [];

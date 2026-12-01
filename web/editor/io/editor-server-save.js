@@ -387,6 +387,11 @@ export function initMaweServerSave() {
     if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveFlushTimer = window.setTimeout(() => {
       autoSaveFlushTimer = null;
+      // The pointer can remain held across several debounce intervals.
+      if (MaweCoreState.waveformEditor?.drag) {
+        scheduleAutoSaveFlush();
+        return;
+      }
       if (hasUnsavedProjectChanges() && !projectSaveInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
       }

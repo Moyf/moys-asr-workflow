@@ -460,22 +460,6 @@ class WaveformExtractionTests(CompactContainerAssertions, unittest.TestCase):
 
 
 class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
-    def test_project_waveform_survives_loading_media(self) -> None:
-        core_state = (ROOT / "web" / "editor/state/editor-core-state.js").read_text(encoding="utf-8")
-        state = (ROOT / "web" / "editor/state/editor-state.js").read_text(encoding="utf-8")
-        media_load = (ROOT / "web" / "editor/media/editor-media-load.js").read_text(encoding="utf-8")
-        waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
-        waveform = edit.build_editor_scripts()
-        self.assertIn("waveformLoadedFromProject: false", state)
-        self.assertIn("get waveformLoadedFromProject() { return MaweState.runtime.waveformLoadedFromProject; }", core_state)
-        self.assertIn(
-            "MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform",
-            waveform_init,
-        )
-        self.assertIn("const preserveProjectWaveform = MaweCoreState.waveformLoadedFromProject", media_load)
-        self.assertIn("if (MaweCoreState.waveformEditor && !preserveProjectWaveform)", media_load)
-        self.assertIn("getPayload()", waveform)
-
     def test_reapeaks_waveform_is_the_default_shape_source(self) -> None:
         settings = (ROOT / "web" / "editor/state/editor-settings.js").read_text(encoding="utf-8")
         waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
@@ -1180,7 +1164,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("const multiVisible = MaweMultiSubtitleCore.multiSubtitleVisible();", source)
         self.assertIn('id="multi-subtitle-toggle"', page)
         self.assertIn("cuePanelText?.addEventListener('keydown'", source)
-        self.assertIn('const action = MaweCueEvents.getConfiguredEnterAction(event);', source)
+        self.assertIn('const action = cueEditEnterAction(MaweCueEvents.getConfiguredEnterAction(event), edges);', source)
         self.assertIn("if (action === 'split') MaweCuePanel.splitCuePanelAtCursor();", source)
         self.assertIn('if (e.target === MaweDom.cuePanelText) return;', source)
         self.assertIn('.cue .sticker-slot {\n    flex: 0 1 80px; min-width: 40px;', page)

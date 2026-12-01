@@ -6,7 +6,11 @@ import { createUtilsModule } from '../web/shared/utils/history.js';
 import { initModuleSource, invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 const source = readFileSync(new URL('../web/editor/media/editor-audio-processing.js', import.meta.url), 'utf8');
-const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((accept, decline) => { resolve = accept; reject = decline; });
+  return { promise, resolve, reject };
+};
 const clone = value => JSON.parse(JSON.stringify(value));
 const result = (extra = {}) => ({ ok: true, status: 'measured', integratedLufs: -30, truePeakDbtp: -3,
   audioTrack: 0, measurementSource: 'preview', bindingGeneration: 1, sourceMediaId: 'source-a', ...extra });
@@ -29,6 +33,7 @@ function fixture(transport = async () => response(result())) {
     state = 'suspended'; destination = {}; resumes = 0; currentTime = 50;
     constructor() { contexts.push(this); }
     async resume() { this.resumes++; this.state = 'running'; }
+    async close() { this.state = 'closed'; }
     createGain() {
       const events = [];
       const gain = { gain: { value: 1,
@@ -85,7 +90,7 @@ test('gap audio automation uses a separate gate at unity project gain and preser
   assert.equal(f.player.muted, false);
 });
 
-test('fixed gain preserves listening volume, captures each player only once, and disconnects old routes', async () => {
+test('fixed gain captures each player once and closes replaced audio contexts', async () => {
   const f = fixture();
   await f.api.applyPreview();
   assert.equal(f.contexts.length, 0, 'unity gain does not take over native playback');
@@ -96,16 +101,47 @@ test('fixed gain preserves listening volume, captures each player only once, and
   assert.ok(Math.abs(f.routes[0].gain.gain.value - 10 ** .3) < 1e-10);
   assert.equal(f.player.volume, .6);
   f.api.change({ gain_db: -6 }, { gesture: true });
+  f.api.bindPlayer(f.player);
   await f.api.applyPreview({ gesture: true });
   assert.equal(f.routes.length, 1);
+  assert.equal(f.contexts[0].state, 'running');
   const replacement = Object.assign(f.node(), { currentSrc: 'blob:http://localhost/new' });
   f.context.MaweCoreState.player = replacement;
   f.api.bindPlayer(replacement);
   assert.equal(f.routes[0].connected, false);
+  assert.equal(f.contexts[0].state, 'closed');
+  assert.equal(f.contexts.length, 1, 'a replacement does not capture audio on load');
   await f.api.applyPreview({ gesture: true });
   assert.equal(f.routes.length, 2);
-  assert.equal(f.contexts.length, 1);
+  assert.equal(f.contexts.length, 2);
   assert.ok(Math.abs(f.routes[1].gain.gain.value - 10 ** -.3) < 1e-10);
+});
+
+test('a pending resume and close on the previous player leave the replacement route intact', async () => {
+  const f = fixture();
+  f.api.change({ gain_db: 6 });
+  const oldContext = f.contexts[0], resume = deferred(), close = deferred();
+  oldContext.resume = () => resume.promise;
+  oldContext.close = async () => { await close.promise; oldContext.state = 'closed'; };
+  const pending = f.api.applyPreview({ gesture: true });
+  assert.equal(f.routes.length, 0);
+
+  const replacement = Object.assign(f.node(), { currentSrc: 'blob:http://localhost/new' });
+  f.context.MaweCoreState.player = replacement;
+  f.api.bindPlayer(replacement);
+  const current = f.api.applyPreview({ gesture: true });
+  assert.equal(f.contexts.length, 2);
+  await current;
+  assert.equal(f.routes.length, 1);
+  assert.equal(f.routes[0].player, replacement);
+  close.resolve();
+  resume.reject(new Error('Previous context closed during resume'));
+  await pending;
+  assert.equal(oldContext.state, 'closed');
+  assert.equal(f.contexts[1].state, 'running');
+  assert.equal(f.api.scheduleGapPlaybackMute(.1), true);
+  assert.equal(f.routes.length, 1);
+  assert.equal(f.nodes.get('audio-gain-warning').textContent, '');
 });
 
 test('unsupported sources never create an irreversible silent media source', async () => {

@@ -820,11 +820,14 @@ __WAVEFORM_CSS__
           <span>双击波形中的字幕块或字词块，就地编辑文字。新建字幕、选中字幕后按 <kbd>Enter</kbd> ，或在叠加字幕右键菜单中选择「编辑文本」，也可打开弹窗。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd id="help-quick-split-key">Enter</kbd> 在光标处拆分字幕，默认继续编辑后半句</span>
+          <span class="help-note">光标在句首或句尾时，拆分键改为保存并关闭。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd id="help-quick-confirm-key">Ctrl+Enter</kbd> 保存并关闭</span>
           <span class="help-note">可在 <button type="button" class="help-inline-action" data-settings-page="split-merge" data-settings-target="split-key">全局设置 → 拆分合并</button> 中设置拆分、保存按键及拆分后是否继续编辑。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Shift+Enter</kbd> 换行</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>句首按 <kbd>Backspace</kbd> 向前合并；句尾按 <kbd>Delete</kbd> 向后合并。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> 切换同轨的下一句 / 上一句；编辑字词时切换同句字词</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -2369,6 +2372,7 @@ __WAVEFORM_CSS__
     <div class="waveform-scroll" id="waveform-scroll">
       <div class="waveform-content" id="waveform-content"></div>
     </div>
+    <div class="waveform-drag-feedback" hidden role="status"></div>
         <div class="waveform-empty" id="waveform-empty">拖入媒体后显示波形</div>
   </section>
   <div class="workspace-divider" id="workspace-divider" title="拖动调整波形与字幕区域比例"></div>
