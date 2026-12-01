@@ -14,7 +14,7 @@ function handleRoutedDrop(path, fileCount, targetId) {
   if (target === "toolboxUtilityMedia" && $("toolboxUtilityMediaPath").disabled) return;
   const value = String(path || "").trim();
   const suffix = ext(value);
-  if (droppedOnMedia && fileCount === 1 && suffix === ".mosp" && window.MAWLauncher.openDroppedMosp?.(value)) {
+  if (droppedOnMedia && fileCount === 1 && suffix === ".mosp" && launcherRuntime.openDroppedMosp?.(value)) {
     setError("mediaPath", "");
     return;
   }

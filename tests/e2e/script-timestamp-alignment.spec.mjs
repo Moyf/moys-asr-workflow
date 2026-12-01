@@ -171,6 +171,9 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
   await page.locator('#toolboxAlignmentTab').click();
   await switchToText(recording);
   await expect(page.locator('#toolboxAlignmentScriptName')).toBeHidden();
+  // 默认关闭也必须显式发给后端，避免后端的兼容默认值误标静音。
+  await expect(page.locator('#toolboxAlignmentAutoSilence')).not.toBeChecked();
+  await expect(page.locator('#toolboxAlignmentGapParameters')).toBeHidden();
   await page.locator('#toolboxRecordingInputMode').selectOption('recording');
   await page.locator('#runToolboxAlignment').click();
   await expect(page.locator('#toolboxResultText')).toContainText('口播对齐 Server 已启动');
@@ -180,6 +183,14 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
     expect(calls[method]).not.toHaveProperty('scriptPath');
   }
   expect(calls.start_alignment_server.projectPath).toBe('/tmp/raw.mosp');
+  expect(calls.start_alignment_server.autoMarkSilence).toBe(false);
+  expect(calls.start_alignment_server).not.toHaveProperty('gapRemove');
+
+  await page.locator('#toolboxAlignmentAutoSilence').check();
+  await expect(page.locator('#toolboxAlignmentGapParameters')).toBeVisible();
+  await page.locator('#runToolboxAlignment').click();
+  await expect.poll(() => page.evaluate(() => window.inlineCalls.start_alignment_server?.autoMarkSilence)).toBe(true);
+  expect(await page.evaluate(() => window.inlineCalls.start_alignment_server.gapRemove)).toBeTruthy();
 });
 
 test('input check needs no model, keeps current project and invalidates on input changes', async ({ page }) => {

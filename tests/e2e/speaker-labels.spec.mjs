@@ -3,6 +3,7 @@
 // prefixes without rewriting subtitle text, and that preview/export switches
 // remain independent through project save and reopen.
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import {
@@ -11,7 +12,6 @@ import {
   DURATION_MS,
   findFreePort,
   generateProjectJson,
-  generateWav,
   makeTempDir,
   startServer, closeSettingsPanels, openSettingsPage, toggleGlobalSettings } from './helpers.mjs';
 
@@ -21,9 +21,13 @@ let server;
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('speaker-labels');
-  const mediaPath = join(tempDir, 'synthetic.wav');
+  const mediaPath = join(tempDir, 'synthetic.mp4');
   projectPath = join(tempDir, 'project.json');
-  generateWav(mediaPath, DURATION_MS / 1000);
+  // 全屏几何必须以真实视频盒为准；音频夹具没有视频帧，无法覆盖该产品路径。
+  execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', [
+    '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+    `color=black:s=640x360:r=25:d=${DURATION_MS / 1000}`, '-c:v', 'libx264', '-y', mediaPath,
+  ]);
   generateProjectJson(projectPath);
   server = await startServer(projectPath, mediaPath, await findFreePort());
 });
@@ -367,28 +371,12 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
       configurable: true,
       get: () => MaweDom.playerWrap,
     });
-    MaweDom.playerStage.style.height = '2px';
-    MaweDom.playerStage.style.minHeight = '2px';
-    MaweDom.playerStage.style.flexBasis = '2px';
-    MaweDom.playerWrap.style.height = '1080px';
-    MaweDom.playerWrap.style.minHeight = '1080px';
-    MaweDom.playerWrap.style.flexBasis = '1080px';
     document.dispatchEvent(new Event('fullscreenchange'));
-    // #465 不再复用旧几何；瞬态 2px 舞台期间隐藏 ASS 预览，等待实际布局稳定。
     MawePlaybackLoop.updatePlaybackFrame();
-    const transient = {
-      hiddenForNoArea: MaweDom.overlayEl.classList.contains('ass-preview-no-area'),
-      display: getComputedStyle(MaweDom.overlayEl).display,
-    };
-    setTimeout(() => {
-      MaweDom.playerStage.style.height = '1080px';
-      MaweDom.playerStage.style.minHeight = '1080px';
-      MaweDom.playerStage.style.flexBasis = '1080px';
-    }, 40);
-    return transient;
+    return MaweDom.playerWrap.classList.contains('fullscreen-preview');
   });
-  expect(enteringFullscreen).toEqual({ hiddenForNoArea: true, display: 'none' });
-  await page.waitForTimeout(220);
+  expect(enteringFullscreen).toBe(true);
+  await page.waitForTimeout(80);
   const fullscreen = await page.evaluate(() => {
     const track = window.MaweAssCanvas.lastRender.tracks[0];
     const items = track.lines.flatMap((line) => line.items);
@@ -397,7 +385,6 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
     let painted = 0;
     for (let i = 3; i < data.length; i += 40) if (data[i] > 0) painted++;
     return {
-      stageHeight: MaweDom.playerStage.getBoundingClientRect().height,
       playerHeight: MaweCoreState.player.getBoundingClientRect().height,
       overlayHeight: MaweDom.overlayEl.getBoundingClientRect().height,
       fullscreen: MaweDom.playerWrap.classList.contains('fullscreen-preview'),
@@ -407,12 +394,7 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
     };
   });
   expect(fullscreen.fullscreen).toBe(true);
-  expect(fullscreen.stageHeight).toBeCloseTo(1080, 0);
-  // #465 让 Canvas 与实际媒体画面（而不是包裹舞台）保持一致；测试中
-  // 仅模拟了舞台全屏，媒体自身仍为 540px，因此不能把舞台高度当作画面高度。
   expect(fullscreen.overlayHeight).toBeCloseTo(fullscreen.playerHeight, 0);
-  // 原生分辨率画布与舞台缩放解耦：窗口尺寸翻倍不改变画布内的字形尺寸，
-  // 只改变 CSS 呈现大小；标签与文本仍同 run 绘制。
   expect(fullscreen.cssSize).toBe(smallWindow.firstCssSize);
   expect(fullscreen.speakerText).toBe('Host：');
   expect(fullscreen.painted).toBeGreaterThan(50);
@@ -422,27 +404,12 @@ test('keeps ASS speaker labels in the same style across preview resizing and ful
       configurable: true,
       get: () => null,
     });
-    MaweDom.playerStage.style.height = '2px';
-    MaweDom.playerStage.style.minHeight = '2px';
-    MaweDom.playerStage.style.flexBasis = '2px';
-    MaweDom.playerWrap.style.height = '540px';
-    MaweDom.playerWrap.style.minHeight = '540px';
-    MaweDom.playerWrap.style.flexBasis = '540px';
     document.dispatchEvent(new Event('fullscreenchange'));
     MawePlaybackLoop.updatePlaybackFrame();
-    const transient = {
-      hiddenForNoArea: MaweDom.overlayEl.classList.contains('ass-preview-no-area'),
-      display: getComputedStyle(MaweDom.overlayEl).display,
-    };
-    setTimeout(() => {
-      MaweDom.playerStage.style.height = '540px';
-      MaweDom.playerStage.style.minHeight = '540px';
-      MaweDom.playerStage.style.flexBasis = '540px';
-    }, 40);
-    return transient;
+    return MaweDom.playerWrap.classList.contains('fullscreen-preview');
   });
-  expect(leavingFullscreen).toEqual({ hiddenForNoArea: true, display: 'none' });
-  await page.waitForTimeout(220);
+  expect(leavingFullscreen).toBe(false);
+  await page.waitForTimeout(80);
   const windowedAgain = await page.evaluate(() => ({
     fullscreen: MaweDom.playerWrap.classList.contains('fullscreen-preview'),
     playerHeight: MaweCoreState.player.getBoundingClientRect().height,

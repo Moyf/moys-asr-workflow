@@ -4078,10 +4078,17 @@ class LauncherApi:
             self._log_sink.append(event)
         self.pump.enqueue(event)
 
-    def handle_drop_paths(self, paths: Sequence[str]) -> None:
+    def handle_drop_paths(
+        self, paths: Sequence[str], *, file_count: int | None = None, target_id: str | None = None,
+    ) -> None:
+        """Route native drops with the same batch/target facts as browser drops."""
+        count = len(paths) if file_count is None else max(0, file_count)
         for path in paths:
             if path:
-                self._emit(_route_dropped_path(path))
+                event = _route_dropped_path(path)
+                if file_count is not None or target_id is not None:
+                    event = {**event, "fileCount": count, "targetId": target_id or ""}
+                self._emit(event)
                 self.pump.flush()
 
 
@@ -4240,7 +4247,12 @@ def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:
         return
 
     def on_drop(event: Mapping[str, object]) -> None:
-        api.handle_drop_paths(_drop_paths_from_event(event))
+        paths = _drop_paths_from_event(event)
+        api.handle_drop_paths(
+            paths,
+            file_count=_drop_file_count_from_event(event),
+            target_id=_drop_target_id_from_event(event),
+        )
 
     window.dom.document.events.drop += DOMEventHandler(on_drop, True, True)
 
@@ -5060,6 +5072,20 @@ def _drop_paths_from_event(event: Mapping[str, object]) -> list[str]:
         if isinstance(value, str) and value:
             paths.append(value)
     return paths
+
+
+def _drop_file_count_from_event(event: Mapping[str, object]) -> int:
+    data_transfer = event.get("dataTransfer")
+    files = data_transfer.get("files") if isinstance(data_transfer, Mapping) else None
+    return len(files) if isinstance(files, Sequence) and not isinstance(files, (str, bytes)) else 0
+
+
+def _drop_target_id_from_event(event: Mapping[str, object]) -> str:
+    target = event.get("target")
+    if isinstance(target, Mapping) and isinstance(target.get("id"), str):
+        return target["id"]
+    target_id = event.get("targetId")
+    return target_id if isinstance(target_id, str) else ""
 
 
 def _diagnostic_tail(value: str) -> str:

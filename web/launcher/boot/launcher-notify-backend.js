@@ -329,7 +329,7 @@ function handleBackendEvent(event) {
 }
 const launcherRuntime = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, setInputSourceMode, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents: handleBackendEvents, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {} };
 document.addEventListener("maw:backend-events", event => {
-  if (Array.isArray(event.detail)) event.detail.forEach(handleBackendEvent);
+  if (Array.isArray(event.detail)) handleBackendEvents(event.detail);
 });
 
 $("langZh").addEventListener("click", () => setLanguage("zh"));

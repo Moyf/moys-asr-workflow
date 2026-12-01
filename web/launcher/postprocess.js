@@ -1456,6 +1456,13 @@ export function initLauncherPostprocess(launcherRuntime) {
     };
   }
 
+  function alignmentAutoMarkSilence() {
+    const toggle = $("toolboxAlignmentAutoSilence");
+    const enabled = toggle?.checked === true;
+    $("toolboxAlignmentGapParameters")?.classList.toggle("hidden", !enabled);
+    return enabled;
+  }
+
   function validateAlignmentInputs() {
     const manuscript = manuscriptInput("toolboxAlignmentScript");
     const paths = alignmentInputs();
@@ -1482,7 +1489,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (busy) return;
     const paths = validateAlignmentInputs();
     if (!paths) return;
-    const gapRemove = alignmentGapRemoveFromControls({ normalizeFields: true });
+    const autoMarkSilence = alignmentAutoMarkSilence();
+    const gapRemove = autoMarkSilence ? alignmentGapRemoveFromControls({ normalizeFields: true }) : undefined;
     setBusy(true, "toolbox_status_alignment_starting");
     try {
       let inputs = paths;
@@ -1509,7 +1517,10 @@ export function initLauncherPostprocess(launcherRuntime) {
         $("toolboxAlignmentProjectPath").value = prepared.projectPath;
         launcherRuntime.setJsonPath(prepared.projectPath);
       }
-      const result = await bridge("start_alignment_server", { ...inputs, gapRemove, guiLang: document.documentElement.lang === "en" ? "en" : "zh" });
+      const result = await bridge("start_alignment_server", {
+        ...inputs, autoMarkSilence, ...(gapRemove ? { gapRemove } : {}),
+        guiLang: document.documentElement.lang === "en" ? "en" : "zh",
+      });
       if (!result.ok) {
         if (result.code?.startsWith("alignment_server_")) {
           alignmentRunning = false;
@@ -3248,6 +3259,8 @@ export function initLauncherPostprocess(launcherRuntime) {
   ["toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut"].forEach((id) => {
     $(id).addEventListener("change", () => alignmentGapRemoveFromControls({ normalizeFields: true }));
   });
+  $("toolboxAlignmentAutoSilence")?.addEventListener("change", alignmentAutoMarkSilence);
+  alignmentAutoMarkSilence();
   $("ocrVideoPath").addEventListener("input", () => {
     ocrVideoManual = Boolean($("ocrVideoPath").value.trim());
     setFieldError("ocrVideoPath", "");

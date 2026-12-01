@@ -5642,6 +5642,19 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(hotwords, {"type": "dropHotwordFile", "path": r"D:\Videos\clip.txt"})
         self.assertEqual(ffconcat, {"type": "dropFfconcat", "path": r"D:\Videos\clip.ffconcat"})
 
+    def test_native_drop_keeps_actual_target_and_batch_size(self) -> None:
+        """Native pywebview events must preserve MOSP routing facts for the real listener."""
+        self.api.handle_drop_paths(
+            [r"D:\Videos\incoming.mosp", r"D:\Videos\other.wav"],
+            file_count=2,
+            target_id="mediaPath",
+        )
+        self.assertTrue(self.window.scripts)
+        payload = self.window.scripts[-1]
+        self.assertIn('"fileCount": 2', payload)
+        self.assertIn('"targetId": "mediaPath"', payload)
+        self.assertIn('"type": "dropMedia"', payload)
+
 
 @final
 class LauncherLogSinkTests(unittest.TestCase):

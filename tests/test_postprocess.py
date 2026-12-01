@@ -29,6 +29,7 @@ from maw.postprocess import (
     Replacement,
     ReplacementRequest,
     _is_already_target_language,
+    _release_changed_main_bindings,
     run_fixed_process,
     apply_llm_groups,
     merge_bilingual_project,
@@ -40,6 +41,7 @@ from maw.postprocess_io import PostprocessFileError, _atomic_write, read_project
 from maw.postprocess_llm import MAX_PROVIDER_DIAGNOSTIC_CHARS, LlmClientError, LlmSettings, _chat_endpoint, _models_endpoint, _reasoning_parameters, complete_subtitle_groups, list_llm_models, normalize_reasoning_mode, test_llm_connection as check_llm_connection
 from maw.project_preview import JsonDict, JsonValue
 from maw.project import normalize_project
+from maw.project_tracks import make_project
 from maw.text_conversion import TextConversion
 from tests.compact_assertions import CompactContainerAssertions
 from tests.track_helpers import main_segments, main_track, overlay_track
@@ -145,6 +147,38 @@ class PostprocessTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_resegment_releases_only_changed_bindings_for_custom_main_track_id(self) -> None:
+        project = make_project([
+            {"id": "spoken-1", "start": 0, "end": 1000, "text": "第一句"},
+            {"id": "spoken-2", "start": 1000, "end": 2000, "text": "第二句"},
+        ], main_fields={"id": "spoken-main"})
+        project["tracks"].append({
+            "id": "translation", "role": "secondary", "name": "English", "enabled": True,
+            "segments": [
+                {"id": "translation-1", "start": 0, "end": 1000, "text": "One"},
+                {"id": "translation-2", "start": 1000, "end": 2000, "text": "Two"},
+            ],
+        })
+        project["bilingual"]["active_track_id"] = "translation"
+        project["bindings"] = [
+            {"id": "binding-1", "source": {"track_id": "spoken-main", "segment_id": "spoken-1"},
+             "target": {"track_id": "translation", "segment_id": "translation-1"},
+             "start_offset_ms": 0, "end_offset_ms": 0},
+            {"id": "binding-2", "source": {"track_id": "spoken-main", "segment_id": "spoken-2"},
+             "target": {"track_id": "translation", "segment_id": "translation-2"},
+             "start_offset_ms": 0, "end_offset_ms": 0},
+        ]
+        project = normalize_project(project)
+        replacement = [dict(item) for item in project["tracks"][0]["segments"]]
+        replacement[0]["end"] = 900
+        warnings: list[str] = []
+
+        _release_changed_main_bindings(project["tracks"][0]["segments"], replacement, project, warnings)
+
+        self.assertEqual([binding["id"] for binding in project["bindings"]], ["binding-2"])
+        self.assertEqual(project["bindings"][0]["source"]["track_id"], "spoken-main")
+        self.assertIn("1 组", "\n".join(warnings))
 
     def test_proofread_keeps_original_cues_when_model_merges_different_groups(self) -> None:
         for kind in ("color", "sticker"):

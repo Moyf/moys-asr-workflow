@@ -1485,6 +1485,7 @@ def _release_changed_main_bindings(
     # Validate the original v2 graph before detaching anything.  Otherwise a
     # malformed relation could disappear merely because its main cue changes.
     normalize_project(result)
+    main_track_id = get_main_track(result)["id"]
     updated_ranges = {
         segment.get("id"): (segment.get("start"), segment.get("end"))
         for segment in replacement_segments if isinstance(segment, Mapping)
@@ -1498,7 +1499,7 @@ def _release_changed_main_bindings(
     for binding in bindings:
         source = binding.get("source") if isinstance(binding, dict) else None
         # Leave malformed or already-dangling links for strict validation.
-        if (isinstance(source, dict) and source.get("track_id") == "main"
+        if (isinstance(source, dict) and source.get("track_id") == main_track_id
                 and isinstance(source.get("segment_id"), str)
                 and source["segment_id"] in changed_ids):
             continue
