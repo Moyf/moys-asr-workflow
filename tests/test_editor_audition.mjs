@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import test from 'node:test';
-import { initModuleSource } from './helpers/init-module-source.mjs';
+import { initModuleSource, invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 function playbackHarness() {
   const listeners = new Map();
@@ -19,14 +19,14 @@ function playbackHarness() {
   function emit(name) { for (const fn of listeners.get(name) || []) fn(); }
   const updates = [];
   const context = {
-    window: { MaweAssPreviewRefresh: {
-      observeAssSubtitlePreviewPlayer() {},
-      scheduleAssSubtitlePreviewRefresh() {},
-    } }, document: {},
+    window: {}, document: {},
+    // ASS 几何观察与安全区参考线由各自领域模块的 init 在真实页面注册；
+    // 这个隔离夹具只驱动试听时序，静态导入的观察器以无操作替身注入。
+    observeAssSubtitlePreviewPlayer() {},
+    scheduleAssSubtitlePreviewRefresh() {},
+    observeSafeAreaGuidesPlayer() {},
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
     clearTimeout(id) { timers.delete(id); }, cancelAnimationFrame() {},
-    // ASS geometry observation belongs to the preview refresh module; this
-    // isolated playback fixture exercises audition timing, not that scheduler.
     MaweCoreState: { player }, MaweDom: {},
     MaweTimeline: { timelineMediaSeekStepValue: () => 100, timelineIsFrameMode: () => false },
     MaweJklPlayback: { stopJklReversePlayback() {}, isJklDirectionMode: () => false },
@@ -38,7 +38,7 @@ function playbackHarness() {
           && player.currentTime >= 2 && player.currentTime < 4) player.currentTime = 4;
     } },
   };
-  vm.runInNewContext(initModuleSource('editor/media/editor-media-playback.js'), context);
+  vm.runInNewContext(invokedInitModuleSource('editor/media/editor-media-playback.js', 'initMediaPlaybackModule'), context);
   const api = context.window.MaweMediaPlayback;
   api.bindPlayerEvents(player);
   return { api, player, emit, updates, timers };

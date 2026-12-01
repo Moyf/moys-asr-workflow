@@ -88,7 +88,6 @@ export function initMediaLoadModule() {
     MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
     if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
     else MaweTimeline.clearProjectVideoDimensions();
 
@@ -134,13 +133,12 @@ export function initMediaLoadModule() {
     const mnEl = document.getElementById('media-name');
     if (mnEl) {
       mnEl.textContent = file.name;
-      mnEl.title = `点击复制媒体名：${file.name}`;
       mnEl.classList.remove('empty');
-      mnEl.onclick = () => MaweExportTimeline.copyText(file.name, `已复制媒体名：${file.name}`);
+      MaweProjectSave.updateMediaCopyHint();
     }
 
     MawePlaybackLoop.lastActive = -1;
-    MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`), 'success');
+    MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
     if (MaweCoreState.waveformEditor && !preserveProjectWaveform) {
       try {
         MaweBoot.DATA.spectral = null;

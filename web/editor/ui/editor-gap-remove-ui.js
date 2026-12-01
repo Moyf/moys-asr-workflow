@@ -172,7 +172,7 @@ export function initMaweGapRemoveUi() {
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
     const altLabel = window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
-    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
+    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
     MaweDom.gapRemoveList.appendChild(summary);
   }
 
@@ -220,10 +220,7 @@ export function initMaweGapRemoveUi() {
     if (MaweDom.gapRemoveClearAllButton) MaweDom.gapRemoveClearAllButton.disabled = !gaps.length;
     if (MaweDom.gapRemoveDisableButton) MaweDom.gapRemoveDisableButton.disabled = !gaps.some((gap) => gap.removed);
     updateGapRemoveDisableHint();
-    if (MaweDom.gapRemovedExportDropdown) {
-      MaweDom.gapRemovedExportDropdown.hidden = !gaps.some((gap) => gap.removed);
-      if (MaweDom.gapRemovedExportDropdown.hidden) MaweDom.gapRemovedExportDropdown.classList.remove('open');
-    }
+    syncGapExportOption(gaps.some((gap) => gap.removed));
     renderGapRemoveList();
     MaweCoreState.waveformEditor?.refreshGapOverlay();
     global.MaweMarkersPanel?.refreshAiCleanupReviewMuteButtons?.();
@@ -426,20 +423,24 @@ export function initMaweGapRemoveUi() {
 
 
 
-  function applyManualGapRange(startMs, endMs, removed) {
+  function applyManualGapRange(startMs, endMs, removed, { clipToRemoved = false } = {}) {
     const state = MaweGapRemoveData.getGapRemoveData(true);
     const sourceGaps = window.AsrGapRemoveCore.normalizeGapRemoveGaps(state.gaps);
-    const nextGaps = window.AsrEditorUtils.applyGapRemoveRange(sourceGaps, startMs, endMs, removed);
-    if (JSON.stringify(nextGaps) === JSON.stringify(sourceGaps)) {
+    const start = Math.min(Number(startMs), Number(endMs));
+    const end = Math.max(Number(startMs), Number(endMs));
+    const overrides = clipToRemoved
+      ? window.AsrGapRemoveCore.clipRemovedGapRanges(MaweGapRemoveData.getRemovedGapRanges(), start, end)
+        .map((range) => ({ ...range, removed: false }))
+      : [{ start, end, removed }];
+    if (overrides.length === 0 || (!clipToRemoved && JSON.stringify(
+      window.AsrEditorUtils.applyGapRemoveRange(sourceGaps, start, end, removed),
+    ) === JSON.stringify(sourceGaps))) {
       MaweHint.flashHint(removed ? '所选范围已经处于移除状态' : '所选范围内没有已移除的静音空隙', 'invalid');
       return;
     }
     MaweHistory.pushGapRemoveUndo(removed ? '人工移除范围' : '人工恢复范围');
     state.detector = 'audio_gate';
-    commitManualGapRemoveChange(
-      state,
-      [{ start: Math.min(Number(startMs), Number(endMs)), end: Math.max(Number(startMs), Number(endMs)), removed }],
-    );
+    commitManualGapRemoveChange(state, overrides);
     MaweHint.flashHint(removed ? '已人工移除所选范围' : '已人工恢复所选范围', 'success');
   }
 
@@ -778,7 +779,70 @@ export function initMaweGapRemoveUi() {
     return true;
   }
 
+  function usesGapExport() {
+    const checkbox = document.getElementById('gap-export-checkbox');
+    return checkbox?.checked === true && !checkbox.disabled;
+  }
+
+  function updateGapExportTooltip() {
+    const checkbox = document.getElementById('gap-export-checkbox');
+    if (!checkbox) return;
+    const label = checkbox.closest('label');
+    let summary = '';
+    if (!label.hidden) {
+      const gaps = MaweGapRemoveData.getGapRemoveGaps();
+      const removed = gaps.filter(gap => gap.removed);
+      const tr = text => window.MAWE_I18N?.translateText?.(text) || text;
+      const describe = (key, ranges) => {
+        // The display projection contains disjoint ranges, including restored gaps.
+        const totalMs = ranges.reduce((sum, { start, end }) => sum + end - start, 0);
+        return tr(key).replace('{count}', String(ranges.length)).replace('{duration}', tr(formatGapRemoveTotal(totalMs)));
+      };
+      summary = describe('当前工程共 {count} 个空隙，总时长 {duration}', gaps);
+      if (removed.length < gaps.length) {
+        summary += `\n${describe('其中 {count} 个会在导出时移除，共 {duration}', removed)}`;
+      }
+    }
+    if ((label.getAttribute('title') ?? label.getAttribute('data-title') ?? '') !== summary) label.title = summary;
+    if (summary) checkbox.setAttribute('aria-description', summary);
+    else checkbox.removeAttribute('aria-description');
+  }
+
+  function syncGapExportOption(available) {
+    const checkbox = document.getElementById('gap-export-checkbox');
+    if (!checkbox) return;
+    if (available !== undefined) {
+      checkbox.disabled = !available;
+      checkbox.closest('label').hidden = !available;
+      if (!available) checkbox.checked = false;
+    }
+    updateGapExportTooltip();
+    const enabled = usesGapExport();
+    document.querySelectorAll('[data-gap-export-only]').forEach(item => { item.hidden = !enabled; });
+    const resolve = document.getElementById('download-resolve-json');
+    resolve?.classList.toggle('disabled', enabled);
+    resolve?.setAttribute('aria-disabled', String(enabled));
+    if (resolve) {
+      const title = enabled ? 'Resolve JSON 仅支持原始时间线' : '导出颜色与表情包的 Resolve JSON，供兼容执行脚本批量导入';
+      const text = enabled ? 'Resolve JSON（仅原始时间线）' : 'Resolve JSON';
+      resolve.textContent = window.MAWE_I18N?.translateText?.(text) || text;
+      resolve.title = window.MAWE_I18N?.translateText?.(title) || title;
+    }
+  }
+
+  document.getElementById('gap-export-checkbox')?.addEventListener('change', () => syncGapExportOption());
+  document.addEventListener('mawe:languagechange', () => syncGapExportOption());
+  document.addEventListener('durationchange', event => {
+    if (event.target === MaweCoreState.player) updateGapExportTooltip();
+  }, true);
+
   global.MaweGapRemoveUi = Object.freeze({
+    usesGapExport,
+    resetGapExport() {
+      const checkbox = document.getElementById('gap-export-checkbox');
+      if (checkbox) checkbox.checked = false;
+      syncGapExportOption();
+    },
     fillGapRangeAtWaveformTime,
     setGapRemoveData,
     commitManualGapRemoveChange,
