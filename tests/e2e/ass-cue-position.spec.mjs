@@ -903,7 +903,7 @@ test('overlay inspector defaults and Canvas layer order survive cue switches and
   expect(await page.evaluate(() => MaweAssCanvas.lastRender.tracks.map(item => item.role))).toEqual(['main', 'overlay', 'overlay']);
   await page.locator('#current-cue-panel').screenshot({ path: info.outputPath('overlay-inspector.png') });
 });
-test('secondary ASS positioning supports drag, scale, undo and reset above automatic overlays', async ({ page }) => {
+test('secondary ASS positioning supports drag, undo and reset above automatic overlays', async ({ page }) => {
   await page.evaluate(() => {
     const extension = AsrEditorUtils.ensureExtensionTrack(MaweBoot.DATA);
     Object.assign(extension, { enabled: true, segments: [{ id: 'secondary-cue', start: 0, end: 2000, text: 'SECONDARY' }] });
@@ -934,31 +934,21 @@ test('secondary ASS positioning supports drag, scale, undo and reset above autom
   expect(dragged.main).toBeNull();
   expect(dragged.order.indexOf('secondary-cue')).toBeGreaterThan(dragged.order.indexOf('automatic-overlay'));
   await expect(page.locator('#ass-cue-position')).toBeVisible();
-  await page.locator('#ass-cue-scale').fill('1.50');
-  await page.locator('#ass-cue-scale').press('Tab');
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos, scale: 1.5 });
-  await page.locator('#undo-btn').click();
-  expect((await state()).extension).toEqual(dragged.extension);
-  await page.locator('#redo-btn').click();
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos, scale: 1.5 });
+  // #443 的副字幕定位保持固定字号；已有的 scale 覆盖仍由导入/导出回归单独覆盖。
+  await expect(page.locator('#ass-cue-scale-controls')).toBeHidden();
   await page.evaluate(() => { MaweSelection.selectOnlyExtension(0, MaweMultiSubtitleCore.getActiveExtensionTrack()); MaweAssCuePosition.sync(); });
   await page.locator('#ass-cue-reset').click();
-  expect((await state()).extension).toEqual({ scale: 1.5 });
+  expect((await state()).extension).toBeNull();
   await page.locator('#undo-btn').click();
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos, scale: 1.5 });
-  await page.evaluate(() => { MaweSelection.selectOnlyExtension(0, MaweMultiSubtitleCore.getActiveExtensionTrack()); MaweAssCuePosition.sync(); });
-  await page.locator('#ass-cue-scale-reset').click();
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos });
+  expect((await state()).extension).toEqual(dragged.extension);
   await page.evaluate(() => {
     const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
     track.segments.unshift({ id: 'other-secondary', start: 2000, end: 4000, text: 'OTHER' });
     MaweSelection.selectOnlyExtension(1, track);
     MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
   });
-  await page.locator('#ass-cue-scale').fill('1.25');
-  await page.locator('#ass-cue-scale').press('Tab');
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments.map(cue => ({ id: cue.id, override: cue.assOverride ?? null })))).toEqual([
     { id: 'other-secondary', override: null },
-    { id: 'secondary-cue', override: { pos: dragged.extension.pos, scale: 1.25 } },
+    { id: 'secondary-cue', override: dragged.extension },
   ]);
 });

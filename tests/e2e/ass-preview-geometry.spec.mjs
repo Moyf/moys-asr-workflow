@@ -232,8 +232,9 @@ test('paused viewport resize and video replacement retain one ASS observer and o
     paused: MaweCoreState.player.paused,
     attached: MaweCoreState.player !== window.__initialPlayer && MaweCoreState.player.isConnected,
     targets: [...window.__videoObservation.get(window.__assObserver)].map(target => target === MaweCoreState.player),
+    // ASS 刷新与安全区参考线各观察一次；两者都必须从旧 video 解绑，不能重复登记。
     observers: [...window.__videoObservation.values()].filter(targets => targets.has(MaweCoreState.player)).length,
-  }))).toEqual({ width: 360, paused: true, attached: true, targets: [true], observers: 1 });
+  }))).toEqual({ width: 360, paused: true, attached: true, targets: [true], observers: 2 });
   await assToggle.click();
   await expect.poll(() => page.evaluate(() => MaweSettings.EDITOR_SETTINGS.assMode)).toBe(false);
   await expect(page.locator('.ass-preview-canvas')).toBeHidden();

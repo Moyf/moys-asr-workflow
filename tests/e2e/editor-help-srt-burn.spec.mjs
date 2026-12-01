@@ -152,6 +152,8 @@ test('real editor burns SRT mode through the server job and saves an MP4', async
   });
   await expect(page.locator('#burn-video-export-btn')).toBeVisible();
   await page.locator('#burn-video-export-btn').click();
+  await expect(page.locator('#burn-video-encoding')).toBeVisible();
+  await page.locator('#burn-video-encoding [type="submit"]').click();
   await expect.poll(() => page.evaluate(() => window.burnSaved), { timeout: 45_000 }).toBe(true);
   expect(requests).toHaveLength(1);
   expect(requests[0].srt).toContain('HELLO');

@@ -6395,11 +6395,13 @@ test('buildAssPayload writes extension cues on layer 1 with a single Extension s
   assert.ok(extensionStyle.endsWith(',10,10,166,1'));
 });
 
-test('secondary cue position is fixed without changing other secondary cues or applying scale', () => {
+test('secondary cue position is fixed without changing other secondary cues or creating a scale override', () => {
   const main = [{ start: 0, end: 1000, text: 'main' }];
   const automatic = { id: 'auto', start: 0, end: 1000, text: 'Automatic' };
+  // #443 的定位操作只写入坐标。逐句缩放是独立能力；不能把两者混为一谈，
+  // 否则会掩盖“拖动定位不应凭空改变字号”的回归。
   const manual = { id: 'manual', start: 100, end: 900, text: 'Manual',
-    assOverride: { pos: { x: 320, y: 140 }, scale: 1.8 } };
+    assOverride: { pos: { x: 320, y: 140 } } };
   const frame = extensionSegments => {
     let plan;
     const ass = helpers.buildAssPayload(main, {
