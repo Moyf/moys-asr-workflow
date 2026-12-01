@@ -126,7 +126,7 @@ from maw.postprocess_ffmpeg import (
     run_extract_audio as process_extract_audio,
     run_ffconcat_rebuild as process_ffconcat_rebuild,
 )
-from maw.postprocess_match import DEFAULT_EXTRA_SPLIT_PUNCTUATION, DEFAULT_PRESERVE_PUNCTUATION, SCRIPT_EXTENSIONS, MatchCancelledError, MatchCoverageError, ScriptMatchRequest, ScriptMatchTrace, SubtitleMatchError, _read_script, match_script_project, processed_script_text, run_script_match as process_script_match
+from maw.postprocess_match import DEFAULT_EXTRA_SPLIT_PUNCTUATION, DEFAULT_PRESERVE_PUNCTUATION, SCRIPT_EXTENSIONS, MatchCancelledError, MatchCoverageError, ScriptMatchRequest, ScriptMatchTrace, SubtitleMatchError, match_script_project, processed_script_text, read_match_script, run_script_match as process_script_match
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion
 from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
 from maw.postprocess_pipeline import (
@@ -540,6 +540,7 @@ class LauncherApi:
         self.alignment_server_port: int | None = None
         self.alignment_project_path: Path | None = None
         self.alignment_script_path: Path | None = None
+        self.alignment_manuscript: tempfile.TemporaryDirectory[str] | None = None
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
@@ -1132,28 +1133,37 @@ class LauncherApi:
         from maw.script_timestamp_alignment import ScriptAlignmentRequest, check_script_alignment
 
         media_path = _optional_path(payload.get("mediaPath"))
-        if not media_path or not _optional_path(payload.get("scriptPath")):
-            return _error_result("toolboxTimestampScriptPath", "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
+        inline = _inline_manuscript(payload)
+        field = "toolboxTimestampScriptText" if inline is not None else "toolboxTimestampScriptPath"
+        if not media_path or (not _optional_path(payload.get("scriptPath")) and inline is None):
+            return _error_result(field, "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
         self._emit_postprocess_status("toolbox_status_reading")
+        temporary = None
         try:
+            script_path = _optional_path(payload.get("scriptPath"))
+            if inline is not None:
+                temporary, script_path = _stage_inline_manuscript(inline)
             tools = _postprocess_ffmpeg_tools(self.paths.env_path)
             report = check_script_alignment(
-                ScriptAlignmentRequest(media_path=media_path, **self._script_alignment_options(payload)),
+                ScriptAlignmentRequest(media_path=media_path, script_path=script_path, **self._script_alignment_options(payload)),
                 ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe,
             )
             return {"ok": True, "report": report.to_payload()}
         except (OSError, UnicodeError, ValueError, RuntimeError) as error:
-            return _error_result("toolboxTimestampScriptPath", "alignment_failed", str(error))
+            return _error_result(field, "alignment_failed", str(error))
+        finally:
+            if temporary is not None:
+                temporary.cleanup()
 
     @staticmethod
     def _script_alignment_options(payload: Mapping[str, object]) -> dict[str, object]:
         track = str(payload.get("audioTrack") if payload.get("audioTrack") is not None else "").strip()
         return {
-            "script_path": _optional_path(payload.get("scriptPath")),
             "language": str(payload.get("language") or "zh"),
             "silence_db": float(str(payload.get("silenceDb", -35))),
             "silence_ms": int(str(payload.get("silenceMs", 500))),
-            "anchors_path": _optional_path(payload.get("anchorsPath")),
+            "anchors_path": (_optional_path(payload.get("anchorsPath")).expanduser().resolve()
+                             if _optional_path(payload.get("anchorsPath")) is not None else None),
             "audio_track": int(track) if track else None,
         }
 
@@ -1167,11 +1177,14 @@ class LauncherApi:
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         media_path = _optional_path(payload.get("mediaPath"))
+        script_path = _optional_path(payload.get("scriptPath")) if script_mode else None
+        inline = _inline_manuscript(payload) if script_mode else None
+        script_field = "toolboxTimestampScriptText" if inline is not None else "toolboxTimestampScriptPath"
         if script_mode:
             if model.engine != "qwen":
                 return _error_result("toolboxTimestampModel", "alignment_failed", "文稿驱动对齐仅支持 Qwen ForcedAligner（不调用 ASR）。")
-            if not media_path or not _optional_path(payload.get("scriptPath")):
-                return _error_result("toolboxTimestampScriptPath", "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
+            if not media_path or (not script_path and inline is None):
+                return _error_result(script_field, "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
         status = inspect_alignment_model(
@@ -1188,6 +1201,7 @@ class LauncherApi:
             code = "local_runtime_missing" if not status.runtime_available else "alignment_model_missing"
             return _error_result("alignmentModel", code, status.detail)
         self._emit_postprocess_status("toolbox_status_reading")
+        temporary = None
         try:
             self._emit_postprocess_status("toolbox_status_aligning")
             alignment_mode = str(payload.get("alignmentMode") or "fill")
@@ -1196,8 +1210,18 @@ class LauncherApi:
             output_mode = OutputMode.JSON.value
             requested_model_path = _optional_path(payload.get("modelPath"))
             script_options = {}
+            output_directory = _optional_path(payload.get("outputDirectory"))
             if script_mode:
-                script_options = self._script_alignment_options(payload)
+                assert media_path is not None
+                media_path = media_path.expanduser().resolve()
+                if output_directory is not None:
+                    output_directory = output_directory.expanduser().resolve()
+                if inline is not None:
+                    temporary, script_path = _stage_inline_manuscript(inline, f"{media_path.stem}.txt")
+                    output_directory = output_directory or media_path.parent
+                elif script_path is not None:
+                    script_path = script_path.expanduser().resolve()
+                script_options = {"script_path": script_path, **self._script_alignment_options(payload)}
             if runtime.ready:
                 worker_result = run_timestamp_alignment_in_runtime(
                     project_path=project_path,
@@ -1207,7 +1231,7 @@ class LauncherApi:
                     output_mode=output_mode,
                     alignment_mode=alignment_mode,
                     model_path=requested_model_path,
-                    output_directory=_optional_path(payload.get("outputDirectory")),
+                    output_directory=output_directory,
                     device=str(payload.get("device") or "auto"),
                     model_cache_root=model_cache_root,
                     ffmpeg_path=effective_config_value(self.paths.env_path, "FFMPEG_PATH") or None,
@@ -1229,7 +1253,7 @@ class LauncherApi:
                     model_path=requested_model_path,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=str(payload.get("device") or "auto"),
-                    output_directory=_optional_path(payload.get("outputDirectory")),
+                    output_directory=output_directory,
                     **script_options,
                 ), ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe)
                 self._emit_postprocess_status("toolbox_status_writing")
@@ -1245,12 +1269,15 @@ class LauncherApi:
                     model_path=requested_model_path,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=str(payload.get("device") or "auto"),
-                    output_directory=_optional_path(payload.get("outputDirectory")),
+                    output_directory=output_directory,
                 ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path)
             )
             self._emit_postprocess_status("toolbox_status_writing")
         except (OSError, UnicodeError, ValueError, RuntimeError, TimestampAlignmentError) as error:
-            return _error_result("postprocessInput", "alignment_failed", str(error))
+            return _error_result(script_field if script_mode else "postprocessInput", "alignment_failed", str(error))
+        finally:
+            if temporary is not None:
+                temporary.cleanup()
         return {**_subtitle_artifact_result(artifact), "report": report.to_payload()}
 
     def run_fixed_replacement(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1269,8 +1296,10 @@ class LauncherApi:
         self, payload: Mapping[str, object], operation: _PostprocessOperation
     ) -> dict[str, object]:
         script_path = _optional_path(payload.get("scriptPath"))
-        if script_path is None:
-            return _error_result("postprocessScriptPath", "script_invalid", "A script file is required.")
+        inline = _inline_manuscript(payload)
+        field = "postprocessScriptText" if inline is not None else "postprocessScriptPath"
+        if script_path is None and inline is None:
+            return _error_result(field, "script_invalid", "A manuscript is required.")
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         def emit_status(key: str) -> None:
@@ -1288,6 +1317,7 @@ class LauncherApi:
                     preserve_punctuation=tuple(str(value) for value in payload.get("preservePunctuation", DEFAULT_PRESERVE_PUNCTUATION) if str(value)),
                     match_mode=str(payload.get("matchMode") or "script"),
                     clean_markdown_symbols=payload.get("cleanMarkdownSymbols", True) is not False,
+                    script_text=inline,
                 ),
                 is_cancelled=operation.cancel_event.is_set,
                 begin_commit=operation.begin_commit,
@@ -1296,7 +1326,7 @@ class LauncherApi:
         except MatchCancelledError:
             return {"ok": False, "code": "postprocess_cancelled", "detail": "Script matching was cancelled."}
         except MatchCoverageError as error:
-            return _match_coverage_error_result("postprocessScriptPath", error)
+            return _match_coverage_error_result(field, error)
         except PostprocessFileError as error:
             code = _script_match_input_error_code(
                 error,
@@ -1304,13 +1334,13 @@ class LauncherApi:
                 project_path=project_path,
                 srt_path=srt_path,
             )
-            return _error_result("postprocessScriptPath", code, str(error))
+            return _error_result(field, code, str(error))
         except ProjectValidationFailed as error:
-            return _error_result("postprocessScriptPath", "subtitle_invalid", str(error))
+            return _error_result(field, "subtitle_invalid", str(error))
         except SubtitleMatchError as error:
-            return _error_result("postprocessScriptPath", "subtitle_invalid", str(error))
+            return _error_result(field, "subtitle_invalid", str(error))
         except (OSError, UnicodeError, ValueError) as error:
-            return {"ok": False, "field": "postprocessScriptPath", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            return {"ok": False, "field": field, "code": "script_invalid" if inline is not None else (file_error_code(error) or "toolbox_failed"), "detail": str(error), "error": str(error)}
         return _subtitle_artifact_result(result)
 
     def run_ai_cleanup(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2021,12 +2051,10 @@ class LauncherApi:
     def read_script_preview(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Return the bounded, processed manuscript preview used by matching."""
 
-        value = str(payload.get("path") or "").strip()
-        path = Path(value).expanduser()
-        if not value or not path.is_file() or path.suffix.lower() not in SCRIPT_EXTENSIONS:
-            return _error_result("postprocessScriptPath", "script_invalid", "文稿文件不存在或格式不支持。")
+        inline = _inline_manuscript(payload)
+        field = "postprocessScriptText" if inline is not None else "postprocessScriptPath"
         try:
-            _script_path, script_text = _read_script(path)
+            path, script_text = read_match_script(_optional_path(payload.get("scriptPath") or payload.get("path")), inline)
             match_mode = str(payload.get("matchMode") or "script")
             extra_split = tuple(str(value) for value in payload.get("extraSplitPunctuation", DEFAULT_EXTRA_SPLIT_PUNCTUATION) if str(value))
             preserve = tuple(str(value) for value in payload.get("preservePunctuation", DEFAULT_PRESERVE_PUNCTUATION) if str(value))
@@ -2037,13 +2065,11 @@ class LauncherApi:
                 preserve_punctuation=preserve,
                 clean_markdown_symbols=payload.get("cleanMarkdownSymbols", True) is not False,
             )
-        except PostprocessFileError as error:
-            return _error_result("postprocessScriptPath", "script_invalid", str(error))
         except (OSError, UnicodeError, ValueError) as error:
-            return _error_result("postprocessScriptPath", "match_invalid", str(error))
+            return _error_result(field, "script_invalid", str(error))
         preview_limit = 240
         preview = text.replace("\r\n", "\n").replace("\r", "\n")[:preview_limit]
-        return {"ok": True, "path": str(path), "preview": preview, "truncated": len(text) > preview_limit}
+        return {"ok": True, "path": str(path) if path else "", "preview": preview, "truncated": len(text) > preview_limit}
 
     def open_compare_tool(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Open a maintained comparison page preloaded with local files."""
@@ -2090,7 +2116,8 @@ class LauncherApi:
         project_path = _optional_path(payload.get("projectPath"))
         srt_path = _optional_path(payload.get("srtPath"))
         script_path = _optional_path(payload.get("scriptPath"))
-        if script_path is None or (project_path is None and srt_path is None):
+        inline = _inline_manuscript(payload)
+        if (script_path is None and inline is None) or (project_path is None and srt_path is None):
             return {"ok": False, "preview": "", "errorCode": "missing_source"}
         try:
             try:
@@ -2098,8 +2125,8 @@ class LauncherApi:
             except (PostprocessFileError, ProjectValidationFailed) as error:
                 return {"ok": False, "preview": "", "errorCode": "subtitle_invalid", "code": "subtitle_invalid", "detail": str(error)}
             try:
-                script_path, script_text = _read_script(script_path)
-            except PostprocessFileError as error:
+                script_path, script_text = read_match_script(script_path, inline)
+            except (OSError, ValueError) as error:
                 return {"ok": False, "preview": "", "errorCode": "script_invalid", "code": "script_invalid", "detail": str(error)}
             match_mode = str(payload.get("matchMode") or "script")
             extra_split = tuple(str(value) for value in payload.get("extraSplitPunctuation", DEFAULT_EXTRA_SPLIT_PUNCTUATION) if str(value))
@@ -2110,6 +2137,7 @@ class LauncherApi:
                 media_path=_optional_path(payload.get("mediaPath")),
                 extra_split_punctuation=extra_split, preserve_punctuation=preserve, match_mode=match_mode,
                 clean_markdown_symbols=clean_markdown_symbols,
+                script_text=inline,
             )
             trace = ScriptMatchTrace() if open_review else None
             matched, warnings = match_script_project(project, project_path is not None, script_text, request, trace=trace)
@@ -2306,7 +2334,8 @@ class LauncherApi:
         return {"ok": True, "url": launch_url}
 
     def start_alignment_server(self, payload: Mapping[str, object]) -> dict[str, object]:
-        gap_remove = normalize_gap_remove_settings(payload.get("gapRemove"))
+        auto_mark_silence = payload.get("autoMarkSilence") is not False
+        gap_remove = normalize_gap_remove_settings(payload.get("gapRemove")) if auto_mark_silence else None
         project_path = _optional_path(payload.get("projectPath"))
         if project_path is None:
             return _error_result(
@@ -2330,20 +2359,12 @@ class LauncherApi:
             return _error_result("toolboxAlignmentProjectPath", "alignment_project_invalid", str(error))
 
         script_path = _optional_path(payload.get("scriptPath"))
-        if script_path is None:
-            return _error_result(
-                "toolboxAlignmentScriptPath",
-                "alignment_script_missing",
-                "",
-            )
-        script_path = script_path.expanduser()
-        if not script_path.is_file() or script_path.suffix.lower() not in SCRIPT_EXTENSIONS:
-            return _error_result("toolboxAlignmentScriptPath", "alignment_script_missing", str(script_path))
-        script_path = script_path.resolve()
+        inline = _inline_manuscript(payload)
+        script_field = "toolboxAlignmentScriptText" if inline is not None else "toolboxAlignmentScriptPath"
         try:
-            script_path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeError) as error:
-            return _error_result("toolboxAlignmentScriptPath", "alignment_script_missing", str(error))
+            script_path, _inline_bytes = _validate_recording_manuscript(script_path, inline)
+        except (OSError, UnicodeError, ValueError) as error:
+            return _error_result(script_field, "alignment_script_missing", str(error))
 
         media_path = _optional_path(payload.get("mediaPath"))
         if media_path is not None:
@@ -2383,12 +2404,23 @@ class LauncherApi:
             return _error_result("", "alignment_server_start_failed", str(error))
         url = f"http://127.0.0.1:{port}/"
         launch_url = f"{url}?lang={_gui_lang(payload)}"
+        environment = _alignment_server_child_environment()
+        temporary = None
+        if inline is not None:
+            from maw.script_timestamp_alignment import INLINE_MANUSCRIPT_PATH_ENV
+            try:
+                temporary, script_path = _stage_inline_manuscript(inline)
+            except (OSError, UnicodeError, ValueError) as error:
+                return _error_result(script_field, "alignment_script_missing", str(error))
+            environment[INLINE_MANUSCRIPT_PATH_ENV] = str(script_path)
+        assert script_path is not None
         command = build_alignment_serve_command(
             project_path,
             script_path,
             media_path,
             port,
             gap_remove=gap_remove,
+            auto_mark_silence=auto_mark_silence,
         )
         command.append("--no-open")
         self.alignment_log_file = tempfile.TemporaryFile(mode="w+b")
@@ -2398,13 +2430,14 @@ class LauncherApi:
                 stdout=self.alignment_log_file,
                 stderr=subprocess.STDOUT,
                 text=True,
-                env=_alignment_server_child_environment(),
+                env=environment,
                 cwd=str(self.paths.root),
                 **process_group_kwargs(),
             )
             self.alignment_server_port = port
             self.alignment_project_path = project_path
             self.alignment_script_path = script_path
+            self.alignment_manuscript = temporary
             self.alignment_media_path = media_path
             self.alignment_gap_remove = gap_remove
         except OSError as error:
@@ -2413,6 +2446,9 @@ class LauncherApi:
             self.alignment_server_port = None
             self.alignment_project_path = None
             self.alignment_script_path = None
+            if temporary is not None:
+                temporary.cleanup()
+            self.alignment_manuscript = None
             self.alignment_media_path = None
             self.alignment_gap_remove = None
             detail = f"{url} | {error}"
@@ -2581,6 +2617,8 @@ class LauncherApi:
         self.alignment_server_port = None
         self.alignment_project_path = None
         self.alignment_script_path = None
+        manuscript = self.alignment_manuscript
+        self.alignment_manuscript = None
         self.alignment_media_path = None
         self.alignment_gap_remove = None
         stopped = False
@@ -2592,6 +2630,8 @@ class LauncherApi:
         finally:
             if process is not None:
                 release_process_tree(process)
+            if manuscript is not None:
+                manuscript.cleanup()
             if close_log:
                 self._close_alignment_log()
 
@@ -2653,7 +2693,18 @@ class LauncherApi:
         if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
             return {"ok": False, "error": "已有转写正在运行，请先完成或停止。"}
         try:
-            script = Path(str(payload.get("scriptPath") or "")).expanduser().resolve()
+            script, inline = _validate_recording_manuscript(
+                _optional_path(payload.get("scriptPath")), _inline_manuscript(payload),
+            )
+            if inline is not None:
+                temporary, script = _stage_inline_manuscript(_inline_manuscript(payload) or "")
+                # RecordingPreparation owns the file while its worker runs; retain the
+                # directory on the API and release it when the next session stops.
+                previous = getattr(self, "_recording_manuscript", None)
+                if previous is not None:
+                    previous.cleanup()
+                self._recording_manuscript = temporary
+            assert script is not None
             read_script_lines(script)
             config = payload.get("transcription")
             if not isinstance(config, Mapping):
@@ -4785,6 +4836,39 @@ def _postprocess_pipeline_error_event(
     if diagnostic:
         event["diagnostic"] = diagnostic
     return event
+
+def _inline_manuscript(payload: Mapping[str, object]) -> str | None:
+    value = payload.get("scriptText")
+    return value if isinstance(value, str) else None
+
+
+def _validate_recording_manuscript(path: Path | None, inline: str | None) -> tuple[Path | None, bytes | None]:
+    """Validate a file or direct manuscript without exposing a private temporary path."""
+    if inline is None:
+        source = path.expanduser().resolve() if path is not None else None
+        if source is None or not source.is_file() or source.suffix.lower() not in SCRIPT_EXTENSIONS:
+            raise ValueError(str(source or ""))
+        text = source.read_text(encoding="utf-8-sig")
+    else:
+        source, text = None, inline.removeprefix("\ufeff")
+    if not text.strip():
+        raise ValueError("文稿没有非空行。")
+    return source, inline.encode("utf-8") if inline is not None else None
+
+
+def _stage_inline_manuscript(text: str, filename: str = "manuscript.txt") -> tuple[tempfile.TemporaryDirectory[str], Path]:
+    """Give file-based aligners an isolated UTF-8 snapshot, cleaned up by the caller."""
+    if not text.removeprefix("\ufeff").strip():
+        raise ValueError("文稿没有非空行。")
+    temporary = tempfile.TemporaryDirectory(prefix="maw-manuscript-")
+    try:
+        path = (Path(temporary.name) / filename).resolve()
+        path.write_text(text, encoding="utf-8", newline="\n")
+    except (OSError, ValueError):
+        temporary.cleanup()
+        raise
+    return temporary, path
+
 
 def _optional_path(value: object) -> Path | None:
     text = str(value or "").strip()
