@@ -8,7 +8,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     updatePlayback(allowFollow = true) {
-      if (!this.payload) return;
+      if (this.durationMs <= 0) return;
       const now = this.currentTimeMs();
       this.thumbnailController?.setPlayhead(now);
       const segments = this.options.getSegments('main');
@@ -123,7 +123,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     restoreNavigation(snapshot) {
       if (!snapshot || typeof snapshot !== 'object') return false;
-      if (!this.payload) {
+      if (this.durationMs <= 0) {
         this.pendingNavigation = snapshot;
         if (typeof snapshot.cueListScrollTop === 'number' && Number.isFinite(snapshot.cueListScrollTop)) {
           const maxTop = Math.max(0, this.cues.scrollHeight - this.cues.clientHeight);

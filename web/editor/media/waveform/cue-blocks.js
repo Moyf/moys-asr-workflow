@@ -699,7 +699,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshGapOverlay() {
-      if (!this.payload) return;
+      if (!this.renderedRows.length) return;
       (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
         (/** @type {NodeListOf<HTMLElement>} */ (row.querySelectorAll('.waveform-gap-block'))).forEach((element) => element.remove());
         this.appendGapBlocks(row, Number(row.dataset.startMs), Number(row.dataset.endMs));
@@ -879,7 +879,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshCueOverlay() {
-      if (!this.payload) return;
+      if (!this.renderedRows.length) return;
       // 覆盖层重建的入口都可能伴随分组字段变化（颜色/表情包/拆分合并/
       // 撤销重做）：徽章缓存纪元在此推进，后续读取按新纪元重算。
       this.invalidateGroupBadges();

@@ -80,7 +80,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     drawRow(row, { measure = true } = {}) {
       const canvas = row.querySelector('canvas.waveform-canvas');
-      if (!canvas || !this.peaks) return;
+      if (!canvas) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (measure || !Number.isFinite(row._waveformCanvasWidth) || !Number.isFinite(row._waveformCanvasHeight)) {
         this.measureCanvasRows([row]);
@@ -172,6 +172,7 @@ export function createWaveformModule(dependencies) {
       const columnsLow = columns ? columns.low : null;
       const columnsHigh = columns ? columns.high : null;
       const peaksPerMs = peaksPerSecond / 1000;
+      const peaksEndMs = activeCount / peaksPerMs;
       const spectral = this.settings.spectralColor === true ? this.spectral : null;
       const defaultColor = this.mediaAvailable ? colors.peak : colors.peakDim;
       const spectralRate = spectral ? spectral.sample_rate / spectral.division : 0;
@@ -186,6 +187,7 @@ export function createWaveformModule(dependencies) {
       let pathOpen = false;
       for (let x = x0; x < x0 + span; x++) {
         const xStartMs = startMs + (x / width) * rangeMs;
+        if (xStartMs >= peaksEndMs) break;
         const xEndMs = startMs + ((x + 1) / width) * rangeMs;
         let low;
         let high;

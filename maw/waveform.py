@@ -29,6 +29,7 @@ WAVEFORM_SCHEMA = "moy.asr.waveform.v1"
 WAVEFORM_ENCODING = "i8-minmax-base64"
 DEFAULT_PEAKS_PER_SECOND = 100
 WaveformProgressCallback = Callable[[str], None]
+WaveformProcessCallback = Callable[[subprocess.Popen[bytes]], None]
 
 
 class WaveformError(RuntimeError):
@@ -198,6 +199,7 @@ def extract_waveform(
     preserve_channels: bool = True,
     ffmpeg_bin: str | None = None,
     audio_track: int = 0,
+    on_process: WaveformProcessCallback | None = None,
 ) -> dict[str, Any]:
     """Stream a low-rate PCM envelope without retaining decoded audio.
 
@@ -261,6 +263,8 @@ def extract_waveform(
     except OSError as exc:
         stderr_file.close()
         raise WaveformError(f"无法启动 ffmpeg: {exc}") from exc
+    if on_process is not None:
+        on_process(process)
 
     def read_stderr() -> str:
         stderr_file.seek(0)
@@ -377,6 +381,7 @@ def load_or_extract_waveform(
     audio_track: int = 0,
     default_audio_track: int | None = None,
     on_progress: WaveformProgressCallback | None = None,
+    on_process: WaveformProcessCallback | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Return cached peaks when valid, otherwise extract a fresh payload."""
     if not isinstance(audio_track, int) or isinstance(audio_track, bool) or audio_track < 0:
@@ -438,6 +443,7 @@ def load_or_extract_waveform(
             peaks_per_second=peaks_per_second,
             ffmpeg_bin=ffmpeg_bin,
             audio_track=audio_track,
+            **({"on_process": on_process} if on_process is not None else {}),
         )
     except WaveformError:
         if fallback is not None:
