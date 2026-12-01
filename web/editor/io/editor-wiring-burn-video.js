@@ -393,7 +393,9 @@ async function runBurnVideoJob({
   const nativeSession = nativeBurnConnection ? await nativeBurnConnection : null;
   if (activeBurnVideoTask || nativeBurnPicking) return;
   const mode = greenScreen ? 'green-screen' : gapRemoved ? 'gap-removed' : 'full';
-  const failBeforeAdmission = (stage, error) => showBurnVideoFailure(error, { stage, mode });
+  const failBeforeAdmission = (stage, error) => showBurnVideoFailure(error, {
+    stage, mode, jobId: undefined, diagnostic: undefined, received: undefined, expected: undefined,
+  });
   if (!isBindingCurrent()) {
     MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
     return;
