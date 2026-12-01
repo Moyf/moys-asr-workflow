@@ -41,6 +41,8 @@ test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
 
 async function load(page, { crossTrackSnap = false, language = 'zh', url = server.url, selectBoundPair = false } = {}) {
   await disableOnboarding(page);
+  // Most tests share one project fixture; only the dedicated autosave case writes it.
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
   await page.goto(url);
   await page.evaluate((lang) => window.MAWE_I18N.applyLanguage(lang), language);
   await page.locator('[data-waveform-mode="basic"]').click();
@@ -498,7 +500,6 @@ for (const dragWhilePicking of [false, true]) {
   test(`Save As writes committed binding order when a Shift drag starts ${dragWhilePicking ? 'while picking' : 'before the shortcut'}`, async ({ page }) => {
     await load(page);
     await page.evaluate(() => {
-      MaweSettings.updateEditorSettings({ autoSaveProject: false });
       window.dragSaveAsResult = null;
       window.showSaveFilePicker = () => new Promise(resolve => {
         window.finishDragSaveAsPicker = () => resolve({
