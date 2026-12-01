@@ -6,6 +6,7 @@ import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweAssFontAliases } from '../styles/editor-wiring-ass-font-aliases.js';
 import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
+import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweExportSrt } from './editor-export-srt.js';
 import { MaweProjectLoad } from './editor-project-load.js';
@@ -817,13 +818,24 @@ function buildBurnVideoSubtitles(gapRemoved = false) {
 }
 
 document.getElementById('burn-video-export-btn')?.addEventListener('click', () => {
+  const gapRemoved = MaweGapRemoveUi?.usesGapExport?.() === true;
+  const gapTag = gapRemoved ? `${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}_` : '';
   openBurnEncodingDialog({
     button: document.getElementById('burn-video-export-btn'),
-    label: '烧录视频',
-    startHint: 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
-    successText: '烧录视频已保存',
-    suggestedName: `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`,
-    buildRequest: () => buildBurnVideoSubtitles(),
+    label: gapRemoved ? '重组后烧录视频' : '烧录视频',
+    gapRemoved,
+    startHint: gapRemoved ? '按保留区域重新编码并烧录当前字幕；切点帧级精确。'
+      : 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
+    successText: gapRemoved ? '重组后烧录视频已保存' : '烧录视频已保存',
+    suggestedName: `${MaweBoot.FILENAME_BASE}_${gapTag}${MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`,
+    buildRequest: () => {
+      if (!gapRemoved) return buildBurnVideoSubtitles();
+      const context = MaweExportSrt.gapRemovedExportContext();
+      if (!context) return null;
+      const subtitles = buildBurnVideoSubtitles(true);
+      if (!(subtitles.ass || subtitles.srt)) return null;
+      return { ...subtitles, intervals: context.intervals.map(({ start, end }) => ({ startMs: start, endMs: end })) };
+    },
   });
 });
 
@@ -854,15 +866,23 @@ if (greenScreenAudioToggle) {
   });
 }
 document.getElementById('download-green-screen-video')?.addEventListener('click', () => {
+  const gapRemoved = MaweGapRemoveUi?.usesGapExport?.() === true;
+  const gapTag = gapRemoved ? `${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}_` : '';
   void runBurnVideoJob({
     button: document.getElementById('download-green-screen-video'),
-    greenScreen: true,
+    greenScreen: true, gapRemoved,
     label: '生成绿幕视频',
     startHint: '正在生成绿幕字幕视频…（绿幕导出不含表情包）',
     successText: '绿幕视频已保存',
-    suggestedName: `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('green-screen') || 'green-screen'}.mp4`,
-    buildRequest: () => ({ ass: MaweExportSrt.buildAss(), greenScreen: true,
-      includeAudio: MaweSettings.EDITOR_SETTINGS.greenScreenIncludeAudio === true }),
+    suggestedName: `${MaweBoot.FILENAME_BASE}_${gapTag}${MAWE_I18N?.exportTag?.('green-screen') || 'green-screen'}.mp4`,
+    buildRequest: () => {
+      const request = { greenScreen: true, includeAudio: MaweSettings.EDITOR_SETTINGS.greenScreenIncludeAudio === true };
+      if (!gapRemoved) return { ...request, ass: MaweExportSrt.buildAss() };
+      const context = MaweExportSrt.gapRemovedExportContext();
+      if (!context) return null;
+      const ass = MaweExportSrt.buildGapRemovedAss({ alignFirstStart: false });
+      return ass ? { ...request, ass, intervals: context.intervals.map(({ start, end }) => ({ startMs: start, endMs: end })) } : null;
+    },
   });
 });
 

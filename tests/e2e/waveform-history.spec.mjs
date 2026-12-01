@@ -2097,10 +2097,15 @@ test('subtitle export keeps a stable menu and hides colors without enabled color
     MaweGapRemoveUi.updateGapRemoveUi();
     MaweCuePanel.renderAll();
   });
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await expect(page.locator('#gap-removed-export-dropdown')).toBeHidden();
+  await page.locator('#gap-export-checkbox').check();
+  await expect(page.locator('#download-color-srt')).toBeHidden();
   await expect(page.locator('#gap-removed-export-dropdown')).toBeVisible();
   await page.locator('#gap-removed-export-btn').click();
-  await expect(page.locator('#download-gap-removed-color-srt')).toBeHidden();
-  await expect(page.locator('#gap-removed-subtitle-export-separator')).toBeHidden();
+  await page.locator('[aria-controls="gap-removed-data-menu"]').click();
+  await expect(page.locator('#download-gap-removed-ffconcat')).toBeVisible();
+  await expect(page.locator('#download-gap-removed-regions-json')).toBeVisible();
 });
 
 test('nested export menus remain reachable from the toolbar with the pointer', async ({ page }) => {
@@ -2379,10 +2384,10 @@ test('server media loads from the resolved project path and OTIO keeps its absol
     window.showSaveFilePicker = undefined;
   });
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#gap-removed-export-btn').click();
-  await page.locator('#gap-removed-export-menu > .dropdown-submenu').first()
-    .locator(':scope > .dropdown-submenu-toggle').click();
-  await page.locator('#download-gap-removed-otio').click();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#extra-export-btn').click();
+  await page.locator('[aria-controls="extra-otio-menu"]').click();
+  await page.locator('#download-otio').click();
   const download = await downloadPromise;
   const payload = await download.createReadStream().then(async (stream) => {
     const chunks = [];

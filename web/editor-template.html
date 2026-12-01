@@ -98,6 +98,7 @@ __WAVEFORM_CSS__
     </span>
     <button id="download-json">导出工程</button>
     <button type="button" id="burn-video-export-btn" hidden title="将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。">烧录视频</button>
+    <label id="gap-export-option" class="toggle" hidden title="仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。"><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
     <span class="dropdown gap-removed-export-dropdown" id="gap-removed-export-dropdown" hidden>
       <button id="gap-removed-export-btn" title="导出应用当前空隙移除结果的字幕、时间线或保留区域计划" aria-expanded="false" aria-controls="gap-removed-export-menu" aria-haspopup="menu">去空隙导出 ▾</button>
       <div class="dropdown-menu" id="gap-removed-export-menu" role="menu">
@@ -2473,10 +2474,7 @@ __WAVEFORM_CSS__
       <option value="webp">透明 WebP 图片字幕（目标软件需支持 WebP）</option>
       <option value="png">透明 PNG 图片字幕（FCP7XML，可用于 PR / VEGAS）</option>
     </select>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" id="fcp7-export-timeline-mode" name="fcp7-export-timeline-mode" value="gap_removed" checked> 去空隙时间线</label>
-      <label><input type="radio" name="fcp7-export-timeline-mode" value="source"> 原始时间线</label>
-    </fieldset>
+    <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；该开关不会修改工程或媒体。</p>
     <div id="fcp7-export-png-options" hidden style="margin-top: 12px">
       <fieldset class="fcp7-radio-group"><legend>输出范围</legend>
         <label><input type="radio" name="fcp7-export-scope" value="subtitles" checked> 仅字幕</label>
@@ -2536,11 +2534,7 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lottie-export-title" aria-describedby="lottie-export-description">
     <h3 id="lottie-export-title">Lottie 动态字幕</h3>
     <p class="modal-desc" id="lottie-export-description">导出单个 .lottie 文件，可直接拖入 DaVinci Resolve 21 的 Media Pool 或时间线。当前版本使用逐字/逐词高亮，并沿用 MAW 的字幕预览字体、颜色和位置。</p>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" name="lottie-export-timeline-mode" value="source" checked> 原始时间线</label>
-      <label><input type="radio" id="lottie-export-gap-removed" name="lottie-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
-    </fieldset>
-    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
+    <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。</p>
     <label for="lottie-export-resolution">合成尺寸</label>
     <select id="lottie-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>
@@ -2589,11 +2583,7 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ograf-export-title" aria-describedby="ograf-export-description">
     <h3 id="ograf-export-title">OGraf 动态字幕</h3>
     <p class="modal-desc" id="ograf-export-description">导出符合 OGraf 规范的 .ograf.zip；解压后保持 .ograf.json 与 .mjs 同目录，再把 .ograf.json 拖入 DaVinci Resolve 21。字幕由 Canvas Web Component 渲染。</p>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" name="ograf-export-timeline-mode" value="source" checked> 原始时间线</label>
-      <label><input type="radio" id="ograf-export-gap-removed" name="ograf-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
-    </fieldset>
-    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
+    <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。</p>
     <label for="ograf-export-resolution">合成尺寸</label>
     <select id="ograf-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>

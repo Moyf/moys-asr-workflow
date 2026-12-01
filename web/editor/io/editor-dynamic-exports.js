@@ -11,6 +11,7 @@ import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
 import { MaweAssFontAliases } from '../styles/editor-wiring-ass-font-aliases.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
+import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweExportSrt } from './editor-export-srt.js';
 import { MaweExportTimeline } from './editor-export-timeline.js';
@@ -77,7 +78,7 @@ export function initMaweDynamicExports() {
   updateFcp7Mode();
   updateFcp7RatioWarning();
   MaweDom.fcp7ExportModal.classList.add('show');
-  MaweDom.fcp7ExportTimelineMode.focus();
+  document.getElementById('fcp7-export-format')?.focus();
 }
 
 
@@ -92,7 +93,7 @@ export function initMaweDynamicExports() {
         || MaweBoot.DATA.waveform?.duration_ms
         || 0;
       const options = AsrEditorUtils.normalizeExportOptions({
-        timelineMode: /** @type {HTMLInputElement} */ (document.querySelector('input[name="fcp7-export-timeline-mode"]:checked')).value,
+        timelineMode: MaweGapRemoveUi?.usesGapExport?.() ? 'gap_removed' : 'source',
         fps: MaweDom.fcp7ExportFps.value,
         subtitleTracks: MaweDom.fcp7ExportSubtitleTracks.value,
         nativeTextObjects: MaweDom.fcp7ExportNativeText.checked,
@@ -312,7 +313,7 @@ export function initMaweDynamicExports() {
           extension ? '当前副字幕轨没有可导出的字幕' : '当前主轨没有可导出的字幕',
         ));
       }
-      const gapRemoved = MaweDom.lottieExportGapRemoved?.checked === true;
+      const gapRemoved = MaweGapRemoveUi?.usesGapExport?.() === true;
       const exportData = MaweExportSrt.buildDynamicCaptionExportData(sourceSegments, gapRemoved);
       if (!exportData) return;
       const { segments, durationMs } = exportData;
@@ -434,7 +435,7 @@ export function initMaweDynamicExports() {
           extension ? '当前副字幕轨没有可导出的字幕' : '当前主轨没有可导出的字幕',
         ));
       }
-      const gapRemoved = MaweDom.ografExportGapRemoved?.checked === true;
+      const gapRemoved = MaweGapRemoveUi?.usesGapExport?.() === true;
       const exportData = MaweExportSrt.buildDynamicCaptionExportData(sourceSegments, gapRemoved);
       if (!exportData) return;
       const { segments, durationMs } = exportData;

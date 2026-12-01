@@ -779,6 +779,7 @@ test('shows disabled secondary export entries when bilingual mode has no second 
 test('exports a gap-removed styled ASS subtitle with shifted timing', async ({ page }) => {
   await disableOnboarding(page);
   await stubSavePicker(page);
+  await stubAssFontCoverage(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length = 0;
@@ -805,14 +806,13 @@ test('exports a gap-removed styled ASS subtitle with shifted timing', async ({ p
     MaweCuePanel.renderAll();
   });
 
-  await page.locator('#gap-removed-export-btn').click();
-  await expect(page.locator('#gap-removed-subtitle-export-separator')).toBeVisible();
-  await expect(page.locator('#gap-removed-export-menu > .dropdown-item:visible').allTextContents())
-    .resolves.toEqual(['SRT', 'SRT（按颜色拆分）', 'ASS（带样式）', '重组后音频']);
-  await expect(page.locator('#gap-removed-otio-menu').locator('xpath=preceding-sibling::*[1]'))
-    .toHaveText('OTIO');
-
-  await page.locator('#download-gap-removed-ass').click();
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
+  await expect(page.locator('#gap-export-option')).toHaveAttribute('data-title', /移除 1 段空隙/);
+  await expect(page.locator('#gap-removed-export-dropdown')).toBeHidden();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-full-ass').click();
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
   const save = await page.evaluate(() => window.__exportSaves[0]);
   expect(save.suggestedName).toBe('project_去空隙.ass');
