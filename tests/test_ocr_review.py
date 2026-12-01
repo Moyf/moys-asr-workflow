@@ -124,14 +124,19 @@ class OcrReviewTests(unittest.TestCase):
         path.write_bytes(original)
         api = self.review(path, ReviewSource(path))
         self.assertFalse(api.export_review({"edits": [[0, "bad\n\ncue"]]})["ok"])
+        for text in ("Old\nline", "Old\r\nline"):
+            with self.subTest(text=text):
+                self.assertEqual(api.export_review({"edits": [[0, text]]}),
+                                 {"ok": False, "error": "No changes to export."})
+                self.assertEqual(list(self.root.glob("*.srt")), [path])
         result = api.export_review({"edits": [[0, "New\nline"]]})
         self.assertEqual(Path(result["path"]).read_bytes(), original.replace(b"Old", b"New"))
         self.assertEqual(path.read_bytes(), original)
 
     def test_short_cue_offset_and_per_frame_statuses(self):
         path = self.root / "demo.srt"
-        path.write_text("1\n00:00:00,100 --> 00:00:00,200\nOld\n\n2\n00:00:00,300 --> 00:00:00,400\nNext\n",
-                        encoding="utf-8")
+        path.write_bytes(b"1\r\n00:00:00,100 --> 00:00:00,200\r\nOld\r\n\r\n"
+                         b"2\r\n00:00:00,300 --> 00:00:00,400\r\nNext\r\nline\r\n")
         video = self.root / "demo.mp4"
         video.touch()
         frames = []
@@ -144,7 +149,8 @@ class OcrReviewTests(unittest.TestCase):
             target.write_bytes(b"evidence")
             return True
 
-        candidates = iter([None, [], [("Next", 1)], [("Word", 1), ("Line", 1)], [("Next", 1)]])
+        matching = [("Next", 1), ("line", 1)]
+        candidates = iter([None, [], matching, [("Word", 1), ("Line", 1)], matching])
 
         def recognize(_image):
             value = next(candidates)
@@ -162,5 +168,8 @@ class OcrReviewTests(unittest.TestCase):
         self.assertEqual(rows[1]["frames"][1]["text"], "Word\nLine")
         self.assertEqual((rows[0]["start"], rows[0]["end"]), (100, 200))
         api = OcrReviewApi(ReviewSource(path), {**summary, "rows": rows}, request, "zh")
+        row = api.review_data()["rows"][1]
+        self.assertEqual(row["text"], "Next\nline")
+        self.assertEqual(row["text"], row["frames"][0]["text"])
         self.assertTrue(api.evidence(0, 0).startswith("data:image/jpeg;base64,"))
         self.assertEqual(api.evidence(0, 2), "")

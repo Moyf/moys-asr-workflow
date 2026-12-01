@@ -31,6 +31,10 @@ DEFAULT_POINTS = 3
 _BREAKS = re.compile(r"((?:\r\n|\n|\r(?!\n))(?:[ \t]*(?:\r\n|\n|\r(?!\n)))+)")
 
 
+def _normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _unique_retained_items(cue: dict, text: str) -> list[dict] | None:
     """Keep timings only when one ordered subset of whole items spells the edit."""
     items = _validated_items(cue)
@@ -89,7 +93,8 @@ class ReviewSource:
                 end = _parse_srt_time(timing[2], self.path, number)
                 tail = block[timing.end():]
                 self.blocks.append((index, timing.end(), timing[3] or "\n", re.search(r"[\r\n]*$", tail)[0]))
-                self.cues.append({"start": start, "end": end, "text": tail.rstrip("\r\n")})
+                text = _normalize_newlines(tail.rstrip("\r\n"))
+                self.cues.append({"start": start, "end": end, "text": text})
         else:
             raise ValueError("Choose a MOSP or SRT file.")
         for cue in self.cues:
@@ -234,7 +239,7 @@ class OcrReviewApi:
                 if (type(index) is not int or not 0 <= index < len(self._rows) or index in edits
                         or not self._rows[index]["frames"] or not isinstance(text, str) or not text.strip()):
                     raise ValueError("Invalid subtitle edit.")
-                text = text.replace("\r\n", "\n").replace("\r", "\n")
+                text = _normalize_newlines(text)
                 if self._source.project is None and any(not line.strip() for line in text.split("\n")):
                     raise ValueError("SRT cue text cannot contain blank lines.")
                 if text != self._source.cues[index]["text"]:
