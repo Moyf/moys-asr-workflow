@@ -1,4 +1,4 @@
-(function () {
+export function initLauncherPostprocess(launcherRuntime) {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
@@ -10,7 +10,6 @@
   const MEDIA_EXTS = new Set([".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v", ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"]);
   const VIDEO_EXTS = new Set([".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v"]);
   const SCRIPT_EXTS = new Set([".txt", ".md", ".markdown"]);
-  const TOOLBOX_SIZE_KEY = "maw.launcher.toolbox.size";
   const LLM_PROMPTS_KEY = "maw.launcher.llm.prompts";
   const LLM_PROVIDER_BY_TASK_KEY = "maw.launcher.llm.provider_by_task";
   // 各任务独立记忆供应商：两种翻译共用一个槽位，其余任务各自一个。
@@ -30,9 +29,6 @@
     lead_in_ms: 120,
     lead_out_ms: 80,
   });
-  const TOOLBOX_MIN_WIDTH = 360;
-  const TOOLBOX_MIN_HEIGHT = 320;
-  const TOOLBOX_MAX_HEIGHT = 680;
   const AUTO_STEP_ORDER = ["match", "cleanup", "replace", "proofread", "resegment", "ocr", "translate", "burn"];
   const AUTO_STEP_CHECKBOXES = {
     match: "autoStepMatch",
@@ -92,9 +88,10 @@
   let audioProbeRequest = 0;
   let scriptPreviewRequest = 0;
   let splitPreviewRequest = 0;
+  let redesignUI = null;
 
   function t(key) {
-    return window.MAWLauncher.translate(key);
+    return launcherRuntime.translate(key);
   }
 
   function resegmentMaxCharsValid() {
@@ -112,14 +109,12 @@
     const display = $("postprocessTaskPrompt");
     display.textContent = prompt || t("toolbox_task_none");
     display.classList.toggle("empty", !prompt);
+    const promptLabel = document.querySelector('label[for="postprocessPrompt"]');
+    if (promptLabel) promptLabel.textContent = t(operation === "custom" ? "redesign_custom_prompt" : "toolbox_prompt");
     $("postprocessCleanupOptions")?.classList.toggle("hidden", operation !== "ai_cleanup");
     $("postprocessResegmentOptions")?.classList.toggle("hidden", operation !== "resegment");
     const translateOperation = ["translate_zh", "translate_en"].includes(operation);
     $("postprocessTranslationOptions")?.classList.toggle("hidden", !translateOperation);
-    if (translateOperation) {
-      // 切换翻译目标时行序回到该目标的默认（中文目标译文在上，英文目标原文在上）。
-      $("postprocessBilingualOrder").value = operation === "translate_en" ? "original_first" : "translation_first";
-    }
     $("postprocessBilingualOrder")?.classList.toggle("hidden", !(translateOperation && $("postprocessMergeBilingual")?.checked));
     updateBackfillLabels();
   }
@@ -189,7 +184,7 @@
   function knownProviderId(providerId) {
     const id = String(providerId || "");
     if (!id) return "";
-    const providers = window.MAWLauncher.config?.postprocessProviders || [];
+    const providers = launcherRuntime.config?.postprocessProviders || [];
     return providers.some((item) => item.id === id) ? id : "";
   }
 
@@ -324,6 +319,8 @@
     renderTaskPrompt(next);
     setFieldError("postprocessPrompt", "");
     restoreProviderForTask(next);
+    redesignUI?.select(activeToolId, next);
+    syncSharedOutputVisibility();
     renderAutoPostprocessState();
     persistAutoPlanSoon();
   }
@@ -335,7 +332,7 @@
   }
 
   function bridge(method, payload = {}) {
-    return window.MAWLauncher.callBackend(method, payload);
+    return launcherRuntime.callBackend(method, payload);
   }
 
   function extension(path) {
@@ -508,7 +505,7 @@
   }
 
   function provider(providerId = $("postprocessProvider").value) {
-    const providers = window.MAWLauncher.config.postprocessProviders;
+    const providers = launcherRuntime.config.postprocessProviders;
     return providers.find((item) => item.id === providerId) || providers[0];
   }
 
@@ -527,7 +524,7 @@
 
   /** 重建两个供应商下拉：设置页显示全部槽位（未配置的也能选中补填），工具箱隐藏未填 URL 的 #2/#3。 */
   function fillProviderSelects(preferredProviderId = "") {
-    const providers = window.MAWLauncher.config?.postprocessProviders || [];
+    const providers = launcherRuntime.config?.postprocessProviders || [];
     [$("postprocessProvider"), $("llmProvider")].forEach((select) => {
       if (!select) return;
       const previous = select.value || preferredProviderId;
@@ -550,8 +547,8 @@
 
   function postprocessErrorText(result) {
     const detail = result?.detail || result?.error || "";
-    return window.MAWLauncher.errorText
-      ? window.MAWLauncher.errorText(result?.code || "", detail, result)
+    return launcherRuntime.errorText
+      ? launcherRuntime.errorText(result?.code || "", detail, result)
       : (detail || t("failed"));
   }
 
@@ -580,7 +577,7 @@
   }
 
   function syncProviderOptionLabels() {
-    const providers = window.MAWLauncher.config?.postprocessProviders || [];
+    const providers = launcherRuntime.config?.postprocessProviders || [];
     [$("postprocessProvider"), $("llmProvider")].forEach((select) => {
       providers.forEach((item) => {
         const option = Array.from(select.options).find((candidate) => candidate.value === item.id);
@@ -796,7 +793,7 @@
   }
 
   function renderOcrModel() {
-    const config = window.MAWLauncher.config || {};
+    const config = launcherRuntime.config || {};
     const models = Array.isArray(config.ocrModels) && config.ocrModels.length
       ? config.ocrModels
       : [
@@ -832,7 +829,7 @@
   }
 
   function renderAlignmentModelControls(selectId, statusId, runId, { scriptMode = false } = {}) {
-    const config = window.MAWLauncher.config || {};
+    const config = launcherRuntime.config || {};
     let models = Array.isArray(config.alignmentModels) && config.alignmentModels.length
       ? config.alignmentModels
       : [
@@ -891,22 +888,23 @@
     void loadPostprocessApiKey(item.id, item.maskedApiKey || "");
   }
 
+  // 工具箱是独立页面：打开即切到工具箱页，关闭回到转写页。
+  // 「仅配置」模式（自动后处理的「配置」按钮）显示「返回转写」入口。
   function setOpen(open) {
-    const wasOpen = !$("toolboxDrawer").classList.contains("hidden");
-    $("toolboxDrawer").classList.toggle("hidden", !open);
-    $("toolboxFab").setAttribute("aria-expanded", String(open));
     if (!open) {
       toolboxOpenMode = "manual";
       cancelPendingAutoStep();
     }
+    $("toolboxBackToTranscribe").classList.toggle("hidden", toolboxOpenMode !== "auto-config");
     syncPaths();
     if (open) {
+      launcherRuntime.showPage("toolbox");
       const activeTab = activeToolboxView().querySelector(".toolbox-tab.active:not(.hidden)")
         || activeToolboxView().querySelector(".toolbox-tab:not(.hidden)");
       if (activeTab) selectTool(activeTab.dataset.tool);
+    } else if (launcherRuntime.getActivePage() === "toolbox") {
+      launcherRuntime.navigateTo("transcribe");
     }
-    if (open) $("toolboxClose").focus();
-    if (!open && wasOpen) $("toolboxFab").focus();
   }
 
   function setTestConnectionAttention(attention) {
@@ -918,25 +916,28 @@
   }
 
   function activeToolboxView() {
-    // 两个分区的 tab 导航都位于各自的 primary view 内。
-    return activeToolboxSection === "postprocess" ? $("toolboxPostprocessView") : $("toolboxUtilitiesView");
+    return $("toolboxToolNav");
   }
 
   // 「处理结果」与「模型实时输出」是各工具标签共享的区域：只随产出它的工具
   // 标签显示，切到其他标签时隐藏、切回时恢复，避免旧结果被误读成当前工具的。
   function syncSharedOutputVisibility() {
-    const visible = Boolean(toolboxResultTool) && toolboxResultTool === activeToolId;
+    const visible = Boolean(toolboxResultTool) && toolboxResultTool === toolIdentity();
     $("toolboxResult").classList.toggle("hidden", !visible);
-    $("toolboxStreamOutput").classList.toggle("hidden", !toolboxStreamTool || toolboxStreamTool !== activeToolId);
+    $("toolboxStreamOutput").classList.toggle("hidden", !toolboxStreamTool || toolboxStreamTool !== toolIdentity());
+  }
+
+  function toolIdentity(tool = activeToolId) {
+    return tool === "llm" ? `llm:${$("postprocessOperation").value}` : tool;
   }
 
   function resultOwningTool() {
-    return busy && runningToolId ? runningToolId : activeToolId;
+    return busy && runningToolId ? runningToolId : toolIdentity();
   }
 
   // 实时输出区在工具箱顶部；运行按钮在面板下方，滚动回顶让用户看到 AI 输出。
   function scrollToolboxContentToTop() {
-    document.querySelector("#toolboxDrawer .toolbox-content")?.scrollTo({ top: 0, behavior: "smooth" });
+    document.querySelector("#toolboxPanel .toolbox-content")?.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   function syncUtilityMediaFieldState() {
@@ -967,8 +968,9 @@
     $("toolboxPostprocessView").classList.toggle("hidden", section !== "postprocess");
     $("toolboxUtilitiesContent").classList.toggle("hidden", section !== "utilities");
     $("toolboxUtilitiesView").classList.toggle("hidden", section !== "utilities");
-    $("toolboxDrawer").classList.toggle("toolbox-utilities-active", section === "utilities");
-    const activeTab = activeToolboxView().querySelector(".toolbox-tab.active:not(.hidden)") || activeToolboxView().querySelector(".toolbox-tab:not(.hidden)");
+    $("toolboxPanel").classList.toggle("toolbox-utilities-active", section === "utilities");
+    const activeTab = [...activeToolboxView().querySelectorAll(".toolbox-tab:not(.hidden)")].find((tab) => toolboxSectionForTool(tab.dataset.tool) === section && tab.classList.contains("active"))
+      || [...activeToolboxView().querySelectorAll(".toolbox-tab:not(.hidden)")].find((tab) => toolboxSectionForTool(tab.dataset.tool) === section);
     if (activeTab) selectTool(activeTab.dataset.tool);
   }
 
@@ -976,8 +978,11 @@
     const targetTab = [...document.querySelectorAll(".toolbox-tab")].find((tab) => tab.dataset.tool === tool);
     if (targetTab?.classList.contains("hidden")) return;
     const section = toolboxSectionForTool(tool);
-    if (section !== activeToolboxSection) selectToolboxSection(section);
     activeToolId = tool;
+    activeToolboxSection = section;
+    $("toolboxPostprocessView").classList.toggle("hidden", section !== "postprocess");
+    $("toolboxUtilitiesContent").classList.toggle("hidden", section !== "utilities");
+    $("toolboxUtilitiesView").classList.toggle("hidden", section !== "utilities");
     document.querySelectorAll(".toolbox-tab").forEach((tab) => {
       const active = tab.dataset.tool === tool;
       tab.classList.toggle("active", active);
@@ -990,18 +995,22 @@
     document.querySelectorAll("[data-tool-action]").forEach((action) => {
       action.classList.toggle("hidden", action.dataset.toolAction !== tool || toolboxOpenMode === "auto-config");
     });
-    $("toolboxInputDropZone").classList.toggle("hidden", section !== "postprocess");
-    $("toolboxUtilityMediaDropZone").classList.toggle("hidden", section !== "utilities");
+    const configOnly = toolboxOpenMode === "auto-config";
+    // Upstream split script alignment into a standalone tool; move only existing-project input.
+    if (tool === "timestamps") $("toolboxTimestampsPanel").prepend($("toolboxInputDropZone"));
+    else $("toolboxPostprocessView").prepend($("toolboxInputDropZone"));
+    $("toolboxInputDropZone").classList.toggle("hidden", section !== "postprocess" || configOnly);
+    $("toolboxUtilityMediaDropZone").classList.toggle("hidden", !["scriptAlignment", "burnSubtitle", "extractAudio", "waveform"].includes(tool) || configOnly);
     $("toolboxAudioTrackField").classList.toggle("hidden", !(section === "utilities" && ["waveform", "extractAudio"].includes(tool)));
     $("toolboxChain").classList.toggle("hidden", section !== "postprocess" || !$("toolboxChainList").children.length);
-    const configOnly = toolboxOpenMode === "auto-config";
     $("toolboxOutputField").classList.toggle("hidden", section !== "postprocess" || configOnly);
     $("toolboxConfigOnlyHint")?.classList.toggle("hidden", !configOnly);
     renderMediaToolAction();
+    redesignUI?.select(tool, $("postprocessOperation").value);
   }
 
   function moveToolFocus(event) {
-    const tools = [...event.currentTarget.closest('[role="tablist"]').querySelectorAll(".toolbox-tab:not(.hidden)")];
+    const tools = [...event.currentTarget.closest('[role="tablist"]').querySelectorAll(".toolbox-tab:not(.hidden):not(:disabled)")];
     const currentIndex = tools.indexOf(event.currentTarget);
     if (currentIndex < 0) return;
     const offset = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
@@ -1013,99 +1022,10 @@
     if (!target) return;
     event.preventDefault();
     selectTool(target.dataset.tool);
+    if (target.dataset.operation) switchLlmOperation(target.dataset.operation === "translate" ? autoLlmOperation("translate") : target.dataset.operation);
     target.focus();
   }
 
-  function clampToolboxSize(width, height) {
-    const viewportWidth = window.MAWLauncher.viewportPixelsToPage(window.innerWidth);
-    const viewportHeight = window.MAWLauncher.viewportPixelsToPage(window.innerHeight);
-    const maxWidth = Math.max(TOOLBOX_MIN_WIDTH, viewportWidth - 40);
-    const maxHeight = Math.max(TOOLBOX_MIN_HEIGHT, Math.min(TOOLBOX_MAX_HEIGHT, viewportHeight - 156));
-    return {
-      width: Math.round(Math.min(Math.max(width, TOOLBOX_MIN_WIDTH), maxWidth)),
-      height: Math.round(Math.min(Math.max(height, TOOLBOX_MIN_HEIGHT), maxHeight)),
-    };
-  }
-
-  function applyToolboxSize(width, height) {
-    const size = clampToolboxSize(width, height);
-    const drawer = $("toolboxDrawer");
-    drawer.style.width = `${size.width}px`;
-    drawer.style.blockSize = `${size.height}px`;
-    return size;
-  }
-
-  function persistToolboxSize(size) {
-    try {
-      localStorage.setItem(TOOLBOX_SIZE_KEY, JSON.stringify(size));
-    } catch (error) { /* localStorage 不可用时仅本次会话生效 */ }
-  }
-
-  function restoreToolboxSize() {
-    let stored = null;
-    try {
-      stored = JSON.parse(localStorage.getItem(TOOLBOX_SIZE_KEY) || "null");
-    } catch (error) {
-      stored = null;
-    }
-    if (!stored || !Number.isFinite(stored.width) || !Number.isFinite(stored.height)) return;
-    applyToolboxSize(stored.width, stored.height);
-  }
-
-  // 抽屉右下锚定：顶边把手向上拉高、左边把手向左拉宽，拖拽结束写入 localStorage。
-  function bindToolboxResize(handle, axis) {
-    handle.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      const drawer = $("toolboxDrawer");
-      const style = getComputedStyle(drawer);
-      const start = {
-        x: event.clientX,
-        y: event.clientY,
-        width: Number.parseFloat(style.width),
-        height: Number.parseFloat(style.height),
-      };
-      let size = { width: start.width, height: start.height };
-      handle.setPointerCapture(event.pointerId);
-      handle.classList.add("dragging");
-      const onMove = (moveEvent) => {
-        size = axis === "y"
-          ? applyToolboxSize(start.width, start.height + window.MAWLauncher.viewportPixelsToPage(start.y - moveEvent.clientY))
-          : applyToolboxSize(start.width + window.MAWLauncher.viewportPixelsToPage(start.x - moveEvent.clientX), start.height);
-      };
-      const onEnd = () => {
-        handle.removeEventListener("pointermove", onMove);
-        handle.removeEventListener("pointerup", onEnd);
-        handle.removeEventListener("pointercancel", onEnd);
-        handle.classList.remove("dragging");
-        persistToolboxSize(size);
-      };
-      handle.addEventListener("pointermove", onMove);
-      handle.addEventListener("pointerup", onEnd);
-      handle.addEventListener("pointercancel", onEnd);
-    });
-    handle.addEventListener("keydown", (event) => {
-      const keys = axis === "y" ? ["ArrowUp", "ArrowDown"] : ["ArrowLeft", "ArrowRight"];
-      if (!keys.includes(event.key)) return;
-      event.preventDefault();
-      const step = event.shiftKey ? 96 : 24;
-      const grow = event.key === "ArrowUp" || event.key === "ArrowLeft";
-      const style = getComputedStyle($("toolboxDrawer"));
-      const width = Number.parseFloat(style.width);
-      const height = Number.parseFloat(style.height);
-      const size = axis === "y"
-        ? applyToolboxSize(width, height + (grow ? step : -step))
-        : applyToolboxSize(width + (grow ? step : -step), height);
-      persistToolboxSize(size);
-    });
-  }
-
-  function setupToolboxResize() {
-    bindToolboxResize($("toolboxResizeY"), "y");
-    bindToolboxResize($("toolboxResizeX"), "x");
-    restoreToolboxSize();
-    window.addEventListener("resize", restoreToolboxSize);
-  }
 
   function renderPostprocessResultActions() {
     const stop = $("stopToolboxPostprocess");
@@ -1129,7 +1049,7 @@
     result.classList.toggle("error", kind === "error");
     renderPostprocessResultActions();
     if (kind === "error" || options.revealWarning === true) {
-      window.MAWLauncher.revealFeedback?.(result, message);
+      launcherRuntime.revealFeedback?.(result, message);
     }
   }
 
@@ -1280,8 +1200,8 @@
     status.textContent = message;
     status.classList.toggle("success", kind === "success");
     status.classList.toggle("error", kind === "error");
-    if (kind === "error") window.MAWLauncher.revealFeedback?.(status, message);
-    else if (!message) window.MAWLauncher.revealFeedback?.(status, "");
+    if (kind === "error") launcherRuntime.revealFeedback?.(status, message);
+    else if (!message) launcherRuntime.revealFeedback?.(status, "");
     if (message && timeoutMs > 0) {
       saveStatusTimer = window.setTimeout(() => setSettingsSaveStatus(""), timeoutMs);
     }
@@ -1290,7 +1210,7 @@
   function setBusy(nextBusy, statusKey = "toolbox_running") {
     busy = nextBusy;
     if (nextBusy) {
-      if (!runningToolId) runningToolId = activeToolId;
+      if (!runningToolId) runningToolId = toolIdentity();
       if (!activePostprocessOperationId) {
         displayedPostprocessOperationId = "";
         resetStreamOutput();
@@ -1447,10 +1367,10 @@
     try {
       let inputs = paths;
       if ($("toolboxRecordingInputMode").value === "recording") {
-        const transcription = window.MAWLauncher.getTranscriptionPayload();
+        const transcription = launcherRuntime.getTranscriptionPayload();
         if (paths.mediaPath) {
           transcription.mediaPath = paths.mediaPath;
-          transcription.audioTrack = window.MAWLauncher.getAudioTrackForMedia(paths.mediaPath);
+          transcription.audioTrack = launcherRuntime.getAudioTrackForMedia(paths.mediaPath);
         }
         const started = await bridge("start_recording_review", {scriptPath:paths.scriptPath, transcription});
         if (!started.ok) { setResult(started.error || postprocessErrorText(started), "error"); return; }
@@ -1466,7 +1386,7 @@
         if (prepared.status !== "ready") { setResult(prepared.message || "ASR 准备失败", "error"); return; }
         inputs = {projectPath:prepared.projectPath, scriptPath:prepared.scriptPath, mediaPath:prepared.mediaPath};
         $("toolboxAlignmentProjectPath").value = prepared.projectPath;
-        window.MAWLauncher.setJsonPath(prepared.projectPath);
+        launcherRuntime.setJsonPath(prepared.projectPath);
       }
       const result = await bridge("start_alignment_server", { ...inputs, gapRemove, guiLang: document.documentElement.lang === "en" ? "en" : "zh" });
       if (!result.ok) {
@@ -1525,9 +1445,10 @@
         setResult(postprocessErrorText(result), "error");
         return;
       }
+      launcherRuntime.rememberRecentProject?.(result.projectPath);
       if (openEditor) {
-        window.MAWLauncher.setJsonPath(result.projectPath);
-        await window.MAWLauncher.openServerEditor();
+        launcherRuntime.setJsonPath(result.projectPath);
+        await launcherRuntime.openServerEditor();
       }
       const warnings = Array.isArray(result.warnings) ? result.warnings : [];
       setResult(`${t("toolbox_done")}\n${result.projectPath}${warnings.length ? `\n${warnings.join("\n")}` : ""}`, "success", { revealWarning: warnings.length > 0 });
@@ -1570,7 +1491,7 @@
       hint.textContent = message;
       hint.classList.toggle("visible", Boolean(message));
     }
-    window.MAWLauncher.revealFeedback?.(hint, message);
+    launcherRuntime.revealFeedback?.(hint, message);
   }
 
   function clearSettingsErrors() {
@@ -1639,8 +1560,8 @@
     const inset = 8;
     const left = Math.min(Math.max(event.clientX, inset), window.innerWidth - rect.width - inset);
     const top = Math.min(Math.max(event.clientY, inset), window.innerHeight - rect.height - inset);
-    menu.style.left = `${window.MAWLauncher.viewportPixelsToPage(Math.max(inset, left))}px`;
-    menu.style.top = `${window.MAWLauncher.viewportPixelsToPage(Math.max(inset, top))}px`;
+    menu.style.left = `${launcherRuntime.viewportPixelsToPage(Math.max(inset, left))}px`;
+    menu.style.top = `${launcherRuntime.viewportPixelsToPage(Math.max(inset, top))}px`;
     menu.querySelector('[role="menuitem"]:not(.hidden)')?.focus({ preventScroll: true });
   }
 
@@ -1657,6 +1578,7 @@
   }
 
   function addChainResult(chain, result) {
+    launcherRuntime.rememberRecentProject?.(result.projectPath);
     const artifacts = [
       { kind: "project", path: result.projectPath },
       { kind: "srt", path: result.srtPath },
@@ -1792,7 +1714,7 @@
     void refreshScriptPreview();
     const warnings = Array.isArray(result.warnings) ? [...result.warnings] : [];
     if (chain?.kind === "match" && chain.scriptPath && (result.projectPath || result.srtPath)) {
-      for (const warning of warnings) window.MAWLauncher.appendLog?.(warning);
+      for (const warning of warnings) launcherRuntime.appendLog?.(warning);
       const overlaps = warnings.filter(warning => warning.includes("与匹配结果重叠") || warning.includes("与匹配结果完全重叠"));
       setResult([t("toolbox_done"), t("toolbox_match_source").replace("{path}", () => chain.scriptPath),
         t("toolbox_match_compare_hint"), ...overlaps].join("\n"), "success", { revealWarning: warnings.length > 0 });
@@ -1903,8 +1825,15 @@
       return conversion === "off" ? rules : `${rules} · ${t(`toolbox_conversion_${conversion}`)}`;
     }
     if (["cleanup", "proofread", "resegment", "translate"].includes(stepId)) {
-      const operation = autoLlmOperation(stepId);
-      return truncateHint(getLlmPrompt(operation) || taskPromptText(operation)) || t("toolbox_task_none");
+      const item = provider(stepProviderId(stepId));
+      const parts = [providerLabel(item), item?.model || ""];
+      if (stepId === "resegment" && $("postprocessResegmentMaxChars").value.trim()) parts.push(t("redesign_max_chars").replace("{count}", $("postprocessResegmentMaxChars").value.trim()));
+      if (stepId === "translate") {
+        parts.push(t($("autoTranslateTarget").value === "en" ? "auto_translate_en" : "auto_translate_zh"));
+        if ($("autoTranslateMergeBilingual").checked) parts.push(t("auto_merge_bilingual"));
+      }
+      if (stepId === "cleanup" && $("postprocessCleanupScriptPath").value.trim()) parts.push(fileName($("postprocessCleanupScriptPath").value));
+      return truncateHint(parts.filter(Boolean).join(" · "));
     }
     if (stepId === "ocr") {
       const video = $("ocrVideoPath").value.trim() || autoOcrVideoPath();
@@ -1922,7 +1851,7 @@
   function autoPlanFromControls() {
     // 各 LLM 步骤用自己任务记住的供应商（见 stepProviderId）；没有记录时沿用当前选中项。
     const ocr = ocrRegionPayload();
-    return {
+    const plan = {
       version: 2,
       enabled: Boolean($("autoPostprocessEnabled")?.checked),
       retainIntermediate: Boolean($("autoPostprocessRetain")?.checked),
@@ -1938,6 +1867,8 @@
         { id: "burn", enabled: Boolean($("autoStepBurn")?.checked), videoEncoder: "auto" },
       ],
     };
+    plan.steps.forEach((step) => { if (redesignUI && !redesignUI.isVisible(step.id)) step.enabled = false; });
+    return plan;
   }
 
   function autoLlmReady(providerId) {
@@ -1957,7 +1888,7 @@
     );
     if (!fresh.size) return;
     providerStatusApplied = request;
-    (window.MAWLauncher.config?.postprocessProviders || []).forEach((item) => {
+    (launcherRuntime.config?.postprocessProviders || []).forEach((item) => {
       const next = fresh.get(String(item?.id || ""));
       if (!next) return;
       for (const field of ["baseUrl", "model", "reasoningMode", "displayName", "label"]) {
@@ -2037,7 +1968,7 @@
     if (stepId === "replace") return parseReplacements().length > 0 || $("postprocessConversion").value !== "off";
     if (["cleanup", "proofread", "resegment", "translate"].includes(stepId)) return autoLlmReady(stepProviderId(stepId));
     if (stepId === "ocr") {
-      const config = window.MAWLauncher.config || {};
+      const config = launcherRuntime.config || {};
       const ocrModel = (Array.isArray(config.ocrModels) ? config.ocrModels : [])
         .find((item) => item.id === $("ocrModel").value);
       if (!config.ocrRuntime?.ready || !ocrModel?.installed) return false;
@@ -2092,7 +2023,9 @@
       }
       row?.classList.toggle("needs-config", available && enabled && !ready);
       row?.classList.toggle("batch-unavailable", !available);
+      row?.classList.toggle("on", enabled && available);
     });
+    redesignUI?.refresh();
     const enabled = Boolean($("autoPostprocessEnabled")?.checked);
     $("autoPostprocessOptions")?.classList.toggle("hidden", !enabled);
     const translateEnabled = Boolean($("autoStepTranslate")?.checked);
@@ -2118,14 +2051,14 @@
   }
 
   function stateLangSeparator() {
-    return window.MAWLauncher?.translate("auto_postprocess_title")?.includes("Post-") ? ", " : "、";
+    return launcherRuntime?.translate("auto_postprocess_title")?.includes("Post-") ? ", " : "、";
   }
 
   function persistAutoPlanSoon() {
     window.clearTimeout(autoPlanSaveTimer);
     autoPlanSaveTimer = window.setTimeout(async () => {
       const result = await bridge("save_postprocess_plan", { plan: autoPlanFromControls() });
-      if (result.ok && window.MAWLauncher.config) window.MAWLauncher.config.postprocessAutoPlan = result.plan;
+      if (result.ok && launcherRuntime.config) launcherRuntime.config.postprocessAutoPlan = result.plan;
     }, 180);
   }
 
@@ -2171,9 +2104,12 @@
   }
 
   function openAutoStep(stepId, invalidField = "", { highlightConnection = false } = {}) {
+    if (!AUTO_STEP_ORDER.includes(stepId)) return;
     pendingAutoStep = stepId;
     pendingAutoStepRequest = {};
     const llmStep = ["cleanup", "proofread", "resegment", "translate"].includes(stepId);
+    // LLM 步骤没有可用供应商时必须先去设置页补配置；
+    // 回落打开抽屉会把焦点错误地落在「追加要求」上。
     if (llmStep && !autoLlmReady(stepProviderId(stepId))) {
       // 弹窗展示并验证的就是门槛检查的供应商，避免「验证了 A、拦截的仍是 B」。
       const checkedProviderId = stepProviderId(stepId);
@@ -2188,14 +2124,12 @@
         const hasModel = item?.hasModel || item?.model || $("llmModel")?.value.trim();
         setTestConnectionAttention(Boolean(hasApiKey && hasBaseUrl && hasModel && !item?.verified));
       }
-      window.MAWLauncher.openSettings("llmSettingsSection", focusId);
+      launcherRuntime.openSettings("llmSettingsSection", focusId);
       return;
     }
     toolboxOpenMode = "auto-config";
-    setOpen(true);
-    selectTool(AUTO_STEP_TOOLS[stepId] || "match");
     setAutoStepsExpanded(true);
-    selectAutoLlmOperation(stepId);
+    redesignUI.open(stepId);
     const fieldId = invalidField || autoStepFocusField(stepId);
     focusAutoField(fieldId);
   }
@@ -2293,7 +2227,7 @@
   }
 
   function initializeAutoPostprocess() {
-    const plan = window.MAWLauncher.config?.postprocessAutoPlan || defaultAutoPlan();
+    const plan = launcherRuntime.config?.postprocessAutoPlan || defaultAutoPlan();
     applyAutoPostprocessPlan(plan);
     const providerId = providerIdForTask(activeLlmOperation || $("postprocessOperation").value)
       || (plan.steps || []).find((step) => step.enabled && step.providerId)?.providerId;
@@ -2450,9 +2384,9 @@
     }
     setFieldError("toolboxTimestampScriptPath", "");
     const modelId = $(scriptMode ? "toolboxScriptAlignmentModel" : "toolboxTimestampModel").value;
-    const model = (window.MAWLauncher.config?.alignmentModels || []).find((item) => item.id === modelId);
+    const model = (launcherRuntime.config?.alignmentModels || []).find((item) => item.id === modelId);
     const runtimeReady = model?.runtimeAvailable === undefined
-      ? Boolean(window.MAWLauncher.config?.localRuntime?.ready)
+      ? Boolean(launcherRuntime.config?.localRuntime?.ready)
       : Boolean(model?.runtimeAvailable);
     if (!model?.installed || !runtimeReady) {
       const message = t("toolbox_timestamp_model_not_ready");
@@ -2594,6 +2528,11 @@
     $("llmModel").value = item.model;
     fillProviderSelects(item.id);
     if (result.verified) bindPendingStepProvider(item.id, pendingRequest);
+    if (!pendingRequest && activeToolId === "llm") {
+      $("postprocessProvider").value = item.id;
+      rememberProviderForTask(activeLlmOperation, item.id);
+      persistAutoPlanSoon();
+    }
     renderProviderKeyStatus(item);
     renderAutoPostprocessState();
     maybeEnablePendingAutoStep(pendingRequest);
@@ -2631,6 +2570,11 @@
         $("llmModel").value = item.model;
         fillProviderSelects(item.id);
         bindPendingStepProvider(item.id, pendingRequest);
+        if (!pendingRequest && activeToolId === "llm") {
+          $("postprocessProvider").value = item.id;
+          rememberProviderForTask(activeLlmOperation, item.id);
+          persistAutoPlanSoon();
+        }
         renderProviderKeyStatus(item);
         setSettingsSaveStatus(result.saved ? t("llm_connection_saved") : t("llm_connection_success"), "success");
         renderAutoPostprocessState();
@@ -2983,7 +2927,7 @@
   }
 
   function initialize() {
-    const config = window.MAWLauncher.config;
+    const config = launcherRuntime.config;
     if (!config?.postprocessProviders?.length) return;
     const selectedProvider = config.postprocessProviders.find((item) => item.selected)?.id || config.postprocessProviders[0].id;
     fillProviderSelects(selectedProvider);
@@ -3003,19 +2947,37 @@
     renderAlignmentAction();
     renderMediaToolAction();
     initializeAutoPostprocess();
+    redesignUI.initialize(config.postprocessAutoPlan || defaultAutoPlan());
+    syncTranslationControls("auto", { persist: false });
     void restoreBurnSubtitleSettings();
     syncGreenScreenSizeFieldState();
   }
 
-  $("toolboxFab").addEventListener("click", () => {
-    toolboxOpenMode = "manual";
-    setOpen($("toolboxDrawer").classList.contains("hidden"));
+  redesignUI = launcherRuntime.createPostprocessUI({
+    steps: AUTO_STEP_ORDER, checkboxes: AUTO_STEP_CHECKBOXES, tools: AUTO_STEP_TOOLS, panels,
+    label: autoStepLabel, ready: autoStepReady, selectTool, switchOperation: switchLlmOperation,
+    render: renderAutoPostprocessState, persist: persistAutoPlanSoon,
+    onClose: () => { toolboxOpenMode = "manual"; pendingAutoStep = ""; },
   });
-  $("toolboxClose").addEventListener("click", () => setOpen(false));
-  $("toolboxDrawer").addEventListener("wheel", (event) => {
-    event.stopPropagation();
-    if (!event.target?.closest?.(".toolbox-content")) event.preventDefault();
-  }, { passive: false });
+  function syncTranslationControls(source, { persist = true } = {}) {
+    const pairs = [["autoTranslateMergeBilingual", "postprocessMergeBilingual"], ["autoTranslateBackfill", "postprocessBackfill"], ["autoTranslateBilingualOrder", "postprocessBilingualOrder"]];
+    pairs.forEach(([autoId, toolId]) => {
+      const from = $(source === "auto" ? autoId : toolId);
+      const to = $(source === "auto" ? toolId : autoId);
+      if (from.type === "checkbox") to.checked = from.checked;
+      else to.value = from.value;
+    });
+    renderTaskPrompt();
+    renderAutoPostprocessState();
+    if (persist) persistAutoPlanSoon();
+  }
+  ["postprocessMergeBilingual", "postprocessBackfill", "postprocessBilingualOrder"].forEach((id) => $(id).addEventListener("change", () => {
+    // 互斥处理先于同步，避免回填与合并同时进入计划。
+    if (id === "postprocessMergeBilingual" && $(id).checked) $("postprocessBackfill").checked = false;
+    if (id === "postprocessBackfill" && $(id).checked) $("postprocessMergeBilingual").checked = false;
+    syncTranslationControls("tool");
+  }));
+  $("toolboxBackToTranscribe").addEventListener("click", () => setOpen(false));
   document.querySelectorAll("[data-toolbox-section]").forEach((tab) => {
     tab.addEventListener("click", () => selectToolboxSection(tab.dataset.toolboxSection));
     tab.addEventListener("keydown", (event) => {
@@ -3031,7 +2993,10 @@
     });
   });
   document.querySelectorAll(".toolbox-tab").forEach((tab) => {
-    tab.addEventListener("click", () => selectTool(tab.dataset.tool));
+    tab.addEventListener("click", () => {
+      selectTool(tab.dataset.tool);
+      if (tab.dataset.operation) switchLlmOperation(tab.dataset.operation === "translate" ? autoLlmOperation("translate") : tab.dataset.operation);
+    });
     tab.addEventListener("keydown", (event) => {
       if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) moveToolFocus(event);
     });
@@ -3069,14 +3034,14 @@
   });
   $("runOcrDedup").addEventListener("click", runOcrDedup);
   $("ocrModel").addEventListener("change", renderOcrModel);
-  $("openOcrSettings").addEventListener("click", () => window.MAWLauncher.openSettings("ocrSettingsSection"));
-  $("openPunctSettings").addEventListener("click", () => window.MAWLauncher.openSettings("punctuationSettingsSection"));
+  $("openOcrSettings").addEventListener("click", () => launcherRuntime.openSettings("ocrSettingsSection"));
+  $("openPunctSettings").addEventListener("click", () => launcherRuntime.openSettings("punctuationSettingsSection"));
   $("runLlmPostprocess").addEventListener("click", runLlm);
   $("stopToolboxPostprocess").addEventListener("click", () => { void cancelAiPostprocess(); });
   $("toolboxPostprocessSettings").addEventListener("click", () => {
     const providerId = $("postprocessProvider").value;
     renderProvider(providerId, { syncToolbox: false });
-    window.MAWLauncher.openSettings("llmSettingsSection");
+    launcherRuntime.openSettings("llmSettingsSection");
     requestAnimationFrame(() => $("llmApiKey")?.focus());
   });
   $("runFixedProcess").addEventListener("click", runFixedProcess);
@@ -3213,7 +3178,7 @@
   });
   $("ocrRegionMode").addEventListener("change", renderOcrRegion);
   $("ocrThreshold").addEventListener("input", () => setFieldError("ocrThreshold", ""));
-  $("openLlmSettings").addEventListener("click", () => { renderProvider(); window.MAWLauncher.openSettings("llmSettingsSection", "llmApiKey"); });
+  $("openLlmSettings").addEventListener("click", () => { renderProvider(); launcherRuntime.openSettings("llmSettingsSection", "llmApiKey"); });
   $("postprocessScriptPath").addEventListener("input", () => { setFieldError("postprocessScriptPath", ""); renderAutoPostprocessState(); maybeEnablePendingAutoStep(); persistAutoPlanSoon(); });
   $("postprocessPrompt").addEventListener("input", () => {
     persistLlmPrompt();
@@ -3259,25 +3224,24 @@
     persistAutoPlanSoon();
   });
   $("autoPostprocessRetain").addEventListener("change", () => { renderAutoPostprocessState(); persistAutoPlanSoon(); });
-  $("autoPostprocessStepsToggle").addEventListener("click", () => {
-    const expanded = $("autoPostprocessStepsCard").classList.contains("collapsed");
-    setAutoStepsExpanded(expanded);
-  });
   $("autoTranslateTarget").addEventListener("change", () => {
     if (["translate_zh", "translate_en"].includes(activeLlmOperation)) switchLlmOperation(autoLlmOperation("translate"));
     // 切换翻译目标时行序回到该目标的默认，回填文案跟随目标语言。
     $("autoTranslateBilingualOrder").value = $("autoTranslateTarget").value === "en" ? "original_first" : "translation_first";
     updateBackfillLabels();
+    syncTranslationControls("auto");
   });
   $("autoTranslateMergeBilingual").addEventListener("change", () => {
     if ($("autoTranslateMergeBilingual").checked) $("autoTranslateBackfill").checked = false;
     renderAutoPostprocessState();
     persistAutoPlanSoon();
+    syncTranslationControls("auto");
   });
   $("autoTranslateBackfill").addEventListener("change", () => {
     if ($("autoTranslateBackfill").checked) $("autoTranslateMergeBilingual").checked = false;
     renderAutoPostprocessState();
     persistAutoPlanSoon();
+    syncTranslationControls("auto");
   });
   $("postprocessMergeBilingual").addEventListener("change", () => {
     if ($("postprocessMergeBilingual").checked) $("postprocessBackfill").checked = false;
@@ -3353,10 +3317,14 @@
     }
   }));
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.defaultPrevented || event.key !== "Escape") return;
     if (artifactMenuTarget) {
       event.preventDefault();
       closeArtifactMenu({ restoreFocus: true });
+      return;
+    }
+    if (launcherRuntime.getActivePage() === "transcribe" && autoStepCheckRequests.size) {
+      cancelPendingAutoStep();
       return;
     }
     if (busy) return;
@@ -3364,30 +3332,42 @@
       setModelChoicesOpen(false);
       return;
     }
-    setOpen(false);
+    if (toolboxOpenMode === "auto-config" && launcherRuntime.getActivePage() === "toolbox") setOpen(false);
   });
-  setupToolboxResize();
+  window.addEventListener("mawpagechange", (event) => {
+    // 离开工具箱页即退出「仅配置」模式，下次从导航进入是普通工具箱。
+    if (event.detail.previous === "toolbox" && toolboxOpenMode === "auto-config") {
+      toolboxOpenMode = "manual";
+      $("toolboxBackToTranscribe").classList.add("hidden");
+      if (activeToolId) selectTool(activeToolId);
+    }
+  });
   window.addEventListener("mawlauncherready", initialize, { once: true });
-  window.MAWLauncher.onPostprocessStatus = renderPostprocessStatus;
-  window.MAWLauncher.onMediaToolLog = renderMediaToolLog;
-  window.MAWLauncher.onPostprocessStream = renderPostprocessStream;
-  window.MAWLauncher.onPostprocessPipeline = (event) => {
+  launcherRuntime.onPostprocessStatus = renderPostprocessStatus;
+  launcherRuntime.onMediaToolLog = renderMediaToolLog;
+  launcherRuntime.onPostprocessStream = renderPostprocessStream;
+  launcherRuntime.onPostprocessPipeline = (event) => {
     if (postprocessCancelling) return;
     if (event.stage === "step_start") setResult(`${autoStepLabel(event.step)}：${t("toolbox_running")}`);
     if (event.stage === "step_done") setResult(`${autoStepLabel(event.step)}：${t("toolbox_done")}`, "success");
     if (event.stage === "done" && event.warnings?.length) setResult(`${t("toolbox_done")}\n${event.warnings.join("\n")}`, "success", { revealWarning: true });
   };
-  window.MAWLauncher.getAutoPostprocessPayload = autoPlanFromControls;
-  window.MAWLauncher.openToolboxAiProcessing = () => {
+  launcherRuntime.getAutoPostprocessPayload = autoPlanFromControls;
+  launcherRuntime.openToolboxAiProcessing = () => {
     // DeepSeek 彩蛋提示里的「AI处理」入口：打开工具箱并切到 AI 处理标签页。
     toolboxOpenMode = "manual";
-    if ($("toolboxDrawer").classList.contains("hidden")) setOpen(true);
+    setOpen(true);
     selectTool("llm");
   };
-  window.MAWLauncher.onLanguageChanged = () => {
+  launcherRuntime.openToolbox = () => {
+    redesignUI.close({ focus: false });
+    toolboxOpenMode = "manual";
+    setOpen(true);
+  };
+  launcherRuntime.onLanguageChanged = () => {
     clearScriptAlignmentCheck();
     syncProviderOptionLabels();
-    if (window.MAWLauncher.config?.postprocessProviders?.length) renderProviderKeyStatus(provider());
+    if (launcherRuntime.config?.postprocessProviders?.length) renderProviderKeyStatus(provider());
     renderOcrModel();
     renderTimestampModel();
     document.querySelectorAll(".toolbox-chain-file, .toolbox-chain-source").forEach(renderArtifactButton);
@@ -3400,13 +3380,13 @@
     renderAutoPostprocessState();
     updateBackfillLabels();
   };
-  window.MAWLauncher.onProjectPathChanged = () => {
+  launcherRuntime.onProjectPathChanged = () => {
     syncPaths();
   };
-  window.MAWLauncher.onAlignmentModelsChanged = () => {
+  launcherRuntime.onAlignmentModelsChanged = () => {
     renderTimestampModel();
   };
-  window.MAWLauncher.onMediaPathChanged = ({ refreshOcrVideo = false } = {}) => {
+  launcherRuntime.onMediaPathChanged = ({ refreshOcrVideo = false } = {}) => {
     if (refreshOcrVideo) {
       ocrVideoManual = false;
       $("ocrVideoPath").value = autoOcrVideoPath();
@@ -3423,18 +3403,18 @@
     $("runScriptMatch").disabled = batchMode || busy;
     $("configureAutoMatch").disabled = batchMode;
   }
-  window.MAWLauncher.onBatchModeChanged = (active) => {
+  launcherRuntime.onBatchModeChanged = (active) => {
     batchMode = Boolean(active);
     applyBatchModeLocks();
     if (batchMode && $("toolboxMatchTab").classList.contains("active")) selectTool("replace");
     renderAutoPostprocessState();
   };
-  window.MAWLauncher.openAutoPostprocessStep = openAutoStep;
-  window.MAWLauncher.onSettingsClosed = cancelPendingAutoStep;
-  window.MAWLauncher.onOcrRuntimeChanged = () => {
+  launcherRuntime.openAutoPostprocessStep = openAutoStep;
+  launcherRuntime.onSettingsClosed = cancelPendingAutoStep;
+  launcherRuntime.onOcrRuntimeChanged = () => {
     renderOcrModel();
     renderAutoPostprocessState();
     maybeEnablePendingAutoStep();
   };
-  if (window.MAWLauncher.config) initialize();
-})();
+  if (launcherRuntime.config) initialize();
+}

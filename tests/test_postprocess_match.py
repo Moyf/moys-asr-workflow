@@ -117,6 +117,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(segments[1]["text"], "错字正确")
 
     def test_disabled_segments_with_items_stay_untouched_during_character_matching(self) -> None:
+        style = {"fontName": "Arial", "fontSize": 64}
         self.project_path.write_text(
             json.dumps(
                 {
@@ -132,6 +133,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
                             "start": 1000,
                             "end": 2000,
                             "text": "错字",
+                            "assStyle": style,
                             "items": [
                                 {"start": 1000, "end": 1500, "text": "错"},
                                 {"start": 1500, "end": 2000, "text": "字"},
@@ -150,11 +152,16 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         )
 
         assert result.project_path is not None
-        segments = main_segments(read_project(result.project_path))
+        project = read_project(result.project_path)
+        segments = main_segments(project)
         self.assertEqual(segments[0]["text"], "保留")
         self.assertEqual(segments[0]["items"][0]["text"], "保留")
         self.assertEqual(segments[1]["text"], "错。")
         self.assertEqual(segments[2]["text"], "字")
+        self.assertEqual(len(project["cue_styles"]), 1)
+        self.assertEqual(project["cue_styles"][0]["style"], style)
+        self.assertEqual([cue.get("cue_style_id") for cue in segments],
+                         [None, project["cue_styles"][0]["id"], project["cue_styles"][0]["id"]])
         self.assertEqual(
             [(item["start"], item["end"]) for item in segments[1]["items"]],
             [(1000, 1500)],

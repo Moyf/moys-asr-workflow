@@ -15,6 +15,8 @@
 | 版本 / 范围 | 任务日期 | 主题与原文 | 说明 |
 | --- | --- | --- | --- |
 | 1.11.2 之后；2.0dev | 2026-11-23 | [单句样式引用自审](release1.11.2/261123_单句样式引用/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261123_单句样式引用/单句样式.checklist.md) | 旧快照迁移、同名工程接管、跨工程引用和样式更新 |
+| 1.11.2 之后；2.0dev | 2026-11-30 | [PR 235 审查与上游同步](release1.11.2/261130_PR235审查/REVIEW_FINDINGS.md) | 原型开关双向复验、生产 Launcher 对照与 2.0dev 重叠边界 |
+| 1.11.2 之后；2.0dev | 2026-11-25 | [浏览器全局门面迁移](release1.11.2/261125_门面直引迁移/IMPLEMENTATION.md) · [提交前自审](release1.11.2/261125_门面直引迁移/REVIEW_FINDINGS.md) | 记录来源分支继承、生产入口与离线工具迁移、全局审计及上游合并预演 |
 | 1.x → 2.0；#373 以后 | 2026-11-23 | [双基线产品迁移盘点](release1.11.2/261123_双基线维护/迁移盘点.md) · [独立复核](release1.11.2/261123_双基线维护/REVIEW_FINDINGS.md) · [人工核验](release1.11.2/261123_双基线维护/双基线迁移.checklist.md) | main 来源区间、逐项适配提交、2.0 的保护条件与验收结果 |
 | 1.11.2 之后；2.0dev | 2026-11-23 | [工具箱校对、断句与文稿匹配复核](release1.11.2/261123_工具箱字幕时间与文稿匹配/REVIEW_FINDINGS.md) | 字词时间码、未匹配原句与静音边界的输入输出对照 |
 | 1.11.2 之后；2.0dev | 2026-11-19 | [命令面板人工核验](release1.11.2/261119_命令面板/命令面板.checklist.md) / [独立审查](release1.11.2/261119_命令面板/REVIEW_FINDINGS.md) / [PR 410 有界跟进](release1.11.2/261119_命令面板/TEST_FEEDBACK_PR410跟进.md) | 首批 40 条命令；真实输入法、文件选择器、播放与窄屏验收；最新 CI 与评论核对 |
@@ -27,7 +29,7 @@
 | 1.11.2 之后；2.0dev | 2026-11-21 | [PR 412 辅助失败分诊](release1.11.2/261121_PR412辅助失败/TEST_FEEDBACK_PR412辅助失败.md) / [独立自审](release1.11.2/261121_PR412辅助失败/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261121_PR412辅助失败/辅助失败修复.checklist.md) | 规范 v2 夹具、双语合并契约、文本处理时序、可携字体夹具与拖动期间保存护栏（10 项）的跟进 |
 | 1.11.2 之后；2.0dev | 2026-11-21 | [清理撤销／重做后的字幕预览](release1.11.2/261121_清理撤销字幕预览/TEST_FEEDBACK_清理撤销字幕预览.md) / [独立自审](release1.11.2/261121_清理撤销字幕预览/REVIEW_FINDINGS.md) | 暂停时预览刷新遗漏、旧回滚背景及浏览器回归验证 |
 | 1.11.2 之后；2.0dev | 2026-11-20 | [Playwright 全量收集修复](release1.11.2/261120_Playwright全量收集修复/TEST_FEEDBACK_Playwright全量收集.md) / [基线失败分诊](release1.11.2/261120_Playwright全量收集修复/TEST_FEEDBACK_基线失败分诊.md) / [独立自审](release1.11.2/261120_Playwright全量收集修复/REVIEW_FINDINGS.md) | 收集阻塞解除（1261 项/133 文件）+ 39 项远端失败样本分诊：32/45 修复（fixture 迁 v2、主轨读取、契约断言更新、1 处有证据产品回归：timed_text_edit_view rows 省略）；自审无 blocker/major、6 nit 已处置；剩 multi-subtitle 11 + nested menus 2 + timed-text-edit 同类 3 待续 |
-| 1.11.2 之后；2.0dev | 2026-11-21 | [G16-E/H 及启动准备](release1.11.2/261121_G16剩余迁移/IMPLEMENTATION.md) / [独立审查](release1.11.2/261121_G16剩余迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261121_G16剩余迁移/G16_EH.checklist.md) | 叠加轨消费边、面板与字幕操作装配、启动入口剩余依赖 |
+| 1.11.2 之后；2.0dev | 2026-11-21 | [G16 与 G17 Editor 迁移](release1.11.2/261121_G16剩余迁移/IMPLEMENTATION.md) / [独立审查](release1.11.2/261121_G16剩余迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261121_G16剩余迁移/G16_EH.checklist.md) | 叠加轨与面板接线、ESM 入口、旧清单退役及发布验收 |
 | 1.11.2 之后；2.0dev | 2026-11-20 | [G16-B/G/D 接线迁移](release1.11.2/261120_G16接线迁移/IMPLEMENTATION.md) / [独立自审](release1.11.2/261120_G16接线迁移/REVIEW_FINDINGS.md) / [人工核验](release1.11.2/261120_G16接线迁移/G16_BGD.checklist.md) | 播放消费者、媒体与导入事件、导出及烧录接线，含真实 Server 门槛与基线对照 |
 | 1.11.2 之后；2.0dev | 2026-11-18 | [集中报错审阅](release1.11.2/261118_集中报错/REVIEW_FINDINGS.md) | 独立组继续、准备范围复核及失败证据 |
 | 1.11.2 之后；2.0dev | 2026-11-18 | [模块依赖选测审阅](release1.11.2/261118_模块依赖选测/REVIEW_FINDINGS.md) | 共享影响计划、有限准入兼容、按需辅助消费者与过度选择清理；真实失败和后续集中报错边界单列 |
@@ -69,6 +71,7 @@
 | 1.10.0-beta.2 之后 | 2026-11-06 | [便携模式回归分析](release1.10.0-beta.2/261106_便携模式回归弃维护/回归分析.md) | 核查 #336 与 #339 的提交及存储路径；记录 file:// 测试弃维护边界、CI 证据限制与本地复验 |
 | 1.10.0-beta.2 之后 | 2026-11-06 | [FCP 7 图片字幕实施与验证](release1.10.0-beta.2/261106_FCP7图片字幕/IMPLEMENTATION.md) / [独立审查](release1.10.0-beta.2/261106_FCP7图片字幕/REVIEW_FINDINGS.md) / [目标应用核验](release1.10.0-beta.2/261106_FCP7图片字幕/FCP7图片字幕.checklist.md) | 动静分段、透明渲染、多轨 XML；VEGAS 14 原生导入与像素验证通过，缺图文件选择窗口待人工确认 |
 | 1.10.0-beta.2 之后 | 2026-11-06 | [G08-b 重放与验证](release1.10.0-beta.2/261106_G08字幕域ESM/G08_B_REBASE.md) / [独立自审](release1.10.0-beta.2/261106_G08字幕域ESM/REVIEW_FINDINGS.md) / [人工核验清单](release1.10.0-beta.2/261106_G08字幕域ESM/G08字幕域ESM.checklist.md) | G08-a 合入后的重放、文本预设消费边补齐与分层验证 |
+| 1.10.0-beta.2 之后 | 2026-11-12 | [PR235 冲突整合与复核](release1.10.0-beta.2/261112_PR235冲突整合/REVIEW_FINDINGS.md) | 保留 Launcher 改版与上游缩略图能力，修复禁用样式适配 |
 | 1.10.0-beta.2 之后 | 2026-11-06 | [PR44 同步 main 独立复核](release1.10.0-beta.2/261106_PR44同步main/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261106_PR44同步main/PR44同步main.checklist.md) | 三轨、贴纸、字体、波形与 Soniox 的真实流程待核验 |
 | 1.10.0-beta.2 之后 | 2026-11-06 | [main 合入 2.0dev 独立复核](release1.10.0-beta.2/261106_main合入2dev/REVIEW_FINDINGS.md) | 三轨适配、处理配置扩展保留与验收边界 |
 | 1.10.0-beta.2 之后 | 2026-11-05 | [文本处理弹窗反馈](release1.10.0-beta.2/261105_文本处理弹窗/TEST_FEEDBACK_文本处理弹窗.md) / [独立复核](release1.10.0-beta.2/261105_文本处理弹窗/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261105_文本处理弹窗/文本处理弹窗.checklist.md) | 双列预览、预设导入确认、工程预填和 MASS 分组 |
@@ -88,6 +91,7 @@
 | 1.10.0-beta.2 之后 | 2026-11-03 | [副轨定位 dev 适配复核](release1.10.0-beta.2/261103_副轨定位dev适配/REVIEW_FINDINGS.md) | PR 26 独立适配、命中层序与定位测试 |
 | 1.10.0-beta.2 之后 | 2026-10-30 | [轨道 v2 整合](release1.10.0-beta.2/261030_轨道v2整合/整合记录.md) / [人工核验](release1.10.0-beta.2/261030_轨道v2整合/轨道v2.checklist.md) / [翻译补丁自审](release1.10.0-beta.2/261030_轨道v2整合/REVIEW_FINDINGS.md) | v2、CueRef、单副轨和显式另存保护；保留 Draft 与后续设计边界 |
 | 2.0dev；1.10.0-beta.2 之后 | 2026-10-30 | [#40 说话人体验核验](release1.10.0-beta.2/261030_说话人体验/说话人体验.checklist.md) | 基于 #15，身份管理、九色、ASR、三轨筛选与姓名导出；人工待验 |
+| 1.10.0-beta.2 之后 | 2026-11-02 | [Launcher 同步 2.0dev 与自审](release1.10.0-beta.2/261102_Launcher同步2dev/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261102_Launcher同步2dev/Launcher同步.checklist.md) | PR235 rebase、上游接口保护、独立审查与回归 |
 | 1.10.0-beta.2 之后 | 2026-10-29 | [PR239 合并准备与复核](release1.10.0-beta.2/261029_PR239合并准备/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261029_PR239合并准备/PR239合并准备.checklist.md) | 按维护者补丁落地 v1.5，整合最新 2.0dev，补齐 ESM 测试装配与副轨说话人规则 |
 | 1.10.0-beta.2 之后 | 2026-11-03 | [身份核心 dev 适配复核](release1.10.0-beta.2/261103_身份核心dev适配/REVIEW_FINDINGS.md) | PR 15 与轨道分组保护及旧工程迁移 |
 | 1.10.0-beta.2 之后 | 2026-10-29 | [CI 选测试点独立复核](release1.10.0-beta.2/261029_CI选测试点/REVIEW_FINDINGS.md) | 文档和网站按影响选测，记录生成路径、必需门禁及预览评论边界 |

@@ -6,6 +6,9 @@ import { initModuleSource, plainModuleSource } from './helpers/init-module-sourc
 import { runtimeProject } from './helpers/runtime-project.mjs';
 import * as identity from '../web/shared/utils/speaker-identity.js';
 import { createEditorCommands } from '../web/editor/state/editor-commands.js';
+import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
+import { initRealEditorUtils } from './helpers/init-real-editor-utils.mjs';
+initRealEditorUtils();
 
 const loaded = { window: {} };
 loadEditorModule(loaded, 'shared/editor-utils.js');
@@ -49,10 +52,10 @@ function fixture({ main = [], secondary = [], overlay = [], bindings = [], langu
     MaweHint: { flashHint(text) { effects.hints.push(text); } },
   };
   context.window = context;
-  vm.runInNewContext(initModuleSource('shared/editor-i18n.js'), context);
+  vm.runInNewContext(initModuleSource('shared/editor-i18n.js'), exposeWindowGlobals(context));
   const translateText = context.MAWE_I18N.translateText;
   context.MAWE_I18N.translateText = text => translateText(text, language);
-  vm.createContext(context);
+  vm.createContext(exposeWindowGlobals(context));
   vm.runInContext(initModuleSource('editor/cues/editor-segment-ops.js'), context);
   vm.runInContext(plainModuleSource('editor/cues/overlay-track.js'), context);
   return { data, context, effects, utils, api: context.MaweSegmentOps };
@@ -101,10 +104,20 @@ for (const linked of [true, false]) {
       bindings: linked ? [0, 1].map(i => ({ id: `b${i}`, source: { track_id: 'main', segment_id: `m${i}` },
         target: { track_id: 'secondary', segment_id: `s${i}` }, start_offset_ms: 4000, end_offset_ms: 4000 })) : [],
     });
+    const main = baseUtils.getMainTrack(f.data);
+    const secondary = baseUtils.getExtensionTrack(f.data);
+    f.data.cue_styles = [
+      { id: 'main-style', style: { fontSize: 64 } },
+      { id: 'secondary-style', style: { fontSize: 48 } },
+    ];
+    main.segments[0].cue_style_id = 'main-style';
+    secondary.segments[0].cue_style_id = 'secondary-style';
     f.api.mergeSegments([0, 1]);
-    assert.equal(baseUtils.getMainTrack(f.data).segments.length, 1);
-    assert.equal(baseUtils.getExtensionTrack(f.data).segments.length, 1);
-    assert.equal(baseUtils.getExtensionTrack(f.data).segments[0].speaker, 'a');
+    assert.equal(main.segments.length, 1);
+    assert.equal(secondary.segments.length, 1);
+    assert.equal(main.segments[0].cue_style_id, 'main-style');
+    assert.equal(secondary.segments[0].cue_style_id, 'secondary-style');
+    assert.equal(secondary.segments[0].speaker, 'a');
     assert.match(f.effects.hints[0], new RegExp(speakerSync));
     assert.equal(f.effects.history, 1);
   });

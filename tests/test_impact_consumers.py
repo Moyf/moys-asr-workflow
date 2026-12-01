@@ -90,7 +90,7 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertIn('tests/e2e/cue-color-filter.spec.mjs', plan['e2e_specs'])
         self.assertIn('tests/e2e/speaker-identity-surfaces.spec.mjs', plan['e2e_specs'])
         self.assertIn('tests/e2e/overlay-track.spec.mjs', plan['e2e_specs'])
-        self.assertIn('tests/test_editor_script_syntax.mjs', plan['node_tests'])
+        self.assertNotIn('tests/test_editor_entry.mjs', plan['node_tests'])
         self.assertIn('tests/test_editor_cues_imports.mjs', plan['node_tests'])
         self.assertNotIn('tests/test_v2_cue_panel_render.mjs', plan['node_tests'])
         self.assertNotIn('tests/test_track_semantics.mjs', plan['node_tests'])
@@ -101,6 +101,21 @@ class ConsumerSelectionTests(unittest.TestCase):
         plan = impact.select_packs(['web/shared/utils/split-trim.js'])
         self.assertIn('tests/test_editor_utils.mjs', plan['node_tests'])
         self.assertNotIn('tests/test_track_semantics.mjs', plan['node_tests'])
+
+    def test_vm_fixtures_keep_consumers_after_moving_initialization_to_module_scope(self):
+        plan = impact.select_packs(['web/editor/cues/editor-binding-align.js'])
+        self.assertIn('tests/test_binding_align_v2.mjs', plan['node_tests'])
+
+    def test_browser_consumers_use_namespaces_published_by_the_fixture(self):
+        plan = impact.select_packs(['web/editor/media/editor-ass-preview-refresh.js'])
+        self.assertIn('tests/e2e/ass-preview-geometry.spec.mjs', plan['e2e_specs'])
+
+    def test_adjacent_merge_selects_overlay_shortcut_behavior(self):
+        for path in ('web/editor/cues/editor-merge-adjacent.js',
+                     'web/editor/cues/editor-wiring-edit-shortcuts.js'):
+            with self.subTest(path=path):
+                plan = impact.select_packs([path])
+                self.assertIn('tests/e2e/overlay-track.spec.mjs', plan['e2e_specs'])
 
     def test_save_primary_flows_without_secondary_heavy_consumers(self):
         plan = impact.select_packs(['web/editor/io/editor-project-save.js'])
@@ -144,7 +159,7 @@ class ConsumerSelectionTests(unittest.TestCase):
     def test_preparation_follows_real_bundle_and_python_imports(self):
         for path in ('tests/test_editor_assets.py', 'tests/test_editor_bundle.mjs'):
             self.assertTrue(impact.select_packs([path])['preparation']['application'], path)
-        for path in ('tests/test_editor_manifest.py', 'tests/test_web_build.py', 'tests/test_web_build_artifact.mjs'):
+        for path in ('tests/test_web_build.py', 'tests/test_web_build_artifact.mjs'):
             self.assertFalse(impact.select_packs([path])['preparation']['application'], path)
         self.assertFalse(impact.select_packs(['tests/test_editor_bundle.mjs'])['preparation']['python_dependencies'])
         self.assertTrue(impact.select_packs(['tests/e2e/filmstrip-real.spec.mjs'])['preparation']['python_dependencies'])

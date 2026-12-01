@@ -85,6 +85,12 @@ function notifySingleFailure(event) {
 }
 
 function handleBackendEvent(event) {
+  if (event.type === "dropMediaBatch") {
+    if (!state.dropTarget || state.dropTarget === "media") {
+      clearDropState(); launcherRuntime.addBatchPaths?.(event.paths || []);
+    } else handleRoutedDrop(event.paths?.[0] || "");
+    return;
+  }
   if (event.type === "editorShutdownPending") {
     setStatus(errText("server_stop_pending"));
     return;
@@ -96,12 +102,12 @@ function handleBackendEvent(event) {
   if (event.type === "done") notifySingleComplete(event.result);
   if (event.type === "batch_done" || event.type === "batchDone") notifyBatchComplete(event);
   if (event.type === "error") notifySingleFailure(event);
-  if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) window.MAWLauncher?.onBatchEvent?.(event);
+  if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) launcherRuntime?.onBatchEvent?.(event);
   if (event.type === "log") appendLog(event.message, { quietLatest: Boolean(state.localRuntimeInstalling || state.ocrRuntimeInstalling || state.alignmentPreparing) });
-  if (event.type === "postprocess_status") window.MAWLauncher?.onPostprocessStatus?.(event);
-  if (event.type === "postprocess_stream") window.MAWLauncher?.onPostprocessStream?.(event);
-  if (event.type === "postprocess_pipeline") window.MAWLauncher?.onPostprocessPipeline?.(event);
-  if (event.type === "media_tool_log") window.MAWLauncher?.onMediaToolLog?.(event);
+  if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
+  if (event.type === "postprocess_stream") launcherRuntime?.onPostprocessStream?.(event);
+  if (event.type === "postprocess_pipeline") launcherRuntime?.onPostprocessPipeline?.(event);
+  if (event.type === "media_tool_log") launcherRuntime?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     state.localProgressMessage = event.message || "";
     state.localProgress = event;
@@ -250,7 +256,7 @@ function handleBackendEvent(event) {
         if (event.detail) appendLog(`[detail] ${redactSensitive(event.detail)}`);
         return;
       }
-      if ($("settingsModal").classList.contains("hidden")) $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (activePage === "transcribe") $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } else {
       return;
     }
@@ -270,9 +276,11 @@ function handleBackendEvent(event) {
   if (event.type === "error") {
     setRunning(false);
     $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
-    if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-    if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
-    if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    if (launcherWorkflow?.taskMatchesSelection() !== false) {
+      if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
+      if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+      if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    }
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
     const message = event.code ? errText(event.code, detail, event) : detail || t("failed");
@@ -286,24 +294,34 @@ function handleBackendEvent(event) {
     renderLocalModelStatus();
   }
   if (event.type === "done") {
-    state.result = event.result;
+    launcherProjects?.remember(event.result?.jsonPath);
     setRunning(false);
     hideErrorNotice();
     $("retryPostprocess")?.classList.add("hidden");
-    if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
-    setJsonPath(event.result?.jsonPath || "");
-    $("openMawe").classList.add("attention");
-    $("openFolder").classList.remove("hidden");
-    syncHtmlMenu();
+    const matches = launcherWorkflow?.taskMatchesSelection() === true;
+    if (matches) {
+      state.result = event.result;
+      if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
+      setJsonPath(event.result?.jsonPath || "");
+      $("openMawe").classList.add("attention");
+      $("openFolder").classList.remove("hidden");
+      syncHtmlMenu();
+    }
     appendLog(t("done"));
     if (event.result?.videoPath) appendLog(`${t("toolbox_burn_done")}\n${event.result.videoPath}`);
-    void checkExistingServer(t("done"));
+    void checkExistingServer(t(matches ? "done" : "ready"));
   }
-  if (event.type === "dropMedia" && !state.dropTarget && window.MAWLauncher?.onBatchDrop?.(event.path || "")) return;
-  if (event.type === "dropReject" && !state.dropTarget && window.MAWLauncher?.onBatchDropReject?.(event.path || "")) return;
+  launcherWorkflow?.onEvent(event);
+  if (event.type === "dropMedia" && !state.dropTarget && launcherRuntime?.onBatchDrop?.(event.path || "")) return;
+  if (event.type === "dropReject" && !state.dropTarget && launcherRuntime?.onBatchDropReject?.(event.path || "")) return;
   if (event.type === "dropMedia" || event.type === "dropJson" || event.type === "dropSubtitle" || event.type === "dropHotwordFile" || event.type === "dropFfconcat" || event.type === "dropReject") handleRoutedDrop(event.path || "");
 }
-window.MAWLauncher = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents(events) { events.forEach(handleBackendEvent); }, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {} };
+const launcherRuntime = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, showPage, navigateTo, getActivePage: () => activePage, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {}, onTranscribeModeChanged };
+
+launcherRuntime.createPostprocessUI = createLauncherPostprocessUI;
+document.addEventListener("maw:backend-events", event => {
+  if (Array.isArray(event.detail)) event.detail.forEach(handleBackendEvent);
+});
 
 $("langZh").addEventListener("click", () => setLanguage("zh"));
 $("langEn").addEventListener("click", () => setLanguage("en"));
@@ -330,11 +348,15 @@ $("errorNoticeAction").addEventListener("click", () => {
   if (action === "ffmpeg-settings") openSettings("ffmpegSettingsSection", "ffmpegPath");
   if (action === "api-key") {
     closeSettings();
+    navigateTo("transcribe");
+    launcherWorkflow?.expandRecognition();
     $("apiKey").scrollIntoView({ behavior: "smooth", block: "center" });
     $("apiKey").focus({ preventScroll: true });
   }
   if (action === "audio-track") {
     closeSettings();
+    navigateTo("transcribe");
+    launcherWorkflow?.revealMediaFields();
     const field = $("audioTrackField").classList.contains("hidden") ? $("mediaPath") : $("audioTrack");
     field.scrollIntoView({ behavior: "smooth", block: "center" });
     field.focus({ preventScroll: true });
@@ -462,7 +484,6 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
   }
 });
 $("ffmpegHelp").addEventListener("click", () => bridge("open_url", { url: "https://ffmpeg.org/download.html" }));
-$("settingsButton").addEventListener("click", openSettings); $("settingsClose").addEventListener("click", closeSettings); $("settingsBackdrop").addEventListener("click", closeSettings); document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeSettings(); });
 $("batchConfirmYes").addEventListener("click", () => finishConfirm(true)); $("batchConfirmNo").addEventListener("click", () => finishConfirm(false));
 $("changeFfmpeg").addEventListener("click", () => $("ffmpegPathBox").classList.remove("hidden"));
 $("saveFfmpeg").addEventListener("click", async () => { const result = await bridge("save_ffmpeg_path", { path: $("ffmpegPath").value.trim() }); if (!result.ok) { const message = ffmpegSaveError(result); setError("ffmpegPath", message); setStatus(message); return; } setError("ffmpegPath", ""); await refreshFfmpeg(); setStatus(t("saved")); });

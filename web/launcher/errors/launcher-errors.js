@@ -79,6 +79,13 @@ function revealLauncherFeedback(element, message) {
   });
 }
 function revealErrorNotice(notice) {
+  if (notice.closest("#pageProjects")) {
+    // The port field may also request scrolling. Leave this report in view.
+    window.requestAnimationFrame(() => {
+      if (notice.getClientRects().length) notice.scrollIntoView({ behavior: "instant", block: "center" });
+    });
+    return;
+  }
   syncFixedFooterClearance();
   const shellScroll = document.querySelector(".shell-scroll");
   if (shellScroll) {
@@ -117,7 +124,7 @@ function clearErrorReport() {
   if (diagnostics) { diagnostics.replaceChildren(); diagnostics.classList.add("hidden"); }
 }
 function placeErrorNoticeInSettings(notice) {
-  const settings = $("settingsModal");
+  const settings = $("pageSettings");
   if (settings.classList.contains("hidden")) return null;
   const scroll = settings.querySelector(".settings-scroll");
   if (!scroll.contains(notice)) {
@@ -127,16 +134,17 @@ function placeErrorNoticeInSettings(notice) {
   return scroll;
 }
 function restoreMainErrorNotice(notice) {
-  if (!$("settingsModal").contains(notice)) return false;
+  if (!$("pageSettings").contains(notice)) return false;
   $("errorNoticeDetails").removeAttribute("tabindex");
-  $("status").before(notice);
+  // The redesigned workflow moves status into the footer; the notice stays with the log.
+  $("logCard").after(notice);
   return true;
 }
 function hideErrorNotice() {
   const notice = $("errorNotice");
   const hadFocus = notice.contains(document.activeElement);
   notice.classList.add("hidden");
-  if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
+  if (restoreMainErrorNotice(notice) && hadFocus) $("settingsButton").focus({ preventScroll: true });
   notice.dataset.action = "";
   revealLauncherFeedback(notice, "");
   clearErrorReport();
@@ -149,7 +157,7 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   const settingsScroll = localRuntimeInstall ? placeErrorNoticeInSettings(notice) : null;
   if (!settingsScroll) {
     const hadFocus = notice.contains(document.activeElement);
-    if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
+    if (restoreMainErrorNotice(notice) && hadFocus) $("settingsButton").focus({ preventScroll: true });
   }
   revealLauncherFeedback(notice, "");
   clearErrorReport();
@@ -255,7 +263,7 @@ async function copyErrorReport() {
 }
 async function openErrorFaq() {
   try {
-    const result = await window.MAWLauncher.callBackend("open_faq");
+    const result = await launcherRuntime.callBackend("open_faq");
     if (result?.ok) return;
     const detail = result?.detail || result?.error || t("error_open_faq_failed");
     setStatus(detail);
@@ -268,7 +276,7 @@ async function openErrorFaq() {
 }
 async function openErrorIssue() {
   try {
-    const result = await window.MAWLauncher.callBackend("open_url", { url: "https://github.com/Moyf/moys-asr-workflow" });
+    const result = await launcherRuntime.callBackend("open_url", { url: "https://github.com/Moyf/moys-asr-workflow" });
     if (result?.ok) return;
     const detail = result?.detail || result?.error || t("error_open_issue_failed");
     setStatus(detail);

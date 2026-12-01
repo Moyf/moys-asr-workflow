@@ -105,7 +105,7 @@ function aiLifecycleHarness() {
     setBusy(value, key) {
       context.busy = value;
       if (value) {
-        if (!context.runningToolId) context.runningToolId = context.activeToolId;
+        if (!context.runningToolId) context.runningToolId = context.toolIdentity();
         context.setResult(key);
       } else {
         context.runningToolId = "";
@@ -125,7 +125,7 @@ function aiLifecycleHarness() {
     "renderPostprocessResultActions", "setResult", "newPostprocessOperationId",
     "beginAiPostprocessOperation", "finishAiPostprocessOperation", "cancelAiPostprocess",
     "renderPostprocessStatus", "resetStreamOutput", "beginStreamOutput", "appendStreamText",
-    "renderPostprocessStream", "syncSharedOutputVisibility", "resultOwningTool",
+    "renderPostprocessStream", "syncSharedOutputVisibility", "toolIdentity", "resultOwningTool",
     "scrollToolboxContentToTop", "runAiCleanup", "runLlm",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
@@ -305,7 +305,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
   const noop = () => {};
   const storage = new Map([["maw.launcher.llm.provider_by_task", JSON.stringify(remembered)]]);
   const context = vm.createContext({
-    $: element, window: { MAWLauncher: { config: { postprocessProviders: providers } }, localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } },
+    $: element, launcherRuntime: { config: { postprocessProviders: providers } }, window: { localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) } },
     Option: function Option(text, value) { this.textContent = text; this.value = value; },
     t: key => key, postprocessApiKeyRequest: 0, llmProviderByTask: remembered,
     LLM_PROVIDER_TASK_GROUPS: { proofread: "proofread", ai_cleanup: "cleanup" },
@@ -313,7 +313,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     bridge(method, payload) { return new Promise(resolve => requests.push({ method, payload, resolve })); },
     renderModelChoices: noop, clearSettingsErrors: noop, setSettingsSaveStatus: noop,
     AUTO_STEP_ORDER: ["match", "cleanup"], AUTO_STEP_CHECKBOXES: { match: "autoStepMatch", cleanup: "autoStepCleanup" },
-    llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false,
+    llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false, redesignUI: null,
     defaultAutoPlan: () => ({ enabled: false, steps: [] }),
     renderAiCleanupMode: noop, validateMatchPunctuation: noop, refreshScriptPreview: noop,
     syncReplacementSeparator: noop, renderReplacementPreview: noop,
@@ -412,7 +412,7 @@ test("legacy cleanup provider memory migrates before an older plan is applied", 
     const ui = providerOwnershipHarness({ remembered });
     ui.element("postprocessOperation").value = "ai_cleanup";
     ui.context.loadLlmProviderByTask();
-    ui.context.window.MAWLauncher.config.postprocessAutoPlan = { enabled: true, steps: [{ id: "match", enabled: true, aiCleanup: true, providerId: "custom" }] };
+    ui.context.launcherRuntime.config.postprocessAutoPlan = { enabled: true, steps: [{ id: "match", enabled: true, aiCleanup: true, providerId: "custom" }] };
     ui.context.initializeAutoPostprocess();
     assert.equal(ui.context.stepProviderId("cleanup"), expected);
     assert.equal(ui.element("postprocessProvider").value, expected);
@@ -516,7 +516,6 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
     llmReasoningMode: { value: "off" },
     testLlmConnection: {}, getLlmModels: {},
     autoStepCleanup: { checked: false }, autoStepProofread: { checked: false },
-    settingsModal: { classList: { add() {} } },
     llmKeyStatus: { textContent: "" },
     postprocessProviderStatus: { textContent: "" },
   };
@@ -528,7 +527,10 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
   const openedSettings = [];
   const context = vm.createContext({
     console,
-    window: { MAWLauncher: { config: { postprocessProviders: providers }, openSettings: (section, focus) => openedSettings.push({ section, focus }) }, localStorage: localStorageStub },
+    activePage: "settings",
+    settingsReturnPage: "transcribe",
+    launcherRuntime: { config: { postprocessProviders: providers }, openSettings: (section, focus) => openedSettings.push({ section, focus }) },
+    window: { localStorage: localStorageStub },
     document: { querySelector: () => null },
     $: (id) => fields[id] || { value: "", textContent: "" },
     localStorage: localStorageStub,
@@ -578,8 +580,19 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
     var getPendingAutoStep = () => pendingAutoStep;
     var setPendingAutoStep = (value) => { pendingAutoStep = value; pendingAutoStepRequest = {}; };
   `, context);
-  context.window.MAWLauncher.onSettingsClosed = context.cancelPendingAutoStep;
+  context.launcherRuntime.onSettingsClosed = context.cancelPendingAutoStep;
   const settingsSource = readFileSync(new URL("boot/launcher-settings-startup.js", launcherDir), "utf8");
+  const navigationSource = readFileSync(new URL("boot/launcher-navigation.js", launcherDir), "utf8");
+  vm.runInContext(navigationSource.match(/function showPage\(page\) \{[\s\S]*?\n\}/u)[0], context);
+  context.pageSection = (page) => page;
+  context.document.querySelectorAll = () => [];
+  context.syncNavHighlight = () => {};
+  context.syncFixedFooterClearance = () => {};
+  context.window.dispatchEvent = () => {};
+  context.CustomEvent = class {};
+  fields.errorNotice = { contains: () => false };
+  context.restoreMainErrorNotice = () => false;
+  context.navigateTo = context.showPage;
   vm.runInContext(settingsSource.match(/function closeSettings\(\) \{[\s\S]*?\n\}/u)[0], context);
   return {
     context,
