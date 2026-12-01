@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from maw.output_naming import operation_suffix
-from maw.postprocess import _reconcile_items
+from maw.postprocess import _validated_items
 from maw.postprocess_ai_cleanup_items import verified_scope_indices
 from maw.postprocess_io import _parse_srt_time
 from maw.postprocess_ocr import (
@@ -29,6 +29,36 @@ from maw.postprocess_ocr import (
 ALLOWED_POINTS = (1, 3, 5)
 DEFAULT_POINTS = 3
 _BREAKS = re.compile(r"((?:\r\n|\n|\r(?!\n))(?:[ \t]*(?:\r\n|\n|\r(?!\n)))+)")
+
+
+def _unique_retained_items(cue: dict, text: str) -> list[dict] | None:
+    """Keep timings only when one ordered subset of whole items spells the edit."""
+    items = _validated_items(cue)
+    if not items or not text or len(text) > len(cue["text"]):
+        return None
+
+    # A prefix has either one way to reach it (the linked item indexes) or
+    # multiple ways (None). Iterate a snapshot so each item can be used once.
+    paths = {0: ()}
+    for index, item in enumerate(items):
+        word = item["text"]
+        for offset, prefix in tuple(paths.items()):
+            if not text.startswith(word, offset):
+                continue
+            end = offset + len(word)
+            paths[end] = None if prefix is None or end in paths else (index, prefix)
+        if len(text) in paths and paths[len(text)] is None:
+            return None
+
+    path = paths.get(len(text))
+    if not path:
+        return None
+    retained = []
+    while path:
+        index, path = path
+        retained.append(items[index])
+    retained.reverse()
+    return retained
 
 
 class ReviewSource:
@@ -95,7 +125,7 @@ class ReviewSource:
         for index, text in edits.items():
             cue = project["segments"][index]
             original = self.cues[index]
-            items = _reconcile_items(original["text"], original.get("items"), text)
+            items = _unique_retained_items(original, text)
             cue["text"] = text
             if items is None:
                 cue.pop("items", None)

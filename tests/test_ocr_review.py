@@ -57,7 +57,7 @@ class OcrReviewTests(unittest.TestCase):
         before = json.dumps(project).encode()
         path.write_bytes(before)
         api = self.review(path, ReviewSource(path))
-        self.assertTrue(api.export_review({"edits": [[0, "Go go next"]]})["ok"])
+        self.assertTrue(api.export_review({"edits": [[0, "Go now"]]})["ok"])
         payload = {"edits": [[0, "Completely replaced"]]}
         result = api.export_review(payload)
         self.assertEqual(result["conflicts"], [0])
@@ -75,7 +75,47 @@ class OcrReviewTests(unittest.TestCase):
         self.assertEqual(edited["extra"], project["extra"])
         self.assertEqual(path.read_bytes(), before)
         path.write_bytes(before + b"\n")
-        self.assertFalse(api.export_review({"edits": [[0, "Go go next"]]})["ok"])
+        self.assertFalse(api.export_review({"edits": [[0, "Go now"]]})["ok"])
+
+    def test_mosp_keeps_only_unique_whole_item_matches(self):
+        path = self.root / "demo.mosp"
+        items = [
+            {"start": 0, "end": 80, "text": "go "},
+            {"start": 90, "end": 150, "text": "go "},
+            {"start": 200, "end": 270, "text": "back ", "extra": "keep"},
+            {"start": 300, "end": 400, "text": "now"},
+        ]
+        cue = {"start": 0, "end": 400, "text": "go go back now", "items": items}
+        path.write_text(json.dumps({"segments": [cue]}), encoding="utf-8")
+        api = self.review(path, ReviewSource(path))
+        for text, expected in [
+            ("go back now", None),     # Either of the two timed "go " items could remain.
+            ("go go go back now", None),  # Inserted words have no source timing.
+            ("go go back no", None),  # Deleting part of an item cannot keep the old item intact.
+            ("go go back later", None),
+            ("go go now", [items[0], items[1], items[3]]),
+            ("back now", items[2:]),
+        ]:
+            with self.subTest(text=text):
+                result = api.export_review({"edits": [[0, text]]})
+                self.assertTrue(result["ok"], result)
+                exported = json.loads(Path(result["path"]).read_bytes())["segments"][0]
+                self.assertEqual((exported["start"], exported["end"], exported["text"]), (0, 400, text))
+                if expected is None:
+                    self.assertNotIn("items", exported)
+                else:
+                    self.assertEqual(exported["items"], expected)
+
+    def test_mosp_drops_timing_if_item_boundaries_allow_two_mappings(self):
+        path = self.root / "demo.mosp"
+        items = [{"start": i * 100, "end": (i + 1) * 100, "text": word}
+                 for i, word in enumerate(("ab", "a", "b"))]
+        path.write_text(json.dumps({"segments": [{"start": 0, "end": 300, "text": "abab", "items": items}]}),
+                        encoding="utf-8")
+        api = self.review(path, ReviewSource(path))
+        result = api.export_review({"edits": [[0, "ab"]]})
+        exported = json.loads(Path(result["path"]).read_bytes())["segments"][0]
+        self.assertNotIn("items", exported)
 
     def test_srt_copies_headers_newlines_and_unedited_cues_verbatim(self):
         path = self.root / "demo.srt"
