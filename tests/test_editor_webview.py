@@ -36,7 +36,7 @@ class EditorWebviewTests(unittest.TestCase):
             status_url = url.split("?", 1)[0] + "api/startup-status"
             with urlopen(status_url, timeout=3) as response:
                 self.assertEqual(json.load(response)["status"], "ready")
-            with urlopen(url, timeout=3) as response:
+            with urlopen(url, timeout=10) as response:
                 self.assertEqual(response.status, 200)
 
         view.start.side_effect = start

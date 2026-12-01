@@ -32,6 +32,31 @@ test('browser imports repairable legacy timing through both project entry points
   }
 });
 
+test('WebView without a save picker warns in the launch language and keeps migration pending', async ({ page }) => {
+  const directory = makeTempDir('v2-webview-migration');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(directory, 'settings'));
+    await disableOnboarding(page);
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    await page.goto(new URL('?lang=en&maw-webview=1', server.url).href);
+    await page.waitForFunction(() => Boolean(window.MaweProjectSave && window.MaweMultiImport));
+    expect(new URL(page.url()).search).toBe('?maw-webview=1');
+
+    expect(await page.evaluate(async () => {
+      const legacy = new File([JSON.stringify({ segments: [{ start: 0, end: 100, text: 'legacy' }] })],
+        'legacy.mosp', { type: 'application/json' });
+      return MaweMultiImport.openProjectFile(legacy, { suppressMediaPrompt: true });
+    })).toBe(true);
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    await expect(page.locator('#hint-stack .hint-warning').filter({ hasText: 'This WebView cannot safely save' })).toBeVisible();
+    expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
 for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.project.v2']) {
   test(`${schema} migration requires a new v2 file and preserves the source`, async ({ page }) => {
     const directory = makeTempDir('v2-migration-save');

@@ -263,7 +263,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
   function isDesktopWebview() {
-    const search = global.location?.search;
+    const search = window.location?.search;
     return Boolean(search && new URLSearchParams(search).get('maw-webview') === '1');
   }
 
@@ -303,7 +303,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         if (MaweServerSave.requiresMigrationSaveAs && isDesktopWebview()) {
           // The WebView's native download dialog can replace an existing file. It
           // cannot provide the handle check used below to protect legacy sources.
-          const message = new URLSearchParams(global.location.search).get('lang') === 'en'
+          const message = MAWE_I18N?.language === 'en'
             ? 'This WebView cannot safely save a legacy project as v2. Open it in the browser editor to migrate it.'
             : '当前 WebView 无法安全地将旧工程另存为 v2，请用浏览器编辑器打开并另存。';
           MaweHint.flashHint(message, 'warning');

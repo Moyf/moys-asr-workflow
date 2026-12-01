@@ -70,7 +70,8 @@ test('migration refuses a non-empty selected file without modifying it', async (
 test('WebView without a save picker cannot migrate by downloading over the legacy source', async () => {
   const { context: c, calls } = fixture();
   c.URLSearchParams = URLSearchParams;
-  c.location = { search: '?lang=en&maw-webview=1' };
+  c.location = { search: '?maw-webview=1' };
+  c.MAWE_I18N = { language: 'en' };
   c.MaweHost.files.hasSavePicker = () => false;
   c.MaweExportTimeline = { downloadFile: () => assert.fail('Unsafe migration download') };
   assert.equal(await c.MaweProjectSave.saveCurrentProject(), false);

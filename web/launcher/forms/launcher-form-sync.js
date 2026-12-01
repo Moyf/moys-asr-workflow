@@ -31,7 +31,7 @@ function renderServerButton() {
   if (!button) return;
   button.textContent = state.serverStarting
     ? SERVER_STARTING_TEXT[state.lang]
-    : (state.config.webviewEditor ? t("open_webview_editor")
+    : (state.config?.webviewEditor ? t("open_webview_editor")
       : ((state.serverRunning || state.detectedServerUrl) ? t("open_editor") : t("start_server_editor")));
   button.disabled = state.serverStarting;
   $("stopServer").classList.toggle("hidden", !state.serverRunning && !state.detectedServerUrl);

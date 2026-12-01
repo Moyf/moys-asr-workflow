@@ -102,7 +102,7 @@ async function openServerEditor() {
   clearErrors();
   $("htmlMenu").classList.add("hidden");
   if (state.serverStarting) return;
-  if (state.config.webviewEditor) {
+  if (state.config?.webviewEditor) {
     state.serverStarting = true;
     renderServerButton();
     try {
