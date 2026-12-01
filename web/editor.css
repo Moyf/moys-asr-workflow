@@ -4962,6 +4962,14 @@
   border-radius: var(--radius-sm);
 }
 .gap-video-job button:hover { background: var(--btn-bg-hover); }
+.modal.burn-video-encoding { width: min(520px, calc(100vw - 32px)); min-width: 0; margin: auto; overflow: auto; }
+.modal.burn-video-encoding:not([open]) { display: none; }
+.burn-video-encoding::backdrop { background: #0007; }
+.burn-video-encoding-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px 16px; }
+.modal .burn-video-encoding-fields label { margin: 0 0 8px; }
+.burn-video-encoding-fields small { display: block; margin-top: 8px; color: var(--text-secondary); }
+.burn-video-encoding [role="status"] { margin: 12px 0 0; color: var(--text-secondary); font-size: 12px; }
+.burn-video-encoding .actions { flex-wrap: wrap; }
 .gap-video-job-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .gap-video-job #gap-video-job-expansion { margin-top: 8px; }
 .gap-video-job-removal-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0; }
