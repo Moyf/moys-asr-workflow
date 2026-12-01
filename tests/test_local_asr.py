@@ -593,6 +593,42 @@ class LocalAsrFlowTests(unittest.TestCase):
             self.assertEqual(calls[0][2], 2.0)
             ffmpeg.assert_not_called()
 
+    def test_prepared_audio_decodes_aac_before_probing_duration(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_path = Path(temp_dir) / "clip.AAC"
+            input_path.write_bytes(b"aac")
+
+            def fake_extract(source, target, **kwargs):
+                self.assertEqual(source, str(input_path))
+                self.assertIsNone(kwargs["duration_limit"])
+                self.assertEqual(kwargs["audio_track"], 0)
+                Path(target).write_bytes(b"wav")
+
+            def fake_probe(path):
+                return 184.122 if Path(path) == input_path else 243.968
+
+            with mock.patch("maw.local_asr.extract_audio", side_effect=fake_extract) as extract:
+                with mock.patch("maw.local_asr.get_duration_sec", side_effect=fake_probe) as probe:
+                    with prepared_audio(input_path) as (audio_path, duration_ms):
+                        self.assertEqual(duration_ms, 243968)
+                        self.assertEqual(audio_path.suffix, ".wav")
+                        self.assertEqual(audio_path.read_bytes(), b"wav")
+                        probe.assert_called_once_with(str(audio_path))
+
+            extract.assert_called_once()
+            self.assertFalse(audio_path.exists())
+            self.assertEqual(input_path.read_bytes(), b"aac")
+
+    def test_prepared_audio_keeps_default_wav_input_without_reencoding(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            input_path = Path(temp_dir) / "clip.wav"
+            input_path.touch()
+            with mock.patch("maw.local_asr.extract_audio") as extract:
+                with mock.patch("maw.local_asr.get_duration_sec", return_value=3.0):
+                    with prepared_audio(input_path) as result:
+                        self.assertEqual(result, (input_path, 3000))
+            extract.assert_not_called()
+
     def test_prepared_audio_reports_model_preparation_after_extraction(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             input_path = Path(temp_dir) / "clip.mp4"
