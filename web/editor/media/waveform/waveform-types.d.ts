@@ -95,7 +95,7 @@ export interface CueDragState {
   moved?: boolean; frame?: number; previewFrame?: number; altKey?: boolean;
   shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; trackChanged?: boolean;
   convertedToOverlay?: boolean; squeezeOriginals?: Map<number, Cue>; allowSqueeze?: boolean;
-  transferOriginTrack?: string; shiftUnbound?: Cue[];
+  transferOriginTrack?: string;
   boundDragImpacts?: Map<Cue, CueDragImpact>; dragImpacts?: CueDragImpact[];
   rebuildFollowerOverlay?: boolean;
 }

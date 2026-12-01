@@ -197,13 +197,19 @@ export function initMaweWaveformInit() {
         MaweBoundDrag.restoreBoundDragTimelineOriginals(drag);
       }
       return convertMainCueToOverlayForDrag(idx, (removedBindings) => {
-        drag.boundDragImpacts?.clear();
+        const impacts = drag.boundDragImpacts ??= new Map();
+        impacts.clear();
         drag.boundOriginals?.clear();
         if (removedBindings.length) drag.shiftMainOriginal ??= drag.originals.get(idx);
-        drag.shiftUnbound = removedBindings.flatMap((binding) => {
+        removedBindings.forEach((binding) => {
           const track = MaweMultiSubtitleCore.getExtensionTrack(binding.track_id);
-          return binding.extension_segment_ids.map((id) => MaweMultiSubtitleCore.extensionSegmentById(id, track))
-            .filter(Boolean);
+          binding.extension_segment_ids.forEach((id) => {
+            const segment = MaweMultiSubtitleCore.extensionSegmentById(id, track);
+            if (segment) impacts.set(segment, {
+              segment, trackId: binding.track_id, action: 'unbind', unbound: true,
+              start: segment.start, end: segment.end,
+            });
+          });
         });
       });
     },
@@ -213,7 +219,7 @@ export function initMaweWaveformInit() {
       if (mainIndex >= 0 && drag.shiftMainOriginal) {
         // 回主轨就恢复绑定；随后按主字幕相对手势起点的位移继续跟随。
         MaweBoundDrag.restoreBoundDragTimelineOriginals(drag);
-        drag.shiftUnbound = [];
+        drag.boundDragImpacts?.clear();
       }
       return mainIndex;
     },
@@ -384,7 +390,7 @@ export function initMaweWaveformInit() {
       MaweViewUpdates.invalidate({ preview: 'update' });
       if (details?.transferred) {
         MaweHint.flashHint(track === 'main' ? '已转为主字幕'
-          : details.shiftUnbound ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
+          : details.dragImpacts?.some(({ unbound }) => unbound) ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
         return;
       }
       if (details?.dragImpacts?.length) {

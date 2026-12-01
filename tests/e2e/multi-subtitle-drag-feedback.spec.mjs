@@ -39,13 +39,13 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
 
-async function load(page, { crossTrackSnap = false, language = 'zh', url = server.url } = {}) {
+async function load(page, { crossTrackSnap = false, language = 'zh', url = server.url, selectBoundPair = false } = {}) {
   await disableOnboarding(page);
   await page.goto(url);
   await page.evaluate((lang) => window.MAWE_I18N.applyLanguage(lang), language);
   await page.locator('[data-waveform-mode="basic"]').click();
   await openSettingsPage(page, 'multi-subtitle');
-  await page.locator('#multi-subtitle-select-bound-pair').uncheck();
+  await page.locator('#multi-subtitle-select-bound-pair').setChecked(selectBoundPair);
   await page.locator('#multi-subtitle-cross-track-snap').setChecked(crossTrackSnap);
   await closeSettingsPanels(page);
 }
@@ -210,10 +210,89 @@ test('removes conflict feedback and restores translations on drag-back and cance
   expect(await readProject(page)).toEqual(before);
 });
 
+test('previews and reports shortening caused by moving a selected pair with Alt', async ({ page }) => {
+  await load(page, { selectBoundPair: true });
+  const before = await readProject(page);
+  const panel = page.locator('.waveform-drag-feedback');
+  const mark = page.locator('.waveform-drag-impact-range.shorten[data-cue-id="translation-c"]');
+  const drag = await beginDrag(page, 'main', 0, 'Alt');
+  await drag.move(950, 4);
+  const preview = await readProject(page);
+  expect(preview.extension[1]).toMatchObject({ start: preview.main[0].end, end: 4000 });
+  expect(preview.extension[1].start).toBeGreaterThan(before.extension[1].start);
+  await expect(panel.locator('[data-cue-id="translation-c"]')).toContainText('将裁短');
+  await expect(mark).toBeVisible();
+  await drag.move(0, 4);
+  await expect(panel).toBeHidden();
+  await expect(mark).toHaveCount(0);
+  expect(await readProject(page)).toEqual(before);
+  await drag.move(950, 4);
+  await expect(mark).toBeVisible();
+  await drag.release();
+  await expect(panel).toBeHidden();
+  await expect(mark).toHaveCount(0);
+  await expect(page.locator('.hint-card.hint-warning')).toHaveText('已裁短 1 条副字幕');
+  expect(await readProject(page)).toEqual(preview);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await readProject(page)).toEqual(before);
+});
+
+test('does not report an intermediate shortening overwritten by another bound follower', async ({ page }) => {
+  const mainCues = [
+    { ...main[0], end: 2000 },
+    { ...main[1], start: 2500, end: 3500 },
+  ];
+  const translations = [
+    { ...extension[0], end: 2000 },
+    { ...extension[1], start: 2500, end: 3500, items: [] },
+    { id: 'distant', start: 9000, end: 10000, text: 'Distant translation', items: [] },
+  ];
+  const media = generateWav(join(directory, 'followers.wav'), 12);
+  const project = join(directory, 'followers.json');
+  writeFileSync(project, JSON.stringify({
+    segments: mainCues,
+    waveform: generateWaveformPayload(12000),
+    multi_subtitle: {
+      schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both', active_track_id: 'en',
+      tracks: [{ id: 'en', role: 'extension', name: 'English', segments: translations }],
+      bindings,
+    },
+  }));
+  const fixture = await startServer(project, media, await findFreePort());
+  try {
+    await load(page, { url: fixture.url });
+    const before = await readProject(page);
+    const blocks = (track) => page.locator(`.waveform-cue-block[data-track="${track}"]`);
+    await blocks('main').filter({ hasText: '主字幕 A' }).first().click();
+    await blocks('main').filter({ hasText: '主字幕 D' }).first().click({ modifiers: ['ControlOrMeta'] });
+    await blocks('extension').filter({ hasText: 'Distant translation' }).first().click({ modifiers: ['ControlOrMeta'] });
+    const drag = await beginDrag(page, 'main');
+    await drag.move(1000, 4);
+    const preview = await readProject(page);
+    const delta = preview.main[0].start - before.main[0].start;
+    expect(Math.abs(delta - 1000)).toBeLessThanOrEqual(20);
+    const moved = (cue) => ({ ...cue, start: cue.start + delta, end: cue.end + delta });
+    expect(preview).toMatchObject({
+      main: before.main.map(moved), extension: before.extension.map(moved), bindings: before.bindings,
+    });
+    await expect(page.locator('.waveform-drag-feedback')).toBeHidden();
+    await expect(page.locator('.waveform-drag-impact-range')).toHaveCount(0);
+    await drag.release();
+    await expect(page.locator('.hint-card', { hasText: '已移动 3 条字幕' })).toBeVisible();
+    await expect(page.locator('.hint-card.hint-warning')).toHaveCount(0);
+    expect(await readProject(page)).toEqual(preview);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await readProject(page)).toEqual(before);
+  } finally {
+    await fixture.stop();
+  }
+});
+
 test('previews and undoes only the final Shift transfer and unbinding', async ({ page }) => {
   await load(page);
   const before = await readProject(page);
   const panel = page.locator('.waveform-drag-feedback');
+  const mark = page.locator('.waveform-drag-impact-range.unbind[data-cue-id="translation-b"]');
   const transferMessage = '已转为叠加字幕并解除副字幕绑定';
   const transferHint = page.locator('.hint-card', { hasText: transferMessage });
   const shiftClick = await beginDrag(page, 'main', 0, 'Shift');
@@ -230,8 +309,10 @@ test('previews and undoes only the final Shift transfer and unbinding', async ({
   await roundTrip.move(5000, 12);
   await expect(panel.locator('[data-cue-id="main-a"]')).toContainText('将转为叠加字幕');
   await expect(panel.locator('[data-cue-id="translation-b"]')).toContainText('将解绑');
+  await expect(mark).toBeVisible();
   await roundTrip.move(0, 12);
   await expect(panel).toBeHidden();
+  await expect(mark).toHaveCount(0);
   const returned = await readProject(page);
   expect(returned).toMatchObject({ overlay: [], bindings: before.bindings });
   expect(returned.main[1]).toEqual(before.main[1]);
@@ -245,8 +326,10 @@ test('previews and undoes only the final Shift transfer and unbinding', async ({
   const cancelled = await beginDrag(page, 'main', 0, 'Shift');
   await cancelled.move(5000, 12);
   await expect(panel).toContainText('将解绑');
+  await expect(mark).toBeVisible();
   await cancelled.cancel();
   await expect(panel).toBeHidden();
+  await expect(mark).toHaveCount(0);
   await expect(transferHint).toHaveCount(0);
   expect(await readProject(page)).toEqual(before);
 
@@ -254,6 +337,7 @@ test('previews and undoes only the final Shift transfer and unbinding', async ({
   await drag.move(5000, 12);
   await expect(panel.locator('[data-cue-id="main-a"]')).toContainText('将转为叠加字幕');
   await expect(panel.locator('[data-cue-id="translation-b"]')).toContainText('Translation B');
+  await expect(mark).toBeVisible();
   await expect(transferHint).toHaveCount(0);
   const preview = await readProject(page);
   if (process.env.MAW_DRAG_FEEDBACK_SCREENSHOTS) {
@@ -261,6 +345,7 @@ test('previews and undoes only the final Shift transfer and unbinding', async ({
   }
   await drag.release();
   await expect(panel).toBeHidden();
+  await expect(mark).toHaveCount(0);
   await expect(transferHint).toBeVisible();
   const after = await readProject(page);
   expect(after).toEqual(preview);

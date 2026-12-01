@@ -70,7 +70,12 @@ export function createWaveformModule(dependencies) {
     updateCueDragImpacts(drag, move) {
       if (!drag.dragImpacts?.length && !move?.boundDragImpacts?.size) return;
       const previous = (drag.dragImpacts || []).filter(({ action }) => action === 'remove');
-      drag.dragImpacts = [...(move?.boundDragImpacts?.values() || [])];
+      drag.dragImpacts = [...(move?.boundDragImpacts?.values() || [])].flatMap((impact) => {
+        const { action, segment, start, end, unbound } = impact;
+        // Another bound follower may have overwritten a temporary squeeze in this frame.
+        if (action !== 'shorten' || segment.end - segment.start < end - start) return [impact];
+        return unbound ? [{ ...impact, action: 'unbind' }] : [];
+      });
       const removed = drag.dragImpacts.filter(({ action }) => action === 'remove');
       if (previous.length !== removed.length || removed.some((impact, index) => impact.segment !== previous[index].segment)) {
         drag.rebuildFollowerOverlay = true;
@@ -332,13 +337,30 @@ export function createWaveformModule(dependencies) {
         Math.abs(delta - rawDelta) < Math.abs(best - rawDelta) ? delta : best)
         : rawDelta;
       const delta = clamp(clock.round(nearest), minDelta, maxDelta);
+      const mainMove = moves.find((move) => move.track === 'main');
+      const extensionTrackId = drag.allowSqueeze && this.options.getActiveExtensionTrackId?.();
       moves.forEach((move) => {
         this.applyMoveDrag(move, delta, true, drag.allowSqueeze, delta);
         const segments = this.options.getSegments(move.track);
         move.commitIndices.forEach((idx) => { if (segments[idx]) move.moveCommitSegments.add(segments[idx]); });
+        if (mainMove && move.track === 'extension' && extensionTrackId) {
+          // Explicitly selected translations squeeze their neighbors before implicit followers run.
+          const impacts = mainMove.boundDragImpacts ??= new Map();
+          impacts.clear();
+          move.commitIndices.forEach((idx) => {
+            const segment = segments[idx];
+            const original = move.squeezeOriginals?.get(idx);
+            if (!segment || !original || move.selectedMoveSegments.has(segment)) return;
+            if (clock.getEnd(segment) - clock.getStart(segment) >= original.end - original.start) return;
+            impacts.set(segment, {
+              segment, trackId: extensionTrackId, action: 'shorten', unbound: false,
+              start: original.startMs, end: original.endMs,
+            });
+          });
+        }
       });
       moves.forEach((move) => this.options.syncBoundCueDrag?.(move));
-      this.updateCueDragImpacts(drag, moves.find((move) => move.track === 'main'));
+      this.updateCueDragImpacts(drag, mainMove);
       this.reindexSelectedMoveTracks(drag);
       if (moves.some((move, index) => {
         const segments = this.options.getSegments(move.track);
@@ -490,7 +512,6 @@ export function createWaveformModule(dependencies) {
         {
           trackChanged: drag.trackChanged === true,
           transferred: Boolean(drag.transferOriginTrack && drag.transferOriginTrack !== drag.track),
-          shiftUnbound: drag.shiftUnbound?.length || 0,
           dragImpacts: drag.dragImpacts,
           moveTracks: drag.moveTracks ? tracks : null,
         });

@@ -1017,14 +1017,11 @@ export function createWaveformModule(dependencies) {
         const segment = this.options.getSegments(drag.track)[drag.index];
         if (segment) {
           // 手势中换轨结果的标签保持固定，不因字幕继续移动而不断重报。
-          entries.push({
+          entries.unshift({
             segment, start: null, end: null,
             label: drag.track === 'overlay' ? '将转为叠加字幕' : '将转为主字幕',
           });
         }
-        (drag.shiftUnbound || []).forEach((segment) => {
-          entries.push({ segment, start: segment.start, end: segment.end, label: '将解绑' });
-        });
       }
       if (!entries.length && panel.hidden && !this.content.querySelector('.waveform-drag-impact-range')) return;
       const key = JSON.stringify([impacts.length, entries.map(({ segment, label, start, end }) =>
