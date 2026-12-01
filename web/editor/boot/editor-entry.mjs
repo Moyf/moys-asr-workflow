@@ -89,6 +89,7 @@ import { initMaweSearchFilterWiring } from '../cues/editor-wiring-search-filter.
 import { initOverlaySplitMergeWiring } from '../cues/editor-wiring-overlay-split-merge.js';
 import { initMaweListNavigationWiring } from '../cues/editor-wiring-list-navigation.js';
 import { initMaweAssPreviewRefresh } from '../media/editor-ass-preview-refresh.js';
+import { initMaweSafeAreaGuides } from '../media/editor-safe-area-guides.js';
 import { bindMaweKeyboardGuards } from '../media/editor-wiring-keyboard-guards.js';
 import { initMaweWordTimingWiring } from '../cues/editor-wiring-word-timing.js';
 import { initMaweMediaControlsWiring } from '../media/editor-wiring-media-controls.js';
@@ -220,6 +221,7 @@ function bindEditorEvents() {
   initOverlaySplitMergeWiring();
   initMaweListNavigationWiring();
   initMaweAssPreviewRefresh();
+  initMaweSafeAreaGuides();
   bindMaweKeyboardGuards();
   initMaweWordTimingWiring();
   initMaweMediaControlsWiring();

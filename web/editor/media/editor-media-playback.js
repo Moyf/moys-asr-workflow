@@ -12,6 +12,7 @@ import { MaweGapPlayback } from './editor-gap-playback.js';
 import { MaweJklPlayback } from './editor-jkl.js';
 import { MawePlaybackLoop } from './editor-playback-loop.js';
 import { observeAssSubtitlePreviewPlayer, scheduleAssSubtitlePreviewRefresh } from './editor-ass-preview-refresh.js';
+import { observeSafeAreaGuidesPlayer } from './editor-safe-area-guides.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
 export function isPlaybackActive() {
@@ -231,6 +232,7 @@ function bindPlayerEvents(mediaElement) {
   MaweGapPlayback?.bindPlayer(mediaElement);
   MaweAssFrame?.bindPlayer(mediaElement);
   observeAssSubtitlePreviewPlayer(mediaElement);
+  observeSafeAreaGuidesPlayer(mediaElement);
   mediaElement.addEventListener('timeupdate', MawePlaybackLoop.update);
   mediaElement.addEventListener('timeupdate', () => watchAuditionBoundary(mediaElement));
   mediaElement.addEventListener('seeking', () => {
