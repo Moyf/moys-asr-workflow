@@ -81,6 +81,10 @@ export function initMaweWaveformInit() {
       MaweCuePanel.setCuePanelTarget('overlay', idx);
     },
     getQuickEditEnterAction: (event) => MaweCueEvents.getConfiguredEnterAction(event),
+    onCueQuickEditMerge: (kind, index, direction, finishEdit) => {
+      const track = kind === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
+      MaweMergeAdjacent.mergeAdjacentSubtitle(direction, { kind, index, track }, finishEdit);
+    },
     onCueQuickEditSplit: (track, index, offset, popupState) => {
       const waveform = MaweCoreState.waveformEditor;
       const segments = track === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments
