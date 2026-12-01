@@ -102,6 +102,19 @@ async function openServerEditor() {
   clearErrors();
   $("htmlMenu").classList.add("hidden");
   if (state.serverStarting) return;
+  if (state.config.webviewEditor) {
+    state.serverStarting = true;
+    renderServerButton();
+    try {
+      const result = await bridge("open_webview_editor", serverPayload());
+      if (result.ok) setStatus(t("webview_editor_requested"));
+      else applyErrorResult(result);
+    } finally {
+      state.serverStarting = false;
+      renderServerButton();
+    }
+    return;
+  }
   const projectPath = $("jsonPath").value.trim();
   const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
   if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }

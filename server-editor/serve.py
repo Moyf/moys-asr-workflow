@@ -4528,7 +4528,7 @@ def open_editor_server(
     raise last_error
 
 
-def main() -> int:
+def main(*, window_runner: Callable[[EditorServer, str], None] | None = None) -> int:
     configure_utf8_stdio()
     native_host = BurnHostClient.from_environment(os.environ)
     parser = argparse.ArgumentParser(
@@ -4549,6 +4549,9 @@ def main() -> int:
         "--waveform-peaks-per-second", type=int, default=edit.DEFAULT_PEAKS_PER_SECOND,
         help=f"波形峰值密度（默认: {edit.DEFAULT_PEAKS_PER_SECOND}/秒）",
     )
+    if window_runner is not None:
+        parser.set_defaults(port=0)
+        parser.add_argument("--lang", choices=("zh", "en"), default="zh")
     args = parser.parse_args()
     if args.blank and args.json_path:
         parser.error("--blank 不能与 json_path 同时使用")
@@ -4622,6 +4625,9 @@ def main() -> int:
     if port_advanced:
         print(f"[serve] 端口 {DEFAULT_EDITOR_PORT} 已被占用，已改用 {server.server_address[1]}")
     with server:
+        if window_runner is not None:
+            window_runner(server, args.lang)
+            return 0
         if native_host is not None:
             server.native_burn = NativeBurnJobs(BurnSessions(native_host))
         host, port = server.server_address[:2]

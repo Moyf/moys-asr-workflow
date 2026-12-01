@@ -7,7 +7,7 @@ const projects = [
   {path: 'D:/Demo/missing.mosp', name: '已移动工程.mosp', exists: false},
 ];
 
-async function openLauncher(page, entries = projects) {
+async function openLauncher(page, entries = projects, webviewEditor = false) {
   await page.goto(launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
   const config = await page.evaluate(() => window.MAWLauncher.config);
@@ -17,6 +17,7 @@ async function openLauncher(page, entries = projects) {
     window.__statusReads = 0;
     window.__projectReady = false;
     window.__serverStarted = false;
+    window.__webviewOpens = [];
     window.__mediaChecks = [];
     window.pywebview = {api: new Proxy({}, {get: (_target, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
@@ -38,13 +39,29 @@ async function openLauncher(page, entries = projects) {
         window.__serverStarted = true;
         return {ok: true, url: 'http://127.0.0.1:8250/'};
       }
+      if (method === 'open_webview_editor') {
+        window.__webviewOpens.push(payload);
+        return {ok: true};
+      }
       return {ok: true};
     }})};
-  }, {config, entries});
+  }, {config: {...config, webviewEditor}, entries});
   await page.reload();
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
   await page.waitForFunction(() => window.__recentReads > 0);
 }
+
+test('opt-in opens the selected project in desktop mode instead of starting the browser server', async ({page}) => {
+  await openLauncher(page, projects, true);
+  await page.locator('#recentProjectsList button').first().click();
+  const button = page.locator('#openMawe');
+  await expect(button).toHaveText('打开 WebView 编辑器');
+  await button.click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens)).toEqual([
+    expect.objectContaining({jsonPath: projects[0].path, guiLang: 'zh'}),
+  ]);
+  expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
+});
 
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);

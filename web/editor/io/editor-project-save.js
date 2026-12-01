@@ -245,7 +245,15 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
 
+  function isDesktopWebview() {
+    const search = global.location?.search;
+    return Boolean(search && new URLSearchParams(search).get('maw-webview') === '1');
+  }
+
   async function exportProjectToFile() {
+    if (MaweServerSave.requiresMigrationSaveAs && isDesktopWebview()) {
+      return saveProjectAsToFile();
+    }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
       desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
@@ -275,6 +283,15 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
       if (!MaweHost.files.hasSavePicker()) {
+        if (MaweServerSave.requiresMigrationSaveAs && isDesktopWebview()) {
+          // The WebView's native download dialog can replace an existing file. It
+          // cannot provide the handle check used below to protect legacy sources.
+          const message = new URLSearchParams(global.location.search).get('lang') === 'en'
+            ? 'This WebView cannot safely save a legacy project as v2. Open it in the browser editor to migrate it.'
+            : '当前 WebView 无法安全地将旧工程另存为 v2，请用浏览器编辑器打开并另存。';
+          MaweHint.flashHint(message, 'warning');
+          return false;
+        }
         const projectJson = buildProjectJsonForSave({ forFileExport: true });
         if (projectJson === null) return false;
         return await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
