@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN" data-tool-page="ocr-review">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>MAW OCR 核对</title>
+  <script src="../../../tools/shared/tool-page.js"></script>
+  <link rel="stylesheet" href="../../../tools/shared/tool-page.css">
+  <link rel="stylesheet" href="review.css">
+  <script defer src="review.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <strong id="title" class="brand">MAW OCR 核对</strong>
+    <button class="tool-theme" data-tool-theme type="button">◐</button>
+  </header>
+  <main>
+    <p id="loading" role="status">请从 Launcher 打开 OCR 核对。</p>
+    <section id="workspace" hidden>
+      <p id="source"></p>
+      <p id="hint" class="hint"></p>
+      <div class="toolbar">
+        <label for="filter" id="filter-label"></label>
+        <select id="filter"></select>
+        <button id="batch" class="btn" type="button"></button>
+        <button id="save" class="btn primary" type="button"></button>
+      </div>
+      <p id="feedback" role="status"></p>
+      <div id="rows"></div>
+      <nav class="toolbar">
+        <button id="previous" class="btn" type="button"></button>
+        <span id="page"></span>
+        <button id="next" class="btn" type="button"></button>
+      </nav>
+    </section>
+  </main>
+  <dialog id="frame-dialog" aria-labelledby="frame-title">
+    <h2 id="frame-title"></h2>
+    <p id="frame-status" role="status"></p>
+    <img id="picture" hidden alt="">
+    <button id="close-frame" class="btn" type="button" autofocus></button>
+  </dialog>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-detail"></p>
+    <div class="toolbar">
+      <button id="cancel" class="btn" type="button" autofocus></button>
+      <button id="confirm" class="btn primary" type="button"></button>
+    </div>
+  </dialog>
+</body>
+</html>

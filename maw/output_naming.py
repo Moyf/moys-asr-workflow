@@ -45,6 +45,7 @@ OPERATION_NAMES: Final[dict[str, dict[str, str]]] = {
     "postprocess": {"zh": "后处理", "en": "postprocess"},
     "original": {"zh": "原始", "en": "original"},
     "ocr-dedup": {"zh": "OCR去重", "en": "ocr-dedup"},
+    "ocr-check": {"zh": "OCR核对", "en": "ocr-check"},
     "match": {"zh": "文稿匹配", "en": "match"},
     "ai_cleanup": {"zh": "AI整理", "en": "ai-cleanup"},
     "replace": {"zh": "批量替换", "en": "replace"},

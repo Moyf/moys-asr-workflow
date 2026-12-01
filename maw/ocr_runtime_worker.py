@@ -13,6 +13,7 @@ if str(_BUNDLE_ROOT) not in sys.path:
     sys.path.insert(0, str(_BUNDLE_ROOT))
 
 from maw.console import configure_utf8_stdio  # noqa: E402
+from maw.ocr_review import OcrCheckRequest, run_ocr_check  # noqa: E402
 from maw.ocr_scan import OcrScanRequest, clamp_fps, run_ocr_scan  # noqa: E402
 from maw.postprocess import OutputMode  # noqa: E402
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion, run_ocr_dedup  # noqa: E402
@@ -49,6 +50,32 @@ def main(argv: list[str] | None = None) -> int:
                 ),
                 on_status=_status,
                 on_blocks=_blocks,
+            )
+            print(json.dumps({"type": "result", **summary}, ensure_ascii=False), flush=True)
+            return 0
+        if args.command == "check":
+            if args.model_id not in OCR_MODEL_TYPES:
+                raise ValueError(f"不支持的 OCR 模型：{args.model_id}")
+            summary = run_ocr_check(
+                OcrCheckRequest(
+                    source=Path(args.source),
+                    video_path=_path(args.video_path),
+                    fallback_video_path=_path(args.fallback_video_path),
+                    region=OcrRegion(
+                        mode=args.region_mode,
+                        x1=args.region_x1,
+                        y1=args.region_y1,
+                        x2=args.region_x2,
+                        y2=args.region_y2,
+                    ),
+                    offset_ms=args.offset_ms,
+                    points=args.points,
+                    frames_dir=Path(args.frames_dir),
+                ),
+                ffmpeg_path=Path(args.ffmpeg_path),
+                model_type=OCR_MODEL_TYPES[args.model_id],
+                on_status=_status,
+                on_segment=_segment_row,
             )
             print(json.dumps({"type": "result", **summary}, ensure_ascii=False), flush=True)
             return 0
@@ -119,6 +146,10 @@ def _blocks(t_ms: int, frame: str | None, hits: list[tuple[str, float, tuple[int
     )
 
 
+def _segment_row(row: dict[str, object]) -> None:
+    print(json.dumps({"type": "segment", **row}, ensure_ascii=False), flush=True)
+
+
 def _path(value: str) -> Path | None:
     return Path(value) if value else None
 
@@ -163,6 +194,20 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--region-y1", type=float, default=0.0)
     scan.add_argument("--region-x2", type=float, default=1.0)
     scan.add_argument("--region-y2", type=float, default=1.0)
+    check = subparsers.add_parser("check", help="逐段抽帧 OCR 核对（差异分类 + 证据帧）")
+    check.add_argument("--model-id", required=True)
+    check.add_argument("--source", required=True)
+    check.add_argument("--video-path", default="")
+    check.add_argument("--fallback-video-path", default="")
+    check.add_argument("--ffmpeg-path", required=True)
+    check.add_argument("--frames-dir", required=True)
+    check.add_argument("--offset-ms", type=int, default=0)
+    check.add_argument("--points", type=int, choices=(1, 3, 5), default=3)
+    check.add_argument("--region-mode", choices=("full", "bottom30", "custom"), default="full")
+    check.add_argument("--region-x1", type=float, default=0.0)
+    check.add_argument("--region-y1", type=float, default=0.0)
+    check.add_argument("--region-x2", type=float, default=1.0)
+    check.add_argument("--region-y2", type=float, default=1.0)
     return parser
 
 

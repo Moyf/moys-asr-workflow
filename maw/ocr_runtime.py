@@ -19,6 +19,7 @@ from threading import Event
 
 from maw.console import configure_utf8_environment
 from maw.gui_platform import asset_path, restore_host_library_path
+from maw.ocr_review import OcrCheckRequest
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion
 from maw.runtimes import OCR
 from maw.runtimes.base import (
@@ -58,6 +59,7 @@ __all__ = [
     "ocr_models_payload",
     "ocr_runtime_python_path",
     "resolve_ocr_runtime_root",
+    "run_ocr_check_in_runtime",
     "run_ocr_in_runtime",
     "run_ocr_scan_in_runtime",
 ]
@@ -240,6 +242,103 @@ def run_ocr_in_runtime(
         raise OcrRuntimeError(worker_error)
     if not result:
         raise OcrRuntimeError("OCR worker 没有返回处理结果。")
+    return result
+
+
+def run_ocr_check_in_runtime(
+    request: OcrCheckRequest,
+    *,
+    ffmpeg_path: Path,
+    runtime_root: str | Path | None = None,
+    model_id: str = OCR_MODEL_ID,
+    on_status: OcrStatus | None = None,
+    cancel_event: Event | None = None,
+) -> dict[str, object]:
+    """在托管环境里跑逐段 OCR 核对（worker ``check`` 子命令）并收集差异行。
+
+    worker 依赖与去重/扫描完全一致（不新增任何 site-packages 包），因此
+    ``check`` 不提升 ``OCR_RUNTIME_VERSION``——已安装的 v5 环境直接可用。
+    """
+
+    _ = ocr_model_type(model_id)
+    status = managed_ocr_runtime_status(runtime_root)
+    if not status.ready:
+        raise OcrRuntimeError("OCR 模型尚未安装，请先打开设置下载安装 OCR 支持。")
+    worker = _runtime_bundle_path("ocr-runtime/maw/ocr_runtime_worker.py")
+    if not worker.is_file():
+        raise OcrRuntimeError(f"OCR 运行时助手缺失：{worker}")
+    command = [
+        status.python_path,
+        str(worker),
+        "check",
+        "--model-id",
+        model_id,
+        "--ffmpeg-path",
+        str(ffmpeg_path),
+        "--frames-dir",
+        str(request.frames_dir),
+        "--source",
+        str(request.source),
+        "--offset-ms",
+        str(request.offset_ms),
+        "--points",
+        str(request.points),
+        "--region-mode",
+        request.region.mode,
+        "--region-x1",
+        str(request.region.x1),
+        "--region-y1",
+        str(request.region.y1),
+        "--region-x2",
+        str(request.region.x2),
+        "--region-y2",
+        str(request.region.y2),
+    ]
+    _append_path(command, "--video-path", request.video_path)
+    _append_path(command, "--fallback-video-path", request.fallback_video_path)
+
+    result: dict[str, object] = {}
+    rows: list[dict[str, object]] = []
+    worker_error = ""
+
+    def handle_line(line: str) -> None:
+        nonlocal worker_error
+        try:
+            message = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(message, Mapping):
+            return
+        message_type = message.get("type")
+        if message_type == "status":
+            key = str(message.get("key") or "toolbox_status_ocr_frame")
+            details = message.get("details")
+            if on_status is not None:
+                on_status(key, details if isinstance(details, Mapping) else {})
+        elif message_type == "segment":
+            row = {str(key): value for key, value in message.items() if key != "type"}
+            rows.append(row)
+        elif message_type == "result":
+            result.update({str(key): value for key, value in message.items() if key != "type"})
+        elif message_type == "error":
+            worker_error = str(message.get("detail") or "OCR worker 运行失败")
+
+    _run_process(
+        command,
+        env=_runtime_env(resolve_ocr_runtime_root(runtime_root)),
+        cancel=cancel_event or Event(),
+        on_line=handle_line,
+        cwd=str(worker.parent.parent),
+        error_class=OcrRuntimeError,
+        cancelled_class=OcrRuntimeCancelled,
+        cancelled_message="OCR 运行环境操作已取消。",
+        message_prefix="OCR 运行环境",
+    )
+    if worker_error:
+        raise OcrRuntimeError(worker_error)
+    if not result:
+        raise OcrRuntimeError("OCR worker 没有返回处理结果。")
+    result["rows"] = rows
     return result
 
 
