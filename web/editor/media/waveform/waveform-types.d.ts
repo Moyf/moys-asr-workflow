@@ -10,10 +10,10 @@ type WaveformMethods =
   DescriptorValues<ReturnType<typeof import('./word-blocks.js').createWordBlocks>, 'appendWordBlocks' | 'appendWordHandle' | 'refreshWordBlocks' | 'previewWordBlocks' | 'rebuildWordBlocksForSegment' | 'beginWordDrag' | 'updateWordDrag' | 'detachWordDrag' | 'endWordDrag' | 'cancelWordDrag' | 'drawWordChips' | 'computeWordChipLayout' | 'refreshWordChips' | 'relayoutWordBlocksInRow'> &
   DescriptorValues<ReturnType<typeof import('./canvas.js').createWaveformModule>, 'getWaveformColumnEnvelope' | 'drawRow' | 'paintWaveRow'> &
   DescriptorValues<ReturnType<typeof import('./controls.js').createWaveformModule>, 'isAdjacentCueAdjustmentIndependent' | 'isSharedBoundaryHandleIndependent' | 'adjacentSnapModeStatusHint' | 'hasCueDrag' | 'bindControls'> &
-  DescriptorValues<ReturnType<typeof import('./cue-blocks.js').createWaveformModule>, 'createRow' | 'appendGapBlocks' | 'appendCueBlocks' | 'appendCueHandle' | 'appendExtensionHandle' | 'isSegmentHiddenForDisplay' | 'appendSharedBoundaryZones' | 'setBindingMarker' | 'layoutBlock' | 'layoutGapBlock' | 'refreshGapOverlay' | 'relayoutCueBlocksInRow' | 'relayoutGapBlocksInRow' | 'bindWordModeSentenceHandle' | 'refreshCueOverlay' | 'cueDragOverlayOccupancyChanged' | 'refreshCueBlocks' | 'refreshBoundaryZones' | 'refreshCueLabel' | 'refreshExtensionCueLabel' | 'updateSelection'> &
+  DescriptorValues<ReturnType<typeof import('./cue-blocks.js').createWaveformModule>, 'createRow' | 'appendGapBlocks' | 'appendCueBlocks' | 'appendCueHandle' | 'appendExtensionHandle' | 'isSegmentHiddenForDisplay' | 'appendSharedBoundaryZones' | 'setBindingMarker' | 'layoutBlock' | 'layoutGapBlock' | 'refreshGapOverlay' | 'relayoutCueBlocksInRow' | 'relayoutGapBlocksInRow' | 'bindWordModeSentenceHandle' | 'refreshCueOverlay' | 'cueDragOverlayOccupancyChanged' | 'refreshCueBlocks' | 'refreshCueDragFeedback' | 'refreshCueDragImpactRanges' | 'refreshBoundaryZones' | 'refreshCueLabel' | 'refreshExtensionCueLabel' | 'updateSelection'> &
   DescriptorValues<ReturnType<typeof import('./cue-commands.js').createWaveformModule>, 'adjustSelectedByKeyboard' | 'adjustSelectedBoundaryByKeyboard' | 'setCueBoundaryToTime' | 'snapSelectedCueBoundaryByKeyboard' | 'adjustActiveCueDragBy' | 'handleHeldCueKey' | 'snapActiveCueBoundaryByKeyboard' | 'cancelCueDrag' | 'applyIndependentBoundaryDrag'> &
   DescriptorValues<ReturnType<typeof import('./cue-quick-edit.js').createWaveformModule>, 'openCueQuickEdit' | 'openWordQuickEdit' | 'openCueQuickEditAtIndex' | 'openWordQuickEditAtIndex' | 'firstVisibleBlock' | 'firstVisibleCueBlock' | 'firstVisibleWordBlock' | 'navigateCueQuickEdit' | 'navigateWordQuickEdit' | 'positionCueQuickEdit' | 'commitCueQuickEdit' | 'closeCueQuickEdit' | 'cueQuickEditCaretOffset' | '_openQuickEditPopup' | '_commitCueQuickEditState'> &
-  DescriptorValues<ReturnType<typeof import('./cue-drag-update.js').createWaveformModule>, 'moveCueDrag' | 'moveDragDelta' | 'applySelectedMoveDrag' | 'applyMoveDrag' | 'applyResizeDrag' | 'applyBoundaryDrag' | 'endCueDrag'> &
+  DescriptorValues<ReturnType<typeof import('./cue-drag-update.js').createWaveformModule>, 'moveCueDrag' | 'updateCueDragImpacts' | 'moveDragDelta' | 'applySelectedMoveDrag' | 'applyMoveDrag' | 'applyResizeDrag' | 'applyBoundaryDrag' | 'endCueDrag'> &
   DescriptorValues<ReturnType<typeof import('./cue-drag.js').createWaveformModule>, 'beginCueDrag' | 'isSharedBoundary' | 'beginIndependentEdgeDrag' | 'beginSharedBoundaryZoneDrag' | 'cueDragDurationMs' | 'cueTiming' | 'cueTimingDuration' | 'cueTimingValueFromMs' | 'cueTimingValueToMs' | 'formatCueTiming' | 'captureSelectedMoveTracks' | 'reindexSelectedMoveTracks' | 'restoreSelectedMoveDrag' | 'captureCueDragOriginals' | 'rebaseCueDragToTrack'> &
   DescriptorValues<ReturnType<typeof import('./gap-drag.js').createWaveformModule>, 'beginGapBoundaryDrag' | 'beginGapMoveDrag' | 'gapMoveTarget' | 'moveGapMoveDrag' | 'scheduleGapMovePreview' | 'clearGapMovePreview' | 'previewGapMoveDrag' | 'endGapMoveDrag' | 'refreshGapBlocks' | 'clearGapBoundaryPreview' | 'appendGapBoundaryPreview' | 'previewGapBoundaryDrag' | 'moveGapBoundaryDrag' | 'scheduleGapPreview' | 'endGapBoundaryDrag' | 'beginGapRangeDrag' | 'gapRangePointerTime' | 'clearGapRangePreviews' | 'layoutGapRangePreview' | 'moveGapRangeDrag' | 'endGapRangeDrag'> &
   DescriptorValues<ReturnType<typeof import('./input.js').createWaveformModule>, 'seekFromPointer' | 'seekFromCue' | 'beginCreateCueDrag' | 'captureRowGeometry' | 'trackAtPoint' | 'isCueTimeOccupied' | 'clampCreateCueTime' | 'beginBlockedCueCreateDrag' | 'timeFromPointer' | 'timeFromPointerUnbounded' | 'flashSplitAtTime' | 'getSplitPointAtTime' | 'timeMsAtPoint' | 'beginPlayheadDrag' | 'beginMarqueeDrag' | 'handleWheel'> &
@@ -77,6 +77,9 @@ export interface WaveformRow extends HTMLDivElement {
 export interface WaveformPointerMarker extends HTMLDivElement { _hideTimer?: number; }
 // The existing renderer assigns disabled to these div-based resizers.
 export interface LayoutDivider extends HTMLDivElement { disabled?: boolean; }
+export interface CueDragImpact {
+  segment: Cue; trackId: string; action: 'shorten' | 'remove' | 'unbind'; unbound: boolean; start: number; end: number;
+}
 export interface CueDragState {
   moveTracks?: CueDragState[]; selectedMoveSegments?: Set<Cue>;
   moveAnchorSegment?: Cue; moveOriginals?: Map<Cue, Cue>; moveCommitSegments?: Set<Cue>;
@@ -93,6 +96,9 @@ export interface CueDragState {
   moved?: boolean; frame?: number; previewFrame?: number; altKey?: boolean;
   shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; trackChanged?: boolean;
   convertedToOverlay?: boolean; squeezeOriginals?: Map<number, Cue>; allowSqueeze?: boolean;
+  transferOriginTrack?: string;
+  boundDragImpacts?: Map<Cue, CueDragImpact>; dragImpacts?: CueDragImpact[];
+  rebuildFollowerOverlay?: boolean;
 }
 export interface CueCreateState {
   pointerId: number; row: HTMLElement; geometry: RowGeometry; startMs: number;
@@ -134,6 +140,7 @@ export interface WaveformOptions {
   getSelection(track?: string): ReadonlySet<number>;
   selectCue(index: number): void;
   getExtensionSegments?(trackId?: string | null): Cue[];
+  getActiveExtensionTrackId?(): string | undefined;
   getExtensionSelection?(): ReadonlySet<number>;
   getOverlaySelection?(): ReadonlySet<number>;
   getGapRemoveGaps?(): Gap[];
@@ -156,8 +163,8 @@ export interface WaveformOptions {
   getSnapToFrame?(): boolean;
   getHoverSeekPreview?(): boolean;
   isPlaybackActive?(): boolean;
-  convertCueToOverlay?(index: number): number | null;
-  convertOverlayCueToMainDrag?(index: number): number | null;
+  convertCueToOverlay?(index: number, drag: CueDragState): number | null;
+  convertOverlayCueToMainDrag?(index: number, drag: CueDragState): number | null;
   resizeGapBoundary?(...args: unknown[]): Gap[] | null;
   onCueCreateRejected?(...args: unknown[]): void;
   clearSelection?(...args: unknown[]): void;

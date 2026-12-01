@@ -223,6 +223,16 @@ export function initMediaPlaybackModule() {
 
 
 
+  function bindAutoLoadedMediaReady(mediaElement, mediaName) {
+    if (!mediaElement || !mediaName) return;
+    const notify = () => {
+      if (mediaElement !== MaweCoreState.player) return;
+      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+    };
+    if (mediaElement.readyState >= 1) queueMicrotask(notify);
+    else mediaElement.addEventListener('loadedmetadata', notify, { once: true });
+  }
+
   function bindPlayerEvents(mediaElement) {
     if (!mediaElement) return;
     window.MaweAudioProcessing?.bindPlayer(mediaElement);
@@ -249,7 +259,6 @@ export function initMediaPlaybackModule() {
     mediaElement.addEventListener('loadedmetadata', () => {
       MaweTimeline.captureProjectVideoDimensions(mediaElement);
       scheduleAssSubtitlePreviewRefresh();
-      MaweTextCleanup.notifyAutoLoadedMediaReady(mediaElement);
       MaweTextCleanup.flushPendingMediaSeek(mediaElement);
     });
     mediaElement.addEventListener('canplay', () => MaweTextCleanup.flushPendingMediaSeek(mediaElement));
@@ -286,7 +295,6 @@ MawePlaybackLoop.update();
     if (mediaElement.readyState >= 1) {
       queueMicrotask(() => {
         MaweTimeline.captureProjectVideoDimensions(mediaElement);
-        MaweTextCleanup.notifyAutoLoadedMediaReady(mediaElement);
         MaweTextCleanup.flushPendingMediaSeek(mediaElement);
       });
     }
@@ -401,6 +409,7 @@ MaweCoreState.waveformEditor?.revealTime(targetSeconds * 1000, true);
     syncMediaControls,
     stopPlaybackRefresh,
     startPlaybackRefresh,
+    bindAutoLoadedMediaReady,
     bindPlayerEvents,
     setPlayerCurrentTime,
     seekMediaBy,

@@ -115,7 +115,6 @@ export function initMediaLoadModule() {
     MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
     // Deferred server peaks still belong to the server's old media binding.
     MaweWaveformInit.deferredReapeaksEpoch += 1;
     if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
@@ -168,7 +167,7 @@ export function initMediaLoadModule() {
 
     MawePlaybackLoop.lastActive = -1;
     if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
-    MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`), 'success');
+    MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
     // The waveform status handles optional decoding progress once playback is ready.
     finishLoading();
     if (MaweCoreState.waveformEditor && !MaweCoreState.waveformEditor.hasPayloadForFile(file)) {

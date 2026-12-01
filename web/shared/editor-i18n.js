@@ -578,6 +578,9 @@
     '副轨为空，可手动添加或导入': 'Secondary track is empty; add or import subtitles',
     '在波形副轨空白处右键创建副字幕，或从双语字幕设置导入 SRT。': 'Right-click an empty area of the secondary waveform lane to add a subtitle, or import SRT from bilingual subtitle settings.',
     '导入副字幕': 'Import secondary subtitles',
+    '编辑器不支持导入 ASS/SSA 字幕。可在 Launcher 的「烧录字幕」中使用。': 'The editor does not support importing ASS/SSA subtitles. Use Burn subtitles in the Launcher.',
+    '请选择 SRT 或 LRC 字幕文件。': 'Choose an SRT or LRC subtitle file.',
+    '请选择 SRT、LRC、JSON 或 MOSP 文件。': 'Choose an SRT, LRC, JSON, or MOSP file.',
     '导入 SRT 到副轨；已有副字幕时可预览并确认替换': 'Import SRT into the secondary track; preview and confirm replacement of existing subtitles',
     'SRT（双语合并）': 'SRT (bilingual merge)',
     '按两轨实际时间合并；重叠时主字幕在上、副字幕在下': 'Combine both tracks at their actual times; overlapping main text appears above secondary text',
@@ -1494,6 +1497,15 @@
     '当前没有可用的叠加字幕轨': 'No overlay subtitle track is available',
     '转为主字幕': 'Convert to main subtitle', '转为叠加字幕': 'Convert to overlay subtitle',
     '已转为主字幕': 'Converted to main subtitle',
+    '已转为叠加字幕': 'Converted to overlay subtitle',
+    '已转为叠加字幕并解除副字幕绑定': 'Converted to overlay subtitle and unbound secondary subtitles',
+    '将转为叠加字幕': 'Will move to overlay',
+    '将转为主字幕': 'Will move to main track',
+    '将裁短': 'Will shorten',
+    '将裁短并解绑': 'Will shorten and unbind',
+    '将移除': 'Will remove',
+    '将移除并解绑': 'Will remove and unbind',
+    '将解绑': 'Will unbind',
     '叠加字幕转为主字幕': 'Convert overlay subtitle to main',
     '已取消新增字幕': 'Subtitle creation canceled',
     '选择工具': 'Select tool', '分割工具': 'Razor tool',
@@ -1953,7 +1965,7 @@
     '.cue .text', '.multi-cue-column .text', '.waveform-cue-label',
     '.timed-text-edit-diff-part', '#timed-text-edit-search-mirror', '[data-word-project-content]',
     '.multi-subtitle-split-char',
-    '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right',
+    '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right', '.waveform-drag-feedback-text',
     '.cue .sticker-slot .sname', '.cue .sticker-slot img', '#sticker-preview-name',
   ].join(',');
   const SKIP_SELECTOR = [
@@ -2292,6 +2304,13 @@
     if (match) return `Multiple main subtitles overlap this secondary subtitle; automatically bound the earliest unbound main subtitle (subtitle ${match[1]})`;
     match = /^已批量对齐\s*(\d+)\s*条副字幕(?:，跳过\s*(\d+)\s*条未绑定副字幕)?$/.exec(text);
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
+    match = /^将影响 (\d+) 条字幕$/.exec(text);
+    if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
+    if (match) {
+      const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
+      return `${action} ${match[2]} secondary subtitle${match[2] === '1' ? '' : 's'}`;
+    }
     match = /^(已对齐到主字幕范围|副字幕发生冲突，已)(?:，)?(?:挤压\s*(\d+)\s*条副字幕)?(?:，删除\s*(\d+)\s*条副字幕)?(并解除绑定)?$/.exec(text);
     if (match && (match[2] || match[3])) {
       const parts = [];
