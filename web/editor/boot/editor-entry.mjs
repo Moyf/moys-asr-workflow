@@ -84,6 +84,7 @@ import { initMaweDomPanelsWiring } from '../ui/editor-wiring-dom-panels.js';
 import { initAssManagerWiring } from '../styles/editor-wiring-ass-manager.js';
 import { initAssStyleTransfer } from '../styles/editor-wiring-ass-transfer.js';
 import { initMaweSettingsInitWiring } from '../ui/editor-wiring-settings-init.js';
+import { initMaweShortcutSettingsWiring } from '../ui/editor-wiring-shortcut-settings.js';
 import { initMaweSettingsHelpWiring } from '../ui/editor-wiring-settings-help.js';
 import { initMaweThemeSplitSettingsWiring } from '../ui/editor-wiring-theme-split-settings.js';
 import { initMaweDisplayBehaviorWiring } from '../ui/editor-wiring-display-behavior.js';
@@ -220,6 +221,7 @@ function bindEditorEvents() {
   initAssManagerWiring();
   initAssStyleTransfer();
   initMaweSettingsInitWiring();
+  initMaweShortcutSettingsWiring();
   initMaweSettingsHelpWiring();
   initMaweThemeSplitSettingsWiring();
   initMaweDisplayBehaviorWiring();

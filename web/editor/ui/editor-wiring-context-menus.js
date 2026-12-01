@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MaweContextMenus } from './editor-context-menus.js';
 import { MaweDom } from './editor-dom.js';
 export function initMaweContextMenusWiring() {
@@ -15,7 +16,7 @@ document.addEventListener('contextmenu', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && MaweDom.ctxmenu.classList.contains('show')) {
+  if (e.key === 'Escape' && !MaweShortcuts.wasDialogModalOpen(e) && MaweDom.ctxmenu.classList.contains('show')) {
     MaweDom.ctxmenu.classList.remove('show');
   }
 });

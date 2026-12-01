@@ -5,6 +5,7 @@ import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweNinja } from '../ui/editor-ninja.js';
 import { MaweSplitCore } from './editor-split-core.js';
+import { wasModalOpen } from './editor-shortcuts.js';
 import { captureCueListVisualAnchor } from './editor-cue-list-anchor.js';
 let MaweSplitContext;
 import { caretInfoFromPoint, finishEdit, setEditingCaretOffset, startEdit } from './editor-inline-edit.js';
@@ -29,7 +30,7 @@ export function initMaweSplitContext() {
   if (typeof document !== 'undefined') {
     document.addEventListener('pointerdown', () => { waveformForcedSplit = null; }, true);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') waveformForcedSplit = null;
+      if (e.key === 'Escape' && !wasModalOpen(e)) waveformForcedSplit = null;
     }, true);
   }
 
