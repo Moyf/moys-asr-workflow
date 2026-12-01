@@ -14,6 +14,13 @@
 
 | 版本 / 范围 | 任务日期 | 主题与原文 | 说明 |
 | --- | --- | --- | --- |
+| 1.11.2 之后；2.0dev | 2026-12-01 | [PR 376 裸 Enter 与联动拆分复审](release1.11.2/261201_PR376裸Enter复审/REVIEW_FINDINGS.md) | 裸 Enter 绑定迁移、焦点控件和联动拆分的 Chromium 复核 |
+| 1.11.2 之后；2.0dev | 2026-11-30 | [PR 376 快捷键同步复核](release1.11.2/261130_PR376快捷键准入/REVIEW_FINDINGS.md) | 命令面板改绑、原生控件键盘保护及搜索框开关回归 |
+| 1.10.0-beta.2 之后 | 2026-11-13 | [自定义快捷键复审反馈](release1.10.0-beta.2/261113_自定义快捷键复审/TEST_FEEDBACK_自定义快捷键.md) / [复核记录](release1.10.0-beta.2/261113_自定义快捷键复审/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261113_自定义快捷键复审/自定义快捷键.checklist.md) | 修饰键派生、配置迁移、字词上下文、系统复制键、模态旧键抑制、Alt+Shift 边界贴合及拖拽撤销/重做；全量套件与平台边界见记录 |
+| 1.11.2 之后；2.0dev | 2026-11-30 | [PR 347 CI 与独立复核](release1.11.2/261130_PR347_CI/REVIEW_FINDINGS.md) | Editor ESM 接入、AI 设置脱敏、提示词披露和保存契约依赖边界 |
+| 1.10.0-beta.2 之后 | 2026-11-11 | [PR347 对齐语言和任务恢复复审](release1.10.0-beta.2/261111_PR347任务恢复/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261111_PR347任务恢复/PR347任务恢复.checklist.md) | 多语言对齐与断线重试；真实模型、浏览器和浮条布局待核验 |
+| 1.10.0-beta.2 之后 | 2026-11-07 | [PR347 AI 建议预览独立复审](release1.10.0-beta.2/261107_PR347预览/REVIEW_FINDINGS.md) / [人工核验](release1.10.0-beta.2/261107_PR347预览/PR347预览.checklist.md) | 翻译、媒体切换及联动拆分保护；Windows Promise 回收具体根因未明，真实模型与媒体待核验 |
+| 1.10.0-beta.2 之后 | 2026-11-07 | [AI 功能英文翻译自审](release1.10.0-beta.2/261107_AI功能英文翻译/REVIEW_FINDINGS.md) | 编辑器英文界面补译 AI 全部文案；独立复核零 blocker，2 nit 顺手修、2 nit 接受 |
 | 1.11.2 之后；2.0dev | 2026-11-30 | [PR 235 审查与上游同步](release1.11.2/261130_PR235审查/REVIEW_FINDINGS.md) | 原型开关双向复验、生产 Launcher 对照与 2.0dev 重叠边界 |
 | 1.11.2 之后；2.0dev | 2026-11-25 | [命令面板文件命令修复](release1.11.2/261125_命令面板文件命令/REVIEW_FINDINGS.md) | 同步 1.x 评审发现，取消、失败与选择器重试 |
 | 1.11.2 之后；2.0dev | 2026-11-25 | [浏览器全局门面迁移](release1.11.2/261125_门面直引迁移/IMPLEMENTATION.md) · [提交前自审](release1.11.2/261125_门面直引迁移/REVIEW_FINDINGS.md) | 记录来源分支继承、生产入口与离线工具迁移、全局审计及上游合并预演 |

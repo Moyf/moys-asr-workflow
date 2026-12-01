@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweMarkerEditing } from './editor-marker-editing.js';
@@ -18,6 +19,7 @@ document.getElementById('project-marker-track-toggle')?.addEventListener('change
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'm' && event.key !== 'M') return;
   if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.repeat) return;
+  if (MaweShortcuts.isModalOpen()) return;
   if (MaweInlineEdit.editingState) return;
   const target = event.target;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'

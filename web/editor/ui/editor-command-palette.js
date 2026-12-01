@@ -8,6 +8,8 @@ import { MaweSettingsPanels } from './editor-settings-panels.js';
 import { MaweHelpPanel } from './editor-help-panel.js';
 import { registerBuiltinCommands } from './editor-command-defs.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweShortcuts, isShortcutRecordingTarget } from '../cues/editor-shortcuts.js';
+import { isNativeActivationTarget, isPlaybackKeyboardTarget, isTextEditingTarget } from '../cues/editor-keyboard-targets.js';
 
 const RECENTS_KEY = 'mawe-command-palette-recents';
 const RECENTS_LIMIT = 8;
@@ -213,7 +215,14 @@ export function initMaweCommandPalette(fileActions) {
     }
   }
 
-  button.querySelector('kbd').textContent = modifierLabel('Ctrl+K');
+  const paletteShortcut = MaweShortcuts.commands.find(entry => entry.id === 'command-palette');
+  const shortcutBadge = button.querySelector('kbd');
+  function refreshShortcutBadge() {
+    shortcutBadge.textContent = MaweShortcuts.bindings(paletteShortcut).map(MaweShortcuts.displayChord).join(' / ');
+    shortcutBadge.hidden = !shortcutBadge.textContent;
+  }
+  refreshShortcutBadge();
+  document.addEventListener('mawe:shortcutchange', refreshShortcutBadge);
   button.addEventListener('click', () => open(button));
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
@@ -225,11 +234,26 @@ export function initMaweCommandPalette(fileActions) {
   });
   document.addEventListener('mawe:languagechange', () => { if (dialog.open) render(true); });
 
+  function canToggleFrom(event, chord) {
+    if (chord === 'Space') {
+      // Capture precedes document guards, so leave physical native activation
+      // alone except on playback controls where Space already toggles playback.
+      if (isNativeActivationTarget(event) && !isPlaybackKeyboardTarget(event)) return false;
+    }
+    if (!isTextEditingTarget(event) || paletteShortcut.defaults.includes(chord)) return true;
+    // A Ctrl/Cmd remap can close the palette from its own search input, but
+    // must not claim those modifiers in unrelated text fields or capture typing.
+    return dialog.open && event.target === input && (event.ctrlKey || event.metaKey)
+      && !event.getModifierState('AltGraph');
+  }
+
   // Window capture runs before document-level bindings, including global save and Escape.
   window.addEventListener('keydown', event => {
     const composing = event.isComposing || event.keyCode === 229;
-    const toggle = !composing && (event.ctrlKey || event.metaKey) && !event.altKey
-      && !event.shiftKey && event.key.toLowerCase() === 'k';
+    const chord = MaweShortcuts.chord(event);
+    const toggle = !composing && !isShortcutRecordingTarget(event)
+      && MaweShortcuts.effectiveBindings(paletteShortcut).some(binding => binding.chord === chord)
+      && canToggleFrom(event, chord);
     if (!dialog.open && !toggle) return;
     if (toggle) {
       if (!dialog.open && hasBlockingDialog()) return;
