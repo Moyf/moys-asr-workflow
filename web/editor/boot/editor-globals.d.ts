@@ -268,7 +268,7 @@ interface MaweStateApi {
   };
   readonly preferences: { editor: Record<string, unknown> };
   readonly runtime: { player: HTMLMediaElement | null; waveformEditor: any;
-    playbackFrameId: number; playbackFramePlayer: HTMLMediaElement | null; waveformLoadedFromProject: boolean };
+    playbackFrameId: number; playbackFramePlayer: HTMLMediaElement | null };
   readonly panel: { gapPreviewRange: any; gapRemovePanelDrag: any;
     currentCuePanelIdx: number; currentCuePanelKind: SelectionTrack; currentCuePanelTrackId: string | null;
     cuePanelUndoPushed: boolean; cuePanelUndoRecord: any; cuePanelTextEditSnapshot: any; cuePanelCanceling: boolean };

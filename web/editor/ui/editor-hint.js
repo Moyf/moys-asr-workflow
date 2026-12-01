@@ -37,11 +37,15 @@ export function initMaweHint() {
     return value;
   }
 
-  function dismissHintCard(card) {
-    if (!card || card.dataset.dismissed) return;
+  function dismissHintCard(card, { animate = true } = {}) {
+    if (!card || (animate && card.dataset.dismissed)) return;
     const timer = hintTimers.get(card);
     if (timer) clearTimeout(timer.id);
     card.dataset.dismissed = '1';
+    if (!animate) {
+      card.remove();
+      return;
+    }
     card.classList.add('hide');
     setTimeout(() => card.remove(), HINT_FADE_OUT_MS);
   }
@@ -144,11 +148,7 @@ export function initMaweHint() {
     // 永久提示以及正在阅读的提示不能被后来的普通消息挤掉。
     const transient = Array.from(stack.children).filter(card => !card.dataset.persistent && !card.dataset.paused);
     while (transient.length >= HINT_MAX_VISIBLE) {
-      const oldest = transient.shift();
-      const timer = hintTimers.get(oldest);
-      if (timer) clearTimeout(timer.id);
-      oldest.dataset.dismissed = '1';
-      oldest.remove();
+      dismissHintCard(transient.shift(), { animate: false });
     }
     const card = document.createElement('div');
     // type → 语义类：default 中性 / success 成功 / info 信息 / invalid 不可用提醒 / warning 失败。
@@ -207,6 +207,18 @@ export function initMaweHint() {
     return card;
   }
 
+  let mediaSuccessCard = null;
+
+  function clearMediaSuccessHint() {
+    dismissHintCard(mediaSuccessCard, { animate: false });
+    mediaSuccessCard = null;
+  }
+
+  function flashMediaSuccessHint(message) {
+    clearMediaSuccessHint();
+    mediaSuccessCard = flashHint(message, 'success');
+  }
+
   async function withLauncherPickerHint(message, pick) {
     const text = global.MAWE_I18N?.translateText?.(message) || message;
     const card = flashHint(text, 'info', { durationMs: 0 });
@@ -231,6 +243,8 @@ export function initMaweHint() {
     dismissHintCard,
     applyHintPosition,
     flashHint,
+    flashMediaSuccessHint,
+    clearMediaSuccessHint,
     withLauncherPickerHint,
     revealInlineWarning,
     get lastScaleLimitMsg() { return lastScaleLimitMsg; },

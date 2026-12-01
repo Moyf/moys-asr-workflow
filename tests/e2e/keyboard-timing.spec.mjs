@@ -609,8 +609,9 @@ test('automatic adjacent snapping links shared-boundary dragging by default and 
 
   // 默认开启：共享边界拖动联动相邻字幕；拖动期间状态栏提示当前吸附模式。
   await dragSharedBoundary();
+  const altLabel = await page.evaluate(() => AsrEditorUtils.isMacPlatform() ? 'Option' : 'Alt');
   await expect(page.locator('#waveform-status'))
-    .toContainText('当前为相邻字幕自动吸附模式，按住 Alt 可以临时解除吸附');
+     .toContainText(`当前为相邻字幕自动吸附模式，按住 ${altLabel} 可以临时解除吸附`);
   await expect.poll(() => readTimings(page)).toEqual([
     { start: 5000, end: 9500 },
     { start: 9500, end: 18000 },
@@ -1199,8 +1200,9 @@ test('an independent shared-boundary drag can reverse before release', async ({ 
   await page.mouse.down();
   await expect(page.locator('#waveform-pane')).toHaveClass(/cue-drag-active/);
   await page.mouse.move(startX + deltaX, y, { steps: 4 });
+  const altLabel = await page.evaluate(() => AsrEditorUtils.isMacPlatform() ? 'Option' : 'Alt');
   await expect(page.locator('#waveform-status'))
-    .toContainText('当前未启用相邻字幕自动吸附，按住 Alt 可以临时启用');
+     .toContainText(`当前未启用相邻字幕自动吸附，按住 ${altLabel} 可以临时启用`);
   await page.mouse.up();
   await page.keyboard.up('Alt');
 });

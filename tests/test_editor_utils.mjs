@@ -58,6 +58,17 @@ test('translates macOS help gestures after platform labels are applied', () => {
   assert.equal(i18n.translateText('Cmd+点击', 'zh'), 'Cmd+点击');
 });
 
+test('translates the shared-boundary status for seam-link and classic modes', () => {
+  const prefix = '共享边界 00:01.000 · ';
+  const seam = '中缝联动：中缝拖动两侧一起移动，手柄只调整单侧字幕。';
+  const classic = '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。';
+  assert.equal(i18n.translateText(prefix + seam, 'en'),
+    'Shared boundary 00:01.000 · Seam link: Drag the seam to move both edges, or drag an edge handle to adjust one subtitle.');
+  assert.equal(i18n.translateText(prefix + classic, 'en'),
+    'Shared boundary 00:01.000 · Auto-snap between adjacent subtitles is on. Hold Alt to temporarily disable it.');
+  assert.equal(i18n.translateText(prefix + classic, 'zh'), prefix + classic.replace('{alt}', 'Alt'));
+});
+
 test('translates the progressive and duplicate split menu labels', () => {
   assert.equal(i18n.translateText('渐进拆分', 'en'), 'Progressive split');
   assert.equal(i18n.translateText('复制拆分', 'en'), 'Duplicate split');
@@ -1970,7 +1981,7 @@ test('translates adjacent adjustment and current-cue operation settings to Engli
   assert.equal(i18n.translateText('字幕时间调整', 'en'), 'Subtitle timing adjustment');
   assert.equal(i18n.translateText('联动调整相邻字幕', 'en'), 'Link adjacent subtitles');
   assert.equal(
-    i18n.translateText('开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 Alt 临时解除。关闭后默认独立调整；按住 Alt 临时联动', 'en'),
+    i18n.translateText('开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动', 'en'),
     'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold Alt to temporarily separate them. When disabled, they adjust independently by default; hold Alt to temporarily link them.',
   );
   assert.equal(
