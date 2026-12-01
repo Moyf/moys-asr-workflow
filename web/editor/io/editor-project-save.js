@@ -403,9 +403,6 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
   }
 
-  // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
-  updateProjectDirtyIndicator();
-
 MaweProjectSave = Object.freeze({
 markProjectSaved,
 saveProjectToServer,
@@ -420,6 +417,10 @@ mediaNameEl,
 jsonNameEl,
 translatedEditorText
 });
+
+  // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
+  // 必须在 MaweProjectSave 门面发布后运行：脏态判定会通过该门面读取行内编辑状态。
+  updateProjectDirtyIndicator();
 }
 
 export function translatedEditorText(...args) { return MaweProjectSave.translatedEditorText(...args); }

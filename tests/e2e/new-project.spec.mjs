@@ -3,15 +3,17 @@
 // 都写回同一句柄。服务器不再参与创建，也不得把浏览器工程写进服务器
 // 绑定的旧工程文件。
 import { expect, test } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
   findFreePort,
   buildBrowserEditorFixture,
+  generateProjectJson,
   generateWav,
   getMainTrack,
   makeTempDir,
+  startServer,
   startStaticServer,
 } from './helpers.mjs';
 
@@ -20,8 +22,10 @@ let server;       // 便携版（SERVER_CONFIG = null）
 let blankServer;  // 服务器空白页形态（saveUrl 存在，canSave=false）
 let boundServer;  // 服务器已绑定工程形态（saveUrl + canSave=true）
 let boundAttachServer;
+let realBoundServer;
 let mediaPath;
 const boundProjectPath = 'C:\\fixture\\工程 空格\\绑定工程.mosp';
+let realProjectPath;
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('new-project');
@@ -64,6 +68,10 @@ test.beforeAll(async () => {
       bindingGeneration: 1, sourceMediaId: 'old-media',
     }),
   );
+  const projectDir = join(tempDir, '本地 空格');
+  mkdirSync(projectDir);
+  realProjectPath = generateProjectJson(join(projectDir, '真实工程.mosp'));
+  realBoundServer = await startServer(realProjectPath, mediaPath, await findFreePort());
 });
 
 test.afterAll(async () => {
@@ -71,6 +79,7 @@ test.afterAll(async () => {
   await blankServer?.stop();
   await boundServer?.stop();
   await boundAttachServer?.stop();
+  await realBoundServer?.stop();
   cleanupTempDir(tempDir);
 });
 
@@ -288,6 +297,26 @@ test('English project path hint does not repeat the project file name', async ({
     MaweProjectSave.updateProjectDirtyIndicator();
   });
   await expect(page.locator('#json-name')).toHaveAttribute('data-title', 'Click to copy the full project path');
+});
+
+test('a real localhost v2 project renders and copies its bound full path without page errors', async ({ page }) => {
+  const errors = [];
+  await page.addInitScript(() => {
+    window.__copiedProjectValues = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.__copiedProjectValues.push(text); } },
+    });
+  });
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(realBoundServer.url);
+  await expect(page.locator('.cue').first()).toBeVisible();
+  const projectName = page.locator('#json-name');
+  await expect(projectName).toHaveText('真实工程.mosp');
+  await expect(projectName).toHaveAttribute('data-title', '点击复制工程完整路径');
+  await projectName.click();
+  await expect.poll(() => page.evaluate(() => window.__copiedProjectValues))
+    .toEqual([realpathSync(realProjectPath)]);
+  expect(errors).toEqual([]);
 });
 
 test('replacing media detaches the previous server-bound video export', async ({ page }) => {
