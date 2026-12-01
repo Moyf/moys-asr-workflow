@@ -128,6 +128,8 @@ BILINGUAL_ARTIFACT_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 TIMING_FIELDS: Final = ("start", "end", "text", "items")
 ONE_TO_ONE_TRANSLATION_OPERATIONS: Final = frozenset({"translate_en", "translate_zh"})
+PROOFREAD_MERGE_GAP_MS: Final = 2000
+PROOFREAD_MERGE_SPAN_MS: Final = 10000
 # 仅在有明确中文来源且全文无日/韩文字时使用占比；汉字本身不能区分中日文。
 CJK_TARGET_RATIO_THRESHOLD: Final[float] = 0.7
 _CJK_CHAR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
@@ -460,6 +462,7 @@ def _run_llm_postprocess(
             preserve_skipped_source_ids=degraded_source_ids | preserved_blank_source_ids | preserved_target_source_ids,
             preserve_items_on_equal_text=not strict_translation,
             drop_items=strict_translation,
+            guard_proofread_merges=request.operation == "proofread",
         )
     if skipped_source_ids:
         warnings = (
@@ -1186,7 +1189,9 @@ def _apply_llm_groups_with_warnings(
     preserve_skipped_source_ids: Collection[str] = (),
     preserve_items_on_equal_text: bool = True,
     drop_items: bool = False,
+    guard_proofread_merges: bool = False,
 ) -> tuple[JsonDict, tuple[str, ...]]:
+    project = normalize_project(project)
     source_segments = _segments(project)
     raw_groups = response.get("groups")
     if not isinstance(raw_groups, list):
@@ -1228,6 +1233,7 @@ def _apply_llm_groups_with_warnings(
         if len(group_indexes) > 1 and any(len(parsed[index][0]) != 1 for index in group_indexes):
             raise ValueError(f"LLM split groups for {cue_id} must contain only one source ID")
     index_by_id = {cue_id: index for index, cue_id in enumerate(all_expected)}
+    warnings: list[str] = []
     protected_groups = 0
     protected_ids: set[str] = set()
     safe_groups: list[tuple[tuple[str, ...], str]] = []
@@ -1241,6 +1247,24 @@ def _apply_llm_groups_with_warnings(
         else:
             safe_groups.append((source_ids, text))
     parsed = safe_groups
+    if guard_proofread_merges:
+        safe_groups = []
+        blocked_ranges: list[str] = []
+        for source_ids, text in parsed:
+            sources = [source_segments[index_by_id[source_id]] for source_id in source_ids]
+            if len(source_ids) > 1 and _unsafe_proofread_merge(sources):
+                protected_ids.update(source_ids)
+                safe_groups.extend(((source_id,), str(source_segments[index_by_id[source_id]]["text"]))
+                                   for source_id in source_ids)
+                blocked_ranges.append(f"{source_ids[0]}–{source_ids[-1]}")
+            else:
+                safe_groups.append((source_ids, text))
+        parsed = safe_groups
+        if blocked_ranges:
+            examples = "、".join(blocked_ranges[:3]) + ("等" if len(blocked_ranges) > 3 else "")
+            warnings.append(
+                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨较长停顿或合并后显示过久，已保留原文和时间码（{examples}）。"
+            )
     regrouped = any(len(ids) != 1 for ids, _text in parsed) or len(parsed) != len(expected)
     # Insert preserved original cues in source order only after validating the
     # successful response's coverage. Each parsed group produces one segment.
@@ -1278,7 +1302,6 @@ def _apply_llm_groups_with_warnings(
         else:
             raise ValueError("translation output contains unexpected extra cues")
         new_segments = rebuilt_segments
-    warnings: list[str] = []
     result = copy.deepcopy(project)
     _release_changed_main_bindings(source_segments, new_segments, result, warnings)
     replace_main_segments(result, new_segments)
@@ -1287,6 +1310,21 @@ def _apply_llm_groups_with_warnings(
     if regrouped:
         warnings.append("已按模型结果重组字幕；受影响字幕的逐词时间可能需要重新对齐。")
     return normalize_project(result), tuple(warnings)
+
+
+def _proofread_gap_is_boundary(previous_end: int, start: int) -> bool:
+    return start - previous_end >= PROOFREAD_MERGE_GAP_MS
+
+
+def _unsafe_proofread_merge(cues: Sequence[JsonDict]) -> bool:
+    ranges = [(_required_ms(cue, "start"), _required_ms(cue, "end")) for cue in cues]
+    start, covered_end = ranges[0]
+    for next_start, next_end in ranges[1:]:
+        if _proofread_gap_is_boundary(covered_end, next_start):
+            return True
+        covered_end = max(covered_end, next_end)
+    span = ranges[-1][1] - start
+    return span > max(PROOFREAD_MERGE_SPAN_MS, max(end - begin for begin, end in ranges))
 
 
 def _apply_llm_atom_groups_with_warnings(

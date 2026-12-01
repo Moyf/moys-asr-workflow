@@ -10,7 +10,7 @@ from itertools import accumulate
 
 _UNITS = (
     r"百分比|千米|公里|公斤|千克|厘米|毫米|毫秒|分钟|小时|万元|亿元|像素|"
-    r"秒钟|帧(?!率)|元|秒|米|岁|个|年|月|日|天|倍|度|[％%℃°]|"
+    r"秒钟|帧(?!率)|元|秒|米|岁|[个個]|年|月|日|天|倍|度|[％%℃°]|"
     r"(?:GiB|MiB|KiB|GB|MB|KB|TB|GHz|MHz|kHz|Hz|fps|kbps|Mbps|kg|ms|cm|mm|px)(?![A-Za-z])"
 )
 _NUMBER = re.compile(
