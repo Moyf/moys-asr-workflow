@@ -3362,26 +3362,34 @@
     background: var(--btn-bg); border-color: var(--border-subtle); color: var(--text-muted); cursor: not-allowed;
   }
   .multi-subtitle-main-toggle input { margin: 0; }
-  .multi-subtitle-import-modal { width: min(620px, calc(100vw - 32px)); }
-  /* 「替换当前字幕 / 作为副字幕」是选择方式的 tabs：分段式按钮组，
-     靠左放在预览框上方，激活态用强调色，不再占用底部按钮排。 */
+  .multi-subtitle-import-modal { width: min(620px, calc(100vw - 32px)); min-width: 0; }
+  #multi-subtitle-import-title:focus { outline: none; }
+  /* 沿用工具箱的分段槽：外框属于整组，强调边框只属于当前选项。 */
   .multi-subtitle-import-choice-actions {
-    justify-content: flex-start;
-    gap: 0;
-    width: max-content; max-width: 100%;
-    margin: 0 0 8px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    gap: 4px; padding: 4px; margin: 0 0 8px;
+    width: max-content; max-width: 100%; box-sizing: border-box;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--bg-input);
   }
+  .multi-subtitle-import-choice-actions[hidden] { display: none; }
   .multi-subtitle-import-choice-actions button {
-    background: transparent; color: var(--text-secondary);
-    border: 0; border-radius: 0;
+    min-width: 0; min-height: var(--control-h); padding: 5px 12px;
+    background: transparent; color: var(--text-secondary); border: 0;
+    border-radius: var(--radius-sm); font-size: 12px; font-weight: 600;
+    white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+    transition: background var(--t-fast), color var(--t-fast);
   }
-  .multi-subtitle-import-choice-actions button + button { border-left: 1px solid var(--border); }
-  .multi-subtitle-import-choice-actions button:hover { background: var(--hover-bg); border-color: transparent; }
+  .multi-subtitle-import-choice-actions button:hover {
+    background: var(--btn-bg-hover); color: var(--text-primary);
+  }
+  .multi-subtitle-import-choice-actions button:focus-visible {
+    outline: 2px solid var(--accent-line); outline-offset: 1px;
+  }
   .multi-subtitle-import-choice-actions button[aria-pressed="true"] {
     background: var(--accent-tint-strong);
     color: var(--accent-hover);
-    box-shadow: 0 0 0 1px var(--accent-line) inset;
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .multi-subtitle-import-result-actions { justify-content: center; }
   .multi-subtitle-import-preview {

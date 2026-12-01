@@ -172,8 +172,9 @@ test('dropping a project over an existing project asks before offering open or e
   await expect(page.locator('#multi-subtitle-import-replace')).toHaveText('打开工程');
   await expect(page.locator('#multi-subtitle-import-extension'))
     .toHaveText('使用工程字幕作为副字幕');
-  await expect(page.locator('#multi-subtitle-import-result-confirm')).toBeDisabled();
-  await page.locator('#multi-subtitle-import-replace').click();
+  await expect(page.locator('#multi-subtitle-import-replace')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#multi-subtitle-import-result-confirm')).toHaveText('打开');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('未保存改动');
   await page.locator('#multi-subtitle-import-result-confirm').click();
   await expect(page.locator('#multi-subtitle-import-modal')).not.toHaveClass(/show/);
   await expect(page.locator('#project-media-modal')).toHaveClass(/show/);
@@ -187,7 +188,7 @@ function srtSpec(name, text) {
   return { name, type: 'text/plain', base64: Buffer.from(text, 'utf8').toString('base64') };
 }
 
-// 已有副轨的工程：拖入第二个工程时两个选项都必须显式选择，选中态也只能有一个。
+// 已有副轨的工程：拖入第二个工程时默认选中打开工程，两个选项互斥。
 const projectWithExtensionTrack = {
   media: '',
   segments: [
@@ -221,15 +222,25 @@ test('project import choices stay mutually exclusive and the confirm button foll
   const replaceButton = page.locator('#multi-subtitle-import-replace');
   const extensionButton = page.locator('#multi-subtitle-import-extension');
   const confirmButton = page.locator('#multi-subtitle-import-result-confirm');
+  const choices = page.getByRole('group', { name: '请选择你要执行的行为：' });
   await expect(replaceButton).toHaveText('打开工程');
   await expect(extensionButton).toHaveText('使用工程字幕作为副字幕');
-  await expect(replaceButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(replaceButton).toHaveAttribute('aria-pressed', 'true');
   await expect(extensionButton).toHaveAttribute('aria-pressed', 'false');
-  await expect(confirmButton).toBeDisabled();
-  await expect(confirmButton).toHaveText('导入');
+  await expect(page.locator('#multi-subtitle-import-title')).toBeFocused();
+  await expect(choices).toHaveCSS('display', 'grid');
+  await expect(replaceButton).toHaveCSS('border-top-width', '0px');
+  await expect(extensionButton).toHaveCSS('border-top-width', '0px');
+  await expect(confirmButton).toBeEnabled();
+  await expect(confirmButton).toHaveText('打开');
 
   // 有副轨时选「使用工程字幕作为副字幕」：实际动作仍是替换副轨，但绝不是打开工程。
-  await extensionButton.click();
+  await page.keyboard.press('Tab');
+  await expect(replaceButton).toBeFocused();
+  await expect(replaceButton).toHaveCSS('outline-style', 'solid');
+  await page.keyboard.press('Tab');
+  await expect(extensionButton).toBeFocused();
+  await page.keyboard.press('Space');
   await expect(extensionButton).toHaveAttribute('aria-pressed', 'true');
   await expect(replaceButton).toHaveAttribute('aria-pressed', 'false');
   await expect(confirmButton).toHaveText('导入');
@@ -265,7 +276,7 @@ test('project import choices stay mutually exclusive and the confirm button foll
   });
 });
 
-test('cancelling and reopening the import choice resets it, and opening the project reports the open action', async ({ page }) => {
+test('cancelling and reopening selects Open project again without switching until confirmed', async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
   await page.goto(server.url);
   await dropFiles(page, [projectFileSpec('existing.mosp', projectWithExtensionTrack)]);
@@ -279,6 +290,7 @@ test('cancelling and reopening the import choice resets it, and opening the proj
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-cancel').click();
   await expect(page.locator('#multi-subtitle-import-modal')).not.toHaveClass(/show/);
+  await expect(page.locator('#json-name')).toHaveText('existing.mosp');
   expect(await page.evaluate(() => MaweMultiImport.pendingMultiImport)).toBeNull();
   await expect(page.locator('#multi-subtitle-import-replace')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('#multi-subtitle-import-extension')).toHaveAttribute('aria-pressed', 'false');
@@ -290,8 +302,9 @@ test('cancelling and reopening the import choice resets it, and opening the proj
     segments: [{ start: 0, end: 1000, text: '打开后的主字幕' }],
   })]);
   await expect(page.locator('#multi-subtitle-import-modal')).toHaveClass(/show/);
-  await expect(page.locator('#multi-subtitle-import-result-confirm')).toBeDisabled();
-  await page.locator('#multi-subtitle-import-replace').click();
+  await expect(page.locator('#multi-subtitle-import-replace')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#multi-subtitle-import-extension')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('#json-name')).toHaveText('existing.mosp');
   await expect(page.locator('#multi-subtitle-import-result-confirm')).toHaveText('打开');
   await page.locator('#multi-subtitle-import-result-confirm').click();
 
@@ -319,12 +332,17 @@ test('import choice buttons and confirm label follow the editor language', async
   await expect(replaceButton).toHaveText('Open project');
   await expect(extensionButton).toHaveText('Use project subtitles as secondary subtitles');
 
-  await replaceButton.click();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect(page.getByRole('dialog', { name: 'Import subtitles' })).toBeInViewport({ ratio: 1 });
+  const choices = page.getByRole('group', { name: 'Choose what to do:' });
+  expect(await choices.evaluate(element => element.scrollWidth)).toBe(await choices.evaluate(element => element.clientWidth));
+  await expect(extensionButton).toBeInViewport({ ratio: 1 });
+  await expect(replaceButton).toHaveAttribute('aria-pressed', 'true');
   await expect(confirmButton).toHaveText('Open');
   await extensionButton.click();
   await expect(confirmButton).toHaveText('Import');
 
-  // 英文模式下取消再重开：文案仍是英文，且回到未选择、确认禁用。
+  // 英文模式下取消再重开：恢复默认的「打开工程」和英文确认文案。
   await page.locator('#multi-subtitle-import-result-cancel').click();
   await dropFiles(page, [projectFileSpec('reopened.mosp', {
     media: '',
@@ -333,8 +351,9 @@ test('import choice buttons and confirm label follow the editor language', async
   await expect(page.locator('#multi-subtitle-import-modal')).toHaveClass(/show/);
   await expect(replaceButton).toHaveText('Open project');
   await expect(extensionButton).toHaveText('Use project subtitles as secondary subtitles');
-  await expect(confirmButton).toBeDisabled();
-  await expect(confirmButton).toHaveText('Import');
+  await expect(replaceButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(confirmButton).toBeEnabled();
+  await expect(confirmButton).toHaveText('Open');
 });
 
 test('re-importing an SRT over an existing secondary track keeps the replace option selected', async ({ page }) => {
@@ -393,7 +412,7 @@ test('can use a dropped project subtitle as an extension and preserve optional i
 
   await dropFiles(page, [sourceSpec]);
   await expect(page.locator('#multi-subtitle-import-modal')).toHaveClass(/show/);
-  await expect(page.locator('#multi-subtitle-import-result-confirm')).toBeDisabled();
+  await expect(page.locator('#multi-subtitle-import-result-confirm')).toHaveText('打开');
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
 

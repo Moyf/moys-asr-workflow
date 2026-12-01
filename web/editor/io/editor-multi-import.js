@@ -144,15 +144,12 @@ export function initMaweMultiImport() {
   }
   if (MaweDom.multiSubtitleImportChoiceActions) MaweDom.multiSubtitleImportChoiceActions.hidden = false;
   if (MaweDom.multiSubtitleImportResultActions) MaweDom.multiSubtitleImportResultActions.hidden = false;
-  if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = true;
-  syncMultiImportChoice();
-  if (projectImport) renderProjectImportPreview(pendingMultiImport);
-  else renderMultiImportPreview(null, segments);
+  // 默认选择打开工程，仍由右下角按钮确认后才切换。
+  if (projectImport) selectMultiSubtitleImportChoice('open-project');
+  else prepareMultiSubtitleImport();
   MaweDom.multiSubtitleImportModal?.classList.add('show');
-  // 工程文件必须明确选择“打开”或“作为副字幕”；SRT 保持原有默认导入路径。
-  if (!projectImport) prepareMultiSubtitleImport();
-  (projectImport ? MaweDom.multiSubtitleImportReplace
-    : (existingTrack ? MaweDom.multiSubtitleImportReplace : MaweDom.multiSubtitleImportExtension))?.focus();
+  // 首开先读标题，把键盘焦点描边留给 Tab 导航。
+  MaweDom.multiSubtitleImportModal?.querySelector('h3')?.focus({ preventScroll: true });
 }
 
 
