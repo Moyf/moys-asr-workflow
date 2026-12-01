@@ -184,6 +184,7 @@
     $('#sheetTitle').textContent = TITLE[key];
     $('#sheetIdx').textContent = (vis.indexOf(key) + 1) + ' / ' + vis.length;
     var src = $('#toolPanes [data-pane="' + key + '"]').cloneNode(true);
+    $$('.sw', src).forEach(function (s) { s.removeAttribute('data-bound'); });
     src.classList.add('on');
     src.style.border = '0';
     src.style.boxShadow = 'none';
@@ -235,7 +236,7 @@
   /* ---------- 通用小控件 ---------- */
   function bindSwitches(root) {
     $$('.sw', root).forEach(function (s) {
-      if (s.id === 'sheetEnable' || s.dataset.bound) return;
+      if (s.id === 'sheetEnable' || s.hasAttribute('data-pin-sw') || s.dataset.bound) return;
       s.dataset.bound = '1';
       s.addEventListener('click', function () {
         s.classList.toggle('on');

@@ -8,8 +8,8 @@ test('boundary retry shows logical batch with retry number and keeps actionable 
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());
-  await page.locator('#postprocessOperation').selectOption('resegment');
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxResegmentTab').click();
   await page.locator('#toolboxInputPath').fill('source.mosp');
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
@@ -28,5 +28,5 @@ test('boundary retry shows logical batch with retry number and keeps actionable 
   await expect(page.locator('#toolboxResult')).toContainText('左侧 "60"');
   await expect(page.locator('#toolboxResult')).toContainText('重新断句阶段记录：source.resegment-record.md');
   await expect(page.locator('#runLlmPostprocess')).toBeEnabled();
-  await page.locator('#toolboxDrawer').screenshot({ path: testInfo.outputPath('resegment-retry-diagnostics.png') });
+  await page.locator('#toolboxPanel').screenshot({ path: testInfo.outputPath('resegment-retry-diagnostics.png') });
 });
