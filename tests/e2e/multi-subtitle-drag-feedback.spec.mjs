@@ -410,6 +410,102 @@ test('previews and undoes only the final Shift transfer and unbinding', async ({
   expect(await readProject(page)).toEqual(before);
 });
 
+test('autosave waits for a bound Shift drag to finish before writing the project', async ({ page }) => {
+  const media = generateWav(join(directory, 'drag-autosave.wav'), 12);
+  const project = join(directory, 'drag-autosave.mosp');
+  writeFileSync(project, JSON.stringify({
+    segments: main,
+    waveform: generateWaveformPayload(12000),
+    multi_subtitle: {
+      schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both', active_track_id: 'en',
+      tracks: [{ id: 'en', role: 'extension', name: 'English', language: 'English', segments: extension }],
+      bindings,
+    },
+  }));
+  const fixture = await startServer(project, media, await findFreePort());
+  try {
+    await load(page, { url: fixture.url });
+    await page.clock.install();
+    await page.evaluate(() => {
+      MaweSettings.updateEditorSettings({ autoSaveProject: true, autoSaveIntervalSeconds: 5 });
+      MaweServerSave.scheduleAutoSave();
+    });
+    const saves = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/project') saves.push(request);
+    });
+    const drag = await beginDrag(page, 'main', 0, 'Shift');
+    await drag.move(2500, 12);
+    expect((await readProject(page)).extension[0].start).toBeGreaterThan(extension[1].start);
+    await page.evaluate(() => MaweServerSave.scheduleAutoSaveFlush());
+    await page.clock.runFor(5100);
+    expect(saves).toHaveLength(0);
+    await expect(page.locator('.hint-project-error')).toHaveCount(0);
+
+    const nextSave = page.waitForResponse(response => response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/project');
+    await drag.release();
+    await page.clock.runFor(400);
+    expect((await nextSave).ok()).toBe(true);
+    const saved = saves[0].postDataJSON().project;
+    expect(saved.multi_subtitle.tracks[0].segments.map(segment => segment.id))
+      .toEqual(['translation-c', 'translation-b']);
+    await expect(page.locator('.hint-project-error')).toHaveCount(0);
+  } finally {
+    await fixture.stop();
+  }
+});
+
+for (const dragWhilePicking of [false, true]) {
+  test(`Save As writes committed binding order when a Shift drag starts ${dragWhilePicking ? 'while picking' : 'before the shortcut'}`, async ({ page }) => {
+    await load(page);
+    await page.evaluate(() => {
+      MaweSettings.updateEditorSettings({ autoSaveProject: false });
+      window.dragSaveAsResult = null;
+      window.showSaveFilePicker = () => new Promise(resolve => {
+        window.finishDragSaveAsPicker = () => resolve({
+          name: 'shift-saved.mosp',
+          async createWritable() {
+            return {
+              async write(blob) {
+                window.dragSaveAsResult = {
+                  dragActive: Boolean(MaweCoreState.waveformEditor.drag),
+                  project: JSON.parse(await blob.text()),
+                };
+              },
+              async close() {},
+            };
+          },
+        });
+      });
+    });
+    const openPicker = () => page.keyboard.press(dragWhilePicking ? 'ControlOrMeta+Shift+s' : 'ControlOrMeta+s');
+    if (dragWhilePicking) {
+      await openPicker();
+      await page.waitForFunction(() => typeof window.finishDragSaveAsPicker === 'function');
+    }
+    const drag = await beginDrag(page, 'main', 0, 'Shift');
+    await drag.move(2500, 12);
+    expect((await readProject(page)).extension[0].start).toBeGreaterThan(extension[1].start);
+    if (!dragWhilePicking) {
+      await openPicker();
+      await page.waitForFunction(() => typeof window.finishDragSaveAsPicker === 'function');
+    }
+    await page.evaluate(() => window.finishDragSaveAsPicker());
+    await expect(page.locator('#json-name')).toHaveText('shift-saved.mosp');
+    const saved = await page.evaluate(() => window.dragSaveAsResult);
+    expect(saved.dragActive).toBe(false);
+    expect(saved.project.multi_subtitle.tracks[0].segments.map(segment => segment.id))
+      .toEqual(['translation-c', 'translation-b']);
+    await drag.release();
+    expect((await readProject(page)).extension.map(segment => segment.id))
+      .toEqual(['translation-c', 'translation-b']);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect((await readProject(page)).extension.map(segment => segment.id))
+      .toEqual(['translation-b', 'translation-c']);
+  });
+}
+
 test('keeps the total of affected subtitles visible when a small waveform clips the details', async ({ page }) => {
   const media = generateWav(join(directory, 'many-affected.wav'), 16);
   const project = join(directory, 'many-affected.json');
