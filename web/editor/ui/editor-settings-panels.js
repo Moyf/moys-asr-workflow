@@ -1,4 +1,6 @@
 import { releaseClosedUiFocus } from '../cues/editor-keyboard-targets.js';
+import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweHost } from '../boot/editor-host.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweSpeakerManager } from '../styles/editor-speaker-manager.js';
@@ -14,6 +16,52 @@ export function initMaweSettingsPanels() {
   // 装配器无参调用；宿主对象固定为当前页面 window。
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
   const global = window;
+
+  function bindGitHubStar({ entry, button, thanks, check, write, fallbackFocus }) {
+    if (!entry || !button || !thanks || !check || !write) return { open() {} };
+    let state = 'idle';
+    const render = () => {
+      button.hidden = state !== 'ready' && state !== 'writing'; button.disabled = state === 'writing';
+      thanks.hidden = state !== 'starred'; entry.hidden = button.hidden && thanks.hidden;
+    };
+    const open = async () => {
+      if (state === 'checking' || state === 'writing' || state === 'starred') return;
+      state = 'checking'; render();
+      try { const result = await check(); state = result?.starred === true ? 'starred' : result?.starred === false ? 'ready' : 'fallback'; }
+      catch (_) { state = 'fallback'; }
+      render();
+    };
+    button.addEventListener('click', async () => {
+      if (state !== 'ready') return;
+      const hadFocus = button.ownerDocument.activeElement === button;
+      state = 'writing'; render();
+      try { state = (await write())?.starred === true ? 'starred' : 'fallback'; } catch (_) { state = 'fallback'; }
+      render();
+      if (hadFocus && (button.ownerDocument.activeElement === button || button.ownerDocument.activeElement === button.ownerDocument.body)) {
+        const target = state === 'starred' ? thanks : fallbackFocus;
+        if (target?.getClientRects().length) target.focus();
+      }
+    });
+    render(); return { open };
+  }
+  const starConfig = MaweBoot.SERVER_CONFIG;
+  const supportsGitHubStar = starConfig?.githubStarUrl === '/api/github-star'
+    && Boolean(starConfig.requestToken) && location.protocol === 'http:' && location.hostname === '127.0.0.1';
+  async function requestGitHubStar(path) {
+    const response = await MaweHost.server.fetch(path, {
+      method: 'POST', mode: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requestToken: starConfig.requestToken }),
+    });
+    return response.ok ? response.json() : null;
+  }
+  const aboutGitHubStar = bindGitHubStar({
+    entry: document.getElementById('editor-about-github-star-entry'),
+    button: document.getElementById('editor-about-github-star'),
+    thanks: document.getElementById('editor-about-github-thanks'),
+    fallbackFocus: document.getElementById('editor-about-github-repository'),
+    check: supportsGitHubStar ? () => requestGitHubStar('/api/github-star/status') : null,
+    write: supportsGitHubStar ? () => requestGitHubStar('/api/github-star') : null,
+  });
 
 
 
@@ -76,6 +124,7 @@ export function initMaweSettingsPanels() {
       const page = document.getElementById(item.getAttribute('aria-controls') || '');
       if (page) page.hidden = !active;
     }
+    if (!project && tab.dataset.settingsTab === 'about') void aboutGitHubStar.open();
     // A taller settings page can push lower controls outside the viewport while
     // its floating window remains at the position saved for a shorter page.
     requestAnimationFrame(() => (project ? projectFloatingPanel : editorSettingsFloatingPanel).reclamp());

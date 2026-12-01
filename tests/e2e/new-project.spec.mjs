@@ -324,6 +324,56 @@ test('a real localhost v2 project renders and copies its bound full path without
   expect(errors).toEqual([]);
 });
 
+test('media name copies only the trusted bound source path and falls back after browser replacement', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__copiedMediaValues = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.__copiedMediaValues.push(text); } },
+    });
+  });
+  await page.goto(realBoundServer.url);
+  const mediaName = page.locator('#media-name');
+  await expect(mediaName).toHaveAttribute('data-title', '点击复制媒体完整路径');
+  await mediaName.click();
+  await expect.poll(() => page.evaluate(() => window.__copiedMediaValues))
+    .toEqual([realpathSync(mediaPath)]);
+
+  await page.locator('#load-media-file').setInputFiles({
+    name: '浏览器 替换.wav', mimeType: 'audio/wav', buffer: readFileSync(mediaPath),
+  });
+  await expect(mediaName).toHaveAttribute('data-title', '点击复制媒体文件名');
+  await mediaName.click();
+  await expect.poll(() => page.evaluate(() => window.__copiedMediaValues))
+    .toEqual([realpathSync(mediaPath), '浏览器 替换.wav']);
+
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
+  await expect(mediaName).toHaveAttribute('data-title', 'Click to copy the media file name');
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+    window.__execCopyCalls = 0;
+    document.execCommand = () => { window.__execCopyCalls += 1; return true; };
+    document.querySelector('#hint-stack')?.replaceChildren();
+  });
+  await mediaName.click();
+  await expect(page.locator('.hint-warning')).toContainText('Could not copy. Check clipboard permission.');
+  expect(await page.evaluate(() => window.__execCopyCalls)).toBe(0);
+});
+
+test('blank project media label is not a copy target', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__copiedMediaValues = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async text => { window.__copiedMediaValues.push(text); } },
+    });
+  });
+  await page.goto(server.url);
+  const mediaName = page.locator('#media-name');
+  await expect(mediaName).toHaveText('未导入媒体');
+  await expect(mediaName).toHaveAttribute('data-title', '');
+  await mediaName.click({ force: true });
+  expect(await page.evaluate(() => window.__copiedMediaValues)).toEqual([]);
+});
+
 test('replacing media detaches the previous server-bound video export', async ({ page }) => {
   await page.addInitScript(() => {
     window.__savePickerCalls = 0;

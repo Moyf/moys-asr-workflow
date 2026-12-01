@@ -3033,6 +3033,9 @@ textarea::placeholder {
   line-height: 1.6;
 }
 
+.support-github { display: flex; align-items: center; min-height: 32px; }
+.support-github[hidden], .support-github [hidden] { display: none; }
+
 .modal-header {
   flex: 0 0 auto;
   display: flex;

@@ -58,9 +58,9 @@ export function initMaweProjectLoad() {
       return;
     }
     mediaNameEl.textContent = `未加载：${mediaName}`;
-    mediaNameEl.title = `工程关联媒体：${mediaPath}`;
+    mediaNameEl.title = '';
     mediaNameEl.classList.add('empty');
-    mediaNameEl.onclick = () => MaweExportTimeline.copyText(mediaPath, `已复制媒体路径：${mediaPath}`);
+    MaweProjectSave.updateMediaCopyHint();
   }
 
 

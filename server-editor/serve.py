@@ -27,6 +27,7 @@ import time
 import webbrowser
 import zipfile
 import re
+from contextlib import nullcontext
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
@@ -3808,7 +3809,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 target = native.require_target(request, binding, source) if native else None
                 with self.editor_server.media_jobs.lock:
                     job = self.editor_server.media_jobs.start(source, binding, intervals, burn,
-                        output_extension=".mp4", admission_token=admission_token)
+                        # The source is resolved from the bound server project, never from
+                        # a browser-supplied path.  Keep large intermediate burn output on
+                        # the source volume instead of silently filling the system temp disk.
+                        output_extension=".mp4", admission_token=admission_token,
+                        temp_root=source.parent.resolve())
                     job.native_burn = target
                 if target is not None:
                     del native.targets[request["nativeTarget"]]
@@ -3819,7 +3824,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                                close_connection=True)
             else:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "ok": False, "code": "permission", "error": "无法访问烧录文件，请检查文件权限",
+                    "ok": False, "code": "permission", "error": "无法创建烧录任务，请检查源媒体目录的写入权限",
                 })
         except (ProjectBindingChangedError, MediaJobBusy) as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
@@ -3832,9 +3837,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.editor_server.media_jobs.cancel(job.id)
             kind = burn_error_kind(error)
             message = {
-                "disk-full": "烧录临时目录空间不足，请释放空间后重试",
-                "permission": "无法访问烧录文件，请检查文件权限",
-            }.get(kind, "无法创建烧录任务，请检查临时目录")
+                "disk-full": "源媒体所在盘空间不足，请释放空间后重试",
+                "permission": "无法创建烧录任务，请检查源媒体目录的写入权限",
+            }.get(kind, "无法创建烧录任务，请检查源媒体目录")
             self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
                 "ok": False, "code": kind or "burn-admission-unavailable", "error": message,
             })
@@ -4498,24 +4503,27 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             # 造成的短暂写停顿，避免浏览器写盘慢时被服务端主动断流。
             self.connection.settimeout(MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S)
         try:
-            if job:
-                job.check_cancelled()
-            size = path.stat().st_size
-            if size <= 0:
-                raise OSError("重组媒体文件为空")
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", mime)
-            self.send_header("Content-Disposition", disposition.rstrip())
-            self.send_header("Content-Length", str(size))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            with path.open("rb") as source:
-                while chunk := source.read(128 * 1024):
-                    if job:
-                        job.check_cancelled()
-                    self.wfile.write(chunk)
+            # Keep the source-adjacent job directory pinned while opening and
+            # streaming; stat the same descriptor we send, never a later path.
+            with (job.hold_directory() if job else nullcontext()):
+                if job:
+                    job.check_cancelled()
+                with path.open("rb") as source:
+                    size = os.fstat(source.fileno()).st_size
+                    if size <= 0:
+                        raise OSError("重组媒体文件为空")
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Disposition", disposition.rstrip())
+                    self.send_header("Content-Length", str(size))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    while chunk := source.read(128 * 1024):
+                        if job:
+                            job.check_cancelled()
+                        self.wfile.write(chunk)
             return True
-        except (OSError, MediaJobCancelled):
+        except (OSError, ValueError, MediaJobUnavailable, MediaJobCancelled):
             self.close_connection = True
             return False
         finally:

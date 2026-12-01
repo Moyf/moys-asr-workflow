@@ -19,6 +19,7 @@ import { MaweExportTimeline } from './editor-export-timeline.js';
 import { MaweJsonRepair } from './editor-json-repair.js';
 import { MaweProjectLoad } from './editor-project-load.js';
 import { MaweServerSave } from './editor-server-save.js';
+import { MaweProjectMediaInputs } from './editor-project-media-inputs.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export let MaweProjectSave;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
@@ -126,6 +127,43 @@ try {
 } catch (_) {
   failed();
 }
+}
+
+// 完整媒体路径仅由受信任 localhost 启动页下发。浏览器工程内容、播放器
+// URL 与 File 可能是过期值，或本就不应把本机路径重新暴露给页面。
+function mediaCopyTarget() {
+const mediaEl = document.getElementById('media-name');
+const reference = String(MaweBoot.DATA?.media || '');
+const config = MaweBoot.SERVER_CONFIG;
+const path = boundProjectPath() && !MaweProjectMediaInputs?.currentMediaBlobUrl
+  && typeof config?.autoLoadedMediaPath === 'string' ? config.autoLoadedMediaPath : '';
+const filename = (path || reference).split(/[\\/]/u).at(-1) || '';
+if (!filename) return null;
+return { filename, path };
+}
+
+function copyMediaName() {
+const target = mediaCopyTarget();
+if (!target) return;
+const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+try {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') return failed();
+  const label = target.path ? '已复制媒体完整路径' : '已复制媒体文件名';
+  Promise.resolve(writeText.call(navigator.clipboard, target.path || target.filename)).then(
+    () => MaweHint.flashHint(translatedEditorText(label), 'success'), failed,
+  );
+} catch (_) {
+  failed();
+}
+}
+
+function updateMediaCopyHint() {
+const mediaEl = document.getElementById('media-name');
+if (!mediaEl) return;
+const target = mediaCopyTarget();
+mediaEl.title = target ? translatedEditorText(target.path ? '点击复制媒体完整路径' : '点击复制媒体文件名') : '';
+mediaEl.onclick = target ? copyMediaName : null;
 }
 
 function updateProjectDirtyIndicator() {
@@ -401,6 +439,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       updateProjectDirtyIndicator();
     }, 1000);
     document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
+    document.addEventListener('mawe:languagechange', updateMediaCopyHint);
   }
 
 MaweProjectSave = Object.freeze({
@@ -413,6 +452,8 @@ exportProjectToFile,
 inlineEditHasUncommittedText,
 updateProjectDirtyIndicator,
 copyProjectName,
+copyMediaName,
+updateMediaCopyHint,
 mediaNameEl,
 jsonNameEl,
 translatedEditorText
@@ -421,6 +462,7 @@ translatedEditorText
   // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
   // 必须在 MaweProjectSave 门面发布后运行：脏态判定会通过该门面读取行内编辑状态。
   updateProjectDirtyIndicator();
+  updateMediaCopyHint();
 }
 
 export function translatedEditorText(...args) { return MaweProjectSave.translatedEditorText(...args); }

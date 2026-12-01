@@ -128,12 +128,6 @@ function flushInlineEditsForSave() {
 
 
 
-if (MaweProjectSave.mediaNameEl && !MaweProjectSave.mediaNameEl.classList.contains('empty')) {
-  MaweProjectSave.mediaNameEl.addEventListener('click', () => {
-    const name = MaweProjectSave.mediaNameEl.textContent.trim();
-    if (name) MaweExportTimeline.copyText(name, `已复制媒体名：${name}`);
-  });
-}
 
 
 

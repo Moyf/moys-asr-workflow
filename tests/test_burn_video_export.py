@@ -1171,6 +1171,32 @@ class BurnVideoPrecisionTests(CompactContainerAssertions, unittest.TestCase):
 
 
 class BurnVideoDiagnosticTests(unittest.TestCase):
+    def test_burn_workspace_can_use_server_resolved_source_parent_without_changing_default(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            source_parent = root / '含 空格'
+            source_parent.mkdir()
+            source = source_parent / '输入.mp4'
+            source.write_bytes(b'source')
+            default_root = root / 'default'
+            default_root.mkdir()
+            manager = server_editor.MediaJobManager(temp_root=default_root)
+            ordinary_manager = server_editor.MediaJobManager(temp_root=default_root)
+            try:
+                burn = manager.start(source, (1, 'trusted-binding'), [], lambda job: job.output.write_bytes(b'ok'),
+                    output_extension='.mp4', temp_root=source.parent.resolve())
+                ordinary = ordinary_manager.start(source, (2, 'ordinary-binding'), [], lambda job: job.output.write_bytes(b'ok'),
+                    output_extension='.mp4')
+                burn.thread.join(10)
+                ordinary.thread.join(10)
+                self.assertEqual(burn.directory.parent, source_parent)
+                self.assertEqual(ordinary.directory.parent, default_root)
+                self.assertEqual(burn.state, 'ready', burn.error)
+                self.assertEqual(ordinary.state, 'ready', ordinary.error)
+            finally:
+                manager.close()
+                ordinary_manager.close()
+
     def test_disk_diagnostic_uses_error_context_not_input_names_or_subtitles(self):
         diagnostic = server_editor.ffmpeg_diagnostic
         self.assertEqual(diagnostic(
