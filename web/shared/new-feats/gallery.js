@@ -295,7 +295,10 @@ export function mountGallery({ surface, version, entry, storage, language, ready
   window.addEventListener('keydown', event => {
     if (!dialog.open) return;
     event.stopImmediatePropagation();
-    if (event.key === 'Escape') {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
+      // The host save handler is isolated, so also block the browser's Save Page command.
+      event.preventDefault();
+    } else if (event.key === 'Escape') {
       event.preventDefault();
       close();
     } else if (current && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey

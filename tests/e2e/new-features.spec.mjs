@@ -9,6 +9,27 @@ const editorEntry = page => page.locator('#editor-new-features');
 const rows = page => dialog(page).locator('[data-feature-row]');
 const title = page => dialog(page).getByRole('heading', { level: 2 });
 
+async function observeSaveShortcuts(page) {
+  await page.addInitScript(() => {
+    window.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') window.lastSaveShortcut = event;
+    }, true);
+  });
+}
+
+async function expectModalSaveShortcutsBlocked(page) {
+  for (const shortcut of ['Control+s', 'Meta+s', 'Control+Shift+s', 'Meta+Shift+s']) {
+    // The observer runs before the modal's capture listener, which stops propagation.
+    await page.evaluate(() => { window.lastSaveShortcut = null; });
+    await page.keyboard.press(shortcut);
+    const event = await page.evaluate(() => {
+      const received = window.lastSaveShortcut;
+      return received && { trusted: received.isTrusted, prevented: received.defaultPrevented };
+    });
+    expect.soft(event, shortcut).toEqual({ trusted: true, prevented: true });
+  }
+}
+
 test('Editor prioritizes onboarding, persists across port changes and only focuses live controls', async ({ page }) => {
   const root = makeTempDir('new-features');
   const project = join(root, 'interview.mosp');
@@ -17,6 +38,10 @@ test('Editor prioritizes onboarding, persists across port changes and only focus
   let server, next;
   const screenshots = process.env.MAW_NEW_FEATURES_SCREENSHOTS;
   try {
+    const isProjectSave = request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/project';
+    let projectSaves = 0;
+    page.on('request', request => { if (isProjectSave(request)) projectSaves++; });
+    await observeSaveShortcuts(page);
     await page.addInitScript(() => {
       window.downloadsOrCopies = 0;
       window.showSaveFilePicker = () => { window.downloadsOrCopies++; throw new Error('Must only focus'); };
@@ -43,6 +68,8 @@ test('Editor prioritizes onboarding, persists across port changes and only focus
     await expect(title(page)).toHaveText('新功能，从这里找');
     await page.clock.resume();
     await expect(title(page)).toBeFocused();
+    await expectModalSaveShortcutsBlocked(page);
+    await expect(title(page)).toBeFocused();
     await expect(dialog(page).getByRole('button', { name: '上一张' })).toBeDisabled();
     await page.keyboard.press('ArrowLeft');
     await expect(title(page)).toHaveText('新功能，从这里找');
@@ -54,6 +81,14 @@ test('Editor prioritizes onboarding, persists across port changes and only focus
     const prefs = async base => (await page.request.get(`${base}/api/new-features`)).json();
     await expect.poll(async () => (await prefs(server.url)).enabled).toBe(false);
     expect((await prefs(server.url)).seen).toEqual(['new-feats-hub']);
+    await expect(dialog(page)).toBeHidden();
+    expect(projectSaves).toBe(0);
+    for (const shortcut of ['Control+s', 'Meta+s']) {
+      const response = page.waitForResponse(result => isProjectSave(result.request()));
+      await page.keyboard.press(shortcut);
+      expect((await response).ok(), shortcut).toBe(true);
+    }
+    expect(projectSaves).toBe(2);
     await page.reload();
     await openSettingsPage(page, 'about');
     await expect(page.getByRole('link', { name: /更新日志/ })).toHaveAttribute('target', '_blank');
@@ -150,9 +185,12 @@ test('Editor prioritizes onboarding, persists across port changes and only focus
 
 test('Launcher uses its own list, hides one-card paging and retains its automatic preference', async ({ page }) => {
   const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await observeSaveShortcuts(page);
   await page.goto(url);
   await completeStaticLauncherDiscovery(page);
   await expect(title(page)).toHaveText('新功能，从这里找');
+  await expectModalSaveShortcutsBlocked(page);
+  await expect(title(page)).toBeFocused();
   await expect(dialog(page).locator('.maw-feature-pager')).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
   await expect(title(page)).toHaveText('新功能，从这里找');
@@ -170,7 +208,8 @@ test('Launcher uses its own list, hides one-card paging and retains its automati
   await expect(preference).toBeChecked();
   await rows(page).click();
   await expect(dialog(page).locator('.maw-feature-layout')).toHaveCSS('grid-template-columns', /^\d+(\.\d+)?px$/);
-  await dialog(page).getByRole('button', { name: '浏览新功能' }).click();
+  await dialog(page).getByRole('button', { name: '浏览新功能' }).focus();
+  await page.keyboard.press('Enter');
   await expect(title(page)).toBeFocused();
   await expect(title(page)).toHaveText('全部新功能');
   await page.keyboard.press('Escape');
