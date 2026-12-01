@@ -344,6 +344,27 @@ test('Media and lyrics can be imported from the palette after cancelling their p
   await expect.poll(() => commandRecent(page, 'file.import-lyrics')).toBe(true);
 });
 
+for (const [id, title, rejectedName, validName, text] of [
+  ['file.import-subtitles', '导入字幕', 'palette.ass', 'palette.srt', '1\n00:00:00,000 --> 00:00:01,000\nPalette cue\n'],
+  ['file.import-lyrics', '导入歌词', 'palette.SSA', 'palette.lrc', '[00:00.10]Palette cue\n'],
+]) {
+  test(`Unsupported format does not add a palette recent for ${id}`, async ({ page }) => {
+    await disableOnboarding(page);
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    await page.goto(server.url);
+    const rejected = await chooseFromPalette(page, title);
+    await rejected.setFiles({ name: rejectedName, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await expect(page.getByText('编辑器不支持导入 ASS/SSA 字幕。可在 Launcher 的「烧录字幕」中使用。', { exact: true })).toBeVisible();
+    expect(await commandRecent(page, id)).toBe(false);
+    await expect(page.locator('#cues-container > .cue')).toHaveCount(0);
+
+    const accepted = await chooseFromPalette(page, title);
+    await accepted.setFiles({ name: validName, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await expect(page.locator('#cues-container > .cue')).toContainText('Palette cue');
+    await expect.poll(() => commandRecent(page, id)).toBe(true);
+  });
+}
+
 test('Subtitle import becomes recent after applying the selected file', async ({ page }) => {
   await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
