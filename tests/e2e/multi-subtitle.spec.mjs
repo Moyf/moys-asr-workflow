@@ -3311,7 +3311,7 @@ test('keeps the main range fixed when its extension follower hits another extens
   await page.mouse.move(targetX, centerY, { steps: 4 });
   await page.mouse.up();
 
-  await expect(page.locator('#hint-stack')).toContainText('挤压 1 条副字幕');
+  await expect(page.locator('#hint-stack')).toContainText('已裁短 1 条副字幕');
   const timing = await page.evaluate(() => ({
     main: [MaweBoot.DATA.segments[0].start, MaweBoot.DATA.segments[0].end],
     extension: MaweBoot.DATA.multi_subtitle.tracks[0].segments.map((segment) => [segment.start, segment.end]),
