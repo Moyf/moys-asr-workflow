@@ -17,7 +17,7 @@ LIMIT = 1000
 BEGIN = '<!-- pr-tracker:begin -->'
 END = '<!-- pr-tracker:end -->'
 MANUAL_LAYOUT = '<!-- pr-tracker:manual-layout -->'
-META = re.compile(r'^<!-- pr-tracker:v1 (.+) -->$', re.M)
+META = re.compile(r'^<!-- pr-tracker:v1 (.+) -->(?=\r?$)', re.M)
 LEGACY = re.compile(r'^(?:### (?:\[)?#|\|\s*(?:\[)?#)([1-9]\d*)\b', re.M)
 ARCHIVE = re.compile(r'^## (?:📦 )?已合并 PR 归档\s*$', re.M)
 ARCHIVED_PR = re.compile(r'^#### (?:\[)?#([1-9]\d*)\b', re.M)

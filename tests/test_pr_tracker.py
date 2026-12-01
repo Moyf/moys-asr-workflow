@@ -81,6 +81,15 @@ class PRTrackerTests(unittest.TestCase):
         self.assertEqual(result, body.replace(tracker.metadata_line(data), tracker.metadata_line(updated)))
         self.assertEqual(tracker.baseline(result, 'x/y', 55)[0], updated['open'])
 
+    def test_manual_layout_refresh_preserves_crlf_from_github(self):
+        data = {'repo': 'x/y', 'issue': 55, 'at': '2026-11-23T00:00:00+00:00', 'open': {}}
+        body = '\r\n'.join((tracker.BEGIN, tracker.MANUAL_LAYOUT, tracker.metadata_line(data),
+                            '维护者的表格', tracker.END))
+        _, _, span = tracker.baseline(body, 'x/y', 55)
+        updated = data | {'at': '2026-11-24T00:00:00+00:00'}
+        result = tracker.issue_draft(body, span, updated, {}, None)
+        self.assertEqual(result, body.replace(tracker.metadata_line(data), tracker.metadata_line(updated)))
+
     def test_check_mapping_keeps_duplicate_results_and_unknown_status(self):
         p = pr(17)
         p['statusCheckRollup'] = [
