@@ -11,6 +11,132 @@ export function initEditorI18n() {
   // The editor keeps one source template. Exact UI strings are translated at
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
+    '查看建议': 'Review suggestions',
+    'AI 建议': 'AI suggestions',
+    '稍后查看': 'Review later',
+    '检查并编辑建议，再应用勾选的字幕。关闭窗口会保留建议。': 'Review and edit suggestions, then apply the selected cues. Closing this window keeps the suggestions.',
+    '全选可应用的建议': 'Select all applicable suggestions',
+    '丢弃全部': 'Discard all',
+    '应用勾选': 'Apply selected',
+    '已合并字幕 · AI 润色建议': 'Cues merged · AI polish suggestions',
+    '工程或媒体已切换': 'The project or media changed',
+    '原字幕已修改或删除': 'The source cue was edited or deleted',
+    '副字幕轨已切换': 'The secondary subtitle track changed',
+    '副字幕绑定不适合自动替换': 'The secondary subtitle binding cannot be replaced automatically',
+    '副字幕或绑定已修改': 'The secondary subtitle or binding changed',
+    '模型未返回有效结果': 'The model returned no valid result',
+    '结果修改了原文或格式不符': 'The result changed the original text or has an invalid format',
+    '没有变化': 'No changes',
+    '字幕时间或字词已修改': 'The subtitle timing or words changed',
+    '拆分断点不可用': 'The split point cannot be used',
+    'AI 翻译为英文副字幕': 'AI translation to English secondary subtitles',
+    'AI 翻译为中文副字幕': 'AI translation to Chinese secondary subtitles',
+    'AI 按提示词翻译为副字幕': 'AI translation to secondary subtitles with a custom prompt',
+    '副字幕时间范围已占用': 'The secondary subtitle time range is occupied',
+    '此绑定暂不能联动拆分': 'This binding cannot currently be split together',
+    '需逐条联动拆分': 'Split linked cues one at a time',
+    '字幕已修改，请重新查看 AI 建议': 'The subtitle changed; review the AI suggestion again',
+    '查看全部': 'View all',
+    '只看有变化': 'Changes only',
+    "已自定义": "Customized",
+    "导航与选择": "Navigation and selection",
+    "时间微调": "Timing adjustments",
+    "字幕编辑": "Subtitle editing",
+    "主副字幕": "Main and secondary subtitles",
+    "颜色与表情包": "Colors and stickers",
+    "工程保存": "Project saving",
+    "过滤操作名称或快捷键…": "Filter actions or shortcuts…",
+    "过滤快捷键": "Filter shortcuts",
+    "按键检索": "Search by key",
+    "清空过滤": "Clear filter",
+    "没有匹配的快捷键": "No matching shortcuts",
+    "已按当前绑定过滤": "Filtered by current binding",
+    "按下要检索的快捷键，Esc 取消": "Press a shortcut to search; Esc cancels",
+    "快捷键": "Keyboard shortcuts",
+    "点击按键按钮，再按下新的单键或组合键；Esc 取消录入。更改立即保存到当前浏览器。": "Click a key button, then press a new key or combination. Esc cancels recording. Changes are saved in this browser immediately.",
+    "文本输入、弹窗确认 / 取消及鼠标修饰键保持原有行为。浏览器或系统保留的组合键可能无法使用。": "Text input, dialog confirmation / cancellation and mouse modifiers keep their existing behavior. Browser or system shortcuts may be unavailable.",
+    "恢复全部默认快捷键": "Reset all shortcuts",
+    "帮助中的按键示例为默认快捷键。": "The examples in Help show the default shortcuts.",
+    "查看 / 自定义当前快捷键": "View / customize current shortcuts",
+    "清除": "Clear",
+    "默认：": "Default: ",
+    "请按键…": "Press a key…",
+    "请按下新快捷键，Esc 取消": "Press a new shortcut; Esc cancels",
+    "快捷键已保存": "Shortcut saved",
+    "快捷键已保存。按键可能被系统或浏览器截获；保存成功不代表一定能收到按键。": "Shortcut saved. The system or browser may intercept it, so saving does not guarantee the key event will reach the editor.",
+    "快捷键已保存。按键可能被系统或浏览器截获，也可能刷新页面；保存成功不代表一定能收到按键。": "Shortcut saved. The system or browser may intercept it, and it may reload the page. Saving does not guarantee the key event will reach the editor.",
+    "可能刷新页面": "May reload the page",
+    "该按键不可用": "This key is unavailable",
+    "快捷键保留给复制、粘贴和剪切": "Shortcut reserved for copy, paste, and cut",
+    "方向键保留给原有方向键操作": "Arrow keys are reserved for their original arrow-key actions",
+    "文本输入、弹窗确认 / 取消及鼠标修饰键保持原有行为。快捷键可能被系统或浏览器截获，设置成功不代表一定能收到；刷新键可能刷新页面。": "Text input, modal confirmation / cancellation, and mouse modifiers keep their existing behavior. The system or browser may intercept shortcuts, so saving does not guarantee they will reach the editor; refresh keys may reload the page.",
+    "已恢复默认快捷键": "Default shortcuts restored",
+    "快捷键冲突：": "Shortcut conflict: ",
+    "该快捷键已分配给 {actions}。移除冲突的绑定并重新分配吗？": "This shortcut is assigned to {actions}. Remove the conflicting binding and reassign it?",
+    "固定快捷键 M（切换标记编辑）": "Fixed shortcut M (toggle marker editing)",
+    "固定快捷键 Q（切换字词时间码）": "Fixed shortcut Q (toggle word timing)",
+    "固定快捷键 C（字词选区合并）": "Fixed shortcut C (merge selected words)",
+    "固定快捷键 Shift+C（字词选区合并）": "Fixed shortcut Shift+C (merge selected words)",
+    "固定快捷键 F（字词选区试听）": "Fixed shortcut F (audition selected words)",
+    "键盘快捷键的 Alt 派生组合冲突，无法保留原修饰键语义：": "This Alt-modified shortcut conflicts, so the original modifier behavior cannot be preserved: ",
+    "已忽略无效的已保存快捷键设置：{label}（{chord}）：{reason}{detail}；其余有效自定义快捷键已保留。": "Ignored invalid saved shortcut: {label} ({chord}): {reason}{detail}. Other valid custom shortcuts were kept.",
+    "保存格式无效": "the saved format is invalid",
+    "拆分快捷键派生组合发生冲突，无法区分三种拆分操作：": "Derived split shortcuts collide, so the three split operations cannot be distinguished: ",
+    "已取消录入": "Recording cancelled",
+    "无法保存快捷键，请检查浏览器存储权限": "Unable to save shortcuts. Check browser storage permissions.",
+    "播放 / 暂停": "Play / pause",
+    "倒放 / 降低速度": "Reverse / decrease speed",
+    "停止 / 重置速度": "Stop / reset speed",
+    "正放 / 提高速度": "Forward / increase speed",
+    "上一条字幕（横向）": "Previous subtitle (horizontal)",
+    "下一条字幕（横向）": "Next subtitle (horizontal)",
+    "上一条字幕（纵向）": "Previous subtitle (vertical)",
+    "下一条字幕（纵向）": "Next subtitle (vertical)",
+    "切换到上方字幕轨": "Switch to the subtitle track above",
+    "切换到下方字幕轨": "Switch to the subtitle track below",
+    "跳转到开头": "Jump to start",
+    "跳转到结尾": "Jump to end",
+    "合并前一条字幕": "Merge previous subtitle",
+    "合并后一条字幕": "Merge next subtitle",
+    "拆分字幕": "Split subtitle",
+    "合并选中字幕": "Merge selected subtitles",
+    "激活字幕编辑区": "Focus subtitle editor",
+    "跳到字幕起点": "Jump to cue start",
+    "跳到字幕终点": "Jump to cue end",
+    "起点定位到时间基准": "Set start to timing reference",
+    "终点定位到时间基准": "Set end to timing reference",
+    "绑定主副字幕": "Bind main and secondary subtitles",
+    "解绑副字幕": "Unbind secondary subtitle",
+    "对齐副字幕时间": "Align secondary subtitle timing",
+    "删除选中字幕": "Delete selected subtitles",
+    "工程另存为": "Save project as",
+    "向前跳转 / 移动字幕": "Earlier seek / move subtitle",
+    "向前贴合边界": "Earlier snap to boundary",
+    "向前微调起点": "Earlier adjust start",
+    "向前微调终点": "Earlier adjust end",
+    "向前移动（反转联动）": "Earlier move (invert linking)",
+    "向前微调起点（反转联动）": "Earlier adjust start (invert linking)",
+    "向前微调终点（反转联动）": "Earlier adjust end (invert linking)",
+    "向后跳转 / 移动字幕": "Later seek / move subtitle",
+    "向后贴合边界": "Later snap to boundary",
+    "向后微调起点": "Later adjust start",
+    "向后微调终点": "Later adjust end",
+    "向后移动（反转联动）": "Later move (invert linking)",
+    "向后微调起点（反转联动）": "Later adjust start (invert linking)",
+    "向后微调终点（反转联动）": "Later adjust end (invert linking)",
+    "追加选择：上一条字幕（横向）": "Extend selection: Previous subtitle (horizontal)",
+    "追加选择：下一条字幕（横向）": "Extend selection: Next subtitle (horizontal)",
+    "追加选择：上一条字幕（纵向）": "Extend selection: Previous subtitle (vertical)",
+    "追加选择：下一条字幕（纵向）": "Extend selection: Next subtitle (vertical)",
+    "分配颜色 1": "Assign color 1",
+    "分配颜色 2": "Assign color 2",
+    "分配颜色 3": "Assign color 3",
+    "分配颜色 4": "Assign color 4",
+    "分配颜色 5": "Assign color 5",
+    "分配颜色 6": "Assign color 6",
+    "分配颜色 7": "Assign color 7",
+    "分配颜色 8": "Assign color 8",
+    "分配颜色 9": "Assign color 9",
     '副字幕说话人已按主字幕统一': 'Secondary subtitle speakers now match the main subtitles',
     '不同说话人的字幕不能合并，请先统一归属': 'Subtitles with different speakers cannot be merged; assign them to the same speaker first.',
     '副字幕候选之间存在未参与合并的字幕，请调整选择或绑定后再合并': 'Secondary merge candidates have a retained subtitle between them; adjust the selection or binding first.',
@@ -904,8 +1030,9 @@ export function initEditorI18n() {
     '选中的副字幕中没有可对齐的绑定关系': 'None of the selected secondary subtitles has a binding to align',
     '选中的副字幕已经与各自主字幕时间范围一致': 'The selected secondary subtitles already match their main-subtitle ranges',
     '拆分后两侧都必须至少保留 100ms，已取消': 'A split must leave at least 100 ms on both sides; cancelled',
-    '当前切点会产生不足 100ms 的一侧；请再次按 B 或 Enter 强制拆分，切点将调整为两侧各至少 100ms': 'The current cut would leave one side shorter than 100 ms; press B or Enter again to force the split, moving the cut so both sides are at least 100 ms',
-    '当前切点会产生不足 100ms 的一侧；请再次按 B 强制拆分，切点将调整为两侧各至少 100ms': 'The current cut would leave one side shorter than 100 ms; press B again to force the split, moving the cut so both sides are at least 100 ms',
+    '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 或 Enter 强制拆分，切点将调整为两侧各至少 100ms': 'The current cut would leave one side shorter than 100 ms; press {splitKey} or Enter again to force the split, moving the cut so both sides are at least 100 ms',
+    '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 强制拆分，切点将调整为两侧各至少 100ms': 'The current cut would leave one side shorter than 100 ms; press {splitKey} again to force the split, moving the cut so both sides are at least 100 ms',
+    '当前切点会产生不足 100ms 的一侧；没有可用的拆分快捷键，请再次执行拆分操作以强制拆分，切点将调整为两侧各至少 100ms': 'The current cut would leave one side shorter than 100 ms. No split shortcut is assigned; repeat the split action to force the cut so both sides are at least 100 ms.',
     '字幕总时长不足 200ms，无法让拆分后的两侧都达到 100ms': 'The subtitle is shorter than 200 ms, so both split sides cannot be at least 100 ms',
     '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件': 'The current server has no bound project; export a .mosp file and reopen it',
     '重叠的主字幕已有绑定，请点击主字幕后替换绑定；按 Esc 取消': 'The overlapping main subtitle is already bound; click a main subtitle to replace it, or press Esc to cancel',
@@ -1479,8 +1606,16 @@ export function initEditorI18n() {
     '等待可靠时间码映射': 'Waiting for a reliable timing mapping',
     '当前没有可编辑的字幕': 'There are no subtitles to edit',
     '当前没有文本修改，未作改动': 'There are no text changes to apply',
-    '字幕在编辑窗口打开后发生了变化，请关闭窗口并重新打开': 'The subtitles changed while the editor was open. Close and reopen it.',
+    '字幕在编辑窗口打开后发生了变化，草稿仍保留；请先复制需要保留的草稿，再关闭窗口并重新打开': 'The subtitles changed while the editor was open. The draft was kept; copy any work you need before closing and reopening the editor.',
     '无法应用文本修改：字幕行结构发生了变化': 'Cannot apply text changes: the subtitle rows changed',
+    '无法应用文本修改，请检查编辑报告；草稿已保留': 'Cannot apply text changes; check the edit report. The draft was kept.',
+    '无法应用文本修改，草稿已保留，工程未保存': 'Cannot apply text changes; the draft was kept and the project was not saved.',
+    '工程正在处理，草稿已保留，未应用或保存，请稍后重试': 'The project is busy; the draft was not applied or saved and has been kept. Please try again.',
+    '文本修改已应用，但界面刷新失败；请保存后重新打开工程': 'Text edits were applied, but the view could not be refreshed. Save and reopen the project.',
+    '工程未保存': 'The project was not saved',
+    '无法确认工程是否保存，请检查下载结果': 'Project saving could not be confirmed. Check the download result.',
+    '编辑已应用，但工程未保存': 'Edits were applied, but the project was not saved',
+    '编辑已应用，但无法确认工程是否保存，请检查下载结果': 'Edits were applied, but project saving could not be confirmed. Check the download result.',
     '切换轨道会丢弃当前未应用的文本修改，是否继续？': 'Switching tracks will discard unapplied text changes. Continue?',
     '当前筛选没有修改内容。': 'No changes match the current filter.',
     '检测到相邻字幕之间的开头/结尾移动；对应字词时间码会一起转移，并更新字幕段范围。': 'A start/end move between adjacent subtitles was detected; the matching word timings will move too and the subtitle ranges will be updated.',
@@ -1628,6 +1763,71 @@ export function initEditorI18n() {
     '红色': 'Red', '黄色': 'Yellow', '蓝色': 'Blue', '绿色': 'Green', '紫色': 'Purple',
     // 文案重命名（Launcher + Editor 菜单与设置，2026-10）引入的新增 key
     '单行': 'Single row', '表情包素材': 'Sticker media',
+    // 编辑器 AI 辅助（M1-M3）：设置页、提示词对话框、右键菜单与任务浮条静态文案
+    'AI 功能': 'AI features', 'AI 辅助': 'AI assistance',
+    '启用 AI 功能': 'Enable AI features',
+    '供应商与模型': 'Provider & model', '供应商': 'Provider', '模型': 'Model',
+    '思考强度': 'Reasoning effort',
+    '关闭思考': 'Off', '低': 'Low', '中': 'Medium', '高': 'High',
+    '保存设置': 'Save settings', '测试连接': 'Test connection', '拉取模型': 'Fetch models',
+    'AI 提示词设置': 'AI prompt settings',
+    '供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。': 'The provider, model and key are shared with the Launcher toolbox; changes apply to both. The key is stored in the local .env file and never uploaded.',
+    '自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。': 'Custom prompts are saved in this browser. When an AI text task uses a custom prompt, the prompt is sent to your configured AI provider with the request. Leave blank to use the built-in preset.',
+    '加粗关键词': 'Bold keywords', '翻译为副字幕': 'Translate to secondary subtitles', 'Emoji 点缀': 'Emoji decoration',
+    '留空使用内置加粗预设提示词': 'Leave blank to use the built-in bold prompt',
+    '留空使用内置翻译预设提示词': 'Leave blank to use the built-in translate prompt',
+    '留空使用内置 Emoji 预设提示词': 'Leave blank to use the built-in emoji prompt',
+    'AI 任务': 'AI task', 'AI 任务…': 'AI task…',
+    '智谱 Coding Plan': 'Zhipu Coding Plan', '阿里云 Qwen': 'Alibaba Cloud Qwen',
+    // 右键菜单「AI 处理」子菜单
+    'AI 处理': 'AI actions',
+    '加粗关键词…': 'Bold keywords…', '翻译为副字幕…': 'Translate to secondary subtitles…', 'Emoji 点缀…': 'Emoji decoration…',
+    '按自定义提示词翻译…': 'Translate with custom prompt…',
+    '译为中文副字幕（建议）': 'Translate to Chinese (suggested)', '译为英文副字幕（建议）': 'Translate to English (suggested)',
+    '译为中文副字幕': 'Translate to Chinese', '译为英文副字幕': 'Translate to English',
+    'AI 拆分建议…': 'AI split suggestion…', 'AI 拆分建议': 'AI split suggestion', 'AI 智能合并…': 'AI smart merge…', '时间码→字词…': 'Timecodes → word items…',
+    'AI 提示词设置…': 'AI prompt settings…', '打开 AI 设置…': 'Open AI settings…',
+    // 任务浮条 / 设置面板 / 回写提示的静态消息
+    'AI 功能仅在本地服务器版编辑器可用（当前通过 file:// 打开）': 'AI features are only available in the local-server editor (opened via file://)',
+    'AI 设置仅在本地服务器版编辑器可用（当前通过 file:// 打开）': 'AI settings are only available in the local-server editor (opened via file://)',
+    '未配置密钥': 'No key configured', '该供应商可免密钥访问': 'This provider needs no API key',
+    '已请求取消，等待提交确认…': 'Cancel requested; waiting for submission confirmation…',
+    '正在提交…': 'Submitting…', '排队中…': 'Queued…', '启动中…': 'Starting…', '连接供应商…': 'Connecting to provider…',
+    '等待供应商响应…': 'Waiting for provider…', '处理中…': 'Working…', '已取消': 'Cancelled',
+    '重新连接': 'Reconnect',
+    '测试 AI 连接': 'Test AI connection', '正在拉取模型列表…': 'Fetching model list…',
+    'AI 任务已取消': 'AI task cancelled', 'AI 任务不存在或已过期': 'AI task not found or expired',
+    'AI 任务失败': 'AI task failed', '取消 AI 任务失败': 'Failed to cancel the AI task',
+    '正在编辑字幕，AI 结果将在编辑结束后应用': 'Finish editing the subtitle to apply the AI result',
+    '结果已生成，等待结束字幕编辑…': 'Result ready; waiting for subtitle editing to finish…',
+    '正在应用结果…': 'Applying result…',
+    '请先关闭当前拆分窗口，再重试 AI 拆分建议': 'Close the current split dialog before retrying the AI split suggestion',
+    '已取消应用 AI 译文': 'AI translation was not applied',
+    '已取消应用 AI 字词时间码': 'AI word timing was not applied',
+    '副字幕轨已切换，已丢弃本次 AI 结果': 'The secondary subtitle track changed; the AI result was discarded',
+    '修改译文将清除 {count} 条副字幕的字词时间码。是否继续？': 'Changing the translation will remove word timestamps from {count} secondary subtitles. Continue?',
+    '将替换 {count} 条字幕已有的字词时间码。是否继续？': 'Replace existing word timestamps on {count} subtitles?',
+    '已有 AI 任务进行中，请等它完成或取消后再试': 'An AI task is already running; wait for it to finish or cancel it first',
+    'AI 加粗关键词': 'AI bold keywords', 'AI 翻译为副字幕': 'AI translate to secondary subtitles',
+    'AI Emoji 点缀': 'AI emoji decoration', 'AI 文本任务': 'AI text task',
+    'AI 智能合并': 'AI smart merge', 'AI 拆分字幕': 'AI split', '时间码→字词': 'Timecodes → word items',
+    'AI 结构任务': 'AI structure task',
+    'AI 提示词已保存到本机浏览器': 'AI prompts saved to this browser',
+    '已恢复内置预设提示词': 'Built-in preset prompts restored',
+    '已启用 AI 功能': 'AI features enabled', '已关闭 AI 功能': 'AI features disabled',
+    '已保存；编辑器与 Launcher 工具箱共用这份配置。': 'Saved; the editor and the Launcher toolbox share this configuration.',
+    '当前模型': 'the current model',
+    '合并完成，文本已符合目标': 'Merge complete; the text already matches the target',
+    '已应用 AI 合并润色': 'AI merge polish applied',
+    '合并字幕的字词时间码文字未随文本更新，请按需检查': 'Word timing text on the merged cue was not updated with the text; review if needed',
+    '请至少选择两条字幕进行合并': 'Select at least two subtitles to merge',
+    '选中的字幕缺少可合并的文本': 'Selected subtitles have no text to merge',
+    '选中字幕没有可处理的文本': 'Selected cues have no text to process',
+    '当前编辑器没有绑定媒体，无法做时间码对齐': 'The editor has no bound media; timecode alignment is unavailable',
+    '选中字幕缺少有效的文本与时间范围': 'Selected cues lack valid text and time ranges',
+    '模型未返回结果': 'the model returned nothing', '字幕已被修改': 'the cue was edited',
+    '工程或媒体已切换，已丢弃本次 AI 结果': 'The project or media has changed; the AI results were discarded',
+    '无变更': 'No changes',
   };
 
   const EN_ATTR = {
@@ -1775,7 +1975,7 @@ export function initEditorI18n() {
     '你可以点击': 'You can click', '设置': 'Settings', '来更改拆分按键': 'to change the split key',
     '编辑字幕时，也可以选择用 Enter 直接拆分——在【设置】中可修改按键': 'While editing subtitles, you can also split directly with Enter — you can change the key in 【设置】',
     '你也可以右键点击字幕后选择拆分': 'You can also right-click a subtitle and choose Split',
-    '鼠标在波形区时，可以右键拆分，也可以按B在鼠标位置拆分': 'When the mouse is over the waveform, right-click to split, or press B to split at the mouse position',
+    '鼠标在波形区时，可以右键拆分，也可以按 {splitKey} 在鼠标位置拆分': 'When the mouse is over the waveform, right-click to split, or press {splitKey} to split at the pointer position',
     '也可以使用右键菜单拆分': 'You can also split from the right-click menu',
     '波形区同样支持拆分，详见帮助。': 'The waveform area also supports splitting; see Help for details.',
     '撤销这次合并': 'Undo this merge',
@@ -1862,6 +2062,21 @@ export function initEditorI18n() {
     '蓝字幕颜色十六进制值': 'Blue subtitle color hex value',
     '缺少可靠时间码，新时间范围基于字数估算。': 'No reliable timecodes available; the new time range is estimated from text length.',
     '应用修改时去掉每条字幕文本首尾的空格': 'Remove leading and trailing spaces from every subtitle text when applying',
+    // 编辑器 AI 辅助（M1-M3）：title / placeholder / aria-label 属性文案
+    '开启后，右键菜单提供「AI 处理」入口；关闭时所有 AI 入口隐藏': 'When enabled, the context menu gains an "AI actions" entry; disabling it hides every AI entry',
+    '从供应商拉取可用模型列表': 'Fetch the available model list from the provider',
+    '模型 ID': 'Model ID',
+    '留空保持当前密钥不变': 'Leave blank to keep the current key',
+    '取消此 AI 任务': 'Cancel this AI task',
+    'AI 为每条字幕的核心词添加 ** 强调标记（可撤销）': 'AI adds ** emphasis marks around each cue\'s key words (undoable)',
+    '优先按副轨的中英文语言翻译；否则中日韩译英文，其他译中文。可自定义提示词': 'Uses the secondary track language when it is Chinese or English; otherwise translates CJK text into English and other text into Chinese. The prompt can be customized.',
+    '目标语言由自定义翻译提示词决定': 'The target language is determined by the custom translation prompt',
+    '丢弃尚未应用的 AI 结果': 'Discard the unapplied AI result',
+    '丢弃': 'Discard',
+    'AI 为每条字幕开头添加一个贴切的 emoji（可撤销）': 'AI prepends a fitting emoji to each cue (undoable)',
+    'AI 建议一个断句位置并直接拆分（可撤销）': 'AI suggests one break point and splits the cue directly (undoable)',
+    '先合并选中的连续字幕，再由 AI 修顺合并缝（可撤销）': 'Merges the selected contiguous cues first, then lets AI smooth the seams (undoable)',
+    '用本地对齐模型为选中字幕生成字词级时间码': 'Generate word-level timecodes for the selected cues with a local alignment model',
   };
 
   const textOriginals = new WeakMap();
@@ -1879,12 +2094,12 @@ export function initEditorI18n() {
     // Reference text includes the project name, but its title is a UI hint.
     '.cue .sticker-slot .sref', '#cue-panel-sticker .ref',
     PROJECT_TEXT_SELECTOR, '#cue-panel-text', '#overlay', '#sticker-overlay-layer',
-    '#media-name', '#json-name', '#sticker-grid', '.hint-project-preview-value', '[data-marker-project-content]', 'script', 'style'
+    '#media-name', '#json-name', '#sticker-grid', '.hint-project-preview-value', '[data-marker-project-content]', '[data-ai-preview-content]', 'script', 'style'
   ].join(',');
   const ATTRIBUTE_SKIP_SELECTOR = [
     // .waveform-cue-block 的 title 是用户字幕原文，不能参与翻译
     PROJECT_TEXT_SELECTOR, '#overlay', '#sticker-overlay-layer', '.waveform-cue-block', '.waveform-word-block', '[data-marker-project-content]',
-    '#media-name', '#json-name', '#sticker-grid', 'script', 'style'
+    '#media-name', '#json-name', '#sticker-grid', '[data-ai-preview-content]', 'script', 'style'
   ].join(',');
 
   function normalizeLanguage(value) {
@@ -1942,6 +2157,23 @@ export function initEditorI18n() {
   function exportTag(segment) {
     if (language !== ZH) return segment;
     return EXPORT_NAME_SEGMENTS[segment] || segment;
+  }
+
+  // 拆解 AI 提示的「主体（备注1；备注2）」结构：主体按 ；、 分段、备注按 ； 分段，
+  // 每段各自走 translateText（数字段命中下方 presetRule）后用英文标点重组。
+  function translateAiNoteGroup(body) {
+    const trimmed = String(body || '').trim();
+    const paren = /^(.*?)(?:（([^（）]+)）)?$/.exec(trimmed);
+    // paren[1] 可能是空串（body 只有一段备注、无主体），不能用 || 回退到整串。
+    const core = (paren && paren[1] !== undefined ? paren[1] : trimmed).trim();
+    const notes = paren && paren[2]
+      ? ` (${paren[2].split('；').map((segment) => translateText(segment.trim(), EN)).filter(Boolean).join('; ')})`
+      : '';
+    const parts = core.split(/[；、]/)
+      .map((segment) => translateText(segment.trim(), EN))
+      .filter(Boolean);
+    const joined = parts.join('; ');
+    return joined ? `${joined}${notes}` : notes.trim();
   }
 
   function translateText(value, lang = language) {
@@ -2278,6 +2510,104 @@ export function initEditorI18n() {
     // 表情包导出灰显拦截 flashHint：当前模式不可用：<原因>
     match = /^当前模式不可用：(.+)$/.exec(text);
     if (match) return `Unavailable in the current mode: ${translateText(match[1], EN)}`;
+    // === 编辑器 AI 辅助（editor/ai/*.js）动态消息 ===
+    // 设置 / 模型 / 任务 HTTP 失败：<操作>失败（HTTP N）
+    match = /^((?:读取|保存) AI 设置|拉取模型列表|获取任务状态|提交 AI 任务)失败（HTTP (\d+)）$/.exec(text);
+    if (match) {
+      const prefix = {
+        '读取 AI 设置': 'Failed to read AI settings',
+        '保存 AI 设置': 'Failed to save AI settings',
+        '拉取模型列表': 'Failed to fetch the model list',
+        '获取任务状态': 'Failed to get the task status',
+        '提交 AI 任务': 'Failed to submit the AI task',
+      }[match[1]] || match[1];
+      return `${prefix} (HTTP ${match[2]})`;
+    }
+    match = /^已保存：(.+)$/.exec(text);
+    if (match) return `Saved: ${match[1]}`;
+    match = /^无法获取 AI 任务状态：(.+)$/.exec(text);
+    if (match) return `Could not get the AI task status: ${translateText(match[1], EN)}`;
+    match = /^取消失败：(.+)$/.exec(text);
+    if (match) return `Cancel failed: ${translateText(match[1], EN)}`;
+    // 进度浮条：<任务名> · <stage>；stage 文案本身在 EN_TEXT / 下方映射
+    match = /^(.+?) · (正在提交…|排队中…|启动中…|连接供应商…|等待供应商响应…|结果已生成，等待结束字幕编辑…|正在应用结果…|处理中…|完成|已取消)$/.exec(text);
+    if (match) return `${translateText(match[1], EN)} · ${translateText(match[2], EN)}`;
+    match = /^(.+?) · 对齐中 (\d+)\/(\d+)$/.exec(text);
+    if (match) return `${translateText(match[1], EN)} · aligning ${match[2]}/${match[3]}`;
+    match = /^(.+?) · loading_model$/.exec(text);
+    if (match) return `${translateText(match[1], EN)} · loading model`;
+    // 测试连接 / 拉取模型的状态行
+    match = /^正在用 (.+) 测试连接…$/.exec(text);
+    if (match) return `Testing connection with ${translateText(match[1], EN)}…`;
+    match = /^连接成功：(.+)$/.exec(text);
+    if (match) return `Connected: ${translateText(match[1], EN)}`;
+    match = /^已拉取 (\d+) 个模型，输入模型时可从下拉列表选择。$/.exec(text);
+    if (match) return `Fetched ${match[1]} models; pick one from the dropdown when entering a model.`;
+    match = /^(\d+) 条字幕的字词时间码文字未随文本更新，请按需检查$/.exec(text);
+    if (match) return `Word timing text on ${match[1]} cues was not updated with the text; review if needed`;
+    // 写回成功提示：<任务名>已更新 N 条字幕（<备注>）
+    match = /^(.+?)已更新 (\d+) 条字幕$/.exec(text);
+    if (match) return `${translateText(match[1], EN)} updated ${match[2]} cues`;
+    match = /^(.+?)已更新 (\d+) 条字幕（(.+)）$/.exec(text);
+    if (match) return `${translateText(match[1], EN)} updated ${match[2]} cues (${translateAiNoteGroup(match[3]).trim()})`;
+    match = /^已按 AI 建议拆分 (\d+) 条字幕$/.exec(text);
+    if (match) return `Split ${match[1]} cues by AI suggestion`;
+    match = /^已按 AI 建议拆分 (\d+) 条字幕（(.+)）$/.exec(text);
+    if (match) return `Split ${match[1]} cues by AI suggestion (${translateAiNoteGroup(match[2]).trim()})`;
+    match = /^已为 (\d+) 条字幕写入字词时间码$/.exec(text);
+    if (match) return `Wrote word timing for ${match[1]} cues`;
+    match = /^已为 (\d+) 条字幕写入字词时间码（(.+)）$/.exec(text);
+    if (match) return `Wrote word timing for ${match[1]} cues (${translateAiNoteGroup(match[2]).trim()})`;
+    match = /^合并已完成；AI 润色未应用（(模型未返回结果|字幕已被修改)，可撤销合并）$/.exec(text);
+    if (match) {
+      return `Merge complete; AI polish not applied (${translateText(match[1], EN)}; the merge can be undone)`;
+    }
+    // <任务名>：<主体分段[；、]｜无变更>[（<备注>）][；已自动开启双语字幕]
+    match = /^(AI 加粗关键词|AI 翻译为副字幕|AI Emoji 点缀|AI 文本任务|AI 拆分建议|时间码→字词)：(.+)$/.exec(text);
+    if (match) {
+      let body = match[2];
+      let autoEnabled = '';
+      if (body.endsWith('；已自动开启双语字幕')) {
+        autoEnabled = '; bilingual subtitles were enabled automatically';
+        body = body.slice(0, -'；已自动开启双语字幕'.length);
+      }
+      return `${translateText(match[1], EN)}: ${translateAiNoteGroup(body)}${autoEnabled}`;
+    }
+    // 备注分段（整行不会独立出现，供上方规则逐段递归调用）
+    match = /^(\d+) 条已符合目标$/.exec(text);
+    if (match) return `${match[1]} already match the target`;
+    match = /^(\d+) 条在任务期间被修改，已跳过$/.exec(text);
+    if (match) return `${match[1]} changed during the task and were skipped`;
+    match = /^(\d+) 条期间被修改已跳过$/.exec(text);
+    if (match) return `${match[1]} changed during the task and were skipped`;
+    match = /^(\d+) 条模型未返回结果$/.exec(text);
+    if (match) return `${match[1]} had no model result`;
+    match = /^(\d+) 条模型未返回$/.exec(text);
+    if (match) return `${match[1]} had no model result`;
+    match = /^(\d+) 条副字幕已是该译文$/.exec(text);
+    if (match) return `${match[1]} secondary cues already carry this translation`;
+    match = /^(\d+) 条已是该译文$/.exec(text);
+    if (match) return `${match[1]} already carry this translation`;
+    match = /^(\d+) 条副字幕在任务期间被修改，已跳过$/.exec(text);
+    if (match) return `${match[1]} secondary cues changed during the task and were skipped`;
+    match = /^(\d+) 条绑定多条副字幕，已跳过$/.exec(text);
+    if (match) return `${match[1]} bound to multiple secondary cues and were skipped`;
+    match = /^(\d+) 条对齐失败$/.exec(text);
+    if (match) return `${match[1]} failed to align`;
+    match = /^(\d+) 条断点不可用$/.exec(text);
+    if (match) return `${match[1]} had an unusable break point`;
+    match = /^(\d+) 条结果修改了原文或格式不符，已跳过$/.exec(text);
+    if (match) return `${match[1]} changed the original or had an invalid format and were skipped`;
+    match = /^(\d+) 条已绑定副字幕，请逐条联动拆分$/.exec(text);
+    if (match) return `${match[1]} have bound secondary subtitles; split them one at a time`;
+    match = /^更新 (\d+) 条$/.exec(text);
+    if (match) return `Updated ${match[1]}`;
+    match = /^新建 (\d+) 条$/.exec(text);
+    if (match) return `Created ${match[1]}`;
+    match = /^没有需要更新的字幕$/.exec(text);
+    if (match) return 'No subtitles need updating';
+    match = /^没有需要处理的字幕$/.exec(text);
+    if (match) return 'No subtitles to process';
     return text;
   }
 

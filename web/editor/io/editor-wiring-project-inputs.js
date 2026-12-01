@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
@@ -34,7 +35,7 @@ MaweDom.projectMediaModal.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !MaweDom.projectMediaModal.classList.contains('show')) return;
+  if (event.key !== 'Escape' || MaweShortcuts.isNativeDialogOpen() || !MaweDom.projectMediaModal.classList.contains('show')) return;
   event.preventDefault();
   event.stopPropagation();
   MaweDom.projectMediaLaterButton.click();

@@ -6,9 +6,11 @@ import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweViewUpdates } from '../state/editor-view-updates.js';
 import { MaweDom } from '../ui/editor-dom.js';
+import { MaweDisplaySettings } from '../ui/editor-display-settings.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweNinja } from '../ui/editor-ninja.js';
 import { MaweInlineEdit } from './editor-inline-edit.js';
+import { splitVariantLabel } from './editor-shortcuts.js';
 import { MaweSelection } from './editor-selection.js';
 import { getOverlayTrack } from './overlay-track.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
@@ -387,12 +389,21 @@ export function forceSplitCutForSegments(segments, requestedCutMs) {
 
 
 export function forcedSplitRetryHint(explicitOnly = false) {
-  // 波形来源的拆分没有行内编辑态,Enter 不会触发强制拆分,提示只提 B;
-  // 列表来源停留在编辑态,B 与 Enter 都能确认强制拆分。
-  return explicitOnly
-    ? '当前切点会产生不足 100ms 的一侧；请再次按 B 强制拆分，切点将调整为两侧各至少 100ms'
-    : '当前切点会产生不足 100ms 的一侧；请再次按 B 或 Enter 强制拆分，切点将调整为两侧各至少 100ms';
-}
+    // 拆分快捷键仅在非编辑态生效；内联编辑态仍以设置中的 Enter 操作为准。
+    const modal = MaweDom.multiSubtitleSplitModal?.classList.contains('show');
+    const editing = MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState;
+    const splitKey = modal ? 'B' : editing
+      ? MaweDisplaySettings.splitKeyLabel()
+      : splitVariantLabel('b');
+    const template = !splitKey
+      ? '当前切点会产生不足 100ms 的一侧；没有可用的拆分快捷键，请再次执行拆分操作以强制拆分，切点将调整为两侧各至少 100ms'
+      : modal
+        ? '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 或 Enter 强制拆分，切点将调整为两侧各至少 100ms'
+        : explicitOnly || editing
+        ? '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 强制拆分，切点将调整为两侧各至少 100ms'
+        : '当前切点会产生不足 100ms 的一侧；请再次按 {splitKey} 或 Enter 强制拆分，切点将调整为两侧各至少 100ms';
+    return MAWE_I18N.translateText(template).replaceAll('{splitKey}', splitKey);
+  }
 
 
 
@@ -930,6 +941,7 @@ export function extensionOnlySplitState(extensionIndex, track, initial = {}) {
   if (!Number.isInteger(initialOffset)) return null;
   return {
     kind: 'extension',
+    splitTextMode: initial.splitTextMode || null,
     mainIndex: -1,
     extensionIndex,
     extensionId: extension.id,
@@ -1638,7 +1650,16 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
         : state.splitTextMode === 'progressive' ? { ...mainParts, right: mainText } : mainParts;
       setSplitPreviewLine('主', previewParts);
     }
-    if (extensionParts && !mainOnly) setSplitPreviewLine('副', extensionParts);
+    if (extensionParts && !mainOnly) {
+      // A linked secondary cue follows the ordinary split. Special modes
+      // still apply when the secondary or overlay cue is split on its own.
+      const extensionText = String(extension.text || '');
+      const previewParts = extensionOnly && state.splitTextMode === 'duplicate'
+        ? { ...extensionParts, left: extensionText, right: extensionText }
+        : extensionOnly && state.splitTextMode === 'progressive'
+          ? { ...extensionParts, right: extensionText } : extensionParts;
+      setSplitPreviewLine('副', previewParts);
+    }
     if (!mainValid || !extensionValid) {
       const error = document.createElement('div');
       error.textContent = '当前断点无法形成两段合法文本';
@@ -1768,6 +1789,7 @@ export function commitMainWaveformSplit(
     rememberTemporaryVisibleSplitCues({ mainSegments: [pair.left, pair.right] });
     closeLinkedSplitModal();
     command.commit({ cueList: true });
+    state.onAiSplitCommitted?.();
     selectOnly(mainIndex + 1);
     MaweSelection.lastClickedIdx = mainIndex + 1;
     MaweViewUpdates.invalidate({ preview: 'update' });
@@ -1844,7 +1866,7 @@ export function commitExtensionSplit(
     extension.id || `${track.id}-segment-${extensionIndex}`,
     true,
     state.extensionMode,
-    { ...splitAlignmentOptions, duplicateText, headIndex: extensionIndex },
+    { ...splitAlignmentOptions, duplicateText, splitTextMode: state.splitTextMode, headIndex: extensionIndex },
   );
   if (!pair) {
     if (!force && !duplicateText) {
@@ -1900,6 +1922,11 @@ export function commitExtensionSplit(
 export function confirmLinkedSplit({ duplicateText = false } = {}) {
   const state = pendingLinkedSplit;
   if (!state) return;
+  if (state.onAiBeforeCommit && !state.onAiBeforeCommit()) {
+    closeLinkedSplitModal();
+    MaweHint.flashHint('字幕已修改，请重新查看 AI 建议', 'warning');
+    return;
+  }
   const previewLane = state.kind === 'main' ? 'main' : 'extension';
   const previewOffset = state.kind === 'main' ? state.mainOffset : state.offset;
   const previewValid = updateLinkedSplitPreview(previewOffset, previewLane);
@@ -2016,6 +2043,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
     closeLinkedSplitModal();
     clearSelection({ commitCuePanel: false });
     command.commit({ cueList: true });
+    state.onAiSplitCommitted?.();
     selectOnly(mainIndex);
     MaweSelection.lastClickedIdx = mainIndex;
     MaweViewUpdates.invalidate({ preview: 'update' });
@@ -2501,7 +2529,7 @@ function commitOverlaySplit(
     segment.id || `overlay-${overlayIndex}`,
     true,
     state.extensionMode,
-    { ...splitAlignmentOptions, duplicateText, headIndex: overlayIndex },
+    { ...splitAlignmentOptions, duplicateText, splitTextMode: state.splitTextMode, headIndex: overlayIndex },
   );
   if (!pair) {
     if (!force && !duplicateText) {
