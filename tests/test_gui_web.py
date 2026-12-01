@@ -3772,17 +3772,16 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(ready)
         self.assertEqual(detail, "HTTP 404")
 
-    def test_start_server_returns_existing_server_url_without_spawning(self) -> None:
-        """Reuse a responding editor while its project is loading."""
-        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
-                mock.patch("maw.gui_web._server_startup_status", return_value="loading"):
-            with mock.patch("maw.gui_web.subprocess.Popen") as popen:
-                result = self.api.start_server({"port": "9876", "guiLang": "zh"})
+    def test_start_server_requires_a_project_before_probing_or_spawning(self) -> None:
+        with mock.patch("maw.gui_web._wait_for_server") as probe, \
+                mock.patch("maw.gui_web.popen_process_tree") as spawn:
+            result = self.api.start_server({"jsonPath": "  ", "port": "9876"})
 
-        self.assertTrue(result["ok"])
-        self.assertTrue(result["serverAlreadyRunning"])
-        self.assertEqual(result["url"], "http://127.0.0.1:9876/?lang=zh")
-        popen.assert_not_called()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["field"], "jsonPath")
+        self.assertEqual(result["code"], "server_project_required")
+        probe.assert_not_called()
+        spawn.assert_not_called()
 
     def test_start_server_accepts_slow_editor_identity_after_launch(self) -> None:
         class Handler(BaseHTTPRequestHandler):
@@ -3810,8 +3809,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=spawn), \
-                    mock.patch.object(self.api, "_stop_owned_server") as stop:
-                result = self.api.start_server({"port": str(server.server_port)})
+                    mock.patch.object(self.api, "_stop_owned_server") as stop, \
+                    mock.patch.object(self.api, "check_server_media", return_value={"hasMedia": True, "mediaExists": True}):
+                result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
             self.assertTrue(result["ok"], result)
             self.assertEqual(stop.call_count, 1)  # Only the pre-launch cleanup.
         finally:
@@ -3840,9 +3840,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=AssertionError("unexpected launch")) as spawn:
-                result = self.api.start_server({"port": str(server.server_port)})
-            self.assertTrue(result["ok"], result)
-            self.assertTrue(result["serverAlreadyRunning"])
+                result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
+            self.assertFalse(result["ok"], result)
+            self.assertEqual(result["code"], "server_media_busy")
             spawn.assert_not_called()
         finally:
             server.shutdown()
@@ -3958,7 +3958,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
-        payload = {"port": str(server.server_port)}
+        payload = {"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)}
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree") as spawn:
@@ -3971,10 +3971,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                         self.assertNotIn("url", result)
                         self.assertFalse(self.api.get_server_status(payload)["running"])
                 response_code, response_body = 200, b'{"ok":true,"service":"maw-editor","status":"loading"}'
-                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                busy = self.api.start_server(payload)
+                self.assertFalse(busy["ok"])
+                self.assertEqual(busy["code"], "server_media_busy")
                 self.assertEqual(self.api.get_server_status(payload)["startupStatus"], "loading")
-                response_body = b'{"ok":true,"status":"ready","stage":"ready","progress":100,"error":""}'
-                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                response_body = b'{"ok":true,"service":"maw-editor","status":"ready","stage":"ready","progress":100,"error":""}'
+                busy = self.api.start_server(payload)
+                self.assertFalse(busy["ok"])
+                self.assertEqual(busy["code"], "server_media_busy")
                 spawn.assert_not_called()
         finally:
             server.shutdown()
