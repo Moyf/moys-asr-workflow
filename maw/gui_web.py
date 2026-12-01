@@ -76,6 +76,7 @@ from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError,
 from maw.launcher_batch import BatchItem, run_batch
 from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
 from maw.thumbnail_jobs import LauncherThumbnailQueue
+from maw.launcher_recent import RecentProjects
 from maw.output_naming import format_elapsed, maw_root
 from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, install_stdio_tee, redact_sensitive_text
 from maw.diagnostics import app_version, error_context
@@ -547,6 +548,7 @@ class LauncherApi:
         self.alignment_media_path: Path | None = None
         self.alignment_gap_remove: dict[str, int | float] | None = None
         self._media_tool_lock = Lock()
+        self.launcher_recent_projects = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
         self.result: TranscriptionResult | None = None
@@ -2246,6 +2248,15 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path)
 
+    def get_recent_projects(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        return self.launcher_recent_projects.get()
+
+    def update_recent_projects(self, payload: Mapping[str, object]) -> dict[str, object]:
+        try:
+            return self.launcher_recent_projects.update(dict(payload))
+        except (OSError, ValueError) as error:
+            return _error_result("recentProjectStatus", "recent_projects_failed", str(error))
+
     def open_containing_folder(self, payload: Mapping[str, object]) -> dict[str, object]:
         path = Path(str(payload.get("path") or "").strip()).expanduser()
         if not path.is_file():
@@ -2254,7 +2265,7 @@ class LauncherApi:
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
-        if not json_text:
+        if not json_text and payload.get("allowBlank") is not True:
             return _error_result("jsonPath", "server_project_required")
         port = _port(payload)
         url = f"http://127.0.0.1:{port}/"
@@ -2270,19 +2281,24 @@ class LauncherApi:
         ):
             if not _is_editor_listener(url, port):
                 return _error_result("port", "server_port_occupied", url)
+            if not json_text:
+                return {"ok": True, "url": launch_url, "serverAlreadyRunning": True}
             if not owned_server_running:
                 return _error_result("port", "server_media_busy", "")
-        json_path = Path(json_text).expanduser()
-        media_state = self.check_server_media({"jsonPath": str(json_path)})
-        if media_state.get("field") == "jsonPath":
-            return media_state
-        media_text = str(payload.get("mediaPath") or "").strip()
-        media_path = Path(media_text).expanduser() if media_text else None
-        if media_path and not media_path.exists():
-            media_path = None
-        if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
-            return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
-        command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
+        if not json_text:
+            command = build_serve_command(None, None, port)
+        else:
+            json_path = Path(json_text).expanduser()
+            media_state = self.check_server_media({"jsonPath": str(json_path)})
+            if media_state.get("field") == "jsonPath":
+                return media_state
+            media_text = str(payload.get("mediaPath") or "").strip()
+            media_path = Path(media_text).expanduser() if media_text else None
+            if media_path and not media_path.exists():
+                media_path = None
+            if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
+                return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
+            command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
         command.append("--no-open")
         if self._stop_owned_server() is None:
             return _error_result("port", "server_stop_pending")
@@ -4098,6 +4114,11 @@ class LauncherApi:
     ) -> None:
         """Route native drops with the same batch/target facts as browser drops."""
         count = len(paths) if file_count is None else max(0, file_count)
+        media_paths = [path for path in paths if path and _route_dropped_path(path).get("type") == "dropMedia"]
+        if len(media_paths) > 1 and len(media_paths) == len([path for path in paths if path]):
+            self._emit({"type": "dropMediaBatch", "paths": media_paths})
+            self.pump.flush()
+            return
         for path in paths:
             if path:
                 event = _route_dropped_path(path)

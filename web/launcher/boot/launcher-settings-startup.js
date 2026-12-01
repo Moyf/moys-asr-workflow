@@ -39,8 +39,9 @@ function moveSettingsFocus(event) {
 }
 function openSettings(sectionId = "", focusId = "") {
   selectSettingsTab(settingsTabForSection(sectionId) || activeSettingsTab);
-  const modal = $("settingsModal");
-  modal.classList.remove("hidden");
+  if (activePage !== "settings") settingsReturnPage = activePage;
+  showPage("settings");
+  const settings = $("pageSettings");
   const notice = $("errorNotice");
   const reportScroll = state.errorReport?.localRuntimeInstall && !notice.classList.contains("hidden")
     ? placeErrorNoticeInSettings(notice) : null;
@@ -61,50 +62,43 @@ function openSettings(sectionId = "", focusId = "") {
   $("maxWords").value = state.config.maxWords || "";
   if (sectionId || reportScroll) {
     requestAnimationFrame(() => {
-      if (modal.classList.contains("hidden")) return;
-      const noticeScroll = notice.closest("#settingsModal .settings-scroll");
+      if (activePage !== "settings") return;
+      const noticeScroll = notice.closest("#pageSettings .settings-scroll");
       if (noticeScroll) {
-        // Keep the report at the top even for shortcuts to lower sections.
         noticeScroll.scrollTop = 0;
         const target = focusId ? $(focusId) : null;
-        // Focus the requested control only if visible; otherwise Tab from the active tab reaches the report first.
         const targetBox = target?.getBoundingClientRect();
         const viewport = noticeScroll.getBoundingClientRect();
         if (targetBox?.height && targetBox.top >= viewport.top && targetBox.bottom <= viewport.bottom) {
           target.focus({ preventScroll: true });
           if (document.activeElement === target) return;
         }
-        modal.querySelector('[data-settings-tab][aria-selected="true"]')?.focus({ preventScroll: true });
+        settings.querySelector('[data-settings-tab][aria-selected="true"]')?.focus({ preventScroll: true });
         return;
       }
-      // 只滚动 .settings-scroll 容器；scrollIntoView 会连带滚动 overflow:hidden 的
-      // .modal-card，把标题和标签页顶出视野，区块位于容器顶部时表现为下坠一小段。
+      // 只滚动 .settings-scroll 容器；scrollIntoView 会连带滚动外层页面容器，
+      // 把分区导航顶出视野，区块位于容器顶部时表现为下坠一小段。
       const section = $(sectionId);
       const scroll = section?.closest(".settings-scroll");
       if (section && scroll) scroll.scrollTo({ top: Math.max(0, section.offsetTop - scroll.offsetTop), behavior: "smooth" });
       if (focusId) requestAnimationFrame(() => {
-        if (!modal.classList.contains("hidden") && !modal.contains(notice)) $(focusId)?.focus();
+        if (activePage === "settings" && !settings.contains(notice)) $(focusId)?.focus();
       });
     });
   }
 }
 function closeSettings() {
-  $("settingsModal").classList.add("hidden");
-  const notice = document.querySelector("#settingsModal #errorNotice");
-  if (notice) {
-    restoreMainErrorNotice(notice);
-    $("settingsButton").focus({ preventScroll: true });
-    revealErrorNotice(notice);
-  }
-  launcherRuntime?.onSettingsClosed?.();
+  if (activePage !== "settings") return;
+  navigateTo(settingsReturnPage);
 }
-async function openServerEditor() {
+async function openServerEditor({ allowBlank = false } = {}) {
   clearErrors();
   $("htmlMenu").classList.add("hidden");
   if (state.serverStarting) return;
   const projectInput = $("jsonPath");
-  const projectPath = projectInput.value.trim();
-  if (!projectPath) {
+  const requestedPayload = serverPayload();
+  const projectPath = requestedPayload.jsonPath;
+  if (!projectPath && !allowBlank) {
     expandServer();
     setError("jsonPath", errText("server_project_required", ""));
     const scroll = document.querySelector(".shell-scroll");
@@ -119,33 +113,42 @@ async function openServerEditor() {
     }
     return;
   }
-  const currentUrl = `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+  const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+  if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
+  // All entry points share this guard, including result cards and batch outputs.
+  if (state.detectedServerUrl && projectPath) {
+    $("recentProjectStatus").textContent = t("redesign_external_server_warning");
+    showPage("projects");
+    return;
+  }
+  if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
+  if (state.serverStarting || JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
   const restartProjectPath = serverRestartProjectPath;
   state.serverStarting = true;
   renderServerButton();
   try {
-    const mediaState = await refreshServerMedia();
-    if (projectPath !== projectInput.value.trim()) return;
-    if (mediaState.field === "jsonPath") {
-      expandServer();
-      return fail("jsonPath", errText(mediaState.code, mediaState.detail));
-    }
-    if (!$("serverMediaPath").value.trim() && state.serverRunning && projectPath === state.serverProjectPath) {
-      await openEditorInBrowser(currentUrl);
-      return;
-    }
-    if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
-      expandServer();
-      return fail("serverMediaPath", errText("server_media_missing", ""));
+    if (projectPath) {
+      const mediaState = await refreshServerMedia();
+      // The form stays editable during media probing; never start an unconfirmed target.
+      if (JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
+      if (mediaState.field === "jsonPath") {
+        expandServer();
+        return fail("jsonPath", errText(mediaState.code, mediaState.detail));
+      }
+      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+        expandServer();
+        return fail("serverMediaPath", errText("server_media_missing", ""));
+      }
     }
     serverStatusRequest += 1;
-    const result = await bridge("start_server", serverPayload());
+    const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);
     if (result.ok) {
       $("serverMediaPath").value = "";
       serverRestartProjectPath = null;
-      state.serverRunning = true;
-      state.serverProjectPath = projectPath;
-      state.detectedServerUrl = "";
+      if (projectPath && !result.serverAlreadyRunning) launcherProjects?.remember(projectPath);
+      state.serverRunning = !result.serverAlreadyRunning;
+      state.serverProjectPath = state.serverRunning ? projectPath : "";
+      state.detectedServerUrl = result.serverAlreadyRunning ? result.url || "" : "";
       $("openMawe").classList.remove("attention");
       renderServerButton();
       // HTTP 可用时工程仍可能在后台加载；由状态监控在 ready 后刷新最近工程。
@@ -238,5 +241,7 @@ async function init() {
   setStatus(t("ready"));
   revealLauncher();
   window.dispatchEvent(new CustomEvent("mawlauncherready"));
+  initializeLauncherWorkflow();
+  initializeLauncherProjects();
   refreshStartupState();
 }

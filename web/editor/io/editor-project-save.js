@@ -5,6 +5,7 @@ import { MaweHost } from '../boot/editor-host.js';
 import { commitCuePanelEdit, getCurrentCuePanelTarget, captureCuePanelTextEditSnapshot } from '../cues/editor-cue-panel.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
+import { applyTimedTextEdit } from '../cues/editor-timed-text-edit.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
@@ -307,12 +308,12 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   }
 
   // 统一保存入口：句柄目标优先（最近一次新建/另存为选定的文件），否则写回服务器绑定工程。
-  async function saveCurrentProject({ silent = false } = {}) {
+  async function saveCurrentProject({ silent = false, requireConfirmedWrite = false } = {}) {
     if (MaweState.projectLoadPending) return false;
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     if (MaweServerSave.requiresMigrationSaveAs) {
       if (silent) return false;
-      return saveProjectAsToFile();
+      return saveProjectAsToFile({ requireConfirmedWrite });
     }
     if (!MaweServerSave.projectFileHandle && !MaweServerSave.serverProjectSavingEnabled()) {
       return saveProjectToServer({ silent });
@@ -339,7 +340,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
   // 与「导出工程」的区别：保存成功后当前工程名跟随新文件（标题、导出默认名随之更新），
   // 且后续 Ctrl(Cmd)+S / 自动保存都写回这个新选定的文件。
-  async function saveProjectAsToFile() {
+  async function saveProjectAsToFile({ requireConfirmedWrite = false } = {}) {
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     const bindingEpoch = MaweProjectLoad.projectBindingEpoch;
     const contentEpoch = MaweState.projectEpoch;
@@ -361,9 +362,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       if (!MaweHost.files.hasSavePicker()) {
         const projectJson = buildProjectJsonForSave({ forFileExport: true });
         if (projectJson === null) return false;
-        return await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
+        const dispatched = await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-        });
+        }, { usePicker: false });
+        return requireConfirmedWrite && dispatched ? undefined : dispatched;
       }
       const handle = await MaweHost.files.pickSaveFile({
         suggestedName: suggested,
@@ -407,6 +409,33 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
 
+  // Only the plain-text modal opts into apply-then-save. Application is synchronous;
+  // after success the draft is gone, so failed/cancelled I/O never reapplies it.
+  async function saveTimedTextEditFromShortcut({ saveAs = false } = {}) {
+    if (MaweState.projectLoadPending || MaweServerSave.projectSaveInFlight
+        || MaweServerSave.projectCheckpointInFlight) {
+      MaweHint.flashHint('工程正在处理，草稿已保留，未应用或保存，请稍后重试', 'warning');
+      return;
+    }
+    const outcome = applyTimedTextEdit({ allowUnchanged: true });
+    if (!outcome) return;
+    const epoch = MaweState.projectEpoch;
+    let saved = false;
+    try {
+      const options = { requireConfirmedWrite: true };
+      saved = await (saveAs ? saveProjectAsToFile(options) : saveCurrentProject(options));
+    } catch (_) {
+      // Preserve the applied transaction and dirty state even on an unexpected
+      // host failure. The normal save paths already surface detailed errors.
+    }
+    if (epoch !== MaweState.projectEpoch || saved === true) return;
+    const message = outcome === 'applied'
+      ? (saved === undefined ? '编辑已应用，但无法确认工程是否保存，请检查下载结果' : '编辑已应用，但工程未保存')
+      : (saved === undefined ? '无法确认工程是否保存，请检查下载结果' : '工程未保存');
+    MaweHint.flashHint(message, 'warning');
+  }
+
+
   const mediaNameEl = document.getElementById('media-name');
 
 
@@ -448,6 +477,7 @@ saveProjectToServer,
 saveProjectToHandle,
 saveCurrentProject,
 saveProjectAsToFile,
+saveTimedTextEditFromShortcut,
 exportProjectToFile,
 inlineEditHasUncommittedText,
 updateProjectDirtyIndicator,

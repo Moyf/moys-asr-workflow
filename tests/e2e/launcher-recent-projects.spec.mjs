@@ -49,6 +49,7 @@ async function openLauncher(page, entries = projects) {
   }, {config, entries});
   await page.reload();
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
+  await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
 }
 
@@ -91,19 +92,19 @@ test('launcher distinguishes a missing project from missing project media', asyn
   const mediaField = page.locator('#serverMediaField');
   const mediaError = page.locator('#serverMediaPathError');
 
-  await page.locator('#openMawe').click();
+  await page.locator('#projectOpenEditor').click();
   await expect(projectError).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
   expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
 
   await path.fill('D:/Demo/missing.mosp');
-  await page.locator('#openMawe').click();
+  await page.locator('#projectOpenEditor').click();
   await expect(projectError).toHaveText('工程文件不存在，请检查路径。');
   await expect(mediaField).toBeHidden();
   await expect(mediaError).toBeEmpty();
   expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
 
   await path.fill('D:/Demo/moved-media.mosp');
-  await page.locator('#openMawe').click();
+  await page.locator('#projectOpenEditor').click();
   await expect(projectError).toBeHidden();
   await expect(mediaField).toBeVisible();
   await expect(mediaError).toHaveText('工程无可用媒体，请手动选择媒体文件。');
@@ -136,14 +137,14 @@ test('a toolbox-style project path update clears a previous project error', asyn
   await expect(error).toBeVisible();
   await updatePath('');
   await expect(error).toBeHidden();
-  await page.locator('#openMawe').click();
+  await page.locator('#projectOpenEditor').click();
   await expect(error).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
 });
 
 test('recent projects refresh after slow project readiness and when the launcher regains focus', async ({page}) => {
   await openLauncher(page);
   await page.locator('#recentProjectsList button').first().click();
-  await page.locator('#openMawe').click();
+  await page.locator('#projectOpenEditor').click();
   const before = await page.evaluate(() => window.__recentReads);
   await page.waitForFunction(() => window.__statusReads >= 3);
   expect(await page.evaluate(() => window.__recentReads)).toBe(before);

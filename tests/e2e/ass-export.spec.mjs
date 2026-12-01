@@ -46,10 +46,16 @@ test('English builtin reset confirmations translate names and preserve cancel an
   await expect(page.locator('#ass-animation-fad-enabled')).toBeChecked();
   await expect(page.locator('#ass-animation-pop-enabled')).toBeChecked();
   page.once('dialog', async dialog => { profileMessages.push(dialog.message()); await dialog.accept(); });
+  const resetSaved = page.waitForResponse(response => {
+    if (new URL(response.url()).pathname !== '/api/ass-styles' || response.request().method() !== 'POST') return false;
+    const profile = response.request().postDataJSON()?.assProfiles?.find(item => item.id === 'ass');
+    return profile?.animations?.fad?.enabled === false && profile?.animations?.pop?.enabled === false;
+  });
   await page.locator('#ass-style-reset').click();
   await expect(page.locator('#ass-animation-fad-in')).toHaveValue('250');
   await expect(page.locator('#ass-animation-fad-enabled')).not.toBeChecked();
   await expect(page.locator('#ass-animation-pop-enabled')).not.toBeChecked();
+  expect((await resetSaved).ok()).toBe(true);
   await page.locator('#ass-profile-form').screenshot({ path: test.info().outputPath('ass-default-animations.png') });
   expect(profileMessages).toEqual(Array(2).fill('Reset “ASS export profile” to its defaults?'));
 });
