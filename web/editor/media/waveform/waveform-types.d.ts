@@ -18,7 +18,7 @@ type WaveformMethods =
   DescriptorValues<ReturnType<typeof import('./gap-drag.js').createWaveformModule>, 'beginGapBoundaryDrag' | 'beginGapMoveDrag' | 'gapMoveTarget' | 'moveGapMoveDrag' | 'scheduleGapMovePreview' | 'clearGapMovePreview' | 'previewGapMoveDrag' | 'endGapMoveDrag' | 'refreshGapBlocks' | 'clearGapBoundaryPreview' | 'appendGapBoundaryPreview' | 'previewGapBoundaryDrag' | 'moveGapBoundaryDrag' | 'scheduleGapPreview' | 'endGapBoundaryDrag' | 'beginGapRangeDrag' | 'gapRangePointerTime' | 'clearGapRangePreviews' | 'layoutGapRangePreview' | 'moveGapRangeDrag' | 'endGapRangeDrag'> &
   DescriptorValues<ReturnType<typeof import('./input.js').createWaveformModule>, 'seekFromPointer' | 'seekFromCue' | 'beginCreateCueDrag' | 'captureRowGeometry' | 'trackAtPoint' | 'isCueTimeOccupied' | 'clampCreateCueTime' | 'beginBlockedCueCreateDrag' | 'timeFromPointer' | 'timeFromPointerUnbounded' | 'flashSplitAtTime' | 'getSplitPointAtTime' | 'timeMsAtPoint' | 'beginPlayheadDrag' | 'beginMarqueeDrag' | 'handleWheel'> &
   DescriptorValues<ReturnType<typeof import('./markers.js').createWaveformModule>, 'getMarkers' | 'appendMarkerTrack' | 'appendMarkerElement' | 'refreshMarkerOverlay' | 'openMarkerQuickEdit' | 'syncMarkerQuickEdit' | 'positionMarkerQuickEdit' | 'closeMarkerQuickEdit' | 'findMarkerRowAtClientY' | 'markerPointerGeometry' | 'markerPointerTimeMs' | '_beginMarkerPointerTracking' | '_teardownMarkerPointerTracking' | 'beginMarkerDrag' | 'beginMarkerCreateDrag' | 'moveMarkerDrag' | 'applyMarkerDragTime' | 'markerEdgeAutoScroll' | 'stopMarkerEdgeAutoScroll' | 'clearMarkerDragPreviews' | 'refreshMarkerDragPointerLine' | 'updateMarkerDragPreview' | 'endMarkerDrag'> &
-  DescriptorValues<ReturnType<typeof import('./media.js').createWaveformModule>, 'attachPlayer' | 'setMediaAvailable' | 'setPayload' | 'getPayload' | 'hasPayloadForFile' | 'setSpectralPayload' | 'setReapeaksWaveform' | 'activeWaveShape' | 'getGapRemoveDetectionData' | 'processFile' | 'waitForPlayerDuration' | 'durationMs' | 'currentTimeMs' | 'centerBasicOnCurrentTime'> &
+  DescriptorValues<ReturnType<typeof import('./media.js').createWaveformModule>, 'attachPlayer' | 'setMediaAvailable' | 'setPayload' | 'getPayload' | 'hasPayloadForFile' | 'setSpectralPayload' | 'setReapeaksWaveform' | 'activeWaveShape' | 'getGapRemoveDetectionData' | 'processFile' | 'waitForPlayerDuration' | 'updateTimelineStatus' | 'sourceDurationMs' | 'durationMs' | 'cueEditLimitMs' | 'currentTimeMs' | 'centerBasicOnCurrentTime'> &
   DescriptorValues<ReturnType<typeof import('./playback.js').createWaveformModule>, 'updatePlayback' | 'getNavigationSnapshot' | 'restoreNavigation' | 'positionPlayheads'> &
   DescriptorValues<ReturnType<typeof import('./pointer.js').createWaveformModule>, 'pointerTimeMs' | 'refreshPointerLine' | 'showPointerLine' | 'hidePointerLine' | 'isCueBoundaryDrag' | 'findVisibleWaveformRowAtPoint' | 'findVisibleWaveformRowAtY' | 'findVisibleWaveformRowForTime' | 'cueBoundaryDragTimeMs' | 'showDragPointerLineAtTime' | 'refreshBoundaryDragPointerLine' | 'restorePointerLineAfterBoundaryDrag' | 'scheduleHoverSeekPreview' | 'cancelHoverSeekPreview' | 'flushHoverSeekPreview'> &
   DescriptorValues<ReturnType<typeof import('./render.js').createWaveformModule>, 'scheduleRender' | '_snapshotRenderedPaneSize' | 'scheduleMultiVisible' | 'scheduleBasicRender' | 'scheduleRefreshCueBlocks' | 'invalidateGroupBadges' | 'computeGroupBadgesCached' | '_readWaveColors' | '_getWaveColors' | 'render' | 'stretchWaveformCanvases' | 'redrawWaveformCanvases' | 'renderSegments' | 'renderBasic' | 'panBasicByMs' | 'relayoutBasicOverlays' | 'rebuildMarkerTrackForPan' | 'renderMulti' | 'renderMultiVisible' | 'createMultiRow'> &
@@ -54,6 +54,7 @@ export interface WaveformSettings {
 export interface Payload {
   schema: string; encoding: string; duration_ms: number; data: string;
   peaks_per_second?: number; sample_rate?: number; division?: number; peak_count?: number;
+  audio_track?: number;
   source?: {name: string; size: number; modified_ms: number};
 }
 export interface Clock {
@@ -139,6 +140,7 @@ export interface WaveformOptions {
   getRemovedGapRanges?(): Pick<Gap, 'start' | 'end'>[];
   getMarkers?(): Marker[];
   getCueTiming?(): Partial<Clock>;
+  getTimelineTimeMs?(): number;
   getBindingMarkerTargets?(): {main?: ReadonlySet<number>; extension?: ReadonlySet<number>};
   getCrossTrackSnapTargets?(track?: string, excludedSegments?: Set<Cue>): number[];
   getWaveShapeSource?(): string;
@@ -163,7 +165,7 @@ export interface WaveformOptions {
   showBlankWaveformMenu?(...args: unknown[]): void;
   toggleGapRemoved?(...args: unknown[]): void;
   previewGapAt?(...args: unknown[]): void;
-  seek?(...args: unknown[]): void;
+  seek?(...args: unknown[]): boolean;
   showGapContextMenu?(...args: unknown[]): void;
   showContextMenu?(...args: unknown[]): void;
   activateCue?(...args: unknown[]): void;

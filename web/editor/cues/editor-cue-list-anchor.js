@@ -264,12 +264,13 @@ export function initMaweCueListAnchor() {
 
 
   function playbackCueListElement() {
+    const timeMs = MaweMediaPlayback.timelineTimeMs();
     if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweMultiSubtitleCore.getMultiSubtitleState().display_mode === 'extension') {
-      const segment = MawePlaybackLoop.extensionSegmentAtTime(MaweCoreState.player.currentTime * 1000);
+      const segment = MawePlaybackLoop.extensionSegmentAtTime(timeMs);
       return segment ? MaweCueListAnchor.findCueListRenderAnchor({ kind: 'extension', segmentId: segment.id,
         trackId: MaweMultiSubtitleCore.getActiveExtensionTrack()?.id }) : null;
     }
-    const index = MawePlaybackLoop.findActive(MaweCoreState.player.currentTime * 1000);
+    const index = MawePlaybackLoop.findActive(timeMs);
     return index >= 0 ? MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`) : null;
   }
 
