@@ -101,7 +101,7 @@ function firstGroupSpeakerMergeConflict(groups) {
 
   // 把主轨连续下标 sorted 合并为一条，并维护 group 引用与组时间范围。
   // 入口先检查说话人；这里再次守卫，避免内部调用静默清除身份。
-export function mergeContiguousIndices(sorted, syncImpact = null) {
+function mergeContiguousIndicesWithJunction(sorted, syncImpact) {
   const sources = collectMainMergeSources(sorted);
   const conflict = speakerMergeConflict(sources);
   if (conflict) { showSpeakerMergeConflict(conflict); return null; }
@@ -227,12 +227,14 @@ export function mergeContiguousIndices(sorted, syncImpact = null) {
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
   }
   syncTimelineGroupRanges();
-  return merged;
+  return { merged, firstJunctionOffset: mainJoin.firstJunctionOffset };
 }
 
+export function mergeContiguousIndices(sorted, syncImpact = null) {
+  return mergeContiguousIndicesWithJunction(sorted, syncImpact)?.merged ?? null;
+}
 
-
-export function mergeSegments(idxs) {
+export function mergeSegments(idxs, onMerged = null) {
   if (idxs.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
@@ -251,8 +253,9 @@ export function mergeSegments(idxs) {
   return MaweCommands.run('合并字幕', (command) => {
     clearSelection({ silent: true });
     const syncImpact = {};
-    if (!mergeContiguousIndices(sorted, syncImpact)) { command.cancel(); return false; }
-    command.commit({ cueList: true, cueListAnchor });
+    const result = mergeContiguousIndicesWithJunction(sorted, syncImpact);
+    if (!result) { command.cancel(); return false; }
+    const committed = command.commit({ cueList: true, cueListAnchor });
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
     selectOnly(sorted[0]);
     MaweViewUpdates.invalidate({ preview: 'update' });
@@ -260,6 +263,7 @@ export function mergeSegments(idxs) {
     const speakerText = speakerSyncImpactText(syncImpact);
     const message = `已合并 ${sorted.length} 条${impactText ? `，${impactText}` : ''}${speakerText ? `，${speakerText}` : ''}`;
     MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, impactText ? 'warning' : 'success');
+    if (committed) onMerged?.(sorted[0], result.merged, result.firstJunctionOffset);
   }, { captureView: true });
 }
 
@@ -268,7 +272,7 @@ export function mergeSegments(idxs) {
   // 只合并副轨连续字幕，保留颜色、表情组及可选字词时间码；主轨文本与时间不变。
   // 如果被合并段存在一对一绑定，
   // 合并后无法同时指向多个主字幕，旧绑定会被移除并提示用户重新绑定。
-export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getActiveExtensionTrack(), onMerged = null) {
   if (!track || !idxs?.length) return false;
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) {
@@ -332,7 +336,7 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
       AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, track.segments, [sorted[0]], 'color', colorGroup.value);
     }
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    command.commit({ cueList: true, cueListAnchor });
+    const committed = command.commit({ cueList: true, cueListAnchor });
     selectOnlyExtension(sorted[0]);
     MaweSelection.lastClickedExtensionIdx = sorted[0];
     MaweViewUpdates.invalidate({ preview: 'update' });
@@ -342,6 +346,7 @@ export function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getAc
         : `已合并 ${sorted.length} 条副字幕`,
       'success',
     );
+    if (committed) onMerged?.(sorted[0], merged, extensionJoin.firstJunctionOffset);
     return true;
   }, { captureView: true });
 }
