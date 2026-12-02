@@ -113,6 +113,20 @@ class ReportTests(CompactContainerAssertions, unittest.TestCase):
         # 最低分数默认不设下限：≤0 分的候选进「排除」组（默认折叠）而非被过滤。
         self.assertIn('id="min-score" value=""', html)
         self.assertIn("-Infinity", html)
+        # 「出现 ≥」默认按独立显示事件过滤到 3 次：首次打开与重置筛选一致（FILTER_DEFAULTS），
+        # 清空输入框后恢复显示全部（空值按 0 处理），滚轮从空值步进也回落到同一默认。
+        self.assertIn('id="min-events" value="3"', html)
+        self.assertIn('"min-events":"3"', html)
+        self.assertIn('"min-score":"0","max-len":"12","min-events":"3"', html)
+        self.assertIn('minEvents=parseInt($("min-events").value||"0",10)||0', html)
+        # 例外仅在默认 3 次：原分低于推荐线、因持续显示加分跨过推荐线的当前推荐项
+        # 仍显示；其余次数与其余筛选、AI 判定规则不绕过。
+        self.assertIn('if(!(minEvents===3&&recommended(c)&&(c.score||0)-(c.durationBonus||0)<line))return false;', html)
+        self.assertIn("因持续显示加分跨线的推荐项也会显示", html)
+        # 候选指标行显示持续显示加分（含时长，不累计多段）。
+        self.assertIn("持续显示加分：最长单段连续显示", html)
+        self.assertIn('">持续<b>+', html)
+        self.assertIn("function fmtSeconds(", html)
         # 数字输入支持滚轮步进（悬停即可调，空值先落默认值）。
         self.assertIn('addEventListener("wheel"', html)
         self.assertIn("wheelDefaults", html)
@@ -241,6 +255,23 @@ class ReportTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(loaded["video"], "game.mp4")
             self.assertEqual(len(loaded["candidates"]), 2)
             self.assertEqual(loaded["candidates"][0]["events"][0]["startMs"], 61_800)
+
+    def test_duration_bonus_reaches_payload_and_html_data(self) -> None:
+        # 持续显示加分与最长单段时长随候选落盘：确认页默认次数例外与指标行读取。
+        payload = report_module.build_report(
+            video_name="game.mp4", fps=1.0, model="tiny", duration_ms=120_000,
+            min_score=60, scan_summary={},
+            candidates=[scored_candidate("苦痛镇", score=63, durationBonus=5, longestDisplayMs=136_000)],
+            ai_enabled=False,
+        )
+        self.assertEqual(payload["candidates"][0]["durationBonus"], 5)
+        self.assertEqual(payload["candidates"][0]["longestDisplayMs"], 136_000)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "candidates.json"
+            report_module.write_candidates_json(path, payload)
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(loaded["candidates"][0]["durationBonus"], 5)
+        self.assertIn('"durationBonus": 5', report_module.render_report_html(payload))
 
     def test_csv_has_bom_and_columns(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

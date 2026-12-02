@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 
 function candidate(word,score=90,overrides={}) {
   return {word,score,recommended:true,ai:{verdict:'keep',type:'other',reason:'synthetic'},
-    export:{ok:true,reason:null},events:[],contexts:[],variants:[],eventCount:1,hitCount:1,avgConf:.9,...overrides};
+    export:{ok:true,reason:null},events:[],contexts:[],variants:[],eventCount:3,hitCount:1,avgConf:.9,...overrides};
 }
 
 function generateReport(testInfo,candidates,overrides={}) {
@@ -159,5 +159,49 @@ test('report thumbnails and overlay resolve the same independent evidence genera
   await page.locator('.thumb').click();
   await expect(page.locator('#overlay-img')).toHaveAttribute('src',framesBaseDir+'/'+frame);
   expect(await page.locator('#overlay-img').evaluate(image=>image.complete&&image.naturalWidth>0)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('occurrence filter opens at 3 independent events, clearing shows all, reset restores',async({page},testInfo)=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(generateReport(testInfo,[
+    candidate('frequent',90),
+    candidate('rare',90,{eventCount:2}),
+    candidate('once',90,{eventCount:1}),
+  ]));
+  await expect(page.locator('#min-events')).toHaveValue('3');
+  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('#stats')).toContainText('1显示');
+  await page.locator('.card[data-i="0"] .pick input').check(); // 勾选先于筛选变化
+  // 数字筛选框监听 change（失焦触发）：清空后失焦即刷新，与真实操作一致。
+  await page.locator('#min-events').fill('');
+  await page.locator('#min-events').blur();
+  await expect(page.locator('.card')).toHaveCount(3); // 手动清空：查看全部候选
+  await expect(page.locator('#preview-count')).toHaveText('1 个词'); // 筛选不改变勾选与导出预览
+  await page.locator('#reset-filters').click();
+  await expect(page.locator('#min-events')).toHaveValue('3');
+  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card[data-i="0"] .box')).toBeChecked(); // 重置筛选不丢勾选
+  expect(errors).toEqual([]);
+});
+
+test('default occurrence filter exception keeps duration-boosted recommendations visible',async({page},testInfo)=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(generateReport(testInfo,[
+    candidate('boosted',63,{eventCount:2,durationBonus:5,longestDisplayMs:136000}),
+    candidate('under',55,{eventCount:2,recommended:false}),
+  ]));
+  await expect(page.locator('.card')).toHaveCount(1); // 默认 3 次：跨线推荐项例外可见
+  await expect(page.locator('.card[data-i="0"] .facts')).toContainText('持续+5');
+  await expect(page.locator('.card[data-i="0"] .facts span').filter({hasText:'持续'})).toHaveAttribute('title','持续显示加分：最长单段连续显示 136 秒，不累计多段');
+  // 手动改成其他次数不享受例外；清空仍看全部；重置恢复默认与例外。
+  await page.locator('#min-events').fill('5');
+  await page.locator('#min-events').blur();
+  await expect(page.locator('.card')).toHaveCount(0);
+  await page.locator('#min-events').fill('');
+  await page.locator('#min-events').blur();
+  await expect(page.locator('.card')).toHaveCount(2);
+  await page.locator('#reset-filters').click();
+  await expect(page.locator('.card')).toHaveCount(1);
   expect(errors).toEqual([]);
 });

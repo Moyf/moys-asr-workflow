@@ -451,7 +451,7 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
     <label class="field field-search"><input type="search" id="q" placeholder="搜索词 / 变体 / 上下文（按 / 聚焦）" aria-label="搜索"></label>
     <label class="field num" title="最低分数：留空不限；可键入，或悬停滚轮调整（±5）"><span>分数 ≥</span><input type="number" id="min-score" value="" placeholder="不限" step="5"></label>
     <label class="field num" title="最多字数：超过的候选默认隐藏（疑似整句字幕或 UI 文案）；清空显示全部；滚轮可调（±1）"><span>字数 ≤</span><input type="number" id="max-len" value="12" min="1"></label>
-    <label class="field num" title="最少出现次数：按独立显示事件数过滤；滚轮可调（±1）"><span>出现 ≥</span><input type="number" id="min-events" value="0" min="0"></label>
+    <label class="field num" title="最少出现次数：按独立显示事件数过滤，默认 3 次起；原分低于推荐线、因持续显示加分跨线的推荐项也会显示；清空输入框可显示全部；滚轮可调（±1）"><span>出现 ≥</span><input type="number" id="min-events" value="3" min="0"></label>
     <label class="field"><span>AI</span><select id="ai-filter" aria-label="AI 判定">
       <option value="">全部判定</option>
       <option value="keep">AI 保留</option>
@@ -516,12 +516,13 @@ var checkedState=new Set();
 var collapsed={weak:true,noise:true};
 var tierUI=[];
 var lastShown=0;
-var FILTER_DEFAULTS={"q":"","min-score":"","max-len":"12","min-events":"0","ai-filter":""};
+var FILTER_DEFAULTS={"q":"","min-score":"","max-len":"12","min-events":"3","ai-filter":""};
 var IDX=new Map();
 cands.forEach(function(c,i){IDX.set(c,i);});
 
 function $(id){return document.getElementById(id);}
 function fmtTime(ms){var s=Math.floor((ms||0)/1000);return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
+function fmtSeconds(ms){var s=(ms||0)/1000;return (Math.round(s*10)/10)+" 秒";}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","'":"&#39;"}[c];});}
 function frameTime(f){var m=/frame-(\\d+)\\.jpg$/.exec(f||"");return m?fmtTime(parseInt(m[1],10)):"";}
 function exportIssue(c){
@@ -617,6 +618,7 @@ function renderCard(c,i){
     '<span title="被采样到的帧数">采样<b>'+(c.hitCount||0)+"</b>帧</span>",
     '<span title="OCR 平均置信度">置信<b>'+Math.round((c.avgConf||0)*100)+"%</b></span>"
   ];
+  if(c.durationBonus)facts.push('<span title="持续显示加分：最长单段连续显示 '+fmtSeconds(c.longestDisplayMs)+'，不累计多段">持续<b>+'+c.durationBonus+"</b></span>");
   if(first)facts.push('<span title="首次出现时间">首现<b>'+fmtTime(first.startMs)+"</b></span>");
   var ctx=(c.contexts||[]).filter(function(s){return s&&s!==c.word;})[0]||"";
   var reasons=(c.reasons||[]).map(function(r){
@@ -659,7 +661,11 @@ function currentFilter(){
   return cands.filter(function(c){
     if((c.score||0)<min)return false;
     if(maxLen&&(c.word||"").length>maxLen)return false;
-    if(minEvents&&(c.eventCount||0)<minEvents)return false;
+    if(minEvents&&(c.eventCount||0)<minEvents){
+      // 例外只在默认 3 次：原分低于推荐线、因持续显示加分跨过推荐线的当前
+      // 推荐项仍显示；手动改成其他次数或其余筛选、AI 判定规则都不受影响。
+      if(!(minEvents===3&&recommended(c)&&(c.score||0)-(c.durationBonus||0)<line))return false;
+    }
     if(ai==="keep"&&(!c.ai||c.ai.verdict!=="keep"))return false;
     if(ai==="reject"&&(!c.ai||c.ai.verdict!=="reject"))return false;
     if(ai==="none"&&c.ai)return false;
@@ -835,7 +841,7 @@ var qTimer=null;
     qTimer=setTimeout(function(){qTimer=null;refresh();},180);
   });
 });
-var wheelDefaults={"min-score":"0","max-len":"12","min-events":"0"};
+var wheelDefaults={"min-score":"0","max-len":"12","min-events":"3"};
 ["min-score","max-len","min-events"].forEach(function(id){
   var el=$(id);
   el.addEventListener("wheel",function(ev){
