@@ -20,6 +20,8 @@
   "editor": {
     "files": ["tests/test_editor_recovery_save.mjs", "tests/test_project_save_state.mjs", "tests/test_v2_migration_save.mjs", "tests/test_editor_state.mjs", "tests/test_editor_commands.mjs"],
     "names": [
+      "command fingerprints ignore nested dirty flags and preserve metadata key order",
+      "a command without a saved view still captures selection for cancellation",
       "drag preview stages one record and publishes once at commit",
       "a drag returning to its origin preserves redo and restores dirty flags",
       "cancelled preview restores its snapshot without publishing history or clearing redo",
@@ -55,9 +57,13 @@
       "old server success and failure never mark a newly opened project or offer its recovery download",
       "old handle write completes only for its captured content and cannot rename a new project",
       "save-as picker completing after a project switch cannot write or take its handle",
+      "a panel operation consolidates indicator checks and still notifies other subscribers",
+      "typing and the next poll skip the full check while saved text proves the edit",
       "dirty events refresh the unsaved indicator immediately and drive it from markProjectSaved",
       "the O(1) poll self-heals when an epoch bump was missed by the event path",
       "the indicator dot reflects the dirty state reported by the save module on every refresh",
+      "saved main text evidence follows the acknowledged checkpoint, even for empty text",
+      "the main text evidence stays unavailable until a valid new checkpoint is established",
       "only the current project load can release saving, and replacement cancels registered media work",
       "superseded project waits finish immediately while late transport completion remains observed",
       "state keeps the original project identity and excludes transient state from project serialization",
