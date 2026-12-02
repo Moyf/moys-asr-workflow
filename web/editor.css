@@ -1,4 +1,4 @@
-#command-palette-open { white-space: nowrap; margin-inline-end: 4px; }
+#command-palette-open { margin-inline-end: 4px; }
 #command-palette {
   box-sizing: border-box;
   width: min(560px, calc(100% - 32px));
@@ -57,7 +57,7 @@
   border-top: 1px solid var(--border);
   font-size: 12px;
 }
-#command-palette kbd, #command-palette-open kbd {
+#command-palette kbd {
   padding: 1px 4px;
   border: 1px solid var(--border);
   border-radius: 4px;

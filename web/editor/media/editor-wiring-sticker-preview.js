@@ -18,7 +18,7 @@ MaweStickerOverlay.stickerOverlayLayer.id = 'sticker-overlay-layer';
 MaweStickerOverlay.stickerOverlayLayer.className = 'geo-box';
 MaweStickerOverlay.stickerOverlayLayer.tabIndex = 0;
 MaweStickerOverlay.stickerOverlayLayer.setAttribute('role', 'group');
-MaweStickerOverlay.stickerOverlayLayer.setAttribute('aria-label', '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 Alt 配合方向键调整大小，Enter 显示控制点，Esc 退出。');
+MaweStickerOverlay.stickerOverlayLayer.setAttribute('aria-label', '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 {alt} 配合方向键调整大小，Enter 显示控制点，Esc 退出。');
 
 MaweStickerOverlay.stickerOverlayContent.className = 'sticker-overlay-content';
 MaweStickerOverlay.stickerOverlayLayer.appendChild(MaweStickerOverlay.stickerOverlayContent);

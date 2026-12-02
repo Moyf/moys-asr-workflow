@@ -188,8 +188,7 @@ export function initMaweGapRemoveUi() {
     const total = gapRemoveTotalMs(gaps);
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
-    const altLabel = MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
-    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
+    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，{alt}+点击切换，空白处 {alt}+左键拖动增加，已移除空隙内 {alt}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，{mod}+拖动复制。`;
     MaweDom.gapRemoveList.appendChild(summary);
   }
 
