@@ -397,7 +397,7 @@ for (const next of ['invalid project', 'valid project', 'replacement media']) {
     await page.waitForFunction(() => window.bindingDecodeClosed);
     await expect(status).not.toContainText('正在分析波形');
     if (next === 'valid project') {
-      expect(await page.evaluate(() => MaweBoot.DATA.waveform)).toBeNull();
+      expect(await page.evaluate(() => MaweBoot.DATA.waveform ?? null)).toBeNull();
       expect(await page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData())).toBeNull();
     } else {
       const expectedMedia = next === 'invalid project' ? 'a.wav' : 'b.wav';

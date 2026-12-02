@@ -313,17 +313,18 @@ test('slider input coalesces before the frame and commits the latest unapplied v
   const result = await page.evaluate(async () => {
     const slider = document.getElementById('media-seek');
     const player = MaweCoreState.player;
-    const loop = MawePlaybackLoop;
     const anchor = MaweCueListAnchor;
     const previewTimes = [];
     const commitTimes = [];
-    window.MawePlaybackLoop = {
-      ...loop,
-      updateWithoutCueListAutoScroll() {
-        previewTimes.push(player.currentTime);
-        loop.updateWithoutCueListAutoScroll();
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+    Object.defineProperty(player, 'currentTime', {
+      configurable: true,
+      get() { return time.get.call(this); },
+      set(value) {
+        previewTimes.push(value);
+        time.set.call(this, value);
       },
-    };
+    });
     window.MaweCueListAnchor = {
       ...anchor,
       resumeCueListFollowing() {
@@ -390,7 +391,7 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
   await page.evaluate(() => {
     const editor = MaweCoreState.waveformEditor;
     const slider = document.getElementById('media-seek');
-    MaweBoot.DATA.segments[0].text = 'PRIVATE_CAPTION';
+    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = 'PRIVATE_CAPTION';
     for (let i = 0; i < 200; i++) editor.drawRow(editor.renderedRows[0]);
     slider.value = '44';
     slider.dispatchEvent(new Event('input', { bubbles: true }));

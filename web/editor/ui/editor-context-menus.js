@@ -20,7 +20,6 @@ import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweColors } from '../styles/editor-colors.js';
 import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
-import { MaweDisplaySettings } from './editor-display-settings.js';
 import { MaweDom } from './editor-dom.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
 import { MaweGapRemoveUi } from './editor-gap-remove-ui.js';
@@ -564,7 +563,7 @@ export function initMaweContextMenus() {
     addItem(`删除 ${targetIdxs.length} 条字幕`, 'Delete', () => {
       MaweSegmentOps.deleteSegments(targetIdxs);
     }, { danger: true });
-    addItem('取消选择', MaweShortcuts.splitVariantLabel('Mod+d'), () => MaweSelection.clearSelection());
+    addItem('取消选择', `${AsrEditorUtils.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
     // 多选分支同样把「左右添加字符」放顶层、「高级操作」上方。
     addSep();
     addWrapCharsSubmenu(targetIdxs);

@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir, closeSettingsPanels, disableOnboarding, findFreePort, generateWav,
-  generateWaveformPayload, makeTempDir, openSettingsPage, startServer,
+  generateWaveformPayload, getExtensionTrack, importProject, makeTempDir, openSettingsPage, startServer,
 } from './helpers.mjs';
 
 const main = [
@@ -26,7 +26,7 @@ test.beforeAll(async () => {
   directory = makeTempDir('multi-subtitle-drag-feedback');
   const media = generateWav(join(directory, 'bilingual.wav'), 12);
   const project = join(directory, 'bilingual.json');
-  writeFileSync(project, JSON.stringify({
+  writeFileSync(project, JSON.stringify(importProject({
     segments: main,
     waveform: generateWaveformPayload(12000),
     multi_subtitle: {
@@ -34,7 +34,7 @@ test.beforeAll(async () => {
       tracks: [{ id: 'en', role: 'extension', name: 'English', language: 'English', segments: extension }],
       bindings,
     },
-  }));
+  }).project));
   server = await startServer(project, media, await findFreePort());
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
@@ -52,17 +52,19 @@ async function load(page, { crossTrackSnap = false, language = 'zh', url = serve
 
 async function readProject(page) {
   return page.evaluate(() => {
-    const { segments, overlay_track, multi_subtitle } = MaweBoot.DATA;
+    const project = MaweBoot.DATA;
     const cues = (track) => track.map(({ id, start, end, text, items }) => ({
       id, start, end, text,
       items: items?.map(({ start, end, text }) => ({ start, end, text })),
     }));
     return {
-      main: cues(segments),
-      extension: cues(multi_subtitle.tracks[0].segments),
-      overlay: cues(overlay_track.segments),
-      bindings: multi_subtitle.bindings.map(({ id, track_id, main_segment_ids, extension_segment_ids }) =>
-        ({ id, track_id, main_segment_ids, extension_segment_ids })),
+      main: cues(AsrEditorUtils.getMainTrack(project).segments),
+      extension: cues(AsrEditorUtils.getExtensionTrack(project).segments),
+      overlay: cues(AsrEditorUtils.getOverlayTrack(project)?.segments || []),
+      bindings: project.bindings.map(({ id, source, target }) => ({
+        id, track_id: target.track_id,
+        main_segment_ids: [source.segment_id], extension_segment_ids: [target.segment_id],
+      })),
     };
   });
 }
@@ -293,10 +295,12 @@ test('keeps Shift drags on the main track while overlap is disabled', async ({ p
   const toggle = page.locator('#overlay-quick-toggle');
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await page.evaluate(() => {
-    MaweBoot.DATA.segments[0].end = 2503;
-    MaweBoot.DATA.segments[0].items = [{ start: 1000, end: 2503, text: '主字幕 A' }];
-    MaweBoot.DATA.segments[1].start = 6007;
-    MaweBoot.DATA.overlay_track.segments.push({ id: 'hidden-overlay', start: 9000, end: 10500, text: '隐藏的叠加字幕' });
+    const project = MaweBoot.DATA;
+    const { segments } = AsrEditorUtils.getMainTrack(project);
+    segments[0].end = 2503;
+    segments[0].items = [{ start: 1000, end: 2503, text: '主字幕 A' }];
+    segments[1].start = 6007;
+    AsrEditorUtils.ensureOverlayTrack(project).segments.push({ id: 'hidden-overlay', start: 9000, end: 10500, text: '隐藏的叠加字幕' });
     MaweCuePanel.renderAll({ waveform: 'full' });
   });
   const before = await readProject(page);
@@ -332,7 +336,8 @@ test('keeps Shift drags on the main track while overlap is disabled', async ({ p
   const backward = await beginDrag(page, 'main', 1, 'Shift');
   await backward.move(-5000, 12);
   await backward.release();
-  const savedMain = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).segments.map(({ start, end }) => [start, end]));
+  const savedMain = await page.evaluate(() => AsrEditorUtils.getMainTrack(JSON.parse(MaweJsonRepair.buildJson()))
+    .segments.map(({ start, end }) => [start, end]));
   expect(savedMain).toEqual([[1000, 2503], [2503, 3996]]);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
 });
@@ -413,7 +418,7 @@ test('previews and undoes only the final Shift transfer and unbinding', async ({
 test('autosave waits for a bound Shift drag to finish before writing the project', async ({ page }) => {
   const media = generateWav(join(directory, 'drag-autosave.wav'), 12);
   const project = join(directory, 'drag-autosave.mosp');
-  writeFileSync(project, JSON.stringify({
+  writeFileSync(project, JSON.stringify(importProject({
     segments: main,
     waveform: generateWaveformPayload(12000),
     multi_subtitle: {
@@ -421,7 +426,7 @@ test('autosave waits for a bound Shift drag to finish before writing the project
       tracks: [{ id: 'en', role: 'extension', name: 'English', language: 'English', segments: extension }],
       bindings,
     },
-  }));
+  }).project));
   const fixture = await startServer(project, media, await findFreePort());
   try {
     await load(page, { url: fixture.url });
@@ -448,7 +453,7 @@ test('autosave waits for a bound Shift drag to finish before writing the project
     await page.clock.runFor(400);
     expect((await nextSave).ok()).toBe(true);
     const saved = saves[0].postDataJSON().project;
-    expect(saved.multi_subtitle.tracks[0].segments.map(segment => segment.id))
+    expect(getExtensionTrack(saved).segments.map(segment => segment.id))
       .toEqual(['translation-c', 'translation-b']);
     await expect(page.locator('.hint-project-error')).toHaveCount(0);
   } finally {
@@ -479,7 +484,7 @@ for (const dragWhilePicking of [false, true]) {
         });
       });
     });
-    const openPicker = () => page.keyboard.press(dragWhilePicking ? 'ControlOrMeta+Shift+s' : 'ControlOrMeta+s');
+    const openPicker = () => page.keyboard.press('ControlOrMeta+Shift+s');
     if (dragWhilePicking) {
       await openPicker();
       await page.waitForFunction(() => typeof window.finishDragSaveAsPicker === 'function');
@@ -495,7 +500,7 @@ for (const dragWhilePicking of [false, true]) {
     await expect(page.locator('#json-name')).toHaveText('shift-saved.mosp');
     const saved = await page.evaluate(() => window.dragSaveAsResult);
     expect(saved.dragActive).toBe(false);
-    expect(saved.project.multi_subtitle.tracks[0].segments.map(segment => segment.id))
+    expect(getExtensionTrack(saved.project).segments.map(segment => segment.id))
       .toEqual(['translation-c', 'translation-b']);
     await drag.release();
     expect((await readProject(page)).extension.map(segment => segment.id))

@@ -9,7 +9,6 @@ import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweDom } from './editor-dom.js';
-import { MaweDisplaySettings } from './editor-display-settings.js';
 import { MaweFloatingPanel } from './editor-floating-panel.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
 import { MaweHint } from './editor-hint.js';

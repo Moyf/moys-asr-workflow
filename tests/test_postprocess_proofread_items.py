@@ -11,6 +11,7 @@ import unittest
 from maw.postprocess import LlmPostprocessRequest, OutputMode, _unsafe_proofread_merge, run_llm_postprocess
 from maw.postprocess_io import read_project
 from maw.postprocess_resegment import source_units
+from maw.project_tracks import get_main_track, make_project
 
 
 def synthetic_project():
@@ -50,7 +51,7 @@ class ProofreadMergedItemsTests(unittest.TestCase):
         self.assertNotEqual(result.project_path, self.path)
         self.assertEqual(self.path.read_bytes(), original)
         self.assertEqual(project, snapshot)
-        return result, read_project(result.project_path)["segments"]
+        return result, get_main_track(read_project(result.project_path))["segments"]
 
     def test_allowed_merge_edits_retain_real_breakpoints_through_normal_entry(self):
         project = synthetic_project()
@@ -90,7 +91,7 @@ class ProofreadMergedItemsTests(unittest.TestCase):
                         operation="resegment", custom_prompt="",
                     ), complete=split,
                 )
-                pieces = read_project(split_result.project_path)["segments"]
+                pieces = get_main_track(read_project(split_result.project_path))["segments"]
                 self.assertEqual(len(received), len(expected_ranges))
                 self.assertEqual("".join(seg["text"] for seg in pieces), text)
                 self.assertTrue(any(seg["end"] == 2800 for seg in pieces))
@@ -130,7 +131,7 @@ class ProofreadMergedItemsTests(unittest.TestCase):
                 operation="resegment", custom_prompt="", max_chars=6,
             ), complete=lambda _prompt, cues: {"draft": f"[{cues[-1]['items'][-1]['id']}]"},
         )
-        pieces = read_project(split_result.project_path)["segments"]
+        pieces = get_main_track(read_project(split_result.project_path))["segments"]
         starts = {item["start"] for seg in project["segments"] for item in seg["items"]}
         ends = {item["end"] for seg in project["segments"] for item in seg["items"]}
         self.assertGreater(len(pieces), 1)
@@ -161,7 +162,7 @@ class ProofreadMergedItemsTests(unittest.TestCase):
                             operation="resegment", custom_prompt="", max_chars=3,
                         ), complete=lambda _prompt, cues: {"draft": f"[{cues[-1]['items'][-1]['id']}]"},
                     )
-                    pieces = read_project(split_result.project_path)["segments"]
+                    pieces = get_main_track(read_project(split_result.project_path))["segments"]
                     self.assertEqual([(seg["start"], seg["end"]) for seg in pieces],
                                      [(0, 1000), (1000 + gap, 2000 + gap)])
                     self.assertEqual("".join(seg["text"] for seg in pieces).replace("\n", "").replace(" ", ""),
@@ -202,18 +203,15 @@ class ProofreadMergedItemsTests(unittest.TestCase):
         ])
         self.assertEqual(len(source_units(output[0], 0)), 4)
 
-    def test_normal_entry_rejects_nonmonotonic_items_before_model_call(self):
+    def test_normal_entry_repairs_nonmonotonic_items_and_keeps_original_file(self):
         project = synthetic_project()
-        project["segments"][0]["items"][1]["start"] = 0
-        self.path.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        canonical = make_project(project["segments"])
+        get_main_track(canonical)["segments"][0]["items"][1]["start"] = 0
+        self.path.write_text(json.dumps(canonical, ensure_ascii=False), encoding="utf-8")
         original = self.path.read_bytes()
-        with self.assertRaises(ValueError):
-            run_llm_postprocess(
-                LlmPostprocessRequest(
-                    project_path=self.path, srt_path=None, output_mode=OutputMode.JSON,
-                    operation="proofread", custom_prompt="",
-                ), complete=lambda _prompt, _rows: self.fail("invalid input must not reach a model"),
-            )
+        repaired = get_main_track(read_project(self.path))["segments"][0]["items"]
+        self.assertLessEqual(repaired[0]["end"], repaired[1]["start"])
+        self.proofread(project=canonical, text="".join(cue["text"] for cue in project["segments"]))
         self.assertEqual(self.path.read_bytes(), original)
 
     def test_zero_duration_punctuation_must_not_become_a_timed_spoken_word(self):
@@ -245,8 +243,8 @@ class ProofreadMergedItemsTests(unittest.TestCase):
                 ]}
                 result, output = self.proofread(project, "合成前句合成后句！")
                 if blocked:
-                    self.assertEqual(output, project["segments"])
-                    self.assertIn("已保留原文与时间码", "".join(result.warnings))
+                    self.assertEqual(output, get_main_track(read_project(self.path))["segments"])
+                    self.assertIn("已保留原文和时间码", "".join(result.warnings))
                     self.assertNotIn("无法可靠对齐", "".join(result.warnings))
                 else:
                     self.assertEqual(len(output), 1)

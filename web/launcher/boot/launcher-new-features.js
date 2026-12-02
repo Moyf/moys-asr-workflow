@@ -7,7 +7,7 @@ window.addEventListener('mawlauncherready', () => {
     if (!result?.ok) throw new Error('Feature preferences unavailable');
     return result.preferences;
   }
-  const storage = window.MAWLauncher.backend === 'real'
+  const storage = launcherRuntime.backend === 'real'
     ? { read: () => preferenceRequest(), write: preferenceRequest }
     : gallery.browserStorage('launcher');
   gallery.mount({

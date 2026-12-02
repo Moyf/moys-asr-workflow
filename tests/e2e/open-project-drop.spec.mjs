@@ -221,7 +221,7 @@ const projectWithExtensionTrack = {
     enabled: true,
     display_mode: 'both',
     tracks: [{
-      id: 'extension-1', role: 'extension', name: '旧副轨', language: '', split_mode: 'char',
+      id: 'extension-1', role: 'extension', name: '旧副轨', language: '', split_mode: 'continuous',
       segments: [{ id: 'extension-001', start: 100, end: 1900, text: '旧副字幕' }],
     }],
     bindings: [],

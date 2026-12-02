@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir,
-  openSettingsPage, startBlankServer, startServer,
+  getExtensionTrack, importProject, openSettingsPage, startBlankServer, startServer,
 } from './helpers.mjs';
 
 test.beforeEach(async ({ page }) => {
@@ -30,9 +30,7 @@ const redo = page => page.locator('#redo-btn').click();
 function trackCues(page, track = 'main') {
   return page.evaluate(trackName => {
     const project = MaweBoot.DATA;
-    const segments = trackName === 'main' ? project.segments
-      : trackName === 'overlay' ? project.overlay_track.segments
-        : project.multi_subtitle.tracks[0].segments;
+    const segments = MaweCoreState.waveformEditor.options.getSegments(trackName);
     return segments.map(({ start, end, text }) => ({ start, end, text }));
   }, track);
 }
@@ -178,14 +176,14 @@ test('a MOSP saves playhead markers with no media, past the media end, and withi
     const project = join(folder, 'captions.mosp');
     const media = generateWav(join(folder, 'short.wav'), 3);
     const extension = { start: 5000, end: 6500, text: 'Extension tail' };
-    writeFileSync(project, JSON.stringify({
+    writeFileSync(project, JSON.stringify(importProject({
       schema: 'moy.asr.project.v1', media: '',
       segments: [{ start: 1000, end: 2600, text: 'Main cue' }],
       multi_subtitle: {
         schema: 'moy.asr.multi_subtitle.v1', enabled: true,
         tracks: [{ id: 'extension-1', segments: [extension] }],
       },
-    }));
+    }).project));
     server = await startServer(project, null, await findFreePort());
     await page.goto(server.url);
     await expect(cueBlock(page, 'extension')).toHaveText(extension.text);
@@ -202,7 +200,7 @@ test('a MOSP saves playhead markers with no media, past the media end, and withi
     const withoutMedia = JSON.parse(readFileSync(project, 'utf8'));
     expect(withoutMedia.media).toBe('');
     expect(withoutMedia.markers.items.map(marker => marker.start)).toEqual([5000]);
-    expect(withoutMedia.multi_subtitle.tracks[0].segments[0]).toMatchObject(edited);
+    expect(getExtensionTrack(withoutMedia).segments[0]).toMatchObject(edited);
     expect(withoutMedia.waveform).toBeUndefined();
     expect(withoutMedia.waveform_reapeaks).toBeUndefined();
     const reopened = await context.newPage();
@@ -243,7 +241,7 @@ test('a MOSP saves playhead markers with no media, past the media end, and withi
     await saveProject(page);
     const withMedia = JSON.parse(readFileSync(project, 'utf8'));
     expect(withMedia.media).toBe('short.wav');
-    expect(withMedia.multi_subtitle.tracks[0].segments[0]).toMatchObject(edited);
+    expect(getExtensionTrack(withMedia).segments[0]).toMatchObject(edited);
     await server.stop();
     server = await startServer(project, null, await findFreePort());
     await page.goto(server.url);

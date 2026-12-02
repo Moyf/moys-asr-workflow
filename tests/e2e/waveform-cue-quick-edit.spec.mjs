@@ -177,7 +177,7 @@ test('Ctrl+Enter 在句首提交修改，快捷编辑帮助仍跟随设置', asy
   await input.evaluate(el => el.setSelectionRange(0, 0));
   await input.press('Control+Enter');
   await expect(popup).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments.map(s => s.text)))
+  await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text)))
     .toEqual(['未拆分的修改', '跨行长句需要分片显示']);
   await block.dblclick();
   const gap = await input.evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
@@ -202,9 +202,10 @@ for (const track of ['main', 'extension', 'overlay']) {
         { id: 'extra-1', start: 1000, end: 5000, text: '前一句' },
         { id: 'extra-2', start: 5100, end: 6500, text: '后一句' },
       ];
-      MaweBoot.DATA.multi_subtitle = { schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
-        tracks: [{ id: 'ext-1', role: 'extension', split_mode: 'continuous', segments: structuredClone(segments) }], bindings: [] };
-      MaweBoot.DATA.overlay_track = { enabled: true, segments };
+      const project = MaweBoot.DATA;
+      AsrEditorUtils.ensureExtensionTrack(project, { id: 'ext-1', enabled: true, split_mode: 'continuous',
+        segments: segments.map(cue => ({ ...cue, id: `ext-${cue.id}` })) });
+      AsrEditorUtils.ensureOverlayTrack(project, { enabled: true, segments });
       MaweCuePanel.renderAll({ waveform: 'full' });
     });
     const getCues = () => page.evaluate(kind => {

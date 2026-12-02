@@ -192,6 +192,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   if (jsonEl) {
     jsonEl.textContent = filename;
     jsonEl.classList.remove('empty');
+    if (jsonEl instanceof HTMLButtonElement) jsonEl.disabled = false;
   }
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;

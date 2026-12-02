@@ -444,7 +444,7 @@ test('cue panel commits Enter at an edge and merges backward from the start', as
   await panel.press('End');
   await panel.press('Enter');
   await expect(panel).not.toBeFocused();
-  const getCues = () => page.evaluate(() => MaweBoot.DATA.segments.map(s => s.text));
+  const getCues = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text));
   const beforeMerge = await getCues();
   expect(beforeMerge[1]).toBe('Updated second cue');
   await panel.focus();
@@ -478,7 +478,8 @@ test('inline cue Enter saves at the start and respects line breaks and IME', asy
   await page.keyboard.down('Enter');
   await page.keyboard.up('Enter');
   await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('First lineSecond line');
+  await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text))
+    .toBe('First lineSecond line');
 });
 
 test('cue-panel Enter split falls back to a waveform split marker', async ({ page }) => {

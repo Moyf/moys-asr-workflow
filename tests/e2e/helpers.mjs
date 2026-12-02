@@ -13,6 +13,7 @@ import { createUtilsModule as createProjectTracks } from '../../web/shared/utils
 import { createUtilsModule as createSubtitleGroups } from '../../web/shared/utils/subtitle-groups.js';
 
 export const { getMainTrack, getExtensionTrack, getOverlayTrack } = createProjectTracks();
+export const { importProject } = createProjectTracks();
 export const { materializeTrackSegments } = createSubtitleGroups({ cloneJsonValue: structuredClone });
 
 // E2E tests exercise Python-backed editor servers and edit.py. Use the
@@ -468,6 +469,8 @@ export async function startServer(projectJsonPath, mediaPath, port, {
     // MAW user-data root on every platform so local saved styles never
     // leak into assertions.
     MAW_APP_DATA_ROOT: settingsRoot,
+    ...(entrypoint && process.env.MAW_E2E_EDITOR_FIXTURE
+      ? { MAW_E2E_EDITOR_FIXTURE: process.env.MAW_E2E_EDITOR_FIXTURE } : {}),
     ...env,
   }), { waitForStartup, readinessTimeoutMs });
 }

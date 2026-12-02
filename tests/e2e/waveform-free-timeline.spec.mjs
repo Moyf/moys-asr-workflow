@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir, disableOnboarding, findFreePort, generateWav,
-  generateWaveformPayload, makeTempDir, reapeaksFixture, startServer,
+  generateWaveformPayload, getMainTrack, importProject, makeTempDir, reapeaksFixture, startServer,
 } from './helpers.mjs';
 
 const cue = { id: 'cue-a', start: 1500, end: 3500, text: 'First scene', items: [] };
@@ -78,7 +78,7 @@ test('video without an audio stream can seek, edit both boundaries and save thro
     const media = join(folder, 'silent.mp4');
     const project = join(folder, 'silent.mosp');
     generateSilentVideo(media, 12);
-    writeFileSync(project, JSON.stringify({ schema: 'moy.asr.project.v1', media: 'silent.mp4', segments: [cue] }));
+    writeFileSync(project, JSON.stringify(importProject({ media: 'silent.mp4', segments: [cue] }).project));
     server = await startServer(project, media, await findFreePort(), { extractWaveform: true });
     await openEditor(page, server.url, 'basic');
     const row = firstRow(page);
@@ -131,7 +131,8 @@ test('video without an audio stream can seek, edit both boundaries and save thro
     await page.locator('#save-project').click();
     expect((await save).ok()).toBe(true);
     const stored = JSON.parse(readFileSync(project, 'utf8'));
-    expect([stored.segments[0].start, stored.segments[0].end]).toEqual(edited);
+    const { start, end } = getMainTrack(stored).segments[0];
+    expect([start, end]).toEqual(edited);
     expect(stored.waveform).toBeUndefined();
     expect(stored.waveform_reapeaks).toBeUndefined();
     await server.stop();

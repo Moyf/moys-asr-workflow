@@ -68,7 +68,8 @@ test('a subtitle-only timeline does not supply media ranges to gap exports', () 
   const player = { duration: NaN };
   const waveformEditor = Object.defineProperties({
     player,
-    options: { getSegments: () => context.MaweBoot.DATA.segments },
+    options: { getSegments: (track) => track === 'main'
+      ? context.AsrEditorUtils.getMainTrack(context.MaweBoot.DATA).segments : [] },
   }, createWaveformModule({}));
   context.MaweCoreState = { player, waveformEditor };
   assert.ok(waveformEditor.durationMs > 15000);

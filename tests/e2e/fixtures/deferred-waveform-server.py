@@ -6,7 +6,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path.cwd()))
-import edit
+import edit  # noqa: E402
 
 load_waveform = edit.load_or_extract_waveform
 gate = Path(os.environ["MAW_E2E_WAVEFORM_GATE"])
@@ -24,4 +24,8 @@ def wait_for_release(existing, media_path, **kwargs):
 
 
 edit.load_or_extract_waveform = wait_for_release
+fixture = os.environ.get("MAW_E2E_EDITOR_FIXTURE")
+if fixture:
+    bundle = Path(fixture).read_text(encoding="utf-8").rstrip()
+    edit.build_editor_scripts = lambda: bundle
 runpy.run_path("server-editor/serve.py", run_name="__main__")

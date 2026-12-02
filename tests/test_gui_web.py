@@ -5797,6 +5797,12 @@ class _FakeLauncherWindow:
     def __init__(self) -> None:
         self.events = SimpleNamespace(closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook())
         self.loaded_urls: list[str] = []
+        self.original_url: str | None = None
+        self.real_url: str | None = None
+        self.current_url: str | None = None
+
+    def get_current_url(self) -> str | None:
+        return self.current_url
 
     def load_url(self, url: str) -> None:
         self.loaded_urls.append(url)
@@ -6625,9 +6631,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(help_menu.index('id="tutorialVideoLink"'), help_menu.index('id="helpReportIssue"'))
         self.assertLess(help_menu.index('id="helpReportIssue"'), help_menu.index('id="homeLink"'))
         # 第一版只做 UI：新功能与报告问题禁用并标「即将推出」，其余三项可点。
-        self.assertIn('id="helpWhatsNew" type="button" role="menuitem" disabled>', help_menu)
+        self.assertIn('id="helpWhatsNew" type="button" role="menuitem">', help_menu)
         self.assertIn('id="helpReportIssue" type="button" role="menuitem" disabled>', help_menu)
-        self.assertEqual(help_menu.count('data-i18n="help_coming_soon"'), 2)
+        self.assertEqual(help_menu.count('data-i18n="help_coming_soon"'), 1)
         self.assertIn('help_coming_soon: "即将推出"', script)
         self.assertIn('help_coming_soon: "Coming soon"', script)
         self.assertIn('const GUIDE_URL = "https://moyf.github.io/moys-asr-workflow/docs/";', script)

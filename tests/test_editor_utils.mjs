@@ -17,7 +17,7 @@ loadEditorModule(context, 'shared/editor-utils.js');
 const gapCore = context.window.AsrGapRemoveCore;
 const helpers = context.window.AsrEditorUtils;
 const i18nSource = initModuleSource('shared/editor-i18n.js');
-const i18nContext = { window: {} };
+const i18nContext = { window: { AsrEditorUtils: helpers } };
 vm.runInNewContext(i18nSource, exposeWindowGlobals(i18nContext));
 const i18n = i18nContext.window.MAWE_I18N;
 
