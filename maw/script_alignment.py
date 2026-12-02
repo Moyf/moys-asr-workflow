@@ -18,6 +18,7 @@ import math
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Final
 
 from maw.project_mutations import replace_main_segments
@@ -1433,6 +1434,29 @@ def _source_cues(project: Mapping[str, object]) -> list[_SourceCue]:
     return cues
 
 
+def _can_match_full_window(
+    target: str, target_chars: set[str], source: str, min_score: float, complete_score: float,
+) -> bool:
+    # Incomplete candidates need a three-character match at a target edge
+    # within the source boundary allowance. Every other candidate must meet
+    # the stricter complete thresholds. Neither can match more characters
+    # than the length of the shorter string.
+    edge = _boundary_extra_limit(len(target)) + 3
+    incomplete = len(target) >= 3 and (target[:3] in source[:edge] or target[-3:] in source[-edge:])
+    target_coverage = MIN_INCOMPLETE_TARGET_COVERAGE if incomplete else MIN_COMPLETE_TARGET_COVERAGE
+    source_coverage = MIN_INCOMPLETE_SOURCE_COVERAGE if incomplete else MIN_COMPLETE_SOURCE_COVERAGE
+    score = min_score if incomplete else complete_score
+    upper = min(len(target), len(source))
+    if (upper / len(source) < source_coverage or upper / len(target) < target_coverage
+            or 2 * upper / (len(source) + len(target)) < score):
+        return False
+    # Characters absent from the target cannot occur in a matching block.
+    # Counting membership overestimates matches when the source repeats them.
+    possible = min(upper, sum(char in target_chars for char in source))
+    return (possible / len(source) >= source_coverage and possible / len(target) >= target_coverage
+            and 2 * possible / (len(source) + len(target)) >= score)
+
+
 def _candidate_windows(
     script_line: str,
     line_index: int,
@@ -1452,26 +1476,49 @@ def _candidate_windows(
     # implementation retained several neighbouring end points for every
     # start, which turned common words such as "Linux" and "客户端" into a
     # large number of false candidates.
-    by_start: dict[int, list[dict[str, object]]] = {}
+    by_start: dict[int, dict[str, object]] = {}
+    target_chars = set(script_normalized)
+    max_full_length = math.ceil(len(script_normalized) / min(MIN_COMPLETE_SOURCE_COVERAGE, MIN_INCOMPLETE_SOURCE_COVERAGE))
+
+    # One script line may meet the same words in many recording takes. Only
+    # their text score is shared; times, ranges and take alternatives are local.
+    @lru_cache(maxsize=256)
+    def score_text(text: str) -> tuple[dict[str, float | int], str] | None:
+        if not _can_match_full_window(script_normalized, target_chars, text, min_score, complete_score):
+            return None
+        metrics = _alignment_metrics(script_normalized, text)
+        status = _candidate_status(metrics, target_length=len(script_normalized),
+                                   min_score=min_score, complete_score=complete_score)
+        return (metrics, status) if status is not None else None
+
+    item_texts = ["".join(item.normalized for item in cue.items) for cue in source_cues]
     for start in range(len(source_cues)):
-        combined: list[str] = []
+        source_normalized = ""
+        item_normalized: str | None = ""
         for end in range(start, min(len(source_cues), start + max_cues_per_candidate)):
-            combined.append(source_cues[end].normalized)
-            source_normalized = "".join(combined)
+            cue = source_cues[end]
+            source_normalized += cue.normalized
+            if item_normalized is not None:
+                item_normalized = item_normalized + item_texts[end] if cue.items else None
             if not source_normalized:
                 continue
-            variants = [(source_normalized, _full_source_slices(source_cues, start, end))]
-            variants.extend(
-                (variant_normalized, variant_slices)
-                for variant_normalized, variant_slices in _anchored_item_variants(
-                    script_normalized,
-                    source_cues,
-                    start,
-                    end,
-                )
-            )
+            variants = []
+            if len(source_normalized) <= max_full_length:
+                variants.append((source_normalized, None))
+            if item_normalized and (
+                item_normalized.startswith(script_normalized) or item_normalized.endswith(script_normalized)
+            ):
+                variants.extend(_anchored_item_variants(script_normalized, source_cues, start, end))
             seen_variants: set[tuple[object, ...]] = set()
             for variant_normalized, source_slices in variants:
+                scored = score_text(variant_normalized)
+                if scored is None:
+                    continue
+                metrics, status = scored
+                if source_slices is None:
+                    source_slices = _full_source_slices(source_cues, start, end)
+                if not source_slices:
+                    continue
                 variant_key = (
                     variant_normalized,
                     tuple(
@@ -1486,15 +1533,6 @@ def _candidate_windows(
                 if variant_key in seen_variants:
                     continue
                 seen_variants.add(variant_key)
-                metrics = _alignment_metrics(script_normalized, variant_normalized)
-                status = _candidate_status(
-                    metrics,
-                    target_length=len(script_normalized),
-                    min_score=min_score,
-                    complete_score=complete_score,
-                )
-                if status is None or not source_slices:
-                    continue
                 slice_start = min(int(item["sourceCueIndex"]) for item in source_slices)
                 slice_end = max(int(item["sourceCueIndex"]) for item in source_slices) + 1
                 candidate = {
@@ -1528,23 +1566,15 @@ def _candidate_windows(
                     "prefixMatch": metrics["prefix_match"],
                     "suffixMatch": metrics["suffix_match"],
                 }
-                candidate["internalSkips"] = _detect_internal_repetitions(
-                    script_normalized,
-                    candidate,
-                    source_cues,
-                )
-                by_start.setdefault(slice_start, []).append(candidate)
-
-    candidates: list[dict[str, object]] = []
-    for start, group in by_start.items():
-        group.sort(key=_candidate_rank, reverse=True)
-        candidates.append(group[0])
+                previous = by_start.get(slice_start)
+                if previous is None or _candidate_rank(candidate) > _candidate_rank(previous):
+                    by_start[slice_start] = candidate
 
     # Two windows that overlap are normally the same attempted utterance with
     # a different guessed boundary.  Keep the stronger one.  Independent
     # retries such as #1 and #5 do not overlap and therefore remain as
     # alternatives.
-    ranked = sorted(candidates, key=_candidate_rank, reverse=True)
+    ranked = sorted(by_start.values(), key=_candidate_rank, reverse=True)
     non_overlapping: list[dict[str, object]] = []
     for candidate in ranked:
         start = int(candidate["sourceStartOrdinal"])
@@ -1569,6 +1599,7 @@ def _candidate_windows(
         -float(candidate["score"]),
     ))
     for rank, candidate in enumerate(candidates, 1):
+        candidate["internalSkips"] = _detect_internal_repetitions(script_normalized, candidate, source_cues)
         candidate["id"] = f"candidate-{line_index + 1:03d}-{rank:02d}"
     return candidates
 
@@ -2242,10 +2273,7 @@ def _extras_for_selection(
         if (candidate_id := _selection_candidate_id(candidate))
     }
     selected_groups = _selected_alternative_groups(selected)
-    selected_candidates = [
-        candidate for candidate in all_candidates
-        if str(candidate.get("id") or "") in selected_ids
-    ]
+    retry_targets = _selected_retry_targets(all_candidates, selected_ids)
     selected_ranges = sorted(
         (
             _required_int(candidate.get("sourceStartOrdinal"), "candidate source start"),
@@ -2271,7 +2299,7 @@ def _extras_for_selection(
                 for review_range in _promote_incomplete_retry_ranges(
                     gap_range,
                     source_cues,
-                    selected_candidates,
+                    retry_targets,
                 ):
                     payloads = _range_payloads(extra_index, review_range, source_cues, gap_kind)
                     extras.extend(payloads)
@@ -2290,7 +2318,7 @@ def _extras_for_selection(
             for review_range in _promote_incomplete_retry_ranges(
                 gap_range,
                 source_cues,
-                selected_candidates,
+                retry_targets,
             ):
                 payloads = _range_payloads(extra_index, review_range, source_cues, "trailing")
                 extras.extend(payloads)
@@ -2305,12 +2333,14 @@ def _source_slices_for_record(
     raw_slices = record.get("sourceSlices")
     slices: list[dict[str, object]] = []
     if isinstance(raw_slices, list) and raw_slices:
-        cue_indices_by_id = {cue.id: index for index, cue in enumerate(source_cues)}
+        cue_indices_by_id = None
         for raw_slice in raw_slices:
             if not isinstance(raw_slice, Mapping):
                 continue
             cue_index = _int_value(raw_slice.get("sourceCueIndex"))
             if cue_index is None:
+                if cue_indices_by_id is None:
+                    cue_indices_by_id = {cue.id: index for index, cue in enumerate(source_cues)}
                 cue_index = cue_indices_by_id.get(str(raw_slice.get("sourceCueId") or ""))
             if cue_index is None or cue_index < 0 or cue_index >= len(source_cues):
                 continue
@@ -2494,10 +2524,7 @@ def _extras_for_selection_with_slices(
         if (candidate_id := _selection_candidate_id(candidate))
     }
     selected_groups = _selected_alternative_groups(selected)
-    selected_candidates = [
-        candidate for candidate in all_candidates
-        if str(candidate.get("id") or "") in selected_ids
-    ]
+    retry_targets = _selected_retry_targets(all_candidates, selected_ids)
     selected_positions: set[int] = set()
     for candidate in selected:
         selected_positions.update(
@@ -2629,7 +2656,7 @@ def _extras_for_selection_with_slices(
             for review_range in _promote_incomplete_retry_ranges(
                 repetition_range,
                 source_cues,
-                selected_candidates,
+                retry_targets,
             ):
                 payloads = _range_payloads(
                     extra_index,
@@ -2820,9 +2847,24 @@ def _split_near_repetition_extra_range(
     return pieces
 
 
+def _selected_retry_targets(
+    candidates: Sequence[Mapping[str, object]], selected_ids: set[str],
+) -> dict[int, list[tuple[str, int | None]]]:
+    targets: dict[int, list[tuple[str, int | None]]] = {}
+    for candidate in candidates:
+        if str(candidate.get("id") or "") not in selected_ids or not _candidate_is_complete(candidate):
+            continue
+        ordinal = _int_value(candidate.get("sourceStartOrdinal"))
+        if ordinal is not None:
+            text = normalize_alignment_text(str(candidate.get("sourceText") or ""))
+            if len(text) >= 3:
+                targets.setdefault(ordinal, []).append((text, _int_value(candidate.get("start"))))
+    return targets
+
+
 def _looks_like_incomplete_retry(
     source_slice: Mapping[str, object],
-    selected_candidates: Sequence[Mapping[str, object]],
+    retry_targets: Mapping[int, list[tuple[str, int | None]]],
 ) -> bool:
     """Detect a short failed attempt immediately before a complete re-take.
 
@@ -2836,47 +2878,31 @@ def _looks_like_incomplete_retry(
     source_text = normalize_alignment_text(str(source_slice.get("sourceText") or ""))
     if cue_index is None or not source_text or len(source_text) < 3:
         return False
-    for candidate in selected_candidates:
-        if not _candidate_is_complete(candidate):
-            continue
-        candidate_start_ordinal = _int_value(candidate.get("sourceStartOrdinal"))
-        candidate_start = _int_value(candidate.get("start"))
-        target_text = normalize_alignment_text(str(candidate.get("sourceText") or ""))
-        if (
-            candidate_start_ordinal is None
-            or candidate_start_ordinal <= cue_index
-            or candidate_start_ordinal - cue_index > 3
-            or not target_text
-            or len(source_text) > len(target_text) + 8
-        ):
-            continue
-        if (
-            source_end is not None
-            and candidate_start is not None
-            and candidate_start - source_end > DEFAULT_ALTERNATIVE_MAX_GAP_MS
-        ):
-            continue
-        metrics = _alignment_metrics(target_text, source_text)
-        if (
-            float(metrics["score"]) >= 0.40
-            and float(metrics["source_coverage"]) >= 0.55
-            and int(metrics["prefix_match"]) >= 3
-        ):
-            return True
+    for ordinal in range(cue_index + 1, cue_index + 4):
+        for target_text, candidate_start in retry_targets.get(ordinal, ()):
+            if len(source_text) > len(target_text) + 8 or target_text[:3] not in source_text:
+                continue
+            if (source_end is not None and candidate_start is not None
+                    and candidate_start - source_end > DEFAULT_ALTERNATIVE_MAX_GAP_MS):
+                continue
+            metrics = _alignment_metrics(target_text, source_text)
+            if (float(metrics["score"]) >= 0.40 and float(metrics["source_coverage"]) >= 0.55
+                    and int(metrics["prefix_match"]) >= 3):
+                return True
     return False
 
 
 def _promote_incomplete_retry_ranges(
     gap_range: Mapping[str, object],
     source_cues: Sequence[_SourceCue],
-    selected_candidates: Sequence[Mapping[str, object]],
+    retry_targets: Mapping[int, list[tuple[str, int | None]]],
 ) -> list[dict[str, object]]:
     """Turn obvious pre-retake Extras into default-discard skip-source ranges."""
     if str(gap_range.get("kind") or "extra") != "extra":
         return [dict(gap_range)]
     slices = _source_slices_for_range(gap_range, source_cues)
     if len(slices) <= 1:
-        if slices and _looks_like_incomplete_retry(slices[0], selected_candidates):
+        if slices and _looks_like_incomplete_retry(slices[0], retry_targets):
             return [{
                 **gap_range,
                 "kind": "skip-source",
@@ -2886,10 +2912,11 @@ def _promote_incomplete_retry_ranges(
         return [dict(gap_range)]
     promoted: list[dict[str, object]] = []
     for source_slice in slices:
+        retry = _looks_like_incomplete_retry(source_slice, retry_targets)
         promoted.append({
             **gap_range,
-            "kind": "skip-source" if _looks_like_incomplete_retry(source_slice, selected_candidates) else "extra",
-            "reasonCode": "incomplete" if _looks_like_incomplete_retry(source_slice, selected_candidates) else gap_range.get("reasonCode", "extra"),
+            "kind": "skip-source" if retry else "extra",
+            "reasonCode": "incomplete" if retry else gap_range.get("reasonCode", "extra"),
             "sourceSlices": [source_slice],
         })
     return promoted
