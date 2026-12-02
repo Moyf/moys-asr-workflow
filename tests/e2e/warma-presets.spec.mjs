@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, addTextProcessStep, removeTextProcessPrefill } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, addTextProcessStep, removeTextProcessPrefill, openSettingsPage } from './helpers.mjs';
 
 let server, dir;
 test.beforeAll(async () => { dir = makeTempDir('warma'); server = await startBlankServer(await findFreePort(), dir); });
@@ -125,6 +125,28 @@ test('styles on all three tracks survive a project roundtrip', async ({ page }) 
   const [entry] = result.entries;
   expect(entry).toMatchObject({ library_id: 'ass', style: { id: 'ass' } });
   expect(result.references).toEqual([entry.id, entry.id, entry.id]);
+});
+
+test('editing a library style follows matching single-cue snapshots on all v2 tracks', async ({ page }) => {
+  await page.evaluate(() => {
+    MaweBoot.DATA.tracks.push(
+      { id: 'ext', role: 'secondary', name: '副字幕', enabled: true, segments: [{ id: 'ext-1', start: 0, end: 2000, text: 'Secondary' }] },
+      { id: 'overlay', role: 'overlay', name: '叠加字幕', enabled: true, segments: [{ id: 'overlay-1', start: 0, end: 2000, text: 'Overlay' }] },
+    );
+    MaweBoot.DATA.bilingual.active_track_id = 'ext';
+    MaweCuePanel.renderAll();
+  });
+  for (const [kind, track] of [['main', null], ['extension', 'ext'], ['overlay', null]]) {
+    await page.evaluate(([kind, track]) => MaweCuePanel.setCuePanelTarget(kind, 0, track), [kind, track]);
+    await page.locator('#cue-ass-style').selectOption('ass');
+  }
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-style-manager-open').click();
+  const fontSize = page.locator('#ass-style-font-size');
+  const nextSize = Number(await fontSize.inputValue()) + 2;
+  await fontSize.fill(String(nextSize));
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.tracks.map(track => track.segments[0].assStyle?.fontSize)))
+    .toEqual([nextSize, nextSize, nextSize]);
 });
 
 test('ordered rules preview and apply literal replacement text', async ({ page }) => {

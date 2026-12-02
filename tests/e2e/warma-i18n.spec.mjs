@@ -63,9 +63,11 @@ test('style library footer distinguishes project copies from user sync', async (
   const userStatus = library.locator('#ass-style-library-status');
   const storage = library.locator('#ass-style-library-path-hint');
   const warning = library.locator('#ass-style-project-hint');
-  const english = 'Update linked cues from the local library';
+  const update = library.locator('#ass-style-project-update');
+  const english = '1 linked cue differs from the style library';
   await expect(userStatus).toHaveAttribute('data-state', 'success');
   await expect(warning).toBeHidden();
+  await expect(update).toBeHidden();
   const fontSize = library.locator('#ass-style-font-size');
   const originalSize = await fontSize.inputValue();
   await fontSize.fill(String(Number(originalSize) + 1));
@@ -80,23 +82,26 @@ test('style library footer distinguishes project copies from user sync', async (
   await reopenStale();
   await expect(warning).toBeVisible();
   await expect(warning).toHaveText(english);
+  await expect(update).toHaveText('Update from style library');
   await expect(userStatus).toHaveText('Synced with user-level config');
   await expect(storage).toContainText('Saved to local user-level config');
 
   await page.evaluate(() => MAWE_I18N.applyLanguage('zh'));
-  await expect(warning).toHaveText('用本机样式库更新跟随的字幕');
+  await expect(warning).toHaveText('工程内 1 句跟随字幕的样式与样式库不一致');
+  await expect(update).toHaveText('用样式库更新');
   const layout = await library.locator('footer').evaluate((footer) => {
     const hint = footer.querySelector('#ass-style-project-hint').getBoundingClientRect();
     const location = footer.querySelector('#ass-style-library-path-hint').getBoundingClientRect();
-    return { gap: hint.top - location.bottom, left: hint.left - location.left };
+    const button = footer.querySelector('#ass-style-project-update').getBoundingClientRect();
+    return { gap: hint.top - location.bottom, buttonGap: button.top - hint.bottom, left: hint.left - location.left };
   });
   expect(layout.gap).toBeGreaterThanOrEqual(8);
+  expect(layout.buttonGap).toBeGreaterThanOrEqual(8);
   expect(layout.left).toBe(0);
   await library.locator('footer').screenshot({ path: info.outputPath('ass-style-project-hint-zh.png') });
   await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
   await expect(warning).toHaveText(english);
   await library.locator('footer').screenshot({ path: info.outputPath('ass-style-project-hint-en.png') });
-
   const cueAndLibrarySizes = () => page.evaluate(() => {
     const project = MaweBoot.DATA;
     const cue = AsrEditorUtils.getMainTrack(project).segments[0];
@@ -106,8 +111,9 @@ test('style library footer distinguishes project copies from user sync', async (
   });
   const [projectSize, librarySize] = await cueAndLibrarySizes();
   expect(projectSize).toBe(librarySize + 3);
-  await warning.click();
+  await update.click();
   await expect(warning).toBeHidden();
+  await expect(update).toBeHidden();
   expect(await cueAndLibrarySizes()).toEqual([librarySize, librarySize]);
   await page.evaluate(() => MaweHistory.performUndo());
   await expect(warning).toBeVisible();

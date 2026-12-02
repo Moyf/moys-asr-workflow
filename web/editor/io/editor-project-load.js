@@ -58,9 +58,9 @@ export function initMaweProjectLoad() {
       return;
     }
     mediaNameEl.textContent = `未加载：${mediaName}`;
-    mediaNameEl.title = `工程关联媒体：${mediaPath}`;
+    mediaNameEl.title = '';
     mediaNameEl.classList.add('empty');
-    mediaNameEl.onclick = () => MaweExportTimeline.copyText(mediaPath, `已复制媒体路径：${mediaPath}`);
+    MaweProjectSave.updateMediaCopyHint();
   }
 
 
@@ -131,6 +131,10 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   // Retain the project object's identity while replacing its sole track tree.
   for (const key of Object.keys(MaweBoot.DATA)) delete MaweBoot.DATA[key];
   Object.assign(MaweBoot.DATA, data, { timebase });
+  // This is a page-local export choice, never part of a project.  Reset only
+  // after the replacement has been accepted; a cancelled or invalid open must
+  // leave the current project's export choice untouched.
+  MaweGapRemoveUi.resetGapExport();
   MaweAudioProcessing?.loadProject(data.audio_processing);
   // A browser-imported project is not the server's native media binding.
   if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
@@ -186,9 +190,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   const jsonEl = document.getElementById('json-name');
   if (jsonEl) {
     jsonEl.textContent = filename;
-    jsonEl.title = `点击复制工程文件名：${filename}`;
     jsonEl.classList.remove('empty');
-    jsonEl.onclick = () => MaweExportTimeline.copyText(filename, `已复制：${filename}`);
   }
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;
@@ -276,6 +278,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     MaweCoreState.waveformEditor?.setThumbnailBinding('');
     if (MaweBoot.SERVER_CONFIG) {
       MaweBoot.SERVER_CONFIG.canSave = false;
+      MaweBoot.SERVER_CONFIG.projectFilePath = null;
       MaweBoot.SERVER_CONFIG.canPortableStickerExport = false;
       MaweBoot.SERVER_CONFIG.canLottieExport = false;
       MaweBoot.SERVER_CONFIG.canOgrafExport = false;
@@ -289,6 +292,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       MaweBoot.SERVER_CONFIG.gapRemovedVideoSourceName = null;
       MaweBoot.SERVER_CONFIG.sourceMediaId = null;
     }
+    MaweProjectSave.updateProjectDirtyIndicator();
     MaweBurnVideoExport?.invalidateBinding();
     MaweGapRemovedMediaExport?.updateButton();
     MaweServerSave.configureServerSaveControls();

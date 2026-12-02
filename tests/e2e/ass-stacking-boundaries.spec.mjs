@@ -619,7 +619,12 @@ test('cumulative fixed secondary overflow refuses export instead of silently ove
   expect(result.diagnostics).toHaveLength(1);
   expect(result.diagnostics[0].message).toMatch(/固定副字幕.*同时容纳/);
   expect(result.painted).toBe(0);
-  await expect(page.evaluate(() => MaweExportSrt.buildAss())).rejects.toThrow(/固定副字幕.*同时容纳/);
+  const exportError = await page.evaluate(() => {
+    try { MaweExportSrt.buildAss(); }
+    catch (error) { return { code: error.code, message: error.message }; }
+    return null;
+  });
+  expect(exportError).toEqual({ code: 'ass-fixed-track-overlap', message: expect.stringMatching(/固定副字幕.*同时容纳/) });
 });
 
 test('positive spacing and coloured outline shadow keep complete multiline edge paint visible', async ({ page }, testInfo) => {
@@ -823,20 +828,23 @@ for (const diagnostic of ['raw 3D perspective', 'negative base spacing', 'negati
       try { MaweExportSrt.buildAss(); return ''; } catch (error) { return String(error.message); }
     }, diagnostic);
     expect.soft(expectedDiagnostic, 'real project invokes the production planner diagnostic').not.toBe('');
-    for (const [menu, button] of [['#subtitle-export-btn', '#download-full-ass'],
-      ['#gap-removed-export-btn', '#download-gap-removed-ass']]) {
+    for (const gapExport of [false, true]) {
       await page.evaluate(() => document.querySelector('#hint-stack')?.replaceChildren());
-      await page.locator(menu).click();
-      await page.locator(button).click();
+      if (gapExport) await page.locator('#gap-export-checkbox').check();
+      else await page.locator('#gap-export-checkbox').uncheck();
+      // 统一开关复用常规 ASS 入口，不能回退到已废止的第二套字幕菜单。
+      await page.locator('#subtitle-export-btn').click();
+      await page.locator('#download-full-ass').click();
       // Observe the real handler, DOM hint, browser picker and rejection event;
       // none of the production export or diagnostic functions are substituted.
       const hint = page.locator('#hint-stack .hint-card').last();
-      await expect.soft(hint, `${button} surfaces the failed export`).toBeVisible();
-      if (expectedDiagnostic) await expect.soft(hint, `${button} displays the actual planner reason`).toContainText(expectedDiagnostic);
-      expect.soft(await page.evaluate(() => window.__stackSaveRequests), `${button} never opens a save picker`).toEqual([]);
-      expect.soft(await page.evaluate(() => window.__stackUnhandledRejections), `${button} handles its async rejection`).toEqual([]);
-      expect.soft(downloads, `${button} never creates a browser download`).toEqual([]);
-      expect.soft(pageErrors, `${button} produces no uncaught page error`).toEqual([]);
+      const mode = gapExport ? '去空隙' : '原始';
+      await expect.soft(hint, `${mode} ASS surfaces the failed export`).toBeVisible();
+      if (expectedDiagnostic) await expect.soft(hint, `${mode} ASS displays the actual planner reason`).toContainText(expectedDiagnostic);
+      expect.soft(await page.evaluate(() => window.__stackSaveRequests), `${mode} ASS never opens a save picker`).toEqual([]);
+      expect.soft(await page.evaluate(() => window.__stackUnhandledRejections), `${mode} ASS handles its async rejection`).toEqual([]);
+      expect.soft(downloads, `${mode} ASS never creates a browser download`).toEqual([]);
+      expect.soft(pageErrors, `${mode} ASS produces no uncaught page error`).toEqual([]);
     }
     await page.screenshot({ path: testInfo.outputPath('actual-export-diagnostic.png') });
     writeFileSync(testInfo.outputPath('actual-export-diagnostic.json'), JSON.stringify({ diagnostic, expectedDiagnostic,

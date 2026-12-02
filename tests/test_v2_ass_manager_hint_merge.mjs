@@ -23,12 +23,16 @@ test('style snapshot hint inspects canonical secondary cues using the live style
   assert.equal(entry.library_id, undefined);
   entry.library_id = 'style';
   const hint = { hidden: true };
-  const context = { assStyleProjectHint: hint, MaweBoot: { DATA: project }, getAssStyleLibrary: () => library,
-    cueStyleUpdates };
+  const updateButton = { hidden: true };
+  const context = { assStyleProjectHint: hint, assStyleProjectUpdateButton: updateButton, MAWE_I18N: { language: 'en' },
+    MaweBoot: { DATA: project }, getAssStyleLibrary: () => library, cueStyleUpdates };
   vm.createContext(context);
   vm.runInContext(`${source.slice(target.start, target.end)}\nupdateAssStyleProjectHint()`, context);
   assert.equal(hint.hidden, false);
+  assert.equal(hint.textContent, '1 linked cue differs from the style library');
+  assert.equal(updateButton.hidden, false);
   library.styles[0].fontSize = 40;
   context.updateAssStyleProjectHint();
   assert.equal(hint.hidden, true);
+  assert.equal(updateButton.hidden, true);
 });

@@ -60,6 +60,48 @@ test.beforeEach(async ({ page }, info) => {
 const snapshot = page => page.evaluate(() => ({ override: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assOverride ?? null,
   undo: MaweHistory.editorHistory.undoLength(), redo: MaweHistory.editorHistory.redoLength(), dirty: MaweServerSave.hasUnsavedProjectChanges() }));
 
+test('extension cue drag enables coordinates and exports fixed position', async ({ page }, info) => {
+  await page.evaluate(() => {
+    const track = MaweMultiSubtitleCore.ensureEmptyExtensionTrack();
+    track.enabled = true;
+    track.segments = [{ id: 'translated', start: 0, end: 2000, text: 'Translation' }];
+    MaweDom.extensionOverlayToggle.checked = true;
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+  });
+  const box = page.locator('.ass-cue-drag-target[data-track-kind="extension"]');
+  await expect(box).toBeVisible({ timeout: 3000 });
+  await box.click();
+  await expect(box).toHaveClass(/selected/);
+  await expect(page.locator('#ass-cue-position')).toBeHidden();
+  const bounds = await box.boundingBox();
+  if (!bounds) throw new Error('副字幕定位框没有布局');
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 + 20, bounds.y + bounds.height / 2 - 10);
+  await page.mouse.up();
+  await expect(page.locator('#ass-cue-position')).toBeVisible();
+  await expect(page.locator('#ass-cue-scale-controls')).toBeHidden();
+  await page.locator('#ass-cue-x').fill('320'); await page.locator('#ass-cue-x').press('Tab');
+  await page.locator('#ass-cue-y').fill('140'); await page.locator('#ass-cue-y').press('Tab');
+  const state = await page.evaluate(() => {
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+    return {
+      anchor: MaweAssCanvas.lastRender.tracks.find(track => track.role === 'extension').anchor,
+      saved: JSON.parse(MaweJsonRepair.buildJson()).tracks.find(track => track.role === 'secondary').segments[0].assOverride,
+      dialogue: MaweExportSrt.buildAss().split('\n').find(line => line.startsWith('Dialogue:') && line.includes('Translation')),
+    };
+  });
+  expect(state.anchor).toEqual({ x: 320, y: 140 });
+  expect(state.saved).toEqual({ pos: { x: 320, y: 140 } });
+  expect(state.dialogue).toContain('\\pos(320,140)');
+  await page.locator('#current-cue-panel').screenshot({ path: info.outputPath('extension-position.png') });
+  await page.locator('#ass-cue-reset').click();
+  await expect(page.locator('#ass-cue-position')).toBeHidden();
+  await page.locator('#undo-btn').click();
+  expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments[0].assOverride))
+    .toEqual({ pos: { x: 320, y: 140 } });
+});
+
 test('inspector, focus-scoped arrows, reset, undo and save/reopen retain positioning', async ({ page }, info) => {
   const before = await snapshot(page);
   const box = page.locator('.ass-cue-drag-target').first();
@@ -861,7 +903,7 @@ test('overlay inspector defaults and Canvas layer order survive cue switches and
   expect(await page.evaluate(() => MaweAssCanvas.lastRender.tracks.map(item => item.role))).toEqual(['main', 'overlay', 'overlay']);
   await page.locator('#current-cue-panel').screenshot({ path: info.outputPath('overlay-inspector.png') });
 });
-test('secondary ASS positioning supports drag, scale, undo and reset above automatic overlays', async ({ page }) => {
+test('secondary ASS positioning supports drag, undo and reset above automatic overlays', async ({ page }) => {
   await page.evaluate(() => {
     const extension = AsrEditorUtils.ensureExtensionTrack(MaweBoot.DATA);
     Object.assign(extension, { enabled: true, segments: [{ id: 'secondary-cue', start: 0, end: 2000, text: 'SECONDARY' }] });
@@ -892,32 +934,22 @@ test('secondary ASS positioning supports drag, scale, undo and reset above autom
   expect(dragged.main).toBeNull();
   expect(dragged.order.indexOf('secondary-cue')).toBeGreaterThan(dragged.order.indexOf('automatic-overlay'));
   await expect(page.locator('#ass-cue-position')).toBeVisible();
-  await page.locator('#ass-cue-scale').fill('1.50');
-  await page.locator('#ass-cue-scale').press('Tab');
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos, scale: 1.5 });
-  await page.locator('#undo-btn').click();
-  expect((await state()).extension).toEqual(dragged.extension);
-  await page.locator('#redo-btn').click();
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos, scale: 1.5 });
+  // #443 的副字幕定位保持固定字号；已有的 scale 覆盖仍由导入/导出回归单独覆盖。
+  await expect(page.locator('#ass-cue-scale-controls')).toBeHidden();
   await page.evaluate(() => { MaweSelection.selectOnlyExtension(0, MaweMultiSubtitleCore.getActiveExtensionTrack()); MaweAssCuePosition.sync(); });
   await page.locator('#ass-cue-reset').click();
-  expect((await state()).extension).toEqual({ scale: 1.5 });
+  expect((await state()).extension).toBeNull();
   await page.locator('#undo-btn').click();
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos, scale: 1.5 });
-  await page.evaluate(() => { MaweSelection.selectOnlyExtension(0, MaweMultiSubtitleCore.getActiveExtensionTrack()); MaweAssCuePosition.sync(); });
-  await page.locator('#ass-cue-scale-reset').click();
-  expect((await state()).extension).toEqual({ pos: dragged.extension.pos });
+  expect((await state()).extension).toEqual(dragged.extension);
   await page.evaluate(() => {
     const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
     track.segments.unshift({ id: 'other-secondary', start: 2000, end: 4000, text: 'OTHER' });
     MaweSelection.selectOnlyExtension(1, track);
     MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
   });
-  await page.locator('#ass-cue-scale').fill('1.25');
-  await page.locator('#ass-cue-scale').press('Tab');
   expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments.map(cue => ({ id: cue.id, override: cue.assOverride ?? null })))).toEqual([
     { id: 'other-secondary', override: null },
-    { id: 'secondary-cue', override: { pos: dragged.extension.pos, scale: 1.25 } },
+    { id: 'secondary-cue', override: dragged.extension },
   ]);
 });
 

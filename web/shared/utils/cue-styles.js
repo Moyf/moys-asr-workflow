@@ -72,10 +72,11 @@ export function cueStyleUpdates(project, library, previous) {
   const usage = cueStyleUsage(project);
   const updates = [];
   for (const entry of project.cue_styles || []) {
-    if (!usage.has(entry.id)) continue;
+    const count = usage.get(entry.id);
+    if (!count) continue;
     const style = byId.get(entry.library_id);
     if (!style || (previous && contentKey(old.get(entry.library_id)) === contentKey(style))) continue;
-    if (contentKey(entry.style) !== contentKey(style)) updates.push({ entry, style });
+    if (contentKey(entry.style) !== contentKey(style)) updates.push({ entry, style, count });
   }
   return updates;
 }

@@ -357,7 +357,6 @@ export function createUtilsModule(dependencies) {
     return JSON.stringify(normalizeAssStyle(style));
   }
 
-
   function normalizeAssAnimations(value) {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
     const fad = source.fad && typeof source.fad === 'object' ? source.fad : {};

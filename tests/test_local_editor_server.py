@@ -1095,6 +1095,36 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="media-name" title="">未导入媒体</span>', page)
         self.assertIn('"canSave": true', page)
 
+    def test_editor_home_exposes_bound_project_path_only_to_loopback_host(self) -> None:
+        project = server_editor.load_project(
+            self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+        )
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+            thread.start()
+            port = server.server_address[1]
+            connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+            try:
+                for method in ("GET", "HEAD"):
+                    connection.request(method, "/", headers={"Host": f"untrusted.invalid:{port}"})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 403)
+                    self.assertNotIn(b"projectFilePath", response.read())
+                for host in ("127.0.0.1", "localhost"):
+                    connection.request("GET", "/", headers={"Host": f"{host}:{port}"})
+                    response = connection.getresponse()
+                    self.assertEqual(response.status, 200)
+                    encoded_path = json.dumps(str(project.json_path), ensure_ascii=False)
+                    self.assertIn(f'"projectFilePath": {encoded_path}', response.read().decode("utf-8"))
+                connection.request("GET", "/api/startup-status", headers={"Host": f"127.0.0.1:{port}"})
+                response = connection.getresponse()
+                self.assertEqual(response.status, 200)
+                self.assertNotIn(str(project.json_path).encode("utf-8"), response.read())
+            finally:
+                connection.close()
+                server.shutdown()
+                thread.join(timeout=2)
+
     def test_startup_page_shows_project_loading_overlay_before_javascript_runs(self) -> None:
         project = server_editor.ServerProject(
             data=make_project([]),
@@ -3187,13 +3217,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
                 legacy_project = {
                     "media": str(self.media),
-                    "segments": [{"start": 0, "end": 1000, "text": "浏览器打开的字幕"}],
+                    "segments": [
+                        {"start": 0, "end": 1000, "text": "浏览器打开的字幕", "assStyle": {"fontSize": 42}},
+                        {"start": 1000, "end": 2000, "text": "同一个样式", "assStyle": {"fontSize": 42.0}},
+                    ],
                 }
-                # The browser normalizes a legacy project before asking the
-                # server to take it over, while the on-disk copy still has no
-                # IDs. The server must apply the same deterministic migration to
-                # both copies before comparing their subtitle content.
-                browser_project = normalize_project(legacy_project)
+                # JSON.parse/stringify in the browser treats 42 and 42.0 as
+                # the same number, so the two cues share one migrated entry.
+                first, second = legacy_project["segments"]
+                browser_project = normalize_project({
+                    **legacy_project, "segments": [first, {**second, "assStyle": {"fontSize": 42}}],
+                })
+                self.assertEqual(len(browser_project["cue_styles"]), 1)
 
                 # 失败矩阵：任何一项不满足都不得绑定工程路径。
                 notes = self.root / "notes.txt"
@@ -3231,6 +3266,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
                 # 磁盘上的同名工程与浏览器副本一致：接管并恢复媒体与保存。
                 self.project_path.write_text(json.dumps(legacy_project), encoding="utf-8")
+                changed_style = {**browser_project["cue_styles"][0], "style": {"fontSize": 43}}
+                status, result = post("/api/project/attach", {
+                    "fileName": "clip.json", "project": {**browser_project, "cue_styles": [changed_style]},
+                })
+                self.assertEqual(status, 400)
+                self.assertIn("内容不一致", result["error"])
+                self.assertIsNone(server.project.json_path)
                 status, result = post("/api/project/attach", {"fileName": "clip.json", "project": browser_project})
                 self.assertEqual(status, 200)
                 self.assertTrue(result["ok"])

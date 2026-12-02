@@ -848,7 +848,7 @@ label {
 /* API Key 获取提示行：与参考价 callout 同款结构，蓝色（--info，独立于强调色）。 */
 .key-hint-callout {
   display: block;
-  margin-top: 6px;
+  margin-top: 8px;
   padding: 5px 10px;
   border-left: 3px solid color-mix(in srgb, var(--info) 55%, transparent);
   border-radius: var(--radius-sm);
@@ -1505,6 +1505,10 @@ label {
   display: block;
 }
 
+#jsonPathError {
+  margin-top: 8px;
+}
+
 .invalid {
   border-color: var(--red)!important;
   box-shadow: 0 0 0 2px var(--red-soft)!important;
@@ -1765,9 +1769,13 @@ textarea::placeholder {
   gap: 12px;
 }
 
-.qwen-audio-hotwords-source {
+.input-source {
   display: grid;
   gap: 6px;
+}
+
+.field.manuscript-source {
+  gap: 8px;
 }
 
 #qwenAudioHotwordsSection {
@@ -1830,7 +1838,9 @@ textarea::placeholder {
 #ocrRuntimePath.drag-over,
 #ffmpegPath.drag-over,
 #stickerDir.drag-over,
-#postprocessScriptPath.drag-over {
+#postprocessScriptPath.drag-over,
+#toolboxTimestampScriptDropZone.drag-over input,
+#toolboxAlignmentScriptDropZone.drag-over input {
   border-color: var(--accent);
   background-color: var(--bg-raised);
   box-shadow: 0 0 0 2px var(--accent-soft);
@@ -2729,6 +2739,14 @@ textarea::placeholder {
   margin-top: 12px;
 }
 
+#toolboxAlignmentGapParameters {
+  margin-top: 8px;
+}
+
+#toolboxInputDropNotice {
+  margin-top: 8px;
+}
+
 .toolbox-alignment-gap-settings .toolbox-grid {
   row-gap: 12px;
 }
@@ -2826,11 +2844,6 @@ textarea::placeholder {
   row-gap: 8px;
 }
 
-.toolbox-script-guidance {
-  gap: 8px;
-  margin: 0 0 12px;
-}
-
 .toolbox-preset-prompt {
   margin-top: 10px;
   padding: 9px 10px 8px;
@@ -2908,6 +2921,11 @@ textarea::placeholder {
   background: var(--amber-soft);
   font-size: 13px;
   line-height: 1.45;
+}
+
+.toolbox-script-guidance {
+  gap: 8px;
+  margin: 0 0 12px;
 }
 
 .toolbox-media-log {
@@ -3131,6 +3149,9 @@ textarea::placeholder {
   font-size: 13px;
   line-height: 1.6;
 }
+
+.support-github { display: flex; align-items: center; min-height: 32px; }
+.support-github[hidden], .support-github [hidden] { display: none; }
 
 .modal-header {
   flex: 0 0 auto;

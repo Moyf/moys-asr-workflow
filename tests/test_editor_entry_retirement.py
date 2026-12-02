@@ -135,7 +135,7 @@ class EditorEntryRetirementTests(unittest.TestCase):
     def test_all_generating_consumers_gate_their_optional_artifact(self):
         # These generators invoke a separate process: catch omissions without
         # running paid ASR or installing model runtimes.
-        expected = {f"{provider}.py" for provider in ("bcut", "doubao", "openai", "qwen", "soniox")}
+        expected = {f"{provider}.py" for provider in ("bcut", "doubao", "moss", "openai", "qwen", "soniox")}
         found = set()
         for path in (ROOT / "maw" / "asr").glob("*.py"):
             source = path.read_text(encoding="utf-8")

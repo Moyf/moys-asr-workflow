@@ -25,13 +25,14 @@ test('secondary color follows karaoke and library editability in the DOM', async
     const getMaweDomPanels = () => ({ assStyleForm: document.getElementById('ass-style-form'), assInlineTextToggles: [] });
     const getAssStyleLibrary = () => state.library;
     const canEditAssStyleLibrary = () => state.editable;
-    const MaweState = { onProjectDirtyChange() {} };
+    const MaweState = { onProjectDirtyChange() {}, observeProjectLoad() {} };
     const MaweSettings = { EDITOR_SETTINGS: {} };
     const MAWE_I18N = { translateText: text => text };
     const managerService = {};
     window.AsrEditorUtils = { normalizeAssStyle: style => style };
     window.MaweFloatingPanel = { createFloatingPanel: () => ({ isOpen: () => false }) };
     ${body}
+    window.gateSyncAssStyleForm = syncAssStyleForm;
   })();` });
 
   const secondary = page.locator('#ass-style-secondary-color');
@@ -43,7 +44,7 @@ test('secondary color follows karaoke and library editability in the DOM', async
     await page.evaluate(({ editable, karaoke }) => {
       window.gateFixture.editable = editable;
       window.gateFixture.library.assProfiles[0].animations.karaoke.enabled = karaoke;
-      window.syncAssStyleForm({ id: 'ass', fontName: 'Arial', secondaryColor: '#ffffff' });
+      window.gateSyncAssStyleForm({ id: 'ass', fontName: 'Arial', secondaryColor: '#ffffff' });
     }, { editable, karaoke });
     if (disabled) {
       await expect(secondary).toBeDisabled();

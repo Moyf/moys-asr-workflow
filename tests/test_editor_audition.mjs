@@ -22,7 +22,7 @@ function playbackHarness() {
     window: { MaweAssPreviewRefresh: {
       observeAssSubtitlePreviewPlayer() {},
       scheduleAssSubtitlePreviewRefresh() {},
-    } }, document: {},
+    }, MaweSafeAreaGuides: { observeSafeAreaGuidesPlayer() {} } }, document: {},
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
     clearTimeout(id) { timers.delete(id); }, cancelAnimationFrame() {},
     // ASS geometry observation belongs to the preview refresh module; this

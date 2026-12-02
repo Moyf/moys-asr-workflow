@@ -191,6 +191,25 @@ shellTest('English locale covers the editor shell and recent-project setting sta
   await expect(page.locator('[data-editor-accent="custom"]')).toHaveText('Custom');
   await expect(page.locator('#editor-settings-page-interface')).toContainText('Accent Color');
   await expect(page.locator('#language-toggle')).toHaveText('🌐中文');
+  await page.locator('#editor-settings-close').click();
+  await page.evaluate(() => {
+    MaweBoot.DATA.gap_remove = { gaps: [{ start: 2000, end: 2300, removed: true }, { start: 2400, end: 2500, removed: false }] };
+    MaweGapRemoveUi.updateGapRemoveUi();
+  });
+  const gapExportOption = page.locator('#gap-export-option');
+  await expect(gapExportOption).toHaveAttribute('data-title', /Exporting removes 1 gap.*1 restored gap will be kept/);
+  const gapExportTitle = await gapExportOption.getAttribute('data-title');
+  expect((gapExportTitle.match(/about/g) || []).length).toBe(1);
+  await page.locator('#gap-export-checkbox').check();
+  await expect(page.locator('#gap-removed-export-btn')).toHaveText('Gap-removed media & data ▾');
+  await expect(page.locator('#gap-removed-export-btn')).toHaveAttribute('data-title', /reconstructed media and kept-region data/i);
+  await expect(page.locator('#download-resolve-json')).toHaveText('Resolve JSON (original timeline only)');
+  await expect(page.locator('#download-resolve-json')).toHaveAttribute('data-title', 'Resolve JSON supports only the original timeline');
+  await page.locator('#extra-export-btn').click();
+  await page.locator('[aria-controls="extra-otio-menu"]').hover();
+  await expect(page.locator('#download-otio')).toHaveAttribute('data-title', /follows the toolbar Export gap-removed version switch/i);
+  await expect(page.locator('#download-otioz')).toHaveAttribute('data-title', /full timeline when off, compressed timeline when on/i);
+  await expect(page.locator('#download-otioz')).toHaveAttribute('data-title', /packages only the current project media file/i);
   const shellText = await page.locator('body').innerText();
   const untranslatedShellLines = shellText.split('\n')
     .map((line) => line.trim())

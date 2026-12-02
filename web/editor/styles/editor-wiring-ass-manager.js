@@ -74,6 +74,7 @@ const {
   assStylePreviewModeHint,
   assStylePreviewSample,
   assStyleProjectHint,
+  assStyleProjectUpdateButton,
   assStyleResetButton,
   assStyleSaveButton,
   assStyleSettingsLink,
@@ -115,10 +116,18 @@ function setAssStyleLibraryStatus(text, state = 'idle') {
 
 function updateAssStyleProjectHint() {
   if (!assStyleProjectHint) return;
-  assStyleProjectHint.hidden = !cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary()).length;
+  const updates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary());
+  const count = updates.reduce((total, update) => total + update.count, 0);
+  assStyleProjectHint.textContent = MAWE_I18N?.language === 'en'
+    ? `${count} linked cue${count === 1 ? ' differs' : 's differ'} from the style library`
+    : `工程内 ${count} 句跟随字幕的样式与样式库不一致`;
+  assStyleProjectHint.hidden = count === 0;
+  if (assStyleProjectUpdateButton) {
+    assStyleProjectUpdateButton.hidden = count === 0;
+  }
 }
 
-assStyleProjectHint?.addEventListener('click', () => {
+assStyleProjectUpdateButton?.addEventListener('click', () => {
   if (!canEditAssStyleLibrary()) return;
   const updates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary());
   if (!updates.length) return;
@@ -304,7 +313,8 @@ function updateAssStyleManagerLibrary(mutator, { persist = true, recordProjectHi
   const history = MaweHistory.captureSegmentsRecord('更新联动样式');
   const cueUpdates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary(), previous);
   for (const { entry, style } of cueUpdates) entry.style = assStyleManagerClone(style);
-  if (AsrEditorUtils.updateLinkedTrackStyles(MaweBoot.DATA, previous, getAssStyleLibrary()) || cueUpdates.length) {
+  const linkedTracksChanged = AsrEditorUtils.updateLinkedTrackStyles(MaweBoot.DATA, previous, getAssStyleLibrary());
+  if (linkedTracksChanged || cueUpdates.length) {
     if (recordProjectHistory) MaweHistory.commitRecord(history);
     MaweState.markProjectDirty();
   }

@@ -11,6 +11,16 @@ export function initEditorI18n() {
   // The editor keeps one source template. Exact UI strings are translated at
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
+    '导出去空隙版本': 'Export gap-removed version',
+    '去空隙媒体与数据 ▾': 'Gap-removed media & data ▾',
+    '仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。': 'Available when at least one gap is marked for removal. The switch changes only the export timeline, never the project or media.',
+    '导出当前去空隙时间线专有的重组媒体与保留区域数据': 'Export reconstructed media and kept-region data specific to the current gap-removed timeline',
+    'Resolve JSON（仅原始时间线）': 'Resolve JSON (original timeline only)',
+    'Resolve JSON 仅支持原始时间线': 'Resolve JSON supports only the original timeline',
+    '导出遵循工具栏的「导出去空隙版本」开关；关闭时为完整时间线，开启时为压缩时间线。': 'Export follows the toolbar Export gap-removed version switch: full timeline when off, compressed timeline when on.',
+    '导出遵循工具栏的「导出去空隙版本」开关；关闭时为完整时间线，开启时为压缩时间线；服务器只打包当前工程媒体文件。': 'Export follows the toolbar Export gap-removed version switch: full timeline when off, compressed timeline when on. The server packages only the current project media file.',
+    '导出时间线由工具栏的「导出去空隙版本」统一控制；该开关不会修改工程或媒体。': 'The toolbar Export gap-removed version switch controls the export timeline; it never changes the project or media.',
+    '导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。': 'The toolbar Export gap-removed version switch controls the export timeline; when enabled, subtitles and words are mapped to the compressed timeline.',
     "已自定义": "Customized",
     "导航与选择": "Navigation and selection",
     "时间微调": "Timing adjustments",
@@ -430,6 +440,9 @@ export function initEditorI18n() {
     '观看视频 ↗': 'Watch video ↗',
     '项目与社区': 'Project and community',
     'GitHub 仓库': 'GitHub repository',
+    '星标': 'Star',
+    '⭐️ 一键加星': '⭐️ Add Star',
+    '⭐️ 感谢你的星星！': '⭐️ Thanks!',
     '打开仓库 ↗': 'Open repository ↗',
     '加入社区 ↗': 'Join community ↗',
     '打开小店 ↗': 'Open shop ↗',
@@ -940,6 +953,17 @@ export function initEditorI18n() {
     '关键帧扩展增加的保留时长；按合并后区间计算，实际文件可能有帧或音频包级差异。': 'Extra retained duration after merging keyframe-expanded intervals. The file may differ by individual frames or audio packets.',
     '重组后视频导出失败': 'Reconstructed video export failed',
     '烧录视频': 'Burn video',
+    '烧录编码设置': 'Burn encoding settings',
+    '画质 CRF': 'Quality CRF',
+    '数值越大，画质越低、文件通常越小；不保证与原片同大小。': 'Higher values lower quality and usually produce smaller files. Output may still be larger than the source.',
+    '编码预设': 'Encoder preset',
+    '仅 CPU 编码使用；较慢的预设通常压缩得更好。': 'CPU encoding only. Slower presets usually compress better.',
+    '音频码率': 'Audio bitrate',
+    '每条音轨的码率；数值越高，音频通常越大。': 'Bitrate per audio track. Higher rates usually produce larger audio streams.',
+    '保存为默认参数': 'Save as defaults',
+    '已保存为默认参数': 'Saved as defaults',
+    '无法保存默认参数': 'Could not save defaults',
+    '选择保存位置…': 'Choose save location…',
     '生成绿幕视频': 'Generate green screen video',
     '绿幕视频导出': 'Green screen video export',
     '附带音轨': 'Include audio track',
@@ -962,6 +986,42 @@ export function initEditorI18n() {
     '烧录视频已保存': 'The burned video was saved',
     '重组后烧录视频已保存': 'The reconstructed burn video was saved',
     '烧录视频导出失败': 'Burned video export failed',
+    '正在准备字幕…': 'Preparing subtitles…',
+    '正在准备视频滤镜…': 'Preparing video filters…',
+    '上一次编码失败，正在换编码器重新烧录…': 'The previous encoder failed. Retrying with another encoder…',
+    '烧录完成，正在下载并保存…': 'Burn complete. Downloading and saving…',
+    '启动任务': 'Start job',
+    '查询任务状态': 'Check job status',
+    '读取源文件': 'Read source file',
+    '准备字幕': 'Prepare subtitles',
+    'ASS 自动堆叠无法可靠排布负字距；请将样式及变换的字距改为非负值后导出。': 'ASS auto-stacking cannot lay out negative letter spacing reliably. Set letter spacing to zero or higher in styles and transforms before exporting.',
+    'ASS 自动堆叠不支持此方案的 3D 透视或自定义几何标签；请关闭这些变换后导出。': 'ASS auto-stacking does not support this profile’s 3D perspective or custom geometry tags. Disable those transforms before exporting.',
+    'ASS 固定副字幕超出可用画面；请减少同时显示的文字或调小副字幕样式后重试。': 'Fixed secondary subtitles extend beyond the frame. Reduce the visible text or shrink the secondary subtitle style and retry.',
+    'ASS 固定副字幕无法在画面中同时容纳；请减少重叠字幕或调小副字幕样式后重试。': 'Fixed secondary subtitles cannot all fit in the frame. Reduce overlapping subtitles or shrink the secondary subtitle style and retry.',
+    'ASS 字幕组过大，缩放后字号低于可读范围；请减少同时显示的文字或调小样式后重试。': 'The ASS subtitle group is too large to fit at a readable size. Reduce the visible text or shrink the style and retry.',
+    '准备视频滤镜': 'Prepare video filters',
+    '烧录编码': 'Encode video',
+    '选择保存位置': 'Choose save location',
+    '下载视频': 'Download video',
+    '写入文件': 'Write file',
+    '准备导出': 'Prepare export',
+    'HTTP 请求失败': 'HTTP request failed',
+    '无法写入所选文件，请检查保存位置后重试': 'Could not write the selected file. Check the save location and retry',
+    '没有可显示的错误摘要': 'No error summary is available',
+    '无法创建烧录任务，请检查临时目录': 'Could not create the burn job. Check the temporary folder',
+    '与本地服务的连接中断，无法确认保存结果，请先检查目标文件': 'The local connection was interrupted. Check the destination file before retrying; the save result is unknown',
+    '磁盘空间或配额不足，请释放空间或换一个保存位置': 'Not enough disk space or quota. Free up space or choose a different save location',
+    '没有访问权限，请检查文件或保存位置的权限': 'Access denied. Check permissions for the file or save location',
+    '视频传输中断，请重试': 'The video transfer was interrupted. Please retry',
+    'FFmpeg 编码异常退出': 'FFmpeg exited with an error',
+    '烧录临时目录空间不足，请释放空间后重试': 'Not enough space in the burn temporary directory. Free up space and retry',
+    'FFmpeg 未输出错误详情': 'FFmpeg produced no error details',
+    'FFmpeg 有输出，但没有可安全分享的已知报错': 'FFmpeg produced output, but no recognized error could be safely shared',
+    '退出码': 'Exit code',
+    '查看诊断详情': 'View diagnostic details',
+    '复制诊断': 'Copy diagnostics',
+    '已复制': 'Copied',
+    '复制失败，请手动选中诊断文字': 'Could not copy diagnostics. Select and copy the text manually',
     '当前环境无法直接打开已保存的文件或文件夹，请在保存位置手动打开。': 'This environment cannot open the saved file or folder directly. Open it manually from the save location.',
     '打开文件': 'Open file',
     '打开文件夹': 'Open folder',
@@ -1251,6 +1311,7 @@ export function initEditorI18n() {
     '文本颜色': 'Text color',
     '媒体': 'Media',  '语言': 'Language', '主题': 'Theme', '浅色': 'Light', '深色': 'Dark', '自动': 'Auto', '预览字幕': 'Subtitle preview', '预览副字幕': 'Secondary subtitle preview', '预览表情包': 'Sticker preview', '媒体播放控制': 'Media playback controls',
       '悬停预览画面': 'Preview frame on hover', 'JKL 播放键': 'JKL playback keys',
+    '显示安全区参考线': 'Show safe area guides', '在视频画面上叠加 5% 与 10% 安全区参考线，用于判断字幕距画面边缘的距离': 'Overlay 5% and 10% safe area guides on the video to judge how far subtitles sit from the frame edges',
     '在播放器画面内预览主字幕': 'Preview the main subtitle in the player', '在波形区悬停鼠标时，播放器自动预览指针位置的画面': 'While hovering the waveform, the player automatically previews the frame at the pointer',
     '跳转时长': 'Seek duration', '每次跳转': 'Each jump', '跳转步长': 'Seek step', '媒体控制按钮和左右方向键每次跳转的毫秒数': 'Milliseconds to jump with the media controls and left/right arrow keys', '媒体控制按钮和左右方向键每次跳转的时间幅度': 'Time amount to jump with the media controls and left/right arrow keys', '控制按钮和左右方向键的跳转步长（单位：ms）': 'Seek step for the transport controls and left/right arrow keys (unit: ms)', '控制按钮和左右方向键的跳转步长。': 'Seek step for the transport controls and arrow keys.',
     '时间基准': 'Timebase', '时间单位': 'Time unit', '毫秒': 'Milliseconds', '帧': 'Frames',
@@ -1397,7 +1458,7 @@ export function initEditorI18n() {
     '显示范围': 'Visible range', '振幅': 'Amplitude',
     '5 秒': '5 sec', '10 秒': '10 sec', '20 秒': '20 sec', '30 秒': '30 sec',
     '每行长度': 'Seconds per row', '每行高度': 'Row height', '静音空隙': 'Silent gaps',
-    '空隙编辑': 'Gap editing', 'Alt+点击': 'Alt+click',
+    '空隙编辑': 'Gap editing', 'Alt+点击': 'Alt+click', 'Option+点击': 'Option+click',
     '中键拖动': 'Middle-button drag', '分组标记': 'Group markers', '允许拖动指针': 'Drag to move playhead',
     '彩色字幕统一导出': 'Export colored subtitles together',
     '选中时，会将所有不同颜色的字幕按「文件名_颜色」格式统一导出；否则每个颜色都会弹出单独的保存框。': 'When enabled, export all color groups as filename_color; otherwise each color opens its own save dialog.',
@@ -1425,8 +1486,10 @@ export function initEditorI18n() {
     'Ctrl+Shift+滚轮': 'Ctrl+Shift+wheel',
     '（编辑字幕文本时）在文字光标处拆分': 'Split at the text cursor (while editing)',
     '空隙状态': 'Gap states', '移动与调整': 'Movement and adjustment', '清理空隙': 'Clear gap',
-    'Alt+左键拖动': 'Alt+left-drag', '左键拖动': 'left-drag', 'Ctrl+拖动': 'Ctrl+drag', 'Cmd+拖动': 'Cmd+drag',
+    'Alt+左键拖动': 'Alt+left-drag', 'Option+左键拖动': 'Option+left-drag', '左键拖动': 'left-drag', 'Ctrl+拖动': 'Ctrl+drag', 'Cmd+拖动': 'Cmd+drag',
     '切换空隙的启用/禁用状态': 'Toggle whether the gap is enabled', '添加新的移除空隙': 'Add a new removed gap',
+    '空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围': 'Add a gap on empty waveform space; inside a removed gap, restore audio only where you drag',
+    '（添加空隙也可以在右键中选择「添加空隙」）': '(You can also choose “Add gap” from the context menu)',
     '（也可以在右键中选择「添加空隙」）': '(You can also choose “Add gap” from the right-click menu)',
     '移动空隙': 'Move the gap', '复制空隙': 'Copy the gap', '调整空隙范围': 'Adjust the gap range',
     '添加静音区段；': 'add a silent region; ', '添加恢复区段': 'add a restored region',
@@ -1442,7 +1505,7 @@ export function initEditorI18n() {
     '操作支持撤销/重做。': 'Operations support undo/redo.',
     '在「': 'In “', '」中点击「全部清理」 清除所有空隙': '”, click “Clear all” to clear all gaps',
     '在空隙上右键选择「清理空隙」 清除当前空隙': 'Right-click a gap and choose “Clear gap” to clear the current gap',
-    'Alt+中键拖动': 'Alt+middle-button drag',
+    'Alt+中键拖动': 'Alt+middle-button drag', 'Option+中键拖动': 'Option+middle-button drag',
     '选中': 'Select', '双击': 'Double-click',
     '原地编辑已选字幕（最后点击在列表）': 'Edit the selected subtitle in place (last click in the list)',
     '聚焦字幕编辑区（其它区域）': 'Focus the subtitle editor (other regions)',
@@ -1555,6 +1618,8 @@ export function initEditorI18n() {
     '已取消新增字幕': 'Subtitle creation canceled',
 
     '增加静音区段': 'Add silent region',
+    '恢复声音': 'Restore audio',
+    '已人工恢复所选范围': 'Restored audio in the selected range',
     '填充区间空隙': 'Fill range into one gap',
     '当前没有已激活的空隙，无法填充区间空隙': 'No active gaps available; nothing to fill',
     '媒体时长尚不可用；请先导入媒体再填充区间空隙': 'Media duration is unavailable; import media before filling the gap range',
@@ -1645,9 +1710,7 @@ export function initEditorI18n() {
     '单句 ASS 样式': 'Cue ASS style', '继承默认样式': 'Inherit default style', '继承轨道样式': 'Inherit track style',
     '（固定）': ' (pinned)', '（跟随）': ' (linked)', '（跟随，使用工程副本）': ' (linked, using project copy)',
     '固定此句当前样式': 'Pin current style for this cue', '跟随句数': 'Linked cues',
-    '用本机样式库更新跟随的字幕': 'Update linked cues from the local library',
-    '（工程内保存）': ' (saved in project)',
-    '工程内修改，未同步到用户级配置': 'Project styles differ and are not synced to user settings',
+    '用样式库更新': 'Update from style library',
     '正在加载预设库…': 'Loading preset library…', '正在保存用户级预设库…': 'Saving the user-level preset library…',
     '正在生成预览…': 'Preparing preview…',
     '预设名称': 'Preset name', '删除这个预设？': 'Delete this preset?',
@@ -1879,6 +1942,15 @@ export function initEditorI18n() {
     '蓝色对应的说话人名称': 'Speaker name for blue',
     '字幕预览设置': 'Subtitle preview settings',
     '点击复制工程文件名': 'Click to copy the project file name',
+    '点击复制工程完整路径': 'Click to copy the full project path',
+    '有未保存的修改；点击复制工程完整路径': 'Unsaved changes; click to copy the full project path',
+    '已复制工程文件名': 'Project file name copied',
+    '已复制工程完整路径': 'Full project path copied',
+    '已复制媒体文件名': 'Media file name copied',
+    '已复制媒体完整路径': 'Full media path copied',
+    '点击复制媒体文件名': 'Click to copy the media file name',
+    '点击复制媒体完整路径': 'Click to copy the full media path',
+    '复制失败，请检查剪贴板权限。': 'Could not copy. Check clipboard permission.',
     '点击替换；右键删除': 'Click to replace; right-click to delete',
     '点击选择表情包；右键删除引用': 'Click to pick a sticker; right-click to remove the reference',
     '点击添加表情包': 'Click to add a sticker',
@@ -2022,7 +2094,7 @@ export function initEditorI18n() {
     '在多行波形中，为成组（颜色/表情包）字幕在块上方显示队长皇冠与组内序号': 'Show a leader crown and member index above grouped color/sticker subtitles in multi-row mode',
     '启用后，在波形空白区域按住左键拖动时，播放指针会实时跟随鼠标位置': 'When enabled, dragging with the left button on empty waveform areas moves the playhead along with the mouse',
     '移除静音空隙的人工修正方式；Alt+左键始终切换整段；中键拖动默认增加静音，按住 Alt 才恢复声音，边界碰到另一空隙时会合并': 'Manual silent-gap correction mode; Alt+click toggles a full region; middle-drag adds silence, Alt restores audio, and touching regions merge',
-    '静音空隙的人工修正方式；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙；空隙块左键或 Alt+左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction: Alt+left-click toggles a whole region; Alt+drag on empty space adds a gap; left-click or Alt+drag on a gap block moves it; Ctrl/Cmd+drag copies it; middle-button drag adds silence by default, while Alt restores audio; “Boundary and middle button” enables both methods.',
+    '静音空隙的人工修正方式（macOS 用 Option 键代替 Alt）；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙，已移除空隙内 Alt+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction (use Option instead of Alt on macOS): Alt+left-click toggles a whole gap. Alt+left-drag on empty space adds a gap; inside a removed gap it restores the selected audio. Left-drag moves a gap; Ctrl/Cmd+drag copies it. Middle-drag adds silence, or restores audio with Alt. “Boundary and middle button” enables both editing modes.',
     '边界与中键': 'Boundary and middle button',
     '勾选后按颜色导出会先选择一个 SRT 文件名作为前缀，再下载「前缀_颜色.srt」；取消勾选则逐个颜色弹出保存对话框': 'When enabled, choose an SRT filename as the prefix, then download prefix_color.srt files; otherwise choose each file separately',
     '拖动调整波形与字幕区域比例': 'Drag to resize waveform and subtitle areas',
@@ -2369,14 +2441,23 @@ export function initEditorI18n() {
     match = /^禁用位于空隙范围内的字幕（当前有\s*(\d+)\s*条未禁用）$/.exec(text);
     if (match) return `Disable subtitles within gap ranges (${match[1]} not disabled)`;
     // 空隙摘要（工具窗完整版）
-    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键空隙跳转播放头，Alt\+左键切换移除。$/.exec(text);
+    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，(Alt|Option)\+点击切换，空白处 \4\+左键拖动增加，已移除空隙内 \4\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl\/Cmd\+拖动复制。$/.exec(text);
     if (match) {
       return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total. `
-        + 'Left-click a gap to move the playhead; Alt+left-click toggles removal.';
+        + `Left-click to seek; ${match[4]}+click toggles a gap. ${match[4]}+drag adds a gap on empty space or restores audio inside removed gaps. `
+        + 'Left-drag to move a gap; Ctrl/Cmd+drag to copy it.';
     }
     // flashHint：已移除 N 段音量空隙，共 6秒（占比 2.1%）
     match = /^已移除\s+(\d+)\s+段音量空隙，共\s+(.+)$/.exec(text);
     if (match) return `Removed ${match[1]} loudness gaps, ${translateText(match[2], EN)} total`;
+    // 统一去空隙导出开关的动态 hover/focus 提示。
+    match = /^导出时移除\s*(\d+)\s*段空隙，共\s*(.+?)(?:，约占\s*(.+?))?(?:；另有\s*(\d+)\s*段已恢复，不会移除。|。) 只改变导出时间线，不会修改工程或媒体。$/.exec(text);
+    if (match) {
+      const suffix = match[4] ? `; ${match[4]} restored gap${match[4] === '1' ? '' : 's'} will be kept` : '';
+      return `Exporting removes ${match[1]} gap${match[1] === '1' ? '' : 's'}, totaling ${translateText(match[2], EN)}`
+        + (match[3] ? `, about ${match[3]} of media` : '')
+        + `${suffix}. This changes only the export timeline, never the project or media.`;
+    }
     // flashHint：已填充并合并为 6秒（占比 2.1%）静音空隙
     match = /^已填充并合并为\s+(.+)\s+静音空隙$/.exec(text);
     if (match) return `Filled and merged into ${translateText(match[1], EN)} of silent gaps`;

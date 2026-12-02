@@ -389,24 +389,33 @@ export function initMaweExportSrt() {
 
 
 
-  function buildExtensionSrt(track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
-    return AsrEditorUtils.buildSrtPayload(cleanupSegments(AsrEditorUtils.TrackPolicy.isTrackEnabled(track, 'export') ? track.segments : []), {
+  function buildExtensionSrt(track = MaweMultiSubtitleCore.getActiveExtensionTrack(), removed = []) {
+    const gapRemoved = Array.isArray(removed) && removed.length > 0;
+    const segments = cleanupSegments(AsrEditorUtils.TrackPolicy.isTrackEnabled(track, 'export') ? track.segments : []);
+    return AsrEditorUtils.buildSrtPayload(gapRemoved ? filterSegmentsInsideRemovedGaps(segments, removed) : segments, {
       ...MaweSpeakerLabels.speakerLabelExportOptions(),
       assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+      mapTime: gapRemoved ? (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed) : undefined,
+      ensurePositiveDuration: gapRemoved,
       formatTime: MaweCueElements.fmtSrtTime,
     });
   }
 
-  function buildBilingualSrt() {
+  function buildBilingualSrt(removed = []) {
     AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA, 'main_and_extension');
     if (!AsrEditorUtils.TrackPolicy.isTrackEnabled(MaweMultiSubtitleCore.getActiveExtensionTrack(), 'export')) return '';
     const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
-    return AsrEditorUtils.buildBilingualSrtPayload(segments,
-      cleanupSegments(MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || []), {
+    const gapRemoved = Array.isArray(removed) && removed.length > 0;
+    const secondary = cleanupSegments(MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || []);
+    return AsrEditorUtils.buildBilingualSrtPayload(
+      gapRemoved ? filterSegmentsInsideRemovedGaps(segments, removed) : segments,
+      gapRemoved ? filterSegmentsInsideRemovedGaps(secondary, removed) : secondary, {
         alignFirstStart: MaweSettings.EDITOR_SETTINGS.exportStartAtZero,
         colorContextResolver: MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments),
         ...MaweSpeakerLabels.speakerLabelExportOptions(),
         assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+        mapTime: gapRemoved ? (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed) : undefined,
+        ensurePositiveDuration: gapRemoved,
         formatTime: MaweCueElements.fmtSrtTime,
       });
   }

@@ -91,12 +91,28 @@ function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
-async function openServerEditor() {
+async function openServerEditor({ allowBlank = false } = {}) {
   clearErrors();
   $("htmlMenu").classList.add("hidden");
   if (state.serverStarting) return;
+  const projectInput = $("jsonPath");
   const requestedPayload = serverPayload();
   const projectPath = requestedPayload.jsonPath;
+  if (!projectPath && !allowBlank) {
+    expandServer();
+    setError("jsonPath", errText("server_project_required", ""));
+    const scroll = document.querySelector(".shell-scroll");
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    projectInput.scrollIntoView({ block: "nearest" });
+    projectInput.focus({ preventScroll: true });
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      projectInput.animate([
+        { outline: "3px solid var(--red)", outlineOffset: "2px" },
+        { outline: "3px solid transparent", outlineOffset: "7px" },
+      ], { duration: 650, easing: "ease-out" });
+    }
+    return;
+  }
   const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
   if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
   // All entry points share this guard, including result cards and batch outputs.
@@ -108,7 +124,6 @@ async function openServerEditor() {
   if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
   if (state.serverStarting || JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
   const restartProjectPath = serverRestartProjectPath;
-  serverStatusRequest += 1;
   state.serverStarting = true;
   renderServerButton();
   try {
@@ -116,12 +131,17 @@ async function openServerEditor() {
       const mediaState = await refreshServerMedia();
       // The form stays editable during media probing; never start an unconfirmed target.
       if (JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
+      if (mediaState.field === "jsonPath") {
+        expandServer();
+        return fail("jsonPath", errText(mediaState.code, mediaState.detail));
+      }
       if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
         expandServer();
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
     }
-    const result = await bridge("start_server", requestedPayload);
+    serverStatusRequest += 1;
+    const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);
     if (result.ok) {
       $("serverMediaPath").value = "";
       serverRestartProjectPath = null;

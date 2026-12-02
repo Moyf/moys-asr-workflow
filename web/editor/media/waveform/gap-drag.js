@@ -1,5 +1,6 @@
 // gap-drag: waveform class methods with explicit dependencies.
 import { AsrEditorUtils } from '../../../shared/editor-utils.js';
+import { AsrGapRemoveCore } from '../../../shared/gap-remove-core.js';
 export function createWaveformModule(dependencies) {
   'use strict';
   const { POINTER_DRAG_THRESHOLD_PX, ROUND_MS, clamp, gapOperationAllowsBoundary, roundMs } = dependencies;
@@ -314,7 +315,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    beginGapRangeDrag(event, row, { removed = !event.altKey } = {}) {
+    beginGapRangeDrag(event, row, { removed = !event.altKey, captureTarget = row, clipToRemoved = false } = {}) {
       event.preventDefault();
       event.stopPropagation();
       const startMs = this.gapRangePointerTime(event, row);
@@ -322,6 +323,8 @@ export function createWaveformModule(dependencies) {
       this.gapRangeDrag = {
         pointerId: event.pointerId,
         row,
+        captureTarget,
+        clipToRemoved,
         startClientX: event.clientX,
         startClientY: event.clientY,
         startMs,
@@ -330,7 +333,7 @@ export function createWaveformModule(dependencies) {
         moved: false,
         previews: [],
       };
-      row.setPointerCapture?.(event.pointerId);
+      captureTarget.setPointerCapture?.(event.pointerId);
       window.addEventListener('pointermove', this._gapRangeMove = (moveEvent) => this.moveGapRangeDrag(moveEvent));
       window.addEventListener('pointerup', this._gapRangeEnd = (upEvent) => this.endGapRangeDrag(upEvent), { once: true });
       window.addEventListener('pointercancel', this._gapRangeEnd, { once: true });
@@ -360,10 +363,18 @@ export function createWaveformModule(dependencies) {
         this.clearGapRangePreviews();
         return;
       }
-      const start = Math.min(drag.startMs, drag.endMs);
-      const end = Math.max(drag.startMs, drag.endMs);
       const previews = [];
       this.clearGapRangePreviews();
+      drag.previews = previews;
+      const removedRanges = drag.clipToRemoved ? (this.options.getRemovedGapRanges?.() || []) : null;
+      let start = Math.min(drag.startMs, drag.endMs);
+      let end = Math.max(drag.startMs, drag.endMs);
+      if (removedRanges) {
+        // 提交也会按同一粒度取整，避免预览与松手后的边界错位。
+        start = roundMs(start);
+        end = roundMs(end);
+        if (end - start < ROUND_MS) return;
+      }
       (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
         const rowStart = Number(row.dataset.startMs);
         const rowEnd = Number(row.dataset.endMs);
@@ -384,21 +395,26 @@ export function createWaveformModule(dependencies) {
           visibleEnd = Math.min(end, rowEnd);
         }
         if (visibleEnd <= visibleStart) return;
-
-        const preview = document.createElement('div');
-        preview.className = `waveform-gap-range-preview ${drag.removed ? 'remove' : 'restore'}`;
-        if (previews.length === 0) {
-          const label = document.createElement('span');
-          label.textContent = drag.removed ? '增加静音' : '恢复声音';
-          preview.appendChild(label);
-        }
+        const ranges = removedRanges
+          ? AsrGapRemoveCore.clipRemovedGapRanges(removedRanges, visibleStart, visibleEnd)
+          : [{ start: visibleStart, end: visibleEnd }];
         const duration = Math.max(1, rowEnd - rowStart);
-        preview.style.left = `${((visibleStart - rowStart) / duration) * 100}%`;
-        preview.style.width = `${Math.max(0.25, ((visibleEnd - visibleStart) / duration) * 100)}%`;
-        row.appendChild(preview);
-        previews.push(preview);
+        for (const range of ranges) {
+          const preview = document.createElement('div');
+          preview.className = `waveform-gap-range-preview ${drag.removed ? 'remove' : 'restore'}`;
+          preview.classList.toggle('clipped', drag.clipToRemoved);
+          if (previews.length === 0) {
+            const label = document.createElement('span');
+            label.textContent = drag.removed ? '增加静音' : '恢复声音';
+            preview.appendChild(label);
+          }
+          const width = ((range.end - range.start) / duration) * 100;
+          preview.style.left = `${((range.start - rowStart) / duration) * 100}%`;
+          preview.style.width = `${removedRanges ? width : Math.max(0.25, width)}%`;
+          row.appendChild(preview);
+          previews.push(preview);
+        }
       });
-      drag.previews = previews;
     }
 
 
@@ -425,14 +441,17 @@ export function createWaveformModule(dependencies) {
       window.removeEventListener('pointermove', this._gapRangeMove);
       window.removeEventListener('pointerup', this._gapRangeEnd);
       window.removeEventListener('pointercancel', this._gapRangeEnd);
-      try { drag.row.releasePointerCapture?.(event.pointerId); } catch (_) {}
+      try { drag.captureTarget?.releasePointerCapture?.(event.pointerId); } catch (_) {}
       this.clearGapRangePreviews();
       this.gapRangeDrag = null;
       if (event.type === 'pointercancel' || !drag.moved) return;
+      // 已越过拖动阈值：收尾 click 会落在被捕获（或重绘重建）的空隙块上，
+      // 抑制它，避免把真正的恢复拖动误当 Alt 单击切换整段。
+      if (drag.clipToRemoved) this.suppressGapClickUntil = Date.now() + 250;
       const start = roundMs(Math.min(drag.startMs, drag.endMs));
       const end = roundMs(Math.max(drag.startMs, drag.endMs));
       if (end - start < ROUND_MS) return;
-      this.options.applyGapRange?.(start, end, drag.removed);
+      this.options.applyGapRange?.(start, end, drag.removed, { clipToRemoved: drag.clipToRemoved });
     }
   }
   const descriptors = Object.getOwnPropertyDescriptors(WaveformMethods.prototype);

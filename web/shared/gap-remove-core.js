@@ -1374,6 +1374,24 @@ export const AsrGapRemoveCore = (() => {
     return merged;
   }
 
+  // `ranges` comes from getRemovedGapRanges: sorted, disjoint half-open intervals.
+  function clipRemovedGapRanges(ranges, start, end) {
+    if (!(end > start)) return [];
+    let low = 0;
+    let high = ranges.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (ranges[middle].end <= start) low = middle + 1;
+      else high = middle;
+    }
+    const clipped = [];
+    for (let index = low; index < ranges.length && ranges[index].start < end; index += 1) {
+      const range = ranges[index];
+      clipped.push({ start: Math.max(start, range.start), end: Math.min(end, range.end) });
+    }
+    return clipped;
+  }
+
   function findGapRemoveDisableMatches(segments, gaps, options = {}) {
     const coverageThreshold = clampGapRemoveDisableCoverage(options.coveragePercent);
     const remainingThreshold = clampGapRemoveDisableRemaining(options.remainingMs);
@@ -1592,6 +1610,7 @@ export const AsrGapRemoveCore = (() => {
     resizeGapRemoveProvenanceBoundary,
     detectAudioGapRemoveGaps,
     getRemovedGapRanges,
+    clipRemovedGapRanges,
     findGapRemoveDisableMatches,
     findGapRemoveAtTime,
     isGapPreviewActive,
