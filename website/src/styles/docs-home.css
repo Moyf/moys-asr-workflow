@@ -1,0 +1,38 @@
+/* Keep the homepage's original rules below the reading layout in the cascade. */
+@import './home.css' layer(home);
+
+.home:is(.docs-home, .updates) :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.compact-docs { display: none; }
+@media (max-width: 960px) {
+  .compact-docs { display: inline-flex; align-items: center; min-height: 42px; font-size: var(--fs-xs); }
+}
+@media (max-width: 440px) {
+  .updates .header-inner, .updates .header-actions { gap: 8px; }
+  .updates .lang-btn { padding-inline: 10px; }
+}
+
+.docs-home {
+  --ink: var(--text);
+  --muted: var(--text-2);
+  --dim: var(--text-3);
+  --line-soft: var(--line);
+  --mint: var(--accent);
+  --inset: var(--surface-2);
+}
+.docs-home .header-actions { margin-left: auto; }
+.docs-home .docs-intro h1 { font-size: var(--fs-h2); }
+.docs-home .docs-intro em { color: var(--accent); font-style: normal; }
+.docs-home .docs-card { padding: 24px; border-radius: var(--radius); }
+.docs-home .docs-card:hover { border-color: var(--accent); }
+.docs-home .docs-card h2 { font-size: var(--fs-h3); }
+.docs-home :is(.docs-sidebar a, .docs-content table, .docs-kicker, .docs-card p, .docs-nav-group-label) { font-size: var(--fs-xs); }
+.docs-home .docs-content :is(code, pre) { color: var(--text); }
+.docs-home .docs-content pre { background: var(--code-bg); color: var(--code-text); }
+.docs-home .docs-content pre code { color: inherit; }
+.docs-home .docs-content a { text-decoration-color: currentColor; }
+.docs-home .docs-sidebar a[aria-current="page"],
+.docs-home .docs-sidebar a:hover { background: var(--accent-tint); }
+.docs-home .docs-content img { border-radius: var(--radius-sm); }
+.docs-home :is(.docs-kicker, .docs-sidebar-label, .docs-nav-group-label, .docs-source-note, .docs-card small, .docs-card-arrow) {
+  font-family: var(--font);
+}

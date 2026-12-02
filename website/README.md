@@ -33,9 +33,9 @@ pnpm --dir website run preview        # 本地预览 dist/ 构建产物
 - 下载按钮指向主仓库的最新 Release，不在此仓库复制版本包。
 - `/docs/` 是从当前仓库公开文档生成的静态阅读区；在 `website/` 中运行 `pnpm run sync:docs` 可刷新内容。
 - 单独运行 Astro 构建不包含 `/editor/`。GitHub Pages 工作流在构建后把编辑器生成到 `website/dist/editor/index.html`，不会重生成仓库根目录的 `blank-editor.html`。
-- 首页（中文 `/`、英文 `/en/`）由 `src/components/Home.astro` 渲染，文案集中在 `src/i18n/home.ts`，样式为独立的 `src/styles/home.css`（令牌沿用 Launcher 改版：亮色红白 / 暗色黑橙，明暗可切换），交互脚本在 `src/scripts/home.ts`。文档页仍使用 `global.css` / `docs.css`。
+- 首页（中文 `/`、英文 `/en/`）由 `src/components/Home.astro` 渲染，文案集中在 `src/i18n/home.ts`，交互脚本在 `src/scripts/home.ts`。首页、文档和更新页共用 `src/styles/home.css` 的字体、明暗配色与导航样式；文档阅读布局在 `docs.css` 和 `docs-home.css`。
 - 首页配图在 `public/home/`，来自主仓库 `docs/assets/` 与 Launcher 改版原型截图；更新截图时应人工确认内容。演示走马灯在 `home.ts` 的 `demos` 里填 `video`（悬停播放）或 `img`，都不填显示「即将推出」。
-- `/releases/` 采用月份索引和连续正文，保留 `/releases/<版本>/` 独立说明与实际下载；`UpdatesLayout.astro` 与 `releases.css` 共同呈现独立的更新页主题。
+- `/releases/` 采用月份索引和连续正文，保留 `/releases/<版本>/` 独立说明与实际下载；`UpdatesLayout.astro` 复用文档页头，`releases.css` 负责版本索引和正文布局。
 
 ## 计划部署
 
