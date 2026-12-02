@@ -366,6 +366,11 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# Jieba loads lac_small only with use_paddle=True and a Paddle runtime.
+# MAW uses jieba.cut / posseg.cut in default HMM mode on every platform.
+a.datas = [entry for entry in a.datas
+           if not Path(entry[0]).as_posix().startswith("jieba/lac_small/")
+           and "__pycache__" not in Path(entry[0]).parts]
 pyz = PYZ(a.pure)
 
 exe = EXE(
