@@ -17,7 +17,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -681,6 +681,7 @@ class QwenAsrEngine:
         self.forced_aligner = str(forced_aligner) if forced_aligner else None
         self.debug_writer = debug_writer
         self._runtime: Any = None
+        self._inference_context = nullcontext
 
     def _load(self, on_event: ProgressCallback | None = None) -> Any:
         if self._runtime is not None:
@@ -730,6 +731,8 @@ class QwenAsrEngine:
             return Qwen3ASRModel.from_pretrained(model_source, **kwargs)
 
         self._runtime = load_runtime(resolved_device)
+        if resolved_device == "cuda":
+            self._inference_context = torch.inference_mode
         if on_event:
             on_event("[local] QwenASR loaded")
         return self._runtime
@@ -774,7 +777,8 @@ class QwenAsrEngine:
                 kwargs["context"] = " ".join(hotwords)
             elif on_event:
                 on_event("[local] 当前 QwenASR 运行时不支持 context，已跳过热词")
-        result = runtime.transcribe(**kwargs)
+        with self._inference_context():
+            result = runtime.transcribe(**kwargs)
         if debug_records is not None:
             debug_records.append({
                 "chunkIndex": chunk_index,

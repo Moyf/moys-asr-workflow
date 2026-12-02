@@ -1902,6 +1902,31 @@ class LocalAsrFlowTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "device must be one of"):
                 resolve_device("mps")
 
+    def test_qwen_cuda_inference_scope_surrounds_transcription_only(self) -> None:
+        context = mock.MagicMock()
+        inference_mode = mock.Mock(return_value=context)
+        runtime = mock.Mock()
+
+        def transcribe(**_kwargs):
+            context.__enter__.assert_called_once_with()
+            context.__exit__.assert_not_called()
+            return [{"text": "hello", "language": "English"}]
+
+        runtime.transcribe.side_effect = transcribe
+        fake_torch = SimpleNamespace(float16="float16", inference_mode=inference_mode)
+        fake_qwen = SimpleNamespace(Qwen3ASRModel=SimpleNamespace(from_pretrained=mock.Mock(return_value=runtime)))
+        engine = QwenAsrEngine(model="test-model", device="cuda", forced_aligner=None)
+        with (
+            mock.patch.dict("sys.modules", {"torch": fake_torch, "qwen_asr": fake_qwen}),
+            mock.patch("maw.local_asr.resolve_device", return_value="cuda"),
+            mock.patch("maw.local_asr.resolve_engine_model_source", return_value="test-model"),
+        ):
+            loaded = engine._load()
+            inference_mode.assert_not_called()
+            result = engine._transcribe_one(loaded, Path("speech.wav"), language="English", hotwords=[], on_event=None)
+        self.assertEqual(result.text, "hello")
+        context.__exit__.assert_called_once_with(None, None, None)
+
     def test_qwen_explicit_mps_load_uses_float16_for_model_and_aligner(self) -> None:
         calls: list[dict[str, object]] = []
 
