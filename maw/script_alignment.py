@@ -1434,8 +1434,21 @@ def _source_cues(project: Mapping[str, object]) -> list[_SourceCue]:
     return cues
 
 
+def _subsequence_length(target_positions: Mapping[str, int], source: str) -> int:
+    """Length of the longest common subsequence, a bound on ordered matching blocks."""
+    # Bits mark columns where the LCS length increases in the current row.
+    # Subtracting the shifted previous row keeps the first reachable match
+    # for each length. Python integers update all target columns together.
+    row = 0
+    for char in source:
+        matches = row | target_positions.get(char, 0)
+        row = matches & ~(matches - ((row << 1) | 1))
+    return row.bit_count()
+
+
 def _can_match_full_window(
     target: str, target_chars: set[str], source: str, min_score: float, complete_score: float,
+    target_positions: Mapping[str, int] | None = None,
 ) -> bool:
     # Incomplete candidates need a three-character match at a target edge
     # within the source boundary allowance. Every other candidate must meet
@@ -1453,6 +1466,8 @@ def _can_match_full_window(
     # Characters absent from the target cannot occur in a matching block.
     # Counting membership overestimates matches when the source repeats them.
     possible = min(upper, sum(char in target_chars for char in source))
+    if target_positions is not None and possible / len(source) >= source_coverage:
+        possible = _subsequence_length(target_positions, source)
     return (possible / len(source) >= source_coverage and possible / len(target) >= target_coverage
             and 2 * possible / (len(source) + len(target)) >= score)
 
@@ -1478,13 +1493,19 @@ def _candidate_windows(
     # large number of false candidates.
     by_start: dict[int, dict[str, object]] = {}
     target_chars = set(script_normalized)
+    # Bound the position masks for unusually long single-line scripts.
+    target_positions = None
+    if len(script_normalized) <= 512:
+        target_positions = {}
+        for index, char in enumerate(script_normalized):
+            target_positions[char] = target_positions.get(char, 0) | (1 << index)
     max_full_length = math.ceil(len(script_normalized) / min(MIN_COMPLETE_SOURCE_COVERAGE, MIN_INCOMPLETE_SOURCE_COVERAGE))
 
     # One script line may meet the same words in many recording takes. Only
     # their text score is shared; times, ranges and take alternatives are local.
     @lru_cache(maxsize=256)
     def score_text(text: str) -> tuple[dict[str, float | int], str] | None:
-        if not _can_match_full_window(script_normalized, target_chars, text, min_score, complete_score):
+        if not _can_match_full_window(script_normalized, target_chars, text, min_score, complete_score, target_positions):
             return None
         metrics = _alignment_metrics(script_normalized, text)
         status = _candidate_status(metrics, target_length=len(script_normalized),
