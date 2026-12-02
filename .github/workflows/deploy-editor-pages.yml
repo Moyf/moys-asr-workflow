@@ -115,6 +115,7 @@ jobs:
           # Deployment-only artifact build; local development does not refresh
           # the repository-root blank-editor.html by default.
           uv run --no-sync python edit.py --blank -o website/dist/editor/index.html
+          uv run --no-sync python edit.py website/dist/editor-sample/practice.mosp -o website/dist/editor-sample/index.html
           touch website/dist/.nojekyll
 
       - name: Setup Pages

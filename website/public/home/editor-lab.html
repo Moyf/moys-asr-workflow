@@ -419,7 +419,7 @@
     }
     .word-chip {
       position: absolute;
-      bottom: 9px;
+      top: 6px;
       height: 27px;
       pointer-events: auto;
       padding: 0;
@@ -490,7 +490,7 @@
     const hints = [
       "单击单选，Ctrl/Cmd 点击加减选，Shift 点击连选。拖块移动、拖边调时；B 拆分，C 合并，Q 显示字词。",
       "🔗 表示两轨联动。拖动主轨可带动译文；G 绑定，Shift+G 解绑，H 对齐副轨。",
-      "生成后按空格播放，红针跳过橙色区。Alt 点击切换保留，Alt 拖动标记范围；拖边缘调时长。",
+      "拖动移动，Ctrl/Cmd 拖动复制，拖边调时。重叠时同色吸收、异色裁切；Alt 点击切换，Alt 拖动局部恢复。空格播放。",
     ];
     const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
     const fmt = (ms) => (ms / 1000).toFixed(2);
@@ -1296,9 +1296,16 @@
             id: e.pointerId,
             start: timeAt(e),
             side: e.target.dataset.side || "move",
+            copy: !e.target.dataset.side && (e.ctrlKey || e.metaKey),
             before: structuredClone(s),
             region,
           };
+          if (gapDrag.copy) {
+            const origin = region.cloneNode(true);
+            origin.classList.remove("active");
+            origin.style.pointerEvents = "none";
+            region.before(origin);
+          }
           timeline.setPointerCapture(e.pointerId);
           return;
         }
@@ -1323,8 +1330,7 @@
         const { index, before, start, side, region } = gapDrag,
           g = state().gaps[index],
           old = before.gaps[index];
-        const lo = before.gaps[index - 1]?.end ?? 0,
-          hi = before.gaps[index + 1]?.start ?? duration;
+        const lo = 0, hi = duration;
         const delta = timeAt(e) - start;
         if (side === "move") {
           g.start = clamp(old.start + delta, lo, hi - (old.end - old.start));
@@ -1334,7 +1340,9 @@
         else g.end = clamp(old.end + delta, g.start + 50, hi);
         position(region, g.start, g.end);
         region.firstChild.textContent = `${fmt(g.end - g.start)} s`;
-        setReadout(`空隙 ${fmt(g.start)}–${fmt(g.end)} s`);
+        const overlap = before.gaps.some((other, k) =>
+          index !== k && other.end > g.start && other.start < g.end);
+        setReadout(`${gapDrag.copy ? "复制" : "空隙"} ${fmt(g.start)}–${fmt(g.end)} s${overlap ? " · 松手合并重叠范围" : ""}`);
         return;
       }
       if (brush?.id !== e.pointerId) return;
@@ -1344,11 +1352,30 @@
     });
     function finishBrush(e) {
       if (gapDrag?.id === e.pointerId) {
-        const { before, index } = gapDrag;
+        const { before, index, copy, side } = gapDrag;
         gapDrag = null;
         if (e.type === "pointercancel") states[mode] = before;
-        else if (JSON.stringify(before.gaps) !== JSON.stringify(state().gaps))
+        else if (JSON.stringify(before.gaps) !== JSON.stringify(state().gaps)) {
           record(before);
+          const s = state(), moved = s.gaps[index];
+          // Match the editor's visible result without reconstructing provenance.
+          const pieces = before.gaps.flatMap((other, k) => {
+            if (k === index && !copy) return [];
+            if (other.end <= moved.start || other.start >= moved.end) return [other];
+            if (other.removed === moved.removed && !copy && side === "move") return [];
+            return [
+              { ...other, end: Math.min(other.end, moved.start) },
+              { ...other, start: Math.max(other.start, moved.end) },
+            ].filter(g => g.end > g.start);
+          });
+          s.gaps = [];
+          for (const g of [...pieces, moved].sort((a,b) => a.start-b.start)) {
+            const prev = s.gaps.at(-1);
+            if (prev?.end === g.start && prev.removed === g.removed) prev.end = g.end;
+            else s.gaps.push({...g});
+          }
+          s.gapIndex = s.gaps.findIndex(g => g.start <= moved.start && g.end >= moved.end);
+        }
         else moveHead(state().gaps[index].start);
         render();
         return;
@@ -1370,6 +1397,15 @@
     timeline.addEventListener("pointerup", finishBrush);
     timeline.addEventListener("pointercancel", finishBrush);
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && (drag || gapDrag || brush)) {
+        const active = drag || gapDrag || brush;
+        if (active.before) states[mode] = active.before;
+        brush?.mark.remove();
+        drag = gapDrag = brush = null;
+        render();
+        notify("已取消拖动");
+        return;
+      }
       if (
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "z" &&
