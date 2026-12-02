@@ -156,7 +156,7 @@ function updatePlaybackFrame() {
 
 
 
-function refreshSubtitlePreview(tMs = MaweCoreState.player.currentTime * 1000, idx = findActive(tMs)) {
+function refreshSubtitlePreview(tMs = MaweMediaPlayback.timelineTimeMs(), idx = findActive(tMs)) {
   // 编辑字幕文本时只刷新播放器预览，避免每输入一个字都触发字幕列表的自动滚动。
   const sourceSegment = idx >= 0 ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx] : null;
   const seg = sourceSegment
@@ -387,7 +387,7 @@ function refreshSubtitlePreview(tMs = MaweCoreState.player.currentTime * 1000, i
 
 
 function update() {
-  const tMs = MaweCoreState.player.currentTime * 1000;
+  const tMs = MaweMediaPlayback.timelineTimeMs();
   if (MaweCuePanelState.gapPreviewRange && (tMs < MaweCuePanelState.gapPreviewRange.start || tMs >= MaweCuePanelState.gapPreviewRange.end)) {
     MaweCuePanelState.gapPreviewRange = null;
   }

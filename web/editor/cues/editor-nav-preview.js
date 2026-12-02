@@ -16,6 +16,7 @@ import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
 import { caretInfoFromPoint } from './editor-inline-edit.js';
 import { isTextEditingTarget } from './editor-keyboard-targets.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { seekFromWaveform } from './editor-text-cleanup.js';
 
 // 导航与预览：导航归属、拆分预览与 seek 状态。
 // 由 split-cluster codemod 自 editor.js 拆出。
@@ -158,7 +159,7 @@ export function keyboardOperationReference() {
       pointer,
       playheadTarget: {
         ...(target || { kind: 'main', trackId: null }),
-        timeMs: Math.round(Number(MaweCoreState.player.currentTime) * 1000),
+        timeMs: Math.round(MaweMediaPlayback.timelineTimeMs()),
       },
     },
   );
@@ -254,9 +255,14 @@ export function hoveredSelectedCueContext() {
 export function seekCurrentCueBoundary(boundary) {
   const target = getCurrentCuePanelTarget();
   const timeMs = Number(target?.segment?.[boundary]);
-  const duration = Number(MaweCoreState.player?.duration);
-  if (!target || !Number.isFinite(timeMs) || !MaweMediaPlayback.hasLoadedMedia()
-      || !Number.isFinite(duration) || duration <= 0) return false;
+  if (!target || !Number.isFinite(timeMs)) return false;
+  const waveform = MaweCoreState.waveformEditor;
+  if (waveform?.durationMs && (!MaweMediaPlayback.hasLoadedMedia()
+      || timeMs > MaweCoreState.player.duration * 1000)) {
+    seekFromWaveform(timeMs / 1000);
+    waveform.revealTime(timeMs, true);
+    return true;
+  }
   MaweJklPlayback.stopJklReversePlayback({ render: false });
   MaweGapPlayback?.cancelPendingPlayback();
   MaweCoreState.player.pause();

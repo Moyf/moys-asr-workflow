@@ -192,14 +192,14 @@ document.addEventListener('keydown', (e) => {
       segments,
       extensionTarget ? MaweSelection.selectedExtensionIdxs : MaweSelection.selectedIdxs,
       navigationIndex,
-      Math.round(MaweCoreState.player.currentTime * 1000),
+      Math.round(MaweMediaPlayback.timelineTimeMs()),
       direction,
       MaweDom.hideDisabled,
     )
     : AsrEditorUtils.findCueNavigationTarget(
       segments,
       navigationIndex,
-      Math.round(MaweCoreState.player.currentTime * 1000),
+      Math.round(MaweMediaPlayback.timelineTimeMs()),
       direction,
       MaweDom.hideDisabled,
     );
@@ -231,8 +231,8 @@ document.addEventListener('keydown', (e) => {
   );
   if (cue) MaweCueListAnchor.scrollCueToCenter(cue);
   MaweCoreState.waveformEditor?.revealTime(segments[next].start, true);
-  seekFromWaveform(segments[next].start / 1000);
-  if (wasPlaying && MaweCoreState.player.paused) {
+  const mediaSeek = seekFromWaveform(segments[next].start / 1000);
+  if (mediaSeek && wasPlaying && MaweCoreState.player.paused) {
     const promise = MaweCoreState.player.play();
     if (promise && promise.catch) promise.catch(() => {});
   }
@@ -889,7 +889,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   // 3) 播放头位置
-  const timeMs = operationReference?.timeMs ?? Math.round(MaweCoreState.player.currentTime * 1000);
+  const timeMs = operationReference?.timeMs ?? Math.round(MaweMediaPlayback.timelineTimeMs());
   const idx = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.findIndex((segment) => timeMs > segment.start && timeMs < segment.end);
   if (idx >= 0) {
     splitAt(idx, 0, 0, timeMs);

@@ -97,7 +97,15 @@ async function loadMediaFile(file) {
   const waveformGeneration = ++waveformLoadGeneration;
   reapeaksRequest?.cancel();
   MaweWaveformInit.deferredReapeaksEpoch += 1;
+  const subtitleCursorMs = MaweMediaPlayback.hasLoadedMedia() ? null : MaweMediaPlayback.timelineTimeMs();
   candidatePlayer.playbackRate = oldPlayer.playbackRate;
+  MaweMediaPlayback.setTimelineCursor(null);
+  if (subtitleCursorMs > 0 && Number.isFinite(candidatePlayer.duration)) {
+    candidatePlayer.currentTime = Math.min(subtitleCursorMs / 1000, candidatePlayer.duration);
+    if (subtitleCursorMs > Math.round(candidatePlayer.duration * 1000)) {
+      MaweMediaPlayback.setTimelineCursor(subtitleCursorMs);
+    }
+  }
   oldPlayer.pause();
   oldPlayer.parentNode.replaceChild(candidatePlayer, oldPlayer);
   MaweCoreState.player = candidatePlayer;
@@ -155,6 +163,7 @@ async function loadMediaFile(file) {
   }
 
   MawePlaybackLoop.lastActive = -1;
+  if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
   MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`), 'success');
   const editor = MaweCoreState.waveformEditor;
   if (editor && !preserveProjectWaveform && !editor.hasPayloadForFile(file)) {

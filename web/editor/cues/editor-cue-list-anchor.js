@@ -1,5 +1,6 @@
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -261,12 +262,13 @@ export function initMaweCueListAnchor() {
 
 
   function playbackCueListElement() {
+    const timeMs = MaweMediaPlayback.timelineTimeMs();
     if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweBoot.DATA.bilingual.display_mode === 'extension') {
-      const segment = MawePlaybackLoop.extensionSegmentAtTime(MaweCoreState.player.currentTime * 1000);
+      const segment = MawePlaybackLoop.extensionSegmentAtTime(timeMs);
       return segment ? MaweCueListAnchor.findCueListRenderAnchor({ kind: 'extension', segmentId: segment.id,
         trackId: MaweMultiSubtitleCore.getActiveExtensionTrack()?.id }) : null;
     }
-    const index = MawePlaybackLoop.findActive(MaweCoreState.player.currentTime * 1000);
+    const index = MawePlaybackLoop.findActive(timeMs);
     return index >= 0 ? MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`) : null;
   }
 
