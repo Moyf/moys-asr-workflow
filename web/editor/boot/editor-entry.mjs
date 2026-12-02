@@ -221,7 +221,7 @@ function bindEditorEvents() {
   initMaweDomPanelsWiring();
   initAssManagerWiring();
   initAssStyleTransfer();
-  initMaweSettingsInitWiring();
+  initMaweSettingsInitWiring(() => pickExtensionSubtitle());
   initMaweShortcutSettingsWiring();
   initMaweSettingsHelpWiring();
   initMaweThemeSplitSettingsWiring();
@@ -249,8 +249,8 @@ function bindEditorEvents() {
   initMaweExportActionsWiring();
   initMaweBurnVideoWiring();
   initMaweToolbarMenusWiring();
-  initMaweProjectInputsWiring();
-  initMaweMediaInputsWiring();
+  const projectFileActions = initMaweProjectInputsWiring();
+  const { pickExtensionSubtitle, ...mediaFileActions } = initMaweMediaInputsWiring();
   initMaweStickerRootWiring();
   initMaweTextToolsWiring();
   initOverlayActionsWiring();
@@ -259,11 +259,12 @@ function bindEditorEvents() {
   initMaweWaveformHintsWiring();
   initMaweServerEventsWiring();
   initMaweFileDropWiring();
+  return { ...projectFileActions, ...mediaFileActions };
 }
 
 initializeEditorRuntime();
 initializeEditorServices();
-bindEditorEvents();
+const fileActions = bindEditorEvents();
 initMaweStartup();
-initMaweCommandPalette();
+initMaweCommandPalette(fileActions);
 initMaweOnboarding();

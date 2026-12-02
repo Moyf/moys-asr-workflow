@@ -43,8 +43,9 @@ def write_plan(plan: dict, output: Path) -> None:
     # A job already uses two Playwright workers. Keep a pair in one job.
     groups = [specs] if specs else []
     if len(specs) > 2:
-        # Large selections exceeded the 900-second deadline on two runners.
-        count = 3 if len(specs) >= 100 else 2
+        # In #437, the three-way split twice put 640 cases in one group.
+        # Four-way interleaving cut its largest group to 371 cases.
+        count = 4 if len(specs) >= 100 else 2
         groups = [specs[index::count] for index in range(count)]
     plan = {**plan, 'browser_file_groups': groups}
     output.parent.mkdir(parents=True, exist_ok=True)
