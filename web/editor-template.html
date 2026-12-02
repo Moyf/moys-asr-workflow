@@ -1846,6 +1846,17 @@ __WAVEFORM_CSS__
       </div>
     </div>
     <div class="editor-settings-group">
+      <div class="editor-settings-field">
+        <label class="toggle editor-settings-item">
+          <input id="editor-performance-diagnostics" type="checkbox" aria-describedby="editor-performance-hint">
+          <span>编辑器性能诊断</span>
+        </label>
+        <p id="editor-performance-hint" class="editor-settings-hint">开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。</p>
+        <button id="editor-performance-copy" type="button" class="editor-settings-about-entry" disabled>复制诊断</button>
+        <textarea id="editor-performance-report" aria-label="性能诊断报告" rows="6" readonly hidden></textarea>
+      </div>
+    </div>
+    <div class="editor-settings-group">
       <span class="editor-settings-group-heading">视频教程</span>
       <div class="editor-settings-about-grid" role="group" aria-label="视频教程">
         <a class="editor-settings-about-entry editor-settings-about-locale-zh" href="https://www.bilibili.com/video/BV1S9bZ6pEHg" target="_blank" rel="noopener noreferrer"><span>中文教程（Bilibili）</span><span class="editor-settings-about-action">观看视频 ↗</span></a>

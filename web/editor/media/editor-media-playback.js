@@ -1,5 +1,6 @@
 import { observeAssSubtitlePreviewPlayer, scheduleAssSubtitlePreviewRefresh } from './editor-ass-preview-refresh.js';
 import { observeSafeAreaGuidesPlayer } from './editor-safe-area-guides.js';
+import { beginEditorSpan, endEditorSpan } from '../ui/editor-performance-diagnostics.js';
 
 export function initMediaPlaybackModule() {
 // 媒体播放：播放器事件、占位符、速率与 seek 控制。
@@ -8,6 +9,100 @@ export function initMediaPlaybackModule() {
 // 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
 (function initMaweMediaPlayback(global) {
   'use strict';
+
+  let scrub = null;
+
+  function applyMediaSeekInput(seconds) {
+    const timing = beginEditorSpan();
+    writePlayerCurrentTime(seconds);
+    MawePlaybackLoop.updateWithoutCueListAutoScroll();
+    MaweCoreState.waveformEditor?.updatePlayback();
+    syncMediaControls();
+    if (timing !== undefined) endEditorSpan('seek-update', timing);
+  }
+
+  function followMediaSeek() {
+    MaweCueListAnchor.resumeCueListFollowing();
+    // A visible cue may not have needed scrolling; avoid following it again on the next playback frame.
+    MaweCueListAnchor.cueListScroll.playbackKey = MaweCueListAnchor.playbackCueListKey();
+  }
+
+  function cancelMediaScrub() {
+    if (!scrub) return;
+    cancelAnimationFrame(scrub.frame);
+    // Keep ownership until release so leftover native input cannot seek a new project.
+    scrub.player = null;
+    if (scrub.released) scrub = null;
+  }
+
+  function finishMediaScrub() {
+    const gesture = scrub;
+    if (!gesture) return;
+    cancelAnimationFrame(gesture.frame);
+    if (gesture.player === MaweCoreState.player && gesture.target !== null && hasLoadedMedia()) {
+      // Commit the thumb's target even if playback moved after the last preview.
+      if (gesture.applied !== gesture.target || gesture.player.currentTime !== gesture.target) {
+        applyMediaSeekInput(gesture.target);
+      }
+      followMediaSeek();
+    }
+    scrub = null;
+    syncMediaControls();
+  }
+
+  function bindMediaSeek() {
+    const slider = MaweDom.mediaSeek;
+    if (!slider) return;
+    MaweState.observeProjectLoad(cancelMediaScrub);
+    slider.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || !hasLoadedMedia()) return;
+      cancelMediaScrub();
+      scrub = { pointerId: event.pointerId, player: MaweCoreState.player, target: null, applied: null, frame: 0, released: false };
+    });
+    slider.addEventListener('input', () => {
+      if (!hasLoadedMedia()) return;
+      const target = Number(slider.value) || 0;
+      if (!scrub) {
+        applyMediaSeekInput(target);
+        followMediaSeek();
+        return;
+      }
+      if (scrub.player !== MaweCoreState.player) return;
+      if (scrub.target === null) MaweCueListAnchor.invalidateCueListVisualAnchorRestore();
+      scrub.target = target;
+      if (scrub.frame) return;
+      const gesture = scrub;
+      gesture.frame = requestAnimationFrame(() => {
+        gesture.frame = 0;
+        if (scrub !== gesture || gesture.player !== MaweCoreState.player || !hasLoadedMedia()) return;
+        applyMediaSeekInput(gesture.target);
+        gesture.applied = gesture.target;
+      });
+    });
+    // Native range change normally commits on release; pointerup also handles
+    // a drag back to the original value or a release outside the slider.
+    slider.addEventListener('change', () => {
+      if (scrub?.released) finishMediaScrub();
+    });
+    window.addEventListener('pointerup', event => {
+      if (scrub?.pointerId !== event.pointerId) return;
+      scrub.released = true;
+      cancelAnimationFrame(scrub.frame);
+      scrub.frame = requestAnimationFrame(finishMediaScrub);
+    }, true);
+    window.addEventListener('pointercancel', event => {
+      if (scrub?.pointerId !== event.pointerId) return;
+      cancelMediaScrub();
+      scrub = null;
+      syncMediaControls();
+    }, true);
+    window.addEventListener('blur', () => {
+      if (!scrub) return;
+      cancelMediaScrub();
+      scrub = null;
+      syncMediaControls();
+    });
+  }
 
   // The editor can seek without a playable source, or past the end of a
   // shorter source. The media element always keeps its own real playback time.
@@ -172,7 +267,9 @@ export function initMediaPlaybackModule() {
   MaweDom.mediaCurrentTime.textContent = formatMediaTime(current);
   MaweDom.mediaDuration.textContent = formatMediaTime(duration);
   MaweDom.mediaSeek.max = String(duration);
-  MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  if (scrub?.player !== MaweCoreState.player) {
+    MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  }
   if (Number.isFinite(MaweCoreState.player.volume)) MaweDom.mediaVolume.value = String(MaweCoreState.player.volume);
   if (Number.isFinite(MaweCoreState.player.playbackRate)) {
     const displayedRate = MaweJklPlayback.isJklDirectionMode() && MaweJklPlayback.jklPlaybackRate < 0
@@ -235,6 +332,7 @@ export function initMediaPlaybackModule() {
 
   function bindPlayerEvents(mediaElement) {
     if (!mediaElement) return;
+    if (scrub?.player !== mediaElement) cancelMediaScrub();
     window.MaweAudioProcessing?.bindPlayer(mediaElement);
     window.MaweGapPlayback?.bindPlayer(mediaElement);
     window.MaweAssFrame?.bindPlayer(mediaElement);
@@ -283,7 +381,10 @@ MawePlaybackLoop.update();
       MawePlaybackLoop.update();
       MaweCoreState.waveformEditor?.updatePlayback();
     });
-    mediaElement.addEventListener('emptied', () => stopPlaybackRefresh(mediaElement));
+    mediaElement.addEventListener('emptied', () => {
+      if (scrub?.player === mediaElement) cancelMediaScrub();
+      stopPlaybackRefresh(mediaElement);
+    });
     if (mediaElement.tagName === 'VIDEO') {
       mediaElement.addEventListener('click', (event) => {
         if (event.defaultPrevented) return;
@@ -304,6 +405,11 @@ MawePlaybackLoop.update();
 
 
   function setPlayerCurrentTime(seconds, { preserveAudition = false } = {}) {
+    cancelMediaScrub();
+    writePlayerCurrentTime(seconds, preserveAudition);
+  }
+
+  function writePlayerCurrentTime(seconds, preserveAudition = false) {
     setTimelineCursor(null);
     // Cancel synchronously: a queued timeupdate can arrive before seeking and
     // otherwise apply the old audition boundary to the user's new position.
@@ -411,6 +517,8 @@ MaweCoreState.waveformEditor?.revealTime(targetSeconds * 1000, true);
     startPlaybackRefresh,
     bindAutoLoadedMediaReady,
     bindPlayerEvents,
+    bindMediaSeek,
+    get isMediaScrubbing() { return scrub?.player === MaweCoreState.player; },
     setPlayerCurrentTime,
     seekMediaBy,
     seekMediaTo,

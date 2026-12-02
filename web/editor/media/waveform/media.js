@@ -354,10 +354,10 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    centerBasicOnCurrentTime() {
+    centerBasicOnCurrentTime(timeMs = this.currentTimeMs()) {
       const windowMs = this.settings.visibleSeconds * 1000;
       const maxStart = Math.max(0, this.durationMs - windowMs);
-      this.basicWindowStartMs = clamp(this.currentTimeMs() - windowMs / 2, 0, maxStart);
+      this.basicWindowStartMs = clamp(timeMs - windowMs / 2, 0, maxStart);
     }
   }
   const descriptors = Object.getOwnPropertyDescriptors(WaveformMethods.prototype);
