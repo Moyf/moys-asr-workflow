@@ -37,6 +37,10 @@ async function withFixture(page, run) {
       window.context = { intervals: [{ start: 0, end: 1000 }] };
       window.MaweExportSrt = { gapRemovedExportContext: () => window.context };
       window.MaweHint = { flashHint: text => window.hints.push(text) };
+      // 生产 ESM 总会装配保存门面；局部工程加载夹具必须显式提供，避免把依赖
+      // 漏失误判为解绑取消行为失败。
+      window.projectIndicatorRefreshes = 0;
+      window.MaweProjectSave = { updateProjectDirtyIndicator() { window.projectIndicatorRefreshes += 1; } };
       window.MaweServerSave = { configureServerSaveControls() {}, scheduleAutoSave() {} };
       window.MaweDynamicExports = { updateLottieExportButton() {}, updateOgrafExportButton() {} };
       window.MaweHost = {
@@ -72,6 +76,7 @@ for (const mutation of ['detach', 'replace-config', 'generation', 'source-id', '
         if (mode === 'capability') MaweBoot.SERVER_CONFIG.canGapRemovedVideoExport = false;
         window.resolvePicker();
       }, mutation);
+      if (mutation === 'detach') expect(await page.evaluate(() => window.projectIndicatorRefreshes)).toBe(1);
       await expect.poll(() => page.evaluate(() => window.hints.at(-1))).toContain('绑定已变更');
       expect(requests).toEqual([]);
       expect(await page.evaluate(() => window.writes)).toBe(0);

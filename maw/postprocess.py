@@ -128,6 +128,8 @@ BILINGUAL_ARTIFACT_PATTERN: Final[re.Pattern[str]] = re.compile(
 )
 TIMING_FIELDS: Final = ("start", "end", "text", "items")
 ONE_TO_ONE_TRANSLATION_OPERATIONS: Final = frozenset({"translate_en", "translate_zh"})
+PROOFREAD_MERGE_GAP_MS: Final = 2000
+PROOFREAD_MERGE_SPAN_MS: Final = 10000
 # 仅在有明确中文来源且全文无日/韩文字时使用占比；汉字本身不能区分中日文。
 CJK_TARGET_RATIO_THRESHOLD: Final[float] = 0.7
 _CJK_CHAR_PATTERN: Final[re.Pattern[str]] = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
@@ -460,6 +462,7 @@ def _run_llm_postprocess(
             preserve_skipped_source_ids=degraded_source_ids | preserved_blank_source_ids | preserved_target_source_ids,
             preserve_items_on_equal_text=not strict_translation,
             drop_items=strict_translation,
+            guard_proofread_merges=request.operation == "proofread",
         )
     if skipped_source_ids:
         warnings = (
@@ -1186,7 +1189,9 @@ def _apply_llm_groups_with_warnings(
     preserve_skipped_source_ids: Collection[str] = (),
     preserve_items_on_equal_text: bool = True,
     drop_items: bool = False,
+    guard_proofread_merges: bool = False,
 ) -> tuple[JsonDict, tuple[str, ...]]:
+    project = normalize_project(project)
     source_segments = _segments(project)
     raw_groups = response.get("groups")
     if not isinstance(raw_groups, list):
@@ -1228,6 +1233,7 @@ def _apply_llm_groups_with_warnings(
         if len(group_indexes) > 1 and any(len(parsed[index][0]) != 1 for index in group_indexes):
             raise ValueError(f"LLM split groups for {cue_id} must contain only one source ID")
     index_by_id = {cue_id: index for index, cue_id in enumerate(all_expected)}
+    warnings: list[str] = []
     protected_groups = 0
     protected_ids: set[str] = set()
     safe_groups: list[tuple[tuple[str, ...], str]] = []
@@ -1241,6 +1247,24 @@ def _apply_llm_groups_with_warnings(
         else:
             safe_groups.append((source_ids, text))
     parsed = safe_groups
+    if guard_proofread_merges:
+        safe_groups = []
+        blocked_ranges: list[str] = []
+        for source_ids, text in parsed:
+            sources = [source_segments[index_by_id[source_id]] for source_id in source_ids]
+            if len(source_ids) > 1 and _unsafe_proofread_merge(sources):
+                protected_ids.update(source_ids)
+                safe_groups.extend(((source_id,), str(source_segments[index_by_id[source_id]]["text"]))
+                                   for source_id in source_ids)
+                blocked_ranges.append(f"{source_ids[0]}–{source_ids[-1]}")
+            else:
+                safe_groups.append((source_ids, text))
+        parsed = safe_groups
+        if blocked_ranges:
+            examples = "、".join(blocked_ranges[:3]) + ("等" if len(blocked_ranges) > 3 else "")
+            warnings.append(
+                f"校对有 {len(blocked_ranges)} 组拟合并字幕跨较长停顿或合并后显示过久，已保留原文和时间码（{examples}）。"
+            )
     regrouped = any(len(ids) != 1 for ids, _text in parsed) or len(parsed) != len(expected)
     # Insert preserved original cues in source order only after validating the
     # successful response's coverage. Each parsed group produces one segment.
@@ -1279,13 +1303,28 @@ def _apply_llm_groups_with_warnings(
             raise ValueError("translation output contains unexpected extra cues")
         new_segments = rebuilt_segments
     result = copy.deepcopy(project)
+    _release_changed_main_bindings(source_segments, new_segments, result, warnings)
     replace_main_segments(result, new_segments)
-    warnings: list[str] = []
     if protected_groups:
         warnings.append(f"{protected_groups} 组模型合并跨越颜色或贴纸组，未应用这些模型文本；已原样保留字幕，请人工复核。")
     if regrouped:
         warnings.append("已按模型结果重组字幕；受影响字幕的逐词时间可能需要重新对齐。")
     return normalize_project(result), tuple(warnings)
+
+
+def _proofread_gap_is_boundary(previous_end: int, start: int) -> bool:
+    return start - previous_end >= PROOFREAD_MERGE_GAP_MS
+
+
+def _unsafe_proofread_merge(cues: Sequence[JsonDict]) -> bool:
+    ranges = [(_required_ms(cue, "start"), _required_ms(cue, "end")) for cue in cues]
+    start, covered_end = ranges[0]
+    for next_start, next_end in ranges[1:]:
+        if _proofread_gap_is_boundary(covered_end, next_start):
+            return True
+        covered_end = max(covered_end, next_end)
+    span = ranges[-1][1] - start
+    return span > max(PROOFREAD_MERGE_SPAN_MS, max(end - begin for begin, end in ranges))
 
 
 def _apply_llm_atom_groups_with_warnings(
@@ -1426,12 +1465,52 @@ def _apply_llm_atom_groups_with_warnings(
     while next_preserved is not None:
         output_segments.append(copy.deepcopy(source_segments[next_preserved]))
         next_preserved = next(preserved_indexes, None)
-    result = copy.deepcopy(project)
-    replace_main_segments(result, output_segments)
     warnings: list[str] = []
+    result = copy.deepcopy(project)
+    _release_changed_main_bindings(source_segments, output_segments, result, warnings)
+    replace_main_segments(result, output_segments)
     if regrouped:
         warnings.append("已按字词时间码重新断句，并保留逐词时间对齐。")
     return normalize_project(result), tuple(warnings)
+
+
+def _release_changed_main_bindings(
+    source_segments: list[JsonDict], replacement_segments: Sequence[Mapping[str, JsonValue]],
+    result: JsonDict, warnings: list[str],
+) -> None:
+    """Keep extension cues intact when regrouping invalidates one-to-one links."""
+    bindings = result.get("bindings")
+    if not isinstance(bindings, list):
+        return
+    # Validate the original v2 graph before detaching anything.  Otherwise a
+    # malformed relation could disappear merely because its main cue changes.
+    normalize_project(result)
+    main_track_id = get_main_track(result)["id"]
+    updated_ranges = {
+        segment.get("id"): (segment.get("start"), segment.get("end"))
+        for segment in replacement_segments if isinstance(segment, Mapping)
+    }
+    changed_ids = {
+        segment["id"] for segment in source_segments
+        if isinstance(segment.get("id"), str)
+        and updated_ranges.get(segment["id"]) != (segment.get("start"), segment.get("end"))
+    }
+    retained: list[JsonValue] = []
+    for binding in bindings:
+        source = binding.get("source") if isinstance(binding, dict) else None
+        # Leave malformed or already-dangling links for strict validation.
+        if (isinstance(source, dict) and source.get("track_id") == main_track_id
+                and isinstance(source.get("segment_id"), str)
+                and source["segment_id"] in changed_ids):
+            continue
+        retained.append(binding)
+    removed = len(bindings) - len(retained)
+    if removed:
+        result["bindings"] = retained
+        warnings.append(
+            f"主字幕合并或拆分后已解除 {removed} 组受影响的主副字幕绑定；"
+            "副字幕文字和时间已保留，未受影响的绑定保持不变。"
+        )
 
 
 def _build_segments(

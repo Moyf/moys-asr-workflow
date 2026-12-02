@@ -655,6 +655,10 @@ test('normalizes editor settings without preserving invalid persisted values', (
   assert.equal(settings.assMode, false);
   assert.equal(helpers.normalizeEditorSettings({ assMode: true }).assMode, true);
   assert.equal(helpers.normalizeEditorSettings({ assMode: 1 }).assMode, false);
+  // 安全区参考线：默认关闭，仅显式 true 记忆开启。
+  assert.equal(settings.safeAreaGuidesEnabled, false);
+  assert.equal(helpers.normalizeEditorSettings({ safeAreaGuidesEnabled: true }).safeAreaGuidesEnabled, true);
+  assert.equal(helpers.normalizeEditorSettings({ safeAreaGuidesEnabled: 1 }).safeAreaGuidesEnabled, false);
   assert.equal(settings.assEmphasisSyntax, 'both');
   assert.equal(helpers.normalizeEditorSettings({ assEmphasisSyntax: 'none' }).assEmphasisSyntax, 'none');
   assert.equal(helpers.normalizeEditorSettings({ assEmphasisSyntax: 'single' }).assEmphasisSyntax, 'both');
@@ -5452,6 +5456,23 @@ test('characterizes removed-gap mapping and sticker inheritance without mutation
   assert.equal(JSON.stringify(segments), before);
 });
 
+test('clips an Alt-drag restore selection to removed gap ranges only', () => {
+  const removed = [
+    { start: 1000, end: 1600 },
+    { start: 2200, end: 2600 },
+    { start: 4000, end: 4500 },
+  ];
+  const before = JSON.stringify(removed);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 1200, 4300))), [
+    { start: 1200, end: 1600 },
+    { start: 2200, end: 2600 },
+    { start: 4000, end: 4300 },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 1600, 2200))), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 4500, 4000))), []);
+  assert.equal(JSON.stringify(removed), before, 'clipping must not mutate cached removed ranges');
+});
+
 test('builds an immutable gap-removed export plan with cue and sticker projection', () => {
   const project = {
     media: { path: 'C:\\Media\\测试 & take.mp4', type: 'video', durationMs: 6000 },
@@ -6401,6 +6422,32 @@ test('buildAssPayload writes extension cues on layer 1 with a single Extension s
   assert.ok(extensionStyle);
   assert.ok(extensionStyle.includes(',54,'));
   assert.ok(extensionStyle.endsWith(',10,10,166,1'));
+});
+
+test('secondary cue position is fixed without changing other secondary cues or creating a scale override', () => {
+  const main = [{ start: 0, end: 1000, text: 'main' }];
+  const automatic = { id: 'auto', start: 0, end: 1000, text: 'Automatic' };
+  // #443 的定位操作只写入坐标。逐句缩放是独立能力；不能把两者混为一谈，
+  // 否则会掩盖“拖动定位不应凭空改变字号”的回归。
+  const manual = { id: 'manual', start: 100, end: 900, text: 'Manual',
+    assOverride: { pos: { x: 320, y: 140 } } };
+  const frame = extensionSegments => {
+    let plan;
+    const ass = helpers.buildAssPayload(main, {
+      assProfile: { id: 'ass', styleId: 'ass', animations: {} },
+      assExtensionStyle: { id: 'ass-extension', fontSize: 54, marginV: 100 },
+      extensionSegments, onAssPlan: value => { plan = value; },
+    });
+    return { ass, items: helpers.assStackFrame(plan, 500).items };
+  };
+  const baseline = frame([automatic]).items.find(item => item.segment.id === 'auto');
+  const { ass, items } = frame([automatic, manual]);
+  const positioned = items.find(item => item.segment.id === 'manual');
+  assert.deepEqual({ ...positioned.anchor }, { x: 320, y: 140 });
+  assert.equal(positioned.cueScale, 1);
+  assert.deepEqual(items.find(item => item.segment.id === 'auto').anchor, baseline.anchor);
+  const dialogue = ass.split('\n').filter(line => line.startsWith('Dialogue:') && line.includes('Manual'));
+  assert.ok(dialogue.length > 0 && dialogue.every(line => line.includes('\\pos(320,140)')));
 });
 
 test('buildAssPayload chains the overlay anchor above the extension track', () => {

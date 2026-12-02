@@ -30,19 +30,14 @@ test.beforeEach(async ({ page }) => {
   await page.waitForFunction(() => Boolean(window.MaweCoreState?.waveformEditor));
 });
 
-for (const menuId of ['extra-otio-menu', 'gap-removed-otio-menu']) {
+// 去空隙开关复用此菜单的 OTIO 设置；专有的媒体/数据菜单不再含第二套 OTIO 入口。
+for (const menuId of ['extra-otio-menu']) {
   for (const language of ['zh', 'en']) {
     test(`${menuId} settings button has left and right breathing room (${language})`, async ({ page }, testInfo) => {
       await page.evaluate(({menuId, language}) => {
         MAWE_I18N.applyLanguage(language);
-        if (menuId === 'gap-removed-otio-menu') {
-          AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.push({id: 'test', start: 0, end: 1000, text: 'Test'});
-          MaweBoot.DATA.gap_remove = {gaps: [{start: 100, end: 300}], enabled: true};
-          document.getElementById('gap-removed-export-dropdown').hidden = false;
-        }
       }, {menuId, language});
-      const button = menuId.startsWith('extra') ? '#extra-export-btn' : '#gap-removed-export-btn';
-      await page.locator(button).click();
+      await page.locator('#extra-export-btn').click();
       await page.locator(`[aria-controls="${menuId}"]`).hover();
       await expect(page.locator(`#${menuId}`)).toBeVisible();
       const gaps = await page.locator(`#${menuId}`).evaluate(menu => {

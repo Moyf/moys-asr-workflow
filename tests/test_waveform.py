@@ -1003,7 +1003,11 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('切换空隙的启用/禁用状态', page)
         self.assertIn('添加新的移除空隙', page)
         self.assertIn('Alt+左键拖动', page)
-        self.assertIn('<span class="help-important"><kbd>Alt+左键拖动</kbd> 添加新的移除空隙</span>', page)
+        self.assertIn(
+            '<span class="help-important"><kbd data-alt-key>Alt+左键拖动</kbd> '
+            '空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围</span>',
+            page,
+        )
         self.assertIn('右侧显示可禁用数量', page)
         self.assertIn('点击「进一步收缩空隙」在现有结果上继续收缩', page)
         self.assertIn('仅在拖动边界模式生效', page)
@@ -1192,9 +1196,9 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('确定要清理全部 ${state.gaps.length} 个空隙区段吗？', source)
         self.assertIn("message.className = 'gap-remove-total';", source)
         self.assertIn('class="gap-remove-parameters-heading"', page)
-        self.assertIn('id="gap-removed-export-dropdown" hidden', page)
-        self.assertIn('id="gap-removed-export-btn"', page)
-        self.assertIn('去空隙导出', page)
+        self.assertIn('id="gap-export-option"', page)
+        self.assertIn('id="gap-export-checkbox"', page)
+        self.assertIn('导出去空隙版本', page)
         self.assertIn('id="subtitle-export-dropdown"', page)
         self.assertNotIn('id="download-srt"', page)
         self.assertIn('id="download-full-srt"', page)
@@ -1221,7 +1225,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('>Resolve JSON</div>', page)
         self.assertNotIn('>下载表情包 OTIO', page)
         self.assertNotIn('>下载 Resolve JSON</div>', page)
-        self.assertIn('id="fcp7-export-timeline-mode" name="fcp7-export-timeline-mode" value="gap_removed" checked', page)
+        self.assertIn('由工具栏的「导出去空隙版本」统一控制', page)
         self.assertIn('id="fcp7-export-modal"', page)
         self.assertIn('id="fcp7-export-fps"', page)
         self.assertIn('id="fcp7-export-subtitle-tracks"', page)
@@ -1230,7 +1234,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="fcp7-export-confirm"', page)
         self.assertIn('exportFcp7Xml(', page)
         self.assertNotIn('gap-remove-subtitle-warning', page)
-        self.assertIn('gapRemovedExportDropdown.hidden = !gaps.some((gap) => gap.removed);', source)
+        self.assertIn('function syncGapExportOption(available)', source)
         self.assertIn("const GAP_REMOVE_SCHEMA = 'moy.asr.gap_remove.v1';", source)
         self.assertIn('buildGapRemovedOtio()', page)
         self.assertIn('buildGapRemovedFfconcat()', page)

@@ -255,7 +255,7 @@ def boundary_issue(left: str, right: str) -> str | None:
         return "断点拆开了数字中的小数、千位分隔、比例或分数。"
     # Preserve numbers, decimal fractions and common quantity units.
     if re.search(r"\d[.,]?$", left.rstrip()) and re.match(
-        r"[\d.%％]|(?:公斤|千克|厘米|毫米|毫秒|分钟|小时|万元|亿元|像素|帧率|帧|元|秒|米|岁|个|年|月|日|天|kg\b|ms\b|cm\b|px\b|fps\b|Hz\b|kHz\b|MHz\b|GB\b|MB\b|kbps\b|Mbps\b)",
+        r"[\d.%％]|(?:公斤|千克|厘米|毫米|毫秒|分钟|小时|万元|亿元|像素|帧率|帧|元|秒|米|岁|[个個]|年|月|日|天|kg\b|ms\b|cm\b|px\b|fps\b|Hz\b|kHz\b|MHz\b|GB\b|MB\b|kbps\b|Mbps\b)",
         right.lstrip(),
         re.I,
     ):

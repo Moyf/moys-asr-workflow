@@ -410,23 +410,23 @@ function indicatorFixture() {
 test('dirty events refresh the unsaved indicator immediately and drive it from markProjectSaved', () => {
   const view = indicatorFixture();
   assert.equal(view.listeners.size, 1, 'save module must register exactly one dirty listener');
-  assert.equal(view.recomputeCount(), 0);
+  assert.equal(view.recomputeCount(), 1, 'initial server-page wiring must render the indicator once after the save facade is available');
   view.runTick();
-  assert.equal(view.recomputeCount(), 0, 'unchanged epoch must not recompute (O(1) poll, baseline set at registration)');
+  assert.equal(view.recomputeCount(), 1, 'unchanged epoch must not recompute (O(1) poll, baseline set at registration)');
   view.fireDirtyEvent();
-  assert.equal(view.recomputeCount(), 1, 'dirty event must refresh the indicator synchronously');
+  assert.equal(view.recomputeCount(), 2, 'dirty event must refresh the indicator synchronously');
   assert.equal(view.jsonEl._classes.has('dirty'), false, 'stub reports a clean project');
   view.markSaved();
-  assert.equal(view.recomputeCount(), 2, 'successful save must refresh the indicator directly');
+  assert.equal(view.recomputeCount(), 3, 'successful save must refresh the indicator directly');
 });
 
 test('the O(1) poll self-heals when an epoch bump was missed by the event path', () => {
   const view = indicatorFixture();
   view.bumpEpochOnly();
   view.runTick();
-  assert.equal(view.recomputeCount(), 1, 'epoch change without an event must still trigger one recompute');
+  assert.equal(view.recomputeCount(), 2, 'epoch change without an event must still trigger one recompute after initial rendering');
   view.runTick();
-  assert.equal(view.recomputeCount(), 1, 'second tick with the same epoch stays idle');
+  assert.equal(view.recomputeCount(), 2, 'second tick with the same epoch stays idle');
 });
 
 test('the indicator dot reflects the dirty state reported by the save module on every refresh', () => {

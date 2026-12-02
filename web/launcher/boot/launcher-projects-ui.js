@@ -28,7 +28,7 @@ function initializeLauncherProjects() {
   async function openProject(path) {
     if (state.serverStarting) return;
     setJsonPath(path);
-    await openServerEditor();
+    await openServerEditor({ allowBlank: !path });
   }
   function render() {
     const query = $("recentProjectSearch").value.trim().toLocaleLowerCase();

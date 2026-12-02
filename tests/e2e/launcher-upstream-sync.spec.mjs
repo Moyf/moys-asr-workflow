@@ -155,6 +155,9 @@ test('project stop failures show the actionable error report on the Projects pag
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   await page.locator('#navProjects').click();
+  await page.locator('#projectOpenEditor').click();
+  await expect(page.locator('#jsonPathError')).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
+  await expect(page.locator('#projectStopServer')).toBeHidden();
   await page.locator('#projectOpenBlank').click();
   await page.locator('#projectStopServer').click();
   await page.waitForFunction(() => window.stopRequested);
