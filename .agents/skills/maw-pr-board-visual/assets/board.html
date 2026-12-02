@@ -27,11 +27,17 @@
  .board-tooltip ul{margin:0;padding-inline-start:17px}
  .board-tooltip li+li{margin-top:4px}
  .ci-tooltip{--tooltip-tone:var(--board-blue)}
- .board-copy{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-inline-start:auto}
+ .board-copy{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-inline-start:auto}
  .board-button{background:var(--card,#f8fafc);border:1px solid var(--border,#dce2ea);border-radius:7px;padding:5px 10px;white-space:nowrap}
  .board-button:hover:not(:disabled){background:var(--accent,#eaf0fc);color:var(--accent-foreground,#18243e)}
  .board-button:disabled{cursor:default;opacity:.55}
- #copy-status{display:block;font-size:12px}
+ #copy-status{
+   position:absolute;z-index:11;inset-block-end:calc(100% + 6px);inset-inline-end:0;
+   padding:4px 8px;border:1px solid var(--border,#dce2ea);border-radius:6px;
+   background:var(--popover,var(--card,#fff));color:var(--popover-foreground,var(--foreground,#152033));
+   box-shadow:0 3px 10px #10182826;font-size:12px;white-space:nowrap;pointer-events:none;
+ }
+ #copy-status:empty{visibility:hidden}
  #copy-result{width:min(42vw,240px);margin-top:5px}
  .board-list-footer{display:flex;justify-content:flex-end;margin-top:10px}
  .board-list{border:1px solid var(--border,#dce2ea);border-radius:10px;background:var(--card,#f8fafc)}
@@ -72,7 +78,7 @@
         <label>目标 <select id="base"><option value="">全部分支</option><option>main</option><option>2.0dev</option></select></label>
         <label>状态 <select id="view"><option value="all">全部状态</option><option value="ready">可验收</option><option value="review">反馈待修</option><option value="conflict">有分支冲突</option><option value="draft">草稿</option><option value="pending">必需 CI 未完成</option></select></label>
         <div class="board-copy">
-          <span id="copy-status" class="muted" role="status"></span>
+          <span id="copy-status" role="status"></span>
           <input id="copy-result" type="text" aria-label="筛选结果的 PR 号" readonly hidden>
           <button id="copy-prs" class="board-button" type="button" aria-label="复制筛选结果的 PR 号">复制</button>
         </div>
@@ -118,6 +124,8 @@ const tooltipLayer = byId('board-tooltips');
 const copyButton = byId('copy-prs');
 const copyStatus = byId('copy-status');
 const copyResult = byId('copy-result');
+let copyAttempt = 0;
+let copyStatusTimer;
 const predicates = {
   all: () => true,
   ready: row => row.ready,
@@ -298,6 +306,8 @@ function render() {
   }
   byId('count').textContent = `显示 ${filtered.length} / ${prs.length} 条 · main ${prs.filter(p => p.base === 'main').length} · 2.0dev ${prs.filter(p => p.base === '2.0dev').length}`;
   copyButton.disabled = filtered.length === 0;
+  copyAttempt += 1;
+  clearTimeout(copyStatusTimer);
   copyStatus.textContent = '';
   copyResult.hidden = true;
 }
@@ -314,12 +324,16 @@ byId('collapse-list').addEventListener('click', () => {
   boardListSummary.focus();
 });
 copyButton.addEventListener('click', async () => {
+  const attempt = ++copyAttempt;
   const numbers = [...boardList.querySelectorAll('a.id')].map(anchor => anchor.textContent);
   const text = numbers.join('、');
+  clearTimeout(copyStatusTimer);
+  copyStatus.textContent = '';
   copyResult.hidden = true;
   try {
     await navigator.clipboard.writeText(text);
   } catch {
+    if (attempt !== copyAttempt) return;
     copyResult.value = text;
     copyResult.hidden = false;
     copyResult.select();
@@ -330,7 +344,9 @@ copyButton.addEventListener('click', async () => {
     copyResult.hidden = true;
     copyButton.focus();
   }
+  if (attempt !== copyAttempt) return;
   copyStatus.textContent = `已复制 ${numbers.length} 条`;
+  copyStatusTimer = setTimeout(() => { copyStatus.textContent = ''; }, 1800);
 });
 boardList.addEventListener('toggle', () => {
   boardListSummary.querySelector('.board-list-action').textContent = boardList.open ? '收起' : '展开';
