@@ -121,7 +121,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $Archive = "MAW-lite-Windows-x64-pr-$env:PREVIEW_PR-$env:PREVIEW_SHA.zip"
-          Compress-Archive -LiteralPath 'dist\MAW' -DestinationPath $Archive -Force
+          & ./scripts/packaging/compress-windows-archive.ps1 -Source 'dist\MAW' -Destination $Archive
       - name: Upload MAW-lite release preview
         uses: actions/upload-artifact@v6
         with:

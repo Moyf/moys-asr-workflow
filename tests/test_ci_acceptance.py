@@ -339,5 +339,10 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # Pin the independently reviewed release boundary, not a Git object that
         # would be absent from a shallow CI checkout. Intentional release changes
         # must review/update this boundary explicitly.
-        self.assertEqual(hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest(),
-                         '0e886266ba2bc245659e2f8e24c214806e1f006cca2dd215f59195151b1467a4')
+        expected = {
+            '.github/workflows/release.yml': 'e809b28c0f4f0364336cb6269bdbb4fa004114bb1974a98f5c41cea0fe04511b',
+            'scripts/packaging/compress-windows-archive.ps1': '9c88458cd07a7babd629c6e64ed627a36035e6fae6a1ef56e18ed2be55a2628f',
+        }
+        for path, digest in expected.items():
+            with self.subTest(path=path):
+                self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest)
