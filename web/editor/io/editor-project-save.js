@@ -101,8 +101,10 @@ updateProjectDirtyIndicator();
 // title 需在此处按当前语言手动翻译；调用方为 markProjectDirty 事件回调（即时）、
 // 保存完成的直接刷新与 O(1) 轮询兜底（见文件底部），回调内部按当前工程状态整体重算。
 function updateProjectDirtyIndicator() {
-const jsonEl = document.getElementById('json-name');
-if (!jsonEl || jsonEl.classList.contains('empty')) return;
+ const jsonEl = document.getElementById('json-name');
+ if (!jsonEl) return;
+ jsonEl.disabled = jsonEl.classList.contains('empty') || !jsonEl.textContent.trim();
+ if (jsonEl.disabled) return;
 const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 jsonEl.classList.toggle('dirty', dirty);
  if (!jsonEl.textContent.trim()) return;
@@ -317,6 +319,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
   function updateMediaCopyHint() {
     if (!mediaNameEl) return;
     const target = mediaCopyTarget();
+    mediaNameEl.disabled = !target;
     mediaNameEl.title = target
       ? translatedEditorText(target.path ? '点击复制媒体完整路径' : '点击复制媒体文件名')
       : '';

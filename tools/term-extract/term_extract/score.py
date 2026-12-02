@@ -31,15 +31,19 @@ IGNORE_EXTRA_FILENAME: Final[str] = "ignore-extra.txt"
 LENGTH_FIT_MIN: Final[int] = 2
 LENGTH_FIT_MAX: Final[int] = 12
 LENGTH_OVER_LIMIT: Final[int] = 12
-EVENT_COUNT_BONUS_THRESHOLD: Final[int] = 3
+EVENT_COUNT_BONUS_THRESHOLD: Final[int] = 2
 HIT_COUNT_BONUS_THRESHOLD: Final[int] = 12
 MAX_SCORED_HITS_PER_EVENT: Final[int] = 4
 HIGH_CONFIDENCE: Final[float] = 0.85
 LOW_CONFIDENCE: Final[float] = 0.6
 
+# 以标点结尾的候选大概率是整句对白/字幕而非术语（用户 50-工厂 录像实测
+# 156 个候选以标点结尾）。大幅降权而非排除：仍进列表供 AI 与人工复核。
+SENTENCE_END_PUNCTUATION: Final[frozenset[str]] = frozenset("，。！？…：；、,.!?;:~～")
+
 _LETTER_AND_DIGIT: Final[re.Pattern[str]] = re.compile(r"^(?=.*[A-Za-z])(?=.*\d).+$")
 
-SCORE_LENGTH_FIT: Final[int] = 12
+SCORE_LENGTH_FIT_BASE: Final[int] = 14
 SCORE_EVENT_COUNT: Final[int] = 15
 SCORE_HIT_COUNT: Final[int] = 6
 SCORE_HIGH_CONFIDENCE: Final[int] = 12
@@ -48,6 +52,7 @@ SCORE_MODEL_SHAPE: Final[int] = 8
 SCORE_IGNORE_WORD: Final[int] = -60
 SCORE_LOW_CONFIDENCE: Final[int] = -15
 SCORE_LENGTH_OVER: Final[int] = -20
+SCORE_SENTENCE_LIKE: Final[int] = -40
 
 
 def load_ignore_words(extra_path: Path | None = None) -> frozenset[str]:
@@ -84,13 +89,17 @@ def score_candidate(
         reasons.append({"key": key, "delta": delta, "detail": detail})
 
     if LENGTH_FIT_MIN <= len(word) <= LENGTH_FIT_MAX:
-        add("length_fit", SCORE_LENGTH_FIT, "长度适合名称或术语")
+        # 长度加分随字数递减：短词更像专名，12 字的长组合只剩象征性加分。
+        length_bonus = SCORE_LENGTH_FIT_BASE - len(word)
+        add("length_fit", length_bonus, f"{len(word)} 字，长度适合名称或术语（加分随字数递减）")
     if len(word) > LENGTH_OVER_LIMIT:
         add(
             "length_over",
             SCORE_LENGTH_OVER,
             f"长度超过 {LENGTH_OVER_LIMIT} 字，疑似整句字幕或 UI 文案而非术语",
         )
+    if word and word[-1] in SENTENCE_END_PUNCTUATION:
+        add("sentence_like", SCORE_SENTENCE_LIKE, f"以标点「{word[-1]}」结尾，疑似整句对白而非术语")
     if event_count >= EVENT_COUNT_BONUS_THRESHOLD:
         add("event_count", SCORE_EVENT_COUNT, f"独立显示事件 ≥ {EVENT_COUNT_BONUS_THRESHOLD} 次（共 {event_count} 次）")
     # 有效命中口径：每事件最多计 4 帧。事件已按时间窗聚合，单事件的高帧数
