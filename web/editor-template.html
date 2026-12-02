@@ -826,11 +826,14 @@ __WAVEFORM_CSS__
           <span>双击波形中的字幕块或字词块，就地编辑文字。新建字幕、选中字幕后按 <kbd>Enter</kbd> ，或在叠加字幕右键菜单中选择「编辑文本」，也可打开弹窗。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd id="help-quick-split-key">Enter</kbd> 在光标处拆分字幕，默认继续编辑后半句</span>
+          <span class="help-note">光标在句首或句尾时，拆分键改为保存并关闭。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd id="help-quick-confirm-key">Ctrl+Enter</kbd> 保存并关闭</span>
           <span class="help-note">可在 <button type="button" class="help-inline-action" data-settings-page="split-merge" data-settings-target="split-key">全局设置 → 拆分合并</button> 中设置拆分、保存按键及拆分后是否继续编辑。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Shift+Enter</kbd> 换行</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>句首按 <kbd>Backspace</kbd> 向前合并；句尾按 <kbd>Delete</kbd> 向后合并。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> 切换同轨的下一句 / 上一句；编辑字词时切换同句字词</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -2375,6 +2378,7 @@ __WAVEFORM_CSS__
     <div class="waveform-scroll" id="waveform-scroll">
       <div class="waveform-content" id="waveform-content"></div>
     </div>
+    <div class="waveform-drag-feedback" hidden role="status"></div>
         <div class="waveform-empty" id="waveform-empty">拖入媒体后显示波形</div>
   </section>
   <div class="workspace-divider" id="workspace-divider" title="拖动调整波形与字幕区域比例"></div>
@@ -2889,11 +2893,12 @@ __WAVEFORM_CSS__
 <!-- 导入副字幕时的语义选择/匹配预览 -->
 <div class="modal-mask" id="multi-subtitle-import-modal">
   <div class="modal multi-subtitle-import-modal" role="dialog" aria-modal="true" aria-labelledby="multi-subtitle-import-title">
-    <h3 id="multi-subtitle-import-title">导入字幕</h3>
+    <h3 id="multi-subtitle-import-title" tabindex="-1">导入字幕</h3>
     <p class="modal-desc" id="multi-subtitle-import-description">请选择你要执行的行为：</p>
-    <div class="actions multi-subtitle-import-choice-actions" id="multi-subtitle-import-choice-actions">
-      <button type="button" id="multi-subtitle-import-replace">替换当前字幕</button>
-      <button type="button" id="multi-subtitle-import-extension">作为副字幕</button>
+    <div class="multi-subtitle-import-choice-actions" id="multi-subtitle-import-choice-actions"
+         role="group" aria-labelledby="multi-subtitle-import-description">
+      <button type="button" id="multi-subtitle-import-replace" aria-pressed="false">替换当前字幕</button>
+      <button type="button" id="multi-subtitle-import-extension" aria-pressed="false">作为副字幕</button>
     </div>
     <div id="multi-subtitle-import-preview" class="multi-subtitle-import-preview"></div>
     <div class="actions multi-subtitle-import-result-actions" id="multi-subtitle-import-result-actions">
