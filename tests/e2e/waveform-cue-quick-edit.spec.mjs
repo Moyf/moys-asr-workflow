@@ -188,6 +188,52 @@ test('rejected manual merge and a direct merge do not open quick edit', async ({
   await expect(popup).toHaveCount(0);
 });
 
+test('manual merge popup is discarded when undo runs from another focused control', async ({ page }) => {
+  await openEditor(page);
+  await selectMergePair(page);
+  await page.keyboard.press('c');
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await expectCaret(input, '第一句原文'.length);
+  await page.locator('#undo-btn').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+  await expect(input).toHaveCount(0);
+  await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText('第一句原文');
+  await expect(page.locator('#redo-btn')).toBeEnabled();
+});
+
+for (const mode of ['multi', 'basic']) {
+  test(`manual merge opens quick edit for a hidden waveform cue in ${mode} mode`, async ({ page }, testInfo) => {
+    await openEditor(page);
+    await page.evaluate(() => {
+      AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].disabled = true;
+      MaweCuePanel.renderAll();
+    });
+    await page.locator(`[data-waveform-mode="${mode}"]`).click();
+    const settings = page.locator('#waveform-settings-toggle');
+    await settings.click();
+    const disabledDisplay = page.locator('#waveform-disabled-display');
+    await disabledDisplay.selectOption('hidden');
+    await settings.click();
+    const firstCue = page.locator('.cue[data-idx="0"]');
+    const hiddenBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]');
+    await expect(firstCue).toHaveClass(/disabled/);
+    await expect(hiddenBlock).toHaveCount(0);
+    await selectMergePair(page);
+    await page.keyboard.press('c');
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    await expect(firstCue.locator('.text')).toHaveText('第一句原文跨行长句需要分片显示');
+    await expect(input).toHaveValue('第一句原文跨行长句需要分片显示');
+    await expectCaret(input, '第一句原文'.length);
+    await expect(hiddenBlock).toHaveCount(0);
+    await expect(firstCue).toHaveClass(/disabled/);
+    await input.locator('..').screenshot({ path: testInfo.outputPath('merge-hidden-cue.png') });
+    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(disabledDisplay).toHaveValue('hidden');
+  });
+}
+
 for (const action of ['wait', 'focus another input', 'undo']) {
   test(`manual merge with a delayed waveform block can ${action}`, async ({ page }) => {
     await openEditor(page);

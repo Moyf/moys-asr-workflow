@@ -431,11 +431,24 @@ export function createWaveformModule(dependencies) {
         // Undo can restore a cue with the same ID; a newer input can take focus
         // while waiting for the waveform row. Neither should receive this caret.
         if (caretOffset != null && (current[targetIndex] !== original || document.activeElement !== focusAtRequest)) return;
-        const block = this.firstVisibleCueBlock(track, targetIndex);
-        if (block) {
-          const rect = block.getBoundingClientRect();
-          this.openCueQuickEdit(track, targetIndex, block, {
-            clientX: rect.left + rect.width / 2,
+        let anchor = this.firstVisibleCueBlock(track, targetIndex);
+        let horizontalRatio = 0.5;
+        // A list merge can keep the first cue disabled. Anchor to the visible
+        // waveform row when the display setting intentionally hides its block.
+        if (!anchor && caretOffset != null && this.isSegmentHiddenForDisplay(original)) {
+          anchor = this.firstVisibleBlock('.waveform-row', row =>
+            Number(row.dataset.startMs) < original.end && Number(row.dataset.endMs) > original.start);
+          if (anchor) {
+            const rowStart = Number(anchor.dataset.startMs);
+            const rowEnd = Number(anchor.dataset.endMs);
+            const cueCenter = (Math.max(rowStart, original.start) + Math.min(rowEnd, original.end)) / 2;
+            horizontalRatio = (cueCenter - rowStart) / (rowEnd - rowStart);
+          }
+        }
+        if (anchor) {
+          const rect = anchor.getBoundingClientRect();
+          this.openCueQuickEdit(track, targetIndex, anchor, {
+            clientX: rect.left + rect.width * horizontalRatio,
             clientY: rect.top + rect.height / 2,
           }, { caretAtEnd: true, caretOffset });
           return;
@@ -493,9 +506,9 @@ export function createWaveformModule(dependencies) {
     // 片段）。只渲染在视口外的缓冲行不算就绪：气泡锚在视口外的话用户
     // 看不到，宁可等 revealTime 把它滚进来。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    firstVisibleBlock(selector) {
+    firstVisibleBlock(selector, matches = null) {
       const blocks = [...(/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(selector)))]
-        .filter((block) => block.isConnected && !block.hidden);
+        .filter((block) => block.isConnected && !block.hidden && (!matches || matches(block)));
       if (!blocks.length) return null;
       const viewport = this.scroll.getBoundingClientRect();
       return blocks.find((block) => {
