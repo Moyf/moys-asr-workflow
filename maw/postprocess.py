@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import difflib
 import re
+import unicodedata
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -1263,6 +1264,18 @@ def _apply_llm_groups_with_warnings(
         drop_items=drop_items,
         preserved_source_ids=preserved if not strict_translation else (),
     )
+    if guard_proofread_merges:
+        lost_item_groups = sum(
+            len(ids) > 1
+            and isinstance(segment, dict) and not segment.get("items")
+            and any(source_segments[index_by_id[id_]].get("items") for id_ in ids)
+            for (ids, _text), segment in zip(build_groups, new_segments)
+        )
+        if lost_item_groups:
+            warnings.append(
+                f"校对有 {lost_item_groups} 组合并后的逐词时间无法可靠对齐，已清理已有词项；"
+                "后续重新断句只能以整条字幕为单元，无法在原词项处拆分。"
+            )
     if preserved and strict_translation:
         # 空字幕没有可翻译内容，但仍可能携带时间或展示元数据；按原位置完整放回。
         translated = iter(new_segments)
@@ -1555,13 +1568,30 @@ def _build_segments(
                 merged_sources = [sources[index] for index in source_indexes]
                 units = [unit for index in source_indexes for unit in source_units(sources[index], index)]
                 if (
-                    text == "".join(str(source.get("text") or "") for source in merged_sources)
-                    and source_indexes == sorted(set(source_indexes))
+                    source_indexes == sorted(set(source_indexes))
                     and all(unit.item is not None for unit in units)
                     and all(start <= unit.start <= unit.end <= end for unit in units)
                     and all(left.end <= right.start for left, right in zip(units, units[1:]))
                 ):
-                    segment["items"] = [copy.deepcopy(unit.item) for unit in units]
+                    original_text = "".join(str(source.get("text") or "") for source in merged_sources)
+                    if text == original_text:
+                        segment["items"] = [copy.deepcopy(unit.item) for unit in units]
+                    else:
+                        # source_units owns the complete text, including punctuation
+                        # or whitespace not transcribed in the raw item strings.
+                        # Keep only original time ranges; never interpolate new ones.
+                        merged_items = [dict(unit.item, text=unit.text) for unit in units if unit.item is not None]
+                        source_boundaries = {
+                            index for index in range(1, len(units))
+                            if units[index - 1].source != units[index].source
+                        }
+                        reconciled_items = _reconcile_items(
+                            original_text, merged_items, text, protected_item_boundaries=source_boundaries,
+                        )
+                        if reconciled_items is not None:
+                            candidate = dict(segment, items=list[JsonValue](reconciled_items))
+                            if all(unit.item is not None for unit in source_units(candidate, source_indexes[0])):
+                                segment["items"] = candidate["items"]
         elif not unchanged:
             if preserve_items_on_equal_text:
                 reconciled_items = _reconcile_items(
@@ -1829,8 +1859,10 @@ def _reconcile_items(
     original_text: str,
     raw_items: JsonValue,
     new_text: str,
+    *,
+    protected_item_boundaries: Collection[int] = (),
 ) -> list[JsonDict] | None:
-    """Reuse unaffected items and merge only the item ranges touched by a diff."""
+    """Reuse local item ranges without coalescing protected source boundaries."""
     items = _validated_item_chunks(raw_items, original_text)
     if items is None:
         return None
@@ -1855,13 +1887,26 @@ def _reconcile_items(
         # while being effectively fabricated.
         return None
     affected: set[int] = set()
-    for tag, start, end, _new_start, _new_end in opcodes:
+    edited_indexes: dict[int, list[int]] = {}
+    for opcode_index, (tag, start, end, new_start, new_end) in enumerate(opcodes):
         if tag == "equal":
             continue
         if start < end:
-            affected.update(_overlapping_item_indexes(spans, start, end))
+            indexes = _overlapping_item_indexes(spans, start, end)
         else:
-            affected.update(_item_index_at_boundary(spans, start))
+            indexes = _item_index_at_boundary(spans, start)
+            if (
+                len(indexes) == 2 and indexes[1] in protected_item_boundaries
+                and all(char.isspace() or unicodedata.category(char).startswith("P")
+                        for char in new_text[new_start:new_end])
+            ):
+                # Boundary punctuation belongs to the preceding original item;
+                # it must not consume the next cue's word time across a pause.
+                indexes = indexes[:1]
+        if any(index in protected_item_boundaries for index in indexes[1:]):
+            return None
+        edited_indexes[opcode_index] = indexes
+        affected.update(indexes)
     if not affected:
         return None
 
@@ -1870,7 +1915,7 @@ def _reconcile_items(
     component_start = sorted_affected[0]
     component_end = component_start
     for index in sorted_affected[1:]:
-        if index == component_end + 1:
+        if index == component_end + 1 and index not in protected_item_boundaries:
             component_end = index
             continue
         components[component_start] = (component_start, component_end)
@@ -1883,7 +1928,7 @@ def _reconcile_items(
     }
 
     target_keys: list[tuple[str, int]] = []
-    for tag, start, end, new_start, new_end in opcodes:
+    for opcode_index, (tag, start, end, new_start, new_end) in enumerate(opcodes):
         if tag == "equal":
             for source_index in range(start, end):
                 item_index = next(
@@ -1893,10 +1938,7 @@ def _reconcile_items(
                 )
                 target_keys.append(("affected", item_component[item_index]) if item_index in item_component else ("item", item_index))
         elif new_start < new_end:
-            if start < end:
-                indexes = _overlapping_item_indexes(spans, start, end)
-            else:
-                indexes = _item_index_at_boundary(spans, start)
+            indexes = edited_indexes[opcode_index]
             if not indexes:
                 return None
             component = item_component.get(indexes[0])
