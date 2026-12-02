@@ -336,6 +336,7 @@ test('cancelling and reopening selects Open project again without switching unti
 });
 
 test('import choice buttons and confirm label follow the editor language', async ({ page }) => {
+  page.on('dialog', dialog => dialog.accept());
   await page.goto(server.url);
   await dropFiles(page, [projectFileSpec('existing.mosp', projectWithExtensionTrack)]);
   await expect(page.locator('#json-name')).toHaveText('existing.mosp');

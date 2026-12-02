@@ -175,7 +175,7 @@ test('same-source recovery retains peaks and replacing that WAV with silent vide
     expect(await page.evaluate(() => MaweCoreState.waveformEditor.getPayload()?.data)).toBe(waveform.data);
     await page.locator('#load-media-file').setInputFiles(silent);
     await expect(firstRow(page)).toHaveAttribute('data-end-ms', '8000');
-    await page.locator('#gap-remove-manage').click();
+    await page.locator('#gap-remove-manage').press('Enter');
     await page.locator('#gap-remove-scan').click();
     await expect(page.getByText(/波形数据尚不可用.*无法按音量判断空隙/)).toBeVisible();
     expect(await page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData())).toBeNull();

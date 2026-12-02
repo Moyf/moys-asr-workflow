@@ -248,7 +248,7 @@ for (const track of ['main', 'extension', 'overlay']) {
       end: original[1].end,
       text: expect.stringMatching(new RegExp(`^修改\\s*${original[1].text}$`)),
     }]);
-    await page.locator('#undo-btn').click();
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(getCues).toEqual([{ ...original[0], text: '修改' }, original[1]]);
   });
 }

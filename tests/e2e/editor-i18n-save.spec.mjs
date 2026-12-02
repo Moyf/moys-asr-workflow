@@ -56,11 +56,6 @@ for (const [platform, modifier, alt, eventKey] of [
 ]) {
   shellTest(`editor shortcuts follow ${platform} through language and setting changes`, async ({ page, shellServerUrl }, info) => {
     await disableOnboarding(page);
-    // These cases exercise the Editor, not the idle feature dialog. Keep that
-    // independent preference off here; new-features.spec.mjs covers auto-open.
-    await page.route('**/api/new-features', route => route.request().method() === 'GET'
-      ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
-      : route.fallback());
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { get: () => value }), platform);
     await page.goto(`${shellServerUrl}?lang=zh`);
 
@@ -224,6 +219,7 @@ test('English waveform and sticker names preserve project text', async ({ page }
     const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
     segment.text = '撤销 ({mod}+Z)';
     segment.items = [];
+    MaweCoreState.waveformEditor.settings.showCueTooltip = true;
     AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, [0, 1], 'sticker',
       { name: '保存', path: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/%3E' });
     MaweCuePanel.renderAll({ waveform: 'full' });

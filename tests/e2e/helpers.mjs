@@ -239,11 +239,15 @@ export async function makeFirstCueWordSplittable(page) {
 // Generic editor E2E tests should start with a neutral selection.  The real
 // first-open onboarding intentionally selects the first cue, which changes
 // arrow-key behavior and leaves no Shift-selection anchor for tests that are
-// exercising the editor itself.  Onboarding has its own dedicated spec, so
-// only callers that opt into this helper skip it.
+// exercising the editor itself. Keep the separate idle What's New prompt
+// out of these same editor sessions; dedicated specs exercise both prompts.
 export async function disableOnboarding(page) {
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+    : route.fallback());
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed');
+    localStorage.setItem('maw.new-features.editor.v1', '{"enabled":false,"seen":[],"recent":""}');
 
     // server-editor keeps the authoritative status in SERVER_CONFIG rather
     // than localStorage.  Mark that in-memory value before the onboarding
