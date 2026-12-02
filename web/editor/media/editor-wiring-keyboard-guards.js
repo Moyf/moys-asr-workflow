@@ -1,4 +1,7 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { getConfiguredEnterAction } from '../cues/editor-cue-events.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from '../cues/editor-cue-edit-keys.js';
+import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweSplitCore } from '../cues/editor-split-core.js';
@@ -16,56 +19,67 @@ export function bindMaweKeyboardGuards() {
 
 
 
-document.addEventListener('keydown', (e) => {
-  if (e.target === MaweDom.cuePanelText) return;
-  if (!MaweInlineEdit.editingState) return;
-  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); MaweInlineEdit.finishEdit(false); return; }
-  const action = getConfiguredEnterAction(e);
-  if (!action || action === 'newline') return;
-  e.preventDefault();
-  // 拆分会在当前 keydown 事件内打开弹窗；阻止同一 document 上后注册的
-  // 弹窗快捷键监听器继续处理这次 Enter，否则它会立刻把新弹窗再次提交。
-  e.stopImmediatePropagation();
-  if (action === 'split') MaweSplitCore.splitAtCursor();
-  else MaweInlineEdit.finishEdit(true);
-}, true);
-
 document.addEventListener('keydown', (event) => {
-  if (!MaweInlineEdit.extensionEditingState) return;
+  if (MaweShortcuts.isModalOpen()) return;
+  const main = MaweInlineEdit.editingState;
+  const extension = MaweInlineEdit.extensionEditingState;
+  const state = main?.textEl === event.target ? main : extension?.textEl === event.target ? extension : null;
+  if (!state || event.isComposing || event.keyCode === 229) return;
+  const finishEdit = state === main ? MaweInlineEdit.finishEdit : MaweInlineEdit.finishExtensionEdit;
   if (event.key === 'Escape') {
     event.preventDefault();
     event.stopPropagation();
-    MaweInlineEdit.finishExtensionEdit(false);
+    finishEdit(false);
     return;
   }
-  const action = getConfiguredEnterAction(event);
+  if (!['Enter', 'Backspace', 'Delete'].includes(event.key)) return;
+  const edges = cueEditCaretEdges(state.textEl);
+  const direction = cueEditMergeDirection(event, edges);
+  const track = state === extension ? MaweMultiSubtitleCore.getExtensionTrack(extension.trackId) : null;
+  if (direction) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!event.repeat) {
+      const target = state === main
+        ? { kind: 'main', index: main.idx }
+        : { kind: 'extension', index: extension.index, track };
+      mergeAdjacentSubtitle(direction, target, () => finishEdit(true));
+    }
+    return;
+  }
+
+  const action = cueEditEnterAction(getConfiguredEnterAction(event), edges);
   if (!action || action === 'newline') return;
   event.preventDefault();
+  // 否则同一个 Enter 会被后注册的拆分弹窗监听器当成提交。
   event.stopImmediatePropagation();
   if (action === 'save') {
-    MaweInlineEdit.finishExtensionEdit(true);
+    finishEdit(true);
     return;
   }
-  const state = MaweInlineEdit.extensionEditingState;
+  if (state === main) {
+    MaweSplitCore.splitAtCursor();
+    return;
+  }
   const offset = MaweInlineEdit.caretOffsetInText(state.textEl);
-  const track = MaweMultiSubtitleCore.getExtensionTrack(state.trackId);
-  if (!Number.isFinite(offset) || !track?.segments?.[state.index]) {
+  if (!Number.isFinite(offset) || !track?.segments?.[extension.index]) {
     MaweHint.flashHint('无法定位副字幕的文字光标', 'warning');
     return;
   }
-  MaweInlineEdit.finishExtensionEdit(true);
-  MaweSplitCore.openExtensionSplitModal(state.index, null, track, { extensionOffset: offset });
+  finishEdit(true);
+  MaweSplitCore.openExtensionSplitModal(extension.index, null, track, { extensionOffset: offset });
 }, true);
 
 // Esc：非字幕文本编辑状态下清除当前字幕选择；输入框和内联编辑继续保留原生/编辑行为。
 document.addEventListener('keydown', (e) => {
-  if (e.defaultPrevented || e.key !== 'Escape') return;
+  if (e.defaultPrevented || e.key !== 'Escape' || MaweShortcuts.isNativeDialogOpen()) return;
   if (MaweDom.timedTextEditModal.classList.contains('show')) {
     e.preventDefault();
     e.stopPropagation();
     requestCloseTimedTextEdit();
     return;
   }
+  if (MaweShortcuts.isModalOpen()) return;
   // 浮窗自己的 Esc 处理器稍后执行；不要先清空其背后的字幕选区。
   if (MaweFloatingPanel.floatingSurfaceStack.some(MaweFloatingPanel.floatingSurfaceIsOpen)) return;
   if (MaweSelection.pendingExtensionBinding) {

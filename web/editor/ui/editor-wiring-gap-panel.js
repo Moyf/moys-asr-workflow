@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweJklPlayback } from '../media/editor-jkl.js';
@@ -168,7 +169,7 @@ window.addEventListener('resize', () => {
   MaweGapRemoveUi.setGapRemovePanelPosition(rect.left, rect.top, { persist: true });
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || !MaweGapRemoveUi.gapRemovePanelIsOpen() || MaweInlineEdit.editingState) return;
+  if (event.key !== 'Escape' || MaweShortcuts.wasModalOpen(event) || !MaweGapRemoveUi.gapRemovePanelIsOpen() || MaweInlineEdit.editingState) return;
   event.preventDefault();
   MaweGapRemoveUi.closeGapRemovePanel();
 });

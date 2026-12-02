@@ -106,7 +106,8 @@ with mock.patch("maw.local_asr.create_local_engine",side_effect=AssertionError("
 test('Launcher recording mode reuses selected ASR settings and opens its raw project',async({page})=>{
   await page.goto(launcherFixtureUrl());
   await page.waitForFunction(()=>window.MAWLauncher?.config?.postprocessProviders?.length>0);
-  await page.locator('#toolboxFab').click();await page.locator('#toolboxUtilitiesPrimaryTab').click();await page.locator('#toolboxAlignmentTab').click();
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxAlignmentTab').click();
   await page.locator('#toolboxRecordingInputMode').selectOption('recording');
   await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeHidden();
   await page.locator('#toolboxAlignmentScriptPath').fill('/tmp/script.txt');

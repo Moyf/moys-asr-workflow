@@ -109,6 +109,10 @@ async function install(page, origin, mode) {
       currentAssVideoResolution: () => ({ width: 1920, height: 1080 }),
     };
     window.MaweHint = { flashHint: (text) => window.hints.push(text) };
+    // editor-project-load 生产装配会静态引入保存门面；局部解绑夹具也要提供同一依赖，
+    // 并让断言能确认解绑后提示随绑定状态刷新。
+    window.projectIndicatorRefreshes = 0;
+    window.MaweProjectSave = { updateProjectDirtyIndicator() { window.projectIndicatorRefreshes += 1; } };
     window.MaweHost = { server: { fetch: (...args) => fetch(...args) }, files: {
       hasSavePicker: () => true,
       pickSaveFile: async ({ suggestedName }) => {
@@ -121,10 +125,42 @@ async function install(page, origin, mode) {
             abort: async () => {},
           }) };
       },
+    }, storage: {
+      getItem: key => window.__fixtureStorage?.[key] || null,
+      setItem: (key, value) => { (window.__fixtureStorage ||= {})[key] = value; },
     } };
   }, mode);
   await page.addScriptTag({ content: handler });
+  await page.evaluate(() => {
+    // 既有任务流用默认编码继续走到保存选择器；专门用例会关闭此开关，核对弹窗交互。
+    window.__submitBurnEncoding = true;
+    new MutationObserver(() => {
+      const dialog = document.querySelector('#burn-video-encoding[open]');
+      if (dialog && window.__submitBurnEncoding) dialog.querySelector('form').requestSubmit();
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+  });
 }
+
+test('burn encoding dialog validates, persists defaults and sends the selected values', async ({ page }) => {
+  await fixture('ready', async (origin, state) => {
+    await install(page, origin, 'ready');
+    await page.evaluate(() => { window.__submitBurnEncoding = false; });
+    await page.click('#burn-video-export-btn');
+    const dialog = page.locator('#burn-video-encoding');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAccessibleName('烧录编码设置');
+    await dialog.locator('#burn-video-crf').fill('26');
+    await dialog.locator('#burn-video-preset').selectOption('slow');
+    await dialog.locator('#burn-video-audio-bitrate').selectOption('128k');
+    await dialog.getByRole('button', { name: '保存为默认参数' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('已保存为默认参数');
+    await dialog.getByRole('button', { name: '选择保存位置…' }).click();
+    await expect.poll(() => state.payloads.length).toBe(1);
+    expect(state.payloads[0].encoding).toEqual({ crf: 26, preset: 'slow', audioBitrate: '128k' });
+    expect(await page.evaluate(() => JSON.parse(window.__fixtureStorage['mawe.burnVideoEncoding']))).toEqual(
+      { crf: 26, preset: 'slow', audioBitrate: '128k' });
+  });
+});
 
 for (const [buttonId, label, expected] of [
   ['#burn-video-export-btn', '烧录视频', { ass: '[Script Info] full' }],
@@ -342,6 +378,7 @@ for (const phase of ['admission-body', 'write-pending']) {
       await expect.poll(() => state.jobs.size).toBe(1);
       if (phase === 'write-pending') await expect.poll(() => page.evaluate(() => window.writeStarted)).toBe(true);
       await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
+      expect(await page.evaluate(() => window.projectIndicatorRefreshes)).toBe(1);
       await expect.poll(() => [...state.jobs.values()][0].state).toBe('cancelled');
       await expect.poll(() => page.evaluate(() => window.__maweBurnVideoTask)).toBeNull();
       expect(await page.evaluate(() => window.saved)).toBe(false);

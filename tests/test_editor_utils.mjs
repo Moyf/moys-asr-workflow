@@ -17,7 +17,7 @@ loadEditorModule(context, 'shared/editor-utils.js');
 const gapCore = context.window.AsrGapRemoveCore;
 const helpers = context.window.AsrEditorUtils;
 const i18nSource = initModuleSource('shared/editor-i18n.js');
-const i18nContext = { window: {} };
+const i18nContext = { window: { AsrEditorUtils: helpers } };
 vm.runInNewContext(i18nSource, exposeWindowGlobals(i18nContext));
 const i18n = i18nContext.window.MAWE_I18N;
 
@@ -56,6 +56,17 @@ test('translates macOS help gestures after platform labels are applied', () => {
   assert.equal(i18n.translateText('Cmd+拖拽空白处', 'en'), 'Cmd+drag blank area');
   assert.equal(i18n.translateText('Cmd+Shift+滚轮', 'en'), 'Cmd+Shift+wheel');
   assert.equal(i18n.translateText('Cmd+点击', 'zh'), 'Cmd+点击');
+});
+
+test('translates the shared-boundary status for seam-link and classic modes', () => {
+  const prefix = '共享边界 00:01.000 · ';
+  const seam = '中缝联动：中缝拖动两侧一起移动，手柄只调整单侧字幕。';
+  const classic = '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。';
+  assert.equal(i18n.translateText(prefix + seam, 'en'),
+    'Shared boundary 00:01.000 · Seam link: Drag the seam to move both edges, or drag an edge handle to adjust one subtitle.');
+  assert.equal(i18n.translateText(prefix + classic, 'en'),
+    'Shared boundary 00:01.000 · Auto-snap between adjacent subtitles is on. Hold Alt to temporarily disable it.');
+  assert.equal(i18n.translateText(prefix + classic, 'zh'), prefix + classic.replace('{alt}', 'Alt'));
 });
 
 test('translates the progressive and duplicate split menu labels', () => {
@@ -655,6 +666,10 @@ test('normalizes editor settings without preserving invalid persisted values', (
   assert.equal(settings.assMode, false);
   assert.equal(helpers.normalizeEditorSettings({ assMode: true }).assMode, true);
   assert.equal(helpers.normalizeEditorSettings({ assMode: 1 }).assMode, false);
+  // 安全区参考线：默认关闭，仅显式 true 记忆开启。
+  assert.equal(settings.safeAreaGuidesEnabled, false);
+  assert.equal(helpers.normalizeEditorSettings({ safeAreaGuidesEnabled: true }).safeAreaGuidesEnabled, true);
+  assert.equal(helpers.normalizeEditorSettings({ safeAreaGuidesEnabled: 1 }).safeAreaGuidesEnabled, false);
   assert.equal(settings.assEmphasisSyntax, 'both');
   assert.equal(helpers.normalizeEditorSettings({ assEmphasisSyntax: 'none' }).assEmphasisSyntax, 'none');
   assert.equal(helpers.normalizeEditorSettings({ assEmphasisSyntax: 'single' }).assEmphasisSyntax, 'both');
@@ -1970,7 +1985,7 @@ test('translates adjacent adjustment and current-cue operation settings to Engli
   assert.equal(i18n.translateText('字幕时间调整', 'en'), 'Subtitle timing adjustment');
   assert.equal(i18n.translateText('联动调整相邻字幕', 'en'), 'Link adjacent subtitles');
   assert.equal(
-    i18n.translateText('开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 Alt 临时解除。关闭后默认独立调整；按住 Alt 临时联动', 'en'),
+    i18n.translateText('开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动', 'en'),
     'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold Alt to temporarily separate them. When disabled, they adjust independently by default; hold Alt to temporarily link them.',
   );
   assert.equal(
@@ -3460,6 +3475,35 @@ test('translates snap-subtitles flash hints to English', () => {
     i18n.translateText('已处理 3 个选中字幕：完整延长 1 条，部分延长 1 条，未延长 1 条', 'en'),
     'Processed 3 selected subtitles: 1 fully extended, 1 partially extended, 1 unchanged',
   );
+  // 编辑器 AI 辅助（editor/ai/*.js）：静态表 + 动态规则抽样
+  assert.equal(i18n.translateText('AI 功能', 'en'), 'AI features');
+  assert.equal(i18n.translateText('加粗关键词…', 'en'), 'Bold keywords…');
+  assert.equal(i18n.translateText('时间码→字词…', 'en'), 'Timecodes → word items…');
+  assert.equal(i18n.translateText('智谱 Coding Plan', 'en'), 'Zhipu Coding Plan');
+  assert.equal(i18n.translateText('关闭思考', 'en'), 'Off');
+  assert.equal(i18n.translateText('重新连接', 'en'), 'Reconnect');
+  assert.equal(i18n.translateText('AI 翻译为副字幕 · 已取消', 'en'), 'AI translate to secondary subtitles · Cancelled');
+  assert.equal(
+    i18n.translateText('AI 加粗关键词已更新 5 条字幕（2 条期间被修改已跳过；1 条模型未返回）', 'en'),
+    'AI bold keywords updated 5 cues (2 changed during the task and were skipped; 1 had no model result)',
+  );
+  assert.equal(
+    i18n.translateText('AI 翻译为副字幕：更新 2 条、新建 1 条（1 条已是该译文）；已自动开启双语字幕', 'en'),
+    'AI translate to secondary subtitles: Updated 2; Created 1 (1 already carry this translation); bilingual subtitles were enabled automatically',
+  );
+  assert.equal(
+    i18n.translateText('AI 拆分建议：1 条在任务期间被修改，已跳过；1 条断点不可用', 'en'),
+    'AI split suggestion: 1 changed during the task and were skipped; 1 had an unusable break point',
+  );
+  assert.equal(
+    i18n.translateText('合并已完成；AI 润色未应用（模型未返回结果，可撤销合并）', 'en'),
+    'Merge complete; AI polish not applied (the model returned nothing; the merge can be undone)',
+  );
+  assert.equal(i18n.translateText('已为 4 条字幕写入字词时间码（1 条对齐失败）', 'en'), 'Wrote word timing for 4 cues (1 failed to align)');
+  assert.equal(i18n.translateText('提交 AI 任务失败（HTTP 502）', 'en'), 'Failed to submit the AI task (HTTP 502)');
+  assert.equal(i18n.translateText('未配置密钥', 'en'), 'No key configured');
+  // 空主体 + 纯备注括号：不得把整串中文原样带出（自审 nit #1 的守门用例）
+  assert.equal(i18n.translateText('AI 文本任务：（3 条已符合目标）', 'en'), 'AI text task: (3 already match the target)');
 });
 
 test('widens a zero-length trailing item and extends its segment', () => {
@@ -5423,6 +5467,23 @@ test('characterizes removed-gap mapping and sticker inheritance without mutation
   assert.equal(JSON.stringify(segments), before);
 });
 
+test('clips an Alt-drag restore selection to removed gap ranges only', () => {
+  const removed = [
+    { start: 1000, end: 1600 },
+    { start: 2200, end: 2600 },
+    { start: 4000, end: 4500 },
+  ];
+  const before = JSON.stringify(removed);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 1200, 4300))), [
+    { start: 1200, end: 1600 },
+    { start: 2200, end: 2600 },
+    { start: 4000, end: 4300 },
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 1600, 2200))), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(gapCore.clipRemovedGapRanges(removed, 4500, 4000))), []);
+  assert.equal(JSON.stringify(removed), before, 'clipping must not mutate cached removed ranges');
+});
+
 test('builds an immutable gap-removed export plan with cue and sticker projection', () => {
   const project = {
     media: { path: 'C:\\Media\\测试 & take.mp4', type: 'video', durationMs: 6000 },
@@ -6372,6 +6433,32 @@ test('buildAssPayload writes extension cues on layer 1 with a single Extension s
   assert.ok(extensionStyle);
   assert.ok(extensionStyle.includes(',54,'));
   assert.ok(extensionStyle.endsWith(',10,10,166,1'));
+});
+
+test('secondary cue position is fixed without changing other secondary cues or creating a scale override', () => {
+  const main = [{ start: 0, end: 1000, text: 'main' }];
+  const automatic = { id: 'auto', start: 0, end: 1000, text: 'Automatic' };
+  // #443 的定位操作只写入坐标。逐句缩放是独立能力；不能把两者混为一谈，
+  // 否则会掩盖“拖动定位不应凭空改变字号”的回归。
+  const manual = { id: 'manual', start: 100, end: 900, text: 'Manual',
+    assOverride: { pos: { x: 320, y: 140 } } };
+  const frame = extensionSegments => {
+    let plan;
+    const ass = helpers.buildAssPayload(main, {
+      assProfile: { id: 'ass', styleId: 'ass', animations: {} },
+      assExtensionStyle: { id: 'ass-extension', fontSize: 54, marginV: 100 },
+      extensionSegments, onAssPlan: value => { plan = value; },
+    });
+    return { ass, items: helpers.assStackFrame(plan, 500).items };
+  };
+  const baseline = frame([automatic]).items.find(item => item.segment.id === 'auto');
+  const { ass, items } = frame([automatic, manual]);
+  const positioned = items.find(item => item.segment.id === 'manual');
+  assert.deepEqual({ ...positioned.anchor }, { x: 320, y: 140 });
+  assert.equal(positioned.cueScale, 1);
+  assert.deepEqual(items.find(item => item.segment.id === 'auto').anchor, baseline.anchor);
+  const dialogue = ass.split('\n').filter(line => line.startsWith('Dialogue:') && line.includes('Manual'));
+  assert.ok(dialogue.length > 0 && dialogue.every(line => line.includes('\\pos(320,140)')));
 });
 
 test('buildAssPayload chains the overlay anchor above the extension track', () => {

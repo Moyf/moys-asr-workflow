@@ -168,6 +168,9 @@ export function createUtilsModule(dependencies) {
   function buildBilingualSrtPayload(mainSegments, secondarySegments, options = {}) {
     const main = Array.isArray(mainSegments) ? mainSegments : [];
     const secondary = Array.isArray(secondarySegments) ? secondarySegments : [];
+    const mapTime = typeof options.mapTime === 'function'
+      ? options.mapTime
+      : (timeMs) => Math.max(0, Math.round(Number(timeMs) || 0));
     const labels = options.speakerLabelsEnabled === true ? normalizeSpeakerLabels(options.speakerLabels) : null;
     const separator = normalizeSpeakerLabelSeparator(options.speakerLabelSeparator);
     const firstMain = getSrtExportFirstIndex(main, options.alignFirstStart === true);
@@ -181,8 +184,10 @@ export function createUtilsModule(dependencies) {
       const rawStart = Number(segment.start);
       const rawEnd = Number(segment.end);
       if (!Number.isFinite(rawStart) || !Number.isFinite(rawEnd)) return;
-      const start = track === 0 && index === firstMain ? 0 : Math.max(0, Math.round(rawStart));
-      const end = Math.max(0, Math.round(rawEnd));
+      const mappedStart = Math.max(0, Math.round(Number(mapTime(rawStart)) || 0));
+      const start = track === 0 && index === firstMain ? 0 : mappedStart;
+      const mappedEnd = Math.max(0, Math.round(Number(mapTime(rawEnd)) || 0));
+      const end = options.ensurePositiveDuration ? Math.max(start + 1, mappedEnd) : mappedEnd;
       if (end <= start) return;
       const context = track === 0 && typeof options.colorContextResolver === 'function'
         ? options.colorContextResolver(segment) || source : source;

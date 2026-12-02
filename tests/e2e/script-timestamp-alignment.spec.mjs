@@ -1,25 +1,21 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { test, expect } from '@playwright/test';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 
 async function openScriptMode(page) {
   await page.goto(launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
-  await page.locator('#toolboxFab').click();
-  await page.locator('#openScriptAlignmentTool').click();
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxScriptAlignmentTab').click();
 }
 
 test('standalone script tool is before take review and leaves existing subtitle timestamp modes intact', async ({ page }) => {
   await openScriptMode(page);
-  await expect(page.locator('#toolboxUtilitiesPrimaryTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#toolboxUtilityMediaDropZone')).toBeVisible();
-  const utilityTabs = await page.locator('#toolboxUtilitiesTabList [data-tool]:not(.hidden)').evaluateAll((items) => items.map((item) => item.dataset.tool));
+  const utilityTabs = await page.locator('#toolboxToolNav [data-tool]').evaluateAll(items => items.map(item => item.dataset.tool).filter(tool => ['scriptAlignment', 'burnSubtitle', 'alignment', 'extractAudio', 'waveform'].includes(tool)));
   expect(utilityTabs).toEqual(['scriptAlignment', 'burnSubtitle', 'alignment', 'extractAudio', 'waveform']);
-  const postprocessTabs = await page.locator('#toolboxPostprocessTabList [data-tool]:not(.hidden)').evaluateAll((items) => items.map((item) => item.dataset.tool));
-  expect(postprocessTabs).toEqual(['llm', 'ocr', 'replace', 'match', 'timestamps']);
+  const postprocessTabs = await page.locator('#toolboxToolNav [data-tool]').evaluateAll(items => [...new Set(items.map(item => item.dataset.tool).filter(tool => ['match', 'replace', 'ocr', 'timestamps', 'llm'].includes(tool)))]);
+  expect(postprocessTabs).toEqual(['match', 'replace', 'ocr', 'timestamps', 'llm']);
   await expect(page.locator('#toolboxMatchTab')).toHaveText('文稿修正');
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveText('文稿匹配');
   await page.screenshot({ path: test.info().outputPath('media-tool-navigation.png') });
@@ -31,7 +27,6 @@ test('standalone script tool is before take review and leaves existing subtitle 
   await expect(page.locator('#runScriptAlignment')).toBeDisabled();
   await expect(page.locator('#checkScriptAlignment')).toBeEnabled();
   await expect(page.locator('#toolboxScriptAlignmentPanel > .toolbox-panel-hint')).toContainText('不识别实际说了什么');
-  await page.locator('#toolboxPostprocessPrimaryTab').click();
   await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxInputDropZone')).toBeVisible();
   await expect(page.locator('#toolboxTimestampScriptInputs')).toBeHidden();
@@ -39,10 +34,9 @@ test('standalone script tool is before take review and leaves existing subtitle 
   expect(await page.locator('#toolboxTimestampMode option').evaluateAll((items) => items.map((item) => item.value))).toEqual(['fill', 'generate']);
   await page.locator('#toolboxTimestampMode').selectOption('generate');
   await page.locator('#toolboxTimestampModel').selectOption('firered-asr2-ctc');
-  await page.locator('#toolboxUtilitiesPrimaryTab').click();
   await page.locator('#toolboxScriptAlignmentTab').click();
   await expect(page.locator('#toolboxScriptAlignmentModel')).toHaveValue('qwen3-forced-aligner-0.6b');
-  await page.locator('#toolboxPostprocessPrimaryTab').click();
+  await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxTimestampMode')).toHaveValue('generate');
   await expect(page.locator('#toolboxTimestampModel')).toHaveValue('firered-asr2-ctc');
 });
@@ -83,16 +77,15 @@ test('script mode sends script and media without a source project, displays arti
   await expect(page.locator('#jsonPath')).toHaveValue('/tmp/script.script-aligned.mosp');
   await expect(page.locator('#srtPath')).toHaveValue('/tmp/script.script-aligned.srt');
   await expect(page.locator('#toolboxResult')).toContainText('人工锚点 · 12 行 · 2 个块');
-  await page.locator('#toolboxPostprocessPrimaryTab').click();
+  await page.locator('#toolboxTimestampsTab').click();
   await expect(page.locator('#toolboxResult')).toBeHidden();
   await page.getByRole('button', { name: '时间码对比' }).click();
   await expect.poll(() => page.evaluate(() => window.scriptAlignmentComparisons)).toEqual([
     ['/tmp/script.script-aligned.mosp'],
   ]);
   await expect(page.locator('#toolboxChainOriginal')).toHaveCount(0);
-  await page.locator('#toolboxUtilitiesPrimaryTab').click();
+  await page.locator('#toolboxScriptAlignmentTab').click();
   await expect(page.locator('#toolboxResult')).toContainText('人工锚点 · 12 行 · 2 个块');
-  await page.locator('#toolboxPostprocessPrimaryTab').click();
   await page.locator('#toolboxReplaceTab').click();
   await page.locator('#postprocessReplacements').fill('old => new');
   await page.locator('#runFixedProcess').click();
@@ -102,6 +95,95 @@ test('script mode sends script and media without a source project, displays arti
   await expect.poll(() => page.evaluate(() => window.scriptAlignmentComparisons.at(-1))).toEqual([
     '/tmp/script.script-aligned.mosp', '/tmp/script.script-aligned.reviewed.mosp',
   ]);
+});
+
+test('both alignment tools accept pasted manuscripts and keep their file inputs', async ({ page }, testInfo) => {
+  await openScriptMode(page);
+  await page.evaluate(() => {
+    const model = window.MAWLauncher.config.alignmentModels[0];
+    model.installed = model.runtimeAvailable = true;
+    document.getElementById('toolboxScriptAlignmentModel').dispatchEvent(new Event('change'));
+    const original = window.MAWLauncher.callBackend;
+    window.inlineCalls = {};
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      const report = { strategy: 'single', scriptLines: 2, chunks: 1 };
+      if (method === 'check_script_alignment') {
+        window.inlineCalls[method] = payload;
+        return { ok: true, report };
+      }
+      if (method === 'run_timestamp_alignment') {
+        window.inlineCalls[method] = payload;
+        return { ok: true, projectPath: '/tmp/generated.mosp', report };
+      }
+      if (method === 'start_recording_review') {
+        window.inlineCalls[method] = payload;
+        return { ok: true, status: 'running' };
+      }
+      if (method === 'recording_review_status') return { ok: true, status: 'ready', projectPath: '/tmp/raw.mosp', mediaPath: '/tmp/audio.wav' };
+      if (method === 'start_alignment_server') {
+        window.inlineCalls[method] = payload;
+        return { ok: true, url: 'http://127.0.0.1:8260/' };
+      }
+      if (method === 'open_url') return { ok: true };
+      return original(method, payload);
+    };
+  });
+  await page.locator('#toolboxUtilityMediaPath').fill('/tmp/audio.wav');
+  const draft = '文稿第一行。\n文稿第二行！';
+  const timestamps = 'toolboxTimestampScript';
+  const recording = 'toolboxAlignmentScript';
+
+  async function switchToText(prefix) {
+    await expect(page.locator(`#${prefix}ModeFile`)).toHaveAttribute('aria-pressed', 'true');
+    await page.locator(`#${prefix}Path`).fill('/tmp/old.md');
+    await page.locator(`#${prefix}ModeText`).click();
+    await expect(page.locator(`#${prefix}ModeText`)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(`#${prefix}Path`)).toBeHidden();
+    await page.locator(`#${prefix}Text`).fill(draft);
+    const spacing = await page.locator(`#${prefix}Text`).evaluate(node =>
+      node.getBoundingClientRect().top - node.parentElement.previousElementSibling.getBoundingClientRect().bottom);
+    expect(spacing).toBeGreaterThanOrEqual(8);
+    console.log(`${prefix} switch → textarea: ${spacing}px`);
+    await page.locator(`#${prefix}Text`).locator('xpath=ancestor::div[contains(@class, "manuscript-source")]').screenshot({
+      path: testInfo.outputPath(`${prefix}.png`),
+    });
+    await page.locator(`#${prefix}ModeFile`).click();
+    await expect(page.locator(`#${prefix}Path`)).toHaveValue('/tmp/old.md');
+    await page.locator(`#${prefix}ModeText`).click();
+    await expect(page.locator(`#${prefix}Text`)).toHaveValue(draft);
+  }
+
+  await switchToText(timestamps);
+  await page.locator('#checkScriptAlignment').click();
+  await expect(page.locator('#toolboxTimestampCheckResult')).toBeVisible();
+  await page.locator(`#${timestamps}ModeFile`).click();
+  await expect(page.locator('#toolboxTimestampCheckResult')).toBeHidden();
+  await page.locator(`#${timestamps}ModeText`).click();
+  await page.locator('#runScriptAlignment').click();
+  await expect(page.locator('#jsonPath')).toHaveValue('/tmp/generated.mosp');
+  await page.locator('#toolboxAlignmentTab').click();
+  await switchToText(recording);
+  await expect(page.locator('#toolboxAlignmentScriptName')).toBeHidden();
+  // 默认关闭也必须显式发给后端，避免后端的兼容默认值误标静音。
+  await expect(page.locator('#toolboxAlignmentAutoSilence')).not.toBeChecked();
+  await expect(page.locator('#toolboxAlignmentGapParameters')).toBeHidden();
+  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await page.locator('#runToolboxAlignment').click();
+  await expect(page.locator('#toolboxResultText')).toContainText('口播对齐 Server 已启动');
+  const calls = await page.evaluate(() => window.inlineCalls);
+  for (const method of ['check_script_alignment', 'run_timestamp_alignment', 'start_recording_review', 'start_alignment_server']) {
+    expect(calls[method]).toMatchObject({ scriptText: draft });
+    expect(calls[method]).not.toHaveProperty('scriptPath');
+  }
+  expect(calls.start_alignment_server.projectPath).toBe('/tmp/raw.mosp');
+  expect(calls.start_alignment_server.autoMarkSilence).toBe(false);
+  expect(calls.start_alignment_server).not.toHaveProperty('gapRemove');
+
+  await page.locator('#toolboxAlignmentAutoSilence').check();
+  await expect(page.locator('#toolboxAlignmentGapParameters')).toBeVisible();
+  await page.locator('#runToolboxAlignment').click();
+  await expect.poll(() => page.evaluate(() => window.inlineCalls.start_alignment_server?.autoMarkSilence)).toBe(true);
+  expect(await page.evaluate(() => window.inlineCalls.start_alignment_server.gapRemove)).toBeTruthy();
 });
 
 test('input check needs no model, keeps current project and invalidates on input changes', async ({ page }) => {
@@ -161,11 +243,15 @@ test('script controls have measured spacing and bilingual labels', async ({ page
 test('script matching guidance is bilingual, spaced and opens the standalone tool settings', async ({ page }) => {
   await page.goto(launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
-  await page.locator('#toolboxFab').click();
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxMatchTab').click();
   await page.locator('#toolboxInputPath').fill('/tmp/existing.mosp');
   await page.locator('#postprocessScriptPath').fill('/tmp/corrected.txt');
   const guidance = page.locator('#toolboxScriptAlignmentGuidance');
-  await expect(guidance).toContainText('如果不需要生成转录文本');
+  await expect(guidance).toContainText('如果不需要生成转录结果，可以直接使用');
+  await expect(guidance).toHaveRole('note');
+  await expect(guidance).toHaveCSS('border-left-width', '2px');
+  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('使用文稿来匹配和修正转录后的字幕文本。');
   const gap = await guidance.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);
@@ -176,13 +262,13 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();
   await expect(page.locator('#toolboxInputDropZone')).toBeHidden();
   await expect(page.locator('#toolboxUtilityMediaDropZone')).toBeVisible();
-  await page.locator('#toolboxDrawer .toolbox-content').evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.locator('#toolboxPanel .toolbox-content').evaluate((element) => element.scrollTo({ top: 0, behavior: 'instant' }));
   await page.screenshot({ path: test.info().outputPath('standalone-script-alignment.png') });
   await page.locator('#openScriptAlignmentModelSettings').click();
   await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#localAlignmentModelList [data-model-id="qwen3-forced-aligner-0.6b"]')).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#settingsClose').click();
-  await page.locator('#toolboxPostprocessPrimaryTab').click();
+  await page.locator('#navToolbox').click();
+  await page.locator('#toolboxMatchTab').click();
   await expect(page.locator('#toolboxInputPath')).toHaveValue('/tmp/existing.mosp');
   await expect(page.locator('#postprocessScriptPath')).toHaveValue('/tmp/corrected.txt');
 });

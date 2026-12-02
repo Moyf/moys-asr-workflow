@@ -8,6 +8,7 @@ from tests.launcher_sources import launcher_sources_dedented, launcher_sources_t
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -1103,6 +1104,41 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             )
         self.assertEqual(context.exception.code, "openai_diarize_openrouter_unsupported")
 
+    def test_moss_keyterms_are_forwarded_and_validated(self) -> None:
+        media = self.root / "clip.wav"
+        media.write_bytes(b"audio")
+        payload = {
+            "providerId": "moss",
+            "modelId": "moss-transcribe-diarize-pro",
+            "mediaPath": str(media),
+            "srtPath": str(self.root / "clip.srt"),
+            "apiKey": "moss-key",
+            "mossKeyterms": "MOSS\n模思智能\n\n",
+            "speakerColors": True,
+            "generateHtml": False,
+        }
+
+        request = _request_from_payload(payload, self.env_path)
+
+        self.assertEqual(request.provider, "moss")
+        self.assertEqual(request.model, "moss-transcribe-diarize-pro")
+        self.assertEqual(request.moss_keyterms, ("MOSS", "模思智能"))
+        self.assertTrue(request.speaker_colors)
+
+        with self.assertRaises(PreflightError) as context:
+            _request_from_payload(
+                {**payload, "mossKeyterms": "\n".join(f"词{i}" for i in range(21))},
+                self.env_path,
+            )
+        self.assertEqual(context.exception.code, "moss_keyterms_too_many")
+
+        with self.assertRaises(PreflightError) as context:
+            _request_from_payload(
+                {**payload, "mossKeyterms": "字" * 31},
+                self.env_path,
+            )
+        self.assertEqual(context.exception.code, "moss_keyterm_too_long")
+
     def test_deepseek_provider_is_rejected_before_transcription(self) -> None:
         """Given the DeepSeek placeholder provider, When starting transcription, Then preflight rejects it."""
         media = self.root / "clip.wav"
@@ -1891,11 +1927,11 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(html.index('id="toolboxExtractAudioTab"'), html.index('id="toolboxWaveformTab"'))
         # 媒体工具记住上次选择的工具；从未选择时回退到第一项（文稿匹配）。
         self.assertIn(
-            'const activeTab = activeToolboxView().querySelector(".toolbox-tab.active:not(.hidden)") || activeToolboxView().querySelector(".toolbox-tab:not(.hidden)");',
+            'toolboxSectionForTool(tab.dataset.tool) === section',
             script,
         )
         self.assertIn(
-            'return activeToolboxSection === "postprocess" ? $("toolboxPostprocessView") : $("toolboxUtilitiesView");',
+            'return $("toolboxToolNav");',
             script,
         )
         self.assertNotIn('id="toolboxWaveformTab"', postprocess_html)
@@ -1917,7 +1953,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('toolbox_extract_audio: "Extract audio"', strings)
         self.assertIn('toolbox_timestamps: "生成时间码"', strings)
         self.assertIn('toolbox_timestamps: "Generate timestamps"', strings)
-        self.assertEqual(html.count('role="tablist"'), 4)
+        self.assertEqual(html.count('role="tablist"'), 5)
         self.assertIn('id="toolboxPostprocessTabList"', html)
         self.assertIn('id="toolboxUtilitiesTabList"', html)
         self.assertIn('<div class="toolbox-tab-list toolbox-tab-list-5">', postprocess_html)
@@ -1936,7 +1972,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="pickToolboxUtilityMedia"', utilities_html)
         self.assertIn('function selectToolboxSection(section)', script)
         self.assertIn('function moveToolFocus(event)', script)
-        self.assertIn('if (!open && wasOpen) $("toolboxFab").focus();', script)
+        self.assertIn('launcherRuntime.showPage("toolbox");', script)
         self.assertIn('let utilityMediaManual = false;', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = $("mediaPath").value.trim();', script)
         self.assertIn('bridge("choose_file", { kind: "media" })', script)
@@ -1975,7 +2011,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(page.count('id="toolboxUtilityMediaDropZone"'), 1)
         self.assertGreater(page.index('id="toolboxAlignmentInputs"'), page.index('class="toolbox-content"'))
         self.assertGreater(page.index('id="toolboxAlignmentGapSettings"'), page.index('id="toolboxAlignmentInputs"'))
-        self.assertIn('data-i18n="toolbox_alignment_gap_heading">自动标记静音</h3>', page)
+        self.assertIn('<span data-i18n="toolbox_alignment_gap_heading">自动标记静音</span>', page)
         self.assertIn('id="toolboxAlignmentGapMinimum" type="number" min="100" max="60000" step="50" value="400"', page)
         self.assertIn('id="toolboxAlignmentGapThreshold" type="number" min="-96" max="0" step="1" value="-28"', page)
         self.assertIn('id="toolboxAlignmentGapLeadIn" type="number" min="0" max="2000" step="10" value="120"', page)
@@ -1997,7 +2033,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('target === "toolboxAlignmentScript"', launcher_script)
         self.assertNotIn('target === "toolboxAlignmentMedia"', launcher_script)
         self.assertIn('return ["scriptAlignment", "alignment", "waveform", "ffconcat", "burnSubtitle", "extractAudio"].includes(tool)', postprocess_script)
-        self.assertIn('$("toolboxUtilityMediaDropZone").classList.toggle("hidden", section !== "utilities"', postprocess_script)
+        self.assertIn('"scriptAlignment", "burnSubtitle", "extractAudio", "waveform"', postprocess_script)
         self.assertIn('function syncUtilityMediaFieldState()', postprocess_script)
         self.assertIn('$("toolboxUtilityMediaPath").disabled = disabled', postprocess_script)
         self.assertIn('mediaPath: $("toolboxUtilityMediaPath").value.trim()', postprocess_script)
@@ -2005,13 +2041,18 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('const ALIGNMENT_GAP_REMOVE_KEY = "maw.launcher.alignment.gap_remove";', postprocess_script)
         self.assertIn("function initializeAlignmentGapRemove()", postprocess_script)
         self.assertIn("saveAlignmentGapRemove(alignmentGapRemove);", postprocess_script)
-        self.assertIn("const gapRemove = alignmentGapRemoveFromControls({ normalizeFields: true });", postprocess_script)
+        self.assertIn('const autoMarkSilence = alignmentAutoMarkSilence();', postprocess_script)
+        self.assertIn(
+            'const gapRemove = autoMarkSilence ? alignmentGapRemoveFromControls({ normalizeFields: true }) : undefined;',
+            postprocess_script,
+        )
+        self.assertIn('...inputs, autoMarkSilence, ...(gapRemove ? { gapRemove } : {}),', postprocess_script)
         self.assertIn('.toolbox-alignment-inputs {\n  display: grid;\n  gap: 10px;\n}', styles)
         self.assertIn('.toolbox-panel .toolbox-alignment-gap-settings {\n  margin-top: 12px;\n}', styles)
         self.assertIn('.toolbox-utilities-content {\n  display: grid;\n  gap: 12px;', styles)
         self.assertIn('.toolbox-output-action {\n  display: flex;\n  flex: 1 1 auto;\n  gap: 8px;', styles)
         self.assertIn('.toolbox-tab-list-5 {\n  grid-template-columns: repeat(5, minmax(0, 1fr));\n}', styles)
-        self.assertIn('$("toolboxDrawer").classList.toggle("toolbox-utilities-active", section === "utilities")', postprocess_script)
+        self.assertIn('$("toolboxPanel").classList.toggle("toolbox-utilities-active", section === "utilities")', postprocess_script)
         self.assertNotIn('"alignment"', postprocess_script[postprocess_script.index("const AUTO_STEP_ORDER"):postprocess_script.index("let autoPlanSaveTimer")])
 
     def test_deepseek_note_links_to_toolbox_ai_processing(self) -> None:
@@ -2113,13 +2154,13 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 missing.append(f"{spec.name} 仍断言旧称谓")
         self.assertEqual(missing, [], f"更名契约缺失：{missing}")
 
-    def test_toolbox_close_restores_trigger_focus_and_ffconcat_marks_its_input(self) -> None:
-        """Given Toolbox source, When closing or validating FFconcat, Then focus and invalid state stay accessible."""
+    def test_toolbox_close_returns_to_transcribe_and_ffconcat_marks_its_input(self) -> None:
+        """Given Toolbox source, When leaving the page or validating FFconcat, Then navigation and invalid state stay accessible."""
         html = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('const wasOpen = !$("toolboxDrawer").classList.contains("hidden");', script)
-        self.assertIn('if (!open && wasOpen) $("toolboxFab").focus();', script)
+        self.assertIn('} else if (launcherRuntime.getActivePage() === "toolbox") {\n      launcherRuntime.navigateTo("transcribe");', script)
+        self.assertIn('$("toolboxBackToTranscribe").classList.toggle("hidden", toolboxOpenMode !== "auto-config");', script)
         self.assertIn('id="postprocessFfconcatPath"', html)
         self.assertIn('id="postprocessFfconcatPathError"', html)
         self.assertIn('id="toolboxFfconcatDropZone"', html)
@@ -3737,17 +3778,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(ready)
         self.assertEqual(detail, "HTTP 404")
 
-    def test_start_server_returns_existing_server_url_without_spawning(self) -> None:
-        """Reuse a responding editor while its project is loading."""
-        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
-                mock.patch("maw.gui_web._server_startup_status", return_value="loading"):
-            with mock.patch("maw.gui_web.subprocess.Popen") as popen:
-                result = self.api.start_server({"port": "9876", "guiLang": "zh"})
+    def test_start_server_requires_a_project_before_probing_or_spawning(self) -> None:
+        with mock.patch("maw.gui_web._wait_for_server") as probe, \
+                mock.patch("maw.gui_web.popen_process_tree") as spawn:
+            result = self.api.start_server({"jsonPath": "  ", "port": "9876"})
 
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["field"], "jsonPath")
+        self.assertEqual(result["code"], "server_project_required")
+        probe.assert_not_called()
+        spawn.assert_not_called()
+
+    def test_start_server_allows_explicit_blank_entry_without_project_probe(self) -> None:
+        process = mock.Mock()
+        process.poll.return_value = None
+        with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]), \
+                mock.patch("maw.gui_web._is_editor_listener", return_value=True), \
+                mock.patch("maw.gui_web.build_serve_command", return_value=["MAW.exe", "--server-editor"]) as build, \
+                mock.patch("maw.gui_web.popen_process_tree", return_value=process), \
+                mock.patch.object(self.api, "_stop_owned_server", return_value=False), \
+                mock.patch.object(self.api, "check_server_media") as media:
+            result = self.api.start_server({"jsonPath": "", "port": "9876", "allowBlank": True})
+        self.assertTrue(result["ok"], result)
+        build.assert_called_once_with(None, None, 9876)
+        media.assert_not_called()
+
+    def test_start_server_explicit_blank_entry_reuses_existing_editor(self) -> None:
+        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
+                mock.patch("maw.gui_web._is_editor_listener", return_value=True), \
+                mock.patch("maw.gui_web.popen_process_tree") as spawn:
+            result = self.api.start_server({"jsonPath": "", "port": "9876", "allowBlank": True})
+        self.assertTrue(result["ok"], result)
         self.assertTrue(result["serverAlreadyRunning"])
-        self.assertEqual(result["url"], "http://127.0.0.1:9876/?lang=zh")
-        popen.assert_not_called()
+        spawn.assert_not_called()
 
     def test_start_server_accepts_slow_editor_identity_after_launch(self) -> None:
         class Handler(BaseHTTPRequestHandler):
@@ -3775,8 +3838,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=spawn), \
-                    mock.patch.object(self.api, "_stop_owned_server") as stop:
-                result = self.api.start_server({"port": str(server.server_port)})
+                    mock.patch.object(self.api, "_stop_owned_server") as stop, \
+                    mock.patch.object(self.api, "check_server_media", return_value={"hasMedia": True, "mediaExists": True}):
+                result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
             self.assertTrue(result["ok"], result)
             self.assertEqual(stop.call_count, 1)  # Only the pre-launch cleanup.
         finally:
@@ -3805,9 +3869,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=AssertionError("unexpected launch")) as spawn:
-                result = self.api.start_server({"port": str(server.server_port)})
-            self.assertTrue(result["ok"], result)
-            self.assertTrue(result["serverAlreadyRunning"])
+                result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
+            self.assertFalse(result["ok"], result)
+            self.assertEqual(result["code"], "server_media_busy")
             spawn.assert_not_called()
         finally:
             server.shutdown()
@@ -3923,7 +3987,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
-        payload = {"port": str(server.server_port)}
+        payload = {"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)}
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree") as spawn:
@@ -3936,10 +4000,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                         self.assertNotIn("url", result)
                         self.assertFalse(self.api.get_server_status(payload)["running"])
                 response_code, response_body = 200, b'{"ok":true,"service":"maw-editor","status":"loading"}'
-                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                busy = self.api.start_server(payload)
+                self.assertFalse(busy["ok"])
+                self.assertEqual(busy["code"], "server_media_busy")
                 self.assertEqual(self.api.get_server_status(payload)["startupStatus"], "loading")
-                response_body = b'{"ok":true,"status":"ready","stage":"ready","progress":100,"error":""}'
-                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                response_body = b'{"ok":true,"service":"maw-editor","status":"ready","stage":"ready","progress":100,"error":""}'
+                busy = self.api.start_server(payload)
+                self.assertFalse(busy["ok"])
+                self.assertEqual(busy["code"], "server_media_busy")
                 spawn.assert_not_called()
         finally:
             server.shutdown()
@@ -4851,6 +4919,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["field"], "srtPath")
         self.assertEqual(result["code"], "output_missing")
 
+    def test_launcher_returns_transcription_without_waiting_for_thumbnail_builder(self) -> None:
+        from maw.thumbnail_jobs import ThumbnailCoordinator
+
+        video = self.root / "video.mp4"
+        video.write_bytes(b"fixture")
+        result = TranscriptionResult(srt_path=self.root / "video.srt", json_path=self.root / "video.mosp", html_path=None)
+        result.srt_path.write_text("subtitle", encoding="utf-8")
+        result.json_path.write_text("{}", encoding="utf-8")
+        request = TranscriptionRequest(media_path=video, srt_path=result.srt_path, generate_keyframes=True, generate_thumbnails=True)
+        self.api.thumbnail_queue.coordinator = ThumbnailCoordinator(self.root / "jobs.sqlite3")
+        started = threading.Event()
+
+        def build(_path, *, cancel, **kwargs):
+            started.set()
+            cancel.wait(5)
+
+        with mock.patch("maw.thumbnail_jobs.cleanup_base_cache"), mock.patch(
+            "maw.gui_web.run_transcription", return_value=result
+        ) as transcribe, mock.patch(
+            "maw.thumbnail_jobs.build_base", side_effect=build
+        ):
+            try:
+                self.assertEqual(self.api._transcribe_with_background_thumbnails(request), result)
+                self.assertTrue(started.wait(3))
+                self.assertTrue(self.api.thumbnail_queue.thread.is_alive())
+                self.assertFalse(transcribe.call_args.args[0].generate_keyframes)
+                self.assertFalse(transcribe.call_args.args[0].generate_thumbnails)
+            finally:
+                thread = self.api.thumbnail_queue.thread
+                self.api.thumbnail_queue.close()
+                if thread:
+                    thread.join(5)
+
     def test_default_output_avoids_existing_srt_and_reports_rename(self) -> None:
         media = self.root / "clip.mp4"
         media.write_bytes(b"media")
@@ -5570,6 +5671,40 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(hotwords, {"type": "dropHotwordFile", "path": r"D:\Videos\clip.txt"})
         self.assertEqual(ffconcat, {"type": "dropFfconcat", "path": r"D:\Videos\clip.ffconcat"})
 
+    def test_native_drop_keeps_actual_target_and_batch_size(self) -> None:
+        """Native pywebview events must preserve MOSP routing facts for the real listener."""
+        self.api.handle_drop_paths(
+            [r"D:\Videos\incoming.mosp", r"D:\Videos\other.wav"],
+            file_count=2,
+            target_id="mediaPath",
+        )
+        self.assertTrue(self.window.scripts)
+        payload = self.window.scripts[-1]
+        self.assertIn('"fileCount": 2', payload)
+        self.assertIn('"targetId": "mediaPath"', payload)
+        self.assertIn('"type": "dropMedia"', payload)
+
+    def test_native_media_batch_preserves_redesigned_queue(self) -> None:
+        self.api.handle_drop_paths(
+            [r"D:\Videos\first.wav", r"D:\Videos\second.mp4"],
+        )
+        payload = self.window.scripts[-1]
+        self.assertIn('"type": "dropMediaBatch"', payload)
+        self.assertIn("first.wav", payload)
+        self.assertIn("second.mp4", payload)
+
+    def test_native_targeted_media_drop_keeps_facts_without_generic_batch(self) -> None:
+        self.api.handle_drop_paths(
+            [r"D:\Videos\first.wav", r"D:\Videos\second.mp4"],
+            file_count=2,
+            target_id="mediaPath",
+        )
+        payload = self.window.scripts[-1]
+        self.assertNotIn('"type": "dropMediaBatch"', payload)
+        self.assertIn('"type": "dropMedia"', payload)
+        self.assertIn('"fileCount": 2', payload)
+        self.assertIn('"targetId": "mediaPath"', payload)
+
 
 @final
 class LauncherLogSinkTests(unittest.TestCase):
@@ -5662,6 +5797,12 @@ class _FakeLauncherWindow:
     def __init__(self) -> None:
         self.events = SimpleNamespace(closing=_FakeEventHook(), shown=_FakeEventHook(), loaded=_FakeEventHook())
         self.loaded_urls: list[str] = []
+        self.original_url: str | None = None
+        self.real_url: str | None = None
+        self.current_url: str | None = None
+
+    def get_current_url(self) -> str | None:
+        return self.current_url
 
     def load_url(self, url: str) -> None:
         self.loaded_urls.append(url)
@@ -5745,6 +5886,17 @@ class LauncherRuntimeTests(unittest.TestCase):
         create_kwargs = fake_webview.create_window.call_args.kwargs
         self.assertEqual(create_kwargs["url"], paths.launcher_html.resolve().as_uri())
         self.assertNotIn("html", create_kwargs)
+        trust = launcher_api_cls.return_value._trusted_launcher_source
+        fake_window.original_url = fake_window.real_url = create_kwargs["url"]
+        fake_window.current_url = fake_window.real_url.replace("MAW%20Editor", "MAW Editor")
+        self.assertTrue(trust())
+        for current in ("https://example.test/launcher.html", fake_window.current_url + "?other", None):
+            fake_window.current_url = current
+            self.assertFalse(trust())
+        fake_window.real_url = fake_window.current_url = "http://127.0.0.1:1234/launcher.html"
+        self.assertTrue(trust())
+        fake_window.current_url = "http://127.0.0.1:4321/launcher.html"
+        self.assertFalse(trust())
         fake_window.events.shown.fire()
         fake_window.events.loaded.fire()
         launcher_api_cls.return_value.pump.start.assert_called_once_with()
@@ -5817,8 +5969,10 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
         for control in (
-            "toolboxFab",
-            "toolboxDrawer",
+            "navToolbox",
+            "pageToolbox",
+            "toolboxPanel",
+            "toolboxBackToTranscribe",
             "toolboxInputDropZone",
             "toolboxInputName",
             "toolboxInputPath",
@@ -5910,8 +6064,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('$("jsonPath").value = result.projectPath', script)
         self.assertIn('$("srtPath").value = result.srtPath', script)
         self.assertIn('$("toolboxUtilityMediaPath").value = result.mediaPath', script)
-        self.assertIn(".toolbox-fab", stylesheet)
-        self.assertIn(".toolbox-drawer", stylesheet)
+        self.assertIn(".toolbox-page {", stylesheet)
+        self.assertNotIn(".toolbox-fab", stylesheet)
+        self.assertNotIn(".toolbox-drawer", stylesheet)
         self.assertIn(".toolbox-content", stylesheet)
         self.assertIn("max-height: 360px", stylesheet)
         self.assertIn("overflow-y: auto", stylesheet)
@@ -5973,7 +6128,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('let localModelsRequest = 0;', script)
         self.assertIn('statusRequestId !== localStatusRequest', script)
         self.assertIn('Promise.allSettled', script)
-        self.assertIn('revealLauncher();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\nrefreshStartupState();', launcher_sources_dedented(ROOT))
+        self.assertIn('revealLauncher();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\ninitializeLauncherWorkflow();\ninitializeLauncherProjects();\nrefreshStartupState();', launcher_sources_dedented(ROOT))
         self.assertIn('void init().catch((error) => {', script)
 
     def test_custom_llm_task_requires_a_prompt(self) -> None:
@@ -5999,8 +6154,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('data-i18n="toolbox_merge_bilingual"', page)
         self.assertIn('data-i18n="auto_merge_bilingual"', page)
         self.assertIn('id="autoPostprocessOptions" class="auto-postprocess-options hidden"', page)
-        self.assertIn('id="autoPostprocessStepsCard" class="sub-accordion collapsed"', page)
-        self.assertIn('id="autoPostprocessStepsToggle"', page)
+        self.assertIn('id="autoPostprocessStepsCard" class="sub-accordion"', page)
+        # 头部合并总开关后，行结构是「圆形编号 | 名称 | 配置 | 开关」。
+        self.assertIn('class="auto-step-num" aria-hidden="true"', page)
+        self.assertIn('id="autoPostprocessEnabled" type="checkbox" class="auto-head-switch"', page)
+        self.assertNotIn('id="autoPostprocessStepsToggle"', page)
         for step_id in ("Match", "Replace", "Proofread", "Resegment", "Ocr", "Translate"):
             self.assertIn(f'id="autoStep{step_id}Hint"', page)
         self.assertIn('$("postprocessOperation").addEventListener("change", () => switchLlmOperation($("postprocessOperation").value))', script)
@@ -6041,7 +6199,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         ffconcat_panel = page.index('id="toolboxFfconcatPanel"')
         ffconcat_end = page.index("</section>", ffconcat_panel)
         footer = page.index('class="toolbox-footer"')
-        drawer_end = page.index("</aside>")
+        drawer_end = page.index('</section>', page.index('class="toolbox-footer"'))
 
         self.assertLess(sticky, input_drop_zone)
         self.assertLess(input_drop_zone, chain)
@@ -6064,7 +6222,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(ffconcat_end, footer)
         self.assertLess(footer, drawer_end)
 
-        # 输出选择与各工具执行按钮固定在抽屉底部，不随面板滚动。
+        # 输出选择与各工具执行按钮固定在工具箱页底部，不随面板滚动。
         footer_html = page[footer:drawer_end]
         self.assertIn('id="postprocessOutputMode"', footer_html)
         for tool in ("match", "ocr", "llm", "replace", "ffconcat", "burnSubtitle", "extractAudio"):
@@ -6074,26 +6232,21 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="stopToolboxMedia" class="ghost hidden" type="button" data-i18n="toolbox_stop_media">', footer_html)
         self.assertIn('id="generateWaveform"', footer_html)
 
-        # 自定义顶边 / 左边拖拽把手替代原生 resize。
-        self.assertIn('id="toolboxResizeY" class="toolbox-resize-y" role="separator" aria-orientation="horizontal"', page)
-        self.assertIn('id="toolboxResizeX" class="toolbox-resize-x" role="separator" aria-orientation="vertical"', page)
+        # 工具箱是导航页面（改版阶段 2）：不再有悬浮按钮、抽屉尺寸与拖拽把手。
+        self.assertIn('id="pageToolbox" class="page hidden" data-page="toolbox"', page)
+        self.assertNotIn('id="toolboxResizeY"', page)
+        self.assertNotIn('id="toolboxResizeX"', page)
         self.assertIn('id="toolboxMatchTab" class="toolbox-tab active"', page)
         self.assertIn('id="toolboxFfconcatTab" class="toolbox-tab hidden"', page)
         self.assertIn("overflow-y: auto", stylesheet)
         self.assertNotIn("resize: both", stylesheet)
-        self.assertIn("block-size: min(640px, calc(100dvh - 156px))", stylesheet)
-        self.assertIn("min-inline-size: min(360px, calc(100vw - 24px))", stylesheet)
         self.assertIn(".toolbox-footer", stylesheet)
-        self.assertIn(".toolbox-resize-y", stylesheet)
-        self.assertIn(".toolbox-resize-x", stylesheet)
-        self.assertIn("cursor: n-resize", stylesheet)
-        self.assertIn("cursor: w-resize", stylesheet)
+        self.assertNotIn(".toolbox-resize-", stylesheet)
         self.assertIn(".toolbox-grid > .field", stylesheet)
         self.assertIn(".toolbox-input.drag-over", stylesheet)
         self.assertIn("grid-template-columns: repeat(4", stylesheet)
-        self.assertIn("setPointerCapture", script)
-        self.assertIn("maw.launcher.toolbox.size", script)
-        self.assertIn("restoreToolboxSize", script)
+        self.assertNotIn("maw.launcher.toolbox.size", script)
+        self.assertNotIn("restoreToolboxSize", script)
 
     def test_toolbox_panels_are_grouped_into_titled_cards(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -6178,7 +6331,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("setOpen(true)", pending_step)
         self.assertIn("font-size: 14px;", stylesheet)
         self.assertIn("font-size: 13px;", stylesheet)
-        self.assertNotIn("font-size: 11px", stylesheet)
+        # 设计规范只允许导航的队列数字角标使用 11px；正文仍不能缩小。
+        self.assertNotIn("font-size: 11px", re.sub(r"\.nav-badge\s*\{[^}]*\}", "", stylesheet))
         self.assertNotIn("font: 11px", stylesheet)
         self.assertIn(".local-status-row > button", stylesheet)
 
@@ -6204,7 +6358,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
         self.assertIn(
-            '{ id: "match", enabled: false, scriptPath: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";"], cleanMarkdownSymbols: true },',
+            '{ id: "match", enabled: false, scriptPath: "", scriptSourceMode: "file", scriptText: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], cleanMarkdownSymbols: false },',
             script,
         )
         self.assertIn('subtitle_invalid: (detail) => `字幕或工程解析失败：', launcher_script)
@@ -6230,18 +6384,18 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('<input id="postprocessCleanMarkdownSymbols" type="checkbox" checked>', page)
+        self.assertIn('<input id="postprocessCleanMarkdownSymbols" type="checkbox">', page)
         self.assertIn("cleanMarkdownSymbols: $(\"postprocessCleanMarkdownSymbols\").checked", script)
         self.assertIn("cleanMarkdownSymbols: Boolean($(\"postprocessCleanMarkdownSymbols\")?.checked)", script)
         self.assertIn('$("postprocessCleanMarkdownSymbols").addEventListener("input"', script)
 
-    def test_launcher_hero_shows_the_bundled_brand_icon(self) -> None:
+    def test_launcher_nav_shows_the_bundled_brand_icon(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
-        self.assertIn('<div class="hero-brand">', page)
-        self.assertIn('<img class="hero-icon" src="../../assets/show.webp"', page)
-        self.assertIn(".hero-icon {\n  width: 72px;\n  height: 72px;", stylesheet)
+        self.assertIn('<img class="nav-logo" src="../../assets/show.webp"', page)
+        self.assertIn(".nav-logo {\n  width: 42px;\n  height: 42px;", stylesheet)
+        self.assertNotIn('class="hero', page)
 
     def test_launcher_reports_media_drop_rejection_and_output_collision(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -6295,7 +6449,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
             "基础缩略图开关位于高精度开关之前，级联隐藏时保持视觉顺序")
         keyframes_block = page[page.index('id="generateKeyframesField"'):page.index('id="generateThumbnailsField"')]
         self.assertIn("checked", keyframes_block, "生成缩略图默认勾选")
-        thumbnails_block = page[page.index('id="generateThumbnailsField"'):page.index('id="debugRawField"')]
+        thumbnails_start = page.index('id="generateThumbnails"')
+        thumbnails_block = page[thumbnails_start:page.index('>', thumbnails_start)]
         self.assertNotIn("checked", thumbnails_block, "生成高精度画面预览图默认不勾选")
         self.assertIn('class="segmentation-row segmentation-character-row"', page)
         self.assertIn('class="segmentation-row segmentation-word-row"', page)
@@ -6309,7 +6464,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(page.index('id="minWords"'), page.index('id="maxWords"'))
         self.assertLess(page.index('id="settingsProcessingPanel"'), page.index('id="segmentationSettingsSection"'))
         self.assertLess(page.index('id="segmentationSettingsSection"'), page.index('id="punctuationSettingsSection"'))
-        self.assertNotIn('id="segmentationField"', page[page.index('id="advancedCard"'):page.index('id="settingsModal"')])
+        self.assertNotIn('id="segmentationField"', page[page.index('id="advancedCard"'):page.index('id="pageSettings"')])
         self.assertIn('maxLen: $("maxLen").value.trim()', script)
         self.assertIn('minLen: $("minLen").value.trim()', script)
         self.assertIn('maxWords: $("maxWords").value.trim()', script)
@@ -6327,7 +6482,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('checkbox.disabled = audioOnly', script)
         self.assertIn('const audioOnly = Boolean(media) && !VIDEO_EXTS.has(ext(media));', script,
             "音频输入判定沿用音轨探测同一套视频扩展名集合")
-        self.assertIn('#generateKeyframesField.unavailable .check-field', stylesheet,
+        self.assertIn('#generateKeyframesField.unavailable .misc-option-label', stylesheet,
             "音频禁用态有清晰置灰样式")
         self.assertIn('generate_keyframes: "生成缩略图"', script)
         self.assertIn('generate_keyframes: "Generate thumbnails"', script)
@@ -6418,7 +6573,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="stopServer" class="ghost server-stop hidden"', page)
         self.assertIn('$("stopServer").addEventListener("click", stopEditorServer)', script)
         self.assertIn('bridge("stop_server", serverPayload())', script)
-        self.assertIn('void checkExistingServer(t("done"));', script)
+        self.assertIn('void checkExistingServer(t(matches ? "done" : "ready"));', script)
         self.assertIn('id="refreshServerStatus"', page)
         self.assertIn("SERVER_STATUS_MONITOR_INTERVAL_MS", script)
         self.assertIn("SERVER_STATUS_MONITOR_FAILURE_THRESHOLD", script)
@@ -6462,23 +6617,36 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('["gapSplit", "minLen", "maxLen", "minWords", "maxWords"]', mock_api)
         self.assertIn('gapSplit: saved.gapSplit || ""', mock_api)
 
-    def test_launcher_hero_links_include_github_tutorial_and_support(self) -> None:
+    def test_launcher_help_menu_and_topbar_links(self) -> None:
+        """Given the redesigned shell, When reading the nav, Then GitHub/tutorial live in the help menu and support stays in the top bar."""
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('<div class="hero-home-links">', page)
-        self.assertIn('id="homeLink" class="text-link" type="button" data-i18n="github_link">Github', page)
-        self.assertIn('id="tutorialVideoLink" class="text-link" type="button" data-i18n="tutorial_video">教程视频', page)
-        self.assertIn('id="supportLink" class="text-link" type="button" data-i18n="support_link">支持 ❤️', page)
-        self.assertLess(page.index('id="homeLink"'), page.index('id="tutorialVideoLink"'))
-        self.assertLess(page.index('id="tutorialVideoLink"'), page.index('id="supportLink"'))
-        self.assertIn('github_link: "Github"', script)
-        self.assertIn('tutorial_video: "教程视频"', script)
-        self.assertIn('tutorial_video: "Tutorial video"', script)
-        self.assertIn('support_link: "支持 ❤️"', script)
-        self.assertIn('support_link: "Support ❤️"', script)
+        help_menu = page[page.index('id="helpMenu"'):page.index('id="settingsButton"')]
+        self.assertIn('id="helpButton" class="nav-item" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="helpMenu"', page)
+        for item in ("helpWhatsNew", "helpGuide", "tutorialVideoLink", "helpReportIssue", "homeLink"):
+            self.assertIn(f'id="{item}" type="button" role="menuitem"', help_menu)
+        self.assertLess(help_menu.index('id="helpWhatsNew"'), help_menu.index('id="helpGuide"'))
+        self.assertLess(help_menu.index('id="helpGuide"'), help_menu.index('id="tutorialVideoLink"'))
+        self.assertLess(help_menu.index('id="tutorialVideoLink"'), help_menu.index('id="helpReportIssue"'))
+        self.assertLess(help_menu.index('id="helpReportIssue"'), help_menu.index('id="homeLink"'))
+        # 第一版只做 UI：新功能与报告问题禁用并标「即将推出」，其余三项可点。
+        self.assertIn('id="helpWhatsNew" type="button" role="menuitem">', help_menu)
+        self.assertIn('id="helpReportIssue" type="button" role="menuitem" disabled>', help_menu)
+        self.assertEqual(help_menu.count('data-i18n="help_coming_soon"'), 1)
+        self.assertIn('help_coming_soon: "即将推出"', script)
+        self.assertIn('help_coming_soon: "Coming soon"', script)
+        self.assertIn('const GUIDE_URL = "https://moyf.github.io/moys-asr-workflow/docs/";', script)
+        self.assertIn('$("helpGuide").addEventListener("click", () => bridge("open_url", { url: GUIDE_URL }));', script)
+        self.assertIn('$("homeLink").addEventListener("click", () => bridge("open_url", { url: HOME_URL }));', script)
         self.assertIn('const TUTORIAL_VIDEO_URL = "https://www.bilibili.com/video/BV1S9bZ6pEHg";', script)
         self.assertIn("$(\"tutorialVideoLink\").addEventListener(\"click\", () => bridge(\"open_url\", { url: TUTORIAL_VIDEO_URL }));", script)
+        topbar = page[page.index('<header class="topbar">'):page.index('</header>', page.index('<header class="topbar">'))]
+        self.assertIn('id="supportLink" class="topbar-link" type="button"', topbar)
+        self.assertIn('id="themeToggle" class="topbar-icon" type="button"', topbar)
+        self.assertNotIn('id="homeLink"', topbar)
+        self.assertIn('support_maw: "支持 MAW"', script)
+        self.assertIn('support_maw: "Support MAW"', script)
         self.assertIn('id="supportModal" class="modal hidden"', page)
         self.assertIn('src="../../assets/support-qr.png"', page)
         self.assertIn('support_desc: "如果 MAW 对你有帮助，可以前往B站小店赞助！"', script)
@@ -6537,7 +6705,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("openMose", script)
         self.assertNotIn("open_mose", script)
         self.assertFalse(hasattr(LauncherApi, 'open_mose'))
-        self.assertIn('function openServerEditor()', script)
+        self.assertIn('function openServerEditor(', script)
         self.assertIn('bridge("start_server"', script)
 
     def _assert_retired_tauri_entrypoints_absent(self, root: Path) -> None:
@@ -6764,8 +6932,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         script = launcher_sources_text(ROOT)
 
         self.assertNotIn('id="langToggle"', page)
-        self.assertIn('id="settingsButton"', page)
-        self.assertIn('data-i18n="settings_button"', page)
+        self.assertIn('id="settingsButton" class="nav-item" type="button" data-nav-page="settings"', page)
+        self.assertIn('data-i18n="nav_settings"', page)
         self.assertIn('id="langZh"', page)
         self.assertIn('id="langEn"', page)
         self.assertIn('function systemLanguage()', script)
@@ -6788,12 +6956,16 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         for number, expected in (
             ("1", "选择媒体"),
             ("2", "识别设置"),
-            ("3", "转写后自动处理"),
+            ("3", "自动后处理"),
             ("4", "日志"),
-            ("5", "编辑器"),
         ):
             self.assertIn(f'<use href="#keycap-{number}"></use>', page)
             self.assertIn(f">{expected}</span>", page)
+        # 编辑器卡片移到「工程」页（改版阶段 2），不再带转写流程的序号徽章。
+        self.assertNotIn('<use href="#keycap-5"></use>', page)
+        projects = page[page.index('id="pageProjects"'):page.index('id="pageToolbox"')]
+        self.assertIn('id="serverCard" class="card"', projects)
+        self.assertIn('<h2 id="serverTitle"><span data-i18n="server">编辑器</span></h2>', projects)
         self.assertIn('id="keycap-1"', page)
         # 改版令牌：卡片标题 15px、主文字色（docs/plans/LAUNCHER_REDESIGN.md 字号规则）。
         self.assertIn(".card h2 {\n  margin: 0 0 12px;\n  color: var(--text-primary);\n  font-size: 15px;", stylesheet)
@@ -7055,9 +7227,9 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         """Given the beta7 visual feedback, When styling modals, Then cards widen and settings scroll fades at edges."""
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
-        # 弹窗卡片统一加宽；设置弹窗限制最小块高（小屏随视口收缩）。
+        # 弹窗卡片统一加宽；设置已从弹窗改为页面（改版阶段 2），不再限制弹窗块高。
         self.assertIn("width: min(720px, calc(100vw - 32px));", stylesheet)
-        self.assertIn("min-block-size: min(680px, calc(100dvh - 36px));", stylesheet)
+        self.assertNotIn("min-block-size: min(680px, calc(100dvh - 36px));", stylesheet)
         # hero 与本地模型面板不再铺渐变底色。
         self.assertNotIn("background: linear-gradient(135deg, var(--accent-tint), transparent 58%), var(--bg-panel);", stylesheet)
         self.assertNotIn("background: linear-gradient(135deg, var(--accent-tint), transparent 75%), var(--bg-input);", stylesheet)
@@ -7145,7 +7317,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         launcher_script = launcher_sources_text(ROOT)
         postprocess_script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('data-i18n="settings_tab_llm">AI 模型</button>', page)
+        self.assertIn('data-i18n="settings_tab_llm">AI 模型</span></button>', page)
         self.assertIn('settings_tab_llm: "AI 模型"', launcher_script)
         self.assertIn('data-i18n="auto_backfill_subtitles_hint">只把少量外文语句翻译成目标语言。</p>', page)
         self.assertIn('auto_backfill_subtitles_hint: "只把少量外文语句翻译成目标语言。"', launcher_script)
@@ -7160,47 +7332,87 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('renderAutoPostprocessState();', script)
         self.assertIn('maybeEnablePendingAutoStep();', script)
 
-    def test_launcher_keeps_settings_actions_visible_and_isolates_toolbox_wheel(self) -> None:
+    def test_launcher_settings_and_toolbox_pages_scroll_independently(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
         launcher_script = launcher_sources_text(ROOT)
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
+        # 设置与工具箱都是导航页面：各自滚动区，不再有关闭按钮或抽屉滚轮拦截。
         self.assertIn('<div class="settings-scroll">', page)
-        self.assertIn('id="toolboxClose"', page)
-        self.assertIn('id="settingsClose"', page)
-        self.assertIn('$("toolboxDrawer").addEventListener("wheel"', script)
-        self.assertIn('event.stopPropagation();', script)
-        self.assertIn('event.preventDefault();', script)
+        self.assertNotIn('id="toolboxClose"', page)
+        self.assertNotIn('id="settingsClose"', page)
+        self.assertNotIn('id="settingsModal"', page)
+        self.assertNotIn('addEventListener("wheel"', script)
         self.assertIn('settings-scroll', launcher_script)
         self.assertIn('.settings-scroll {', stylesheet)
+        self.assertIn('.toolbox-content {', stylesheet)
         self.assertIn('overscroll-behavior: contain;', stylesheet)
-        self.assertIn('#toolboxClose,', stylesheet)
-        self.assertIn('#settingsClose {', stylesheet)
 
     def test_launcher_settings_use_tabs_and_preserve_deep_links(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = launcher_sources_text(ROOT)
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
-        self.assertIn('id="settingsTabList" class="settings-tabs" role="tablist"', page)
+        self.assertIn('id="settingsTabList" class="settings-tabs" role="tablist" aria-orientation="vertical"', page)
         for tab, panel in (
             ("settingsGeneralTab", "settingsGeneralPanel"),
             ("settingsLlmTab", "settingsLlmPanel"),
             ("settingsProcessingTab", "settingsProcessingPanel"),
             ("settingsRuntimeTab", "settingsRuntimePanel"),
+            ("settingsAboutTab", "settingsAboutPanel"),
         ):
             self.assertIn(f'id="{tab}"', page)
             self.assertIn(f'aria-controls="{panel}"', page)
+            self.assertIn(f'id="{panel}"', page)
+        # 分区顺序与方案第 4 节一致：通用、断句与标点、AI 模型、运行环境，「关于」单独一组。
+        tabs = page[page.index('id="settingsTabList"'):page.index('id="settingsAboutTab"')]
+        order = [tabs.index(f'id="{tab}"') for tab in ("settingsGeneralTab", "settingsProcessingTab", "settingsLlmTab", "settingsRuntimeTab")]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('data-i18n="settings_group_about"', tabs)
         self.assertIn('function selectSettingsTab(tabName)', script)
         self.assertIn('function settingsTabForSection(sectionId)', script)
         self.assertIn('selectSettingsTab(settingsTabForSection(sectionId) || activeSettingsTab);', script)
+        self.assertIn('showPage("settings");', script)
+        self.assertIn('id="pageSettings" class="page hidden" data-page="settings"', page)
         self.assertIn('.settings-tabs {', stylesheet)
         self.assertIn('.settings-tab.active {', stylesheet)
-        self.assertIn('.settings-tab.active:focus-visible {', stylesheet)
-        self.assertIn('.settings-modal-card {', stylesheet)
+        self.assertIn('.settings-page {', stylesheet)
+        self.assertNotIn('.settings-modal-card {', stylesheet)
         self.assertIn('scrollbar-gutter: stable;', stylesheet)
         self.assertIn('settings_tab_llm: "AI 模型"', script)
+        self.assertIn('settings_tab_about: "关于与支持"', script)
+        self.assertIn('settings_tab_about: "About & support"', script)
+
+    def test_launcher_left_nav_switches_pages(self) -> None:
+        """Given the redesigned shell, When reading nav markup and wiring, Then each nav item maps to a page."""
+        page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
+        script = launcher_sources_text(ROOT)
+        stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
+
+        nav = page[page.index('id="appNav"'):page.index('</nav>', page.index('id="appNav"'))]
+        for nav_id, target in (("navTranscribe", "transcribe"), ("navBatch", "batch"), ("navToolbox", "toolbox"), ("navProjects", "projects"), ("settingsButton", "settings")):
+            self.assertIn(f'id="{nav_id}" class="nav-item', nav)
+            self.assertIn(f'data-nav-page="{target}"', nav)
+        self.assertLess(nav.index('id="helpButton"'), nav.index('id="settingsButton"'))
+        for page_id, name in (("pageTranscribe", "transcribe"), ("pageProjects", "projects"), ("pageToolbox", "toolbox"), ("pageSettings", "settings")):
+            self.assertIn(f'id="{page_id}" class="page', page)
+            self.assertIn(f'data-page="{name}"', page)
+        self.assertNotIn('id="toolboxFab"', page)
+        self.assertIn('launcher/boot/launcher-navigation.js', (ROOT / "web" / "launcher-scripts.txt").read_text(encoding="utf-8"))
+        self.assertIn('function showPage(page)', script)
+        self.assertIn('function navigateTo(page)', script)
+        self.assertIn('launcherRuntime?.setTranscribeMode?.(page === "batch" ? "batch" : "single");', script)
+        close = script[script.index("function closeSettings()"):script.index("async function openServerEditor(")]
+        self.assertIn('if (activePage !== "settings") return;', close)
+        self.assertIn('if (leavingSettings) launcherRuntime?.onSettingsClosed?.();', script)
+        self.assertIn('navigateTo(settingsReturnPage);', close)
+        self.assertIn('function expandServer() { $("serverCard").classList.remove("collapsed"); renderChevron("serverCard"); showPage("projects"); }', script)
+        # 窄窗口（< 760px）导航只显示图标，文字保留给读屏。
+        self.assertIn('@media (max-width: 760px) {\n  .app-nav {\n    flex-basis: 56px;', stylesheet)
+        self.assertIn('  .nav-item > span[data-i18n] {\n    position: absolute;', stylesheet)
+        for key in ("nav_transcribe", "nav_batch", "nav_toolbox", "nav_projects", "nav_help", "nav_settings"):
+            self.assertEqual(script.count(f"  {key}: "), 2, key)
 
 
 @final

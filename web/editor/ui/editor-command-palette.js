@@ -8,6 +8,8 @@ import { MaweSettingsPanels } from './editor-settings-panels.js';
 import { MaweHelpPanel } from './editor-help-panel.js';
 import { registerBuiltinCommands } from './editor-command-defs.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweShortcuts, isShortcutRecordingTarget } from '../cues/editor-shortcuts.js';
+import { isNativeActivationTarget, isPlaybackKeyboardTarget, isTextEditingTarget } from '../cues/editor-keyboard-targets.js';
 
 const RECENTS_KEY = 'mawe-command-palette-recents';
 const RECENTS_LIMIT = 8;
@@ -115,7 +117,7 @@ export function createCommandRegistry({ storage, translate = text => text, repor
 
 export let MaweCommandPalette;
 
-export function initMaweCommandPalette() {
+export function initMaweCommandPalette(fileActions) {
   const button = document.getElementById('command-palette-open');
   const dialog = document.getElementById('command-palette');
   if (!button || !dialog?.showModal) return;
@@ -213,7 +215,18 @@ export function initMaweCommandPalette() {
     }
   }
 
-  button.querySelector('kbd').textContent = modifierLabel('Ctrl+K');
+  const paletteShortcut = MaweShortcuts.commands.find(entry => entry.id === 'command-palette');
+  function refreshShortcutBadge() {
+    const shortcuts = MaweShortcuts.bindings(paletteShortcut).map(MaweShortcuts.displayChord);
+    const keyLabel = shortcuts.join(' / ');
+    button.title = keyLabel ? `${translate('搜索命令')} (${keyLabel})` : translate('搜索命令');
+    if (shortcuts.length) button.setAttribute('aria-keyshortcuts', shortcuts.map(shortcut =>
+      shortcut.replace(/^Cmd\+/, 'Meta+').replace(/^Ctrl\+/, 'Control+')).join(' '));
+    else button.removeAttribute('aria-keyshortcuts');
+  }
+  refreshShortcutBadge();
+  document.addEventListener('mawe:shortcutchange', refreshShortcutBadge);
+  document.addEventListener('mawe:languagechange', refreshShortcutBadge);
   button.addEventListener('click', () => open(button));
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
@@ -225,11 +238,26 @@ export function initMaweCommandPalette() {
   });
   document.addEventListener('mawe:languagechange', () => { if (dialog.open) render(true); });
 
+  function canToggleFrom(event, chord) {
+    if (chord === 'Space') {
+      // Capture precedes document guards, so leave physical native activation
+      // alone except on playback controls where Space already toggles playback.
+      if (isNativeActivationTarget(event) && !isPlaybackKeyboardTarget(event)) return false;
+    }
+    if (!isTextEditingTarget(event) || paletteShortcut.defaults.includes(chord)) return true;
+    // A Ctrl/Cmd remap can close the palette from its own search input, but
+    // must not claim those modifiers in unrelated text fields or capture typing.
+    return dialog.open && event.target === input && (event.ctrlKey || event.metaKey)
+      && !event.getModifierState('AltGraph');
+  }
+
   // Window capture runs before document-level bindings, including global save and Escape.
   window.addEventListener('keydown', event => {
     const composing = event.isComposing || event.keyCode === 229;
-    const toggle = !composing && (event.ctrlKey || event.metaKey) && !event.altKey
-      && !event.shiftKey && event.key.toLowerCase() === 'k';
+    const chord = MaweShortcuts.chord(event);
+    const toggle = !composing && !isShortcutRecordingTarget(event)
+      && MaweShortcuts.effectiveBindings(paletteShortcut).some(binding => binding.chord === chord)
+      && canToggleFrom(event, chord);
     if (!dialog.open && !toggle) return;
     if (toggle) {
       if (!dialog.open && hasBlockingDialog()) return;
@@ -257,6 +285,6 @@ export function initMaweCommandPalette() {
 
   registerBuiltinCommands(registry, {
     MaweCoreState, MaweState, MaweMediaPlayback, MaweProjectSave, MaweServerSave, MaweSettingsPanels, MaweHelpPanel,
-  }, document);
+  }, document, fileActions);
   MaweCommandPalette = Object.freeze({ ...registry, open, close });
 }

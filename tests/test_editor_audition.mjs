@@ -22,7 +22,7 @@ function playbackHarness() {
     window: { MaweAssPreviewRefresh: {
       observeAssSubtitlePreviewPlayer() {},
       scheduleAssSubtitlePreviewRefresh() {},
-    } }, document: {},
+    }, MaweSafeAreaGuides: { observeSafeAreaGuidesPlayer() {} } }, document: {},
     setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; },
     clearTimeout(id) { timers.delete(id); }, cancelAnimationFrame() {},
     // ASS geometry observation belongs to the preview refresh module; this
@@ -93,7 +93,10 @@ test('both playback refresh paths suspend gap skipping only while auditioning', 
     MaweCoreState: { player: { currentTime: 3, paused: false } },
     MaweCuePanelState: {},
     MaweGapRemoveData: { getGapRemoveData: () => ({ skip_playback: true }), getRemovedGapRanges: () => [] },
-    MaweMediaPlayback: { get isAuditioning() { return auditioning; } },
+    MaweMediaPlayback: {
+      get isAuditioning() { return auditioning; },
+      timelineTimeMs: () => 3000,
+    },
   };
   vm.runInNewContext(initModuleSource('editor/media/editor-playback-loop.js'), context);
   for (const name of ['update', 'updatePlaybackFrame']) {

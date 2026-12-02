@@ -14,6 +14,7 @@ import {
 let tempDir;
 let projectPath;
 let server;
+let legacyProjectPath;
 
 test.beforeEach(async ({ page }) => {
   // Tests share one server fixture; a view-only change is now a project edit.
@@ -54,6 +55,8 @@ test.beforeAll(async () => {
     ],
   };
   const { importProject } = createUtilsModule();
+  legacyProjectPath = join(tempDir, 'timed-text-legacy.json');
+  writeFileSync(legacyProjectPath, JSON.stringify(fixture, null, 2), 'utf8');
   writeFileSync(projectPath, JSON.stringify(importProject(fixture).project, null, 2), 'utf8');
   server = await startServer(projectPath, mediaPath, await findFreePort());
 });
@@ -679,27 +682,73 @@ test('search clear, native focus order and row diff layout stay usable at narrow
 
 test('timed-text view preference survives save and reopen and rows is omitted', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
-  await page.goto(server.url);
-  expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(false);
-  await page.evaluate(() => { MaweSettings.EDITOR_SETTINGS.autoSaveProject = false; });
-  await page.locator('#timed-text-edit-btn').click();
-  await page.locator('#timed-text-edit-view [data-view="single"]').click();
-  expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
-  expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
-  expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(false);
-  await page.reload();
-  await page.evaluate(() => { MaweSettings.EDITOR_SETTINGS.autoSaveProject = false; });
-  await page.locator('#timed-text-edit-btn').click();
-  await expect(page.locator('#timed-text-edit-single-textarea')).toBeVisible();
-  await page.locator('#timed-text-edit-view [data-view="rows"]').click();
-  expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
-  expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).timed_text_edit_view)).toBeUndefined();
-  expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
-  expect(JSON.parse(readFileSync(projectPath, 'utf8'))).not.toHaveProperty('timed_text_edit_view');
-  await page.reload();
-  await page.locator('#timed-text-edit-btn').click();
-  await expect(page.locator('#timed-text-edit-rows')).toBeVisible();
-  expect(await page.evaluate(() => MaweBoot.DATA.timed_text_edit_view)).toBeUndefined();
+  const v2Dir = makeTempDir('timed-text-view-v2');
+  const v2ProjectPath = join(v2Dir, 'project.mosp');
+  const mediaPath = join(v2Dir, 'synthetic.wav');
+  generateWav(mediaPath, 3);
+  const legacy = JSON.parse(readFileSync(legacyProjectPath, 'utf8'));
+  writeFileSync(v2ProjectPath, JSON.stringify(createUtilsModule().importProject(legacy).project));
+  const v2Server = await startServer(v2ProjectPath, mediaPath, await findFreePort());
+  try {
+    await page.goto(v2Server.url);
+    expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(false);
+    await page.evaluate(() => { MaweSettings.EDITOR_SETTINGS.autoSaveProject = false; });
+    await page.locator('#timed-text-edit-btn').click();
+    await page.locator('#timed-text-edit-view [data-view="single"]').click();
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(false);
+    await page.reload();
+    await page.evaluate(() => { MaweSettings.EDITOR_SETTINGS.autoSaveProject = false; });
+    await page.locator('#timed-text-edit-btn').click();
+    await expect(page.locator('#timed-text-edit-single-textarea')).toBeVisible();
+    await page.locator('#timed-text-edit-view [data-view="rows"]').click();
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).timed_text_edit_view)).toBeUndefined();
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(false);
+    expect(JSON.parse(readFileSync(v2ProjectPath, 'utf8')).timed_text_edit_view).toBeUndefined();
+    await page.reload();
+    await page.locator('#timed-text-edit-btn').click();
+    await expect(page.locator('#timed-text-edit-rows')).toBeVisible();
+    expect(await page.evaluate(() => MaweBoot.DATA.timed_text_edit_view)).toBeUndefined();
+  } finally {
+    await v2Server.stop();
+    cleanupTempDir(v2Dir);
+  }
+});
+
+test('legacy view preference requires migration save-as without overwriting its source', async ({ page }) => {
+  const source = readFileSync(legacyProjectPath);
+  const legacyServer = await startServer(legacyProjectPath, join(tempDir, 'synthetic.wav'), await findFreePort());
+  try {
+    await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
+    await page.goto(legacyServer.url);
+    expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
+    await page.locator('#timed-text-edit-btn').click();
+    await page.locator('#timed-text-edit-view [data-view="single"]').click();
+    await page.evaluate(() => {
+      window.__migrationWrites = [];
+      window.__migrationNames = [];
+      window.showSaveFilePicker = async options => {
+        window.__migrationNames.push(options.suggestedName);
+        return { name: 'timed-text-legacy_v2.mosp', getFile: async () => ({ size: 0 }),
+          createWritable: async () => ({ write: async blob => window.__migrationWrites.push(JSON.parse(await blob.text())), close: async () => {} }) };
+      };
+    });
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
+    const saved = await page.evaluate(() => ({ names: window.__migrationNames, writes: window.__migrationWrites,
+      pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }));
+    expect(saved.names).toEqual(['timed-text-legacy_v2.mosp']);
+    expect(saved.writes).toHaveLength(1);
+    expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
+    expect(saved.writes[0].timed_text_edit_view).toBe('single');
+    expect(saved.pending).toBe(false);
+    expect(saved.dirty).toBe(false);
+    expect(readFileSync(legacyProjectPath)).toEqual(source);
+  } finally {
+    await legacyServer.stop();
+  }
 });
 
 test('unavailable single view falls back only at runtime and loading another project clears its preference', async ({ page }) => {

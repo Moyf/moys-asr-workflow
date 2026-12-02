@@ -13,6 +13,7 @@ const fixtureNamespaces = new Map([
   ['editor/cues/editor-binding-align.js', 'MaweBindingAlign'],
   ['editor/cues/editor-cue-events.js', 'MaweCueEvents'],
   ['editor/media/editor-ass-preview-refresh.js', 'MaweAssPreviewRefresh'],
+  ['editor/media/editor-safe-area-guides.js', 'MaweSafeAreaGuides'],
   ['editor/state/editor-project-settings.js', 'MaweProjectSettings'],
 ]);
 export const editorFixtureNamespace = file => fixtureNamespaces.get(file);

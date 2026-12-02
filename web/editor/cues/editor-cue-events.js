@@ -136,8 +136,9 @@ export function bindCueEvents(el, idx) {
       const previousSuppress = MawePlaybackLoop.suppressCueListAutoScroll;
       MawePlaybackLoop.suppressCueListAutoScroll = state?.preserveListScroll
         ? true : !MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick;
+      let mediaSeek;
       try {
-        seekFromWaveform(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx].start / 1000, { mouseClick: true });
+        mediaSeek = seekFromWaveform(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx].start / 1000, { mouseClick: true });
       } finally {
         MawePlaybackLoop.suppressCueListAutoScroll = state?.preserveListScroll
           ? true : previousSuppress;
@@ -145,7 +146,8 @@ export function bindCueEvents(el, idx) {
       if (state?.preserveListScroll) {
         restoreCueListVisualAnchor(null, { scrollTop: state.listScrollBeforeClick }, 'navigate');
       }
-      if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play' && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
+      if (mediaSeek && MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play'
+          && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
     }
   });
   el.addEventListener('dblclick', (e) => {

@@ -136,7 +136,6 @@ export function createEditorState(project) {
   const preferences = Object.seal({ editor: {} });
   const runtime = Object.seal({
     player: null, waveformEditor: null, playbackFrameId: 0, playbackFramePlayer: null,
-    waveformLoadedFromProject: false,
   });
   let panelKind = 'main', panelTrackId = null, panelRef = null;
   const panel = Object.seal({
@@ -209,6 +208,7 @@ export function createEditorState(project) {
     const fields = { ...value };
     for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness']) delete fields[key];
     const out = JSON.parse(JSON.stringify(fields));
+    if (out.timed_text_edit_view === 'rows') delete out.timed_text_edit_view;
     delete out._dirty;
     const clear = track => {
       if (!track) return;

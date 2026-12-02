@@ -5,6 +5,7 @@ import { MaweHost } from '../boot/editor-host.js';
 import { commitCuePanelEdit, getCurrentCuePanelTarget, captureCuePanelTextEditSnapshot } from '../cues/editor-cue-panel.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
+import { applyTimedTextEdit } from '../cues/editor-timed-text-edit.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
@@ -19,6 +20,7 @@ import { MaweExportTimeline } from './editor-export-timeline.js';
 import { MaweJsonRepair } from './editor-json-repair.js';
 import { MaweProjectLoad } from './editor-project-load.js';
 import { MaweServerSave } from './editor-server-save.js';
+import { MaweProjectMediaInputs } from './editor-project-media-inputs.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export let MaweProjectSave;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
@@ -88,7 +90,6 @@ MaweBoot.FILENAME_BASE = MaweBoot.PROJECT_NAME;
 const jsonEl = document.getElementById('json-name');
 if (jsonEl) {
 jsonEl.textContent = filename;
-jsonEl.title = `点击复制工程文件名：${filename}`;
 jsonEl.classList.remove('empty');
 }
 updateProjectDirtyIndicator();
@@ -100,15 +101,82 @@ return true;
 // 不影响点击复制），title 提示有未保存的修改。#json-name 在 i18n 的属性跳过名单里，
 // title 需在此处按当前语言手动翻译；调用方为 markProjectDirty 事件回调（即时）、
 // 保存完成的直接刷新与 O(1) 轮询兜底（见文件底部），回调内部按当前工程状态整体重算。
+function boundProjectPath() {
+const config = MaweBoot.SERVER_CONFIG;
+// 浏览器文件句柄会接管保存目标，但不会也不应暴露本地路径。
+return config?.canSave && !MaweState.projectLoadPending && !MaweServerSave.projectFileHandle
+  && typeof config.projectFilePath === 'string'
+  ? config.projectFilePath : '';
+}
+
+function copyProjectName() {
+const jsonEl = document.getElementById('json-name');
+if (!jsonEl || jsonEl.classList.contains('empty')) return;
+const filename = String(jsonEl.textContent || '');
+if (!filename.trim()) return;
+const path = boundProjectPath();
+const hint = translatedEditorText(path ? '已复制工程完整路径' : '已复制工程文件名');
+const copied = () => MaweHint.flashHint(hint, 'success');
+const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+try {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') {
+    failed();
+    return;
+  }
+  Promise.resolve(writeText.call(navigator.clipboard, path || filename)).then(copied, failed);
+} catch (_) {
+  failed();
+}
+}
+
+// 完整媒体路径仅由受信任 localhost 启动页下发。浏览器工程内容、播放器
+// URL 与 File 可能是过期值，或本就不应把本机路径重新暴露给页面。
+function mediaCopyTarget() {
+const mediaEl = document.getElementById('media-name');
+const reference = String(MaweBoot.DATA?.media || '');
+const config = MaweBoot.SERVER_CONFIG;
+const path = boundProjectPath() && !MaweProjectMediaInputs?.currentMediaBlobUrl
+  && typeof config?.autoLoadedMediaPath === 'string' ? config.autoLoadedMediaPath : '';
+const filename = (path || reference).split(/[\\/]/u).at(-1) || '';
+if (!filename) return null;
+return { filename, path };
+}
+
+function copyMediaName() {
+const target = mediaCopyTarget();
+if (!target) return;
+const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+try {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') return failed();
+  const label = target.path ? '已复制媒体完整路径' : '已复制媒体文件名';
+  Promise.resolve(writeText.call(navigator.clipboard, target.path || target.filename)).then(
+    () => MaweHint.flashHint(translatedEditorText(label), 'success'), failed,
+  );
+} catch (_) {
+  failed();
+}
+}
+
+function updateMediaCopyHint() {
+const mediaEl = document.getElementById('media-name');
+if (!mediaEl) return;
+const target = mediaCopyTarget();
+mediaEl.title = target ? translatedEditorText(target.path ? '点击复制媒体完整路径' : '点击复制媒体文件名') : '';
+mediaEl.onclick = target ? copyMediaName : null;
+}
+
 function updateProjectDirtyIndicator() {
 const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) return;
 const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 jsonEl.classList.toggle('dirty', dirty);
-const filename = String(jsonEl.textContent || '').trim();
-if (!filename) return;
-const text = dirty ? `有未保存的修改；点击复制工程文件名：${filename}` : `点击复制工程文件名：${filename}`;
+if (!String(jsonEl.textContent || '').trim()) return;
+const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
+const text = dirty ? `有未保存的修改；${action}` : action;
 jsonEl.title = MAWE_I18N?.translateText?.(text) || text;
+jsonEl.onclick = copyProjectName;
 }
 
 
@@ -240,12 +308,12 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   }
 
   // 统一保存入口：句柄目标优先（最近一次新建/另存为选定的文件），否则写回服务器绑定工程。
-  async function saveCurrentProject({ silent = false } = {}) {
+  async function saveCurrentProject({ silent = false, requireConfirmedWrite = false } = {}) {
     if (MaweState.projectLoadPending) return false;
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     if (MaweServerSave.requiresMigrationSaveAs) {
       if (silent) return false;
-      return saveProjectAsToFile();
+      return saveProjectAsToFile({ requireConfirmedWrite });
     }
     if (!MaweServerSave.projectFileHandle && !MaweServerSave.serverProjectSavingEnabled()) {
       return saveProjectToServer({ silent });
@@ -272,7 +340,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
   // 与「导出工程」的区别：保存成功后当前工程名跟随新文件（标题、导出默认名随之更新），
   // 且后续 Ctrl(Cmd)+S / 自动保存都写回这个新选定的文件。
-  async function saveProjectAsToFile() {
+  async function saveProjectAsToFile({ requireConfirmedWrite = false } = {}) {
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     const bindingEpoch = MaweProjectLoad.projectBindingEpoch;
     const contentEpoch = MaweState.projectEpoch;
@@ -294,9 +362,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       if (!MaweHost.files.hasSavePicker()) {
         const projectJson = buildProjectJsonForSave({ forFileExport: true });
         if (projectJson === null) return false;
-        return await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
+        const dispatched = await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-        });
+        }, { usePicker: false });
+        return requireConfirmedWrite && dispatched ? undefined : dispatched;
       }
       const handle = await MaweHost.files.pickSaveFile({
         suggestedName: suggested,
@@ -340,6 +409,33 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
 
+  // Only the plain-text modal opts into apply-then-save. Application is synchronous;
+  // after success the draft is gone, so failed/cancelled I/O never reapplies it.
+  async function saveTimedTextEditFromShortcut({ saveAs = false } = {}) {
+    if (MaweState.projectLoadPending || MaweServerSave.projectSaveInFlight
+        || MaweServerSave.projectCheckpointInFlight) {
+      MaweHint.flashHint('工程正在处理，草稿已保留，未应用或保存，请稍后重试', 'warning');
+      return;
+    }
+    const outcome = applyTimedTextEdit({ allowUnchanged: true });
+    if (!outcome) return;
+    const epoch = MaweState.projectEpoch;
+    let saved = false;
+    try {
+      const options = { requireConfirmedWrite: true };
+      saved = await (saveAs ? saveProjectAsToFile(options) : saveCurrentProject(options));
+    } catch (_) {
+      // Preserve the applied transaction and dirty state even on an unexpected
+      // host failure. The normal save paths already surface detailed errors.
+    }
+    if (epoch !== MaweState.projectEpoch || saved === true) return;
+    const message = outcome === 'applied'
+      ? (saved === undefined ? '编辑已应用，但无法确认工程是否保存，请检查下载结果' : '编辑已应用，但工程未保存')
+      : (saved === undefined ? '无法确认工程是否保存，请检查下载结果' : '工程未保存');
+    MaweHint.flashHint(message, 'warning');
+  }
+
+
   const mediaNameEl = document.getElementById('media-name');
 
 
@@ -372,6 +468,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       updateProjectDirtyIndicator();
     }, 1000);
     document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
+    document.addEventListener('mawe:languagechange', updateMediaCopyHint);
   }
 
 MaweProjectSave = Object.freeze({
@@ -380,13 +477,22 @@ saveProjectToServer,
 saveProjectToHandle,
 saveCurrentProject,
 saveProjectAsToFile,
+saveTimedTextEditFromShortcut,
 exportProjectToFile,
 inlineEditHasUncommittedText,
 updateProjectDirtyIndicator,
+copyProjectName,
+copyMediaName,
+updateMediaCopyHint,
 mediaNameEl,
 jsonNameEl,
 translatedEditorText
 });
+
+  // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
+  // 必须在 MaweProjectSave 门面发布后运行：脏态判定会通过该门面读取行内编辑状态。
+  updateProjectDirtyIndicator();
+  updateMediaCopyHint();
 }
 
 export function translatedEditorText(...args) { return MaweProjectSave.translatedEditorText(...args); }

@@ -1,5 +1,6 @@
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -8,6 +9,7 @@ import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
 export let MaweCueListAnchor;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { isHiddenDisabled, selectOnly, selectOnlyExtension } from './editor-selection.js';
+import { beginEditorSpan, endEditorSpan } from '../ui/editor-performance-diagnostics.js';
 
 // 列表滚动锚点：可视区bounds、锚点捕获与恢复补偿。
 // 由 split-cluster codemod 自 editor.js 拆出。
@@ -135,7 +137,7 @@ export function initMaweCueListAnchor() {
 
 
 
-  function restoreCueListVisualAnchor(cueEl, anchor, owner = 'restore') {
+  function restoreCueListVisualAnchor(cueEl, anchor, owner = 'restore', measureFollow = false) {
     invalidateCueListVisualAnchorRestore();
     cueListScroll.playbackKey = playbackCueListKey();
     const generation = cueListScroll.generation;
@@ -145,6 +147,8 @@ export function initMaweCueListAnchor() {
     let frameCount = 0;
     const restore = () => {
       if (generation !== cueListScroll.generation) return;
+      // The first follow frame is included in the caller's synchronous span.
+      const timing = measureFollow && frameCount > 0 ? beginEditorSpan() : undefined;
       if (cueEl?.isConnected && !cueEl.classList.contains('hidden') && Number.isFinite(anchor?.top)) {
         const { containerRect, top, bottom } = cueListVisibleBounds();
         const rect = cueEl.getBoundingClientRect();
@@ -164,13 +168,14 @@ export function initMaweCueListAnchor() {
       // 滚动范围可能恢复；用户输入通过 generation 取消，而非猜测 scrollTop。
       if (cueEl?.isConnected && ++frameCount < maxFrames) cueListScroll.frame = requestAnimationFrame(restore);
       else { cueListScroll.frame = 0; cueListScroll.owner = null; cueListScroll.layoutAnchor = null; }
+      if (timing !== undefined) endEditorSpan('cue-list-follow', timing);
     };
     restore();
   }
 
 
 
-  function scrollCueToCenter(cueEl, { owner = 'navigate' } = {}) {
+  function scrollCueToCenter(cueEl, { owner = 'navigate', measureFollow = false } = {}) {
     if (!cueEl || cueEl.classList.contains('hidden')) return;
     invalidateCueListVisualAnchorRestore();
     const { containerRect, top, bottom } = cueListVisibleBounds();
@@ -179,15 +184,17 @@ export function initMaweCueListAnchor() {
     if (rect.top >= top + inset && rect.bottom <= bottom - inset) return;
     restoreCueListVisualAnchor(cueEl, {
       top: top - containerRect.top + Math.max(0, (bottom - top - rect.height) / 2),
-    }, owner);
+    }, owner, measureFollow);
   }
 
 
-  function scrollCueIntoViewIfNeeded(cueEl, options) {
+  function scrollCueIntoViewIfNeeded(cueEl, { owner = 'navigate', measureFollow = owner === 'follow' } = {}) {
     if (!cueEl || cueEl.classList.contains('hidden')) return;
+    const timing = measureFollow ? beginEditorSpan() : undefined;
     const { top, bottom } = cueListVisibleBounds();
     const rect = cueEl.getBoundingClientRect();
-    if (rect.top < top || rect.bottom > bottom) scrollCueToCenter(cueEl, options);
+    if (rect.top < top || rect.bottom > bottom) scrollCueToCenter(cueEl, { owner, measureFollow });
+    if (timing !== undefined) endEditorSpan('cue-list-follow', timing);
   }
 
 
@@ -261,12 +268,13 @@ export function initMaweCueListAnchor() {
 
 
   function playbackCueListElement() {
+    const timeMs = MaweMediaPlayback.timelineTimeMs();
     if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweBoot.DATA.bilingual.display_mode === 'extension') {
-      const segment = MawePlaybackLoop.extensionSegmentAtTime(MaweCoreState.player.currentTime * 1000);
+      const segment = MawePlaybackLoop.extensionSegmentAtTime(timeMs);
       return segment ? MaweCueListAnchor.findCueListRenderAnchor({ kind: 'extension', segmentId: segment.id,
         trackId: MaweMultiSubtitleCore.getActiveExtensionTrack()?.id }) : null;
     }
-    const index = MawePlaybackLoop.findActive(MaweCoreState.player.currentTime * 1000);
+    const index = MawePlaybackLoop.findActive(timeMs);
     return index >= 0 ? MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`) : null;
   }
 
@@ -285,7 +293,7 @@ export function initMaweCueListAnchor() {
   function resumeCueListFollowing() {
     MaweCueListAnchor.invalidateCueListVisualAnchorRestore();
     setCueListFollowing(true);
-    MaweCueListAnchor.scrollCueIntoViewIfNeeded(playbackCueListElement(), { owner: 'navigate' });
+    MaweCueListAnchor.scrollCueIntoViewIfNeeded(playbackCueListElement(), { owner: 'navigate', measureFollow: true });
   }
 
 

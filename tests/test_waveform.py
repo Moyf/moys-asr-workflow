@@ -414,22 +414,6 @@ class WaveformExtractionTests(CompactContainerAssertions, unittest.TestCase):
 
 
 class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
-    def test_project_waveform_survives_loading_media(self) -> None:
-        core_state = (ROOT / "web" / "editor/state/editor-core-state.js").read_text(encoding="utf-8")
-        state = (ROOT / "web" / "editor/state/editor-state.js").read_text(encoding="utf-8")
-        media_load = (ROOT / "web" / "editor/media/editor-media-load.js").read_text(encoding="utf-8")
-        waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
-        waveform = edit.build_editor_scripts()
-        self.assertIn("waveformLoadedFromProject: false", state)
-        self.assertIn("get waveformLoadedFromProject() { return MaweState.runtime.waveformLoadedFromProject; }", core_state)
-        self.assertIn(
-            "MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform",
-            waveform_init,
-        )
-        self.assertIn("const preserveProjectWaveform = MaweCoreState.waveformLoadedFromProject", media_load)
-        self.assertIn("if (MaweCoreState.waveformEditor && !preserveProjectWaveform)", media_load)
-        self.assertIn("getPayload()", waveform)
-
     def test_reapeaks_waveform_is_the_default_shape_source(self) -> None:
         settings = (ROOT / "web" / "editor/state/editor-settings.js").read_text(encoding="utf-8")
         waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
@@ -517,8 +501,14 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"web/sfx/"', page)
         self.assertIn('const NINJA_SFX_HISTORY = [];', source)
         self.assertIn('function triggerNinjaSplitFeedback(', source)
-        # 帮助按钮改用 🤔 文本图标后，SVG 工具图标只剩选择/分割两个
-        self.assertEqual(page.count('class="toolbar-button-icon"'), 2)
+        for button in (
+            'data-waveform-tool="select"',
+            'data-waveform-tool="razor"',
+            'id="undo-btn"',
+            'id="redo-btn"',
+            'id="command-palette-open"',
+        ):
+            self.assertRegex(page, rf'<button\b[^>]*{button}[^>]*>\s*<svg class="toolbar-button-icon"')
         self.assertIn('.waveform-cue-block.selected,', page)
         # 选中字幕块只用 outline + 阴影高亮（颜色走 --selection-* 变量），不再改 border-color
         self.assertIn('outline: 2px solid var(--selection-yellow);', page)
@@ -557,11 +547,11 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="editor-settings-drag-handle"', page)
         self.assertIn('id="editor-settings-close"', page)
         # 全局设置窗口：左侧垂直标签页与内容页配对，About 位于导航末尾
-        for settings_section in ('interface', 'general', 'subtitle-preview', 'subtitle-style', 'subtitle-color', 'timebase', 'split-merge', 'export', 'save', 'sticker', 'easter-eggs', 'about'):
+        for settings_section in ('interface', 'general', 'subtitle-preview', 'subtitle-style', 'subtitle-color', 'timebase', 'split-merge', 'shortcuts', 'export', 'save', 'sticker', 'ai', 'easter-eggs', 'about'):
             self.assertIn(f'id="editor-settings-tab-{settings_section}"', page)
             self.assertIn(f'id="editor-settings-page-{settings_section}"', page)
-        # 全局设置 13 页、工程设置 6 页；帮助导航复用该类，另有 13 页。
-        self.assertEqual(page.count('class="editor-settings-nav-tab"'), 32)
+        # 全局设置 15 页、工程设置 6 页；帮助导航复用该类，另有 13 页。
+        self.assertEqual(page.count('class="editor-settings-nav-tab"'), 34)
         for help_section in ('quick-edit', 'word-timing'):
             self.assertEqual(page.count(f'id="help-tab-{help_section}"'), 1)
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
@@ -569,7 +559,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(page.count(f'id="help-tab-{help_section}"'), 1)
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
             self.assertIn(f'data-help-tab-target="{help_section}"', page)
-        self.assertEqual(page.count('class="editor-settings-page"'), 19)
+        self.assertEqual(page.count('class="editor-settings-page"'), 21)
         self.assertEqual(page.count('class="editor-settings-nav-group-label"'), 9)
         for group_label in ('基础', '播放预览', '编辑', '保存导出', '扩展功能', '关于'):
             self.assertIn(f'class="editor-settings-nav-group-label" aria-hidden="true">{group_label}</div>', page)
@@ -670,7 +660,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             + page.count('class="editor-settings-group subtitle-preview-style-group"')
             + page.count('class="editor-settings-group subtitle-color-settings-group"')
             + page.count('class="editor-settings-group subtitle-speaker-settings-group"'),
-            35,  # 「更多导出」新增绿幕视频导出分组；表情包页新增烧录显示位置与表情包背景分组。
+            38,  # 2.0 的既有分组及「关于」临时性能诊断。
         )
         self.assertEqual(page.count('aria-labelledby="export-green-screen-title"'), 1)
         self.assertIn('<span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>', page)
@@ -1003,7 +993,11 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('切换空隙的启用/禁用状态', page)
         self.assertIn('添加新的移除空隙', page)
         self.assertIn('Alt+左键拖动', page)
-        self.assertIn('<span class="help-important"><kbd>Alt+左键拖动</kbd> 添加新的移除空隙</span>', page)
+        self.assertIn(
+            '<span class="help-important"><kbd data-alt-key>Alt+左键拖动</kbd> '
+            '空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围</span>',
+            page,
+        )
         self.assertIn('右侧显示可禁用数量', page)
         self.assertIn('点击「进一步收缩空隙」在现有结果上继续收缩', page)
         self.assertIn('仅在拖动边界模式生效', page)
@@ -1081,8 +1075,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('autoSnapAdjacentCues: saved.autoSnapAdjacentCues !== false', source)
         self.assertIn('id="auto-snap-adjacent-cues" checked> 联动调整相邻字幕', page)
         self.assertNotIn('id="auto-snap-adjacent-cues"> 联动调整相邻字幕', page)
-        self.assertIn('当前为相邻字幕自动吸附模式，按住 Alt 可以临时解除吸附。', page)
-        self.assertIn('当前未启用相邻字幕自动吸附，按住 Alt 可以临时启用。', page)
+        self.assertIn('当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。', page)
+        self.assertIn('当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。', page)
         self.assertNotIn('altSnapReversal', page)
         self.assertNotIn('cancelSubtitleDragOnEscape', page)
         self.assertIn('if (MaweSettings.EDITOR_SETTINGS.cueEditorCancelOnEscape) cancelCuePanelTextEdit();', source)
@@ -1139,7 +1133,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("const multiVisible = MaweMultiSubtitleCore.multiSubtitleVisible();", source)
         self.assertIn('id="multi-subtitle-toggle"', page)
         self.assertIn("cuePanelText?.addEventListener('keydown'", source)
-        self.assertIn('const action = getConfiguredEnterAction(event);', source)
+        self.assertIn('const action = cueEditEnterAction(getConfiguredEnterAction(event), edges);', source)
         self.assertIn("if (action === 'split') splitCuePanelAtCursor();", source)
         self.assertIn('if (e.target === MaweDom.cuePanelText) return;', source)
         self.assertIn('.cue .sticker-slot {\n    flex: 0 1 80px; min-width: 40px;', page)
@@ -1192,9 +1186,9 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('确定要清理全部 ${state.gaps.length} 个空隙区段吗？', source)
         self.assertIn("message.className = 'gap-remove-total';", source)
         self.assertIn('class="gap-remove-parameters-heading"', page)
-        self.assertIn('id="gap-removed-export-dropdown" hidden', page)
-        self.assertIn('id="gap-removed-export-btn"', page)
-        self.assertIn('去空隙导出', page)
+        self.assertIn('id="gap-export-option"', page)
+        self.assertIn('id="gap-export-checkbox"', page)
+        self.assertIn('导出去空隙版本', page)
         self.assertIn('id="subtitle-export-dropdown"', page)
         self.assertNotIn('id="download-srt"', page)
         self.assertIn('id="download-full-srt"', page)
@@ -1221,7 +1215,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('>Resolve JSON</div>', page)
         self.assertNotIn('>下载表情包 OTIO', page)
         self.assertNotIn('>下载 Resolve JSON</div>', page)
-        self.assertIn('id="fcp7-export-timeline-mode" name="fcp7-export-timeline-mode" value="gap_removed" checked', page)
+        self.assertIn('由工具栏的「导出去空隙版本」统一控制', page)
         self.assertIn('id="fcp7-export-modal"', page)
         self.assertIn('id="fcp7-export-fps"', page)
         self.assertIn('id="fcp7-export-subtitle-tracks"', page)
@@ -1230,7 +1224,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="fcp7-export-confirm"', page)
         self.assertIn('exportFcp7Xml(', page)
         self.assertNotIn('gap-remove-subtitle-warning', page)
-        self.assertIn('gapRemovedExportDropdown.hidden = !gaps.some((gap) => gap.removed);', source)
+        self.assertIn('function syncGapExportOption(available)', source)
         self.assertIn("const GAP_REMOVE_SCHEMA = 'moy.asr.gap_remove.v1';", source)
         self.assertIn('buildGapRemovedOtio()', page)
         self.assertIn('buildGapRemovedFfconcat()', page)

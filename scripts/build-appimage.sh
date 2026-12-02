@@ -32,94 +32,9 @@ uv run --group build pyinstaller --noconfirm --clean scripts/packaging/MAW.spec
 # user-facing FAQ at the AppImage root as well, where users can find it easily.
 cp "docs/user/FAQ-常见问题.txt" "dist/MAW/FAQ-常见问题.txt"
 
-echo "==> 2/6 准备静态 ffmpeg（BtbN FFmpeg-Builds，latest release 的稳定分支资产）"
-FFMPEG_BRANCH="8.1"
-FFMPEG_ASSET="ffmpeg-n${FFMPEG_BRANCH}-latest-linux64-gpl-${FFMPEG_BRANCH}.tar.xz"
-FFMPEG_TARBALL="$BUILD_DIR/$FFMPEG_ASSET"
-FFMPEG_URL="https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/$FFMPEG_ASSET"
-FFMPEG_CHECKSUMS="$BUILD_DIR/btbn-checksums.sha256"
-FFMPEG_DIR="$BUILD_DIR/ffmpeg-static"
-# 静态版自包含 libstdc++ 依赖，不受 PyInstaller 的 _internal 旧库污染；
-# 动态版 ffmpeg 若打进包内，AppRun 污染环境下照样会 GLIBCXX 报错。
-# BtbN 只保留最近十来天的 dated autobuild release，写死 dated tag（连同其内
-# N-xxxx 版本与 SHA256）迟早被删成 404，2026-09-10 v1.6.0-beta.3 的 Linux
-# 打包即因此失败。`latest` release 永远存在且始终携带各稳定分支资产，
-# releases/latest/download/<asset> 是永久直链；n8.1 资产跟随 FFmpeg 8.1
-# 稳定分支维护更新，与 Windows（gyan 8.1.2）/ macOS（osxexperts 8.1）大版本
-# 对齐。内容随维护更新，无法写死 SHA256，改为随包下载上游 checksums.sha256
-# 比对完整性（curl --fail 保证 404 / 断流直接报错，不再静默存下错误页），
-# 解压后另校验 ffmpeg 自报版本包含分支号。升级大版本只改 FFMPEG_BRANCH。
-if [ ! -x "$FFMPEG_DIR/bin/ffmpeg" ]; then
-    echo "    下载静态 ffmpeg（$FFMPEG_ASSET）..."
-    if ! curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-            -o "$FFMPEG_TARBALL" "$FFMPEG_URL"; then
-        echo "错误：ffmpeg 下载失败（$FFMPEG_URL）。" >&2
-        rm -f "$FFMPEG_TARBALL"
-        exit 1
-    fi
-    echo "    对照上游 checksums.sha256 校验静态 ffmpeg 完整性..."
-    if ! curl --fail --location --silent --show-error --retry 3 --retry-delay 2 \
-            -o "$FFMPEG_CHECKSUMS" \
-            "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/checksums.sha256" \
-        || ! bash "$REPO_ROOT/scripts/verify_sha256.sh" "$FFMPEG_CHECKSUMS" "$FFMPEG_ASSET" "$FFMPEG_TARBALL"; then
-        echo "错误：ffmpeg 完整性校验失败或 checksums.sha256 不可得（$FFMPEG_TARBALL），已删除。" >&2
-        rm -f "$FFMPEG_TARBALL" "$FFMPEG_CHECKSUMS"
-        exit 1
-    fi
-    rm -f "$FFMPEG_CHECKSUMS"
-    mkdir -p "$FFMPEG_DIR"
-    tar -xf "$FFMPEG_TARBALL" -C "$FFMPEG_DIR" --strip-components=1
-    chmod +x "$FFMPEG_DIR/bin/ffmpeg" "$FFMPEG_DIR/bin/ffprobe"
-fi
-# 资产名固定在 8.1 分支，仍校验二进制自报版本，防同名资产内容异常。
-"$FFMPEG_DIR/bin/ffmpeg" -version 2>&1 | head -n 1 | grep -q "$FFMPEG_BRANCH" || {
-    echo "错误：解压出的 ffmpeg 版本异常（未包含 $FFMPEG_BRANCH）：" >&2
-    "$FFMPEG_DIR/bin/ffmpeg" -version 2>&1 | head -n 1 >&2
-    exit 1
-}
-# 实际打进包的归档哈希写入 SOURCE.txt；复用缓存目录且归档已清理时如实标注。
-if [ -f "$FFMPEG_TARBALL" ]; then
-    FFMPEG_TARBALL_SHA256="$(sha256sum "$FFMPEG_TARBALL" | cut -d ' ' -f1)"
-else
-    FFMPEG_TARBALL_SHA256="unavailable (reused cached ffmpeg-static; archive not kept)"
-fi
-# 放入 PyInstaller onedir 产物：frozen 时 _bundled_ffmpeg_directory() 查
-# sys.executable.parent / ffmpeg / bin（即 dist/MAW/ffmpeg/bin）。BtbN 包内
-# 二进制位于解压根目录的 bin/ 子目录（与 johnvansickle 的根目录布局不同）。
-mkdir -p "dist/MAW/ffmpeg/bin"
-cp "$FFMPEG_DIR/bin/ffmpeg" "$FFMPEG_DIR/bin/ffprobe" "dist/MAW/ffmpeg/bin/"
-# GPL 合规：BtbN linux64-gpl 是 GPL 构建，分发须随附许可证文本与对应源码
-# 获取方式（GPLv3 §4 传递许可证副本、§6 提供源码书面要约）。GPLv3 全文
-# 优先从 gnu.org 拉取，失败时回退 GitHub 官方 SPDX 镜像（GitHub hosted
-# runner 上 gnu.org 偶发连接超时，curl (28) 会导致 AppImage 构建连带失败）；
-# SOURCE.txt 记录构建来源、归档地址与校验和。
-_GPL_TARGET="dist/MAW/ffmpeg/GPLv3.txt"
-_GPL_TMP="${_GPL_TARGET}.tmp"
-rm -f "$_GPL_TMP"
-if curl --fail --location --silent --show-error --connect-timeout 15 --max-time 90 \
-    -o "$_GPL_TMP" "https://www.gnu.org/licenses/gpl-3.0.txt" \
-    || curl --fail --location --silent --show-error --connect-timeout 15 --max-time 90 --retry 1 \
-        -o "$_GPL_TMP" \
-        "https://raw.githubusercontent.com/spdx/license-list-data/main/text/GPL-3.0-only.txt"; then
-    :
-else
-    rm -f "$_GPL_TMP"
-    echo "GPL 许可证文本下载失败（gnu.org 与 SPDX 镜像均不可达）" >&2
-    exit 1
-fi
-grep -q "GNU GENERAL" "$_GPL_TMP" || { rm -f "$_GPL_TMP"; echo "GPL 许可证文本内容校验失败" >&2; exit 1; }
-mv -f "$_GPL_TMP" "$_GPL_TARGET"
-test -s "$_GPL_TARGET"
-cat > "dist/MAW/ffmpeg/SOURCE.txt" <<EOF
-FFmpeg n${FFMPEG_BRANCH}-latest (${FFMPEG_BRANCH} stable branch) — BtbN FFmpeg-Builds linux64-gpl static build
-Build provider: https://github.com/BtbN/FFmpeg-Builds
-Original archive: $FFMPEG_URL
-Archive SHA-256: $FFMPEG_TARBALL_SHA256
-License: GPL-3.0 (full text in GPLv3.txt)
-Upstream FFmpeg source: https://github.com/FFmpeg/FFmpeg
-This MAW package includes only ffmpeg and ffprobe from the original build.
-EOF
-echo "    静态 ffmpeg: $("$FFMPEG_DIR/bin/ffmpeg" -version 2>&1 | head -n 1)"
+echo "==> 2/6 准备已锁定的 Linux FFmpeg"
+# 保留 bin/ 与 lib/ 的相对位置，供 FFmpeg 的 $ORIGIN/../lib 查找共享库。
+bash scripts/prepare_linux_ffmpeg.sh build/linux-ffmpeg-cache dist/MAW/ffmpeg
 
 echo "==> 3/6 组装 AppDir"
 if [ -d "$APP_DIR" ]; then

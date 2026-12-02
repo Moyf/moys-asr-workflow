@@ -237,6 +237,8 @@ export function initMaweHistory() {
   const previousWaveformStructure = MaweMultiSubtitleCore.multiSubtitleWaveformStructureKey();
   MaweState.rememberSessionHighlights();
   AsrEditorUtils.restoreSegmentsHistorySnapshot(MaweBoot.DATA, snapshot);
+  // 样式库在当前会话中已修改过的单句，撤销其它编辑后仍应继续跟随其当前版本。
+  MaweAssManagerWiring?.reapplyFollowedCueStyles?.();
   if (record.fontPreview) applyPreviewState(record.fontPreview);
   MaweState.restoreSessionHighlights();
   if (record.projectChanges) Object.assign(MaweState.changes, record.projectChanges);
@@ -259,7 +261,7 @@ export function initMaweHistory() {
   });
   // 暂停状态下撤销/重做不会触发播放器事件：与正向命令一致地刷新播放器
   // 字幕预览（SRT overlay），并通知 ASS 实际画面重查快照。
-  MaweViewUpdates.invalidate({ preview: 'refresh' });
+  MaweViewUpdates.invalidate({ preview: 'update' });
   MaweAssManagerWiring?.syncAssStyleManager?.();
   MaweAssFrame?.notifyProjectChanged?.();
   if (record.view) restoreEditorSelection(record.view);

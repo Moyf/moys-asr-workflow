@@ -1,3 +1,4 @@
+import { isNativeDialogOpen } from './editor-shortcuts.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -682,7 +683,7 @@ export function initMaweTextProcess() {
     if (event.target === modal) closeTextProcessModal();
   });
   document.addEventListener('keydown', (event) => {
-    if (!modal.classList.contains('show') || event.key !== 'Escape') return;
+    if (!modal.classList.contains('show') || event.key !== 'Escape' || isNativeDialogOpen()) return;
     event.stopImmediatePropagation();
     event.preventDefault();
     if (importDialog.open) {

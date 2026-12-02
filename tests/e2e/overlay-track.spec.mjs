@@ -285,6 +285,7 @@ test('Shift+drag converts to overlay on overlap and returns to the main track wh
   };
   await page.goto(server.url);
   await dropProject(page, project);
+  await page.locator('#overlay-quick-toggle').click();
   await expect(page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]')).toBeVisible();
 
   const rowGeometry = await page.evaluate(() => {
@@ -404,6 +405,7 @@ test('keeps the selection on the converted cue after a Shift+drag track change',
   };
   await page.goto(server.url);
   await dropProject(page, project);
+  await page.locator('#overlay-quick-toggle').click();
   const draggedBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]');
   await expect(draggedBlock).toBeVisible();
 
@@ -523,6 +525,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
   };
   await page.goto(server.url);
   await dropProject(page, project);
+  await page.locator('#overlay-quick-toggle').click();
   const draggedBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]');
   await expect(draggedBlock).toBeVisible();
 
@@ -565,7 +568,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
   // 自己的颜色快照（默认下划线样式：叠加轨绿色、主字幕红色）。
   const colors = await page.evaluate(() => {
     document.getElementById('overlay-toggle').checked = true;
-    MaweCoreState.player.currentTime = 0.8;
+    MaweCoreState.waveformEditor.options.seek(0.8);
     MawePlaybackLoop.update();
     const palette = Object.fromEntries(window.ASR_EDITOR_PALETTE.map((c) => [c.name, c.value]));
     const rgbOf = (hex) => {
@@ -733,16 +736,19 @@ test('splits and merges overlay cues with group marks following', async ({ page 
     },
     waveform: generateWaveformPayload(3000),
   };
+  await page.addInitScript(() => {
+    localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ split: ['Alt+e'] }));
+  });
   await page.goto(server.url);
   await dropProject(page, project);
   await expect(page.locator('.overlay-track-cue[data-overlay-idx="0"]')).toHaveCount(1);
 
   // 拆分：叠加轨复用副轨拆分弹窗（单 lane），提交后颜色组随拆分继承。
-  const opened = await page.evaluate(() => {
+  await page.evaluate(() => {
     MaweCuePanel.setCuePanelTarget('overlay', 0);
-    return window.MaweOverlaySplitMerge.openOverlaySplitModal(0, 1000);
+    MaweState.selection.add('overlay', 0);
   });
-  expect(opened).toBe(true);
+  await page.keyboard.press('Alt+Shift+e');
   await expect(page.locator('#multi-subtitle-split-modal.show')).toBeVisible();
   await expect(page.locator('#multi-subtitle-split-title')).toHaveText('选择叠加字幕拆分点');
   await page.evaluate(() => MaweSplitCore.confirmLinkedSplit());

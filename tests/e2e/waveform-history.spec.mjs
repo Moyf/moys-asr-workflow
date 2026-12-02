@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
@@ -16,7 +17,8 @@ let tempDir;
 let server;
 
 test.beforeAll(async () => {
-  tempDir = makeTempDir('history');
+  // Match the server's resolved path, including Windows filesystem casing.
+  tempDir = realpathSync.native(makeTempDir('history 中文 # %20'));
   const mediaPath = join(tempDir, 'synthetic.wav');
   const projectPath = join(tempDir, 'project.json');
   generateWav(mediaPath, DURATION_MS / 1000);
@@ -91,7 +93,7 @@ test('undoing a waveform-created subtitle keeps redo available', async ({ page }
   await page.locator('#ctxmenu .item', { hasText: '创建字幕' }).click();
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(7);
 
-  await page.getByRole('button', { name: /撤销/ }).click();
+  await page.getByRole('button', { name: /撤销|Undo/ }).click();
 
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(6);
   await expect(page.getByRole('button', { name: /重做/ })).toBeEnabled();
@@ -971,12 +973,13 @@ test('retries an inline split with B or Enter and clamps both halves to 100ms', 
     selection.addRange(range);
   });
 
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
   // The first attempt leaves the editor open and only arms the forced retry.
   await page.keyboard.press('Enter');
   await expect(page.locator('.cue')).toHaveCount(6);
   await expect(text).toHaveAttribute('contenteditable', 'plaintext-only');
   await expect(page.locator('.hint-card.hint-warning', {
-    hasText: '请再次按 B 或 Enter 强制拆分',
+    hasText: 'press Enter again to force the split',
   })).toBeVisible();
 
   // B/Enter is accepted only for this armed retry while the inline editor is open.
@@ -993,7 +996,7 @@ test('retries an inline split with B or Enter and clamps both halves to 100ms', 
   await expect(page.locator('.cue[data-idx="1"]')).toHaveClass(/selected/);
 
   // The split history restores the original text, timing, selection and panel target.
-  await page.getByRole('button', { name: /撤销/ }).click();
+  await page.getByRole('button', { name: /撤销|Undo/ }).click();
   await expect.poll(() => page.locator('.cue').count()).toBe(6);
   await expect(page.locator('.cue[data-idx="0"]')).toHaveClass(/selected/);
   await expect.poll(() => page.evaluate(() => window.MAWE_EDITOR_BRIDGE.currentCuePanelIdx)).toBe(0);
@@ -1405,8 +1408,10 @@ test('requires a second B in the split dialog before forcing a short-side cut', 
       autoSaveProject: false,
       splitUseWordTimestamps: false,
     }));
+    localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ split: ['Alt+e'] }));
   });
   await page.goto(server.url);
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
   await page.evaluate(() => {
     const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
     segment.text = 'Alpha Bravo';
@@ -1427,7 +1432,7 @@ test('requires a second B in the split dialog before forcing a short-side cut', 
   const pointerTime = 50;
   const pointerX = box.x + ((pointerTime - rowStart) / (rowEnd - rowStart)) * box.width;
   await page.mouse.move(pointerX, box.y + box.height / 2);
-  await page.keyboard.press('b');
+  await page.keyboard.press('Alt+e');
   await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
 
   // The first confirmation only arms the retry and keeps the dialog open.
@@ -1435,7 +1440,7 @@ test('requires a second B in the split dialog before forcing a short-side cut', 
   await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
   await expect(page.locator('.cue')).toHaveCount(6);
   await expect(page.locator('.hint-card.hint-warning', {
-    hasText: '请再次按 B 或 Enter 强制拆分',
+    hasText: 'press B or Enter again to force the split',
   })).toBeVisible();
 
   await page.keyboard.press('b');
@@ -1447,6 +1452,31 @@ test('requires a second B in the split dialog before forcing a short-side cut', 
     ['Alpha', 100],
     ['Bravo', 7900],
   ]);
+});
+
+test('cleared split shortcut retry hint names no unavailable key', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ split: [] }));
+  });
+  await page.goto(server.url);
+  await page.evaluate(() => {
+    MaweSettings.updateEditorSettings({ splitUseWordTimestamps: true });
+    const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+    segment.text = 'Alpha Bravo';
+    segment.items = [
+      { start: segment.start, end: segment.start + 50, text: 'Alpha' },
+      { start: segment.start + 50, end: segment.end, text: 'Bravo' },
+    ];
+    MaweCuePanel.renderAll({ waveform: 'full' });
+    MAWE_I18N.applyLanguage('en');
+    // The waveform context action uses the global split binding's hint.
+    // A split modal instead keeps its own physical B and Enter controls.
+    MaweSplitContext.splitFromContextMenu(0, 0, 0, 50);
+  });
+  await expect(page.locator('#multi-subtitle-split-modal')).not.toHaveClass(/show/);
+  const hint = page.locator('.hint-card.hint-warning');
+  await expect(hint).toContainText('repeat the split action');
+  await expect(hint).not.toContainText('press B');
 });
 
 test('B and C refresh cue overlays without redrawing cached waveform canvases', async ({ page }) => {
@@ -2095,10 +2125,15 @@ test('subtitle export keeps a stable menu and hides colors without enabled color
     MaweGapRemoveUi.updateGapRemoveUi();
     MaweCuePanel.renderAll();
   });
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await expect(page.locator('#gap-removed-export-dropdown')).toBeHidden();
+  await page.locator('#gap-export-checkbox').check();
+  await expect(page.locator('#download-color-srt')).toBeHidden();
   await expect(page.locator('#gap-removed-export-dropdown')).toBeVisible();
   await page.locator('#gap-removed-export-btn').click();
-  await expect(page.locator('#download-gap-removed-color-srt')).toBeHidden();
-  await expect(page.locator('#gap-removed-subtitle-export-separator')).toBeHidden();
+  await page.locator('[aria-controls="gap-removed-data-menu"]').click();
+  await expect(page.locator('#download-gap-removed-ffconcat')).toBeVisible();
+  await expect(page.locator('#download-gap-removed-regions-json')).toBeVisible();
 });
 
 test('nested export menus remain reachable from the toolbar with the pointer', async ({ page }) => {
@@ -2283,7 +2318,7 @@ test('gap-removed OTIO exports subtitle text as clip markers with Resolve colors
   ]);
 });
 
-test('gap-removed export includes color SRT and names OTIO as a timeline project', async ({ page }) => {
+test('unified gap export includes color SRT and names OTIO as a timeline project', async ({ page }) => {
   // 关闭「彩色字幕统一导出」，回到逐个下载的行为（默认勾选时会走目录选择器，自动化无法处理）
   await page.addInitScript(() => {
     const key = 'moy.asr.editor.settings.v1';
@@ -2321,12 +2356,24 @@ test('gap-removed export includes color SRT and names OTIO as a timeline project
       window.showSaveFilePicker = undefined;
     });
 
+    await page.locator('#gap-export-checkbox').check();
+    // 统一开关不重新暴露旧的第二套字幕/OTIO 项；专有菜单只保留媒体与数据。
     await page.locator('#gap-removed-export-btn').click();
-    await expect(page.locator('#download-gap-removed-color-srt')).toBeVisible();
-    await expect(page.locator('#download-gap-removed-otio')).toHaveText(expectedByLang[lang].otioLabel);
+    await expect(page.locator('#gap-removed-export-menu')).toBeVisible();
+    await expect(page.locator('#download-gap-removed-srt')).toBeHidden();
+    await expect(page.locator('#download-gap-removed-ass')).toBeHidden();
+    await expect(page.locator('#gap-removed-otio-menu').locator('xpath=..')).toBeHidden();
+    await page.locator('#gap-removed-export-btn').click();
+    await page.locator('#subtitle-export-btn').click();
+    await expect(page.locator('#download-color-srt')).toBeVisible();
+    await page.locator('#subtitle-export-btn').click();
+    await page.locator('#extra-export-btn').click();
+    await page.locator('[aria-controls="extra-otio-menu"]').hover();
+    await expect(page.locator('#download-otio')).toHaveText(expectedByLang[lang].otioLabel);
 
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#download-gap-removed-color-srt').click();
+    await page.locator('#subtitle-export-btn').click();
+    await page.locator('#download-color-srt').click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe(expectedByLang[lang].colorSrtName);
   }
@@ -2377,10 +2424,10 @@ test('server media loads from the resolved project path and OTIO keeps its absol
     window.showSaveFilePicker = undefined;
   });
   const downloadPromise = page.waitForEvent('download');
-  await page.locator('#gap-removed-export-btn').click();
-  await page.locator('#gap-removed-export-menu > .dropdown-submenu').first()
-    .locator(':scope > .dropdown-submenu-toggle').click();
-  await page.locator('#download-gap-removed-otio').click();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#extra-export-btn').click();
+  await page.locator('[aria-controls="extra-otio-menu"]').click();
+  await page.locator('#download-otio').click();
   const download = await downloadPromise;
   const payload = await download.createReadStream().then(async (stream) => {
     const chunks = [];
@@ -2389,8 +2436,7 @@ test('server media loads from the resolved project path and OTIO keeps its absol
   });
   const targetUrl = payload.tracks.children[0].children[0]
     .media_references.DEFAULT_MEDIA.target_url;
-  expect(targetUrl).toMatch(/^file:\/\/\//);
-  expect(decodeURI(targetUrl)).toContain('synthetic.wav');
+  expect(targetUrl).toBe(state.boundMediaPath.replaceAll('\\', '/'));
 
   const clips = payload.tracks.children[0].children.filter((child) => child.OTIO_SCHEMA === 'Clip.2');
   const mediaStart = 1234 / 8000 * 60;

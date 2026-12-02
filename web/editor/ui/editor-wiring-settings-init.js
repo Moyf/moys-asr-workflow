@@ -7,7 +7,6 @@ import { refreshSplitKeyHelp, mergeJoinModeSwitch, setMainSubtitleSplitModeBindi
 import { MaweTimeline } from '../cues/editor-timeline.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
 import { MaweMultiImport } from '../io/editor-multi-import.js';
-import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
 import { MaweJklPlayback } from '../media/editor-jkl.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweMediaStep } from '../media/editor-media-step.js';
@@ -27,10 +26,12 @@ import { MaweSettingsPanels } from './editor-settings-panels.js';
 import { getMaweDomPanels } from './editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { initEditorPerformanceDiagnostics } from './editor-performance-diagnostics.js';
 
-export function initMaweSettingsInitWiring() {
+export function initMaweSettingsInitWiring(pickExtensionSubtitle) {
 'use strict';
 
+initEditorPerformanceDiagnostics();
 
 
 
@@ -104,7 +105,7 @@ getMaweDomPanels().overlayTrackToggle?.addEventListener('change', () => {
     command.commit({ cueList: true, waveform: 'full' });
   });
   if (next) {
-    MaweHint.flashHint('已允许字幕重叠；Ctrl+拖拽波形空白或用右键菜单可创建叠加字幕', 'success');
+    MaweHint.flashHint('已允许字幕重叠；在已有主字幕的时间范围内，按住 {mod} 在波形空白处拖动，或用右键菜单创建叠加字幕', 'success');
   }
 });
 
@@ -202,6 +203,7 @@ if (MaweDom.exportSpeakerNamesAsSuffixToggle) {
 if (MaweDom.autoSaveProjectToggle) MaweDom.autoSaveProjectToggle.checked = MaweSettings.EDITOR_SETTINGS.autoSaveProject;
 if (MaweDom.autoSaveIntervalInput) MaweDom.autoSaveIntervalInput.value = String(MaweSettings.EDITOR_SETTINGS.autoSaveIntervalSeconds);
 if (MaweDom.stickerOverlayToggle) MaweDom.stickerOverlayToggle.checked = MaweSettings.EDITOR_SETTINGS.stickerOverlayEnabled;
+if (MaweDom.safeAreaGuidesToggle) MaweDom.safeAreaGuidesToggle.checked = MaweSettings.EDITOR_SETTINGS.safeAreaGuidesEnabled;
 if (MaweDom.clickBehaviorSelect) MaweDom.clickBehaviorSelect.value = MaweSettings.EDITOR_SETTINGS.clickBehavior;
 if (MaweDom.stickerBurnModeSelect) MaweDom.stickerBurnModeSelect.value = MaweSettings.EDITOR_SETTINGS.stickerBurnMode === 'cue-left' ? 'cue-left' : 'fixed';
 if (MaweDom.clickTargetSelect) MaweDom.clickTargetSelect.value = MaweSettings.EDITOR_SETTINGS.clickTarget;
@@ -258,16 +260,10 @@ MaweDom.multiSubtitleToggle?.addEventListener('change', () => {
     command.commit({ cueList: true, waveform: 'full', preview: 'refresh' });
     // 先启用空副轨；快速导入询问只决定是否立即选择 SRT。
     if (!promptImportSecondSrt || !editorDialogs.confirm(MaweMultiSubtitleCore.MULTI_SUBTITLE_IMPORT_PROMPT)) return;
-    MaweMultiSubtitleCore.pendingSrtImportAsExtension = true;
-    MaweProjectMediaInputs.loadSrtFileInput.value = '';
-    MaweProjectMediaInputs.loadSrtFileInput.click();
+    pickExtensionSubtitle();
   });
 });
-document.getElementById('multi-subtitle-import')?.addEventListener('click', () => {
-  MaweMultiSubtitleCore.pendingSrtImportAsExtension = true;
-  MaweProjectMediaInputs.loadSrtFileInput.value = '';
-  MaweProjectMediaInputs.loadSrtFileInput.click();
-});
+document.getElementById('multi-subtitle-import')?.addEventListener('click', pickExtensionSubtitle);
 MaweDom.multiSubtitleDisplayMode?.addEventListener('change', () => {
   const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
   const next = MaweDom.multiSubtitleDisplayMode.value;

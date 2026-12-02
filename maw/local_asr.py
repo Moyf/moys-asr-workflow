@@ -29,6 +29,7 @@ from maw.asr.segmentation import (
     repair_nonpositive_duration_segments,
     split_coarse_segments,
     split_segments_auto,
+    strong_punctuation_item_ends,
 )
 from maw.editor_entry_policy import should_generate_standalone_editor
 from maw.ffmpeg import resolve_ffmpeg_tool
@@ -47,7 +48,9 @@ from maw.language import (
     timestamp_items_cover_text,
     timestamp_granularity_for_items,
 )
+from maw.project import repair_segment_durations
 from maw.project_io import write_mosp
+from maw.subtitle_segmentation import body_character_count
 
 
 ProgressCallback = Callable[[str], None]
@@ -321,22 +324,27 @@ def _qwen_alignment_range(start: object, end: object) -> tuple[int, int] | None:
     return (first_ms, last_ms) if first_ms == last_ms else None
 
 
-def _group_qwen_zero_width_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _group_qwen_zero_width_items(
+    items: list[dict[str, Any]], split_mode: str,
+) -> list[dict[str, Any]]:
     """Absorb untimed tokens into an adjacent timed group, without losing text.
 
     The group uses the outer provider range; no independent word boundary is
     invented. An entirely zero-width alignment still has no usable duration.
     """
+    strong_ends = strong_punctuation_item_ends(items, split_mode)
     grouped: list[dict[str, Any]] = []
     leading: list[dict[str, Any]] = []
-    for source in items:
+    for index, source in enumerate(items):
         item = dict(source)
         if item["end"] <= item["start"]:
-            if grouped:
+            if grouped and not leading and index not in strong_ends:
                 grouped[-1]["text"] += item["text"]
                 grouped[-1]["start"] = min(grouped[-1]["start"], item["start"])
                 grouped[-1]["end"] = max(grouped[-1]["end"], item["end"])
             else:
+                # A zero-width token after a cut belongs to the next timed
+                # item, not to the subtitle on the other side of the cut.
                 leading.append(item)
             continue
         if leading:
@@ -345,6 +353,10 @@ def _group_qwen_zero_width_items(items: list[dict[str, Any]]) -> list[dict[str, 
             item["end"] = max(item["end"], *(part["end"] for part in leading))
             leading = []
         grouped.append(item)
+    if grouped and leading:
+        # There is no following timed item; keep the otherwise untimed tail.
+        grouped[-1]["text"] += "".join(part["text"] for part in leading)
+        grouped[-1]["end"] = max(grouped[-1]["end"], *(part["end"] for part in leading))
     return grouped
 
 
@@ -406,7 +418,7 @@ def _timestamp_pair(value: object) -> tuple[int, int] | None:
         return None
     if start is None or end is None:
         return None
-    return normalize_timestamp_range(start, end, scale=scale)
+    return normalize_timestamp_range(start, end, scale=scale, allow_zero=True)
 
 
 def _text_units(text: str, count: int) -> list[str]:
@@ -455,7 +467,7 @@ def items_from_timestamps(text: str, timestamps: object) -> list[dict[str, Any]]
                 _item(
                     match.group(0),
                     valid_pairs[match.start()][0],
-                    valid_pairs[match.end() - 1][1],
+                    max(end for _, end in valid_pairs[match.start():match.end()]),
                 )
                 for match in word_matches
             ]
@@ -543,6 +555,7 @@ def funasr_output_to_transcription(
         sentence_range = normalize_timestamp_range(
             sentence.get("start", sentence.get("begin_time")),
             sentence.get("end", sentence.get("end_time")),
+            allow_zero=True,
         )
         timestamp_range = _timestamp_range(raw_timestamps)
         if timestamp_range is not None:
@@ -595,9 +608,8 @@ def funasr_output_to_transcription(
         fallback_range = _timestamp_range(raw_timestamps)
         if not all_items and fallback_range is not None and text:
             start, end = fallback_range
-            if end > start:
-                segments = [{"start": start, "end": end, "text": text}]
-                has_fallback_segments = True
+            segments = [{"start": start, "end": end, "text": text}]
+            has_fallback_segments = True
 
     language, language_source = resolve_language(
         payload.get("language") or payload.get("lang"),
@@ -829,7 +841,7 @@ class QwenAsrEngine:
                 invalid_alignment = True
                 items = []
             else:
-                items = _group_qwen_zero_width_items(items)
+                items = _group_qwen_zero_width_items(items, split_mode)
                 if not items:
                     invalid_alignment = True
         segments: list[dict[str, Any]] = []
@@ -1406,7 +1418,7 @@ class MossDiarizeEngine:
         items: list[dict[str, Any]] = []
         has_unranged_text = False
         for entry in parsed:
-            timestamp = normalize_timestamp_range(entry.start, entry.end, scale=1000)
+            timestamp = normalize_timestamp_range(entry.start, entry.end, scale=1000, allow_zero=True)
             entry_text = str(entry.text or "")
             if not entry_text.strip():
                 continue
@@ -1637,7 +1649,7 @@ class FireRedAsrEngine:
             text,
             language_value,
             punctuated_items,
-            punctuated_segments,
+            [],  # ct-punc supplies marks; MAW owns the final subtitle boundaries.
             self.model,
             language_source,
             split_mode,
@@ -2070,6 +2082,7 @@ class WhisperEngine:
                 _read_field(segment, "start"),
                 _read_field(segment, "end"),
                 scale=1000,
+                allow_zero=True,
             )
             segment_items: list[dict[str, Any]] = []
             invalid_word_timestamp = False
@@ -2081,6 +2094,7 @@ class WhisperEngine:
                     _read_field(word, "start"),
                     _read_field(word, "end"),
                     scale=1000,
+                    allow_zero=True,
                 )
                 if timestamp_range is None:
                     invalid_word_timestamp = True
@@ -2324,12 +2338,12 @@ def _resplit_engine_segment(
     if split_mode == "word":
         needs_split = len(source_items) > max_words
     else:
-        needs_split = len(text) > max_len
+        needs_split = body_character_count(text) > max_len
     if not needs_split:
         return [dict(engine_segment)]
     unit_items: list[dict[str, Any]] = []
     for nested_item in source_items:
-        if split_mode != "word" and len(str(nested_item.get("text") or "")) > max_len:
+        if split_mode != "word" and body_character_count(str(nested_item.get("text") or "")) > max_len:
             unit_items.extend(_expand_coarse_item(nested_item))
         else:
             unit_items.append(dict(nested_item))
@@ -2397,9 +2411,19 @@ def build_local_segments(
             # with interpolated in-segment times, mirroring the cloud
             # coarse-segment path. Pieces carry no items because interpolated
             # times must not pose as word-level precision.
+            sources = [dict(source) for source in transcription.segments]
+            if any(source["start"] == source["end"] for source in sources):
+                # Keep point cues independent when they mark a speaker turn.
+                for source in sources:
+                    raw_items = source.get("items")
+                    if isinstance(raw_items, list):
+                        source["items"] = [
+                            dict(item) if isinstance(item, dict) else item for item in raw_items
+                        ]
+                repair_segment_durations(sources)
             segments.extend(
                 split_coarse_segments(
-                    [dict(source) for source in transcription.segments],
+                    sources,
                     max_len=max_len,
                     min_len=min_len,
                     gap_split_ms=gap_split_ms,
@@ -2453,19 +2477,18 @@ def prepared_audio(
     ffprobe_path: str | Path | None = None,
     audio_track: int = 0,
 ) -> Iterator[tuple[Path, int]]:
-    """Provide a local 16 kHz mono WAV for video or limited-length inputs."""
+    """Provide a local 16 kHz mono WAV for video, AAC, or limited-length inputs."""
     if not input_path.exists():
         raise FileNotFoundError(f"媒体文件不存在: {input_path}")
     if length_limit_s is not None and length_limit_s <= 0:
         raise ValueError("length limit must be greater than 0")
     if not isinstance(audio_track, int) or isinstance(audio_track, bool) or audio_track < 0:
         raise ValueError("audio_track must be a non-negative integer")
-    needs_temp = (
-        input_path.suffix.lower() in VIDEO_EXTENSIONS
-        or length_limit_s is not None
-        or audio_track != 0
-    )
-    if not needs_temp:
+    # Raw AAC duration can be estimated from bitrate. Decode before probing
+    # so local chunkers don't stop early when that estimate is too short.
+    suffix = input_path.suffix.lower()
+    needs_decode = suffix == ".aac" or suffix in VIDEO_EXTENSIONS or length_limit_s is not None
+    if not needs_decode and audio_track == 0:
         duration_ms = max(int(round(_media_duration_seconds(str(input_path), ffprobe_path) * 1000)), 1)
         if on_event:
             on_event("[local] 正在准备加载模型……")
@@ -2474,7 +2497,7 @@ def prepared_audio(
 
     with tempfile.TemporaryDirectory(prefix="maw-local-") as temp_dir:
         audio_path = Path(temp_dir) / "audio.wav"
-        if input_path.suffix.lower() in VIDEO_EXTENSIONS or length_limit_s is not None:
+        if needs_decode:
             _extract_audio_for_local(
                 str(input_path),
                 str(audio_path),

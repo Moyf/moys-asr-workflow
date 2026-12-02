@@ -58,6 +58,9 @@ export function initMaweDom() {
   const stickerOverlayToggle = document.getElementById('sticker-overlay-toggle');
 
 
+  const safeAreaGuidesToggle = document.getElementById('safe-area-guides-toggle');
+
+
   const subtitleFontSizeSelect = document.getElementById('subtitle-font-size');
 
 
@@ -324,6 +327,12 @@ export function initMaweDom() {
 
 
   const helpSplitKey = document.getElementById('help-split-key');
+
+
+  const helpShortcutSplitKey = document.getElementById('help-shortcut-split-key');
+
+
+  const helpWaveformSplitKey = document.getElementById('help-waveform-split-key');
 
 
   const cueEditorSplitKey = document.getElementById('cue-editor-split-key');
@@ -1049,6 +1058,7 @@ export function initMaweDom() {
     extensionOverlayToggleWrap,
     extensionOverlayToggle,
     stickerOverlayToggle,
+    safeAreaGuidesToggle,
     subtitleFontSizeSelect,
     subtitleFontFamilySelect,
     subtitleFontFamilyScanButton,
@@ -1138,6 +1148,8 @@ export function initMaweDom() {
     helpDragHandle,
     helpCloseButton,
     helpSplitKey,
+    helpShortcutSplitKey,
+    helpWaveformSplitKey,
     cueEditorSplitKey,
     cueEditorConfirmKey,
     helpTabButtons,

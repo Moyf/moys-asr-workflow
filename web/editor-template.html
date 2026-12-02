@@ -37,9 +37,9 @@ __WAVEFORM_CSS__
 <body>
 
 <h1>
-  <span class="media-name __MEDIA_NAME_CLASS__" id="media-name" title="__MEDIA_NAME_TITLE__">__MEDIA_NAME_DISPLAY__</span>
+  <button type="button" class="media-name __MEDIA_NAME_CLASS__" id="media-name" title="__MEDIA_NAME_TITLE__">__MEDIA_NAME_DISPLAY__</button>
   <span class="app-version" id="app-version" data-label="版本号">版本号 __APP_VERSION__</span>
-  <span class="json-name __JSON_NAME_CLASS__" id="json-name" title="点击复制工程文件名">__JSON_DISPLAY__</span>
+  <button type="button" class="json-name __JSON_NAME_CLASS__" id="json-name" title="点击复制工程文件名">__JSON_DISPLAY__</button>
 </h1>
 <div class="server-connection-banner" id="server-connection-banner" hidden role="alert" aria-live="assertive">
   <span class="server-connection-banner-icon" aria-hidden="true">!</span>
@@ -79,8 +79,12 @@ __WAVEFORM_CSS__
   </span>
   <span class="sep"></span>
   <span class="undo-redo-group" role="group" aria-label="撤销重做">
-    <button type="button" id="undo-btn" title="撤销 (Ctrl(Cmd)+Z)" disabled>↶ 撤销</button>
-    <button type="button" id="redo-btn" title="重做 (Ctrl(Cmd)+Shift+Z)" disabled>↷ 重做</button>
+    <button type="button" id="undo-btn" aria-label="撤销" aria-keyshortcuts="Control+Z" data-mod-shortcuts data-tooltip-on-focus title="撤销 ({mod}+Z)" disabled>
+      <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M5.5 3 2 6.5l3.5 3.5M2 6.5h8a3.5 3.5 0 0 1 0 7H8"/></svg>
+    </button>
+    <button type="button" id="redo-btn" aria-label="重做" aria-keyshortcuts="Control+Shift+Z Control+Y" data-mod-shortcuts data-tooltip-on-focus title="重做 ({mod}+Shift+Z)" disabled>
+      <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m10.5 3 3.5 3.5-3.5 3.5M14 6.5H6a3.5 3.5 0 0 0 0 7h2"/></svg>
+    </button>
   </span>
 
 
@@ -98,6 +102,7 @@ __WAVEFORM_CSS__
     </span>
     <button id="download-json">导出工程</button>
     <button type="button" id="burn-video-export-btn" hidden title="将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。">烧录视频</button>
+    <label id="gap-export-option" class="toggle" hidden title="仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。"><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
     <span class="dropdown gap-removed-export-dropdown" id="gap-removed-export-dropdown" hidden>
       <button id="gap-removed-export-btn" title="导出应用当前空隙移除结果的字幕、时间线或保留区域计划" aria-expanded="false" aria-controls="gap-removed-export-menu" aria-haspopup="menu">去空隙导出 ▾</button>
       <div class="dropdown-menu" id="gap-removed-export-menu" role="menu">
@@ -164,7 +169,7 @@ __WAVEFORM_CSS__
 
 <div class="toolbar main-toolbar">
   <span class="waveform-tool-switch" role="group" aria-label="波形工具">
-    <button type="button" data-waveform-tool="select" class="active" title="选择工具（V，默认）：点击选中、拖动移动、拖动边界调整；Ctrl(Cmd)/Shift 多选，Shift+空白拖拽框选，Alt 临时反转相邻字幕联动，Alt+点击切换禁用">
+    <button type="button" data-waveform-tool="select" class="active" title="选择工具（V，默认）：点击选中、拖动移动、拖动边界调整；{mod}/Shift 多选，Shift+空白拖拽框选，{alt} 临时反转相邻字幕联动，{alt}+点击切换禁用">
       <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.75 12.25 8 8 9.25 6.25 13.5 3 1.75Z"/><path d="m8.3 9.2 3.2 3.05"/></svg>
       <span>选择</span>
     </button>
@@ -199,7 +204,9 @@ __WAVEFORM_CSS__
   <span class="info">当前 <b id="now">00:00.000</b></span>
   <span class="info">已选 <b id="sel-count">0</b></span>
   <span class="toolbar-utility-group" role="group" aria-label="编辑器工具">
-    <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette"><span>搜索命令</span> <kbd>Ctrl+K</kbd></button>
+    <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette" aria-label="搜索命令" data-tooltip-on-focus title="搜索命令 ({mod}+K)">
+      <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2Z"/></svg>
+    </button>
     <button type="button" id="project-settings-toggle" title="打开工程设置窗口" aria-expanded="false" aria-controls="project-settings-panel">工程设置</button>
 <button type="button" id="editor-settings-toggle" title="打开全局设置窗口" aria-expanded="false" aria-controls="editor-settings-panel">全局设置</button>
     <button type="button" id="help-toggle" title="查看鼠标操作与键盘快捷键" aria-expanded="false" aria-controls="help-panel">帮助</button>
@@ -395,7 +402,7 @@ __WAVEFORM_CSS__
       </label>
     </div>
     <div class="markers-summary-row">
-      <div class="markers-summary" id="markers-summary" aria-live="polite">尚无标记；在波形顶部标记轨道空白处点击或拖动即可添加。</div>
+      <div class="markers-summary" id="markers-summary" aria-live="polite">尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。</div>
       <input type="search" id="markers-search" class="markers-search-input" placeholder="按名称或备注搜索" maxlength="200" aria-label="按名称或备注搜索">
     </div>
     <div class="markers-filters-field">
@@ -617,14 +624,15 @@ __WAVEFORM_CSS__
       </section>
     </section>
     <section class="help-group help-tab-panel" id="help-tab-panel-shortcuts" role="tabpanel" aria-labelledby="help-tab-shortcuts" data-help-tab-panel="shortcuts" tabindex="0" hidden>
+      <p class="shortcut-help-note">帮助中的按键示例为默认快捷键。<button type="button" id="help-custom-shortcuts">查看 / 自定义当前快捷键</button></p>
       <h4 class="help-title">快捷操作</h4>
       <section class="help-subgroup">
         <h5 class="help-subtitle">编辑操作</h5>
         <div class="help-category">
-          <span class="help-important"><kbd>B</kbd> 拆分字幕（取决于鼠标位置）</span>
+          <span class="help-important"><kbd id="help-shortcut-split-key">B</kbd> 拆分字幕（取决于鼠标位置）</span>
           <span class="help-important"><kbd>C</kbd> 合并所选字幕</span>
           <span class="help-break" aria-hidden="true"></span>
-          <span><kbd>Alt+点击</kbd> 启用/禁用字幕</span>
+          <span><kbd data-alt-key>Alt+点击</kbd> 启用/禁用字幕</span>
           <span class="help-break" aria-hidden="true"></span>
           <span class="help-important"><kbd>Enter</kbd> 编辑选中字幕（根据最后点击区域）</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -696,7 +704,7 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">选中字幕</h5>
         <div class="help-category">
-          <span><kbd>←</kbd>/<kbd>→</kbd> 微调移动字幕</span>
+          <span><kbd>←</kbd>/<kbd>→</kbd> 微调移动字幕（按住 <kbd data-alt-key>Alt</kbd> 临时反转相邻字幕联动）</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Shift+←/→</kbd> 将字幕起点/终点贴到前一条结尾/后一条开头</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -710,7 +718,7 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">按住字幕</h5>
         <div class="help-category">
-          <span><kbd>A</kbd>/<kbd>D</kbd> 向前/后微调移动字幕（按住 <kbd>Alt</kbd> 临时反转相邻字幕联动）</span>
+          <span><kbd>A</kbd>/<kbd>D</kbd> 向前/后微调移动字幕</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Shift+A</kbd> 将字幕起点贴到前一条结尾</span>
           <span><kbd>Shift+D</kbd> 将字幕终点贴到后一条开头</span>
@@ -725,9 +733,9 @@ __WAVEFORM_CSS__
       <section class="help-subgroup">
         <h5 class="help-subtitle">空隙状态</h5>
         <div class="help-category">
-          <span><kbd>Alt+点击</kbd> 切换空隙的启用/禁用状态</span>
-          <span class="help-important"><kbd>Alt+左键拖动</kbd> 添加新的移除空隙</span>
-          <span class="help-note">（也可以在右键中选择「添加空隙」）</span>
+          <span><kbd data-alt-key>Alt+点击</kbd> 切换空隙的启用/禁用状态</span>
+          <span class="help-important"><kbd data-alt-key>Alt+左键拖动</kbd> 空白处添加新的移除空隙；已移除空隙内拖动只恢复拖过的范围</span>
+          <span class="help-note">（添加空隙也可以在右键中选择「添加空隙」）</span>
         </div>
       </section>
       <section class="help-subgroup">
@@ -738,7 +746,7 @@ __WAVEFORM_CSS__
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>拖动边界</kbd> 调整空隙范围</span>
           <span class="help-note">仅在拖动边界模式生效</span>
-          <span><kbd>中键拖动</kbd> 添加静音区段；<kbd>Alt+中键拖动</kbd> 添加恢复区段</span>
+          <span><kbd>中键拖动</kbd> 添加静音区段；<kbd data-alt-key>Alt+中键拖动</kbd> 添加恢复区段</span>
           <span class="help-note">仅在中键拖动模式生效</span>
           <span class="help-note">具体操作取决于
             <button type="button" class="help-inline-action" id="help-open-gap-settings" data-help-open-editor-settings aria-controls="editor-settings-panel">全局设置</button>
@@ -845,11 +853,14 @@ __WAVEFORM_CSS__
           <span>双击波形中的字幕块或字词块，就地编辑文字。新建字幕、选中字幕后按 <kbd>Enter</kbd> ，或在叠加字幕右键菜单中选择「编辑文本」，也可打开弹窗。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd id="help-quick-split-key">Enter</kbd> 在光标处拆分字幕，默认继续编辑后半句</span>
+          <span class="help-note">光标在句首或句尾时，拆分键改为保存并关闭。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd id="help-quick-confirm-key">Ctrl+Enter</kbd> 保存并关闭</span>
           <span class="help-note">可在 <button type="button" class="help-inline-action" data-settings-page="split-merge" data-settings-target="split-key">全局设置 → 拆分合并</button> 中设置拆分、保存按键及拆分后是否继续编辑。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Shift+Enter</kbd> 换行</span>
+          <span class="help-break" aria-hidden="true"></span>
+          <span>句首按 <kbd>Backspace</kbd> 向前合并；句尾按 <kbd>Delete</kbd> 向后合并。</span>
           <span class="help-break" aria-hidden="true"></span>
           <span><kbd>Tab</kbd> / <kbd>Shift+Tab</kbd> 切换同轨的下一句 / 上一句；编辑字词时切换同句字词</span>
           <span class="help-break" aria-hidden="true"></span>
@@ -1390,6 +1401,7 @@ __WAVEFORM_CSS__
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-general" role="tab" data-settings-tab="general" aria-selected="false" aria-controls="editor-settings-page-general" tabindex="-1">通用编辑</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-special-edit" role="tab" data-settings-tab="special-edit" aria-selected="false" aria-controls="editor-settings-page-special-edit" tabindex="-1">高级编辑</button>
 
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-split-merge" role="tab" data-settings-tab="split-merge" aria-selected="false" aria-controls="editor-settings-page-split-merge" tabindex="-1">拆分合并</button>
+      <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-shortcuts" role="tab" data-settings-tab="shortcuts" aria-selected="false" aria-controls="editor-settings-page-shortcuts" tabindex="-1">快捷键</button>
       <div class="editor-settings-nav-group-label" aria-hidden="true">播放预览</div>
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-subtitle-preview" role="tab" data-settings-tab="subtitle-preview" aria-selected="false" aria-controls="editor-settings-page-subtitle-preview" tabindex="-1">播放预览</button>
 
@@ -1398,6 +1410,7 @@ __WAVEFORM_CSS__
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-save" role="tab" data-settings-tab="save" aria-selected="false" aria-controls="editor-settings-page-save" tabindex="-1">保存</button>
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-export" role="tab" data-settings-tab="export" aria-selected="false" aria-controls="editor-settings-page-export" tabindex="-1">字幕导出</button><button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-export-more" role="tab" data-settings-tab="export-more" aria-selected="false" aria-controls="editor-settings-page-export-more" tabindex="-1">更多导出</button>
       <div class="editor-settings-nav-group-label" aria-hidden="true">扩展功能</div>
+      <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-ai" role="tab" data-settings-tab="ai" aria-selected="false" aria-controls="editor-settings-page-ai" tabindex="-1">AI 功能</button>
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-sticker" role="tab" data-settings-tab="sticker" aria-selected="false" aria-controls="editor-settings-page-sticker" tabindex="-1">表情包</button>
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-easter-eggs" role="tab" data-settings-tab="easter-eggs" aria-selected="false" aria-controls="editor-settings-page-easter-eggs" tabindex="-1">彩蛋</button>
       <div class="editor-settings-nav-group-label" aria-hidden="true">关于</div>
@@ -1454,6 +1467,20 @@ __WAVEFORM_CSS__
       </div>
     </div>
   </div>
+  </div>
+  <div class="editor-settings-page" id="editor-settings-page-shortcuts" role="tabpanel" aria-labelledby="editor-settings-tab-shortcuts" hidden>
+    <div class="shortcut-settings">
+      <div class="shortcut-settings-filter">
+        <input type="search" id="shortcuts-filter" placeholder="过滤操作名称或快捷键…" aria-label="过滤快捷键" autocomplete="off" spellcheck="false">
+        <button type="button" id="shortcuts-key-search" aria-pressed="false">按键检索</button>
+        <button type="button" id="shortcuts-filter-clear">清空过滤</button>
+      </div>
+      <p class="editor-settings-hint">点击按键按钮，再按下新的单键或组合键；Esc 取消录入。更改立即保存到当前浏览器。</p>
+      <p class="editor-settings-hint">文本输入、弹窗确认 / 取消及鼠标修饰键保持原有行为。快捷键可能被系统或浏览器截获，设置成功不代表一定能收到；刷新键可能刷新页面。</p>
+      <div class="shortcut-settings-actions"><button type="button" id="shortcuts-reset">恢复全部默认快捷键</button></div>
+      <p id="shortcuts-status" class="editor-settings-hint" role="status" aria-live="polite"></p>
+      <div id="shortcuts-list" class="shortcut-settings-list"></div>
+    </div>
   </div>
   <div class="editor-settings-page" id="editor-settings-page-regions" role="tabpanel" aria-labelledby="editor-settings-tab-regions" hidden>
 <p class="editor-settings-hint" id="settings-regions-introduction">波形区用于查看音频和调整时间，编辑区用于修改字幕，字幕列表用于浏览、筛选与选择字幕。</p>
@@ -1544,10 +1571,10 @@ __WAVEFORM_CSS__
     <small class="editor-settings-hint" id="adjacent-boundary-mode-hint-dual">拖动贴合字幕中间的中缝：两侧边界一起联动；单独拖动左右手柄只调整当前字幕（类似达芬奇）。</small>
     </div>
 <div class="editor-settings-field">
-    <label class="toggle editor-settings-item" id="auto-snap-adjacent-cues-row" title="开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 Alt 临时解除。关闭后默认独立调整；按住 Alt 临时联动">
+    <label class="toggle editor-settings-item" id="auto-snap-adjacent-cues-row" title="开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动">
       <input type="checkbox" id="auto-snap-adjacent-cues" checked> 联动调整相邻字幕
     </label>
-    <small class="editor-settings-hint" id="auto-snap-adjacent-cues-hint">关闭后默认独立调整相邻字幕；按住 Alt 临时反转为联动。开启后默认吸附联动；按住 Alt 临时解除。</small>
+    <small class="editor-settings-hint" id="auto-snap-adjacent-cues-hint">关闭后默认独立调整相邻字幕；按住 {alt} 临时反转为联动。开启后默认吸附联动；按住 {alt} 临时解除。</small>
     </div>
   </div></div></div><div class="editor-settings-page" id="editor-settings-page-special-edit" role="tabpanel" aria-labelledby="editor-settings-tab-special-edit" hidden><span class="editor-settings-group-heading" id="keyboard-adjust-settings-title">按键微调</span>
 <div class="editor-settings-group" role="group" aria-labelledby="keyboard-adjust-settings-title"><div class="editor-settings-sub-group">
@@ -1570,7 +1597,7 @@ __WAVEFORM_CSS__
 <div class="editor-settings-group" role="group" aria-labelledby="gap-operation-mode-settings-title"><div class="editor-settings-sub-group">
 <div class="editor-settings-field">
     <div class="editor-settings-help-row">
-    <label class="editor-settings-item" title="静音空隙的人工修正方式；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙；空隙块左键或 Alt+左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式">
+    <label class="editor-settings-item" title="静音空隙的人工修正方式：{alt}+左键点击切换整段，空白处 {alt}+左键拖动增加空隙，已移除空隙内 {alt}+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，{mod}+拖动复制；中键拖动默认增加静音，按住 {alt} 才恢复声音；“边界与中键”可同时启用两种方式">
       空隙编辑
       <select id="gap-remove-operation-mode">
         <option value="none">无</option>
@@ -1651,6 +1678,7 @@ __WAVEFORM_CSS__
 <label class="toggle editor-settings-item" title="在播放器画面内预览主字幕"><input type="checkbox" id="overlay-toggle" checked> 预览字幕</label>
 <label class="toggle editor-settings-item" id="extension-overlay-toggle-wrap" hidden><input type="checkbox" id="extension-overlay-toggle" checked> 预览副字幕</label>
 <label class="toggle editor-settings-item" title="在视频画面右上角预览当前时间的表情包"><input type="checkbox" id="sticker-overlay-toggle"> 预览表情包</label>
+<label class="toggle editor-settings-item" title="在视频画面上叠加 5% 与 10% 安全区参考线，用于判断字幕距画面边缘的距离"><input type="checkbox" id="safe-area-guides-toggle"> 显示安全区参考线</label>
   </div></div>
   <span class="editor-settings-group-heading" id="playback-controls-title">播放控制</span>
   <div class="editor-settings-group playback-controls-group" role="group" aria-labelledby="playback-controls-title"><div class="editor-settings-sub-group">
@@ -1691,11 +1719,11 @@ __WAVEFORM_CSS__
 
   <div class="editor-settings-group">
     <div class="editor-settings-sub-group">
-    <label class="editor-settings-item" title="编辑字幕时，选择 Enter 或 Ctrl(Cmd)+Enter 在文字光标处拆分；另一个按键用于保存">
+    <label class="editor-settings-item" title="编辑字幕时，选择 Enter 或 {mod}+Enter 在文字光标处拆分；另一个按键用于保存">
       字幕（编辑状态下）拆分按键
       <select id="split-key">
         <option value="enter" selected>Enter</option>
-        <option value="ctrl-enter">Ctrl+Enter</option>
+        <option value="ctrl-enter" data-mod-key>Ctrl+Enter</option>
     </select>
   </label>
     <label class="toggle editor-settings-item" title="开启时，自动按可用时间码拆分；关闭后将打开拆分弹窗，手动拆分">
@@ -1827,6 +1855,20 @@ __WAVEFORM_CSS__
 <span class="editor-settings-group-heading" id="default-sticker-root-title">默认文件夹</span>
 <div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
 </div>
+  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
+<div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后，右键菜单提供「AI 处理」入口；关闭时所有 AI 入口隐藏"><input type="checkbox" id="ai-feature-toggle"> 启用 AI 功能</label>
+<small class="editor-settings-hint">供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。</small></div></div>
+<span class="editor-settings-group-heading" id="ai-provider-title">供应商与模型</span>
+<div class="editor-settings-group" role="group" aria-labelledby="ai-provider-title"><div class="editor-settings-sub-group">
+<label class="editor-settings-item" for="ai-provider-select">供应商</label><select id="ai-provider-select" class="editor-settings-item"></select>
+<label class="editor-settings-item" for="ai-base-url-input">API URL</label><input type="text" id="ai-base-url-input" class="editor-settings-item" placeholder="https://api.example.com/v1" autocomplete="off" spellcheck="false">
+<label class="editor-settings-item" for="ai-model-input">模型</label><input type="text" id="ai-model-input" class="editor-settings-item" list="ai-model-datalist" placeholder="模型 ID" autocomplete="off" spellcheck="false"><datalist id="ai-model-datalist"></datalist>
+<label class="editor-settings-item" for="ai-api-key-input">API Key</label><input type="password" id="ai-api-key-input" class="editor-settings-item" placeholder="留空保持当前密钥不变" autocomplete="new-password" aria-describedby="ai-api-key-status">
+<small class="editor-settings-hint" id="ai-api-key-status" role="status" aria-live="polite"></small>
+<label class="editor-settings-item" for="ai-reasoning-select">思考强度</label><select id="ai-reasoning-select" class="editor-settings-item"><option value="off">关闭思考</option><option value="auto">自动</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option></select>
+<div class="ai-settings-actions"><button type="button" id="ai-settings-save">保存设置</button><button type="button" id="ai-settings-test">测试连接</button><button type="button" id="ai-models-refresh" title="从供应商拉取可用模型列表">拉取模型</button></div>
+<p class="editor-settings-hint" id="ai-settings-status" role="status" aria-live="polite"></p></div></div>
+</div>
   <div class="editor-settings-page" id="editor-settings-page-easter-eggs" role="tabpanel" aria-labelledby="editor-settings-tab-easter-eggs" hidden>
 
   <div class="editor-settings-group">
@@ -1866,8 +1908,20 @@ __WAVEFORM_CSS__
     <div class="editor-settings-group">
       <div class="editor-settings-about-version"><span>应用版本</span><strong id="editor-about-version">__APP_VERSION__</strong></div>
       <div class="editor-settings-about-grid" role="group" aria-label="发布与文档">
-        <a class="editor-settings-about-entry" href="__RELEASE_URL__" target="_blank" rel="noopener noreferrer"><span>新功能</span><span class="editor-settings-about-action">打开发布页 ↗</span></a>
+        <button id="editor-new-features" class="editor-settings-about-entry" type="button"><span>新功能</span><span class="editor-settings-about-action">浏览卡片</span></button>
+        <a class="editor-settings-about-entry" href="__RELEASE_URL__" target="_blank" rel="noopener noreferrer"><span>更新日志</span><span class="editor-settings-about-action">打开发布页 ↗</span></a>
         <a class="editor-settings-about-entry" href="https://moyf.github.io/moys-asr-workflow/docs/" target="_blank" rel="noopener noreferrer"><span>文档</span><span class="editor-settings-about-action">打开文档 ↗</span></a>
+      </div>
+    </div>
+    <div class="editor-settings-group">
+      <div class="editor-settings-field">
+        <label class="toggle editor-settings-item">
+          <input id="editor-performance-diagnostics" type="checkbox" aria-describedby="editor-performance-hint">
+          <span>编辑器性能诊断</span>
+        </label>
+        <p id="editor-performance-hint" class="editor-settings-hint">开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。</p>
+        <button id="editor-performance-copy" type="button" class="editor-settings-about-entry" disabled>复制诊断</button>
+        <textarea id="editor-performance-report" aria-label="性能诊断报告" rows="6" readonly hidden></textarea>
       </div>
     </div>
     <div class="editor-settings-group">
@@ -1880,7 +1934,11 @@ __WAVEFORM_CSS__
     <div class="editor-settings-group">
       <span class="editor-settings-group-heading">项目与社区</span>
       <div class="editor-settings-about-grid" role="group" aria-label="项目与社区">
-        <a class="editor-settings-about-entry" href="https://github.com/Moyf/moys-asr-workflow" target="_blank" rel="noopener noreferrer"><span>GitHub 仓库</span><span class="editor-settings-about-action">打开仓库 ↗</span></a>
+        <a id="editor-about-github-repository" class="editor-settings-about-entry" href="https://github.com/Moyf/moys-asr-workflow" target="_blank" rel="noopener noreferrer"><span>GitHub 仓库</span><span class="editor-settings-about-action">打开仓库 ↗</span></a>
+        <div id="editor-about-github-star-entry" hidden>
+          <button id="editor-about-github-star" class="editor-settings-about-entry" type="button" hidden><span>星标</span><span class="editor-settings-about-action">⭐️ 一键加星</span></button>
+          <button id="editor-about-github-thanks" class="editor-settings-about-entry" type="button" hidden><span>星标</span><span class="editor-settings-about-action">⭐️ 感谢你的星星！</span></button>
+        </div>
         <a class="editor-settings-about-entry editor-settings-about-locale-zh" href="https://qm.qq.com/q/4YtxZIpzxC" target="_blank" rel="noopener noreferrer"><span>QQ 交流群</span><span class="editor-settings-about-action">加入群聊 ↗</span></a>
         <a class="editor-settings-about-entry editor-settings-about-locale-en" href="https://discord.gg/6gupuGA6qR" target="_blank" rel="noopener noreferrer"><span>Discord community</span><span class="editor-settings-about-action">加入社区 ↗</span></a>
         <a class="editor-settings-about-entry editor-settings-about-locale-zh" href="https://mall.bilibili.com/neul-next/detailuniversal/detail.html?page=detailuniversal_detail&itemsId=41955597&loadingShow=1&noTitleBar=1#noReffer=true" target="_blank" rel="noopener noreferrer"><span>B 站小店赞助</span><span class="editor-settings-about-action">打开小店 ↗</span></a>
@@ -2102,6 +2160,7 @@ __WAVEFORM_CSS__
     <div class="ass-style-library-notes">
       <span id="ass-style-library-path-hint">样式库将根据打开方式保存。</span>
       <span id="ass-style-project-hint" role="status" hidden>工程内修改，未同步到用户级配置</span>
+        <button type="button" id="ass-style-project-update" hidden>用样式库更新</button>
     </div>
     <div class="ass-style-library-actions">
       <button type="button" id="ass-style-export-library">导出样式库</button>
@@ -2169,7 +2228,7 @@ __WAVEFORM_CSS__
       <img id="ass-stage-frame" class="ass-stage-frame" alt="ASS 暂停实际画面" hidden>
       <span id="ass-stage-status" class="ass-stage-status" hidden></span>
           <div class="player-empty" id="player-empty">拖入工程、媒体或 SRT/LRC 字幕开始编辑</div>
-      <div id="overlay" class="subtitle-overlay geo-box hidden" tabindex="0" role="group" aria-label="字幕预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 Alt 配合方向键调整大小，Enter 显示控制点，Esc 退出。"><span id="overlay-track-text" class="subtitle-overlay-track-text hidden"></span><span id="overlay-main-text"><span id="overlay-main-speaker-label" class="subtitle-speaker-label hidden"></span></span><span id="overlay-extension-text" class="subtitle-extension-text hidden"></span><span class="overlay-handle" data-handle="nw" aria-hidden="true"></span><span class="overlay-handle" data-handle="n" aria-hidden="true"></span><span class="overlay-handle" data-handle="ne" aria-hidden="true"></span><span class="overlay-handle" data-handle="e" aria-hidden="true"></span><span class="overlay-handle" data-handle="se" aria-hidden="true"></span><span class="overlay-handle" data-handle="s" aria-hidden="true"></span><span class="overlay-handle" data-handle="sw" aria-hidden="true"></span><span class="overlay-handle" data-handle="w" aria-hidden="true"></span></div>
+      <div id="overlay" class="subtitle-overlay geo-box hidden" tabindex="0" role="group" aria-label="字幕预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 {alt} 配合方向键调整大小，Enter 显示控制点，Esc 退出。"><span id="overlay-track-text" class="subtitle-overlay-track-text hidden"></span><span id="overlay-main-text"><span id="overlay-main-speaker-label" class="subtitle-speaker-label hidden"></span></span><span id="overlay-extension-text" class="subtitle-extension-text hidden"></span><span class="overlay-handle" data-handle="nw" aria-hidden="true"></span><span class="overlay-handle" data-handle="n" aria-hidden="true"></span><span class="overlay-handle" data-handle="ne" aria-hidden="true"></span><span class="overlay-handle" data-handle="e" aria-hidden="true"></span><span class="overlay-handle" data-handle="se" aria-hidden="true"></span><span class="overlay-handle" data-handle="s" aria-hidden="true"></span><span class="overlay-handle" data-handle="sw" aria-hidden="true"></span><span class="overlay-handle" data-handle="w" aria-hidden="true"></span></div>
     </div>
     <div class="media-controls" id="media-controls" role="group" aria-label="媒体播放控制">
       <button type="button" id="media-play-toggle" aria-label="播放" title="播放">▶</button>
@@ -2340,7 +2399,7 @@ __WAVEFORM_CSS__
                 <option value="30">30 秒</option>
               </select>
             </label>
-            <label class="editor-settings-item" id="waveform-row-height-setting" title="多行波形每一行的高度；也可用 Ctrl(Cmd)+Shift+滚轮 在波形上直接调节">每行高度
+            <label class="editor-settings-item" id="waveform-row-height-setting" title="多行波形每一行的高度；也可用 {mod}+Shift+滚轮 在波形上直接调节">每行高度
               <select id="waveform-row-height">
                 <option value="64">64 px</option>
                 <option value="80">80 px</option>
@@ -2401,6 +2460,7 @@ __WAVEFORM_CSS__
     <div class="waveform-scroll" id="waveform-scroll">
       <div class="waveform-content" id="waveform-content"></div>
     </div>
+    <div class="waveform-drag-feedback" hidden role="status"></div>
         <div class="waveform-empty" id="waveform-empty">拖入媒体后显示波形</div>
   </section>
   <div class="workspace-divider" id="workspace-divider" title="拖动调整波形与字幕区域比例"></div>
@@ -2471,10 +2531,7 @@ __WAVEFORM_CSS__
       <option value="webp">透明 WebP 图片字幕（目标软件需支持 WebP）</option>
       <option value="png">透明 PNG 图片字幕（FCP7XML，可用于 PR / VEGAS）</option>
     </select>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" id="fcp7-export-timeline-mode" name="fcp7-export-timeline-mode" value="gap_removed" checked> 去空隙时间线</label>
-      <label><input type="radio" name="fcp7-export-timeline-mode" value="source"> 原始时间线</label>
-    </fieldset>
+    <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；该开关不会修改工程或媒体。</p>
     <div id="fcp7-export-png-options" hidden style="margin-top: 12px">
       <fieldset class="fcp7-radio-group"><legend>输出范围</legend>
         <label><input type="radio" name="fcp7-export-scope" value="subtitles" checked> 仅字幕</label>
@@ -2534,11 +2591,7 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lottie-export-title" aria-describedby="lottie-export-description">
     <h3 id="lottie-export-title">Lottie 动态字幕</h3>
     <p class="modal-desc" id="lottie-export-description">导出单个 .lottie 文件，可直接拖入 DaVinci Resolve 21 的 Media Pool 或时间线。当前版本使用逐字/逐词高亮，并沿用 MAW 的字幕预览字体、颜色和位置。</p>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" name="lottie-export-timeline-mode" value="source" checked> 原始时间线</label>
-      <label><input type="radio" id="lottie-export-gap-removed" name="lottie-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
-    </fieldset>
-    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
+    <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。</p>
     <label for="lottie-export-resolution">合成尺寸</label>
     <select id="lottie-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>
@@ -2587,11 +2640,7 @@ __WAVEFORM_CSS__
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ograf-export-title" aria-describedby="ograf-export-description">
     <h3 id="ograf-export-title">OGraf 动态字幕</h3>
     <p class="modal-desc" id="ograf-export-description">导出符合 OGraf 规范的 .ograf.zip；解压后保持 .ograf.json 与 .mjs 同目录，再把 .ograf.json 拖入 DaVinci Resolve 21。字幕由 Canvas Web Component 渲染。</p>
-    <fieldset class="fcp7-radio-group"><legend>导出时间线模式</legend>
-      <label><input type="radio" name="ograf-export-timeline-mode" value="source" checked> 原始时间线</label>
-      <label><input type="radio" id="ograf-export-gap-removed" name="ograf-export-timeline-mode" value="gap_removed"> 去空隙时间线</label>
-    </fieldset>
-    <p class="modal-hint">去空隙时间线将字幕和字词时间映射到压缩后的时间线。</p>
+    <p class="modal-hint">导出时间线由工具栏的「导出去空隙版本」统一控制；启用后会将字幕和字词映射到压缩后的时间线。</p>
     <label for="ograf-export-resolution">合成尺寸</label>
     <select id="ograf-export-resolution">
       <option value="1920x1080" selected>1920 × 1080（横屏）</option>
@@ -2768,6 +2817,36 @@ __WAVEFORM_CSS__
   </div>
 </div>
 
+<!-- AI 文本任务的提示词设置：留空使用内置预设，自定义内容保存在本机浏览器。 -->
+<div class="modal-mask" id="ai-prompts-modal">
+  <div class="modal" role="dialog" aria-modal="true"
+       aria-labelledby="ai-prompts-title" aria-describedby="ai-prompts-description">
+    <h3 id="ai-prompts-title">AI 提示词设置</h3>
+    <p class="modal-desc" id="ai-prompts-description">
+      自定义提示词保存在本机浏览器。运行使用该提示词的 AI 文本任务时，它会随请求发送给所配置的 AI 供应商。留空时使用内置预设。
+    </p>
+    <div class="ai-prompts-fields">
+      <div class="ai-prompts-field">
+        <label for="ai-prompt-bold">加粗关键词</label>
+        <textarea id="ai-prompt-bold" rows="3" placeholder="留空使用内置加粗预设提示词" spellcheck="false"></textarea>
+      </div>
+      <div class="ai-prompts-field">
+        <label for="ai-prompt-translate">翻译为副字幕</label>
+        <textarea id="ai-prompt-translate" rows="3" placeholder="留空使用内置翻译预设提示词" spellcheck="false"></textarea>
+      </div>
+      <div class="ai-prompts-field">
+        <label for="ai-prompt-emoji">Emoji 点缀</label>
+        <textarea id="ai-prompt-emoji" rows="3" placeholder="留空使用内置 Emoji 预设提示词" spellcheck="false"></textarea>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" id="ai-prompts-reset">恢复默认</button>
+      <button type="button" id="ai-prompts-cancel">取消</button>
+      <button type="button" id="ai-prompts-save" class="primary">保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- 支持调整字幕行结构并预览字词时间码映射的纯文本编辑 MVP。 -->
 <dialog id="subtitle-time-offset-dialog" class="subtitle-time-offset-dialog" aria-labelledby="subtitle-time-offset-title">
   <form id="subtitle-time-offset-form" class="subtitle-time-offset-form">
@@ -2929,11 +3008,12 @@ __WAVEFORM_CSS__
 <!-- 导入副字幕时的语义选择/匹配预览 -->
 <div class="modal-mask" id="multi-subtitle-import-modal">
   <div class="modal multi-subtitle-import-modal" role="dialog" aria-modal="true" aria-labelledby="multi-subtitle-import-title">
-    <h3 id="multi-subtitle-import-title">导入字幕</h3>
+    <h3 id="multi-subtitle-import-title" tabindex="-1">导入字幕</h3>
     <p class="modal-desc" id="multi-subtitle-import-description">请选择你要执行的行为：</p>
-    <div class="actions multi-subtitle-import-choice-actions" id="multi-subtitle-import-choice-actions">
-      <button type="button" id="multi-subtitle-import-replace">替换当前字幕</button>
-      <button type="button" id="multi-subtitle-import-extension">作为副字幕</button>
+    <div class="multi-subtitle-import-choice-actions" id="multi-subtitle-import-choice-actions"
+         role="group" aria-labelledby="multi-subtitle-import-description">
+      <button type="button" id="multi-subtitle-import-replace" aria-pressed="false">替换当前字幕</button>
+      <button type="button" id="multi-subtitle-import-extension" aria-pressed="false">作为副字幕</button>
     </div>
     <div id="multi-subtitle-import-preview" class="multi-subtitle-import-preview"></div>
     <div class="actions multi-subtitle-import-result-actions" id="multi-subtitle-import-result-actions">
@@ -3001,6 +3081,44 @@ __WAVEFORM_CSS__
     </div>
   </div>
 </div>
+
+<!-- AI 后台任务进度：非阻塞浮条，任务进行中不阻碍继续编辑；完成后自动收起 -->
+<div class="ai-task-tray">
+<div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
+  <div class="ai-task-progress-header">
+    <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
+    <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
+    <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
+  </div>
+  <div class="ai-task-progress-row">
+    <progress id="ai-task-progress-bar" max="100" value="0"></progress>
+    <span id="ai-task-progress-percent">0%</span>
+  </div>
+</div>
+<div class="ai-preview-entry" id="ai-preview-entry" hidden>
+  <span id="ai-preview-ready" role="status" aria-live="polite"></span>
+  <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
+</div>
+</div>
+
+<dialog class="modal ai-preview-dialog" id="ai-preview-dialog" aria-labelledby="ai-preview-title" aria-describedby="ai-preview-hint">
+  <div class="ai-preview-header">
+    <h3 id="ai-preview-title">AI 建议</h3>
+    <button type="button" id="ai-preview-close" autofocus>稍后查看</button>
+  </div>
+  <p class="modal-desc" id="ai-preview-hint">检查并编辑建议，再应用勾选的字幕。关闭窗口会保留建议。</p>
+  <div class="ai-preview-selection">
+    <label><input type="checkbox" id="ai-preview-select-all"> <span id="ai-preview-select-label">全选可应用的建议</span></label>
+    <button type="button" id="ai-preview-filter" aria-pressed="true">查看全部</button>
+    <span id="ai-preview-summary" role="status" aria-live="polite"></span>
+  </div>
+  <div class="ai-preview-rows" id="ai-preview-rows"></div>
+  <p class="modal-hint ai-preview-status" id="ai-preview-status" role="status" aria-live="polite"></p>
+  <div class="actions">
+    <button type="button" class="danger" id="ai-preview-discard">丢弃全部</button>
+    <button type="button" class="primary" id="ai-preview-apply">应用勾选</button>
+  </div>
+</dialog>
 
 <!-- 字幕忍者刀光：默认不参与布局与鼠标交互，仅在成功拆分时短暂显示。 -->
 <div id="ninja-slash-flash" aria-hidden="true"></div>

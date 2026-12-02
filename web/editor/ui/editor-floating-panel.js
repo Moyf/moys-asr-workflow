@@ -1,5 +1,6 @@
 // 非模态浮层前置栈：层级管理、激活绑定与通用浮动面板工厂（settings-panels 加载期依赖）。
 // 由 split-cluster codemod 自 editor.js 拆出。
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { releaseClosedUiFocus } from '../cues/editor-keyboard-targets.js';
 import { MaweDom } from './editor-dom.js';
@@ -224,7 +225,7 @@ export function initMaweFloatingPanel() {
       setPosition(rect.left, rect.top, { persist: true });
     });
     document.addEventListener('keydown', (event) => {
-      if (event.defaultPrevented || event.key !== 'Escape' || !isOpen() || MaweInlineEdit.editingState
+      if (event.defaultPrevented || event.key !== 'Escape' || MaweShortcuts.wasModalOpen(event) || !isOpen() || MaweInlineEdit.editingState
           || floatingSurfaceStack.filter(floatingSurfaceIsOpen).at(-1) !== panel) return;
       event.preventDefault();
       close();

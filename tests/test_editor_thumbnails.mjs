@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { createWaveformModule } from '../web/editor/media/waveform/thumbnails.js';
+
 const text = fs.readFileSync(new URL('../web/editor/media/editor-thumbnails.js', import.meta.url), 'utf8');
 const { createThumbnailModule } = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`);
 
@@ -108,6 +110,8 @@ test('display mode defaults to keyframe marks and falls back to hidden without a
     [{thumbnailBaseReady:false},{},{},'hidden','no base and no preference starts hidden'],
     [{thumbnailBaseReady:false},{'mawe-filmstrip-mode':'strip'},{},'strip','an explicit mode wins over the missing base'],
     [{thumbnailBaseReady:false},{'mawe-filmstrip-mode':'hidden'},{},'hidden','an explicit opt-out still hides'],
+    [{thumbnailBaseReady:false,thumbnailAutoPending:true},{},{},'strip','a cold background build starts visible demand'],
+    [{thumbnailBaseReady:false,thumbnailAutoPending:true},{'mawe-filmstrip-mode':'hidden'},{},'hidden','a cold background build respects explicit hiding'],
     [{thumbnailBaseReady:true},{},{},'marks','a persisted base defaults to keyframe marks'],
     [{},{},{},'marks','unknown readiness defaults to keyframe marks'],
   ];
@@ -119,6 +123,50 @@ test('display mode defaults to keyframe marks and falls back to hidden without a
   const h=harness([],{thumbnailBaseReady:false});
   h.controller.setEnabled(true);
   assert.equal(h.values.get('mawe-filmstrip-mode'),'marks','the explicit choice is persisted');
+  h.controller.close();
+});
+
+test('hidden playback renews only a playback lease and clears it on pause',async()=>{
+  const h=harness([],{thumbnailBaseReady:false,thumbnailAutoPending:true},{'mawe-filmstrip-mode':'hidden'});
+  h.respond(call=>manifest(call));
+  h.controller.setBinding('video-a'); await h.advance(2000);
+  assert.equal(h.calls.length,0,'hidden and paused does no work');
+  h.controller.setPlaying(true); await h.flush(); await h.advance(2000);
+  assert.equal(h.calls.length,2,'play and heartbeat send only control requests');
+  for(const call of h.calls) {
+    assert.equal(call.url,'/demand');
+    assert.equal(call.body.playing,true);
+    assert.equal(call.body.visible,false);
+    assert.equal(call.body.decode,false);
+    assert.deepEqual(call.body.ranges,[]);
+  }
+  assert.equal(h.calls[1].body.lease,'lease-a');
+  h.controller.setPlaying(false); await h.flush();
+  assert.equal(h.calls.at(-1).body.playing,false);
+  const count=h.calls.length;
+  await h.advance(10000);
+  assert.equal(h.calls.length,count,'paused hidden mode stops the heartbeat');
+  h.controller.close();
+});
+
+test('switching display modes during playback changes the lease without releasing it',async()=>{
+  const h=harness([],{thumbnailAutoPending:true}); h.respond(call=>manifest(call));
+  h.controller.setBinding('video-a'); await h.flush();
+  h.controller.setPlaying(true); await h.flush();
+  const shown=h.calls.at(-1).body;
+  h.controller.setMode('hidden'); await h.flush();
+  const hidden=h.calls.at(-1).body;
+  assert.equal(h.calls.at(-1).url,'/demand');
+  assert.equal(hidden.playing,true);
+  assert.equal(hidden.visible,false);
+  assert.ok(hidden.view>shown.view);
+  h.controller.setMode('strip'); await h.flush();
+  const restored=h.calls.at(-1).body;
+  assert.equal(restored.playing,true);
+  assert.equal(restored.visible,true);
+  assert.ok(restored.view>hidden.view);
+  assert.equal(restored.lease,shown.lease);
+  assert.ok(h.calls.every(call=>call.url!=='/release'));
   h.controller.close();
 });
 
@@ -254,8 +302,6 @@ test('three failed demands suspend transport and retain pictures until a deliber
 
 
 test('picture feedback uses user-facing bilingual states and explains session-only persistence',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   let language='zh';
   const methods=createWaveformModule({localizedWaveformMessage:(zh,en)=>language==='en'?en:zh});
   const editor={thumbnailController:{state:'paused',persisted:false}};
@@ -395,8 +441,6 @@ test('representative priority covers each visible row before optional second pic
 });
 
 test('unchanged filmstrip height preserves waveform rows while real height changes preserve scroll anchoring',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const previous={document:globalThis.document,window:globalThis.window,raf:globalThis.requestAnimationFrame,cancel:globalThis.cancelAnimationFrame};
   const frames=new Map();let serial=0,changed,renders=0,draws=0;
   globalThis.document={getElementById:()=>null,addEventListener(){}};
@@ -431,8 +475,6 @@ test('unchanged filmstrip height preserves waveform rows while real height chang
 });
 
 test('play and pause events capture their current source head before sending the control state',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const previousDocument=globalThis.document, previousWindow=globalThis.window, calls=[];
   globalThis.document={getElementById:()=>null,addEventListener(){}};
   globalThis.window={addEventListener(){}};
@@ -448,8 +490,6 @@ test('play and pause events capture their current source head before sending the
 });
 
 test('thumbnail settings wire all three modes, cache-only decoding and matching canvas titles',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const elements={
     'waveform-thumbnail-mode':{value:'hidden',disabled:true,parentElement:{title:''},addEventListener(type,fn){this[`on${type}`]=fn;}},
     'waveform-thumbnail-decode':{checked:false,disabled:false,addEventListener(type,fn){this[`on${type}`]=fn;}},

@@ -5,7 +5,6 @@ import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweSettings } from '../state/editor-settings.js';
-import { MaweState } from '../state/editor-state.js';
 import { MaweViewUpdates } from '../state/editor-view-updates.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
@@ -708,38 +707,50 @@ export function splitGroupsAtCutPoints(cutSet, headField, refField, segments = A
   //   当被删的是 head：前段为空，整段后段重组（与之前的"head 晋升"语义吻合）
   //   当被删的是 ref：head 仍是 head，但 group 被切成两块——这是用户原话
   //     "删除中间的 3 → 4 变 head，5 改 ref→4"
-export function deleteSegments(idxs) {
-  if (!idxs.length) return;
-  const sorted = [...new Set(idxs)].sort((a, b) => a - b);
-  if (sorted.length === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length) {
-    MaweHint.flashHint('不能删除全部字幕', 'warning');
-    return;
-  }
-  // Commit any pending cue-panel edit and reset panel state BEFORE splicing.
-  // Without this, clearSelection() → setCurrentCuePanelIndex(-1) → commitCuePanelEdit()
-  // would write the stale panel text to whatever segment now occupies the old index
-  // after splice shifts the array — causing wrong-adjacent text overwrites.
+function resetCuePanelBeforeDeletion() {
+  // Pending text must be committed before a splice changes cue indices.
   commitCuePanelEdit();
   MaweCuePanelState.currentCuePanelIdx = -1;
   MaweCuePanelState.currentCuePanelKind = 'main';
   MaweCuePanelState.currentCuePanelTrackId = null;
   MaweCuePanelState.resetCuePanelEditState();
-  return MaweCommands.run(`删除 ${sorted.length} 条字幕`, (command) => {
-    const pairedExtensionIndices = new Set();
-    const pairedMainIds = sorted.map((index) => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index]?.id).filter(Boolean);
-    const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
-    const extensionTrack = MaweMultiSubtitleCore.multiSubtitleVisible() ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
-    (multi.bindings || []).forEach((binding) => {
-      if (!pairedMainIds.includes(binding.source?.segment_id)) return;
-      const extensionId = binding.target?.segment_id;
-      const extensionIndex = extensionTrack?.segments?.findIndex((segment) => segment.id === extensionId);
-      if (extensionIndex >= 0) pairedExtensionIndices.add(extensionIndex);
-    });
+}
+
+export function deleteSegments(idxs, extensionSelection = null) {
+  if (!idxs.length) return;
+  const segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+  const sorted = [...new Set(idxs)].filter(index => Number.isInteger(index) && index >= 0 && index < segments.length)
+    .sort((a, b) => a - b);
+  if (!sorted.length) return;
+  if (sorted.length === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length) {
+    MaweHint.flashHint('不能删除全部字幕', 'warning');
+    return;
+  }
+  resetCuePanelBeforeDeletion();
+  const pairedMainIds = sorted.map(index => segments[index]?.id).filter(Boolean);
+  const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
+  const extensionTrack = MaweMultiSubtitleCore.multiSubtitleVisible() ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
+  const extensionIndices = new Set();
+  if (extensionTrack) {
+    if (extensionSelection !== null) {
+      extensionSelection.forEach(index => {
+        if (Number.isInteger(index) && index >= 0 && index < extensionTrack.segments.length) extensionIndices.add(index);
+      });
+    } else {
+      (multi.bindings || []).forEach((binding) => {
+        if (!pairedMainIds.includes(binding.source?.segment_id)) return;
+        const extensionIndex = extensionTrack.segments.findIndex(segment => segment.id === binding.target?.segment_id);
+        if (extensionIndex >= 0) extensionIndices.add(extensionIndex);
+      });
+    }
+  }
+  const count = sorted.length + (extensionSelection === null ? 0 : extensionIndices.size);
+  return MaweCommands.run(`删除 ${count} 条字幕`, (command) => {
     // 关闭多字幕时仍清理已失效的主轨绑定，但不删除隐藏的副字幕。
     MaweMultiSubtitleCore.removeBindingsForSegmentIds(
       pairedMainIds,
       MaweMultiSubtitleCore.multiSubtitleVisible()
-        ? [...pairedExtensionIndices].map((index) => extensionTrack?.segments[index]?.id)
+        ? [...extensionIndices].map((index) => extensionTrack?.segments[index]?.id)
         : [],
     );
     const removeSet = new Set(sorted);
@@ -753,16 +764,17 @@ export function deleteSegments(idxs) {
       AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.splice(sorted[i], 1);
     }
 
-    if (extensionTrack && pairedExtensionIndices.size) {
-      splitGroupsAtCutPoints(pairedExtensionIndices, 'color', 'color_ref', extensionTrack.segments);
-      splitGroupsAtCutPoints(pairedExtensionIndices, 'sticker', 'sticker_ref', extensionTrack.segments);
-      [...pairedExtensionIndices].sort((a, b) => b - a).forEach((index) => extensionTrack.segments.splice(index, 1));
+    if (extensionTrack && extensionIndices.size) {
+      splitGroupsAtCutPoints(extensionIndices, 'color', 'color_ref', extensionTrack.segments);
+      splitGroupsAtCutPoints(extensionIndices, 'sticker', 'sticker_ref', extensionTrack.segments);
+      [...extensionIndices].sort((a, b) => b - a).forEach((index) => extensionTrack.segments.splice(index, 1));
     }
-    if (pairedExtensionIndices.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (extensionIndices.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    else MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
     clearSelection({ silent: true });
     MawePlaybackLoop.lastActive = -1;
     command.commit({ cueList: true });
-    MaweHint.flashHint(`已删除 ${sorted.length} 条`, 'success');
+    MaweHint.flashHint(`已删除 ${count} 条`, 'success');
   });
 }
 
@@ -773,49 +785,22 @@ export function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.g
   const sorted = [...new Set(indices)].filter((index) => Number.isInteger(index)
     && index >= 0 && index < track.segments.length).sort((a, b) => a - b);
   if (!sorted.length) return;
-  // 先提交并解除编辑区对旧副字幕下标的引用，避免删除前面的段后，
-  // 编辑区下标漂移到另一条副字幕。
-  commitCuePanelEdit();
-  MaweCuePanelState.currentCuePanelIdx = -1;
-  MaweCuePanelState.currentCuePanelKind = 'main';
-  MaweCuePanelState.currentCuePanelTrackId = null;
-  MaweCuePanelState.resetCuePanelEditState();
+  resetCuePanelBeforeDeletion();
   const ids = sorted.map((index) => track.segments[index]?.id).filter(Boolean);
-
-  // 删除绑定副字幕时沿用主轨删除语义：绑定关系和另一侧字幕一起删除，
-  // 这样从任意 lane 删除都能用同一条撤销记录完整恢复。未绑定的副轨段
-  // 仍允许单独删除；混合选择时两类操作会分别使用各自的历史记录。
-  const pairedMainIndices = new Set();
-  const unboundIds = new Set(ids);
-  ids.forEach((id) => {
-    const binding = AsrEditorUtils.bindingForSegment(
-      MaweMultiSubtitleCore.getMultiSubtitleState(), id, 'extension', track.id,
-    );
-    if (!binding) return;
-    const mainId = binding.source?.segment_id;
-    const mainIndex = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.findIndex((segment) => segment.id === mainId);
-    if (mainIndex >= 0) pairedMainIndices.add(mainIndex);
-    unboundIds.delete(id);
-  });
-  if (pairedMainIndices.size) {
-    deleteSegments([...pairedMainIndices]);
-  }
-
-  const remainingIndices = track.segments
-    .map((segment, index) => unboundIds.has(segment.id) ? index : -1)
-    .filter((index) => index >= 0);
-  if (!remainingIndices.length) return;
-
+  const bindings = MaweMultiSubtitleCore.getMultiSubtitleState().bindings || [];
+  const unboundCount = bindings.filter(binding => ids.includes(binding.target?.segment_id)).length;
   return MaweCommands.run(`删除 ${sorted.length} 条副字幕`, (command) => {
-    MaweMultiSubtitleCore.removeBindingsForSegmentIds([], [...unboundIds]);
-    const removed = new Set(remainingIndices);
+    // 明确从副轨删除只解除绑定，主字幕与其他副轨保持原样。
+    MaweMultiSubtitleCore.removeBindingsForSegmentIds([], ids);
+    const removed = new Set(sorted);
     splitGroupsAtCutPoints(removed, 'color', 'color_ref', track.segments);
     splitGroupsAtCutPoints(removed, 'sticker', 'sticker_ref', track.segments);
-    remainingIndices.reverse().forEach((index) => track.segments.splice(index, 1));
+    [...sorted].reverse().forEach((index) => track.segments.splice(index, 1));
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    MaweState.selection.clear('extension');
+    clearSelection({ silent: true });
     command.commit({ cueList: true });
-    MaweHint.flashHint(`已删除 ${remainingIndices.length} 条副字幕`, 'success');
+    const message = `已删除 ${sorted.length} 条副字幕`;
+    MaweHint.flashHint(unboundCount ? `${message}，已解除 ${unboundCount} 组绑定，主字幕已保留` : message, 'success');
   });
 }
 

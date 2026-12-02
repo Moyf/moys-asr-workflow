@@ -6,12 +6,16 @@ import { MaweSettings } from '../state/editor-settings.js';
 import { MaweDisplaySettings } from '../ui/editor-display-settings.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { splitVariantLabel } from './editor-shortcuts.js';
 let MaweSplitMode;
 export let mergeJoinModeSwitch;
 export function initMaweSplitMode() {
   function refreshSplitKeyHelp() {
     const label = MaweDisplaySettings.splitKeyLabel();
+    const splitKey = splitVariantLabel('b');
     if (MaweDom.helpSplitKey) MaweDom.helpSplitKey.textContent = label;
+    if (MaweDom.helpShortcutSplitKey) MaweDom.helpShortcutSplitKey.textContent = splitKey;
+    if (MaweDom.helpWaveformSplitKey) MaweDom.helpWaveformSplitKey.textContent = splitKey;
     const quickSplit = document.getElementById('help-quick-split-key');
     const quickConfirm = document.getElementById('help-quick-confirm-key');
     if (quickSplit) quickSplit.textContent = label;

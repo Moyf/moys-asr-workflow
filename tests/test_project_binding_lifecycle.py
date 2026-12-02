@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
 import wave
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -360,3 +363,80 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
                 self.server.reapeaks_thread.join(5)
         self.assertFalse(original.is_alive() or self.server.reapeaks_thread.is_alive())
         self.assertEqual(self.server.reapeaks_status_payload()['status'], 'ready')
+
+    def test_same_path_save_rejects_pending_waveform_for_previous_audio_track(self):
+        entered, release = threading.Event(), threading.Event()
+        self.server.defer_reapeaks = True
+        self.server.no_waveform = False
+        self.server.project = replace(self.server.project, waveform_pending=True)
+
+        def delayed_waveform(*args, **kwargs):
+            entered.set()
+            if not release.wait(5):
+                raise TimeoutError('test did not release waveform extraction')
+            return {'peak_count': 10, 'peaks_per_second': 100}, True
+
+        with mock.patch.object(server_editor.edit, 'load_or_extract_waveform', side_effect=delayed_waveform):
+            self.server.start_deferred_reapeaks_load()
+            worker = self.server.reapeaks_thread
+            try:
+                self.assertTrue(entered.wait(5))
+                binding = self.server.project_binding_payload()
+                data = self.load_data('a')
+                data['media_metadata'] = {'selected_audio_track': 1}
+                self.server.save_project(data, binding=binding)
+                self.assertEqual(self.server.binding_generation, binding['bindingGeneration'])
+            finally:
+                release.set()
+                worker.join(5)
+        self.assertFalse(worker.is_alive())
+        self.assertNotIn('waveform', self.server.project.data)
+        self.assertNotIn('waveform', self.server.reapeaks_status_payload())
+
+    def check_native_waveform_cancellation(self, *, switch_project):
+        entered = threading.Event()
+        processes = []
+        exit_codes = []
+        self.server.defer_reapeaks = True
+        self.server.project = replace(self.server.project, waveform_pending=True)
+
+        def slow_waveform(*args, on_process, **kwargs):
+            with subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)']) as process:
+                processes.append(process)
+                on_process(process)
+                entered.set()
+                try:
+                    exit_codes.append(process.wait(3))
+                except subprocess.TimeoutExpired:
+                    pass
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+                # Even if a worker delivers a result after cancellation, it belongs to A.
+                return {'peak_count': 10, 'peaks_per_second': 100}, True
+
+        with mock.patch.object(server_editor.edit, 'load_or_extract_waveform', side_effect=slow_waveform):
+            self.start_http()
+            self.assertTrue(entered.wait(5))
+            original = self.server.reapeaks_thread
+            if switch_project:
+                with self.server.settings_lock:
+                    self.server._bind_project_locked(self.load('b'))
+                self.server.start_deferred_reapeaks_load()
+                self.server.reapeaks_thread.join(5)
+                self.assertEqual(self.server.project.json_path, self.paths['b'])
+                self.assertEqual(self.server.reapeaks_status_payload()['bindingGeneration'], self.server.binding_generation)
+            else:
+                self.server.shutdown()
+            original.join(5)
+        self.assertFalse(original.is_alive())
+        self.assertNotEqual(processes[0].returncode, 0)
+        self.assertEqual(exit_codes, [processes[0].returncode])
+        self.assertNotIn('waveform', self.server.project.data)
+        self.assertNotIn('waveform', self.server.reapeaks_status_payload())
+
+    def test_rebinding_stops_native_waveform_and_rejects_late_peaks(self):
+        self.check_native_waveform_cancellation(switch_project=True)
+
+    def test_shutdown_stops_native_waveform_and_rejects_late_peaks(self):
+        self.check_native_waveform_cancellation(switch_project=False)

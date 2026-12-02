@@ -22,6 +22,7 @@ test('Z/X dispatches to current cue track and empty selection uses main', () => 
     MaweCoreState: { player: { currentTime: 1.8 }, waveformEditor: {
       setCueBoundaryToTime: (...args) => { calls.push(args); return true; },
     } },
+    MaweMediaPlayback: { timelineTimeMs: () => 1800 },
     MaweCuePanel: { getCurrentCuePanelTarget: () => null },
     MaweContextMenus: { findWaveformCueAtTime: (time, segments) => segments.findIndex(s => s.start <= time && s.end >= time) },
     MaweAppearance: { GEO_UTILS: { resolveKeyboardOperationReference: (_mode, { playheadTarget }) => playheadTarget } },

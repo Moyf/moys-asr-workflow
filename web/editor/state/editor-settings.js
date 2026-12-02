@@ -115,6 +115,8 @@ export function initMaweSettings() {
   extensionOverlayEnabled: true,
   // ASS 字幕模式只改变播放器预览，默认关闭以保持原有 CSS 预览。
   assMode: false,
+  // 播放器安全区参考线（Premiere 风格 5% / 10% 双框）；默认关闭，仅本机偏好。
+  safeAreaGuidesEnabled: false,
   // 暂停时把 libass 实际渲染帧叠加到播放器画面；默认关闭，只在【ASS 实际画面】窗口内开启。
   assFrameStagePreview: false,
   // 暂停 / seek 停止 / 样式修改时自动重新渲染实际帧；关闭后仅手动渲染。
@@ -180,6 +182,8 @@ export function initMaweSettings() {
   markerEditingEnabled: false,
   // 表情包功能总开关：关闭时隐藏预览与右键分配入口；工程数据保留。
   stickersEnabled: true,
+  // AI 功能总开关：默认关闭；开启后右键菜单出现「AI 处理」分组（本地偏好）。
+  aiEnabled: false,
   // 表情包烧录显示模式：fixed = 出现在预览层固定位置（方案一）；
   // cue-left = 贴在当前字幕第一个字左侧（方案二，主轨优先、叠加轨兜底；
   // 句间空隙/legacy 句回退 fixed）。

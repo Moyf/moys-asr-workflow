@@ -46,10 +46,16 @@ test('English builtin reset confirmations translate names and preserve cancel an
   await expect(page.locator('#ass-animation-fad-enabled')).toBeChecked();
   await expect(page.locator('#ass-animation-pop-enabled')).toBeChecked();
   page.once('dialog', async dialog => { profileMessages.push(dialog.message()); await dialog.accept(); });
+  const resetSaved = page.waitForResponse(response => {
+    if (new URL(response.url()).pathname !== '/api/ass-styles' || response.request().method() !== 'POST') return false;
+    const profile = response.request().postDataJSON()?.assProfiles?.find(item => item.id === 'ass');
+    return profile?.animations?.fad?.enabled === false && profile?.animations?.pop?.enabled === false;
+  });
   await page.locator('#ass-style-reset').click();
   await expect(page.locator('#ass-animation-fad-in')).toHaveValue('250');
   await expect(page.locator('#ass-animation-fad-enabled')).not.toBeChecked();
   await expect(page.locator('#ass-animation-pop-enabled')).not.toBeChecked();
+  expect((await resetSaved).ok()).toBe(true);
   await page.locator('#ass-profile-form').screenshot({ path: test.info().outputPath('ass-default-animations.png') });
   expect(profileMessages).toEqual(Array(2).fill('Reset “ASS export profile” to its defaults?'));
 });
@@ -690,6 +696,56 @@ test('groups SRT, color-split SRT and styled ASS exports in order', async ({ pag
     .resolves.toEqual(['SRT', 'SRT（按颜色拆分）', 'ASS（带样式）']);
 });
 
+test('resets the gap-export choice only after a replacement project opens', async ({ page }) => {
+  await disableOnboarding(page);
+  await stubSavePicker(page);
+  await page.goto(server.url);
+  const first = {
+    media: '',
+    segments: [{ start: 4000, end: 5000, text: 'first project after gap' }],
+    gap_remove: { gaps: [{ start: 2000, end: 3500, removed: true }] },
+  };
+  const second = {
+    media: '',
+    segments: [{ start: 4000, end: 5000, text: 'second project original timeline' }],
+    gap_remove: { gaps: [{ start: 2000, end: 3500, removed: true }] },
+  };
+  const open = (name, project) => page.evaluate(async ({ name, project }) => (
+    MaweMultiImport.openProjectFile(
+      new File([JSON.stringify(project)], name, { type: 'application/json' }),
+      { suppressMediaPrompt: true },
+    )
+  ), { name, project });
+
+  expect(await open('first.mosp', first)).toBe(true);
+  await expect(page.locator('#gap-export-checkbox')).toBeVisible();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-full-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
+  expect(await page.evaluate(() => window.__exportSaves[0])).toMatchObject({
+    suggestedName: 'first_去空隙.srt',
+    content: expect.stringContaining('00:00:02,500 --> 00:00:03,500'),
+  });
+
+  // A rejected file leaves the current project and its deliberate choice intact.
+  expect(await page.evaluate(() => MaweMultiImport.openProjectFile(
+    new File(['{not json'], 'broken.mosp', { type: 'application/json' }),
+    { suppressMediaPrompt: true },
+  ))).toBe(false);
+  await expect(page.locator('#gap-export-checkbox')).toBeChecked();
+
+  expect(await open('second.mosp', second)).toBe(true);
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-full-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(2);
+  expect(await page.evaluate(() => window.__exportSaves[1])).toMatchObject({
+    suggestedName: 'second.srt',
+    content: expect.stringContaining('00:00:04,000 --> 00:00:05,000'),
+  });
+});
+
 test('exports main, secondary and combined bilingual SRT from one menu', async ({ page }) => {
   await disableOnboarding(page);
   await stubSavePicker(page);
@@ -753,6 +809,34 @@ test('exports main, secondary and combined bilingual SRT from one menu', async (
   await page.locator('#download-full-srt').click();
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(3);
   expect(await page.evaluate(() => window.__exportSaves[2].content)).not.toContain('Secondary line');
+  await page.evaluate(() => {
+    MaweBoot.DATA.gap_remove = {
+      schema: 'moy.asr.gap_remove.v1', detector: 'audio_gate', minimum_ms: 500,
+      threshold_db: -24, hysteresis_db: 2, lead_in_ms: 40, lead_out_ms: 80,
+      skip_playback: true, operation_mode: 'boundary_drag', manual_corrections: false,
+      gaps: [{ start: 2000, end: 3000, removed: true }],
+    };
+    MaweGapRemoveUi.updateGapRemoveUi();
+  });
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-bilingual-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(4);
+  const compressedBilingual = await page.evaluate(() => window.__exportSaves[3]);
+  expect(compressedBilingual.suggestedName).toBe('project_去空隙_bilingual.srt');
+  expect(compressedBilingual.content).toBe([
+    '1', '00:00:01,000 --> 00:00:02,000', 'Main line\nSecondary line', '',
+    '2', '00:00:02,000 --> 00:00:03,000', 'Unmatched secondary', '',
+  ].join('\n'));
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-multi-srt').click();
+  await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(5);
+  const compressedSecondary = await page.evaluate(() => window.__exportSaves[4]);
+  expect(compressedSecondary.suggestedName).toBe('project_去空隙_extension.srt');
+  expect(compressedSecondary.content).toContain('00:00:02,000 --> 00:00:03,000');
+  expect(compressedSecondary.content).toContain('Unmatched secondary');
+  expect(compressedSecondary.content).not.toContain('Disabled secondary');
   await setProjectTrackEnabled(page, 'multi-subtitle-toggle', false);
   await page.locator('#subtitle-export-btn').click();
   await expect(page.locator('#download-full-srt')).toHaveText('SRT');
@@ -779,6 +863,7 @@ test('shows disabled secondary export entries when bilingual mode has no second 
 test('exports a gap-removed styled ASS subtitle with shifted timing', async ({ page }) => {
   await disableOnboarding(page);
   await stubSavePicker(page);
+  await stubAssFontCoverage(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length = 0;
@@ -805,14 +890,13 @@ test('exports a gap-removed styled ASS subtitle with shifted timing', async ({ p
     MaweCuePanel.renderAll();
   });
 
-  await page.locator('#gap-removed-export-btn').click();
-  await expect(page.locator('#gap-removed-subtitle-export-separator')).toBeVisible();
-  await expect(page.locator('#gap-removed-export-menu > .dropdown-item:visible').allTextContents())
-    .resolves.toEqual(['SRT', 'SRT（按颜色拆分）', 'ASS（带样式）', '重组后音频']);
-  await expect(page.locator('#gap-removed-otio-menu').locator('xpath=preceding-sibling::*[1]'))
-    .toHaveText('OTIO');
-
-  await page.locator('#download-gap-removed-ass').click();
+  await expect(page.locator('#gap-export-option')).toBeVisible();
+  await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
+  await expect(page.locator('#gap-export-option')).toHaveAttribute('data-title', /移除 1 段空隙/);
+  await expect(page.locator('#gap-removed-export-dropdown')).toBeHidden();
+  await page.locator('#gap-export-checkbox').check();
+  await page.locator('#subtitle-export-btn').click();
+  await page.locator('#download-full-ass').click();
   await expect.poll(() => page.evaluate(() => window.__exportSaves.length)).toBe(1);
   const save = await page.evaluate(() => window.__exportSaves[0]);
   expect(save.suggestedName).toBe('project_去空隙.ass');

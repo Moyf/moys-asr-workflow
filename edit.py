@@ -235,7 +235,9 @@ def build_palette_json() -> str:
 def render_editor_page(**context: str) -> str:
     """Render the modular web sources back into one portable HTML file."""
     replacements = {
-        "__EDITOR_CSS__": read_web_asset("editor.css").rstrip(),
+        "__EDITOR_CSS__": "\n".join(
+            read_web_asset(name).rstrip() for name in ("editor.css", "shared/new-feats/gallery.css")
+        ),
         "__WAVEFORM_CSS__": read_web_asset("waveform.css").rstrip(),
         "__EDITOR_SCRIPTS_JS__": build_editor_scripts(),
         "__PALETTE_JSON__": build_palette_json(),

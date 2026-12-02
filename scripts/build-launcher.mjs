@@ -66,7 +66,8 @@ export async function buildLauncher(root = ROOT, { transform } = {}) {
     // Per-module assembly kinds (classic / factory / init / transition);
     // staleness is covered by configHash, this ledger is for reviewers.
     moduleKinds: modules.map(item => ({ file: item.file, kind: item.kind ?? 'factory', binding: item.binding ?? null })),
-    inputs: inputHashes,
+    // Shared imports can finish in different orders; keep the hash ledger deterministic.
+    inputs: Object.fromEntries(Object.entries(inputHashes).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)),
     configHash: sha(configText),
     // compileSources 来自 build-shared.mjs，它的变更同样要求重建产物。
     builderHash: sha(BUILDERS.map(name => snapshot[name]).join('\n')),

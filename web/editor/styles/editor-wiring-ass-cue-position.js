@@ -1,3 +1,4 @@
+import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { getCurrentCuePanelTarget, commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
@@ -283,13 +284,13 @@ export function initWiringAssCuePositionModule() {
     const override = current?.segment.assOverride;
     // 叠加字幕行常驻倍率入口：ASS 模式选中叠加 cue 即可输入缩放，无需先在
     // 画布上改出覆盖；主字幕保持「有覆盖才显示」的既有行为，不增加编辑区高度。
-    const secondaryOrOverlay = current?.kind === 'overlay' || current?.kind === 'extension';
-    panel.hidden = !enabled() || !current || (!secondaryOrOverlay && !override?.pos && !override?.scale);
+    const showScale = current?.kind === 'overlay' || Boolean(override?.scale);
+    panel.hidden = !enabled() || !current || (!override?.pos && !showScale);
     if (current) {
       panel.setAttribute('aria-label', translated(`${trackLabel(current.kind)} ASS 定位`));
     }
     positionControls.hidden = !override?.pos;
-    scaleControls.hidden = !override?.scale && !secondaryOrOverlay;
+    scaleControls.hidden = !showScale;
     if (!panel.hidden) {
       const anchor = anchorFor(current.segment);
       if (override?.pos) {
@@ -395,16 +396,18 @@ export function initWiringAssCuePositionModule() {
   // One pointer gesture owns one snapshot. Keyboard navigation cannot publish
   // a second edit while the pointer is held; Escape and focus loss cancel it.
   global.addEventListener('keydown', event => {
+    if (MaweShortcuts.isModalOpen()) return;
     const active = drag || scaleDrag;
     if (active) {
       event.preventDefault(); event.stopImmediatePropagation();
-      if (event.key === 'Escape') { if (drag) finish(true); else finishScaleDrag(true); }
-      else if ((event.ctrlKey || event.metaKey) && !event.altKey) {
-        const key = event.key.toLowerCase();
+      const effective = MaweShortcuts.resolveEvent(event);
+      if (effective.key === 'Escape') { if (drag) finish(true); else finishScaleDrag(true); }
+      else if ((effective.ctrlKey || effective.metaKey) && !effective.altKey) {
+        const key = effective.key.toLowerCase();
         if (key === 'z') {
-          if (event.shiftKey) MaweHistory.performRedo();
+          if (effective.shiftKey) MaweHistory.performRedo();
           else MaweHistory.performUndo();
-        } else if (key === 'y' && !event.shiftKey) MaweHistory.performRedo();
+        } else if (key === 'y' && !effective.shiftKey) MaweHistory.performRedo();
       }
       return;
     }

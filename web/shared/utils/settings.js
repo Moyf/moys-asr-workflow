@@ -63,6 +63,8 @@ export function createUtilsModule(dependencies) {
     mainSplitModeOverride: null,
     splitTrimSymbols: [...DEFAULT_SPLIT_TRIM_SYMBOLS],
     overlayEnabled: true, extensionOverlayEnabled: true, assMode: false,
+    // 播放器安全区参考线：Premiere 风格双框（5% / 10%），默认关闭，仅本机偏好。
+    safeAreaGuidesEnabled: false,
     assFrameStagePreview: false, assFrameAutoRender: true,
     assEmphasisSyntax: 'both', assSpecialSymbolRule: 'both', assUnderlineEnabled: true, assStrikeEnabled: true, assSmallTextEnabled: true, assLargeTextEnabled: true, assCommentEnabled: true, assItalicEnabled: true, multiSubtitleRowHeight: 168,
     subtitleColorPaletteEnabled: false,
@@ -78,6 +80,7 @@ export function createUtilsModule(dependencies) {
     autoSaveProject: true, autoSaveIntervalSeconds: 30, projectBackupEnabled: true,
     stickerOverlayEnabled: false,
     markerEditingEnabled: false, stickersEnabled: true,
+    aiEnabled: false,
     stickerBurnMode: 'fixed',
     stickerBackgroundEnabled: false, stickerBackgroundColor: '#000000', stickerBackgroundOpacity: 35,
     wordTimingRowHeight: 168, wordTimingSecondsPerRow: 5,
@@ -144,6 +147,8 @@ export function createUtilsModule(dependencies) {
       extensionOverlayEnabled: savedSettings.extensionOverlayEnabled !== false,
       // ASS 字幕模式是预览偏好，默认关闭以保持旧版 CSS 预览行为。
       assMode: savedSettings.assMode === true,
+      // 安全区参考线是纯视觉预览偏好，默认关闭。
+      safeAreaGuidesEnabled: savedSettings.safeAreaGuidesEnabled === true,
       // 暂停叠加实际帧默认关闭；自动渲染默认开启（保持既有体验）。
       assFrameStagePreview: savedSettings.assFrameStagePreview === true,
       assFrameAutoRender: savedSettings.assFrameAutoRender !== false,
@@ -205,6 +210,7 @@ export function createUtilsModule(dependencies) {
       stickerOverlayEnabled: savedSettings.stickerOverlayEnabled === true,
       markerEditingEnabled: savedSettings.markerEditingEnabled === true,
       stickersEnabled: savedSettings.stickersEnabled !== false,
+      aiEnabled: savedSettings.aiEnabled === true,
       stickerBurnMode: savedSettings.stickerBurnMode === 'cue-left' ? 'cue-left' : 'fixed',
       // 表情包自定义背景：颜色只收 6 位 hex（非法回退黑），透明度钳到 0~100 整数。
       stickerBackgroundEnabled: savedSettings.stickerBackgroundEnabled === true,
