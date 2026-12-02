@@ -155,3 +155,5 @@ editor/io/editor-wiring-file-drop.js
 editor/boot/editor-startup.js
 editor/ui/editor-command-palette.js
 editor/boot/editor-onboarding.js
+shared/new-feats/gallery.js
+editor/ui/editor-new-features.js

@@ -123,7 +123,7 @@ export function initMaweGapRemoveUi() {
 
   function gapRemoveMediaDurationMs() {
     const candidates = [
-      MaweCoreState.waveformEditor?.durationMs,
+      MaweCoreState.waveformEditor?.sourceDurationMs,
       MaweBoot.DATA.waveform?.duration_ms,
       Number(MaweCoreState.player?.duration) * 1000,
     ];
@@ -194,6 +194,7 @@ export function initMaweGapRemoveUi() {
 
 
   function updateGapRemoveUi() {
+    if (MaweDom.gapRemoveScanButton) MaweDom.gapRemoveScanButton.disabled = !MaweMediaPlayback.hasLoadedMedia();
     const state = MaweGapRemoveData.getGapRemoveData(false);
     const gaps = MaweGapRemoveData.getGapRemoveGaps();
     if (MaweDom.gapRemoveThreshold && state) MaweDom.gapRemoveThreshold.value = String(state.minimum_ms);
@@ -228,6 +229,7 @@ export function initMaweGapRemoveUi() {
 
 
   function scanAndRemoveGaps() {
+    if (!MaweMediaPlayback.hasLoadedMedia()) return;
     const minimumMs = MaweSettings.clampGapRemoveMinimum(MaweDom.gapRemoveThreshold?.value);
     const thresholdDb = MaweSettings.clampGapRemoveThreshold(MaweDom.gapRemoveVolumeThreshold?.value);
     const hysteresisDb = MaweSettings.clampGapRemoveHysteresis(MaweDom.gapRemoveHysteresis?.value);

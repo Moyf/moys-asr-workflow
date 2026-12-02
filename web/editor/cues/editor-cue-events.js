@@ -136,8 +136,9 @@ export function initMaweCueEvents() {
       const previousSuppress = MawePlaybackLoop.suppressCueListAutoScroll;
       MawePlaybackLoop.suppressCueListAutoScroll = state?.preserveListScroll
         ? true : !MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick;
+      let mediaSeek;
       try {
-        seekFromWaveform(MaweBoot.DATA.segments[idx].start / 1000, { mouseClick: true });
+        mediaSeek = seekFromWaveform(MaweBoot.DATA.segments[idx].start / 1000, { mouseClick: true });
       } finally {
         MawePlaybackLoop.suppressCueListAutoScroll = state?.preserveListScroll
           ? true : previousSuppress;
@@ -145,7 +146,8 @@ export function initMaweCueEvents() {
       if (state?.preserveListScroll) {
         restoreCueListVisualAnchor(null, { scrollTop: state.listScrollBeforeClick }, 'navigate');
       }
-      if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play' && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
+      if (mediaSeek && MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play'
+          && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
     }
   });
   el.addEventListener('dblclick', (e) => {

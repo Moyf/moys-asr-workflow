@@ -1,4 +1,6 @@
 // render: waveform class methods with explicit dependencies.
+import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
+
 export function createWaveformModule(dependencies) {
   'use strict';
   const { MULTI_ROW_BUFFER, ROW_GAP, clamp, computeGroupBadges, formatCompact } = dependencies;
@@ -93,8 +95,10 @@ export function createWaveformModule(dependencies) {
       // 全量渲染可能来自数据变更（工程加载/撤销重做）：徽章缓存作废。
       this.invalidateGroupBadges();
       this.applyLayout();
+      if (!this.mediaAvailable) this.updateTimelineStatus();
       if (this.durationMs <= 0) {
         this.content.replaceChildren();
+        this.content.style.height = '';
         this.renderedRows = [];
         this.renderedDurationMs = 0;
         this.empty.classList.remove('hidden');
@@ -197,6 +201,7 @@ export function createWaveformModule(dependencies) {
       if (reused) {
         // 在修改覆盖层之前只测量一次；保留 Canvas、行事件和指针节点，
         // 避免滚轮每帧销毁画布并在整行新 DOM 挂载后强制同步布局。
+        const timing = beginEditorSpan();
         const rect = row.getBoundingClientRect();
         const pointerGeometry = {
           left: rect.left + row.clientLeft,
@@ -206,6 +211,7 @@ export function createWaveformModule(dependencies) {
         };
         row._waveformCanvasWidth = Math.max(1, Math.round(rect.width));
         row._waveformCanvasHeight = Math.max(1, Math.round(rect.height));
+        if (timing !== undefined) endEditorSpan('wave-row-layout', timing);
         row.dataset.startMs = String(this.basicWindowStartMs);
         row.dataset.endMs = String(endMs);
         row.querySelector('.waveform-row-time').textContent = `${formatCompact(this.basicWindowStartMs)} → ${formatCompact(endMs)}`;
@@ -214,6 +220,7 @@ export function createWaveformModule(dependencies) {
         row.classList.remove('waveform-row-has-markers');
         this.appendGapBlocks(row, this.basicWindowStartMs, endMs);
         this.appendCueBlocks(row, this.basicWindowStartMs, endMs, groupBadges);
+        this.refreshCueDragImpactRanges(row);
         this.appendMarkerTrack(row, this.basicWindowStartMs, endMs);
         this.refreshPointerLine(pointerGeometry);
       } else {
@@ -365,36 +372,28 @@ export function createWaveformModule(dependencies) {
       this.multiRange = [first, last];
       this.content.style.height = `${rowCount * stride - ROW_GAP}px`;
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
-      if (force) {
-        // 全量重建：先完成所有 DOM 变更再统一绘制，避免逐行强制同步布局
-        this.content.replaceChildren();
-        const rows = [];
-        for (let index = first; index <= last; index++) {
-          rows.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
-        }
-        this.renderedRows = rows;
-        for (const row of rows) this.drawRow(row);
-        this.syncThumbnailView();
-        this.updatePlayback(false);
-        return;
-      }
-      // 增量更新：只移除滚出可视范围的行、只绘制新进入的行；
-      // 仍在范围内的行保留原 canvas 不重绘，消除滚动时的整体重建卡顿
-      const wanted = new Set();
-      for (let index = first; index <= last; index++) wanted.add(String(index));
       const existing = new Set();
-      (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
-        if (wanted.has(row.dataset.rowIndex)) existing.add(row.dataset.rowIndex);
-        else (row._thumbnailShell || row).remove();
-      });
+      if (force) {
+        this.content.replaceChildren();
+      } else {
+        // 滚动时保留仍在可视范围内的行和画布。
+        for (const row of this.renderedRows) {
+          const index = Number(row.dataset.rowIndex);
+          if (index >= first && index <= last) existing.add(index);
+          else (row._thumbnailShell || row).remove();
+        }
+      }
       const created = [];
       for (let index = first; index <= last; index++) {
-        if (existing.has(String(index))) continue;
+        if (existing.has(index)) continue;
         created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
       }
-      this.renderedRows = [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
-      for (const row of created) this.drawRow(row);
-      this.syncThumbnailView();
+      this.renderedRows = force ? created : [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
+      // 挂载后批量读取几何，再写入所有波形和缩略图 Canvas。
+      if (created.length) this.measureCanvasRows(created);
+      const thumbnailView = this.measureThumbnailView();
+      for (const row of created) this.drawRow(row, { measure: false });
+      this.syncThumbnailView(thumbnailView);
       this.updatePlayback(false);
     }
 
