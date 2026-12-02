@@ -10,11 +10,9 @@ export function createWaveformModule(dependencies) {
     if (!peaksRateOf(payload)) return null;
     if (typeof payload.data !== 'string') return null;
     try {
-      const binary = atob(payload.data);
-      if (binary.length !== payload.peak_count * 2) return null;
-      const unsigned = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) unsigned[i] = binary.charCodeAt(i);
-      return new Int8Array(unsigned.buffer);
+      const bytes = bytesFromBase64(payload.data);
+      if (bytes.length !== payload.peak_count * 2) return null;
+      return new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     } catch (_) {
       return null;
     }
@@ -215,7 +213,19 @@ export function createWaveformModule(dependencies) {
   }
 
 
+  function bytesFromBase64(data) {
+    if ('fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function') {
+      return Uint8Array.fromBase64(data);
+    }
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+
   function bytesToBase64(bytes) {
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
     const chunkSize = 0x8000;
     const parts = [];
     for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -236,20 +246,21 @@ export function createWaveformModule(dependencies) {
     if (!Number.isInteger(payload.sample_rate) || payload.sample_rate <= 0) return null;
     if (!Number.isInteger(payload.division) || payload.division <= 0) return null;
     if (typeof payload.data !== 'string') return null;
-    let binary;
+    let bytes;
     try {
-      binary = atob(payload.data);
+      bytes = bytesFromBase64(payload.data);
     } catch (_) {
       return null;
     }
-    if (binary.length !== payload.peak_count * 4) return null;
+    if (bytes.length !== payload.peak_count * 4) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const freq = new Uint16Array(payload.peak_count);
     const density = new Uint16Array(payload.peak_count);
     let densityMax = 1;
     for (let i = 0; i < payload.peak_count; i++) {
       const offset = i * 4;
-      freq[i] = binary.charCodeAt(offset) | (binary.charCodeAt(offset + 1) << 8);
-      const d = binary.charCodeAt(offset + 2) | (binary.charCodeAt(offset + 3) << 8);
+      freq[i] = view.getUint16(offset, true);
+      const d = view.getUint16(offset + 2, true);
       density[i] = d;
       if (d > densityMax) densityMax = d;
     }
