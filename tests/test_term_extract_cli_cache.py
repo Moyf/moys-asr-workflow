@@ -138,13 +138,30 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual({variant["text"] for variant in candidate["variants"]}, {"苦疼镇", "痛镇", "疼镇"})
 
     def test_resume_does_not_export_welcome_dialogue_or_partial_place_names(self) -> None:
-        for punctuation in (",", "，"):
+        for punctuation in (",", "，", "：", ":"):
             with self.subTest(punctuation=punctuation):
                 self.assertEqual(
                     self.resume_hotwords_for_labels(f"欢迎来到新城{punctuation}快跑！", "欢迎来到New Avalon!"),
                     ["新城"],
                 )
                 self.assertNotIn("New", {item["word"] for item in self.payload()["candidates"]})
+                self.assertNotIn(f"新城{punctuation}快跑", {item["word"] for item in self.payload()["candidates"]})
+
+    def test_resume_keeps_abbreviated_welcome_line_whole_and_exports_normal_places(self) -> None:
+        # 「St. Denis」的缩写点不是句读：不导出「St」，整行保留供人工复核；
+        # 正常地名（苦痛镇）与冒号/分号前的地名（新城）仍由模板抽出导出。
+        # 同为 65 分时按词序导出：「新城」在「苦痛镇」之前。
+        self.assertEqual(
+            self.resume_hotwords_for_labels(
+                "欢迎来到苦痛镇", "欢迎来到St. Denis!", "欢迎来到新城：快跑！",
+                "欢迎来到新城:快跑！", "欢迎来到新城；快跑！",
+            ),
+            ["新城", "苦痛镇"],
+        )
+        words = {item["word"] for item in self.payload()["candidates"]}
+        self.assertNotIn("St", words)
+        self.assertNotIn("新城：快跑", words)
+        self.assertIn("欢迎来到St. Denis!", words)  # 缩写行不消失，留待人工复核
 
     def resume_hotwords_for_labels(self, *terms: str) -> list[str]:
         # Give the first label one extra frame per event so spelling selection

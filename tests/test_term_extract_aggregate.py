@@ -113,6 +113,20 @@ class CandidateTests(unittest.TestCase):
         reason_keys = {r["key"] for r in score_candidate(candidate)["reasons"]}
         self.assertFalse({"event_count", "hit_count"} & reason_keys)
 
+    def test_obtain_template_consumes_le_before_term(self) -> None:
+        # 「获得了」优先当完整提示词消费：「获得了你的喵！」抽出「你的喵」，
+        # 不再生出「了你的喵」；「获得/取得/拾取」原样保留。
+        blocks = [
+            block("获得了你的喵！", 0),
+            block("获得白银", 5000),
+            block("取得钥匙", 10_000),
+            block("拾取火把", 15_000),
+        ]
+        candidates = {c["word"]: c for c in extract_candidates(blocks, fps=1.0)}
+        self.assertEqual(set(candidates), {"你的喵", "白银", "钥匙", "火把"})
+        self.assertEqual(candidates["你的喵"]["templates"],
+                         [{"name": "obtain", "type": "道具", "term": "你的喵", "source": "获得了你的喵！"}])
+
     def test_direct_canonical_keeps_variant_template_time_and_evidence(self) -> None:
         blocks = [block("AB1", 0, 0.8, frame="direct.jpg"),
                   block("获得AC1", 1000, 0.6, frame="template.jpg")]
@@ -370,6 +384,40 @@ class PrefixSuffixVariantTests(unittest.TestCase):
         self.assertEqual(target["typeGuess"], "地名")
         self.assertEqual(target["templates"][0]["name"], "welcome")
         self.assertEqual(target["events"][0]["frames"], ["welcome.jpg"])
+
+
+class WelcomeBoundaryTests(unittest.TestCase):
+    def test_colon_and_semicolon_split_welcome_dialogue(self) -> None:
+        # 中英文冒号/分号是对白分隔：只截取其前的地名，不把后半句带进热词。
+        for punctuation in ("：", ":", "；", ";"):
+            with self.subTest(punctuation=punctuation):
+                blocks = [block(f"欢迎来到新城{punctuation}快跑！", i * 5000) for i in range(2)]
+                candidates = extract_candidates(blocks, fps=1.0)
+                self.assertEqual([c["word"] for c in candidates], ["新城"])
+                self.assertEqual(candidates[0]["templates"][0]["name"], "welcome")
+
+    def test_abbreviated_english_place_name_keeps_original_line(self) -> None:
+        # 「St. Denis」的缩写点不是句读：不自动截成「St」，整行保留供人工复核。
+        blocks = [block("欢迎来到St. Denis!", i * 5000) for i in range(2)]
+        candidates = extract_candidates(blocks, fps=1.0)
+        self.assertEqual([c["word"] for c in candidates], ["欢迎来到St. Denis!"])
+        self.assertEqual(candidates[0]["templates"], [])
+        for variant in ("欢迎来到St.Denis!", "欢迎来到Dr. Who?"):
+            with self.subTest(variant=variant):
+                words = {c["word"] for c in extract_candidates([block(variant, 0)], fps=1.0)}
+                self.assertNotIn("St", words)
+                self.assertNotIn("Dr", words)
+
+    def test_trailing_period_still_extracts_place_name(self) -> None:
+        # 行尾的英文句点与中文句号仍是句读；中文句号后接正文也不受影响。
+        for text, expected in (
+            ("欢迎来到王城.", "王城"),
+            ("欢迎来到王城. ", "王城"),
+            ("欢迎来到苦痛镇。欢迎回来", "苦痛镇"),
+        ):
+            with self.subTest(text=text):
+                candidates = extract_candidates([block(text, 0)], fps=1.0)
+                self.assertEqual([c["word"] for c in candidates], [expected])
 
 
 if __name__ == "__main__":
