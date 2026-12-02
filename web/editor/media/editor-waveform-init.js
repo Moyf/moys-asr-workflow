@@ -427,15 +427,14 @@ function initWaveformEditor() {
     },
     onPayload: (payload) => {
       MaweBoot.DATA.waveform = payload;
-      MaweCoreState.waveformLoadedFromProject = false;
     },
   });
   MaweCoreState.waveformEditor.attachPlayer(MaweCoreState.player);
   MaweCoreState.waveformEditor.setLayoutData(MaweBoot.DATA.workspace || null, { render: false });
   MaweDisplaySettings.applyEditorDisplaySettings(MaweBoot.DATA.workspace?.editorDisplay);
   MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral || null, { render: false });
+  MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform || null, { render: false });
   MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks || null, { render: false });
-  MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform || null, { render: false });
   // 振幅拟合要在 setLayoutData 之后：得先知道本工程是否已有手调决定。
   MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness || null, { render: false });
 }
@@ -447,6 +446,11 @@ function initWaveformEditor() {
   // 递增该纪元；在途的延迟加载响应据此作废并终止轮询，旧工程的
   // spectral / 波形 / 响度载荷绝不会套到新工程的波形上。
 let deferredReapeaksEpoch = 0;
+let manualReapeaksEpoch = -1;
+
+function noteManualReapeaks() {
+  manualReapeaksEpoch = deferredReapeaksEpoch;
+}
 
   // 重试必须绑定发起时的工程纪元：排期期间原地切换了工程，这次重试就该取消。
   // 否则新纪元的调用会原样接受旧工程的服务器载荷。
@@ -458,28 +462,38 @@ function scheduleDeferredReapeaksRetry(delayMs, epoch) {
 
 async function loadDeferredReapeaks() {
   const url = MaweBoot.SERVER_CONFIG?.waveformUrl;
-  if (!url || !MaweCoreState.waveformEditor) return;
+  const editor = MaweCoreState.waveformEditor;
+  if (!url || !editor) return;
   const epoch = deferredReapeaksEpoch;
+  const binding = MaweBoot.SERVER_CONFIG?.bindingGeneration;
   try {
     const response = await fetch(url, { cache: 'no-store' });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.ok !== true) throw new Error(result.error || `服务器返回 ${response.status}`);
+    if (epoch !== deferredReapeaksEpoch || editor !== MaweCoreState.waveformEditor) return;
+    const currentBinding = MaweBoot.SERVER_CONFIG?.bindingGeneration;
+    if (result.bindingGeneration != null && result.bindingGeneration !== currentBinding) {
+      if (binding !== currentBinding) scheduleDeferredReapeaksRetry(500, epoch);
+      return;
+    }
     if (result.status === 'loading' || result.status === 'pending') {
       scheduleDeferredReapeaksRetry(500, epoch);
       return;
     }
-    if (epoch !== deferredReapeaksEpoch) return;
-    if (result.status !== 'ready') return;
-    const hasPayload = Boolean(result.spectral || result.waveform_reapeaks || result.loudness);
-    if (!hasPayload) return;
-    MaweBoot.DATA.spectral = result.spectral || null;
-    MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
-    MaweBoot.DATA.loudness = result.loudness || null;
-    MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-    MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-    // 响度标量可能先于/后于波形到达，setLoudnessStats 自己会决定要不要重绘。
-    MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness);
-    MaweCoreState.waveformEditor.renderSegments();
+    if (result.status !== 'ready' || !(result.waveform || result.spectral || result.waveform_reapeaks || result.loudness)) return;
+    if (result.waveform) {
+      MaweBoot.DATA.waveform = result.waveform;
+      editor.setPayload(result.waveform, { render: false, preservePosition: true });
+    }
+    if (manualReapeaksEpoch !== epoch) {
+      MaweBoot.DATA.spectral = result.spectral || null;
+      MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
+      MaweBoot.DATA.loudness = result.loudness || null;
+      editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+      editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+      editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+    }
+    editor.redrawWaveformCanvases();
   } catch (_error) {
     scheduleDeferredReapeaksRetry(1000, epoch);
   }
@@ -488,6 +502,7 @@ async function loadDeferredReapeaks() {
 export const MaweWaveformInit = {
   initWaveformEditor,
   loadDeferredReapeaks,
+  noteManualReapeaks,
   get deferredReapeaksEpoch() { return deferredReapeaksEpoch; },
   set deferredReapeaksEpoch(v) { deferredReapeaksEpoch = v; }
 };

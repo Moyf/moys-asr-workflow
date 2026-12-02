@@ -253,7 +253,7 @@ export function initMaweGapRemoveUi() {
     const leadOutMs = MaweSettings.clampGapRemoveLeadMs(MaweDom.gapRemoveLeadOut?.value, MaweGapRemoveData.DEFAULT_GAP_REMOVE_LEAD_OUT_MS);
     const waveform = MaweCoreState.waveformEditor?.getGapRemoveDetectionData?.();
     if (!waveform) {
-      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙；请先导入媒体。', 'invalid');
+      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙。', 'invalid');
       return;
     }
     const previousState = MaweGapRemoveData.getGapRemoveData(false);

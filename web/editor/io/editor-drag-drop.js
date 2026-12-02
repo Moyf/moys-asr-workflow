@@ -70,7 +70,10 @@ export function initDragDropModule() {
     }
     // 工程与媒体一起拖入时，媒体随工程自动加载，不再弹窗要求重选。
     const opened = await MaweMultiImport.openProjectFile(jsonFile, { suppressMediaPrompt: Boolean(mediaFile) });
-    if (opened && mediaFile) await MaweMediaLoad.loadMediaFile(mediaFile);
+    if (opened && mediaFile) {
+      finishLoading();
+      await MaweMediaLoad.loadMediaFile(mediaFile);
+    }
     return;
   }
   if (reapeaksFile && !mediaFile && !subtitleFile) {
@@ -96,6 +99,7 @@ export function initDragDropModule() {
     epoch = MaweProjectLoad.projectBindingEpoch;
   }
   if (mediaFile) {
+    finishLoading();
     const loading = MaweMediaLoad.loadMediaFile(mediaFile);
     mediaGeneration = MaweMediaLoad.mediaLoadGeneration;
     const imported = await loading;
@@ -103,21 +107,19 @@ export function initDragDropModule() {
     if (imported) MaweServerSave.projectImportDirty = true;
   }
   if (reapeaksFile) {
-    const loading = MaweMediaLoad.loadReapeaksFile(reapeaksFile);
-    mediaGeneration = MaweMediaLoad.mediaLoadGeneration;
-    if (!await loading || !current()) return;
+    if (!await MaweMediaLoad.loadReapeaksFile(reapeaksFile) || !current()) return;
   }
   if (subtitleFile) {
-    if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0) {
-      try {
-        const segments = await MaweLoadingProgress.parseSubtitleImportFile(subtitleFile);
-        if (!current()) return;
+    try {
+      const segments = stagedSubtitleSegments ?? await parseDroppedSubtitleFile(subtitleFile);
+      if (!current()) return;
+      if (AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length > 0) {
         await MaweMultiImport.showMultiSubtitleImportChoice(subtitleFile, segments);
-      } catch (error) {
-        MaweHint.flashHint(`导入字幕失败：${error.message || error}`, 'warning', { error });
+      } else {
+        MaweProjectLoad.replaceMainTrack(segments, subtitleFile.name, { overlaySegments: segments.overlaySegments || [] });
       }
-    } else {
-      MaweProjectLoad.replaceMainTrack(stagedSubtitleSegments, subtitleFile.name, { overlaySegments: stagedSubtitleSegments.overlaySegments || [] });
+    } catch (error) {
+      if (current()) MaweHint.flashHint(`导入字幕失败：${error.message || error}`, 'warning', { error });
     }
   }
   if ((mediaFile || subtitleFile) && MaweServerSave.projectSaveTargetEnabled()) await MaweProjectSave.saveCurrentProject({ silent: true });

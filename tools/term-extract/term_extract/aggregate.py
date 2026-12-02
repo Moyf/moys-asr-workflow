@@ -18,7 +18,7 @@ from maw.postprocess_ocr import _levenshtein_similarity, normalize
 # 上下文模板：v1 内置中文游戏 UI 常见句式（SPEC §3.4）。
 CONTEXT_TEMPLATES: Final[tuple[tuple[str, str, re.Pattern[str]], ...]] = (
     ("goto", "地点", re.compile(r"前往(.{1,12}?)(?=[，。,！？!?\s]|$)")),
-    ("welcome", "地名", re.compile(r"欢迎来到[ \t]*([^\s，,。.!！？?…]{1,12})[ \t]*(?=[，,。.!！？?…\r\n]|$)")),
+    ("welcome", "地名", re.compile(r"欢迎来到[ \t]*([^\s，,。.!！？?…：:；;]{1,12})[ \t]*(?=[，,。.!！？?…：:；;\r\n]|$)")),
     ("talk", "人物", re.compile(r"与(.{1,8}?)(?:交谈|对话|谈话)")),
     ("obtain", "道具", re.compile(r"(?:获得|取得|拾取)(.{1,12}?)(?=[，。,！？!?\s]|$)")),
     ("unlock-skill", "技能", re.compile(r"解锁技能[「『“]?(.{1,12}?)(?:[」』”]|$)")),

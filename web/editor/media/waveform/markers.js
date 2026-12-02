@@ -17,7 +17,7 @@ export function createWaveformModule(dependencies) {
   const MARKER_DRAG_THRESHOLD_PX = 4;
   const MARKER_EDGE_SCROLL_PX = 36;
   const MARKER_EDGE_SCROLL_STEP_PX = 12;
-  // 短距离拖动仍添加单点 Marker；未达到拖动阈值时由双击处理。
+  // 不足此跨度的拖动不预览、不创建区段；单点由双击添加。
   const MARKER_REGION_MIN_SPAN_MS = 150;
 
   function markerEditingEnabled() {
@@ -173,7 +173,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshMarkerOverlay() {
-      if (!this.payload) return;
+      if (!this.renderedRows.length) return;
       // 标记编辑未启用时不渲染标记轨道（工具栏 🔖 / 项目设置镜像控制）。
       if (!markerEditingEnabled()) {
         const drag = this.markerDrag || this.markerCreateDrag;
@@ -611,7 +611,7 @@ export function createWaveformModule(dependencies) {
       if (drag.mode === 'create') {
         const start = Math.min(drag.startMs, drag.endMs);
         const end = Math.max(drag.startMs, drag.endMs);
-        if (drag.moved && end - start >= 1) range = { start, end, region: true };
+        if (drag.moved && roundMs(end) - roundMs(start) >= MARKER_REGION_MIN_SPAN_MS) range = { start, end, region: true };
       } else {
         const pending = drag.pending;
         if (AsrEditorUtils.markerKind(pending) === 'region') {

@@ -169,7 +169,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     MaweDisplaySettings.applyEditorDisplaySettings(MaweBoot.DATA.workspace?.editorDisplay);
     MaweWorkspaces.restoreWorkspaceSelection();
     MaweWorkspaces.syncWorkspaceControls();
-    MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform, { render: false });
+    MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform, { render: false });
     MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
     MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
     MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });

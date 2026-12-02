@@ -3,6 +3,7 @@ import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { isSpaceKey } from '../cues/editor-keyboard-targets.js';
 import { MaweSplitCore } from '../cues/editor-split-core.js';
 import { bindFileInputAction } from '../io/editor-file-input-action.js';
+import { MaweDragDrop } from '../io/editor-drag-drop.js';
 import { MaweLoadingProgress } from '../io/editor-loading-progress.js';
 import { MaweMultiImport } from '../io/editor-multi-import.js';
 import { MaweProjectLoad } from '../io/editor-project-load.js';

@@ -166,6 +166,21 @@ export function generateWaveformPayload(durationMs, peaksPerSecond = 100) {
   };
 }
 
+export function reapeaksFixture(seconds, count) {
+  const raw = Buffer.alloc(26 + 4 * count);
+  raw.write('RPKN');
+  raw.writeUInt8(1, 4); // One channel.
+  raw.writeUInt8(1, 5); // One mipmap.
+  raw.writeInt32LE(8000, 6);
+  raw.writeInt32LE(8000 * seconds / count, 18);
+  raw.writeInt32LE(count, 22);
+  for (let index = 0; index < count; index++) {
+    raw.writeInt16LE(8192, 26 + 4 * index);
+    raw.writeInt16LE(-8192, 28 + 4 * index);
+  }
+  return [...raw];
+}
+
 // ---------------------------------------------------------------------------
 // 6-segment test project spanning 300 seconds — enough for multi-row
 // virtualization at secondsPerRow=5 (60 rows; viewport shows ~8-10 rows).
@@ -431,14 +446,17 @@ async function launchServerProcess(pythonArgs, port, env, { waitForStartup = fal
   };
 }
 
-export async function startServer(projectJsonPath, mediaPath, port, { readinessTimeoutMs = 30_000 } = {}) {
+export async function startServer(projectJsonPath, mediaPath, port, {
+  readinessTimeoutMs = 30_000, extractWaveform = false, waitForStartup = true,
+  entrypoint = null, env = {},
+} = {}) {
   const settingsRoot = join(dirname(projectJsonPath), '.settings');
   mkdirSync(settingsRoot, { recursive: true });
   const pythonArgs = [
-    ...editorServerEntry(),
+    ...(entrypoint ? [entrypoint] : editorServerEntry()),
     projectJsonPath,
     '-m', mediaPath,
-    '--no-waveform',
+    ...(extractWaveform ? [] : ['--no-waveform']),
     '--port', String(port),
     '--no-open',
   ];
@@ -450,7 +468,8 @@ export async function startServer(projectJsonPath, mediaPath, port, { readinessT
     // MAW user-data root on every platform so local saved styles never
     // leak into assertions.
     MAW_APP_DATA_ROOT: settingsRoot,
-  }), { waitForStartup: true, readinessTimeoutMs });
+    ...env,
+  }), { waitForStartup, readinessTimeoutMs });
 }
 
 // 空白服务器（--blank）：用于「浏览器打开工程后由服务器接管」的回归测试。

@@ -195,7 +195,7 @@ test('dropping a project over an existing project asks before offering open or e
     .toHaveText('使用工程字幕作为副字幕');
   await expect(page.locator('#multi-subtitle-import-replace')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#multi-subtitle-import-result-confirm')).toHaveText('打开');
-  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('未保存改动');
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('未保存改动');
   await page.locator('#multi-subtitle-import-result-confirm').click();
   await expect(page.locator('#multi-subtitle-import-modal')).not.toHaveClass(/show/);
   await expect(page.locator('#project-media-modal')).toHaveClass(/show/);
@@ -282,10 +282,10 @@ test('project import choices stay mutually exclusive and the confirm button foll
   await expect(page.locator('#multi-subtitle-import-modal')).not.toHaveClass(/show/);
   const committed = await page.evaluate(() => ({
     name: document.getElementById('json-name').textContent,
-    main: MaweBoot.DATA.segments.map((segment) => segment.text),
-    trackIds: MaweBoot.DATA.multi_subtitle.tracks.map((track) => track.id),
-    tracks: MaweBoot.DATA.multi_subtitle.tracks.map((track) => track.segments.map((segment) => segment.text)),
-    bindings: MaweBoot.DATA.multi_subtitle.bindings.length,
+    main: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map((segment) => segment.text),
+    trackIds: MaweBoot.DATA.tracks.filter(track => track.role === 'secondary').map(track => track.id),
+    tracks: MaweBoot.DATA.tracks.filter(track => track.role === 'secondary').map(track => track.segments.map(segment => segment.text)),
+    bindings: MaweBoot.DATA.bindings.length,
   }));
   expect(committed).toEqual({
     name: 'existing.mosp',
@@ -331,7 +331,7 @@ test('cancelling and reopening selects Open project again without switching unti
 
   await expect(page.locator('#multi-subtitle-import-modal')).not.toHaveClass(/show/);
   await expect(page.locator('#json-name')).toHaveText('opened.mosp');
-  expect(await page.evaluate(() => MaweBoot.DATA.segments.map((segment) => segment.text)))
+  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map((segment) => segment.text)))
     .toEqual(['打开后的主字幕']);
 });
 
@@ -403,8 +403,8 @@ test('re-importing an SRT over an existing secondary track keeps the replace opt
   await confirmButton.click();
   await expect(page.locator('#multi-subtitle-import-modal')).not.toHaveClass(/show/);
   const committed = await page.evaluate(() => ({
-    main: MaweBoot.DATA.segments.map((segment) => segment.text),
-    tracks: MaweBoot.DATA.multi_subtitle.tracks.map((track) => track.segments.map((segment) => segment.text)),
+    main: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map((segment) => segment.text),
+    tracks: MaweBoot.DATA.tracks.filter(track => track.role === 'secondary').map(track => track.segments.map(segment => segment.text)),
   }));
   expect(committed).toEqual({ main: ['主字幕一', '主字幕二'], tracks: [['替换后的副字幕']] });
 });
