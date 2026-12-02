@@ -275,6 +275,7 @@ tests/test_postprocess_llm_json_constraint.py
 tests/test_postprocess_match.py
 tests/test_postprocess_ocr.py
 tests/test_postprocess_pipeline.py
+tests/test_postprocess_proofread_items.py
 tests/test_postprocess_resegment.py
 tests/test_postprocess_translation_review.py
 tests/test_process_tree_posix.py
