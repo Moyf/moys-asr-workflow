@@ -96,7 +96,7 @@ function initializeLauncherProjects() {
   $("projectOpenEditor").addEventListener("click", () => { void openServerEditor(); });
   $("projectStopServer").addEventListener("click", () => { void stopEditorServer(); });
   $("projectOpenSelected").addEventListener("click", () => { void openProject($("jsonPath").value.trim()); });
-  $("projectOpenBlank").addEventListener("click", () => { void openProject("", { blank: true }); });
+  $("projectOpenBlank").addEventListener("click", () => { void openProject("", { allowBlank: true }); });
   $("projectOpenPortable").addEventListener("click", async () => {
     if (state.config?.standaloneEditorSupported === false) return;
     const result = await bridge("open_blank_html");

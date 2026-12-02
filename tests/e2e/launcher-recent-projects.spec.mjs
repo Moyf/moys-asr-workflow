@@ -17,6 +17,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
     window.__statusReads = 0;
     window.__projectReady = false;
     window.__serverStarted = false;
+    window.__recentUpdates = [];
     window.__webviewOpens = [];
     window.__browserOpens = [];
     window.__mediaChecks = [];
@@ -26,13 +27,20 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
         window.__recentReads++;
         return {ok: true, projects: window.__recentProjects};
       }
-      if (method === 'get_recent_projects' || method === 'update_recent_projects') {
+      if (method === 'get_recent_projects') return {ok: true, enabled: true, entries: []};
+      if (method === 'update_recent_projects') {
+        window.__recentUpdates.push(payload);
         return {ok: true, enabled: true, entries: []};
       }
       if (method === 'check_server_media') {
         window.__mediaChecks.push(payload.jsonPath);
-        const exists = !payload.jsonPath.includes('missing');
-        return {ok: exists, hasMedia: exists, mediaExists: exists};
+        if (payload.jsonPath.endsWith('/missing.mosp')) {
+          return {ok: false, field: 'jsonPath', code: 'json_not_found', hasMedia: false, mediaExists: false};
+        }
+        if (payload.jsonPath.endsWith('/moved-media.mosp')) {
+          return {ok: false, status: 'missing', hasMedia: true, mediaExists: false};
+        }
+        return {ok: true, hasMedia: true, mediaExists: true};
       }
       if (method === 'get_server_status') {
         window.__statusReads++;
@@ -57,6 +65,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
   }, {config: {...config, webviewEditor}, entries});
   await page.reload();
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
+  await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
   await page.locator('#navProjects').click();
 }
@@ -80,6 +89,7 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   await page.locator('#pageProjects').screenshot({path: testInfo.outputPath('webview-project-request.png')});
   expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
   expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
+  expect(await page.evaluate(() => window.__recentUpdates)).toEqual([]);
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#openMawe')).toHaveText('打开 WebView 编辑器');
   await expect(page.locator('#status')).toContainText('已请求打开独立 WebView 编辑器');
@@ -100,6 +110,7 @@ test('a WebView startup exit stays visible even if it precedes the launch respon
   await page.locator('#langEn').click();
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__holdWebviewRequest = true; });
+  await page.locator('#recentProjectsList button').first().click();
   const open = page.locator('#projectOpenEditor');
   await open.click();
   await page.waitForFunction(() => typeof window.__finishWebviewRequest === 'function');
@@ -134,14 +145,19 @@ test('recent projects select paths, check media and translate missing badges', a
   await expect(page.locator('#serverMediaField')).toBeHidden();
   await items.last().click();
   await expect(page.locator('#jsonPath')).toHaveValue(projects[1].path);
-  await expect(page.locator('#serverMediaField')).toBeVisible();
+  await expect(page.locator('#jsonPathError')).toHaveText('工程文件不存在，请检查路径。');
+  await expect(page.locator('#serverMediaField')).toBeHidden();
   await expect(items.last()).toHaveClass(/is-missing/);
   await expect(items.last()).toContainText('已失效');
   expect(await page.evaluate(() => window.__mediaChecks)).toEqual(projects.map(item => item.path));
-  const spacing = await page.locator('#recentProjectsField').evaluate(field => ({
-    above: field.getBoundingClientRect().top - field.previousElementSibling.getBoundingClientRect().bottom,
-    below: field.nextElementSibling.getBoundingClientRect().top - field.getBoundingClientRect().bottom,
-  }));
+  const spacing = await page.locator('#recentProjectsField').evaluate(field => {
+    let next = field.nextElementSibling;
+    while (next && !next.getClientRects().length) next = next.nextElementSibling;
+    return {
+      above: field.getBoundingClientRect().top - field.previousElementSibling.getBoundingClientRect().bottom,
+      below: next.getBoundingClientRect().top - field.getBoundingClientRect().bottom,
+    };
+  });
   expect(spacing.above).toBeGreaterThanOrEqual(8);
   expect(spacing.below).toBeGreaterThanOrEqual(8);
   await testInfo.attach('recent-project-spacing', {body: JSON.stringify(spacing), contentType: 'application/json'});
@@ -155,12 +171,75 @@ test('recent projects select paths, check media and translate missing badges', a
   await page.locator('#serverCard').screenshot({path: testInfo.outputPath('recent-projects-en.png')});
 });
 
+for (const webviewEditor of [false, true]) {
+  test(`${webviewEditor ? 'WebView' : 'browser'} entry distinguishes project and media errors`, async ({page}) => {
+    await openLauncher(page, projects, webviewEditor);
+    const path = page.locator('#jsonPath');
+    const projectError = page.locator('#jsonPathError');
+    const mediaField = page.locator('#serverMediaField');
+    const mediaError = page.locator('#serverMediaPathError');
+    const open = page.locator('#projectOpenEditor');
+    const launched = () => page.evaluate(() => window.__serverStarted || window.__webviewOpens.length > 0);
+
+    await open.click();
+    await expect(projectError).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
+    expect(await launched()).toBe(false);
+
+    await path.fill('D:/Demo/missing.mosp');
+    await open.click();
+    await expect(projectError).toHaveText('工程文件不存在，请检查路径。');
+    await expect(mediaField).toBeHidden();
+    await expect(mediaError).toBeEmpty();
+    expect(await launched()).toBe(false);
+
+    await path.fill('D:/Demo/moved-media.mosp');
+    await open.click();
+    await expect(projectError).toBeHidden();
+    await expect(mediaField).toBeVisible();
+    await expect(mediaError).toHaveText('工程无可用媒体，请手动选择媒体文件。');
+    expect(await launched()).toBe(false);
+  });
+}
+
+test('a toolbox-style project path update clears a previous project error', async ({page}) => {
+  await openLauncher(page);
+  const path = page.locator('#jsonPath');
+  const error = page.locator('#jsonPathError');
+  const updatePath = (value) => path.evaluate((input, next) => {
+    input.value = next;
+    input.dispatchEvent(new Event('change', {bubbles: true}));
+  }, value);
+
+  await page.locator('#recentProjectsList button').last().click();
+  await expect(error).toBeVisible();
+  await updatePath('D:/Demo/moved-media.mosp');
+  await expect(page.locator('#serverMediaField')).toBeVisible();
+  await expect(error).toBeHidden();
+  await expect(path).not.toHaveClass(/invalid/);
+
+  await page.locator('#recentProjectsList button').last().click();
+  await expect(error).toBeVisible();
+  await updatePath('D:/Demo/current.mosp');
+  await expect(error).toBeHidden();
+  await expect(path).not.toHaveClass(/invalid/);
+
+  await page.locator('#recentProjectsList button').last().click();
+  await expect(error).toBeVisible();
+  await updatePath('');
+  await expect(error).toBeHidden();
+  await page.locator('#projectOpenEditor').click();
+  await expect(error).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
+});
+
 test('recent projects refresh after slow project readiness and when the launcher regains focus', async ({page}) => {
   await openLauncher(page);
   await page.locator('#recentProjectsList button').first().click();
   await page.locator('#projectOpenEditor').click();
   await expect.poll(() => page.evaluate(() => window.__browserOpens)).toEqual(['http://127.0.0.1:8250/']);
   expect(await page.evaluate(() => window.__webviewOpens)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => window.__recentUpdates)).toEqual([
+    {action: 'remember', path: projects[0].path},
+  ]);
   const before = await page.evaluate(() => window.__recentReads);
   await page.waitForFunction(() => window.__statusReads >= 3);
   expect(await page.evaluate(() => window.__recentReads)).toBe(before);

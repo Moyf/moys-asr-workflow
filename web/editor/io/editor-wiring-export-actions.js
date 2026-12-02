@@ -14,6 +14,7 @@ import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
 import { MaweAssFontAliases } from '../styles/editor-wiring-ass-font-aliases.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
+import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweDomPanelsWiring } from '../ui/editor-wiring-dom-panels.js';
 import { MaweDynamicExports } from './editor-dynamic-exports.js';
@@ -129,20 +130,8 @@ function flushInlineEditsForSave() {
 
 
 
-if (MaweProjectSave.mediaNameEl && !MaweProjectSave.mediaNameEl.classList.contains('empty')) {
-  MaweProjectSave.mediaNameEl.addEventListener('click', () => {
-    const name = MaweProjectSave.mediaNameEl.textContent.trim();
-    if (name) MaweExportTimeline.copyText(name, `已复制媒体名：${name}`);
-  });
-}
 
 
-if (MaweProjectSave.jsonNameEl && !MaweProjectSave.jsonNameEl.classList.contains('empty')) {
-  MaweProjectSave.jsonNameEl.addEventListener('click', () => {
-    const name = MaweProjectSave.jsonNameEl.textContent.trim();
-    if (name) MaweExportTimeline.copyText(name, `已复制：${name}`);
-  });
-}
 
 
 
@@ -269,13 +258,19 @@ document.addEventListener('keydown', (event) => {
   MaweDynamicExports.closeOgrafExportModal();
 }, true);
 
+const useGapExport = () => MaweGapRemoveUi?.usesGapExport?.() === true;
+const gapExportBasename = () => `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}`;
+
 MaweDom.downloadMultiSrtButton?.addEventListener('click', async () => {
   if (MaweDom.downloadMultiSrtButton.classList.contains('disabled')
       || MaweMultiSubtitleCore.getActiveExtensionTrack()?.enabled !== true) return;
   if (MaweInlineEdit.extensionEditingState) MaweInlineEdit.finishExtensionEdit(true);
   const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
   if (!track) return;
-  await MaweExportTimeline.downloadFile(MaweExportSrt.buildExtensionSrt(track), `${MaweBoot.FILENAME_BASE}_extension.srt`, 'text/plain', {
+  const gap = useGapExport();
+  const payload = MaweExportSrt.buildExtensionSrt(track, gap ? MaweGapRemoveData.getRemovedGapRanges() : []);
+  if (!payload) return;
+  await MaweExportTimeline.downloadFile(payload, `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}_extension.srt`, 'text/plain', {
     desc: '副字幕 SRT 文件', types: { 'text/plain': ['.srt'] },
   });
 });
@@ -289,16 +284,20 @@ document.getElementById('download-bilingual-srt')?.addEventListener('click', asy
       || MaweMultiSubtitleCore.getActiveExtensionTrack()?.enabled !== true) return;
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   if (MaweInlineEdit.extensionEditingState) MaweInlineEdit.finishExtensionEdit(true);
-  const payload = MaweExportSrt.buildBilingualSrt();
+  const gap = useGapExport();
+  const payload = MaweExportSrt.buildBilingualSrt(gap ? MaweGapRemoveData.getRemovedGapRanges() : []);
   if (!payload) return;
-  await MaweExportTimeline.downloadFile(payload, `${MaweBoot.FILENAME_BASE}_bilingual.srt`, 'text/plain', {
+  await MaweExportTimeline.downloadFile(payload, `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}_bilingual.srt`, 'text/plain', {
     desc: '双语整合字幕 SRT', types: { 'text/plain': ['.srt'] },
   });
 });
 document.getElementById('download-full-srt')?.addEventListener('click', async () => {
   if (subtitleExportBlocked()) return;
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-  await MaweExportTimeline.downloadFile(MaweExportSrt.buildSrt(), `${MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
+  const gap = useGapExport();
+  const payload = gap ? MaweExportSrt.buildGapRemovedSrt() : MaweExportSrt.buildSrt();
+  if (!payload) return;
+  await MaweExportTimeline.downloadFile(payload, `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
     desc: 'SRT 字幕文件', types: { 'text/plain': ['.srt'] }
   });
 });
@@ -360,12 +359,15 @@ async function downloadPreparedAss(build, filename, desc) {
 document.getElementById('download-full-ass')?.addEventListener('click', async () => {
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   try {
-    await downloadPreparedAss(() => MaweExportSrt.buildAss(), `${MaweBoot.FILENAME_BASE}.ass`, '完整 ASS 字幕文件');
+    const gap = useGapExport();
+    if (gap && !MaweGapRemoveData.getRemovedGapRanges().length) return;
+    await downloadPreparedAss(gap ? MaweExportSrt.buildGapRemovedAss : MaweExportSrt.buildAss,
+      `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}.ass`, gap ? '去空隙带样式 ASS 字幕' : '完整 ASS 字幕文件');
   } catch (error) {
     MaweHint.flashHint(`ASS 导出失败：${error.message || error}`, 'warning', { error });
   }
 });
-document.getElementById('download-color-srt')?.addEventListener('click', () => MaweExportSrt.downloadColorSrts(false));
+document.getElementById('download-color-srt')?.addEventListener('click', () => MaweExportSrt.downloadColorSrts(useGapExport()));
 document.getElementById('download-plain-text')?.addEventListener('click', async () => {
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
@@ -419,6 +421,7 @@ document.addEventListener('keydown', (event) => {
   }
 });
 document.getElementById('download-resolve-json')?.addEventListener('click', async () => {
+  if (useGapExport()) return;
   if (subtitleExportBlocked()) return;
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   const payload = MaweExportTimeline.buildResolveJson();
@@ -442,6 +445,13 @@ MaweStickerOtioExport.stickerOtioExportMode?.addEventListener('change', () => {
 document.getElementById('download-sticker-otio')?.addEventListener('click', () => {
   if (subtitleExportBlocked()) return;
   if (MaweExportTimeline.stickerExportBlocked('download-sticker-otio')) return;
+  if (useGapExport()) {
+    MaweStickerOtioExport.exportStickerOtio(
+      'gap-removed-stickers', MaweExportTimeline.buildGapRemovedStickerOtio,
+      `${gapExportBasename()}-${MAWE_I18N?.exportTag?.('stickers') || 'stickers'}.otio`, '去空隙表情包 OTIO 工程',
+    );
+    return;
+  }
   MaweStickerOtioExport.exportStickerOtio(
     'stickers', MaweExportTimeline.buildStickerOtio, `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('stickers') || 'stickers'}.otio`, 'OTIO 工程文件'
   );
@@ -472,30 +482,38 @@ document.getElementById('download-otio')?.addEventListener('click', async () => 
   if ((MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt || MaweSettings.EDITOR_SETTINGS.otioExportIncludeMarkers
       || MaweSettings.EDITOR_SETTINGS.otioExportIncludeStickers) && subtitleExportBlocked()) return;
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-  const payload = MaweExportTimeline.buildSourceOtio();
+  const gap = useGapExport();
+  const basename = gap ? gapExportBasename() : MaweBoot.FILENAME_BASE;
+  const payload = gap ? MaweExportTimeline.buildGapRemovedOtio() : MaweExportTimeline.buildSourceOtio();
   if (!payload) return;
-  await MaweExportTimeline.downloadFile(payload, MaweBoot.FILENAME_BASE + '.otio', 'application/vnd.opentimelineio+json', {
-    desc: 'OTIO 工程', types: { 'application/vnd.opentimelineio+json': ['.otio'] }
+  await MaweExportTimeline.downloadFile(payload, basename + '.otio', 'application/vnd.opentimelineio+json', {
+    desc: gap ? '去空隙 OTIO 工程' : 'OTIO 工程', types: { 'application/vnd.opentimelineio+json': ['.otio'] }
   });
   if (MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt) {
-    await MaweExportTimeline.downloadFile(MaweExportSrt.buildSrt(), `${MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
-      desc: '完整 SRT 字幕文件', types: { 'text/plain': ['.srt'] }
-    });
+    const srt = gap ? MaweExportSrt.buildGapRemovedSrt() : MaweExportSrt.buildSrt();
+    if (!srt) return;
+    await MaweExportTimeline.downloadFile(srt, `${basename}.srt`, 'text/plain', {
+      desc: gap ? '去空隙字幕 SRT' : '完整 SRT 字幕文件', types: { 'text/plain': ['.srt'] }
+    }, { separateFrame: true });
   }
 });
 document.getElementById('download-otioz')?.addEventListener('click', async () => {
   if ((MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt || MaweSettings.EDITOR_SETTINGS.otioExportIncludeMarkers
       || MaweSettings.EDITOR_SETTINGS.otioExportIncludeStickers) && subtitleExportBlocked()) return;
+  const gap = useGapExport();
+  const basename = gap ? gapExportBasename() : MaweBoot.FILENAME_BASE;
   const saved = await MaweExportTimeline.exportTimelineOtioz(
-    'source',
-    MaweExportTimeline.buildSourceOtio,
-    MaweBoot.FILENAME_BASE + '.otioz',
-    'OTIOZ 打包工程',
+    gap ? 'gap-removed' : 'source',
+    gap ? MaweExportTimeline.buildGapRemovedOtio : MaweExportTimeline.buildSourceOtio,
+    basename + '.otioz',
+    gap ? '去空隙时间线 OTIOZ 打包工程' : 'OTIOZ 打包工程',
   );
   if (saved && MaweSettings.EDITOR_SETTINGS.otioExportIncludeSrt) {
-    await MaweExportTimeline.downloadFile(MaweExportSrt.buildSrt(), `${MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
-      desc: '完整 SRT 字幕文件', types: { 'text/plain': ['.srt'] }
-    });
+    const srt = gap ? MaweExportSrt.buildGapRemovedSrt() : MaweExportSrt.buildSrt();
+    if (!srt) return;
+    await MaweExportTimeline.downloadFile(srt, `${basename}.srt`, 'text/plain', {
+      desc: gap ? '去空隙字幕 SRT' : '完整 SRT 字幕文件', types: { 'text/plain': ['.srt'] }
+    }, { separateFrame: true });
   }
 });
 document.getElementById('download-gap-removed-otio')?.addEventListener('click', async () => {
@@ -512,7 +530,7 @@ document.getElementById('download-gap-removed-otio')?.addEventListener('click', 
     if (srtPayload) {
       await MaweExportTimeline.downloadFile(srtPayload, `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}.srt`, 'text/plain', {
         desc: '去空隙字幕 SRT', types: { 'text/plain': ['.srt'] }
-      });
+      }, { separateFrame: true });
     }
   }
 });
@@ -530,7 +548,7 @@ document.getElementById('download-gap-removed-otioz')?.addEventListener('click',
     if (srtPayload) {
       await MaweExportTimeline.downloadFile(srtPayload, `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('gap-removed') || 'gap-removed'}.srt`, 'text/plain', {
         desc: '去空隙字幕 SRT', types: { 'text/plain': ['.srt'] }
-      });
+      }, { separateFrame: true });
     }
   }
 });
@@ -1175,6 +1193,13 @@ document.getElementById('download-gap-removed-sticker-otioz')?.addEventListener(
 document.getElementById('download-sticker-otioz')?.addEventListener('click', async () => {
   if (subtitleExportBlocked()) return;
   if (MaweExportTimeline.stickerExportBlocked('download-sticker-otioz')) return;
+  if (useGapExport()) {
+    await MaweExportTimeline.exportStickerOtoz(
+      'gap-removed-stickers', MaweExportTimeline.buildGapRemovedStickerOtio,
+      `${gapExportBasename()}-${MAWE_I18N?.exportTag?.('stickers') || 'stickers'}.otioz`, '去空隙表情包 OTIOZ 打包工程',
+    );
+    return;
+  }
   await MaweExportTimeline.exportStickerOtoz(
     'stickers', MaweExportTimeline.buildStickerOtio,
     `${MaweBoot.FILENAME_BASE}_${MAWE_I18N?.exportTag?.('stickers') || 'stickers'}.otioz`, '表情包 OTIOZ 打包工程'

@@ -91,42 +91,42 @@ function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
-async function openServerEditor({ blank = false } = {}) {
+async function openServerEditor({ allowBlank = false } = {}) {
+  if (state.serverStarting) return;
   clearErrors();
   $("htmlMenu").classList.add("hidden");
-  if (state.serverStarting) return;
+  const projectInput = $("jsonPath");
   const requestedPayload = serverPayload();
-  if (state.config?.webviewEditor) {
-    state.serverStarting = true;
-    renderServerButton();
-    // An exit event can arrive before the bridge acknowledges the launch request.
-    setStatus(t("webview_editor_requested"));
-    $("projectWebviewStatus").classList.remove("hidden");
-    try {
-      const result = await bridge("open_webview_editor", { ...requestedPayload, blank });
-      if (!result.ok) {
-        $("projectWebviewStatus").classList.add("hidden");
-        applyErrorResult(result);
-      }
-    } finally {
-      state.serverStarting = false;
-      renderServerButton();
+  const projectPath = requestedPayload.jsonPath;
+  if (!projectPath && !allowBlank) {
+    expandServer();
+    setError("jsonPath", errText("server_project_required", ""));
+    const scroll = document.querySelector(".shell-scroll");
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+    projectInput.scrollIntoView({ block: "nearest" });
+    projectInput.focus({ preventScroll: true });
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      projectInput.animate([
+        { outline: "3px solid var(--red)", outlineOffset: "2px" },
+        { outline: "3px solid transparent", outlineOffset: "7px" },
+      ], { duration: 650, easing: "ease-out" });
     }
     return;
   }
-  const projectPath = requestedPayload.jsonPath;
-  const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
-  if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
-  // All entry points share this guard, including result cards and batch outputs.
-  if (state.detectedServerUrl && projectPath) {
-    $("recentProjectStatus").textContent = t("redesign_external_server_warning");
-    showPage("projects");
-    return;
+  const webviewEditor = state.config?.webviewEditor === true;
+  if (!webviewEditor) {
+    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+    if (!requestedPayload.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
+    // All browser entry points share this guard, including result cards and batch outputs.
+    if (state.detectedServerUrl && projectPath) {
+      $("recentProjectStatus").textContent = t("redesign_external_server_warning");
+      showPage("projects");
+      return;
+    }
+    if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
   }
-  if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
   if (state.serverStarting || JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
   const restartProjectPath = serverRestartProjectPath;
-  serverStatusRequest += 1;
   state.serverStarting = true;
   renderServerButton();
   try {
@@ -134,12 +134,29 @@ async function openServerEditor({ blank = false } = {}) {
       const mediaState = await refreshServerMedia();
       // The form stays editable during media probing; never start an unconfirmed target.
       if (JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
-      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+      if (mediaState.field === "jsonPath") {
+        expandServer();
+        return fail("jsonPath", errText(mediaState.code, mediaState.detail));
+      }
+      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
         expandServer();
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
     }
-    const result = await bridge("start_server", requestedPayload);
+    if (webviewEditor) {
+      // An exit event can arrive before the bridge acknowledges the launch request.
+      setStatus(t("webview_editor_requested"));
+      $("projectWebviewStatus").classList.remove("hidden");
+      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: allowBlank });
+      if (!result.ok) {
+        $("projectWebviewStatus").classList.add("hidden");
+        applyErrorResult(result);
+      }
+      // The bridge confirms a process was started, not that a window opened.
+      return;
+    }
+    serverStatusRequest += 1;
+    const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);
     if (result.ok) {
       $("serverMediaPath").value = "";
       serverRestartProjectPath = null;

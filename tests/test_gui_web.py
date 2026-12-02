@@ -1104,6 +1104,41 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             )
         self.assertEqual(context.exception.code, "openai_diarize_openrouter_unsupported")
 
+    def test_moss_keyterms_are_forwarded_and_validated(self) -> None:
+        media = self.root / "clip.wav"
+        media.write_bytes(b"audio")
+        payload = {
+            "providerId": "moss",
+            "modelId": "moss-transcribe-diarize-pro",
+            "mediaPath": str(media),
+            "srtPath": str(self.root / "clip.srt"),
+            "apiKey": "moss-key",
+            "mossKeyterms": "MOSS\n模思智能\n\n",
+            "speakerColors": True,
+            "generateHtml": False,
+        }
+
+        request = _request_from_payload(payload, self.env_path)
+
+        self.assertEqual(request.provider, "moss")
+        self.assertEqual(request.model, "moss-transcribe-diarize-pro")
+        self.assertEqual(request.moss_keyterms, ("MOSS", "模思智能"))
+        self.assertTrue(request.speaker_colors)
+
+        with self.assertRaises(PreflightError) as context:
+            _request_from_payload(
+                {**payload, "mossKeyterms": "\n".join(f"词{i}" for i in range(21))},
+                self.env_path,
+            )
+        self.assertEqual(context.exception.code, "moss_keyterms_too_many")
+
+        with self.assertRaises(PreflightError) as context:
+            _request_from_payload(
+                {**payload, "mossKeyterms": "字" * 31},
+                self.env_path,
+            )
+        self.assertEqual(context.exception.code, "moss_keyterm_too_long")
+
     def test_deepseek_provider_is_rejected_before_transcription(self) -> None:
         """Given the DeepSeek placeholder provider, When starting transcription, Then preflight rejects it."""
         media = self.root / "clip.wav"
@@ -1976,7 +2011,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(page.count('id="toolboxUtilityMediaDropZone"'), 1)
         self.assertGreater(page.index('id="toolboxAlignmentInputs"'), page.index('class="toolbox-content"'))
         self.assertGreater(page.index('id="toolboxAlignmentGapSettings"'), page.index('id="toolboxAlignmentInputs"'))
-        self.assertIn('data-i18n="toolbox_alignment_gap_heading">自动标记静音</h3>', page)
+        self.assertIn('<span data-i18n="toolbox_alignment_gap_heading">自动标记静音</span>', page)
         self.assertIn('id="toolboxAlignmentGapMinimum" type="number" min="100" max="60000" step="50" value="400"', page)
         self.assertIn('id="toolboxAlignmentGapThreshold" type="number" min="-96" max="0" step="1" value="-28"', page)
         self.assertIn('id="toolboxAlignmentGapLeadIn" type="number" min="0" max="2000" step="10" value="120"', page)
@@ -2006,7 +2041,12 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('const ALIGNMENT_GAP_REMOVE_KEY = "maw.launcher.alignment.gap_remove";', postprocess_script)
         self.assertIn("function initializeAlignmentGapRemove()", postprocess_script)
         self.assertIn("saveAlignmentGapRemove(alignmentGapRemove);", postprocess_script)
-        self.assertIn("const gapRemove = alignmentGapRemoveFromControls({ normalizeFields: true });", postprocess_script)
+        self.assertIn('const autoMarkSilence = alignmentAutoMarkSilence();', postprocess_script)
+        self.assertIn(
+            'const gapRemove = autoMarkSilence ? alignmentGapRemoveFromControls({ normalizeFields: true }) : undefined;',
+            postprocess_script,
+        )
+        self.assertIn('...inputs, autoMarkSilence, ...(gapRemove ? { gapRemove } : {}),', postprocess_script)
         self.assertIn('.toolbox-alignment-inputs {\n  display: grid;\n  gap: 10px;\n}', styles)
         self.assertIn('.toolbox-panel .toolbox-alignment-gap-settings {\n  margin-top: 12px;\n}', styles)
         self.assertIn('.toolbox-utilities-content {\n  display: grid;\n  gap: 12px;', styles)
@@ -3738,17 +3778,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(ready)
         self.assertEqual(detail, "HTTP 404")
 
-    def test_start_server_returns_existing_server_url_without_spawning(self) -> None:
-        """Reuse a responding editor while its project is loading."""
-        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
-                mock.patch("maw.gui_web._server_startup_status", return_value="loading"):
-            with mock.patch("maw.gui_web.subprocess.Popen") as popen:
-                result = self.api.start_server({"port": "9876", "guiLang": "zh"})
+    def test_start_server_requires_a_project_before_probing_or_spawning(self) -> None:
+        with mock.patch("maw.gui_web._wait_for_server") as probe, \
+                mock.patch("maw.gui_web.popen_process_tree") as spawn:
+            result = self.api.start_server({"jsonPath": "  ", "port": "9876"})
 
-        self.assertTrue(result["ok"])
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["field"], "jsonPath")
+        self.assertEqual(result["code"], "server_project_required")
+        probe.assert_not_called()
+        spawn.assert_not_called()
+
+    def test_start_server_allows_explicit_blank_entry_without_project_probe(self) -> None:
+        process = mock.Mock()
+        process.poll.return_value = None
+        with mock.patch("maw.gui_web._wait_for_server", side_effect=[False, True]), \
+                mock.patch("maw.gui_web._is_editor_listener", return_value=True), \
+                mock.patch("maw.gui_web.build_serve_command", return_value=["MAW.exe", "--server-editor"]) as build, \
+                mock.patch("maw.gui_web.popen_process_tree", return_value=process), \
+                mock.patch.object(self.api, "_stop_owned_server", return_value=False), \
+                mock.patch.object(self.api, "check_server_media") as media:
+            result = self.api.start_server({"jsonPath": "", "port": "9876", "allowBlank": True})
+        self.assertTrue(result["ok"], result)
+        build.assert_called_once_with(None, None, 9876)
+        media.assert_not_called()
+
+    def test_start_server_explicit_blank_entry_reuses_existing_editor(self) -> None:
+        with mock.patch("maw.gui_web._wait_for_server", return_value=True), \
+                mock.patch("maw.gui_web._is_editor_listener", return_value=True), \
+                mock.patch("maw.gui_web.popen_process_tree") as spawn:
+            result = self.api.start_server({"jsonPath": "", "port": "9876", "allowBlank": True})
+        self.assertTrue(result["ok"], result)
         self.assertTrue(result["serverAlreadyRunning"])
-        self.assertEqual(result["url"], "http://127.0.0.1:9876/?lang=zh")
-        popen.assert_not_called()
+        spawn.assert_not_called()
 
     def test_start_server_accepts_slow_editor_identity_after_launch(self) -> None:
         class Handler(BaseHTTPRequestHandler):
@@ -3776,8 +3838,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=spawn), \
-                    mock.patch.object(self.api, "_stop_owned_server") as stop:
-                result = self.api.start_server({"port": str(server.server_port)})
+                    mock.patch.object(self.api, "_stop_owned_server") as stop, \
+                    mock.patch.object(self.api, "check_server_media", return_value={"hasMedia": True, "mediaExists": True}):
+                result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
             self.assertTrue(result["ok"], result)
             self.assertEqual(stop.call_count, 1)  # Only the pre-launch cleanup.
         finally:
@@ -3806,9 +3869,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree", side_effect=AssertionError("unexpected launch")) as spawn:
-                result = self.api.start_server({"port": str(server.server_port)})
-            self.assertTrue(result["ok"], result)
-            self.assertTrue(result["serverAlreadyRunning"])
+                result = self.api.start_server({"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)})
+            self.assertFalse(result["ok"], result)
+            self.assertEqual(result["code"], "server_media_busy")
             spawn.assert_not_called()
         finally:
             server.shutdown()
@@ -3924,7 +3987,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
         thread.start()
-        payload = {"port": str(server.server_port)}
+        payload = {"jsonPath": str(self.root / "captions.mosp"), "port": str(server.server_port)}
         try:
             with mock.patch("maw.gui_web._maw_server_process_id", return_value=None), \
                     mock.patch("maw.gui_web.popen_process_tree") as spawn:
@@ -3937,10 +4000,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                         self.assertNotIn("url", result)
                         self.assertFalse(self.api.get_server_status(payload)["running"])
                 response_code, response_body = 200, b'{"ok":true,"service":"maw-editor","status":"loading"}'
-                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                busy = self.api.start_server(payload)
+                self.assertFalse(busy["ok"])
+                self.assertEqual(busy["code"], "server_media_busy")
                 self.assertEqual(self.api.get_server_status(payload)["startupStatus"], "loading")
-                response_body = b'{"ok":true,"status":"ready","stage":"ready","progress":100,"error":""}'
-                self.assertTrue(self.api.start_server(payload)["serverAlreadyRunning"])
+                response_body = b'{"ok":true,"service":"maw-editor","status":"ready","stage":"ready","progress":100,"error":""}'
+                busy = self.api.start_server(payload)
+                self.assertFalse(busy["ok"])
+                self.assertEqual(busy["code"], "server_media_busy")
                 spawn.assert_not_called()
         finally:
             server.shutdown()
@@ -4852,6 +4919,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["field"], "srtPath")
         self.assertEqual(result["code"], "output_missing")
 
+    def test_launcher_returns_transcription_without_waiting_for_thumbnail_builder(self) -> None:
+        from maw.thumbnail_jobs import ThumbnailCoordinator
+
+        video = self.root / "video.mp4"
+        video.write_bytes(b"fixture")
+        result = TranscriptionResult(srt_path=self.root / "video.srt", json_path=self.root / "video.mosp", html_path=None)
+        result.srt_path.write_text("subtitle", encoding="utf-8")
+        result.json_path.write_text("{}", encoding="utf-8")
+        request = TranscriptionRequest(media_path=video, srt_path=result.srt_path, generate_keyframes=True, generate_thumbnails=True)
+        self.api.thumbnail_queue.coordinator = ThumbnailCoordinator(self.root / "jobs.sqlite3")
+        started = threading.Event()
+
+        def build(_path, *, cancel, **kwargs):
+            started.set()
+            cancel.wait(5)
+
+        with mock.patch("maw.thumbnail_jobs.cleanup_base_cache"), mock.patch(
+            "maw.gui_web.run_transcription", return_value=result
+        ) as transcribe, mock.patch(
+            "maw.thumbnail_jobs.build_base", side_effect=build
+        ):
+            try:
+                self.assertEqual(self.api._transcribe_with_background_thumbnails(request), result)
+                self.assertTrue(started.wait(3))
+                self.assertTrue(self.api.thumbnail_queue.thread.is_alive())
+                self.assertFalse(transcribe.call_args.args[0].generate_keyframes)
+                self.assertFalse(transcribe.call_args.args[0].generate_thumbnails)
+            finally:
+                thread = self.api.thumbnail_queue.thread
+                self.api.thumbnail_queue.close()
+                if thread:
+                    thread.join(5)
+
     def test_default_output_avoids_existing_srt_and_reports_rename(self) -> None:
         media = self.root / "clip.mp4"
         media.write_bytes(b"media")
@@ -5571,6 +5671,40 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(hotwords, {"type": "dropHotwordFile", "path": r"D:\Videos\clip.txt"})
         self.assertEqual(ffconcat, {"type": "dropFfconcat", "path": r"D:\Videos\clip.ffconcat"})
 
+    def test_native_drop_keeps_actual_target_and_batch_size(self) -> None:
+        """Native pywebview events must preserve MOSP routing facts for the real listener."""
+        self.api.handle_drop_paths(
+            [r"D:\Videos\incoming.mosp", r"D:\Videos\other.wav"],
+            file_count=2,
+            target_id="mediaPath",
+        )
+        self.assertTrue(self.window.scripts)
+        payload = self.window.scripts[-1]
+        self.assertIn('"fileCount": 2', payload)
+        self.assertIn('"targetId": "mediaPath"', payload)
+        self.assertIn('"type": "dropMedia"', payload)
+
+    def test_native_media_batch_preserves_redesigned_queue(self) -> None:
+        self.api.handle_drop_paths(
+            [r"D:\Videos\first.wav", r"D:\Videos\second.mp4"],
+        )
+        payload = self.window.scripts[-1]
+        self.assertIn('"type": "dropMediaBatch"', payload)
+        self.assertIn("first.wav", payload)
+        self.assertIn("second.mp4", payload)
+
+    def test_native_targeted_media_drop_keeps_facts_without_generic_batch(self) -> None:
+        self.api.handle_drop_paths(
+            [r"D:\Videos\first.wav", r"D:\Videos\second.mp4"],
+            file_count=2,
+            target_id="mediaPath",
+        )
+        payload = self.window.scripts[-1]
+        self.assertNotIn('"type": "dropMediaBatch"', payload)
+        self.assertIn('"type": "dropMedia"', payload)
+        self.assertIn('"fileCount": 2', payload)
+        self.assertIn('"targetId": "mediaPath"', payload)
+
 
 @final
 class LauncherLogSinkTests(unittest.TestCase):
@@ -6207,7 +6341,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
         self.assertIn(
-            '{ id: "match", enabled: false, scriptPath: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";"], cleanMarkdownSymbols: true },',
+            '{ id: "match", enabled: false, scriptPath: "", scriptSourceMode: "file", scriptText: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], cleanMarkdownSymbols: false },',
             script,
         )
         self.assertIn('subtitle_invalid: (detail) => `字幕或工程解析失败：', launcher_script)
@@ -6233,7 +6367,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
         script = (ROOT / "web" / "launcher" / "postprocess.js").read_text(encoding="utf-8")
 
-        self.assertIn('<input id="postprocessCleanMarkdownSymbols" type="checkbox" checked>', page)
+        self.assertIn('<input id="postprocessCleanMarkdownSymbols" type="checkbox">', page)
         self.assertIn("cleanMarkdownSymbols: $(\"postprocessCleanMarkdownSymbols\").checked", script)
         self.assertIn("cleanMarkdownSymbols: Boolean($(\"postprocessCleanMarkdownSymbols\")?.checked)", script)
         self.assertIn('$("postprocessCleanMarkdownSymbols").addEventListener("input"', script)

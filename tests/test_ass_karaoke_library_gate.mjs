@@ -35,15 +35,16 @@ test('secondary color follows both library editability and the active karaoke pr
     getMaweDomPanels: () => ({ assStyleForm: form, assInlineTextToggles: [] }),
     getAssStyleLibrary: () => library,
     canEditAssStyleLibrary: () => editable,
-    MaweState: { onProjectDirtyChange() {} },
+    MaweState: { onProjectDirtyChange() {}, observeProjectLoad() {} },
     MaweSettings: { EDITOR_SETTINGS: {} },
     managerService: {},
   }));
   const source = readFileSync(new URL('../web/editor/styles/editor-wiring-ass-manager.js', import.meta.url), 'utf8');
   const initializer = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
     .find(node => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'initAssManagerWiring').declaration;
-  vm.runInContext(publishFixtureBindings(source).slice(initializer.body.start + 1, initializer.body.end - 1), context);
-  const sync = () => window.syncAssStyleForm({ id: 'ass', fontName: 'Arial', secondaryColor: '#ffffff' });
+  const body = publishFixtureBindings(source).slice(initializer.body.start + 1, initializer.body.end - 1);
+  vm.runInContext(`${body}\nwindow.gateSyncAssStyleForm = syncAssStyleForm;`, context);
+  const sync = () => window.gateSyncAssStyleForm({ id: 'ass', fontName: 'Arial', secondaryColor: '#ffffff' });
   for (const [canEdit, karaoke, disabled] of [
     [true, false, true], [true, true, false], [false, true, true],
     [false, false, true], [true, false, true], [true, true, false],

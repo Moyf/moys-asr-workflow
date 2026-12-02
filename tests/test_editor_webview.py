@@ -45,6 +45,12 @@ class EditorWebviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
             os.environ, {"MAW_APP_DATA_ROOT": temp},
         ), mock.patch.dict(sys.modules, {"webview": view}), mock.patch("webbrowser.open") as browser:
+            previous = Path(temp) / "previous.mosp"
+            previous.touch()
+            server_editor.write_server_settings(
+                server_editor.default_settings_path(),
+                server_editor.ServerSettings(recent_projects=(server_editor.RecentProject(previous, previous.name),)),
+            )
             self.assertEqual(maw_gui.main(["--desktop-editor", "--blank", "--lang", "en"]), 0)
             browser.assert_not_called()
 
@@ -64,7 +70,7 @@ class EditorWebviewTests(unittest.TestCase):
             root = Path(temp)
             project = root / "project with spaces.mosp"
             media = root / "media with spaces.mp4"
-            project.touch()
+            project.write_text("{}", encoding="utf-8")
             media.touch()
             paths = LauncherPaths(root=root, env_path=root / ".env", launcher_html=root / "launcher.html")
             payload = {"jsonPath": str(project), "mediaPath": str(media), "rememberMedia": True, "guiLang": "en"}
@@ -86,6 +92,59 @@ class EditorWebviewTests(unittest.TestCase):
                 popen.return_value.poll.return_value = 0
                 self.assertEqual(api.open_webview_editor({"blank": True, "guiLang": "en"}), {"ok": True})
                 self.assertEqual(popen.call_args.args[0][2:], ["--desktop-editor", "--lang", "en", "--blank"])
+
+    def test_launcher_validates_project_and_media_before_spawning_webview(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, mock.patch("maw.gui_web.subprocess.Popen") as popen:
+            root = Path(temp)
+            api = LauncherApi(paths=LauncherPaths(root, root / ".env", root / "launcher.html"), webview_editor=True)
+            invalid = root / "invalid.mosp"
+            invalid.write_text("[]", encoding="utf-8")
+            unbound = root / "unbound.mosp"
+            unbound.write_text("{}", encoding="utf-8")
+
+            for path, field, code in [
+                ("", "jsonPath", "server_project_required"),
+                (root / "missing.mosp", "jsonPath", "json_not_found"),
+                (invalid, "jsonPath", "server_project_unreadable"),
+                (unbound, "serverMediaPath", "server_media_missing"),
+            ]:
+                with self.subTest(code=code):
+                    result = api.open_webview_editor({"jsonPath": str(path)})
+                    self.assertFalse(result["ok"])
+                    self.assertEqual((result["field"], result["code"]), (field, code))
+            popen.assert_not_called()
+
+    def test_launcher_rejects_unsupported_explicit_media_and_keeps_valid_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, mock.patch(
+            "maw.gui_web._independent_app_child_environment", return_value={},
+        ), mock.patch("maw.gui_web.subprocess.Popen") as popen:
+            root = Path(temp)
+            api = LauncherApi(paths=LauncherPaths(root, root / ".env", root / "launcher.html"), webview_editor=True)
+            project = root / "project.mosp"
+            project.write_text('{"media": "existing.wav"}', encoding="utf-8")
+            (root / "existing.wav").touch()
+            (root / "readme.txt").touch()
+            payload = {"jsonPath": str(project), "rememberMedia": True}
+
+            for name in ("readme.txt", "missing.mp4"):
+                with self.subTest(media=name):
+                    result = api.open_webview_editor({**payload, "mediaPath": str(root / name)})
+                    self.assertFalse(result["ok"])
+                    self.assertEqual((result["field"], result["code"]), ("serverMediaPath", "server_media_missing"))
+            popen.assert_not_called()
+
+            popen.return_value.poll.return_value = 0
+            popen.return_value.wait.return_value = 0
+            for name in ("override.wav", "convert.FLV"):
+                with self.subTest(media=name):
+                    media = root / name
+                    media.touch()
+                    result = api.open_webview_editor({**payload, "mediaPath": str(media)})
+                    self.assertEqual(result, {"ok": True})
+                    self.assertEqual(popen.call_args.args[0][-5:], [
+                        "--media", str(media.resolve()), "--remember-media", "--", str(project.resolve()),
+                    ])
+            self.assertEqual(popen.call_count, 2)
 
     def test_missing_editor_bundle_writes_repair_instructions_without_a_console(self) -> None:
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(
@@ -130,7 +189,7 @@ class EditorWebviewTests(unittest.TestCase):
             process.wait.side_effect = wait
             with mock.patch("maw.gui_web.subprocess.Popen", return_value=process), mock.patch.object(api, "_emit", side_effect=emit):
                 try:
-                    self.assertEqual(api.open_webview_editor({}), {"ok": True})
+                    self.assertEqual(api.open_webview_editor({"blank": True}), {"ok": True})
                     self.assertFalse(reported.is_set())
                 finally:
                     release_editor.set()

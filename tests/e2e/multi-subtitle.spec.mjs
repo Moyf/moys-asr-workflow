@@ -1499,13 +1499,23 @@ test('imports an extension SRT with 300ms preview, dual columns, split dialog, a
   expect(mainSegments[0].end).toBe(mainSegments[1].start);
   expect(extensionSegments[0].end).toBe(extensionSegments[1].start);
 
-  // 清空主轨选择后只选中一条已绑定副字幕，Delete 必须成对删除；Ctrl+Z 恢复。
+  // 清空主轨选择后只选中一条已绑定副字幕，Delete 解除绑定但保留主字幕；Ctrl+Z 恢复。
   await page.keyboard.press('Escape');
+  await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
+  const counts = () => page.evaluate(() => ({
+    main: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length,
+    extension: MaweMultiSubtitleCore.getActiveExtensionTrack().segments.length,
+    bindings: MaweMultiSubtitleCore.getMultiSubtitleState().bindings.length,
+  }));
+  const beforeDelete = await counts();
   await page.locator('.multi-dual-cue').first().locator('.multi-cue-column.extension').click();
   await page.keyboard.press('Delete');
-  await expect(page.locator('#cues-container > .multi-dual-cue')).toHaveCount(3);
+  expect(await counts()).toEqual({
+    main: beforeDelete.main, extension: beforeDelete.extension - 1, bindings: beforeDelete.bindings - 1,
+  });
+  await expect(page.locator('#hint-stack')).toContainText('已解除 1 组绑定，主字幕已保留');
   await page.keyboard.press('ControlOrMeta+z');
-  await expect(page.locator('#cues-container > .multi-dual-cue')).toHaveCount(4);
+  expect(await counts()).toEqual(beforeDelete);
 });
 
 test('auto-submits a linked split after both subtitle lanes are confirmed', async ({ page }) => {

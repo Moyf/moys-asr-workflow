@@ -20,6 +20,7 @@ import { MaweExportTimeline } from './editor-export-timeline.js';
 import { MaweJsonRepair } from './editor-json-repair.js';
 import { MaweProjectLoad } from './editor-project-load.js';
 import { MaweServerSave } from './editor-server-save.js';
+import { MaweProjectMediaInputs } from './editor-project-media-inputs.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export let MaweProjectSave;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
@@ -89,7 +90,6 @@ MaweBoot.FILENAME_BASE = MaweBoot.PROJECT_NAME;
 const jsonEl = document.getElementById('json-name');
 if (jsonEl) {
 jsonEl.textContent = filename;
-jsonEl.title = `点击复制工程文件名：${filename}`;
 jsonEl.classList.remove('empty');
 }
 updateProjectDirtyIndicator();
@@ -101,15 +101,82 @@ return true;
 // 不影响点击复制），title 提示有未保存的修改。#json-name 在 i18n 的属性跳过名单里，
 // title 需在此处按当前语言手动翻译；调用方为 markProjectDirty 事件回调（即时）、
 // 保存完成的直接刷新与 O(1) 轮询兜底（见文件底部），回调内部按当前工程状态整体重算。
+function boundProjectPath() {
+const config = MaweBoot.SERVER_CONFIG;
+// 浏览器文件句柄会接管保存目标，但不会也不应暴露本地路径。
+return config?.canSave && !MaweState.projectLoadPending && !MaweServerSave.projectFileHandle
+  && typeof config.projectFilePath === 'string'
+  ? config.projectFilePath : '';
+}
+
+function copyProjectName() {
+const jsonEl = document.getElementById('json-name');
+if (!jsonEl || jsonEl.classList.contains('empty')) return;
+const filename = String(jsonEl.textContent || '');
+if (!filename.trim()) return;
+const path = boundProjectPath();
+const hint = translatedEditorText(path ? '已复制工程完整路径' : '已复制工程文件名');
+const copied = () => MaweHint.flashHint(hint, 'success');
+const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+try {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') {
+    failed();
+    return;
+  }
+  Promise.resolve(writeText.call(navigator.clipboard, path || filename)).then(copied, failed);
+} catch (_) {
+  failed();
+}
+}
+
+// 完整媒体路径仅由受信任 localhost 启动页下发。浏览器工程内容、播放器
+// URL 与 File 可能是过期值，或本就不应把本机路径重新暴露给页面。
+function mediaCopyTarget() {
+const mediaEl = document.getElementById('media-name');
+const reference = String(MaweBoot.DATA?.media || '');
+const config = MaweBoot.SERVER_CONFIG;
+const path = boundProjectPath() && !MaweProjectMediaInputs?.currentMediaBlobUrl
+  && typeof config?.autoLoadedMediaPath === 'string' ? config.autoLoadedMediaPath : '';
+const filename = (path || reference).split(/[\\/]/u).at(-1) || '';
+if (!filename) return null;
+return { filename, path };
+}
+
+function copyMediaName() {
+const target = mediaCopyTarget();
+if (!target) return;
+const failed = () => MaweHint.flashHint(translatedEditorText('复制失败，请检查剪贴板权限。'), 'warning');
+try {
+  const writeText = navigator.clipboard?.writeText;
+  if (typeof writeText !== 'function') return failed();
+  const label = target.path ? '已复制媒体完整路径' : '已复制媒体文件名';
+  Promise.resolve(writeText.call(navigator.clipboard, target.path || target.filename)).then(
+    () => MaweHint.flashHint(translatedEditorText(label), 'success'), failed,
+  );
+} catch (_) {
+  failed();
+}
+}
+
+function updateMediaCopyHint() {
+const mediaEl = document.getElementById('media-name');
+if (!mediaEl) return;
+const target = mediaCopyTarget();
+mediaEl.title = target ? translatedEditorText(target.path ? '点击复制媒体完整路径' : '点击复制媒体文件名') : '';
+mediaEl.onclick = target ? copyMediaName : null;
+}
+
 function updateProjectDirtyIndicator() {
 const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) return;
 const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 jsonEl.classList.toggle('dirty', dirty);
-const filename = String(jsonEl.textContent || '').trim();
-if (!filename) return;
-const text = dirty ? `有未保存的修改；点击复制工程文件名：${filename}` : `点击复制工程文件名：${filename}`;
+if (!String(jsonEl.textContent || '').trim()) return;
+const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
+const text = dirty ? `有未保存的修改；${action}` : action;
 jsonEl.title = MAWE_I18N?.translateText?.(text) || text;
+jsonEl.onclick = copyProjectName;
 }
 
 
@@ -418,6 +485,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       updateProjectDirtyIndicator();
     }, 1000);
     document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
+    document.addEventListener('mawe:languagechange', updateMediaCopyHint);
   }
 
 MaweProjectSave = Object.freeze({
@@ -430,10 +498,18 @@ saveTimedTextEditFromShortcut,
 exportProjectToFile,
 inlineEditHasUncommittedText,
 updateProjectDirtyIndicator,
+copyProjectName,
+copyMediaName,
+updateMediaCopyHint,
 mediaNameEl,
 jsonNameEl,
 translatedEditorText
 });
+
+  // 初始服务器页不会经过 applyCanonicalProject，仍需接管模板中的工程名点击。
+  // 必须在 MaweProjectSave 门面发布后运行：脏态判定会通过该门面读取行内编辑状态。
+  updateProjectDirtyIndicator();
+  updateMediaCopyHint();
 }
 
 export function translatedEditorText(...args) { return MaweProjectSave.translatedEditorText(...args); }

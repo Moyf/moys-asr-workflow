@@ -63,18 +63,36 @@ test('style library footer distinguishes project copies from user sync', async (
   const userStatus = library.locator('#ass-style-library-status');
   const storage = library.locator('#ass-style-library-path-hint');
   const warning = library.locator('#ass-style-project-hint');
-  const english = 'Project styles differ and are not synced to user settings';
+  const english = '0 cue styles differ from the style library';
   await expect(userStatus).toHaveAttribute('data-state', 'success');
   await expect(warning).toBeHidden();
   const fontSize = library.locator('#ass-style-font-size');
   const originalSize = await fontSize.inputValue();
   await fontSize.fill(String(Number(originalSize) + 1));
   await expect(warning).toHaveText(english);
+  await expect(warning).toBeHidden();
   await expect(userStatus).toHaveText('Synced with user-level config');
   await expect(storage).toContainText('Saved to local user-level config');
 
   await page.evaluate(() => MAWE_I18N.applyLanguage('zh'));
-  await expect(warning).toHaveText('工程内修改，未同步到用户级配置');
+  await expect(warning).toHaveText('工程内 0 句的样式与样式库不一致');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
+  await expect(warning).toHaveText(english);
+
+  await fontSize.fill(originalSize);
+  await expect(warning).toBeHidden();
+  await fontSize.fill(String(Number(originalSize) + 1));
+  await expect(warning).toBeHidden();
+  await page.evaluate(() => {
+    const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+    const style = MaweAssStorageWiring.styles().find(item => item.id === 'ass');
+    cue.assStyle = { ...style, fontSize: Number(style.fontSize) + 2 };
+    MaweState.markProjectDirty();
+  });
+  await expect(warning).toHaveText('1 cue style differs from the style library');
+  await expect(warning).toBeVisible();
+  await page.evaluate(() => MAWE_I18N.applyLanguage('zh'));
+  await expect(warning).toHaveText('工程内 1 句的样式与样式库不一致');
   const layout = await library.locator('footer').evaluate((footer) => {
     const hint = footer.querySelector('#ass-style-project-hint').getBoundingClientRect();
     const location = footer.querySelector('#ass-style-library-path-hint').getBoundingClientRect();
@@ -84,13 +102,15 @@ test('style library footer distinguishes project copies from user sync', async (
   expect(layout.left).toBe(0);
   await library.locator('footer').screenshot({ path: info.outputPath('ass-style-project-hint-zh.png') });
   await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
-  await expect(warning).toHaveText(english);
+  await expect(warning).toHaveText('1 cue style differs from the style library');
   await library.locator('footer').screenshot({ path: info.outputPath('ass-style-project-hint-en.png') });
-
-  await fontSize.fill(originalSize);
+  await library.locator('#ass-style-project-update').click();
   await expect(warning).toBeHidden();
-  await fontSize.fill(String(Number(originalSize) + 1));
-  await expect(warning).toBeVisible();
+  await expect.poll(() => page.evaluate(() => {
+    const cue = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+    const style = MaweAssStorageWiring.styles().find(item => item.id === 'ass');
+    return cue.assStyle?.fontSize === style.fontSize;
+  })).toBe(true);
 
   const opened = await page.evaluate(() => {
     const project = { segments: [{ id: 'other', start: 0, end: 2000, text: 'Other cue' }] };

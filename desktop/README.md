@@ -44,6 +44,7 @@ uv run --no-sync python maw_gui.py --desktop-editor --blank
 ```
 
 - 第一个命令开启 Launcher 试验模式；使用「打开 WebView 编辑器」打开当前工程。第二个命令不经过 Launcher。关闭 Launcher 不会关闭独立 Editor。
+- Launcher 的普通打开入口要求选定工程；试验模式下点击「打开空白工程」会跳过上次工程的自动恢复。
 - 试验版每个应用数据目录只允许一个 WebView Editor；再次从外部打开时，不覆盖已有窗口中的工程。请先保存并关闭窗口，或在 Editor 内打开工程。
 - 未注册系统 `.mosp` 文件关联。Editor 默认使用系统分配的本机端口；按浏览器来源保存的偏好不保证跨重启共享。
 - 跨平台试验需分别检查播放、拖动和保存。没有安全另存对话框的 WebView，旧工程请通过浏览器编辑器另存为 v2。
