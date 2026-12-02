@@ -1038,6 +1038,19 @@ test('decodes the real QPK1 self-wave fixtures', () => {
   }
 });
 
+test('validates a truncated unused mip after the selected waveform', () => {
+  const buffer = context.newArrayBuffer(18 + 16 + 4);
+  const view = new DataView(buffer);
+  new Uint8Array(buffer).set([82, 80, 75, 78, 1, 2]); // RPKN, mono, two mips
+  view.setInt32(6, 16000, true);
+  view.setInt32(18, 160, true);
+  view.setInt32(22, 1, true);
+  view.setInt32(26, 1600, true);
+  view.setInt32(30, 1, true);
+  assert.equal(helpers.decodeReapeaksFile(buffer), null);
+});
+
+
 test('rejects an unknown QPK container version', () => {
   const bytes = fs.readFileSync(new URL('test_data/tone_selfwave.wav.quapeaks', import.meta.url));
   const unknown = Buffer.from(bytes);
