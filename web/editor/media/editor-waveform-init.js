@@ -302,7 +302,7 @@ export function initMaweWaveformInit() {
     showGapContextMenu: (x, y, index) => MaweContextMenus.showGapContextMenu(x, y, index),
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
-    showBlankWaveformMenu: (timeMs, x, y, track) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track),
+    showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
     addCueRange: (startMs, endMs, x, y, track = 'main') => (
       MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track)
     ),

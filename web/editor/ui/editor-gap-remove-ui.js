@@ -482,6 +482,14 @@ export function initMaweGapRemoveUi() {
     return true;
   }
 
+  function fillEntireMediaGap() {
+    const duration = gapRemoveMediaDurationMs();
+    if (!duration) {
+      MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再铺满空隙', 'invalid');
+      return;
+    }
+    applyManualGapRange(0, duration, true);
+  }
 
 
   function translateManualGap(index, deltaMs, mode = 'move') {
@@ -865,6 +873,7 @@ export function initMaweGapRemoveUi() {
     toggleGapRemoved,
     clearGap,
     applyManualGapRange,
+    fillEntireMediaGap,
     addGapAtWaveformTime,
     translateManualGap,
     resizeManualGapBoundary,
