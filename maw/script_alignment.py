@@ -672,6 +672,19 @@ def _coalesce_gap_states(gaps: Sequence[Mapping[str, object]]) -> list[dict[str,
     return result
 
 
+def _gap_bounds(start_value: object, end_value: object) -> tuple[int, int] | None:
+    try:
+        start_numeric = min(float(start_value), float(end_value))
+        end_numeric = max(float(start_value), float(end_value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    start = _provenance_time(start_numeric)
+    end = _provenance_time(end_numeric)
+    if start is None or end is None or end <= start:
+        return None
+    return start, end
+
+
 def _apply_gap_state_range(
     gaps: Sequence[Mapping[str, object]],
     start_value: object,
@@ -681,15 +694,10 @@ def _apply_gap_state_range(
     preserve_uncovered: bool = False,
 ) -> list[dict[str, object]]:
     source = _coalesce_gap_states(gaps)
-    try:
-        start_numeric = min(float(start_value), float(end_value))
-        end_numeric = max(float(start_value), float(end_value))
-    except (TypeError, ValueError, OverflowError):
+    bounds = _gap_bounds(start_value, end_value)
+    if bounds is None:
         return source
-    start = _provenance_time(start_numeric)
-    end = _provenance_time(end_numeric)
-    if start is None or end is None or end <= start:
-        return source
+    start, end = bounds
     next_gaps: list[dict[str, object]] = []
     for gap in source:
         gap_start = int(gap["start"])
@@ -792,12 +800,17 @@ def _normalize_gap_provenance(
 
 def _gap_ranges_from_provenance(value: Mapping[str, object]) -> list[dict[str, object]]:
     sources = value.get("sources") if isinstance(value.get("sources"), Mapping) else {}
-    result: list[dict[str, object]] = []
+    # Automatic sources all mark intervals removed. Their union is independent
+    # of source order; manual edits below still replay in their original order.
+    removed_ranges = []
     for source_name in ("script_alignment", "ai_cleanup", "ai_cleanup_review", "audio_gate"):
         ranges = sources.get(source_name, [])
         if isinstance(ranges, list):
             for item in ranges:
-                result = _apply_gap_state_range(result, item["start"], item["end"], True)
+                bounds = _gap_bounds(item["start"], item["end"])
+                if bounds is not None:
+                    removed_ranges.append({"start": bounds[0], "end": bounds[1], "removed": True})
+    result = _coalesce_gap_states(removed_ranges)
     for key in ("legacy", "manual_overrides"):
         ranges = value.get(key, [])
         if isinstance(ranges, list):
@@ -876,16 +889,28 @@ def _decorate_gap_ranges(
             records.extend(item for item in ranges if isinstance(item, Mapping))
 
     decorated: list[dict[str, object]] = []
+    if not final_gaps:
+        return decorated
+    # Coalesced gaps are ordered and disjoint. Carry records spanning the next
+    # gap, dropping those whose exclusive end has already passed.
+    ordered = sorted(records, key=lambda record: int(record["start"]))
+    cursor = 0
+    overlapping: list[Mapping[str, object]] = []
     for gap in final_gaps:
         start = int(gap["start"])
         end = int(gap["end"])
+        overlapping = [record for record in overlapping if int(record["end"]) > start]
+        while cursor < len(ordered) and int(ordered[cursor]["start"]) < end:
+            record = ordered[cursor]
+            if int(record["end"]) > start:
+                overlapping.append(record)
+            cursor += 1
         boundaries = {start, end}
-        for record in records:
+        for record in overlapping:
             record_start = int(record["start"])
             record_end = int(record["end"])
-            if record_end > start and record_start < end:
-                boundaries.add(max(start, record_start))
-                boundaries.add(min(end, record_end))
+            boundaries.add(max(start, record_start))
+            boundaries.add(min(end, record_end))
         points = sorted(boundaries)
         for left, right in zip(points, points[1:]):
             if right <= left:
@@ -896,7 +921,7 @@ def _decorate_gap_ranges(
                     record.get("source") == source_name
                     and int(record["start"]) < right
                     and int(record["end"]) > left
-                    for record in records
+                    for record in overlapping
                 )
             ]
             base_origins = [source_name for source_name in origins if source_name != "manual"]
@@ -1130,6 +1155,13 @@ def project_cleanup_retained_segments(
         return list(segments)
     provenance = _normalize_gap_provenance(gap_remove.get("provenance"), gap_remove.get("gaps"))
     ai = provenance["sources"]["ai_cleanup"]
+    scopes_by_segment: dict[str, list[dict[str, object]]] = {}
+    for gap in ai:
+        scope = gap.get("cleanup_scope")
+        if isinstance(scope, Mapping):
+            scopes_by_segment.setdefault(scope["segment_id"], []).append(gap)
+    if not scopes_by_segment:
+        return list(segments)
     effective = [gap for gap in _gap_ranges_from_provenance(provenance) if gap["removed"] is not False]
     def covered(item: Mapping[str, object], ranges: Sequence[Mapping[str, object]]) -> bool:
         return any(int(gap["start"]) <= int(item["start"]) and int(item["end"]) <= int(gap["end"]) for gap in ranges)
@@ -1137,10 +1169,12 @@ def project_cleanup_retained_segments(
     for segment in segments:
         items = reliable_cleanup_items(segment) if isinstance(segment, Mapping) else []
         hidden: set[int] = set()
-        for gap in ai:
-            scope = gap.get("cleanup_scope")
-            if not items or not isinstance(scope, Mapping) or scope["segment_id"] != segment.get("id"):
-                continue
+        segment_id = segment.get("id") if items else None
+        if not isinstance(segment_id, str) or segment_id not in scopes_by_segment:
+            result.append(segment)
+            continue
+        for gap in scopes_by_segment[segment_id]:
+            scope = gap["cleanup_scope"]
             first, last = int(scope["item_start"]), int(scope["item_end"])
             selected = items[first:last]
             if last > len(items) or not selected or selected[0]["start"] != gap["start"] or selected[-1]["end"] != gap["end"] or "".join(str(item["text"]) for item in selected) != scope["text"]:
