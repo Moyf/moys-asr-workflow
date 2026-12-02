@@ -24,6 +24,7 @@ import base64
 import math
 import struct
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass, field
 from functools import cache
@@ -332,12 +333,14 @@ class ReapeaksFile:
         mip.self_layer = SelfWaveLayer(sample_rate, division, peaks)
         return off
 
+    def layer_bytes(self, mip: MipMap, row_bytes: int) -> memoryview:
+        start = mip.data_offset
+        return memoryview(self.data)[start:start + mip.peak_count * row_bytes]
+
     def rows(self, mip: MipMap, fmt: str):
         """Iterate fixed-width records in an indexed layer without copying its bytes."""
         record = struct.Struct("<" + fmt)
-        start = mip.data_offset
-        end = start + mip.peak_count * record.size
-        return record.iter_unpack(memoryview(self.data)[start:end])
+        return record.iter_unpack(self.layer_bytes(mip, record.size))
 
     # ------------- helpers -------------
     def matches_media(self, media_path: Path | str) -> bool:
@@ -658,11 +661,22 @@ def extract_spectral_payload(
         eff_div, spectral = min(pairs, key=lambda pair: abs(pair[0] - target_div))
     else:
         eff_div, spectral = min(pairs, key=lambda pair: pair[0])
-    # Channel 0 supplies the display colour. Skip the rest in the unpacker.
-    rows = ra.rows(spectral, f"I{4 * (ra.channels - 1)}x")
-    buffer = bytearray(spectral.peak_count * 4)
-    for index, (packed,) in enumerate(rows):
-        struct.pack_into("<HH", buffer, index * 4, packed & 0x7FFF, (packed >> 15) & 0x3FFF)
+    # Select channel zero in four-byte units. Its bytes stay little-endian
+    # on every host, since the view's native integers are never read as values.
+    words = ra.layer_bytes(spectral, 4 * ra.channels).cast("I")[::ra.channels]
+    buffer = bytearray(words.nbytes)
+    batch = min(2048, len(words))
+    if batch:
+        # In each input word, bits 0..14 are frequency and 15..28 are
+        # density. Shift density one bit left into the upper output short.
+        # The repeated masks discard flags and carries between adjacent words.
+        frequency_mask = int.from_bytes(b"\xff\x7f\x00\x00" * batch, "little")
+        density_mask = int.from_bytes(b"\x00\x00\xff\x3f" * batch, "little")
+        for start in range(0, len(words), batch):
+            part = words[start:start + batch]
+            packed = int.from_bytes(part, "little")
+            fields = (packed & frequency_mask) | ((packed << 1) & density_mask)
+            buffer[4 * start:4 * start + part.nbytes] = fields.to_bytes(part.nbytes, "little")
     return {
         "schema": SPECTRAL_SCHEMA,
         "encoding": SPECTRAL_ENCODING,
@@ -767,6 +781,42 @@ def _wave_quantization_table(is_v12: bool) -> bytes:
     return positive + negative
 
 
+def _wave_peak_bytes(ra: ReapeaksFile, finest: MipMap) -> bytearray:
+    mirrored = ra.magic == MAGIC_V10
+    buffer = bytearray(finest.peak_count * 2)
+    # Avoid a table build on a short first clip. Tables are shared across large
+    # projects and occupy 64 KiB per source encoding.
+    encode = _v12_peak_to_int8 if ra.is_v12 else _wave_to_int8
+    if finest.peak_count >= 65536:
+        encode = _wave_quantization_table(ra.is_v12).__getitem__
+    if ra.channels == 1 and not mirrored and finest.peak_count >= 65536 and sys.byteorder == "little":
+        # Mono min/max pairs need no cross-channel reduction. The table
+        # returns unsigned bytes for all signed shorts, including -32768.
+        samples = ra.layer_bytes(finest, 4).cast("h")
+        for start in range(0, len(samples), 16384):
+            end = min(start + 16384, len(samples))
+            buffer[start:end:2] = bytes(map(encode, samples[start + 1:end:2]))
+            buffer[start + 1:end:2] = bytes(map(encode, samples[start:end:2]))
+    elif ra.channels == 2 and not mirrored:
+        for index, (high_l, low_l, high_r, low_r) in enumerate(ra.rows(finest, "hhhh")):
+            low = low_l if low_l < low_r else low_r
+            high = high_l if high_l > high_r else high_r
+            buffer[2 * index] = encode(low) & 0xFF
+            buffer[2 * index + 1] = encode(high) & 0xFF
+    else:
+        rows = ra.rows(finest, ("h" if mirrored else "hh") * ra.channels)
+        for index, row in enumerate(rows):
+            if mirrored:
+                high = max(row)
+                low = -high
+            else:
+                high = max(row[::2])
+                low = min(row[1::2])
+            buffer[2 * index] = encode(low) & 0xFF
+            buffer[2 * index + 1] = encode(high) & 0xFF
+    return buffer
+
+
 def extract_waveform_payload(
     reapeaks_path: Path | str,
     media_path: Path,
@@ -806,23 +856,7 @@ def extract_waveform_payload(
     div = abs(finest.division_factor)
     if div <= 0 or not finest.peak_count:
         return None
-    mirrored = ra.magic == MAGIC_V10
-    rows = ra.rows(finest, ("h" if mirrored else "hh") * ra.channels)
-    buffer = bytearray(finest.peak_count * 2)
-    # Avoid a table build on a short first clip. Tables are shared across large
-    # projects and occupy 64 KiB per source encoding.
-    encode = _v12_peak_to_int8 if ra.is_v12 else _wave_to_int8
-    if finest.peak_count >= 65536:
-        encode = _wave_quantization_table(ra.is_v12).__getitem__
-    for index, row in enumerate(rows):
-        if mirrored:
-            high = max(row)
-            low = -high
-        else:
-            high = max(row[::2])
-            low = min(row[1::2])
-        buffer[2 * index] = encode(low) & 0xFF
-        buffer[2 * index + 1] = encode(high) & 0xFF
+    buffer = _wave_peak_bytes(ra, finest)
     exact_rate = ra.sample_rate / div
     return {
         "schema": waveform_module.WAVEFORM_SCHEMA,
