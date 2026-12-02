@@ -56,6 +56,11 @@ for (const [platform, modifier, alt, eventKey] of [
 ]) {
   shellTest(`editor shortcuts follow ${platform} through language and setting changes`, async ({ page, shellServerUrl }, info) => {
     await disableOnboarding(page);
+    // These cases exercise the Editor, not the idle feature dialog. Keep that
+    // independent preference off here; new-features.spec.mjs covers auto-open.
+    await page.route('**/api/new-features', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+      : route.fallback());
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { get: () => value }), platform);
     await page.goto(`${shellServerUrl}?lang=zh`);
 

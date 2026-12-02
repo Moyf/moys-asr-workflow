@@ -180,7 +180,17 @@
 
 [统一轨道迁移前的三容器证据、统一 Track/Binding 契约提案与 v1→v1.5→v2 分期迁移边界](engineering/research/2026-10-27-track-unification.md)
 
+<a name="engineering-new-features"></a>
+### 新功能卡片编写指南
+
+[注册、文案、可用版本与验证](engineering/NEW_FEATS_AUTHORING.md)
+
 ## 共享计划
+
+<a name="plan-new-features"></a>
+### 新功能卡片：Editor 与 Launcher
+
+[实施与验收计划](plans/NEW_FEATS.md)
 
 <a name="plan-ci-gate-correction-2dev"></a>
 ### 2.0dev 日常 CI 准入纠偏

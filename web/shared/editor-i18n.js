@@ -441,6 +441,8 @@ export function initEditorI18n() {
     '性能诊断报告': 'Performance diagnostic report',
     '发布与文档': 'Releases and documentation',
     '新功能': 'What’s new',
+    '浏览卡片': 'Browse cards',
+    '更新日志': 'Release notes',
     '文档': 'Documentation',
     '打开发布页 ↗': 'Open release page ↗',
     '打开文档 ↗': 'Open documentation ↗',

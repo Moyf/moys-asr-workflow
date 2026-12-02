@@ -29,4 +29,6 @@ launcher/boot/launcher-settings-startup.js
 launcher/boot/launcher-notify-backend.js
 launcher/batch.js
 launcher/postprocess.js
+shared/new-feats/gallery.js
+launcher/boot/launcher-new-features.js
 launcher/boot/launcher-wiring.js
