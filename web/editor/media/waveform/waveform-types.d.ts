@@ -178,6 +178,7 @@ export interface WaveformOptions {
   onCueQuickEditText?(track: Track, index: number, text: string): void;
   getQuickEditEnterAction?(event: KeyboardEvent): string | null;
   onCueQuickEditSplit?(track: Track, index: number, offset: number, state: QuickEditPopupState): boolean;
+  onCueQuickEditMerge?(track: Track, index: number, direction: number, finishEdit: () => void): void;
   onWordQuickEditText?(segmentIndex: number, itemIndex: number, text: string): void;
   showExtensionContextMenu?(...args: unknown[]): void;
   activateExtensionCue?(...args: unknown[]): void;
