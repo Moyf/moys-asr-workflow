@@ -505,7 +505,7 @@ function mergeOverlaySegments(idxs) {
   if (segments[0].assStyle) merged.assStyle = JSON.parse(JSON.stringify(segments[0].assStyle));
   if (Array.isArray(merged.items) && merged.items.length === 0) merged.items = null;
   MaweSelection.clearSelection();
-  return MaweCommands.run('合并叠加字幕', (command) => {
+  MaweCommands.run('合并叠加字幕', (command) => {
     const originalLength = track.segments.length;
     if (stickerGroup.headIdx === null) {
       MaweSegmentOps.splitGroupsAtCutPoints(mergeSet, 'sticker', 'sticker_ref', track.segments);
@@ -526,8 +526,9 @@ function mergeOverlaySegments(idxs) {
     const el = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
-    return true;
   });
+  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset);
+  return true;
 }
 
 // === 从波形空白处新增叠加字幕 ===

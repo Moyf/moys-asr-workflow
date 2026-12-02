@@ -20,6 +20,7 @@
     '显示与选择': 'Display and selection',
     '编辑字词': 'Edit words',
     '快捷编辑拆分后自动聚焦后半句': 'Focus the second subtitle after splitting in quick edit',
+    '合并后显示快捷弹窗': 'Show quick edit after merging subtitles',
     '在': 'In',
     '工程设置 → 字幕样式': 'Project settings → Subtitle style',
     '开启 ASS 字幕模式，点击「管理 ASS 样式」。': 'enable ASS subtitle mode, then open Manage ASS styles.',

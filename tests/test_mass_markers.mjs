@@ -158,6 +158,7 @@ test('merge join folds adjacent close+open pairs of the same marker', () => {
     { text: '*解说*', items: [{ text: '*解说*', start: 500, end: 1000 }] },
   ];
   const joined = h.joinSegmentTextsMassFold(segments, '', 'both');
+  assert.equal(joined.firstJoinOffset, '今天*的'.length);
   // 今天*的* + *解说* → 今天*的解说*：junction 处两侧符号整体折叠（前段尾闭
   // + 后段首开一并移除），两段的样式意图合成一个跨边界完整对（并集、无孤儿）
   assert.equal(joined.text, '今天*的解说*');
@@ -167,6 +168,7 @@ test('merge join folds adjacent close+open pairs of the same marker', () => {
   // 空格分隔（单词型合并）同样在 junction 折叠：移除两侧符号后把空格插回，
   // items 层空格归位到后段首 item，items 拼接仍 == 合并文本
   const spaced = h.joinSegmentTextsMassFold(segments, ' ', 'both');
+  assert.equal(spaced.firstJoinOffset, '今天*的 '.length);
   assert.equal(spaced.text, '今天*的 解说*');
   assert.deepEqual(plain(spaced.items.map(item => item.text)), ['今天*的', ' 解说*']);
   assert.equal(spaced.items.map(item => item.text).join(''), spaced.text);

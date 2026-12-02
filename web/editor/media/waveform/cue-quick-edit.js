@@ -87,7 +87,7 @@ export function createWaveformModule(dependencies) {
   class WaveformMethods {
 
     // 通用弹窗壳。caret: 'click' = 光标定位到 event 命中的字符（解析
-    // 失败放末尾）；'end' = 句尾/词尾；'select' = 全选。commit(state) 在
+    // 失败放末尾）；'end' = 句尾/词尾；'select' = 全选；数字 = 合并处的原文偏移。commit(state) 在
     // 关闭 / 失焦时调用（幂等由实现方保证），navigate(state, ±1) 响应
     // Tab / Shift+Tab。返回内部状态对象。
     /** @this {import('./waveform-types.js').WaveformInstance} */
@@ -158,11 +158,27 @@ export function createWaveformModule(dependencies) {
       // 字词的 Enter 保存。Esc 关闭并保留修改，Tab / Shift+Tab 交给 navigate（到头保持不动，
       // 阻断原生焦点移动）。其余按键交给 textarea 原生行为，编辑器快捷键
       // 层已有输入目标守卫（isTextEditingTarget），不会误触发。
+      let ignoreHeldKey = typeof caret === 'number';
+      let canUndoMerge = ignoreHeldKey;
+      textarea.addEventListener('input', () => { canUndoMerge = false; }, { once: true });
       textarea.addEventListener('keydown', (keyEvent) => {
         // 输入法组词期间（isComposing / keyCode 229）Enter 是确认候选词、
         // Esc 是取消组词：跳过气泡快捷键，交给输入法原生处理，避免确认
         // 候选词误关气泡或打断组词。
         if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
+        // 合并键仍按住时，连发事件不能删除连接处的文字或插入 C。
+        if (ignoreHeldKey && keyEvent.repeat) {
+          keyEvent.preventDefault();
+          keyEvent.stopPropagation();
+          return;
+        }
+        ignoreHeldKey = false;
+        if (canUndoMerge && (keyEvent.ctrlKey || keyEvent.metaKey) && !keyEvent.shiftKey && !keyEvent.altKey
+          && keyEvent.key.toLowerCase() === 'z') {
+          // 尚未输入时由全局快捷键撤销合并；开始编辑后交给 textarea 撤销文字。
+          this.closeCueQuickEdit();
+          return;
+        }
         const edges = cueEditCaretEdges(textarea);
         const direction = merge && cueEditMergeDirection(keyEvent, edges);
         if (direction) {
@@ -240,11 +256,15 @@ export function createWaveformModule(dependencies) {
         return state;
       }
       const text = textarea.value;
-      const caretOffset = !caretCollapsed
-        ? text.length
-        : caretCollapsed.collapsed === text
+      let caretOffset = text.length;
+      if (typeof caret === 'number') {
+        // textarea 将 CRLF 和 CR 转成 LF；selectionStart/End 以 UTF-16 计数。
+        caretOffset = value.slice(0, caret).replace(/\r\n?/g, '\n').length;
+      } else if (caretCollapsed) {
+        caretOffset = caretCollapsed.collapsed === text
           ? caretCollapsed.offset
           : cueQuickEditOriginalOffset(text, caretCollapsed.collapsed, caretCollapsed.offset);
+      }
       const bounded = Math.max(0, Math.min(caretOffset, text.length));
       textarea.setSelectionRange(bounded, bounded);
       return state;
@@ -253,10 +273,9 @@ export function createWaveformModule(dependencies) {
 
     // 双击字幕块：弹出字幕快速编辑气泡。anchorElement 是双击命中的字幕
     // 块片段（跨行字幕为点击行内的那个片段），event 的指针坐标用于水平
-    // 锚定与编辑光标定位；caretAtEnd 跳过光标定位、直接放在句尾
-    //（创建/导航入口使用）。
+    // 锚定与编辑光标定位。程序化打开可直接使用句尾或原文偏移。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openCueQuickEdit(track, index, anchorElement, event, { caretAtEnd = false } = {}) {
+    openCueQuickEdit(track, index, anchorElement, event, { caret = 'click' } = {}) {
       const segments = this.options.getSegments(track);
       const segment = segments?.[index];
       if (!segment || !anchorElement?.isConnected) return;
@@ -268,7 +287,7 @@ export function createWaveformModule(dependencies) {
         ariaLabel: localizedWaveformMessage('字幕文本', 'Cue text'),
         anchorElement,
         event,
-        caret: caretAtEnd ? 'end' : 'click',
+        caret,
         commit: (state) => this._commitCueQuickEditState({ ...state, track, index, segmentId: segment.id || null }),
         navigate: (state, direction) => this.navigateCueQuickEdit({ ...state, track, index, segmentId: segment.id || null }, direction),
         split: (state, offset) => this.options.onCueQuickEditSplit?.(track, index, offset, state),
@@ -310,39 +329,76 @@ export function createWaveformModule(dependencies) {
     }
 
 
-    // 创建空字幕后的统一入口：在新字幕块的上方弹出快速编辑气泡。块的
+    // 程序化打开快捷编辑：优先以字幕块为锚点。块的
     // 渲染可能是异步的（虚拟行随 revealTime 滚动逐步补齐），用 rAF 重试；
     // 重试期间若打开了其他气泡或字幕已被撤销删除则静默放弃，彻底找不到
     // 时调用 onGiveUp（调用方回退到旧版聚焦字幕面板文本框）。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openCueQuickEditAtIndex(track, index, onGiveUp = null) {
+    openCueQuickEditAtIndex(track, index, onGiveUp = null, { mergedSegment = null, caretOffset = null } = {}) {
+      const pendingMerge = mergedSegment ? new AbortController() : null;
+      const cancelPendingMerge = () => pendingMerge?.abort();
       const maxAttempts = 30;
       let attempts = 0;
       const attempt = () => {
+        if (pendingMerge?.signal.aborted) return;
+        const segment = this.options.getSegments(track)?.[index];
         // 首次尝试允许接管既有气泡（与双击路径一致）；重试期间出现的
         // 其他气泡属于用户的新操作，不再抢占。
-        if (attempts > 0 && this.cueQuickEdit) return;
-        if (!this.options.getSegments(track)?.[index]) {
+        if ((attempts > 0 && this.cueQuickEdit) || (mergedSegment && segment !== mergedSegment)) {
+          cancelPendingMerge();
+          return;
+        }
+        if (!segment) {
           onGiveUp?.();
           return;
         }
-        const block = this.firstVisibleCueBlock(track, index);
-        if (block) {
-          const rect = block.getBoundingClientRect();
-          this.openCueQuickEdit(track, index, block, {
+        const hiddenOnWaveform = mergedSegment && this.isSegmentHiddenForDisplay(mergedSegment);
+        let anchor = hiddenOnWaveform ? null : this.firstVisibleCueBlock(track, index);
+        if (!anchor && mergedSegment && !hiddenOnWaveform && attempts === 0) {
+          this.revealTime(Number(mergedSegment.start), true, { behavior: 'instant' });
+          anchor = this.firstVisibleCueBlock(track, index);
+        }
+        // 合并结果可能按显示设置隐藏，或在等待期间始终未渲染到。此时用
+        // 波形工具栏为锚点，在工具栏下方继续编辑同一条字幕。
+        if (!anchor && mergedSegment && (hiddenOnWaveform || attempts === maxAttempts - 1)
+          && this.scroll.clientWidth > 0 && this.scroll.clientHeight > 0) {
+          const toolbar = this.scroll.parentElement?.querySelector('.waveform-toolbar');
+          anchor = toolbar instanceof HTMLElement ? toolbar : this.scroll;
+        }
+        if (anchor) {
+          cancelPendingMerge();
+          const rect = anchor.getBoundingClientRect();
+          this.openCueQuickEdit(track, index, anchor, {
             clientX: rect.left + rect.width / 2,
             clientY: rect.top + rect.height / 2,
-          }, { caretAtEnd: true });
+          }, { caret: caretOffset ?? 'end' });
           return;
         }
         attempts += 1;
         if (attempts >= maxAttempts) {
+          cancelPendingMerge();
           onGiveUp?.();
           return;
+        }
+        if (pendingMerge && attempts === 1) {
+          // 渲染期间即使用户点击了不可聚焦的区域，也应放弃先前的自动聚焦。
+          const options = { capture: true, signal: pendingMerge.signal };
+          document.addEventListener('pointerdown', cancelPendingMerge, options);
+          document.addEventListener('focusin', cancelPendingMerge, options);
+          document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) cancelPendingMerge();
+          }, options);
         }
         requestAnimationFrame(attempt);
       };
       attempt();
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    openMergedCueQuickEdit(track, index, mergedSegment, caretOffset) {
+      if (!MaweSettings.EDITOR_SETTINGS.showQuickEditAfterMerge) return;
+      this.openCueQuickEditAtIndex(track, index, null, { mergedSegment, caretOffset });
     }
 
 
@@ -589,7 +645,7 @@ export function createWaveformModule(dependencies) {
       const segment = index >= 0 ? segments[index] : null;
       if (!segment) return false;
       const text = state.textarea.value.replace(/\r\n?/g, '\n');
-      if (text === String(segment.text ?? '')) return false;
+      if (text === String(segment.text ?? '').replace(/\r\n?/g, '\n')) return false;
       this.options.onCueQuickEditText?.(state.track, index, text);
       return true;
     }

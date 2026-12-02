@@ -121,6 +121,8 @@ MaweDom.splitKeySel.value = MaweSettings.EDITOR_SETTINGS.splitKey;
 if (MaweDom.splitUseWordTimestampsToggle) MaweDom.splitUseWordTimestampsToggle.checked = MaweSettings.EDITOR_SETTINGS.splitUseWordTimestamps;
 const quickEditSplitFocusNextToggle = document.getElementById('quick-edit-split-focus-next');
 if (quickEditSplitFocusNextToggle) quickEditSplitFocusNextToggle.checked = MaweSettings.EDITOR_SETTINGS.quickEditSplitFocusNext;
+const quickEditAfterMergeToggle = document.getElementById('quick-edit-after-merge');
+if (quickEditAfterMergeToggle) quickEditAfterMergeToggle.checked = MaweSettings.EDITOR_SETTINGS.showQuickEditAfterMerge;
 if (MaweDom.multiSubtitleSplitAutoSubmit) MaweDom.multiSubtitleSplitAutoSubmit.checked = MaweSettings.EDITOR_SETTINGS.splitAutoSubmit;
 MaweDisplaySettings.applyPlatformKeyLabels();
 MaweSplitMode.refreshSplitKeyHelp();
