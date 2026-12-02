@@ -127,7 +127,7 @@ test('styles on all three tracks survive a project roundtrip', async ({ page }) 
   expect(result.references).toEqual([entry.id, entry.id, entry.id]);
 });
 
-test('editing a library style follows matching single-cue snapshots on all v2 tracks', async ({ page }) => {
+test('editing a library style updates linked single-cue styles on all v2 tracks', async ({ page }) => {
   await page.evaluate(() => {
     MaweBoot.DATA.tracks.push(
       { id: 'ext', role: 'secondary', name: '副字幕', enabled: true, segments: [{ id: 'ext-1', start: 0, end: 2000, text: 'Secondary' }] },
@@ -145,8 +145,13 @@ test('editing a library style follows matching single-cue snapshots on all v2 tr
   const fontSize = page.locator('#ass-style-font-size');
   const nextSize = Number(await fontSize.inputValue()) + 2;
   await fontSize.fill(String(nextSize));
-  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.tracks.map(track => track.segments[0].assStyle?.fontSize)))
-    .toEqual([nextSize, nextSize, nextSize]);
+  await expect.poll(() => page.evaluate(() => {
+    const { tracks, cue_styles: cueStyles } = MaweBoot.DATA;
+    return tracks.map(track => {
+      const entry = cueStyles?.find(style => style.id === track.segments[0].cue_style_id);
+      return { libraryId: entry?.library_id, fontSize: entry?.style.fontSize };
+    });
+  })).toEqual(Array.from({ length: 3 }, () => ({ libraryId: 'ass', fontSize: nextSize })));
 });
 
 test('ordered rules preview and apply literal replacement text', async ({ page }) => {
