@@ -39,7 +39,7 @@ LOW_CONFIDENCE: Final[float] = 0.6
 
 # 以标点结尾的候选大概率是整句对白/字幕而非术语（用户 50-工厂 录像实测
 # 156 个候选以标点结尾）。大幅降权而非排除：仍进列表供 AI 与人工复核。
-SENTENCE_END_PUNCTUATION: Final[frozenset[str]] = frozenset("，。！？…：；、,!?;:~～")
+SENTENCE_END_PUNCTUATION: Final[frozenset[str]] = frozenset("，。！？…：；、,.!?;:~～")
 
 _LETTER_AND_DIGIT: Final[re.Pattern[str]] = re.compile(r"^(?=.*[A-Za-z])(?=.*\d).+$")
 

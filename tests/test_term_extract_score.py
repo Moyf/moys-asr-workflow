@@ -127,7 +127,7 @@ class ScoringTests(unittest.TestCase):
 
     def test_punctuated_dialogue_stays_below_recommend_line(self) -> None:
         # 用户验收例：标点结尾的对白句必须被压到推荐线（60）之外。
-        for word, events in (("别犹豫了，说出你的答案，", 4), ("告诉他你还会回来的。", 7)):
+        for word, events in (("别犹豫了，说出你的答案，", 4), ("告诉他你还会回来的。", 7), ("回家吧.", 3)):
             verdict = score_candidate(candidate(word=word, eventCount=events))
             self.assertIn("sentence_like", {reason["key"] for reason in verdict["reasons"]}, word)
             self.assertLess(int(verdict["score"]), 60, word)

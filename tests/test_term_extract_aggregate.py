@@ -304,11 +304,27 @@ class RuleExclusionTests(unittest.TestCase):
 
     def test_pure_number_template_terms_are_excluded(self) -> None:
         # 模板抽出的纯数字同样不进候选；被模板吸收的整行也不再独立成候选。
-        blocks = [block("获得 150", 0)]
+        blocks = [block("获得 150", 0), block("获得7", 5000)]
         self.assertEqual({c["word"] for c in extract_candidates(blocks, fps=1.0)}, set())
 
 
 class PrefixSuffixVariantTests(unittest.TestCase):
+    def test_unconfirmed_and_ambiguous_truncations_stay_separate(self) -> None:
+        for texts, expected in (
+            (["痛镇", "苦痛镇"], {"痛镇", "苦痛镇"}),
+            (["白银", "获得白银钥匙", "获得白银矿石"], {"白银", "白银钥匙", "白银矿石"}),
+        ):
+            with self.subTest(texts=texts):
+                candidates = extract_candidates([block(text, i * 5000) for i, text in enumerate(texts)], fps=1.0)
+                self.assertEqual({c["word"] for c in candidates}, expected)
+
+    def test_fuzzy_canonical_cannot_bridge_two_confirmed_nested_terms(self) -> None:
+        blocks = [block("青玉珠", 0), block("青玉珠", 1000),
+                  block("获得青玉", 5000), block("获得青玉石", 10_000)]
+        candidates = extract_candidates(blocks, fps=1.0)
+        self.assertEqual({c["word"]: [t["term"] for t in c["templates"]] for c in candidates},
+                         {"青玉": ["青玉"], "青玉石": ["青玉石"]})
+
     def test_truncated_suffix_joins_full_word_group(self) -> None:
         # 「痛镇」是「苦痛镇」丢首字截断，「欢迎来到苦痛镇」整行由模板抽出地名：
         # 两者都并入苦痛镇的组，不再独立成候选。
