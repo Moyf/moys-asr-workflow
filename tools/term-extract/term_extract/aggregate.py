@@ -18,6 +18,7 @@ from maw.postprocess_ocr import _levenshtein_similarity, normalize
 # 上下文模板：v1 内置中文游戏 UI 常见句式（SPEC §3.4）。
 CONTEXT_TEMPLATES: Final[tuple[tuple[str, str, re.Pattern[str]], ...]] = (
     ("goto", "地点", re.compile(r"前往(.{1,12}?)(?=[，。,！？!?\s]|$)")),
+    ("welcome", "地名", re.compile(r"欢迎来到(.{1,12}?)(?=[。…，！！？!?\s]|$)")),
     ("talk", "人物", re.compile(r"与(.{1,8}?)(?:交谈|对话|谈话)")),
     ("obtain", "道具", re.compile(r"(?:获得|取得|拾取)(.{1,12}?)(?=[，。,！？!?\s]|$)")),
     ("unlock-skill", "技能", re.compile(r"解锁技能[「『“]?(.{1,12}?)(?:[」』”]|$)")),
@@ -28,6 +29,15 @@ MODEL_SHAPE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z]{1,6}[-–]?\d{1,5}$
 
 VARIANT_SIMILARITY: Final[float] = 0.85
 MIN_WORD_CHARS: Final[int] = 2
+
+# 纯数字与「数字:数字」时间不作为候选（用户反馈 150/23/12:30 这类值无热词价值）。
+# normalize 会丢弃标点并把全角转半角，「12:30」归一化后即「1230」，故只需按
+# 纯数字键排除；「12:30E车」「LJ-84」等字母数字混合词形不受影响。
+PURE_NUMBER_KEY: Final[re.Pattern[str]] = re.compile(r"\d+")
+# 前后缀合并的余段若只剩 ASCII 字母/数字，更像另一个型号（LJ-8/LJ-84）或英文
+# 长词（go/goblin），不合并；余段含非 ASCII 字符（如「苦」「欢迎来到」）才是
+# OCR 截断/整行包含关系。
+_ASCII_ALNUM_REMAINDER: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9]*")
 
 
 def event_gap_ms(fps: float) -> int:
@@ -48,7 +58,7 @@ def aggregate_events(blocks: Sequence[Mapping[str, object]], fps: float) -> list
     for block in blocks:
         text = str(block.get("text") or "").strip()
         key = normalize(text)
-        if not text or len(key) < MIN_WORD_CHARS:
+        if not text or len(key) < MIN_WORD_CHARS or PURE_NUMBER_KEY.fullmatch(key):
             continue
         grouped.setdefault(key, []).append(
             {
@@ -121,6 +131,9 @@ def group_variants(
     短词（归一化 ≤ 3 字符，如「星核/星孩」）整体相似度天然偏低，补充规则：
     首字相同且编辑距离为 1 时也视为同一写法的近似变体。「LJ-84/LJ-85」这类
     4 字符以上型号不受短词规则影响，仍按 0.85 相似度判定，避免错误合并。
+    另有前后缀合并（_prefix_suffix_related）：短键是长键的前缀或后缀时并入
+    同组，覆盖「痛镇」⊂「苦痛镇」这类丢首字截断；余段只剩 ASCII 字母数字的
+    型号对（LJ-8/LJ-84）不合并。
     """
 
     ordered = sorted(events, key=lambda event: event["hits"], reverse=True)  # type: ignore[arg-type]
@@ -189,6 +202,27 @@ def _variant_counts(
     ]
 
 
+def _prefix_suffix_related(short: str, long: str) -> bool:
+    """短键是长键的前缀或后缀时视为同一写法的截断/包含（如「痛镇」⊂「苦痛镇」）。
+
+    取舍依据：只看前后缀、不看任意中缀——「来到」嵌在「欢迎来到苦痛镇」中间，
+    不是前后缀，动词短语不会被并吞；余段只剩 ASCII 字母数字（LJ-8/LJ-84、
+    AB1/AB12、go/goblin）时更像另一个型号或英文长词，同样不合并。残余风险是
+    短的通用词恰为某长句前后缀（如「欢迎」⊂「欢迎来到苦痛镇」），此时两组
+    本就语义相关，并组的代价是短词计数并入长词，可由变体列表追溯。
+    """
+
+    if len(short) < MIN_WORD_CHARS or len(long) <= len(short):
+        return False
+    if long.startswith(short):
+        remainder = long[len(short):]
+    elif long.endswith(short):
+        remainder = long[: len(long) - len(short)]
+    else:
+        return False
+    return _ASCII_ALNUM_REMAINDER.fullmatch(remainder) is None
+
+
 def _keys_similar(left: str, right: str, threshold: float) -> bool:
     if not left or not right:
         return False
@@ -198,7 +232,7 @@ def _keys_similar(left: str, right: str, threshold: float) -> bool:
     if len(left) <= 3 and len(right) <= 3 and left[0] == right[0]:
         distance = round((1.0 - similarity) * max(len(left), len(right)))
         return distance <= 1
-    return False
+    return _prefix_suffix_related(left, right) or _prefix_suffix_related(right, left)
 
 
 def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> list[dict[str, object]]:
@@ -209,13 +243,12 @@ def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> li
     来源块的命中构造伪事件，保留时间点证据。
     """
 
-    template_hits = _template_hits(blocks)
+    template_hits, template_matched = _template_hits(blocks)
     # Direct blocks and template-derived terms enter the same event/group
     # pipeline. Per (source block, normalized term) dedup prevents multiple
     # templates (or an exact direct match) from inventing extra block hits.
     source_hits: dict[tuple[int, str], dict[str, object]] = {}
-    template_sources = {id(block) for matches in template_hits.values()
-                        for _name, _type, _term, block in matches}
+    template_sources = template_matched
     for block in blocks:
         text = str(block.get("text") or "").strip()
         # A matched instruction is context for its extracted term, not an
@@ -266,10 +299,15 @@ def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> li
 
 def _template_hits(
     blocks: Sequence[Mapping[str, object]]
-) -> dict[str, list[tuple[str, str, str, Mapping[str, object]]]]:
-    """扫描全部识别行，收集模板命中的词 → (模板名, 类型, 提取词, 来源块)。"""
+) -> tuple[dict[str, list[tuple[str, str, str, Mapping[str, object]]]], set[int]]:
+    """扫描全部识别行，收集模板命中的词 → (模板名, 类型, 提取词, 来源块)。
+
+    同时返回所有命中过模板的块 id：即使提取词被排除（如纯数字），该行也
+    保持「模板上下文」身份，不回退成独立候选。
+    """
 
     hits: dict[str, list[tuple[str, str, str, Mapping[str, object]]]] = {}
+    matched: set[int] = set()
     for block in blocks:
         text = str(block.get("text") or "")
         if len(text) < 3:
@@ -279,8 +317,10 @@ def _template_hits(
                 term = match.group(1).strip()
                 key = normalize(term)
                 if len(key) >= MIN_WORD_CHARS:
-                    hits.setdefault(key, []).append((name, type_guess, term, block))
-    return hits
+                    matched.add(id(block))
+                    if not PURE_NUMBER_KEY.fullmatch(key):
+                        hits.setdefault(key, []).append((name, type_guess, term, block))
+    return hits, matched
 
 
 def _guess_type(word: str, templates: Sequence[Mapping[str, object]]) -> str:
