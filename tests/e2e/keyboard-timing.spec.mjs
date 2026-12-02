@@ -609,8 +609,9 @@ test('automatic adjacent snapping links shared-boundary dragging by default and 
 
   // 默认开启：共享边界拖动联动相邻字幕；拖动期间状态栏提示当前吸附模式。
   await dragSharedBoundary();
+  const altLabel = await page.evaluate(() => AsrEditorUtils.isMacPlatform() ? 'Option' : 'Alt');
   await expect(page.locator('#waveform-status'))
-    .toContainText('当前为相邻字幕自动吸附模式，按住 Alt 可以临时解除吸附');
+     .toContainText(`当前为相邻字幕自动吸附模式，按住 ${altLabel} 可以临时解除吸附`);
   await expect.poll(() => readTimings(page)).toEqual([
     { start: 5000, end: 9500 },
     { start: 9500, end: 18000 },
@@ -1199,8 +1200,9 @@ test('an independent shared-boundary drag can reverse before release', async ({ 
   await page.mouse.down();
   await expect(page.locator('#waveform-pane')).toHaveClass(/cue-drag-active/);
   await page.mouse.move(startX + deltaX, y, { steps: 4 });
+  const altLabel = await page.evaluate(() => AsrEditorUtils.isMacPlatform() ? 'Option' : 'Alt');
   await expect(page.locator('#waveform-status'))
-    .toContainText('当前未启用相邻字幕自动吸附，按住 Alt 可以临时启用');
+     .toContainText(`当前未启用相邻字幕自动吸附，按住 ${altLabel} 可以临时启用`);
   await page.mouse.up();
   await page.keyboard.up('Alt');
 });
@@ -1293,8 +1295,8 @@ test('A/D adjusts a held subtitle block and a held shared boundary', async ({ pa
   })).toEqual({ kind: 'resize-boundary', index: 0, track: 'main', shared: true });
   await expect(page.locator('#waveform-pane')).toBeFocused();
   await page.keyboard.press('d');
-  // Exercise autosave inside the held gesture deterministically. The panel
-  // still shows the pre-drag duration and must not overwrite the live boundary.
+  // The panel still shows the pre-drag duration. A silent save must wait
+  // for the gesture to commit before it serializes the updated boundary.
   expect(await page.evaluate(async () => {
     const deadline = performance.now() + 5000;
     while (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) {
@@ -1303,13 +1305,20 @@ test('A/D adjusts a held subtitle block and a held shared boundary', async ({ pa
     }
     // Check and start in one task so another autosave cannot claim the slot.
     return MaweProjectSave.saveProjectToServer({ silent: true });
-  })).toBe(true);
+  })).toBe(false);
+  const saved = page.waitForResponse(response => response.request().method() === 'POST'
+    && new URL(response.url()).pathname === '/api/project');
   await page.mouse.up();
-  await expect.poll(() => readTimings(page)).toEqual([
+  const timings = [
     { start: 5100, end: 10200 },
     { start: 10200, end: 18000 },
     { start: 25000, end: 30000 },
-  ]);
+  ];
+  await expect.poll(() => readTimings(page)).toEqual(timings);
+  const response = await saved;
+  expect(response.ok()).toBe(true);
+  expect(response.request().postDataJSON().project.segments.map(({ start, end }) => ({ start, end })))
+    .toEqual(timings);
 });
 
 test('A also compresses an attached preceding cue', async ({ page }) => {
