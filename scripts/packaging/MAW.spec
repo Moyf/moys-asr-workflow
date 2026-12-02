@@ -366,11 +366,19 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
-# Jieba loads lac_small only with use_paddle=True and a Paddle runtime.
-# MAW uses jieba.cut / posseg.cut in default HMM mode on every platform.
-a.datas = [entry for entry in a.datas
-           if not Path(entry[0]).as_posix().startswith("jieba/lac_small/")
-           and "__pycache__" not in Path(entry[0]).parts]
+# MAW uses jieba.cut and posseg.cut under CPython. Keyword extraction
+# (analyse) and Paddle (lac_small) are optional; the finalseg/posseg pickle
+# data are Jython-only duplicates of probability modules already in the PYZ.
+def include_data(destination):
+    path = Path(destination)
+    if "__pycache__" in path.parts:
+        return False
+    if path.parent.as_posix() in {"jieba/finalseg", "jieba/posseg"} and path.suffix == ".p":
+        return False
+    return path.as_posix() != "jieba/analyse/idf.txt" and not path.as_posix().startswith("jieba/lac_small/")
+
+
+a.datas = [entry for entry in a.datas if include_data(entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(
