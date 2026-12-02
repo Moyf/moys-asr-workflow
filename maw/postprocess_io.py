@@ -77,6 +77,7 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
     segments: list[JsonValue] = []
     overlay_segments: list[JsonValue] = []
     previous_start = 0
+    main_end = overlay_end = 0
     stripped = text.strip()
     blocks = re.split(r"\r?\n\s*\r?\n", stripped) if stripped else []
     for cue_index, block in enumerate(blocks, 1):
@@ -95,13 +96,17 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
         end = _parse_srt_time(right_parts[0], source, cue_index)
         if start < previous_start or end <= start:
             raise PostprocessFileError(source, f"cue {cue_index} has overlapping or invalid timing")
-        if strict and not _fits_track(segments, start, end):
-            raise PostprocessFileError(source, f"cue {cue_index} has overlapping timing")
         cue = {"start": start, "end": end, "text": "\n".join(lines[timing_index + 1 :]).strip()}
-        if _fits_track(segments, start, end):
+        # Starts are ordered and each track is non-overlapping, so only its
+        # last accepted end can conflict with the incoming interval.
+        if start >= main_end:
             segments.append(cue)
-        elif _fits_track(overlay_segments, start, end):
+            main_end = end
+        elif strict:
+            raise PostprocessFileError(source, f"cue {cue_index} has overlapping timing")
+        elif start >= overlay_end:
             overlay_segments.append(cue)
+            overlay_end = end
         else:
             raise PostprocessFileError(source, f"cue {cue_index} cannot fit into the main and overlay tracks")
         previous_start = start
@@ -117,16 +122,6 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
         project["tracks"].append({"id": "overlay", "role": "overlay", "name": "Overlay", "enabled": True,
                                   "segments": overlay_segments})
     return normalize_project(project)
-
-
-def _fits_track(segments: list[JsonValue], start: int, end: int) -> bool:
-    """Return whether a positive cue range fits without overlapping a track."""
-    return all(
-        not isinstance(segment, dict)
-        or end <= int(segment.get("start", 0))
-        or start >= int(segment.get("end", 0))
-        for segment in segments
-    )
 
 
 def write_artifacts(
