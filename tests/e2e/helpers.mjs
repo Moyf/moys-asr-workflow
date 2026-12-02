@@ -462,7 +462,7 @@ export async function startServer(projectJsonPath, mediaPath, port, {
   const pythonArgs = [
     entrypoint,
     projectJsonPath,
-    '-m', mediaPath,
+    ...(mediaPath ? ['-m', mediaPath] : []),
     ...(extractWaveform ? [] : ['--no-waveform']),
     '--port', String(port),
     '--no-open',

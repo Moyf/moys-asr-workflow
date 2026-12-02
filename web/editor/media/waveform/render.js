@@ -95,8 +95,10 @@ export function createWaveformModule(dependencies) {
       // 全量渲染可能来自数据变更（工程加载/撤销重做）：徽章缓存作废。
       this.invalidateGroupBadges();
       this.applyLayout();
+      if (!this.mediaAvailable) this.updateTimelineStatus();
       if (this.durationMs <= 0) {
         this.content.replaceChildren();
+        this.content.style.height = '';
         this.renderedRows = [];
         this.renderedDurationMs = 0;
         this.empty.classList.remove('hidden');

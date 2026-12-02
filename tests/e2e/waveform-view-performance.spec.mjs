@@ -144,6 +144,10 @@ test('basic playback keeps both clamped edges and a short-media window while rec
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 test.beforeEach(async ({ page }) => {
+  // Keep the unrelated idle gallery closed while exercising playback and settings.
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+    : route.fallback());
   await disableOnboarding(page);
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
   await page.goto(server.url);

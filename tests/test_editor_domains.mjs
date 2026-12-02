@@ -55,9 +55,9 @@ test('waveform composition preserves getter and non-enumerable class method desc
   assert.equal(playback.updatePlayback.enumerable, false);
   assert.equal(playback.updatePlayback.writable, true);
   assert.equal(playback.updatePlayback.value.name, 'updatePlayback');
-  const stub = Object.defineProperties({ payload: { duration_ms: 1234 } }, media);
+  const stub = Object.defineProperties({ payload: { duration_ms: 1234 }, options: { getSegments: () => [] } }, media);
   assert.equal(stub.durationMs, 1234);
-  assert.deepEqual(Object.keys(stub), ['payload']);
+  assert.deepEqual(Object.keys(stub), ['payload', 'options']);
 });
 
 test('palette consumers observe replacements through the same private module state', () => {

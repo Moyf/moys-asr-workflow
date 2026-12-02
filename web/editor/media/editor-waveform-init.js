@@ -32,6 +32,7 @@ export function initMaweWaveformInit() {
         : MaweBoot.DATA.segments,
     getExtensionSegments: (trackId = null) => MaweMultiSubtitleCore.getExtensionTrack(trackId)?.segments || [],
     getActiveExtensionTrackId: () => MaweMultiSubtitleCore.getActiveExtensionTrack()?.id,
+    getTimelineTimeMs: MaweMediaPlayback.timelineTimeMs,
     getCrossTrackSnapTargets: (track = 'main', excludedSegments = new Set()) => {
       if (!MaweSettings.EDITOR_SETTINGS.crossTrackSnap) return [];
       const collectEdges = (segments) => (segments || [])
@@ -267,8 +268,9 @@ export function initMaweWaveformInit() {
       MaweSelection.addManyToExtensionSelection(idxs, track);
     },
     seek: (timeSec, options = {}) => {
-      MaweTextCleanup.seekFromWaveform(timeSec, options);
+      const mediaSeek = MaweTextCleanup.seekFromWaveform(timeSec, options);
       if (!options.dragPreview) MaweCueListAnchor.resumeCueListFollowing();
+      return mediaSeek;
     },
     isPlaybackActive: () => window.MaweKeyboardGuards.isPlaybackActive(),
     onPlayheadDragStateChange: (active) => {

@@ -98,6 +98,31 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
                          [(c["word"], c["eventCount"]) for c in before["candidates"]])
         self.assertEqual(next(c["eventCount"] for c in after["candidates"] if c["word"] == "星核"), 1)
 
+    def test_resume_exports_independent_items_and_complete_place_name(self) -> None:
+        labels = [
+            (0, "获得白银", 4), (500, "获得白银钥匙", 4), (0, "痛镇", 5),
+            (5000, "获得白银", 4), (5500, "获得白银钥匙", 4), (5000, "痛镇", 4),
+            (10_000, "获得白银", 4), (10_500, "获得白银钥匙", 4), (10_000, "欢迎来到苦痛镇", 4),
+        ]
+        rows = [{"text": text, "score": .95, "box": [0, 0, 100, 30], "tMs": start + index * 500, "frame": None}
+                for start, text, count in labels for index in range(count)]
+        code, output = self.run_cli("--no-ai", "--fps", "2", scan=FakeProvider(rows))
+        self.assertEqual(code, 0, output)
+
+        scan = FakeProvider()
+        code, output = self.run_cli("--resume", "--no-ai", scan=scan)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(scan.calls, [])
+        candidates = {item["word"]: item for item in self.payload()["candidates"]}
+        self.assertEqual(set(candidates), {"白银", "白银钥匙", "苦痛镇"})
+        self.assertEqual({word: item["eventCount"] for word, item in candidates.items()},
+                         {"白银": 3, "白银钥匙": 3, "苦痛镇": 3})
+        self.assertEqual(candidates["苦痛镇"]["variants"], [{"text": "痛镇", "count": 9}])
+        self.assertEqual(
+            (self.out / "hotwords.txt").read_text(encoding="utf-8").splitlines(),
+            ["白银", "苦痛镇", "白银钥匙"],
+        )
+
     def test_resume_rejects_explicit_scan_parameter_conflicts(self) -> None:
         self.fresh()
         for option in (("--fps", "1"), ("--model", "tiny"), ("--region", "full"), ("--max-frames", "3")):
@@ -105,6 +130,35 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
                 code, output = self.run_cli("--no-ai", "--resume", *option)
                 self.assertEqual(code, 1)
                 self.assertIn("冲突", output)
+
+    def test_resume_keeps_fuzzy_place_variants_in_one_exported_candidate(self) -> None:
+        terms = ("前往苦痛镇", "前往苦疼镇", "痛镇", "疼镇")
+        self.assertEqual(self.resume_hotwords_for_labels(*terms), ["苦痛镇"])
+        candidate, = self.payload()["candidates"]
+        self.assertEqual({variant["text"] for variant in candidate["variants"]}, {"苦疼镇", "痛镇", "疼镇"})
+
+    def test_resume_does_not_export_welcome_dialogue_or_partial_place_names(self) -> None:
+        for punctuation in (",", "，"):
+            with self.subTest(punctuation=punctuation):
+                self.assertEqual(
+                    self.resume_hotwords_for_labels(f"欢迎来到新城{punctuation}快跑！", "欢迎来到New Avalon!"),
+                    ["新城"],
+                )
+                self.assertNotIn("New", {item["word"] for item in self.payload()["candidates"]})
+
+    def resume_hotwords_for_labels(self, *terms: str) -> list[str]:
+        # Give the first label one extra frame per event so spelling selection
+        # checks frequency, not the lexical tie-breaker.
+        rows = [{"text": term, "score": .95, "box": [0, 0, 100, 30],
+                 "tMs": start + offset * 500, "frame": None}
+                for start in (0, 6000, 12_000) for term in terms for offset in range(5 if term == terms[0] else 4)]
+        code, output = self.run_cli("--no-ai", "--fps", "2", scan=FakeProvider(rows))
+        self.assertEqual(code, 0, output)
+        scan = FakeProvider()
+        code, output = self.run_cli("--resume", "--no-ai", scan=scan)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(scan.calls, [])
+        return (self.out / "hotwords.txt").read_text(encoding="utf-8").splitlines()
 
     def test_resume_rejects_changed_or_different_video(self) -> None:
         self.fresh()

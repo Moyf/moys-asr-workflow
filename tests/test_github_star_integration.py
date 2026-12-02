@@ -11,12 +11,12 @@ from tests.test_local_editor_server import server_editor
 class GitHubStarIntegrationTests(unittest.TestCase):
     def test_launcher_bridge_requires_trusted_page_and_empty_payload(self):
         api = object.__new__(gui_web.LauncherApi)
-        api._github_star_source = Mock(return_value=False)
+        api._trusted_launcher_source = Mock(return_value=False)
         with patch.object(gui_web, "check_maw_starred", return_value=False) as check, \
                 patch.object(gui_web, "star_maw", return_value=True) as star:
             self.assertEqual(api.github_star({}), {"starred": None})
             self.assertEqual(api.github_star_status({}), {"starred": None})
-            api._github_star_source.return_value = True
+            api._trusted_launcher_source.return_value = True
             self.assertEqual(api.github_star({"repo": "other/repo"}), {"starred": None})
             check.assert_not_called()
             star.assert_not_called()

@@ -25,7 +25,8 @@
     "the indicator dot reflects the dirty state reported by the save module on every refresh"
   ],
   "tests/test_editor_export_srt.mjs": [
-    "gap export uses loaded media duration rather than the rounded waveform cache tail",
+    "gap export distinguishes the loaded media, waveform cache and selected audio track lengths",
+    "a subtitle-only timeline does not supply media ranges to gap exports",
     "color gap-removed SRT filters the first removed cue before choosing the shared zero-start index",
     "color gap-removed SRT keeps cut-crossing cues and resolves filtered color heads in each original track",
     "gap-removed ASS keeps the burn clock and layout callback together despite zero-start file preference"

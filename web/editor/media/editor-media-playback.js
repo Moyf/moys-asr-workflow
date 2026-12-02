@@ -104,6 +104,21 @@ export function initMediaPlaybackModule() {
     });
   }
 
+  // The editor can seek without a playable source, or past the end of a
+  // shorter source. The media element always keeps its own real playback time.
+  let timelineCursorMs = null;
+
+  function timelineTimeMs() {
+    if (timelineCursorMs !== null) {
+      return Math.min(timelineCursorMs, MaweCoreState.waveformEditor?.durationMs ?? 0);
+    }
+    return (MaweCoreState.player?.currentTime || 0) * 1000;
+  }
+
+  function setTimelineCursor(timeMs) {
+    timelineCursorMs = timeMs;
+  }
+
 
   function syncPlayerPlaceholder() {
     if (!MaweDom.playerEmpty) return;
@@ -347,6 +362,7 @@ export function initMediaPlaybackModule() {
     mediaElement.addEventListener('canplay', () => MaweTextCleanup.flushPendingMediaSeek(mediaElement));
     mediaElement.addEventListener('progress', () => MaweTextCleanup.flushPendingMediaSeek(mediaElement));
 mediaElement.addEventListener('play', () => {
+  if (MaweCoreState.player === mediaElement) setTimelineCursor(null);
   // 开始播放可驱动已启用的跟随，但不会恢复被用户关闭的跟随状态。
   if (MaweCoreState.player === mediaElement && MaweCueListAnchor.cueListScroll.following) MaweCueListAnchor.cueListScroll.playbackKey = null;
   startPlaybackRefresh(mediaElement);
@@ -394,6 +410,7 @@ MawePlaybackLoop.update();
   }
 
   function writePlayerCurrentTime(seconds, preserveAudition = false) {
+    setTimelineCursor(null);
     // Cancel synchronously: a queued timeupdate can arrive before seeking and
     // otherwise apply the old audition boundary to the user's new position.
     if (!preserveAudition) {
@@ -505,6 +522,8 @@ MaweCoreState.waveformEditor?.revealTime(targetSeconds * 1000, true);
     setPlayerCurrentTime,
     seekMediaBy,
     seekMediaTo,
+    timelineTimeMs,
+    setTimelineCursor,
     get isAuditioning() { return auditionStopSeconds !== null; },
     auditionRange
   });

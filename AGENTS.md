@@ -27,6 +27,8 @@
 
 `.agents/skills/` 存放面向 Agent 的一体化流程技能，当前有 `maw-subtitle-pipeline`（长视频切分 → 转写 → 硬字幕烧录，含首次 key 配置、GPU 编码器选择与耗时/费用基准）。替用户执行这类批量出片任务时直接按该技能操作，不要临时拼 ffmpeg 与内部模块调用。
 
+维护开放 PR 的滚动跟踪 Issue（状态、合并就绪度、归档）时使用 [`pr-tracker`](.agents/skills/pr-tracker/SKILL.md)。采集和预览只读；编辑跟踪页与实际合并分别授权。
+
 共享计划放 `docs/plans/`，有共享排查价值的记录放 `docs/logs/`，本地临时输出放 `.artifacts/`。历史日志用于追溯当时经过。
 
 新共享日志按 `docs/logs/INDEX.md` 的当前基线放入 `docs/logs/release<version>/<YYMMDD>_<主题>/`，表示该版本之后的开发；子文件夹用 6 位日期前缀 + 下划线 + 可读主题命名（2026-10-15 起）。个人待办、本机开发范围和原始输出留在本地。关键文档仍必须登记主索引；日志索引漏登记只提示。确认发布成功后更新日志目录提示，后续记录归于新版本之后的开发。
@@ -53,6 +55,7 @@ docs/user/LOCAL_ASR.md             # 本地 Qwen3-ASR / FunASR CLI
 
 `web/` 是编辑器和 Launcher 的前端源码目录。页面从 bundle 加载主脚本；改了 JS、装配清单或构建配置，先重建受影响的 bundle，再检查新鲜度：
 
+- 新功能卡片共用 `web/shared/new-feats/` 的目录，区分 Editor / Launcher 与推荐 / 手动归档。新增或撤下卡片按[编写指南](docs/engineering/NEW_FEATS_AUTHORING.md)填写真实可用版本、稳定 ID 和仅定位的动作，并用两端入口核对归属。
 - 编辑器：`pnpm run build:editor`，再 `pnpm run check:editor`。装配与领域分工见[编辑器源码地图](docs/engineering/DEVELOPMENT.md#编辑器源码地图)；新业务写进所属领域，不扩大入口。
 - Launcher：`pnpm run build:launcher`，再 `pnpm run check:launcher`。装配顺序见 `web/launcher-scripts.txt`；`batch.js` / `postprocess.js` 独立加载，经 `window.MAWLauncher` 接入。
 

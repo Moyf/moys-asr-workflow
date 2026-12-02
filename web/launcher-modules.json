@@ -22,6 +22,12 @@
       "name": "github_star",
       "exportName": "bindGitHubStar",
       "binding": "bindGitHubStar"
+    },
+    {
+      "file": "shared/new-feats/gallery.js",
+      "kind": "init",
+      "name": "new-features-init",
+      "exportName": "initMawNewFeatures"
     }
   ]
 }
