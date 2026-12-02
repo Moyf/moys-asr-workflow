@@ -88,6 +88,11 @@
 
 ## 工程说明
 
+<a name="engineering-pr-tracker"></a>
+### 用一个 Issue 跟踪开放 PR
+
+[打开维护规范](engineering/PR_TRACKER.md)
+
 <a name="engineering-long-commands"></a>
 ### Agent 长命令防卡死指南（Windows / PowerShell 5.1）
 
