@@ -12,7 +12,11 @@ const web = path.join(root, 'web');
 test('developer source enumeration follows nested manifest order', () => {
   const files = editorScriptFiles(web);
   assert.equal(files[0], 'editor/boot/editor-boot.js');
-  assert.equal(files.at(-1), 'editor/boot/editor-onboarding.js');
+  assert.deepEqual(files.slice(-3), [
+    'editor/boot/editor-onboarding.js',
+    'shared/new-feats/gallery.js',
+    'editor/ui/editor-new-features.js',
+  ]);
   for (const file of files) assert.ok(existsSync(path.join(web, file)), file);
 });
 

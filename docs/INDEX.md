@@ -170,7 +170,17 @@
 
 [正式实现、缓存契约、验证与实验历史](engineering/FILMSTRIP_EXPLORATION.md)
 
+<a name="engineering-new-features"></a>
+### 新功能卡片编写指南
+
+[注册、文案、可用版本与验证](engineering/NEW_FEATS_AUTHORING.md)
+
 ## 共享计划
+
+<a name="plan-new-features"></a>
+### 新功能卡片：Editor 与 Launcher
+
+[实施与验收计划](plans/NEW_FEATS.md)
 
 <a name="plan-ci-gate-correction"></a>
 ### CI 门禁纠偏：阻塞验证与完整巡检分离
