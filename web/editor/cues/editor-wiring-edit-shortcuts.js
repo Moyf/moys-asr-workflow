@@ -384,7 +384,7 @@ document.addEventListener('keydown', (e) => {
 // 气泡提交与面板编辑一样走字词文本同步。
 document.addEventListener('keydown', (e) => {
   e = MaweShortcuts.resolveEvent(e);
-  if (e.key !== 'Enter') return;
+  if (e.key !== 'Enter' || e.repeat || e.isComposing || e.keyCode === 229) return;
   if (MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState) return;  // 内联编辑态的 Enter 交给 split/commit 处理
   if (e.target === MaweDom.cuePanelText) return;  // 已在字幕编辑区
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;  // 仅响应裸 Enter
@@ -480,7 +480,8 @@ document.addEventListener('keydown', (e) => {
 // Delete 键删除选中的字幕（最小命令面，供回归测试与键盘操作）
 document.addEventListener('keydown', (e) => {
   e = MaweShortcuts.resolveEvent(e);
-  if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+  // 边界合并会结束文字编辑；按住同一个键时不能删掉刚合并的字幕。
+  if (e.repeat || (e.key !== 'Delete' && e.key !== 'Backspace')) return;
   // 编辑文本时让浏览器自己处理
   const a = document.activeElement;
   if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;

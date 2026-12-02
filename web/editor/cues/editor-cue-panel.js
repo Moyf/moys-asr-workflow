@@ -711,9 +711,9 @@ export function initMaweCuePanel() {
   function splitCuePanelAtCursor() {
   const target = getCurrentCuePanelTarget();
   if (!target) return;
+  const cursorOffset = MaweDom.cuePanelText.selectionStart;
   if (target.kind === 'overlay') {
     commitCuePanelEdit();
-    const cursorOffset = MaweDom.cuePanelText.selectionStart;
     const splitTime = splitTimeForTextOffset(target.segment, cursorOffset);
     openOverlaySplitModal(target.index, splitTime);
     return;
@@ -732,7 +732,6 @@ export function initMaweCuePanel() {
     return;
   }
   const idx = target.index;
-  const cursorOffset = MaweDom.cuePanelText.selectionStart;
   commitCuePanelEdit();
   selectOnly(idx);
   const cue = MaweCoreState.container.querySelector(`.cue[data-idx="${idx}"]`);

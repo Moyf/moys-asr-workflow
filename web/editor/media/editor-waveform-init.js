@@ -1,4 +1,5 @@
 import { AsrWaveform } from './waveform.js';
+import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { addCueRangeFromWaveform } from '../cues/editor-add-cue.js';
@@ -114,6 +115,10 @@ function initWaveformEditor() {
       setCuePanelTarget('overlay', idx);
     },
     getQuickEditEnterAction: (event) => getConfiguredEnterAction(event),
+    onCueQuickEditMerge: (kind, index, direction, finishEdit) => {
+      const track = kind === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
+      mergeAdjacentSubtitle(direction, { kind, index, track }, finishEdit);
+    },
     onCueQuickEditSplit: (track, index, offset, popupState) => {
       const waveform = MaweCoreState.waveformEditor;
       const projectEpoch = MaweState.projectEpoch;
