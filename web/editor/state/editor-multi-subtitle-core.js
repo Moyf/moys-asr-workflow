@@ -2,7 +2,6 @@ import { MaweBoot } from '../boot/editor-boot.js';
 import { remapPanelItems } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweAssManagerWiring } from '../styles/editor-wiring-ass-manager.js';
-import { MaweHint } from '../ui/editor-hint.js';
 import { MaweCoreState } from './editor-core-state.js';
 import { MaweCuePanelState } from './editor-cue-panel-state.js';
 import { MaweSettings } from './editor-settings.js';
@@ -471,6 +470,7 @@ export function initMaweMultiSubtitleCore() {
           removed.add(segment);
           return;
         }
+        onImpact?.(segment, 'shorten', track.id);
         const changed = setExtensionSegmentRange(segment, nextStart, segment.end).changed;
         if (changed) result.changed = true;
       }
@@ -637,11 +637,6 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function notifyBoundSyncWarning(drag, message) {
-    if (!drag || drag.boundSyncWarningShown) return;
-    drag.boundSyncWarningShown = true;
-    MaweHint.flashHint(message, 'warning');
-  }
 
 
 
@@ -761,7 +756,6 @@ export function initMaweMultiSubtitleCore() {
     resolveExtensionFollowerRange,
     constrainCueRangeToTrack,
     boundSyncImpactText,
-    notifyBoundSyncWarning,
     syncBoundExtensionForMain,
     constrainBoundExtensionPanelEdit
   });
@@ -805,6 +799,5 @@ export function sortExtensionTrackSegments(...args) { return MaweMultiSubtitleCo
 export function reconcileExtensionTrack(...args) { return MaweMultiSubtitleCore.reconcileExtensionTrack(...args); }
 export function resolveExtensionFollowerRange(...args) { return MaweMultiSubtitleCore.resolveExtensionFollowerRange(...args); }
 export function constrainCueRangeToTrack(...args) { return MaweMultiSubtitleCore.constrainCueRangeToTrack(...args); }
-export function notifyBoundSyncWarning(...args) { return MaweMultiSubtitleCore.notifyBoundSyncWarning(...args); }
 export function syncBoundExtensionForMain(...args) { return MaweMultiSubtitleCore.syncBoundExtensionForMain(...args); }
 export function constrainBoundExtensionPanelEdit(...args) { return MaweMultiSubtitleCore.constrainBoundExtensionPanelEdit(...args); }

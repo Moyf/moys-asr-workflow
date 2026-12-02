@@ -568,7 +568,7 @@ test('keeps the cue color on a Shift+drag conversion and colors the overlay prev
   // 自己的颜色快照（默认下划线样式：叠加轨绿色、主字幕红色）。
   const colors = await page.evaluate(() => {
     document.getElementById('overlay-toggle').checked = true;
-    MaweCoreState.player.currentTime = 0.8;
+    MaweCoreState.waveformEditor.options.seek(0.8);
     MawePlaybackLoop.update();
     const palette = Object.fromEntries(window.ASR_EDITOR_PALETTE.map((c) => [c.name, c.value]));
     const rgbOf = (hex) => {
