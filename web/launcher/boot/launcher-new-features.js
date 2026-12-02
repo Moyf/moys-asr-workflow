@@ -20,6 +20,7 @@ window.addEventListener('mawlauncherready', () => {
     readyAndIdle: () => !state.initializing && !state.running && !state.serverStarting && !state.serverStopping
       && !state.toolboxBusy && !state.toolboxOpen && !state.localPreparing && !state.alignmentPreparing
       && !state.localRuntimeInstalling && !state.ocrRuntimeInstalling && !state.dropTarget
+      && serverStatusMonitorState !== 'disconnected' && !gallery.visible($('errorNotice'))
       && ![...document.querySelectorAll('[role="dialog"], dialog[open], [aria-expanded="true"][aria-haspopup="menu"]')]
         .some(gallery.visible),
   });

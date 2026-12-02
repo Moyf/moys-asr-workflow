@@ -11,8 +11,8 @@
 // - 空间不足时按 下 → 上 → 右 → 左 顺序换位，箭头随位置翻转；
 // - 下/上方向气泡与目标左对齐，箭头靠近目标左缘（锚点在左不在中间）。
 export function initMaweTooltip(global = window) {
-  const FOCUS_SELECTOR = ':is([data-tooltip-focus][aria-label],[data-tooltip-on-focus][data-title])';
-  const KEYBOARD_FOCUS_SELECTOR = `${FOCUS_SELECTOR}:focus-visible`;
+  const FOCUS_SELECTOR = '[data-tooltip-focus][aria-label], [data-tooltip-on-focus][data-title]';
+  const KEYBOARD_FOCUS_SELECTOR = '[data-tooltip-focus][aria-label], [data-tooltip-on-focus][data-title]:focus-visible';
   const ATTACH_SELECTOR = `:is([data-title],${FOCUS_SELECTOR}):not(iframe):not(object):not(embed)`;
   const FORCE_NATIVE_SELECTOR = '[data-tooltip-force-native]';
   const TITLE_SOURCE_ATTR = 'title';
@@ -242,7 +242,7 @@ export function initMaweTooltip(global = window) {
   function onPointerOut(event) {
     if (event.pointerType === 'touch') return;
     const current = target || pendingTarget;
-    if (!current || current.matches(KEYBOARD_FOCUS_SELECTOR) || (event.relatedTarget && current.contains(event.relatedTarget))) return;
+    if (!current || (event.relatedTarget && current.contains(event.relatedTarget))) return;
     if (pendingTarget) { hideNow(); return; }
     if (!target || hideTimer || targetHasFocus()) return;
     hideTimer = global.setTimeout(() => {

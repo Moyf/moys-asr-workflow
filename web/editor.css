@@ -642,7 +642,7 @@
   h1 .media-name {
     flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     padding: 0; border: 0; background: transparent; color: inherit; font: inherit;
-    cursor: pointer;
+    cursor: pointer; user-select: text;
     transition: color var(--t-fast);
   }
   h1 .media-name:hover { color: var(--text-primary); }

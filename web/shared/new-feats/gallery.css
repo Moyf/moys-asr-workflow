@@ -74,6 +74,7 @@
   clip-path: inset(50%);
   overflow: hidden;
 }
+.maw-feature-announcement:empty { position: fixed; inset: 0 auto auto 0; }
 .maw-feature-preference { display: flex; gap: 8px; align-items: flex-start; width: fit-content; cursor: pointer; }
 .maw-feature-preference input { flex: none; margin: .24em 0 0; accent-color: var(--accent); }
 .maw-feature-list { display: grid; gap: 8px; padding: 0; list-style: none; }

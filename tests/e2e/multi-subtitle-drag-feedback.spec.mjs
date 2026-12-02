@@ -42,7 +42,10 @@ test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
 async function load(page, { crossTrackSnap = false, language = 'zh', url = server.url, selectBoundPair = false } = {}) {
   await disableOnboarding(page);
   await page.goto(url);
-  await page.evaluate((lang) => window.MAWE_I18N.applyLanguage(lang), language);
+  await page.evaluate((lang) => {
+    MaweSettings.updateEditorSettings({ autoSaveProject: false });
+    window.MAWE_I18N.applyLanguage(lang);
+  }, language);
   await page.locator('[data-waveform-mode="basic"]').click();
   await openSettingsPage(page, 'multi-subtitle');
   await page.locator('#multi-subtitle-select-bound-pair').setChecked(selectBoundPair);
