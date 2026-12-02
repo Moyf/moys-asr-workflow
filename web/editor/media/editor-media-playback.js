@@ -14,6 +14,8 @@ import { MawePlaybackLoop } from './editor-playback-loop.js';
 import { observeAssSubtitlePreviewPlayer, scheduleAssSubtitlePreviewRefresh } from './editor-ass-preview-refresh.js';
 import { observeSafeAreaGuidesPlayer } from './editor-safe-area-guides.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { beginEditorSpan, endEditorSpan } from '../ui/editor-performance-diagnostics.js';
+import { MaweState } from '../state/editor-state.js';
 
 export function isPlaybackActive() {
   const player = MaweCoreState.player;
@@ -30,6 +32,95 @@ export function pausePlaybackAfterMouseClick() {
 
 // 媒体播放：播放器事件、占位符、速率与 seek 控制。
 let timelineCursorMs = null;
+let scrub = null;
+
+function applyMediaSeekInput(seconds) {
+  const timing = beginEditorSpan();
+  writePlayerCurrentTime(seconds);
+  MawePlaybackLoop.updateWithoutCueListAutoScroll();
+  MaweCoreState.waveformEditor?.updatePlayback();
+  syncMediaControls();
+  if (timing !== undefined) endEditorSpan('seek-update', timing);
+}
+
+function followMediaSeek() {
+  MaweCueListAnchor.resumeCueListFollowing();
+  MaweCueListAnchor.cueListScroll.playbackKey = MaweCueListAnchor.playbackCueListKey();
+}
+
+function cancelMediaScrub() {
+  if (!scrub) return;
+  cancelAnimationFrame(scrub.frame);
+  // Hold gesture ownership until release, but do not seek a replacement project.
+  scrub.player = null;
+  if (scrub.released) scrub = null;
+}
+
+function finishMediaScrub() {
+  const gesture = scrub;
+  if (!gesture) return;
+  cancelAnimationFrame(gesture.frame);
+  if (gesture.player === MaweCoreState.player && gesture.target !== null && hasLoadedMedia()) {
+    if (gesture.applied !== gesture.target || gesture.player.currentTime !== gesture.target) {
+      applyMediaSeekInput(gesture.target);
+    }
+    followMediaSeek();
+  }
+  scrub = null;
+  syncMediaControls();
+}
+
+function bindMediaSeek() {
+  const slider = MaweDom.mediaSeek;
+  if (!slider) return;
+  MaweState.observeProjectLoad(cancelMediaScrub);
+  slider.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || !hasLoadedMedia()) return;
+    cancelMediaScrub();
+    scrub = { pointerId: event.pointerId, player: MaweCoreState.player, target: null, applied: null, frame: 0, released: false };
+  });
+  slider.addEventListener('input', () => {
+    if (!hasLoadedMedia()) return;
+    const target = Number(slider.value) || 0;
+    if (!scrub) {
+      applyMediaSeekInput(target);
+      followMediaSeek();
+      return;
+    }
+    if (scrub.player !== MaweCoreState.player) return;
+    if (scrub.target === null) MaweCueListAnchor.invalidateCueListVisualAnchorRestore();
+    scrub.target = target;
+    if (scrub.frame) return;
+    const gesture = scrub;
+    gesture.frame = requestAnimationFrame(() => {
+      gesture.frame = 0;
+      if (scrub !== gesture || gesture.player !== MaweCoreState.player || !hasLoadedMedia()) return;
+      applyMediaSeekInput(gesture.target);
+      gesture.applied = gesture.target;
+    });
+  });
+  slider.addEventListener('change', () => {
+    if (scrub?.released) finishMediaScrub();
+  });
+  window.addEventListener('pointerup', event => {
+    if (scrub?.pointerId !== event.pointerId) return;
+    scrub.released = true;
+    cancelAnimationFrame(scrub.frame);
+    scrub.frame = requestAnimationFrame(finishMediaScrub);
+  }, true);
+  window.addEventListener('pointercancel', event => {
+    if (scrub?.pointerId !== event.pointerId) return;
+    cancelMediaScrub();
+    scrub = null;
+    syncMediaControls();
+  }, true);
+  window.addEventListener('blur', () => {
+    if (!scrub) return;
+    cancelMediaScrub();
+    scrub = null;
+    syncMediaControls();
+  });
+}
 
 function timelineTimeMs() {
   if (timelineCursorMs !== null) {
@@ -188,7 +279,9 @@ function syncMediaControls() {
   MaweDom.mediaCurrentTime.textContent = formatMediaTime(current);
   MaweDom.mediaDuration.textContent = formatMediaTime(duration);
   MaweDom.mediaSeek.max = String(duration);
-  MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  if (scrub?.player !== MaweCoreState.player) {
+    MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  }
   if (Number.isFinite(MaweCoreState.player.volume)) MaweDom.mediaVolume.value = String(MaweCoreState.player.volume);
   if (Number.isFinite(MaweCoreState.player.playbackRate)) {
     const displayedRate = MaweJklPlayback.isJklDirectionMode() && MaweJklPlayback.jklPlaybackRate < 0
@@ -241,6 +334,7 @@ function startPlaybackRefresh(mediaElement) {
 
 function bindPlayerEvents(mediaElement) {
   if (!mediaElement) return;
+  if (scrub?.player !== mediaElement) cancelMediaScrub();
   MaweAudioProcessing?.bindPlayer(mediaElement);
   MaweGapPlayback?.bindPlayer(mediaElement);
   MaweAssFrame?.bindPlayer(mediaElement);
@@ -290,7 +384,10 @@ MawePlaybackLoop.update();
     MawePlaybackLoop.update();
     MaweCoreState.waveformEditor?.updatePlayback();
   });
-  mediaElement.addEventListener('emptied', () => stopPlaybackRefresh(mediaElement));
+  mediaElement.addEventListener('emptied', () => {
+    if (scrub?.player === mediaElement) cancelMediaScrub();
+    stopPlaybackRefresh(mediaElement);
+  });
   if (mediaElement.tagName === 'VIDEO') {
     mediaElement.addEventListener('click', (event) => {
       if (event.defaultPrevented) return;
@@ -312,6 +409,11 @@ MawePlaybackLoop.update();
 
 
 function setPlayerCurrentTime(seconds, { preserveAudition = false } = {}) {
+  cancelMediaScrub();
+  writePlayerCurrentTime(seconds, preserveAudition);
+}
+
+function writePlayerCurrentTime(seconds, preserveAudition = false) {
   setTimelineCursor(null);
   // Cancel synchronously: a queued timeupdate can arrive before seeking and
   // otherwise apply the old audition boundary to the user's new position.
@@ -418,6 +520,8 @@ export const MaweMediaPlayback = Object.freeze({
   stopPlaybackRefresh,
   startPlaybackRefresh,
   bindPlayerEvents,
+  bindMediaSeek,
+  get isMediaScrubbing() { return scrub?.player === MaweCoreState.player; },
   setPlayerCurrentTime,
   timelineTimeMs,
   setTimelineCursor,

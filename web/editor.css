@@ -1615,6 +1615,7 @@
   button.editor-settings-about-entry { font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
   .editor-settings-about-entry[hidden], #editor-about-github-star-entry[hidden] { display: none; }
   #editor-about-github-star-entry { display: grid; place-items: stretch; min-width: 0; }
+  #editor-performance-report { box-sizing: border-box; width: 100%; }
   .editor-settings-about-entry > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .editor-settings-about-action { flex: 0 0 auto; color: var(--accent); white-space: nowrap; }
   .editor-settings-about-placeholder { flex: 0 0 auto; color: var(--text-muted); white-space: nowrap; }

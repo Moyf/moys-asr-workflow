@@ -115,7 +115,7 @@ cur.classList.add('active');
 lastActive = idx;
 if (!MaweCoreState.player.paused && MaweCueListAnchor.cueListScroll.following && !MaweCueListAnchor.cueListScroll.owner
 && !MaweInlineEdit.editingState && !MaweInlineEdit.extensionEditingState && document.activeElement !== MaweDom.cuePanelText
-&& !suppressCueListAutoScroll && !waveformPlayheadDragging) {
+ && !suppressCueListAutoScroll && !waveformPlayheadDragging && !MaweMediaPlayback.isMediaScrubbing) {
 const key = MaweCueListAnchor.playbackCueListKey();
 if (key !== MaweCueListAnchor.cueListScroll.playbackKey) {
 MaweCueListAnchor.cueListScroll.playbackKey = key;

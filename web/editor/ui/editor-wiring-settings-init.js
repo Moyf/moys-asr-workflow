@@ -26,10 +26,12 @@ import { MaweSettingsPanels } from './editor-settings-panels.js';
 import { getMaweDomPanels } from './editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { initEditorPerformanceDiagnostics } from './editor-performance-diagnostics.js';
 
 export function initMaweSettingsInitWiring(pickExtensionSubtitle) {
 'use strict';
 
+initEditorPerformanceDiagnostics();
 
 
 

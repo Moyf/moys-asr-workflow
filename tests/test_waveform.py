@@ -654,7 +654,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             + page.count('class="editor-settings-group subtitle-preview-style-group"')
             + page.count('class="editor-settings-group subtitle-color-settings-group"')
             + page.count('class="editor-settings-group subtitle-speaker-settings-group"'),
-37,  # 「更多导出」新增绿幕视频导出分组；表情包页新增烧录显示位置与表情包背景分组；AI 页新增功能开关与供应商两组。
+            38,  # 2.0 的既有分组及「关于」临时性能诊断。
         )
         self.assertEqual(page.count('aria-labelledby="export-green-screen-title"'), 1)
         self.assertIn('<span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>', page)

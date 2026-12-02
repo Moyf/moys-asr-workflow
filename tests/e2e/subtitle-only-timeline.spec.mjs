@@ -255,6 +255,8 @@ test('a MOSP saves playhead markers with no media, past the media end, and withi
     await expect(page.locator('#now')).toHaveText(editedTimecode);
     await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(3);
     await addMarkerAtPlayhead(page);
+    await page.locator('#media-seek').press('Home');
+    await expect(page.locator('#now')).toHaveText('00:00.000');
     await cueBlock(page, 'main').click();
     await expect(page.locator('#now')).toHaveText('00:01.000');
     await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(1);
