@@ -102,6 +102,11 @@ test('marker lane requires a double click for point markers and still creates dr
   const singleClick = await point(page, 2100);
   await page.mouse.click(singleClick.x, singleClick.y);
   expect(await markerData(page)).toEqual(original);
+  await page.mouse.move(singleClick.x, singleClick.y);
+  await page.mouse.down();
+  await page.mouse.move(singleClick.x, singleClick.y + 5);
+  await page.mouse.up();
+  expect(await markerData(page)).toEqual(original);
   const click = await point(page, 2600);
   await page.mouse.dblclick(click.x, click.y);
   await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);

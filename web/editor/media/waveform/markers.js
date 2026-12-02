@@ -676,8 +676,6 @@ export function createWaveformModule(dependencies) {
         const end = roundMs(Math.max(drag.startMs, drag.endMs));
         if (end - start >= MARKER_REGION_MIN_SPAN_MS) {
           this.options.onMarkerCreateRegion?.(start, end);
-        } else {
-          this.options.onMarkerAdd?.(start);
         }
         return;
       }
