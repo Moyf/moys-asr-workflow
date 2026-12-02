@@ -331,6 +331,13 @@ class ReapeaksFile:
         mip.self_layer = SelfWaveLayer(sample_rate, division, peaks)
         return off
 
+    def rows(self, mip: MipMap, fmt: str):
+        """Iterate fixed-width records in an indexed layer without copying its bytes."""
+        record = struct.Struct("<" + fmt)
+        start = mip.data_offset
+        end = start + mip.peak_count * record.size
+        return record.iter_unpack(memoryview(self.data)[start:end])
+
     # ------------- helpers -------------
     def wave_mipmaps(self) -> list[MipMap]:
         return [m for m in self.mipmaps if m.kind == "wave"]
@@ -644,13 +651,11 @@ def extract_spectral_payload(
         eff_div, spectral = min(pairs, key=lambda pair: abs(pair[0] - target_div))
     else:
         eff_div, spectral = min(pairs, key=lambda pair: pair[0])
-    ra._read_spectral(spectral, spectral.data_offset)
-    buffer = bytearray()
-    for peak in spectral.spectral:
-        freq, density = peak[0]  # channel 0 for display
-        freq = max(0, min(0x7FFF, freq))
-        density = max(0, min(0x3FFF, density))
-        buffer += struct.pack("<HH", freq, density)
+    # Channel 0 supplies the display colour. Skip the rest in the unpacker.
+    rows = ra.rows(spectral, f"I{4 * (ra.channels - 1)}x")
+    buffer = bytearray(spectral.peak_count * 4)
+    for index, (packed,) in enumerate(rows):
+        struct.pack_into("<HH", buffer, index * 4, packed & 0x7FFF, (packed >> 15) & 0x3FFF)
     return {
         "schema": SPECTRAL_SCHEMA,
         "encoding": SPECTRAL_ENCODING,
@@ -659,11 +664,11 @@ def extract_spectral_payload(
         "peak_count": spectral.peak_count,
         "audio_track": audio_track,
         "source": waveform_module.media_signature(media_path),
-        "data": base64.b64encode(bytes(buffer)).decode("ascii"),
+        "data": base64.b64encode(buffer).decode("ascii"),
     }
 
 
-def _loudness_bin_values(mip: MipMap) -> list[float]:
+def _loudness_bin_values(ra: ReapeaksFile, mip: MipMap) -> list[float]:
     """响度层逐桶电平，跨声道取最大（0..1 线性满量程 RMS）。
 
     只看声道 0 会让双单声道素材（人声只在右声道）得到一条接近静音的标尺，
@@ -675,8 +680,8 @@ def _loudness_bin_values(mip: MipMap) -> list[float]:
     就会陷入无限重试。空行与全非有限行同样跳过。
     """
     bins: list[float] = []
-    for row in mip.loudness:
-        finite = [value for value, _ in row if math.isfinite(value)]
+    for row in ra.rows(mip, "f" * ra.channels):
+        finite = [value for value in row if math.isfinite(value)]
         if finite:
             bins.append(max(finite))
     return bins
@@ -708,8 +713,7 @@ def extract_loudness_stats(
     if not layers:
         return None
     finest = max(layers, key=lambda mip: mip.peak_count)
-    ra._read_loudness(finest, finest.data_offset)
-    values = _loudness_bin_values(finest)
+    values = _loudness_bin_values(ra, finest)
     if not values:
         return None
     total = len(values)
@@ -775,20 +779,24 @@ def extract_waveform_payload(
     if not wave_mips:
         return None
     finest = wave_mips[0]
-    ra._read_wave(finest, finest.data_offset)
     div = abs(finest.division_factor)
-    if div <= 0 or not finest.wave:
+    if div <= 0 or not finest.peak_count:
         return None
-    buffer = bytearray()
-    for peak_row in finest.wave:
-        low = 127
-        high = -127
-        for peak in peak_row:
-            low = min(low, _wave_to_int8(peak.min))
-            high = max(high, _wave_to_int8(peak.max))
-        if not peak_row:  # 声道数为 0 的损坏文件：留一条中线而不是画反的包络
-            low = high = 0
-        buffer += bytes((low & 0xFF, high & 0xFF))
+    mirrored = ra.magic == MAGIC_V10
+    rows = ra.rows(finest, ("h" if mirrored else "hh") * ra.channels)
+    buffer = bytearray(finest.peak_count * 2)
+    for index, row in enumerate(rows):
+        if mirrored:
+            high = max(row)
+            low = -high
+        else:
+            high = max(row[::2])
+            low = min(row[1::2])
+        if ra.is_v12:
+            high = _rpk_munge(high)
+            low = _rpk_munge(low)
+        buffer[2 * index] = _wave_to_int8(low) & 0xFF
+        buffer[2 * index + 1] = _wave_to_int8(high) & 0xFF
     exact_rate = ra.sample_rate / div
     return {
         "schema": waveform_module.WAVEFORM_SCHEMA,
@@ -798,11 +806,11 @@ def extract_waveform_payload(
         ),
         "sample_rate": ra.sample_rate,
         "division": div,
-        "peak_count": len(finest.wave),
-        "duration_ms": round(len(finest.wave) * div / ra.sample_rate * 1000),
+        "peak_count": finest.peak_count,
+        "duration_ms": round(finest.peak_count * div / ra.sample_rate * 1000),
         "audio_track": audio_track,
         "source": waveform_module.media_signature(media_path),
-        "data": base64.b64encode(bytes(buffer)).decode("ascii"),
+        "data": base64.b64encode(buffer).decode("ascii"),
     }
 
 
