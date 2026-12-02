@@ -110,8 +110,17 @@ export function initMaweHistory() {
   }
 
 
+  function buildPreviewRecord(label, preview) {
+    const { htmlSubtitleStyle, ...presentation } = preview;
+    const record = AsrEditorUtils.buildHistoryRecord('preview', label, presentation);
+    // HTML style edits replace their snapshot. Share the immutable image string
+    // across preview records instead of serializing the PNG at each adjustment.
+    if (htmlSubtitleStyle !== undefined) record.preview.htmlSubtitleStyle = htmlSubtitleStyle;
+    return record;
+  }
+
   function pushPreviewUndo(label, preview) {
-    editorHistory.push(AsrEditorUtils.buildHistoryRecord('preview', label, preview));
+    editorHistory.push(buildPreviewRecord(label, preview));
     updateUndoRedoButtons();
   }
 
@@ -119,6 +128,7 @@ export function initMaweHistory() {
   function snapshotPreviewState() {
     return {
       assMode: MaweSettings.EDITOR_SETTINGS.assMode,
+      htmlSubtitleStyle: MaweBoot.DATA.preview?.html_style || null,
       overlay: !!MaweDom.overlayToggle.checked,
       subtitle: { ...MaweAppearance.getPreviewGeometry(), ...MaweAppearance.getSubtitleAppearance() },
       speakerLabels: MaweSpeakerLabels.getSpeakerLabelSettings(),
@@ -142,6 +152,12 @@ export function initMaweHistory() {
     if (state.extensionSubtitle) MaweAppearance.restoreExtensionSubtitleAppearance(state.extensionSubtitle, { markDirty: true });
     if (state.sticker) MawePreviewGeometry.setStickerGeometry(state.sticker, { markDirty: true });
     if (typeof state.assMode === 'boolean') MaweSettings.updateEditorSettings({ assMode: state.assMode });
+    if (state.htmlSubtitleStyle !== undefined) {
+      const preview = MaweBoot.DATA.preview ||= {};
+      if (state.htmlSubtitleStyle) preview.html_style = state.htmlSubtitleStyle;
+      else delete preview.html_style;
+      MaweState.changes.previewGeometryDirty = true;
+    }
     syncControls?.();
     MawePreviewGeometry.refreshPreviewGeometryEditable();
     MawePlaybackLoop.update();
@@ -170,7 +186,7 @@ export function initMaweHistory() {
       );
     }
     if (kind === 'preview') {
-      return AsrEditorUtils.buildHistoryRecord('preview', label, snapshotPreviewState());
+      return buildPreviewRecord(label, snapshotPreviewState());
     }
     const current = captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view) });
     if (sourceRecord?.fontPreview) current.fontPreview = snapshotPreviewState();

@@ -96,6 +96,7 @@ class MediaJob:
         self.native_burn_output = None
         self.native_burn_save_done: threading.Event | None = None
         self.burn_diagnostic: dict | None = None
+        self.html_subtitle_frames = None
 
     def begin_burn_attempt(self, encoder: str) -> None:
         with self.manager.lock:
@@ -402,6 +403,7 @@ class MediaJobManager:
                         _diagnostic_sink().write_text(diagnostics, label="media-job")
                         print(diagnostics, flush=True)
                 finally:
+                    job.html_subtitle_frames = None
                     report = job.burn_diagnostic
                     if report and not job.cancelled.is_set() and (job.error or len(report["attempts"]) > 1):
                         diagnostics = f"[MAW media-job {job.id}] " + json.dumps(report, ensure_ascii=False)

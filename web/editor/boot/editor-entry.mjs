@@ -98,6 +98,7 @@ import { initOverlaySplitMergeWiring } from '../cues/editor-wiring-overlay-split
 import { initMaweListNavigationWiring } from '../cues/editor-wiring-list-navigation.js';
 import { initMaweAssPreviewRefresh } from '../media/editor-ass-preview-refresh.js';
 import { initMaweSafeAreaGuides } from '../media/editor-safe-area-guides.js';
+import { initHtmlSubtitleStyles } from '../styles/editor-html-subtitles.js';
 import { bindMaweKeyboardGuards } from '../media/editor-wiring-keyboard-guards.js';
 import { initMaweWordTimingWiring } from '../cues/editor-wiring-word-timing.js';
 import { initMaweMediaControlsWiring } from '../media/editor-wiring-media-controls.js';
@@ -244,6 +245,7 @@ function bindEditorEvents() {
   initMaweAssPreviewWiring();
   initWiringAssCanvasModule();
   initWiringAssFrameModule();
+  initHtmlSubtitleStyles();
   initWiringAssCuePositionModule();
   initMaweExportContextWiring();
   initMaweStickerPreviewWiring();

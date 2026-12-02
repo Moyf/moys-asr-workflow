@@ -1156,6 +1156,33 @@ __WAVEFORM_CSS__
 </div></div>
 <div class="editor-settings-page" id="editor-settings-page-subtitle-style" role="tabpanel" aria-labelledby="editor-settings-tab-subtitle-style" hidden>
 
+  <div class="editor-settings-group" id="html-subtitle-style">
+    <label class="toggle editor-settings-item"><input type="checkbox" id="html-subtitle-enabled"> HTML 字幕模式</label>
+    <fieldset disabled>
+      <legend>HTML 字幕样式</legend>
+      <div class="html-subtitle-style-grid">
+        <label>套用预设 <select name="preset"><option value="">选择预设</option></select></label>
+        <label>字体 <input type="text" data-html-style="font" maxlength="128" placeholder="系统默认"></label>
+        <label>字号（1080p） <input type="number" data-html-style="size" step="1"></label>
+        <label>文本对齐 <select data-html-style="align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></label>
+        <label>水平中心（%） <input type="number" data-html-style="x" step="1"></label>
+        <label>底边位置（%） <input type="number" data-html-style="y" step="1"></label>
+        <label>字幕框宽度（%） <input type="number" data-html-style="width" step="1"></label>
+        <label>背景圆角（1080p） <input type="number" data-html-style="radius" step="1"></label>
+        <label>文字颜色 <input type="color" data-html-style="color"></label>
+        <label>背景颜色 <input type="color" data-html-style="background"></label>
+        <label>背景不透明度（%） <input type="number" data-html-style="opacity" step="1"></label>
+        <label class="toggle"><input type="checkbox" data-html-style="bold"> 粗体</label>
+      </div>
+      <label class="html-subtitle-image">导入背景图 <input type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <output aria-live="polite"></output>
+      <div class="html-subtitle-actions">
+        <button type="button" data-remove-image disabled>移除背景图</button>
+        <button type="button" data-export-png>导出当前字幕 PNG</button>
+      </div>
+    </fieldset>
+  </div>
+
   <span class="editor-settings-group-heading" id="ass-preview-mode-title">ASS 字幕模式</span>
   <div class="editor-settings-group ass-preview-mode-group" role="group" aria-labelledby="ass-preview-mode-title">
     <div class="editor-settings-sub-group">
@@ -2225,6 +2252,7 @@ __WAVEFORM_CSS__
   <div class="player-wrap">
     <div class="player-stage">
       __MEDIA_HTML__
+      <canvas id="html-subtitle-layer" aria-hidden="true" hidden></canvas>
       <img id="ass-stage-frame" class="ass-stage-frame" alt="ASS 暂停实际画面" hidden>
       <span id="ass-stage-status" class="ass-stage-status" hidden></span>
           <div class="player-empty" id="player-empty">拖入工程、媒体或 SRT/LRC 字幕开始编辑</div>

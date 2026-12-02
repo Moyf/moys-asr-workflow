@@ -4,6 +4,23 @@ import { MaweDom } from '../ui/editor-dom.js';
 
 const guidesService = {};
 
+export function measureContainedDisplayRect(stage, element, naturalWidth, naturalHeight) {
+  if (!stage || !(naturalWidth > 0) || !(naturalHeight > 0)) return null;
+  const elementRect = element.getBoundingClientRect();
+  const stageRect = stage.getBoundingClientRect();
+  if (!(elementRect.width > 0) || !(elementRect.height > 0)) return null;
+  if (!(stageRect.width > 0) || !(stageRect.height > 0)) return null;
+  const scale = Math.min(elementRect.width / naturalWidth, elementRect.height / naturalHeight);
+  const width = naturalWidth * scale;
+  const height = naturalHeight * scale;
+  return {
+    left: elementRect.left - stageRect.left + (elementRect.width - width) / 2,
+    top: elementRect.top - stageRect.top + (elementRect.height - height) / 2,
+    width,
+    height,
+  };
+}
+
 export function observeSafeAreaGuidesPlayer(player) {
   return guidesService.observePlayer(player);
 }
@@ -55,21 +72,7 @@ export function initMaweSafeAreaGuides() {
   // layout-classic 下元素高度随画幅收缩（无留黑），wave-right 与全屏下
   // 元素盒填满舞台（有留黑）。
   function containedDisplayRect(element, naturalWidth, naturalHeight) {
-    const stage = MaweDom.playerStage;
-    if (!stage || !(naturalWidth > 0) || !(naturalHeight > 0)) return null;
-    const elementRect = element.getBoundingClientRect();
-    const stageRect = stage.getBoundingClientRect();
-    if (!(elementRect.width > 0) || !(elementRect.height > 0)) return null;
-    if (!(stageRect.width > 0) || !(stageRect.height > 0)) return null;
-    const scale = Math.min(elementRect.width / naturalWidth, elementRect.height / naturalHeight);
-    const width = naturalWidth * scale;
-    const height = naturalHeight * scale;
-    return {
-      left: elementRect.left - stageRect.left + (elementRect.width - width) / 2,
-      top: elementRect.top - stageRect.top + (elementRect.height - height) / 2,
-      width,
-      height,
-    };
+    return measureContainedDisplayRect(MaweDom.playerStage, element, naturalWidth, naturalHeight);
   }
 
   // 视频实际绘制矩形；无视频 / 元数据未就绪时返回 null。
