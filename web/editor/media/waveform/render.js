@@ -93,9 +93,10 @@ export function createWaveformModule(dependencies) {
       // 全量渲染可能来自数据变更（工程加载/撤销重做）：徽章缓存作废。
       this.invalidateGroupBadges();
       this.applyLayout();
-      if (!this.payload || !this.peaks) {
+      if (this.durationMs <= 0) {
         this.content.replaceChildren();
         this.renderedRows = [];
+        this.renderedDurationMs = 0;
         this.empty.classList.remove('hidden');
         this._snapshotRenderedPaneSize();
         return;
@@ -110,6 +111,12 @@ export function createWaveformModule(dependencies) {
       }
       if (this.settings.mode === 'basic') this.renderBasic();
       else this.renderMulti();
+      this.renderedDurationMs = this.durationMs;
+      if (this.pendingNavigation) {
+        const navigation = this.pendingNavigation;
+        this.pendingNavigation = null;
+        this.restoreNavigation(navigation);
+      }
       // 每个完成出口都刷新回声抑制快照（pane 盒尺寸以此刻布局为准）。
       this._snapshotRenderedPaneSize();
     }
@@ -130,9 +137,8 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     redrawWaveformCanvases({ measure = true } = {}) {
-      if (!this.payload || !this.peaks) return;
-      if (!this.renderedRows.length) {
-        this.renderSegments();
+      if (!this.renderedRows.length || this.renderedDurationMs !== this.durationMs) {
+        this.render();
         return;
       }
       this.renderedRows.forEach((row) => this.drawRow(row, { measure }));
@@ -143,7 +149,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     renderSegments() {
-      if (!this.payload) {
+      if (!this.renderedRows.length || this.renderedDurationMs !== this.durationMs) {
         this.render();
         return;
       }
@@ -178,7 +184,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     renderBasic({ reuseRow = false } = {}) {
-      if (!this.payload) return;
+      if (this.durationMs <= 0) return;
       const windowMs = this.settings.visibleSeconds * 1000;
       const maxStart = Math.max(0, this.durationMs - windowMs);
       this.basicWindowStartMs = clamp(this.basicWindowStartMs, 0, maxStart);
@@ -244,7 +250,7 @@ export function createWaveformModule(dependencies) {
       const height = row ? Number(row._waveformCanvasHeight) : NaN;
       if (this.settings.mode !== 'basic' || !row || row.dataset.basic !== 'true' || !canvas
         || !Number.isFinite(width) || width < 8 || !Number.isFinite(height) || height < 8
-        || !this.payload || !this.peaks) {
+        || this.renderedDurationMs !== this.durationMs) {
         this.scheduleBasicRender();
         return;
       }
@@ -302,7 +308,7 @@ export function createWaveformModule(dependencies) {
       if (this.basicPanSettleTimer) clearTimeout(this.basicPanSettleTimer);
       this.basicPanSettleTimer = setTimeout(() => {
         this.basicPanSettleTimer = 0;
-        if (this.settings.mode !== 'basic' || !this.payload) return;
+        if (this.settings.mode !== 'basic' || this.durationMs <= 0) return;
         this.renderBasic({ reuseRow: true });
       }, 160);
     }
@@ -345,7 +351,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     renderMultiVisible(force = false) {
-      if (!this.isMultiMode() || !this.payload) return;
+      if (!this.isMultiMode() || this.durationMs <= 0) return;
       const rowDurationMs = this.settings.secondsPerRow * 1000;
       const rowCount = Math.max(1, Math.ceil(this.durationMs / rowDurationMs));
       const stride = this.getTimelineRowHeight() + ROW_GAP;

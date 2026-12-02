@@ -293,17 +293,20 @@ export function initMaweServerSave() {
     const hasServer = !!(MaweBoot.SERVER_CONFIG && MaweBoot.SERVER_CONFIG.saveUrl);
     // 浏览器持有工程句柄时同样显示保存控件；服务器绑定优先于句柄。
     if (MaweDom.saveProjectDropdown) MaweDom.saveProjectDropdown.hidden = !(hasServer || projectFileHandle !== null);
-    [MaweDom.saveProjectButton, document.getElementById('save-project-menu-btn')].forEach((button) => {
-      if (!button) return;
-      button.disabled = !projectSaveTargetEnabled();
-       if (!projectSaveTargetEnabled()) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
-    });
-    if (MaweDom.saveProjectButton && projectSaveTargetEnabled()) {
-      MaweDom.saveProjectButton.title = '保存回当前工程文件（Ctrl(Cmd)+S）';
+    const canSave = projectSaveTargetEnabled();
+    const unavailable = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
+    if (MaweDom.saveProjectButton) {
+      MaweDom.saveProjectButton.disabled = !canSave;
+      MaweDom.saveProjectButton.title = canSave ? '保存回当前工程文件（{mod}+S）' : unavailable;
+    }
+    const saveMenuButton = document.getElementById('save-project-menu-btn');
+    if (saveMenuButton) {
+      saveMenuButton.disabled = !canSave;
+      saveMenuButton.title = canSave ? '' : unavailable;
     }
     // 另存为走系统文件对话框，不依赖服务器绑定，始终可用。
     if (MaweDom.saveProjectAsButton) {
-      MaweDom.saveProjectAsButton.title = '另存为工程文件（Ctrl(Cmd)+Shift+S）';
+      MaweDom.saveProjectAsButton.title = '另存为工程文件（{mod}+Shift+S）';
     }
     MaweStickerOtioExport.syncStickerOtioExportMode();
     window.MaweExportContext.syncProjectBackupControls();
@@ -387,6 +390,11 @@ export function initMaweServerSave() {
     if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveFlushTimer = window.setTimeout(() => {
       autoSaveFlushTimer = null;
+      // The pointer can remain held across several debounce intervals.
+      if (MaweCoreState.waveformEditor?.drag) {
+        scheduleAutoSaveFlush();
+        return;
+      }
       if (hasUnsavedProjectChanges() && !projectSaveInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
       }

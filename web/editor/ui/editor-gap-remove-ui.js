@@ -171,8 +171,7 @@ export function initMaweGapRemoveUi() {
     const total = gapRemoveTotalMs(gaps);
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
-    const altLabel = window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
-    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
+    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，{alt}+点击切换，空白处 {alt}+左键拖动增加，已移除空隙内 {alt}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，{mod}+拖动复制。`;
     MaweDom.gapRemoveList.appendChild(summary);
   }
 
@@ -236,7 +235,7 @@ export function initMaweGapRemoveUi() {
     const leadOutMs = MaweSettings.clampGapRemoveLeadMs(MaweDom.gapRemoveLeadOut?.value, MaweGapRemoveData.DEFAULT_GAP_REMOVE_LEAD_OUT_MS);
     const waveform = MaweCoreState.waveformEditor?.getGapRemoveDetectionData?.();
     if (!waveform) {
-      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙；请先导入媒体。', 'invalid');
+      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙。', 'invalid');
       return;
     }
     const previousState = MaweGapRemoveData.getGapRemoveData(false);

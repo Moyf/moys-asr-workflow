@@ -1307,6 +1307,36 @@ test('shows and edits the last clicked main or extension cue in the current subt
   await expect(panelText).toHaveValue('第二句。');
 });
 
+test('extension cue editor saves at either edge but opens the split dialog inside the cue', async ({ page }) => {
+  await disableOnboarding(page);
+  await importPair(page);
+  await page.locator('#multi-subtitle-import-result-confirm').click();
+  const extension = page.locator('.multi-dual-cue .multi-cue-column.extension .text').first();
+  await extension.dblclick();
+  await expect(extension).toHaveAttribute('contenteditable', 'plaintext-only');
+  await extension.fill('甲乙丙丁');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(extension).not.toHaveAttribute('contenteditable');
+  await expect(extension).toHaveText('甲乙丙丁');
+
+  const panel = page.locator('#cue-panel-text');
+  const dialog = page.locator('#multi-subtitle-split-modal');
+  await panel.focus();
+  await panel.evaluate(element => element.setSelectionRange(0, 0));
+  await panel.press('Enter');
+  await expect(panel).not.toBeFocused();
+  await expect(dialog).not.toBeVisible();
+
+  await panel.focus();
+  await panel.evaluate(element => element.setSelectionRange(2, 2));
+  await panel.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.locator('#multi-subtitle-split-confirm').click();
+  await expect.poll(() => page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments
+    .slice(0, 2).map(cue => cue.text))).toEqual(['甲乙', '丙丁']);
+});
+
 test('applies text processing to selected extension subtitles', async ({ page }) => {
   const project = {
     segments: [{ id: 'main-text-process-001', start: 0, end: 2000, text: 'main cue' }],
@@ -3281,7 +3311,7 @@ test('keeps the main range fixed when its extension follower hits another extens
   await page.mouse.move(targetX, centerY, { steps: 4 });
   await page.mouse.up();
 
-  await expect(page.locator('#hint-stack')).toContainText('挤压 1 条副字幕');
+  await expect(page.locator('#hint-stack')).toContainText('已裁短 1 条副字幕');
   const timing = await page.evaluate(() => ({
     main: [MaweBoot.DATA.segments[0].start, MaweBoot.DATA.segments[0].end],
     extension: MaweBoot.DATA.multi_subtitle.tracks[0].segments.map((segment) => [segment.start, segment.end]),
