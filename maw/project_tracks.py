@@ -705,15 +705,19 @@ class ProjectTracksImport:
     changes: tuple[JsonDict, ...]
 
 
+def _migration_candidate(source: JsonDict) -> JsonDict:
+    schema = source.get("schema", LEGACY_PROJECT_SCHEMA)
+    if schema not in {LEGACY_PROJECT_SCHEMA, TRACKS_PROJECT_SCHEMA, *GROUP_PROJECT_SCHEMAS}:
+        _fail("$.schema", "unsupported project schema")
+    return copy.deepcopy(source) if schema == TRACKS_PROJECT_SCHEMA else _migrate_legacy(source)
+
+
 def import_project(raw: JsonValue) -> ProjectTracksImport:
     """Migrate once at an input boundary; never change the supplied object."""
     source = _object(raw, "$")
     schema = source.get("schema", LEGACY_PROJECT_SCHEMA)
-    if schema not in {LEGACY_PROJECT_SCHEMA, TRACKS_PROJECT_SCHEMA, *GROUP_PROJECT_SCHEMAS}:
-        _fail("$.schema", "unsupported project schema")
-    candidate = copy.deepcopy(source) if schema == TRACKS_PROJECT_SCHEMA else _migrate_legacy(source)
-    original = candidate
-    candidate = _validate_and_upgrade_speakers(candidate)
+    original = _migration_candidate(source)
+    candidate = _validate_and_upgrade_speakers(original)
     canonical_bindings = original["bindings"]
     changes = _changes(source, candidate)
     # v1/v1.5 store bindings inside multi_subtitle. A raw structural diff only
@@ -728,4 +732,4 @@ def import_project(raw: JsonValue) -> ProjectTracksImport:
 
 
 def migrate_project_tracks(raw: JsonValue) -> JsonDict:
-    return import_project(raw).project
+    return _validate_and_upgrade_speakers(_migration_candidate(_object(raw, "$")))

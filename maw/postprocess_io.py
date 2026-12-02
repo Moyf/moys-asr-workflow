@@ -161,7 +161,10 @@ def write_artifacts(
     if comparison_source is not None:
         from maw.postprocess_comparison import comparison_data, render_comparison
         comparison_html = render_comparison(comparison_data(comparison_source, normalized, operation, comparison_rows or [], translation=comparison_translation, line_order=bilingual_line_order, download_name=f"{base.stem}.核对后.mosp"))
-    srt_content = render_srt(normalize_project(srt_project) if srt_project is not None else normalized) if srt_path is not None else None
+    srt_content = None
+    if srt_path is not None:
+        export_project = normalize_project(srt_project) if srt_project is not None else normalized
+        srt_content = _render_normalized_srt(export_project, mode="main")
     if project_path is not None:
         from maw.project_io import rebase_project_media, serialize_mosp
 
@@ -183,7 +186,10 @@ def write_artifacts(
 
 
 def render_srt(project: JsonDict, *, mode: str = "main") -> str:
-    project = normalize_project(project)
+    return _render_normalized_srt(normalize_project(project), mode=mode)
+
+
+def _render_normalized_srt(project: JsonDict, *, mode: str) -> str:
     from maw.postprocess_ai_cleanup_items import cleaned_srt_segments
     selected = select_export_tracks(project, mode)
     main_segments = next((track["segments"] for track in selected if track["role"] == "main"), [])
