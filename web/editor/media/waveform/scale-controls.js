@@ -170,7 +170,7 @@ export function createWaveformModule(dependencies) {
      */
     revealTime(timeMs, center = true, options = {}) {
       const behavior = options.behavior ?? 'smooth';
-      if (!this.payload) return;
+      if (this.durationMs <= 0) return;
       this.autoScrolling = false;
       this.autoScrollTarget = null;
       this.multiFollowCheckPending = true;

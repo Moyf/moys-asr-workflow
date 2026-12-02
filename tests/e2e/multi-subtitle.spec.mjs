@@ -1272,6 +1272,36 @@ test('shows and edits the last clicked main or extension cue in the current subt
   await expect(panelText).toHaveValue('第二句。');
 });
 
+test('extension cue editor saves at either edge but opens the split dialog inside the cue', async ({ page }) => {
+  await disableOnboarding(page);
+  await importPair(page);
+  await page.locator('#multi-subtitle-import-result-confirm').click();
+  const extension = page.locator('.multi-dual-cue .multi-cue-column.extension .text').first();
+  await extension.dblclick();
+  await expect(extension).toHaveAttribute('contenteditable', 'plaintext-only');
+  await extension.fill('甲乙丙丁');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await expect(extension).not.toHaveAttribute('contenteditable');
+  await expect(extension).toHaveText('甲乙丙丁');
+
+  const panel = page.locator('#cue-panel-text');
+  const dialog = page.locator('#multi-subtitle-split-modal');
+  await panel.focus();
+  await panel.evaluate(element => element.setSelectionRange(0, 0));
+  await panel.press('Enter');
+  await expect(panel).not.toBeFocused();
+  await expect(dialog).not.toBeVisible();
+
+  await panel.focus();
+  await panel.evaluate(element => element.setSelectionRange(2, 2));
+  await panel.press('Enter');
+  await expect(dialog).toBeVisible();
+  await page.locator('#multi-subtitle-split-confirm').click();
+  await expect.poll(() => page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments
+    .slice(0, 2).map(cue => cue.text))).toEqual(['甲乙', '丙丁']);
+});
+
 test('applies text processing to selected extension subtitles', async ({ page }) => {
   const project = {
     segments: [{ id: 'main-text-process-001', start: 0, end: 2000, text: 'main cue' }],
@@ -1322,7 +1352,7 @@ test('selects bound subtitle pairs without changing the current editor target', 
   await expect(pairToggle).toBeChecked();
   await closeSettingsPanels(page);
   const panelTarget = page.locator('#cue-panel-target');
-  const panelText = page.locator('#cue-panel-text');
+  const quickEditText = page.locator('.waveform-cue-quick-edit textarea');
   const firstRow = page.locator('.multi-dual-cue').first();
   const mainText = firstRow.locator('.multi-cue-column.main .text');
   const extensionText = firstRow.locator('.multi-cue-column.extension .text');
@@ -1333,14 +1363,18 @@ test('selects bound subtitle pairs without changing the current editor target', 
   await page.locator('#media-controls').hover();
   await page.keyboard.press('Enter');
   await expect(panelTarget).toHaveText('副字幕');
-  await expect(panelText).toBeFocused();
+  await expect(quickEditText).toBeFocused();
+  await expect(quickEditText).toHaveValue('你好，世界。');
+  await page.keyboard.press('Escape');
   await mainText.click();
   await expect(page.locator('#sel-count')).toHaveText('2');
   await expect(panelTarget).toHaveText('主字幕');
   await page.locator('#media-controls').hover();
   await page.keyboard.press('Enter');
   await expect(panelTarget).toHaveText('主字幕');
-  await expect(panelText).toBeFocused();
+  await expect(quickEditText).toBeFocused();
+  await expect(quickEditText).toHaveValue('Hello world.');
+  await page.keyboard.press('Escape');
 
   await mainText.click();
   await expect(page.locator('#sel-count')).toHaveText('2');
@@ -2354,6 +2388,9 @@ test('binds an unbound extension cue directly from its context menu', async ({ p
   const unboundExtension = page.locator('.multi-cue-column.extension').filter({ hasText: 'unmatched' });
   await expect(unboundExtension).toHaveCount(1);
   await expect(unboundExtension).toHaveClass(/unbound/);
+  // Keep duration fixed: binding the last cue otherwise changes the
+  // subtitle-only timeline extent and legitimately redraws its canvas.
+  await page.evaluate(payload => MaweCoreState.waveformEditor.setPayload(payload), generateWaveformPayload(12000));
   await mainCue.click();
   await expect(page.locator('#sel-count')).toHaveText('2');
   await page.evaluate(() => {
@@ -2537,11 +2574,7 @@ test('merges selected extension cues from the context menu and C, with undo', as
   await first.click();
   await second.click({ modifiers: ['ControlOrMeta'] });
   await expect(page.locator('#sel-count')).toHaveText('4');
-  await page.evaluate(() => {
-    const player = document.getElementById('player');
-    player.currentTime = 0.5;
-    player.dispatchEvent(new Event('timeupdate'));
-  });
+  await page.evaluate(() => MaweCoreState.waveformEditor.options.seek(0.5));
   await expect(page.locator('#overlay-extension-text')).toHaveText('你好，世界。');
   await second.click({ button: 'right' });
   await expect(page.locator('#ctxmenu .item').filter({ hasText: '合并副字幕块' })).toBeVisible();
@@ -3211,7 +3244,7 @@ test('keeps the main range fixed when its extension follower hits another extens
   await page.mouse.move(targetX, centerY, { steps: 4 });
   await page.mouse.up();
 
-  await expect(page.locator('#hint-stack')).toContainText('裁剪 1 条其他副字幕');
+  await expect(page.locator('#hint-stack')).toContainText('已裁短 1 条副字幕');
   const timing = await page.evaluate(() => ({
     main: [AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].start, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].end],
     extension: AsrEditorUtils.getExtensionTrack(MaweBoot.DATA).segments.map((segment) => [segment.start, segment.end]),

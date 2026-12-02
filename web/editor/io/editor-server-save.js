@@ -318,12 +318,12 @@ export function initMaweServerSave() {
     });
     if (MaweDom.saveProjectButton && projectSaveTargetEnabled()) {
       MaweDom.saveProjectButton.title = requiresMigrationSaveAs
-        ? '旧工程需要另存为 v2，原文件将保留（Ctrl(Cmd)+S）'
-        : '保存回当前工程文件（Ctrl(Cmd)+S）';
+        ? '旧工程需要另存为 v2，原文件将保留（{mod}+S）'
+        : '保存回当前工程文件（{mod}+S）';
     }
     // 另存为走系统文件对话框，不依赖服务器绑定，始终可用。
     if (MaweDom.saveProjectAsButton) {
-      MaweDom.saveProjectAsButton.title = '另存为工程文件（Ctrl(Cmd)+Shift+S）';
+      MaweDom.saveProjectAsButton.title = '另存为工程文件（{mod}+Shift+S）';
     }
     MaweStickerOtioExport.syncStickerOtioExportMode();
     MaweExportContext.syncProjectBackupControls();

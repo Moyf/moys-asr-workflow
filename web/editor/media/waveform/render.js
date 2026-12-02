@@ -1,4 +1,6 @@
 // render: waveform class methods with explicit dependencies.
+import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
+
 export function createWaveformModule(dependencies) {
   'use strict';
   const { MULTI_ROW_BUFFER, ROW_GAP, clamp, computeGroupBadges, formatCompact } = dependencies;
@@ -93,9 +95,12 @@ export function createWaveformModule(dependencies) {
       // 全量渲染可能来自数据变更（工程加载/撤销重做）：徽章缓存作废。
       this.invalidateGroupBadges();
       this.applyLayout();
-      if (!this.payload || !this.peaks) {
+      if (!this.mediaAvailable) this.updateTimelineStatus();
+      if (this.durationMs <= 0) {
         this.content.replaceChildren();
+        this.content.style.height = '';
         this.renderedRows = [];
+        this.renderedDurationMs = 0;
         this.empty.classList.remove('hidden');
         this._snapshotRenderedPaneSize();
         return;
@@ -110,6 +115,12 @@ export function createWaveformModule(dependencies) {
       }
       if (this.settings.mode === 'basic') this.renderBasic();
       else this.renderMulti();
+      this.renderedDurationMs = this.durationMs;
+      if (this.pendingNavigation) {
+        const navigation = this.pendingNavigation;
+        this.pendingNavigation = null;
+        this.restoreNavigation(navigation);
+      }
       // 每个完成出口都刷新回声抑制快照（pane 盒尺寸以此刻布局为准）。
       this._snapshotRenderedPaneSize();
     }
@@ -130,9 +141,8 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     redrawWaveformCanvases({ measure = true } = {}) {
-      if (!this.payload || !this.peaks) return;
-      if (!this.renderedRows.length) {
-        this.renderSegments();
+      if (!this.renderedRows.length || this.renderedDurationMs !== this.durationMs) {
+        this.render();
         return;
       }
       this.renderedRows.forEach((row) => this.drawRow(row, { measure }));
@@ -143,7 +153,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     renderSegments() {
-      if (!this.payload) {
+      if (!this.renderedRows.length || this.renderedDurationMs !== this.durationMs) {
         this.render();
         return;
       }
@@ -178,7 +188,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     renderBasic({ reuseRow = false } = {}) {
-      if (!this.payload) return;
+      if (this.durationMs <= 0) return;
       const windowMs = this.settings.visibleSeconds * 1000;
       const maxStart = Math.max(0, this.durationMs - windowMs);
       this.basicWindowStartMs = clamp(this.basicWindowStartMs, 0, maxStart);
@@ -191,6 +201,7 @@ export function createWaveformModule(dependencies) {
       if (reused) {
         // 在修改覆盖层之前只测量一次；保留 Canvas、行事件和指针节点，
         // 避免滚轮每帧销毁画布并在整行新 DOM 挂载后强制同步布局。
+        const timing = beginEditorSpan();
         const rect = row.getBoundingClientRect();
         const pointerGeometry = {
           left: rect.left + row.clientLeft,
@@ -200,6 +211,7 @@ export function createWaveformModule(dependencies) {
         };
         row._waveformCanvasWidth = Math.max(1, Math.round(rect.width));
         row._waveformCanvasHeight = Math.max(1, Math.round(rect.height));
+        if (timing !== undefined) endEditorSpan('wave-row-layout', timing);
         row.dataset.startMs = String(this.basicWindowStartMs);
         row.dataset.endMs = String(endMs);
         row.querySelector('.waveform-row-time').textContent = `${formatCompact(this.basicWindowStartMs)} → ${formatCompact(endMs)}`;
@@ -208,6 +220,7 @@ export function createWaveformModule(dependencies) {
         row.classList.remove('waveform-row-has-markers');
         this.appendGapBlocks(row, this.basicWindowStartMs, endMs);
         this.appendCueBlocks(row, this.basicWindowStartMs, endMs, groupBadges);
+        this.refreshCueDragImpactRanges(row);
         this.appendMarkerTrack(row, this.basicWindowStartMs, endMs);
         this.refreshPointerLine(pointerGeometry);
       } else {
@@ -244,7 +257,7 @@ export function createWaveformModule(dependencies) {
       const height = row ? Number(row._waveformCanvasHeight) : NaN;
       if (this.settings.mode !== 'basic' || !row || row.dataset.basic !== 'true' || !canvas
         || !Number.isFinite(width) || width < 8 || !Number.isFinite(height) || height < 8
-        || !this.payload || !this.peaks) {
+        || this.renderedDurationMs !== this.durationMs) {
         this.scheduleBasicRender();
         return;
       }
@@ -302,7 +315,7 @@ export function createWaveformModule(dependencies) {
       if (this.basicPanSettleTimer) clearTimeout(this.basicPanSettleTimer);
       this.basicPanSettleTimer = setTimeout(() => {
         this.basicPanSettleTimer = 0;
-        if (this.settings.mode !== 'basic' || !this.payload) return;
+        if (this.settings.mode !== 'basic' || this.durationMs <= 0) return;
         this.renderBasic({ reuseRow: true });
       }, 160);
     }
@@ -345,7 +358,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     renderMultiVisible(force = false) {
-      if (!this.isMultiMode() || !this.payload) return;
+      if (!this.isMultiMode() || this.durationMs <= 0) return;
       const rowDurationMs = this.settings.secondsPerRow * 1000;
       const rowCount = Math.max(1, Math.ceil(this.durationMs / rowDurationMs));
       const stride = this.getTimelineRowHeight() + ROW_GAP;
@@ -359,36 +372,28 @@ export function createWaveformModule(dependencies) {
       this.multiRange = [first, last];
       this.content.style.height = `${rowCount * stride - ROW_GAP}px`;
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
-      if (force) {
-        // 全量重建：先完成所有 DOM 变更再统一绘制，避免逐行强制同步布局
-        this.content.replaceChildren();
-        const rows = [];
-        for (let index = first; index <= last; index++) {
-          rows.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
-        }
-        this.renderedRows = rows;
-        for (const row of rows) this.drawRow(row);
-        this.syncThumbnailView();
-        this.updatePlayback(false);
-        return;
-      }
-      // 增量更新：只移除滚出可视范围的行、只绘制新进入的行；
-      // 仍在范围内的行保留原 canvas 不重绘，消除滚动时的整体重建卡顿
-      const wanted = new Set();
-      for (let index = first; index <= last; index++) wanted.add(String(index));
       const existing = new Set();
-      (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
-        if (wanted.has(row.dataset.rowIndex)) existing.add(row.dataset.rowIndex);
-        else (row._thumbnailShell || row).remove();
-      });
+      if (force) {
+        this.content.replaceChildren();
+      } else {
+        // 滚动时保留仍在可视范围内的行和画布。
+        for (const row of this.renderedRows) {
+          const index = Number(row.dataset.rowIndex);
+          if (index >= first && index <= last) existing.add(index);
+          else (row._thumbnailShell || row).remove();
+        }
+      }
       const created = [];
       for (let index = first; index <= last; index++) {
-        if (existing.has(String(index))) continue;
+        if (existing.has(index)) continue;
         created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
       }
-      this.renderedRows = [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
-      for (const row of created) this.drawRow(row);
-      this.syncThumbnailView();
+      this.renderedRows = force ? created : [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
+      // 挂载后批量读取几何，再写入所有波形和缩略图 Canvas。
+      if (created.length) this.measureCanvasRows(created);
+      const thumbnailView = this.measureThumbnailView();
+      for (const row of created) this.drawRow(row, { measure: false });
+      this.syncThumbnailView(thumbnailView);
       this.updatePlayback(false);
     }
 

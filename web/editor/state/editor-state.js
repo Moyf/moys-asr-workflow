@@ -136,7 +136,6 @@ export function createEditorState(project) {
   const preferences = Object.seal({ editor: {} });
   const runtime = Object.seal({
     player: null, waveformEditor: null, playbackFrameId: 0, playbackFramePlayer: null,
-    waveformLoadedFromProject: false,
   });
   let panelKind = 'main', panelTrackId = null, panelRef = null;
   const panel = Object.seal({

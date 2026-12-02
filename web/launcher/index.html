@@ -32,6 +32,7 @@
     }
   </style>
   <link rel="stylesheet" href="launcher.css">
+  <link rel="stylesheet" href="../shared/new-feats/gallery.css">
 </head>
 <body>
   <!-- 段落标题序号用 SVG keycap 徽章：彩色 emoji 序号依赖系统 emoji 字体完整覆盖
@@ -85,7 +86,7 @@
       <div class="help-wrap">
         <button id="helpButton" class="nav-item" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="helpMenu"><svg class="i" aria-hidden="true"><use href="#i-help"></use></svg><span data-i18n="nav_help">帮助</span></button>
         <div id="helpMenu" class="help-menu hidden" role="menu" aria-label="帮助与反馈" data-i18n-aria-label="help_menu_label">
-          <button id="helpWhatsNew" type="button" role="menuitem" disabled><svg class="i" aria-hidden="true"><use href="#i-spark"></use></svg><span data-i18n="help_whats_new">新功能</span><span class="menu-soon" data-i18n="help_coming_soon">即将推出</span></button>
+          <button id="helpWhatsNew" type="button" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-spark"></use></svg><span data-i18n="help_whats_new">新功能</span></button>
           <button id="helpGuide" type="button" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-book"></use></svg><span data-i18n="help_guide">使用指南</span></button>
           <button id="tutorialVideoLink" type="button" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-play"></use></svg><span data-i18n="help_tutorial">教程视频</span></button>
           <div class="menu-sep" role="separator"></div>
@@ -101,6 +102,7 @@
       <div class="wordmark">Moy's ASR Workflow <span class="version" id="appVersion">v2.0.0-beta.1</span></div>
       <span id="demoBadge" class="demo-badge hidden" data-i18n="demo_mode">演示模式</span>
       <span class="topbar-spacer"></span>
+      <button id="launcher-new-features" class="topbar-link" type="button" data-i18n="help_whats_new">新功能</button>
       <button id="supportLink" class="topbar-link" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
       <button id="themeToggle" class="topbar-icon" type="button" data-i18n-title="theme_toggle" data-i18n-aria-label="theme_toggle" title="切换主题" aria-label="切换主题"><svg class="i" aria-hidden="true"><use href="#i-sun"></use></svg></button>
     </header>

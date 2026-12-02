@@ -3,6 +3,7 @@
 // kind）、保存脏标记与视图刷新统一走 commitMarkerChange 一个入口，
 // 保证拖动、面板编辑、撤销恢复三条路径行为一致。
 import { MaweBoot } from '../boot/editor-boot.js';
+import { seekFromWaveform } from '../cues/editor-text-cleanup.js';
 import { MaweGapPlayback } from '../media/editor-gap-playback.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
@@ -92,8 +93,7 @@ export function addMarkerAt(startMs, { name = '', color = null } = {}) {
 
 
 export function addMarkerAtCurrentTime() {
-  const player = MaweCoreState.player;
-  const currentMs = Number(player?.currentTime) * 1000;
+  const currentMs = MaweMediaPlayback.timelineTimeMs();
   if (!Number.isFinite(currentMs) || currentMs < 0) {
     MaweHint.flashHint('媒体尚未就绪，无法在播放头添加标记', 'warning');
     return null;
@@ -221,14 +221,18 @@ export function deleteMarkers(markerIds) {
 export function locateMarker(markerId, { play = false } = {}) {
   const marker = findMarker(markerId);
   if (!marker) return false;
-  if (play && Number.isFinite(marker.end) && marker.end > marker.start) {
+  if (!play) {
+    seekFromWaveform(marker.start / 1000);
+    return true;
+  }
+  if (Number.isFinite(marker.end) && marker.end > marker.start) {
     return MaweMediaPlayback.auditionRange(marker.start, marker.end);
   }
   const player = MaweCoreState.player;
   if (player && Number.isFinite(Number(player.currentTime))) {
     MaweMediaPlayback.setPlayerCurrentTime(marker.start / 1000);
   }
-  if (play && player?.paused && !MaweGapPlayback?.pendingPlayback) {
+  if (player?.paused && !MaweGapPlayback?.pendingPlayback) {
     const promise = player.play?.();
     promise?.catch?.(() => {});
   }

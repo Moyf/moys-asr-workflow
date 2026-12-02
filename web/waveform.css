@@ -363,6 +363,56 @@
   min-width: 100%;
   min-height: 100%;
 }
+.waveform-drag-feedback {
+  position: absolute;
+  inset: calc(var(--waveform-content-top) + 12px) 16px auto auto;
+  z-index: 19;
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - var(--waveform-content-top) - 24px);
+  overflow: hidden;
+  display: grid;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bg-wave-row);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  border-inline-start: 3px solid var(--amber);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.waveform-drag-feedback[hidden] { display: none; }
+.waveform-drag-feedback-summary {
+  color: var(--text-primary);
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.waveform-drag-feedback-line {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.waveform-drag-feedback-line strong { color: var(--text-primary); }
+.waveform-drag-feedback-text { overflow: hidden; text-overflow: ellipsis; }
+.waveform-drag-impact-range {
+  position: absolute;
+  z-index: 11;
+  bottom: var(--multi-subtitle-bottom-inset);
+  height: var(--multi-subtitle-lane-height);
+  min-width: 2px;
+  border: 2px dashed var(--amber);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+.waveform-drag-impact-range.remove {
+  border-color: var(--red-hover);
+  background: repeating-linear-gradient(-45deg,
+    transparent 0 5px, color-mix(in srgb, var(--red-hover) 25%, transparent) 5px 7px);
+}
 .waveform-empty {
   position: absolute;
   inset: var(--waveform-content-top) 0 0;
@@ -1272,8 +1322,8 @@
 }
 
 /* === 通用 Marker / Region 轨道 ===
-   每个可见波形行顶部的一条独立细轨：空白点击 = 添加标记，横向拖动 = 拉出
-   区段；旗标 / 区段条与字幕块、静音空隙手势完全分离。无标记时不渲染轨道。 */
+   每个可见波形行顶部的一条独立细轨：双击空白 = 添加标记，横向拖动 = 拉出
+   区段；旗标 / 区段条与字幕块、静音空隙手势完全分离。仅在标记编辑开启时显示。 */
 .waveform-marker-track {
   position: absolute;
   z-index: 6;

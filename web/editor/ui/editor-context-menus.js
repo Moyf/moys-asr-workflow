@@ -20,7 +20,6 @@ import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweColors } from '../styles/editor-colors.js';
 import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
-import { MaweDisplaySettings } from './editor-display-settings.js';
 import { MaweDom } from './editor-dom.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
 import { MaweGapRemoveUi } from './editor-gap-remove-ui.js';
@@ -49,7 +48,7 @@ export function initMaweContextMenus() {
   // 装配器无参调用；宿主对象固定为当前页面 window。
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
 
-  const altClickHint = () => `${MaweDisplaySettings?.altKeyLabel?.() || 'Alt'}+点击`;
+  const altClickHint = () => `${AsrEditorUtils.altKeyLabel()}+点击`;
 
 
 
@@ -564,7 +563,7 @@ export function initMaweContextMenus() {
     addItem(`删除 ${targetIdxs.length} 条字幕`, 'Delete', () => {
       MaweSegmentOps.deleteSegments(targetIdxs);
     }, { danger: true });
-    addItem('取消选择', `${MaweDisplaySettings.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
+    addItem('取消选择', `${AsrEditorUtils.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
     // 多选分支同样把「左右添加字符」放顶层、「高级操作」上方。
     addSep();
     addWrapCharsSubmenu(targetIdxs);

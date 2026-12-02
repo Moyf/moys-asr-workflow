@@ -5,7 +5,7 @@ import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, generateW
   makeTempDir, startServer } from './helpers.mjs';
 import { createUtilsModule as createProjectTracks } from '../../web/shared/utils/project-tracks.js';
 
-let dir, server, project;
+let dir, server, project, tone;
 test.beforeAll(async () => {
   dir = makeTempDir('audio-processing');
   const media = join(dir, 'tone.wav');
@@ -13,6 +13,7 @@ test.beforeAll(async () => {
   const bytes = readFileSync(media);
   for (let i = 0; i < (bytes.length - 44) / 2; i++) bytes.writeInt16LE(Math.round(3000 * Math.sin(2 * Math.PI * 440 * i / 8000)), 44 + i * 2);
   writeFileSync(media, bytes);
+  tone = bytes;
   project = join(dir, 'project.mosp');
   // The save/reload journey overwrites the bound file in place, so the fixture
   // must be canonical v2; a 1.x file would require an explicit migration save.
@@ -92,6 +93,32 @@ test('project gain changes actual decoded audio, preserves listening volume, and
   await page.keyboard.press('Escape');
   await expect(page.locator('#audio-processing-panel')).not.toBeVisible();
   expect(await page.evaluate(() => document.activeElement.closest('#audio-processing-panel'))).toBeNull();
+});
+
+test('replacing media releases old players and preserves audible project gain', async ({ page }) => {
+  const play = page.locator('#media-play-toggle');
+  await page.evaluate(() => {
+    MaweAudioProcessing.loadProject({ gain_db: 6 });
+    window.retiredPlayers = [];
+  });
+  const gainedRms = (3000 / 32768) / Math.sqrt(2) * 10 ** (6 / 20);
+  for (let i = 0; i <= 4; i++) {
+    await play.click();
+    await expect.poll(() => rms(page)).toBeGreaterThan(gainedRms * .95);
+    expect(await rms(page)).toBeLessThan(gainedRms * 1.05);
+    expect(await page.evaluate(() => window.audioSourceCount)).toBe(i + 1);
+    await play.click();
+    if (i === 4) break;
+
+    await page.evaluate(() => window.retiredPlayers.push(new WeakRef(MaweCoreState.player)));
+    const name = `replacement-${i}.wav`;
+    await page.locator('#load-media-file').setInputFiles({ name, mimeType: 'audio/wav', buffer: tone });
+    await expect(page.locator('#media-name')).toHaveText(name);
+  }
+  await expect.poll(async () => {
+    await page.requestGC();
+    return page.evaluate(() => window.retiredPlayers.filter(ref => ref.deref()).length);
+  }).toBe(0);
 });
 
 test('save/reload retains canonical gain; loading an older project resets it and clears the measurement', async ({ page }) => {

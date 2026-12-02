@@ -17,16 +17,17 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweJklPlayback } from './editor-jkl.js';
 import { MaweMediaPlayback } from './editor-media-playback.js';
 import { MawePlaybackLoop } from './editor-playback-loop.js';
+import { MaweWaveformInit } from './editor-waveform-init.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 // 媒体加载：媒体与 reapeaks 文件加载、元数据等待。
 let mediaLoadGeneration = 0;
-let cancelMediaLoad = () => {};
-function beginMediaRequest() {
-  cancelMediaLoad();
+let waveformLoadGeneration = 0;
+let mediaRequest = null;
+let reapeaksRequest = null;
+function beginImportRequest() {
   const controller = new AbortController();
-  cancelMediaLoad = () => controller.abort();
-  const unobserve = MaweState.observeProjectLoad(cancelMediaLoad);
-  return { signal: controller.signal, finish: unobserve };
+  const cancel = () => controller.abort();
+  return { signal: controller.signal, cancel, finish: MaweState.observeProjectLoad(cancel) };
 }
 
 function whileCurrent(promise, signal) {
@@ -40,7 +41,8 @@ function whileCurrent(promise, signal) {
 async function loadMediaFile(file) {
   if (!file || MaweState.projectLoadPending) return false;
   const generation = ++mediaLoadGeneration;
-  const request = beginMediaRequest();
+  mediaRequest?.cancel();
+  const request = mediaRequest = beginImportRequest();
   const epoch = MaweProjectLoad.projectBindingEpoch;
   const projectLoad = MaweState.projectLoadGeneration;
   const isCurrent = () => !request.signal.aborted && generation === mediaLoadGeneration && epoch === MaweProjectLoad.projectBindingEpoch
@@ -92,14 +94,24 @@ async function loadMediaFile(file) {
   }
 
   if (!isCurrent()) return false;
+  const waveformGeneration = ++waveformLoadGeneration;
+  reapeaksRequest?.cancel();
+  MaweWaveformInit.deferredReapeaksEpoch += 1;
+  const subtitleCursorMs = MaweMediaPlayback.hasLoadedMedia() ? null : MaweMediaPlayback.timelineTimeMs();
   candidatePlayer.playbackRate = oldPlayer.playbackRate;
+  MaweMediaPlayback.setTimelineCursor(null);
+  if (subtitleCursorMs > 0 && Number.isFinite(candidatePlayer.duration)) {
+    candidatePlayer.currentTime = Math.min(subtitleCursorMs / 1000, candidatePlayer.duration);
+    if (subtitleCursorMs > Math.round(candidatePlayer.duration * 1000)) {
+      MaweMediaPlayback.setTimelineCursor(subtitleCursorMs);
+    }
+  }
   oldPlayer.pause();
   oldPlayer.parentNode.replaceChild(candidatePlayer, oldPlayer);
   MaweCoreState.player = candidatePlayer;
   MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
   MaweNavPreview.seekWarned = false;
   MaweNavPreview.pendingMediaSeekTimeSec = null;
-  MaweNavPreview.autoLoadedMediaReadyNotified = false;
   if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
   else MaweTimeline.clearProjectVideoDimensions();
 
@@ -150,25 +162,29 @@ async function loadMediaFile(file) {
   }
 
   MawePlaybackLoop.lastActive = -1;
-  MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`), 'success');
-  if (MaweCoreState.waveformEditor && !preserveProjectWaveform) {
-    try {
-      MaweBoot.DATA.spectral = null;
-      MaweBoot.DATA.waveform_reapeaks = null;
-      MaweCoreState.waveformEditor.setSpectralPayload(null);
-      MaweCoreState.waveformEditor.setReapeaksWaveform(null);
-      MaweLoadingProgress.updateEditorLoading(75, `正在生成波形 ${file.name}…`);
-      await whileCurrent(MaweCoreState.waveformEditor.processFile(file, { isCurrent }), request.signal);
-    } catch (error) {
-      if (isCurrent()) MaweHint.flashHint(error.message || String(error), 'warning', { error });
-    }
+  if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
+  MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
+  const editor = MaweCoreState.waveformEditor;
+  if (editor && !preserveProjectWaveform && !editor.hasPayloadForFile(file)) {
+    const currentWaveform = () => waveformGeneration === waveformLoadGeneration
+      && MaweCoreState.player === candidatePlayer && MaweCoreState.waveformEditor === editor;
+    MaweBoot.DATA.spectral = null;
+    MaweBoot.DATA.waveform_reapeaks = null;
+    MaweBoot.DATA.loudness = null;
+    editor.setSpectralPayload(null, { render: false });
+    editor.setReapeaksWaveform(null, { render: false });
+    editor.setLoudnessStats(null, { render: false });
+    void editor.processFile(file, { isCurrent: currentWaveform }).then(() => {
+      if (currentWaveform()) MaweGapRemoveUi.updateGapRemoveUi();
+    }).catch(error => {
+      if (currentWaveform()) MaweHint.flashHint(error.message || String(error), 'warning', { error });
+    });
   }
-  if (!isCurrent()) return false;
-  MaweLoadingProgress.updateEditorLoading(100, `媒体加载完成：${file.name}`);
   MaweGapRemoveUi.updateGapRemoveUi();
   return true;
   } finally {
     request.finish();
+    if (mediaRequest === request) mediaRequest = null;
     if (!committed) {
       candidatePlayer?.pause();
       candidatePlayer?.removeAttribute('src');
@@ -184,11 +200,11 @@ async function loadMediaFile(file) {
 
 async function loadReapeaksFile(file) {
   if (!file || MaweState.projectLoadPending || !MaweCoreState.isReapeaksFile(file) || !MaweCoreState.waveformEditor) return false;
-  const generation = ++mediaLoadGeneration;
-  const request = beginMediaRequest();
+  reapeaksRequest?.cancel();
+  const request = reapeaksRequest = beginImportRequest();
   const epoch = MaweProjectLoad.projectBindingEpoch;
   const projectLoad = MaweState.projectLoadGeneration;
-  const current = () => generation === mediaLoadGeneration && epoch === MaweProjectLoad.projectBindingEpoch
+  const current = () => !request.signal.aborted && epoch === MaweProjectLoad.projectBindingEpoch
     && projectLoad === MaweState.projectLoadGeneration;
   try {
     const bytes = await whileCurrent(file.arrayBuffer(), request.signal);
@@ -198,11 +214,15 @@ async function loadReapeaksFile(file) {
       { name: file.name, size: file.size, modified_ms: file.lastModified },
     );
     if (!parsed?.waveform) throw new Error('无法解析 .ReaPeaks 文件或文件不包含 wave 层');
+    waveformLoadGeneration += 1;
+    MaweWaveformInit.noteManualReapeaks();
     MaweBoot.DATA.waveform_reapeaks = parsed.waveform;
     MaweBoot.DATA.spectral = parsed.spectral;
+    MaweBoot.DATA.loudness = null;
+    MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
+    MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
     MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
-    MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral);
-    MaweCoreState.waveformEditor.setMediaAvailable(false);
+    MaweGapRemoveUi.updateGapRemoveUi();
     MaweHint.flashHint(`已加载 reapeaks 缓存：${file.name}`, 'success');
     return true;
   } catch (error) {
@@ -211,6 +231,7 @@ async function loadReapeaksFile(file) {
     return false;
   } finally {
     request.finish();
+    if (reapeaksRequest === request) reapeaksRequest = null;
   }
 }
 

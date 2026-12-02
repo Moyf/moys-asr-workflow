@@ -88,7 +88,7 @@ export function initMaweDynamicExports() {
     document.getElementById('fcp7-export-status').textContent = '';
     document.getElementById('fcp7-export-progress').hidden = true;
     try {
-      const durationMs = MaweCoreState.waveformEditor?.durationMs
+      const durationMs = MaweCoreState.waveformEditor?.sourceDurationMs
         || Math.round(Number(MaweCoreState.player?.duration) * 1000)
         || MaweBoot.DATA.waveform?.duration_ms
         || 0;

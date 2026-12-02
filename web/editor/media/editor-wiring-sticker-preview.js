@@ -1,3 +1,4 @@
+import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweSettings } from '../state/editor-settings.js';
@@ -17,7 +18,7 @@ MaweStickerOverlay.stickerOverlayLayer.id = 'sticker-overlay-layer';
 MaweStickerOverlay.stickerOverlayLayer.className = 'geo-box';
 MaweStickerOverlay.stickerOverlayLayer.tabIndex = 0;
 MaweStickerOverlay.stickerOverlayLayer.setAttribute('role', 'group');
-MaweStickerOverlay.stickerOverlayLayer.setAttribute('aria-label', '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 Alt 配合方向键调整大小，Enter 显示控制点，Esc 退出。');
+MaweStickerOverlay.stickerOverlayLayer.setAttribute('aria-label', '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 {alt} 配合方向键调整大小，Enter 显示控制点，Esc 退出。');
 
 MaweStickerOverlay.stickerOverlayContent.className = 'sticker-overlay-content';
 MaweStickerOverlay.stickerOverlayLayer.appendChild(MaweStickerOverlay.stickerOverlayContent);
@@ -174,6 +175,7 @@ MawePreviewGeometry.setStickerGeometry(MawePreviewGeometry.getStickerGeometry(),
 MawePreviewGeometry.refreshPreviewGeometryEditable();
 
 MaweMediaPlayback.bindPlayerEvents(MaweCoreState.player);
+MaweMediaPlayback.bindAutoLoadedMediaReady(MaweCoreState.player, MaweBoot.SERVER_CONFIG?.autoLoadedMediaName);
 MaweDom.overlayToggle.addEventListener('change', () => {
   // change 触发时 checked 已是新值；其它预览样式和副字幕开关仍从当前快照保留。
   const previous = MaweHistory.snapshotPreviewState();

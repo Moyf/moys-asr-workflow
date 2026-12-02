@@ -1,4 +1,6 @@
 // 模块级 i18n 门面：消费方 import { MAWE_I18N }；initEditorI18n() 填充一次。
+import { AsrEditorUtils } from './editor-utils.js';
+
 export let MAWE_I18N;
 
 export function initEditorI18n() {
@@ -206,6 +208,10 @@ export function initEditorI18n() {
     '全局设置 → 拆分合并': 'Global settings → Split & merge',
     '在光标处拆分字幕，拆分后继续编辑后半句': 'Split at the cursor and continue editing the second subtitle',
     '在光标处拆分字幕，默认继续编辑后半句': 'Split at the cursor and, by default, continue editing the second subtitle',
+    '光标在句首或句尾时，拆分键改为保存并关闭。': 'At the start or end of a subtitle, the split key saves and closes the editor.',
+    '句首按': 'At the start, press',
+    '向前合并；句尾按': 'to merge with the previous subtitle. At the end, press',
+    '向后合并。': 'to merge with the next subtitle.',
     '中设置拆分、保存按键及拆分后是否继续编辑。': 'to configure split and save shortcuts and whether to continue editing after a split.',
     '保存并关闭': 'Save and close',
     '切换同轨的下一句 / 上一句；编辑字词时切换同句字词': 'Switch to the next / previous subtitle on this track, or between words in the same subtitle',
@@ -329,6 +335,7 @@ export function initEditorI18n() {
     "FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。": "FFmpeg will re-encode the source video with current subtitles; long videos may take a while.",
     "将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。": "Burn current subtitles into the source video as MP4; with ASS mode off, use the library’s assigned SRT burn style.",
     '主字幕 ASS 定位': 'Main ASS cue positioning',
+    '逐句 ASS 定位': 'Per-cue ASS positioning',
     '重置定位': 'Reset position', '重置大小': 'Reset size', '倍率': 'Scale',
     'ASS 字幕缩放倍率': 'ASS subtitle scale multiplier',
     'ASS 锚点 X': 'ASS anchor X', 'ASS 锚点 Y': 'ASS anchor Y',
@@ -430,8 +437,13 @@ export function initEditorI18n() {
     '对选中的字幕整体平移时间范围；正数后移，负数前移。越出媒体范围或挤占其它字幕时会整批拒绝。': 'Shift the selected cues together. Positive values move them later; negative values move them earlier. The whole operation is rejected if cues would leave the media or overlap other subtitles.',
     '偏移量（ms）': 'Offset (ms)',
     '应用版本': 'Application version',
+    '编辑器性能诊断': 'Editor performance diagnostics',
+    '开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。': 'Enable this, reproduce the slowdown, then return to copy diagnostics. Timings are kept in this page, cleared when disabled, and never uploaded.',
+    '性能诊断报告': 'Performance diagnostic report',
     '发布与文档': 'Releases and documentation',
     '新功能': 'What’s new',
+    '浏览卡片': 'Browse cards',
+    '更新日志': 'Release notes',
     '文档': 'Documentation',
     '打开发布页 ↗': 'Open release page ↗',
     '打开文档 ↗': 'Open documentation ↗',
@@ -608,7 +620,6 @@ export function initEditorI18n() {
     '拖动调整贴合字词边界（两侧一起移动）': 'Drag the shared timed text boundary',
 
     '开启「字词时间码」后，可以查看和调整主字幕的字词时间。Q 快速切换开关。': 'Enable Word timings to view and adjust the main subtitle word timings. Q toggles this mode.',
-    '点击选中，Ctrl(Cmd) 多选，Shift 范围选择；拖动移动或调整边界，C 合并同句内连续块，Esc 取消拖动。F 试听选中的字幕或字词。': 'Click to select, Ctrl(Cmd) for multiple selections, Shift for a range. Drag to move or resize; C merges consecutive blocks in one sentence; Esc cancels a drag. F auditions the selected subtitles or words.',
     '显示字词时间码时，可在右键菜单的「高级操作」中，将选中字幕的字词逐个转为独立字幕。': 'While word timings are shown, use Advanced actions in the context menu to convert the selected subtitle word blocks into separate subtitles.',
     '此操作会替换选中的整句结构，并解除相关副字幕绑定；副字幕内容与时间保留。字词范围可能更短，产生更多空隙。新增文字可能共用旧时间范围，没有重新对齐音频。每个块转为一条字幕，不按字数细分时间。可通过撤销恢复，不提供反向转换工具。': 'This replaces selected sentence structures and removes their secondary subtitle bindings, keeping secondary text and timing. Word ranges may be shorter and leave more gaps. Added text may share an old range and has not been realigned to audio. Each block becomes one subtitle; timing is not subdivided by character count. Undo is available; there is no reverse conversion tool.',
     '媒体标记': 'Media markers',
@@ -628,7 +639,7 @@ export function initEditorI18n() {
     "批量删除标记与区段": "Delete selected markers and regions",
     "仅选择当前筛选结果": "Select only the current filtered results",
     "选择此标记或区段": "Select this marker or region",
-    "尚无标记；在波形顶部标记轨道空白处点击或拖动即可添加。": "No markers yet. Click or drag the marker lane above the waveform to add one.",
+    "尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。": "No markers yet. Double-click empty space in the marker lane above the waveform to add a marker, or drag horizontally to create a region.",
     "按名称或备注搜索": "Search names or notes",
     "复核": "Review",
     "待复核": "Pending review",
@@ -649,7 +660,6 @@ export function initEditorI18n() {
     "单点标记": "Point marker",
     "定位试听": "Seek and listen",
     "展开编辑此标记（名称 / 颜色 / 备注 / 时间 / 复核）": "Edit this marker: name, color, note, time and review status",
-    "尚无标记；在波形顶部标记轨道空白处点击（添加标记）或横向拖动（拉出区段）。": "No markers yet. Click the marker lane above the waveform to add a marker, or drag to create a region.",
     "没有符合当前搜索 / 过滤条件的标记。": "No markers match the current search or filters.",
     "媒体尚未就绪，无法在播放头添加标记": "Media is not ready; cannot add a marker at the playhead",
     "备注": "Note",
@@ -677,7 +687,7 @@ export function initEditorI18n() {
     '保留版本数': 'Versions to keep',
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
-    '撤销': 'Undo', '重做': 'Redo', '↶ 撤销': '↶ Undo', '↷ 重做': '↷ Redo',
+    '撤销': 'Undo', '重做': 'Redo',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -716,6 +726,9 @@ export function initEditorI18n() {
     '副轨为空，可手动添加或导入': 'Secondary track is empty; add or import subtitles',
     '在波形副轨空白处右键创建副字幕，或从双语字幕设置导入 SRT。': 'Right-click an empty area of the secondary waveform lane to add a subtitle, or import SRT from bilingual subtitle settings.',
     '导入副字幕': 'Import secondary subtitles',
+    '编辑器不支持导入 ASS/SSA 字幕。可在 Launcher 的「烧录字幕」中使用。': 'The editor does not support importing ASS/SSA subtitles. Use Burn subtitles in the Launcher.',
+    '请选择 SRT 或 LRC 字幕文件。': 'Choose an SRT or LRC subtitle file.',
+    '请选择 SRT、LRC、JSON 或 MOSP 文件。': 'Choose an SRT, LRC, JSON, or MOSP file.',
     '导入 SRT 到副轨；已有副字幕时可预览并确认替换': 'Import SRT into the secondary track; preview and confirm replacement of existing subtitles',
     'SRT（双语合并）': 'SRT (bilingual merge)',
     '按两轨实际时间合并；重叠时主字幕在上、副字幕在下': 'Combine both tracks at their actual times; overlapping main text appears above secondary text',
@@ -1392,8 +1405,19 @@ export function initEditorI18n() {
     '已保存工作区': 'Saved workspaces',
     '保存工作区': 'Save workspace', '另存为工作区': 'Save workspace as', '删除工作区': 'Delete workspace',
     '工作区配置 ▾': 'Workspace configuration ▾', '导出工作区配置': 'Export workspace configuration', '导入工作区配置': 'Import workspace configuration',
-    '全局设置': 'Global settings', '字幕时间调整': 'Subtitle timing adjustment', '联动调整相邻字幕': 'Link adjacent subtitles', '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 Alt 临时解除。关闭后默认独立调整；按住 Alt 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold Alt to temporarily separate them. When disabled, they adjust independently by default; hold Alt to temporarily link them.', '关闭后默认独立调整相邻字幕；按住 Alt 临时反转为联动。开启后默认吸附联动；按住 Alt 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold Alt to temporarily link them. When enabled, linking is the default; hold Alt to temporarily separate them.', '贴合字幕边界': 'Attached-cue boundary', '中缝联动': 'Seam link', '传统模式': 'Classic', '设置相接字幕边界的拖动方式：新模式拖动贴合中缝时两侧联动，传统模式沿用自动吸附开关': 'Choose how attached-cue boundaries react to dragging: the new mode links both sides when you drag the seam between attached cues; the classic mode follows the auto-snap toggle.', '拖动贴合字幕中间的中缝：两侧边界一起联动；单独拖动左右手柄只调整当前字幕（类似达芬奇）。': 'Drag the seam between attached cues to move both edges together; drag either side handle to trim only that cue (similar to DaVinci Resolve).', '操作': 'Behavior', 'Esc 放弃修改': 'Esc discards edits', '开启后，按 Esc 会恢复当前字幕编辑前的文本；关闭后按 Esc 保留文本改动并退出编辑': 'When enabled, Esc restores the text from before editing; when disabled, Esc keeps text changes and exits editing.', '关闭后按 Esc 保留文本改动；开启后恢复编辑前的文本。': 'When disabled, Esc keeps text changes; when enabled, it restores the text from before editing.', '快捷键时间基准': 'Keyboard timing reference', 'B/Z/X/N 快捷键使用鼠标位置或当前播放头作为时间基准': 'B/Z/X/N keyboard operations use the pointer position or current playhead as their time reference', '帮助': 'Help',
+    '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold {alt} to temporarily separate them. When disabled, they adjust independently by default; hold {alt} to temporarily link them.',
+    '关闭后默认独立调整相邻字幕；按住 {alt} 临时反转为联动。开启后默认吸附联动；按住 {alt} 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold {alt} to temporarily link them. When enabled, linking is the default; hold {alt} to temporarily separate them.',
+    '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。': 'Auto-snap between adjacent subtitles is on. Hold {alt} to temporarily disable it.',
+    '当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。': 'Auto-snap between adjacent subtitles is off. Hold {alt} to temporarily enable it.',
+    '中缝联动：中缝拖动两侧一起移动，手柄只调整单侧字幕。': 'Seam link: Drag the seam to move both edges, or drag an edge handle to adjust one subtitle.',
+    '已允许字幕重叠；在已有主字幕的时间范围内，按住 {mod} 在波形空白处拖动，或用右键菜单创建叠加字幕': 'Overlapping subtitles enabled. To create an overlay subtitle, hold {mod} and drag on an empty part of the waveform within an existing main subtitle’s time range, or use the context menu.',
+    '全局设置': 'Global settings', '字幕时间调整': 'Subtitle timing adjustment', '联动调整相邻字幕': 'Link adjacent subtitles', '贴合字幕边界': 'Attached-cue boundary', '中缝联动': 'Seam link', '传统模式': 'Classic', '设置相接字幕边界的拖动方式：新模式拖动贴合中缝时两侧联动，传统模式沿用自动吸附开关': 'Choose how attached-cue boundaries react to dragging: the new mode links both sides when you drag the seam between attached cues; the classic mode follows the auto-snap toggle.', '拖动贴合字幕中间的中缝：两侧边界一起联动；单独拖动左右手柄只调整当前字幕（类似达芬奇）。': 'Drag the seam between attached cues to move both edges together; drag either side handle to trim only that cue (similar to DaVinci Resolve).', '操作': 'Behavior', 'Esc 放弃修改': 'Esc discards edits', '开启后，按 Esc 会恢复当前字幕编辑前的文本；关闭后按 Esc 保留文本改动并退出编辑': 'When enabled, Esc restores the text from before editing; when disabled, Esc keeps text changes and exits editing.', '关闭后按 Esc 保留文本改动；开启后恢复编辑前的文本。': 'When disabled, Esc keeps text changes; when enabled, it restores the text from before editing.', '快捷键时间基准': 'Keyboard operation reference', 'B/Z/X/N 快捷键使用鼠标位置或当前播放头作为时间基准': 'B/Z/X/N keyboard operations use the pointer position or current playhead as their time reference', '帮助': 'Help',
     '等待波形数据': 'Waiting for waveform data', '波形处理': 'Waveform processing',
+    '波形暂不可用': 'Waveform unavailable',
+    '仅字幕时间轴': 'Subtitle-only timeline',
+    '等待导入字幕或媒体': 'Waiting for subtitles or media',
+    '导入字幕或媒体后显示时间轴': 'Import subtitles or media to show the timeline',
+    '波形数据尚不可用，无法按音量判断空隙。': 'Waveform data is unavailable. Silence detection requires audio peaks.',
     '扫描参数': 'Scan parameters',
     '按波形音量扫描内部空隙，不改写原时间轴': 'Scan internal gaps from waveform volume without changing the original timeline',
     '最短静音': 'Minimum silence', '短于此值不处理': 'Ignore shorter gaps',
@@ -1468,6 +1492,8 @@ export function initEditorI18n() {
     '只把第一条导出字幕的起点拉到 00:00，保留其结束时间和后续字幕时间码；不改动工程或 OTIO 的时间轴': 'Only move the first exported subtitle to 00:00; keep its end time and all later timecodes unchanged in the project and OTIO',
      '请选择你要执行的行为：': 'Choose what to do:',
     '替换当前字幕': 'Replace current subtitles', '作为副字幕': 'Use as secondary subtitles', '导入': 'Import',
+    '替换副轨': 'Replace secondary track',
+    '使用工程字幕作为副字幕': 'Use project subtitles as secondary subtitles',
     '联动拆分副字幕': 'Split linked secondary subtitle', '主字幕拆分': 'Main subtitle split', '副字幕拆分': 'Secondary subtitle split',
     '当前切分位置固定为波形指针位置': 'The split position is fixed to the waveform pointer', '当前切分位置由字词时间码推定': 'The split position is inferred from word timestamps', '默认位置参考主字幕字词时间码，可继续调整': 'The default position follows the main subtitle word timestamps and can be adjusted',
     '移动鼠标并点击选择拆分断点。': 'Move the mouse and click to choose a split boundary.',
@@ -1573,7 +1599,8 @@ export function initEditorI18n() {
     '方向键': 'arrow keys', '移动 ✂️': 'move ✂️', '锁定 / 解锁断点': 'lock / unlock breakpoint',
     '切换主/副字幕': 'switch main/secondary subtitle',
     '字幕编辑快捷键': 'Subtitle editing shortcuts',
-    '向前/后微调移动字幕（按住': 'Fine-tune subtitle movement backward/forward (hold',
+    '微调移动字幕（按住': 'Fine-tune subtitle movement (hold',
+    '向前/后微调移动字幕': 'Fine-tune subtitle movement backward/forward',
     '临时反转相邻字幕联动': 'temporarily reverse adjacent-cue linking',
     '临时反转相邻字幕联动）': 'to temporarily reverse adjacent-cue linking)',
     '将字幕起点贴到前一条结尾': 'Snap the subtitle start to the previous end',
@@ -1614,6 +1641,15 @@ export function initEditorI18n() {
     '当前没有可用的叠加字幕轨': 'No overlay subtitle track is available',
     '转为主字幕': 'Convert to main subtitle', '转为叠加字幕': 'Convert to overlay subtitle',
     '已转为主字幕': 'Converted to main subtitle',
+    '已转为叠加字幕': 'Converted to overlay subtitle',
+    '已转为叠加字幕并解除副字幕绑定': 'Converted to overlay subtitle and unbound secondary subtitles',
+    '将转为叠加字幕': 'Will move to overlay',
+    '将转为主字幕': 'Will move to main track',
+    '将裁短': 'Will shorten',
+    '将裁短并解绑': 'Will shorten and unbind',
+    '将移除': 'Will remove',
+    '将移除并解绑': 'Will remove and unbind',
+    '将解绑': 'Will unbind',
     '叠加字幕转为主字幕': 'Convert overlay subtitle to main',
     '已取消新增字幕': 'Subtitle creation canceled',
 
@@ -1958,20 +1994,20 @@ export function initEditorI18n() {
       'Start the server with a project file path to enable direct saving',
     '导入的字幕只能通过导出下载保存为工程文件':
       'Imported subtitles can only be saved as a project file through export',
-    '字幕预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 Alt 配合方向键调整大小，Enter 或空格显示控制点，Esc 退出。':
-      'Subtitle preview position. Drag to adjust; arrow keys move, hold Shift to speed up, hold Alt with arrows to resize, Enter or Space shows handles, Esc exits.',
-    '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 Alt 配合方向键调整大小，Enter 或空格显示控制点，Esc 退出。':
-      'Sticker preview position. Drag to adjust; arrow keys move, hold Shift to speed up, hold Alt with arrows to resize, Enter or Space shows handles, Esc exits.',
-    '撤销 (Ctrl(Cmd)+Z)': 'Undo (Ctrl(Cmd)+Z)',
-    '重做 (Ctrl(Cmd)+Shift+Z)': 'Redo (Ctrl(Cmd)+Shift+Z)',
+    '字幕预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 {alt} 配合方向键调整大小，Enter 显示控制点，Esc 退出。':
+      'Subtitle preview position. Drag to adjust; arrow keys move, hold Shift to speed up, hold {alt} with arrows to resize, Enter shows handles, Esc exits.',
+    '表情包预览位置。可拖动调整；方向键移动，按住 Shift 加速，按住 {alt} 配合方向键调整大小，Enter 显示控制点，Esc 退出。':
+      'Sticker preview position. Drag to adjust; arrow keys move, hold Shift to speed up, hold {alt} with arrows to resize, Enter shows handles, Esc exits.',
+    '搜索命令 ({mod}+K)': 'Search commands ({mod}+K)',
+    '撤销 ({mod}+Z)': 'Undo ({mod}+Z)',
+    '重做 ({mod}+Shift+Z)': 'Redo ({mod}+Shift+Z)',
     '撤销重做': 'Undo and redo',
     '打开本机最近使用的工程': 'Open a recently used local project',
     '保存回服务器启动时指定的工程文件': 'Save to the project file bound when the server started',
-    '保存回当前工程文件（Ctrl(Cmd)+S）': 'Save to the current project file (Ctrl(Cmd)+S)',
+    '保存回当前工程文件（{mod}+S）': 'Save to the current project file ({mod}+S)',
     '另存为到当前工程目录': 'Save as in the current project folder',
-    '另存为工程文件（Ctrl(Cmd)+Shift+S）': 'Save as a project file (Ctrl(Cmd)+Shift+S)',
+    '另存为工程文件（{mod}+Shift+S）': 'Save as a project file ({mod}+Shift+S)',
     '🦊 表情包': '🦊 Stickers',
-    '另存为到当前工程目录（Ctrl(Cmd)+Shift+S）': 'Save as in the current project folder (Ctrl(Cmd)+Shift+S)',
     '选择本地媒体文件并加载到播放器': 'Choose a local media file and load it in the player',
     '单独打开工程；浏览器无法自动读取关联媒体时会提示选择': 'Open a project by itself; the browser will prompt when it cannot read related media automatically',
     '设置表情包根目录': 'Set sticker root folder',
@@ -2073,7 +2109,7 @@ export function initEditorI18n() {
     '导出只包含表情包图片轨道的 OTIO 工程': 'Export an OTIO project containing only sticker image tracks',
     'FCP 7 XML，可用于 PR / VEGAS': 'FCP 7 XML for PR / VEGAS',
     '在视频画面右上角预览当前时间的表情包': 'Preview stickers at the current time over the video',
-    '选择工具（V，默认）：点击选中、拖动移动、拖动边界调整；Ctrl(Cmd)/Shift 多选，Shift+空白拖拽框选，Alt 临时反转相邻字幕联动，Alt+点击切换禁用': 'Select tool (V, default): click to select, drag to move, drag edges to trim; Ctrl(Cmd)/Shift multi-select, Shift+drag on blank area to box-select, Alt temporarily reverses adjacent-cue linking, Alt+click toggles disabled',
+    '选择工具（V，默认）：点击选中、拖动移动、拖动边界调整；{mod}/Shift 多选，Shift+空白拖拽框选，{alt} 临时反转相邻字幕联动，{alt}+点击切换禁用': 'Select tool (V, default): click to select, drag to move, drag edges to trim; {mod}/Shift multi-select, Shift+drag on blank area to box-select, {alt} temporarily reverses adjacent-cue linking, {alt}+click toggles disabled',
     '分割工具（R）：点击字幕块在指针位置安全拆分（按词/字级时间码对齐，拒绝 100ms 以内的边缘拆分）；Esc 切回选择': 'Razor tool (R): click a subtitle block to split at the pointer using word/character timing; splits within 100 ms of an edge are rejected; Esc returns to Select',
     '打开可拖动的静音空隙工具窗': 'Open the silent-gap tool',
     '打开可拖动的拼合字幕工具窗': 'Open the draggable snap-subtitles tool',
@@ -2088,13 +2124,12 @@ export function initEditorI18n() {
     '将当前工作区另存为新的工作区': 'Save the current workspace as a new workspace',
     '删除本机保存的工作区': 'Delete the workspace saved on this machine',
     '字幕列表与波形字幕块的普通单击行为；双击编辑不受影响': 'Default click behavior for subtitle rows and waveform blocks; double-click editing is unchanged',
-    '编辑字幕时，选择 Enter 或 Ctrl(Cmd)+Enter 在文字光标处拆分；另一个按键用于保存': 'While editing, choose Enter or Ctrl(Cmd)+Enter to split at the text cursor; the other key saves',
+    '编辑字幕时，选择 Enter 或 {mod}+Enter 在文字光标处拆分；另一个按键用于保存': 'While editing, choose Enter or {mod}+Enter to split at the text cursor; the other key saves',
     '开启后，普通点击属于表情包或颜色分组的字幕时，会同时选中该分组的全部成员；关闭时只选中点击的那一条': 'When enabled, clicking a sticker/color group member selects the whole group; otherwise only that subtitle is selected',
-    '多行波形每一行的高度；也可用 Ctrl(Cmd)+Shift+滚轮 在波形上直接调节': 'Height of each multi-row waveform row; Ctrl(Cmd)+Shift+wheel also adjusts it directly',
+    '多行波形每一行的高度；也可用 {mod}+Shift+滚轮 在波形上直接调节': 'Height of each multi-row waveform row; {mod}+Shift+wheel also adjusts it directly',
     '在多行波形中，为成组（颜色/表情包）字幕在块上方显示队长皇冠与组内序号': 'Show a leader crown and member index above grouped color/sticker subtitles in multi-row mode',
     '启用后，在波形空白区域按住左键拖动时，播放指针会实时跟随鼠标位置': 'When enabled, dragging with the left button on empty waveform areas moves the playhead along with the mouse',
-    '移除静音空隙的人工修正方式；Alt+左键始终切换整段；中键拖动默认增加静音，按住 Alt 才恢复声音，边界碰到另一空隙时会合并': 'Manual silent-gap correction mode; Alt+click toggles a full region; middle-drag adds silence, Alt restores audio, and touching regions merge',
-    '静音空隙的人工修正方式（macOS 用 Option 键代替 Alt）；Alt+左键点击切换整段，空白处 Alt+左键拖动增加空隙，已移除空隙内 Alt+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，Ctrl/Cmd+拖动复制；中键拖动默认增加静音，按住 Alt 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction (use Option instead of Alt on macOS): Alt+left-click toggles a whole gap. Alt+left-drag on empty space adds a gap; inside a removed gap it restores the selected audio. Left-drag moves a gap; Ctrl/Cmd+drag copies it. Middle-drag adds silence, or restores audio with Alt. “Boundary and middle button” enables both editing modes.',
+    '静音空隙的人工修正方式：{alt}+左键点击切换整段，空白处 {alt}+左键拖动增加空隙，已移除空隙内 {alt}+左键拖动恢复拖过的范围；空隙块左键拖动整体偏移，{mod}+拖动复制；中键拖动默认增加静音，按住 {alt} 才恢复声音；“边界与中键”可同时启用两种方式': 'Manual silent-gap correction: {alt}+left-click toggles a whole gap. {alt}+left-drag on empty space adds a gap; inside a removed gap it restores the selected audio. Left-drag moves a gap; {mod}+drag copies it. Middle-drag adds silence, or restores audio with {alt}. “Boundary and middle button” enables both editing modes.',
     '边界与中键': 'Boundary and middle button',
     '勾选后按颜色导出会先选择一个 SRT 文件名作为前缀，再下载「前缀_颜色.srt」；取消勾选则逐个颜色弹出保存对话框': 'When enabled, choose an SRT filename as the prefix, then download prefix_color.srt files; otherwise choose each file separately',
     '拖动调整波形与字幕区域比例': 'Drag to resize waveform and subtitle areas',
@@ -2163,12 +2198,14 @@ export function initEditorI18n() {
     '.cue .text', '.multi-cue-column .text', '.waveform-cue-label',
     '.timed-text-edit-diff-part', '#timed-text-edit-search-mirror', '[data-word-project-content]', '[data-speaker-project-content]',
     '.multi-subtitle-split-char',
-    '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right',
+    '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right', '.waveform-drag-feedback-text',
     '.cue .sticker-slot .sname', '.cue .sticker-slot img', '#sticker-preview-name',
   ].join(',');
   const SKIP_SELECTOR = [
     // Reference text includes the project name, but its title is a UI hint.
     '.cue .sticker-slot .sref', '#cue-panel-sticker .ref',
+    // The tooltip copies data-title, which already distinguishes UI and project text.
+    '.mawe-tooltip-text',
     PROJECT_TEXT_SELECTOR, '#cue-panel-text', '#overlay', '#sticker-overlay-layer',
     '#media-name', '#json-name', '#sticker-grid', '.hint-project-preview-value', '[data-marker-project-content]', '[data-ai-preview-content]', 'script', 'style'
   ].join(',');
@@ -2252,11 +2289,35 @@ export function initEditorI18n() {
     return joined ? `${joined}${notes}` : notes.trim();
   }
 
+  // Only UI messages that explicitly use these placeholders get platform labels.
+  function formatModifierLabels(text) {
+    return text.replace(/\{(mod|alt)\}/g, (_, key) => key === 'mod'
+      ? AsrEditorUtils.modKeyLabel()
+      : AsrEditorUtils.altKeyLabel());
+  }
+
   function translateText(value, lang = language) {
     const text = String(value ?? '');
+    if (text === '旧工程需要另存为 v2，原文件将保留（{mod}+S）') {
+      return formatModifierLabels(lang === EN ? 'Save the legacy project as v2 to preserve the original ({mod}+S)' : text);
+    }
+    const translation = EN_TEXT[text] || EN_ATTR[text];
+    if (typeof translation === 'string') return formatModifierLabels(lang === EN ? translation : text);
+    const boundaryStatus = /^共享边界 ([^·]+) · (.+)$/.exec(text);
+    if (boundaryStatus) {
+      return `${lang === EN ? 'Shared boundary' : '共享边界'} ${boundaryStatus[1]} · ${translateText(boundaryStatus[2], lang)}`;
+    }
+    // 空隙摘要（工具窗完整版）
+    const gapSummary = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，\{alt\}\+点击切换，空白处 \{alt\}\+左键拖动增加，已移除空隙内 \{alt\}\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，\{mod\}\+拖动复制。$/.exec(text);
+    if (gapSummary) {
+      const [, removed, total, duration] = gapSummary;
+      return formatModifierLabels(lang === EN
+        ? `${removed}/${total} gaps removed, ${translateText(duration, EN)} total. `
+          + 'Left-click to seek; {alt}+click toggles a gap. {alt}+drag adds a gap on empty space or restores audio inside removed gaps. '
+          + 'Left-drag to move a gap; {mod}+drag to copy it.'
+        : text);
+    }
     if (lang !== EN) return text;
-    if (EN_TEXT[text]) return EN_TEXT[text];
-    if (EN_ATTR[text]) return EN_ATTR[text];
     const trackWarning = /^不支持的叠加轨类型：([\s\S]*)。数据已保留。$/.exec(text);
     if (trackWarning) return `Unsupported overlay track type: ${trackWarning[1]}. Data has been preserved.`;
     const trackExportError = /^不支持导出叠加轨“([\s\S]*)”的类型“([\s\S]*)”；请关闭该轨或其导出开关$/.exec(text);
@@ -2440,13 +2501,6 @@ export function initEditorI18n() {
     }
     match = /^禁用位于空隙范围内的字幕（当前有\s*(\d+)\s*条未禁用）$/.exec(text);
     if (match) return `Disable subtitles within gap ranges (${match[1]} not disabled)`;
-    // 空隙摘要（工具窗完整版）
-    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，(Alt|Option)\+点击切换，空白处 \4\+左键拖动增加，已移除空隙内 \4\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl\/Cmd\+拖动复制。$/.exec(text);
-    if (match) {
-      return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total. `
-        + `Left-click to seek; ${match[4]}+click toggles a gap. ${match[4]}+drag adds a gap on empty space or restores audio inside removed gaps. `
-        + 'Left-drag to move a gap; Ctrl/Cmd+drag to copy it.';
-    }
     // flashHint：已移除 N 段音量空隙，共 6秒（占比 2.1%）
     match = /^已移除\s+(\d+)\s+段音量空隙，共\s+(.+)$/.exec(text);
     if (match) return `Removed ${match[1]} loudness gaps, ${translateText(match[2], EN)} total`;
@@ -2530,6 +2584,13 @@ export function initEditorI18n() {
     if (match) return `Multiple main subtitles overlap this secondary subtitle; automatically bound the earliest unbound main subtitle (subtitle ${match[1]})`;
     match = /^已批量对齐\s*(\d+)\s*条副字幕(?:，跳过\s*(\d+)\s*条未绑定副字幕)?$/.exec(text);
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
+    match = /^将影响 (\d+) 条字幕$/.exec(text);
+    if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
+    if (match) {
+      const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
+      return `${action} ${match[2]} secondary subtitle${match[2] === '1' ? '' : 's'}`;
+    }
     match = /^(已对齐到主字幕范围|副字幕发生冲突，已)(?:，)?(?:挤压\s*(\d+)\s*条副字幕)?(?:，删除\s*(\d+)\s*条副字幕)?(并解除绑定)?$/.exec(text);
     if (match && (match[2] || match[3])) {
       const parts = [];
@@ -2721,11 +2782,14 @@ export function initEditorI18n() {
 
   function translateAttributes(element) {
     if (element.matches?.('[data-marker-project-reason]')) return;
-    if (element.closest?.(ATTRIBUTE_SKIP_SELECTOR)) return;
+    // The preview containers have a UI label; their descendants contain project text.
+    const previewLabel = element.matches?.('#overlay, #sticker-overlay-layer');
+    if (!previewLabel && element.closest?.(ATTRIBUTE_SKIP_SELECTOR)) return;
     if (!attributeOriginals.has(element)) attributeOriginals.set(element, {});
     const originals = attributeOriginals.get(element);
     // data-title 是共享 tooltip 的转存属性：语言切换时气泡文本需同步跟随。
     ['title', 'placeholder', 'aria-label', 'data-title'].forEach((name) => {
+      if (previewLabel && name !== 'aria-label') return;
       if (!element.hasAttribute?.(name)) return;
       const current = element.getAttribute(name);
       if (!(name in originals)) {
@@ -2733,10 +2797,12 @@ export function initEditorI18n() {
       } else {
         const original = originals[name];
         const translated = translateText(original, EN);
-        if (current !== original && current !== translated) originals[name] = current;
+        if (current !== original && current !== translated && current !== translateText(original, ZH)) {
+          originals[name] = current;
+        }
       }
       const original = originals[name];
-      const next = language === EN ? translateText(original, EN) : original;
+      const next = translateText(original);
       if (current !== next) element.setAttribute(name, next);
     });
   }
