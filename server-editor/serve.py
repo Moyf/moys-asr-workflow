@@ -33,7 +33,7 @@ from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import NamedTuple
+from typing import BinaryIO, NamedTuple
 from hmac import compare_digest
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -74,7 +74,9 @@ from maw.native_burn_api import (  # noqa: E402
     SESSION_HEADER, NativeBurnJobs, check_native_origin, handle_native_burn,
     native_host_proof, require_native_job_session,
 )
+from maw.editor_protocol import EditorProtocolInbox, editor_protocol_inbox  # noqa: E402
 from maw.native_burn_host import BURN_JOBS, BurnHostClient, BurnSessions  # noqa: E402
+from maw.protocol_uri import ProtocolUriError  # noqa: E402
 from maw.media_export_audio import rebuild_gap_removed_audio  # noqa: E402
 from maw.media_export_video import (  # noqa: E402
     VideoNoOutput, VideoTimelineError, packet_filter, prepare_video_copy, verify_video_packets,
@@ -1882,6 +1884,7 @@ class EditorServer(ThreadingHTTPServer):
         self.gap_removed_video_lock = threading.Lock()
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
         self.native_burn: NativeBurnJobs | None = None
+        self.protocol_inbox: EditorProtocolInbox | None = None
         self.thumbnail_jobs = ThumbnailJobManager()
         self.loudness_analyzer = LoudnessAnalyzer()
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
@@ -4541,7 +4544,7 @@ def open_editor_server(
     raise last_error
 
 
-def main() -> int:
+def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None) -> int:
     configure_utf8_stdio()
     native_host = BurnHostClient.from_environment(os.environ)
     parser = argparse.ArgumentParser(
@@ -4634,7 +4637,8 @@ def main() -> int:
         return 1
     if port_advanced:
         print(f"[serve] 端口 {DEFAULT_EDITOR_PORT} 已被占用，已改用 {server.server_address[1]}")
-    with server:
+    with server, editor_protocol_inbox(server.server_address[1], protocol_uri, protocol_launch_lock) as inbox:
+        server.protocol_inbox = inbox
         if native_host is not None:
             server.native_burn = NativeBurnJobs(BurnSessions(native_host))
         host, port = server.server_address[:2]
@@ -4643,7 +4647,9 @@ def main() -> int:
         print(f"地址: {url}")
         print("按 Ctrl+C 停止服务；修改 web/ 下源码后刷新页面即可看到最新界面。")
         if not args.no_open:
-            webbrowser.open(url)
+            opened = webbrowser.open(url)
+            if protocol_launch_lock is not None and not opened:
+                raise ProtocolUriError("无法打开默认浏览器。请检查浏览器设置后重试。")
         try:
             server.serve_forever()
         except KeyboardInterrupt:
