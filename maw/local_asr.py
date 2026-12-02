@@ -1081,12 +1081,15 @@ class QwenAsrEngine:
                         chunk_result.split_mode,
                         chunk_result.timestamp_granularity,
                     )
-                chunk_results.append(
-                    self._shift_chunk_result(
-                        chunk_result,
-                        int(round(start_s * 1000)),
-                    )
-                )
+                offset_ms = int(round(start_s * 1000))
+                # Forced Aligner can round the last word past the end of its
+                # audio. Trim only a real conflict with the next chunk's words.
+                if chunk_results and chunk_results[-1].items and chunk_result.items:
+                    tail = chunk_results[-1].items[-1]
+                    next_start = offset_ms + chunk_result.items[0]["start"]
+                    if tail["start"] < offset_ms <= next_start < tail["end"]:
+                        tail["end"] = offset_ms
+                chunk_results.append(self._shift_chunk_result(chunk_result, offset_ms))
 
         language_value = next(
             (result.language for result in chunk_results if result.language),

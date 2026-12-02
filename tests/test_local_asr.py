@@ -905,6 +905,29 @@ class LocalAsrFlowTests(unittest.TestCase):
             ["Hello, world.", " Next sentence works!"],
         )
 
+    def test_qwen_chunk_tail_is_trimmed_only_if_it_overlaps_the_next_alignment(self) -> None:
+        for next_start, expected_end in ((0.0, 30000), (0.160, 30080)):
+            with self.subTest(next_start=next_start), tempfile.TemporaryDirectory() as temp_dir:
+                path = Path(temp_dir) / "source.wav"
+                path.touch()
+                runtime = mock.Mock()
+                runtime.transcribe.side_effect = [
+                    [SimpleNamespace(text=text, language="English", time_stamps=[
+                        SimpleNamespace(text=text, start_time=start, end_time=end),
+                    ])]
+                    for text, start, end in (("One.", 28.16, 30.08), ("Two.", next_start, 1.68))
+                ]
+                engine = QwenAsrEngine(forced_aligner="test-aligner")
+                engine._runtime = runtime
+                with mock.patch("maw.local_asr.get_duration_sec", return_value=60.0), mock.patch.object(
+                    engine, "_extract_chunk"
+                ):
+                    result = engine.transcribe(path, language="en", batch_size_s=30)
+
+                self.assertEqual(result.text, "One. Two.")
+                self.assertEqual([(item["start"], item["end"]) for item in result.items],
+                                 [(28160, expected_end), (30000 + round(next_start * 1000), 31680)])
+
     def test_qwen_long_audio_is_split_and_timestamps_are_shifted(self) -> None:
         class FakeRuntime:
             def __init__(self) -> None:
