@@ -57,6 +57,14 @@ async function saveProject(page) {
   expect((await saved).ok()).toBe(true);
 }
 
+async function addMarkerAtPlayhead(page) {
+  const toggle = page.locator('#markers-quick-toggle');
+  if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
+  await page.locator('#markers-manage').click();
+  await page.locator('#markers-add-current').click();
+  await page.locator('#markers-close').click();
+}
+
 test('SRT import exposes the main and overlay tracks for editing and exporting without media', async ({ page }, testInfo) => {
   const folder = makeTempDir('subtitle-only-srt');
   let server;
@@ -163,7 +171,7 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
   }
 });
 
-test('a media-free MOSP saves and reopens, and a shorter WAV keeps the edit cursor and subtitle tail', async ({ page, context }) => {
+test('a MOSP saves playhead markers with no media, past the media end, and within media', async ({ page, context }) => {
   const folder = makeTempDir('subtitle-only-mosp');
   let server;
   try {
@@ -184,6 +192,8 @@ test('a media-free MOSP saves and reopens, and a shorter WAV keeps the edit curs
     await expect(row(page)).toHaveAttribute('data-end-ms', '8000');
     await cueBlock(page, 'extension').click();
     await expect(page.locator('#now')).toHaveText('00:05.000');
+    await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(0);
+    await addMarkerAtPlayhead(page);
     await dragCue(page, cueBlock(page, 'extension'), 600);
     const edited = (await trackCues(page, 'extension'))[0];
     expect(edited.start).toBeGreaterThan(extension.start);
@@ -191,6 +201,7 @@ test('a media-free MOSP saves and reopens, and a shorter WAV keeps the edit curs
     await saveProject(page);
     const withoutMedia = JSON.parse(readFileSync(project, 'utf8'));
     expect(withoutMedia.media).toBe('');
+    expect(withoutMedia.markers.items.map(marker => marker.start)).toEqual([5000]);
     expect(withoutMedia.multi_subtitle.tracks[0].segments[0]).toMatchObject(edited);
     expect(withoutMedia.waveform).toBeUndefined();
     expect(withoutMedia.waveform_reapeaks).toBeUndefined();
@@ -199,6 +210,11 @@ test('a media-free MOSP saves and reopens, and a shorter WAV keeps the edit curs
     await reopened.goto(server.url);
     await expect(cueBlock(reopened, 'extension').first()).toHaveText(extension.text);
     expect(await trackCues(reopened, 'extension')).toEqual([edited]);
+    await cueBlock(reopened, 'main').click();
+    await expect(reopened.locator('#now')).toHaveText('00:01.000');
+    await reopened.locator('#markers-manage').click();
+    await reopened.locator('.markers-item-main').click();
+    await expect(reopened.locator('#now')).toHaveText('00:05.000');
     await reopened.close();
 
     await page.locator('#load-media-file').setInputFiles({
@@ -238,6 +254,22 @@ test('a media-free MOSP saves and reopens, and a shorter WAV keeps the edit curs
     const editedTimecode = await page.evaluate(start => MaweCueElements.fmtShort(start), edited.start);
     await expect(page.locator('#now')).toHaveText(editedTimecode);
     await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(3);
+    await addMarkerAtPlayhead(page);
+    await cueBlock(page, 'main').click();
+    await expect(page.locator('#now')).toHaveText('00:01.000');
+    await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(1);
+    await addMarkerAtPlayhead(page);
+    await saveProject(page);
+    const withMarkers = JSON.parse(readFileSync(project, 'utf8'));
+    expect(withMarkers.markers.items.map(marker => marker.start)).toEqual([1000, 5000, edited.start]);
+    const [mediaMarker, , tailMarker] = withMarkers.markers.items;
+    await page.locator('#markers-manage').click();
+    await page.locator(`[data-marker-id="${tailMarker.id}"] .markers-item-main`).click();
+    await expect(page.locator('#now')).toHaveText(editedTimecode);
+    await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(3);
+    await page.locator(`[data-marker-id="${mediaMarker.id}"] .markers-item-main`).click();
+    await expect(page.locator('#now')).toHaveText('00:01.000');
+    await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(1);
   } finally {
     await server?.stop();
     cleanupTempDir(folder);

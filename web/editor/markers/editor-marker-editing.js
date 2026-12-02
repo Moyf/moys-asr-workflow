@@ -83,8 +83,7 @@
 
 
   function addMarkerAtCurrentTime() {
-    const player = MaweCoreState.player;
-    const currentMs = Number(player?.currentTime) * 1000;
+    const currentMs = MaweMediaPlayback.timelineTimeMs();
     if (!Number.isFinite(currentMs) || currentMs < 0) {
       MaweHint.flashHint('媒体尚未就绪，无法在播放头添加标记', 'warning');
       return null;
@@ -212,14 +211,18 @@
   function locateMarker(markerId, { play = false } = {}) {
     const marker = findMarker(markerId);
     if (!marker) return false;
-    if (play && Number.isFinite(marker.end) && marker.end > marker.start) {
+    if (!play) {
+      MaweTextCleanup.seekFromWaveform(marker.start / 1000);
+      return true;
+    }
+    if (Number.isFinite(marker.end) && marker.end > marker.start) {
       return MaweMediaPlayback.auditionRange(marker.start, marker.end);
     }
     const player = MaweCoreState.player;
     if (player && Number.isFinite(Number(player.currentTime))) {
       MaweMediaPlayback.setPlayerCurrentTime(marker.start / 1000);
     }
-    if (play && player?.paused && !global.MaweGapPlayback?.pendingPlayback) {
+    if (player?.paused && !global.MaweGapPlayback?.pendingPlayback) {
       const promise = player.play?.();
       promise?.catch?.(() => {});
     }
