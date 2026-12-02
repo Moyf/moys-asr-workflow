@@ -26,6 +26,7 @@ import struct
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal
 
@@ -339,6 +340,9 @@ class ReapeaksFile:
         return record.iter_unpack(memoryview(self.data)[start:end])
 
     # ------------- helpers -------------
+    def matches_media(self, media_path: Path | str) -> bool:
+        return _provenance_matches_media((self.src_timestamp, self.src_filesize), Path(media_path))
+
     def wave_mipmaps(self) -> list[MipMap]:
         return [m for m in self.mipmaps if m.kind == "wave"]
 
@@ -550,7 +554,7 @@ def find_self_wave_container(
         return None
     if not ra.self_wave_mipmaps():
         return None
-    return container if _provenance_matches_media((ra.src_timestamp, ra.src_filesize), media_path) else None
+    return container if ra.matches_media(media_path) else None
 
 
 def load_self_wave_payload(
@@ -578,7 +582,7 @@ def load_self_wave_payload(
     container = hit.path
     try:
         parsed = ReapeaksFile(str(container), index_only=True)
-        if not _provenance_matches_media((parsed.src_timestamp, parsed.src_filesize), media_path):
+        if not parsed.matches_media(media_path):
             return None
         layers = parsed.self_wave_mipmaps()
         layer = layers[0].self_layer if layers else None
@@ -635,6 +639,7 @@ def extract_spectral_payload(
     *,
     peaks_per_second: int = 100,
     audio_track: int = 0,
+    require_matching_media: bool = False,
 ) -> dict | None:
     """Parse a .ReaPeaks file into a versioned spectral payload, or None.
 
@@ -643,6 +648,8 @@ def extract_spectral_payload(
     display; the source signature is that of the media itself.
     """
     ra = ReapeaksFile(str(reapeaks_path), index_only=True)
+    if require_matching_media and not ra.matches_media(media_path):
+        return None
     pairs = _paired_spectral_rates(ra)
     if not pairs:
         return None
@@ -692,6 +699,7 @@ def extract_loudness_stats(
     media_path: Path,
     *,
     audio_track: int = 0,
+    require_matching_media: bool = False,
 ) -> dict | None:
     """整文件响度统计（``moy.asr.loudness.v1``），供前端定波形垂直缩放。
 
@@ -709,6 +717,8 @@ def extract_loudness_stats(
     这正是本功能的取舍：要大部分时间不削波，而不是全程不削波。
     """
     ra = ReapeaksFile(str(reapeaks_path), index_only=True)
+    if require_matching_media and not ra.matches_media(media_path):
+        return None
     layers = ra.loudness_mipmaps()
     if not layers:
         return None
@@ -739,11 +749,22 @@ def _wave_to_int8(value: float | int) -> int:
     clamped to [-1, 1] first. Mirrors waveform._quantize_sample.
     """
     if isinstance(value, float):
-        integer = round(max(-1.0, min(1.0, value)) * 32768)
-    else:
-        integer = int(value)
-    scaled = round(integer * 127 / 32768)
-    return max(-127, min(127, scaled))
+        value = round(max(-1.0, min(1.0, value)) * 32768)
+    # Input is an int16 peak (or its v1.0 mirror), already within ±32768.
+    return round(value * 127 / 32768)
+
+
+def _v12_peak_to_int8(value: int) -> int:
+    return _wave_to_int8(_rpk_munge(value))
+
+
+@cache
+def _wave_quantization_table(is_v12: bool) -> bytes:
+    """Map signed shorts to bytes. V1.0 mirrors -32768 and also needs +32768."""
+    encode = _v12_peak_to_int8 if is_v12 else _wave_to_int8
+    positive = bytes(encode(i) & 0xFF for i in range(32769))
+    negative = bytes(encode(i) & 0xFF for i in range(-32768, 0))
+    return positive + negative
 
 
 def extract_waveform_payload(
@@ -751,6 +772,7 @@ def extract_waveform_payload(
     media_path: Path,
     *,
     audio_track: int = 0,
+    require_matching_media: bool = False,
 ) -> dict | None:
     """Convert the finest .ReaPeaks wave mipmap into a ``moy.asr.waveform.v1`` payload.
 
@@ -775,6 +797,8 @@ def extract_waveform_payload(
     correctly.
     """
     ra = ReapeaksFile(str(reapeaks_path), index_only=True)
+    if require_matching_media and not ra.matches_media(media_path):
+        return None
     wave_mips = ra.wave_mipmaps()
     if not wave_mips:
         return None
@@ -785,6 +809,11 @@ def extract_waveform_payload(
     mirrored = ra.magic == MAGIC_V10
     rows = ra.rows(finest, ("h" if mirrored else "hh") * ra.channels)
     buffer = bytearray(finest.peak_count * 2)
+    # Avoid a table build on a short first clip. Tables are shared across large
+    # projects and occupy 64 KiB per source encoding.
+    encode = _v12_peak_to_int8 if ra.is_v12 else _wave_to_int8
+    if finest.peak_count >= 65536:
+        encode = _wave_quantization_table(ra.is_v12).__getitem__
     for index, row in enumerate(rows):
         if mirrored:
             high = max(row)
@@ -792,11 +821,8 @@ def extract_waveform_payload(
         else:
             high = max(row[::2])
             low = min(row[1::2])
-        if ra.is_v12:
-            high = _rpk_munge(high)
-            low = _rpk_munge(low)
-        buffer[2 * index] = _wave_to_int8(low) & 0xFF
-        buffer[2 * index + 1] = _wave_to_int8(high) & 0xFF
+        buffer[2 * index] = encode(low) & 0xFF
+        buffer[2 * index + 1] = encode(high) & 0xFF
     exact_rate = ra.sample_rate / div
     return {
         "schema": waveform_module.WAVEFORM_SCHEMA,
@@ -836,7 +862,7 @@ def _reapeaks_matches_media(reapeaks_path: Path | str, media_path: Path | str) -
         ra = ReapeaksFile(str(reapeaks_path), index_only=True)
     except (OSError, struct.error, ValueError, IndexError):
         return False
-    return _provenance_matches_media((ra.src_timestamp, ra.src_filesize), Path(media_path))
+    return ra.matches_media(media_path)
 
 
 
@@ -879,11 +905,11 @@ def load_waveform_payload(
         audio_track=audio_track,
         default_audio_track=default_audio_track,
     )
-    if hit is None or not _reapeaks_matches_media(hit.path, media_path):
+    if hit is None:
         return None
     try:
         return extract_waveform_payload(
-            hit.path, media_path, audio_track=hit.audio_track
+            hit.path, media_path, audio_track=hit.audio_track, require_matching_media=True
         )
     except (OSError, struct.error, ValueError, IndexError):
         return None
@@ -910,7 +936,7 @@ def load_spectral_payload(
         default_audio_track=default_audio_track,
         need_spectral=True,
     )
-    if hit is None or not _reapeaks_matches_media(hit.path, media_path):
+    if hit is None:
         return None
     try:
         return extract_spectral_payload(
@@ -918,6 +944,7 @@ def load_spectral_payload(
             media_path,
             peaks_per_second=peaks_per_second,
             audio_track=hit.audio_track,
+            require_matching_media=True,
         )
     except (OSError, struct.error, ValueError, IndexError):
         return None
@@ -940,10 +967,10 @@ def load_loudness_stats(
         audio_track=audio_track,
         default_audio_track=default_audio_track,
     )
-    if hit is None or not _reapeaks_matches_media(hit.path, media_path):
+    if hit is None:
         return None
     try:
-        return extract_loudness_stats(hit.path, media_path, audio_track=hit.audio_track)
+        return extract_loudness_stats(hit.path, media_path, audio_track=hit.audio_track, require_matching_media=True)
     except (OSError, struct.error, ValueError, IndexError):
         return None
 
