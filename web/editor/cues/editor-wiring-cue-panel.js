@@ -1,5 +1,6 @@
 import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
 import { mergeAdjacentSubtitle } from './editor-merge-adjacent.js';
+import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -165,13 +166,16 @@ MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
 MaweDom.cuePanelText?.addEventListener('input', () => {
   const target = getCurrentCuePanelTarget();
   if (!target) return;
-  const cueListAnchor = MaweCueListAnchor.captureCueListRenderAnchor();
-  ensureCuePanelUndo(target.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕');
+  const beganUndo = ensureCuePanelUndo(target.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕');
+  const cueListAnchor = beganUndo ? MaweCueListAnchor.cueListScroll.mutationAnchor
+    : MaweCueListAnchor.captureCueListRenderAnchor();
   const seg = target.segment;
-  seg.text = MaweDom.cuePanelText.value.replace(/\r\n?/g, '\n');
-  seg._dirty = true;
-  MaweState.markProjectDirty();
-  if (target.kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleDirty();
+  MaweProjectSave.batchDirtyIndicatorUpdates(() => {
+    seg.text = MaweDom.cuePanelText.value.replace(/\r\n?/g, '\n');
+    seg._dirty = true;
+    MaweState.markProjectDirty();
+    if (target.kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleDirty();
+  }, target.kind === 'main' ? target.index : undefined);
   MaweViewUpdates.invalidate({ save: true });
   const splitMode = target.kind === 'extension'
     ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)

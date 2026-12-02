@@ -1,5 +1,6 @@
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweExportSrt } from '../io/editor-export-srt.js';
+import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweStickerOverlay } from '../media/editor-sticker-overlay.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -312,12 +313,18 @@ export function initMaweCuePanel() {
         label || (target?.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕'),
       );
       MaweCuePanelState.cuePanelUndoPushed = true;
+      return true;
     }
+    return false;
   }
 
 
 
   function commitCuePanelEdit() {
+    return MaweProjectSave.batchDirtyIndicatorUpdates(applyCuePanelEdit);
+  }
+
+  function applyCuePanelEdit() {
   // During a held waveform gesture the panel still has pre-drag timing.
   if (MaweCoreState.waveformEditor?.drag) return false;
   const target = getCurrentCuePanelTarget();

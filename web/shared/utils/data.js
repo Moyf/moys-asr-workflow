@@ -131,9 +131,15 @@ export function createUtilsModule(dependencies) {
   }
 
 
-  function cloneJsonValue(value) {
+  function cloneJsonValue(value, onSerialized = undefined) {
     if (value === undefined) return undefined;
-    try { return JSON.parse(JSON.stringify(value)); } catch (_) { return null; }
+    let json, clone;
+    try {
+      json = JSON.stringify(value);
+      clone = JSON.parse(json);
+    } catch (_) { return null; }
+    if (typeof onSerialized === 'function') onSerialized(json);
+    return clone;
   }
 
   return Object.freeze({ PROJECT_SCHEMA, normalizeAssOverride, clampInteger, cloneJsonValue, countTextUnits, detectSubtitleSplitMode, effectiveColorName, ensureStableSegmentIds, stableId, supportsProjectSchema, uniqueStableSegmentId });

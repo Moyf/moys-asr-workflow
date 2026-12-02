@@ -59,7 +59,7 @@ function buildJson({ forFileExport = false } = {}) {
   // One pure projection drives both save and content checkpoints. Preserve all
   // source metadata and extension fields on every role; runtime views stay out.
 function projectSnapshot() {
-  const out = AsrEditorUtils.snapshotProjectContent(MaweBoot.DATA);
+  const out = { ...MaweBoot.DATA };
   // rows is the legacy default view; omit it so switching the timed-text
   // view back to rows leaves the project byte-identical (and not dirty),
   // exactly like the pre-v2 serializer did.
@@ -92,7 +92,7 @@ function projectSnapshot() {
     preview.extension_subtitle = { ...out.preview?.extension_subtitle, ...MaweAppearance.getStoredExtensionSubtitleAppearance() };
   }
   out.preview = preview;
-  return MaweState.persistenceSnapshot(out);
+  return AsrEditorUtils.snapshotProjectContent(out);
 }
 
 function captureCleanupNormalization(segments, project) {

@@ -79,8 +79,14 @@ export function initMaweCommands() {
   MaweCommands = createEditorCommands({
     capture(label, options) {
       MaweCueListAnchor.rememberCueListMutation();
-      const record = MaweHistory.captureSegmentsRecord(label, options);
-      return { record, fingerprint: fingerprint(record.segs), selection: MaweHistory.snapshotEditorSelection() };
+      let snapshotJson;
+      const record = MaweHistory.captureSegmentsRecord(label, {
+        ...options, onSerialized(json) { snapshotJson = json; },
+      });
+      // With no dirty keys, the JSON used to clone the snapshot is already its fingerprint.
+      const baseline = snapshotJson !== undefined && !snapshotJson.includes('"_dirty":')
+        ? snapshotJson : fingerprint(record.segs);
+      return { record, fingerprint: baseline, selection: record.view ?? MaweHistory.snapshotEditorSelection() };
     },
     hasChanges: snapshot => {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
