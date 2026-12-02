@@ -127,6 +127,7 @@ def _split_cjk_group_naturally(
         tokens.append((position, end, value, str(flag)))
         position = end
 
+    token_text_end = position
     item_ends: list[int] = []
     position = 0
     for item in items:
@@ -166,7 +167,7 @@ def _split_cjk_group_naturally(
         if end_index >= len(items):
             return True
         boundary = item_ends[end_index - 1]
-        return boundary not in protected and not any(start < boundary < end for start, end, _word, _flag in tokens)
+        return boundary not in protected and (boundary in by_start or boundary >= token_text_end)
 
     def boundary_score(end_index: int) -> float:
         boundary = item_ends[end_index - 1]
@@ -216,41 +217,38 @@ def _split_cjk_group_naturally(
             score += 4.0
         return score
 
-    paths: list[tuple[float, list[int]] | None] = [None] * (len(items) + 1)
-    paths[0] = (0.0, [])
-    for end_index in range(1, len(items) + 1):
-        end_position = item_ends[end_index - 1]
-        best: tuple[float, list[int]] | None = None
-        for start_index in range(end_index):
-            previous = paths[start_index]
-            if previous is None:
-                continue
-            if not is_valid_boundary(end_index):
-                continue
-            start_position = item_ends[start_index - 1] if start_index else 0
-            length = body_offsets[end_position] - body_offsets[start_position]
-            if length > max_len:
-                continue
+    # Prefix lengths include repeated offsets for punctuation. Keep all feasible
+    # starts in their original order so equal scores retain the same boundary.
+    lengths = [0] + [body_offsets[end] for end in item_ends]
+    scores = [float("-inf")] * len(lengths)
+    parents = [-1] * len(lengths)
+    scores[0] = 0.0
+    first = 0
+    for end_index in range(1, len(lengths)):
+        if not is_valid_boundary(end_index):
+            continue
+        end_length = lengths[end_index]
+        while first < end_index and end_length - lengths[first] > max_len:
+            first += 1
+        reward = boundary_score(end_index)
+        for start_index in range(first, end_index):
+            length = end_length - lengths[start_index]
             if length < min_len and end_index != len(items):
-                continue
-            score = (
-                previous[0]
-                + boundary_score(end_index)
-                - abs(length - target_len) * 0.35
-            )
-            candidate = (score, previous[1] + [end_index])
-            if best is None or candidate[0] > best[0]:
-                best = candidate
-        paths[end_index] = best
+                break
+            score = scores[start_index] + reward - abs(length - target_len) * 0.35
+            if score > scores[end_index]:
+                scores[end_index] = score
+                parents[end_index] = start_index
 
-    final_path = paths[-1]
-    if final_path is None or len(final_path[1]) <= 1:
+    end_index = len(items)
+    if parents[end_index] <= 0:
         return _split_long_group(items, max_len, weak_punctuation)
     groups: list[list[dict]] = []
-    start_index = 0
-    for end_index in final_path[1]:
+    while end_index:
+        start_index = parents[end_index]
         groups.append(items[start_index:end_index])
-        start_index = end_index
+        end_index = start_index
+    groups.reverse()
     if len(groups) >= 2:
         tail_length = sum(body_character_count(item.get("text", "")) for item in groups[-1])
         previous_length = sum(body_character_count(item.get("text", "")) for item in groups[-2])
