@@ -209,11 +209,12 @@ export function initMaweMultiSubtitleCore() {
     const mainSet = new Set(mainIds.filter(Boolean));
     const extensionSet = new Set(extensionIds.filter(Boolean));
     const multi = getMultiSubtitleState();
-    AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
+    const removed = AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
       mainSet.has(binding.source?.segment_id)
         || extensionSet.has(binding.target?.segment_id)
     ));
     AsrEditorUtils.rebuildBindingOffsets(multi, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
+    return removed;
   }
 
 
@@ -445,7 +446,7 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true } = {}) {
+  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true, onImpact = null } = {}) {
     const empty = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
     if (!track?.segments?.length) return empty;
 
@@ -510,6 +511,7 @@ export function initMaweMultiSubtitleCore() {
       viable.sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]) || left[0] - right[0]);
       const [nextStart, nextEnd] = viable[0];
       if (nextStart !== candidateStart || nextEnd !== candidateEnd) {
+        onImpact?.(candidate, 'shorten', track.id);
         setExtensionSegmentRange(candidate, nextStart, nextEnd);
         result.squeezedCount += 1;
         result.changed = true;
@@ -522,6 +524,13 @@ export function initMaweMultiSubtitleCore() {
       const removedBindings = AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
         removedIds.has(binding.target?.segment_id)
       ));
+      if (onImpact) {
+        const unboundIds = new Set(removedBindings.map(binding => binding.target?.segment_id));
+        removed.forEach(segment => {
+          onImpact(segment, 'remove', track.id);
+          if (unboundIds.has(segment.id)) onImpact(segment, 'unbind', track.id);
+        });
+      }
       // 副轨 color_ref 是数组下标引用：先记录被删下标与旧 head 对象，删除后
       // 平移幸存 ref；指向被删 head 的成员物化自持颜色，避免颜色标记丢失。
       const segmentsBefore = track.segments;
@@ -567,7 +576,7 @@ export function initMaweMultiSubtitleCore() {
     mode,
     track,
     movedSegments = new Set(),
-    { sortSegments = true } = {},
+    { sortSegments = true, onImpact = null } = {},
   ) {
     if (!track?.segments?.includes(segment)) {
       const safe = clampExtensionRange(null, start, end);
@@ -580,7 +589,7 @@ export function initMaweMultiSubtitleCore() {
     const result = reconcileExtensionTrack(
       track,
       [segment, ...protectedSegments],
-      { sortSegments },
+      { sortSegments, onImpact },
     );
     return {
       start: segment.start,

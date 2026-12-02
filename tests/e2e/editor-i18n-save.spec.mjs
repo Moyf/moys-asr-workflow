@@ -489,6 +489,17 @@ test('larger subtitle-segment overlap requires an explicit repair direction', as
   await expect(hint.locator('.hint-project-conflict')).toContainText('重叠 2000ms');
   await expect(hint.locator('.hint-project-repair-trim')).toHaveText('缩短前一句');
   await expect(hint.locator('.hint-project-repair-shift')).toHaveText('推迟后一句');
+  for (const width of [558, 320]) {
+    await page.setViewportSize({ width, height: 600 });
+    const stack = page.locator('#hint-stack');
+    expect(await stack.evaluate(element => element.scrollWidth)).toBe(await stack.evaluate(element => element.clientWidth));
+    const cardBox = await hint.boundingBox();
+    const stackBox = await stack.boundingBox();
+    expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(stackBox.x + stackBox.width + 1);
+    await expect(hint.locator('.hint-close')).toBeInViewport({ ratio: 1 });
+  }
+  await hint.locator('.hint-close').click();
+  await expect(hint).toHaveCount(0);
 });
 
 test('auto-saves a text edit shortly after it loses focus', async ({ page }) => {
