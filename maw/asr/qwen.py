@@ -24,10 +24,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
+from typing import BinaryIO
 
 import requests
+from urllib3.fields import RequestField
+from urllib3.filepost import choose_boundary, encode_multipart_formdata
 
 from maw.speaker_identity import make_asr_project
 from maw.editor_entry_policy import should_generate_standalone_editor
@@ -377,6 +381,38 @@ def get_upload_policy(base_url: str, api_key: str, model: str) -> dict:
     return data
 
 
+class _OssMultipartUpload:
+    """A length-known, replayable multipart body with bounded audio reads."""
+
+    def __init__(self, fields: dict[str, str], filename: str, audio: BinaryIO) -> None:
+        boundary = choose_boundary()
+        # Let urllib3 encode the same fields, filename and empty file headers as
+        # requests. Insert the audio immediately before the final part delimiter.
+        part = RequestField(name="file", data=b"", filename=filename)
+        part.make_multipart()
+        envelope, self.content_type = encode_multipart_formdata([*fields.items(), part], boundary=boundary)
+        self._closing = f"\r\n--{boundary}--\r\n".encode("ascii")
+        self._opening = envelope.removesuffix(self._closing)
+        self._audio = audio
+        self._size = os.fstat(audio.fileno()).st_size
+
+    def __len__(self) -> int:
+        return len(self._opening) + self._size + len(self._closing)
+
+    def __iter__(self) -> Iterator[bytes]:
+        # Requests can reuse a prepared body after an HTTP 307/308 redirect.
+        self._audio.seek(0)
+        yield self._opening
+        remaining = self._size
+        while remaining:
+            chunk = self._audio.read(min(256 * 1024, remaining))
+            if not chunk:
+                raise OSError("Audio file ended before its declared upload length")
+            remaining -= len(chunk)
+            yield chunk
+        yield self._closing
+
+
 def upload_to_oss(policy: dict, file_path: str) -> str:
     """用 OSS Post Object 协议上传文件，返回 oss:// URL。
 
@@ -452,8 +488,8 @@ def upload_to_oss(policy: dict, file_path: str) -> str:
     print(f"[upload] bucket={bucket}, key={final_key}, size={file_size/1024/1024:.1f}MB")
 
     with open(file_path, "rb") as f:
-        files = {"file": (safe_name, f)}
-        resp = requests.post(upload_host, data=form_fields, files=files, timeout=600)
+        body = _OssMultipartUpload(form_fields, safe_name, f)
+        resp = requests.post(upload_host, data=body, headers={"Content-Type": body.content_type}, timeout=600)
 
     if resp.status_code != 200:
         raise RuntimeError(f"OSS 上传失败 (HTTP {resp.status_code}): {resp.text[:500]}")
