@@ -746,7 +746,7 @@ def _wave_to_int8(value: float | int) -> int:
     """Quantize a .ReaPeaks wave peak to a signed int8 sample (for i8-minmax).
 
     v1.1 wave peaks are int16; v1.2 float-range peaks (may exceed |1|) are
-    clamped to [-1, 1] first. Mirrors waveform._quantize_sample.
+    clamped to [-1, 1] first. Uses the same scale as the built-in waveform.
     """
     if isinstance(value, float):
         value = round(max(-1.0, min(1.0, value)) * 32768)
