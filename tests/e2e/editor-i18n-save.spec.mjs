@@ -210,6 +210,8 @@ shellTest('English locale covers the editor shell and recent-project setting sta
   await expect(page.locator('#download-otio')).toHaveAttribute('data-title', /follows the toolbar Export gap-removed version switch/i);
   await expect(page.locator('#download-otioz')).toHaveAttribute('data-title', /full timeline when off, compressed timeline when on/i);
   await expect(page.locator('#download-otioz')).toHaveAttribute('data-title', /packages only the current project media file/i);
+  await page.locator('#extra-export-btn').click();
+  await expect(page.locator('#extra-export-dropdown')).not.toHaveClass(/open/);
   const shellText = await page.locator('body').innerText();
   const untranslatedShellLines = shellText.split('\n')
     .map((line) => line.trim())
@@ -238,6 +240,8 @@ shellTest('English locale covers the editor shell and recent-project setting sta
 
   // Sticky 工具栏在部分 Chromium 版本中会被 actionability 检测误判为拦截层；
   // DOM 命中点仍在字幕行，强制派发右键只验证菜单行为。
+  await page.locator('#editor-settings-toggle').click();
+  await expect(page.locator('#editor-settings-panel')).toHaveClass(/show/);
   await page.locator('.cue').first().click({ button: 'right', force: true });
   await expect(page.locator('#ctxmenu')).toHaveClass(/show/);
   expect(await page.locator('#ctxmenu').innerText()).not.toMatch(/[\u3400-\u9fff]/u);
