@@ -146,6 +146,12 @@ uv run python edit.py --blank
 - 间距验收必须记录实测数据（如 `getComputedStyle` 的 `marginTop`、相邻元素的实际像素距离 ≥ 8px），不能只看截图。
 - 改 `tools/` 浏览器工具页（含脚本生成页）前，必须先读并遵循 [工具页规范](tools/TOOL_PAGE_GUIDE.md)，按文末清单自查。工具页文字不得小于 **11px**；Markdown 展示复用 `tools/shared/` 的 Marked + DOMPurify 封装；新增或调整工具后同步相关 README 与 `tools/catalog.js`，用生成脚本更新并检查离线说明副本。
 
+## 双线 PR 分流
+
+合并前在 PR 正文或审查结论中写明一个去向：`2.0 only`（仅 `2.0dev`）、`1.x only`（仅 `main`）、`两线都要`。以改动是否适用于另一条线为依据；PR 的当前 base 只表示本次合入目标。
+
+标为 `两线都要` 的修复，在验收本次修复时同步建好并链接另一条线的对应 PR；如果另一线已经有等价修复，就记录对应 PR 或提交及验证证据。不把这项判断留到下一轮跨线盘点。
+
 ## PR 描述：先让 reviewer 看懂
 
 正文写整体改动，不复述 commit 流水账。
