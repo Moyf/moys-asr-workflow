@@ -16,20 +16,23 @@ if '--leaf' not in sys.argv:
         'localAppData': os.environ.get('LOCALAPPDATA'),
         'parentOnlyMarker': 'MAW_LIFECYCLE_PARENT_ONLY' in os.environ,
     }))
-    child = subprocess.Popen([sys.executable, __file__, *sys.argv[1:], '--leaf'])
+    child = subprocess.Popen([sys.executable, __file__, *sys.argv[1:], '--leaf'], stdin=subprocess.PIPE)
     pids_temp = root / 'owned-pids.tmp'
     pids_temp.write_text(json.dumps([os.getpid(), child.pid]))
     pids_temp.replace(root / 'owned-pids.json')
+    child.stdin.write(b'1')
+    child.stdin.close()
     if mode == 'wrapper-exit':
         sys.exit(7)
     child.wait()
 else:
     # Last-resort bound even if the test runner itself is forcibly killed.
-    threading.Timer(60, lambda: os._exit(91)).start()
-    # The wrapper may be stopped as soon as the server responds. Publish the
-    # complete ownership evidence atomically before the leaf starts listening.
-    while not (root / 'owned-pids.json').is_file():
-        time.sleep(0.01)
+    watchdog = threading.Timer(60, lambda: os._exit(91))
+    watchdog.start()
+    # Only this wrapper's successful PID publication may release the leaf.
+    if sys.stdin.buffer.read(1) != b'1':
+        watchdog.cancel()
+        sys.exit(1)
 
     # Prove cleanup assertions tolerate a healthy server starting after the old
     # 1.5s Linux budget, without changing genuine hang/error scenarios.
