@@ -17,8 +17,7 @@ export function initMaweContextMenus() {
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
   const global = window;
 
-  // 菜单快捷键提示按平台显示 Alt/Option（macOS 为 ⌥ Option）。
-  const altClickHint = () => `${window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt'}+点击`;
+  const altClickHint = () => `${global.AsrEditorUtils.altKeyLabel()}+点击`;
 
 
 
@@ -368,7 +367,7 @@ export function initMaweContextMenus() {
     const splitKbd = splitTextMode === 'progressive'
       ? 'Shift+B'
       : splitTextMode === 'duplicate'
-        ? 'Ctrl/Cmd+Shift+B'
+        ? `${global.AsrEditorUtils.modKeyLabel()}+Shift+B`
         : 'B';
     addItem(splitLabel, splitKbd, () => MaweSplitContext.splitFromContextMenu(
       idx, x, y, waveformTimeMs, { splitTextMode },
@@ -447,7 +446,7 @@ export function initMaweContextMenus() {
     addItem(`删除 ${targetIdxs.length} 条字幕`, 'Delete', () => {
       MaweSegmentOps.deleteSegments(targetIdxs);
     }, { danger: true });
-    addItem('取消选择', `${MaweDisplaySettings.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
+    addItem('取消选择', `${global.AsrEditorUtils.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
     // 多选分支同样把「左右添加字符」放顶层、「高级操作」上方。
     addSep();
     addWrapCharsSubmenu(targetIdxs);
