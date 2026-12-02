@@ -29,6 +29,8 @@
 
 维护开放 PR 的滚动跟踪 Issue（状态、合并就绪度、归档）时使用 [`pr-tracker`](.agents/skills/pr-tracker/SKILL.md)。采集和预览只读；编辑跟踪页与实际合并分别授权。
 
+生成或维护 GitHub #420 的交互看板时，使用开发者工具技能 [`maw-pr-board-visual`](.agents/skills/maw-pr-board-visual/SKILL.md)。模板跟随仓库维护，生成的快照留在本地。
+
 共享计划放 `docs/plans/`，有共享排查价值的记录放 `docs/logs/`，本地临时输出放 `.artifacts/`。历史日志用于追溯当时经过。
 
 新共享日志按 `docs/logs/INDEX.md` 的当前基线放入 `docs/logs/release<version>/<YYMMDD>_<主题>/`，表示该版本之后的开发；子文件夹用 6 位日期前缀 + 下划线 + 可读主题命名（2026-10-15 起）。个人待办、本机开发范围和原始输出留在本地。关键文档仍必须登记主索引；日志索引漏登记只提示。确认发布成功后更新日志目录提示，后续记录归于新版本之后的开发。
