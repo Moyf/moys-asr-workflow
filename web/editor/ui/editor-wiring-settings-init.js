@@ -7,7 +7,6 @@ import { refreshSplitKeyHelp, mergeJoinModeSwitch, setMainSubtitleSplitModeBindi
 import { MaweTimeline } from '../cues/editor-timeline.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
 import { MaweMultiImport } from '../io/editor-multi-import.js';
-import { MaweProjectMediaInputs } from '../io/editor-project-media-inputs.js';
 import { MaweJklPlayback } from '../media/editor-jkl.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweMediaStep } from '../media/editor-media-step.js';
@@ -28,7 +27,7 @@ import { getMaweDomPanels } from './editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
-export function initMaweSettingsInitWiring() {
+export function initMaweSettingsInitWiring(pickExtensionSubtitle) {
 'use strict';
 
 
@@ -259,16 +258,10 @@ MaweDom.multiSubtitleToggle?.addEventListener('change', () => {
     command.commit({ cueList: true, waveform: 'full', preview: 'refresh' });
     // 先启用空副轨；快速导入询问只决定是否立即选择 SRT。
     if (!promptImportSecondSrt || !editorDialogs.confirm(MaweMultiSubtitleCore.MULTI_SUBTITLE_IMPORT_PROMPT)) return;
-    MaweMultiSubtitleCore.pendingSrtImportAsExtension = true;
-    MaweProjectMediaInputs.loadSrtFileInput.value = '';
-    MaweProjectMediaInputs.loadSrtFileInput.click();
+    pickExtensionSubtitle();
   });
 });
-document.getElementById('multi-subtitle-import')?.addEventListener('click', () => {
-  MaweMultiSubtitleCore.pendingSrtImportAsExtension = true;
-  MaweProjectMediaInputs.loadSrtFileInput.value = '';
-  MaweProjectMediaInputs.loadSrtFileInput.click();
-});
+document.getElementById('multi-subtitle-import')?.addEventListener('click', pickExtensionSubtitle);
 MaweDom.multiSubtitleDisplayMode?.addEventListener('change', () => {
   const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
   const next = MaweDom.multiSubtitleDisplayMode.value;

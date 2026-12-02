@@ -117,7 +117,7 @@ export function createCommandRegistry({ storage, translate = text => text, repor
 
 export let MaweCommandPalette;
 
-export function initMaweCommandPalette() {
+export function initMaweCommandPalette(fileActions) {
   const button = document.getElementById('command-palette-open');
   const dialog = document.getElementById('command-palette');
   if (!button || !dialog?.showModal) return;
@@ -281,6 +281,6 @@ export function initMaweCommandPalette() {
 
   registerBuiltinCommands(registry, {
     MaweCoreState, MaweState, MaweMediaPlayback, MaweProjectSave, MaweServerSave, MaweSettingsPanels, MaweHelpPanel,
-  }, document);
+  }, document, fileActions);
   MaweCommandPalette = Object.freeze({ ...registry, open, close });
 }
