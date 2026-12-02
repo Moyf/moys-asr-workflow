@@ -1,6 +1,5 @@
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
-import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweJklPlayback } from '../media/editor-jkl.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
@@ -97,11 +96,6 @@ export function initMaweTextCleanup() {
 
 
 
-  function notifyAutoLoadedMediaReady(mediaElement) {
-    if (mediaElement !== MaweCoreState.player || MaweNavPreview.autoLoadedMediaReadyNotified || !MaweBoot.SERVER_CONFIG?.autoLoadedMediaName) return;
-    MaweNavPreview.autoLoadedMediaReadyNotified = true;
-    MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已加载媒体：${MaweBoot.SERVER_CONFIG.autoLoadedMediaName}`), 'success');
-  }
 
 
 
@@ -115,12 +109,10 @@ export function initMaweTextCleanup() {
   MaweTextCleanup = Object.freeze({
     syncTimelineGroupRanges,
     seekFromWaveform,
-    notifyAutoLoadedMediaReady,
     flushPendingMediaSeek
   });
 }
 
 export function syncTimelineGroupRanges(...args) { return MaweTextCleanup.syncTimelineGroupRanges(...args); }
 export function seekFromWaveform(...args) { return MaweTextCleanup.seekFromWaveform(...args); }
-export function notifyAutoLoadedMediaReady(...args) { return MaweTextCleanup.notifyAutoLoadedMediaReady(...args); }
 export function flushPendingMediaSeek(...args) { return MaweTextCleanup.flushPendingMediaSeek(...args); }

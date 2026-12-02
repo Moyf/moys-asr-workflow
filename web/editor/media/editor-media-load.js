@@ -112,7 +112,6 @@ async function loadMediaFile(file) {
   MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
   MaweNavPreview.seekWarned = false;
   MaweNavPreview.pendingMediaSeekTimeSec = null;
-  MaweNavPreview.autoLoadedMediaReadyNotified = false;
   if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
   else MaweTimeline.clearProjectVideoDimensions();
 
@@ -164,7 +163,7 @@ async function loadMediaFile(file) {
 
   MawePlaybackLoop.lastActive = -1;
   if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
-  MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`), 'success');
+  MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
   const editor = MaweCoreState.waveformEditor;
   if (editor && !preserveProjectWaveform && !editor.hasPayloadForFile(file)) {
     const currentWaveform = () => waveformGeneration === waveformLoadGeneration

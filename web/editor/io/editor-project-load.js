@@ -79,7 +79,7 @@ export function initMaweProjectLoad() {
     MaweMediaPlayback.bindPlayerEvents(MaweCoreState.player);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
+    MaweHint.clearMediaSuccessHint();
     MaweMediaPlayback.setTimelineCursor(null);
     MaweCoreState.waveformEditor?.attachPlayer(MaweCoreState.player);
     MaweMediaPlayback.syncPlayerPlaceholder();
