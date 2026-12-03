@@ -137,6 +137,8 @@ test('Ctrl+Enter 在句首提交修改，快捷编辑帮助仍跟随设置', asy
 
 for (const track of ['main', 'extension', 'overlay']) {
   test(`${track} quick edit merges the adjacent cue and preserves the draft`, async ({ page }) => {
+    // The warning after a failed merge can keep Undo busy long enough for an idle tip to open.
+    await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
     await openEditor(page);
     await page.evaluate(() => {
       const segments = [

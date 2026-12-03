@@ -57,7 +57,7 @@ docs/user/LOCAL_ASR.md             # 本地 Qwen3-ASR / FunASR CLI
 
 `web/` 是编辑器和 Launcher 的前端源码目录。页面从 bundle 加载主脚本；改了 JS、装配清单或构建配置，先重建受影响的 bundle，再检查新鲜度：
 
-- 新功能卡片共用 `web/shared/new-feats/` 的目录，区分 Editor / Launcher 与推荐 / 手动归档。新增或撤下卡片按[编写指南](docs/engineering/NEW_FEATS_AUTHORING.md)填写真实可用版本、稳定 ID 和仅定位的动作，并用两端入口核对归属。
+- 新功能卡片改动（注册、文案、演示、动作、入口或分页）先看[新功能卡片编写与验收指南](docs/engineering/NEW_FEATS_AUTHORING.md)，并用 Editor / Launcher 的受影响入口复核。
 - 编辑器：`pnpm run build:editor`，再 `pnpm run check:editor`。装配与领域分工见[编辑器源码地图](docs/engineering/DEVELOPMENT.md#编辑器源码地图)；新业务写进所属领域，不扩大入口。
 - Launcher：`pnpm run build:launcher`，再 `pnpm run check:launcher`。装配顺序见 `web/launcher-scripts.txt`；`batch.js` / `postprocess.js` 独立加载，经 `window.MAWLauncher` 接入。
 

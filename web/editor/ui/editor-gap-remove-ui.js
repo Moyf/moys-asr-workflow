@@ -482,6 +482,26 @@ export function initMaweGapRemoveUi() {
     return true;
   }
 
+  function addOpeningDemoGap() {
+    const timeline = MaweCoreState.waveformEditor;
+    const duration = gapRemoveMediaDurationMs()
+      || (!MaweMediaPlayback.hasLoadedMedia() ? timeline?.durationMs : 0);
+    if (!Number.isFinite(duration) || duration < 10) {
+      MaweHint.flashHint('请先打开含字幕或媒体的工程，等待时间轴就绪后再试。', 'invalid');
+      return false;
+    }
+    const end = Math.min(1000, Math.round(duration));
+    const state = MaweGapRemoveData.getGapRemoveData(true);
+    if (state.gaps.some(gap => gap.start < end && gap.end > 0)) {
+      MaweHint.flashHint('工程开头已有空隙记录，未添加或覆盖。', 'warning');
+      return false;
+    }
+    MaweHistory.pushGapRemoveUndo('添加演示空隙');
+    commitManualGapRemoveChange(state, [{ start: 0, end, removed: true }]);
+    MaweHint.flashHint('已在工程开头添加演示空隙，可撤销。', 'success');
+    return true;
+  }
+
 
 
   function translateManualGap(index, deltaMs, mode = 'move') {
@@ -866,6 +886,7 @@ export function initMaweGapRemoveUi() {
     clearGap,
     applyManualGapRange,
     addGapAtWaveformTime,
+    addOpeningDemoGap,
     translateManualGap,
     resizeManualGapBoundary,
     clearAllGaps,

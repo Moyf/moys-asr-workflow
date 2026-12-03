@@ -19,6 +19,51 @@
 }
 .maw-feature-dialog[open] { display: block; }
 .maw-feature-dialog[data-surface="launcher"] { inline-size: min(32rem, calc(100% - 24px)); }
+.maw-feature-dialog[data-surface="editor"]:has(.maw-feature-layout) {
+  inline-size: min(56rem, calc(100% - 24px));
+  block-size: min(34rem, calc(100% - 24px));
+}
+.maw-feature-mascot { display: none; }
+@media (min-width: 600px) and (min-height: 690px), (360px <= width < 600px) and (min-height: 360px) {
+  .maw-feature-dialog[data-surface="editor"]:has(.maw-feature-mascot) {
+    overflow: visible;
+    border-color: transparent;
+    background: transparent;
+  }
+  .maw-feature-mascot {
+    /* Reserve room above the centered 34rem card, including a viewport gutter. */
+    --mascot-height: min(11.5rem, calc((100dvh - 34rem) / 2 - 8px));
+    --mascot-half-width: calc(var(--mascot-height) * 501 / 768);
+    display: block;
+    position: absolute;
+    inset-block-end: calc(100% - var(--compact-mascot-tuck, 20px));
+    inset-inline-start: max(8px, calc(clamp(3rem, 15cqi, 6.75rem) - var(--mascot-half-width)));
+    block-size: var(--compact-mascot-height, var(--mascot-height));
+    inline-size: auto;
+    pointer-events: none;
+  }
+  /* The frame covers the overlapping artwork within the dialog's top layer. */
+  .maw-feature-mascot + .maw-feature-frame {
+    position: relative;
+    z-index: 1;
+    border-radius: inherit;
+    background: var(--bg-panel);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+}
+@media (360px <= width < 600px) and (min-height: 360px) {
+  .maw-feature-dialog[data-surface="editor"]:has(.maw-feature-mascot) {
+    --compact-mascot-height: clamp(44px, 13vw, 64px);
+    --compact-mascot-tuck: 12px;
+    --compact-mascot-space: calc(var(--compact-mascot-height) - var(--compact-mascot-tuck));
+    inset-block-start: var(--compact-mascot-space);
+    block-size: min(34rem, calc(100% - 24px - var(--compact-mascot-space)));
+  }
+  .maw-feature-mascot {
+    inset-inline: 0;
+    margin-inline: auto;
+  }
+}
 .maw-feature-dialog::backdrop { background: rgb(0 0 0 / .55); }
 .maw-feature-dialog :is(h2, p, ul) { margin: 0; }
 .maw-feature-dialog h2 {
@@ -33,10 +78,17 @@
 }
 .maw-feature-dialog h2:focus { outline: none; }
 .maw-feature-frame { display: grid; gap: 16px; padding: clamp(14px, 4cqi, 26px); }
+.maw-feature-dialog[data-surface="editor"]:has(.maw-feature-layout) .maw-feature-frame {
+  box-sizing: border-box;
+  block-size: 100%;
+  grid-template-rows: auto minmax(2rem, 1fr) auto;
+}
 .maw-feature-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .maw-feature-header > div { display: grid; gap: 6px; min-inline-size: 0; }
+.maw-feature-title-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.maw-feature-title-row h2 { min-inline-size: 0; }
 .maw-feature-kicker { font-size: 12px; font-weight: 650; color: var(--feature-muted); }
-.maw-feature-dialog button {
+.maw-feature-dialog button:not(:where(.editor-settings-about-entry)) {
   min-block-size: 34px;
   max-inline-size: 100%;
   padding: 5px 11px;
@@ -59,9 +111,73 @@
   font-size: 21px;
 }
 .maw-feature-content, .maw-feature-story { display: grid; align-content: start; gap: 12px; min-inline-size: 0; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-content:has(.maw-feature-layout) {
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
 .maw-feature-layout { display: grid; gap: 16px; align-items: start; }
+.maw-feature-layout:not(:has(.maw-feature-demo)) { max-inline-size: 38rem; }
 .maw-feature-description { color: var(--feature-text); overflow-wrap: anywhere; }
-.maw-feature-since { display: block; font-size: 12px; color: var(--feature-muted); }
+.maw-feature-paragraphs { display: grid; gap: 8px; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-story {
+  padding-block-start: 12px;
+  font-size: 16px;
+  line-height: 1.7;
+}
+.maw-feature-story:has(> :is(.maw-feature-primary, .maw-feature-pending-action)) {
+  align-content: stretch;
+  grid-template-rows: auto 1fr;
+}
+.maw-feature-story > :is(.maw-feature-primary, .maw-feature-pending-action) {
+  justify-self: end;
+  align-self: end;
+}
+.maw-feature-pending-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 8px;
+}
+.maw-feature-pending-note { color: var(--feature-muted); font-size: 13px; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
+.maw-feature-description strong { margin-inline: .14em; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-description strong { color: var(--accent); }
+.maw-feature-description kbd, .maw-feature-command-result kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-raised);
+  font-size: .9em;
+  white-space: nowrap;
+}
+.maw-feature-version {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--feature-muted);
+  font-size: 12px;
+}
+.maw-feature-version-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-raised);
+  color: var(--feature-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.maw-feature-version-badge[data-current-series] {
+  color: var(--feature-text);
+  background: var(--green-soft, color-mix(in srgb, var(--green) 14%, transparent));
+  border-color: var(--green);
+  box-shadow: inset 3px 0 var(--green);
+}
+.maw-feature-dialog .maw-feature-restart {
+  font-size: 12px;
+  color: var(--feature-muted);
+}
 .maw-feature-status { color: var(--feature-muted); }
 .maw-feature-row-badge:empty { display: none; }
 .maw-feature-status:empty, .maw-feature-announcement:empty {
@@ -74,8 +190,39 @@
   clip-path: inset(50%);
   overflow: hidden;
 }
-.maw-feature-preference { display: flex; gap: 8px; align-items: flex-start; width: fit-content; cursor: pointer; }
-.maw-feature-preference input { flex: none; margin: .24em 0 0; accent-color: var(--accent); }
+/* Shared presentation for the toolbar control, preference and inert illustration. */
+.maw-feature-outlined-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control-h);
+  padding: 4px 8px;
+  border: 1px solid var(--btn-border, var(--border));
+  border-radius: var(--radius-sm);
+  background: var(--btn-bg);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.maw-feature-outlined-toggle:has(:checked) {
+  background: var(--amber-tint, var(--amber-soft));
+  border-color: var(--amber);
+  color: var(--amber-hover);
+}
+.maw-feature-outlined-toggle:has(:checked):hover {
+  background: var(--amber-soft);
+  border-color: var(--amber-hover);
+}
+.maw-feature-outlined-toggle input {
+  flex: none;
+  inline-size: auto;
+  block-size: auto;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--amber-line, var(--amber));
+}
+.maw-feature-preference { margin-inline-start: auto; }
+.maw-feature-preference:has(:disabled) { opacity: .55; cursor: default; }
 .maw-feature-list { display: grid; gap: 8px; padding: 0; list-style: none; }
 .maw-feature-dialog .maw-feature-row {
   display: grid;
@@ -86,12 +233,97 @@
   padding: 8px 11px;
   text-align: start;
 }
-.maw-feature-row-badge { color: var(--feature-muted); font-size: 12px; }
-.maw-feature-row-arrow { color: var(--feature-muted); font-size: 18px; }
+.maw-feature-row .maw-feature-version { margin-block-start: 8px; }
+.maw-feature-row-badge {
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-raised));
+  color: var(--text-secondary, var(--feature-text));
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.maw-feature-row-badge[data-feature-status="unread"] {
+  border-color: color-mix(in srgb, var(--accent) 64%, var(--border));
+  background: color-mix(in srgb, var(--accent) 18%, var(--bg-panel));
+  color: var(--feature-text);
+  font-weight: 650;
+}
+.maw-feature-row-arrow { grid-column: 3; color: var(--feature-muted); font-size: 18px; }
 .maw-feature-footer { display: grid; gap: 12px; padding-block-start: 14px; border-block-start: 1px solid var(--border-subtle); }
-.maw-feature-actions, .maw-feature-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.maw-feature-pager { justify-content: center; font-variant-numeric: tabular-nums; }
-.maw-feature-pager > span { color: var(--feature-muted); }
+.maw-feature-footer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.maw-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.maw-feature-footer-controls:has(.maw-feature-detail-pager) { display: grid; }
+.maw-feature-frame:has(.maw-feature-archive-pager) {
+  /* Keep the six-row overview and its final partial page the same size. */
+  box-sizing: border-box;
+  block-size: min(42.5rem, calc(100dvh - 26px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.maw-feature-frame:has(.maw-feature-archive-pager) .maw-feature-content {
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.maw-feature-pager {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-self: center;
+}
+.maw-feature-dots { display: flex; justify-content: center; }
+.maw-feature-page-position, .maw-feature-page-ratio {
+  display: none;
+  padding-inline: 8px;
+  color: var(--feature-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.maw-feature-page-ratio { padding-inline: 0; text-align: center; }
+.maw-feature-archive-pager .maw-feature-page-position { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dots[data-shift] { animation: maw-feature-dot-window 150ms ease-out; }
+  .maw-feature-dots[data-shift="forward"], .maw-feature-dots[data-shift="backward"]:dir(rtl) { --dot-shift: 6px; }
+  .maw-feature-dots[data-shift="backward"], .maw-feature-dots[data-shift="forward"]:dir(rtl) { --dot-shift: -6px; }
+}
+@keyframes maw-feature-dot-window {
+  from { transform: translateX(var(--dot-shift)); opacity: .75; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.maw-feature-dialog :is(.maw-feature-dot, .maw-feature-page-arrow) {
+  display: grid;
+  place-items: center;
+  min-block-size: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--feature-muted);
+}
+.maw-feature-dialog .maw-feature-dot { inline-size: 32px; }
+.maw-feature-dialog .maw-feature-page-arrow {
+  inline-size: 28px;
+}
+.maw-feature-page-arrow svg {
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.maw-feature-dot::before {
+  content: '';
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .6;
+}
+.maw-feature-dot[aria-current="true"]::before { background: var(--accent); opacity: 1; }
 .maw-feature-dialog .maw-feature-primary {
   border-color: var(--accent);
   background: var(--accent);
@@ -103,7 +335,6 @@
   color: var(--accent-text, var(--accent-active-fg, var(--bg-base)));
   filter: brightness(.92);
 }
-.maw-feature-dialog .maw-feature-opt-out { border-color: transparent; color: var(--feature-muted); }
 .maw-feature-demo {
   display: grid;
   gap: 8px;
@@ -115,6 +346,236 @@
   overflow-wrap: anywhere;
 }
 .maw-feature-demo-path { padding: 6px 8px; border-inline-start: 2px solid var(--accent); }
+.maw-feature-merge-demo {
+  --demo-period: 8s;
+  grid-template-rows: minmax(76px, auto);
+}
+.maw-feature-merge-demo > div, .maw-feature-drag-status > span { grid-area: 1 / 1; }
+.maw-feature-merge-start, .maw-feature-merge-end { visibility: hidden; }
+.maw-feature-merge-caret {
+  display: inline-block;
+  inline-size: 2px;
+  block-size: 1em;
+  margin-inline: 1px;
+  vertical-align: -.2em;
+  background: var(--accent);
+}
+.maw-feature-demo-step {
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 26px;
+  margin-block-start: 4px;
+  color: var(--feature-muted);
+  font-size: 12px;
+}
+.maw-feature-demo-step kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--feature-text);
+  font-size: 11px;
+}
+.maw-feature-restore-demo {
+  --restore-before: hidden;
+  --restore-original: hidden;
+  --restore-dragging: hidden;
+  --restore-result: visible;
+  --restore-duration: 6s;
+}
+.maw-feature-restore-ruler {
+  display: flex;
+  justify-content: space-between;
+  color: var(--feature-muted);
+  font: 11px var(--font-mono);
+}
+.maw-feature-restore-track {
+  position: relative;
+  isolation: isolate;
+  min-block-size: 46px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-wave-row);
+}
+.maw-feature-restore-track .waveform-gap-block { cursor: inherit; }
+.maw-feature-restore-full { inset-inline: 8%; }
+.maw-feature-restore-left { inset-inline: 8% 68%; }
+.maw-feature-restore-middle { inset-inline: 32%; }
+.maw-feature-restore-right { inset-inline: 68% 8%; }
+.maw-feature-restore-full { visibility: var(--restore-original); }
+.maw-feature-restore-before { visibility: var(--restore-before); }
+.maw-feature-restore-selection {
+  inset-inline-start: 32%;
+  inline-size: 36%;
+  visibility: var(--restore-dragging);
+}
+.maw-feature-restore-drag { visibility: var(--restore-dragging); }
+.maw-feature-restore-left, .maw-feature-restore-middle, .maw-feature-restore-right, .maw-feature-restore-after {
+  visibility: var(--restore-result);
+}
+.maw-feature-restore-status > span { grid-area: 1 / 1; }
+.maw-feature-restore-demo .maw-feature-restore-pointer {
+  inset-block-start: 50%;
+  inset-inline-start: 32%;
+  z-index: 14;
+  visibility: var(--restore-dragging);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] .maw-feature-restore-demo {
+    animation: maw-feature-restore-scenes var(--restore-duration) steps(1) infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-restore-selection {
+    animation: maw-feature-restore-range var(--restore-duration) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-restore-pointer {
+    display: block;
+    animation: maw-feature-restore-pointer var(--restore-duration) ease-in-out infinite;
+  }
+}
+@keyframes maw-feature-restore-scenes {
+  0% {
+    --restore-before: visible;
+    --restore-original: visible;
+    --restore-dragging: hidden;
+    --restore-result: hidden;
+  }
+  22% {
+    --restore-before: hidden;
+    --restore-original: visible;
+    --restore-dragging: visible;
+    --restore-result: hidden;
+  }
+  59%, 100% {
+    --restore-before: hidden;
+    --restore-original: hidden;
+    --restore-dragging: hidden;
+    --restore-result: visible;
+  }
+}
+@keyframes maw-feature-restore-range {
+  0%, 22% { inline-size: 0; }
+  50%, 100% { inline-size: 36%; }
+}
+@keyframes maw-feature-restore-pointer {
+  0%, 22% { inset-inline-start: 32%; }
+  50%, 100% { inset-inline-start: 68%; }
+}
+.maw-feature-safety-stage {
+  position: relative;
+  isolation: isolate;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-sm);
+  color: white;
+  background:
+    radial-gradient(circle at 70% 26%, #f0c489 0 8%, transparent 8.5%),
+    linear-gradient(150deg, transparent 47%, #3c5961 47.5% 70%, #294049 70.5%),
+    linear-gradient(#33495a, #8a6c61);
+}
+.maw-feature-safety-stage .safe-area-guides { inset: 0; }
+.maw-feature-safety-caption {
+  position: absolute;
+  inset: auto 12% 17%;
+  text-align: center;
+  text-shadow: 0 1px 3px #000, 0 0 4px #000;
+  font-weight: 650;
+}
+.maw-feature-demo-lane {
+  display: grid;
+  grid-template-columns: minmax(0, 4em) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  color: var(--feature-muted);
+  font-size: 11px;
+}
+.maw-feature-demo-track {
+  position: relative;
+  min-block-size: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-wave-row);
+}
+.maw-feature-drag-demo { --demo-period: 8s; }
+.maw-feature-drag-moving, .maw-feature-drag-neighbor {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset-block: 3px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--feature-text);
+}
+.maw-feature-drag-moving { inset-inline-start: 32%; inline-size: 44%; border-color: var(--selection-yellow-line); }
+.maw-feature-drag-neighbor { inset-inline: 76% 4%; white-space: nowrap; }
+.maw-feature-drag-demo .maw-feature-drag-impact {
+  inset: 3px 24% 3px 55%;
+  height: auto;
+  visibility: hidden;
+}
+.maw-feature-drag-status { grid-auto-flow: row; }
+.maw-feature-drag-before, .maw-feature-drag-preview, .maw-feature-drag-pointer { visibility: hidden; }
+.maw-feature-drag-pointer { inset: 28% auto auto 17%; }
+.maw-feature-diagnostics-demo .editor-settings-about-entry { min-inline-size: 7em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] .maw-feature-merge-start { animation: maw-feature-merge-start var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] .maw-feature-merge-end { animation: maw-feature-merge-end var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] .maw-feature-merge-result { animation: maw-feature-merge-result var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] .maw-feature-drag-moving { animation: maw-feature-drag-move var(--demo-period) ease-in-out infinite; }
+  .maw-feature-dialog[open] .maw-feature-drag-neighbor { animation: maw-feature-drag-trim var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] .maw-feature-drag-before { animation: maw-feature-drag-before var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] :is(.maw-feature-drag-preview, .maw-feature-drag-impact) {
+    animation: maw-feature-drag-preview var(--demo-period) linear infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-drag-result { animation: maw-feature-drag-result var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] .maw-feature-drag-pointer {
+    display: block;
+    visibility: visible;
+    inset-block-start: 28%;
+    animation: maw-feature-drag-pointer var(--demo-period) ease-in-out infinite;
+  }
+}
+@keyframes maw-feature-merge-start {
+  0%, 22.99%, 100% { visibility: visible; }
+  23%, 99.99% { visibility: hidden; }
+}
+@keyframes maw-feature-merge-end {
+  0%, 49.99%, 72%, 100% { visibility: hidden; }
+  50%, 71.99% { visibility: visible; }
+}
+@keyframes maw-feature-merge-result {
+  0%, 22.99%, 50%, 71.99%, 100% { visibility: hidden; }
+  23%, 49.99%, 72%, 99.99% { visibility: visible; }
+}
+@keyframes maw-feature-drag-move {
+  0%, 22%, 100% { inset-inline-start: 5%; }
+  43%, 96% { inset-inline-start: 32%; }
+}
+@keyframes maw-feature-drag-trim {
+  0%, 42.99%, 97%, 100% { inset-inline-start: 55%; }
+  43%, 96.99% { inset-inline-start: 76%; }
+}
+@keyframes maw-feature-drag-before {
+  0%, 42.99%, 97%, 100% { visibility: visible; }
+  43%, 96.99% { visibility: hidden; }
+}
+@keyframes maw-feature-drag-preview {
+  0%, 42.99%, 67%, 100% { visibility: hidden; }
+  43%, 66.99% { visibility: visible; }
+}
+@keyframes maw-feature-drag-result {
+  0%, 66.99%, 97%, 100% { visibility: hidden; }
+  67%, 96.99% { visibility: visible; }
+}
+@keyframes maw-feature-drag-pointer {
+  0%, 15% { opacity: 0; inset-inline-start: 17%; }
+  22% { opacity: 1; inset-inline-start: 17%; }
+  43%, 66% { opacity: 1; inset-inline-start: 44%; }
+  73%, 100% { opacity: 0; inset-inline-start: 44%; }
+}
 .maw-feature-demo-paper {
   display: grid;
   gap: 8px;
@@ -124,34 +585,218 @@
   border-radius: var(--radius-sm, 6px);
   background: var(--bg-panel);
 }
-.maw-feature-demo-pref { display: flex; align-items: flex-start; gap: 6px; }
-.maw-feature-demo-switch {
+.maw-feature-demo-pref { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.maw-feature-demo-check {
+  display: grid;
+  place-items: center;
   flex: none;
-  width: 20px;
-  height: 12px;
-  margin-top: .3em;
-  border-radius: 10px;
-  background: var(--accent);
-  position: relative;
-}
-.maw-feature-demo-switch::after {
-  content: '';
-  position: absolute;
-  inset: 2px 2px auto auto;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--bg-panel);
+  inline-size: 13px;
+  block-size: 13px;
+  border-radius: 2px;
+  background: var(--amber);
+  color: var(--bg-panel);
+  font-size: 11px;
+  line-height: 1;
 }
 .maw-feature-demo-item { padding: 5px 8px; border-radius: var(--radius-sm, 6px); background: var(--bg-raised); }
-.maw-feature-demo-timeline { display: grid; gap: 16%; grid-template-columns: 1fr 1fr; }
-.maw-feature-demo-timeline.compact { gap: 3px; margin-inline-end: 16%; }
-.maw-feature-demo-timeline > span {
-  padding: 3px;
+.maw-feature-gap-demo {
+  --gap-demo-full: hidden;
+  --gap-demo-trimmed: visible;
+  pointer-events: none;
+}
+.maw-feature-gap-toggle {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, max-content);
+}
+.maw-feature-gap-toggle > .maw-feature-outlined-toggle { grid-area: 1 / 1; }
+.maw-feature-gap-toggle { font-size: 12px; }
+.maw-feature-gap-unchecked { visibility: var(--gap-demo-full); }
+.maw-feature-gap-checked { visibility: var(--gap-demo-trimmed); }
+.maw-feature-gap-rows {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+}
+.maw-feature-gap-row {
+  display: grid;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-raised);
+}
+.maw-feature-gap-row > span { grid-area: 1 / 1; }
+.maw-feature-gap-full { visibility: var(--gap-demo-full); }
+.maw-feature-gap-trimmed { visibility: var(--gap-demo-trimmed); }
+.maw-feature-demo-note { color: var(--feature-muted); font-size: 12px; }
+.maw-feature-demo-pointer {
+  display: none;
+  position: absolute;
+  z-index: 1;
+  inset-inline-start: calc(50% - 2px);
+  inset-block-start: calc(50% - 2px);
+  inline-size: 20px;
+  block-size: 23px;
+  fill: #fff;
+  stroke: #16161a;
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+  transform-origin: 2px 2px;
+}
+.maw-feature-gap-pointer { inset-inline-start: 14px; }
+.maw-feature-intro-demo, .maw-feature-command-demo {
+  overflow: hidden;
+  pointer-events: none;
+}
+.maw-feature-intro-demo {
+  --intro-overview: visible;
+  --intro-first: hidden;
+  --intro-second: hidden;
+}
+.maw-feature-intro-overview, .maw-feature-intro-page {
+  display: grid;
+  align-content: start;
+  grid-area: 1 / 1;
+  gap: 8px;
+}
+.maw-feature-intro-overview { visibility: var(--intro-overview); }
+.maw-feature-intro-page-1 { visibility: var(--intro-first); }
+.maw-feature-intro-page-2 { visibility: var(--intro-second); }
+.maw-feature-intro-first, .maw-feature-intro-next { position: relative; }
+.maw-feature-intro-controls, .maw-feature-intro-dots, .maw-feature-command-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.maw-feature-intro-controls { margin-block-start: 4px; font-size: 12px; }
+.maw-feature-intro-dots { gap: 5px; }
+.maw-feature-intro-dots span { width: 5px; height: 5px; border-radius: 50%; background: var(--feature-muted); }
+.maw-feature-intro-dots .active { background: var(--accent); }
+.maw-feature-intro-next { padding-inline: 4px; font-size: 17px; }
+.maw-feature-intro-page-2 .maw-feature-intro-next { opacity: .45; }
+.maw-feature-subtitle-ticks { display: flex; justify-content: space-between; color: var(--feature-muted); font-size: 11px; }
+.maw-feature-subtitle-track {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  padding-block: 6px;
+  border-block: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+.maw-feature-subtitle-track span {
+  padding: 4px 6px;
   border: 1px solid var(--accent);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 16%, var(--bg-raised));
-  text-align: center;
+  border-radius: var(--radius-sm, 6px);
+  background: var(--accent-tint);
+}
+.maw-feature-subtitle-track span:first-child { grid-column: 2 / 6; }
+.maw-feature-subtitle-track span:last-child { grid-column: 7 / 12; }
+.maw-feature-command-trigger {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--btn-border, var(--border));
+  border-radius: var(--radius-sm, 6px);
+  background: var(--btn-bg);
+}
+.maw-feature-command-trigger .toolbar-button-icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.maw-feature-command-view { display: grid; }
+.maw-feature-command-panel, .maw-feature-command-outcome {
+  grid-area: 1 / 1;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-raised);
+}
+.maw-feature-command-panel { visibility: var(--command-panel, hidden); }
+.maw-feature-command-outcome { visibility: var(--command-outcome, visible); }
+.maw-feature-command-panel > div:first-child { min-block-size: 30px; border: 1px solid var(--border); }
+.maw-feature-command-query { display: inline-block; font-family: var(--font-mono, monospace); }
+.maw-feature-command-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  visibility: var(--command-result, hidden);
+  padding: 3px 6px;
+  border-inline-start: 2px solid var(--accent);
+  background: var(--accent-tint);
+}
+.maw-feature-command-result kbd { background: var(--command-enter, var(--bg-panel)); }
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] :is(.maw-feature-intro-demo, .maw-feature-command-demo) {
+    --demo-period: 8s;
+  }
+  .maw-feature-dialog[open] .maw-feature-intro-demo {
+    animation: maw-feature-intro-pages var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-command-demo {
+    animation: maw-feature-command-scenes var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] :is(.maw-feature-intro-demo, .maw-feature-command-demo) .maw-feature-demo-pointer {
+    display: block;
+    opacity: 0;
+    animation: maw-feature-demo-click var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-intro-next .maw-feature-demo-pointer {
+    animation-delay: calc(var(--demo-period) * .38);
+  }
+  .maw-feature-dialog[open] .maw-feature-command-query {
+    animation: maw-feature-command-type var(--demo-period) steps(var(--command-typing-steps), end) infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-gap-demo {
+    --gap-demo-period: 8s;
+    animation: maw-feature-gap-state var(--gap-demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-gap-pointer {
+    display: block;
+    animation: maw-feature-gap-pointer var(--gap-demo-period) ease-in-out infinite;
+  }
+}
+@keyframes maw-feature-demo-click {
+  0%, 8%, 33%, 100% { opacity: 0; transform: translate(42px, 20px); }
+  16% { opacity: 1; transform: translate(12px, 8px); }
+  20%, 24% { opacity: 1; transform: translate(0, 0); }
+  22% { opacity: 1; transform: scale(.78); }
+}
+@keyframes maw-feature-intro-pages {
+  0%, 100% { --intro-overview: visible; --intro-first: hidden; --intro-second: hidden; }
+  24% { --intro-overview: hidden; --intro-first: visible; --intro-second: hidden; }
+  62% { --intro-overview: hidden; --intro-first: hidden; --intro-second: visible; }
+}
+@keyframes maw-feature-command-scenes {
+  0%, 100% { --command-panel: hidden; --command-result: hidden; --command-outcome: hidden; }
+  24% { --command-panel: visible; --command-result: hidden; --command-outcome: hidden; }
+  49% { --command-panel: visible; --command-result: visible; --command-outcome: hidden; --command-enter: var(--bg-panel); }
+  63% { --command-enter: var(--accent-tint-strong); }
+  67% { --command-panel: hidden; --command-result: hidden; --command-outcome: visible; }
+}
+@keyframes maw-feature-command-type {
+  0%, 28% { clip-path: inset(0 100% 0 0); }
+  48%, 100% { clip-path: inset(0); }
+}
+/* The press at 22% and 74% changes the checkbox and all four labels together. */
+@keyframes maw-feature-gap-state {
+  0%, 74%, 100% { --gap-demo-full: visible; --gap-demo-trimmed: hidden; }
+  22% { --gap-demo-full: hidden; --gap-demo-trimmed: visible; }
+}
+@keyframes maw-feature-gap-pointer {
+  0%, 11%, 32%, 60%, 84%, 100% { opacity: 0; transform: translate(56px, 28px); }
+  17%, 69% { opacity: 1; transform: translate(15px, 10px); }
+  20%, 24%, 72%, 76% { opacity: 1; transform: translate(0, 0); }
+  22%, 74% { opacity: 1; transform: scale(.78); }
 }
 .maw-feature-announcement {
   position: fixed;
@@ -167,7 +812,61 @@
   box-shadow: 0 4px 18px rgb(0 0 0 / .22);
 }
 @container (min-width: 33rem) {
-  .maw-feature-dialog[data-surface="editor"] .maw-feature-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  .maw-feature-detail-pager { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px; }
+  .maw-feature-page-ratio { display: block; }
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-content:has(.maw-feature-story > :is(.maw-feature-primary, .maw-feature-pending-action)) {
+    grid-template-rows: minmax(min-content, 1fr);
+  }
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-story > :is(.maw-feature-primary, .maw-feature-pending-action) {
+    margin-block-end: 8px;
+  }
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-layout:has(.maw-feature-demo, .maw-feature-primary) {
+    align-items: stretch;
+  }
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-layout:has(.maw-feature-demo) {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    column-gap: clamp(16px, 3cqi, 28px);
+  }
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-demo {
+    align-self: start;
+  }
+}
+@container (min-width: 47rem) {
+  .maw-feature-footer-controls:has(.maw-feature-detail-pager) {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    min-block-size: 48px;
+  }
+  .maw-feature-footer-controls:has(.maw-feature-detail-pager) .maw-feature-actions { flex-wrap: nowrap; }
+  .maw-feature-footer-controls:has(.maw-feature-detail-pager) .maw-feature-actions button {
+    padding-inline: 8px;
+    line-height: 1.25;
+  }
+}
+@container (width < 33rem) {
+  .maw-feature-dots { display: none; }
+  .maw-feature-page-position { display: block; }
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-story {
+    padding-block-start: 8px;
+    line-height: 1.6;
+  }
+  /* Keep the controls separate when the card actions have different label lengths. */
+  .maw-feature-dialog[data-surface="editor"]:has(.maw-feature-layout) .maw-feature-footer-controls {
+    display: grid;
+  }
+}
+@media (350px <= width < 600px) and (min-height: 350px) {
+  .maw-feature-dialog[data-surface="editor"] > .maw-feature-mascot + .maw-feature-frame {
+    gap: 12px;
+  }
+  .maw-feature-mascot + .maw-feature-frame .maw-feature-footer { padding-block-start: 10px; }
+  .maw-feature-mascot + .maw-feature-frame:has(.maw-feature-detail-pager) .maw-feature-footer-controls {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .maw-feature-mascot + .maw-feature-frame:has(.maw-feature-detail-pager) .maw-feature-actions { grid-column: 1 / -1; }
+  .maw-feature-mascot + .maw-feature-frame .maw-feature-detail-pager { justify-self: start; }
+  .maw-feature-mascot + .maw-feature-frame:has(.maw-feature-detail-pager) .maw-feature-preference {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
   }
 }

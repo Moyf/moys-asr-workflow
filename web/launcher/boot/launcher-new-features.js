@@ -9,9 +9,11 @@ window.addEventListener('mawlauncherready', () => {
   const storage = window.MAWLauncher.backend === 'real'
     ? { read: () => preferenceRequest(), write: preferenceRequest }
     : gallery.browserStorage('launcher');
+  const runtimeVersion = $('appVersion')?.textContent;
   gallery.mount({
     surface: 'launcher',
-    version: $('appVersion')?.textContent,
+    version: runtimeVersion,
+    runtimeVersion,
     entry,
     storage,
     language: () => state.lang,

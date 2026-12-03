@@ -72,6 +72,7 @@ export function registerBuiltinCommands(palette, win, doc) {
     ['settings.global', '全局设置', click('editor-settings-toggle')],
     ['settings.split-merge', '拆分与合并', settings('split-merge')],
     ['settings.preview', '播放预览', settings('subtitle-preview')],
+    ['settings.developer', '开发者', settings('developer'), null, ['编辑器性能诊断', '卡顿', 'performance diagnostics', 'slowdown']],
     ['help.open', '帮助', click('help-toggle')],
     ['help.shortcuts', '快捷操作', () => win.MaweHelpPanel.openHelpAtTab('shortcuts')],
     ['help.onboarding', '快速上手', click('help-onboarding')],

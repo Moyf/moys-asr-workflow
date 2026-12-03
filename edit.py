@@ -283,6 +283,9 @@ def render_editor_page(**context: str) -> str:
         "__ABOUT_GIF_URL__": "assets/moi_dancing.gif"
         if context.get("server_config_json", "null") != "null"
         else "data:image/gif;base64," + base64.b64encode((WEB_DIR / "assets/moi_dancing.gif").read_bytes()).decode("ascii"),
+        "__FEATURE_MASCOT_URL__": "assets/moy_pride.png"
+        if context.get("server_config_json", "null") != "null"
+        else "data:image/png;base64," + base64.b64encode((WEB_DIR / "assets/moy_pride.png").read_bytes()).decode("ascii"),
         "__RELEASE_URL__": context.get(
             "release_url",
             html.escape(get_app_release_url(), quote=True),
