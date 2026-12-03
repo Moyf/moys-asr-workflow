@@ -1,6 +1,7 @@
 import { projectOverride, update, refresh, validateImport, setProjectOverride } from './editor-text-presets.js';
 import { finishEdit } from './editor-inline-edit.js';
 import { commitCuePanelEdit } from './editor-cue-panel.js';
+import { getOverlayTrack } from './overlay-track.js';
 // Ordered subtitle processing, including the existing right-click wrapper.
 // Ordered subtitle processing, including the existing right-click wrapper. ESM init 模块：initMaweTextProcess 在原清单位次执行原 IIFE 体（挂
 
@@ -40,7 +41,7 @@ export function initMaweTextProcess() {
   const wrapCharsModal = $('wrap-chars-modal');
   const wrapCharsLeftInput = $('wrap-chars-left');
   const wrapCharsRightInput = $('wrap-chars-right');
-  let wrapCharsScope = [];
+  let wrapCharsScope = null;
 
   let steps = [];
   let prefilledStep;
@@ -917,7 +918,10 @@ export function initMaweTextProcess() {
     setProjectOverride('text', undefined);
     loadDefault();
   });
-  MaweState.observeProjectLoad(() => closeTextProcessModal({ restoreFocus: false }));
+  MaweState.observeProjectLoad(() => {
+    closeTextProcessModal({ restoreFocus: false });
+    closeWrapCharsModal();
+  });
   MaweState.onProjectDirtyChange(() => {
     if (modal.classList.contains('show')) schedulePreview();
   });
@@ -928,21 +932,38 @@ export function initMaweTextProcess() {
     if (modal.classList.contains('show')) renderSteps();
   });
 
-  // 「左右添加字符」：在主字幕文本两端插入字符（支持多选批量）。插入一律双符号形式；
+  // 换轨可能带来同 ID 的字幕；只接受仍在叠加轨内的右键目标对象。
+  function resolveWrapCharTargets(scope) {
+    if (scope?.kind === 'overlay') {
+      const overlay = getOverlayTrack();
+      const { segment } = scope;
+      return overlay?.segments?.includes(segment) ? [{ segment, overlay }] : [];
+    }
+    return [...new Set(Array.isArray(scope) ? scope : [])]
+      .filter(index => Number.isInteger(index) && index >= 0 && index < MaweBoot.DATA.segments.length)
+      .sort((a, b) => a - b)
+      .map(index => ({ segment: MaweBoot.DATA.segments[index], overlay: null }));
+  }
+
+  // 「左右添加字符」：在字幕文本两端插入字符（支持多选批量）。插入一律双符号形式；
   // 已用同一对符号包裹的条目跳过，不重复包裹。
+  // 叠加字幕目标写入叠加轨数组并同步叠加轨脏标志；字词时间码提醒只适用于
+  // 主字幕（叠加段不参与字词时间码联动）。
   // warnWordTimings=false 时不再提示字词时间码失配：右键快捷包裹属于刻意
   // 加装饰符号，字词时间码必然对不上，警告只会造成困扰。
   function applyWrapChars(scope, left, right, label = '左右添加字符', { warnWordTimings = true } = {}) {
+    if (MaweState.projectLoadPending) return;
     if (MaweInlineEdit.editingState) finishEdit(true);
-    const indexes = [...new Set((Array.isArray(scope) ? scope : [])
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < MaweBoot.DATA.segments.length))]
-      .sort((a, b) => a - b);
-    if (!indexes.length) return;
+    const targets = resolveWrapCharTargets(scope);
+    if (!targets.length) {
+      if (scope?.kind === 'overlay') MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
+      return;
+    }
     const { wrapCharsAroundText } = window.AsrEditorUtils;
-    const previews = indexes.map((index) => ({
-      index,
-      ...wrapCharsAroundText(MaweBoot.DATA.segments[index]?.text, left, right,
-        MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule),
+    const previews = targets.map(({ segment, overlay }) => ({
+      segment,
+      overlay,
+      ...wrapCharsAroundText(segment?.text, left, right, MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule),
     }));
     const skipped = previews.filter((row) => row.skipped).length;
     if (!previews.some((row) => row.changed)) {
@@ -951,14 +972,14 @@ export function initMaweTextProcess() {
     }
     return MaweCommands.run(label, (command) => {
       let changed = 0, staleWordTimings = 0;
-      previews.forEach((row) => {
-        if (!row.changed) return;
-        const segment = MaweBoot.DATA.segments[row.index];
+      previews.forEach(({ segment, overlay, text, changed: didChange }) => {
+        if (!didChange || !segment) return;
         const previousText = segment.text;
-        segment.text = row.text;
+        segment.text = text;
         segment._dirty = true;
         changed += 1;
-        if (window.AsrEditorUtils.planWordTimingTextSync(segment, previousText)?.warn) staleWordTimings += 1;
+        if (overlay) overlay._dirty = true;
+        else if (window.AsrEditorUtils.planWordTimingTextSync(segment, previousText)?.warn) staleWordTimings += 1;
       });
       command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
       MaweHistory.updateUndoRedoButtons();
@@ -974,13 +995,16 @@ export function initMaweTextProcess() {
 
 
   function openWrapCharsModal(scope) {
+    if (MaweState.projectLoadPending) return;
     if (MaweInlineEdit.editingState) finishEdit(true);
-    wrapCharsScope = (Array.isArray(scope) ? scope : [...MaweSelection.selectedIdxs])
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < MaweBoot.DATA.segments.length);
-    if (!wrapCharsScope.length) {
+    const targets = scope?.kind === 'overlay'
+      ? scope
+      : [...(Array.isArray(scope) ? scope : MaweSelection.selectedIdxs)];
+    if (!resolveWrapCharTargets(targets).length) {
       MaweHint.flashHint('请先选择要处理的字幕', 'invalid');
       return;
     }
+    wrapCharsScope = targets;
     if (wrapCharsLeftInput) wrapCharsLeftInput.value = '';
     if (wrapCharsRightInput) wrapCharsRightInput.value = '';
     wrapCharsModal?.classList.add('show');
@@ -993,6 +1017,7 @@ export function initMaweTextProcess() {
 
 
   function closeWrapCharsModal() {
+    wrapCharsScope = null;
     wrapCharsModal?.classList.remove('show');
   }
 
