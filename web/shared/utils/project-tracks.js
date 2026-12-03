@@ -396,6 +396,7 @@ export function createUtilsModule() {
   }
 
   function changesBetween(before, after, path = '$') {
+    if (before === after) return [];
     if (object(before) && object(after)) {
       return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap(key => {
         const child = `${path}.${key}`;
@@ -663,11 +664,15 @@ export function createUtilsModule() {
     const candidate = raw.schema === PROJECT_TRACKS_SCHEMA ? clone(raw) : migrateLegacy(raw);
     const structural = validateTracksProject(candidate, { skipSpeakers: !own(candidate, 'speakers') });
     if (!structural.ok) throw new ProjectTracksError(structural.errors);
-    let project;
-    try { project = upgradeProjectSpeakers(candidate); }
-    catch (error) { throw new ProjectTracksError([{ path: error.path || '$.speakers', message: error.message }]); }
-    const result = validateTracksProject(project);
-    if (!result.ok) throw new ProjectTracksError(result.errors);
+    // A speaker-aware input is already a detached and fully validated tree.
+    // Only legacy speaker migration produces another project to validate.
+    let project = candidate;
+    if (!own(candidate, 'speakers')) {
+      try { project = upgradeProjectSpeakers(candidate); }
+      catch (error) { throw new ProjectTracksError([{ path: error.path || '$.speakers', message: error.message }]); }
+      const result = validateTracksProject(project);
+      if (!result.ok) throw new ProjectTracksError(result.errors);
+    }
     let changes = changesBetween(raw, project);
     const afterBindings = new Set(project.bindings.map(binding => binding.id));
     if (raw.schema !== PROJECT_TRACKS_SCHEMA && candidate.bindings.some(binding => !afterBindings.has(binding.id))) {
