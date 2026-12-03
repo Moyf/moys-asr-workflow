@@ -170,7 +170,7 @@ class CandidateTests(unittest.TestCase):
         blocks.append(block("获得AB1", 4000, frame="late-template.jpg"))
         term = [c for c in extract_candidates(blocks, 1.0) if c["word"] == "AB1"][0]
         self.assertEqual(term["hitCount"], 5)
-        self.assertIn({"frame": "late-template.jpg", "box": [10, 10, 100, 30]},
+        self.assertIn({"frame": "late-template.jpg", "box": [10, 10, 100, 30], "tMs": 4000, "sourceText": "获得AB1"},
                       term["events"][0]["evidence"])
 
     def test_template_model_variants_do_not_expand_similarity_boundary(self) -> None:
@@ -223,6 +223,21 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(candidate["eventCount"], 3)
         self.assertEqual(candidate["variants"], [{"text": "星孩", "count": 2}])
 
+    def test_batch_variants_use_source_local_time_and_sampling_rate(self) -> None:
+        blocks = [
+            {**block(word, t), "sourceId": source}
+            for source in ("slow", "fast")
+            for word, t in (("星核", 0), ("星核", 500), ("星孩", 3000))
+        ]
+        candidate, = extract_candidates(blocks, fps={"slow": .5, "fast": 2.})
+        self.assertEqual(candidate["word"], "星核")
+        self.assertEqual(candidate["hitCount"], 6)
+        self.assertEqual(candidate["variants"], [{"text": "星孩", "count": 2}])
+        self.assertEqual(
+            [(e["sourceId"], e["startMs"], e["endMs"], e["hits"]) for e in candidate["events"]],
+            [("slow", 0, 3000, 3), ("fast", 0, 500, 2), ("fast", 3000, 3000, 1)],
+        )
+
     def test_template_source_dedup_retains_distinct_boxes_and_frame_times(self) -> None:
         blocks = [
             block("解锁技能「热情似火」", 0, frame="frame-a.jpg"),
@@ -271,20 +286,22 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(
             candidate["events"][0]["evidence"],
             [
-                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30]},
-                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30]},
+                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30], "tMs": 10_000, "sourceText": "星核"},
+                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30], "tMs": 11_000, "sourceText": "星核"},
             ],
         )
         self.assertEqual(
             candidate["events"][1]["evidence"],
-            [{"frame": "frame-b.jpg", "box": [10, 10, 100, 30]}],
+            [{"frame": "frame-b.jpg", "box": [10, 10, 100, 30], "tMs": 300_000, "sourceText": "星核"}],
         )
 
     def test_template_only_candidate_keeps_source_evidence(self) -> None:
         blocks = [block("前往虚空回廊", 5_000, frame="frame-c.jpg")]
         candidates = {c["word"]: c for c in extract_candidates(blocks, fps=1.0)}
         candidate = candidates["虚空回廊"]
-        self.assertEqual(candidate["events"][0]["evidence"], [{"frame": "frame-c.jpg", "box": [10, 10, 100, 30]}])
+        self.assertEqual(candidate["events"][0]["evidence"], [
+            {"frame": "frame-c.jpg", "box": [10, 10, 100, 30], "tMs": 5000, "sourceText": "前往虚空回廊"},
+        ])
 
     def test_template_dedup_same_block_matched_by_multiple_templates(self) -> None:
         # 「解锁技能「热情似火」」同时命中 unlock-skill 与 quoted 两个模板，

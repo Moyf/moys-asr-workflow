@@ -45,6 +45,8 @@ PURE_NUMBER_KEY: Final[re.Pattern[str]] = re.compile(r"\d+")
 # 余段只剩 ASCII 字母/数字时不启用截断规则，保留型号、英文词原有的相似度判定。
 _ASCII_ALNUM_REMAINDER: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9]*")
 
+SamplingRates = float | Mapping[str, float]
+
 
 def event_gap_ms(fps: float) -> int:
     """同文本两帧之间超过该间隔即视为新的独立显示事件。"""
@@ -52,7 +54,11 @@ def event_gap_ms(fps: float) -> int:
     return int(2000.0 / max(fps, 0.2) + 500)
 
 
-def aggregate_events(blocks: Sequence[Mapping[str, object]], fps: float) -> list[dict[str, object]]:
+def _source_gap(fps: SamplingRates, source_id: str) -> int:
+    return event_gap_ms(fps[source_id] if isinstance(fps, Mapping) else fps)
+
+
+def aggregate_events(blocks: Sequence[Mapping[str, object]], fps: SamplingRates) -> list[dict[str, object]]:
     """把 OCR 命中按「同文本 + 时间连续」聚合为显示事件。
 
     只按时间窗合并、不看位置框：弹幕滚动、同屏双框、画面轻微变化都属于
@@ -60,13 +66,14 @@ def aggregate_events(blocks: Sequence[Mapping[str, object]], fps: float) -> list
     事件内部仍保留各帧的文字框证据（evidence）。
     """
 
-    grouped: dict[str, list[dict[str, object]]] = {}
+    grouped: dict[tuple[str, str], list[dict[str, object]]] = {}
     for block in blocks:
         text = str(block.get("text") or "").strip()
         key = normalize(text)
         if not text or len(key) < MIN_WORD_CHARS or PURE_NUMBER_KEY.fullmatch(key):
             continue
-        grouped.setdefault(key, []).append(
+        source_id = str(block.get("sourceId") or "")
+        grouped.setdefault((source_id, key), []).append(
             {
                 "text": text,
                 "score": float(block.get("score") or 0.0),
@@ -77,11 +84,15 @@ def aggregate_events(blocks: Sequence[Mapping[str, object]], fps: float) -> list
             }
         )
 
-    gap = event_gap_ms(fps)
     events: list[dict[str, object]] = []
-    for key in sorted(grouped):
-        events.extend(_build_event(key, cluster) for cluster in _cluster_by_time(grouped[key], gap))
-    events.sort(key=lambda event: (event["startMs"], str(event["key"])))
+    for (source_id, key), hits in grouped.items():
+        for cluster in _cluster_by_time(hits, _source_gap(fps, source_id)):
+            event = _build_event(key, cluster)
+            if source_id:
+                event["sourceId"] = source_id
+            events.append(event)
+    source_order = {source: i for i, source in enumerate(fps)} if isinstance(fps, Mapping) else {}
+    events.sort(key=lambda event: (source_order.get(event.get("sourceId"), 0), event["startMs"], event["key"]))
     return events
 
 
@@ -110,7 +121,10 @@ def _build_event(key: str, cluster: list[dict[str, object]]) -> dict[str, object
     for hit in cluster:
         source = str(hit.get("sourceText") or hit["text"])
         if hit.get("frame") and len(list(hit.get("box") or [])) == 4 and source_counts[source] < 3:
-            evidence.append({"frame": str(hit["frame"]), "box": list(hit["box"] or [])})
+            evidence.append({
+                "frame": str(hit["frame"]), "box": list(hit["box"] or []),
+                "tMs": hit["tMs"], "sourceText": source,
+            })
             source_counts[source] += 1
     return {
         "key": key,
@@ -181,15 +195,18 @@ def group_variants(
 
 
 def _merge_variant_events(
-    members: Sequence[Mapping[str, object]], fps: float
+    members: Sequence[Mapping[str, object]], fps: SamplingRates
 ) -> list[dict[str, object]]:
     """同组近似写法的重叠/相邻区间只算一次显示，不扩大变体分组规则。"""
 
     clusters: list[list[Mapping[str, object]]] = []
     ends: list[int] = []
-    gap = event_gap_ms(fps)
-    for member in sorted(members, key=lambda event: int(event["startMs"])):
-        if clusters and int(member["startMs"]) <= ends[-1] + gap:
+    source_order = {source: i for i, source in enumerate(fps)} if isinstance(fps, Mapping) else {}
+    ordered = sorted(members, key=lambda event: (source_order.get(event.get("sourceId"), 0), int(event["startMs"])))
+    for member in ordered:
+        source_id = member.get("sourceId")
+        if (clusters and source_id == clusters[-1][0].get("sourceId")
+                and int(member["startMs"]) <= ends[-1] + _source_gap(fps, str(source_id or ""))):
             clusters[-1].append(member)
             ends[-1] = max(ends[-1], int(member["endMs"]))
         else:
@@ -200,6 +217,7 @@ def _merge_variant_events(
         times = sorted({int(t) for event in cluster for t in event["sampleTimesMs"]})
         representative = max(cluster, key=lambda event: int(event["hits"]))
         merged.append({
+            **({"sourceId": representative["sourceId"]} if "sourceId" in representative else {}),
             "key": representative["key"],
             "text": representative["text"],
             "startMs": int(cluster[0]["startMs"]),
@@ -219,11 +237,11 @@ def _variant_counts(
 ) -> list[dict[str, object]]:
     """每种写法一条统计，重复事件和同屏框均按实际采样时间去重。"""
 
-    times_by_text: dict[str, set[int]] = {}
+    times_by_text: dict[str, set[tuple[object, int]]] = {}
     for member in members:
         for text, times in member["wordTimesMs"].items():
             if text != word:
-                times_by_text.setdefault(text, set()).update(times)
+                times_by_text.setdefault(text, set()).update((member.get("sourceId"), t) for t in times)
     return [
         {"text": text, "count": len(times)}
         for text, times in sorted(times_by_text.items(), key=lambda item: (-len(item[1]), item[0]))
@@ -270,7 +288,7 @@ def _keys_similar(left: str, right: str, threshold: float) -> bool:
     return False
 
 
-def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> list[dict[str, object]]:
+def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: SamplingRates) -> list[dict[str, object]]:
     """从识别块生成完整候选列表（含变体、事件证据、类型猜测、上下文样例）。
 
     候选来源有两类：显示事件本身的标准写法，以及上下文模板从整行文字中
@@ -336,7 +354,7 @@ def apply_ai_additions(
     candidates: Sequence[dict[str, object]],
     additions: Sequence[Mapping[str, str]],
     blocks: Sequence[Mapping[str, object]],
-    fps: float,
+    fps: SamplingRates,
 ) -> list[dict[str, object]]:
     """Ground proposed substrings in raw OCR and aggregate new terms independently."""
 
@@ -466,7 +484,9 @@ def _context_samples(
 
 
 def _event_payload(event: Mapping[str, object]) -> dict[str, object]:
+    source = {"sourceId": event["sourceId"]} if "sourceId" in event else {}
     return {
+        **source,
         "text": str(event["text"]),
         "startMs": event["startMs"],
         "endMs": event["endMs"],
@@ -474,5 +494,5 @@ def _event_payload(event: Mapping[str, object]) -> dict[str, object]:
         "rawBlockHits": event["rawBlockHits"],
         "avgConf": event["avgConf"],
         "frames": list(event["frames"]),  # type: ignore[arg-type]
-        "evidence": list(event["evidence"]),  # type: ignore[arg-type]
+        "evidence": [{**entry, **source} for entry in event["evidence"]],  # type: ignore[union-attr]
     }

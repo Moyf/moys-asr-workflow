@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import re
@@ -27,8 +28,8 @@ CSV_FIELDS: Final[tuple[str, ...]] = (
 def build_report(
     *,
     video_name: str,
-    fps: float,
-    model: str,
+    fps: float | None,
+    model: str | None,
     duration_ms: int,
     min_score: int,
     scan_summary: Mapping[str, object],
@@ -43,23 +44,25 @@ def build_report(
     ai_batch_size: int | None = None,
     phonetic_review: Mapping[str, object] | None = None,
     ocr_blocks: Sequence[Mapping[str, object]] = (),
+    sources: Sequence[Mapping[str, object]] = (),
+    source_frames: Mapping[str, Path] | None = None,
 ) -> dict[str, object]:
     candidate_list = [dict(candidate) for candidate in candidates]
     if ai_enabled:
         for candidate in candidate_list:
             candidate["recommended"] = bool(candidate.get("recommended") and (candidate.get("ai") or {}).get("verdict") == "keep")
     review_payload = dict(phonetic_review) if phonetic_review is not None else None
-    quote_evidence = {}
-    if review_payload is not None and review_payload.get("suggestions") and frames_dir is not None:
+    quote_evidence: dict[str, list[dict[str, object]]] = {}
+    if review_payload is not None and review_payload.get("suggestions"):
         suggestions = review_payload["suggestions"]
-        quote_evidence = _quote_evidence(suggestions, ocr_blocks, frames_dir)
+        quote_evidence = _quote_evidence(suggestions, ocr_blocks, frames_dir, source_frames)
         review_payload["suggestions"] = [
-            {**pair, "sourceEvidence": [list(quote_evidence[text].values()) for text in pair["sources"]]}
+            {**pair, "sourceEvidence": [quote_evidence[text] for text in pair["sources"]]}
             for pair in suggestions
         ]
+    quote_entries = ((entry.get("sourceId"), entry) for entry in chain.from_iterable(quote_evidence.values()))
     _annotate_evidence_rects(
-        chain(_candidate_evidence(candidate_list), *(frames.values() for frames in quote_evidence.values())),
-        frames_dir,
+        chain(_candidate_evidence(candidate_list), quote_entries), frames_dir, source_frames,
     )
     return {
         "video": video_name,
@@ -75,6 +78,7 @@ def build_report(
         "weightByScore": bool(weight_by_score),
         "region": dict(region) if region is not None else None,
         "framesBaseDir": frames_base_dir,
+        **({"sources": list(sources)} if sources else {}),
         "candidates": candidate_list,
         **({"aiBatchSize": ai_batch_size} if ai_batch_size is not None else {}),
         **({"phoneticReview": review_payload} if review_payload is not None else {}),
@@ -82,34 +86,44 @@ def build_report(
 
 
 def _quote_evidence(
-    suggestions: Sequence[Mapping[str, object]], blocks: Sequence[Mapping[str, object]], frames_dir: Path,
-) -> dict[str, dict[str, dict[str, object]]]:
-    """Resolve exact cited OCR lines against frame files from this scan generation."""
-    by_source: dict[str, dict[str, dict[str, object]]] = {
+    suggestions: Sequence[Mapping[str, object]], blocks: Sequence[Mapping[str, object]],
+    frames_dir: Path | None, source_frames: Mapping[str, Path] | None,
+) -> dict[str, list[dict[str, object]]]:
+    """Resolve exact OCR quotes, keeping identical frame names from different sources apart."""
+    by_text: dict[str, dict[tuple[object, str], dict[str, object]]] = {
         text: {} for suggestion in suggestions for text in suggestion["sources"]
     }
     for block in blocks:
-        frames = by_source.get(str(block["text"]).strip())
+        frames = by_text.get(str(block["text"]).strip())
         frame = block.get("frame")
-        if frames is None or len(frames) >= 4 or not isinstance(frame, str) or frame in frames:
+        if frames is None or len(frames) >= 4 or not isinstance(frame, str) or not re.fullmatch(r"frame-\d+\.jpg", frame):
             continue
-        if not re.fullmatch(r"frame-\d+\.jpg", frame):
+        source_id = block.get("sourceId")
+        key = (source_id, frame)
+        directory = source_frames.get(source_id) if source_frames is not None else frames_dir
+        if key in frames or directory is None or not (directory / frame).is_file():
             continue
-        if (frames_dir / frame).is_file():
-            frames[frame] = {"frame": frame, "box": block["box"]}
-    return by_source
+        entry = {"frame": frame, "box": block["box"]}
+        if source_id is not None:
+            entry.update(sourceId=source_id, tMs=block["tMs"])
+        frames[key] = entry
+    return {text: list(frames.values()) for text, frames in by_text.items()}
 
 
-def _candidate_evidence(candidates: Sequence[Mapping[str, object]]) -> Iterator[dict[str, object]]:
+def _candidate_evidence(
+    candidates: Sequence[Mapping[str, object]],
+) -> Iterator[tuple[object, dict[str, object]]]:
     for candidate in candidates:
         events = list(candidate.get("events") or [])
         events.extend((candidate.get("aiAddition") or {}).get("events") or [])
         for event in events:
-            yield from event.get("evidence") or []
+            for entry in event.get("evidence") or []:
+                yield event.get("sourceId"), entry
 
 
 def _annotate_evidence_rects(
-    entries: Iterable[dict[str, object]], frames_dir: Path | None,
+    entries: Iterable[tuple[object, dict[str, object]]], frames_dir: Path | None,
+    source_frames: Mapping[str, Path] | None,
 ) -> None:
     """把证据条目的像素 bbox 归一化为 rect（0–1，相对帧画面），确认页按百分比画框。
 
@@ -118,17 +132,19 @@ def _annotate_evidence_rects(
     图片缺失或 pillow 不可用时静默跳过该条目，页面退化为无框缩略图。
     """
 
-    if frames_dir is None:
+    if frames_dir is None and not source_frames:
         return
-    sizes: dict[str, tuple[int, int] | None] = {}
-    for entry in entries:
+    sizes: dict[Path, tuple[int, int] | None] = {}
+    for source_id, entry in entries:
         frame = str(entry.get("frame") or "")
         box = list(entry.get("box") or [])
-        if not frame or len(box) != 4:
+        directory = source_frames.get(source_id) if source_frames is not None else frames_dir
+        if not frame or len(box) != 4 or directory is None:
             continue
-        if frame not in sizes:
-            sizes[frame] = _image_size(frames_dir / frame)
-        size = sizes[frame]
+        path = directory / frame
+        if path not in sizes:
+            sizes[path] = _image_size(path)
+        size = sizes[path]
         if size is None:
             continue
         width, height = size
@@ -158,14 +174,19 @@ def write_candidates_json(path: Path, report: Mapping[str, object]) -> None:
     )
 
 
-def write_report_csv(path: Path, candidates: Sequence[Mapping[str, object]]) -> None:
+def write_report_csv(
+    path: Path, candidates: Sequence[Mapping[str, object]], *, sources: Sequence[Mapping[str, object]] = (),
+) -> None:
     json.dumps(candidates, allow_nan=False)
     output = io.StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=CSV_FIELDS, lineterminator="\n")
+    labels = {source["id"]: source["label"] for source in sources}
+    fields = (*CSV_FIELDS, "firstSourceId", "firstSource") if labels else CSV_FIELDS
+    writer = csv.DictWriter(output, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for candidate in candidates:
         ai = candidate.get("ai") or {}
         export_info = candidate.get("export") or {}
+        first_event = (candidate.get("events") or [{}])[0]
         writer.writerow(
             {
                 "word": candidate.get("word", ""),
@@ -184,9 +205,9 @@ def write_report_csv(path: Path, candidates: Sequence[Mapping[str, object]]) -> 
                     str(item.get("text")) for item in candidate.get("variants") or []
                 ),
                 "contexts": " | ".join(str(item) for item in candidate.get("contexts") or []),
-                "firstTimeMs": (candidate.get("events") or [{}])[0].get("startMs", "")  # type: ignore[union-attr,index]
-                if candidate.get("events")
-                else "",
+                "firstTimeMs": first_event.get("startMs", ""),
+                **({"firstSourceId": first_event.get("sourceId", ""),
+                    "firstSource": labels.get(first_event.get("sourceId"), "")} if labels else {}),
             }
         )
     # UTF-8 BOM 让 Excel 直接打开时识别编码（与 OCR 去重报告一致）。
@@ -197,8 +218,17 @@ def render_report_html(report: Mapping[str, object]) -> str:
     frames_base = report.get("framesBaseDir", "frames")
     if not isinstance(frames_base, str) or not re.fullmatch(r"frames(?:/run-[0-9a-f]{32})?", frames_base):
         raise ValueError("报告证据目录必须是安全的相对路径")
+    source_ids, directories = set(), set()
+    for source in report.get("sources", ()):
+        source_id, base = source["id"], source["framesBaseDir"]
+        if (not re.fullmatch(r"[0-9a-f]{64}", source_id) or source_id in source_ids
+                or not re.fullmatch(r"frames/run-[0-9a-f]{32}", base) or base in directories):
+            raise ValueError("多视频报告必须为每个来源指定独立的安全证据目录")
+        source_ids.add(source_id)
+        directories.add(base)
     data_json = json.dumps(report, ensure_ascii=False, allow_nan=False).replace("</", "<\\/")
-    return HTML_TEMPLATE.replace("__DATA_JSON__", data_json)
+    review_id = hashlib.sha256(data_json.encode("utf-8")).hexdigest()
+    return HTML_TEMPLATE.replace("__REVIEW_ID__", review_id).replace("__DATA_JSON__", data_json)
 
 
 def write_report_html(path: Path, report: Mapping[str, object]) -> None:
@@ -285,6 +315,19 @@ button.ghost:hover{background:var(--bg-raised);color:var(--text-primary)}
 .field select{padding-right:6px;cursor:pointer}
 .field-search{flex:1 1 168px;max-width:240px}
 .field-search input{width:100%}
+.review-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.review-status,.review-note{margin:8px 0 0;color:var(--text-muted);font-size:13px;overflow-wrap:anywhere}
+.review-error{color:var(--bad)}
+.edit-word{height:28px;padding:0 8px;font-size:12px}
+.review-dialog{width:min(440px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;margin:auto;padding:16px;color:var(--text-primary);background:var(--bg-panel);border:1px solid var(--border);border-radius:var(--r-lg)}
+.review-dialog::backdrop{background:var(--scrim)}
+.review-dialog h2{margin:0;font-size:16px}
+.review-dialog .field{display:flex;height:auto;margin-top:12px}
+.review-dialog textarea{min-width:0;flex:1;resize:vertical;padding:6px 10px;border:0;background:transparent;color:inherit;font:inherit;outline:none}
+.review-dialog .actions{display:flex;flex-wrap:wrap}
+.batch-sources{margin-top:12px}
+.batch-sources summary{cursor:pointer}
+.batch-sources li{margin-top:8px;overflow-wrap:anywhere}
 .num input{width:58px;font-family:var(--font-mono);cursor:ns-resize;-moz-appearance:textfield}
 .num input::-webkit-inner-spin-button,.num input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .num input::placeholder,.field-search input::placeholder{color:var(--text-faint)}
@@ -314,6 +357,7 @@ button.ghost:hover{background:var(--bg-raised);color:var(--text-primary)}
 .tier-body{padding-top:10px}
 .tier-rec{--tier-c:var(--tier-rec)}
 .tier-addition{--tier-c:var(--tier-maybe)}
+.tier-manual{--tier-c:var(--accent)}
 .tier-maybe{--tier-c:var(--tier-maybe)}
 .tier-weak{--tier-c:var(--tier-weak)}
 .tier-noise{--tier-c:var(--tier-noise)}
@@ -358,6 +402,8 @@ mark{padding:0 1px;border-radius:3px;background:color-mix(in oklab,var(--accent)
 .d-row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;font-size:12.5px;color:var(--text-secondary)}
 .d-row+.d-row{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-subtle)}
 .d-k{color:var(--text-faint)}
+.merged-evidence{display:flex;flex-wrap:wrap;align-items:center;gap:8px;overflow-wrap:anywhere}
+.merged-evidence+.merged-evidence{margin-top:8px}
 .reasons{margin:0;padding:0;list-style:none}
 .reasons li+li{margin-top:2px}
 .delta{display:inline-block;min-width:38px;font:600 12px var(--font-mono)}
@@ -399,6 +445,7 @@ mark{padding:0 1px;border-radius:3px;background:color-mix(in oklab,var(--accent)
 .compact .score-cell span,.compact .ctx,.compact .more,.compact .thumb{display:none}
 .compact .body{display:flex;align-items:center;gap:6px 18px;padding-top:0}
 .compact .head{flex:0 1 auto;flex-wrap:nowrap;min-width:0;overflow:hidden}
+.compact .head .review-badge{display:none}
 .compact .word{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .compact .facts{flex:0 0 auto;flex-wrap:nowrap;margin:0 0 0 auto;gap:0 14px}
 .compact .tier-body{padding-top:6px}
@@ -436,6 +483,8 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
 .overlay .frame-rect{border-width:3px;border-radius:3px}
 .overlay-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px 16px;color:var(--on-scrim);font-size:13px}
 .overlay-word{font-size:16px;font-weight:700}
+.overlay-word,#overlay-count,#overlay-source-text,#overlay-image-status{max-width:100%;overflow-wrap:anywhere}
+.facts .source-time,.times span{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 #overlay-count{font-family:var(--font-mono);opacity:.8}
 .overlay button{border-color:var(--on-scrim-line);background:var(--on-scrim-soft);color:var(--on-scrim)}
 .overlay button:hover{background:var(--on-scrim-line)}
@@ -514,6 +563,14 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
 </header>
 <div class="layout">
   <main>
+    <div class="review-bar">
+      <button type="button" id="add-word">手动新增</button>
+      <button type="button" id="save-review">下载审阅进度</button>
+      <button type="button" id="load-review">打开审阅进度</button>
+      <input type="file" id="review-file" accept=".json,application/json" hidden>
+    </div>
+    <p class="review-status" id="review-status" role="status">用审阅进度 JSON 在此报告继续；进度与 OCR 证据分开保存。</p>
+    <details class="batch-sources" id="batch-sources" hidden><summary>视频来源与扫描范围</summary><ul id="source-list"></ul></details>
     <details class="phonetic-review" id="phonetic-review" hidden>
       <summary id="phonetic-summary"></summary>
       <p id="phonetic-status"></p>
@@ -552,11 +609,32 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
   </aside>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
+<dialog class="review-dialog" id="review-dialog" aria-labelledby="review-title">
+  <form id="review-form">
+    <h2 id="review-title">编辑导出词</h2>
+    <p class="review-note" id="review-original"></p>
+    <label class="field"><span>导出写法</span><textarea id="review-word" rows="1" autofocus aria-describedby="review-issue"></textarea></label>
+    <p class="review-status review-error" id="review-issue" role="status" hidden></p>
+    <div class="actions">
+      <button type="submit" class="primary" id="apply-word">应用</button>
+      <button type="button" class="primary" id="merge-word" hidden>合并</button>
+      <button type="button" id="reset-word" hidden>恢复原写法</button>
+      <button type="button" id="remove-word" hidden>移除手动词</button>
+      <button type="button" id="cancel-word">取消</button>
+    </div>
+  </form>
+</dialog>
 <div class="overlay" id="overlay" tabindex="-1" role="dialog" aria-modal="true" aria-label="证据帧大图">
   <button type="button" id="overlay-close" title="关闭（Esc）" aria-label="关闭">×</button>
   <button type="button" class="overlay-nav" id="overlay-prev" title="上一张（←）" aria-label="上一张">‹</button>
   <div class="overlay-wrap"><img id="overlay-img" alt="证据帧大图"><div class="overlay-rects" id="overlay-rects"></div></div>
-  <div class="overlay-bar"><span class="overlay-word" id="overlay-word"></span><span id="overlay-count"></span><button type="button" id="overlay-pick"></button></div>
+  <div class="overlay-bar">
+    <span class="overlay-word" id="overlay-word"></span><span id="overlay-evidence-kind"></span>
+    <span id="overlay-count"></span><span id="overlay-source-text"></span>
+    <span id="overlay-image-status" role="status"></span>
+    <button type="button" id="overlay-fallback" hidden>改看候选帧</button>
+    <button type="button" id="overlay-pick"></button>
+  </div>
   <button type="button" class="overlay-nav" id="overlay-next" title="下一张（→）" aria-label="下一张">›</button>
 </div>
 <script type="application/json" id="candidate-data">__DATA_JSON__</script>
@@ -564,10 +642,14 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
 (function(){
 "use strict";
 var report=JSON.parse(document.getElementById("candidate-data").textContent);
-var cands=report.candidates||[];
+var originals=report.candidates||[];
+var cands=originals.slice();
+var reviewId="__REVIEW_ID__";
+var edits=new Map(),merged=new Map();
+var dirty=false;
+var sources=new Map((report.sources||[]).map(function(source){return [source.id,source];}));
 var framesBase=report.framesBaseDir||"frames";
-function frameUrl(frame){return framesBase+"/"+frame;}
-var line=report.minScore||60;
+var line=report.minScore??60;
 var list=document.getElementById("list");
 var checkedState=new Set();
 var collapsed={weak:true,noise:true};
@@ -580,20 +662,32 @@ cands.forEach(function(c,i){IDX.set(c,i);});
 
 function $(id){return document.getElementById(id);}
 function fmtTime(ms){var s=Math.floor((ms||0)/1000);return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");}
+function mediaTime(id,ms){
+  var fraction=id&&ms%1000?"."+String(ms%1000).padStart(3,"0"):"";
+  return withSource(id,fmtTime(ms)+fraction);
+}
 function fmtSeconds(ms){var s=(ms||0)/1000;return (Math.round(s*10)/10)+" 秒";}
 function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\\"":"&quot;","'":"&#39;"}[c];});}
-function frameTime(f){var m=/frame-(\\d+)\\.jpg$/.exec(f||"");return m?fmtTime(parseInt(m[1],10)):"";}
+function withSource(id,text){return sources.has(id)?sources.get(id).label+" · "+text:text;}
+function spelling(c){return edits.get(IDX.get(c))||c.word;}
+function parseSpelling(value){
+  var word=value.trim(),match=/^(.+?)\\s*[:：]\\s*([0-9]+)\\s*$/.exec(word);
+  var key=match?match[1].trim():word;
+  var weight=match?Number(match[2]):null;
+  var issue=null;
+  if(/[\\r\\n]/.test(value))issue="每个热词只能占一行";
+  else if(!key)issue="热词名称为空";
+  else if(match&&![1,2,3,4,5,50].includes(weight))issue="权重只能是 1–5 或 50";
+  else if(/[^\\x00-\\x7f]/.test(key)){
+    if(Array.from(key).length>15)issue="含非 ASCII 字符时最多 15 个字符";
+  }else if(key.split(/\\s+/).length>7)issue="纯 ASCII 热词最多 7 个空格分隔的单词";
+  return {word:word,key:key,weight:weight,issue:issue};
+}
 function exportIssue(c){
-  if(c.export&&!c.export.ok)return c.export.reason||"热词不符合限制";
-  var word=String(c.word||"").trim(),match=/^(.+?)\\s*[:：]\\s*([0-9]+)\\s*$/.exec(word);
-  if(!word)return "热词名称为空";
-  if(match){
-    if([1,2,3,4,5,50].indexOf(Number(match[2]))<0)return "权重只能是 1–5 或 50";
-    word=match[1].trim();
-  }
-  if(!word)return "热词名称为空";
-  if(/[^\\x00-\\x7f]/.test(word))return Array.from(word).length>15?"含非 ASCII 字符时最多 15 个字符":null;
-  return word.split(/\\s+/).length>7?"纯 ASCII 热词最多 7 个空格分隔的单词":null;
+  var target=merged.get(IDX.get(c));
+  if(target!=null)return "已合并到「"+spelling(cands[target])+"」";
+  if(!edits.has(IDX.get(c))&&c.export&&!c.export.ok)return c.export.reason||"热词不符合限制";
+  return parseSpelling(spelling(c)||"").issue;
 }
 function exportable(c){return !exportIssue(c);}
 function recommended(c){return !!c.recommended&&(!c.ai||c.ai.verdict!=="reject")&&(!report.aiEnabled||(c.ai&&c.ai.verdict==="keep"));}
@@ -611,20 +705,31 @@ function rectsHtml(rects){
   return (rects||[]).map(function(r){return '<i class="frame-rect" style="'+rectStyle(r)+'"></i>';}).join("");
 }
 
-function evidenceOf(entries){
-  var rects={},sizes={},order=[];
-  entries.forEach(function(v){
-    if(!v||!v.frame)return;
-    if(!rects[v.frame]){rects[v.frame]=[];order.push(v.frame);}
-    if(v.rect)rects[v.frame].push(v.rect);
-    if(v.frameSize)sizes[v.frame]=v.frameSize;
+function resolveEvidence(entries){
+  var frames=new Map(),firstBySource=new Map();
+  entries.forEach(function(item){
+    var id=item[0]||"",v=item[1],source=sources.get(id);
+    var match=v&&/^frame-(\\d+)\\.jpg$/.exec(v.frame);
+    if(!match||(sources.size&&!source))return;
+    var url=(source?source.framesBaseDir:framesBase)+"/"+v.frame;
+    if(!frames.has(url))frames.set(url,{rects:[],size:v.frameSize||[],label:mediaTime(id,v.tMs??Number(match[1])),texts:new Set()});
+    if(!firstBySource.has(id))firstBySource.set(id,url);
+    var entry=frames.get(url);
+    if(v.rect)entry.rects.push(v.rect);
+    if(v.sourceText)entry.texts.add(v.sourceText);
   });
-  return {frames:order.slice(0,4),rects:rects,sizes:sizes};
+  var limit=Math.max(4,firstBySource.size);
+  var order=new Set(firstBySource.values());
+  for(var url of frames.keys()){if(order.size>=limit)break;order.add(url);}
+  return {frames:Array.from(order),entries:frames};
 }
-var EV=cands.map(function(c){
+function evidenceOf(c){
   var events=(c.events||[]).concat((c.aiAddition||{}).events||[]);
-  return evidenceOf(events.flatMap(function(e){return e.evidence||[];}));
-});
+  return resolveEvidence(events.flatMap(function(e){
+    return (e.evidence||[]).map(function(entry){return [e.sourceId,entry];});
+  }));
+}
+var EV=cands.map(evidenceOf);
 var REC_COUNT=cands.filter(recommended).length;
 var KEEP_COUNT=cands.filter(function(c){return c.ai&&c.ai.verdict==="keep";}).length;
 
@@ -648,43 +753,47 @@ function renderPhoneticReview(){
     " 此处仅供比对，勾选和导出仍由候选列表决定。"
   ):state[1]+(review.error?" "+review.error:"");
   if(!pairs.length)return;
-  var byWord=new Map(cands.map(function(c,i){return [c.word,i];}));
+  var byWord=new Map(originals.map(function(c,i){return [c.word,i];}));
   var frameTargets=[];
   $("phonetic-pairs").innerHTML=pairs.map(function(pair){
     var words=pair.words;
-    var sources=words.map(function(word,side){
+    var snippets=words.map(function(word,side){
       var i=byWord.get(word);
-      var quote=evidenceOf((pair.sourceEvidence||[])[side]||[]);
+      var text=pair.sources[side];
+      var quote=resolveEvidence(((pair.sourceEvidence||[])[side]||[]).map(function(entry){
+        return [entry.sourceId,{...entry,sourceText:text}];
+      }));
       var exact=quote.frames.length>0;
       var evidence=exact?quote:EV[i];
       var frameButton="";
       if(i!==undefined&&evidence.frames.length){
         var label=exact?"引文帧":"候选帧";
-        var target=frameTargets.push({candidate:i,evidence:evidence})-1;
+        var target=frameTargets.push({candidate:i,evidence:evidence,exact:exact})-1;
         frameButton='<button type="button" data-phonetic-frame="'+target+'" aria-label="查看 '+esc(word)+' 的'+label+'">查看'+label+'</button>';
       }
-      return '<div class="phonetic-source"><span>'+highlight(pair.sources[side],word)+"</span>"+frameButton+"</div>";
+      return '<div class="phonetic-source"><span>'+highlight(text,word)+"</span>"+frameButton+"</div>";
     }).join("");
     return '<li><h2>'+esc(words[0])+" / "+esc(words[1])+'</h2><p><span class="badge">'+
-      (pair.match==="tone"?"带调读音相同":"去调读音相同 · 共享 OCR 上下文")+"</span> "+esc(pair.reason)+"</p>"+sources+"</li>";
+      (pair.match==="tone"?"带调读音相同":"去调读音相同 · 共享 OCR 上下文")+"</span> "+esc(pair.reason)+"</p>"+snippets+"</li>";
   }).join("");
   panel.addEventListener("click",function(ev){
     var button=ev.target.closest("button[data-phonetic-frame]");
     if(!button)return;
     var target=frameTargets[Number(button.dataset.phoneticFrame)];
-    openOverlay(target.candidate,null,button,target.evidence);
+    openOverlay(target.candidate,null,button,target.evidence,target.exact);
   });
 }
 
-function frameHtml(f,ev){
-  var sz=ev.sizes[f]||[];
+function frameHtml(f,entry){
+  var sz=entry.size;
   var dims=sz.length?' width="'+sz[0]+'" height="'+sz[1]+'"':"";
-  return '<span class="frame-wrap"><img loading="lazy" decoding="async"'+dims+' src="'+esc(frameUrl(f))+'" alt="证据帧 '+frameTime(f)+'">'+rectsHtml(ev.rects[f])+"</span>";
+  return '<span class="frame-wrap"><img loading="lazy" decoding="async"'+dims+' src="'+esc(f)+'" alt="证据帧 '+esc(entry.label)+'">'+rectsHtml(entry.rects)+"</span>";
 }
 
 var TIERS=[
   {id:"rec",name:"推荐",desc:report.aiEnabled?"规则达到推荐线；自动勾选另需 AI 保留":"达到规则推荐线",cls:"rec"},
   {id:"addition",name:"AI 增补",desc:"由 OCR 原文摘取，需手动确认",cls:"addition"},
+  {id:"manual",name:"手动词",desc:"没有 OCR 证据或 AI 判定",cls:"manual"},
   {id:"maybe",name:"待定",desc:"接近推荐线",cls:"maybe"},
   {id:"weak",name:"观察",desc:"信号较弱",cls:"weak"},
   {id:"noise",name:"排除",desc:"忽略词、整句等负面评分",cls:"noise"}
@@ -692,6 +801,7 @@ var TIERS=[
 var TIER_NAME={};
 TIERS.forEach(function(t){TIER_NAME[t.id]=t.name;});
 function tierOf(c){
+  if(c.manual)return "manual";
   if(c.aiAddition&&c.aiAddition.isNew)return "addition";
   var s=c.score||0;
   if(s>=line)return "rec";
@@ -700,6 +810,7 @@ function tierOf(c){
   return "noise";
 }
 function tierRange(id){
+  if(id==="manual")return "人工录入";
   if(id==="addition")return "补充候选";
   if(id==="rec")return "≥"+line+" 分";
   if(id==="maybe")return (line-20)+"–"+(line-1)+" 分";
@@ -709,59 +820,84 @@ function tierRange(id){
 
 function badgesHtml(c){
   var out=[],ai=c.ai;
+  if(edits.has(IDX.get(c)))out.push('<span class="badge review-badge">已改写</span>');
+  if(c.manual)out.push('<span class="badge review-badge">无 OCR 证据</span>');
   if(c.typeGuess)out.push('<span class="badge">'+esc(c.typeGuess)+"</span>");
   if(c.aiAddition)out.push('<span class="badge">AI 增补</span>');
   if(ai)out.push('<span class="badge ai-'+esc(ai.verdict)+'">AI '+(ai.verdict==="keep"?"保留":"排除")+(ai.type?" · "+esc(ai.type):"")+"</span>");
-  else if(report.aiEnabled||["pending","failed","cancelled"].indexOf(report.aiStatus)>=0)out.push('<span class="badge">仅规则评分 · AI 未完成</span>');
+  else if(!c.manual&&(report.aiEnabled||["pending","failed","cancelled"].indexOf(report.aiStatus)>=0))out.push('<span class="badge">仅规则评分 · AI 未完成</span>');
   if(!exportable(c))out.push('<span class="badge noexport">不可导出：'+esc(exportIssue(c))+"</span>");
   return out.join("");
 }
 
 function detailRow(label,html){return '<div class="d-row"><span class="d-k">'+label+"</span><div>"+html+"</div></div>";}
 
+function sourceCounts(events){
+  if(!sources.size)return "";
+  var counts=new Map();
+  events.forEach(function(event){
+    if(!sources.has(event.sourceId))return;
+    if(!counts.has(event.sourceId))counts.set(event.sourceId,{events:0,hits:0});
+    var count=counts.get(event.sourceId);
+    count.events++;count.hits+=event.hits||0;
+  });
+  return Array.from(counts,function(pair){
+    return "<span>"+esc(withSource(pair[0],pair[1].events+" 次 / "+pair[1].hits+" 帧"))+"</span>";
+  }).join("");
+}
+
 function renderCard(c,i){
-  var ev=EV[i],ok=exportable(c),picked=checkedState.has(i),tier=tierOf(c);
+  var ev=EV[i],ok=exportable(c),picked=ok&&checkedState.has(i),tier=tierOf(c),word=spelling(c);
   var card=document.createElement("article");
   card.className="card tier-"+tier+(ok?"":" off")+(picked?" is-picked":"");
   card.tabIndex=0;
   card.dataset.i=String(i);
-  var first=(c.events||[])[0];
-  var facts=[
+  var events=c.events||[],first=events[0];
+  var facts=c.manual?['<span>人工录入 · 无 OCR 证据</span>']:[
     '<span title="独立显示事件数（同一段连续显示算一次）">出现<b>'+(c.eventCount||0)+"</b>次</span>",
     '<span title="被采样到的帧数">采样<b>'+(c.hitCount||0)+"</b>帧</span>",
     '<span title="OCR 平均置信度">置信<b>'+Math.round((c.avgConf||0)*100)+"%</b></span>"
   ];
   if(c.durationBonus)facts.push('<span title="持续显示加分：最长单段连续显示 '+fmtSeconds(c.longestDisplayMs)+'，不累计多段">持续<b>+'+c.durationBonus+"</b></span>");
-  if(first)facts.push('<span title="首次出现时间">首现<b>'+fmtTime(first.startMs)+"</b></span>");
+  if(first)facts.push('<span class="source-time" title="按视频输入顺序记录的首次出现">首现<b>'+esc(mediaTime(first.sourceId,first.startMs))+"</b></span>");
+  if(edits.has(i)&&!c.manual)facts.unshift('<span class="source-time">原候选：'+esc(c.word)+'</span>');
   var ctx=(c.contexts||[]).filter(function(s){return s&&s!==c.word;})[0]||"";
   var reasons=(c.reasons||[]).map(function(r){
     return '<li><span class="delta '+(r.delta>=0?"plus":"minus")+'">'+(r.delta>=0?"+":"")+r.delta+"</span>"+esc(r.detail)+"</li>";
   }).join("");
   var variants=(c.variants||[]).map(function(v){return esc(v.text)+" ×"+v.count;}).join("、");
-  var times=(c.events||[]).slice(0,12).map(function(e){return "<span>"+fmtTime(e.startMs)+"</span>";}).join("");
-  if(c.events&&c.events.length>12)times+="<span>… 共 "+c.events.length+" 次</span>";
+  var times=events.slice(0,12).map(function(e){return "<span>"+esc(mediaTime(e.sourceId,e.startMs))+"</span>";}).join("");
+  if(events.length>12)times+="<span>… 共 "+events.length+" 次</span>";
+  var counts=sourceCounts(events);
+  var attached=mergedFrom.get(i);
   var detail=
+    (attached?detailRow("合并自",attached.map(function(j){
+      return '<div class="merged-evidence"><span>'+esc(cands[j].word)+'</span>'+
+        (EV[j].frames.length?'<button type="button" data-merged-frame="'+j+'">查看原证据</button>':"")+"</div>";
+    }).join("")):"")+
     (reasons?detailRow("评分",'<ul class="reasons">'+reasons+"</ul>"):"")+
     (variants?detailRow("变体",variants):"")+
     (c.contexts&&c.contexts.length?detailRow("上下文",c.contexts.map(function(s){return highlight(s,c.word);}).join(" / ")):"")+
     (times?detailRow("出现",'<div class="times">'+times+"</div>"):"")+
+    (counts?detailRow("按来源",'<div class="times">'+counts+"</div>"):"")+
     (c.ai&&c.ai.reason?detailRow("AI",esc(c.ai.reason)):"")+
     (c.aiAddition?detailRow("增补来源",(c.aiAddition.sources||[]).map(function(s){return highlight(s,c.word);}).join(" / ")+
       (!c.aiAddition.isNew&&c.aiAddition.reason?" · "+esc(c.aiAddition.reason):"")):"")+
     (ev.frames.length>1?detailRow("证据帧",'<div class="frames">'+ev.frames.map(function(f){
-      return '<button type="button" class="frame-btn" data-frame="'+esc(f)+'" title="'+frameTime(f)+'">'+frameHtml(f,ev)+"</button>";
+      var entry=ev.entries.get(f);
+      return '<button type="button" class="frame-btn" data-frame="'+esc(f)+'" title="'+esc(entry.label)+'">'+frameHtml(f,entry)+"</button>";
     }).join("")+"</div>"):"");
   var nReasons=(c.reasons||[]).length;
   var f0=ev.frames[0];
   card.innerHTML=
-    '<label class="pick" title="勾选（X）"><input type="checkbox" class="box" data-i="'+i+'"'+(picked?" checked":"")+(ok?"":" disabled")+' aria-label="勾选 '+esc(c.word)+'"></label>'+
-    '<div class="score-cell" title="规则评分"><b>'+c.score+"</b><span>"+TIER_NAME[tier]+"</span></div>"+
-    '<div class="body"><div class="head"><h3 class="word">'+esc(c.word)+"</h3>"+badgesHtml(c)+"</div>"+
+    '<label class="pick" title="勾选（X）"><input type="checkbox" class="box" data-i="'+i+'"'+(picked?" checked":"")+(ok?"":" disabled")+' aria-label="勾选 '+esc(word)+'"></label>'+
+    '<div class="score-cell" title="规则评分"><b>'+(c.manual?"—":c.score)+"</b><span>"+TIER_NAME[tier]+"</span></div>"+
+    '<div class="body"><div class="head"><h3 class="word">'+esc(word)+'</h3><button type="button" class="edit-word" data-edit="'+i+'" aria-label="编辑 '+esc(word)+'">编辑</button>'+badgesHtml(c)+"</div>"+
       '<div class="facts">'+facts.join("")+"</div>"+
       (ctx?'<p class="ctx" title="'+esc(ctx)+'">'+highlight(ctx,c.word)+"</p>":"")+
       (detail?'<details class="more"><summary>证据与理由'+(nReasons?" · "+nReasons+" 条评分":"")+'</summary><div class="more-body">'+detail+"</div></details>":"")+
     "</div>"+
-    (f0?'<button type="button" class="thumb" data-frame="'+esc(f0)+'" title="查看证据帧（O）">'+frameHtml(f0,ev)+
+    (f0?'<button type="button" class="thumb" data-frame="'+esc(f0)+'" title="'+esc(ev.entries.get(f0).label)+'">'+frameHtml(f0,ev.entries.get(f0))+
       (ev.frames.length>1?'<span class="thumb-more">'+ev.frames.length+" 帧</span>":"")+"</button>":"");
   return card;
 }
@@ -774,19 +910,36 @@ function currentFilter(){
   var minEvents=parseInt($("min-events").value||"0",10)||0;
   var ai=$("ai-filter").checked;
   return cands.filter(function(c){
-    if((c.score||0)<min)return false;
-    if(maxLen&&(c.word||"").length>maxLen)return false;
-    if(minEvents&&(c.eventCount||0)<minEvents)return false;
-    if(ai&&!c.aiAddition&&(!c.ai||c.ai.verdict!=="keep"))return false;
+    var word=spelling(c);
+    if(maxLen&&Array.from(parseSpelling(word).key).length>maxLen)return false;
+    if(!c.manual){
+      if((c.score||0)<min)return false;
+      if(minEvents&&(c.eventCount||0)<minEvents)return false;
+      if(ai&&!c.aiAddition&&(!c.ai||c.ai.verdict!=="keep"))return false;
+    }
     if(q){
-      var hay=(c.word+" "+(c.variants||[]).map(function(v){return v.text;}).join(" ")+" "+(c.contexts||[]).join(" ")).toLowerCase();
+      var hay=(word+" "+c.word+" "+(c.variants||[]).map(function(v){return v.text;}).join(" ")+" "+(c.contexts||[]).join(" ")).toLowerCase();
       if(hay.indexOf(q)<0)return false;
     }
     return true;
   });
 }
 
+var openDetails=new Set(),mergedFrom=new Map();
+list.addEventListener("toggle",function(event){
+  if(!event.target.matches("details.more")||!event.target.isConnected)return;
+  var id=Number(event.target.closest(".card").dataset.i);
+  if(event.target.open)openDetails.add(id);else openDetails.delete(id);
+},true);
+
 function refresh(){
+  var focused=document.activeElement;
+  var focusedCard=list.contains(focused)&&focused.closest(".card");
+  mergedFrom=new Map();
+  merged.forEach(function(target,id){
+    if(!mergedFrom.has(target))mergedFrom.set(target,[]);
+    mergedFrom.get(target).push(id);
+  });
   list.innerHTML="";
   tierUI=[];
   var shown=currentFilter();
@@ -812,7 +965,11 @@ function refresh(){
     var body=document.createElement("div");
     body.className="tier-body";
     body.hidden=isCollapsed;
-    idxs.forEach(function(i){body.appendChild(renderCard(cands[i],i));});
+    idxs.forEach(function(i){
+      var card=renderCard(cands[i],i),details=card.querySelector("details");
+      if(details&&openDetails.has(i))details.open=true;
+      body.appendChild(card);
+    });
     var toggle=head.querySelector(".tier-toggle");
     head.addEventListener("click",function(ev){
       if(ev.target.closest(".tier-pick"))return;
@@ -835,11 +992,20 @@ function refresh(){
   });
   list.appendChild(frag);
   updatePreview();
+  if(focusedCard)focusCard(focusedCard.dataset.i,focused.matches("[data-edit]"));
+}
+
+function focusCard(i,edit){
+  var card=list.querySelector('.card[data-i="'+i+'"]');
+  var target=card&&card.offsetParent!==null?(edit?card.querySelector("[data-edit]"):card):$("q");
+  target.focus({preventScroll:true});
 }
 
 function setPicked(i,on,silent){
-  if(!exportable(cands[i]))return;
+  if(on&&!exportable(cands[i]))return;
+  var changed=on!==checkedState.has(i);
   if(on)checkedState.add(i);else checkedState.delete(i);
+  if(changed)reviewChanged();
   var card=list.querySelector('.card[data-i="'+i+'"]');
   if(card){
     card.classList.toggle("is-picked",on);
@@ -853,12 +1019,14 @@ function setPicked(i,on,silent){
 function exportRecords(){
   var seen=new Set(),out=[],ignored=0;
   cands.forEach(function(c,i){
-    var word=String(c.word||"").trim();
-    if(!checkedState.has(i)||!word||seen.has(word))return;
-    seen.add(word);
-    if(!exportable(c)||out.length>=2000){ignored++;return;}
-    var weight=report.weightByScore?(c.score>=80?5:c.score>=70?4:c.score>=60?3:null):null;
-    out.push({word:word,line:word+(weight!=null?": "+weight:"")});
+    if(!checkedState.has(i)||merged.has(i))return;
+    var entry=parseSpelling(spelling(c));
+    if(!exportable(c)||!entry.key){ignored++;return;}
+    if(seen.has(entry.key))return;
+    seen.add(entry.key);
+    if(out.length>=2000){ignored++;return;}
+    var scoreWeight=report.weightByScore&&entry.weight==null?(c.score>=80?5:c.score>=70?4:c.score>=60?3:null):null;
+    out.push({word:entry.word,line:entry.word+(scoreWeight!=null?": "+scoreWeight:"")});
   });
   return {records:out,ignored:ignored};
 }
@@ -875,7 +1043,7 @@ function updatePreview(){
   $("export-btn").disabled=!words.length;
   $("copy-btn").disabled=!words.length;
   $("uncheck-all").disabled=!checkedState.size;
-  $("check-recommended").disabled=!REC_COUNT;
+  $("check-recommended").disabled=!cands.some(function(c){return recommended(c)&&exportable(c);});
   $("export-hint").textContent=(report.weightByScore?"按规则分数带附带权重；":"")+"按候选顺序去重，最多导出 2000 个词。"+(result.ignored?"已忽略 "+result.ignored+" 个超限或不可导出词；移除前项可让后项进入导出。":"点 × 可移除单个词。");
   tierUI.forEach(function(ui){
     var pickable=ui.idxs.filter(function(i){return exportable(cands[i]);});
@@ -885,7 +1053,7 @@ function updatePreview(){
     ui.btn.textContent=pickable.length&&n===pickable.length?"取消本组":"全选本组";
     ui.btn.disabled=!pickable.length;
   });
-  $("stats").innerHTML=stat(cands.length,"候选")+stat(lastShown,"显示")+stat(REC_COUNT,"推荐")+
+  $("stats").innerHTML=stat(IDX.size,"候选")+stat(lastShown,"显示")+stat(REC_COUNT,"推荐")+
     (report.aiEnabled?stat(KEEP_COUNT,"AI 保留"):"")+stat(words.length,"已选","stat-picked");
 }
 
@@ -928,8 +1096,10 @@ $("select-filtered").addEventListener("click",function(){
 $("preview-body").addEventListener("click",function(ev){
   var b=ev.target.closest("button[data-word]");
   if(!b)return;
-  var w=b.dataset.word;
-  cands.forEach(function(c,i){if(c.word===w)setPicked(i,false,true);});
+  var key=parseSpelling(b.dataset.word).key;
+  cands.forEach(function(c,i){
+    if(checkedState.has(i)&&!merged.has(i)&&parseSpelling(spelling(c)).key===key)setPicked(i,false,true);
+  });
   updatePreview();
 });
 $("dock-toggle").addEventListener("click",function(){
@@ -980,24 +1150,31 @@ list.addEventListener("click",function(ev){
   if(t.id==="empty-reset"){resetFilters();return;}
   var fb=t.closest("[data-frame]");
   var card=t.closest(".card");
+  var edit=t.closest("[data-edit]");
+  if(edit){openEditor(Number(edit.dataset.edit));return;}
+  var mergedFrame=t.closest("[data-merged-frame]");
+  if(mergedFrame){openOverlay(Number(mergedFrame.dataset.mergedFrame));return;}
   if(fb){if(card)openOverlay(parseInt(card.dataset.i,10),fb.dataset.frame);return;}
   if(!card||t.closest(".pick,button,a,summary,.more-body,input"))return;
   var sel=window.getSelection?String(window.getSelection()):"";
   if(sel)return;
   var i=parseInt(card.dataset.i,10);
-  if(!exportable(cands[i])){toast("该词超出热词限制，不能导出");return;}
+  if(!exportable(cands[i])){toast(exportIssue(cands[i]));return;}
   setPicked(i,!checkedState.has(i));
 });
 
 function exportText(result){return result.records.map(function(r){return r.line;}).join("\\n");}
 function exportNotice(result){return result.ignored?"；已忽略 "+result.ignored+" 个超限或不可导出词":"";}
+function downloadFile(text,type,name){
+  var blob=new Blob([text],{type:type});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+}
 $("export-btn").addEventListener("click",function(){
   var result=exportRecords();
   if(!result.records.length)return;
-  var blob=new Blob([exportText(result)+"\\n"],{type:"text/plain;charset=utf-8"});
-  var a=document.createElement("a");
-  a.href=URL.createObjectURL(blob);a.download="hotwords.txt";a.click();
-  setTimeout(function(){URL.revokeObjectURL(a.href);},2000);
+  downloadFile(exportText(result)+"\\n","text/plain;charset=utf-8","hotwords.txt");
   toast("已发起 hotwords.txt 下载："+result.records.length+" 个词"+exportNotice(result));
 });
 $("copy-btn").addEventListener("click",function(){
@@ -1016,14 +1193,219 @@ function fallbackCopy(text,done){
   document.body.removeChild(ta);
 }
 
-var ov={card:-1,frames:[],rects:{},index:0,returnFocus:null};
+function reviewStatus(text,error){
+  $("review-status").textContent=text;
+  $("review-status").classList.toggle("review-error",!!error);
+}
+function reviewChanged(){
+  if(dirty)return;
+  dirty=true;
+  reviewStatus("审阅进度有改动。下载 JSON 可稍后用同一份报告继续。");
+}
+window.addEventListener("beforeunload",function(event){
+  if(dirty){event.preventDefault();event.returnValue=true;}
+});
+
+var editor=$("review-dialog"),editInput=$("review-word");
+var editIndex=-1,pendingMerge=null;
+function editorIssue(text,mergeTarget){
+  pendingMerge=mergeTarget==null?null:mergeTarget;
+  $("review-issue").textContent=text;
+  $("review-issue").hidden=!text;
+  $("merge-word").hidden=pendingMerge===null;
+  $("apply-word").hidden=pendingMerge!==null;
+  $("cancel-word").textContent=pendingMerge===null?"取消":"放弃合并";
+}
+function openEditor(i){
+  editIndex=i;
+  var c=cands[i],target=merged.get(i);
+  $("review-title").textContent=c?"编辑导出词":"手动新增";
+  $("review-original").textContent=c?(c.manual?"人工录入：":"原候选：")+c.word+
+    (target==null?"":"；已合并到「"+spelling(cands[target])+"」"):"手动词没有 OCR 证据或 AI 判定。";
+  editInput.value=c?spelling(c):"";
+  $("reset-word").hidden=!edits.has(i)&&target==null;
+  $("reset-word").textContent=target==null?"恢复原写法":"取消合并";
+  $("remove-word").hidden=!c||!c.manual;
+  editorIssue("");
+  editor.showModal();
+  editInput.select();
+}
+function finishEditor(i,message){
+  editIndex=i;
+  editor.close();
+  reviewChanged();
+  refresh();
+  toast(message);
+}
+function manualCandidate(word){return {word:word,manual:true};}
+function applySpelling(value,reset){
+  var entry=parseSpelling(value),i=editIndex,c=cands[i];
+  // Reset may intentionally restore an original OCR term that cannot be exported.
+  if(entry.issue&&!reset){editorIssue(entry.issue);return;}
+  if(reset&&mergedFrom.has(i)&&(entry.issue||(c.export&&!c.export.ok&&entry.word===c.word))){
+    editorIssue("恢复后的写法不可导出，请先取消合并到这里的条目。");return;
+  }
+  if(c&&entry.word===spelling(c)&&!merged.has(i)){editor.close();return;}
+  var conflicts=[];
+  if(!entry.issue)cands.forEach(function(other,j){
+    if(i!==j&&exportable(other)&&parseSpelling(spelling(other)).key===entry.key)conflicts.push(j);
+  });
+  var exact=conflicts.filter(function(j){return spelling(cands[j])===entry.word;});
+  var sameWeight=conflicts.filter(function(j){return parseSpelling(spelling(cands[j])).weight===entry.weight;});
+  var owners=exact.length?exact:sameWeight.length?sameWeight:conflicts;
+  if(owners.length>1){
+    editorIssue("有多个可能的合并目标。请明确输入已有项的写法与权重，或先处理重名项。");
+    return;
+  }
+  var conflict=owners[0]??-1;
+  if(conflict>=0){
+    if(conflicts.some(function(j){return j!==conflict&&checkedState.has(j);})){
+      editorIssue("另有同名词已勾选。请先取消其他同名词的勾选，再合并到此写法。");
+      return;
+    }
+    editorIssue("「"+spelling(cands[conflict])+"」已有相同热词。合并后只导出已有项的写法和权重，保留原条目及其证据。",conflict);
+    $("merge-word").focus();
+    return;
+  }
+  if(c){
+    if(entry.word===c.word)edits.delete(i);else edits.set(i,entry.word);
+    merged.delete(i);
+    if(!exportable(c))checkedState.delete(i);
+  }else{
+    i=cands.length;
+    c=manualCandidate(entry.word);
+    cands.push(c);IDX.set(c,i);EV.push(evidenceOf(c));
+    checkedState.add(i);
+  }
+  finishEditor(i,reset?"已恢复原条目":c.manual?"已更新手动词":"已更新导出写法");
+}
+$("add-word").addEventListener("click",function(){openEditor(-1);});
+editInput.addEventListener("input",function(){editorIssue("");});
+editor.addEventListener("close",function(){
+  if(editIndex<0)$("add-word").focus();else focusCard(editIndex,true);
+});
+$("review-form").addEventListener("submit",function(event){
+  event.preventDefault();
+  if(pendingMerge===null)applySpelling(editInput.value,false);
+});
+$("cancel-word").addEventListener("click",function(){
+  if(pendingMerge===null){editor.close();return;}
+  editorIssue("未合并，原条目未改动。");
+  editInput.focus();
+});
+$("reset-word").addEventListener("click",function(){
+  var c=cands[editIndex];
+  applySpelling(merged.has(editIndex)?spelling(c):c.word,true);
+});
+$("merge-word").addEventListener("click",function(){
+  var target=pendingMerge,i=editIndex;
+  if(target===null)return;
+  if(i>=0){
+    merged.set(i,target);
+    merged.forEach(function(owner,child){if(owner===i)merged.set(child,target);});
+  }
+  if(i<0||checkedState.has(i))setPicked(target,true,true);
+  finishEditor(i>=0?i:target,"已合并到「"+spelling(cands[target])+"」");
+});
+$("remove-word").addEventListener("click",function(){
+  var i=editIndex;
+  if(mergedFrom.has(i)){editorIssue("请先取消合并到这里的条目。");return;}
+  IDX.delete(cands[i]);delete cands[i];delete EV[i];
+  edits.delete(i);merged.delete(i);checkedState.delete(i);
+  finishEditor(-1,"已移除手动词");
+});
+
+function reviewSnapshot(){
+  // IDs are indices in the fingerprinted original report; compact deleted manual rows.
+  var ids=new Map(),manual=[];
+  cands.forEach(function(c,i){
+    ids.set(i,c.manual?originals.length+manual.length:i);
+    if(c.manual)manual.push(c.word);
+  });
+  return {
+    version:1,reportId:reviewId,manual:manual,
+    edits:Array.from(edits,function(pair){return [ids.get(pair[0]),pair[1]];}),
+    merged:Array.from(merged,function(pair){return pair.map(function(i){return ids.get(i);});}),
+    checked:Array.from(checkedState,function(i){return ids.get(i);})
+  };
+}
+function parseReview(data){
+  if(!data||data.version!==1||data.reportId!==reviewId)throw new Error("审阅进度版本或报告不匹配。请打开对应的原报告。");
+  function requireValid(condition){if(!condition)throw new Error("审阅进度内容无效，未替换当前进度。");}
+  requireValid(["manual","edits","merged","checked"].every(function(key){return Array.isArray(data[key]);}));
+  function validWord(word){return typeof word==="string"&&word===word.trim()&&!parseSpelling(word).issue;}
+  requireValid(data.manual.every(validWord));
+  var rows=originals.concat(data.manual.map(manualCandidate));
+  function validId(i){return Number.isInteger(i)&&i>=0&&i<rows.length;}
+  function readPairs(pairs,validValue){
+    var items=new Map();
+    pairs.forEach(function(pair){
+      requireValid(Array.isArray(pair)&&pair.length===2&&validId(pair[0])&&validValue(pair[1])&&!items.has(pair[0]));
+      items.set(pair[0],pair[1]);
+    });
+    return items;
+  }
+  var nextEdits=readPairs(data.edits,validWord),nextMerged=readPairs(data.merged,validId);
+  requireValid(data.checked.every(validId));
+  var checked=new Set(data.checked),targets=new Set(nextMerged.values()),activeKeys=new Map();
+  rows.forEach(function(c,i){
+    var parsed=parseSpelling(nextEdits.get(i)||c.word);
+    if(nextMerged.has(i)){
+      requireValid(!nextMerged.has(nextMerged.get(i)));
+      return;
+    }
+    if(parsed.issue||(!nextEdits.has(i)&&c.export&&!c.export.ok)){
+      requireValid(!checked.has(i)&&!targets.has(i));
+      return;
+    }
+    var changed=c.manual||nextEdits.has(i);
+    requireValid(!activeKeys.has(parsed.key)||!(changed||activeKeys.get(parsed.key)));
+    activeKeys.set(parsed.key,changed);
+  });
+  return {rows:rows,edits:nextEdits,merged:nextMerged,checked:checked};
+}
+$("save-review").addEventListener("click",function(){
+  try{
+    downloadFile(JSON.stringify(reviewSnapshot(),null,2)+"\\n","application/json;charset=utf-8","term-review.json");
+    dirty=false;
+    reviewStatus("已发起审阅进度下载。请确认 term-review.json 下载完成。");
+  }catch(error){reviewStatus("无法下载审阅进度；当前改动仍在页面中。",true);}
+});
+$("load-review").addEventListener("click",function(){$("review-file").click();});
+var importRequest=0;
+$("review-file").addEventListener("change",async function(){
+  var file=this.files[0];
+  this.value="";
+  if(!file)return;
+  var request=++importRequest;
+  try{
+    var text=await file.text();
+    if(request!==importRequest)return;
+    var state=parseReview(JSON.parse(text));
+    if(dirty&&!confirm("打开审阅进度会替换当前未下载的改动。继续？"))return;
+    cands=state.rows;edits=state.edits;merged=state.merged;checkedState=state.checked;
+    IDX=new Map(cands.map(function(c,i){return [c,i];}));
+    EV=cands.map(evidenceOf);
+    openDetails.clear();
+    dirty=false;
+    refresh();
+    reviewStatus("已打开审阅进度；OCR 证据未改动。");
+  }catch(error){
+    if(request!==importRequest)return;
+    reviewStatus(error instanceof SyntaxError?"不是有效的审阅 JSON，未替换当前进度。":error.message,true);
+  }
+});
+
+var ov={card:-1,frames:[],entries:new Map(),index:0,trigger:null,readOnly:false,exact:false,imageRequest:0};
 function overlayOpen(){return $("overlay").classList.contains("open");}
-function openOverlay(i,frame,returnFocus,evidence){
+function openOverlay(i,frame,returnFocus,evidence,exact){
   var ev=evidence||EV[i];
   var frames=ev&&ev.frames||[];
   if(!frames.length)return;
-  ov.card=i;ov.frames=frames;ov.rects=ev.rects;
-  ov.returnFocus=returnFocus||null;
+  ov.card=i;ov.frames=frames;ov.entries=ev.entries;
+  ov.trigger=returnFocus||document.activeElement;
+  ov.readOnly=!!returnFocus;
+  ov.exact=!!exact;
   var k=frames.indexOf(frame);
   showOverlay(k<0?0:k);
   $("overlay").classList.add("open");
@@ -1035,40 +1417,64 @@ function showOverlay(index){
   if(!n)return;
   ov.index=(index+n)%n;
   var f=ov.frames[ov.index];
-  $("overlay-img").src=frameUrl(f);
-  $("overlay-rects").innerHTML=rectsHtml(ov.rects[f]);
-  $("overlay-word").textContent=cands[ov.card].word;
-  $("overlay-count").textContent=(n>1?(ov.index+1)+" / "+n+" · ":"")+frameTime(f);
+  var entry=ov.entries.get(f);
+  var image=$("overlay-img"),request=++ov.imageRequest;
+  var status=$("overlay-image-status"),fallback=$("overlay-fallback");
+  status.textContent="";
+  fallback.hidden=true;
+  image.src=f;
+  image.decode().catch(function(){
+    if(request!==ov.imageRequest||!overlayOpen())return;
+    status.textContent=(ov.exact?"引文帧":"证据帧")+"无法读取，文件可能缺失或损坏。";
+    fallback.hidden=!ov.exact||!EV[ov.card].frames.some(function(url){return !ov.frames.includes(url);});
+  });
+  $("overlay-rects").innerHTML=rectsHtml(entry.rects);
+  var c=cands[ov.card];
+  $("overlay-word").textContent=ov.readOnly?originals[ov.card].word:
+    spelling(c)+(edits.has(ov.card)?"（原候选："+c.word+"）":"");
+  $("overlay-evidence-kind").textContent=ov.readOnly?(ov.exact?"引文帧":"候选帧"):"";
+  $("overlay-count").textContent=(n>1?(ov.index+1)+" / "+n+" · ":"")+entry.label;
+  $("overlay-source-text").textContent=entry.texts.size?"OCR："+Array.from(entry.texts).join(" / "):"";
   $("overlay-prev").hidden=n<2;
   $("overlay-next").hidden=n<2;
   syncOverlayPick();
   [ov.index-1,ov.index+1].forEach(function(k){
     var nf=ov.frames[(k+n)%n];
-    if(nf&&nf!==f){var pre=new Image();pre.src=frameUrl(nf);}
+    if(nf&&nf!==f){var pre=new Image();pre.src=nf;}
   });
 }
 function syncOverlayPick(){
   var b=$("overlay-pick"),ok=exportable(cands[ov.card]),on=checkedState.has(ov.card);
-  b.hidden=!!ov.returnFocus;
+  b.hidden=ov.readOnly;
   b.disabled=!ok;
   b.textContent=!ok?"不可导出":on?"✓ 已勾选（X）":"勾选（X）";
   b.classList.toggle("primary",on);
 }
 function toggleOverlayPick(){
-  if(ov.returnFocus||!exportable(cands[ov.card]))return;
+  if(ov.readOnly||!exportable(cands[ov.card]))return;
   setPicked(ov.card,!checkedState.has(ov.card));
   syncOverlayPick();
 }
 function closeOverlay(){
+  ov.imageRequest++;
   $("overlay").classList.remove("open");
   document.body.classList.remove("overlay-open");
-  var origin=ov.returnFocus||list.querySelector('.card[data-i="'+ov.card+'"]');
-  if(origin)origin.focus({preventScroll:true});
+  if(ov.trigger&&ov.trigger.isConnected&&ov.trigger.offsetParent!==null){
+    ov.trigger.focus({preventScroll:true});
+  }else{focusCard(ov.card,false);}
 }
 $("overlay").addEventListener("click",function(ev){
   if(ev.target===this||ev.target.classList.contains("overlay-bar"))closeOverlay();
 });
 $("overlay-close").addEventListener("click",closeOverlay);
+$("overlay-fallback").addEventListener("click",function(){
+  var ev=EV[ov.card];
+  ov.frames=ev.frames.filter(function(url){return !ov.frames.includes(url);});
+  ov.entries=ev.entries;
+  ov.exact=false;
+  showOverlay(0);
+  $("overlay").focus({preventScroll:true});
+});
 $("overlay-pick").addEventListener("click",toggleOverlayPick);
 $("overlay-prev").addEventListener("click",function(){showOverlay(ov.index-1);});
 $("overlay-next").addEventListener("click",function(){showOverlay(ov.index+1);});
@@ -1086,6 +1492,7 @@ function moveFocus(card,d){
 }
 document.addEventListener("keydown",function(ev){
   var t=ev.target;
+  if($("review-dialog").open)return;
   var typing=t&&((t.tagName==="INPUT"&&t.type!=="checkbox")||t.tagName==="SELECT"||t.tagName==="TEXTAREA"||t.isContentEditable);
   if(ev.ctrlKey||ev.metaKey||ev.altKey)return;
   if(t===compactBox&&ev.key===" ")return;
@@ -1139,6 +1546,20 @@ window.addEventListener("resize",syncLayout);
 syncLayout();
 
 var scan=report.scan||{};
+function scanBounds(scan){
+  return (scan.truncated?"已截断：计划 "+scan.framesTotal+" / 全片 "+scan.framesPlanned+" 帧；采样至 "+fmtTime(scan.sampledThroughMs):"未标记截断")+
+    (scan.framesFailed?"；失败 "+scan.framesFailed+" 帧":"");
+}
+if(sources.size){
+  var srcList=$("source-list");
+  sources.forEach(function(source){
+    var item=document.createElement("li"),s=source.scan;
+    item.textContent=source.label+" · "+fmtTime(source.durationMs)+" · "+s.framesScanned+" / "+s.framesTotal+
+      " 帧 · fps "+source.fps+" · "+source.model+" · "+source.region.mode+" · "+scanBounds(s);
+    srcList.appendChild(item);
+  });
+  $("batch-sources").hidden=false;
+}
 function srcRow(k,v){return "<dt>"+k+"</dt><dd>"+esc(v)+"</dd>";}
 $("src-name").textContent=(report.video||"")+
   (!report.aiEnabled?" · "+(report.aiStatus==="failed"?"AI 失败":report.aiStatus==="pending"?"AI 待完成":report.aiStatus==="cancelled"?"AI 已取消":"未启用 AI")+"，仅规则评分":"")+
@@ -1146,10 +1567,10 @@ $("src-name").textContent=(report.video||"")+
 $("src-name").title=$("src-name").textContent;
 $("source").innerHTML=
   srcRow("视频",report.video||"—")+
-  srcRow("扫描",(scan.framesScanned!=null?scan.framesScanned+" / "+(scan.framesTotal||0)+" 帧 · ":"")+"fps "+report.fps)+
-  srcRow("OCR",report.model||"—")+
+  srcRow("扫描",(scan.framesScanned!=null?scan.framesScanned+" / "+(scan.framesTotal||0)+" 帧 · ":"")+(sources.size?"见逐视频扫描范围":"fps "+report.fps))+
+  (sources.size?"":srcRow("OCR",report.model||"—")+
   srcRow("区域",report.region?report.region.mode+(report.region.mode==="custom"?" · "+[report.region.x1,report.region.y1,report.region.x2,report.region.y2].join(", "):""):"未记录")+
-  srcRow("扫描边界",(scan.truncated?"已截断：计划 "+scan.framesTotal+" / 全片 "+scan.framesPlanned+" 帧；采样至 "+fmtTime(scan.sampledThroughMs):"未标记截断")+(scan.framesFailed?"；失败 "+scan.framesFailed+" 帧":""))+
+  srcRow("扫描边界",scanBounds(scan)))+
   srcRow("AI 筛选",report.aiEnabled?(report.aiModel||"已启用"):(report.aiStatus==="failed"?"失败；仅规则评分":report.aiStatus==="pending"?"待完成；仅规则评分":report.aiStatus==="cancelled"?"已取消；仅规则评分":"未启用；仅规则评分"))+
   (report.aiBatchSize?srcRow("AI 每批上限",report.aiBatchSize+" 个候选词"):"")+
   srcRow("推荐线",line+" 分")+
