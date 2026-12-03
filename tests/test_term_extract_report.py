@@ -113,23 +113,18 @@ class ReportTests(CompactContainerAssertions, unittest.TestCase):
         # 最低分数默认不设下限：≤0 分的候选进「排除」组（默认折叠）而非被过滤。
         self.assertIn('id="min-score" value=""', html)
         self.assertIn("-Infinity", html)
-        # 「出现 ≥」默认按独立显示事件过滤到 3 次：首次打开与重置筛选一致（FILTER_DEFAULTS），
-        # 清空输入框后恢复显示全部（空值按 0 处理），滚轮从空值步进也回落到同一默认。
-        self.assertIn('id="min-events" value="3"', html)
-        self.assertIn('"min-events":"3"', html)
-        self.assertIn('"min-score":"0","max-len":"12","min-events":"3"', html)
+        self.assertIn('id="max-len" value="6"', html)
+        self.assertIn('id="min-events" value="1"', html)
+        self.assertIn('"max-len":"6","min-events":"1"', html)
         self.assertIn('minEvents=parseInt($("min-events").value||"0",10)||0', html)
-        # 例外仅在默认 3 次：原分低于推荐线、因持续显示加分跨过推荐线的当前推荐项
-        # 仍显示；其余次数与其余筛选、AI 判定规则不绕过。
-        self.assertIn('if(!(minEvents===3&&(newAddition||durationRecommendation)))return false;', html)
-        self.assertIn("AI 增补和因持续显示加分跨线的推荐项不受默认值限制", html)
+        self.assertIn('if(minEvents&&(c.eventCount||0)<minEvents)return false;', html)
         # 候选指标行显示持续显示加分（含时长，不累计多段）。
         self.assertIn("持续显示加分：最长单段连续显示", html)
         self.assertIn('">持续<b>+', html)
         self.assertIn("function fmtSeconds(", html)
         # 数字输入支持滚轮步进（悬停即可调，空值先落默认值）。
         self.assertIn('addEventListener("wheel"', html)
-        self.assertIn("wheelDefaults", html)
+        self.assertIn('if(el.value==="")el.value=FILTER_DEFAULTS[id]||"0";', html)
         self.assertIn("cursor:ns-resize", html)
 
     def test_html_has_export_preview_panel(self) -> None:

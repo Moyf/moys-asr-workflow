@@ -455,8 +455,8 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
   <div class="toolbar" role="search">
     <label class="field field-search"><input type="search" id="q" placeholder="搜索词 / 变体 / 上下文（按 / 聚焦）" aria-label="搜索"></label>
     <label class="field num" title="最低分数：留空不限；可键入，或悬停滚轮调整（±5）"><span>分数 ≥</span><input type="number" id="min-score" value="" placeholder="不限" step="5"></label>
-    <label class="field num" title="最多字数：超过的候选默认隐藏（疑似整句字幕或 UI 文案）；清空显示全部；滚轮可调（±1）"><span>字数 ≤</span><input type="number" id="max-len" value="12" min="1"></label>
-    <label class="field num" title="最少出现次数：按独立显示事件数过滤，默认 3 次起；AI 增补和因持续显示加分跨线的推荐项不受默认值限制；清空输入框可显示全部；滚轮可调（±1）"><span>出现 ≥</span><input type="number" id="min-events" value="3" min="0"></label>
+    <label class="field num" title="最多字数：默认 6 字；清空不限字数；滚轮可调（±1）"><span>字数 ≤</span><input type="number" id="max-len" value="6" min="1"></label>
+    <label class="field num" title="最少出现次数：按独立显示事件数过滤，默认 1 次；清空不限次数；滚轮可调（±1）"><span>出现 ≥</span><input type="number" id="min-events" value="1" min="0"></label>
     <label class="switch filter-switch" title="打开只显示 AI 保留或增补；关闭则不限 AI 判定"><input type="checkbox" id="ai-filter" role="switch"><span class="switch-track" aria-hidden="true"></span>AI 过滤</label>
     <button type="button" id="reset-filters" class="ghost">重置筛选</button>
     <button type="button" id="select-filtered" title="勾选符合当前筛选的可导出项，含折叠分组">全选</button>
@@ -517,7 +517,7 @@ var checkedState=new Set();
 var collapsed={weak:true,noise:true};
 var tierUI=[];
 var lastShown=0;
-var FILTER_DEFAULTS={"q":"","min-score":"","max-len":"12","min-events":"3"};
+var FILTER_DEFAULTS={"q":"","min-score":"","max-len":"6","min-events":"1"};
 var HAS_AI_RESULTS=cands.some(function(c){return !!c.aiAddition||(c.ai&&(c.ai.verdict==="keep"||c.ai.verdict==="reject"));});
 var IDX=new Map();
 cands.forEach(function(c,i){IDX.set(c,i);});
@@ -669,12 +669,7 @@ function currentFilter(){
   return cands.filter(function(c){
     if((c.score||0)<min)return false;
     if(maxLen&&(c.word||"").length>maxLen)return false;
-    if(minEvents&&(c.eventCount||0)<minEvents){
-      // 默认次数不过滤增补新词和因时长跨过推荐线的词。用户自定的次数仍生效。
-      var newAddition=c.aiAddition&&c.aiAddition.isNew;
-      var durationRecommendation=recommended(c)&&(c.score||0)-(c.durationBonus||0)<line;
-      if(!(minEvents===3&&(newAddition||durationRecommendation)))return false;
-    }
+    if(minEvents&&(c.eventCount||0)<minEvents)return false;
     if(ai&&!c.aiAddition&&(!c.ai||c.ai.verdict!=="keep"))return false;
     if(q){
       var hay=(c.word+" "+(c.variants||[]).map(function(v){return v.text;}).join(" ")+" "+(c.contexts||[]).join(" ")).toLowerCase();
@@ -859,12 +854,11 @@ var qTimer=null;
     qTimer=setTimeout(function(){qTimer=null;refresh();},180);
   });
 });
-var wheelDefaults={"min-score":"0","max-len":"12","min-events":"3"};
 ["min-score","max-len","min-events"].forEach(function(id){
   var el=$(id);
   el.addEventListener("wheel",function(ev){
     ev.preventDefault();
-    if(el.value===""||el.value==null)el.value=wheelDefaults[id]||"0";
+    if(el.value==="")el.value=FILTER_DEFAULTS[id]||"0";
     try{if(ev.deltaY<0)el.stepUp();else el.stepDown();}catch(err){return;}
     el.dispatchEvent(new Event("change"));
   },{passive:false});

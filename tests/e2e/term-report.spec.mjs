@@ -41,6 +41,11 @@ async function downloadText(page) {
   return readFileSync(await download.path(),'utf8');
 }
 
+async function clearWordLength(page) {
+  await page.locator('#max-len').fill('');
+  await page.locator('#max-len').blur();
+}
+
 test('weighted prototype words match preview, real download and clipboard; AI reject is manual only',async({page,context},testInfo)=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await context.grantPermissions(['clipboard-read','clipboard-write']);
@@ -49,6 +54,7 @@ test('weighted prototype words match preview, real download and clipboard; AI re
     candidate('reject',99,{ai:{verdict:'reject',type:'other',reason:'synthetic rejection'}}),
     candidate('constructor',65),
   ]));
+  await clearWordLength(page);
   await page.locator('#check-recommended').click();
   await expect(page.locator('#ai-filter')).toBeChecked();
   await expect(page.locator('.card[data-i="4"]')).toHaveCount(0);
@@ -90,7 +96,7 @@ test('more than 2000 selected words are capped consistently with an explicit ign
 });
 
 test('rule-only failure and truncated scan remain visible with unchanged report layout',async({page},testInfo)=>{
-  await page.goto(generateReport(testInfo,[candidate('synthetic',80,{ai:null})],{aiEnabled:false,aiStatus:'failed'}));
+  await page.goto(generateReport(testInfo,[candidate('sample',80,{ai:null})],{aiEnabled:false,aiStatus:'failed'}));
   await expect(page.locator('#ai-filter')).not.toBeChecked();
   await expect(page.locator('#ai-filter')).toBeDisabled();
   await expect(page.locator('#src-name')).toContainText('AI 失败');
@@ -134,6 +140,7 @@ test('select all respects live filters and preserves earlier selections',async({
     candidate('target-e',75,{ai:null,recommended:false}),
     candidate('target-f',40,{eventCount:1,recommended:false,ai:null,aiAddition:{isNew:true,sources:['target source']}}),
   ]));
+  await clearWordLength(page);
   await expect(page.locator('#ai-filter')).toBeChecked();
   await page.locator('.card[data-i="0"] .box').check();
   await page.locator('#q').fill('target');
@@ -157,6 +164,7 @@ test('hard limits are checked even when old report export flags claim a word is 
     candidate('这是一个超过十五个字符的超长界面提示语'),
     candidate('one two three four five six seven eight'),candidate('invalid: 9'),candidate('valid'),
   ]));
+  await clearWordLength(page);
   await page.locator('#check-recommended').click();
   await expect(page.locator('#preview-count')).toHaveText('1 个词');
   await expect(page.locator('.card[data-i="2"] .box')).toBeDisabled();
@@ -188,6 +196,7 @@ test('report thumbnails and overlay resolve the same independent evidence genera
   writeFileSync(resolve(directory,frame),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64'));
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(file);
+  await clearWordLength(page);
   await expect(page.locator('.thumb img')).toHaveAttribute('src',framesBaseDir+'/'+frame);
   await page.locator('.thumb').click();
   await expect(page.locator('#overlay-img')).toHaveAttribute('src',framesBaseDir+'/'+frame);
@@ -195,46 +204,49 @@ test('report thumbnails and overlay resolve the same independent evidence genera
   expect(errors).toEqual([]);
 });
 
-test('occurrence filter opens at 3 independent events, clearing shows all, reset restores',async({page},testInfo)=>{
+test('defaults show up to six characters and at least one event, clearing and reset preserve picks',async({page},testInfo)=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(generateReport(testInfo,[
-    candidate('frequent',90),
-    candidate('rare',90,{eventCount:2}),
-    candidate('once',90,{eventCount:1}),
+    candidate('长词恰好六字',90,{eventCount:1}),
+    candidate('超过六个字符啦',90),
+    candidate('未出现',90,{eventCount:0}),
   ]));
-  await expect(page.locator('#min-events')).toHaveValue('3');
+  await expect(page.locator('#max-len')).toHaveValue('6');
+  await expect(page.locator('#min-events')).toHaveValue('1');
   await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card h3')).toHaveText('长词恰好六字');
   await expect(page.locator('#stats')).toContainText('1显示');
   await page.locator('.card[data-i="0"] .pick input').check(); // 勾选先于筛选变化
-  // 数字筛选框监听 change（失焦触发）：清空后失焦即刷新，与真实操作一致。
+  await clearWordLength(page);
+  await expect(page.locator('.card')).toHaveCount(2);
   await page.locator('#min-events').fill('');
   await page.locator('#min-events').blur();
   await expect(page.locator('.card')).toHaveCount(3); // 手动清空：查看全部候选
   await expect(page.locator('#preview-count')).toHaveText('1 个词'); // 筛选不改变勾选与导出预览
   await page.locator('#reset-filters').click();
-  await expect(page.locator('#min-events')).toHaveValue('3');
+  await expect(page.locator('#max-len')).toHaveValue('6');
+  await expect(page.locator('#min-events')).toHaveValue('1');
   await expect(page.locator('.card')).toHaveCount(1);
   await expect(page.locator('.card[data-i="0"] .box')).toBeChecked(); // 重置筛选不丢勾选
   expect(errors).toEqual([]);
 });
 
-test('default occurrence filter exception keeps duration-boosted recommendations visible',async({page},testInfo)=>{
+test('occurrence filtering preserves the duration bonus and applies to all candidates',async({page},testInfo)=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(generateReport(testInfo,[
-    candidate('boosted',63,{eventCount:2,durationBonus:5,longestDisplayMs:136000}),
+    candidate('boost',63,{eventCount:2,durationBonus:5,longestDisplayMs:136000}),
     candidate('under',55,{eventCount:2,recommended:false}),
   ]));
-  await expect(page.locator('.card')).toHaveCount(1); // 默认 3 次：跨线推荐项例外可见
+  await expect(page.locator('.card')).toHaveCount(2);
   await expect(page.locator('.card[data-i="0"] .facts')).toContainText('持续+5');
   await expect(page.locator('.card[data-i="0"] .facts span').filter({hasText:'持续'})).toHaveAttribute('title','持续显示加分：最长单段连续显示 136 秒，不累计多段');
-  // 手动改成其他次数不享受例外；清空仍看全部；重置恢复默认与例外。
-  await page.locator('#min-events').fill('5');
+  await page.locator('#min-events').fill('3');
   await page.locator('#min-events').blur();
   await expect(page.locator('.card')).toHaveCount(0);
   await page.locator('#min-events').fill('');
   await page.locator('#min-events').blur();
   await expect(page.locator('.card')).toHaveCount(2);
   await page.locator('#reset-filters').click();
-  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card')).toHaveCount(2);
   expect(errors).toEqual([]);
 });
