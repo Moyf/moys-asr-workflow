@@ -52,7 +52,7 @@ export function initMaweCueElements() {
   colorBar.classList.remove('has-color', 'is-ref');
   colorBar.style.removeProperty('--color-bar');
   colorBar.style.removeProperty('cursor');
-  colorBar.title = '';
+  if (colorBar.hasAttribute('title') || colorBar.hasAttribute('data-title')) colorBar.title = '';
   delete colorBar.dataset.colorRefHeadIdx;
   el.classList.remove('has-color');
   el.style.removeProperty('--color-bar');
@@ -156,8 +156,10 @@ export function initMaweCueElements() {
 
   function refreshSpeakerBadge(badge, speaker) {
     badge.hidden = !speaker;
-    badge.textContent = speakerName(speaker);
-    badge.title = speakerDescription(speaker);
+    const name = speakerName(speaker);
+    const title = speakerDescription(speaker);
+    if (badge.textContent !== name) badge.textContent = name;
+    if ((badge.getAttribute('title') ?? badge.getAttribute('data-title')) !== title) badge.title = title;
     badge.classList.toggle('unassigned', !speaker);
     if (speaker) badge.style.setProperty('--speaker-color', speaker.color);
     else badge.style.removeProperty('--speaker-color');
