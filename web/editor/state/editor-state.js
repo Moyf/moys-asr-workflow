@@ -238,11 +238,22 @@ export function createEditorState(project) {
   function persistenceSnapshot(value) {
     return JSON.parse(JSON.stringify(persistenceFields(value)));
   }
+  let lastContents;
+  let lastFingerprint;
   function projectFingerprint(value = snapshotReader()) {
-    // Sort object keys, not arrays: reordered extension keys are not an edit.
-    return JSON.stringify(persistenceFields(value), (_key, item) =>
-      item && typeof item === 'object' && !Array.isArray(item)
-        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+    const fields = persistenceFields(value);
+    const contents = JSON.stringify(fields);
+    // Compare the bytes, so direct edits to nested project data remain visible.
+    if (contents === lastContents) return lastFingerprint;
+    const fingerprint = JSON.stringify(fields, (_key, item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const ordered = Object.hasOwn(item, '__proto__') ? Object.create(null) : {};
+      for (const key of Object.keys(item).sort()) ordered[key] = item[key];
+      return ordered;
+    });
+    lastContents = contents;
+    lastFingerprint = fingerprint;
+    return fingerprint;
   }
   function setSnapshotReader(reader) { snapshotReader = reader; }
   let savedProject = projectFingerprint();

@@ -37,7 +37,7 @@ export let MAWE_EDITOR_BRIDGE;
 export function initMaweStartup() {
 // === 启动 ===
 MaweState.beginProjectSession();
-MaweState.setSnapshotReader(MaweJsonRepair.projectSnapshot);
+MaweState.setSnapshotReader(MaweJsonRepair.currentProjectContent);
 const timingBeforeStartup = MaweJsonRepair.projectTimingSignature(MaweBoot.DATA);
 // 兜底：工程可能带有上游写入的 0 长/倒挂段、词时间码（旧版工具或异常识别结果），
 // 加载时统一拉齐到至少 100ms，避免拆分后看不见字幕块、工程无法保存。

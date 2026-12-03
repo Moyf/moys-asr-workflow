@@ -705,22 +705,33 @@ export function createUtilsModule() {
     for (const [field, value] of Object.entries({ bindings: [], bilingual: { display_mode: 'both' }, subtitle_groups: { next_id: 1, color: [], sticker: [] } })) if (!own(project, field)) project[field] = value;
     return importProject(project).project;
   }
-  function snapshotProjectContent(project) {
+  // The read-only projection can be serialized immediately. Callers retaining
+  // a snapshot receive a detached JSON tree through snapshotProjectContent.
+  function projectContentFields(project) {
     const fields = { ...project };
     for (const field of CACHE_FIELDS) delete fields[field];
-    const snapshot = clone(fields);
-    delete snapshot._dirty;
-    for (const track of projectTracks(snapshot)) delete track._dirty;
-    for (const segment of iterSegments(snapshot)) {
-      delete segment._dirty;
-      if (segment.items === null) delete segment.items;
-    }
-    return snapshot;
+    delete fields._dirty;
+    if (Array.isArray(fields.tracks)) fields.tracks = fields.tracks.map(track => {
+      const clean = { ...track };
+      delete clean._dirty;
+      clean.segments = track.segments.map(segment => {
+        if (!own(segment, '_dirty') && segment.items !== null) return segment;
+        const cue = { ...segment };
+        delete cue._dirty;
+        if (cue.items === null) delete cue.items;
+        return cue;
+      });
+      return clean;
+    });
+    return fields;
+  }
+  function snapshotProjectContent(project) {
+    return clone(projectContentFields(project));
   }
   function selectSubtitleTracks(project, { subtitleTracks = 'main', includeOverlay = true, surface = 'export' } = {}) {
     return selectTracks(project, subtitleTracks, surface, { includeOverlay });
   }
   return Object.freeze({ PROJECT_TRACKS_SCHEMA, ProjectTracksError, importProject, migrateProjectTracks, makeProject,
     validateTracksProject, getTrack, getTracksByRole, getMainTrack, getExtensionTrack, getOverlayTrack,
-    projectTracks, iterSegments, snapshotProjectContent, selectSubtitleTracks });
+    projectTracks, iterSegments, projectContentFields, snapshotProjectContent, selectSubtitleTracks });
 }
