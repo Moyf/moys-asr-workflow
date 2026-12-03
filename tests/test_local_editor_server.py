@@ -137,6 +137,15 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     self.assertEqual(server.project.json_path, target.resolve())
                     self.assertEqual(post("peek")[1]["link"], None)
                     self.assertEqual(post("open", requestId=request_id, **scope)[0], 409)
+                    inbox.publish("maw://editor?time=625")
+                    time_id = post("peek")[1]["link"]["id"]
+                    keys = ("bindingGeneration", "sourceMediaId")
+                    self.assertEqual(post("seek", requestId=time_id, **{key: scope[key] for key in keys})[0], 409)
+                    self.assertEqual(post("peek")[1]["link"]["id"], time_id)
+                    current = server.project_binding_payload()
+                    self.assertEqual(post("seek", requestId=time_id, **{key: current[key] for key in keys}),
+                                     (200, {"ok": True, "timeMs": 625}))
+                    self.assertIsNone(post("peek")[1]["link"])
                 finally:
                     server.shutdown()
                     thread.join(timeout=5)

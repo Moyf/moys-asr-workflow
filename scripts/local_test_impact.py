@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -284,6 +285,10 @@ def select_packs(paths: list[str], *, release: bool = False, base_ref: str | Non
                     media = True
             except (OSError, UnicodeError):
                 pass
+    if os.name != 'nt':
+        # The Windows release journey uses the actual desktop file lock. It
+        # isn't part of the Linux auxiliary selection, where skips are errors.
+        specs.discard('tests/e2e/editor-protocol-links.spec.mjs')
     if 'tests/e2e/editor-entry-retirement.spec.mjs' in specs:
         packs.add('website')
     if python or node:

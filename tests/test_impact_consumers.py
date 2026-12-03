@@ -161,6 +161,9 @@ class ConsumerSelectionTests(unittest.TestCase):
             self.assertTrue(impact.select_packs([path])['preparation']['application'], path)
         for path in ('tests/test_web_build.py', 'tests/test_web_build_artifact.mjs'):
             self.assertFalse(impact.select_packs([path])['preparation']['application'], path)
+        render_prep = impact.select_packs(['tests/test_gui_workflow.py'])['preparation']
+        self.assertTrue(render_prep['editor_bundle'])
+        self.assertFalse(render_prep['launcher_bundle'])
         self.assertFalse(impact.select_packs(['tests/test_editor_bundle.mjs'])['preparation']['python_dependencies'])
         self.assertTrue(impact.select_packs(['tests/e2e/filmstrip-real.spec.mjs'])['preparation']['python_dependencies'])
         self.assertFalse(impact.select_packs(['tests/test_docs_check.py'])['preparation']['python_dependencies'])

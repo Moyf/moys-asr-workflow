@@ -4292,7 +4292,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             allowed = {"action", "requestToken"}
             if action in ("dismiss", "seek", "open", "result"):
                 allowed.add("requestId")
-            if action == "open":
+            if action in ("open", "seek"):
                 allowed.update(("bindingGeneration", "sourceMediaId"))
             if action in ("open", "result"):
                 allowed.update(("switchPageId", "switchGeneration"))
@@ -4327,11 +4327,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         result.update({"applied": True, **receipt[1]})
                 self.send_json(HTTPStatus.OK, result)
                 return
-            if action == "open":
+            if action in ("open", "seek"):
                 with server.settings_lock:
                     server._check_project_binding_locked(request)
-                    server._check_project_switch_locked(request)
-            uri = inbox.consume(request_id)
+                    if action == "open":
+                        server._check_project_switch_locked(request)
+                    uri = inbox.consume(request_id)
+            else:
+                uri = inbox.consume(request_id)
             if uri is None:
                 raise ProjectBindingChangedError("MAW 链接已处理或过期，请重新点击链接。")
             if action == "dismiss":
@@ -5162,8 +5165,12 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
     url = f"http://{host}:{port}/"
 
     def open_protocol_browser() -> None:
-        if not webbrowser.open(url):
-            raise ProtocolUriError("无法打开默认浏览器。请检查浏览器设置后重试。")
+        try:
+            # ShellExecute hands this loopback URL to the Windows default
+            # browser without waiting for the browser process to exit.
+            os.startfile(url)
+        except OSError as error:
+            raise ProtocolUriError("无法打开默认浏览器。请检查浏览器设置后重试。") from error
 
     protocol_browser = open_protocol_browser if protocol_launch_lock is not None and not args.no_open else None
     with server, editor_protocol_inbox(port, protocol_uri, protocol_launch_lock, before_ready=protocol_browser) as inbox:

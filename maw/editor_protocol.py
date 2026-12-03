@@ -45,12 +45,12 @@ def _try_lock(handle: BinaryIO) -> bool:
 
 
 @contextmanager
-def _dispatch_lock(directory: Path) -> Iterator[BinaryIO]:
+def _dispatch_lock(directory: Path, *, timeout: float | None = 3, name: str = "dispatch.lock") -> Iterator[BinaryIO]:
     directory.mkdir(parents=True, exist_ok=True)
-    with (directory / "dispatch.lock").open("a+b") as handle:
-        deadline = time.monotonic() + 3
+    with (directory / name).open("a+b") as handle:
+        deadline = time.monotonic() + timeout if timeout is not None else None
         while not _try_lock(handle):
-            if time.monotonic() >= deadline:
+            if deadline is not None and time.monotonic() >= deadline:
                 raise ProtocolUriError("另一个 MAW 链接正在处理，请稍后再试。")
             time.sleep(0.05)
         yield handle
@@ -64,10 +64,14 @@ class EditorProtocolInbox:
     def _read(self) -> tuple[str, str] | None:
         try:
             with self.pending_path.open("rb") as handle:
-                if time.time() - os.fstat(handle.fileno()).st_mtime > _LINK_TTL_SECONDS:
-                    return None
-                record = json.loads(handle.read(MAX_URI_LENGTH * 2))
+                expired = time.time() - os.fstat(handle.fileno()).st_mtime > _LINK_TTL_SECONDS
+                record = None if expired else json.loads(handle.read(MAX_URI_LENGTH * 2))
         except (FileNotFoundError, ValueError, TypeError):
+            return None
+        if expired:
+            # Callers hold the dispatch lock, so this cannot remove a newly
+            # published link. Close the file first for Windows sharing rules.
+            self.pending_path.unlink(missing_ok=True)
             return None
         if not isinstance(record, list) or len(record) != 2:
             return None
@@ -119,15 +123,16 @@ def editor_protocol_inbox(
     inbox = EditorProtocolInbox(directory / f"editor-{port}-{secrets.token_hex(12)}.lock")
     with ExitStack() as stack:
         try:
-            lock = launch_lock or stack.enter_context(_dispatch_lock(directory))
             if before_ready is not None:
                 before_ready()
-            lease = stack.enter_context(inbox.lease_path.open("xb"))
-            if not _try_lock(lease):
-                raise ProtocolUriError("无法登记本机编辑器。")
-            if initial_uri is not None:
-                inbox.publish(initial_uri)
-            lock.close()
+            with _dispatch_lock(directory, timeout=None):
+                lease = stack.enter_context(inbox.lease_path.open("xb"))
+                if not _try_lock(lease):
+                    raise ProtocolUriError("无法登记本机编辑器。")
+                if initial_uri is not None:
+                    inbox.publish(initial_uri)
+            if launch_lock is not None:
+                launch_lock.close()
         except (OSError, ProtocolUriError):
             stack.close()
             if launch_lock is not None:
@@ -198,26 +203,35 @@ def run_protocol_entry(
     return 1
 
 
-def _dispatch_editor(uri: str, parameters: dict[str, str], *, start_editor: Callable[..., int]) -> int:
-    directory = _directory()
-    with _dispatch_lock(directory) as launch_lock:
+def _send_to_active_editor(directory: Path, uri: str | None) -> int | None:
+    with _dispatch_lock(directory):
         active = _active_editors(directory)
         if len(active) > 1:
             raise ProtocolUriError("有多个本机编辑器正在运行，请只保留要接收链接的编辑器后重试。")
         if active:
             port, inbox = active[0]
-            if parameters:
+            if uri is not None:
                 inbox.publish(uri)
-            # A stopped process can lose the lease without joining the normal
-            # shutdown lock. Recheck after publishing before reporting delivery.
-            if not _lease_is_active(inbox.lease_path):
-                inbox._remove_files()
-                active = []
-        if not active:
-            status = start_editor(["--blank"], protocol_uri=uri if parameters else None, protocol_launch_lock=launch_lock)
-            if status != 0:
-                raise ProtocolUriError("本机编辑器启动失败，请直接启动 MAW 查看错误后重试。")
-            return status
+            if _lease_is_active(inbox.lease_path):
+                return port
+            inbox._remove_files()
+    return None
+
+
+def _dispatch_editor(uri: str, parameters: dict[str, str], *, start_editor: Callable[..., int]) -> int:
+    directory = _directory()
+    pending = uri if parameters else None
+    port = _send_to_active_editor(directory, pending)
+    if port is None:
+        # Only protocol cold starts contend on this lock. Normal instances and
+        # requests for an already registered Editor do not wait on its setup.
+        with _dispatch_lock(directory, name="launch.lock") as launch_lock:
+            port = _send_to_active_editor(directory, pending)
+            if port is None:
+                status = start_editor(["--blank"], protocol_uri=pending, protocol_launch_lock=launch_lock)
+                if status != 0:
+                    raise ProtocolUriError("本机编辑器启动失败，请直接启动 MAW 查看错误后重试。")
+                return status
     if "file" in parameters:
         _show_message(f"请切换到原编辑器确认打开工程。如果已关闭编辑器页面，请重新打开 http://127.0.0.1:{port}/ 。")
     elif "time" in parameters:

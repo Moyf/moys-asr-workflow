@@ -4,10 +4,33 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, PYTHON_RUNNER, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, PYTHON_RUNNER, startBlankServer, startProtocolEditor } from './helpers.mjs';
 
 const run = promisify(execFile);
-test.skip(process.platform !== 'win32', 'The OS protocol handoff uses Windows file locks');
+
+test('cold MAW link waits for confirmation before opening the project', async ({ page }) => {
+  const directory = makeTempDir('editor-protocol-cold');
+  let server;
+  try {
+    const original = join(directory, '冷启动工程.mosp');
+    const { makeProject } = createUtilsModule();
+    const data = makeProject([{ start: 0, end: 1500, text: '冷启动字幕' }]);
+    data.speakers = [];
+    writeFileSync(original, JSON.stringify(data));
+    server = await startProtocolEditor(await findFreePort(), join(directory, 'settings'),
+      `maw://editor?file=${encodeURIComponent(original)}`);
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#json-name')).toHaveClass(/empty/);
+    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await expect(page.locator('#json-name')).toHaveText('冷启动工程.mosp');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
 
 test('MAW links confirm project switches, preserve edits on cancel and seek in milliseconds', async ({ page }, testInfo) => {
   const directory = makeTempDir('editor-protocol');
@@ -106,7 +129,8 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     let droppedOpen = false;
     let rejectedAfterOpen = false;
     await page.route(protocolRoute, async (route) => {
-      if (route.request().postDataJSON().action !== 'open') return route.fallback();
+      const { action } = route.request().postDataJSON();
+      if (action !== 'open') return route.fallback();
       const response = await route.fetch();
       expect(response.ok()).toBe(true);
       if (droppedOpen) {

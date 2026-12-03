@@ -1,3 +1,4 @@
+import os
 import sys
 import threading
 import unittest
@@ -102,6 +103,7 @@ class ProtocolUriTests(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "win32", "Windows file locks")
 class EditorProtocolInboxTests(unittest.TestCase):
     link = "maw://editor?file=C%3A%5Cexample.mosp"
+    unc_link = "maw://editor?file=" + quote(r"\\服务器\共享文件夹\工程文件.mosp", safe="") + "&time=625"
 
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
@@ -114,20 +116,34 @@ class EditorProtocolInboxTests(unittest.TestCase):
             self.assertEqual(argv, ["--blank"])
             with editor_protocol.editor_protocol_inbox(8250, protocol_uri, protocol_launch_lock) as inbox:
                 request_id, uri = inbox.peek()
-                self.assertEqual(uri, self.link)
+                self.assertEqual(uri, link)
                 self.assertIsNone(inbox.consume("unrelated"))
-                self.assertEqual(inbox.consume(request_id), self.link)
+                self.assertEqual(inbox.consume(request_id), link)
                 self.assertIsNone(inbox.peek())
             return 0
 
-        self.assertEqual(editor_protocol.run_protocol_entry(
-            [self.link], start_launcher=Mock(), start_editor=start,
-        ), 0)
+        for link in (self.link, self.unc_link):
+            with self.subTest(link=link):
+                self.assertEqual(editor_protocol.run_protocol_entry(
+                    [link], start_launcher=Mock(), start_editor=start,
+                ), 0)
 
     def test_cold_start_does_not_publish_a_lease_before_browser_opens(self):
+        registered = threading.Event()
+
         def fail_to_open():
             self.assertEqual(list(self.directory.glob("editor-*.lock")), [])
+            # While the cold browser handoff is pending, a normal Editor
+            # can register without waiting for the separate launch lock.
+            threading.Thread(target=register_normal, daemon=True).start()
+            self.assertTrue(registered.wait(timeout=2))
             raise ProtocolUriError("browser failed")
+
+        def register_normal():
+            with editor_protocol.editor_protocol_inbox(8251) as inbox:
+                available = inbox is not None
+            if available:
+                registered.set()
 
         def start(argv, *, protocol_uri, protocol_launch_lock):
             with editor_protocol.editor_protocol_inbox(
@@ -139,16 +155,17 @@ class EditorProtocolInboxTests(unittest.TestCase):
             [self.link], start_launcher=Mock(), start_editor=start,
         ), 1)
         self.assertEqual(list(self.directory.glob("editor-*")), [])
+
     def test_warm_start_reuses_inbox_and_preserves_pending_request(self):
         start = Mock()
         with editor_protocol.editor_protocol_inbox(8250) as inbox:
             self.assertEqual(editor_protocol.run_protocol_entry(
-                [self.link], start_launcher=Mock(), start_editor=start,
+                [self.unc_link], start_launcher=Mock(), start_editor=start,
             ), 0)
             pending = inbox.peek()
-            self.assertEqual(pending[1], self.link)
+            self.assertEqual(pending[1], self.unc_link)
             self.assertEqual(editor_protocol.run_protocol_entry(
-                [self.link.replace("example", "other")], start_launcher=Mock(), start_editor=start,
+                [self.link], start_launcher=Mock(), start_editor=start,
             ), 1)
             self.assertEqual(inbox.peek(), pending)
         start.assert_not_called()
@@ -187,6 +204,33 @@ class EditorProtocolInboxTests(unittest.TestCase):
         self.assertFalse(abandoned.exists())
         self.assertFalse(inbox.pending_path.exists())
         self.assertTrue(other_file.is_file())
+
+    def test_peek_reclaims_an_expired_request_without_retiring_the_editor(self):
+        with editor_protocol.editor_protocol_inbox(8250, self.link) as inbox:
+            os.utime(inbox.pending_path, (0, 0))
+            self.assertIsNone(inbox.peek())
+            self.assertFalse(inbox.pending_path.exists())
+            with editor_protocol._dispatch_lock(self.directory):
+                self.assertEqual(len(editor_protocol._active_editors(self.directory)), 1)
+                inbox.publish(self.link)
+            self.assertEqual(inbox.peek()[1], self.link)
+
+    def test_normal_editor_registration_waits_past_the_dispatch_deadline(self):
+        try_lock = editor_protocol._try_lock
+        attempts = 0
+
+        def release_after_retry(handle):
+            nonlocal attempts
+            if Path(handle.name).name == "dispatch.lock":
+                attempts += 1
+                if attempts == 1:
+                    return False
+            return try_lock(handle)
+
+        with (patch.object(editor_protocol, "_try_lock", side_effect=release_after_retry),
+              patch.object(editor_protocol.time, "monotonic", side_effect=[0, 4]),
+              editor_protocol.editor_protocol_inbox(8250) as inbox):
+            self.assertIsNotNone(inbox)
 
     def test_dispatch_retries_cold_start_if_editor_exits_during_publish(self):
         lease_path = self.directory / ("editor-8250-" + "a" * 24 + ".lock")

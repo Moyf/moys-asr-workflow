@@ -62,15 +62,21 @@ export function initEditorProtocolLinks() {
   const file = document.getElementById('protocol-link-file');
   let pending = null;
   let dismissed = null;
+  let staleSeekId = null;
   let busy = false;
 
   async function post(action, requestId) {
+    const binding = action === 'seek'
+      ? { bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }
+      : {};
     const response = await MaweHost.server.fetch('/api/project/protocol-link', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, requestId, requestToken: config.requestToken }),
+      body: JSON.stringify({ action, requestId, requestToken: config.requestToken, ...binding }),
     });
     const result = await response.json();
-    if (!response.ok || !result.ok) throw new Error(result.error || '无法处理 MAW 链接');
+    if (!response.ok || !result.ok) {
+      throw Object.assign(new Error(result.error || '无法处理 MAW 链接'), { status: response.status });
+    }
     return result;
   }
 
@@ -185,9 +191,17 @@ export function initEditorProtocolLinks() {
       dismissed = null;
       if (!link || !canPoll()) return;
       if (!link.file) {
+        if (link.id === staleSeekId) return;
         const generation = MaweState.projectLoadGeneration;
-        const result = await post('seek', link.id);
-        if (generation === MaweState.projectLoadGeneration) seekToLinkTime(result.timeMs);
+        try {
+          const result = await post('seek', link.id);
+          if (generation === MaweState.projectLoadGeneration) seekToLinkTime(result.timeMs);
+        } catch (error) {
+          if (error.status === 409) {
+            staleSeekId = link.id;
+            MaweHint.flashHint(error.message, 'warning');
+          }
+        }
         return;
       }
       const dirty = MaweServerSave.hasUnsavedProjectChanges();
