@@ -15,6 +15,7 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping
 from datetime import datetime
+from importlib.util import find_spec
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -22,7 +23,7 @@ from uuid import uuid4
 from maw.asr.common import get_duration_sec
 from maw.ffmpeg import resolve_ffmpeg_tool
 from maw.postprocess_ocr import OcrRegion
-from maw.postprocess_llm import LlmSettings, _sanitize_error_text
+from maw.postprocess_llm import LlmClientError, LlmSettings, _sanitize_error_text
 from maw.ocr_runtime import OcrRuntimeCancelled
 
 if __package__ in (None, ""):  # 直接执行 python term_extract/__main__.py 时补路径
@@ -31,10 +32,10 @@ if __package__ in (None, ""):  # 直接执行 python term_extract/__main__.py �
     for _path in (_repo_root, _tool_dir):
         if _path not in sys.path:
             sys.path.insert(0, _path)
-    from term_extract import aggregate, ai_filter, export, provider, report, score
+    from term_extract import aggregate, ai_filter, export, phonetic_review, provider, report, score
     from term_extract.output_lock import lock_output
 else:
-    from . import aggregate, ai_filter, export, provider, report, score
+    from . import aggregate, ai_filter, export, phonetic_review, provider, report, score
     from .output_lock import lock_output
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -64,10 +65,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--min-score", type=int, default=DEFAULT_MIN_SCORE, help="推荐分数线（默认 60）")
     parser.add_argument("--ocr", choices=("runtime", "local"), default="runtime", help="OCR 执行模式")
-    parser.add_argument(
+    ai_mode = parser.add_mutually_exclusive_group()
+    ai_mode.add_argument(
         "--no-ai",
         action="store_true",
         help="跳过 AI 筛选（仅开发调试；推荐项将只依赖规则评分，未经语义判断）",
+    )
+    ai_mode.add_argument(
+        "--phonetic-review", action="store_true",
+        help="实验：追加 AI 同音复核建议（需 term-phonetic 依赖，每批至少 2 个词）",
     )
     parser.add_argument("--out", default="", help="产物目录（默认视频旁 <视频名>.termextract/）")
     parser.add_argument("--resume", action="store_true", help="复用已有 ocr.json，跳过扫描")
@@ -81,7 +87,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--llm-base-url", default="", help="自定义 LLM base_url（覆盖预设）")
     parser.add_argument("--llm-model", default="", help="自定义 LLM 模型（覆盖预设）")
     parser.add_argument("--llm-api-key", default="", help="API Key（默认读环境变量 MAW_TERMS_LLM_API_KEY）")
+    parser.add_argument(
+        "--ai-batch-size", type=_parse_ai_batch_size, default=ai_filter.AI_BATCH_SIZE,
+        help=f"AI 每请求最多候选词数（1–{ai_filter.AI_MAX_BATCH_SIZE}，默认 %(default)s）",
+    )
     return parser
+
+
+def _parse_ai_batch_size(value: str) -> int:
+    try:
+        return ai_filter.validate_batch_size(int(value))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"候选数必须是 1–{ai_filter.AI_MAX_BATCH_SIZE} 的整数") from error
 
 
 def parse_region(values: list[str]) -> OcrRegion:
@@ -134,6 +151,11 @@ def _run_pipeline(
     duration_prober: DurationProber | None,
     cancel_event: Event | None,
 ) -> int:
+    if args.phonetic_review:
+        if args.ai_batch_size < 2:
+            raise ValueError("--phonetic-review 要求 --ai-batch-size 至少为 2")
+        if find_spec("pypinyin") is None:
+            raise ValueError("同音复核缺少 pypinyin；请运行 uv sync --group term-phonetic（保留所需的 --group ocr 等选项）")
     video = Path(args.video).expanduser().resolve()
     if not video.is_file():
         print(f"[错误] 找不到视频：{video.name}", file=sys.stderr)
@@ -248,6 +270,7 @@ def _run_staged_pipeline(
 
     ai_enabled = not args.no_ai
     ai_model: str | None = None
+    phonetic_result = {"status": "pending"} if args.phonetic_review else None
     for candidate in scored:
         candidate["ai"] = None
         candidate["ruleRecommended"] = bool(candidate["recommended"])
@@ -259,6 +282,8 @@ def _run_staged_pipeline(
             ai_enabled=enabled, ai_model=ai_model, ai_status=ai_status,
             weight_by_score=args.weight_by_score, region=_region_payload(region), frames_dir=frames_dir,
             frames_base_dir=frames_base,
+            ai_batch_size=args.ai_batch_size if ai_enabled else None,
+            phonetic_review=phonetic_result, ocr_blocks=blocks,
         )
         report.write_candidates_json(stage_dir / report.CANDIDATES_FILENAME, report_payload)
         report.write_report_csv(stage_dir / report.REPORT_CSV_FILENAME, scored)
@@ -285,6 +310,7 @@ def _run_staged_pipeline(
     if ai_enabled:
         settings = None
         try:
+            ai_filter.check_cancelled(cancel_event)
             settings = ai_filter.build_settings(
                 preset_id=args.llm_preset or None,
                 base_url=args.llm_base_url or None,
@@ -294,16 +320,20 @@ def _run_staged_pipeline(
             ai_model = settings.model
             print(f"[ai] 语义筛选（{settings.provider_id}/{settings.model}）…")
             additions: list[dict[str, str]] = []
-            verdicts = ai_filter.filter_candidates(scored, settings, additions=additions)
+            verdicts = ai_filter.filter_candidates(
+                scored, settings, additions=additions, batch_size=args.ai_batch_size, cancel_event=cancel_event,
+            )
             if set(verdicts) != {str(c["word"]) for c in scored} or any(
                 not isinstance(v, Mapping) or v.get("verdict") not in {"keep", "reject"} for v in verdicts.values()
             ):
                 raise ai_filter.TermAiFilterError("AI 判定缺失或无效")
-        except KeyboardInterrupt:
-            save_report("cancelled", False)
-            print("\n[中断] AI 筛选已取消。", file=sys.stderr)
-            return 130
-        except Exception as error:  # noqa: BLE001 - 失败必须落盘并显式退出
+        except (Exception, KeyboardInterrupt) as error:  # AI 失败/取消必须落盘并显式退出
+            if phonetic_result is not None:
+                phonetic_result = {"status": "not-run"}
+            if _is_ai_cancelled(error):
+                save_report("cancelled", False)
+                print("\n[中断] AI 筛选已取消。", file=sys.stderr)
+                return 130
             save_report("failed", False)
             record = out_dir / "ai-failure-record.md"
             record.write_text(
@@ -336,7 +366,35 @@ def _run_staged_pipeline(
     hotwords_text, rejected = export.build_hotwords(
         [c for c in scored if c["recommended"]], weight_by_score=args.weight_by_score
     )
-    save_report("complete" if ai_enabled else "disabled", ai_enabled, hotwords_text=hotwords_text)
+    ai_status = "complete" if ai_enabled else "disabled"
+    save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
+    if args.phonetic_review:
+        # Publish normal screening first. Experimental failures keep its review
+        # and export usable, and never publish partial or stale suggestions.
+        try:
+            eligible = [
+                c for c in scored if c["export"]["ok"]
+                and not score.is_ignored(str(c["word"]), ignore_words)
+                and not (c.get("aiAddition") or {}).get("isNew")
+            ]
+            plan = phonetic_review.plan_review(eligible, batch_size=args.ai_batch_size, cancel_event=cancel_event)
+            phonetic_result = phonetic_review.review_pairs(plan, settings, cancel_event=cancel_event)
+        except (Exception, KeyboardInterrupt) as error:
+            cancelled = _is_ai_cancelled(error)
+            phonetic_result = {"status": "cancelled" if cancelled else "failed"}
+            if not cancelled:
+                phonetic_result["error"] = _safe_error(error, settings=settings)
+            save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
+            print(
+                f"[同音复核] {'已取消' if cancelled else '失败'}；语义筛选已保存，详见确认页。",
+                file=sys.stderr,
+            )
+            return 130 if cancelled else 2
+        save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
+        print(
+            f"[同音复核] 比较 {phonetic_result['reviewedPairs']} 对，建议 {len(phonetic_result['suggestions'])} 对"
+            f"；受限未比较 {phonetic_result['skippedPairs']} 对、{phonetic_result['skippedGroups']} 组。"
+        )
     print(f"[done] 产物目录：{out_dir}")
     print(f"[done] 确认页：{out_dir / report.REPORT_HTML_FILENAME}（浏览器打开，勾选后在右侧导出栏导出）")
     if rejected:
@@ -348,6 +406,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     return run_pipeline(args)
+
+
+def _is_ai_cancelled(error: BaseException) -> bool:
+    return isinstance(error, KeyboardInterrupt) or (
+        isinstance(error, LlmClientError) and error.category == "cancelled"
+    )
 
 
 def _write_json(path: Path, payload: Mapping[str, object]) -> None:

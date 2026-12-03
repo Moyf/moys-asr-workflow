@@ -68,9 +68,26 @@ AI 筛选失败会写 `ai-failure-record.md` 并以非零码退出，**不会静
 
 AI 可以从有明确语境的 OCR 原文中摘取尚未独立成词的专名。确认页「AI 增补」分组可看新词和原文证据；新词默认不勾选，也不进入初始热词文件。有独立含义的原候选继续保留。
 
+**批量大小。** `--ai-batch-size N` 取 1–60（默认 30），限制每次 AI 请求中的不同候选词数。
+每批增补仍最多 5 项；减小批量可能增加请求总数，也可能增加整轮理论上的增补总数。
+输入数据另受每请求 24 KiB 的 UTF-8 上限约束（不含提示词及 HTTP 封装）：语义筛选会提前拆批，单条候选及证据仍装不下则明确报错，不截断原文或漏词。
+
 扫描缓存 **v3** 保存文件名、大小、纳秒修改时间、完整扫描参数和独立证据目录。源变化、v2/更旧缓存、坏 JSON（含非有限数值）、无效时间码/汇总关系或参数冲突均拒绝；旧版缓存须去掉 `--resume` 重扫。轻量身份不检测保持全部这些字段不变的内容替换。
 
 新扫描先写暂存目录，不覆盖旧报告引用的帧；成功后发布独立 `frames/run-<id>`。取消或失败保留完整旧缓存/报告/证据，热词仍保守清空，不称为新扫描成功。文件逐个原子替换并带恢复记录，写入中断可回滚/下次读取前恢复，但不宣称多文件瞬时原子。旧帧代际与恢复备份留存、不自动清理：单轮受帧数上限约束，历史累计磁盘不设全局预算，长期使用须由用户留意并清理不再需要的产物。
+
+#### 实验：同音写法复核
+
+```powershell
+uv sync --group ocr --group term-phonetic
+uv run --no-sync python tools\term-extract\run.py "你的录像.mp4" --resume --llm-preset zhipu --phonetic-review
+```
+
+1. 打开 `report.html` →「同音复核（实验）」。建议列出两种写法、AI 理由和两边的 OCR 原文；「查看引文帧」打开识别到该原文的画面，没有引文帧时可查看标明为「候选帧」的其他画面（如有）。该区不受候选列表的 AI 过滤影响，也不改变勾选、拼写、评分或导出。需要调整热词时，用原候选列表手动勾选。
+2. 实验先比较全部符合条件的 OCR 原候选，再拆成请求；使用普通话默认词组读音，逐音节比较整词的带调拼音，保留字母、数字和标点。只有两边 OCR 原文在词项前后都有相同的实质语境时，才尝试去调匹配。例：「真希 / 珍惜」可进入复核；普通同音词仍可能是两个实体或证据不足。
+3. `--phonetic-review` 不与 `--no-ai` 同用，且 `--ai-batch-size` 至少为 2。一个候选对始终同批，词可跨批出现；每词最多比较 4 个对象，每批最多 20 对，整轮最多额外 12 批（协议错误可重试一次，连接层沿用原有 JSON 格式降级）。达到比较或请求上限时，页面会标明还有多少对或候选组未比较。
+
+只有显式开启才增加 AI 请求；语义筛选成功后才发送同音复核请求。复核失败（退出码 2）或取消（130）时保留本轮已完成的语义筛选及热词，报告不保留旧建议或部分建议。离线确认页只读取已生成的结果；普通 OCR、默认筛选和查看报告无需加载拼音词典。
 
 ### 第三步：热词表进 ASR
 
@@ -91,13 +108,15 @@ AI 可以从有明确语境的 OCR 原文中摘取尚未独立成词的专名。
 | `--resume` | 复用产物目录里的 `ocr.json`，跳过扫描 |
 | `--weight-by-score` | 导出带权重：≥80→5、70–79→4、60–69→3 |
 | `--max-frames 20000` | 采样帧数安全上限 |
+| `--ai-batch-size 30` | 语义筛选和同音复核每请求最多候选词数；范围 1–60，同音复核须 ≥2 |
+| `--phonetic-review` | 额外运行实验性同音复核；报告仅供人工比对 |
 
 ## 4. 产物（默认视频旁 `<视频名>.termextract/`）
 
 | 文件 | 内容 |
 | --- | --- |
 | `report.html` | **确认页**：过滤 / 勾选 / 证据 / 导出，`file://` 直接打开 |
-| `candidates.json` | 完整候选与证据（时间点、事件、变体、评分理由、AI 判定），编辑器联动的数据源 |
+| `candidates.json` | 完整候选与证据（时间点、事件、变体、评分理由、AI 判定）及可选的独立同音复核结果 |
 | `report.csv` | 全量候选（带 BOM，Excel 直开） |
 | `frames/run-<id>/` | 当前和历史扫描的独立证据帧，报告/缓存指向同一代际；不自动清理旧代际 |
 | `hotwords.txt` | 推荐项初始导出；以确认页导出为准 |
@@ -110,7 +129,7 @@ AI 可以从有明确语境的 OCR 原文中摘取尚未独立成词的专名。
 ## 5. 测试
 
 ```powershell
-uv run --no-sync python scripts/run_tests.py tests/test_ocr_scan.py tests/test_ocr_runtime.py tests/test_term_extract_aggregate.py tests/test_term_extract_score.py tests/test_term_extract_export.py tests/test_term_extract_ai_filter.py tests/test_term_extract_report.py
+uv run --no-sync python scripts/run_tests.py tests/test_ocr_scan.py tests/test_ocr_runtime.py tests/test_term_extract_aggregate.py tests/test_term_extract_score.py tests/test_term_extract_export.py tests/test_term_extract_ai_filter.py tests/test_term_extract_phonetic_review.py tests/test_term_extract_report.py
 ```
 
 ## 6. 边界（如实）

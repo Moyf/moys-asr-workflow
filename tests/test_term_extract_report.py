@@ -52,6 +52,33 @@ def sample_report() -> dict[str, object]:
 
 
 class ReportTests(CompactContainerAssertions, unittest.TestCase):
+    def test_phonetic_quotes_resolve_exact_existing_ocr_frames_outside_candidate_evidence(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as temp:
+            frames = Path(temp)
+            frame = "frame-16000.jpg"
+            Image.new("RGB", (20, 20)).save(frames / frame)
+            result = {"status": "complete", "suggestions": [
+                {"words": ["真希", "珍惜"], "sources": ["与真希交谈", "与珍惜交谈"]},
+            ]}
+            payload = report_module.build_report(
+                video_name="synthetic.mp4", fps=1., model="tiny", duration_ms=20_000,
+                min_score=60, scan_summary={}, candidates=[scored_candidate("真希"), scored_candidate("珍惜")],
+                ai_enabled=True, phonetic_review=result, frames_dir=frames, ocr_blocks=[
+                    {"text": "与真希交谈", "frame": frame, "box": [2, 4, 10, 8]},
+                    {"text": "与真希交谈", "frame": frame, "box": [2, 4, 10, 8]},
+                    {"text": "与珍惜交谈", "frame": "frame-17000.jpg", "box": [2, 4, 10, 8]},
+                    {"text": "与珍惜交谈补充", "frame": frame, "box": [0, 0, 20, 20]},
+                ],
+            )
+        evidence = payload["phoneticReview"]["suggestions"][0]["sourceEvidence"]
+        self.assertEqual(evidence, [[
+            {"frame": frame, "box": [2, 4, 10, 8], "frameSize": [20, 20], "rect": [.1, .2, .4, .2]}
+        ], []])
+        self.assertNotIn("sourceEvidence", result["suggestions"][0])
+        self.assertEqual(payload["candidates"][0]["events"][0]["evidence"][0]["frame"], "frame-000000618000.jpg")
+
     def test_report_json_and_generated_html_reject_nonfinite_nested_values(self) -> None:
         for bad in (float("nan"), float("inf"), float("-inf")):
             payload = {**sample_report(), "scan": {"blocksRecognized": bad}}

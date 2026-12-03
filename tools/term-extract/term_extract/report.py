@@ -6,8 +6,9 @@ import csv
 import io
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from typing import Final
 
@@ -39,12 +40,27 @@ def build_report(
     ai_status: str | None = None,
     region: Mapping[str, object] | None = None,
     frames_base_dir: str = "frames",
+    ai_batch_size: int | None = None,
+    phonetic_review: Mapping[str, object] | None = None,
+    ocr_blocks: Sequence[Mapping[str, object]] = (),
 ) -> dict[str, object]:
     candidate_list = [dict(candidate) for candidate in candidates]
     if ai_enabled:
         for candidate in candidate_list:
             candidate["recommended"] = bool(candidate.get("recommended") and (candidate.get("ai") or {}).get("verdict") == "keep")
-    _annotate_evidence_rects(candidate_list, frames_dir)
+    review_payload = dict(phonetic_review) if phonetic_review is not None else None
+    quote_evidence = {}
+    if review_payload is not None and review_payload.get("suggestions") and frames_dir is not None:
+        suggestions = review_payload["suggestions"]
+        quote_evidence = _quote_evidence(suggestions, ocr_blocks, frames_dir)
+        review_payload["suggestions"] = [
+            {**pair, "sourceEvidence": [list(quote_evidence[text].values()) for text in pair["sources"]]}
+            for pair in suggestions
+        ]
+    _annotate_evidence_rects(
+        chain(_candidate_evidence(candidate_list), *(frames.values() for frames in quote_evidence.values())),
+        frames_dir,
+    )
     return {
         "video": video_name,
         "fps": fps,
@@ -60,11 +76,40 @@ def build_report(
         "region": dict(region) if region is not None else None,
         "framesBaseDir": frames_base_dir,
         "candidates": candidate_list,
+        **({"aiBatchSize": ai_batch_size} if ai_batch_size is not None else {}),
+        **({"phoneticReview": review_payload} if review_payload is not None else {}),
     }
 
 
+def _quote_evidence(
+    suggestions: Sequence[Mapping[str, object]], blocks: Sequence[Mapping[str, object]], frames_dir: Path,
+) -> dict[str, dict[str, dict[str, object]]]:
+    """Resolve exact cited OCR lines against frame files from this scan generation."""
+    by_source: dict[str, dict[str, dict[str, object]]] = {
+        text: {} for suggestion in suggestions for text in suggestion["sources"]
+    }
+    for block in blocks:
+        frames = by_source.get(str(block["text"]).strip())
+        frame = block.get("frame")
+        if frames is None or len(frames) >= 4 or not isinstance(frame, str) or frame in frames:
+            continue
+        if not re.fullmatch(r"frame-\d+\.jpg", frame):
+            continue
+        if (frames_dir / frame).is_file():
+            frames[frame] = {"frame": frame, "box": block["box"]}
+    return by_source
+
+
+def _candidate_evidence(candidates: Sequence[Mapping[str, object]]) -> Iterator[dict[str, object]]:
+    for candidate in candidates:
+        events = list(candidate.get("events") or [])
+        events.extend((candidate.get("aiAddition") or {}).get("events") or [])
+        for event in events:
+            yield from event.get("evidence") or []
+
+
 def _annotate_evidence_rects(
-    candidates: list[dict[str, object]], frames_dir: Path | None
+    entries: Iterable[dict[str, object]], frames_dir: Path | None,
 ) -> None:
     """把证据条目的像素 bbox 归一化为 rect（0–1，相对帧画面），确认页按百分比画框。
 
@@ -76,29 +121,25 @@ def _annotate_evidence_rects(
     if frames_dir is None:
         return
     sizes: dict[str, tuple[int, int] | None] = {}
-    for candidate in candidates:
-        events = list(candidate.get("events") or [])
-        events.extend((candidate.get("aiAddition") or {}).get("events") or [])
-        for event in events:
-            for entry in event.get("evidence") or []:  # type: ignore[union-attr]
-                frame = str(entry.get("frame") or "")
-                box = list(entry.get("box") or [])
-                if not frame or len(box) != 4:
-                    continue
-                if frame not in sizes:
-                    sizes[frame] = _image_size(frames_dir / frame)
-                size = sizes[frame]
-                if size is None:
-                    continue
-                width, height = size
-                entry["frameSize"] = [width, height]
-                x1, y1, x2, y2 = (float(value) for value in box)
-                entry["rect"] = [
-                    round(min(1.0, max(0.0, x1 / width)), 4),
-                    round(min(1.0, max(0.0, y1 / height)), 4),
-                    round(min(1.0, max(0.0, (x2 - x1) / width)), 4),
-                    round(min(1.0, max(0.0, (y2 - y1) / height)), 4),
-                ]
+    for entry in entries:
+        frame = str(entry.get("frame") or "")
+        box = list(entry.get("box") or [])
+        if not frame or len(box) != 4:
+            continue
+        if frame not in sizes:
+            sizes[frame] = _image_size(frames_dir / frame)
+        size = sizes[frame]
+        if size is None:
+            continue
+        width, height = size
+        entry["frameSize"] = [width, height]
+        x1, y1, x2, y2 = (float(value) for value in box)
+        entry["rect"] = [
+            round(min(1.0, max(0.0, x1 / width)), 4),
+            round(min(1.0, max(0.0, y1 / height)), 4),
+            round(min(1.0, max(0.0, (x2 - x1) / width)), 4),
+            round(min(1.0, max(0.0, (y2 - y1) / height)), 4),
+        ]
 
 
 def _image_size(path: Path) -> tuple[int, int] | None:
@@ -250,6 +291,14 @@ button.ghost:hover{background:var(--bg-raised);color:var(--text-primary)}
 
 .layout{max-width:1320px;margin:0 auto;padding:4px 24px 40px;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;align-items:start}
 #list{min-width:0}
+.phonetic-review{margin:14px 0 8px;padding:12px 14px;background:var(--bg-panel);border:1px solid var(--border-subtle);border-radius:var(--r-md);overflow-wrap:anywhere}
+.phonetic-review summary{cursor:pointer;font-weight:700}
+.phonetic-review p{margin:8px 0 0;color:var(--text-secondary)}
+.phonetic-pairs{list-style:none;padding:0;margin:8px 0 0}
+.phonetic-pairs li{padding:8px 0;border-top:1px solid var(--border-subtle)}
+.phonetic-pairs h2{font-size:14px;margin:0}
+.phonetic-source{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px;color:var(--text-secondary)}
+.phonetic-source button{scroll-margin:calc(var(--top-stick) + 8px) 0 calc(var(--dock-h) + 8px)}
 
 .tier-head{position:sticky;top:var(--top-stick);z-index:3;display:flex;align-items:center;gap:10px;min-height:50px;margin-top:14px;padding:6px 8px 6px 4px;background:var(--bg-base);border-bottom:1px solid var(--border-subtle);border-radius:var(--r-sm) var(--r-sm) 0 0;cursor:pointer;user-select:none;transition:background var(--t-fast)}
 .tier-head:hover{background:var(--bg-raised)}
@@ -464,7 +513,14 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
   </div>
 </header>
 <div class="layout">
-  <main id="list"></main>
+  <main>
+    <details class="phonetic-review" id="phonetic-review" hidden>
+      <summary id="phonetic-summary"></summary>
+      <p id="phonetic-status"></p>
+      <ul class="phonetic-pairs" id="phonetic-pairs"></ul>
+    </details>
+    <div id="list"></div>
+  </main>
   <aside class="dock" id="dock">
     <section class="panel export" aria-labelledby="preview-title">
       <div class="panel-head"><h2 id="preview-title">导出预览</h2><span class="count" id="preview-count">0 个词</span></div>
@@ -555,19 +611,70 @@ function rectsHtml(rects){
   return (rects||[]).map(function(r){return '<i class="frame-rect" style="'+rectStyle(r)+'"></i>';}).join("");
 }
 
-function evidenceOf(c){
+function evidenceOf(entries){
   var rects={},sizes={},order=[];
-  (c.events||[]).concat((c.aiAddition||{}).events||[]).forEach(function(e){(e.evidence||[]).forEach(function(v){
+  entries.forEach(function(v){
     if(!v||!v.frame)return;
     if(!rects[v.frame]){rects[v.frame]=[];order.push(v.frame);}
     if(v.rect)rects[v.frame].push(v.rect);
     if(v.frameSize)sizes[v.frame]=v.frameSize;
-  });});
+  });
   return {frames:order.slice(0,4),rects:rects,sizes:sizes};
 }
-var EV=cands.map(evidenceOf);
+var EV=cands.map(function(c){
+  var events=(c.events||[]).concat((c.aiAddition||{}).events||[]);
+  return evidenceOf(events.flatMap(function(e){return e.evidence||[];}));
+});
 var REC_COUNT=cands.filter(recommended).length;
 var KEEP_COUNT=cands.filter(function(c){return c.ai&&c.ai.verdict==="keep";}).length;
+
+function renderPhoneticReview(){
+  var review=report.phoneticReview;
+  if(!review)return;
+  var panel=$("phonetic-review"),pairs=review.suggestions||[];
+  var done=review.status==="complete"||review.status==="limited";
+  var status={
+    pending:["待完成","同音复核尚未完成。"],
+    "not-run":["未运行","语义筛选未完成，本轮未运行同音复核。"],
+    cancelled:["已取消","同音复核已取消，语义筛选结果可继续使用。"],
+    failed:["失败","同音复核失败，语义筛选结果可继续使用。"]
+  };
+  var state=status[review.status]||["暂无结果","暂无复核结果。"];
+  panel.hidden=false;
+  $("phonetic-summary").textContent="同音复核（实验） · "+(done?pairs.length+" 对待人工复核"+(review.status==="limited"?" · 部分未比较":""):state[0]);
+  $("phonetic-status").textContent=done?(
+    "已比较 "+review.reviewedPairs+" 对；不同 "+review.distinctPairs+" 对，不确定 "+review.uncertainPairs+" 对。"+
+    (review.status==="limited"?" 达到实验上限，另有 "+review.skippedPairs+" 对、"+review.skippedGroups+" 个候选组未比较。":"")+
+    " 此处仅供比对，勾选和导出仍由候选列表决定。"
+  ):state[1]+(review.error?" "+review.error:"");
+  if(!pairs.length)return;
+  var byWord=new Map(cands.map(function(c,i){return [c.word,i];}));
+  var frameTargets=[];
+  $("phonetic-pairs").innerHTML=pairs.map(function(pair){
+    var words=pair.words;
+    var sources=words.map(function(word,side){
+      var i=byWord.get(word);
+      var quote=evidenceOf((pair.sourceEvidence||[])[side]||[]);
+      var exact=quote.frames.length>0;
+      var evidence=exact?quote:EV[i];
+      var frameButton="";
+      if(i!==undefined&&evidence.frames.length){
+        var label=exact?"引文帧":"候选帧";
+        var target=frameTargets.push({candidate:i,evidence:evidence})-1;
+        frameButton='<button type="button" data-phonetic-frame="'+target+'" aria-label="查看 '+esc(word)+' 的'+label+'">查看'+label+'</button>';
+      }
+      return '<div class="phonetic-source"><span>'+highlight(pair.sources[side],word)+"</span>"+frameButton+"</div>";
+    }).join("");
+    return '<li><h2>'+esc(words[0])+" / "+esc(words[1])+'</h2><p><span class="badge">'+
+      (pair.match==="tone"?"带调读音相同":"去调读音相同 · 共享 OCR 上下文")+"</span> "+esc(pair.reason)+"</p>"+sources+"</li>";
+  }).join("");
+  panel.addEventListener("click",function(ev){
+    var button=ev.target.closest("button[data-phonetic-frame]");
+    if(!button)return;
+    var target=frameTargets[Number(button.dataset.phoneticFrame)];
+    openOverlay(target.candidate,null,button,target.evidence);
+  });
+}
 
 function frameHtml(f,ev){
   var sz=ev.sizes[f]||[];
@@ -909,12 +1016,14 @@ function fallbackCopy(text,done){
   document.body.removeChild(ta);
 }
 
-var ov={card:-1,frames:[],index:0};
+var ov={card:-1,frames:[],rects:{},index:0,returnFocus:null};
 function overlayOpen(){return $("overlay").classList.contains("open");}
-function openOverlay(i,frame){
-  var frames=EV[i]&&EV[i].frames||[];
+function openOverlay(i,frame,returnFocus,evidence){
+  var ev=evidence||EV[i];
+  var frames=ev&&ev.frames||[];
   if(!frames.length)return;
-  ov.card=i;ov.frames=frames;
+  ov.card=i;ov.frames=frames;ov.rects=ev.rects;
+  ov.returnFocus=returnFocus||null;
   var k=frames.indexOf(frame);
   showOverlay(k<0?0:k);
   $("overlay").classList.add("open");
@@ -927,7 +1036,7 @@ function showOverlay(index){
   ov.index=(index+n)%n;
   var f=ov.frames[ov.index];
   $("overlay-img").src=frameUrl(f);
-  $("overlay-rects").innerHTML=rectsHtml(EV[ov.card].rects[f]);
+  $("overlay-rects").innerHTML=rectsHtml(ov.rects[f]);
   $("overlay-word").textContent=cands[ov.card].word;
   $("overlay-count").textContent=(n>1?(ov.index+1)+" / "+n+" · ":"")+frameTime(f);
   $("overlay-prev").hidden=n<2;
@@ -940,20 +1049,21 @@ function showOverlay(index){
 }
 function syncOverlayPick(){
   var b=$("overlay-pick"),ok=exportable(cands[ov.card]),on=checkedState.has(ov.card);
+  b.hidden=!!ov.returnFocus;
   b.disabled=!ok;
   b.textContent=!ok?"不可导出":on?"✓ 已勾选（X）":"勾选（X）";
   b.classList.toggle("primary",on);
 }
 function toggleOverlayPick(){
-  if(!exportable(cands[ov.card]))return;
+  if(ov.returnFocus||!exportable(cands[ov.card]))return;
   setPicked(ov.card,!checkedState.has(ov.card));
   syncOverlayPick();
 }
 function closeOverlay(){
   $("overlay").classList.remove("open");
   document.body.classList.remove("overlay-open");
-  var card=list.querySelector('.card[data-i="'+ov.card+'"]');
-  if(card)card.focus({preventScroll:true});
+  var origin=ov.returnFocus||list.querySelector('.card[data-i="'+ov.card+'"]');
+  if(origin)origin.focus({preventScroll:true});
 }
 $("overlay").addEventListener("click",function(ev){
   if(ev.target===this||ev.target.classList.contains("overlay-bar"))closeOverlay();
@@ -985,6 +1095,13 @@ document.addEventListener("keydown",function(ev){
     else if(ev.key==="ArrowRight"){ev.preventDefault();showOverlay(ov.index+1);}
     else if(ev.key==="Escape"){ev.preventDefault();closeOverlay();}
     else if(ev.key==="x"||ev.key==="X"){ev.preventDefault();toggleOverlayPick();}
+    else if(ev.key==="Tab"){
+      var buttons=$("overlay").querySelectorAll("button:not([hidden]):not(:disabled)");
+      if(t===$("overlay")||(ev.shiftKey?t===buttons[0]:t===buttons[buttons.length-1])){
+        ev.preventDefault();
+        buttons[ev.shiftKey?buttons.length-1:0].focus();
+      }
+    }
     return;
   }
   if(typing){
@@ -1034,11 +1151,13 @@ $("source").innerHTML=
   srcRow("区域",report.region?report.region.mode+(report.region.mode==="custom"?" · "+[report.region.x1,report.region.y1,report.region.x2,report.region.y2].join(", "):""):"未记录")+
   srcRow("扫描边界",(scan.truncated?"已截断：计划 "+scan.framesTotal+" / 全片 "+scan.framesPlanned+" 帧；采样至 "+fmtTime(scan.sampledThroughMs):"未标记截断")+(scan.framesFailed?"；失败 "+scan.framesFailed+" 帧":""))+
   srcRow("AI 筛选",report.aiEnabled?(report.aiModel||"已启用"):(report.aiStatus==="failed"?"失败；仅规则评分":report.aiStatus==="pending"?"待完成；仅规则评分":report.aiStatus==="cancelled"?"已取消；仅规则评分":"未启用；仅规则评分"))+
+  (report.aiBatchSize?srcRow("AI 每批上限",report.aiBatchSize+" 个候选词"):"")+
   srcRow("推荐线",line+" 分")+
   srcRow("生成于",String(report.createdAt||"—").replace("T"," "));
 
 $("ai-filter").checked=HAS_AI_RESULTS;
 $("ai-filter").disabled=!HAS_AI_RESULTS;
+renderPhoneticReview();
 refresh();
 })();
 </script>

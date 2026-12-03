@@ -156,6 +156,107 @@ test('rule-only failure and truncated scan remain visible with unchanged report 
   }
 });
 
+test('phonetic review compares OCR evidence without changing filters, selection or export',async({page},testInfo)=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const fixture=evidenceFixture(testInfo);
+  const framesBaseDir='frames/run-'+'b'.repeat(32);
+  const frames=fixture.outputPath(framesBaseDir);
+  mkdirSync(frames,{recursive:true});
+  function evidence(frame){
+    writeEvidenceFrame(resolve(frames,frame));
+    return {frame,frameSize:[20,20],rect:[.1,.2,.4,.2]};
+  }
+  const repeated=['frame-0.jpg','frame-4000.jpg','frame-8000.jpg','frame-12000.jpg','frame-16000.jpg']
+    .map(frame=>({startMs:0,evidence:[evidence(frame)]}));
+  await page.goto(generateReport(fixture,[
+    candidate('真希',95,{events:repeated}),
+    candidate('珍惜',84,{events:[{startMs:0,evidence:[evidence('frame-2000.jpg')]}],
+      ai:{verdict:'reject',reason:'语境不明'},recommended:false}),
+  ],{
+    framesBaseDir,aiBatchSize:2,phoneticReview:{status:'limited',reviewedPairs:3,distinctPairs:1,uncertainPairs:1,skippedPairs:4,skippedGroups:1,
+      suggestions:[{words:['真希','珍惜'],match:'tone',reason:'同一人物，待看图 <script>',
+        sources:['与真希交谈','与珍惜交谈'],sourceEvidence:[repeated[4].evidence,[]]}]},
+  }));
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  await expect(page.locator('.card[data-i="1"]')).toHaveCount(0);
+  await page.locator('#check-recommended').click();
+  const panel=page.locator('#phonetic-review');
+  await expect(panel.locator('summary')).toContainText('部分未比较');
+  await panel.locator('summary').press('Enter');
+  await expect(panel.getByRole('heading')).toHaveText('真希 / 珍惜');
+  await expect(panel).toContainText('同一人物，待看图 <script>');
+  await expect(panel).toContainText('已比较 3 对；不同 1 对，不确定 1 对');
+  await expect(panel).toContainText('另有 4 对、1 个候选组未比较');
+  await expect(page.locator('#source')).toContainText('2 个候选词');
+  for(const [word,label,frame] of [['真希','引文帧','frame-16000.jpg'],['珍惜','候选帧','frame-2000.jpg']]){
+    const button=panel.getByRole('button',{name:`查看 ${word} 的${label}`});
+    await button.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.locator('#overlay-word')).toHaveText(word);
+    await expectDecodedImage(page.locator('#overlay-img'),`${framesBaseDir}/${frame}`);
+    await expect(page.locator('#overlay-pick')).toBeHidden();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#overlay-close')).toBeFocused();
+    await page.keyboard.press('x');
+    await page.keyboard.press('Escape');
+    await expect(button).toBeFocused();
+  }
+  await expect(page.locator('#preview-count')).toHaveText('1 个词');
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  const sizes=[];
+  for(const theme of ['dark','light']){
+    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+    for(const width of [320,375,414,768,1440]){
+      await page.setViewportSize({width,height:900});
+      sizes.push(await panel.evaluate(el=>{
+        const cue=el.querySelector('.phonetic-source');
+        const status=el.querySelector('p');
+        const title=el.querySelector('summary');
+        const list=document.querySelector('#list');
+        return {theme:document.documentElement.dataset.theme,width:innerWidth,
+          gap:parseFloat(getComputedStyle(cue).gap), font:parseFloat(getComputedStyle(status).fontSize),
+          statusGap:status.getBoundingClientRect().top-title.getBoundingClientRect().bottom,
+          listGap:list.getBoundingClientRect().top-el.getBoundingClientRect().bottom,
+          overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth};
+      }));
+      if(width===375||width===1440){
+        await page.screenshot({animations:'disabled',path:testInfo.outputPath(`phonetic-${theme}-${width}.png`)});
+      }
+    }
+  }
+  for(const size of sizes){
+    expect(size.gap).toBeGreaterThanOrEqual(8);
+    expect(size.font).toBeGreaterThanOrEqual(11);
+    expect(size.statusGap).toBeGreaterThanOrEqual(8);
+    expect(size.listGap).toBeGreaterThanOrEqual(8);
+    expect(size.overflow).toBe(0);
+  }
+  writeFileSync(testInfo.outputPath('phonetic-layout.json'),JSON.stringify(sizes,null,2));
+  expect(await downloadText(page)).toBe('真希: 5\n');
+  expect(errors).toEqual([]);
+});
+
+test('phonetic report distinguishes failed, cancelled, empty and unopened runs',async({page},testInfo)=>{
+  for(const [phoneticReview,status] of [
+    [{status:'failed',error:'模拟失败'},'同音复核失败'],
+    [{status:'cancelled'},'同音复核已取消'],
+    [{status:'pending'},'同音复核尚未完成'],
+    [{status:'not-run'},'本轮未运行同音复核'],
+    [{status:'complete',reviewedPairs:0,distinctPairs:0,uncertainPairs:0},'已比较 0 对'],
+    [null,null],
+  ]){
+    await page.goto(generateReport(testInfo,[candidate('真希')],{phoneticReview}));
+    const panel=page.locator('#phonetic-review');
+    if(status){
+      await panel.locator('summary').click();
+      await expect(panel.locator('p')).toContainText(status);
+      await expect(panel.locator('li')).toHaveCount(0);
+    }else{
+      await expect(panel).toBeHidden();
+    }
+  }
+});
+
 test('select all respects live filters and preserves earlier selections',async({page},testInfo)=>{
   await page.goto(generateReport(testInfo,[
     candidate('outside',90),

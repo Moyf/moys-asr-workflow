@@ -17,10 +17,16 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "term-extract"))
 
 from tests.compact_assertions import CompactContainerAssertions  # noqa: E402
+from tests.test_term_extract_ai_filter import SETTINGS  # noqa: E402
+from tests.test_term_extract_phonetic_review import make_answer  # noqa: E402
 from term_extract import __main__ as cli, provider  # noqa: E402
 from maw.postprocess_llm import LlmSettings  # noqa: E402
 from maw.postprocess_ocr import OcrRegion  # noqa: E402
 from maw.ocr_runtime import OcrRuntimeCancelled  # noqa: E402
+
+
+def completion_envelope(payload: dict) -> dict:
+    return {"choices": [{"message": {"content": json.dumps(payload, ensure_ascii=False)}}]}
 
 
 def blocks() -> list[dict[str, object]]:
@@ -141,7 +147,7 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(code, 0, output)
         original = {row["word"]: row for row in self.payload()["candidates"]}
 
-        def review(candidates, _settings, *, additions):
+        def review(candidates, _settings, *, additions, **_kwargs):
             for word in ("记忆之花", "白赤练", "不存在"):
                 additions.append({"word": word, "source": "白赤练的记忆之花", "type": "道具", "reason": "提议"})
             return {row["word"]: {"verdict": "keep", "type": "道具", "reason": "通过"} for row in candidates}
@@ -341,7 +347,7 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         (self.out / "candidates.json").write_text('{"stale":true}', encoding="utf-8")
         settings = LlmSettings(provider_id="custom", api_key="fake-secret", base_url="http://127.0.0.1:9", model="fake")
 
-        def fail(_candidates, _settings, *, additions):
+        def fail(_candidates, _settings, **_kwargs):
             pending = self.payload()
             self.assertNotIn("stale", pending)
             self.assertEqual(pending["aiStatus"], "pending")
@@ -379,6 +385,119 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(code, 2, output)
         self.assertEqual(self.payload()["aiStatus"], "failed")
         self.assertEqual((self.out / "hotwords.txt").read_text(encoding="utf-8"), "")
+
+    def test_cli_batch_size_validation_and_no_ai_stays_offline(self) -> None:
+        self.assertEqual(self.args().ai_batch_size, 30)
+        self.assertEqual(self.args("--ai-batch-size", "60").ai_batch_size, 60)
+        for options in (("--ai-batch-size", "0"), ("--ai-batch-size", "61"), ("--ai-batch-size", "1.5"),
+                        ("--no-ai", "--phonetic-review")):
+            with self.subTest(options=options), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.args(*options)
+        scan = FakeProvider()
+        code, output = self.run_cli("--phonetic-review", "--ai-batch-size", "1", scan=scan)
+        self.assertEqual(code, 1)
+        self.assertIn("至少为 2", output)
+        self.assertEqual(scan.calls, [])
+        with mock.patch.object(cli, "find_spec", return_value=None):
+            code, output = self.run_cli("--phonetic-review", scan=scan)
+        self.assertEqual(code, 1)
+        self.assertIn("uv sync --group term-phonetic", output)
+        self.assertEqual(scan.calls, [])
+        with mock.patch.object(cli.phonetic_review, "_load_readings", side_effect=AssertionError), \
+             mock.patch.object(cli.ai_filter, "_request_completion", side_effect=AssertionError):
+            code, output = self.run_cli("--no-ai", "--ai-batch-size", "1")
+        self.assertEqual(code, 0, output)
+        self.assertNotIn("phoneticReview", self.payload())
+
+    def test_cross_batch_phonetic_review_is_opt_in_and_preserves_normal_outputs(self) -> None:
+        lines = [f"ZX{i:02}" for i in range(29)] + ["与真希交谈", "与珍惜交谈"]
+        rows = [{"text": text, "score": .95, "box": [0, 0, 100, 30], "tMs": t, "frame": None}
+                for text in lines for t in ((0, 5000) if text.startswith("ZX") else (0,))]
+        scans = FakeProvider(rows)
+        screening = []
+        phonetic = []
+
+        def request(_settings, _system, data, **_kwargs):
+            if "pairs" in data[0]:
+                batch, = data
+                phonetic.append(batch)
+                self.assertEqual(self.payload()["phoneticReview"], {"status": "pending"})
+                self.assertEqual(self.payload()["aiStatus"], "complete")
+                return completion_envelope(make_answer(batch, lambda _: "review"))
+            screening.append([row["word"] for row in data])
+            return completion_envelope({"terms": [
+                {"word": row["word"], "verdict": "keep", "type": "人物", "reason": "fixture"} for row in data
+            ]})
+
+        with mock.patch.object(cli.ai_filter, "build_settings", return_value=SETTINGS), \
+             mock.patch("maw.postprocess_llm._request_completion_once", side_effect=request):
+            with mock.patch.object(cli.phonetic_review, "_load_readings", side_effect=AssertionError):
+                code, output = self.run_cli("--min-score", "25", scan=scans)
+            self.assertEqual(code, 0, output)
+            self.assertEqual([len(batch) for batch in screening], [30, 1])
+            self.assertEqual(screening[0][29], "珍惜")
+            self.assertEqual(screening[1][0], "真希")
+            self.assertFalse(phonetic)
+            original = self.payload()
+            hotwords = (self.out / "hotwords.txt").read_bytes()
+            screening.clear()
+            code, output = self.run_cli("--resume", "--min-score", "25", "--phonetic-review")
+            self.assertEqual(code, 0, output)
+            self.assertEqual([len(batch) for batch in screening], [30, 1])
+            pair, = self.payload()["phoneticReview"]["suggestions"]
+            self.assertEqual(pair["words"], ["珍惜", "真希"])
+            self.assertEqual(pair["sources"], ["与珍惜交谈", "与真希交谈"])
+            self.assertEqual(original["candidates"], self.payload()["candidates"])
+            self.assertEqual(hotwords, (self.out / "hotwords.txt").read_bytes())
+            screening.clear()
+            code, output = self.run_cli("--resume", "--min-score", "25", "--ai-batch-size", "2", "--phonetic-review")
+        self.assertEqual(code, 0, output)
+        self.assertEqual([len(batch) for batch in screening], [2] * 15 + [1])
+        self.assertEqual(self.payload()["aiBatchSize"], 2)
+        self.assertEqual([len(batch["terms"]) for batch in phonetic], [2, 2])
+        self.assertEqual(len(scans.calls), 1)
+
+    def test_phonetic_failure_or_cancel_clears_old_suggestions_without_replacing_screening(self) -> None:
+        rows = [{"text": text, "score": .95, "box": [0, 0, 100, 30], "tMs": 0, "frame": None}
+                for text in ("与真希交谈", "与珍惜交谈")]
+        cancelled = Event()
+        mode = "success"
+
+        def request(_settings, _system, data, *, is_cancelled, **_kwargs):
+            if "pairs" in data[0]:
+                if mode == "cancelled":
+                    self.assertFalse(is_cancelled())
+                    cancelled.set()
+                if mode == "failed":
+                    return completion_envelope({"decisions": []})
+                return completion_envelope(make_answer(data[0], lambda _: "review"))
+            if mode == "screening-failed":
+                return completion_envelope({"terms": []})
+            return completion_envelope({"terms": [
+                {"word": row["word"], "verdict": "keep", "type": "人物", "reason": "fixture"} for row in data
+            ]})
+
+        with mock.patch.object(cli.ai_filter, "build_settings", return_value=SETTINGS), \
+             mock.patch("maw.postprocess_llm._request_completion_once", side_effect=request):
+            code, output = self.run_cli("--phonetic-review", "--min-score", "25", scan=FakeProvider(rows))
+            self.assertEqual(code, 0, output)
+            hotwords = (self.out / "hotwords.txt").read_bytes()
+            self.assertTrue(hotwords)
+            for status, expected_code in (("cancelled", 130), ("failed", 2)):
+                mode = status
+                cancelled.clear()
+                code, output = self.run_cli("--resume", "--phonetic-review", "--min-score", "25", cancel_event=cancelled)
+                self.assertEqual(code, expected_code, output)
+                self.assertEqual(self.payload()["aiStatus"], "complete")
+                self.assertEqual(self.payload()["phoneticReview"]["status"], status)
+                self.assertNotIn("suggestions", self.payload()["phoneticReview"])
+                self.assertEqual((self.out / "hotwords.txt").read_bytes(), hotwords)
+            mode = "screening-failed"
+            code, output = self.run_cli("--resume", "--phonetic-review")
+        self.assertEqual(code, 2, output)
+        self.assertEqual(self.payload()["aiStatus"], "failed")
+        self.assertEqual(self.payload()["phoneticReview"], {"status": "not-run"})
+        self.assertEqual((self.out / "hotwords.txt").read_bytes(), b"")
 
 
 class ProviderProtocolTests(unittest.TestCase):

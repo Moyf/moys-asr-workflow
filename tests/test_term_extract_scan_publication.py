@@ -82,7 +82,7 @@ class ScanPublicationTests(CompactContainerAssertions, unittest.TestCase):
     def seed_complete(self) -> None:
         settings = LlmSettings(provider_id="custom", api_key="fake", base_url="http://127.0.0.1:9", model="fake")
         with mock.patch.object(cli.ai_filter, "build_settings", return_value=settings), \
-             mock.patch.object(cli.ai_filter, "filter_candidates", side_effect=lambda candidates, _settings, *, additions: {
+             mock.patch.object(cli.ai_filter, "filter_candidates", side_effect=lambda candidates, _settings, **_kwargs: {
                  c["word"]: {"verdict": "keep", "type": "地名", "reason": "synthetic"} for c in candidates}):
             code, output = self.run_cli(SyntheticScanner("red"))
         self.assertEqual(code, 0, output)
