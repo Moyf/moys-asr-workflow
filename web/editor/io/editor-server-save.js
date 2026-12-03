@@ -430,6 +430,13 @@ export function initMaweServerSave() {
   let serverSwitchQueue = Promise.resolve();
   let serverBindingUnknown = false;
   let serverSwitchIntent = null;
+  function adoptServerProjectBinding(result) {
+    if (!Number.isInteger(result.bindingGeneration) || typeof result.sourceMediaId !== 'string') {
+      throw new Error('工程绑定响应无效，请重新打开页面');
+    }
+    serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
+    serverBindingUnknown = false;
+  }
   function notifyProjectSwitch() {
     if (!MaweBoot.SERVER_CONFIG?.projectSwitchPageId) return null;
     const generation = MaweState.projectLoadGeneration;
@@ -485,11 +492,7 @@ export function initMaweServerSave() {
       });
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.ok) {
-        if (!Number.isInteger(result.bindingGeneration) || typeof result.sourceMediaId !== 'string') {
-          throw new Error('工程绑定响应无效，请重新打开页面');
-        }
-        serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
-        serverBindingUnknown = false;
+        adoptServerProjectBinding(result);
       }
       return { response, result };
     });
@@ -686,6 +689,7 @@ export function initMaweServerSave() {
     focusProjectValidationTarget,
     showProjectSaveError,
     configureServerSaveControls,
+    adoptServerProjectBinding,
     get autoSaveTimer() { return autoSaveTimer; },
     set autoSaveTimer(v) { autoSaveTimer = v; },
     get autoSaveFlushTimer() { return autoSaveFlushTimer; },

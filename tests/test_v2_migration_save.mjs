@@ -73,6 +73,7 @@ test('WebView without a save picker cannot migrate by downloading over the legac
   c.location = { search: '?maw-webview=1' };
   c.MAWE_I18N = { language: 'en' };
   c.MaweHost.files.hasSavePicker = () => false;
+  c.MaweServerSave.serverProjectSavingEnabled = () => false;
   c.MaweExportTimeline = { downloadFile: () => assert.fail('Unsafe migration download') };
   assert.equal(await c.MaweProjectSave.saveCurrentProject(), false);
   assert.equal(await c.MaweProjectSave.exportProjectToFile(), false);

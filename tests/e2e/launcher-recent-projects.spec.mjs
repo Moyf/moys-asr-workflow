@@ -18,6 +18,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
     window.__projectReady = false;
     window.__serverStarted = false;
     window.__recentUpdates = [];
+    window.__launcherRecent = [];
     window.__webviewOpens = [];
     window.__browserOpens = [];
     window.__mediaChecks = [];
@@ -27,7 +28,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
         window.__recentReads++;
         return {ok: true, projects: window.__recentProjects};
       }
-      if (method === 'get_recent_projects') return {ok: true, enabled: true, entries: []};
+      if (method === 'get_recent_projects') return {ok: true, enabled: true, entries: window.__launcherRecent};
       if (method === 'update_recent_projects') {
         window.__recentUpdates.push(payload);
         return {ok: true, enabled: true, entries: []};
@@ -90,6 +91,13 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
   expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
   expect(await page.evaluate(() => window.__recentUpdates)).toEqual([]);
+  await expect(page.locator('#recentProjectList article')).toHaveCount(0);
+  await page.evaluate(path => {
+    // The child records it after its editor server loads the project.
+    window.__launcherRecent = [{path, openedAt: new Date().toISOString(), exists: true}];
+    window.dispatchEvent(new Event('focus'));
+  }, projects[0].path);
+  await expect(page.locator('#recentProjectList article')).toContainText('current.mosp');
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#openMawe')).toHaveText('打开 WebView 编辑器');
   await expect(page.locator('#status')).toContainText('已请求打开独立 WebView 编辑器');
@@ -109,16 +117,23 @@ test('a WebView startup exit stays visible even if it precedes the launch respon
   await page.locator('#settingsButton').click();
   await page.locator('#langEn').click();
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { window.__holdWebviewRequest = true; });
   await page.locator('#recentProjectsList button').first().click();
   const open = page.locator('#projectOpenEditor');
   await open.click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(1);
+  await expect(open).toBeEnabled();
+  await page.evaluate(() => { window.__holdWebviewRequest = true; });
+  await open.click();
   await page.waitForFunction(() => typeof window.__finishWebviewRequest === 'function');
   await page.locator('#settingsButton').click();
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
-    detail: [{type: 'webviewEditorExited', exitCode: 1}],
-  })));
   const notice = page.locator('#webviewEditorFeedback #errorNotice');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
+    detail: [{type: 'webviewEditorExited', exitCode: 1, requestId: window.__webviewOpens[0].requestId}],
+  })));
+  await expect(notice).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
+    detail: [{type: 'webviewEditorExited', exitCode: 1, requestId: window.__webviewOpens[1].requestId}],
+  })));
   await expect(notice).toBeVisible();
   await expect(page.locator('#projectWebviewStatus')).toBeHidden();
   await expect(page.locator('#settingsButton')).toHaveAttribute('aria-current', 'page');

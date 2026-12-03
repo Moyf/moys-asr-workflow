@@ -192,8 +192,8 @@ jsonEl.onclick = copyProjectName;
     }
   }
 
-  async function saveProjectToServer({ silent = false, backupOnly = false } = {}) {
-    if (MaweServerSave.requiresMigrationSaveAs) {
+  async function saveProjectToServer({ silent = false, backupOnly = false, filename = null } = {}) {
+    if (MaweServerSave.requiresMigrationSaveAs && filename === null) {
       if (silent || backupOnly) return false;
       return saveProjectAsToFile();
     }
@@ -221,20 +221,34 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          project: JSON.parse(projectJson), filename: null,
+           project: JSON.parse(projectJson), filename,
           bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration,
           sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId,
           backupOnly,
-          backupLimit: MaweSettings.EDITOR_SETTINGS.projectBackupEnabled && (backupOnly || !silent)
+           backupLimit: !filename && MaweSettings.EDITOR_SETTINGS.projectBackupEnabled && (backupOnly || !silent)
             ? MaweSettings.EDITOR_SETTINGS.projectBackupLimit : null,
         }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) {
         throw new Error(result.error || `服务器返回 ${response.status}`);
-      }
-      if (!current()) return false;
-      if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, contentFingerprint, epoch: contentEpoch });
+       }
+       if (!current()) return false;
+       if (filename !== null) {
+         MaweServerSave.adoptServerProjectBinding(result);
+         const config = MaweBoot.SERVER_CONFIG;
+         config.bindingGeneration = result.bindingGeneration;
+         config.sourceMediaId = result.sourceMediaId;
+         config.thumbnailBinding = result.thumbnailBinding;
+         MaweCoreState.waveformEditor?.setThumbnailBinding(result.thumbnailBinding);
+         if (config.projectFilePath) {
+           config.projectFilePath = config.projectFilePath.replace(/[^\\/]+$/, () => result.filename);
+         }
+         MaweServerSave.requiresMigrationSaveAs = false;
+         MaweServerSave.configureServerSaveControls();
+         MaweServerSave.scheduleAutoSave();
+       }
+       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, contentFingerprint, epoch: contentEpoch });
       return true;
     } catch (error) {
       if (!current()) return false;
@@ -243,7 +257,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       // A stale browser tab can outlive the localhost process (the browser reports
       // ERR_CONNECTION_REFUSED). Offer a real file save so Ctrl+S never strands
       // completed edits, while making clear that the bound JSON was not overwritten.
-      if (!silent && error instanceof TypeError
+       if (filename === null && !silent && error instanceof TypeError
           && editorDialogs.confirm('无法连接本地编辑器服务器。是否改为导出工程文件，以免丢失改动？')) {
         prepareWaveformDragForSave(false);
         const saved = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
@@ -335,6 +349,20 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     return Boolean(search && new URLSearchParams(search).get('maw-webview') === '1');
   }
 
+  function warnWebviewMigration() {
+    if (!MaweServerSave.requiresMigrationSaveAs || !isDesktopWebview() || MaweHost.files.hasSavePicker()) return;
+    const bound = MaweServerSave.serverProjectSavingEnabled();
+    const english = MAWE_I18N?.language === 'en';
+    const message = bound
+      ? (english
+        ? 'This legacy project requires a new v2 file. Save As will create it next to the original.'
+        : '旧工程需要另存为新的 v2 文件。「另存为」将在原工程旁创建新文件。')
+      : (english
+        ? 'This WebView cannot safely save a legacy project as v2 without its original path. Open it in the browser editor before making changes.'
+        : '当前 WebView 缺少原工程路径，无法安全地另存为 v2。请先用浏览器编辑器打开，再进行修改。');
+    MaweHint.flashHint(message, 'warning');
+  }
+
   async function exportProjectToFile() {
     if (MaweServerSave.requiresMigrationSaveAs && isDesktopWebview()) {
       return saveProjectAsToFile();
@@ -356,6 +384,17 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     const current = () => bindingEpoch === MaweProjectLoad.projectBindingEpoch
       && contentEpoch === MaweState.projectEpoch && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
+    if (MaweServerSave.requiresMigrationSaveAs && isDesktopWebview() && !MaweHost.files.hasSavePicker()) {
+      if (!MaweServerSave.serverProjectSavingEnabled()) {
+        warnWebviewMigration();
+        return false;
+      }
+      const message = MAWE_I18N?.language === 'en'
+        ? 'Save a new v2 project next to the original. Enter a new .mosp filename:'
+        : '在原工程旁创建新的 v2 工程。请输入未使用的 .mosp 文件名：';
+      const filename = editorDialogs.prompt(message, `${MaweBoot.FILENAME_BASE}_v2.mosp`)?.trim();
+      return filename && current() ? saveProjectToServer({ filename }) : false;
+    }
     prepareWaveformDragForSave(false);
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     if (MaweInlineEdit.extensionEditingState) MaweInlineEdit.finishExtensionEdit(true);
@@ -368,15 +407,6 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
       if (!MaweHost.files.hasSavePicker()) {
-        if (MaweServerSave.requiresMigrationSaveAs && isDesktopWebview()) {
-          // The WebView's native download dialog can replace an existing file. It
-          // cannot provide the handle check used below to protect legacy sources.
-          const message = MAWE_I18N?.language === 'en'
-            ? 'This WebView cannot safely save a legacy project as v2. Open it in the browser editor to migrate it.'
-            : '当前 WebView 无法安全地将旧工程另存为 v2，请用浏览器编辑器打开并另存。';
-          MaweHint.flashHint(message, 'warning');
-          return false;
-        }
         const projectJson = buildProjectJsonForSave({ forFileExport: true });
         if (projectJson === null) return false;
         const dispatched = await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
@@ -489,6 +519,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   }
 
 MaweProjectSave = Object.freeze({
+  warnWebviewMigration,
 markProjectSaved,
 saveProjectToServer,
 saveProjectToHandle,

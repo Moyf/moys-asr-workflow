@@ -13,12 +13,77 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import maw_gui
-from maw.editor_webview import EditorAlreadyOpenError, editor_instance
+from maw.editor_webview import EditorAlreadyOpenError, editor_instance, run_editor_window
 from maw.gui_web import LauncherApi, LauncherPaths
+from maw.launcher_recent import RecentProjects
+from tests.compact_assertions import CompactContainerAssertions
 from tests.test_local_editor_server import server_editor
 
 
-class EditorWebviewTests(unittest.TestCase):
+class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
+    def test_two_servers_cannot_overwrite_a_newer_project_from_a_stale_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):
+            path = Path(directory) / "shared.mosp"
+            make_project = server_editor.make_project
+            original = make_project([{"id": "cue", "start": 0, "end": 100, "text": "original"}])
+            path.write_text(json.dumps(original), encoding="utf-8")
+            args = (path, None, None)
+            first = server_editor.load_project(*args, no_waveform=True, peaks_per_second=1)
+            second = server_editor.load_project(*args, no_waveform=True, peaks_per_second=1)
+            with (
+                server_editor.EditorServer(("127.0.0.1", 0), first) as browser,
+                server_editor.EditorServer(("127.0.0.1", 0), second) as desktop,
+            ):
+                edited = make_project([{"id": "cue", "start": 0, "end": 100, "text": "browser edit"}])
+                browser.save_project(edited)
+                latest = path.read_bytes()
+                with self.assertRaises(server_editor.ProjectBindingChangedError):
+                    desktop.save_project(original)
+                self.assertEqual(path.read_bytes(), latest)
+                desktop.save_project(original, "separate.mosp")
+                browser.save_project(edited)  # Its own previous write is the new baseline.
+
+    def test_two_servers_update_only_their_own_settings_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "settings.json"
+            blank = server_editor.load_blank_project(None)
+            with (
+                server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as browser,
+                server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as desktop,
+            ):
+                browser.set_auto_open_last_project(False)
+                browser.save_workspace("Browser", {"navigation": {}}, overwrite=False)
+                desktop.remember_project(root / "desktop.mosp")
+                desktop.save_workspace("Desktop", {"navigation": {}}, overwrite=False)
+                browser.remember_project(root / "browser.mosp")
+                saved = server_editor.read_server_settings(path)
+                self.assertFalse(saved.auto_open_last_project)
+                self.assertEqual(set(saved.saved_workspaces), {"Browser", "Desktop"})
+                self.assertEqual([project.name for project in saved.recent_projects], ["browser.mosp", "desktop.mosp"])
+
+    def test_webview_updates_launcher_history_after_project_load_if_enabled(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):
+            root = Path(directory)
+            project = root / "project.mosp"
+            project.write_text(json.dumps(server_editor.make_project([])), encoding="utf-8")
+            history = RecentProjects(root / "launcher-recent-projects.json")
+
+            def start(server: server_editor.EditorServer, _lang: str) -> None:
+                self.assertEqual(history.get()["entries"], [])
+                self.assertTrue(server.start_project_load())
+                server.startup_thread.join(timeout=5)
+                self.assertEqual(server.startup_status, "ready")
+
+            args = ["--desktop-editor", "--no-waveform", str(project)]
+            with mock.patch("maw.editor_webview.run_editor_window", side_effect=start):
+                history.update({"action": "enabled", "enabled": False})
+                self.assertEqual(maw_gui.main(args), 0)
+                self.assertEqual(history.get()["entries"], [])
+                history.update({"action": "enabled", "enabled": True})
+                self.assertEqual(maw_gui.main(args), 0)
+            self.assertEqual([entry["path"] for entry in history.get()["entries"]], [str(project)])
+
     def test_existing_editor_lock_rejects_second_launch_and_allows_reopen(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "editor.lock"
@@ -31,6 +96,7 @@ class EditorWebviewTests(unittest.TestCase):
     def test_webview_entry_serves_the_real_editor_without_a_browser_or_native_bridge(self) -> None:
         window = mock.Mock()
         view = SimpleNamespace(settings={}, create_window=mock.Mock(return_value=window), start=mock.Mock())
+        platforms = SimpleNamespace(winforms=SimpleNamespace(renderer="edgechromium"))
 
         def start(**_kwargs: object) -> None:
             url = view.create_window.call_args.kwargs["url"]
@@ -44,7 +110,7 @@ class EditorWebviewTests(unittest.TestCase):
         view.start.side_effect = start
         with tempfile.TemporaryDirectory() as temp, mock.patch.dict(
             os.environ, {"MAW_APP_DATA_ROOT": temp},
-        ), mock.patch.dict(sys.modules, {"webview": view}), mock.patch("webbrowser.open") as browser:
+        ), mock.patch.dict(sys.modules, {"webview": view, "webview.platforms": platforms}), mock.patch("webbrowser.open") as browser:
             previous = Path(temp) / "previous.mosp"
             previous.touch()
             server_editor.write_server_settings(
@@ -60,6 +126,17 @@ class EditorWebviewTests(unittest.TestCase):
         self.assertTrue(view.settings["ALLOW_DOWNLOADS"])
         with self.assertRaises(URLError), urlopen(kwargs["url"], timeout=1):
             self.fail("Server survived the Editor window")
+
+    def test_windows_rejects_mshtml_before_creating_a_window(self) -> None:
+        view = SimpleNamespace(create_window=mock.Mock(), start=mock.Mock())
+        platforms = SimpleNamespace(winforms=SimpleNamespace(renderer="mshtml"))
+        with mock.patch("maw.editor_webview.sys.platform", "win32"), mock.patch.dict(
+            sys.modules, {"webview": view, "webview.platforms": platforms},
+        ):
+            with self.assertRaisesRegex(RuntimeError, "WebView2.*browser"):
+                run_editor_window(mock.Mock(), "en")
+        view.create_window.assert_not_called()
+        view.start.assert_not_called()
 
     def test_launcher_opt_in_spawns_detached_editor_with_selected_project_and_media(self) -> None:
         with mock.patch("maw.gui_web.run_app") as launcher:
@@ -189,9 +266,11 @@ class EditorWebviewTests(unittest.TestCase):
             process.wait.side_effect = wait
             with mock.patch("maw.gui_web.subprocess.Popen", return_value=process), mock.patch.object(api, "_emit", side_effect=emit):
                 try:
-                    self.assertEqual(api.open_webview_editor({"blank": True}), {"ok": True})
+                    self.assertEqual(api.open_webview_editor({"blank": True, "requestId": "editor-request"}), {"ok": True})
                     self.assertFalse(reported.is_set())
                 finally:
                     release_editor.set()
                 self.assertTrue(reported.wait(5))
-            self.assertEqual(api.pump.events, [{"type": "webviewEditorExited", "exitCode": 1}])
+            self.assertEqual(api.pump.events, [{
+                "type": "webviewEditorExited", "exitCode": 1, "requestId": "editor-request",
+            }])

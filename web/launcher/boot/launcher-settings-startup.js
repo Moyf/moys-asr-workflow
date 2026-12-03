@@ -87,6 +87,8 @@ function openSettings(sectionId = "", focusId = "") {
     });
   }
 }
+let webviewEditorRequestId = "";
+
 function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
@@ -145,10 +147,14 @@ async function openServerEditor({ allowBlank = false } = {}) {
     }
     if (webviewEditor) {
       // An exit event can arrive before the bridge acknowledges the launch request.
+      const previousRequestId = webviewEditorRequestId;
+      const requestId = crypto.randomUUID();
+      webviewEditorRequestId = requestId;
       setStatus(t("webview_editor_requested"));
       $("projectWebviewStatus").classList.remove("hidden");
-      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: allowBlank });
+      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: allowBlank, requestId });
       if (!result.ok) {
+        webviewEditorRequestId = previousRequestId;
         $("projectWebviewStatus").classList.add("hidden");
         applyErrorResult(result);
       }

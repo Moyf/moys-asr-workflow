@@ -115,6 +115,7 @@ if (repairedTimingCount > 0) {
   MaweHint.flashHint(`已自动修复 ${repairedGroupReferenceCount} 处分组引用`, 'warning');
 }
 void MaweServerConnection.loadServerStartup();
+MaweProjectSave.warnWebviewMigration();
 MaweServerConnection.startServerConnectionMonitor();
 if (MaweBoot.SERVER_CONFIG?.startupStatus !== 'loading') void MaweWaveformInit.loadDeferredReapeaks();
 

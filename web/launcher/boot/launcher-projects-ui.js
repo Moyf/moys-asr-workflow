@@ -108,6 +108,9 @@ function initializeLauncherProjects() {
   $("aboutGithub").addEventListener("click", () => $("homeLink").click());
   $("aboutGuide").addEventListener("click", () => $("helpGuide").click());
   window.addEventListener("mawpagechange", (event) => { if (["projects", "settings"].includes(event.detail.page)) void load(); });
+  if (state.config?.webviewEditor) {
+    window.addEventListener("focus", () => { if (activePage === "projects" && !updating) void load(); });
+  }
   const previousLanguageChanged = launcherRuntime.onLanguageChanged;
   launcherRuntime.onLanguageChanged = () => { previousLanguageChanged?.(); render(); };
   launcherProjects = { renderServer, remember(path) { if (path && history.enabled) void update({ action: "remember", path }); } };

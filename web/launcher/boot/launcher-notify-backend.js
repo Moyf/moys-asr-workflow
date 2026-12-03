@@ -120,6 +120,7 @@ function handleBackendEvent(event) {
     return;
   }
   if (event.type === "webviewEditorExited") {
+    if (event.requestId !== webviewEditorRequestId) return;
     $("projectWebviewStatus").classList.add("hidden");
     applyErrorResult({ code: "webview_editor_exited", detail: String(event.exitCode) });
     return;

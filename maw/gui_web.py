@@ -2339,16 +2339,17 @@ class LauncherApi:
                 return _error_result("port", "server_start_failed", redact_sensitive_text(str(error)))
             self._webview_editor_process = process
             threading.Thread(
-                target=self._watch_webview_editor, args=(process,), name="maw-webview-editor-watch", daemon=True,
+                target=self._watch_webview_editor, args=(process, str(payload.get("requestId") or "")),
+                name="maw-webview-editor-watch", daemon=True,
             ).start()
         return {"ok": True}
 
-    def _watch_webview_editor(self, process: subprocess.Popen[bytes]) -> None:
+    def _watch_webview_editor(self, process: subprocess.Popen[bytes], request_id: str) -> None:
         exit_code = process.wait()
         if exit_code:
             with self._webview_editor_lock:
                 if self._webview_editor_process is process:
-                    self._emit({"type": "webviewEditorExited", "exitCode": exit_code})
+                    self._emit({"type": "webviewEditorExited", "exitCode": exit_code, "requestId": request_id})
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()

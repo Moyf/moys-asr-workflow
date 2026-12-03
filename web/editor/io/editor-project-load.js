@@ -197,6 +197,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;
   MaweServerSave.configureServerSaveControls();
+  MaweProjectSave.warnWebviewMigration();
   MaweServerSave.scheduleAutoSave();
   if (!MaweState.projectLoadPending) MaweProjectFontCheck?.schedule();
 }

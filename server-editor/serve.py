@@ -27,12 +27,13 @@ import time
 import webbrowser
 import zipfile
 import re
-from contextlib import nullcontext
-from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 from hmac import compare_digest
@@ -59,7 +60,9 @@ from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
-from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw.app_paths import default_app_data_root, default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw.file_mutex import file_mutex  # noqa: E402
+from maw.launcher_recent import RecentProjects  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload, refresh_font_inventory  # noqa: E402
@@ -193,6 +196,7 @@ class ServerProject:
     source_schema: str = PROJECT_SCHEMA
     requires_identity_upgrade: bool = False
     waveform_pending: bool = False
+    disk_revision: bytes | None = None
 
 
 ProjectLoadProgressCallback = Callable[[str, int], None]
@@ -1521,7 +1525,9 @@ def load_project(
     report("reading_project", 5)
     if not json_path.exists():
         raise FileNotFoundError(f"JSON 文件不存在 - {json_path}")
-    raw_data = json.loads(json_path.read_text(encoding="utf-8"))
+    raw_bytes = json_path.read_bytes()
+    disk_revision = sha256(raw_bytes).digest()
+    raw_data = json.loads(raw_bytes.decode("utf-8"))
     imported = prepare_project(raw_data)
     if imported.validation.project is None:
         raise ProjectValidationFailed(imported.validation.errors)
@@ -1570,6 +1576,7 @@ def load_project(
             import_changes=imported.changes,
             source_schema=source_schema,
             requires_identity_upgrade=requires_identity_upgrade,
+            disk_revision=disk_revision,
         )
 
     resolution = resolve_project_media(json_path, data, explicit_media)
@@ -1687,7 +1694,7 @@ def load_project(
 
     report("finalizing", 95)
     if remember_media and explicit_media is not None:
-        remember_project_media(json_path, data["media"])
+        disk_revision = remember_project_media(json_path, data["media"], expected_revision=disk_revision)
     return ServerProject(
         data,
         json_path,
@@ -1702,6 +1709,7 @@ def load_project(
         source_schema=source_schema,
         requires_identity_upgrade=requires_identity_upgrade,
         waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
+        disk_revision=disk_revision,
     )
 
 
@@ -1975,6 +1983,7 @@ class EditorServer(ThreadingHTTPServer):
         self.project = project
         self.settings = settings or ServerSettings()
         self.settings_path = settings_path
+        self.launcher_history: RecentProjects | None = None
         self.stickers_dir = stickers_dir
         self.no_waveform = no_waveform
         self.peaks_per_second = peaks_per_second
@@ -2045,6 +2054,24 @@ class EditorServer(ThreadingHTTPServer):
             self.thumbnail_jobs.close()
         finally:
             super().server_close()
+
+    @contextmanager
+    def _edit_settings_locked(self) -> Iterator[None]:
+        """Update only after reading the latest settings under the interprocess lock."""
+        path = self.settings_path
+        if path is None:
+            yield
+            return
+        with file_mutex(path.with_suffix(".lock"), timeout=5):
+            if path.exists():
+                self.settings = read_server_settings(path)
+            previous = self.settings
+            try:
+                yield
+                self.persist_settings()
+            except BaseException:
+                self.settings = previous
+                raise
 
     def persist_settings(self) -> None:
         if self.settings_path:
@@ -2167,21 +2194,6 @@ class EditorServer(ThreadingHTTPServer):
                 self.libass_supported = ffmpeg_supports_libass(ffmpeg)
                 self.libass_binary_signature = signature
             return self.libass_supported
-
-    def persist_settings_async(self) -> None:
-        """Persist startup settings without delaying the listening server."""
-        if not self.settings_path:
-            return
-        settings = self.settings
-        path = self.settings_path
-
-        def persist() -> None:
-            try:
-                write_server_settings(path, settings)
-            except OSError as error:
-                print(f"[settings] 后台保存失败: {error}", file=sys.stderr)
-
-        threading.Thread(target=persist, daemon=True, name="maw-save-settings").start()
 
     def update_startup_progress(self, stage: str, progress: int) -> None:
         with self.startup_lock:
@@ -2432,16 +2444,23 @@ class EditorServer(ThreadingHTTPServer):
 
     def remember_project(self, project_path: Path) -> None:
         with self.settings_lock:
+            self._remember_project_locked(project_path, opened=True)
+
+    def _remember_project_locked(self, project_path: Path, *, opened: bool = False) -> None:
+        with self._edit_settings_locked():
             self.settings = remember_project(self.settings, project_path)
-            self.persist_settings()
+        if opened and self.launcher_history is not None:
+            try:
+                self.launcher_history.update({"action": "remember", "path": str(project_path)})
+            except (OSError, ValueError) as error:
+                print(f"[settings] Launcher 最近工程记录失败: {error}", file=sys.stderr)
 
     def set_auto_open_last_project(self, enabled: bool) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             self.settings = replace(self.settings, auto_open_last_project=enabled)
-            self.persist_settings()
 
     def save_workspace(self, name: str, workspace: dict[str, object], *, overwrite: bool) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.saved_workspaces)
             if name in workspaces and not overwrite:
                 raise ValueError("同名工作区已存在")
@@ -2449,10 +2468,9 @@ class EditorServer(ThreadingHTTPServer):
                 raise ValueError("最多保存 20 个自定义工作区")
             workspaces[name] = copy.deepcopy(workspace)
             self.settings = replace(self.settings, saved_workspaces=workspaces, active_workspace_name=name)
-            self.persist_settings()
 
     def delete_workspace(self, name: str) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.saved_workspaces)
             if name not in workspaces:
                 raise ValueError("工作区不存在")
@@ -2462,12 +2480,11 @@ class EditorServer(ThreadingHTTPServer):
                 saved_workspaces=workspaces,
                 active_workspace_name="" if self.settings.active_workspace_name == name else self.settings.active_workspace_name,
             )
-            self.persist_settings()
 
     def save_preset_workspace(self, preset: str, workspace: dict[str, object]) -> None:
         if preset not in BUILTIN_WORKSPACE_IDS:
             raise ValueError("不是可保存的内置工作区")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.preset_workspaces)
             existing = workspaces.get(preset, {})
             preserved_nav = existing.get("navigation") if isinstance(existing, dict) else None
@@ -2475,30 +2492,26 @@ class EditorServer(ThreadingHTTPServer):
             if preserved_nav is not None and isinstance(workspaces[preset], dict):
                 workspaces[preset]["navigation"] = preserved_nav
             self.settings = replace(self.settings, preset_workspaces=workspaces, active_workspace_name="")
-            self.persist_settings()
 
     def reset_preset_workspace(self, preset: str) -> None:
         if preset not in BUILTIN_WORKSPACE_IDS:
             raise ValueError("不是可重置的内置工作区")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.preset_workspaces)
             workspaces.pop(preset, None)
             self.settings = replace(self.settings, preset_workspaces=workspaces, active_workspace_name="")
-            self.persist_settings()
 
     def set_active_workspace(self, name: str) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             if name and name not in self.settings.saved_workspaces:
                 raise ValueError("工作区不存在")
             self.settings = replace(self.settings, active_workspace_name=name)
-            self.persist_settings()
 
     def set_onboarding_status(self, status: str) -> None:
         if not isinstance(status, str) or status not in ONBOARDING_STATUSES:
             raise ValueError("新手引导状态不正确")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             self.settings = replace(self.settings, onboarding_status=status)
-            self.persist_settings()
 
     def update_workspace_navigation(
         self,
@@ -2509,7 +2522,7 @@ class EditorServer(ThreadingHTTPServer):
     ) -> None:
         if (name is None) == (preset is None):
             raise ValueError("必须指定一个工作区名称或内置工作区")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             if name is not None:
                 if name not in self.settings.saved_workspaces:
                     raise ValueError("工作区不存在")
@@ -2533,7 +2546,6 @@ class EditorServer(ThreadingHTTPServer):
                 self.settings = replace(self.settings, saved_workspaces=workspaces)
             else:
                 self.settings = replace(self.settings, preset_workspaces=workspaces)
-            self.persist_settings()
 
     def open_recent_project(self, project_path: str, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
         candidate = Path(project_path).expanduser().resolve()
@@ -2560,8 +2572,7 @@ class EditorServer(ThreadingHTTPServer):
             self._bind_project_locked(project)
             if binding_result is not None:
                 binding_result.update(self._project_binding_payload_locked())
-            self.settings = remember_project(self.settings, project.json_path)
-            self.persist_settings()
+            self._remember_project_locked(known.path, opened=True)
         self.start_deferred_reapeaks_load()
         return project
 
@@ -2625,8 +2636,7 @@ class EditorServer(ThreadingHTTPServer):
             self._bind_project_locked(project)
             if binding_result is not None:
                 binding_result.update(self._project_binding_payload_locked())
-            self.settings = remember_project(self.settings, project.json_path)
-            self.persist_settings()
+            self._remember_project_locked(project_path, opened=True)
         self.start_deferred_reapeaks_load()
         return project
 
@@ -2682,23 +2692,28 @@ class EditorServer(ThreadingHTTPServer):
         if backup_only:
             return target, write_backup(target, normalized_project, backup_limit)
         try:
-            backup = write_project_json(target, normalized_project, exclusive=requires_migration)
+            with file_mutex(default_app_data_root() / "editor-project-write.lock", timeout=5):
+                if target == self.project.json_path and self.project.disk_revision is not None:
+                    check_project_revision(target, self.project.disk_revision)
+                backup = write_project_json(target, normalized_project, exclusive=requires_migration)
+                disk_revision = sha256(target.read_bytes()).digest()
         except FileExistsError as error:
             raise SaveProjectError("迁移目标已存在，请选择新的文件名") from error
-        if backup_limit is not None:
-            backup = write_backup(target, normalized_project, backup_limit)
+        except TimeoutError as error:
+            raise ProjectMutationInProgressError("另一个工程写入操作正在进行，请重试") from error
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
         # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
         _restore_runtime_inline_caches(self.project.data, normalized_project)
-        saved_project = replace(self.project, data=normalized_project, json_path=target,
+        saved_project = replace(self.project, data=normalized_project, json_path=target, disk_revision=disk_revision,
                                 import_changes=(), source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False)
         if target != self.project.json_path:
             self._bind_project_locked(saved_project)
         else:
             self.project = saved_project
-        self.settings = remember_project(self.settings, target)
-        self.persist_settings()
+        if backup_limit is not None:
+            backup = write_backup(target, normalized_project, backup_limit)
+        self._remember_project_locked(target)
         return target, backup
 
 
@@ -3151,16 +3166,29 @@ def export_ograf(project: ServerProject, graphic: dict) -> tuple[bytes, str]:
     return buffer.getvalue(), f"{project.json_path.stem}_dynamic-caption.ograf.zip"
 
 
-def remember_project_media(target: Path, media_reference: str) -> None:
+def check_project_revision(target: Path, expected: bytes) -> bytes:
+    try:
+        raw = target.read_bytes()
+    except FileNotFoundError as error:
+        raise ProjectBindingChangedError("磁盘上的工程已移走；请另存当前改动。") from error
+    if sha256(raw).digest() != expected:
+        raise ProjectBindingChangedError("磁盘上的工程已更改；请另存当前改动，以免覆盖新版本。")
+    return raw
+
+
+def remember_project_media(target: Path, media_reference: str, *, expected_revision: bytes | None = None) -> bytes:
     """Persist only an explicitly confirmed association, preserving other fields."""
     try:
-        original = json.loads(target.read_text(encoding="utf-8-sig"))
-        if not isinstance(original, dict):
-            raise ValueError("工程必须是 JSON 对象")
-        if original.get("media") == media_reference:
-            return
-        original["media"] = media_reference
-        write_project_json(target, original, strip_caches=False, preserve_format=True)
+        with file_mutex(default_app_data_root() / "editor-project-write.lock", timeout=5):
+            raw = target.read_bytes() if expected_revision is None else check_project_revision(target, expected_revision)
+            original = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(original, dict):
+                raise ValueError("工程必须是 JSON 对象")
+            if original.get("media") != media_reference:
+                original["media"] = media_reference
+                write_project_json(target, original, strip_caches=False, preserve_format=True)
+                raw = target.read_bytes()
+            return sha256(raw).digest()
     except (OSError, ValueError) as error:
         raise ValueError(f"已找到媒体，但无法记住关联；原工程未更新，请检查写入权限后重试：{error}") from error
 
@@ -5044,6 +5072,7 @@ def main(*, window_runner: Callable[[EditorServer, str], None] | None = None) ->
         print(f"[serve] 端口 {DEFAULT_EDITOR_PORT} 已被占用，已改用 {server.server_address[1]}")
     with server:
         if window_runner is not None:
+            server.launcher_history = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
             window_runner(server, args.lang)
             return 0
         if native_host is not None:

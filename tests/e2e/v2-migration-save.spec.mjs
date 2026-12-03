@@ -48,9 +48,52 @@ test('WebView without a save picker warns in the launch language and keeps migra
         'legacy.mosp', { type: 'application/json' });
       return MaweMultiImport.openProjectFile(legacy, { suppressMediaPrompt: true });
     })).toBe(true);
-    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
     await expect(page.locator('#hint-stack .hint-warning').filter({ hasText: 'This WebView cannot safely save' })).toBeVisible();
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
     expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
+test('WebView saves a bound legacy project to a new sibling without a file picker', async ({ page }) => {
+  const directory = makeTempDir('v2-webview-save');
+  const projectPath = join(directory, 'original.mosp');
+  const target = join(directory, 'new.mosp');
+  const mediaPath = join(directory, 'synthetic.wav');
+  const legacy = JSON.stringify({ media: 'synthetic.wav', segments: [{start: 0, end: 500, text: 'legacy'}] });
+  let server;
+  try {
+    writeFileSync(projectPath, legacy);
+    writeFileSync(target, 'existing');
+    generateWav(mediaPath, 1);
+    server = await startServer(projectPath, mediaPath, await findFreePort());
+    await disableOnboarding(page);
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    await page.goto(new URL('?lang=en&maw-webview=1', server.url).href);
+    await expect(page.locator('#hint-stack .hint-warning').filter({ hasText: 'Save As will create it' })).toBeVisible();
+
+    await page.evaluate(() => {
+      AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = 'retained edit';
+      window.prompt = () => null;
+    });
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+    await page.evaluate(() => { window.prompt = () => 'new.mosp'; });
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+    expect(readFileSync(target, 'utf8')).toBe('existing');
+
+    await page.evaluate(() => { window.prompt = () => 'saved.mosp'; });
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+    const saved = join(directory, 'saved.mosp');
+    expect(JSON.parse(readFileSync(saved, 'utf8')).tracks[0].segments[0].text).toBe('retained edit');
+    expect(readFileSync(projectPath, 'utf8')).toBe(legacy);
+    expect(await page.evaluate(() => {
+      AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = 'second edit';
+      return MaweProjectSave.saveCurrentProject();
+    })).toBe(true);
+    expect(JSON.parse(readFileSync(saved, 'utf8')).tracks[0].segments[0].text).toBe('second edit');
+    expect(readFileSync(projectPath, 'utf8')).toBe(legacy);
   } finally {
     await server?.stop();
     cleanupTempDir(directory);

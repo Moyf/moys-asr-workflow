@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import errno
-import os
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+
+from maw.file_mutex import file_mutex
 
 
 class EditorAlreadyOpenError(RuntimeError):
@@ -19,28 +19,25 @@ class EditorAlreadyOpenError(RuntimeError):
 @contextmanager
 def editor_instance(path: Path) -> Iterator[None]:
     """One experimental Editor per app-data root; the OS releases the lock on exit."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
+    with ExitStack() as stack:
         try:
-            if os.name == "nt":
-                import msvcrt
-
-                # Windows can lock a byte beyond EOF; never truncate or unlink the lock file.
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            if error.errno not in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
-                raise
+            stack.enter_context(file_mutex(path))
+        except TimeoutError as error:
             raise EditorAlreadyOpenError("编辑器已打开，请先保存并关闭现有窗口。") from error
         yield
 
 
 def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
     import webview
+
+    gui = None
+    if sys.platform == "win32":
+        # pywebview's explicit engine selection can still fall back to MSHTML.
+        from webview.platforms import winforms
+
+        gui = "edgechromium"
+        if winforms.renderer != gui:
+            raise RuntimeError("Microsoft Edge WebView2 is unavailable. Open the editor in your browser instead.")
 
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/?lang={lang}&maw-webview=1"
@@ -66,7 +63,7 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
     worker = Thread(target=server.serve_forever, name="maw-webview-editor-server", daemon=True)
     worker.start()
     try:
-        webview.start(gui="edgechromium" if sys.platform == "win32" else None)
+        webview.start(gui=gui)
     finally:
         server.shutdown()
         worker.join()
