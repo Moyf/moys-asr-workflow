@@ -700,7 +700,7 @@
   }
   .player-stage video { display: block; cursor: pointer; }
   #html-subtitle-layer {
-    position: absolute; pointer-events: none; z-index: 6;
+    position: absolute; pointer-events: none; z-index: 10;
   }
   .player-stage.html-subtitle-mode #overlay,
   .player-stage.html-subtitle-mode #ass-stage-frame,
@@ -967,6 +967,11 @@
     display: flex; flex-direction: column; gap: 6px;
     align-items: center; justify-content: center;
     pointer-events: none;
+  }
+  /* HTML 字幕盖在贴纸图像上；贴纸的编辑手柄仍独立绘制在字幕之上。 */
+  .html-subtitle-mode #sticker-overlay-layer { z-index: auto; }
+  .html-subtitle-mode #sticker-overlay-layer .sticker-overlay-content {
+    position: relative; z-index: 9;
   }
   /* 显示叠加轨表情包时内容区临时加高到 200%：叠加与主轨表情包共用一个
      预览层，加高给垂直堆叠留出空间；关闭/切走叠加表情包后恢复 100%。 */

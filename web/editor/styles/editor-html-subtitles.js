@@ -38,11 +38,19 @@ function selectTracks(surface) {
   });
 }
 
+function projectHtmlSubtitleCues(segments) {
+  return MaweExportSrt.cleanupSegments(segments)
+    .filter(cue => !cue.disabled && typeof cue.text === 'string' && cue.text.trim());
+}
+
 function previewTexts(time) {
-  return selectTracks('preview').flatMap(track => track.segments
-    .filter(cue => !cue.disabled && cue.start <= time && time < cue.end)
-    .map(cue => String(MaweExportSrt.cleanupPreviewSegment(cue)?.text || ''))
-    .filter(text => text.trim()));
+  const coversTime = cue => cue.start <= time && time < cue.end;
+  return selectTracks('preview').flatMap(track => {
+    // Cleanup only narrows a cue's source interval. Project just the candidates
+    // during playback, then use the projected boundaries to decide visibility.
+    const candidates = track.segments.filter(coversTime);
+    return projectHtmlSubtitleCues(candidates).filter(coversTime).map(cue => cue.text);
+  });
 }
 
 async function backgroundImage(style) {
@@ -76,8 +84,7 @@ export function prepareHtmlSubtitleBurn() {
   if (width > 8192 || height > 8192 || width * height > 36_000_000) {
     throw new Error('HTML 字幕画布尺寸超出范围');
   }
-  const cues = selectTracks('export').flatMap(track => MaweExportSrt.cleanupSegments(track.segments))
-    .filter(cue => !cue.disabled && typeof cue.text === 'string');
+  const cues = selectTracks('export').flatMap(track => projectHtmlSubtitleCues(track.segments));
   const { frames, states } = htmlSubtitleTimeline(cues);
   if (states.length < 2) throw new Error('缺少字幕内容');
   if (states.length > 40000) throw new Error('HTML 字幕图层数量超出范围');
@@ -185,14 +192,14 @@ export function initHtmlSubtitleStyles() {
   function refresh(time) {
     lastTime = time;
     sync();
-    const player = MaweCoreState.player;
+    const player = style.enabled ? MaweCoreState.player : null;
     if (player !== observedPlayer) {
       if (observedPlayer) resize.unobserve(observedPlayer);
       if (player) resize.observe(player);
       observedPlayer = player;
     }
     MaweDom.playerStage.classList.toggle('html-subtitle-mode', style.enabled);
-    canvas.hidden = !style.enabled || !player;
+    canvas.hidden = !player;
     if (canvas.hidden) return;
     const { width, height } = videoSize();
     const texts = previewTexts(time);
