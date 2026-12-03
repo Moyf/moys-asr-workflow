@@ -77,7 +77,9 @@ def _annotate_evidence_rects(
         return
     sizes: dict[str, tuple[int, int] | None] = {}
     for candidate in candidates:
-        for event in candidate.get("events") or []:  # type: ignore[union-attr]
+        events = list(candidate.get("events") or [])
+        events.extend((candidate.get("aiAddition") or {}).get("events") or [])
+        for event in events:
             for entry in event.get("evidence") or []:  # type: ignore[union-attr]
                 frame = str(entry.get("frame") or "")
                 box = list(entry.get("box") or [])
@@ -240,7 +242,7 @@ button.ghost:hover{background:var(--bg-raised);color:var(--text-primary)}
 .field>span{display:flex;align-items:center;padding:0 9px;border-right:1px solid var(--border-subtle);background:var(--bg-raised);color:var(--text-muted);font-size:12.5px;white-space:nowrap}
 .field input,.field select{min-width:0;border:0;background:transparent;padding:0 10px;font-size:13px;outline:none}
 .field select{padding-right:6px;cursor:pointer}
-.field-search{flex:1 1 240px;max-width:360px}
+.field-search{flex:1 1 168px;max-width:240px}
 .field-search input{width:100%}
 .num input{width:58px;font-family:var(--font-mono);cursor:ns-resize;-moz-appearance:textfield}
 .num input::-webkit-inner-spin-button,.num input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
@@ -262,6 +264,7 @@ button.ghost:hover{background:var(--bg-raised);color:var(--text-primary)}
 .tier-pick{height:28px;padding:0 10px;font-size:12.5px}
 .tier-body{padding-top:10px}
 .tier-rec{--tier-c:var(--tier-rec)}
+.tier-addition{--tier-c:var(--tier-maybe)}
 .tier-maybe{--tier-c:var(--tier-maybe)}
 .tier-weak{--tier-c:var(--tier-weak)}
 .tier-noise{--tier-c:var(--tier-noise)}
@@ -327,6 +330,8 @@ mark{padding:0 1px;border-radius:3px;background:color-mix(in oklab,var(--accent)
 .empty button{margin-left:8px}
 
 .switch{display:inline-flex;align-items:center;gap:8px;height:32px;margin-left:auto;padding:0 4px;color:var(--text-secondary);font-size:13px;white-space:nowrap;cursor:pointer;user-select:none}
+.filter-switch{margin-left:0}
+.filter-switch:has(input:disabled){opacity:.45;cursor:not-allowed}
 .switch input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 .switch-track{position:relative;width:34px;height:20px;border-radius:10px;background:var(--border);transition:background var(--t-fast)}
 .switch-track::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:var(--text-primary);box-shadow:var(--shadow-1);transition:transform var(--t-fast)}
@@ -429,7 +434,7 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
   .top{position:static}
   .top-row,.toolbar{padding-left:14px;padding-right:14px}
   .layout{padding-left:14px;padding-right:14px}
-  .field-search{flex-basis:100%;max-width:none}
+  .field-search{flex-basis:100%}
   .tier-range{display:none}
   .export{padding-left:10px;padding-right:10px}
   .dock.expanded .export{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"tog tog" "prev prev" "rec clr" "copy exp"}
@@ -451,14 +456,10 @@ kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--bor
     <label class="field field-search"><input type="search" id="q" placeholder="搜索词 / 变体 / 上下文（按 / 聚焦）" aria-label="搜索"></label>
     <label class="field num" title="最低分数：留空不限；可键入，或悬停滚轮调整（±5）"><span>分数 ≥</span><input type="number" id="min-score" value="" placeholder="不限" step="5"></label>
     <label class="field num" title="最多字数：超过的候选默认隐藏（疑似整句字幕或 UI 文案）；清空显示全部；滚轮可调（±1）"><span>字数 ≤</span><input type="number" id="max-len" value="12" min="1"></label>
-    <label class="field num" title="最少出现次数：按独立显示事件数过滤，默认 3 次起；原分低于推荐线、因持续显示加分跨线的推荐项也会显示；清空输入框可显示全部；滚轮可调（±1）"><span>出现 ≥</span><input type="number" id="min-events" value="3" min="0"></label>
-    <label class="field"><span>AI</span><select id="ai-filter" aria-label="AI 判定">
-      <option value="">全部判定</option>
-      <option value="keep">AI 保留</option>
-      <option value="reject">AI 排除</option>
-      <option value="none">未筛选</option>
-    </select></label>
+    <label class="field num" title="最少出现次数：按独立显示事件数过滤，默认 3 次起；AI 增补和因持续显示加分跨线的推荐项不受默认值限制；清空输入框可显示全部；滚轮可调（±1）"><span>出现 ≥</span><input type="number" id="min-events" value="3" min="0"></label>
+    <label class="switch filter-switch" title="打开只显示 AI 保留或增补；关闭则不限 AI 判定"><input type="checkbox" id="ai-filter" role="switch"><span class="switch-track" aria-hidden="true"></span>AI 过滤</label>
     <button type="button" id="reset-filters" class="ghost">重置筛选</button>
+    <button type="button" id="select-filtered" title="勾选符合当前筛选的可导出项，含折叠分组">全选</button>
     <label class="switch" title="精简显示：每个候选只占一行，隐藏缩略图、上下文与明细（V）"><input type="checkbox" id="compact-toggle" role="switch"><span class="switch-track" aria-hidden="true"></span>精简显示</label>
   </div>
 </header>
@@ -516,7 +517,8 @@ var checkedState=new Set();
 var collapsed={weak:true,noise:true};
 var tierUI=[];
 var lastShown=0;
-var FILTER_DEFAULTS={"q":"","min-score":"","max-len":"12","min-events":"3","ai-filter":""};
+var FILTER_DEFAULTS={"q":"","min-score":"","max-len":"12","min-events":"3"};
+var HAS_AI_RESULTS=cands.some(function(c){return !!c.aiAddition||(c.ai&&(c.ai.verdict==="keep"||c.ai.verdict==="reject"));});
 var IDX=new Map();
 cands.forEach(function(c,i){IDX.set(c,i);});
 
@@ -555,7 +557,7 @@ function rectsHtml(rects){
 
 function evidenceOf(c){
   var rects={},sizes={},order=[];
-  (c.events||[]).forEach(function(e){(e.evidence||[]).forEach(function(v){
+  (c.events||[]).concat((c.aiAddition||{}).events||[]).forEach(function(e){(e.evidence||[]).forEach(function(v){
     if(!v||!v.frame)return;
     if(!rects[v.frame]){rects[v.frame]=[];order.push(v.frame);}
     if(v.rect)rects[v.frame].push(v.rect);
@@ -575,6 +577,7 @@ function frameHtml(f,ev){
 
 var TIERS=[
   {id:"rec",name:"推荐",desc:report.aiEnabled?"规则达到推荐线；自动勾选另需 AI 保留":"达到规则推荐线",cls:"rec"},
+  {id:"addition",name:"AI 增补",desc:"由 OCR 原文摘取，需手动确认",cls:"addition"},
   {id:"maybe",name:"待定",desc:"接近推荐线",cls:"maybe"},
   {id:"weak",name:"观察",desc:"信号较弱",cls:"weak"},
   {id:"noise",name:"排除",desc:"忽略词、整句等负面评分",cls:"noise"}
@@ -582,6 +585,7 @@ var TIERS=[
 var TIER_NAME={};
 TIERS.forEach(function(t){TIER_NAME[t.id]=t.name;});
 function tierOf(c){
+  if(c.aiAddition&&c.aiAddition.isNew)return "addition";
   var s=c.score||0;
   if(s>=line)return "rec";
   if(s>=line-20)return "maybe";
@@ -589,6 +593,7 @@ function tierOf(c){
   return "noise";
 }
 function tierRange(id){
+  if(id==="addition")return "补充候选";
   if(id==="rec")return "≥"+line+" 分";
   if(id==="maybe")return (line-20)+"–"+(line-1)+" 分";
   if(id==="weak")return "1–"+Math.max(line-21,0)+" 分";
@@ -598,6 +603,7 @@ function tierRange(id){
 function badgesHtml(c){
   var out=[],ai=c.ai;
   if(c.typeGuess)out.push('<span class="badge">'+esc(c.typeGuess)+"</span>");
+  if(c.aiAddition)out.push('<span class="badge">AI 增补</span>');
   if(ai)out.push('<span class="badge ai-'+esc(ai.verdict)+'">AI '+(ai.verdict==="keep"?"保留":"排除")+(ai.type?" · "+esc(ai.type):"")+"</span>");
   else if(report.aiEnabled||["pending","failed","cancelled"].indexOf(report.aiStatus)>=0)out.push('<span class="badge">仅规则评分 · AI 未完成</span>');
   if(!exportable(c))out.push('<span class="badge noexport">不可导出：'+esc(exportIssue(c))+"</span>");
@@ -633,6 +639,8 @@ function renderCard(c,i){
     (c.contexts&&c.contexts.length?detailRow("上下文",c.contexts.map(function(s){return highlight(s,c.word);}).join(" / ")):"")+
     (times?detailRow("出现",'<div class="times">'+times+"</div>"):"")+
     (c.ai&&c.ai.reason?detailRow("AI",esc(c.ai.reason)):"")+
+    (c.aiAddition?detailRow("增补来源",(c.aiAddition.sources||[]).map(function(s){return highlight(s,c.word);}).join(" / ")+
+      (!c.aiAddition.isNew&&c.aiAddition.reason?" · "+esc(c.aiAddition.reason):"")):"")+
     (ev.frames.length>1?detailRow("证据帧",'<div class="frames">'+ev.frames.map(function(f){
       return '<button type="button" class="frame-btn" data-frame="'+esc(f)+'" title="'+frameTime(f)+'">'+frameHtml(f,ev)+"</button>";
     }).join("")+"</div>"):"");
@@ -657,18 +665,17 @@ function currentFilter(){
   var min=rawMin===""?-Infinity:parseInt(rawMin,10)||0;
   var maxLen=parseInt($("max-len").value||"0",10)||0;
   var minEvents=parseInt($("min-events").value||"0",10)||0;
-  var ai=$("ai-filter").value;
+  var ai=$("ai-filter").checked;
   return cands.filter(function(c){
     if((c.score||0)<min)return false;
     if(maxLen&&(c.word||"").length>maxLen)return false;
     if(minEvents&&(c.eventCount||0)<minEvents){
-      // 例外只在默认 3 次：原分低于推荐线、因持续显示加分跨过推荐线的当前
-      // 推荐项仍显示；手动改成其他次数或其余筛选、AI 判定规则都不受影响。
-      if(!(minEvents===3&&recommended(c)&&(c.score||0)-(c.durationBonus||0)<line))return false;
+      // 默认次数不过滤增补新词和因时长跨过推荐线的词。用户自定的次数仍生效。
+      var newAddition=c.aiAddition&&c.aiAddition.isNew;
+      var durationRecommendation=recommended(c)&&(c.score||0)-(c.durationBonus||0)<line;
+      if(!(minEvents===3&&(newAddition||durationRecommendation)))return false;
     }
-    if(ai==="keep"&&(!c.ai||c.ai.verdict!=="keep"))return false;
-    if(ai==="reject"&&(!c.ai||c.ai.verdict!=="reject"))return false;
-    if(ai==="none"&&c.ai)return false;
+    if(ai&&!c.aiAddition&&(!c.ai||c.ai.verdict!=="keep"))return false;
     if(q){
       var hay=(c.word+" "+(c.variants||[]).map(function(v){return v.text;}).join(" ")+" "+(c.contexts||[]).join(" ")).toLowerCase();
       if(hay.indexOf(q)<0)return false;
@@ -682,6 +689,7 @@ function refresh(){
   tierUI=[];
   var shown=currentFilter();
   lastShown=shown.length;
+  $("select-filtered").disabled=!shown.some(exportable);
   if(!shown.length){
     var empty=document.createElement("div");
     empty.className="empty";
@@ -789,7 +797,9 @@ function toast(msg){
 }
 
 function resetFilters(){
+  if(qTimer){clearTimeout(qTimer);qTimer=null;}
   Object.keys(FILTER_DEFAULTS).forEach(function(id){$(id).value=FILTER_DEFAULTS[id];});
+  $("ai-filter").checked=HAS_AI_RESULTS;
   refresh();
 }
 
@@ -805,6 +815,14 @@ $("uncheck-all").addEventListener("click",function(){
   toast("已清空勾选");
 });
 $("reset-filters").addEventListener("click",resetFilters);
+$("select-filtered").addEventListener("click",function(){
+  if(qTimer){clearTimeout(qTimer);qTimer=null;refresh();}
+  var newlyPicked=currentFilter().filter(function(c){return exportable(c)&&!checkedState.has(IDX.get(c));});
+  newlyPicked.forEach(function(c){setPicked(IDX.get(c),true,true);});
+  updatePreview();
+  var rejected=newlyPicked.filter(function(c){return c.ai&&c.ai.verdict==="reject";}).length;
+  toast(newlyPicked.length?"已勾选 "+newlyPicked.length+" 个筛选结果"+(rejected?"；含 "+rejected+" 个 AI 排除项，请人工核实":""):"筛选结果中的可导出项均已勾选");
+});
 $("preview-body").addEventListener("click",function(ev){
   var b=ev.target.closest("button[data-word]");
   if(!b)return;
@@ -1025,6 +1043,8 @@ $("source").innerHTML=
   srcRow("推荐线",line+" 分")+
   srcRow("生成于",String(report.createdAt||"—").replace("T"," "));
 
+$("ai-filter").checked=HAS_AI_RESULTS;
+$("ai-filter").disabled=!HAS_AI_RESULTS;
 refresh();
 })();
 </script>

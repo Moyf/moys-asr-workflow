@@ -332,6 +332,75 @@ def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> li
     return candidates
 
 
+def apply_ai_additions(
+    candidates: Sequence[dict[str, object]],
+    additions: Sequence[Mapping[str, str]],
+    blocks: Sequence[Mapping[str, object]],
+    fps: float,
+) -> list[dict[str, object]]:
+    """Ground proposed substrings in raw OCR and aggregate new terms independently."""
+
+    existing = {normalize(str(candidate["word"])): candidate for candidate in candidates}
+    raw = [(str(block.get("text") or "").strip(), block) for block in blocks]
+    raw_texts = {text for text, _ in raw}
+    grouped: dict[str, list[Mapping[str, str]]] = {}
+    for addition in additions:
+        word, source = addition["word"], addition["source"]
+        key = normalize(word)
+        if (
+            len(key) >= MIN_WORD_CHARS and not PURE_NUMBER_KEY.fullmatch(key)
+            and source in raw_texts and word in source and word != source
+        ):
+            grouped.setdefault(key, []).append(addition)
+
+    new_candidates = []
+    for key, proposals in grouped.items():
+        proposal = proposals[0]
+        word = proposal["word"]
+        spellings = tuple(dict.fromkeys(item["word"] for item in proposals))
+        patterns = [
+            re.compile(
+                (r"(?<![A-Za-z0-9])" if spelling[0].isascii() and spelling[0].isalnum() else "")
+                + re.escape(spelling)
+                + (r"(?![A-Za-z0-9])" if spelling[-1].isascii() and spelling[-1].isalnum() else "")
+            )
+            for spelling in spellings
+        ]
+        supported = [(text, block) for text, block in raw if any(pattern.search(text) for pattern in patterns)]
+        sources = list(dict.fromkeys(
+            item["source"] for item in proposals if any(pattern.search(item["source"]) for pattern in patterns)
+        ))
+        if not sources:
+            continue
+        events = aggregate_events(
+            [{**block, "text": word, "_sourceText": text} for text, block in supported], fps,
+        )
+        meta = {"sources": sources[:3], "reason": proposal["reason"], "isNew": key not in existing}
+        evidence_events = [_event_payload(event) for event in events]
+        if key in existing:
+            # Existing counts contain variant/template evidence. Show supplemental
+            # frames separately instead of counting overlapping detections again.
+            existing[key]["aiAddition"] = {**meta, "events": evidence_events}
+            continue
+        raw_hits = sum(int(event["rawBlockHits"]) for event in events)
+        avg_conf = sum(int(event["rawBlockHits"]) * float(event["avgConf"]) for event in events) / raw_hits
+        new_candidates.append({
+            "word": word,
+            "typeGuess": proposal["type"],
+            "variants": [],
+            "events": evidence_events,
+            "eventCount": len(events),
+            "hitCount": sum(int(event["hits"]) for event in events),
+            "rawBlockHits": raw_hits,
+            "avgConf": round(avg_conf, 4),
+            "contexts": list(dict.fromkeys([*sources, *(text for text, _ in supported)]))[:3],
+            "templates": [],
+            "aiAddition": meta,
+            "ai": {"verdict": "keep", "type": proposal["type"], "reason": proposal["reason"]},
+        })
+    return new_candidates
+
+
 def _template_hits(
     blocks: Sequence[Mapping[str, object]]
 ) -> tuple[dict[str, list[tuple[str, str, str, Mapping[str, object]]]], set[int]]:

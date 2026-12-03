@@ -293,7 +293,8 @@ def _run_staged_pipeline(
             )
             ai_model = settings.model
             print(f"[ai] 语义筛选（{settings.provider_id}/{settings.model}）…")
-            verdicts = ai_filter.filter_candidates(scored, settings)
+            additions: list[dict[str, str]] = []
+            verdicts = ai_filter.filter_candidates(scored, settings, additions=additions)
             if set(verdicts) != {str(c["word"]) for c in scored} or any(
                 not isinstance(v, Mapping) or v.get("verdict") not in {"keep", "reject"} for v in verdicts.values()
             ):
@@ -318,8 +319,15 @@ def _run_staged_pipeline(
             verdict = verdicts.get(str(candidate["word"]))
             candidate["ai"] = verdict
             candidate["recommended"] = bool(candidate["ruleRecommended"] and verdict and verdict["verdict"] == "keep")
+        added = aggregate.apply_ai_additions(scored, additions, blocks, fps)
+        if added:
+            scored_additions = score.apply_scoring(added, min_score=args.min_score, ignore_words=ignore_words)
+            for candidate in scored_additions:
+                issue = export.hotword_issue(str(candidate["word"]))
+                candidate.update(recommended=False, ruleRecommended=False, export={"ok": issue is None, "reason": issue})
+            scored.extend(scored_additions)
         kept = sum(1 for c in scored if (c.get("ai") or {}).get("verdict") == "keep")
-        print(f"[ai] 完成：保留 {kept}，排除 {len(scored) - kept}")
+        print(f"[ai] 完成：保留 {kept - len(added)}，排除 {len(scored) - kept}，增补 {len(added)}")
     else:
         for candidate in scored:
             candidate["ai"] = None
