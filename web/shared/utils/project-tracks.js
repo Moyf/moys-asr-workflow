@@ -348,6 +348,14 @@ export function createUtilsModule() {
       if (getTracksByRole(project, 'secondary').length && !own(bilingual, 'active_track_id')) add('$.bilingual.active_track_id', 'must reference a secondary track');
     }
     const bindings = project.bindings;
+    // Track and cue IDs have passed structural validation. Index only tracks
+    // referenced by a binding, and keep the index local to this validation.
+    const cuesByTrack = new Map();
+    function bindingEndpoint(track, segmentId) {
+      if (!track) return null;
+      if (!cuesByTrack.has(track)) cuesByTrack.set(track, new Map(track.segments.map(cue => [cue.id, cue])));
+      return cuesByTrack.get(track).get(segmentId);
+    }
     const bindingIds = new Set();
     const sources = new Set();
     const targets = new Set();
@@ -368,7 +376,7 @@ export function createUtilsModule() {
       for (const [side, track] of [['source', source], ['target', target]]) {
         const ref = binding[side];
         if (!object(ref)) { add(`${path}.${side}`, 'must be a cue reference'); endpoints.push(null); continue; }
-        const segment = Array.isArray(track?.segments) ? track.segments.find(cue => cue?.id === ref.segment_id) : null;
+        const segment = bindingEndpoint(track, ref.segment_id);
         if (!segment) add(`${path}.${side}.segment_id`, 'must reference an existing cue in the endpoint track');
         endpoints.push(segment);
       }

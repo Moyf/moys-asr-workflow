@@ -61,6 +61,31 @@ test('legacy binding migrates to named CueRefs, preserves extension fields and r
   rejects(badRole, '$.tracks[1].role');
 });
 
+test('dense binding validation resolves endpoints by track with linear cue reads', () => {
+  const project = canonical();
+  const main = project.tracks.find(track => track.role === 'main');
+  const secondary = project.tracks.find(track => track.role === 'secondary');
+  project.subtitle_groups = { color: [], sticker: [] };
+  const count = 200;
+  let reads = 0;
+  for (const track of [main, secondary]) {
+    track.segments = Array.from({ length: count }, (_, i) => ({
+      get id() { reads++; return track.id + '-' + i; }, start: i * 100, end: i * 100 + 70, text: 'cue',
+    }));
+  }
+  project.bindings = main.segments.map((_, i) => ({
+    id: 'pair-' + i,
+    source: { track_id: main.id, segment_id: main.id + '-' + i },
+    target: { track_id: secondary.id, segment_id: secondary.id + '-' + i },
+    start_offset_ms: 0, end_offset_ms: 0,
+  }));
+  assert.deepEqual(model.validateTracksProject(project).errors, []);
+  assert.ok(reads < 30 * count, 'binding lookup repeatedly scanned the same cues: ' + reads);
+  project.bindings[0].source.segment_id = secondary.id + '-0';
+  assert.deepEqual(model.validateTracksProject(project).errors.map(error => error.path),
+    ['$.bindings[0].source.segment_id']);
+});
+
 test('processing overrides and cue styles retain extensions and reject malformed known values', () => {
   const project = canonical();
   project.processing_overrides = { text: [{ type: 'wrap', wraps: [{ id: 'custom', vendor: 1 }], vendor: 2 }], vendor: 3 };
