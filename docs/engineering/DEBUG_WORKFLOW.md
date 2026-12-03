@@ -143,3 +143,35 @@ expected failure、unexpected success、退出码及完整日志位置；并行�
 ## v2 绑定索引诊断
 
 在编辑器开发者控制台执行 `AsrEditorUtils.setBindingIndexEnabled(false)` 可暂时关闭绑定索引；传入 `true` 恢复，`AsrEditorUtils.isBindingIndexEnabled()` 返回当前状态。开关默认开启，不写入工程；每次同步都会重新建立索引。
+
+## 大工程、波形缓存和发行包复测
+
+在基线和候选使用同一台机器、同一个 Python 和浏览器版本。对同一份可丢弃的工程副本操作，包括媒体和同目录的 `_maw`。复制媒体时保留修改时间，记录工程、媒体及 sidecar 的 SHA-256。每轮从相同原始工程恢复。另测无 sidecar 的首次提取时，为每轮准备新目录。
+
+### 四层波形读取
+
+从含基准脚本的工作树运行下列命令。两个检出共用锁定的 Python 环境和同一份已生成四种波形数据的媒体。脚本通过 Editor 使用的读取函数取得标准波形、高分辨率波形、频谱和响度，预热一次，随后记录每次耗时。SHA-256 计算在计时段外进行。对照两版的 `media_sha256` 和 `payload_sha256` 后，再用中位数计算倍数。
+
+```powershell
+$media = Read-Host '含四层波形缓存的媒体副本'
+$baseTree = Read-Host '基线工作树'
+uv run --no-sync python scripts/benchmark_waveform_read.py $media --checkout $baseTree --samples 5
+uv run --no-sync python scripts/benchmark_waveform_read.py $media --checkout . --samples 5
+```
+
+### Editor 交互
+
+每个检出先运行 `pnpm install --frozen-lockfile --ignore-scripts` 和 `pnpm run build`，然后用 `uv run --no-sync python server-editor/serve.py <工程副本> --port 8765 --no-open` 启动服务。在新的 Chromium 配置中访问本机端口。保持相同窗口尺寸、缩放、动画、引导及自动保存设置。按 AB、BA 顺序交替重复，每次重启服务和浏览器。
+
+1. 从导航起计时，记录第一次点选首条字幕后编辑面板出现正确文本的时间，再记录波形可见并可切换模式的时间。用 Performance 面板单列最终文档 HTML 收完至首次点选的时间。另起空白 Editor 测文件选择器时，从选择文件开始计时。
+2. 在基本模式下连续滚轮十次，再放大、缩小并点击有字幕的波形块。核对窗口时间范围、字幕 ID 和面板文本。在多行模式下比较普通滚动和列表全选后的滚动。Shift 点选主轨及副轨约 21% 至 72% 位置的条目，记录选择数。单次动作结束取第二个动画帧。记录连续滚轮的次数与间隔、帧间隔 P95 和大于等于 50 ms 的主线程任务。
+3. 修改一条字幕并按 Ctrl+S。收到本机服务保存成功响应后重新打开副本，核对修改内容及其余轨道、起止时间与绑定。波形内容分别核对四层载荷；比较相同位置和绘制模式的画布时，先等平滑滚动停稳。
+4. 可用以下相关回归获取可检查的 Playwright trace。测试生成小型资产，可验证行为。大工程性能数字单列工程时长、轨道/字幕/绑定数、波形层规模、浏览器和重复次数。
+
+```powershell
+pnpm exec playwright test --config tests/config/playwright.config.mjs --project chromium --workers 1 --trace on tests/e2e/waveform-view-performance.spec.mjs tests/e2e/multi-subtitle.spec.mjs tests/e2e/editor-transactions.spec.mjs
+```
+
+### Windows 体积
+
+用相同 Python 和依赖锁、相同的五份托管 runtime requirements、嵌入式 Python 引导文件与 FFmpeg 输入，分别按各检出的 Windows release 工作流构建 full 和 lite。记录最终 ZIP 的字节数，以及解压后普通文件的大小之和。将 ZIP 解开并逐文件与对应 onedir 比对，同时核对 FAQ、引导文件、运行时依赖清单及 full 版的 FFmpeg/FFprobe。首次安装可选模型和运行时的占用单列。运行 `python scripts/run_tests.py tests/test_packaging_contract.py tests/test_ci_acceptance.py` 复查变体与工作流约定。
