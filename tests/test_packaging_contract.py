@@ -835,7 +835,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             "bootstrap 下载步骤必须在调用 build-windows.ps1 之前",
         )
 
-    @unittest.skipUnless(sys.platform == "win32" and shutil.which("pwsh"), "Windows archive build")
+    @unittest.skipUnless(sys.platform == "win32", "Windows archive build")
     def test_windows_zip_preserves_non_ascii_filenames_for_standard_extractors(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
