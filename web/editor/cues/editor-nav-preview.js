@@ -274,6 +274,7 @@ export function initMaweNavPreview() {
     const waveform = MaweCoreState.waveformEditor;
     if (waveform?.durationMs && (!MaweMediaPlayback.hasLoadedMedia()
         || timeMs > MaweCoreState.player.duration * 1000)) {
+      MaweMediaPlayback.pauseSubtitlePreview();
       seekFromWaveform(timeMs / 1000);
       waveform.revealTime(timeMs, true);
       return true;

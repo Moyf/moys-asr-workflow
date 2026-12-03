@@ -8,6 +8,9 @@ import {
 
 test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+    : route.continue());
   await page.addInitScript(() => {
     // Exercise the download fallback instead of opening native OS dialogs.
     window.showSaveFilePicker = undefined;
@@ -73,6 +76,8 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
     await page.goto(server.url);
     await expect(page.locator('.waveform-row')).toHaveCount(0);
     await expect(page.locator('#waveform-empty')).toBeVisible();
+    await expect(page.locator('#player-empty')).toBeVisible();
+    await expect(page.locator('#media-play-toggle')).toBeDisabled();
     await page.locator('#load-srt-file').setInputFiles({
       name: 'captions.srt',
       mimeType: 'text/plain',
@@ -84,7 +89,8 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
     await expect(cueBlock(page, 'overlay')).toHaveText('Overlay line');
     await expect(page.locator('#waveform-status')).toHaveText('仅字幕时间轴');
     await expect(page.locator('#waveform-empty')).toBeHidden();
-    await expect(page.locator('#media-play-toggle')).toBeDisabled();
+    await expect(page.locator('#player-empty')).toBeHidden();
+    await expect(page.locator('#media-play-toggle')).toBeEnabled();
     await expect(page.locator('#burn-video-export-btn')).toBeHidden();
     await page.locator('#gap-remove-manage').click();
     await expect(page.locator('#gap-remove-scan')).toBeDisabled();
@@ -92,6 +98,8 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
 
     await cueBlock(page, 'main').click();
     await expect(page.locator('#now')).toHaveText('00:01.000');
+    await expect(page.locator('#overlay-main-text')).toHaveText('First line');
+    await expect(page.locator('#media-seek')).toHaveValue('1');
     await expect(row(page).locator('.waveform-playhead')).toBeVisible();
     expect(await page.locator('#player').evaluate(player => [player.currentSrc, player.currentTime])).toEqual(['', 0]);
     const layout = await row(page).evaluate(element => {
@@ -189,6 +197,7 @@ test('a MOSP saves playhead markers with no media, past the media end, and withi
     server = await startServer(project, null, await findFreePort());
     await page.goto(server.url);
     await expect(cueBlock(page, 'extension')).toHaveText(extension.text);
+    await expect(page.locator('#player-empty')).toBeHidden();
     await expect(row(page)).toHaveAttribute('data-end-ms', '8000');
     await cueBlock(page, 'extension').click();
     await expect(page.locator('#now')).toHaveText('00:05.000');
@@ -221,6 +230,7 @@ test('a MOSP saves playhead markers with no media, past the media end, and withi
       name: 'invalid.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid WAV'),
     });
     await expect(page.getByText(/无法播放 invalid\.wav/)).toBeVisible({ timeout: 11_000 });
+    await expect(page.locator('#player-empty')).toBeHidden();
     await expect(page.locator('#now')).toHaveText('00:05.000');
     await expect(cueBlock(page, 'extension')).toHaveClass(/\bselected\b/);
     const mountSaved = page.waitForResponse(response => response.url().endsWith('/api/project')
@@ -290,11 +300,14 @@ test('a pending media import cannot change a replacement subtitle project or its
       name: 'lyrics.lrc', mimeType: 'text/plain', buffer: Buffer.from('[00:07.00]Late lyric\n[00:08.00]\n'),
     });
     await expect(cueBlock(page, 'main')).toHaveText('Late lyric');
+    await expect(page.locator('#player-empty')).toBeHidden();
     await cueBlock(page, 'main').click();
     await expect(page.locator('#now')).toHaveText('00:07.000');
     await undo(page);
     await expect(row(page)).toHaveCount(0);
     await expect(page.locator('#now')).toHaveText('00:00.000');
+    await expect(page.locator('#player-empty')).toBeVisible();
+    await expect(page.locator('#media-play-toggle')).toBeDisabled();
     await redo(page);
     await expect(cueBlock(page, 'main')).toHaveText('Late lyric');
     await cueBlock(page, 'main').click();
@@ -304,14 +317,17 @@ test('a pending media import cannot change a replacement subtitle project or its
         ? new Promise(resolve => { window.releaseStaleMedia = resolve; })
         : read(file);
     });
+    const play = page.locator('#media-play-toggle');
+    await play.click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
     await page.locator('#load-media-file').setInputFiles(staleMedia);
     await page.waitForFunction(() => Boolean(window.releaseStaleMedia));
-    await expect(page.locator('#media-play-toggle')).toBeDisabled();
     await page.locator('#open-project-file').setInputFiles({
       name: 'replacement.mosp', mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ media: '', segments: [{ start: 2000, end: 4000, text: 'Replacement' }] })),
     });
     await expect(cueBlock(page, 'main')).toHaveText('Replacement');
+    await expect(play).toHaveAttribute('aria-label', '播放');
     await expect(row(page)).toHaveAttribute('data-end-ms', '5000');
     await page.evaluate(() => window.releaseStaleMedia(null));
     await expect(page.locator('#editor-loading')).toBeHidden();
@@ -322,16 +338,189 @@ test('a pending media import cannot change a replacement subtitle project or its
 
     await cueBlock(page, 'main').click();
     await expect(page.locator('#now')).toHaveText('00:02.000');
+    await play.click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
     await page.locator('#load-media-file').setInputFiles(currentMedia);
     await expect(page.locator('#media-name')).toHaveText('current.wav');
     await expect(row(page)).toHaveAttribute('data-end-ms', '10000');
     await expect(cueBlock(page, 'main')).toHaveClass(/\bselected\b/);
-    await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBe(2);
+    await expect(play).toHaveAttribute('aria-label', '播放');
+    expect(await page.locator('#player').evaluate(player => player.currentTime)).toBeGreaterThanOrEqual(2);
+    await play.click();
+    await expect.poll(() => page.locator('#player').evaluate(player => player.paused)).toBe(false);
+    await play.click();
+    await expect.poll(() => page.locator('#player').evaluate(player => player.paused)).toBe(true);
     await expect.poll(() => page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe('current.wav');
     await page.locator('#media-play-toggle').click();
     await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBeGreaterThan(2);
     await page.locator('#media-play-toggle').click();
     await expect.poll(() => page.locator('#player').evaluate(player => player.paused)).toBe(true);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('subtitle preview plays and seeks without creating a media source', async ({ page }) => {
+  const folder = makeTempDir('subtitle-only-preview');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.goto(server.url);
+    // Use the page-wide file drop (including its independent import prompt).
+    const files = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['[00:00.00]First lyric\n[00:01.50]Second lyric\n[00:03.00]\n'],
+        'preview.lrc', { type: 'text/plain' }));
+      return transfer;
+    });
+    await page.locator('body').dispatchEvent('dragenter', { dataTransfer: files });
+    await expect(page.locator('#drag-overlay')).toHaveClass(/\bshow\b/);
+    await page.locator('body').dispatchEvent('drop', { dataTransfer: files });
+    const play = page.locator('#media-play-toggle');
+    const seek = page.locator('#media-seek');
+    const overlay = page.locator('#overlay-main-text');
+    await expect(play).toBeEnabled();
+    await expect(page.locator('#player-empty')).toBeHidden();
+    await expect(overlay).toHaveText('First lyric');
+    await expect(seek).toHaveAttribute('max', '4');
+    await expect(page.locator('#media-volume')).toBeDisabled();
+    await expect(page.locator('#media-playback-rate')).toBeDisabled();
+    await page.keyboard.press('Space');
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await expect(overlay).toHaveText('Second lyric');
+    await play.click();
+    await expect(play).toHaveAttribute('aria-label', '播放');
+    const paused = await page.locator('#now').textContent();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('#now')).toHaveText(paused);
+    await seek.press('Home');
+    await expect(overlay).toHaveText('First lyric');
+    await expect(row(page).locator('.waveform-playhead')).toHaveCSS('left', '0px');
+    await seek.fill('3.5');
+    await expect(page.locator('#now')).toHaveText('00:03.500');
+    await play.click();
+    await expect(page.locator('#now')).toHaveText('00:04.000');
+    await expect(play).toHaveAttribute('aria-label', '播放');
+    await expect(seek).toHaveValue('4');
+    await play.click();
+    await expect(overlay).toHaveText('First lyric');
+    expect(await page.locator('#player').evaluate(player => [player.currentSrc, player.currentTime, player.paused]))
+      .toEqual(['', 0, true]);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('a project with unavailable referenced media keeps its import affordance', async ({ page }) => {
+  const folder = makeTempDir('subtitle-preview-missing-media');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.goto(server.url);
+    await page.locator('#open-project-file').setInputFiles({
+      name: 'missing.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ media: 'missing.wav', segments: [{ start: 0, end: 1000, text: 'Caption' }] })),
+    });
+    await expect(cueBlock(page, 'main')).toHaveText('Caption');
+    await expect(page.locator('#media-name')).toHaveText('未加载：missing.wav');
+    await expect(page.locator('#player-empty')).toBeVisible();
+    await expect(page.locator('#media-play-toggle')).toBeDisabled();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('a paused timing edit updates the preview endpoint immediately', async ({ page }) => {
+  const folder = makeTempDir('subtitle-preview-edit-end');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.goto(server.url);
+    await page.locator('#load-srt-file').setInputFiles({
+      name: 'last.srt', mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:05,000 --> 00:00:10,000\nLast line\n'),
+    });
+    const seek = page.locator('#media-seek');
+    await expect(seek).toHaveAttribute('max', '11');
+    await cueBlock(page, 'main').click();
+    await page.keyboard.press('ArrowRight');
+    await expect(row(page)).toHaveAttribute('data-end-ms', '12000');
+    await expect(seek).toHaveAttribute('max', '12');
+    await seek.press('End');
+    await expect(page.locator('#now')).toHaveText('00:12.000');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('cue clicks and Jump and Play share subtitle preview playback state', async ({ page }) => {
+  const folder = makeTempDir('subtitle-preview-click');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.goto(server.url);
+    await page.locator('#load-srt-file').setInputFiles({
+      name: 'click.srt', mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:05,000 --> 00:00:15,000\nFirst line\n\n'
+        + '2\n00:00:18,000 --> 00:00:28,000\nSecond line\n'),
+    });
+    const setClickBehavior = async mode => {
+      await openSettingsPage(page, 'general');
+      await page.locator('#click-behavior').selectOption(mode);
+      await page.locator('#editor-settings-close').click();
+    };
+    const play = page.locator('#media-play-toggle');
+    const overlay = page.locator('#overlay-main-text');
+    await setClickBehavior('select-and-play');
+    await page.locator('.cue[data-idx="0"]').click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await expect(overlay).toHaveText('First line');
+    expect(await page.evaluate(() => MaweKeyboardGuards.isPlaybackActive())).toBe(true);
+    await play.click();
+    await cueBlock(page, 'main').click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await setClickBehavior('select-only');
+    await page.locator('.cue[data-idx="1"]').click({ button: 'right' });
+    await page.getByText('跳转并播放', { exact: true }).click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await expect(overlay).toHaveText('Second line');
+    expect(await page.locator('#player').evaluate(player => [player.currentSrc, player.paused])).toEqual(['', true]);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('multi-row waveform follows the subtitle preview beyond the viewport', async ({ page }) => {
+  const folder = makeTempDir('subtitle-preview-follow');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.clock.install();
+    await page.goto(server.url);
+    await page.locator('#open-project-file').setInputFiles({
+      name: 'long.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ media: '', segments: [{ start: 60000, end: 90000, text: 'Late cue' }] })),
+    });
+    const play = page.locator('#media-play-toggle');
+    await expect(play).toBeEnabled();
+    await page.locator('[data-waveform-mode="multi"]').click();
+    const scroll = page.locator('#waveform-scroll');
+    await expect.poll(() => scroll.evaluate(el => el.scrollTop)).toBe(0);
+    await play.click();
+    await page.clock.fastForward(62000);
+    await expect(page.locator('#overlay-main-text')).toHaveText('Late cue');
+    await expect.poll(async () => scroll.evaluate(el => {
+      const visible = el.getBoundingClientRect();
+      return el.scrollTop > 0 && [...el.querySelectorAll('.waveform-playhead')].some(head => {
+        const bounds = head.getBoundingClientRect();
+        return !head.hidden && bounds.height > 0 && bounds.top >= visible.top && bounds.top < visible.bottom;
+      });
+    })).toBe(true);
   } finally {
     await server?.stop();
     cleanupTempDir(folder);

@@ -163,6 +163,7 @@ export interface WaveformOptions {
   getSnapToFrame?(): boolean;
   getHoverSeekPreview?(): boolean;
   isPlaybackActive?(): boolean;
+  isPreviewPlaying?(): boolean;
   convertCueToOverlay?(index: number, drag: CueDragState): number | null;
   convertOverlayCueToMainDrag?(index: number, drag: CueDragState): number | null;
   resizeGapBoundary?(...args: unknown[]): Gap[] | null;

@@ -273,6 +273,7 @@ export function initMaweWaveformInit() {
       return mediaSeek;
     },
     isPlaybackActive: () => window.MaweKeyboardGuards.isPlaybackActive(),
+    isPreviewPlaying: () => MaweMediaPlayback.isPreviewPlaying,
     onPlayheadDragStateChange: (active) => {
       MawePlaybackLoop.waveformPlayheadDragging = active === true;
       if (!active) MaweCueListAnchor.resumeCueListFollowing();

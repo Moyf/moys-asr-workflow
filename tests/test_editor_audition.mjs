@@ -96,6 +96,7 @@ test('both playback refresh paths suspend gap skipping only while auditioning', 
     MaweMediaPlayback: {
       get isAuditioning() { return auditioning; },
       timelineTimeMs: () => 3000,
+      syncSubtitlePreviewPosition() {},
     },
   };
   vm.runInNewContext(initModuleSource('editor/media/editor-playback-loop.js'), context);

@@ -28,7 +28,8 @@ export function createWaveformModule(dependencies) {
         : requestedMs;
       const mediaSeek = this.options.seek(timeMs / 1000, { dragPreview, mouseClick: !dragPreview });
       this.updatePlayback();
-      if (playAfterSeek && mediaSeek && this.player?.paused) this.options.togglePlayback?.();
+      if (playAfterSeek && mediaSeek
+          && !(this.options.isPlaybackActive?.() ?? !this.player?.paused)) this.options.togglePlayback?.();
     }
 
 
@@ -42,7 +43,7 @@ export function createWaveformModule(dependencies) {
       const wasPlaying = this.options.isPlaybackActive?.() ?? !this.player?.paused;
       const mediaSeek = this.options.seek(timeMs / 1000, { mouseClick: true });
       this.updatePlayback();
-      if (playAfterSeek && mediaSeek && this.player?.paused && !wasPlaying) this.options.togglePlayback?.();
+      if (playAfterSeek && mediaSeek && !wasPlaying) this.options.togglePlayback?.();
     }
 
 
