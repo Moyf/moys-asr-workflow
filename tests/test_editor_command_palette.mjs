@@ -66,10 +66,12 @@ test('recents persist bounded command ids without affecting nonempty search rank
   assert.deepEqual(ids(palette.list('open')), ['file.open', 'file.test-8']);
 });
 
-test('Phase 1 registers 40 unique built-ins', () => {
-  const ids = new Set();
-  registerBuiltinCommands({ register(command) { ids.add(command.id); } });
-  assert.equal(ids.size, 40);
+test('registers 41 unique built-ins including Developer settings', () => {
+  const ids = [];
+  registerBuiltinCommands({ register(command) { ids.push(command.id); } });
+  assert.equal(ids.length, 41);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(ids.includes('settings.developer'));
 });
 
 test('built-in save and seek commands follow the editor capability and reuse its actions', async () => {

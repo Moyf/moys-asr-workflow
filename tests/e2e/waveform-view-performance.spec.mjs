@@ -353,13 +353,30 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
   const settings = page.locator('#editor-settings-toggle');
   const toggle = page.locator('#editor-performance-diagnostics');
   const copy = page.locator('#editor-performance-copy');
-  async function openAbout() {
+  const fallback = page.locator('#editor-performance-report');
+  const developer = page.locator('#editor-settings-page-developer');
+  const developerTab = page.locator('#editor-settings-tab-developer');
+  async function openDeveloper() {
     await settings.click();
-    await page.locator('#editor-settings-tab-about').click();
+    await developerTab.click();
   }
-  await openAbout();
+  await settings.click();
+  const globalTabs = page.locator('#editor-settings-panel [role="tab"]');
+  await expect(globalTabs.nth(-2)).toHaveText('关于');
+  await expect(globalTabs.last()).toHaveText('开发者');
+  await expect(page.locator('#editor-settings-page-about, #editor-settings-page-easter-eggs').locator('#editor-performance-diagnostics')).toHaveCount(0);
+  const search = page.locator('#editor-settings-search');
+  await search.fill('卡顿');
+  const result = page.locator('#editor-settings-search-results').getByRole('button', { name: /编辑器性能诊断.*开发者/ });
+  await result.click();
+  await expect(toggle).toBeFocused();
+  await search.clear();
+  const diagnosticsGroup = developer.locator(':scope > .editor-settings-group');
+  await expect(diagnosticsGroup.locator('#editor-performance-diagnostics')).toBeVisible();
   await expect(toggle).not.toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(/开启后复现卡顿/);
   await expect(copy).toBeDisabled();
+  await expect(fallback).toBeHidden();
   const spacing = await copy.evaluate(button => {
     const hint = document.getElementById('editor-performance-hint');
     const toggle = document.querySelector('label:has(#editor-performance-diagnostics)');
@@ -369,11 +386,13 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
     ];
   });
   expect(Math.min(...spacing)).toBeGreaterThanOrEqual(8);
-  const screenshot = testInfo.outputPath('diagnostics-about.png');
-  await page.locator('#editor-settings-page-about').screenshot({ path: screenshot });
-  await testInfo.attach('diagnostics-about', { path: screenshot, contentType: 'image/png' });
+  const screenshot = testInfo.outputPath('diagnostics-developer.png');
+  await page.locator('#editor-settings-panel').screenshot({ path: screenshot });
+  await testInfo.attach('diagnostics-developer', { path: screenshot, contentType: 'image/png' });
   await testInfo.attach('diagnostics-spacing', { body: JSON.stringify(spacing), contentType: 'application/json' });
   await toggle.check();
+  await page.keyboard.press('Tab');
+  await expect(copy).toBeFocused();
   await page.locator('#editor-settings-close').click();
   await page.evaluate(async () => {
     MaweCueListAnchor.interruptCueListFollowing();
@@ -383,7 +402,7 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
       await new Promise(resolve => requestAnimationFrame(resolve));
     }
   });
-  await openAbout();
+  await openDeveloper();
   await copy.click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('cue-list-follow: n=0');
   await page.locator('#editor-settings-close').click();
@@ -395,7 +414,7 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
     slider.value = '44';
     slider.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await openAbout();
+  await openDeveloper();
   await copy.click();
   const report = await page.evaluate(() => navigator.clipboard.readText());
   expect(report).toMatch(/^MAW Editor performance diagnostics \| \d+\.\d+\.\d+/);
@@ -410,7 +429,6 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
     navigator.clipboard.writeText = async () => { throw new Error('Permission denied'); };
   });
   await copy.click();
-  const fallback = page.locator('#editor-performance-report');
   await expect(fallback).toBeVisible();
   await expect(fallback).toHaveValue(/wave-draw: n=180/);
   await toggle.uncheck();
