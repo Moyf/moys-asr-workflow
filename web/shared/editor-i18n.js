@@ -2766,6 +2766,9 @@ export function initEditorI18n() {
   }
 
   function translateTextNode(node) {
+    // Chinese is the UI source language. New nodes only need a write for
+    // platform modifier labels. Capture their source when first translating.
+    if (language === ZH && !textOriginals.has(node) && !node.nodeValue.includes('{')) return;
     const parent = node.parentElement;
     if (!parent || parent.closest(SKIP_SELECTOR)) return;
     if (!textOriginals.has(node)) textOriginals.set(node, node.nodeValue);
@@ -2814,13 +2817,12 @@ export function initEditorI18n() {
       return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
-    if (root.nodeType === Node.ELEMENT_NODE) translateAttributes(root);
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const selector = '[title], [placeholder], [aria-label], [data-title]';
+    if (root.nodeType === Node.ELEMENT_NODE && root.matches(selector)) translateAttributes(root);
+    root.querySelectorAll(selector).forEach(translateAttributes);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let node;
-    while ((node = walker.nextNode())) {
-      if (node.nodeType === Node.TEXT_NODE) translateTextNode(node);
-      else translateAttributes(node);
-    }
+    while ((node = walker.nextNode())) translateTextNode(node);
   }
 
   function refreshToggle() {
