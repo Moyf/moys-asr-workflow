@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 
 function candidate(word,score=90,overrides={}) {
   return {word,score,recommended:true,ai:{verdict:'keep',type:'other',reason:'synthetic'},
@@ -153,6 +153,107 @@ test('rule-only failure and truncated scan remain visible with unchanged report 
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
     expect(overflow).toBe(0);
     if(width===375)await page.screenshot({path:testInfo.outputPath('report-narrow.png')});
+  }
+});
+
+test('phonetic review compares OCR evidence without changing filters, selection or export',async({page},testInfo)=>{
+  const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  const fixture=evidenceFixture(testInfo);
+  const framesBaseDir='frames/run-'+'b'.repeat(32);
+  const frames=fixture.outputPath(framesBaseDir);
+  mkdirSync(frames,{recursive:true});
+  function evidence(frame){
+    writeEvidenceFrame(resolve(frames,frame));
+    return {frame,frameSize:[20,20],rect:[.1,.2,.4,.2]};
+  }
+  const repeated=['frame-0.jpg','frame-4000.jpg','frame-8000.jpg','frame-12000.jpg','frame-16000.jpg']
+    .map(frame=>({startMs:0,evidence:[evidence(frame)]}));
+  await page.goto(generateReport(fixture,[
+    candidate('真希',95,{events:repeated}),
+    candidate('珍惜',84,{events:[{startMs:0,evidence:[evidence('frame-2000.jpg')]}],
+      ai:{verdict:'reject',reason:'语境不明'},recommended:false}),
+  ],{
+    framesBaseDir,aiBatchSize:2,phoneticReview:{status:'limited',reviewedPairs:3,distinctPairs:1,uncertainPairs:1,skippedPairs:4,skippedGroups:1,
+      suggestions:[{words:['真希','珍惜'],match:'tone',reason:'同一人物，待看图 <script>',
+        sources:['与真希交谈','与珍惜交谈'],sourceEvidence:[repeated[4].evidence,[]]}]},
+  }));
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  await expect(page.locator('.card[data-i="1"]')).toHaveCount(0);
+  await page.locator('#check-recommended').click();
+  const panel=page.locator('#phonetic-review');
+  await expect(panel.locator('summary')).toContainText('部分未比较');
+  await panel.locator('summary').press('Enter');
+  await expect(panel.getByRole('heading')).toHaveText('真希 / 珍惜');
+  await expect(panel).toContainText('同一人物，待看图 <script>');
+  await expect(panel).toContainText('已比较 3 对；不同 1 对，不确定 1 对');
+  await expect(panel).toContainText('另有 4 对、1 个候选组未比较');
+  await expect(page.locator('#source')).toContainText('2 个候选词');
+  for(const [word,label,frame] of [['真希','引文帧','frame-16000.jpg'],['珍惜','候选帧','frame-2000.jpg']]){
+    const button=panel.getByRole('button',{name:`查看 ${word} 的${label}`});
+    await button.click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.locator('#overlay-word')).toHaveText(word);
+    await expectDecodedImage(page.locator('#overlay-img'),`${framesBaseDir}/${frame}`);
+    await expect(page.locator('#overlay-pick')).toBeHidden();
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#overlay-close')).toBeFocused();
+    await page.keyboard.press('x');
+    await page.keyboard.press('Escape');
+    await expect(button).toBeFocused();
+  }
+  await expect(page.locator('#preview-count')).toHaveText('1 个词');
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  const sizes=[];
+  for(const theme of ['dark','light']){
+    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+    for(const width of [320,375,414,768,1440]){
+      await page.setViewportSize({width,height:900});
+      sizes.push(await panel.evaluate(el=>{
+        const cue=el.querySelector('.phonetic-source');
+        const status=el.querySelector('p');
+        const title=el.querySelector('summary');
+        const list=document.querySelector('#list');
+        return {theme:document.documentElement.dataset.theme,width:innerWidth,
+          gap:parseFloat(getComputedStyle(cue).gap), font:parseFloat(getComputedStyle(status).fontSize),
+          statusGap:status.getBoundingClientRect().top-title.getBoundingClientRect().bottom,
+          listGap:list.getBoundingClientRect().top-el.getBoundingClientRect().bottom,
+          overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth};
+      }));
+      if(width===375||width===1440){
+        await page.screenshot({animations:'disabled',path:testInfo.outputPath(`phonetic-${theme}-${width}.png`)});
+      }
+    }
+  }
+  for(const size of sizes){
+    expect(size.gap).toBeGreaterThanOrEqual(8);
+    expect(size.font).toBeGreaterThanOrEqual(11);
+    expect(size.statusGap).toBeGreaterThanOrEqual(8);
+    expect(size.listGap).toBeGreaterThanOrEqual(8);
+    expect(size.overflow).toBe(0);
+  }
+  writeFileSync(testInfo.outputPath('phonetic-layout.json'),JSON.stringify(sizes,null,2));
+  expect(await downloadText(page)).toBe('真希: 5\n');
+  expect(errors).toEqual([]);
+});
+
+test('phonetic report distinguishes failed, cancelled, empty and unopened runs',async({page},testInfo)=>{
+  for(const [phoneticReview,status] of [
+    [{status:'failed',error:'模拟失败'},'同音复核失败'],
+    [{status:'cancelled'},'同音复核已取消'],
+    [{status:'pending'},'同音复核尚未完成'],
+    [{status:'not-run'},'本轮未运行同音复核'],
+    [{status:'complete',reviewedPairs:0,distinctPairs:0,uncertainPairs:0},'已比较 0 对'],
+    [null,null],
+  ]){
+    await page.goto(generateReport(testInfo,[candidate('真希')],{phoneticReview}));
+    const panel=page.locator('#phonetic-review');
+    if(status){
+      await panel.locator('summary').click();
+      await expect(panel.locator('p')).toContainText(status);
+      await expect(panel.locator('li')).toHaveCount(0);
+    }else{
+      await expect(panel).toBeHidden();
+    }
   }
 });
 
@@ -308,4 +409,293 @@ test('occurrence filtering preserves the duration bonus and applies to all candi
   await page.locator('#reset-filters').click();
   await expect(page.locator('.card')).toHaveCount(2);
   expect(errors).toEqual([]);
+});
+
+test('offline review edits, merges and reopens without changing OCR evidence or AI decisions',async({page,context},testInfo)=>{
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  await context.grantPermissions(['clipboard-read','clipboard-write']);
+  const file=generateReport(testInfo,[
+    candidate('原星核',90,{contexts:['OCR 读成原星核'],variants:[{text:'原星孩',count:2}]}),
+    candidate('星核',88),
+    candidate('雨露',85,{ai:{verdict:'reject',reason:'synthetic rejection'}}),
+    candidate('无效词：9',90,{export:{ok:false,reason:'权重只能是 1–5 或 50'}}),
+  ]);
+  await page.goto(file);
+  const first=page.locator('.card[data-i="0"]');
+  const second=page.locator('.card[data-i="1"]');
+  const editor=page.locator('#review-dialog');
+  const field=page.locator('#review-word');
+  await first.locator('.box').check();
+  await first.locator('summary').click();
+  await first.locator('.edit-word').click();
+  await expect(field).toBeFocused();
+  for(const invalid of ['  ','星核: 9','first\nsecond','这是一个超过十五个字符的超长界面提示语','one two three four five six seven eight']){
+    await field.fill(invalid);
+    await page.locator('#apply-word').click();
+    await expect(page.locator('#review-issue')).toBeVisible();
+    await expect(editor).toBeVisible();
+  }
+  await field.fill('星核：4');
+  await page.locator('#apply-word').click();
+  await expect(page.locator('#review-issue')).toContainText('已有相同热词');
+  await expect(page.locator('#merge-word')).toBeFocused();
+  await page.locator('#cancel-word').click();
+  await expect(page.locator('#review-issue')).toContainText('原条目未改动');
+  await field.fill('真星核：2');
+  await page.locator('#apply-word').click();
+  await expect(first.locator('h3')).toHaveText('真星核：2');
+  await expect(first.locator('.edit-word')).toBeFocused();
+  await expect(first.locator('.box')).toBeChecked();
+  await expect(first).toContainText('原候选：原星核');
+  await expect(first.locator('details')).toHaveAttribute('open','');
+  await expect(first.locator('details')).toContainText('OCR 读成原星核');
+  expect(await downloadText(page)).toBe('真星核：2\n');
+  await page.locator('#copy-btn').click();
+  await expect(page.locator('#toast')).toContainText('已复制 1');
+  expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('真星核：2');
+  for(const query of ['真星核','原星核','原星孩']){
+    await page.locator('#q').fill(query);
+    await expect(page.locator('.card h3')).toHaveText(['真星核：2']);
+  }
+  await page.locator('#reset-filters').click();
+  await expect(page.locator('.card[data-i="2"]')).toHaveCount(0);
+  await expect(page.locator('#ai-filter')).toBeChecked();
+
+  await first.locator('.edit-word').click();
+  await field.fill('星核');
+  await page.locator('#apply-word').click();
+  await page.locator('#merge-word').click();
+  await expect(second.locator('.box')).toBeChecked();
+  await expect(first.locator('.box')).toBeDisabled();
+  await expect(first.locator('details')).toContainText('OCR 读成原星核');
+  await expect(second.locator('details')).toContainText('原星核');
+  await page.locator('#add-word').click();
+  await field.fill('人工词');
+  await page.locator('#apply-word').click();
+  const manual=page.locator('.card.tier-manual');
+  await expect(manual).toContainText('无 OCR 证据');
+  await expect(manual.locator('.thumb,.frame-btn')).toHaveCount(0);
+  await expect(manual.locator('.box')).toBeChecked();
+  await page.locator('.card[data-i="3"] .edit-word').click();
+  await field.fill('已修正');
+  await page.locator('#apply-word').click();
+  await page.locator('.card[data-i="3"] .box').check();
+  expect(await downloadText(page)).toBe('星核: 5\n已修正: 5\n人工词\n');
+
+  const downloading=page.waitForEvent('download');
+  await page.locator('#save-review').click();
+  const review=await downloading;
+  expect(review.suggestedFilename()).toBe('term-review.json');
+  const snapshot=readFileSync(await review.path());
+  const offlineCopy=testInfo.outputPath('report-moved.html');
+  writeFileSync(offlineCopy,readFileSync(fileURLToPath(file)));
+  await page.goto(pathToFileURL(offlineCopy).href);
+  expect(await page.locator('#preview-count').textContent()).toBe('0 个词');
+  await page.locator('#review-file').setInputFiles({name:'term-review.json',mimeType:'application/json',buffer:snapshot});
+  await expect(page.locator('#review-status')).toContainText('已打开审阅进度');
+  expect(await downloadText(page)).toBe('星核: 5\n已修正: 5\n人工词\n');
+  const invalid={...JSON.parse(snapshot),reportId:'different report'};
+  await page.locator('#review-file').setInputFiles({name:'wrong.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(invalid))});
+  await expect(page.locator('#review-status')).toContainText('报告不匹配');
+  await expect(page.locator('#preview-count')).toHaveText('3 个词');
+
+  await first.locator('.edit-word').click();
+  await page.locator('#reset-word').click();
+  await expect(first.locator('h3')).toHaveText('真星核：2');
+  await expect(first.locator('.box')).toBeChecked();
+  await first.locator('.edit-word').click();
+  await page.locator('#reset-word').click();
+  await expect(first.locator('h3')).toHaveText('原星核');
+  await expect(first.locator('.box')).toBeChecked();
+  await manual.locator('.edit-word').click();
+  await page.locator('#remove-word').click();
+  await expect(manual).toHaveCount(0);
+  expect(await downloadText(page)).toBe('原星核: 5\n星核: 5\n已修正: 5\n');
+  const raw=JSON.parse(await page.locator('#candidate-data').textContent());
+  expect(raw.candidates.map(c=>c.word)).toEqual(['原星核','星核','雨露','无效词：9']);
+  expect(raw.candidates[2].ai.verdict).toBe('reject');
+  expect(errors).toEqual([]);
+});
+
+test('combined offline report labels equal-time evidence by source and keeps review controls reachable',async({page},testInfo)=>{
+  const fixture=evidenceFixture(testInfo);
+  const frame='frame-000000000500.jpg';
+  const scan={framesScanned:1,framesTotal:1,framesFailed:0,framesPlanned:2,truncated:true,sampledThroughMs:500};
+  const sources=['a','b'].map((letter,i)=>{
+    const id=letter.repeat(64);
+    return {id,label:`same.mp4（来源 ${i+1}）`,framesBaseDir:`frames/run-${letter.repeat(32)}`,
+      durationMs:3000,fps:2,model:'tiny',region:{mode:'full'},scan};
+  });
+  const events=sources.map(({id},i)=>({sourceId:id,startMs:500,endMs:500,hits:1,
+    evidence:[{frame,box:[0,0,20,20],rect:[0,0,1,1],frameSize:[20,20],sourceText:`原文 ${i+1}`,tMs:500}]}));
+  const file=generateReport(fixture,[candidate('星核',90,{events,eventCount:2,hitCount:2})],{sources,video:'2 个视频'});
+  for(const source of sources){
+    const directory=fixture.outputPath(source.framesBaseDir);
+    mkdirSync(directory,{recursive:true});
+    writeEvidenceFrame(resolve(directory,frame));
+  }
+  await page.goto(file);
+  await page.locator('#batch-sources summary').click();
+  await expect(page.locator('#source-list li')).toHaveCount(2);
+  await page.locator('.card summary').click();
+  await expect(page.locator('.card details')).toContainText('same.mp4（来源 1） · 1 次 / 1 帧');
+  await expect(page.locator('.card details')).toContainText('same.mp4（来源 2） · 1 次 / 1 帧');
+  await expectDecodedImage(page.locator('.thumb img'),sources[0].framesBaseDir+'/'+frame);
+  await page.locator('.thumb').click();
+  for(const [index,source] of sources.entries()){
+    await expect(page.locator('#overlay-count')).toContainText(source.label+' · 00:00.500');
+    await expect(page.locator('#overlay-source-text')).toHaveText(`OCR：原文 ${index+1}`);
+    await expectDecodedImage(page.locator('#overlay-img'),source.framesBaseDir+'/'+frame);
+    if(index===0)await page.locator('#overlay-next').click();
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('.edit-word').click();
+  const metrics=[];
+  for(const [width,theme] of [[1440,'dark'],[960,'light'],[959,'dark'],[768,'light'],[414,'dark'],[375,'light'],[320,'dark']]){
+    await page.setViewportSize({width,height:812});
+    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+    const size=await page.locator('#review-dialog').evaluate(dialog=>{
+      const input=dialog.querySelector('.field'),actions=dialog.querySelector('.actions');
+      const dialogRect=dialog.getBoundingClientRect();
+      return {left:dialogRect.left,right:dialogRect.right,viewport:innerWidth,
+        overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+        inputGap:input.getBoundingClientRect().top-dialog.querySelector('.review-note').getBoundingClientRect().bottom,
+        actionGap:actions.getBoundingClientRect().top-input.getBoundingClientRect().bottom,
+        fontSize:parseFloat(getComputedStyle(input.querySelector('textarea')).fontSize)};
+    });
+    expect(size.left).toBeGreaterThanOrEqual(0);
+    expect(size.right).toBeLessThanOrEqual(size.viewport);
+    expect(size.overflow).toBe(0);
+    expect(size.inputGap).toBeGreaterThanOrEqual(8);
+    expect(size.actionGap).toBeGreaterThanOrEqual(8);
+    expect(size.fontSize).toBeGreaterThanOrEqual(11);
+    metrics.push({width,theme,...size});
+    if([1440,375,320].includes(width))await page.screenshot({path:testInfo.outputPath(`review-${theme}-${width}.png`)});
+  }
+  writeFileSync(testInfo.outputPath('review-layout.json'),JSON.stringify(metrics,null,2));
+  await page.locator('#review-word').fill('已复核');
+  await page.locator('#apply-word').click();
+  await expect(page.locator('.card h3')).toHaveText('已复核');
+});
+
+test('batch phonetic evidence keeps original words and exports saved offline edits',async({page},testInfo)=>{
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const fixture=evidenceFixture(testInfo);
+  const frame='frame-000000000500.jpg';
+  const words=['真希','珍惜'];
+  const scan={framesScanned:1,framesTotal:1,framesPlanned:1,framesFailed:0,truncated:false};
+  const sources=['a','b'].map((letter,i)=>({
+    id:letter.repeat(64),label:`same.mp4（来源 ${i+1}）`,framesBaseDir:`frames/run-${letter.repeat(32)}`,
+    durationMs:1000,fps:2,model:'tiny',region:{mode:'full'},scan,
+  }));
+  const quotes=words.map(word=>`与${word}交谈`);
+  const evidence=sources.map(({id,framesBaseDir})=>{
+    const dir=fixture.outputPath(framesBaseDir);
+    mkdirSync(dir,{recursive:true});
+    writeEvidenceFrame(resolve(dir,frame));
+    return {sourceId:id,frame,tMs:500,rect:[.1,.2,.4,.2],frameSize:[20,20]};
+  });
+  const file=generateReport(fixture,words.map((word,i)=>candidate(word,90,{events:[
+    {sourceId:sources[i].id,startMs:500,evidence:[{...evidence[i],sourceText:quotes[i]}]},
+  ]})),{sources,phoneticReview:{status:'complete',reviewedPairs:1,distinctPairs:0,uncertainPairs:0,
+    suggestions:[{words,match:'tone',reason:'同音，待人工确认',sources:quotes,sourceEvidence:evidence.map(entry=>[entry])}],
+  }});
+  await page.goto(file);
+  const first=page.locator('.card[data-i="0"]');
+  await first.locator('.box').check();
+  await first.locator('.edit-word').click();
+  await page.locator('#review-word').fill('修正版: 2');
+  await page.locator('#apply-word').click();
+  await page.locator('#add-word').click();
+  await page.locator('#review-word').fill('人工词');
+  await page.locator('#apply-word').click();
+  const snapshotWait=page.waitForEvent('download');
+  await page.locator('#save-review').click();
+  const snapshot=readFileSync(await (await snapshotWait).path());
+  await page.reload();
+  await page.locator('#review-file').setInputFiles({name:'term-review.json',mimeType:'application/json',buffer:snapshot});
+  await expect(page.locator('#review-status')).toContainText('已打开审阅进度');
+  await expect(first.locator('h3')).toHaveText('修正版: 2');
+  const panel=page.locator('#phonetic-review');
+  await panel.locator('summary').click();
+  await expect(panel.getByRole('heading')).toHaveText('真希 / 珍惜');
+  for(const [i,word] of words.entries()){
+    const button=panel.getByRole('button',{name:`查看 ${word} 的引文帧`});
+    await button.click();
+    await expect(page.locator('#overlay-word')).toHaveText(word);
+    await expect(page.locator('#overlay-count')).toHaveText(`${sources[i].label} · 00:00.500`);
+    await expect(page.locator('#overlay-source-text')).toHaveText(`OCR：${quotes[i]}`);
+    await expectDecodedImage(page.locator('#overlay-img'),`${sources[i].framesBaseDir}/${frame}`);
+    await expect(page.locator('#overlay-pick')).toBeHidden();
+    await page.keyboard.press('x');
+    await page.keyboard.press('Escape');
+    await expect(button).toBeFocused();
+  }
+  await expect(page.locator('#preview-count')).toHaveText('2 个词');
+  expect(await downloadText(page)).toBe('修正版: 2\n人工词\n');
+  expect(errors).toEqual([]);
+});
+
+test('corrupt quote offers a labelled read-only candidate frame fallback',async({page},testInfo)=>{
+  const fixture=evidenceFixture(testInfo);
+  const frames=fixture.outputPath('frames');
+  mkdirSync(frames,{recursive:true});
+  const broken='frame-1000.jpg',valid='frame-2000.jpg';
+  writeFileSync(resolve(frames,broken),'not a JPEG');
+  writeEvidenceFrame(resolve(frames,valid));
+  const words=['真希','珍惜'];
+  await page.goto(generateReport(fixture,[
+    candidate(words[0],90,{events:[{startMs:2000,evidence:[{frame:valid,sourceText:'其他画面：真希'}]}]}),
+    candidate(words[1]),
+  ],{phoneticReview:{status:'complete',reviewedPairs:1,distinctPairs:0,uncertainPairs:0,
+    suggestions:[{words,match:'tone',reason:'待确认',sources:['与真希交谈','与珍惜交谈'],sourceEvidence:[[{frame:broken}],[]]}],
+  }}));
+  const panel=page.locator('#phonetic-review');
+  await panel.locator('summary').click();
+  const trigger=panel.getByRole('button',{name:'查看 真希 的引文帧'});
+  await trigger.click();
+  await expect(page.locator('#overlay-image-status')).toContainText('引文帧无法读取');
+  await page.locator('#overlay-fallback').click();
+  await expectDecodedImage(page.locator('#overlay-img'),`frames/${valid}`);
+  await expect(page.locator('#overlay-evidence-kind')).toHaveText('候选帧');
+  await expect(page.locator('#overlay-source-text')).toHaveText('OCR：其他画面：真希');
+  await expect(page.locator('#overlay-pick')).toBeHidden();
+  await page.keyboard.press('x');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(page.locator('#preview-count')).toHaveText('0 个词');
+});
+
+test('offline merge preserves the exact weighted owner and refuses ambiguous targets',async({page},testInfo)=>{
+  await page.goto(generateReport(testInfo,[candidate('星之回廊'),candidate('星之回廊: 2'),candidate('old-name')]));
+  await clearWordLength(page);
+  await page.locator('.card[data-i="1"] .box').check();
+  const old=page.locator('.card[data-i="2"]');
+  await old.locator('.box').check();
+  await old.locator('.edit-word').click();
+  await page.locator('#review-word').fill('星之回廊: 4');
+  await page.locator('#apply-word').click();
+  await expect(page.locator('#review-issue')).toContainText('多个可能的合并目标');
+  await expect(page.locator('#merge-word')).toBeHidden();
+  await page.locator('#cancel-word').click();
+  const unweighted=page.locator('.card[data-i="0"] .box');
+  await unweighted.check();
+  await old.locator('.edit-word').click();
+  await page.locator('#review-word').fill('星之回廊: 2');
+  await page.locator('#apply-word').click();
+  await expect(page.locator('#review-issue')).toContainText('另有同名词已勾选');
+  await expect(page.locator('#merge-word')).toBeHidden();
+  await page.locator('#cancel-word').click();
+  await expect(unweighted).toBeChecked();
+  await expect(old.locator('.box')).toBeChecked();
+  await unweighted.uncheck();
+  await old.locator('.edit-word').click();
+  await page.locator('#review-word').fill('星之回廊: 2');
+  await page.locator('#apply-word').click();
+  await expect(page.locator('#review-issue')).toContainText('「星之回廊: 2」');
+  await page.locator('#merge-word').click();
+  await expect(page.locator('.card[data-i="0"] .box')).not.toBeChecked();
+  expect(await downloadText(page)).toBe('星之回廊: 2\n');
 });

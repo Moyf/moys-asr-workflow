@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -14,7 +15,9 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
+from importlib.util import find_spec
 from pathlib import Path
 from threading import Event
 from uuid import uuid4
@@ -22,7 +25,7 @@ from uuid import uuid4
 from maw.asr.common import get_duration_sec
 from maw.ffmpeg import resolve_ffmpeg_tool
 from maw.postprocess_ocr import OcrRegion
-from maw.postprocess_llm import LlmSettings, _sanitize_error_text
+from maw.postprocess_llm import LlmClientError, LlmSettings, _sanitize_error_text
 from maw.ocr_runtime import OcrRuntimeCancelled
 
 if __package__ in (None, ""):  # 直接执行 python term_extract/__main__.py 时补路径
@@ -31,16 +34,18 @@ if __package__ in (None, ""):  # 直接执行 python term_extract/__main__.py �
     for _path in (_repo_root, _tool_dir):
         if _path not in sys.path:
             sys.path.insert(0, _path)
-    from term_extract import aggregate, ai_filter, export, provider, report, score
+    from term_extract import aggregate, ai_filter, export, phonetic_review, provider, report, score
     from term_extract.output_lock import lock_output
 else:
-    from . import aggregate, ai_filter, export, provider, report, score
+    from . import aggregate, ai_filter, export, phonetic_review, provider, report, score
     from .output_lock import lock_output
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MIN_SCORE = 60
 OCR_JSON = "ocr.json"
 FRAMES_DIRNAME = "frames"
+FRAME_SOURCE_MARKER = ".term-source"
+BATCH_CACHE_DIRNAME = "ocr-sources"
 CACHE_VERSION = 3
 PUBLICATION_MARKER = ".term-publication.json"
 
@@ -53,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="从视频画面提取游戏术语候选，生成热词确认页（独立工具，规格见 SPEC.md）",
     )
     parser.add_argument("video", help="输入视频路径")
+    parser.add_argument("--video", action="append", default=[], dest="extra_videos", metavar="PATH",
+                        help="追加一个视频（可重复）；多视频须指定 --out")
     parser.add_argument("--fps", type=float, default=None, help="采样密度（0.2–2.0，默认 1），resume 沿用缓存")
     parser.add_argument("--model", choices=("tiny", "small"), default=None, help="PP-OCRv6 模型档位（默认 tiny），resume 沿用缓存")
     parser.add_argument(
@@ -64,13 +71,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--min-score", type=int, default=DEFAULT_MIN_SCORE, help="推荐分数线（默认 60）")
     parser.add_argument("--ocr", choices=("runtime", "local"), default="runtime", help="OCR 执行模式")
-    parser.add_argument(
+    ai_mode = parser.add_mutually_exclusive_group()
+    ai_mode.add_argument(
         "--no-ai",
         action="store_true",
         help="跳过 AI 筛选（仅开发调试；推荐项将只依赖规则评分，未经语义判断）",
     )
+    ai_mode.add_argument(
+        "--phonetic-review", action="store_true",
+        help="实验：追加 AI 同音复核建议（需 term-phonetic 依赖，每批至少 2 个词）",
+    )
     parser.add_argument("--out", default="", help="产物目录（默认视频旁 <视频名>.termextract/）")
-    parser.add_argument("--resume", action="store_true", help="复用已有 ocr.json，跳过扫描")
+    parser.add_argument("--resume", action="store_true", help="复用已有的逐视频 OCR 缓存，只扫描无缓存的视频")
     parser.add_argument(
         "--weight-by-score",
         action="store_true",
@@ -81,7 +93,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--llm-base-url", default="", help="自定义 LLM base_url（覆盖预设）")
     parser.add_argument("--llm-model", default="", help="自定义 LLM 模型（覆盖预设）")
     parser.add_argument("--llm-api-key", default="", help="API Key（默认读环境变量 MAW_TERMS_LLM_API_KEY）")
+    parser.add_argument(
+        "--ai-batch-size", type=_parse_ai_batch_size, default=ai_filter.AI_BATCH_SIZE,
+        help=f"AI 每请求最多候选词数（1–{ai_filter.AI_MAX_BATCH_SIZE}，默认 %(default)s）",
+    )
     return parser
+
+
+def _parse_ai_batch_size(value: str) -> int:
+    try:
+        return ai_filter.validate_batch_size(int(value))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"候选数必须是 1–{ai_filter.AI_MAX_BATCH_SIZE} 的整数") from error
 
 
 def parse_region(values: list[str]) -> OcrRegion:
@@ -120,7 +143,7 @@ def run_pipeline(
     try:
         return _run_pipeline(args, scan_provider=scan_provider, duration_prober=duration_prober, cancel_event=cancel_event)
     except (KeyboardInterrupt, OcrRuntimeCancelled):
-        print("\n[中断] 操作已取消；未完成的扫描不支持 resume，请重新扫描。", file=sys.stderr)
+        print("\n[中断] 操作已取消；--resume 只复用已完成的 OCR 缓存。", file=sys.stderr)
         return 130
     except Exception as error:  # noqa: BLE001 - CLI 失败以友好诊断返回非零码
         print(f"[错误] {_safe_error(error)}", file=sys.stderr)
@@ -134,18 +157,30 @@ def _run_pipeline(
     duration_prober: DurationProber | None,
     cancel_event: Event | None,
 ) -> int:
-    video = Path(args.video).expanduser().resolve()
-    if not video.is_file():
-        print(f"[错误] 找不到视频：{video.name}", file=sys.stderr)
-        return 1
-    out_dir = Path(args.out).expanduser().resolve() if args.out else default_output_dir(video)
+    if args.phonetic_review:
+        if args.ai_batch_size < 2:
+            raise ValueError("--phonetic-review 要求 --ai-batch-size 至少为 2")
+        if find_spec("pypinyin") is None:
+            raise ValueError("同音复核缺少 pypinyin；请运行 uv sync --group term-phonetic（保留所需的 --group ocr 等选项）")
+    extra_videos = getattr(args, "extra_videos", [])
+    batch = bool(extra_videos)
+    if batch and not args.out:
+        raise ValueError("多视频模式须指定单独的 --out 目录")
+    videos = [Path(path).expanduser().resolve() for path in (args.video, *extra_videos)]
+    for video in videos:
+        if not video.is_file():
+            raise ValueError(f"找不到视频：{video.name}")
+    out_dir = Path(args.out).expanduser().resolve() if args.out else default_output_dir(videos[0])
     out_dir.mkdir(parents=True, exist_ok=True)
     with lock_output(out_dir):
         _recover_publication(out_dir)
+        if (batch and (out_dir / OCR_JSON).exists()
+                or not batch and (out_dir / BATCH_CACHE_DIRNAME).exists()):
+            raise ValueError("单视频和多视频不能共用 --out 目录")
         stage = tempfile.TemporaryDirectory(prefix=".term-staging-", dir=out_dir)
         try:
             return _run_staged_pipeline(
-                args, video=video, out_dir=out_dir, stage_dir=Path(stage.name),
+                args, videos=videos, batch=batch, out_dir=out_dir, stage_dir=Path(stage.name),
                 scan_provider=scan_provider, duration_prober=duration_prober, cancel_event=cancel_event,
             )
         finally:
@@ -156,35 +191,72 @@ def _run_pipeline(
                 stage.cleanup()
 
 
-def _run_staged_pipeline(
-    args: argparse.Namespace, *, video: Path, out_dir: Path, stage_dir: Path,
+@dataclass
+class ScanResult:
+    video: Path
+    source: dict[str, object]
+    duration_ms: int
+    fps: float
+    model: str
+    region: OcrRegion
+    summary: dict[str, object]
+    blocks: list[dict[str, object]]
+    frames_base: str
+    frames_dir: Path
+    source_id: str = ""
+    digest: str | None = None
+
+    def publish_frames(self, frames_root: Path) -> None:
+        destination = frames_root / self.frames_base
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(self.frames_dir, destination)
+        self.frames_dir = destination
+
+
+def _check_cancelled(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise OcrRuntimeCancelled("cancelled")
+
+
+def _scan_source(
+    args: argparse.Namespace, *, video: Path, source: dict[str, object],
+    cache_dir: Path, stage_dir: Path, frames_root: Path, source_id: str = "", digest: str | None = None,
     scan_provider: provider.RuntimeScanProvider | provider.LocalScanProvider | None,
     duration_prober: DurationProber | None, cancel_event: Event | None,
-) -> int:
+) -> ScanResult:
     fps = _valid_fps(args.fps if args.fps is not None else 1.0)
     model = args.model or "tiny"
     region = parse_region(list(args.region or ["full"]))
     max_frames = _positive_int(args.max_frames if args.max_frames is not None else 20000, "max_frames")
-    source = _source_identity(video)
-
-    frames_base = f"{FRAMES_DIRNAME}/run-{uuid4().hex}"
-    frames_dir = stage_dir / FRAMES_DIRNAME
-    frames_dir.mkdir()
-    fresh_scan = not (args.resume and (out_dir / OCR_JSON).is_file())
-
-    ocr_json_path = out_dir / OCR_JSON
+    ocr_json_path = cache_dir / OCR_JSON
     if args.resume and ocr_json_path.is_file():
         ocr_payload = _load_json(ocr_json_path)
         duration_ms, fps, model, region, max_frames, scan_summary, blocks = _validated_cache(ocr_payload, source, args)
+        if digest is not None and (ocr_payload.get("contentSha256") != digest or ocr_payload.get("sourceId") != source_id):
+            raise ValueError("OCR 缓存内容或路径身份不匹配；请去掉 --resume 重新扫描")
         frames_base = _valid_frames_directory(ocr_payload.get("framesDirectory"))
-        frames_dir = out_dir / frames_base
+        frames_dir = frames_root / frames_base
+        if source_id:
+            generation = ocr_payload.get("frameGeneration")
+            if not isinstance(generation, str) or frames_base != f"{FRAMES_DIRNAME}/run-{generation}":
+                raise ValueError("OCR 缓存证据目录与扫描代际不匹配；请去掉 --resume 重新扫描")
+            ownership = frames_dir / FRAME_SOURCE_MARKER
+            expected = _frame_source_marker(source_id, digest, generation)
+            if not ownership.is_file() or ownership.stat().st_size != len(expected) or ownership.read_bytes() != expected:
+                raise ValueError("OCR 缓存证据目录与视频来源不匹配；请去掉 --resume 重新扫描")
         print(f"[resume] 复用已验证缓存：fps={fps}，模型 {model}，区域 {region.mode}，max_frames={max_frames}")
-        (out_dir / export.HOTWORDS_FILENAME).write_text("", encoding="utf-8", newline="\n")
+        if digest is None:
+            (cache_dir / export.HOTWORDS_FILENAME).write_text("", encoding="utf-8", newline="\n")
     else:
         if args.resume:
             print("[resume] 没有 ocr.json，改为完整扫描。")
         duration_ms = _positive_int((duration_prober or probe_duration_ms)(video), "durationMs")
-        (out_dir / export.HOTWORDS_FILENAME).write_text("", encoding="utf-8", newline="\n")
+        if digest is None:
+            (cache_dir / export.HOTWORDS_FILENAME).write_text("", encoding="utf-8", newline="\n")
+        generation = uuid4().hex
+        frames_base = f"{FRAMES_DIRNAME}/run-{generation}"
+        frames_dir = stage_dir / FRAMES_DIRNAME
+        frames_dir.mkdir(parents=True)
         print(f"[scan] {video.name} 时长 {duration_ms / 1000:.1f}s，fps={fps}，模式 {args.ocr}/{model}")
         active_provider = scan_provider or provider.make_provider(args.ocr)
 
@@ -205,6 +277,7 @@ def _run_staged_pipeline(
             on_status=on_scan_status,
             cancel_event=cancel_event,
         )
+        _check_cancelled(cancel_event)
         blocks = _validated_blocks(payload.get("blocks"), duration_ms)
         scan_summary = {
             key: value for key, value in payload.items() if key != "blocks"
@@ -212,12 +285,16 @@ def _run_staged_pipeline(
         _validate_scan_summary(scan_summary, blocks, duration_ms=duration_ms, fps=fps, max_frames=max_frames)
         if _source_identity(video) != source:
             raise ValueError("扫描期间源视频已变更，请重新扫描")
+        if source_id:
+            (frames_dir / FRAME_SOURCE_MARKER).write_bytes(_frame_source_marker(source_id, digest, generation))
         _write_json(
             stage_dir / OCR_JSON,
             {
                 "video": video.name,
                 "cacheVersion": CACHE_VERSION,
                 "source": source,
+                **({"sourceId": source_id, "contentSha256": digest, "frameGeneration": generation}
+                   if digest is not None else {}),
                 "durationMs": duration_ms,
                 "fps": fps,
                 "model": model,
@@ -237,8 +314,100 @@ def _run_staged_pipeline(
     if scan_summary.get("truncated"):
         print(f"[警告] 帧数上限截断扫描：{scan_summary.get('framesTotal', '?')} / {scan_summary.get('framesPlanned', '?')} 帧，采样至 {scan_summary.get('sampledThroughMs', '?')}ms。", file=sys.stderr)
 
+    return ScanResult(video, source, duration_ms, fps, model, region, scan_summary,
+                      blocks, frames_base, frames_dir, source_id, digest)
+
+
+def _video_digest(video: Path, cancel_event: Event | None) -> str:
+    digest = hashlib.sha256()
+    with video.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            _check_cancelled(cancel_event)
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _frame_source_marker(source_id: str, digest: str | None, generation: str) -> bytes:
+    return f"{source_id}:{digest}:{generation}".encode("ascii")
+
+
+def _scan_batch(
+    args: argparse.Namespace, videos: list[Path], out_dir: Path, stage_dir: Path, *,
+    scan_provider: provider.RuntimeScanProvider | provider.LocalScanProvider | None,
+    duration_prober: DurationProber | None, cancel_event: Event | None,
+) -> list[ScanResult]:
+    results: list[ScanResult] = []
+    digests: set[str] = set()
+    for video in dict.fromkeys(videos):
+        index = len(results) + 1
+        try:
+            _check_cancelled(cancel_event)
+            source = _source_identity(video)
+            print(f"[batch] 校验视频内容：{video.name}")
+            digest = _video_digest(video, cancel_event)
+            if _source_identity(video) != source:
+                raise ValueError("读取期间源视频已变更，请重试")
+            if digest in digests:
+                print(f"[batch] 跳过内容相同的视频：{video.name}")
+                continue
+            digests.add(digest)
+            print(f"[batch] 来源 {index}：{video.name}")
+            source_id = hashlib.sha256(os.fsencode(os.path.normcase(video))).hexdigest()
+            relative_cache = Path(BATCH_CACHE_DIRNAME) / source_id
+            cache_dir = out_dir / relative_cache
+            source_stage = stage_dir / source_id
+            result = _scan_source(
+                args, video=video, source=source, cache_dir=cache_dir, stage_dir=source_stage,
+                frames_root=out_dir, source_id=source_id, digest=digest, scan_provider=scan_provider,
+                duration_prober=duration_prober, cancel_event=cancel_event,
+            )
+            _check_cancelled(cancel_event)
+            if (source_stage / OCR_JSON).is_file():
+                if _video_digest(video, cancel_event) != digest or _source_identity(video) != source:
+                    raise ValueError("扫描期间源视频已变更，请重新扫描")
+                result.publish_frames(out_dir)
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                os.replace(source_stage / OCR_JSON, cache_dir / OCR_JSON)
+            results.append(result)
+        except OcrRuntimeCancelled:
+            raise
+        except Exception as error:
+            raise ValueError(f"来源 {index}（{video.name}）处理失败：{_safe_error(error)}；未发布本轮汇总") from error
+    return results
+
+
+def _run_staged_pipeline(
+    args: argparse.Namespace, *, videos: list[Path], batch: bool, out_dir: Path, stage_dir: Path,
+    scan_provider: provider.RuntimeScanProvider | provider.LocalScanProvider | None,
+    duration_prober: DurationProber | None, cancel_event: Event | None,
+) -> int:
+    if batch:
+        results = _scan_batch(args, videos, out_dir, stage_dir, scan_provider=scan_provider,
+                              duration_prober=duration_prober, cancel_event=cancel_event)
+        blocks = [{**block, "sourceId": result.source_id} for result in results for block in result.blocks]
+        rates = {result.source_id: result.fps for result in results}
+        sources = [{
+            "id": result.source_id, "label": f"{result.video.name}（来源 {i}）",
+            "durationMs": result.duration_ms, "fps": result.fps, "model": result.model,
+            "region": _region_payload(result.region), "scan": result.summary, "framesBaseDir": result.frames_base,
+        } for i, result in enumerate(results, 1)]
+        scan_summary = {
+            key: sum(int(result.summary[key]) for result in results)
+            for key in ("framesScanned", "framesTotal", "framesPlanned", "framesFailed", "framesSkippedDuplicate")
+        }
+        scan_summary["truncated"] = any(result.summary["truncated"] for result in results)
+    else:
+        video = videos[0]
+        result = _scan_source(
+            args, video=video, source=_source_identity(video), cache_dir=out_dir, stage_dir=stage_dir,
+            frames_root=out_dir, scan_provider=scan_provider, duration_prober=duration_prober, cancel_event=cancel_event,
+        )
+        results = [result]
+        blocks, rates, sources, scan_summary = result.blocks, result.fps, [], result.summary
+
+    _check_cancelled(cancel_event)
     print("[aggregate] 聚合显示事件与候选…")
-    candidates = aggregate.extract_candidates(blocks, fps)
+    candidates = aggregate.extract_candidates(blocks, rates)
     ignore_words = score.load_ignore_words(out_dir / score.IGNORE_EXTRA_FILENAME)
     scored = score.apply_scoring(candidates, min_score=args.min_score, ignore_words=ignore_words)
     for candidate in scored:
@@ -248,43 +417,54 @@ def _run_staged_pipeline(
 
     ai_enabled = not args.no_ai
     ai_model: str | None = None
+    phonetic_result = {"status": "pending"} if args.phonetic_review else None
     for candidate in scored:
         candidate["ai"] = None
         candidate["ruleRecommended"] = bool(candidate["recommended"])
 
-    def save_report(ai_status: str, enabled: bool, *, hotwords_text: str = "") -> Path:
+    def save_report(ai_status: str, enabled: bool, *, hotwords_text: str = "") -> None:
+        first = results[0]
         report_payload = report.build_report(
-            video_name=video.name, fps=fps, model=model, duration_ms=duration_ms,
+            video_name=f"{len(results)} 个视频" if batch else first.video.name,
+            fps=None if batch else first.fps, model=None if batch else first.model,
+            duration_ms=sum(result.duration_ms for result in results),
             min_score=args.min_score, scan_summary=scan_summary, candidates=scored,
             ai_enabled=enabled, ai_model=ai_model, ai_status=ai_status,
-            weight_by_score=args.weight_by_score, region=_region_payload(region), frames_dir=frames_dir,
-            frames_base_dir=frames_base,
+            weight_by_score=args.weight_by_score,
+            region=None if batch else _region_payload(first.region),
+            frames_dir=None if batch else first.frames_dir,
+            frames_base_dir=FRAMES_DIRNAME if batch else first.frames_base,
+            sources=sources, source_frames={result.source_id: result.frames_dir for result in results} if batch else None,
+            ai_batch_size=args.ai_batch_size if ai_enabled else None,
+            phonetic_review=phonetic_result, ocr_blocks=blocks,
         )
         report.write_candidates_json(stage_dir / report.CANDIDATES_FILENAME, report_payload)
-        report.write_report_csv(stage_dir / report.REPORT_CSV_FILENAME, scored)
+        report.write_report_csv(stage_dir / report.REPORT_CSV_FILENAME, scored, sources=sources)
         report.write_report_html(stage_dir / report.REPORT_HTML_FILENAME, report_payload)
         (stage_dir / export.HOTWORDS_FILENAME).write_text(hotwords_text, encoding="utf-8", newline="\n")
-        if _source_identity(video) != source:
-            raise ValueError("生成产物期间源视频已变更，请重新扫描")
-        if fresh_scan and (stage_dir / OCR_JSON).is_file():
-            # 不覆盖任何已有证据；旧报告与新报告各自引用不可变的帧目录。
-            destination = out_dir / frames_base
-            destination.parent.mkdir(exist_ok=True)
-            os.replace(frames_dir, destination)
-            frames_dir_for_publish = destination
-        else:
-            frames_dir_for_publish = frames_dir
+        publishing_cancelled = ai_status == "cancelled" or (phonetic_result or {}).get("status") == "cancelled"
+        publication_cancel = None if publishing_cancelled else cancel_event
+        _check_cancelled(publication_cancel)
+        for result in results:
+            if result.digest is not None and _video_digest(result.video, publication_cancel) != result.digest:
+                raise ValueError(f"生成产物期间源视频（{result.video.name}）内容已变更，请重新扫描")
+            if _source_identity(result.video) != result.source:
+                raise ValueError(f"生成产物期间源视频（{result.video.name}）已变更，请重新扫描")
         names = [report.CANDIDATES_FILENAME, report.REPORT_CSV_FILENAME, report.REPORT_HTML_FILENAME, export.HOTWORDS_FILENAME]
         if (stage_dir / OCR_JSON).is_file():
+            first.publish_frames(out_dir)
             names.append(OCR_JSON)
+        _check_cancelled(publication_cancel)
         _publish_artifacts(out_dir, stage_dir, names)
-        return frames_dir_for_publish
 
     # AI 请求前持久化本轮规则证据，不让旧推荐/热词伪装成本轮成功结果。
-    frames_dir = save_report("pending" if ai_enabled else "disabled", False)
+    # 多视频的逐源缓存已独立发布；语义筛选失败时保留已有汇总。
+    if ai_enabled and not batch:
+        save_report("pending", False)
     if ai_enabled:
         settings = None
         try:
+            ai_filter.check_cancelled(cancel_event)
             settings = ai_filter.build_settings(
                 preset_id=args.llm_preset or None,
                 base_url=args.llm_base_url or None,
@@ -294,22 +474,29 @@ def _run_staged_pipeline(
             ai_model = settings.model
             print(f"[ai] 语义筛选（{settings.provider_id}/{settings.model}）…")
             additions: list[dict[str, str]] = []
-            verdicts = ai_filter.filter_candidates(scored, settings, additions=additions)
+            verdicts = ai_filter.filter_candidates(
+                scored, settings, additions=additions, batch_size=args.ai_batch_size, cancel_event=cancel_event,
+            )
             if set(verdicts) != {str(c["word"]) for c in scored} or any(
                 not isinstance(v, Mapping) or v.get("verdict") not in {"keep", "reject"} for v in verdicts.values()
             ):
                 raise ai_filter.TermAiFilterError("AI 判定缺失或无效")
-        except KeyboardInterrupt:
-            save_report("cancelled", False)
-            print("\n[中断] AI 筛选已取消。", file=sys.stderr)
-            return 130
-        except Exception as error:  # noqa: BLE001 - 失败必须落盘并显式退出
-            save_report("failed", False)
+        except (Exception, KeyboardInterrupt) as error:  # AI 失败/取消必须落盘并显式退出
+            if phonetic_result is not None:
+                phonetic_result = {"status": "not-run"}
+            if _is_ai_cancelled(error):
+                if not batch:
+                    save_report("cancelled", False)
+                print("\n[中断] AI 筛选已取消。", file=sys.stderr)
+                return 130
+            if not batch:
+                save_report("failed", False)
             record = out_dir / "ai-failure-record.md"
             record.write_text(
                 f"# AI 筛选失败记录\n\n- 时间：{datetime.now().isoformat(timespec='seconds')}\n"
                 f"- 候选数：{len(scored)}\n- 错误：{_safe_error(error, settings=settings)}\n\n"
-                f"已完成的 candidates.json 仅含规则评分，推荐项未经语义筛选，请勿直接全量导出。\n",
+                + ("本轮未发布多视频汇总；已有报告与热词仍是上次结果。\n" if batch else
+                   "已完成的 candidates.json 仅含规则评分，推荐项未经语义筛选，请勿直接全量导出。\n"),
                 encoding="utf-8",
                 newline="\n",
             )
@@ -319,7 +506,7 @@ def _run_staged_pipeline(
             verdict = verdicts.get(str(candidate["word"]))
             candidate["ai"] = verdict
             candidate["recommended"] = bool(candidate["ruleRecommended"] and verdict and verdict["verdict"] == "keep")
-        added = aggregate.apply_ai_additions(scored, additions, blocks, fps)
+        added = aggregate.apply_ai_additions(scored, additions, blocks, rates)
         if added:
             scored_additions = score.apply_scoring(added, min_score=args.min_score, ignore_words=ignore_words)
             for candidate in scored_additions:
@@ -336,7 +523,45 @@ def _run_staged_pipeline(
     hotwords_text, rejected = export.build_hotwords(
         [c for c in scored if c["recommended"]], weight_by_score=args.weight_by_score
     )
-    save_report("complete" if ai_enabled else "disabled", ai_enabled, hotwords_text=hotwords_text)
+    ai_status = "complete" if ai_enabled else "disabled"
+    if args.phonetic_review:
+        # Keep batch publication atomic. Single-video reports already show
+        # this run's screening while independent phonetic review is pending.
+        if not batch:
+            save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
+        error: BaseException | None = None
+        try:
+            eligible = [
+                c for c in scored if c["export"]["ok"]
+                and not score.is_ignored(str(c["word"]), ignore_words)
+                and not (c.get("aiAddition") or {}).get("isNew")
+            ]
+            plan = phonetic_review.plan_review(eligible, batch_size=args.ai_batch_size, cancel_event=cancel_event)
+            phonetic_result = phonetic_review.review_pairs(plan, settings, cancel_event=cancel_event)
+        except (Exception, KeyboardInterrupt) as review_error:
+            error = review_error
+        if error is None:
+            try:
+                save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
+            except (KeyboardInterrupt, OcrRuntimeCancelled) as publication_error:
+                error = publication_error
+        if error is not None:
+            cancelled = _is_ai_cancelled(error)
+            phonetic_result = {"status": "cancelled" if cancelled else "failed"}
+            if not cancelled:
+                phonetic_result["error"] = _safe_error(error, settings=settings)
+            save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
+            print(
+                f"[同音复核] {'已取消' if cancelled else '失败'}；语义筛选已保存，详见确认页。",
+                file=sys.stderr,
+            )
+            return 130 if cancelled else 2
+        print(
+            f"[同音复核] 比较 {phonetic_result['reviewedPairs']} 对，建议 {len(phonetic_result['suggestions'])} 对"
+            f"；受限未比较 {phonetic_result['skippedPairs']} 对、{phonetic_result['skippedGroups']} 组。"
+        )
+    else:
+        save_report(ai_status, ai_enabled, hotwords_text=hotwords_text)
     print(f"[done] 产物目录：{out_dir}")
     print(f"[done] 确认页：{out_dir / report.REPORT_HTML_FILENAME}（浏览器打开，勾选后在右侧导出栏导出）")
     if rejected:
@@ -348,6 +573,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     return run_pipeline(args)
+
+
+def _is_ai_cancelled(error: BaseException) -> bool:
+    return isinstance(error, (KeyboardInterrupt, OcrRuntimeCancelled)) or (
+        isinstance(error, LlmClientError) and error.category == "cancelled"
+    )
 
 
 def _write_json(path: Path, payload: Mapping[str, object]) -> None:
