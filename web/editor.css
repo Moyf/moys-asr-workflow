@@ -3240,6 +3240,13 @@
     padding: 18px; min-width: 360px; max-width: 90vw; max-height: 90vh;
     display: flex; flex-direction: column;
   }
+  .modal.protocol-link-dialog {
+    width: min(440px, calc(100vw - 32px)); min-width: 0;
+    color: var(--text-primary);
+  }
+  .modal.protocol-link-dialog:not([open]) { display: none; }
+  .protocol-link-dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+  #protocol-link-file { overflow-wrap: anywhere; color: var(--text-secondary); }
   #fcp7-export-modal .modal,
   #lottie-export-modal .modal,
   #ograf-export-modal .modal {

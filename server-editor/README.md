@@ -52,6 +52,15 @@ Windows Registry Editor Version 5.00
 
 导入后，可在 Windows「运行」中输入 `maw://launcher` 验证 Launcher 入口。移动便携包或源码目录后，需要更新命令中的路径。
 
+| 链接 | 行为 |
+| --- | --- |
+| `maw://launcher` | 启动 Launcher。 |
+| `maw://editor` | 打开空白编辑器，或提示切回已运行的本机编辑器。 |
+| `maw://editor?file=D%3A%5CProjects%5Cclip.mosp&time=12500` | 确认后打开工程并跳到源时间轴 12.5 秒；`time` 可省略。 |
+| `maw://editor?time=12500` | 跳到当前工程的对应位置。未打开工程时提示先打开工程后重新点击链接。 |
+
+`file` 支持盘符绝对路径和标准 UNC 路径，例如 `\\server\share\clip.mosp`，只接受 `.mosp` 文件。参数值使用 UTF-8 百分号编码，空格写作 `%20`。`time` 使用非负整数毫秒。指定工程时始终先在 Editor 确认；当前有修改时可保存后打开，取消或保存失败时保留当前工程。已有 Editor 时切回正在工作的标签页处理链接。
+
 ## 媒体与工程接管
 
 Server 根据工程 `media` 引用或 `-m` 加载媒体；相对引用以工程目录为基准，保存时优先写相对路径（包括 `../clip.mp4`），跨盘才使用绝对路径。旧 `_maw` / `*_maw` 工程在原路径及同目录匹配失败后，只尝试父目录中的原引用完整文件名，不递归扫描。

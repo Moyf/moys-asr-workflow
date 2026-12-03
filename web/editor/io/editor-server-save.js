@@ -527,6 +527,54 @@ export function initMaweServerSave() {
     }
   }
 
+  async function openProtocolProject(requestId) {
+    const generation = MaweState.beginProjectLoad();
+    const current = () => generation === MaweState.projectLoadGeneration;
+    const intent = serverSwitchIntent?.payload;
+    const requestToken = MaweBoot.SERVER_CONFIG.requestToken;
+    try {
+      let outcome;
+      try {
+        outcome = await MaweState.waitForProjectLoad(queueServerProjectSwitch(
+          '/api/project/protocol-link', { action: 'open', requestId, requestToken }, current,
+        ), generation);
+        if (outcome && (!outcome.response.ok || !outcome.result.ok)) {
+          throw new Error(outcome.result.error || '无法打开 MAW 链接');
+        }
+      } catch (error) {
+        if (!current()) return null;
+        let result;
+        try {
+          const response = await MaweHost.server.fetch('/api/project/protocol-link', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'result', requestId, requestToken, ...intent }),
+          });
+          if (response.ok) result = await response.json();
+        } catch {
+          // Retain the visible project even if reconciliation fails.
+        }
+        if (!current()) return null;
+        if (result?.ok && result.applied && Number.isInteger(result.bindingGeneration)
+            && typeof result.sourceMediaId === 'string') {
+          serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
+          serverBindingUnknown = false;
+          return result;
+        }
+        if (result?.ok && result.bindingGeneration === serverBinding.bindingGeneration
+            && result.sourceMediaId === serverBinding.sourceMediaId) {
+          serverBindingUnknown = false;
+          throw error;
+        }
+        MaweProjectLoad.detachServerProjectSaving();
+        throw new Error('无法确认工程是否已切换。当前页面已保留，请先另存当前工程，再刷新页面。');
+      }
+      if (!outcome || !current()) return null;
+      return outcome.result;
+    } finally {
+      MaweState.finishProjectLoad(generation);
+    }
+  }
+
 
 
   // 浏览器文件选择器拿不到工程的真实路径，但 MAW 工程记录的媒体是绝对路径。
@@ -698,6 +746,7 @@ export function initMaweServerSave() {
     hasUnsavedProjectChanges,
     scheduleAutoSaveFlush,
     openRecentProject,
+    openProtocolProject,
     attachProjectToServer,
     renderMissingRecentProjectItem,
     markRecentProjectMissing,

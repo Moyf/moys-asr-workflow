@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test';
+import { execFile } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, PYTHON_RUNNER, startBlankServer } from './helpers.mjs';
+
+const run = promisify(execFile);
+test.skip(process.platform !== 'win32', 'The OS protocol handoff uses Windows file locks');
+
+test('MAW links confirm project switches, preserve edits on cancel and seek in milliseconds', async ({ page }, testInfo) => {
+  const directory = makeTempDir('editor-protocol');
+  const settings = join(directory, 'settings');
+  const original = join(directory, '原工程 #1.mosp');
+  const target = join(directory, '新工程 & 2.mosp');
+  const wave = join(directory, 'source.wav');
+  const { makeProject } = createUtilsModule();
+  const dispatch = async (query) => {
+    const { stdout } = await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+      'from maw import editor_protocol',
+      'from maw_gui import run_entrypoint',
+      'editor_protocol._show_message = lambda message, **kwargs: print(message)',
+      'raise SystemExit(run_entrypoint())',
+    ].join('\n'), '--protocol-uri', `maw://editor?${query}`], {
+      timeout: 8_000,
+      env: { ...process.env, MAW_APP_DATA_ROOT: settings, PYTHONIOENCODING: 'utf-8' },
+    });
+    expect(stdout).toContain(server.url);
+  };
+  const linkFor = (file) => `file=${encodeURIComponent(file)}&time=625`;
+  const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+  const player = page.locator('#player');
+  const projectName = page.locator('#json-name');
+  let server;
+  try {
+    mkdirSync(settings);
+    writeFileSync(join(settings, 'server-editor-settings.json'), JSON.stringify({ onboarding_status: 'completed' }));
+    generateWav(wave, 2);
+    for (const [path, text] of [[original, '原始字幕'], [target, '新字幕']]) {
+      const data = makeProject([{ start: 0, end: 1500, text }], { projectFields: { media: 'source.wav' } });
+      data.speakers = [];
+      writeFileSync(path, JSON.stringify(data));
+    }
+    const before = readFileSync(original, 'utf8');
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
+    await page.goto(server.url);
+    await page.bringToFront();
+
+    await dispatch('time=625');
+    await expect(page.getByText('尚未打开工程，请先打开工程后重新点击链接', { exact: true })).toBeVisible();
+
+    await dispatch(linkFor(original));
+    await expect(dialog).toBeVisible();
+    await expect(projectName).toHaveClass(/empty/);
+    const spacing = await dialog.evaluate((element) => {
+      const box = (selector) => element.querySelector(selector).getBoundingClientRect();
+      const actions = box('.actions');
+      return Math.min(box('code').top - box('.modal-desc').bottom, actions.top - box('code').bottom);
+    });
+    expect(spacing).toBeGreaterThanOrEqual(8);
+    await page.screenshot({ path: testInfo.outputPath('protocol-confirmation.png') });
+    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await expect(projectName).toHaveText('原工程 #1.mosp');
+    await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(0.625, 2);
+
+    const originalCue = page.locator('#cues-container .cue[data-idx="0"] .text');
+    await originalCue.dblclick();
+    const editor = page.locator('#cues-container [contenteditable="plaintext-only"]');
+    await editor.fill('保留这条修改');
+    await dispatch(linkFor(target));
+    await expect(dialog.getByRole('button', { name: '保存后打开' })).toBeVisible();
+    const protocolRoute = '**/api/project/protocol-link';
+    let droppedCancel = false;
+    const dropFirstCancel = (route) => {
+      if (!droppedCancel && route.request().postDataJSON().action === 'dismiss') {
+        droppedCancel = true;
+        return route.abort('failed');
+      }
+      return route.fallback();
+    };
+    await page.route(protocolRoute, dropFirstCancel);
+    const cancelRetried = page.waitForResponse(response => response.url().endsWith('/protocol-link')
+      && response.request().postDataJSON().action === 'dismiss' && response.ok());
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await cancelRetried;
+    await page.unroute(protocolRoute, dropFirstCancel);
+    expect(droppedCancel).toBe(true);
+    await expect(dialog).toBeHidden();
+    await expect(projectName).toHaveText('原工程 #1.mosp');
+    await expect(page.getByText('保留这条修改', { exact: true }).first()).toBeVisible();
+    expect(readFileSync(original, 'utf8')).toBe(before);
+
+    await dispatch(linkFor(target));
+    const saveRoute = '**/api/project';
+    const rejectSave = (route) => route.fulfill({ status: 500, json: { ok: false, error: '测试写入失败' } });
+    await page.route(saveRoute, rejectSave);
+    await dialog.getByRole('button', { name: '保存后打开' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('未切换工程。请保存当前修改后重试，或取消链接。');
+    await expect(projectName).toHaveText('原工程 #1.mosp');
+    expect(readFileSync(original, 'utf8')).toBe(before);
+
+    await page.unroute(saveRoute, rejectSave);
+    let droppedOpen = false;
+    let rejectedAfterOpen = false;
+    await page.route(protocolRoute, async (route) => {
+      if (route.request().postDataJSON().action !== 'open') return route.fallback();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      if (droppedOpen) {
+        rejectedAfterOpen = true;
+        return route.fulfill({ status: 400, json: { ok: false, error: '提交后服务端返回错误' } });
+      }
+      droppedOpen = true;
+      await route.abort('failed');
+    });
+    await dialog.getByRole('button', { name: '保存后打开' }).click();
+    await expect(projectName).toHaveText('新工程 & 2.mosp');
+    expect(droppedOpen).toBe(true);
+    expect(JSON.parse(readFileSync(original, 'utf8')).tracks[0].segments[0].text).toBe('保留这条修改');
+    await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(0.625, 2);
+    await dispatch('time=1250');
+    await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(1.25, 2);
+    await expect(dialog).toBeHidden();
+    await expect(projectName).toHaveText('新工程 & 2.mosp');
+
+    await page.route('**/media', route => route.fulfill({ status: 404 }));
+    await dispatch(linkFor(original));
+    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await expect(projectName).toHaveText('原工程 #1.mosp');
+    expect(rejectedAfterOpen).toBe(true);
+    await expect(page.getByText('媒体无法读取，未跳转到链接时间', { exact: true })).toBeVisible({ timeout: 12_000 });
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});

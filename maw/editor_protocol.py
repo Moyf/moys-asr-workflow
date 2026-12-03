@@ -110,6 +110,7 @@ class EditorProtocolInbox:
 @contextmanager
 def editor_protocol_inbox(
     port: int, initial_uri: str | None = None, launch_lock: BinaryIO | None = None,
+    *, before_ready: Callable[[], None] | None = None,
 ) -> Iterator[EditorProtocolInbox | None]:
     if sys.platform != "win32":
         yield None
@@ -119,6 +120,8 @@ def editor_protocol_inbox(
     with ExitStack() as stack:
         try:
             lock = launch_lock or stack.enter_context(_dispatch_lock(directory))
+            if before_ready is not None:
+                before_ready()
             lease = stack.enter_context(inbox.lease_path.open("xb"))
             if not _try_lock(lease):
                 raise ProtocolUriError("无法登记本机编辑器。")
@@ -215,8 +218,10 @@ def _dispatch_editor(uri: str, parameters: dict[str, str], *, start_editor: Call
             if status != 0:
                 raise ProtocolUriError("本机编辑器启动失败，请直接启动 MAW 查看错误后重试。")
             return status
-    if parameters:
+    if "file" in parameters:
         _show_message(f"请切换到原编辑器确认打开工程。如果已关闭编辑器页面，请重新打开 http://127.0.0.1:{port}/ 。")
+    elif "time" in parameters:
+        _show_message(f"请切换到原编辑器处理时间跳转。如果已关闭编辑器页面，请重新打开 http://127.0.0.1:{port}/ 。")
     else:
         _show_message(f"编辑器已在运行。请切换到原编辑器，或打开 http://127.0.0.1:{port}/ 。")
     return 0

@@ -4059,6 +4059,22 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     mock.patch("maw.gui_web._process_command_line", return_value=f'"D:\\Tools\\MAW.exe" {flag} --port 9876'):
                 self.assertIsNone(_maw_server_process_id(9876))
 
+    def test_maw_server_pid_verifies_only_editor_protocol_invocations(self) -> None:
+        from maw.gui_web import _maw_server_process_id
+
+        for command, expected in (
+            (r'"D:\Apps\MAW.exe" --protocol-uri "MAW://editor?time=625"', 4321),
+            (r'"D:\Tools\pythonw.exe" "D:\Source\maw_gui.py" --protocol-uri "maw://editor"', 4321),
+            (r'"D:\Apps\MAW.exe" --protocol-uri "maw://launcher"', None),
+            (r'"D:\Apps\other.exe" --protocol-uri "maw://editor"', None),
+            (r'"D:\Tools\pythonw.exe" "D:\Source\other.py" --protocol-uri "maw://editor"', None),
+            (r'"D:\Apps\other.exe" "D:\Source\maw_gui.py" --protocol-uri "maw://editor"', None),
+        ):
+            with (self.subTest(command=command),
+                  mock.patch("maw.gui_web._listening_process_id", return_value=4321),
+                  mock.patch("maw.gui_web._process_command_line", return_value=command)):
+                self.assertEqual(_maw_server_process_id(9876), expected)
+
     def test_check_server_media_reports_existing_project_media(self) -> None:
         """Given JSON embeds existing media, When checked, Then media is usable."""
         media = self.root / "clip.mp4"

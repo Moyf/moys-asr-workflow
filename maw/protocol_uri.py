@@ -3,16 +3,40 @@
 from __future__ import annotations
 
 import re
+from pathlib import PureWindowsPath
 from urllib.parse import unquote
 
 
 MAX_URI_LENGTH = 8192
 _QUERY_VALUE = re.compile(r"(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_DRIVE_ROOT = re.compile(r"[A-Za-z]:\\")
+_INVALID_PATH_CHARS = re.compile(r'[<>:"|?*]')
+_MAX_TIME_MS = 2**53 - 1
 
 
 class ProtocolUriError(ValueError):
     """An external link cannot be opened."""
+
+
+def protocol_project_path(value: str) -> PureWindowsPath:
+    """Validate drive and standard UNC paths without probing the filesystem."""
+    path = value.replace("/", "\\")
+    if _DRIVE_ROOT.match(path):
+        parts = path[3:].split("\\")
+    elif path.startswith("\\\\"):
+        parts = path[2:].split("\\")
+        if len(parts) < 3:
+            raise ProtocolUriError("UNC 路径必须包含服务器、共享和工程文件。")
+    else:
+        raise ProtocolUriError("工程须使用盘符或 UNC 绝对路径。")
+    if any(not part or part.endswith((" ", ".")) or _INVALID_PATH_CHARS.search(part)
+           or PureWindowsPath(part).is_reserved() for part in parts):
+        raise ProtocolUriError("工程路径包含不支持的 Windows 路径组件。")
+    candidate = PureWindowsPath(path)
+    if candidate.suffix.lower() != ".mosp":
+        raise ProtocolUriError("MAW 链接只能打开 .mosp 工程。")
+    return candidate
 
 
 def parse_protocol_uri(uri: str) -> tuple[str, dict[str, str]]:
@@ -46,4 +70,10 @@ def parse_protocol_uri(uri: str) -> tuple[str, dict[str, str]]:
         if _CONTROL.search(value):
             raise ProtocolUriError("链接参数包含控制字符。")
         parameters[key] = value
+    if "file" in parameters:
+        protocol_project_path(parameters["file"])
+    if "time" in parameters:
+        value = parameters["time"]
+        if not re.fullmatch(r"[0-9]{1,16}", value) or int(value) > _MAX_TIME_MS:
+            raise ProtocolUriError("time 必须为有效的非负整数毫秒。")
     return route, parameters

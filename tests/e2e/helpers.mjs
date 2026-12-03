@@ -21,7 +21,7 @@ export const { materializeTrackSegments } = createSubtitleGroups({ cloneJsonValu
 // fall back to a system interpreter with an incomplete dependency set. Set
 // MAW_E2E_PYTHON only when deliberately testing with a specific interpreter.
 const configuredPython = String(process.env.MAW_E2E_PYTHON || '').trim();
-const PYTHON_RUNNER = configuredPython
+export const PYTHON_RUNNER = configuredPython
   ? { command: configuredPython, prefixArgs: [] }
   : { command: 'uv', prefixArgs: ['run', '--no-sync', 'python'] };
 

@@ -53,6 +53,24 @@ class ProtocolUriTests(unittest.TestCase):
             with self.subTest(uri=uri[:80]), self.assertRaises(ProtocolUriError):
                 parse_protocol_uri(uri)
 
+    def test_unc_and_integer_millisecond_links(self):
+        file = r"\\server\share\中文 空格.MOSP"
+        self.assertEqual(parse_protocol_uri(f"maw://editor?file={quote(file, safe='')}&time=12500"),
+                         ("editor", {"file": file, "time": "12500"}))
+        self.assertEqual(parse_protocol_uri("maw://editor?time=0"), ("editor", {"time": "0"}))
+        for value in ("-1", "1.5", "1e3", "9007199254740992", "１２"):
+            with self.subTest(value=value), self.assertRaises(ProtocolUriError):
+                parse_protocol_uri(f"maw://editor?time={quote(value, safe='')}")
+
+    def test_only_absolute_mosp_paths_on_drives_or_unc_shares(self):
+        for path in (
+            "clip.mosp", r"C:clip.mosp", r"\clip.mosp", r"C:\project.json", r"C:\clip.mosp:hidden",
+            r"C:\project\..\clip.mosp", r"C:\NUL.mosp", r"\\server\clip.mosp",
+            r"\\?\C:\clip.mosp", r"\\.\C$\clip.mosp",
+        ):
+            with self.subTest(path=path), self.assertRaises(ProtocolUriError):
+                parse_protocol_uri(f"maw://editor?file={quote(path, safe='')}")
+
     @patch("maw.editor_protocol.sys")
     @patch("maw.editor_protocol._show_message")
     @patch("maw.gui_web.run_app")
@@ -106,6 +124,21 @@ class EditorProtocolInboxTests(unittest.TestCase):
             [self.link], start_launcher=Mock(), start_editor=start,
         ), 0)
 
+    def test_cold_start_does_not_publish_a_lease_before_browser_opens(self):
+        def fail_to_open():
+            self.assertEqual(list(self.directory.glob("editor-*.lock")), [])
+            raise ProtocolUriError("browser failed")
+
+        def start(argv, *, protocol_uri, protocol_launch_lock):
+            with editor_protocol.editor_protocol_inbox(
+                8250, protocol_uri, protocol_launch_lock, before_ready=fail_to_open,
+            ):
+                self.fail("failed browser must not serve protocol links")
+
+        self.assertEqual(editor_protocol.run_protocol_entry(
+            [self.link], start_launcher=Mock(), start_editor=start,
+        ), 1)
+        self.assertEqual(list(self.directory.glob("editor-*")), [])
     def test_warm_start_reuses_inbox_and_preserves_pending_request(self):
         start = Mock()
         with editor_protocol.editor_protocol_inbox(8250) as inbox:
