@@ -70,7 +70,7 @@ export function initMaweHistory() {
 }
 
 
-  function captureSegmentsRecord(label, { captureView = false } = {}) {
+  function captureSegmentsRecord(label, { captureView = false, textTiming = null } = {}) {
     // snapshotSegments() 已是深克隆；让 buildHistoryRecord 跳过二次克隆，
     // 长工程下省掉一遍 O(工程体积) 的 JSON 序列化。
     const record = window.AsrEditorUtils.buildHistoryRecord(
@@ -78,6 +78,7 @@ export function initMaweHistory() {
       { clone: false },
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
+    if (textTiming) record.textTiming = textTiming;
     return record;
   }
 
@@ -174,7 +175,7 @@ export function initMaweHistory() {
     if (kind === 'preview') {
       return window.AsrEditorUtils.buildHistoryRecord('preview', label, snapshotPreviewState());
     }
-    return captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view) });
+    return captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view), textTiming: sourceRecord?.textTiming });
   }
 
 
@@ -345,6 +346,7 @@ export function initMaweHistory() {
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    global.MaweTextTiming?.restore(record.textTiming, 'undo');
     // 撤销可能变脏也可能变清洁，两种方向都立即刷新指示器（事件回调整体重算）。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success');
@@ -365,6 +367,7 @@ export function initMaweHistory() {
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    global.MaweTextTiming?.restore(record.textTiming, 'redo');
     // 与撤销一致：重做两个方向都立即刷新指示器。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已重做：${record.label}（剩 ${editorHistory.redoLength()} 步）`, 'success');

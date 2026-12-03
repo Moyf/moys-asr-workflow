@@ -304,9 +304,16 @@ export function initMaweWaveformInit() {
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
     showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
-    addCueRange: (startMs, endMs, x, y, track = 'main') => (
-      MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track)
-    ),
+    getTextTimingEntry: () => window.MaweTextTiming?.current(),
+    addCueRange: (startMs, endMs, x, y, track = 'main', textTiming = null) => {
+      if (textTiming) {
+        const current = window.MaweTextTiming?.current();
+        if (current?.session !== textTiming.session || current.index !== textTiming.index) return;
+      }
+      if (MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track, textTiming) && textTiming) {
+        window.MaweTextTiming.consume(textTiming);
+      }
+    },
     // 叠加轨启用（勾选「叠加字幕」）时，主轨占用位置按 Ctrl(Cmd)+拖动可
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
     getOverlayCreateEnabled: () => getOverlayTrack()?.enabled === true,

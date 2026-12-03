@@ -65,6 +65,7 @@ export function initMaweProjectLoad() {
 
 
 function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
+  window.MaweTextTiming?.reset();
   if (loadGeneration === null) {
     const generation = MaweState.beginProjectLoad();
     MaweState.finishProjectLoad(generation);

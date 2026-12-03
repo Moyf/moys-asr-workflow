@@ -62,6 +62,7 @@ export function registerBuiltinCommands(palette, win, doc) {
     ['panel.markers', '标记与区段', click('markers-manage')],
     ['panel.merge', '拼合字幕', click('auto-merge-manage')],
     ['panel.extend', '延长字幕', click('subtitle-extend-manage')],
+    ['panel.text-timing', '文本打轴', click('text-timing-manage')],
     ['panel.volume', '工程音量', click('audio-processing-toggle')],
     ['panel.plain-text', '纯文本编辑', click('timed-text-edit-btn')],
     ['panel.text-process', '字幕处理', click('text-process-btn')],

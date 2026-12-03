@@ -534,7 +534,7 @@ function mergeOverlaySegments(idxs) {
 
 // 叠加轨创建入口：与主轨不同，允许与主字幕时间重叠（这正是叠加轨的用途）；
 // 只要求不与叠加轨自身已有段重叠，范围夹进相邻叠加段之间。
-function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY) {
+function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, textTiming = null) {
   const overlay = getOverlayTrack();
   if (!overlay || !Array.isArray(overlay.segments)) {
     MaweHint.flashHint('当前没有可用的叠加字幕轨', 'invalid');
@@ -567,7 +567,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
       id: window.AsrEditorUtils.uniqueStableSegmentId(overlay.segments, `overlay-${index + 1}`, 'overlay'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: textTiming?.text ?? '',
       items: [],
       _dirty: true,
     });
@@ -575,7 +575,8 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     window.AsrEditorUtils.shiftGroupReferenceIndices(overlay.segments, index, 1);
     overlay._dirty = true;
     MaweSelection.clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    const committed = command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) });
+    if (textTiming) return committed;
     window.MaweCuePanelWiring.selectOverlayCueRow(index);
     // 与主/副字幕一致：新建后在字幕块上方弹出快速编辑气泡直接输入；
     // 气泡打不开时回退聚焦下方字幕面板文本框。
@@ -588,7 +589,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
 
     MaweHint.flashHint(`已新增第 ${index + 1} 条叠加字幕`, 'success');
-  });
+  }, { textTiming });
 }
 
 // 右键菜单 / 后续菜单入口：在指针时间点创建一条默认时长的叠加字幕，
