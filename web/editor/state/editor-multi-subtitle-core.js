@@ -121,6 +121,7 @@ export function initMaweMultiSubtitleCore() {
   let presentationCues = new WeakMap();
   function invalidateSegmentPresentation() { presentationEpoch = -1; }
   function segmentPresentation(segment) {
+    if (!segment?.color_group_id && !segment?.sticker_group_id) return segment;
     const epoch = MaweState.getProjectDirtyEpoch();
     if (presentationEpoch !== epoch || presentationTracks !== MaweBoot.DATA.tracks || presentationGroups !== MaweBoot.DATA.subtitle_groups) {
       presentationCues = new WeakMap();

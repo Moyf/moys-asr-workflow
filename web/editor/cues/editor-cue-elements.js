@@ -163,14 +163,16 @@ export function initMaweCueElements() {
     else badge.style.removeProperty('--speaker-color');
   }
 
-  function buildSpeakerBadge(segment) {
+  function appendSpeakerBadge(parent, segment) {
+    // Plain color projects have no speaker UI to display or translate.
+    if (!MaweBoot.DATA.speakers?.length && MaweBoot.DATA.annotation_mode !== 'speaker') return;
     const speaker = AsrEditorUtils.resolveProjectSpeaker(MaweBoot.DATA, segment);
     const badge = document.createElement('span');
     badge.className = 'cue-speaker-badge';
     badge.dataset.speakerProjectContent = '';
     if (speaker) badge.dataset.speakerId = speaker.id;
     refreshSpeakerBadge(badge, speaker);
-    return badge;
+    parent.appendChild(badge);
   }
 
   document.addEventListener('mawe:languagechange', () => {
@@ -244,7 +246,7 @@ export function initMaweCueElements() {
   el.appendChild(colorBar);
   el.appendChild(indexEl);
   el.appendChild(timeEl);
-  el.appendChild(buildSpeakerBadge(seg));
+  appendSpeakerBadge(el, seg);
   el.appendChild(slotEl);
   el.appendChild(textEl);
   el.appendChild(cntEl);
@@ -291,7 +293,8 @@ export function initMaweCueElements() {
     const indexEl = document.createElement('span');
     indexEl.className = 'index';
     indexEl.textContent = `${kind === 'main' ? '主字幕' : '副字幕'} ${index + 1}`;
-    header.append(indexEl, buildMultiTimeEl(segment), buildSpeakerBadge(segment));
+    header.append(indexEl, buildMultiTimeEl(segment));
+    appendSpeakerBadge(header, segment);
     const text = document.createElement('span');
     text.className = 'text';
     setTextHtml(text, segment.text || '', MaweDom.searchEl.value);
@@ -380,6 +383,10 @@ export function initMaweCueElements() {
   function setTextHtml(el, text, query) {
     const source = String(text ?? '');
     if (!query) {
+      if (source && !source.includes('\n')) {
+        el.textContent = source;
+        return;
+      }
       el.innerHTML = '';
       source.split('\n').forEach((line, i) => {
         if (i > 0) el.appendChild(document.createElement('br'));

@@ -31,6 +31,8 @@ export function createEditorState(project) {
     return track?.id != null && segment?.id != null ? { track_id: track.id, segment_id: segment.id } : null;
   }
   function validRefs() {
+    if (!refs.size) return [];
+    if (refs.size <= 4) return [...refs.values()].filter(ref => resolve(ref));
     const ids = new Map((project.tracks || []).map(track =>
       [track.id, new Set((track.segments || []).map(segment => segment?.id))]));
     return [...refs.values()].filter(ref => ids.get(ref.track_id)?.has(ref.segment_id));
@@ -54,7 +56,16 @@ export function createEditorState(project) {
   }
   function indexValues(kind) {
     const track = trackForKind(kind);
-    if (!track) return [];
+    if (!track || !refs.size) return [];
+    if (refs.size <= 4) {
+      const indices = [];
+      for (const ref of refs.values()) {
+        if (ref.track_id !== track.id) continue;
+        const index = track.segments.findIndex(segment => segment?.id === ref.segment_id);
+        if (index >= 0) indices.push(index);
+      }
+      return indices;
+    }
     // Preserve selection insertion order, rather than track order.
     const indexById = new Map((track.segments || []).map((segment, index) => [segment?.id, index]));
     return [...refs.values()].filter(ref => ref.track_id === track.id && indexById.has(ref.segment_id))
