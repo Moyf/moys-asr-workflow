@@ -117,12 +117,13 @@ test('explicit retries replace only waiting palette choices after a silent legac
 test('built-in save and seek commands follow the editor capability and reuse its actions', async () => {
   const calls = [];
   let target = false;
+  let duration = 0;
   const win = {
-    MaweCoreState: { player: { duration: NaN } },
+    MaweCoreState: {},
     MaweState: { projectLoadPending: false },
     MaweServerSave: { projectSaveTargetEnabled: () => target },
     MaweProjectSave: { saveCurrentProject: () => calls.push('save') },
-    MaweMediaPlayback: { seekMediaTo: time => calls.push(time) },
+    MaweMediaPlayback: { transportDuration: () => duration, seekMediaTo: time => calls.push(time) },
   };
   const registry = createCommandRegistry();
   registerBuiltinCommands(registry, win, { getElementById: () => null, querySelector: () => null });
@@ -133,7 +134,7 @@ test('built-in save and seek commands follow the editor capability and reuse its
   assert.ok(get('file.save'));
   win.MaweServerSave.requiresMigrationSaveAs = false;
   target = true;
-  win.MaweCoreState.player.duration = 15;
+  duration = 15;
   await get('file.save').run();
   get('playback.start').run();
   get('playback.end').run();

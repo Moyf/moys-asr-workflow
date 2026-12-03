@@ -65,6 +65,10 @@ export function initMaweTextCleanup() {
       MaweMediaPlayback.setPlayerCurrentTime(duration);
     }
     MaweMediaPlayback.setTimelineCursor(Math.min(timeMs, waveform.durationMs));
+    if (!hasMedia) {
+      if (mouseClick) pausePlaybackAfterMouseClick();
+      MaweMediaPlayback.syncMediaControls();
+    }
     if (!dragPreview) MawePlaybackLoop.update();
     waveform.updatePlayback();
     return false;
