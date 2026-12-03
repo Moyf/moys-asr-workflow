@@ -44,7 +44,20 @@ class ScoringTests(unittest.TestCase):
         self.assertIn("hit_count", keys)
         self.assertIn("high_confidence", keys)
         self.assertIn("template_hit", keys)
-        self.assertEqual(verdict["score"], 12 + 15 + 6 + 12 + 20)
+        self.assertEqual(verdict["score"], 12 + 15 + 6 + 6 + 10)
+
+    def test_high_confidence_and_template_bonus(self) -> None:
+        templates = [{"name": "obtain", "source": text} for text in ("获得星核", "取得星核", "拾取星核")]
+        for confidence in (0.8999, 0.90):
+            with self.subTest(confidence=confidence):
+                verdict = score_candidate(candidate(avgConf=confidence, templates=templates))
+                reasons = {reason["key"]: reason for reason in verdict["reasons"]}
+                self.assertEqual(reasons["template_hit"]["delta"], 10)
+                self.assertEqual(reasons["template_hit"]["detail"], "命中专名上下文模板（obtain）")
+                if confidence >= 0.90:
+                    self.assertEqual(reasons["high_confidence"]["delta"], 6)
+                else:
+                    self.assertNotIn("high_confidence", reasons)
 
     def test_ignore_word_penalty_and_flag(self) -> None:
         verdict = score_candidate(candidate(word="设置", avgConf=0.95, eventCount=9, templates=[], typeGuess=""))
@@ -79,7 +92,7 @@ class ScoringTests(unittest.TestCase):
         self.assertNotIn("length_fit", keys)
         self.assertIn("length_over", keys)
         # 长度惩罚 −20 抵消事件/命中/置信度/模板的加分后仍明显低于推荐线。
-        self.assertEqual(verdict["score"], -20 + 15 + 6 + 12 + 20)
+        self.assertEqual(verdict["score"], -20 + 15 + 6 + 6 + 10)
 
     def test_unexportable_word_never_recommended(self) -> None:
         scored = apply_scoring(
@@ -92,7 +105,7 @@ class ScoringTests(unittest.TestCase):
     def test_apply_scoring_marks_recommended_and_sorts(self) -> None:
         scored = apply_scoring(
             [candidate(word="保存", templates=[]), candidate()],
-            min_score=60,
+            min_score=45,
         )
         self.assertEqual(scored[0]["word"], "星核")
         self.assertTrue(scored[0]["recommended"])

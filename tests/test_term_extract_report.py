@@ -121,8 +121,8 @@ class ReportTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('minEvents=parseInt($("min-events").value||"0",10)||0', html)
         # 例外仅在默认 3 次：原分低于推荐线、因持续显示加分跨过推荐线的当前推荐项
         # 仍显示；其余次数与其余筛选、AI 判定规则不绕过。
-        self.assertIn('if(!(minEvents===3&&recommended(c)&&(c.score||0)-(c.durationBonus||0)<line))return false;', html)
-        self.assertIn("因持续显示加分跨线的推荐项也会显示", html)
+        self.assertIn('if(!(minEvents===3&&(newAddition||durationRecommendation)))return false;', html)
+        self.assertIn("AI 增补和因持续显示加分跨线的推荐项不受默认值限制", html)
         # 候选指标行显示持续显示加分（含时长，不累计多段）。
         self.assertIn("持续显示加分：最长单段连续显示", html)
         self.assertIn('">持续<b>+', html)
@@ -339,7 +339,7 @@ class PipelineTests(CompactContainerAssertions, unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             video = Path(temp) / "game.mp4"
             video.write_bytes(b"video")
-            args = build_parser().parse_args([str(video), "--no-ai"])
+            args = build_parser().parse_args([str(video), "--no-ai", "--min-score", "45"])
             code = run_pipeline(
                 args,
                 scan_provider=_FakeProvider(blocks),  # type: ignore[arg-type]

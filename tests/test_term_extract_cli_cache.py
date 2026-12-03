@@ -110,7 +110,7 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(code, 0, output)
 
         scan = FakeProvider()
-        code, output = self.run_cli("--resume", "--no-ai", scan=scan)
+        code, output = self.run_cli("--resume", "--no-ai", "--min-score", "45", scan=scan)
         self.assertEqual(code, 0, output)
         self.assertEqual(scan.calls, [])
         candidates = {item["word"]: item for item in self.payload()["candidates"]}
@@ -131,6 +131,36 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn("冲突", output)
 
+    def test_resume_publishes_ai_additions_with_deduplicated_ocr_evidence(self) -> None:
+        blocks = [
+            {"text": text, "score": .97, "box": [0, 0, 100, 30], "tMs": time, "frame": None}
+            for time, text in ((0, "白赤练"), (0, "白赤练的记忆之花"), (0, "虚空的记忆之花"),
+                               (1000, "记忆之花花瓣"), (10_000, "白赤练的记忆之花"))
+        ]
+        code, output = self.run_cli("--no-ai", "--fps", "1", scan=FakeProvider(blocks))
+        self.assertEqual(code, 0, output)
+        original = {row["word"]: row for row in self.payload()["candidates"]}
+
+        def review(candidates, _settings, *, additions):
+            for word in ("记忆之花", "白赤练", "不存在"):
+                additions.append({"word": word, "source": "白赤练的记忆之花", "type": "道具", "reason": "提议"})
+            return {row["word"]: {"verdict": "keep", "type": "道具", "reason": "通过"} for row in candidates}
+
+        with mock.patch.object(cli.ai_filter, "build_settings", return_value=mock.Mock(model="test")), \
+             mock.patch.object(cli.ai_filter, "filter_candidates", side_effect=review):
+            code, output = self.run_cli("--resume", "--min-score", "0")
+        self.assertEqual(code, 0, output)
+        actual = {row["word"]: row for row in self.payload()["candidates"]}
+        self.assertEqual(set(actual) - set(original), {"记忆之花"})
+        added = actual["记忆之花"]
+        self.assertEqual((added["eventCount"], added["hitCount"], added["rawBlockHits"]), (2, 3, 4))
+        self.assertEqual(added["aiAddition"]["sources"], ["白赤练的记忆之花"])
+        self.assertFalse(added["recommended"])
+        self.assertEqual(actual["白赤练"]["eventCount"], original["白赤练"]["eventCount"])
+        self.assertFalse(actual["白赤练"]["aiAddition"]["isNew"])
+        self.assertNotIn("记忆之花", (self.out / "hotwords.txt").read_text(encoding="utf-8").splitlines())
+        self.assertIn('id="ai-filter" role="switch"', (self.out / "report.html").read_text(encoding="utf-8"))
+
     def test_resume_keeps_fuzzy_place_variants_in_one_exported_candidate(self) -> None:
         terms = ("前往苦痛镇", "前往苦疼镇", "痛镇", "疼镇")
         self.assertEqual(self.resume_hotwords_for_labels(*terms), ["苦痛镇"])
@@ -150,7 +180,6 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
     def test_resume_keeps_abbreviated_welcome_line_whole_and_exports_normal_places(self) -> None:
         # 「St. Denis」的缩写点不是句读：不导出「St」，整行保留供人工复核；
         # 正常地名（苦痛镇）与冒号/分号前的地名（新城）仍由模板抽出导出。
-        # 同为 65 分时按词序导出：「新城」在「苦痛镇」之前。
         self.assertEqual(
             self.resume_hotwords_for_labels(
                 "欢迎来到苦痛镇", "欢迎来到St. Denis!", "欢迎来到新城：快跑！",
@@ -172,7 +201,7 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         code, output = self.run_cli("--no-ai", "--fps", "2", scan=FakeProvider(rows))
         self.assertEqual(code, 0, output)
         scan = FakeProvider()
-        code, output = self.run_cli("--resume", "--no-ai", scan=scan)
+        code, output = self.run_cli("--resume", "--no-ai", "--min-score", "45", scan=scan)
         self.assertEqual(code, 0, output)
         self.assertEqual(scan.calls, [])
         return (self.out / "hotwords.txt").read_text(encoding="utf-8").splitlines()
@@ -312,7 +341,7 @@ class CliCacheTests(CompactContainerAssertions, unittest.TestCase):
         (self.out / "candidates.json").write_text('{"stale":true}', encoding="utf-8")
         settings = LlmSettings(provider_id="custom", api_key="fake-secret", base_url="http://127.0.0.1:9", model="fake")
 
-        def fail(_candidates, _settings):
+        def fail(_candidates, _settings, *, additions):
             pending = self.payload()
             self.assertNotIn("stale", pending)
             self.assertEqual(pending["aiStatus"], "pending")

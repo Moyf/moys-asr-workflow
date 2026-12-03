@@ -76,7 +76,8 @@ test('weighted prototype words match preview, real download and clipboard; AI re
     candidate('constructor',65),
   ]));
   await page.locator('#check-recommended').click();
-  await expect(page.locator('.card[data-i="4"] .box')).not.toBeChecked();
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  await expect(page.locator('.card[data-i="4"]')).toHaveCount(0);
   await expect(page.locator('#preview-count')).toHaveText('4 个词');
   expect(await page.locator('.word-chip>span').allTextContents()).toEqual(['constructor: 5','toString: 4','__proto__: 3','plain']);
   const expected='constructor: 5\ntoString: 4\n__proto__: 3\nplain\n';
@@ -85,6 +86,7 @@ test('weighted prototype words match preview, real download and clipboard; AI re
   await expect(page.locator('#toast')).toContainText('已复制 4');
   // Windows 的系统剪贴板读回 CRLF；文本内容与下载保持一致。
   expect((await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n')).toBe(expected.trimEnd());
+  await page.locator('.filter-switch').click();
   await page.locator('.card[data-i="4"] .box').check();
   await expect(page.locator('#toast')).toContainText('人工勾选 AI 排除项');
   expect(await downloadText(page)).toBe(expected+'reject: 5\n');
@@ -92,7 +94,8 @@ test('weighted prototype words match preview, real download and clipboard; AI re
   await expect(page.locator('.card')).toHaveCount(1);
   await expect(page.locator('#preview-count')).toHaveText('5 个词');
   await page.locator('#reset-filters').click();
-  await expect(page.locator('.card[data-i="4"] .box')).toBeChecked();
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  await expect(page.locator('#preview-count')).toHaveText('5 个词');
   expect(errors).toEqual([]);
 });
 
@@ -114,6 +117,8 @@ test('more than 2000 selected words are capped consistently with an explicit ign
 
 test('rule-only failure and truncated scan remain visible with unchanged report layout',async({page},testInfo)=>{
   await page.goto(generateReport(testInfo,[candidate('synthetic',80,{ai:null})],{aiEnabled:false,aiStatus:'failed'}));
+  await expect(page.locator('#ai-filter')).not.toBeChecked();
+  await expect(page.locator('#ai-filter')).toBeDisabled();
   await expect(page.locator('#src-name')).toContainText('AI 失败');
   await expect(page.locator('#src-name')).toContainText('扫描已截断');
   await expect(page.locator('#source')).toContainText('采样至 00:15');
@@ -143,6 +148,34 @@ test('rule-only failure and truncated scan remain visible with unchanged report 
     expect(overflow).toBe(0);
     if(width===375)await page.screenshot({path:testInfo.outputPath('report-narrow.png')});
   }
+});
+
+test('select all respects live filters and preserves earlier selections',async({page},testInfo)=>{
+  await page.goto(generateReport(testInfo,[
+    candidate('outside',90),
+    candidate('target-a',85),
+    candidate('target-b',1,{recommended:false}),
+    candidate('target-c',88,{ai:{verdict:'reject',type:'other',reason:'synthetic'}}),
+    candidate('target-d',80,{export:{ok:false,reason:'synthetic limit'}}),
+    candidate('target-e',75,{ai:null,recommended:false}),
+    candidate('target-f',40,{eventCount:1,recommended:false,ai:null,aiAddition:{isNew:true,sources:['target source']}}),
+  ]));
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  await page.locator('.card[data-i="0"] .box').check();
+  await page.locator('#q').fill('target');
+  await page.locator('#select-filtered').click();
+  await expect(page.locator('.word-chip>span')).toHaveText(['outside: 5','target-a: 5','target-b','target-f']);
+  await page.locator('.filter-switch').click();
+  await expect(page.locator('#ai-filter')).not.toBeChecked();
+  await expect(page.locator('.card[data-i="5"]')).toBeVisible();
+  await page.locator('#q').fill('target-c');
+  await page.locator('#select-filtered').click();
+  await expect(page.locator('#toast')).toContainText('含 1 个 AI 排除项');
+  await page.locator('#reset-filters').click();
+  await expect(page.locator('#ai-filter')).toBeChecked();
+  await expect(page.locator('#preview-count')).toHaveText('5 个词');
+  await page.locator('#q').fill('no results');
+  await expect(page.locator('#select-filtered')).toBeDisabled();
 });
 
 test('hard limits are checked even when old report export flags claim a word is valid',async({page},testInfo)=>{

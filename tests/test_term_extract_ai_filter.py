@@ -82,6 +82,18 @@ class ParseTests(unittest.TestCase):
 
 
 class FilterTests(unittest.TestCase):
+    def test_additions_must_quote_a_contiguous_part_of_provided_ocr_text(self) -> None:
+        source = "白赤练的记忆之花"
+        verdict = {"word": source, "verdict": "reject", "type": "非术语", "reason": "整块包含人名和道具名"}
+        valid = {"word": "记忆之花", "source": source, "type": "道具", "reason": "具名任务物品"}
+        answer = json.dumps({"terms": [verdict], "additions": [
+            valid, {**valid, "word": "记忆花"}, {**valid, "source": "未发送的记忆之花"},
+        ]}, ensure_ascii=False)
+        additions = []
+        result = filter_candidates([candidate(source)], SETTINGS, complete=lambda _s, _r: answer, additions=additions)
+        self.assertEqual(result[source]["verdict"], "reject")
+        self.assertEqual(additions, [valid])
+
     def test_nonpositive_batch_size_rejected(self) -> None:
         for size in (0, -1):
             with self.subTest(size=size), self.assertRaises(ValueError):
