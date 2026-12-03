@@ -417,7 +417,7 @@ test('subtitle-only transport follows paused timing edits and cue playback actio
     const seek = page.locator('#media-seek');
     const cue = page.locator('.cue[data-idx="0"]');
     await expect(seek).toHaveAttribute('max', '11');
-    await cue.click();
+    await cueBlock(page, 'main').click();
     await page.keyboard.press('ArrowRight');
     await expect(row(page)).toHaveAttribute('data-end-ms', '12000');
     await expect(seek).toHaveAttribute('max', '12');
