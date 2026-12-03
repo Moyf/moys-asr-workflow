@@ -71,7 +71,8 @@ export function initMaweTextCleanup() {
     }
     if (!dragPreview) MawePlaybackLoop.update();
     waveform.updatePlayback();
-    return false;
+    // A timeline-only seek can start preview if this project intentionally has no source.
+    return !hasMedia && MaweMediaPlayback.transportDuration() > 0;
   }
   const seekableEnd = MaweCoreState.player.seekable.length ? MaweCoreState.player.seekable.end(MaweCoreState.player.seekable.length - 1) : 0;
   if (seekableEnd <= 0 && !MaweNavPreview.seekWarned) {

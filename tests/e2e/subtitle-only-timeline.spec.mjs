@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir,
-  getExtensionTrack, importProject, openSettingsPage, startBlankServer, startServer,
+  closeSettingsPanels, getExtensionTrack, importProject, openSettingsPage, startBlankServer, startServer,
 } from './helpers.mjs';
 
 test.beforeEach(async ({ page }) => {
@@ -397,6 +397,85 @@ test('a pending media import cannot change a replacement subtitle project or its
     await expect(page.locator('#player-empty')).toBeVisible();
     await expect(play).toBeDisabled();
     await expect(seek).toBeDisabled();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('subtitle-only transport follows paused timing edits and cue playback actions', async ({ page }) => {
+  const folder = makeTempDir('subtitle-only-actions');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.goto(server.url);
+    await page.locator('#load-srt-file').setInputFiles({
+      name: 'timing.srt', mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:05,000 --> 00:00:10,000\nEditable cue\n'),
+    });
+    const play = page.locator('#media-play-toggle');
+    const seek = page.locator('#media-seek');
+    const cue = page.locator('.cue[data-idx="0"]');
+    await expect(seek).toHaveAttribute('max', '11');
+    await cue.click();
+    await page.keyboard.press('ArrowRight');
+    await expect(row(page)).toHaveAttribute('data-end-ms', '12000');
+    await expect(seek).toHaveAttribute('max', '12');
+    await expect(play).toHaveAttribute('aria-label', '播放');
+
+    await openSettingsPage(page, 'general');
+    await page.locator('#click-behavior').selectOption('select-and-play');
+    await closeSettingsPanels(page);
+    await cue.click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(5.05);
+    await expect(page.locator('#overlay-main-text')).toHaveText('Editable cue');
+    await play.click();
+    await expect(play).toHaveAttribute('aria-label', '播放');
+    await cueBlock(page, 'main').click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await play.click();
+
+    await openSettingsPage(page, 'general');
+    await page.locator('#click-behavior').selectOption('select-only');
+    await closeSettingsPanels(page);
+    await play.click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await cue.click({ button: 'right' });
+    await page.getByText('跳转并播放', { exact: true }).click();
+    await expect(play).toHaveAttribute('aria-label', '暂停');
+    await expect.poll(async () => Number(await seek.inputValue())).toBeGreaterThan(5.05);
+    expect(await page.locator('#player').evaluate(player => [player.currentSrc, player.paused])).toEqual(['', true]);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(folder);
+  }
+});
+
+test('silent playback follows the playhead across multiple waveform rows', async ({ page }) => {
+  const folder = makeTempDir('subtitle-only-follow');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), folder);
+    await page.goto(server.url);
+    await page.locator('#load-srt-file').setInputFiles({
+      name: 'follow.srt', mimeType: 'text/plain',
+      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:01,000\nOpening\n\n'
+        + '2\n00:01:00,000 --> 00:01:05,000\nLater cue\n\n'
+        + '3\n00:02:00,000 --> 00:02:05,000\nEnding\n'),
+    });
+    const play = page.locator('#media-play-toggle');
+    const scroll = page.locator('#waveform-scroll');
+    await expect(play).toBeEnabled();
+    await page.locator('[data-waveform-mode="multi"]').click();
+    expect(await scroll.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    await page.clock.install();
+    await play.click();
+    await page.clock.fastForward(62000);
+    await expect(page.locator('#overlay-main-text')).toHaveText('Later cue');
+    await expect.poll(() => scroll.evaluate(element => element.scrollTop)).toBeGreaterThan(10);
+    const playhead = page.locator('.waveform-playhead:not([hidden])');
+    await expect(playhead).toBeInViewport();
   } finally {
     await server?.stop();
     cleanupTempDir(folder);
