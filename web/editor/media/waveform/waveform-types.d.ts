@@ -170,6 +170,7 @@ export interface WaveformOptions {
   onCueCreateRejected?(...args: unknown[]): void;
   clearSelection?(...args: unknown[]): void;
   togglePlayback?(...args: unknown[]): void;
+  isSubtitlePlaying?(): boolean;
   showBlankWaveformMenu?(...args: unknown[]): void;
   toggleGapRemoved?(...args: unknown[]): void;
   previewGapAt?(...args: unknown[]): void;

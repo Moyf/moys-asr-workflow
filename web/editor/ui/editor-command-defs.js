@@ -7,8 +7,8 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
   function control(get, when = () => true) {
     return { when: () => usable(get()) && when(), run: () => get().click() };
   }
-  const seekable = () => editor.MaweCoreState.player?.duration > 0
-    && Number.isFinite(editor.MaweCoreState.player.duration);
+  const duration = () => editor.MaweMediaPlayback.transportDuration();
+  const seekable = () => duration() > 0;
   const waveform = () => editor.MaweCoreState.waveformEditor;
   const hasWaveform = () => !!waveform();
   const canSaveAs = () => !editor.MaweState.projectLoadPending && !editor.MaweServerSave.projectSaveInFlight
@@ -38,7 +38,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['playback.back', '后退', click('media-step-back', seekable)],
     ['playback.forward', '前进', click('media-step-forward', seekable)],
     ['playback.start', '跳到开头', { when: seekable, run: () => editor.MaweMediaPlayback.seekMediaTo(0) }],
-    ['playback.end', '跳到结尾', { when: seekable, run: () => editor.MaweMediaPlayback.seekMediaTo(editor.MaweCoreState.player.duration) }],
+    ['playback.end', '跳到结尾', { when: seekable, run: () => editor.MaweMediaPlayback.seekMediaTo(duration()) }],
     ['playback.fullscreen', '全屏', click('media-fullscreen')],
   ]);
   add('视图与工具', [
