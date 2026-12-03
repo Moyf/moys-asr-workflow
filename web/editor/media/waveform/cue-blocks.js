@@ -177,7 +177,7 @@ export function createWaveformModule(dependencies) {
         event.stopPropagation();
         const time = this.pointerTimeMs(event, row);
         const track = this.trackAtPoint(event.clientX, event.clientY, row);
-        this.options.showBlankWaveformMenu?.(time, event.clientX, event.clientY, track);
+        this.options.showBlankWaveformMenu?.(time, event.clientX, event.clientY, track, event);
       });
       return row;
     }
