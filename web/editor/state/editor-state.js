@@ -204,23 +204,32 @@ export function createEditorState(project) {
   let snapshotReader = () => project;
   let projectEpoch = 0;
   let importNeedsSave = false;
-  function persistenceSnapshot(value) {
+  function persistenceFields(value) {
     const fields = { ...value };
-    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness']) delete fields[key];
-    const out = JSON.parse(JSON.stringify(fields));
-    if (out.timed_text_edit_view === 'rows') delete out.timed_text_edit_view;
-    delete out._dirty;
-    const clear = track => {
-      if (!track) return;
-      delete track._dirty;
-      for (const segment of track.segments || []) delete segment._dirty;
-    };
-    for (const track of out.tracks || []) clear(track);
-    return out;
+    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness', '_dirty']) delete fields[key];
+    if (fields.timed_text_edit_view === 'rows') delete fields.timed_text_edit_view;
+    if (fields.tracks) {
+      fields.tracks = fields.tracks.map(track => {
+        if (!track) return track;
+        const clean = { ...track };
+        delete clean._dirty;
+        if (Array.isArray(track.segments)) clean.segments = track.segments.map(segment => {
+          if (!segment || !Object.hasOwn(segment, '_dirty')) return segment;
+          const cue = { ...segment };
+          delete cue._dirty;
+          return cue;
+        });
+        return clean;
+      });
+    }
+    return fields;
+  }
+  function persistenceSnapshot(value) {
+    return JSON.parse(JSON.stringify(persistenceFields(value)));
   }
   function projectFingerprint(value = snapshotReader()) {
     // Sort object keys, not arrays: reordered extension keys are not an edit.
-    return JSON.stringify(persistenceSnapshot(value), (_key, item) =>
+    return JSON.stringify(persistenceFields(value), (_key, item) =>
       item && typeof item === 'object' && !Array.isArray(item)
         ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
   }

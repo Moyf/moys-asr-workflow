@@ -239,6 +239,10 @@ test('selectors return original entities and export selection never deletes hidd
 
 test('checkpoint snapshots include all persistent content and exclude known derived caches and highlights', () => {
   const project = canonical(); project.waveform = { samples: [1] }; project.tracks[0].segments[0]._dirty = true;
+  // Waveform payloads can be much larger than the saved project.
+  for (const field of ['waveform', 'loudness', 'spectral', 'waveform_reapeaks']) {
+    project[field] = { toJSON() { throw new Error('serialized derived field: ' + field); } };
+  }
   const snapshot = model.snapshotProjectContent(project);
   assert.equal(Object.hasOwn(snapshot, 'waveform'), false);
   assert.equal(Object.hasOwn(snapshot.tracks[0].segments[0], '_dirty'), false);

@@ -698,8 +698,9 @@ export function createUtilsModule() {
     return importProject(project).project;
   }
   function snapshotProjectContent(project) {
-    const snapshot = clone(project);
-    for (const field of CACHE_FIELDS) delete snapshot[field];
+    const fields = { ...project };
+    for (const field of CACHE_FIELDS) delete fields[field];
+    const snapshot = clone(fields);
     delete snapshot._dirty;
     for (const track of projectTracks(snapshot)) delete track._dirty;
     for (const segment of iterSegments(snapshot)) {
