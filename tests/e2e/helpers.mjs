@@ -481,7 +481,7 @@ export async function startServer(projectJsonPath, mediaPath, port, {
 
 // 空白服务器（--blank）：用于「浏览器打开工程后由服务器接管」的回归测试。
 // settingsRoot 隔离本机最近工程记录，保证每次都以空白状态启动。
-export async function startBlankServer(port, settingsRoot, { production = false, isolateAiSettings = false } = {}) {
+export async function startBlankServer(port, settingsRoot, { production = false, isolateAiSettings = false, env = {} } = {}) {
   mkdirSync(settingsRoot, { recursive: true });
   const pythonArgs = [
     ...editorServerEntry(production),
@@ -496,6 +496,7 @@ export async function startBlankServer(port, settingsRoot, { production = false,
     XDG_CONFIG_HOME: settingsRoot,
     MAW_APP_DATA_ROOT: settingsRoot,
     ...(isolateAiSettings ? { MAW_ENV_FILE: join(settingsRoot, 'fixture.env') } : {}),
+    ...env,
   }, { isolateAiSettings }));
 }
 

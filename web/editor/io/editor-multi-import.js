@@ -2,6 +2,7 @@
 import { MaweProjectValidation } from '../../shared/utils/project-validation.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
+import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -293,6 +294,8 @@ export function initMaweMultiImport() {
     MaweHint.flashHint('主字幕和副字幕都不能为空', 'invalid');
     return false;
   }
+  // Finish the old panel target before the same role points to a different track.
+  commitCuePanelEdit();
   return MaweCommands.run('交换主副字幕', (command) => {
     const result = AsrEditorUtils.swapMainAndExtensionSubtitle(MaweBoot.DATA, track.id);
     if (!result.swapped) {
@@ -303,7 +306,7 @@ export function initMaweMultiImport() {
     }
     MaweMultiSubtitleCore.markMainSegmentsDirty(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    MaweSelection.clearSelection();
+    MaweSelection.clearSelection({ commitCuePanel: false });
     command.commit({ cueList: true, waveform: 'full', preview: 'update' });
 
     MaweHint.flashHint(`已交换主副字幕：主轨 ${result.mainCount} 条，副轨 ${result.extensionCount} 条`, 'success');
