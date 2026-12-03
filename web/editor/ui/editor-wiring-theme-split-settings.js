@@ -65,6 +65,9 @@ MaweDom.splitUseWordTimestampsToggle?.addEventListener('change', () => {
 document.getElementById('quick-edit-split-focus-next')?.addEventListener('change', (event) => {
   MaweSettings.updateEditorSettings({ quickEditSplitFocusNext: /** @type {HTMLInputElement} */ (event.currentTarget).checked });
 });
+document.getElementById('quick-edit-after-merge')?.addEventListener('change', (event) => {
+  MaweSettings.updateEditorSettings({ quickEditAfterMerge: /** @type {HTMLInputElement} */ (event.currentTarget).checked });
+});
 MaweDom.multiSubtitleSplitAutoSubmit?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ splitAutoSubmit: MaweDom.multiSubtitleSplitAutoSubmit.checked });
 });
