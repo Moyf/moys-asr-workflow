@@ -123,6 +123,7 @@ import { initMaweServerEventsWiring } from '../io/editor-wiring-server-events.js
 import { initMaweFileDropWiring } from '../io/editor-wiring-file-drop.js';
 import { initMaweStartup } from './editor-startup.js';
 import { initMaweCommandPalette } from '../ui/editor-command-palette.js';
+import { initEditorAgentBridge } from '../io/editor-agent-bridge.js';
 import { initMaweOnboarding } from './editor-onboarding.js';
 
 // Compose startup capabilities before initializing consumers.
@@ -268,5 +269,6 @@ initializeEditorServices();
 const fileActions = bindEditorEvents();
 initMaweStartup();
 initMaweCommandPalette(fileActions);
+initEditorAgentBridge();
 initMaweOnboarding();
 initEditorNewFeatures();

@@ -71,6 +71,10 @@ from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.github_star import check_maw_starred, star_maw  # noqa: E402
 from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
+from maw.editor_agent_bridge import (  # noqa: E402
+    AGENT_BEARER, EDITOR_ACTION_FIELDS, MAX_REPLY_BYTES, PREFIX as AGENT_BRIDGE_PREFIX,
+    BridgeError, EditorAgentBridge, denied, invalid,
+)
 from maw.media_jobs import (  # noqa: E402
     MEDIA_JOB_ADMISSION_TTL, MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S, MediaJob, MediaJobBusy, MediaJobCancelled,
     MediaJobManager, MediaJobUnavailable,
@@ -1742,6 +1746,7 @@ def build_server_page(
     defer_reapeaks: bool = True,
     project_binding: dict[str, object] | None = None,
     native_burn: bool = False,
+    agent_bridge: bool = False,
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -1825,6 +1830,7 @@ def build_server_page(
         server_config_json=json.dumps({
             "saveUrl": "/api/project",
             "requestToken": request_token,
+            "agentBridge": agent_bridge,
             "githubStarUrl": "/api/github-star",
             "projectSwitchPageId": secrets.token_urlsafe(24),
             "stickerRootUrl": "/api/stickers/root",
@@ -1979,6 +1985,9 @@ class EditorServer(ThreadingHTTPServer):
         self.no_waveform = no_waveform
         self.peaks_per_second = peaks_per_second
         self.request_token = secrets.token_urlsafe(32)
+        self.agent_bridge = EditorAgentBridge(
+            os.environ.get("MAW_EDITOR_AGENT_APPROVAL", "") if address[0] == "127.0.0.1" else "",
+        )
         self.save_lock = threading.Lock()
         self.sticker_lock = threading.Lock()
         self.timeline_otioz_lock = threading.Lock()
@@ -3264,14 +3273,20 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         return self.server  # type: ignore[return-value]
 
     def do_GET(self) -> None:  # noqa: N802
-        self.handle_request(include_body=True)
+        if not self.reject_agent_credentials(include_body=True):
+            self.handle_request(include_body=True)
 
     def do_HEAD(self) -> None:  # noqa: N802
-        self.handle_request(include_body=False)
+        if not self.reject_agent_credentials(include_body=False):
+            self.handle_request(include_body=False)
 
     def do_POST(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
-        if path in ("/api/thumbnails/demand", "/api/thumbnails/release"):
+        if path.startswith(AGENT_BRIDGE_PREFIX):
+            self.agent_bridge_request(path.removeprefix(AGENT_BRIDGE_PREFIX))
+        elif self.reject_agent_credentials(include_body=True):
+            return
+        elif path in ("/api/thumbnails/demand", "/api/thumbnails/release"):
             self.thumbnail_request(path, mutate=True)
         elif path == "/api/shutdown":
             self.shutdown_server()
@@ -3354,6 +3369,76 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.export_ograf()
         else:
             self.send_localized_error(HTTPStatus.NOT_FOUND, "未知 API")
+
+    def reject_agent_credentials(self, *, include_body: bool) -> bool:
+        for value in self.headers.get_all("Authorization", []):
+            parts = value.lower().split()
+            if len(parts) >= 2 and parts[0] == "bearer" and parts[1].startswith(AGENT_BEARER):
+                self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "forbidden"},
+                               include_body=include_body, close_connection=True)
+                return True
+        return False
+
+    def agent_bridge_request(self, route: str) -> None:
+        bridge = self.editor_server.agent_bridge
+        port = self.editor_server.server_address[1]
+        authorities = {f"127.0.0.1:{port}"}
+        if port == 80:
+            # Browsers serialize the default HTTP port without an explicit port.
+            authorities.add("127.0.0.1")
+        hosts = self.headers.get_all("Host", [])
+        allowed_origins = {f"http://{authority}" for authority in authorities}
+        previous_timeout = self.connection.gettimeout()
+        try:
+            if (not bridge.enabled or self.client_address[0] != "127.0.0.1"
+                    or len(hosts) != 1 or hosts[0] not in authorities or self.path != AGENT_BRIDGE_PREFIX + route):
+                raise denied()
+            authorization = self.headers.get_all("Authorization", [])
+            origins = self.headers.get_all("Origin", [])
+            agent = route == "agent/request"
+            channel, _, action = route.partition("/")
+            if agent:
+                if (origins or any(name.lower().startswith("sec-fetch-") for name in self.headers)
+                        or len(authorization) != 1 or not authorization[0].startswith("Bearer " + AGENT_BEARER)):
+                    raise denied()
+            else:
+                if (authorization or len(origins) != 1 or origins[0] not in allowed_origins
+                        or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["same-origin"])):
+                    raise denied()
+                tokens = self.headers.get_all("X-MAW-Request-Token", [])
+                if len(tokens) != 1:
+                    raise denied()
+                self._check_request_token({"requestToken": tokens[0]})
+                if channel != "editor" or (action != "register" and action not in EDITOR_ACTION_FIELDS):
+                    raise denied()
+            if (self.headers.get_all("Content-Type") != ["application/json"]
+                    or self.headers.get("Transfer-Encoding") is not None
+                    or len(self.headers.get_all("Content-Length", [])) != 1):
+                raise invalid()
+            self.connection.settimeout(3)
+            body = self.read_json_request(max_bytes=MAX_REPLY_BYTES if action == "reply" else 4096)
+            if agent:
+                def send_result(receipt):
+                    try:
+                        self.send_json(HTTPStatus.OK, receipt)
+                    except TimeoutError:
+                        self.close_connection = True  # A partly written receipt cannot be replaced.
+
+                bridge.request(authorization[0].removeprefix("Bearer "), body, send_result)
+                return
+            elif action == "register":
+                result = bridge.register(body)
+            else:
+                result = bridge.editor(action, body)
+            self.send_json(HTTPStatus.OK, result)
+        except BridgeError as error:
+            self.send_json(error.status, {"ok": False, "error": str(error)}, close_connection=True)
+        except PermissionError:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "forbidden"}, close_connection=True)
+        except (ValueError, TimeoutError, RecursionError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid_request"}, close_connection=True)
+        finally:
+            self.connection.settimeout(previous_timeout)
 
     def github_star_request(self, *, write: bool) -> None:
         """Accept only a local authenticated request; repo and command are fixed server-side."""
@@ -4677,6 +4762,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.editor_server.startup_status_payload(),
                 defer_reapeaks=self.editor_server.defer_reapeaks,
                 project_binding=project_binding,
+                agent_bridge=self.editor_server.agent_bridge.enabled,
                 native_burn=self.editor_server.native_burn is not None,
             )
             self.send_response(HTTPStatus.OK)
@@ -4869,6 +4955,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         return parts[1] == "200"
 
     def log_message(self, format: str, *args: object) -> None:
+        if getattr(self, "path", "").startswith(AGENT_BRIDGE_PREFIX):
+            return
         message = format % args
         if self._is_quiet_poll_response(message):
             return

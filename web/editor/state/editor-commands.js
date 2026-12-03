@@ -5,6 +5,31 @@ import { MaweState } from './editor-state.js';
 import { MaweViewUpdates } from './editor-view-updates.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export let MaweCommands;
+
+// An external command may inspect the active model without starting a write
+// transaction, invoking a palette action, or touching history or the view.
+function inspectExternal(command, secondaryTrackId) {
+  const { project, selection } = MaweState;
+  const tracks = project.tracks.filter(track => track.role === 'main' || track.role === 'overlay'
+    || (track.role === 'secondary' && track.id === secondaryTrackId));
+  const trackIds = new Set(tracks.map(track => track.id));
+  const refs = selection.getSelectedCueRefs().filter(ref => trackIds.has(ref.track_id));
+  if (command === 'editor.probe') {
+    return { tracks: tracks.map(({ id, role }) => ({
+      id, role, selectionCount: refs.filter(ref => ref.track_id === id).length,
+    })) };
+  }
+  if (command !== 'editor.snapshot') throw new TypeError('Unsupported external editor command');
+  return {
+    tracks: tracks.map(({ id, role, segments }) => ({
+      id, role, segments: segments.map(({ id, start, end, text }) => ({ id, start, end, text })),
+    })),
+    // Only the published selection determines its representative; editor
+    // focus may be on a track outside this request.
+    selection: { refs, current: refs[0] ?? null },
+  };
+}
+
 export function createEditorCommands(dependencies) {
   'use strict';
   const { capture, hasChanges, publish, restore, refresh } = dependencies;
@@ -76,7 +101,7 @@ export function initMaweCommands() {
       if (key !== '_dirty') restoreDirtyFlags(current[key], previous?.[key]);
     }
   }
-  MaweCommands = createEditorCommands({
+  const transactions = createEditorCommands({
     capture(label, options) {
       MaweCueListAnchor.rememberCueListMutation();
       let snapshotJson;
@@ -107,6 +132,5 @@ export function initMaweCommands() {
     },
     refresh: invalidation => MaweViewUpdates.invalidate({ save: true, ...invalidation }),
   });
-
-
+  MaweCommands = Object.freeze({ ...transactions, inspectExternal });
 }
