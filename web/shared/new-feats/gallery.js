@@ -1,4 +1,4 @@
-import { compareVersions, features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from './registry.js';
+import { features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from './registry.js';
 import { newFeatureStrings } from './copy.js';
 import { renderFeatureDemo } from './demos.js';
 
@@ -46,9 +46,6 @@ export function initMawNewFeatures() {
 export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel }) {
   if (!entry) return;
   const isEditor = surface === 'editor';
-  // The isolated QA server can request a catalog newer than the running Editor.
-  const previewCatalogue = isEditor && compareVersions(version, runtimeVersion) === 1;
-  const pendingGapFill = card => previewCatalogue && card?.id === 'restore-part-of-gap';
   const copy = () => newFeatureStrings(language());
   const available = card => !card.action || actions[card.action]?.available();
   const list = () => listFeatures({ surface, version, available });
@@ -325,7 +322,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     const controls = el('div', 'maw-feature-footer-controls');
     const releaseVersion = (item, detail = false) => {
       if (!item?.sinceVersion) return '';
-      const label = pendingGapFill(item) ? labels.gapRestoreRelease : labels.releaseVersion;
+      const label = labels.releaseVersion;
       const badge = el('span', 'maw-feature-version-badge', item.sinceVersion);
       if (detail && sameReleaseSeries(item.sinceVersion, runtimeVersion)) badge.dataset.currentSeries = '';
       badge.dataset.title = `${label} ${item.sinceVersion}`;
@@ -333,8 +330,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       return el('small', 'maw-feature-version', ...(detail ? [] : [label, ' ']), badge);
     };
     if (card) {
-      const previewsGapFill = pendingGapFill(card);
-      const text = previewsGapFill ? labels.gapFillPreview : labels[card.copy][1];
+      const text = labels[card.copy][1];
       const description = typeof text === 'string' ? el('p', 'maw-feature-description', text)
         : el('div', 'maw-feature-description maw-feature-paragraphs', ...text.map(paragraph => el('p', '',
           ...paragraph.map(descriptionPart))));
@@ -354,16 +350,6 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       all.dataset.featureControl = 'archive';
       actionsRow.append(all);
       controls.append(actionsRow);
-      if (previewsGapFill) {
-        const note = el('p', 'maw-feature-pending-note', labels.gapFillPreviewNote);
-        note.id = 'maw-feature-pending-note';
-        const placeholder = el('button', 'maw-feature-primary', labels.gapFillPreviewAction);
-        placeholder.type = 'button';
-        placeholder.disabled = true;
-        placeholder.setAttribute('aria-describedby', note.id);
-        dialog.setAttribute('aria-describedby', `${description.id} ${note.id}`);
-        story.append(el('div', 'maw-feature-pending-action', note, placeholder));
-      }
       const index = playback.indexOf(card);
       if (playback.length > 1 && index >= 0) {
         const previous = pageArrow(-1, labels.previous, 'previous', index === 0, () => turn(-1));

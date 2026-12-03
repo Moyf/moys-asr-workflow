@@ -124,22 +124,14 @@
   font-size: 16px;
   line-height: 1.7;
 }
-.maw-feature-story:has(> :is(.maw-feature-primary, .maw-feature-pending-action)) {
+.maw-feature-story:has(> .maw-feature-primary) {
   align-content: stretch;
   grid-template-rows: auto 1fr;
 }
-.maw-feature-story > :is(.maw-feature-primary, .maw-feature-pending-action) {
+.maw-feature-story > .maw-feature-primary {
   justify-self: end;
   align-self: end;
 }
-.maw-feature-pending-action {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: end;
-  gap: 8px;
-}
-.maw-feature-pending-note { color: var(--feature-muted); font-size: 13px; }
 .maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
 .maw-feature-description strong { margin-inline: .14em; }
 .maw-feature-dialog[data-surface="editor"] .maw-feature-description strong { color: var(--accent); }
@@ -380,11 +372,12 @@
   font-size: 11px;
 }
 .maw-feature-restore-demo {
+  --restore-menu: hidden;
   --restore-before: hidden;
   --restore-original: hidden;
   --restore-dragging: hidden;
   --restore-result: visible;
-  --restore-duration: 6s;
+  --restore-duration: 8s;
 }
 .maw-feature-restore-ruler {
   display: flex;
@@ -401,10 +394,24 @@
   background: var(--bg-wave-row);
 }
 .maw-feature-restore-track .waveform-gap-block { cursor: inherit; }
-.maw-feature-restore-full { inset-inline: 8%; }
-.maw-feature-restore-left { inset-inline: 8% 68%; }
+.maw-feature-restore-full { inset-inline: 0; }
+.maw-feature-restore-left { inset-inline: 0 68%; }
 .maw-feature-restore-middle { inset-inline: 32%; }
-.maw-feature-restore-right { inset-inline: 68% 8%; }
+.maw-feature-restore-right { inset-inline: 68% 0; }
+.maw-feature-restore-menu {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  max-inline-size: calc(100% - 16px);
+  inline-size: max-content;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+.maw-feature-restore-menu, .maw-feature-restore-menu-step { visibility: var(--restore-menu); }
 .maw-feature-restore-full { visibility: var(--restore-original); }
 .maw-feature-restore-before { visibility: var(--restore-before); }
 .maw-feature-restore-selection {
@@ -437,18 +444,23 @@
 }
 @keyframes maw-feature-restore-scenes {
   0% {
+    --restore-menu: visible;
+    --restore-result: hidden;
+  }
+  21% {
+    --restore-menu: hidden;
     --restore-before: visible;
     --restore-original: visible;
     --restore-dragging: hidden;
     --restore-result: hidden;
   }
-  22% {
+  42% {
     --restore-before: hidden;
     --restore-original: visible;
     --restore-dragging: visible;
     --restore-result: hidden;
   }
-  59%, 100% {
+  72%, 100% {
     --restore-before: hidden;
     --restore-original: hidden;
     --restore-dragging: hidden;
@@ -456,12 +468,12 @@
   }
 }
 @keyframes maw-feature-restore-range {
-  0%, 22% { inline-size: 0; }
-  50%, 100% { inline-size: 36%; }
+  0%, 42% { inline-size: 0; }
+  67%, 100% { inline-size: 36%; }
 }
 @keyframes maw-feature-restore-pointer {
-  0%, 22% { inset-inline-start: 32%; }
-  50%, 100% { inset-inline-start: 68%; }
+  0%, 42% { inset-inline-start: 32%; }
+  67%, 100% { inset-inline-start: 68%; }
 }
 .maw-feature-safety-stage {
   position: relative;
@@ -814,10 +826,10 @@
 @container (min-width: 33rem) {
   .maw-feature-detail-pager { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 4px; }
   .maw-feature-page-ratio { display: block; }
-  .maw-feature-dialog[data-surface="editor"] .maw-feature-content:has(.maw-feature-story > :is(.maw-feature-primary, .maw-feature-pending-action)) {
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-content:has(.maw-feature-story > .maw-feature-primary) {
     grid-template-rows: minmax(min-content, 1fr);
   }
-  .maw-feature-dialog[data-surface="editor"] .maw-feature-story > :is(.maw-feature-primary, .maw-feature-pending-action) {
+  .maw-feature-dialog[data-surface="editor"] .maw-feature-story > .maw-feature-primary {
     margin-block-end: 8px;
   }
   .maw-feature-dialog[data-surface="editor"] .maw-feature-layout:has(.maw-feature-demo, .maw-feature-primary) {

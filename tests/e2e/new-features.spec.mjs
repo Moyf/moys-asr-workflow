@@ -879,7 +879,7 @@ test('Editor demo leaves an empty workspace alone and clamps a short source', as
   }
 });
 
-test('Pending whole-gap fill only appears in the version-overridden Editor preview', async ({ page }) => {
+test('Whole-gap fill and range restore are taught by the 1.14 Editor card', async ({ page }, testInfo) => {
   const root = makeTempDir('gap-fill-preview');
   let server;
   try {
@@ -891,8 +891,8 @@ test('Pending whole-gap fill only appears in the version-overridden Editor previ
     await page.keyboard.press('Escape');
     await openEditorArchive(page);
     await selectRestore();
-    await expect(title(page)).toHaveText('反向操作！保留你想要的空隙');
-    await expect(dialog(page).locator('.maw-feature-description')).toContainText('松手只恢复划过的已移除部分');
+    await expect(title(page)).toHaveText('铺满空隙，再恢复要保留的片段');
+    await expect(dialog(page).locator('.maw-feature-description')).toContainText('松手后只恢复划过的范围');
     await expect(dialog(page).locator('.maw-feature-primary')).toHaveCount(0);
     await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version')).toHaveText('1.14.0');
     await expect(dialog(page).locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
@@ -902,7 +902,7 @@ test('Pending whole-gap fill only appears in the version-overridden Editor previ
     const actualScenes = await demo.evaluate(node => {
       const animations = node.getAnimations({ subtree: true });
       const states = [...node.querySelectorAll('.maw-feature-restore-status > span')];
-      return [500, 2300, 4200, 6500].map(time => {
+      return [500, 2400, 4600, 6400, 8500].map(time => {
         for (const animation of animations) {
           animation.pause();
           animation.currentTime = time;
@@ -910,7 +910,10 @@ test('Pending whole-gap fill only appears in the version-overridden Editor previ
         return states.flatMap((state, index) => getComputedStyle(state).visibility === 'visible' ? [index] : []);
       });
     });
-    expect(actualScenes).toEqual([[0], [1], [2], [0]]);
+    expect(actualScenes).toEqual([[0], [1], [2], [3], [0]]);
+    await expect(demo.locator('.maw-feature-restore-menu')).toBeVisible();
+    await expect(demo.locator('.maw-feature-restore-full')).toBeHidden();
+    await dialog(page).screenshot({ path: testInfo.outputPath('gap-card-desktop.png') });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(demo.locator('.waveform-gap-block.restored')).toBeVisible();
     await expect(demo.locator('.maw-feature-restore-pointer')).toBeHidden();
@@ -922,28 +925,31 @@ test('Pending whole-gap fill only appears in the version-overridden Editor previ
     await preview.goto(`${server.url}?lang=zh`);
     await openEditorArchive(preview);
     await dialog(preview).locator('[data-feature-row="restore-part-of-gap"]').click();
-    const placeholder = dialog(preview).getByRole('button', { name: '填满空隙' });
-    await expect(dialog(preview).locator('.maw-feature-title-row .maw-feature-version')).toHaveText('1.14.0');
-    await expect(dialog(preview).locator('.maw-feature-version-badge')).toHaveAttribute('data-title', '局部恢复发布版本： 1.14.0');
+    await expect(dialog(preview).locator('.maw-feature-version-badge')).toHaveAttribute('data-title', '发布版本： 1.14.0');
     await expect(dialog(preview).locator('.maw-feature-version-badge')).not.toHaveAttribute('data-current-series');
-    await expect(dialog(preview).locator('.maw-feature-description kbd')).toHaveText(['Shift', 'Alt (Opt)']);
-    await expect(dialog(preview).locator('.maw-feature-description')).toContainText('保持按住，选择铺满空隙');
-    await expect(placeholder).toBeDisabled();
-    await expect(placeholder).toHaveAccessibleDescription('「铺满空隙」尚未合入，合入后可试用。');
-    const projectState = () => preview.evaluate(() => [MaweBoot.DATA.gap_remove ?? null, MaweState.hasProjectChanges()]);
-    const original = await projectState();
-    await preview.setViewportSize({ width: 420, height: 360 });
-    await placeholder.scrollIntoViewIfNeeded();
-    await expect(placeholder).toBeInViewport();
-    await placeholder.evaluate(node => node.click());
-    await expect(dialog(preview)).toHaveAttribute('data-card', 'restore-part-of-gap');
-    expect(await projectState()).toEqual(original);
+    await expect(dialog(preview).locator('.maw-feature-description kbd')).toHaveText(['Shift', 'Option', 'Alt / Option']);
+    await expect(dialog(preview).locator('.maw-feature-description')).toContainText('点击铺满空隙');
+    await expect(dialog(preview).locator('.maw-feature-primary')).toHaveCount(0);
 
+    await preview.setViewportSize({ width: 420, height: 360 });
+    await preview.emulateMedia({ reducedMotion: 'reduce' });
     await preview.goto(`${server.url}?lang=en`);
     await openEditorArchive(preview, 'All new features');
+    const original = await preview.evaluate(() => MaweBoot.DATA.gap_remove ?? null);
     await dialog(preview).locator('[data-feature-row="restore-part-of-gap"]').click();
     await expect(dialog(preview).locator('.maw-feature-description')).toContainText('Fill entire media with a gap');
-    await expect(dialog(preview).getByRole('button', { name: 'Fill the gaps' })).toBeDisabled();
+    const compactDemo = dialog(preview).locator('.maw-feature-restore-demo');
+    await compactDemo.scrollIntoViewIfNeeded();
+    await expect(compactDemo).toBeInViewport();
+    const rulerGap = await compactDemo.evaluate(node => {
+      const ruler = node.querySelector('.maw-feature-restore-ruler').getBoundingClientRect();
+      const track = node.querySelector('.maw-feature-restore-track').getBoundingClientRect();
+      return track.top - ruler.bottom;
+    });
+    expect(rulerGap).toBeGreaterThanOrEqual(8);
+    testInfo.annotations.push({ type: 'ruler-to-track', description: `${rulerGap}px` });
+    await dialog(preview).screenshot({ path: testInfo.outputPath('gap-card-compact.png') });
+    expect(await preview.evaluate(() => MaweBoot.DATA.gap_remove ?? null)).toEqual(original);
   } finally {
     await server?.stop();
     cleanupTempDir(root);

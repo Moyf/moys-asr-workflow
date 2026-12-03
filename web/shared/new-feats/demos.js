@@ -107,15 +107,17 @@ function boundaryKeysDemo(el, copy) {
 
 function restoreGapDemo(el, copy) {
   const stage = el('div', 'maw-feature-demo-paper maw-feature-restore-demo',
-    el('div', 'maw-feature-restore-ruler', ...['00:10', '00:15', '00:20'].map(time => el('span', '', time))),
+    el('div', 'maw-feature-restore-ruler', ...['00:00', '00:05', '00:10'].map(time => el('span', '', time))),
     el('div', 'maw-feature-restore-track',
       el('span', 'waveform-gap-block maw-feature-restore-full'),
       el('span', 'waveform-gap-range-preview restore clipped maw-feature-restore-selection'),
       el('span', 'waveform-gap-block maw-feature-restore-left'),
       el('span', 'waveform-gap-block restored maw-feature-restore-middle'),
       el('span', 'waveform-gap-block maw-feature-restore-right'),
+      el('span', 'maw-feature-restore-menu', copy.restoreDemoMenu),
       demoPointer('maw-feature-restore-pointer')),
     el('div', 'maw-feature-demo-step maw-feature-restore-status',
+      el('span', 'maw-feature-restore-menu-step', el('kbd', '', 'Shift'), ' ', copy.restoreDemoMenuHint),
       el('span', 'maw-feature-restore-before', copy.restoreDemoBefore),
       el('span', 'maw-feature-restore-drag', el('kbd', '', 'Alt / Option'), ' ', copy.restoreDemoDrag),
       el('span', 'maw-feature-restore-after', copy.restoreDemoAfter)));

@@ -7,8 +7,7 @@ export function registerBuiltinCommands(palette, win, doc) {
   function control(get, when = () => true) {
     return { when: () => usable(get()) && when(), run: () => get().click() };
   }
-  const seekable = () => win.MaweCoreState.player?.duration > 0
-    && Number.isFinite(win.MaweCoreState.player.duration);
+  const seekable = () => win.MaweMediaPlayback.previewDuration() > 0;
   const waveform = () => win.MaweCoreState.waveformEditor;
   const hasWaveform = () => !!waveform();
   const canSaveAs = () => !win.MaweState.projectLoadPending && !win.MaweServerSave.projectSaveInFlight
@@ -37,7 +36,7 @@ export function registerBuiltinCommands(palette, win, doc) {
     ['playback.back', '后退', click('media-step-back', seekable)],
     ['playback.forward', '前进', click('media-step-forward', seekable)],
     ['playback.start', '跳到开头', { when: seekable, run: () => win.MaweMediaPlayback.seekMediaTo(0) }],
-    ['playback.end', '跳到结尾', { when: seekable, run: () => win.MaweMediaPlayback.seekMediaTo(win.MaweCoreState.player.duration) }],
+    ['playback.end', '跳到结尾', { when: seekable, run: () => win.MaweMediaPlayback.seekMediaTo(win.MaweMediaPlayback.previewDuration()) }],
     ['playback.fullscreen', '全屏', click('media-fullscreen')],
   ]);
   add('视图与工具', [

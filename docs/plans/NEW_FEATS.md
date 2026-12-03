@@ -28,7 +28,7 @@
 | `subtitle-only-timeline` / Editor | 否 | 静态示意仅字幕时间轴，不绘制音频波形 |
 | `command-palette` / Editor | 否 | 演示搜索「播放预览」并进入对应设置；「尝试一下」只定位真实搜索命令按钮 |
 | `subtitle-boundary-keys` / Editor | 否 | 演示光标在首尾时用 Backspace／Delete 合并相邻字幕 |
-| `restore-part-of-gap` / Editor | 否 | 演示从已移除的空隙内 Alt／Option 拖动，松手后只恢复中段 |
+| `restore-part-of-gap` / Editor | 否 | 演示波形空白处右键铺满空隙，再用 Alt／Option 拖动恢复中段 |
 | `preview-safe-areas` / Editor | 否 | 展示 5%／10% 参考线，按钮定位「显示安全区参考线」 |
 | `multi-track-drag-preview` / Editor | 否 | 演示移动绑定字幕、裁短标记及松手结果 |
 | `editor-performance-report` / Editor | 否 | 展示「开发者」里的诊断开关与复制按钮，动作只定位诊断开关 |
