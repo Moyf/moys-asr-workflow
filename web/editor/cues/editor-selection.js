@@ -186,8 +186,24 @@ export function initMaweSelection() {
 
 
   // 联动选中只补充另一轨的选中集合，不切换当前字幕编辑区；编辑区焦点仍由用户最后点击的字幕决定。
-  function syncBoundSelection(kind, index, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+  function batchBindingIndices(count, track) {
+    return count > 8 && MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair && MaweMultiSubtitleCore.multiSubtitleVisible()
+      ? MaweMultiSubtitleCore.activeBindingIndices(track) : null;
+  }
+
+  function syncBoundSelection(kind, index, track = MaweMultiSubtitleCore.getActiveExtensionTrack(), pairs = null) {
     if (!MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair || !MaweMultiSubtitleCore.multiSubtitleVisible()) return;
+    if (pairs) {
+      if (kind === 'main') {
+        const target = pairs.mainToExtension.get(index);
+        if (target !== undefined) addExtensionIndexToSelection(target, track, { activate: false });
+      } else {
+        const source = pairs.extensionToMain.get(index);
+        if (source !== undefined && !isHiddenDisabled(source)) MaweState.selection.add('main', source, { activate: false });
+      }
+      // Bulk callers synchronize all affected row classes after the loop.
+      return;
+    }
     if (kind === 'main') {
       const binding = MaweMultiSubtitleCore.bindingForMainIndex(index);
       const activeTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
@@ -269,12 +285,13 @@ export function initMaweSelection() {
   releaseTemporaryVisibleSplitCuesUnless('extension', b, track);
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
+  const pairs = batchBindingIndices(hi - lo + 1, track);
   MaweState.selection.clear('extension');
   let lastSelected = -1;
   for (let index = lo; index <= hi; index++) {
     if (!track.segments[index] || isHiddenDisabled(index, track)) continue;
     MaweState.selection.add('extension', index);
-    syncBoundSelection('extension', index, track);
+    syncBoundSelection('extension', index, track, pairs);
     lastSelected = index;
   }
   updateMultiSelectionClasses();
@@ -311,12 +328,14 @@ export function initMaweSelection() {
   hideCueSplitPreview();
   releaseTemporaryVisibleSplitCuesUnless('main', b);
   const lo = Math.min(a, b), hi = Math.max(a, b);
+  const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+  const pairs = batchBindingIndices(hi - lo + 1, track);
   for (let i = lo; i <= hi; i++) {
     if (isHiddenDisabled(i)) continue;  // 跳过隐藏禁用项
     if (!selectedIdxs.has(i)) {
       MaweState.selection.add('main', i);
     }
-    syncBoundSelection('main', i);
+    syncBoundSelection('main', i, track, pairs);
   }
   if (selectedIdxs.has(b)) MaweState.selection.add('main', b);
   applyMainSelectionClasses((el) => el.classList.add('selected'));
@@ -386,7 +405,9 @@ export function initMaweSelection() {
   if (!added.length) return;
   releaseTemporaryVisibleSplitCuesUnless('main', added[added.length - 1]);
   hideCueSplitPreview();
-  added.forEach((idx) => syncBoundSelection('main', idx));
+  const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
+  const pairs = batchBindingIndices(added.length, track);
+  added.forEach(idx => syncBoundSelection('main', idx, track, pairs));
   applyMainSelectionClasses((el) => el.classList.add('selected'));
   updateSelectionCountText();
   if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateSelection();
@@ -403,7 +424,8 @@ export function initMaweSelection() {
   });
   if (!added.length) return;
   releaseTemporaryVisibleSplitCuesUnless('extension', added[added.length - 1], track);
-  added.forEach((index) => syncBoundSelection('extension', index, track));
+  const pairs = batchBindingIndices(added.length, track);
+  added.forEach(index => syncBoundSelection('extension', index, track, pairs));
   updateMultiSelectionClasses();
   updateSelectionCountText();
   MaweCoreState.waveformEditor?.updateSelection();

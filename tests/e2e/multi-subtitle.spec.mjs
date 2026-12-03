@@ -5107,4 +5107,13 @@ test('bulk selection keeps crossed bilingual binding order, hidden cues and wave
   });
   await page.keyboard.press('Control+d');
   expect(await selection()).toEqual({ main: [], secondary: [], markedMain: [], markedSecondary: [] });
+  await page.evaluate(() => { MaweSelection.clearSelection(); MaweSelection.selectExtensionRange(0, 11); });
+  const secondaryRange = await selection();
+  expect(secondaryRange.secondary).toEqual([0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
+  expect(secondaryRange.main).toEqual([11, 10, 9, 6, 4, 3, 2, 1, 0]);
+  await expect(page.locator('.multi-cue-column.main.selected')).toHaveCount(9);
+  await page.evaluate(() => { MaweSelection.clearSelection(); MaweSelection.selectRange(0, 11); });
+  const mainRange = await selection();
+  expect(mainRange.main).toEqual([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+  expect(mainRange.secondary).toEqual([11, 10, 9, 8, 7, 5, 2, 1, 0]);
 });
