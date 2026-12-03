@@ -4,12 +4,13 @@ import { writeFileSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, generateWaveformPayload, makeTempDir, startServer } from './helpers.mjs';
 let dir, server, project;
-test.beforeAll(async () => {
+// The editor autosaves track changes; each test needs its own writable project.
+test.beforeEach(async () => {
  dir=realpathSync(makeTempDir('track-settings')); const media=join(dir,'audio.wav'); project=join(dir,'settings.mosp');
  generateWav(media,4); writeFileSync(project,JSON.stringify(createProjectTracks().importProject({media,waveform:generateWaveformPayload(4000),segments:[{id:'one',start:500,end:3000,text:'字幕'}],overlay_track:{enabled:true,segments:[]}}).project));
  server=await startServer(project,media,await findFreePort());
 });
-test.afterAll(async()=>{await server?.stop();cleanupTempDir(dir)});
+test.afterEach(async()=>{await server?.stop();cleanupTempDir(dir)});
 test('track controls preserve state, undo and save at narrow size',async({page}, info)=>{
  await page.setViewportSize({width:800,height:700}); await disableOnboarding(page); await page.goto(server.url); await expect(page.locator('.waveform-row').first()).toBeVisible();
  await page.evaluate(()=>MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-project-tracks'));

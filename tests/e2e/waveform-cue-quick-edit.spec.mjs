@@ -162,7 +162,7 @@ test('quick split focus setting persists and leaves no selection when disabled',
   await expect.poll(() => page.evaluate(() => MaweSelection.lastClickedIdx)).toBe(-1);
 });
 
-test('Ctrl+Enter 拆分设置、边界拒绝与快捷编辑帮助', async ({ page }) => {
+test('Ctrl+Enter 在句首提交修改，快捷编辑帮助仍跟随设置', async ({ page }) => {
   await openEditor(page);
   await page.evaluate(() => {
     const select = document.getElementById('split-key');
@@ -173,10 +173,13 @@ test('Ctrl+Enter 拆分设置、边界拒绝与快捷编辑帮助', async ({ pag
   await block.dblclick();
   const popup = page.locator('.waveform-cue-quick-edit');
   const input = popup.locator('textarea');
+  await input.fill('未拆分的修改');
   await input.evaluate(el => el.setSelectionRange(0, 0));
   await input.press('Control+Enter');
-  await expect(input).toBeFocused();
-  await expect(input).toHaveValue('第一句原文');
+  await expect(popup).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text)))
+    .toEqual(['未拆分的修改', '跨行长句需要分片显示']);
+  await block.dblclick();
   const gap = await input.evaluate(el => el.getBoundingClientRect().top - el.previousElementSibling.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   const shotDir = resolve('.artifacts/pr354-review');
@@ -190,6 +193,65 @@ test('Ctrl+Enter 拆分设置、边界拒绝与快捷编辑帮助', async ({ pag
   await page.locator('#help-tab-panel-quick-edit [data-settings-page="split-merge"]').click();
   await expect(page.locator('#editor-settings-page-split-merge')).toBeVisible();
 });
+
+for (const track of ['main', 'extension', 'overlay']) {
+  test(`${track} quick edit merges the adjacent cue and preserves the draft`, async ({ page }) => {
+    await openEditor(page);
+    await page.evaluate(() => {
+      const segments = [
+        { id: 'extra-1', start: 1000, end: 5000, text: '前一句' },
+        { id: 'extra-2', start: 5100, end: 6500, text: '后一句' },
+      ];
+      const project = MaweBoot.DATA;
+      AsrEditorUtils.ensureExtensionTrack(project, { id: 'ext-1', enabled: true, split_mode: 'continuous',
+        segments: segments.map(cue => ({ ...cue, id: `ext-${cue.id}` })) });
+      AsrEditorUtils.ensureOverlayTrack(project, { enabled: true, segments });
+      MaweCuePanel.renderAll({ waveform: 'full' });
+    });
+    const getCues = () => page.evaluate(kind => {
+      const waveform = MaweCoreState.waveformEditor;
+      return waveform.options.getSegments(kind).map(({ start, end, text }) => ({ start, end, text }));
+    }, track);
+    const open = index => page.evaluate(({ track, index }) => {
+      MaweCoreState.waveformEditor.openCueQuickEditAtIndex(track, index);
+    }, { track, index });
+    const original = await getCues();
+    const popup = page.locator('.waveform-cue-quick-edit');
+    const input = popup.locator('textarea');
+    await open(0);
+    await input.fill('已修改');
+    await input.evaluate(el => el.setSelectionRange(0, 0));
+    await input.press('Backspace');
+    await expect(input).toBeFocused();
+    expect(await getCues()).toEqual(original);
+
+    await input.evaluate(el => el.setSelectionRange(0, 1));
+    await input.press('Delete');
+    await expect(input).toHaveValue('修改');
+    const forward = track !== 'overlay';
+    if (!forward) {
+      await input.press('End');
+      await input.press('Enter');
+      await expect(popup).toHaveCount(0);
+      await open(1);
+      await input.press('Home');
+    } else {
+      await input.press('End');
+    }
+    const mergeKey = forward ? 'Delete' : 'Backspace';
+    await page.keyboard.down(mergeKey);
+    await page.keyboard.down(mergeKey);
+    await page.keyboard.up(mergeKey);
+    await expect(popup).toHaveCount(0);
+    await expect.poll(getCues).toEqual([{
+      start: original[0].start,
+      end: original[1].end,
+      text: expect.stringMatching(new RegExp(`^修改\\s*${original[1].text}$`)),
+    }]);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(getCues).toEqual([{ ...original[0], text: '修改' }, original[1]]);
+  });
+}
 
 test('Ctrl+Enter 拆分时，Enter 保存；拆分后继续编辑后半句', async ({ page }) => {
   await openEditor(page);

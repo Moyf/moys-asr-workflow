@@ -8,7 +8,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     updatePlayback(allowFollow = true) {
-      if (!this.payload) return;
+      if (this.durationMs <= 0) return;
       const now = this.currentTimeMs();
       this.thumbnailController?.setPlayhead(now);
       const segments = this.options.getSegments('main');
@@ -53,9 +53,12 @@ export function createWaveformModule(dependencies) {
         const relative = (now - this.basicWindowStartMs) / Math.max(1, windowMs);
         if (now < this.basicWindowStartMs || now > this.basicWindowStartMs + windowMs ||
             (this.player && !this.player.paused && Date.now() > this.manualFollowUntil && (relative < 0.2 || relative > 0.8))) {
-          this.centerBasicOnCurrentTime();
-          this.renderBasic();
-          return;
+          const previousStart = this.basicWindowStartMs;
+          this.centerBasicOnCurrentTime(now);
+          if (this.basicWindowStartMs !== previousStart) {
+            this.renderBasic({ reuseRow: true });
+            return;
+          }
         }
       }
 
@@ -120,7 +123,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     restoreNavigation(snapshot) {
       if (!snapshot || typeof snapshot !== 'object') return false;
-      if (!this.payload) {
+      if (this.durationMs <= 0) {
         this.pendingNavigation = snapshot;
         if (typeof snapshot.cueListScrollTop === 'number' && Number.isFinite(snapshot.cueListScrollTop)) {
           const maxTop = Math.max(0, this.cues.scrollHeight - this.cues.clientHeight);

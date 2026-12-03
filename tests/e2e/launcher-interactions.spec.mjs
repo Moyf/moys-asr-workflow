@@ -2,6 +2,12 @@ import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('maw.new-features.launcher.v1', '{"enabled":false,"seen":[],"recent":""}');
+  });
+});
+
 async function gotoLauncher(page, { reload = false, realTimeStartup = false } = {}) {
   if (reload) await page.reload();
   else await page.goto(launcherFixtureUrl());
@@ -1862,8 +1868,8 @@ test('launcher points to the required project instead of opening an empty editor
   await page.screenshot({ path: testInfo.outputPath('launcher-required-project.png') });
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const open = page.locator('#projectOpenEditor');
-  const pulseDurations = await open.evaluate((button) => {
+  const openProject = page.locator('#projectOpenEditor');
+  const pulseDurations = await openProject.evaluate((button) => {
     button.click();
     return document.getElementById('jsonPath').getAnimations()
       .map(animation => animation.effect.getTiming().duration);
@@ -1872,7 +1878,7 @@ test('launcher points to the required project instead of opening an empty editor
 
   await input.fill('D:/Demo/clip.mosp');
   await expect(error).toBeHidden();
-  await open.click();
+  await openProject.click();
   await expect.poll(() => page.evaluate(() => window.__openUrlCalls.length)).toBe(1);
 });
 
@@ -1953,10 +1959,10 @@ test('restarting after a server disconnect does not reopen the editor page', asy
   });
 
   // 先让服务器上线，使监控启动并处于 connected 状态。
-  const open = page.locator('#projectOpenEditor');
+  const openProject = page.locator('#projectOpenEditor');
   const serverState = page.locator('#projectServerState');
   await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');
-  await open.click();
+  await openProject.click();
   await expect(serverState).toContainText('编辑器服务运行中');
   await page.waitForFunction(() => window.__openUrlCalls.length === 1);
 
@@ -1967,7 +1973,7 @@ test('restarting after a server disconnect does not reopen the editor page', asy
 
   // 模拟重启成功：只更新提示，不再调用 open_url 打开新页面。
   await page.evaluate(() => { window.__serverHealthy = true; });
-  await open.click();
+  await openProject.click();
   await expect(page.locator('#status')).toContainText('回到原编辑器页面', { timeout: 10_000 });
   await expect(serverState).toContainText('编辑器服务运行中');
   await expect(page.locator('#projectStopServer')).toBeVisible();

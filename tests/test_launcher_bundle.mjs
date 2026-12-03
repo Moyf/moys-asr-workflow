@@ -13,6 +13,14 @@ const builder = new URL('../scripts/build-launcher.mjs', import.meta.url);
 const sharedBuilder = new URL('../scripts/build-shared.mjs', import.meta.url);
 const artifact = path.join(root, 'web/launcher/boot/launcher-bundle.js');
 
+test('launcher hash ledger orders manifest and asynchronously loaded inputs canonically', async () => {
+  const { buildLauncher } = await import(builder);
+  const { metadata } = await buildLauncher(root);
+  const files = Object.keys(metadata.inputs);
+  assert.ok(files.includes('shared/new-feats/registry.js'), 'shared import must be included in freshness checks');
+  assert.deepEqual(files, [...files].sort());
+});
+
 test('launcher bundle is the fresh classic artifact of the manifest sources', async () => {
   const { buildLauncher, readSources } = await import(builder);
   const result = await buildLauncher(root);

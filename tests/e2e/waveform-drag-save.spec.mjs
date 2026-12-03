@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  cleanupTempDir, DURATION_MS, findFreePort, generateProjectJson, generateWav, makeTempDir, startServer,
+  cleanupTempDir, disableOnboarding, DURATION_MS, findFreePort, generateProjectJson, generateWav, makeTempDir, startServer,
 } from './helpers.mjs';
 
 let server, tempDir, projectPath;
@@ -17,8 +17,8 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 
 async function openProject(page) {
+  await disableOnboarding(page);
   await page.addInitScript(() => {
-    localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed');
     localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({autoSaveProject: false, cueMoveStepMs: 100}));
   });
   await page.goto(server.url);

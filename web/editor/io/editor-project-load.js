@@ -79,7 +79,8 @@ export function initMaweProjectLoad() {
     MaweMediaPlayback.bindPlayerEvents(MaweCoreState.player);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
+    MaweHint.clearMediaSuccessHint();
+    MaweMediaPlayback.setTimelineCursor(null);
     MaweCoreState.waveformEditor?.attachPlayer(MaweCoreState.player);
     MaweMediaPlayback.syncPlayerPlaceholder();
   }
@@ -169,7 +170,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     MaweDisplaySettings.applyEditorDisplaySettings(MaweBoot.DATA.workspace?.editorDisplay);
     MaweWorkspaces.restoreWorkspaceSelection();
     MaweWorkspaces.syncWorkspaceControls();
-    MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform, { render: false });
+    MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform, { render: false });
     MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
     MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
     MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
@@ -182,7 +183,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   MaweAssManagerWiring?.updateAssStyleLibraryStatus();
   MaweStickerRoot.activateProjectRoot();
   MaweState.establishProjectCheckpoint({ repaired });
-  MawePlaybackLoop.refreshSubtitlePreview(0, -1);
+  MawePlaybackLoop.updateWithoutCueListAutoScroll();
   updateUnloadedMediaLabel(MaweBoot.DATA.media);
   MaweGapRemovedMediaExport?.updateButton();
   MaweBoot.PROJECT_NAME = filename.replace(/\.(json|mosp)$/i, '');
@@ -191,6 +192,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   if (jsonEl) {
     jsonEl.textContent = filename;
     jsonEl.classList.remove('empty');
+    if (jsonEl instanceof HTMLButtonElement) jsonEl.disabled = false;
   }
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;
@@ -411,13 +413,14 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     MaweSelection.clearSelection({ commitCuePanel: false });
     MawePlaybackLoop.lastActive = -1;
     MaweGapRemoveUi.updateGapRemoveUi();
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    command.commit({ cueList: true, preserveCueListScroll: false, preview: 'update' });
     MaweBoot.FILENAME_BASE = displayName.replace(/\.[^.]+$/i, '');
     const jsonEl = document.getElementById('json-name');
     if (jsonEl) {
       jsonEl.textContent = `导入字幕：${displayName}`;
       jsonEl.title = '导入的字幕只能通过导出下载保存为工程文件';
       jsonEl.classList.add('empty');
+      if (jsonEl instanceof HTMLButtonElement) jsonEl.disabled = true;
     }
     MaweServerSave.configureServerSaveControls();
     MaweServerSave.scheduleAutoSave();

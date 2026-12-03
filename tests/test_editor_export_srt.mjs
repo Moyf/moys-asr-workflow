@@ -6,6 +6,7 @@ import { loadEditorModule } from './helpers/editor-module-loader.mjs';
 import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
 import { initModuleSource } from './helpers/init-module-source.mjs';
 import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
+import { createWaveformModule } from '../web/editor/media/waveform/media.js';
 
 function fixture(segments, overlaySegments = [], alignFirstStart = false, colorGroups = []) {
   const saves = [];
@@ -36,18 +37,45 @@ function fixture(segments, overlaySegments = [], alignFirstStart = false, colorG
   return { saves, api: context.window.MaweExportSrt, context };
 }
 
-test('gap export uses loaded media duration rather than the rounded waveform cache tail', () => {
+test('gap export distinguishes the loaded media, waveform cache and selected audio track lengths', () => {
   const { api, context } = fixture([]);
-  context.MaweCoreState = { player: { duration: 1359.893333 }, waveformEditor: { durationMs: 1359900 } };
+  const player = { duration: 1359.893333 };
+  const waveformEditor = Object.defineProperties({
+    player,
+    payload: { duration_ms: 1359900 },
+    options: { getSegments: () => [{ end: 2_500_000 }] },
+  }, createWaveformModule({}));
+  context.MaweCoreState = { player, waveformEditor };
   const result = api.gapRemovedExportContext();
   assert.equal(result.durationMs, 1359893);
   assert.equal(result.intervals.at(-1).end, 1359893);
-  context.MaweCoreState.player.duration = NaN;
+  player.duration = NaN;
   assert.equal(api.gapRemovedExportContext().durationMs, 1359900);
-  context.MaweBoot.SERVER_CONFIG = { gapRemovedMediaKind: 'audio' };
-  context.MaweBoot.DATA.media_metadata = { audio_tracks: [{}, {}] };
-  context.MaweCoreState.player.duration = 2000;
-  assert.equal(api.gapRemovedExportContext().durationMs, 1359900);
+  context.MaweBoot.SERVER_CONFIG = { gapRemovedMediaKind: 'audio', gapRemovedMediaAudioTrack: 1 };
+  context.MaweBoot.DATA.media_metadata = {
+    selected_audio_track: 1, audio_tracks: [{ audio_index: 0, default: true }, { audio_index: 1 }],
+  };
+  player.duration = 2000;
+  waveformEditor.reapeaksPayload = { duration_ms: 1234567, audio_track: 1 };
+  assert.equal(waveformEditor.sourceDurationMs, 2000000);
+  assert.ok(waveformEditor.durationMs > 2_500_000);
+  assert.equal(api.gapRemovedExportContext().durationMs, 1234567);
+  assert.equal(api.gapRemovedExportContext().intervals.at(-1).end, 1234567);
+});
+
+test('a subtitle-only timeline does not supply media ranges to gap exports', () => {
+  const { api, context } = fixture([{ start: 1000, end: 15000, text: 'Subtitle tail' }]);
+  const player = { duration: NaN };
+  const waveformEditor = Object.defineProperties({
+    player,
+    options: { getSegments: (track) => track === 'main'
+      ? context.AsrEditorUtils.getMainTrack(context.MaweBoot.DATA).segments : [] },
+  }, createWaveformModule({}));
+  context.MaweCoreState = { player, waveformEditor };
+  assert.ok(waveformEditor.durationMs > 15000);
+  assert.equal(api.gapRemovedExportContext(), null);
+  assert.equal(api.buildGapRemovedFfconcat(), null);
+  assert.equal(api.buildGapRemovedRegionsJson(), null);
 });
 
 test('color gap-removed SRT filters the first removed cue before choosing the shared zero-start index', async () => {

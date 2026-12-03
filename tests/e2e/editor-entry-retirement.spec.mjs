@@ -49,9 +49,10 @@ test('production Launcher initializes batch mode without a browser runtime globa
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(pathToFileURL(path.resolve('web/launcher/index.html')).href);
   await expect(page.locator('#openMawe')).toBeVisible();
-  await page.locator('#batchMode').click();
-  await expect(page.locator('#batchMediaFields')).toBeVisible();
-  await expect(page.locator('#batchMode')).toHaveAttribute('aria-pressed', 'true');
+  const batchNav = page.locator('#navBatch');
+  await batchNav.click();
+  await expect(page.locator('#pageBatch #batchMediaFields')).toBeVisible();
+  await expect(batchNav).toHaveAttribute('aria-current', 'page');
   expect(await page.evaluate(() => ['MAWLauncher', '__mawEsmInitializationTrace',
     '__mockNotifications', '__openedRuntimeFolder', '__openedStickerFolder']
     .filter(name => Object.hasOwn(window, name)))).toEqual([]);

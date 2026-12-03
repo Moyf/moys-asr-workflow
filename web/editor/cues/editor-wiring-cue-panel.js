@@ -1,3 +1,5 @@
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
+import { mergeAdjacentSubtitle } from './editor-merge-adjacent.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -134,6 +136,7 @@ for (const field of [MaweDom.cuePanelText, MaweDom.cuePanelStart, MaweDom.cuePan
 }
 MaweDom.cuePanelText?.addEventListener('focus', captureCuePanelTextEditSnapshot);
 MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
+  if (event.isComposing || event.keyCode === 229) return;
   // Esc：按当前字幕编辑区设置决定取消还是提交文本编辑。
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -142,7 +145,17 @@ MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
     else exitCuePanelEdit();
     return;
   }
-  const action = getConfiguredEnterAction(event);
+  const edges = cueEditCaretEdges(MaweDom.cuePanelText);
+  const direction = cueEditMergeDirection(event, edges);
+  if (direction) {
+    const target = getCurrentCuePanelTarget();
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) mergeAdjacentSubtitle(direction, target, exitCuePanelEdit);
+    return;
+  }
+  const action = cueEditEnterAction(getConfiguredEnterAction(event), edges);
   if (!action || action === 'newline') return;
   event.preventDefault();
   event.stopPropagation();

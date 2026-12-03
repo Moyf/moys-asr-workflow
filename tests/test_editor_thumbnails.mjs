@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { createWaveformModule } from '../web/editor/media/waveform/thumbnails.js';
+
 const text = fs.readFileSync(new URL('../web/editor/media/editor-thumbnails.js', import.meta.url), 'utf8');
 const { createThumbnailModule } = await import(`data:text/javascript;base64,${Buffer.from(text).toString('base64')}`);
 
@@ -300,8 +302,6 @@ test('three failed demands suspend transport and retain pictures until a deliber
 
 
 test('picture feedback uses user-facing bilingual states and explains session-only persistence',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   let language='zh';
   const methods=createWaveformModule({localizedWaveformMessage:(zh,en)=>language==='en'?en:zh});
   const editor={thumbnailController:{state:'paused',persisted:false}};
@@ -441,8 +441,6 @@ test('representative priority covers each visible row before optional second pic
 });
 
 test('unchanged filmstrip height preserves waveform rows while real height changes preserve scroll anchoring',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const previous={document:globalThis.document,window:globalThis.window,raf:globalThis.requestAnimationFrame,cancel:globalThis.cancelAnimationFrame};
   const frames=new Map();let serial=0,changed,renders=0,draws=0;
   globalThis.document={getElementById:()=>null,addEventListener(){}};
@@ -477,8 +475,6 @@ test('unchanged filmstrip height preserves waveform rows while real height chang
 });
 
 test('play and pause events capture their current source head before sending the control state',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const previousDocument=globalThis.document, previousWindow=globalThis.window, calls=[];
   globalThis.document={getElementById:()=>null,addEventListener(){}};
   globalThis.window={addEventListener(){}};
@@ -494,8 +490,6 @@ test('play and pause events capture their current source head before sending the
 });
 
 test('thumbnail settings wire all three modes, cache-only decoding and matching canvas titles',async()=>{
-  const source=fs.readFileSync(new URL('../web/editor/media/waveform/thumbnails.js',import.meta.url),'utf8');
-  const {createWaveformModule}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
   const elements={
     'waveform-thumbnail-mode':{value:'hidden',disabled:true,parentElement:{title:''},addEventListener(type,fn){this[`on${type}`]=fn;}},
     'waveform-thumbnail-decode':{checked:false,disabled:false,addEventListener(type,fn){this[`on${type}`]=fn;}},

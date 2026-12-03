@@ -1,5 +1,5 @@
 // waveform-markers: 每个可见波形行顶部的通用 Marker / Region 轨道。
-// 轨道与字幕块、静音空隙的手势完全分离：空点按 = 添加单点 Marker，
+// 轨道与字幕块、静音空隙的手势完全分离：双击空白 = 添加单点 Marker，
 // 横向拖动 = 拖出 Region，拖旗标/条身 = 移动，拖条身两端 = 调整边界。
 // 移动和调整边界沿用字幕的横向位移换算，可越过起始行边缘；创建区段
 // 按指针所在行换算，支持视口边缘自动滚动。预览裁剪到可见行。
@@ -17,7 +17,7 @@ export function createWaveformModule(dependencies) {
   const MARKER_DRAG_THRESHOLD_PX = 4;
   const MARKER_EDGE_SCROLL_PX = 36;
   const MARKER_EDGE_SCROLL_STEP_PX = 12;
-  // 拖出距离低于该毫秒数时视为点击添加单点 Marker，而不是 Region。
+  // 不足此跨度的拖动不预览、不创建区段；单点由双击添加。
   const MARKER_REGION_MIN_SPAN_MS = 150;
 
   function markerEditingEnabled() {
@@ -68,11 +68,11 @@ export function createWaveformModule(dependencies) {
       const hasVisibleMarkers = markers.some((marker) => AsrEditorUtils.markerVisibleRange(marker, startMs, endMs));
       row.classList.toggle('waveform-row-has-markers', hasVisibleMarkers);
       // 启用标记编辑就始终渲染轨道（即使还没有任何标记）：
-      // 空轨道也要能点击添加 / 拖出 Region，而不是等第一个标记出现才显示。
+      // 空轨道也要能双击添加 / 拖出 Region，而不是等第一个标记出现才显示。
       const track = document.createElement('div');
       track.className = 'waveform-marker-track';
       track.addEventListener('pointerdown', (event) => {
-        // 只有轨道空白区才进入“点击添加 / 拖出 Region”；已有标记元素
+        // 只有轨道空白区才进入创建区段的拖动流程；已有标记元素
         // 会自行 stopPropagation，不会走到这里。
         if (event.button !== 0 || event.target !== track) return;
         this.beginMarkerCreateDrag(event, row);
@@ -80,6 +80,8 @@ export function createWaveformModule(dependencies) {
       track.addEventListener('dblclick', (event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (event.button !== 0 || event.target !== track || !markerEditingEnabled()) return;
+        this.options.onMarkerAdd?.(roundMs(this.markerPointerTimeMs(event)));
       });
       track.addEventListener('contextmenu', (event) => {
         if (event.target !== track) return;
@@ -171,7 +173,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshMarkerOverlay() {
-      if (!this.payload) return;
+      if (!this.renderedRows.length) return;
       // 标记编辑未启用时不渲染标记轨道（工具栏 🔖 / 项目设置镜像控制）。
       if (!markerEditingEnabled()) {
         const drag = this.markerDrag || this.markerCreateDrag;
@@ -609,7 +611,7 @@ export function createWaveformModule(dependencies) {
       if (drag.mode === 'create') {
         const start = Math.min(drag.startMs, drag.endMs);
         const end = Math.max(drag.startMs, drag.endMs);
-        if (drag.moved && end - start >= 1) range = { start, end, region: true };
+        if (drag.moved && roundMs(end) - roundMs(start) >= MARKER_REGION_MIN_SPAN_MS) range = { start, end, region: true };
       } else {
         const pending = drag.pending;
         if (AsrEditorUtils.markerKind(pending) === 'region') {
@@ -674,12 +676,11 @@ export function createWaveformModule(dependencies) {
       this.restorePointerLineAfterBoundaryDrag({ clientX: event.clientX, clientY: event.clientY });
       if (event.type === 'pointercancel') return;
       if (drag.mode === 'create') {
+        if (!drag.moved) return;
         const start = roundMs(Math.min(drag.startMs, drag.endMs));
         const end = roundMs(Math.max(drag.startMs, drag.endMs));
-        if (drag.moved && end - start >= MARKER_REGION_MIN_SPAN_MS) {
+        if (end - start >= MARKER_REGION_MIN_SPAN_MS) {
           this.options.onMarkerCreateRegion?.(start, end);
-        } else {
-          this.options.onMarkerAdd?.(start);
         }
         return;
       }

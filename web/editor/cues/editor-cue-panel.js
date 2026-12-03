@@ -152,12 +152,11 @@ export function initMaweCuePanel() {
       }
       return fallback;
     }
-    if (/^\d+(?:\.\d+)?$/.test(raw)) return Math.round(Number(raw) * 1000);
-    const parts = raw.split(':').map(Number);
-    if (parts.some((part) => !Number.isFinite(part))) return fallback;
-    if (parts.length === 2) return Math.round((parts[0] * 60 + parts[1]) * 1000);
-    if (parts.length === 3) return Math.round((parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000);
-    return fallback;
+  const parts = raw.split(':').map(Number);
+  if (parts.some((part) => !Number.isFinite(part))) return fallback;
+  if (parts.length > 3 || (parts.length === 1 && !/^\d+(?:\.\d+)?$/.test(raw))) return fallback;
+  const timeMs = Math.round(parts.reduce((seconds, part) => seconds * 60 + part, 0) * 1000);
+  return Number.isSafeInteger(timeMs) ? timeMs : fallback;
   }
 
 
@@ -315,7 +314,9 @@ export function initMaweCuePanel() {
   // 产生 1ms 差异，把未修改的时长误当成时间编辑。
   if (timingRequested) {
     const previousEnd = idx > 0 ? segments[idx - 1].end : 0;
-    const nextStart = idx + 1 < segments.length ? segments[idx + 1].start : (MaweCoreState.waveformEditor?.durationMs || oldEnd);
+    const nextStart = idx + 1 < segments.length
+      ? segments[idx + 1].start
+      : Math.min(MaweCoreState.waveformEditor?.cueEditLimitMs() ?? oldEnd, Number.MAX_SAFE_INTEGER);
     if (nextStart - previousEnd < minimumDurationMs) {
       MaweHint.flashHint('相邻字幕之间不足 100ms，无法调整当前字幕', 'warning');
       renderCurrentCuePanel();
@@ -710,9 +711,9 @@ export function initMaweCuePanel() {
   function splitCuePanelAtCursor() {
   const target = getCurrentCuePanelTarget();
   if (!target) return;
+  const cursorOffset = MaweDom.cuePanelText.selectionStart;
   if (target.kind === 'overlay') {
     commitCuePanelEdit();
-    const cursorOffset = MaweDom.cuePanelText.selectionStart;
     const splitTime = splitTimeForTextOffset(target.segment, cursorOffset);
     openOverlaySplitModal(target.index, splitTime);
     return;
@@ -731,7 +732,6 @@ export function initMaweCuePanel() {
     return;
   }
   const idx = target.index;
-  const cursorOffset = MaweDom.cuePanelText.selectionStart;
   commitCuePanelEdit();
   selectOnly(idx);
   const cue = MaweCoreState.container.querySelector(`.cue[data-idx="${idx}"]`);

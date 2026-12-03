@@ -117,7 +117,7 @@ export function createCommandRegistry({ storage, translate = text => text, repor
 
 export let MaweCommandPalette;
 
-export function initMaweCommandPalette() {
+export function initMaweCommandPalette(fileActions) {
   const button = document.getElementById('command-palette-open');
   const dialog = document.getElementById('command-palette');
   if (!button || !dialog?.showModal) return;
@@ -216,13 +216,17 @@ export function initMaweCommandPalette() {
   }
 
   const paletteShortcut = MaweShortcuts.commands.find(entry => entry.id === 'command-palette');
-  const shortcutBadge = button.querySelector('kbd');
   function refreshShortcutBadge() {
-    shortcutBadge.textContent = MaweShortcuts.bindings(paletteShortcut).map(MaweShortcuts.displayChord).join(' / ');
-    shortcutBadge.hidden = !shortcutBadge.textContent;
+    const shortcuts = MaweShortcuts.bindings(paletteShortcut).map(MaweShortcuts.displayChord);
+    const keyLabel = shortcuts.join(' / ');
+    button.title = keyLabel ? `${translate('搜索命令')} (${keyLabel})` : translate('搜索命令');
+    if (shortcuts.length) button.setAttribute('aria-keyshortcuts', shortcuts.map(shortcut =>
+      shortcut.replace(/^Cmd\+/, 'Meta+').replace(/^Ctrl\+/, 'Control+')).join(' '));
+    else button.removeAttribute('aria-keyshortcuts');
   }
   refreshShortcutBadge();
   document.addEventListener('mawe:shortcutchange', refreshShortcutBadge);
+  document.addEventListener('mawe:languagechange', refreshShortcutBadge);
   button.addEventListener('click', () => open(button));
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
@@ -281,6 +285,6 @@ export function initMaweCommandPalette() {
 
   registerBuiltinCommands(registry, {
     MaweCoreState, MaweState, MaweMediaPlayback, MaweProjectSave, MaweServerSave, MaweSettingsPanels, MaweHelpPanel,
-  }, document);
+  }, document, fileActions);
   MaweCommandPalette = Object.freeze({ ...registry, open, close });
 }

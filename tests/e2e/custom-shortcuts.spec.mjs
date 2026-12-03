@@ -1370,7 +1370,11 @@ test('mouse-selected page text copies after an old clipboard binding is discarde
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ delete: ['Mod+c', 'F2'] })));
   await page.reload();
-  await page.evaluate(() => MaweSelection.selectOnly(0));
+  await expect(page.locator('.hint-success').filter({ hasText: '已加载媒体' })).toBeVisible();
+  await page.evaluate(() => {
+    MaweHint.clearMediaSuccessHint();
+    MaweSelection.selectOnly(0);
+  });
   const box = await page.locator('#media-name').boundingBox();
   expect(box).not.toBeNull();
   await page.mouse.move(box.x + 2, box.y + box.height / 2);

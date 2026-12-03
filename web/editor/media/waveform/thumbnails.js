@@ -1,5 +1,7 @@
 // The filmstrip shell adds height without changing subtitle/marker lane geometry.
 // Newly loaded pictures fade in over the placeholder grid to avoid popping in.
+import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
+
 export function createWaveformModule(dependencies) {
   'use strict';
   const THUMBNAIL_FADE_MS = 200;
@@ -154,21 +156,30 @@ export function createWaveformModule(dependencies) {
       return row;
     }
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    syncThumbnailView() {
-      if (!this.thumbnailController?.visible) return;
+    measureThumbnailView() {
+      if (!this.thumbnailController?.visible) return null;
+      const timing = beginEditorSpan();
       const viewport = this.scroll.getBoundingClientRect();
-      const rows = this.renderedRows.filter(row => {
+      const measurements = this.renderedRows.map(row => {
         const rect = (row._thumbnailShell || row).getBoundingClientRect();
-        return rect.bottom > viewport.top && rect.top < viewport.bottom;
-      }).map(row => ({start:Number(row.dataset.startMs), end:Number(row.dataset.endMs), width:row.clientWidth}));
-      this.thumbnailController.setView(rows, this.durationMs);
-      for (const row of this.renderedRows) this.drawThumbnails(row);
+        return { row, width: row.clientWidth, visible: rect.bottom > viewport.top && rect.top < viewport.bottom };
+      });
+      if (timing !== undefined) endEditorSpan('wave-row-layout', timing, measurements.length);
+      return measurements;
     }
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    drawThumbnails(row, force = false) {
+    syncThumbnailView(measurements = this.measureThumbnailView()) {
+      if (!measurements) return;
+      const rows = measurements.filter(({ visible }) => visible)
+        .map(({ row, width }) => ({ start: Number(row.dataset.startMs), end: Number(row.dataset.endMs), width }));
+      this.thumbnailController.setView(rows, this.durationMs);
+      for (const { row, width } of measurements) this.drawThumbnails(row, false, width);
+    }
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    drawThumbnails(row, force = false, measuredWidth = null) {
       const canvas = row._thumbnailCanvas;
       if (!canvas || !this.thumbnailController?.visible) return;
-      const width = Math.max(1, row.clientWidth), height = 48;
+      const width = Math.max(1, measuredWidth ?? row.clientWidth), height = 48;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const start = Number(row.dataset.startMs), end = Number(row.dataset.endMs);
       const interval = this.thumbnailController.interval;

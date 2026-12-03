@@ -1,6 +1,7 @@
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
-import { notifyAutoLoadedMediaReady, flushPendingMediaSeek } from '../cues/editor-text-cleanup.js';
+import { flushPendingMediaSeek } from '../cues/editor-text-cleanup.js';
+import { MaweProjectSave } from '../io/editor-project-save.js';
 import { MaweTimeline } from '../cues/editor-timeline.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweSettings } from '../state/editor-settings.js';
@@ -14,6 +15,8 @@ import { MawePlaybackLoop } from './editor-playback-loop.js';
 import { observeAssSubtitlePreviewPlayer, scheduleAssSubtitlePreviewRefresh } from './editor-ass-preview-refresh.js';
 import { observeSafeAreaGuidesPlayer } from './editor-safe-area-guides.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { beginEditorSpan, endEditorSpan } from '../ui/editor-performance-diagnostics.js';
+import { MaweState } from '../state/editor-state.js';
 
 export function isPlaybackActive() {
   const player = MaweCoreState.player;
@@ -29,6 +32,108 @@ export function pausePlaybackAfterMouseClick() {
 }
 
 // 媒体播放：播放器事件、占位符、速率与 seek 控制。
+let timelineCursorMs = null;
+let scrub = null;
+
+function applyMediaSeekInput(seconds) {
+  const timing = beginEditorSpan();
+  writePlayerCurrentTime(seconds);
+  MawePlaybackLoop.updateWithoutCueListAutoScroll();
+  MaweCoreState.waveformEditor?.updatePlayback();
+  syncMediaControls();
+  if (timing !== undefined) endEditorSpan('seek-update', timing);
+}
+
+function followMediaSeek() {
+  MaweCueListAnchor.resumeCueListFollowing();
+  MaweCueListAnchor.cueListScroll.playbackKey = MaweCueListAnchor.playbackCueListKey();
+}
+
+function cancelMediaScrub() {
+  if (!scrub) return;
+  cancelAnimationFrame(scrub.frame);
+  // Hold gesture ownership until release, but do not seek a replacement project.
+  scrub.player = null;
+  if (scrub.released) scrub = null;
+}
+
+function finishMediaScrub() {
+  const gesture = scrub;
+  if (!gesture) return;
+  cancelAnimationFrame(gesture.frame);
+  if (gesture.player === MaweCoreState.player && gesture.target !== null && hasLoadedMedia()) {
+    if (gesture.applied !== gesture.target || gesture.player.currentTime !== gesture.target) {
+      applyMediaSeekInput(gesture.target);
+    }
+    followMediaSeek();
+  }
+  scrub = null;
+  syncMediaControls();
+}
+
+function bindMediaSeek() {
+  const slider = MaweDom.mediaSeek;
+  if (!slider) return;
+  MaweState.observeProjectLoad(cancelMediaScrub);
+  slider.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || !hasLoadedMedia()) return;
+    cancelMediaScrub();
+    scrub = { pointerId: event.pointerId, player: MaweCoreState.player, target: null, applied: null, frame: 0, released: false };
+  });
+  slider.addEventListener('input', () => {
+    if (!hasLoadedMedia()) return;
+    const target = Number(slider.value) || 0;
+    if (!scrub) {
+      applyMediaSeekInput(target);
+      followMediaSeek();
+      return;
+    }
+    if (scrub.player !== MaweCoreState.player) return;
+    if (scrub.target === null) MaweCueListAnchor.invalidateCueListVisualAnchorRestore();
+    scrub.target = target;
+    if (scrub.frame) return;
+    const gesture = scrub;
+    gesture.frame = requestAnimationFrame(() => {
+      gesture.frame = 0;
+      if (scrub !== gesture || gesture.player !== MaweCoreState.player || !hasLoadedMedia()) return;
+      applyMediaSeekInput(gesture.target);
+      gesture.applied = gesture.target;
+    });
+  });
+  slider.addEventListener('change', () => {
+    if (scrub?.released) finishMediaScrub();
+  });
+  window.addEventListener('pointerup', event => {
+    if (scrub?.pointerId !== event.pointerId) return;
+    scrub.released = true;
+    cancelAnimationFrame(scrub.frame);
+    scrub.frame = requestAnimationFrame(finishMediaScrub);
+  }, true);
+  window.addEventListener('pointercancel', event => {
+    if (scrub?.pointerId !== event.pointerId) return;
+    cancelMediaScrub();
+    scrub = null;
+    syncMediaControls();
+  }, true);
+  window.addEventListener('blur', () => {
+    if (!scrub) return;
+    cancelMediaScrub();
+    scrub = null;
+    syncMediaControls();
+  });
+}
+
+function timelineTimeMs() {
+  if (timelineCursorMs !== null) {
+    return Math.min(timelineCursorMs, MaweCoreState.waveformEditor?.durationMs ?? 0);
+  }
+  return (MaweCoreState.player?.currentTime || 0) * 1000;
+}
+
+function setTimelineCursor(timeMs) {
+  timelineCursorMs = timeMs;
+}
+
 function syncPlayerPlaceholder() {
   if (!MaweDom.playerEmpty) return;
   const source = MaweCoreState.player?.currentSrc
@@ -175,7 +280,9 @@ function syncMediaControls() {
   MaweDom.mediaCurrentTime.textContent = formatMediaTime(current);
   MaweDom.mediaDuration.textContent = formatMediaTime(duration);
   MaweDom.mediaSeek.max = String(duration);
-  MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  if (scrub?.player !== MaweCoreState.player) {
+    MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  }
   if (Number.isFinite(MaweCoreState.player.volume)) MaweDom.mediaVolume.value = String(MaweCoreState.player.volume);
   if (Number.isFinite(MaweCoreState.player.playbackRate)) {
     const displayedRate = MaweJklPlayback.isJklDirectionMode() && MaweJklPlayback.jklPlaybackRate < 0
@@ -226,8 +333,19 @@ function startPlaybackRefresh(mediaElement) {
 
 
 
+function bindAutoLoadedMediaReady(mediaElement, mediaName) {
+  if (!mediaElement || !mediaName) return;
+  const notify = () => {
+    if (mediaElement !== MaweCoreState.player) return;
+    MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+  };
+  if (mediaElement.readyState >= 1) queueMicrotask(notify);
+  else mediaElement.addEventListener('loadedmetadata', notify, { once: true });
+}
+
 function bindPlayerEvents(mediaElement) {
   if (!mediaElement) return;
+  if (scrub?.player !== mediaElement) cancelMediaScrub();
   MaweAudioProcessing?.bindPlayer(mediaElement);
   MaweGapPlayback?.bindPlayer(mediaElement);
   MaweAssFrame?.bindPlayer(mediaElement);
@@ -252,12 +370,12 @@ function bindPlayerEvents(mediaElement) {
   mediaElement.addEventListener('loadedmetadata', () => {
     MaweTimeline.captureProjectVideoDimensions(mediaElement);
     scheduleAssSubtitlePreviewRefresh();
-    notifyAutoLoadedMediaReady(mediaElement);
     flushPendingMediaSeek(mediaElement);
   });
   mediaElement.addEventListener('canplay', () => flushPendingMediaSeek(mediaElement));
   mediaElement.addEventListener('progress', () => flushPendingMediaSeek(mediaElement));
 mediaElement.addEventListener('play', () => {
+if (MaweCoreState.player === mediaElement) setTimelineCursor(null);
 // 开始播放可驱动已启用的跟随，但不会恢复被用户关闭的跟随状态。
 if (MaweCoreState.player === mediaElement && MaweCueListAnchor.cueListScroll.following) MaweCueListAnchor.cueListScroll.playbackKey = null;
 startPlaybackRefresh(mediaElement);
@@ -276,7 +394,10 @@ MawePlaybackLoop.update();
     MawePlaybackLoop.update();
     MaweCoreState.waveformEditor?.updatePlayback();
   });
-  mediaElement.addEventListener('emptied', () => stopPlaybackRefresh(mediaElement));
+  mediaElement.addEventListener('emptied', () => {
+    if (scrub?.player === mediaElement) cancelMediaScrub();
+    stopPlaybackRefresh(mediaElement);
+  });
   if (mediaElement.tagName === 'VIDEO') {
     mediaElement.addEventListener('click', (event) => {
       if (event.defaultPrevented) return;
@@ -288,7 +409,6 @@ MawePlaybackLoop.update();
   if (mediaElement.readyState >= 1) {
     queueMicrotask(() => {
       MaweTimeline.captureProjectVideoDimensions(mediaElement);
-      notifyAutoLoadedMediaReady(mediaElement);
       flushPendingMediaSeek(mediaElement);
     });
   }
@@ -298,6 +418,12 @@ MawePlaybackLoop.update();
 
 
 function setPlayerCurrentTime(seconds, { preserveAudition = false } = {}) {
+  cancelMediaScrub();
+  writePlayerCurrentTime(seconds, preserveAudition);
+}
+
+function writePlayerCurrentTime(seconds, preserveAudition = false) {
+  setTimelineCursor(null);
   // Cancel synchronously: a queued timeupdate can arrive before seeking and
   // otherwise apply the old audition boundary to the user's new position.
   if (!preserveAudition) {
@@ -403,7 +529,12 @@ export const MaweMediaPlayback = Object.freeze({
   stopPlaybackRefresh,
   startPlaybackRefresh,
   bindPlayerEvents,
+  bindAutoLoadedMediaReady,
+  bindMediaSeek,
+  get isMediaScrubbing() { return scrub?.player === MaweCoreState.player; },
   setPlayerCurrentTime,
+  timelineTimeMs,
+  setTimelineCursor,
   seekMediaBy,
   seekMediaTo,
   get isAuditioning() { return auditionStopSeconds !== null; },

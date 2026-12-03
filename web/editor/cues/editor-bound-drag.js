@@ -162,7 +162,7 @@ export function syncBoundCueDrag(drag) {
   const boundEntries = drag.indices.map((index) => ({
     index,
     bound: getBoundDragTarget(index, sourceSegments),
-    sourceOriginal: drag.originals.get(index),
+    sourceOriginal: drag.shiftMainOriginal ?? drag.originals.get(index),
   })).filter((entry) => entry.bound && entry.sourceOriginal
     && !drag.selectedMoveSegments?.has(entry.bound.target));
   const movedFollowerSegments = new Set([
@@ -203,17 +203,20 @@ export function syncBoundCueDrag(drag) {
       dragEdge?.mode === 'edge' ? dragEdge.edge : dragEdge?.mode,
       targetTrack,
       movedFollowerSegments,
-      { sortSegments: false },
+      {
+        sortSegments: false,
+        onImpact(segment, action, trackId) {
+          const previous = drag.boundDragImpacts.get(segment);
+          drag.boundDragImpacts.set(segment, {
+            segment, trackId,
+            action: action === 'unbind' ? previous?.action ?? action : action,
+            unbound: action === 'unbind' || previous?.unbound === true,
+            start: previous?.start ?? segment.start,
+            end: previous?.end ?? segment.end,
+          });
+        },
+      },
     );
-    if (resolved.squeezedCount > 0 || resolved.removedCount > 0) {
-      const details = [];
-      if (resolved.squeezedCount) details.push(`挤压 ${resolved.squeezedCount} 条副字幕`);
-      if (resolved.removedCount) details.push(`删除 ${resolved.removedCount} 条副字幕`);
-      MaweMultiSubtitleCore.notifyBoundSyncWarning(
-        drag,
-        `副字幕发生冲突，已${details.join('，')}${resolved.unboundCount ? '并解除绑定' : ''}`,
-      );
-    }
     target.start = resolved.start;
     target.end = resolved.end;
     target.items = remapPanelItems(
@@ -232,6 +235,9 @@ export function syncBoundCueDrag(drag) {
 
 export function prepareBoundCueDrag(drag) {
   if (drag?.track !== 'main' || !MaweMultiSubtitleCore.multiSubtitleVisible()) return;
+  drag.boundDragImpacts ??= new Map();
+  const hadImpacts = drag.boundDragImpacts.size > 0;
+  drag.boundDragImpacts.clear();
   // 显式选中的副字幕由组合拖动自身更新；没有隐式跟随字幕时，
   // 无需每帧恢复整个副轨。已有预览快照仍须恢复，保证反向拖回可逆。
   if (drag.selectedMoveSegments && !drag.boundDragTimelineOriginals
@@ -240,7 +246,7 @@ export function prepareBoundCueDrag(drag) {
         return bound && !drag.selectedMoveSegments.has(bound.target);
       })) return;
   ensureBoundDragTimelineOriginals(drag);
-  if (drag.allowSqueeze || drag.selectedMoveSegments) restoreBoundDragTimelineOriginals(drag);
+  if (drag.allowSqueeze || drag.selectedMoveSegments || hadImpacts) restoreBoundDragTimelineOriginals(drag);
   // 多轨预览会先写入选中副字幕及被挤压邻居；提前保存未选中的绑定
   // 跟随字幕，避免在同步绑定时把已经调整过的时间当成拖动起点。
   if (drag.selectedMoveSegments) {

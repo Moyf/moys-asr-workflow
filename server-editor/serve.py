@@ -60,6 +60,7 @@ from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
 from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload, refresh_font_inventory  # noqa: E402
 from maw.ass_fonts import font_alias_payload, normalize_ass_text_fontnames  # noqa: E402
@@ -117,6 +118,7 @@ from maw.media import (  # noqa: E402
 from maw.project_io import INLINE_CACHE_KEYS, rebase_project_media, strip_inline_caches  # noqa: E402
 from maw.waveform import (  # noqa: E402
     audio_track_from_payloads,
+    waveform_matches_media,
 )
 from maw.lottie_glyphs import LottieGlyphError, vectorize_lottie_animation  # noqa: E402
 
@@ -190,6 +192,7 @@ class ServerProject:
     import_changes: tuple[dict, ...] = ()
     source_schema: str = PROJECT_SCHEMA
     requires_identity_upgrade: bool = False
+    waveform_pending: bool = False
 
 
 ProjectLoadProgressCallback = Callable[[str, int], None]
@@ -1505,6 +1508,7 @@ def load_project(
     *,
     no_waveform: bool,
     load_reapeaks: bool = True,
+    defer_waveform: bool = False,
     peaks_per_second: int,
     progress: ProjectLoadProgressCallback | None = None,
     remember_media: bool = False,
@@ -1601,7 +1605,11 @@ def load_project(
     # resolved_path 可能已被 _paired_mp4 升级为配对的 mp4，必须用原始
     # 请求路径（requested_path）查找，否则会漏读源媒体旁的缓存。
     reapeaks_base = resolution.requested_path or source_media_path
-    if not no_waveform:
+    if defer_waveform and not no_waveform:
+        existing = data.get("waveform")
+        if not waveform_matches_media(existing, source_media_path, audio_track=audio_track) or existing["peaks_per_second"] != peaks_per_second:
+            data.pop("waveform", None)
+    elif not no_waveform:
         report("loading_waveform_cache", 40)
 
         def report_waveform_progress(stage: str) -> None:
@@ -1693,6 +1701,7 @@ def load_project(
         import_changes=imported.changes,
         source_schema=source_schema,
         requires_identity_upgrade=requires_identity_upgrade,
+        waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
     )
 
 
@@ -1993,10 +2002,13 @@ class EditorServer(ThreadingHTTPServer):
         self.libass_supported: bool | None = None
         self.libass_binary_signature: tuple[object, ...] | None = None
         self.reapeaks_generation = 0
+        self.reapeaks_binding_generation = 0
+        self.reapeaks_media_key: tuple[str, int | None] | None = None
         self.reapeaks_status = "pending" if self.defer_reapeaks else "disabled"
         self.reapeaks_payload: dict[str, dict] = {}
         self.reapeaks_thread: threading.Thread | None = None
-        self.reapeaks_project: ServerProject | None = None
+        self.waveform_process: subprocess.Popen[bytes] | None = None
+        self.waveform_jobs_closed = False
         self.startup_lock = threading.Lock()
         self.project_loader = project_loader
         self.startup_thread: threading.Thread | None = None
@@ -2018,6 +2030,7 @@ class EditorServer(ThreadingHTTPServer):
 
     def shutdown(self) -> None:
         try:
+            self._close_waveform_jobs()
             self.loudness_analyzer.close()
             self.media_jobs.close()
             self.thumbnail_jobs.close()
@@ -2026,6 +2039,7 @@ class EditorServer(ThreadingHTTPServer):
 
     def server_close(self) -> None:
         try:
+            self._close_waveform_jobs()
             self.loudness_analyzer.close()
             self.media_jobs.close()
             self.thumbnail_jobs.close()
@@ -2227,13 +2241,13 @@ class EditorServer(ThreadingHTTPServer):
         except Exception as error:  # noqa: BLE001 - keep the health server alive for UI diagnostics
             detail = str(error) or error.__class__.__name__
             print(f"[project] 后台加载失败: {detail}", file=sys.stderr)
+            with self.reapeaks_lock:
+                self.reapeaks_status = "disabled"
             with self.startup_lock:
                 self.startup_status = "error"
                 self.startup_stage = "error"
                 self.startup_progress = 0
                 self.startup_error = detail
-            with self.reapeaks_lock:
-                self.reapeaks_status = "disabled"
 
     def set_sticker_root(self, raw_path: str) -> tuple[Path | None, list[dict]]:
         """Scan a root before atomically making it the active sticker scope."""
@@ -2243,19 +2257,26 @@ class EditorServer(ThreadingHTTPServer):
                 self.project = replace(self.project, sticker_root=root, stickers=stickers)
             return root, stickers
 
+    @staticmethod
+    def _waveform_media_key(project: ServerProject) -> tuple[str, int | None]:
+        track = selected_audio_track_from_metadata(project.data.get("media_metadata"))
+        return str(project.data.get("media") or ""), project.audio_track if track is None else track
+
     def start_deferred_reapeaks_load(self) -> None:
-        """Load optional reapeaks layers after the HTTP server is available."""
+        """Load audio peaks after publishing the current editor binding."""
         if not self.defer_reapeaks:
             return
         with self.reapeaks_lock:
             with self.settings_lock:
                 project = self.project
                 binding_generation = self.binding_generation
-            if self.reapeaks_project is project:
+            if self.waveform_jobs_closed or self.reapeaks_binding_generation == binding_generation:
                 return
+            self._cancel_waveform_process_locked()
             self.reapeaks_generation += 1
             generation = self.reapeaks_generation
-            self.reapeaks_project = project
+            self.reapeaks_binding_generation = binding_generation
+            self.reapeaks_media_key = self._waveform_media_key(project)
             self.reapeaks_status = "loading"
             self.reapeaks_payload = {}
         thread = threading.Thread(
@@ -2267,7 +2288,54 @@ class EditorServer(ThreadingHTTPServer):
         self.reapeaks_thread = thread
         thread.start()
 
+    @staticmethod
+    def _kill_waveform_process(process: subprocess.Popen[bytes]) -> None:
+        try:
+            process.kill()
+        except ProcessLookupError:
+            pass
+
+    def _cancel_waveform_process_locked(self) -> None:
+        if self.waveform_process is not None:
+            self._kill_waveform_process(self.waveform_process)
+            self.waveform_process = None
+
+    def _close_waveform_jobs(self) -> None:
+        with self.reapeaks_lock:
+            self.waveform_jobs_closed = True
+            self._cancel_waveform_process_locked()
+
     def _load_deferred_reapeaks(self, project: ServerProject, generation: int, binding_generation: int | None = None) -> None:
+        def track_process(process: subprocess.Popen[bytes]) -> None:
+            with self.reapeaks_lock:
+                if self.waveform_jobs_closed or generation != self.reapeaks_generation:
+                    self._kill_waveform_process(process)
+                else:
+                    self.waveform_process = process
+
+        waveform = None
+        source = project.source_media_path or project.media_path
+        if project.waveform_pending and source is not None:
+            try:
+                ffmpeg = editor_ffmpeg_binary()
+                waveform, extracted = edit.load_or_extract_waveform(
+                    None,
+                    source,
+                    peaks_per_second=self.peaks_per_second,
+                    ffmpeg_bin=str(ffmpeg) if ffmpeg is not None else None,
+                    audio_track=project.audio_track,
+                    default_audio_track=project.default_audio_track,
+                    on_process=track_process,
+                )
+                state = "已提取" if extracted else "使用缓存"
+                print(f"[waveform] {state}: {waveform['peak_count']} peaks ({waveform['peaks_per_second']}/秒)")
+            except (edit.WaveformError, ValueError, OSError) as error:
+                print(f"[waveform] 警告: {error}；编辑器仍可正常使用")
+        with self.reapeaks_lock:
+            if self.waveform_jobs_closed or generation != self.reapeaks_generation:
+                return
+            self.waveform_process = None
+
         spectral = None
         reapeaks_wave = None
         loudness = None
@@ -2305,7 +2373,7 @@ class EditorServer(ThreadingHTTPServer):
             print(f"[reapeaks] 后台加载失败: {error}", file=sys.stderr)
 
         with self.reapeaks_lock:
-            if generation != self.reapeaks_generation:
+            if self.waveform_jobs_closed or generation != self.reapeaks_generation:
                 return
             # Serialize replacement with binding publication: cache updates must
             # not restore an old project's source after another tab rebinds.
@@ -2314,6 +2382,11 @@ class EditorServer(ThreadingHTTPServer):
                     return
                 current_project = self.project
                 data = dict(current_project.data)
+                if self._waveform_media_key(current_project) != self._waveform_media_key(project):
+                    self.reapeaks_status = "ready"
+                    return
+                if waveform is not None:
+                    data["waveform"] = waveform
                 if spectral is None:
                     data.pop("spectral", None)
                 else:
@@ -2326,9 +2399,10 @@ class EditorServer(ThreadingHTTPServer):
                     data.pop("loudness", None)
                 else:
                     data["loudness"] = loudness
-                self.project = replace(current_project, data=data)
+                self.project = replace(current_project, data=data, waveform_pending=False)
             self.reapeaks_payload = {
                 key: value for key, value in {
+                    "waveform": waveform,
                     "spectral": spectral,
                     "waveform_reapeaks": reapeaks_wave,
                     "loudness": loudness,
@@ -2344,10 +2418,16 @@ class EditorServer(ThreadingHTTPServer):
 
     def reapeaks_status_payload(self) -> dict[str, object]:
         with self.reapeaks_lock:
+            with self.settings_lock:
+                binding_generation = self.binding_generation
+                media_key = self._waveform_media_key(self.project)
+            if self.reapeaks_status != "disabled" and binding_generation != self.reapeaks_binding_generation:
+                return {"ok": True, "status": "pending", "bindingGeneration": binding_generation}
             return {
                 "ok": True,
                 "status": self.reapeaks_status,
-                **self.reapeaks_payload,
+                "bindingGeneration": binding_generation,
+                **(self.reapeaks_payload if self.reapeaks_media_key == media_key else {}),
             }
 
     def remember_project(self, project_path: Path) -> None:
@@ -2469,6 +2549,7 @@ class EditorServer(ThreadingHTTPServer):
             self.stickers_dir,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
+            defer_waveform=self.defer_reapeaks,
             peaks_per_second=self.peaks_per_second,
         )
         if self.defer_reapeaks:
@@ -2531,6 +2612,7 @@ class EditorServer(ThreadingHTTPServer):
             self.stickers_dir,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
+            defer_waveform=self.defer_reapeaks,
             peaks_per_second=self.peaks_per_second,
         )
         if self.defer_reapeaks:
@@ -3207,6 +3289,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.open_recent_project()
         elif path == "/api/settings":
             self.update_settings()
+        elif path == "/api/new-features":
+            self.new_features_request(write=True)
         elif path in ("/api/github-star/status", "/api/github-star"):
             self.github_star_request(write=path == "/api/github-star")
         elif path == "/api/ai/settings":
@@ -4186,6 +4270,22 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             **binding_result,
         })
 
+    def new_features_request(self, *, write: bool = False, include_body: bool = True) -> None:
+        try:
+            if write:
+                request = self.read_json_request(max_bytes=4096)
+                self._check_request_token(request)
+                result = new_features.update_preferences("editor", request.get("patch"))
+            else:
+                result = new_features.read_preferences("editor")
+        except PermissionError:
+            # Token errors and unreadable stores must both fail closed.
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False}, include_body=include_body, close_connection=write)
+        except new_features.STORAGE_ERRORS:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False}, include_body=include_body, close_connection=write)
+        else:
+            self.send_json(HTTPStatus.OK, result, include_body=include_body)
+
     def update_settings(self) -> None:
         try:
             request = self.read_json_request()
@@ -4490,6 +4590,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def handle_request(self, *, include_body: bool) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/new-features":
+            self.new_features_request(include_body=include_body)
+            return
         if path.startswith("/api/exports/fcp7-png/jobs/"):
             handle_fcp7_png(self, path, include_body=include_body, tools_factory=editor_ffmpeg_tools)
             return
@@ -4884,6 +4987,7 @@ def main(*, window_runner: Callable[[EditorServer, str], None] | None = None) ->
                 json_path, args.media, args.stickers,
                 no_waveform=args.no_waveform,
                 load_reapeaks=not defer_reapeaks,
+                defer_waveform=defer_reapeaks,
                 peaks_per_second=args.waveform_peaks_per_second,
                 progress=progress,
                 remember_media=args.remember_media,
@@ -4898,6 +5002,7 @@ def main(*, window_runner: Callable[[EditorServer, str], None] | None = None) ->
                 last_project.path, None, args.stickers,
                 no_waveform=args.no_waveform,
                 load_reapeaks=not defer_reapeaks,
+                defer_waveform=defer_reapeaks,
                 peaks_per_second=args.waveform_peaks_per_second,
                 progress=progress,
             )

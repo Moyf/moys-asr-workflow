@@ -396,27 +396,14 @@ export function initMaweDisplaySettings() {
 
 
 
-  // macOS 用 ⌘（Cmd）替代 Ctrl；Win/Linux 仍显示 Ctrl。
-  function modKeyLabel() {
-    return AsrEditorUtils?.isMacPlatform() ? 'Cmd' : 'Ctrl';
-  }
-
-
-  // macOS 用 ⌥（Option）替代 Alt；Win/Linux 仍显示 Alt。
-  function altKeyLabel() {
-    return AsrEditorUtils?.isMacPlatform() ? 'Option' : 'Alt';
-  }
-
-
-
   function splitKeyLabel() {
-    return MaweDom.splitKeySel.value === 'enter' ? 'Enter' : `${modKeyLabel()}+Enter`;
+    return MaweDom.splitKeySel.value === 'enter' ? 'Enter' : `${AsrEditorUtils.modKeyLabel()}+Enter`;
   }
 
 
 
   function confirmKeyLabel() {
-    return MaweDom.splitKeySel.value === 'enter' ? `${modKeyLabel()}+Enter` : 'Enter';
+    return MaweDom.splitKeySel.value === 'enter' ? `${AsrEditorUtils.modKeyLabel()}+Enter` : 'Enter';
   }
 
 
@@ -424,21 +411,20 @@ export function initMaweDisplaySettings() {
   // 把帮助面板等静态 <kbd data-mod-key> / <kbd data-alt-key> 与「拆分按键」
   // 下拉选项文本按平台替换。
   function applyPlatformKeyLabels() {
-    const macMod = modKeyLabel() === 'Cmd';
-    const macAlt = altKeyLabel() === 'Option';
-    if (!macMod && !macAlt) return;
-    if (macMod) {
+    const { modKeyLabel, altKeyLabel } = AsrEditorUtils;
+    const mod = modKeyLabel();
+    const alt = altKeyLabel();
+    if (mod !== 'Ctrl') {
       document.querySelectorAll('[data-mod-key]').forEach((el) => {
-        el.textContent = el.textContent.replace(/^Ctrl/, 'Cmd');
+        el.textContent = el.textContent.replace(/^Ctrl/, mod);
       });
-      if (MaweDom.splitKeySel) {
-        const opt = MaweDom.splitKeySel.querySelector('option[value="ctrl-enter"]');
-        if (opt) opt.textContent = 'Cmd+Enter';
-      }
+      document.querySelectorAll('[data-mod-shortcuts][aria-keyshortcuts]').forEach((el) => {
+        el.setAttribute('aria-keyshortcuts', el.getAttribute('aria-keyshortcuts').replace(/\bControl\+/g, 'Meta+'));
+      });
     }
-    if (macAlt) {
+    if (alt !== 'Alt') {
       document.querySelectorAll('[data-alt-key]').forEach((el) => {
-        el.textContent = el.textContent.replace(/^Alt/, 'Option');
+        el.textContent = el.textContent.replace(/^Alt/, alt);
       });
     }
   }
@@ -460,8 +446,6 @@ export function initMaweDisplaySettings() {
     getEditorDisplaySettings,
     applyEditorDisplaySettings,
     bindCueEditorDisplayToggle,
-    modKeyLabel,
-    altKeyLabel,
     splitKeyLabel,
     confirmKeyLabel,
     applyPlatformKeyLabels

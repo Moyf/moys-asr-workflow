@@ -26,9 +26,9 @@ export function createWaveformModule(dependencies) {
       const timeMs = allowCrossRow
         ? clamp(requestedMs, 0, Math.max(0, this.durationMs))
         : requestedMs;
-      this.options.seek(timeMs / 1000, { dragPreview, mouseClick: !dragPreview });
+      const mediaSeek = this.options.seek(timeMs / 1000, { dragPreview, mouseClick: !dragPreview });
       this.updatePlayback();
-      if (playAfterSeek && this.player?.paused) this.options.togglePlayback?.();
+      if (playAfterSeek && mediaSeek && this.player?.paused) this.options.togglePlayback?.();
     }
 
 
@@ -40,9 +40,9 @@ export function createWaveformModule(dependencies) {
         : Number(segment?.start);
       if (!Number.isFinite(timeMs)) return;
       const wasPlaying = this.options.isPlaybackActive?.() ?? !this.player?.paused;
-      this.options.seek(timeMs / 1000, { mouseClick: true });
+      const mediaSeek = this.options.seek(timeMs / 1000, { mouseClick: true });
       this.updatePlayback();
-      if (playAfterSeek && this.player?.paused && !wasPlaying) this.options.togglePlayback?.();
+      if (playAfterSeek && mediaSeek && this.player?.paused && !wasPlaying) this.options.togglePlayback?.();
     }
 
 

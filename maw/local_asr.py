@@ -2477,19 +2477,18 @@ def prepared_audio(
     ffprobe_path: str | Path | None = None,
     audio_track: int = 0,
 ) -> Iterator[tuple[Path, int]]:
-    """Provide a local 16 kHz mono WAV for video or limited-length inputs."""
+    """Provide a local 16 kHz mono WAV for video, AAC, or limited-length inputs."""
     if not input_path.exists():
         raise FileNotFoundError(f"媒体文件不存在: {input_path}")
     if length_limit_s is not None and length_limit_s <= 0:
         raise ValueError("length limit must be greater than 0")
     if not isinstance(audio_track, int) or isinstance(audio_track, bool) or audio_track < 0:
         raise ValueError("audio_track must be a non-negative integer")
-    needs_temp = (
-        input_path.suffix.lower() in VIDEO_EXTENSIONS
-        or length_limit_s is not None
-        or audio_track != 0
-    )
-    if not needs_temp:
+    # Raw AAC duration can be estimated from bitrate. Decode before probing
+    # so local chunkers don't stop early when that estimate is too short.
+    suffix = input_path.suffix.lower()
+    needs_decode = suffix == ".aac" or suffix in VIDEO_EXTENSIONS or length_limit_s is not None
+    if not needs_decode and audio_track == 0:
         duration_ms = max(int(round(_media_duration_seconds(str(input_path), ffprobe_path) * 1000)), 1)
         if on_event:
             on_event("[local] 正在准备加载模型……")
@@ -2498,7 +2497,7 @@ def prepared_audio(
 
     with tempfile.TemporaryDirectory(prefix="maw-local-") as temp_dir:
         audio_path = Path(temp_dir) / "audio.wav"
-        if input_path.suffix.lower() in VIDEO_EXTENSIONS or length_limit_s is not None:
+        if needs_decode:
             _extract_audio_for_local(
                 str(input_path),
                 str(audio_path),

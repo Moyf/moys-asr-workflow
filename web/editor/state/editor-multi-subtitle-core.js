@@ -2,7 +2,6 @@ import { MaweBoot } from '../boot/editor-boot.js';
 import { remapPanelItems } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweAssManagerWiring } from '../styles/editor-wiring-ass-manager.js';
-import { MaweHint } from '../ui/editor-hint.js';
 import { MaweCoreState } from './editor-core-state.js';
 import { MaweCuePanelState } from './editor-cue-panel-state.js';
 import { MaweSettings } from './editor-settings.js';
@@ -209,11 +208,12 @@ export function initMaweMultiSubtitleCore() {
     const mainSet = new Set(mainIds.filter(Boolean));
     const extensionSet = new Set(extensionIds.filter(Boolean));
     const multi = getMultiSubtitleState();
-    AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
+    const removed = AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
       mainSet.has(binding.source?.segment_id)
         || extensionSet.has(binding.target?.segment_id)
     ));
     AsrEditorUtils.rebuildBindingOffsets(multi, AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
+    return removed;
   }
 
 
@@ -268,7 +268,7 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function clampExtensionRange(segment, start, end, duration = MaweCoreState.waveformEditor?.durationMs || Infinity) {
+  function clampExtensionRange(segment, start, end, duration = MaweCoreState.waveformEditor?.cueEditLimitMs() ?? Infinity) {
     const safeStart = Math.max(0, Math.round(Number(start) || 0));
     const safeEnd = Math.max(
       safeStart + SUBTITLE_MIN_DURATION_MS,
@@ -299,7 +299,7 @@ export function initMaweMultiSubtitleCore() {
 
 
   function getSubtitleTimelineDuration() {
-    const duration = Number(MaweCoreState.waveformEditor?.durationMs);
+    const duration = MaweCoreState.waveformEditor?.cueEditLimitMs();
     return Number.isFinite(duration) && duration > 0 ? duration : Infinity;
   }
 
@@ -445,7 +445,7 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true } = {}) {
+  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true, onImpact = null } = {}) {
     const empty = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
     if (!track?.segments?.length) return empty;
 
@@ -470,6 +470,7 @@ export function initMaweMultiSubtitleCore() {
           removed.add(segment);
           return;
         }
+        onImpact?.(segment, 'shorten', track.id);
         const changed = setExtensionSegmentRange(segment, nextStart, segment.end).changed;
         if (changed) result.changed = true;
       }
@@ -510,6 +511,7 @@ export function initMaweMultiSubtitleCore() {
       viable.sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]) || left[0] - right[0]);
       const [nextStart, nextEnd] = viable[0];
       if (nextStart !== candidateStart || nextEnd !== candidateEnd) {
+        onImpact?.(candidate, 'shorten', track.id);
         setExtensionSegmentRange(candidate, nextStart, nextEnd);
         result.squeezedCount += 1;
         result.changed = true;
@@ -522,6 +524,13 @@ export function initMaweMultiSubtitleCore() {
       const removedBindings = AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
         removedIds.has(binding.target?.segment_id)
       ));
+      if (onImpact) {
+        const unboundIds = new Set(removedBindings.map(binding => binding.target?.segment_id));
+        removed.forEach(segment => {
+          onImpact(segment, 'remove', track.id);
+          if (unboundIds.has(segment.id)) onImpact(segment, 'unbind', track.id);
+        });
+      }
       // 副轨 color_ref 是数组下标引用：先记录被删下标与旧 head 对象，删除后
       // 平移幸存 ref；指向被删 head 的成员物化自持颜色，避免颜色标记丢失。
       const segmentsBefore = track.segments;
@@ -567,7 +576,7 @@ export function initMaweMultiSubtitleCore() {
     mode,
     track,
     movedSegments = new Set(),
-    { sortSegments = true } = {},
+    { sortSegments = true, onImpact = null } = {},
   ) {
     if (!track?.segments?.includes(segment)) {
       const safe = clampExtensionRange(null, start, end);
@@ -580,7 +589,7 @@ export function initMaweMultiSubtitleCore() {
     const result = reconcileExtensionTrack(
       track,
       [segment, ...protectedSegments],
-      { sortSegments },
+      { sortSegments, onImpact },
     );
     return {
       start: segment.start,
@@ -628,11 +637,6 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function notifyBoundSyncWarning(drag, message) {
-    if (!drag || drag.boundSyncWarningShown) return;
-    drag.boundSyncWarningShown = true;
-    MaweHint.flashHint(message, 'warning');
-  }
 
 
 
@@ -752,7 +756,6 @@ export function initMaweMultiSubtitleCore() {
     resolveExtensionFollowerRange,
     constrainCueRangeToTrack,
     boundSyncImpactText,
-    notifyBoundSyncWarning,
     syncBoundExtensionForMain,
     constrainBoundExtensionPanelEdit
   });
@@ -796,6 +799,5 @@ export function sortExtensionTrackSegments(...args) { return MaweMultiSubtitleCo
 export function reconcileExtensionTrack(...args) { return MaweMultiSubtitleCore.reconcileExtensionTrack(...args); }
 export function resolveExtensionFollowerRange(...args) { return MaweMultiSubtitleCore.resolveExtensionFollowerRange(...args); }
 export function constrainCueRangeToTrack(...args) { return MaweMultiSubtitleCore.constrainCueRangeToTrack(...args); }
-export function notifyBoundSyncWarning(...args) { return MaweMultiSubtitleCore.notifyBoundSyncWarning(...args); }
 export function syncBoundExtensionForMain(...args) { return MaweMultiSubtitleCore.syncBoundExtensionForMain(...args); }
 export function constrainBoundExtensionPanelEdit(...args) { return MaweMultiSubtitleCore.constrainBoundExtensionPanelEdit(...args); }

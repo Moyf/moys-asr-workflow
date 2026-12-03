@@ -14,6 +14,7 @@ import { initEditorHost, MaweHost } from './editor-host.js';
 import { initEditorUtils, AsrEditorUtils } from '../../shared/editor-utils.js';
 import { initProjectValidation } from '../../shared/utils/project-validation.js';
 import { initEditorI18n } from '../../shared/editor-i18n.js';
+import { initEditorNewFeatures } from '../ui/editor-new-features.js';
 import { initWaveform } from '../media/waveform.js';
 import { initMaweHint } from '../ui/editor-hint.js';
 import { initJklModule } from '../media/editor-jkl.js';
@@ -221,7 +222,7 @@ function bindEditorEvents() {
   initMaweDomPanelsWiring();
   initAssManagerWiring();
   initAssStyleTransfer();
-  initMaweSettingsInitWiring();
+  initMaweSettingsInitWiring(() => pickExtensionSubtitle());
   initMaweShortcutSettingsWiring();
   initMaweSettingsHelpWiring();
   initMaweThemeSplitSettingsWiring();
@@ -249,8 +250,8 @@ function bindEditorEvents() {
   initMaweExportActionsWiring();
   initMaweBurnVideoWiring();
   initMaweToolbarMenusWiring();
-  initMaweProjectInputsWiring();
-  initMaweMediaInputsWiring();
+  const projectFileActions = initMaweProjectInputsWiring();
+  const { pickExtensionSubtitle, ...mediaFileActions } = initMaweMediaInputsWiring();
   initMaweStickerRootWiring();
   initMaweTextToolsWiring();
   initOverlayActionsWiring();
@@ -259,11 +260,13 @@ function bindEditorEvents() {
   initMaweWaveformHintsWiring();
   initMaweServerEventsWiring();
   initMaweFileDropWiring();
+  return { ...projectFileActions, ...mediaFileActions };
 }
 
 initializeEditorRuntime();
 initializeEditorServices();
-bindEditorEvents();
+const fileActions = bindEditorEvents();
 initMaweStartup();
-initMaweCommandPalette();
+initMaweCommandPalette(fileActions);
 initMaweOnboarding();
+initEditorNewFeatures();

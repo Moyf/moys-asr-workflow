@@ -26,10 +26,10 @@ class AuxiliaryPlanTests(CompactContainerAssertions, TestCase):
         self.assertTrue(aux_film['preparation']['real_media'])
 
     def test_browser_shards_follow_selected_file_count(self):
-        specs = [f'tests/e2e/case-{index}.spec.mjs' for index in range(118)]
+        specs = [f'tests/e2e/case-{index}.spec.mjs' for index in range(400)]
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for count, job_count in ((0, 1), (1, 1), (2, 1), (3, 2), (99, 2), (100, 3), (118, 3)):
+            for count, job_count in ((0, 1), (1, 1), (2, 1), (3, 2), (99, 2), (100, 4), (124, 4), (400, 4)):
                 with self.subTest(count=count):
                     output = root / f'outputs-{count}'
                     plan = {'python_tests': ['tests/test_asr_presets.py'], 'node_tests': [],
@@ -44,6 +44,7 @@ class AuxiliaryPlanTests(CompactContainerAssertions, TestCase):
                     self.assertEqual(len(groups), job_count if count else 0)
                     self.assertTrue(all(groups))
                     self.assertCountEqual([spec for group in groups for spec in group], specs[:count])
+                    self.assertEqual(groups, [specs[index:count:job_count] for index in range(job_count)] if count else [])
                     self.assertEqual(values['aux_python'], 'true')
                     self.assertEqual(values['aux_browser'], str(bool(count)).lower())
 
