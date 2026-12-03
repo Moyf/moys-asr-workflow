@@ -394,7 +394,7 @@ export function initMaweContextMenus() {
     if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
       addItem('跳转并播放', '', () => {
         MaweTextCleanup.seekFromWaveform(MaweBoot.DATA.segments[idx].start / 1000);
-        if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+        if (!global.MaweKeyboardGuards.isPlaybackActive()) MaweMediaPlayback.togglePlayback();
       });
     }
     // 试听：只播放该字幕自身的时间范围，到终点自动暂停；F 为全局快捷键。

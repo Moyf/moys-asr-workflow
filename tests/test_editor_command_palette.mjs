@@ -75,12 +75,13 @@ test('Phase 1 registers 40 unique built-ins', () => {
 test('built-in save and seek commands follow the editor capability and reuse its actions', async () => {
   const calls = [];
   let target = false;
+  let duration = 0;
   const win = {
-    MaweCoreState: { player: { duration: NaN } },
+    MaweCoreState: {},
     MaweState: { projectLoadPending: false },
     MaweServerSave: { projectSaveTargetEnabled: () => target },
     MaweProjectSave: { saveCurrentProject: () => calls.push('save') },
-    MaweMediaPlayback: { seekMediaTo: time => calls.push(time) },
+    MaweMediaPlayback: { previewDuration: () => duration, seekMediaTo: time => calls.push(time) },
   };
   const registry = createCommandRegistry();
   registerBuiltinCommands(registry, win, { getElementById: () => null, querySelector: () => null });
@@ -88,7 +89,7 @@ test('built-in save and seek commands follow the editor capability and reuse its
   assert.equal(get('file.save'), undefined);
   assert.equal(get('playback.end'), undefined);
   target = true;
-  win.MaweCoreState.player.duration = 15;
+  duration = 15;
   await get('file.save').run();
   get('playback.start').run();
   get('playback.end').run();

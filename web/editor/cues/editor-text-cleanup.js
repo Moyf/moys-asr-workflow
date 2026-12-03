@@ -92,9 +92,11 @@ export function initMaweTextCleanup() {
       MaweMediaPlayback.setPlayerCurrentTime(duration);
     }
     MaweMediaPlayback.setTimelineCursor(Math.min(timeMs, waveform.durationMs));
+    if (!hasMedia && mouseClick) window.MaweKeyboardGuards.pausePlaybackAfterMouseClick();
     if (!dragPreview) MawePlaybackLoop.update();
+    else if (!hasMedia) MaweMediaPlayback.syncSubtitlePreviewPosition();
     waveform.updatePlayback();
-    return false;
+    return !hasMedia && MaweMediaPlayback.previewDuration() > 0;
   }
   const seekableEnd = MaweCoreState.player.seekable.length ? MaweCoreState.player.seekable.end(MaweCoreState.player.seekable.length - 1) : 0;
   if (seekableEnd <= 0 && !MaweNavPreview.seekWarned) {
