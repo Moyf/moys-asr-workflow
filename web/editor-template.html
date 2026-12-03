@@ -230,10 +230,10 @@ __WAVEFORM_CSS__
   <form id="agent-bridge-form">
     <h3 id="agent-bridge-title">外部 Agent 只读配对</h3>
     <p>接线试用：允许本机 Agent 读取此窗口的主轨、拓展轨及其选区，并发送只读探测，有效期 10 分钟。</p>
-    <p>开始载入工程（即使失败或取消）、关闭或刷新时停发回执。撤销未确认时，已发出的请求仍可能被处理。</p>
+    <p>打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。</p>
     <details>
       <summary>撤销与传输说明</summary>
-      <p>服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。</p>
+      <p>撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。</p>
     </details>
     <label><span>本机批准码</span> <input id="agent-bridge-approval" type="password" autocomplete="off" maxlength="128" required></label>
     <label class="modal-check-row"><input id="agent-bridge-secondary" type="checkbox"><span>允许读取每次请求指定的双语轨（即使隐藏或停用）</span></label>

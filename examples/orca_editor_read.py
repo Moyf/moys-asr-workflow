@@ -14,9 +14,12 @@ or paste it at the hidden prompt:
 
 The approval code stays with the operator. Pairing JSON is a different,
 read-only credential: it applies to that window and project session for up
-to 10 minutes. Starting a project load (even if canceled or unsuccessful),
-reloading, or closing requires a new pairing. Snapshots, CueRefs, and probe
-counts cover only main and overlay by default. To include a bilingual track
+to 10 minutes. Canceling Open Project before choosing a file keeps access.
+Once a project load begins (even if canceled or unsuccessful), or when the
+window reloads or closes, it stops replying and requests revocation. The
+server rejects the old grant once revocation takes effect or the lease
+expires. Snapshots, CueRefs, and probe counts cover only main and overlay by
+default. To include a bilingual track
 (secondary), the user must opt in at pairing and the client must specify
 its exact ID in each request, including when the track is hidden or disabled.
 Requesting a secondary track without permission is forbidden regardless of
@@ -39,7 +42,8 @@ finish writing or fail; the client may still be reading. Data already handed
 to the transport cannot be recalled.
 
 Transport: POST JSON directly to the exact 127.0.0.1 authority with the Bearer
-credential, without Origin, Sec-Fetch-* headers, proxies, or redirects. Use
+credential, without Origin, Sec-Fetch-* headers, proxies, or redirects.
+An omitted port means HTTP port 80; other ports must be explicit. Use
 this Python client or node:http; Node's built-in fetch sends Sec-Fetch-Mode
 and is rejected, like browser requests. Keep pairing JSON out of arguments
 and logs.
@@ -75,8 +79,8 @@ def main():
     try:
         pairing = json.loads(getpass("Paste MAW pairing JSON: ") if sys.stdin.isatty() else sys.stdin.read(2048))
         server, window_id, credential = (pairing[name] for name in ("server", "windowId", "credential"))
-        if not (re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}", server)
-                and 0 < int(server.rsplit(":", 1)[1]) <= 65535
+        authority = re.fullmatch(r"http://127\.0\.0\.1(?::([0-9]{1,5}))?", server)
+        if not (authority and 0 < int(authority[1] or "80") <= 65535
                 and re.fullmatch(r"[A-Za-z0-9_-]{32}", window_id)
                 and re.fullmatch(r"maw-agent-[A-Za-z0-9_-]{43}", credential)):
             raise ValueError()

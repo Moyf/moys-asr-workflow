@@ -3381,11 +3381,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def agent_bridge_request(self, route: str) -> None:
         bridge = self.editor_server.agent_bridge
-        authority = f"127.0.0.1:{self.editor_server.server_address[1]}"
+        port = self.editor_server.server_address[1]
+        authorities = {f"127.0.0.1:{port}"}
+        if port == 80:
+            # Browsers serialize the default HTTP port without an explicit port.
+            authorities.add("127.0.0.1")
+        hosts = self.headers.get_all("Host", [])
+        allowed_origins = {f"http://{authority}" for authority in authorities}
         previous_timeout = self.connection.gettimeout()
         try:
             if (not bridge.enabled or self.client_address[0] != "127.0.0.1"
-                    or self.headers.get_all("Host") != [authority] or self.path != AGENT_BRIDGE_PREFIX + route):
+                    or len(hosts) != 1 or hosts[0] not in authorities or self.path != AGENT_BRIDGE_PREFIX + route):
                 raise denied()
             authorization = self.headers.get_all("Authorization", [])
             origins = self.headers.get_all("Origin", [])
@@ -3396,7 +3402,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         or len(authorization) != 1 or not authorization[0].startswith("Bearer " + AGENT_BEARER)):
                     raise denied()
             else:
-                if (authorization or origins != [f"http://{authority}"]
+                if (authorization or len(origins) != 1 or origins[0] not in allowed_origins
                         or self.headers.get_all("Sec-Fetch-Site", []) not in ([], ["same-origin"])):
                     raise denied()
                 tokens = self.headers.get_all("X-MAW-Request-Token", [])

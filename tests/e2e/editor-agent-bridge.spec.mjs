@@ -251,11 +251,12 @@ test('lost replacement pairing response clears old credential and a new pairing 
   await expect(dialog.getByRole('heading')).toHaveText('External agent read-only pairing');
   await expect(dialog.getByText('Local approval code', { exact: true })).toBeVisible();
   await expect(dialog.getByText(/read the main and overlay tracks/)).toBeVisible();
+  await expect(dialog.getByText(/Canceling Open Project before choosing a file keeps access/)).toBeVisible();
   await expect(dialog.getByText(/even if it fails or is canceled/)).toBeVisible();
-  await expect(dialog.getByText(/requests already sent can still be processed/)).toBeVisible();
   await expect(dialog.getByRole('checkbox', { name: /even if hidden or disabled/ })).not.toBeChecked();
   await dialog.getByText('About revocation and delivery', { exact: true }).click();
-  await expect(dialog.getByText(/not an end-to-end limit/)).toBeVisible();
+  await expect(dialog.getByText(/requests already sent can still be processed/)).toBeVisible();
+  await expect(dialog.getByText(/not for end-to-end delivery/)).toBeVisible();
   await expect(dialog.getByText(/client may still be reading/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Authorize this window' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Revoke access' })).toBeVisible();
@@ -276,6 +277,72 @@ test('lost replacement pairing response clears old credential and a new pairing 
   await expect(dialog.locator('#agent-bridge-pairing')).toBeVisible();
   const next = JSON.parse(await dialog.locator('#agent-bridge-pairing').inputValue());
   expect((await request(next, 'editor.probe')).status).toBe(200);
+});
+
+test('canceling the Open Project chooser before selection preserves the same scoped grant from both entry points', async ({ page }) => {
+  await openEditor(page);
+  const project = createProjectTracks().makeProject([{ id: 'main-cue', start: 0, end: 500, text: 'existing project' }]);
+  project.tracks.push({
+    id: 'fr', role: 'secondary', name: 'French', enabled: false,
+    segments: [{ id: 'fr-cue', start: 0, end: 500, text: 'existing translation' }],
+  });
+  project.bilingual.active_track_id = 'fr';
+  await page.locator('#open-project-file').setInputFiles({
+    name: 'chooser-project.mosp', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)),
+  });
+  const cue = page.locator('.cue[data-idx="0"] .text');
+  await expect(cue).toHaveText('existing project');
+  await cue.click();
+  const grant = await pair(page, { includeSecondary: true });
+  const snapshot = async (trackId) => {
+    const response = await scoped(grant, 'editor.snapshot', trackId);
+    expect(response.status).toBe(200);
+    const receipt = await response.json();
+    expect(receipt.windowId).toBe(grant.windowId);
+    return receipt.result;
+  };
+  const defaults = await snapshot();
+  const bilingual = await snapshot('fr');
+  expect(defaults.tracks.map(track => track.id)).toEqual(['main']);
+  expect(bilingual.tracks.find(track => track.id === 'fr').segments[0].text).toBe('existing translation');
+  for (const entry of ['toolbar', 'palette']) {
+    const chooser = page.waitForEvent('filechooser');
+    if (entry === 'toolbar') {
+      await page.locator('#open-project').click();
+    } else {
+      await page.locator('#command-palette-open').click();
+      await page.locator('#command-palette-query').fill('file.open');
+      await page.getByRole('option', { name: /打开工程/ }).click();
+    }
+    expect(await (await chooser).element().getAttribute('id')).toBe('open-project-file');
+    // Chromium opens the real chooser entry; inject its standard no-file cancel event.
+    await page.locator('#open-project-file').dispatchEvent('cancel', { bubbles: true });
+    expect(await snapshot()).toEqual(defaults);
+    expect(await snapshot('fr')).toEqual(bilingual);
+    await expect(cue).toHaveText('existing project');
+  }
+});
+
+test('new-project save chooser cancel after loading begins retires the grant without replacing the project', async ({ page }) => {
+  await openEditor(page);
+  await importProject(page, 'unchanged synthetic project');
+  const grant = await pair(page);
+  await page.evaluate(() => {
+    window.showSaveFilePicker = () => new Promise((_, reject) => {
+      window.cancelSyntheticProjectSave = () => reject(new DOMException('Synthetic cancellation', 'AbortError'));
+    });
+  });
+  const closed = page.waitForResponse(response => response.url().endsWith('/editor/close') && response.ok());
+  page.once('dialog', prompt => prompt.accept());
+  await page.locator('#new-project').click();
+  await page.waitForFunction(() => typeof window.cancelSyntheticProjectSave === 'function');
+  await closed;
+  expect((await request(grant, 'editor.probe')).status).toBe(403);
+  await page.evaluate(() => window.cancelSyntheticProjectSave());
+  const dialog = await openPairing(page);
+  await expect(dialog.locator('#agent-bridge-status')).toHaveText('服务端已确认撤销。');
+  await dialog.locator('#agent-bridge-close').click();
+  await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText('unchanged synthetic project');
 });
 
 test('failed project open pauses and retires the grant even when the original project remains', async ({ page }) => {

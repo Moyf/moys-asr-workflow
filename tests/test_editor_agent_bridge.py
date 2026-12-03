@@ -1,16 +1,58 @@
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPMessage
 from http import HTTPStatus
+from io import BytesIO
+import json
 from threading import Event
 from time import monotonic, sleep
+from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
 from maw.editor_agent_bridge import (
     MAX_WINDOWS, PAIRING_SECONDS, WINDOW_SECONDS, BridgeError, EditorAgentBridge, validate_reply,
 )
+from tests.test_local_editor_server import server_editor
 
 
 def probe(count, *, track_id="main", role="main"):
     return {"tracks": [{"id": track_id, "role": role, "selectionCount": count}]}
+
+
+class EditorAgentBridgeHeaderTests(unittest.TestCase):
+    def test_register_keeps_host_and_origin_exact_except_for_the_default_http_port(self):
+        for port, host, origin, expected in (
+            (80, "127.0.0.1", "http://127.0.0.1", 200),
+            (80, "127.0.0.1:80", "http://127.0.0.1:80", 200),
+            (80, "127.0.0.1:80", "http://127.0.0.1", 200),
+            (80, "localhost", "http://localhost", 403),
+            (80, "127.0.0.1", "http://127.0.0.1:81", 403),
+            (80, "127.0.0.1", "https://127.0.0.1", 403),
+            (8123, "127.0.0.1:8123", "http://127.0.0.1:8123", 200),
+            (8123, "127.0.0.1", "http://127.0.0.1:8123", 403),
+            (8123, "127.0.0.1:8123", "http://127.0.0.1", 403),
+        ):
+            with self.subTest(port=port, host=host, origin=origin):
+                approval = "A" * 43
+                body = json.dumps({"approval": approval}).encode()
+                handler = object.__new__(server_editor.EditorRequestHandler)
+                handler.server = SimpleNamespace(
+                    server_address=("127.0.0.1", port), agent_bridge=EditorAgentBridge(approval),
+                    request_token="test-page",
+                )
+                handler.path = "/api/agent-bridge/editor/register"
+                handler.client_address = ("127.0.0.1", 12345)
+                handler.connection = Mock()
+                handler.send_json = Mock()
+                handler.rfile = BytesIO(body)
+                handler.headers = HTTPMessage()
+                handler.headers["Host"] = host
+                handler.headers["Origin"] = origin
+                handler.headers["X-MAW-Request-Token"] = "test-page"
+                handler.headers["Content-Type"] = "application/json"
+                handler.headers["Content-Length"] = str(len(body))
+                handler.do_POST()
+                self.assertEqual(handler.send_json.call_args.args[0], expected)
 
 
 class EditorAgentBridgeTests(unittest.TestCase):
