@@ -37,8 +37,6 @@ export function initMaweCoreState() {
     set playbackFrameId(v) { MaweState.runtime.playbackFrameId = v; },
     get playbackFramePlayer() { return MaweState.runtime.playbackFramePlayer; },
     set playbackFramePlayer(v) { MaweState.runtime.playbackFramePlayer = v; },
-    get waveformLoadedFromProject() { return MaweState.runtime.waveformLoadedFromProject; },
-    set waveformLoadedFromProject(v) { MaweState.runtime.waveformLoadedFromProject = v; },
     MEDIA_FILE_RE,
     isMediaFile,
     isReapeaksFile

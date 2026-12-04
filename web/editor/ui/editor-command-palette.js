@@ -115,8 +115,7 @@ export function initMaweCommandPalette() {
   let storage;
   try { storage = window.localStorage; } catch { /* Storage is optional. */ }
   const registry = createCommandRegistry({ storage, translate: text => translate(text, 'en') });
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const modifierLabel = shortcut => mac ? shortcut.replace('Ctrl', 'Cmd') : shortcut;
+  const { modKeyLabel } = window.AsrEditorUtils;
   let previousFocus, rows = [], active = -1;
   const hasBlockingDialog = () => !!document.querySelector('dialog[open], .modal-mask.show');
 
@@ -156,7 +155,7 @@ export function initMaweCommandPalette() {
       }
       if (command.shortcut) {
         const badge = document.createElement('kbd');
-        badge.textContent = modifierLabel(command.shortcut);
+        badge.textContent = command.shortcut.replace('Ctrl', modKeyLabel());
         option.append(badge);
       }
       fragment.append(option);
@@ -202,7 +201,6 @@ export function initMaweCommandPalette() {
     }
   }
 
-  button.querySelector('kbd').textContent = modifierLabel('Ctrl+K');
   button.addEventListener('click', () => open(button));
   dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });

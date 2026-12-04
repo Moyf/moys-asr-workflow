@@ -5824,7 +5824,7 @@ class LauncherRuntimeTests(unittest.TestCase):
         create_kwargs = fake_webview.create_window.call_args.kwargs
         self.assertEqual(create_kwargs["url"], paths.launcher_html.resolve().as_uri())
         self.assertNotIn("html", create_kwargs)
-        trust = launcher_api_cls.return_value._github_star_source
+        trust = launcher_api_cls.return_value._trusted_launcher_source
         fake_window.original_url = fake_window.real_url = create_kwargs["url"]
         fake_window.current_url = fake_window.real_url.replace("MAW%20Editor", "MAW Editor")
         self.assertTrue(trust())

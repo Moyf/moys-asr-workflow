@@ -1,5 +1,7 @@
 import { observeAssSubtitlePreviewPlayer, scheduleAssSubtitlePreviewRefresh } from './editor-ass-preview-refresh.js';
 import { observeSafeAreaGuidesPlayer } from './editor-safe-area-guides.js';
+import { beginEditorSpan, endEditorSpan } from '../ui/editor-performance-diagnostics.js';
+import { getOverlayTrack, overlayTrackVisible } from '../cues/overlay-track.js';
 
 export function initMediaPlaybackModule() {
 // 媒体播放：播放器事件、占位符、速率与 seek 控制。
@@ -9,25 +11,179 @@ export function initMediaPlaybackModule() {
 (function initMaweMediaPlayback(global) {
   'use strict';
 
+  let scrub = null;
 
+  function applyMediaSeekInput(seconds) {
+    const timing = beginEditorSpan();
+    writePreviewSeek(seconds);
+    MawePlaybackLoop.updateWithoutCueListAutoScroll();
+    MaweCoreState.waveformEditor?.updatePlayback();
+    syncMediaControls();
+    if (timing !== undefined) endEditorSpan('seek-update', timing);
+  }
+
+  function followMediaSeek() {
+    MaweCueListAnchor.resumeCueListFollowing();
+    // A visible cue may not have needed scrolling; avoid following it again on the next playback frame.
+    MaweCueListAnchor.cueListScroll.playbackKey = MaweCueListAnchor.playbackCueListKey();
+  }
+
+  function cancelMediaScrub() {
+    if (!scrub) return;
+    cancelAnimationFrame(scrub.frame);
+    // Keep ownership until release so leftover native input cannot seek a new project.
+    scrub.player = null;
+    if (scrub.released) scrub = null;
+  }
+
+  function finishMediaScrub() {
+    const gesture = scrub;
+    if (!gesture) return;
+    cancelAnimationFrame(gesture.frame);
+    if (gesture.player === MaweCoreState.player && gesture.target !== null && previewDuration()) {
+      // Commit the thumb's target even if playback moved after the last preview.
+      if (gesture.applied !== gesture.target || previewTime() !== gesture.target) {
+        applyMediaSeekInput(gesture.target);
+      }
+      followMediaSeek();
+    }
+    scrub = null;
+    syncMediaControls();
+  }
+
+  function bindMediaSeek() {
+    const slider = MaweDom.mediaSeek;
+    if (!slider) return;
+    MaweState.observeProjectLoad(() => {
+      cancelMediaScrub();
+      pauseSubtitlePreview();
+    });
+    window.addEventListener('pagehide', pauseSubtitlePreview);
+    slider.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || !previewDuration()) return;
+      cancelMediaScrub();
+      scrub = { pointerId: event.pointerId, player: MaweCoreState.player, target: null, applied: null, frame: 0, released: false };
+    });
+    slider.addEventListener('input', () => {
+      if (!previewDuration()) return;
+      const target = Number(slider.value) || 0;
+      if (!scrub) {
+        applyMediaSeekInput(target);
+        followMediaSeek();
+        return;
+      }
+      if (scrub.player !== MaweCoreState.player) return;
+      if (scrub.target === null) MaweCueListAnchor.invalidateCueListVisualAnchorRestore();
+      scrub.target = target;
+      if (scrub.frame) return;
+      const gesture = scrub;
+      gesture.frame = requestAnimationFrame(() => {
+        gesture.frame = 0;
+        if (scrub !== gesture || gesture.player !== MaweCoreState.player || !previewDuration()) return;
+        applyMediaSeekInput(gesture.target);
+        gesture.applied = gesture.target;
+      });
+    });
+    // Native range change normally commits on release; pointerup also handles
+    // a drag back to the original value or a release outside the slider.
+    slider.addEventListener('change', () => {
+      if (scrub?.released) finishMediaScrub();
+    });
+    window.addEventListener('pointerup', event => {
+      if (scrub?.pointerId !== event.pointerId) return;
+      scrub.released = true;
+      cancelAnimationFrame(scrub.frame);
+      scrub.frame = requestAnimationFrame(finishMediaScrub);
+    }, true);
+    window.addEventListener('pointercancel', event => {
+      if (scrub?.pointerId !== event.pointerId) return;
+      cancelMediaScrub();
+      scrub = null;
+      syncMediaControls();
+    }, true);
+    window.addEventListener('blur', () => {
+      if (!scrub) return;
+      cancelMediaScrub();
+      scrub = null;
+      syncMediaControls();
+    });
+  }
+
+  // The editor can seek without a playable source, or past the end of a
+  // shorter source. The media element always keeps its own real playback time.
+  let timelineCursorMs = null;
+  let subtitleFrameTime = null;
+
+  function timelineTimeMs() {
+    if (timelineCursorMs !== null) {
+      return Math.min(timelineCursorMs, MaweCoreState.waveformEditor?.durationMs ?? 0);
+    }
+    return (MaweCoreState.player?.currentTime || 0) * 1000;
+  }
+
+  function setTimelineCursor(timeMs) {
+    timelineCursorMs = timeMs;
+    if (subtitleFrameTime !== null) subtitleFrameTime = performance.now();
+  }
+
+  function isSubtitleOnly() {
+    return !hasLoadedMedia() && !String(MaweBoot.DATA.media || '').trim()
+      && (MaweBoot.DATA.segments.length > 0
+        || (overlayTrackVisible() && Boolean(getOverlayTrack()?.segments.length))
+        || (MaweMultiSubtitleCore.multiSubtitleVisible()
+          && Boolean(MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments.length)));
+  }
+
+  function subtitleDurationMs() {
+    return isSubtitleOnly() ? MaweCoreState.waveformEditor?.durationMs || 0 : 0;
+  }
+
+  function previewDuration() {
+    if (!hasLoadedMedia()) return subtitleDurationMs() / 1000;
+    const duration = MaweCoreState.player.duration;
+    return Number.isFinite(duration) && duration > 0 ? duration : 0;
+  }
+
+  function previewTime() {
+    return isSubtitleOnly() ? timelineTimeMs() / 1000 : Math.max(0, MaweCoreState.player.currentTime || 0);
+  }
 
   function syncPlayerPlaceholder() {
     if (!MaweDom.playerEmpty) return;
-    const source = MaweCoreState.player?.currentSrc
-      || MaweCoreState.player?.getAttribute('src')
-      || MaweCoreState.player?.querySelector('source')?.getAttribute('src')
-      || '';
-    const hasMedia = Boolean(String(source).trim());
-    MaweDom.playerEmpty.classList.toggle('hidden', hasMedia);
+    const hasMedia = hasLoadedMedia();
+    MaweDom.playerEmpty.classList.toggle('hidden', hasMedia || isSubtitleOnly());
     MaweDom.playerWrap?.classList.toggle('empty-state', !hasMedia);
     MaweCoreState.waveformEditor?.setMediaAvailable(hasMedia);
+    if (!hasMedia) {
+      if (!subtitleDurationMs()) pauseSubtitlePreview();
+      syncMediaControls();
+    }
   }
 
-
+  function pauseSubtitlePreview() {
+    if (subtitleFrameTime === null) return;
+    stopPlaybackRefresh();
+    if (MaweCueListAnchor.cueListScroll.owner === 'follow') MaweCueListAnchor.invalidateCueListVisualAnchorRestore();
+    syncMediaControls();
+  }
 
   function togglePlayback() {
     if (!hasLoadedMedia()) {
-      MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
+      const durationMs = subtitleDurationMs();
+      if (!durationMs) {
+        MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
+        return;
+      }
+      if (subtitleFrameTime !== null) {
+        pauseSubtitlePreview();
+        return;
+      }
+      const currentMs = timelineTimeMs();
+      setTimelineCursor(currentMs >= durationMs ? 0 : currentMs);
+      MaweCueListAnchor.cueListScroll.playbackKey = null;
+      startPlaybackRefresh(MaweCoreState.player, { subtitleOnly: true });
+      MawePlaybackLoop.updatePlaybackFrame(timelineTimeMs());
+      syncMediaControls();
       return;
     }
     if (window.MaweGapPlayback?.cancelPendingPlayback()) {
@@ -58,9 +214,9 @@ export function initMediaPlaybackModule() {
 
   function hasLoadedMedia() {
     return Boolean(
-      MaweCoreState.player.currentSrc
-      || MaweCoreState.player.getAttribute('src')
-      || MaweCoreState.player.querySelector('source')?.getAttribute('src'),
+      MaweCoreState.player?.currentSrc
+      || MaweCoreState.player?.getAttribute('src')
+      || MaweCoreState.player?.querySelector('source')?.getAttribute('src'),
     );
   }
 
@@ -140,14 +296,14 @@ export function initMediaPlaybackModule() {
   refreshMediaSeekControlLabels();
   if (!MaweDom.mediaPlayToggle || !MaweCoreState.player) return;
   const hasMedia = hasLoadedMedia();
-  const duration = Number.isFinite(MaweCoreState.player.duration) && MaweCoreState.player.duration > 0 ? MaweCoreState.player.duration : 0;
-  const current = Number.isFinite(MaweCoreState.player.currentTime) ? Math.max(0, MaweCoreState.player.currentTime) : 0;
-  const active = hasMedia && (MaweJklPlayback.jklReversePlaying || !MaweCoreState.player.paused
-    || window.MaweGapPlayback?.pendingPlayback);
-  MaweDom.mediaPlayToggle.disabled = !hasMedia;
-  MaweDom.mediaStepBack.disabled = !hasMedia;
-  MaweDom.mediaStepForward.disabled = !hasMedia;
-  MaweDom.mediaSeek.disabled = !hasMedia || !duration;
+  const duration = previewDuration();
+  const canPlay = hasMedia || duration > 0;
+  const active = subtitleFrameTime !== null || (hasMedia && (MaweJklPlayback.jklReversePlaying
+    || !MaweCoreState.player.paused || window.MaweGapPlayback?.pendingPlayback));
+  MaweDom.mediaPlayToggle.disabled = !canPlay;
+  MaweDom.mediaStepBack.disabled = !canPlay;
+  MaweDom.mediaStepForward.disabled = !canPlay;
+  MaweDom.mediaSeek.disabled = !duration;
   MaweDom.mediaVolume.disabled = !hasMedia;
   MaweDom.mediaPlaybackRate.disabled = !hasMedia;
   MaweDom.mediaFullscreen.disabled = !hasMedia || typeof MaweDom.playerWrap?.requestFullscreen !== 'function';
@@ -155,10 +311,7 @@ export function initMediaPlaybackModule() {
   const playbackLabel = active ? '暂停' : '播放';
   MaweDom.mediaPlayToggle.setAttribute('aria-label', playbackLabel);
   MaweDom.mediaPlayToggle.title = playbackLabel;
-  MaweDom.mediaCurrentTime.textContent = formatMediaTime(current);
-  MaweDom.mediaDuration.textContent = formatMediaTime(duration);
-  MaweDom.mediaSeek.max = String(duration);
-  MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+  syncPreviewPosition(previewTime(), duration);
   if (Number.isFinite(MaweCoreState.player.volume)) MaweDom.mediaVolume.value = String(MaweCoreState.player.volume);
   if (Number.isFinite(MaweCoreState.player.playbackRate)) {
     const displayedRate = MaweJklPlayback.isJklDirectionMode() && MaweJklPlayback.jklPlaybackRate < 0
@@ -171,6 +324,21 @@ export function initMediaPlaybackModule() {
   MaweDom.mediaFullscreen.title = fullscreenLabel;
 }
 
+  function syncPreviewPosition(current, duration) {
+    const currentLabel = formatMediaTime(current);
+    const durationLabel = formatMediaTime(duration);
+    if (MaweDom.mediaCurrentTime.textContent !== currentLabel) MaweDom.mediaCurrentTime.textContent = currentLabel;
+    if (MaweDom.mediaDuration.textContent !== durationLabel) MaweDom.mediaDuration.textContent = durationLabel;
+    if (MaweDom.mediaSeek.max !== String(duration)) MaweDom.mediaSeek.max = String(duration);
+    if (scrub?.player !== MaweCoreState.player) {
+      MaweDom.mediaSeek.value = String(duration ? Math.min(duration, current) : 0);
+    }
+  }
+
+  function syncSubtitlePreviewPosition() {
+    const durationMs = subtitleDurationMs();
+    if (durationMs) syncPreviewPosition(timelineTimeMs() / 1000, durationMs / 1000);
+  }
 
 
   function stopPlaybackRefresh(mediaElement = null) {
@@ -178,30 +346,46 @@ export function initMediaPlaybackModule() {
     if (MaweCoreState.playbackFrameId) cancelAnimationFrame(MaweCoreState.playbackFrameId);
     MaweCoreState.playbackFrameId = 0;
     MaweCoreState.playbackFramePlayer = null;
+    subtitleFrameTime = null;
   }
 
 
 
-  function startPlaybackRefresh(mediaElement) {
-    if (!mediaElement || mediaElement !== MaweCoreState.player || mediaElement.paused || mediaElement.ended) return;
+  function startPlaybackRefresh(mediaElement, { subtitleOnly = false } = {}) {
+    if (!mediaElement || mediaElement !== MaweCoreState.player
+        || (!subtitleOnly && (mediaElement.paused || mediaElement.ended))) return;
     if (MaweCoreState.playbackFramePlayer !== mediaElement) {
       stopPlaybackRefresh();
       MaweCoreState.playbackFramePlayer = mediaElement;
     }
     if (MaweCoreState.playbackFrameId) return;
-    const refresh = () => {
+    if (subtitleOnly) subtitleFrameTime = performance.now();
+    const refresh = (frameTime) => {
       MaweCoreState.playbackFrameId = 0;
-      if (MaweCoreState.playbackFramePlayer !== mediaElement || MaweCoreState.player !== mediaElement
-          || mediaElement.paused || mediaElement.ended) {
-        if (MaweCoreState.playbackFramePlayer === mediaElement) MaweCoreState.playbackFramePlayer = null;
-        if (MaweCoreState.player === mediaElement) {
-          MawePlaybackLoop.update();
-          MaweCoreState.waveformEditor?.updatePlayback();
+      if (MaweCoreState.playbackFramePlayer !== mediaElement || MaweCoreState.player !== mediaElement) return;
+      if (subtitleOnly) {
+        const durationMs = subtitleDurationMs();
+        if (!durationMs) {
+          pauseSubtitlePreview();
+          return;
         }
+        timelineCursorMs = Math.min(durationMs, timelineCursorMs + Math.max(0, frameTime - subtitleFrameTime));
+        subtitleFrameTime = frameTime;
+        MawePlaybackLoop.updatePlaybackFrame(timelineCursorMs);
+        if (timelineCursorMs >= durationMs) {
+          pauseSubtitlePreview();
+          return;
+        }
+        syncPreviewPosition(timelineCursorMs / 1000, durationMs / 1000);
+      } else if (mediaElement.paused || mediaElement.ended) {
+        MaweCoreState.playbackFramePlayer = null;
+        MawePlaybackLoop.update();
+        MaweCoreState.waveformEditor?.updatePlayback();
         return;
+      } else {
+        // 播放中只更新当前字幕/预览和波形播放头；不重绘波形画布、不重建字幕列表。
+        MawePlaybackLoop.updatePlaybackFrame();
       }
-      // 播放中只更新当前字幕/预览和波形播放头；不重绘波形画布、不重建字幕列表。
-      MawePlaybackLoop.updatePlaybackFrame();
       MaweCoreState.playbackFrameId = requestAnimationFrame(refresh);
     };
     MaweCoreState.playbackFrameId = requestAnimationFrame(refresh);
@@ -209,8 +393,20 @@ export function initMediaPlaybackModule() {
 
 
 
+  function bindAutoLoadedMediaReady(mediaElement, mediaName) {
+    if (!mediaElement || !mediaName) return;
+    const notify = () => {
+      if (mediaElement !== MaweCoreState.player) return;
+      MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已加载媒体：${mediaName}`));
+    };
+    if (mediaElement.readyState >= 1) queueMicrotask(notify);
+    else mediaElement.addEventListener('loadedmetadata', notify, { once: true });
+  }
+
   function bindPlayerEvents(mediaElement) {
     if (!mediaElement) return;
+    pauseSubtitlePreview();
+    if (scrub?.player !== mediaElement) cancelMediaScrub();
     window.MaweAudioProcessing?.bindPlayer(mediaElement);
     window.MaweGapPlayback?.bindPlayer(mediaElement);
     window.MaweAssFrame?.bindPlayer(mediaElement);
@@ -235,12 +431,12 @@ export function initMediaPlaybackModule() {
     mediaElement.addEventListener('loadedmetadata', () => {
       MaweTimeline.captureProjectVideoDimensions(mediaElement);
       scheduleAssSubtitlePreviewRefresh();
-      MaweTextCleanup.notifyAutoLoadedMediaReady(mediaElement);
       MaweTextCleanup.flushPendingMediaSeek(mediaElement);
     });
     mediaElement.addEventListener('canplay', () => MaweTextCleanup.flushPendingMediaSeek(mediaElement));
     mediaElement.addEventListener('progress', () => MaweTextCleanup.flushPendingMediaSeek(mediaElement));
 mediaElement.addEventListener('play', () => {
+  if (MaweCoreState.player === mediaElement) setTimelineCursor(null);
   // 开始播放可驱动已启用的跟随，但不会恢复被用户关闭的跟随状态。
   if (MaweCoreState.player === mediaElement && MaweCueListAnchor.cueListScroll.following) MaweCueListAnchor.cueListScroll.playbackKey = null;
   startPlaybackRefresh(mediaElement);
@@ -259,7 +455,10 @@ MawePlaybackLoop.update();
       MawePlaybackLoop.update();
       MaweCoreState.waveformEditor?.updatePlayback();
     });
-    mediaElement.addEventListener('emptied', () => stopPlaybackRefresh(mediaElement));
+    mediaElement.addEventListener('emptied', () => {
+      if (scrub?.player === mediaElement) cancelMediaScrub();
+      stopPlaybackRefresh(mediaElement);
+    });
     if (mediaElement.tagName === 'VIDEO') {
       mediaElement.addEventListener('click', (event) => {
         if (event.defaultPrevented) return;
@@ -271,7 +470,6 @@ MawePlaybackLoop.update();
     if (mediaElement.readyState >= 1) {
       queueMicrotask(() => {
         MaweTimeline.captureProjectVideoDimensions(mediaElement);
-        MaweTextCleanup.notifyAutoLoadedMediaReady(mediaElement);
         MaweTextCleanup.flushPendingMediaSeek(mediaElement);
       });
     }
@@ -281,6 +479,12 @@ MawePlaybackLoop.update();
 
 
   function setPlayerCurrentTime(seconds, { preserveAudition = false } = {}) {
+    cancelMediaScrub();
+    writePlayerCurrentTime(seconds, preserveAudition);
+  }
+
+  function writePlayerCurrentTime(seconds, preserveAudition = false) {
+    setTimelineCursor(null);
     // Cancel synchronously: a queued timeupdate can arrive before seeking and
     // otherwise apply the old audition boundary to the user's new position.
     if (!preserveAudition) {
@@ -293,24 +497,31 @@ MawePlaybackLoop.update();
     window.MaweGapPlayback?.retargetPendingSeek(player);
   }
 
+  function writePreviewSeek(seconds, preserveAudition = false) {
+    const durationMs = subtitleDurationMs();
+    if (durationMs) setTimelineCursor(Math.max(0, Math.min(durationMs, seconds * 1000)));
+    else writePlayerCurrentTime(seconds, preserveAudition);
+  }
+
   function seekMediaBy(deltaSeconds) {
-    if (!hasLoadedMedia()) return;
-    const duration = Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration : Infinity;
-    setPlayerCurrentTime(Math.max(0, Math.min(duration, MaweCoreState.player.currentTime + deltaSeconds)));
+    const duration = hasLoadedMedia() && !Number.isFinite(MaweCoreState.player.duration) ? Infinity : previewDuration();
+    if (!duration) return;
+    cancelMediaScrub();
+    writePreviewSeek(Math.max(0, Math.min(duration, previewTime() + deltaSeconds)));
     MawePlaybackLoop.update();
+    if (!hasLoadedMedia()) MaweCoreState.waveformEditor?.updatePlayback();
     syncMediaControls();
   }
 
 
 
   function seekMediaTo(timeSeconds, { preserveAudition = false } = {}) {
-    if (!hasLoadedMedia()) return false;
-    const duration = Number.isFinite(MaweCoreState.player.duration) && MaweCoreState.player.duration > 0
-      ? MaweCoreState.player.duration : null;
-    if (!Number.isFinite(duration)) return false;
+    const duration = previewDuration();
+    if (!duration) return false;
     MaweJklPlayback.stopJklReversePlayback({ render: false });
     const targetSeconds = Math.max(0, Math.min(duration, Number(timeSeconds) || 0));
-setPlayerCurrentTime(targetSeconds, { preserveAudition });
+cancelMediaScrub();
+writePreviewSeek(targetSeconds, preserveAudition);
 MawePlaybackLoop.update();
 MaweCueListAnchor.resumeCueListFollowing();
 MaweCoreState.waveformEditor?.revealTime(targetSeconds * 1000, true);
@@ -385,10 +596,20 @@ MaweCoreState.waveformEditor?.revealTime(targetSeconds * 1000, true);
     syncMediaControls,
     stopPlaybackRefresh,
     startPlaybackRefresh,
+    bindAutoLoadedMediaReady,
     bindPlayerEvents,
+    bindMediaSeek,
+    get isMediaScrubbing() { return scrub?.player === MaweCoreState.player; },
     setPlayerCurrentTime,
     seekMediaBy,
     seekMediaTo,
+    previewDuration,
+    pauseSubtitlePreview,
+    get isSubtitlePreviewPlaying() { return subtitleFrameTime !== null; },
+    get isPreviewPlaying() { return subtitleFrameTime !== null || !MaweCoreState.player.paused; },
+    syncSubtitlePreviewPosition,
+    timelineTimeMs,
+    setTimelineCursor,
     get isAuditioning() { return auditionStopSeconds !== null; },
     auditionRange
   });

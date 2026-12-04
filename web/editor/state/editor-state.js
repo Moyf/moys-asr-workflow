@@ -68,7 +68,6 @@ export function createEditorState(project) {
   const preferences = Object.seal({ editor: {} });
   const runtime = Object.seal({
     player: null, waveformEditor: null, playbackFrameId: 0, playbackFramePlayer: null,
-    waveformLoadedFromProject: false,
   });
   const panel = Object.seal({
     gapPreviewRange: null, gapRemovePanelDrag: null,

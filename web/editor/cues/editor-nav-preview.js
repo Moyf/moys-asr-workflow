@@ -1,6 +1,7 @@
 import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
 import { caretInfoFromPoint } from './editor-inline-edit.js';
 import { isTextEditingTarget } from './editor-keyboard-targets.js';
+import { seekFromWaveform } from './editor-text-cleanup.js';
 
 // 导航与预览：导航归属、拆分预览与 seek 状态。
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
@@ -24,9 +25,6 @@ export function initMaweNavPreview() {
 
 
   let pendingMediaSeekTimeSec = null;
-
-
-  let autoLoadedMediaReadyNotified = false;
 
 
   let cueListPointer = null;
@@ -155,7 +153,7 @@ export function initMaweNavPreview() {
         pointer,
         playheadTarget: {
           ...(target || { kind: 'main', trackId: null }),
-          timeMs: Math.round(Number(MaweCoreState.player.currentTime) * 1000),
+          timeMs: Math.round(MaweMediaPlayback.timelineTimeMs()),
         },
       },
     );
@@ -272,9 +270,15 @@ export function initMaweNavPreview() {
   function seekCurrentCueBoundary(boundary) {
     const target = getCurrentCuePanelTarget();
     const timeMs = Number(target?.segment?.[boundary]);
-    const duration = Number(MaweCoreState.player?.duration);
-    if (!target || !Number.isFinite(timeMs) || !MaweMediaPlayback.hasLoadedMedia()
-        || !Number.isFinite(duration) || duration <= 0) return false;
+    if (!target || !Number.isFinite(timeMs)) return false;
+    const waveform = MaweCoreState.waveformEditor;
+    if (waveform?.durationMs && (!MaweMediaPlayback.hasLoadedMedia()
+        || timeMs > MaweCoreState.player.duration * 1000)) {
+      MaweMediaPlayback.pauseSubtitlePreview();
+      seekFromWaveform(timeMs / 1000);
+      waveform.revealTime(timeMs, true);
+      return true;
+    }
     MaweJklPlayback.stopJklReversePlayback({ render: false });
     window.MaweGapPlayback?.cancelPendingPlayback();
     MaweCoreState.player.pause();
@@ -287,8 +291,6 @@ export function initMaweNavPreview() {
     set seekWarned(v) { seekWarned = v; },
     get pendingMediaSeekTimeSec() { return pendingMediaSeekTimeSec; },
     set pendingMediaSeekTimeSec(v) { pendingMediaSeekTimeSec = v; },
-    get autoLoadedMediaReadyNotified() { return autoLoadedMediaReadyNotified; },
-    set autoLoadedMediaReadyNotified(v) { autoLoadedMediaReadyNotified = v; },
     get cueListPointer() { return cueListPointer; },
     set cueListPointer(v) { cueListPointer = v; },
     get lastEditRegion() { return lastEditRegion; },

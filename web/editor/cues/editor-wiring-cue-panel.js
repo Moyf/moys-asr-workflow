@@ -1,4 +1,5 @@
 import { getOverlayTrack } from './overlay-track.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
 
 export function initMaweCuePanelWiring() {
 'use strict';
@@ -120,6 +121,7 @@ MaweDom.cuePanelPrev?.addEventListener('click', () => MaweCuePanel.navigateCuePa
 MaweDom.cuePanelNext?.addEventListener('click', () => MaweCuePanel.navigateCuePanel(1));
 MaweDom.cuePanelText?.addEventListener('focus', MaweCuePanel.captureCuePanelTextEditSnapshot);
 MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
+  if (event.isComposing || event.keyCode === 229) return;
   // Esc：按当前字幕编辑区设置决定取消还是提交文本编辑。
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -128,7 +130,17 @@ MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
     else MaweCuePanel.exitCuePanelEdit();
     return;
   }
-  const action = MaweCueEvents.getConfiguredEnterAction(event);
+  const edges = cueEditCaretEdges(MaweDom.cuePanelText);
+  const direction = cueEditMergeDirection(event, edges);
+  if (direction) {
+    const target = MaweCuePanel.getCurrentCuePanelTarget();
+    if (!target) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!event.repeat) MaweMergeAdjacent.mergeAdjacentSubtitle(direction, target, MaweCuePanel.exitCuePanelEdit);
+    return;
+  }
+  const action = cueEditEnterAction(MaweCueEvents.getConfiguredEnterAction(event), edges);
   if (!action || action === 'newline') return;
   event.preventDefault();
   event.stopPropagation();
@@ -287,15 +299,17 @@ function buildOverlayCueEl(seg, index) {
     // 列表从刚点击的叠加字幕行再次滚到对应的主字幕行。
     const wasPlaying = window.MaweKeyboardGuards.isPlaybackActive();
     MawePlaybackLoop.suppressCueListAutoScroll = true;
+    let mediaSeek;
     try {
       MaweCoreState.waveformEditor?.revealTime(segment.start, true);
       if (MaweSettings.EDITOR_SETTINGS.clickBehavior !== 'select-only') {
-        MaweTextCleanup.seekFromWaveform(segment.start / 1000, { mouseClick: true });
+        mediaSeek = MaweTextCleanup.seekFromWaveform(segment.start / 1000, { mouseClick: true });
       }
     } finally {
       MawePlaybackLoop.suppressCueListAutoScroll = previousSuppress;
     }
-    if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play' && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
+    if (mediaSeek && MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play'
+        && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
     if (MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick) {
       const row = MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`);
       if (row) MaweCueListAnchor.scrollCueToCenter(row);

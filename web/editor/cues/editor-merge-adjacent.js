@@ -14,8 +14,7 @@ export function initMaweMergeAdjacent() {
 
 
 
-  function mergeAdjacentSubtitle(direction) {
-  const target = getCurrentCuePanelTarget();
+  function mergeAdjacentSubtitle(direction, target = getCurrentCuePanelTarget(), finishEdit = null) {
   const extension = target?.kind === 'extension';
   const overlay = target?.kind === 'overlay';
   const track = extension ? target.track : null;
@@ -36,6 +35,7 @@ export function initMaweMergeAdjacent() {
     return false;
   }
   const indices = direction < 0 ? [neighbor, index] : [index, neighbor];
+  finishEdit?.();
   if (extension) return mergeExtensionSegments(indices, track);
   if (overlay) return mergeOverlaySegments(indices);
   mergeSegments(indices);

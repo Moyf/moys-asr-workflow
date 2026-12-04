@@ -83,6 +83,11 @@
 
 ## 工程说明
 
+<a name="engineering-pr-tracker"></a>
+### 用一个 Issue 跟踪开放 PR
+
+[打开维护规范](engineering/PR_TRACKER.md)
+
 <a name="engineering-long-commands"></a>
 ### 长命令、后台进程与孤儿清理
 
@@ -165,7 +170,17 @@
 
 [正式实现、缓存契约、验证与实验历史](engineering/FILMSTRIP_EXPLORATION.md)
 
+<a name="engineering-new-features"></a>
+### 新功能卡片编写指南
+
+[事实与版本、文案与演示、播放与布局、实机验收](engineering/NEW_FEATS_AUTHORING.md)
+
 ## 共享计划
+
+<a name="plan-new-features"></a>
+### 新功能卡片：Editor 与 Launcher
+
+[实施与验收计划](plans/NEW_FEATS.md)
 
 <a name="plan-ci-gate-correction"></a>
 ### CI 门禁纠偏：阻塞验证与完整巡检分离

@@ -17,9 +17,12 @@ export function initMaweContextMenus() {
   // 顶层 DOM 查询/监听随函数体在装配器调用位次执行，时机不变（G07 gate）。
   const global = window;
 
-  // 菜单快捷键提示按平台显示 Alt/Option（macOS 为 ⌥ Option）。
-  const altClickHint = () => `${window.MaweDisplaySettings?.altKeyLabel?.() || 'Alt'}+点击`;
+  const altClickHint = () => `${global.AsrEditorUtils.altKeyLabel()}+点击`;
 
+  let updateWaveformGapItem;
+  window.addEventListener('keydown', event => updateWaveformGapItem?.(event));
+  window.addEventListener('keyup', event => updateWaveformGapItem?.(event));
+  window.addEventListener('blur', () => updateWaveformGapItem?.());
 
 
   function findWaveformCueAtTime(timeMs, segments = MaweBoot.DATA.segments) {
@@ -36,7 +39,7 @@ export function initMaweContextMenus() {
 
 
   // 右键波形背景：添加空隙、创建字幕，或按右键对应的音频位置拆分命中的字幕。
-  function showWaveformBlankMenu(timeMs, clickX, clickY, track = 'main') {
+  function showWaveformBlankMenu(timeMs, clickX, clickY, track = 'main', openEvent) {
   MaweDom.ctxmenu.innerHTML = '';
   // 空白波形按鼠标实际落入的 lane 决定创建轨道；但拆分动作按时间点上
   // 实际存在的两条轨道分别展示，避免用户为了拆副字幕必须先点到副轨空白。
@@ -51,9 +54,10 @@ export function initMaweContextMenus() {
     if (!kbd) kb.style.visibility = 'hidden';
     it.appendChild(kb);
     if (!disabled) {
-      it.addEventListener('click', () => { MaweDom.ctxmenu.classList.remove('show'); fn(); });
+      it.addEventListener('click', event => { MaweDom.ctxmenu.classList.remove('show'); fn(event); });
     }
     MaweDom.ctxmenu.appendChild(it);
+    return lbl;
   }
   function addSep() {
     const sep = document.createElement('div');
@@ -106,18 +110,31 @@ export function initMaweContextMenus() {
     );
   }
   addSep();
-  addItem('添加空隙', '', () => MaweGapRemoveUi.addGapAtWaveformTime(timeMs));
+  const isMac = global.AsrEditorUtils.isMacPlatform();
+  const fillEntireGap = event => Boolean(event?.shiftKey || (isMac && event?.altKey));
+  const gapLabel = addItem('添加空隙', isMac ? 'Shift / ⌥' : 'Shift', event => {
+    if (fillEntireGap(event)) MaweGapRemoveUi.fillEntireMediaGap();
+    else MaweGapRemoveUi.addGapAtWaveformTime(timeMs);
+  });
   if (MaweGapRemoveData.getGapRemoveGaps().some((gap) => gap.removed !== false)) {
     addItem('填充区间空隙', '', () => MaweGapRemoveUi.fillGapRangeAtWaveformTime(timeMs));
   }
 
   MaweDom.ctxmenu.classList.add('show');
-  const rect = MaweDom.ctxmenu.getBoundingClientRect();
-  let nx = clickX, ny = clickY;
-  if (clickX + rect.width > window.innerWidth) nx = window.innerWidth - rect.width - 4;
-  if (clickY + rect.height > window.innerHeight) ny = window.innerHeight - rect.height - 4;
-  MaweDom.ctxmenu.style.left = nx + 'px';
-  MaweDom.ctxmenu.style.top = ny + 'px';
+  let showingFill;
+  updateWaveformGapItem = event => {
+    if (!gapLabel.isConnected || !MaweDom.ctxmenu.classList.contains('show')) return;
+    const fill = fillEntireGap(event);
+    if (showingFill === fill) return;
+    showingFill = fill;
+    gapLabel.textContent = fill ? '铺满空隙' : '添加空隙';
+    const rect = MaweDom.ctxmenu.getBoundingClientRect();
+    const nx = clickX + rect.width > window.innerWidth ? window.innerWidth - rect.width - 4 : clickX;
+    const ny = clickY + rect.height > window.innerHeight ? window.innerHeight - rect.height - 4 : clickY;
+    MaweDom.ctxmenu.style.left = nx + 'px';
+    MaweDom.ctxmenu.style.top = ny + 'px';
+  };
+  updateWaveformGapItem(openEvent);
 }
 
 
@@ -368,7 +385,7 @@ export function initMaweContextMenus() {
     const splitKbd = splitTextMode === 'progressive'
       ? 'Shift+B'
       : splitTextMode === 'duplicate'
-        ? 'Ctrl/Cmd+Shift+B'
+        ? `${global.AsrEditorUtils.modKeyLabel()}+Shift+B`
         : 'B';
     addItem(splitLabel, splitKbd, () => MaweSplitContext.splitFromContextMenu(
       idx, x, y, waveformTimeMs, { splitTextMode },
@@ -377,7 +394,7 @@ export function initMaweContextMenus() {
     if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
       addItem('跳转并播放', '', () => {
         MaweTextCleanup.seekFromWaveform(MaweBoot.DATA.segments[idx].start / 1000);
-        if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+        if (!global.MaweKeyboardGuards.isPlaybackActive()) MaweMediaPlayback.togglePlayback();
       });
     }
     // 试听：只播放该字幕自身的时间范围，到终点自动暂停；F 为全局快捷键。
@@ -447,7 +464,7 @@ export function initMaweContextMenus() {
     addItem(`删除 ${targetIdxs.length} 条字幕`, 'Delete', () => {
       MaweSegmentOps.deleteSegments(targetIdxs);
     }, { danger: true });
-    addItem('取消选择', `${MaweDisplaySettings.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
+    addItem('取消选择', `${global.AsrEditorUtils.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
     // 多选分支同样把「左右添加字符」放顶层、「高级操作」上方。
     addSep();
     addWrapCharsSubmenu(targetIdxs);

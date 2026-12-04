@@ -534,7 +534,7 @@ class LauncherApi:
         self._native_project_picker: Callable[[], Path | None] | None = None
         self._native_media_picker: Callable[[str], Path | None] | None = None
         self._native_sticker_picker: Callable[[], Path | None] | None = None
-        self._github_star_source: Callable[[], bool] | None = None
+        self._trusted_launcher_source: Callable[[], bool] | None = None
         self._native_burn_host: BurnHost | None = None
         self._native_burn_port: int | None = None
         self._recording_preparation = None
@@ -872,6 +872,20 @@ class LauncherApi:
             "modelCacheRoot": updates.get("MAW_MODEL_CACHE_ROOT", effective_config(self.paths.env_path).model_cache_root),
             "message": "settings saved",
         }
+
+    def new_feature_preferences(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw import new_features
+
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False}
+        try:
+            result = (
+                new_features.update_preferences("launcher", payload["patch"])
+                if "patch" in payload else new_features.read_preferences("launcher")
+            )
+        except new_features.STORAGE_ERRORS:
+            return {"ok": False}
+        return {"ok": True, "preferences": result}
 
     def save_prefs(self, payload: Mapping[str, object]) -> dict[str, object]:
         updates: dict[str, str] = {}
@@ -2269,8 +2283,8 @@ class LauncherApi:
         chosen = _file_dialog(open_dialog=False, save_filename=filename, file_types=("SRT (*.srt)",))
         return _dialog_result(chosen)
 
-    def _is_github_star_source(self) -> bool:
-        source = self._github_star_source
+    def _is_trusted_launcher_source(self) -> bool:
+        source = self._trusted_launcher_source
         if source is None:
             return False
         try:
@@ -2279,10 +2293,10 @@ class LauncherApi:
             return False
 
     def github_star_status(self, payload: Mapping[str, object]) -> dict[str, object]:
-        return {"starred": check_maw_starred() if payload == {} and self._is_github_star_source() else None}
+        return {"starred": check_maw_starred() if payload == {} and self._is_trusted_launcher_source() else None}
 
     def github_star(self, payload: Mapping[str, object]) -> dict[str, object]:
-        starred = payload == {} and self._is_github_star_source() and star_maw()
+        starred = payload == {} and self._is_trusted_launcher_source() and star_maw()
         return {"starred": True if starred else None}
 
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -4353,7 +4367,7 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
                 str(current) if current else None, window.real_url
             )
 
-        api._github_star_source = _trusted_launcher_page
+        api._trusted_launcher_source = _trusted_launcher_page
         window.events.loaded += _on_loaded
     icon = _launcher_icon_path()
     webview.start(

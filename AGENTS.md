@@ -27,6 +27,10 @@
 
 `.agents/skills/` 存放面向 Agent 的一体化流程技能，当前有 `maw-subtitle-pipeline`（长视频切分 → 转写 → 硬字幕烧录，含首次 key 配置、GPU 编码器选择与耗时/费用基准）。替用户执行这类批量出片任务时直接按该技能操作，不要临时拼 ffmpeg 与内部模块调用。
 
+维护开放 PR 的滚动跟踪 Issue（状态、合并就绪度、归档）时使用 [`pr-tracker`](.agents/skills/pr-tracker/SKILL.md)。采集和预览只读；编辑跟踪页与实际合并分别授权。
+
+生成或维护 GitHub #420 的交互看板时，使用开发者工具技能 [`maw-pr-board-visual`](.agents/skills/maw-pr-board-visual/SKILL.md)。模板跟随仓库维护，生成的快照留在本地。
+
 共享计划放 `docs/plans/`，有共享排查价值的记录放 `docs/logs/`，本地临时输出放 `.artifacts/`。历史日志用于追溯当时经过。
 
 新共享日志按 `docs/logs/INDEX.md` 的当前基线放入 `docs/logs/release<version>/<YYMMDD>_<主题>/`，表示该版本之后的开发；子文件夹用 6 位日期前缀 + 下划线 + 可读主题命名（2026-10-15 起）。个人待办、本机开发范围和原始输出留在本地。关键文档仍必须登记主索引；日志索引漏登记只提示。确认发布成功后更新日志目录提示，后续记录归于新版本之后的开发。
@@ -53,6 +57,7 @@ docs/user/LOCAL_ASR.md             # 本地 Qwen3-ASR / FunASR CLI
 
 `web/` 是编辑器和 Launcher 的前端源码目录。页面从 bundle 加载主脚本；改了 JS、装配清单或构建配置，先重建受影响的 bundle，再检查新鲜度：
 
+- 新功能卡片改动（注册、文案、演示、动作、入口或分页）先看[新功能卡片编写与验收指南](docs/engineering/NEW_FEATS_AUTHORING.md)，并用 Editor / Launcher 的受影响入口复核。
 - 编辑器：`pnpm run build:editor`，再 `pnpm run check:editor`。装配与领域分工见[编辑器源码地图](docs/engineering/DEVELOPMENT.md#编辑器源码地图)；新业务写进所属领域，不扩大入口。
 - Launcher：`pnpm run build:launcher`，再 `pnpm run check:launcher`。装配顺序见 `web/launcher-scripts.txt`；`batch.js` / `postprocess.js` 独立加载，经 `window.MAWLauncher` 接入。
 
@@ -142,6 +147,12 @@ uv run python edit.py --blank
 - 注意本项目 `.field` 只有 `margin-top`（没有下边距）、`.hint` 是 `margin: 0`：紧跟在 `.field` 后面的提示行 / 按钮行 / 独立区块必须自带 `margin-top`，不能指望对方留白。
 - 间距验收必须记录实测数据（如 `getComputedStyle` 的 `marginTop`、相邻元素的实际像素距离 ≥ 8px），不能只看截图。
 - 改 `tools/` 浏览器工具页（含脚本生成页）前，必须先读并遵循 [工具页规范](tools/TOOL_PAGE_GUIDE.md)，按文末清单自查。工具页文字不得小于 **11px**；Markdown 展示复用 `tools/shared/` 的 Marked + DOMPurify 封装；新增或调整工具后同步相关 README 与 `tools/catalog.js`，用生成脚本更新并检查离线说明副本。
+
+## 双线 PR 分流
+
+合并前在 PR 正文或审查结论中写明一个去向：`2.0 only`（仅 `2.0dev`）、`1.x only`（仅 `main`）、`两线都要`。以改动是否适用于另一条线为依据；PR 的当前 base 只表示本次合入目标。
+
+标为 `两线都要` 的修复，在验收本次修复时同步建好并链接另一条线的对应 PR；如果另一线已经有等价修复，就记录对应 PR 或提交及验证证据。不把这项判断留到下一轮跨线盘点。
 
 ## PR 描述：先让 reviewer 看懂
 

@@ -60,6 +60,7 @@ const onboardingState = {
 };
 let onboardingPositionFrame = 0;
 let onboardingAdvanceTimer = 0;
+let completedInPage = false;
 
 function readOnboardingStatus() {
   if (serverOnboardingPersistenceEnabled()) {
@@ -74,6 +75,9 @@ function readOnboardingStatus() {
 }
 
 function saveOnboardingStatus(status) {
+  if (status === 'skipped' && (completedInPage || readOnboardingStatus() === 'completed')) return;
+  completedInPage ||= status === 'completed';
+  refreshQuickStartHighlight();
   try {
     localStorage.setItem(ONBOARDING_STORAGE_KEY, status);
   } catch (_) {
@@ -97,6 +101,13 @@ function saveOnboardingStatus(status) {
   } catch (_) {
     // A malformed or unavailable settings URL must not block the editor.
   }
+}
+
+function refreshQuickStartHighlight() {
+  const unread = !completedInPage && readOnboardingStatus() !== 'completed';
+  helpOnboardingButton?.toggleAttribute('data-unread', unread);
+  if (unread) helpOnboardingButton?.setAttribute('aria-description', onboardingText('快速上手尚未完成'));
+  else helpOnboardingButton?.removeAttribute('aria-description');
 }
 
 function onboardingIsOpen() {
@@ -483,7 +494,7 @@ function prepareOnboardingSplit() {
   const targetIdx = findOnboardingSplitTarget();
   if (targetIdx < 0) {
     flashHint(onboardingText('当前工程没有足够长的字幕可用于拆分练习'), 'invalid');
-    finishOnboarding('completed');
+    finishOnboarding('skipped');
     return;
   }
   onboardingState.phase = 'split-demo';
@@ -544,7 +555,7 @@ function onboardingObserveRender() {
 }
 
 function closeOnboardingAndOpenHelp() {
-  finishOnboarding('completed');
+  finishOnboarding(onboardingState.phase === 'complete' ? 'completed' : 'skipped');
   editor.openHelp();
 }
 
@@ -567,11 +578,7 @@ onboardingSecondary?.addEventListener('click', () => {
     finishOnboarding('skipped');
     return;
   }
-  if (onboardingState.step === 2 && onboardingState.phase === 'split-demo') {
-    finishOnboarding('completed');
-    return;
-  }
-  if (onboardingState.step === 2 && onboardingState.phase === 'split-live') {
+  if (onboardingState.step === 2 && ['split-demo', 'split-live'].includes(onboardingState.phase)) {
     finishOnboarding('skipped');
   } else if (onboardingState.phase === 'complete') {
     finishOnboarding('completed');
@@ -593,8 +600,10 @@ helpOnboardingButton?.addEventListener('click', () => {
   openOnboarding({ force: true });
 });
 document.addEventListener('mawe:languagechange', () => {
+  refreshQuickStartHighlight();
   if (onboardingIsOpen()) renderOnboarding();
 });
+document.getElementById('help-panel')?.addEventListener('mawe:help-open', refreshQuickStartHighlight);
 window.addEventListener('resize', requestOnboardingPosition);
 window.addEventListener('scroll', requestOnboardingPosition, true);
 
@@ -655,5 +664,6 @@ document.addEventListener('keydown', (event) => {
     beginRealSplit: beginOnboardingRealSplit,
   });
   window.MAWE?.register('onboarding', () => window.MAWE_ONBOARDING);
+  refreshQuickStartHighlight();
   scheduleOnboardingAfterRender();
 })();

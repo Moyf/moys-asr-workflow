@@ -446,6 +446,51 @@ test('Escape exits inline cue editing without saving the text', async ({ page })
   await expect(page.locator('#undo-btn')).toBeDisabled();
 });
 
+test('cue panel commits Enter at an edge and merges backward from the start', async ({ page }) => {
+  await page.goto(server.url);
+  await page.locator('.cue[data-idx="1"]').click();
+  const panel = page.locator('#cue-panel-text');
+  await panel.fill('Updated second cue');
+  await panel.press('End');
+  await panel.press('Enter');
+  await expect(panel).not.toBeFocused();
+  const getCues = () => page.evaluate(() => MaweBoot.DATA.segments.map(s => s.text));
+  const beforeMerge = await getCues();
+  expect(beforeMerge[1]).toBe('Updated second cue');
+  await panel.focus();
+  await panel.press('Home');
+  await panel.press('Backspace');
+  await expect.poll(async () => (await getCues()).slice(0, 2))
+    .toEqual([`${beforeMerge[0]} Updated second cue`, beforeMerge[2]]);
+});
+
+test('inline cue Enter saves at the start and respects line breaks and IME', async ({ page }) => {
+  await page.goto(server.url);
+  const cue = page.locator('.cue[data-idx="0"]');
+  const text = cue.locator('.text');
+  await text.dblclick();
+  await expect(cue).toHaveClass(/editing/);
+  await text.fill('First line');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('Second line');
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Delete');
+  await expect(cue).toHaveClass(/editing/);
+  await expect.poll(() => text.innerText()).toBe('First lineSecond line');
+
+  await page.keyboard.press('Home');
+  await text.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  await expect(cue).toHaveClass(/editing/);
+  await page.keyboard.down('Enter');
+  await expect(cue).not.toHaveClass(/editing/);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('First lineSecond line');
+});
+
 test('cue-panel Enter split falls back to a waveform split marker', async ({ page }) => {
   await page.goto(server.url);
   await makeFirstCueWordSplittable(page);

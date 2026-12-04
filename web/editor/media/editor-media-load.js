@@ -9,13 +9,14 @@ export function initMediaLoadModule() {
 
 
   let mediaLoadGeneration = 0;
-  let cancelMediaLoad = () => {};
-  function beginMediaRequest() {
-    cancelMediaLoad();
+  let waveformLoadGeneration = 0;
+  let mediaRequest = null;
+  let reapeaksRequest = null;
+
+  function beginImportRequest() {
     const controller = new AbortController();
-    cancelMediaLoad = () => controller.abort();
-    const unobserve = MaweState.observeProjectLoad(cancelMediaLoad);
-    return { signal: controller.signal, finish: unobserve };
+    const cancel = () => controller.abort();
+    return { signal: controller.signal, cancel, finish: MaweState.observeProjectLoad(cancel) };
   }
 
   function whileCurrent(promise, signal) {
@@ -26,10 +27,28 @@ export function initMediaLoadModule() {
       if (signal.aborted) cancel();
     });
   }
+
+  async function prepareMediaWaveform(file, isCurrent) {
+    const editor = MaweCoreState.waveformEditor;
+    MaweBoot.DATA.spectral = null;
+    MaweBoot.DATA.waveform_reapeaks = null;
+    MaweBoot.DATA.loudness = null;
+    editor.setSpectralPayload(null, { render: false });
+    editor.setReapeaksWaveform(null, { render: false });
+    editor.setLoudnessStats(null, { render: false });
+    try {
+      await editor.processFile(file, { isCurrent });
+    } catch (error) {
+      if (isCurrent()) MaweHint.flashHint(error.message || String(error), 'warning', { error });
+    }
+    if (isCurrent()) MaweGapRemoveUi.updateGapRemoveUi();
+  }
+
   async function loadMediaFile(file) {
     if (!file || MaweState.projectLoadPending) return false;
     const generation = ++mediaLoadGeneration;
-    const request = beginMediaRequest();
+    mediaRequest?.cancel();
+    const request = mediaRequest = beginImportRequest();
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const projectLoad = MaweState.projectLoadGeneration;
     const isCurrent = () => !request.signal.aborted && generation === mediaLoadGeneration && epoch === MaweProjectLoad.projectBindingEpoch
@@ -40,8 +59,6 @@ export function initMediaLoadModule() {
     let candidatePlayer;
     try {
     MaweJklPlayback.stopJklReversePlayback({ render: false });
-    const preserveProjectWaveform = MaweCoreState.waveformLoadedFromProject
-      && Boolean(MaweCoreState.waveformEditor?.getPayload?.());
     const isVideo = file.type.startsWith('video/') ||
       /\.(mp4|mkv|avi|mov|wmv|flv|webm|ts|m4v)$/i.test(file.name);
     const oldPlayer = document.getElementById('player');
@@ -81,14 +98,25 @@ export function initMediaLoadModule() {
     }
 
     if (!isCurrent()) return false;
+    // A candidate only supersedes the previous source when it can take over playback.
+    const waveformGeneration = ++waveformLoadGeneration;
+    reapeaksRequest?.cancel();
+    const subtitleCursorMs = MaweMediaPlayback.hasLoadedMedia() ? null : MaweMediaPlayback.timelineTimeMs();
     candidatePlayer.playbackRate = oldPlayer.playbackRate;
+    MaweMediaPlayback.setTimelineCursor(null);
+    if (subtitleCursorMs > 0 && Number.isFinite(candidatePlayer.duration)) {
+      const mediaEndMs = Math.round(candidatePlayer.duration * 1000);
+      candidatePlayer.currentTime = Math.min(subtitleCursorMs / 1000, candidatePlayer.duration);
+      if (subtitleCursorMs > mediaEndMs) MaweMediaPlayback.setTimelineCursor(subtitleCursorMs);
+    }
     oldPlayer.pause();
     oldPlayer.parentNode.replaceChild(candidatePlayer, oldPlayer);
     MaweCoreState.player = candidatePlayer;
     MaweMediaPlayback.bindPlayerEvents(candidatePlayer);
     MaweNavPreview.seekWarned = false;
     MaweNavPreview.pendingMediaSeekTimeSec = null;
-    MaweNavPreview.autoLoadedMediaReadyNotified = false;
+    // Deferred server peaks still belong to the server's old media binding.
+    MaweWaveformInit.deferredReapeaksEpoch += 1;
     if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
     else MaweTimeline.clearProjectVideoDimensions();
 
@@ -126,8 +154,7 @@ export function initMediaLoadModule() {
     window.MaweBurnVideoExport?.invalidateBinding();
     window.MaweGapRemovedMediaExport?.updateButton();
     MaweBoot.DATA.media_time_reference = mediaTimeReference;
-    // The media is now project truth; waveform generation is optional and may
-    // be superseded by a separate cache import before this function returns.
+    // The media binding is complete. Optional decoding can outlive this import.
     MaweServerSave.projectImportDirty = true;
     MaweServerSave.configureServerSaveControls();
     MaweServerSave.scheduleAutoSave();
@@ -139,25 +166,22 @@ export function initMediaLoadModule() {
     }
 
     MawePlaybackLoop.lastActive = -1;
-    MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`), 'success');
-    if (MaweCoreState.waveformEditor && !preserveProjectWaveform) {
-      try {
-        MaweBoot.DATA.spectral = null;
-        MaweBoot.DATA.waveform_reapeaks = null;
-        MaweCoreState.waveformEditor.setSpectralPayload(null);
-        MaweCoreState.waveformEditor.setReapeaksWaveform(null);
-        MaweLoadingProgress.updateEditorLoading(75, `正在生成波形 ${file.name}…`);
-        await whileCurrent(MaweCoreState.waveformEditor.processFile(file, { isCurrent }), request.signal);
-      } catch (error) {
-        if (isCurrent()) MaweHint.flashHint(error.message || String(error), 'warning', { error });
-      }
+    if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
+    MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
+    // The waveform status handles optional decoding progress once playback is ready.
+    finishLoading();
+    if (MaweCoreState.waveformEditor && !MaweCoreState.waveformEditor.hasPayloadForFile(file)) {
+      // A project open can fail before it replaces the player. Keep decoding
+      // for the committed player unless it is replaced or a new cache wins.
+      const isCurrentWaveform = () => waveformGeneration === waveformLoadGeneration
+        && MaweCoreState.player === candidatePlayer;
+      void prepareMediaWaveform(file, isCurrentWaveform);
     }
-    if (!isCurrent()) return false;
-    MaweLoadingProgress.updateEditorLoading(100, `媒体加载完成：${file.name}`);
     MaweGapRemoveUi.updateGapRemoveUi();
     return true;
     } finally {
       request.finish();
+      if (mediaRequest === request) mediaRequest = null;
       if (!committed) {
         candidatePlayer?.pause();
         candidatePlayer?.removeAttribute('src');
@@ -173,11 +197,11 @@ export function initMediaLoadModule() {
 
   async function loadReapeaksFile(file) {
     if (!file || MaweState.projectLoadPending || !MaweCoreState.isReapeaksFile(file) || !MaweCoreState.waveformEditor) return false;
-    const generation = ++mediaLoadGeneration;
-    const request = beginMediaRequest();
+    reapeaksRequest?.cancel();
+    const request = reapeaksRequest = beginImportRequest();
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const projectLoad = MaweState.projectLoadGeneration;
-    const current = () => generation === mediaLoadGeneration && epoch === MaweProjectLoad.projectBindingEpoch
+    const current = () => !request.signal.aborted && epoch === MaweProjectLoad.projectBindingEpoch
       && projectLoad === MaweState.projectLoadGeneration;
     try {
       const bytes = await whileCurrent(file.arrayBuffer(), request.signal);
@@ -187,11 +211,15 @@ export function initMediaLoadModule() {
         { name: file.name, size: file.size, modified_ms: file.lastModified },
       );
       if (!parsed?.waveform) throw new Error('无法解析 .ReaPeaks 文件或文件不包含 wave 层');
+      waveformLoadGeneration += 1;
+      MaweWaveformInit.noteManualReapeaks();
       MaweBoot.DATA.waveform_reapeaks = parsed.waveform;
       MaweBoot.DATA.spectral = parsed.spectral;
+      MaweBoot.DATA.loudness = null;
+      MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
+      MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
       MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
-      MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral);
-      MaweCoreState.waveformEditor.setMediaAvailable(false);
+      MaweGapRemoveUi.updateGapRemoveUi();
       MaweHint.flashHint(`已加载 reapeaks 缓存：${file.name}`, 'success');
       return true;
     } catch (error) {
@@ -200,6 +228,7 @@ export function initMediaLoadModule() {
       return false;
     } finally {
       request.finish();
+      if (reapeaksRequest === request) reapeaksRequest = null;
     }
   }
 

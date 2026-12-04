@@ -458,6 +458,7 @@ export function createWaveformModule(dependencies) {
     // 指针监听挂在 window 上，不受元素替换影响）。
     /** @this {import('./waveform-types.js').WaveformInstance} */
     rebaseCueDragToTrack(drag, track, index, clock, deltaShift = 0) {
+      drag.transferOriginTrack ??= drag.track;
       drag.track = track;
       drag.index = index;
       drag.indices = [index];

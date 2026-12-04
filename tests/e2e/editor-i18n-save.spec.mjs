@@ -47,6 +47,156 @@ test.afterAll(async () => {
   cleanupTempDir(tempDir);
 });
 
+for (const [platform, modifier, alt, eventKey] of [
+  ['Win32', 'Ctrl', 'Alt', 'Control'],
+  ['Linux x86_64', 'Ctrl', 'Alt', 'Control'],
+  ['MacIntel', 'Cmd', 'Option', 'Meta'],
+]) {
+  shellTest(`editor shortcuts follow ${platform} through language and setting changes`, async ({ page, shellServerUrl }, info) => {
+    await disableOnboarding(page);
+    // These cases exercise the Editor, not the idle feature dialog. Keep that
+    // independent preference off here; new-features.spec.mjs covers auto-open.
+    await page.route('**/api/new-features', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+      : route.fallback());
+    await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { get: () => value }), platform);
+    await page.goto(`${shellServerUrl}?lang=zh`);
+
+    const command = page.locator('#command-palette-open');
+    const undo = page.locator('#undo-btn');
+    const redo = page.locator('#redo-btn');
+    for (const button of [command, undo, redo]) {
+      await expect(button).toHaveText('');
+      await expect(button.locator(':scope > svg[aria-hidden="true"]')).toBeVisible();
+      await expect(button.locator('kbd')).toHaveCount(0);
+    }
+    await expect(undo).toBeDisabled();
+    await expect(redo).toBeDisabled();
+    await expect(command).toHaveAttribute('aria-keyshortcuts', `${eventKey}+K`);
+    await expect(undo).toHaveAttribute('aria-keyshortcuts', `${eventKey}+Z`);
+    await expect(redo).toHaveAttribute('aria-keyshortcuts', `${eventKey}+Shift+Z ${eventKey}+Y`);
+
+    const shortcutHints = async (english) => {
+      const commands = english ? 'Search commands' : '搜索命令';
+      await expect(command).toHaveAccessibleName(commands);
+      await expect(command).toHaveAttribute('data-title', `${commands} (${modifier}+K)`);
+      await expect(undo).toHaveAccessibleName(english ? 'Undo' : '撤销');
+      await expect(undo).toHaveAttribute('data-title', `${english ? 'Undo' : '撤销'} (${modifier}+Z)`);
+      await expect(redo).toHaveAccessibleName(english ? 'Redo' : '重做');
+      await expect(redo).toHaveAttribute('data-title', `${english ? 'Redo' : '重做'} (${modifier}+Shift+Z)`);
+      await expect(page.locator('[data-waveform-tool="select"]')).toHaveAttribute('data-title',
+        new RegExp(`^${english ? 'Select tool' : '选择工具'}.*${modifier}/Shift.*${alt}\\+`));
+      await expect(page.locator('#save-project')).toHaveAttribute('data-title',
+        english ? `Save to the current project file (${modifier}+S)` : `保存回当前工程文件（${modifier}+S）`);
+      await expect(page.locator('#save-project-as')).toHaveAttribute('data-title',
+        english ? `Save as a project file (${modifier}+Shift+S)` : `另存为工程文件（${modifier}+Shift+S）`);
+      await expect(page.locator('#waveform-row-height-setting')).toHaveAttribute('data-title',
+        new RegExp(`${modifier}\\+Shift\\+${english ? 'wheel' : '滚轮'}`));
+      await expect(page.locator('#gap-remove-operation-mode').locator('..')).toHaveAttribute('data-title',
+        new RegExp(english ? `${alt}\\+left-click.*${modifier}\\+drag` : `${alt}\\+左键点击.*${modifier}\\+拖动复制`));
+      await expect(page.locator('#auto-snap-adjacent-cues-hint')).toContainText(english ? `hold ${alt}` : `按住 ${alt}`);
+      await expect(page.locator('#overlay')).toHaveAttribute('aria-label', new RegExp(english ? `^Subtitle preview.*hold ${alt}` : `^字幕预览.*按住 ${alt}`));
+      await expect(page.locator('#sticker-overlay-layer')).toHaveAttribute('aria-label', new RegExp(english ? `^Sticker preview.*hold ${alt}` : `^表情包预览.*按住 ${alt}`));
+    };
+
+    await shortcutHints(false);
+    const actionRow = page.locator('.toolbar.row-actions');
+    const projectSettings = page.locator('#project-settings-toggle');
+    await expect(actionRow).toBeVisible();
+    await expect(projectSettings).toBeVisible();
+    const [commandBox, actionRowBox, settingsBox] = await Promise.all([
+      command.boundingBox(), actionRow.boundingBox(), projectSettings.boundingBox(),
+    ]);
+    const toolbarBounds = {
+      button: [commandBox.width, commandBox.height],
+      gaps: [commandBox.y - actionRowBox.y - actionRowBox.height, settingsBox.x - commandBox.x - commandBox.width],
+    };
+    expect(Math.min(...toolbarBounds.gaps)).toBeGreaterThanOrEqual(8);
+    expect(Math.min(...toolbarBounds.button)).toBeGreaterThanOrEqual(24);
+    await info.attach('toolbar-geometry', { body: JSON.stringify(toolbarBounds), contentType: 'application/json' });
+    await page.screenshot({ path: info.outputPath('toolbar-zh.png') });
+
+    const tooltip = page.locator('.mawe-tooltip.show');
+    await projectSettings.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(command).toBeFocused();
+    await expect(tooltip).toHaveText(`搜索命令 (${modifier}+K)`);
+    await page.keyboard.press('Escape');
+    await expect(tooltip).toHaveCount(0);
+    await expect(command).toBeFocused();
+
+    await command.hover();
+    await expect(tooltip).toHaveText(`搜索命令 (${modifier}+K)`);
+    await page.evaluate(() => MAWE_I18N.applyLanguage('en', false));
+    await shortcutHints(true);
+    // Toolbar translations can change which control is under the pointer.
+    await command.hover();
+    await expect(tooltip).toHaveText(`Search commands (${modifier}+K)`);
+    await command.focus();
+    await page.keyboard.press('Enter');
+    const palette = page.getByRole('dialog', { name: 'Command palette' });
+    await expect(palette.getByRole('combobox')).toBeFocused();
+    await expect(palette.getByRole('option', { name: /Save project/ }).locator('kbd')).toHaveText(`${modifier}+S`);
+    await page.keyboard.press('Escape');
+    await expect(command).toBeFocused();
+    await page.keyboard.press(`${eventKey}+k`);
+    await expect(palette).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    const splitKey = page.locator('#split-key');
+    await openSettingsPage(page, 'split-merge');
+    await expect(splitKey.locator('option[value="ctrl-enter"]')).toHaveText(`${modifier}+Enter`);
+    await expect(splitKey.locator('..')).toHaveAttribute('data-title', new RegExp(`choose Enter or ${modifier}\\+Enter`));
+    await splitKey.selectOption('ctrl-enter');
+    await expect(page.locator('#help-quick-split-key')).toHaveText(`${modifier}+Enter`);
+    await expect(page.locator('#help-quick-confirm-key')).toHaveText('Enter');
+    await closeSettingsPanels(page);
+
+    const cue = page.locator('.cue[data-idx="0"]');
+    await cue.click({ button: 'right', modifiers: [eventKey, 'Shift'] });
+    const menu = page.locator('#ctxmenu');
+    await expect(menu).toContainText('Duplicate split');
+    await expect(menu.locator('kbd').filter({ hasText: `${modifier}+Shift+B` })).toBeVisible();
+    await expect(menu.locator('kbd').filter({ hasText: `${alt}+click` })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.evaluate(() => MaweGapRemoveUi.applyManualGapRange(50, 250, true));
+    const gapSummary = page.locator('#gap-remove-list .gap-remove-total');
+    await expect(gapSummary).toContainText(`${alt}+click toggles a gap`);
+    await expect(gapSummary).toContainText(`${modifier}+drag to copy it`);
+    await expect(undo).toBeEnabled();
+    await page.keyboard.press(`${eventKey}+z`);
+    await expect(redo).toBeEnabled();
+    await page.keyboard.press(`${eventKey}+Shift+z`);
+    await expect(redo).toBeDisabled();
+    await page.keyboard.press(`${eventKey}+z`);
+    await page.keyboard.press(`${eventKey}+y`);
+    await expect(redo).toBeDisabled();
+    const toasts = page.locator('.hint-card:visible');
+    await page.mouse.move(4, 200);
+    await expect(toasts).toHaveCount(0);
+    await undo.click();
+    // The history toast can overlap the buttons, and hovering pauses dismissal.
+    await page.mouse.move(4, 200);
+    await expect(toasts).toHaveCount(0);
+    await redo.click();
+    await expect(undo).toBeEnabled();
+    await expect(redo).toBeDisabled();
+    await page.mouse.move(4, 200);
+    await expect(toasts).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('toolbar-en.png') });
+
+    await page.evaluate(() => MAWE_I18N.applyLanguage('zh', false));
+    await shortcutHints(false);
+    await expect(gapSummary).toContainText(`${alt}+点击切换`);
+    await expect(gapSummary).toContainText(`${modifier}+拖动复制`);
+    await expect(page.locator('#help-quick-split-key')).toHaveText(`${modifier}+Enter`);
+    await openSettingsPage(page, 'split-merge');
+    await splitKey.selectOption('enter');
+    await expect(page.locator('#help-quick-confirm-key')).toHaveText(`${modifier}+Enter`);
+  });
+}
+
 test('English markers panel translates controls and preserves project names', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
   await page.goto(server.url);
@@ -70,13 +220,21 @@ test('English waveform and sticker names preserve project text', async ({ page }
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     const segment = MaweBoot.DATA.segments[0];
-    segment.text = '删除';
+    segment.text = '撤销 ({mod}+Z)';
     segment.items = [];
     segment.sticker = { name: '保存', path: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/%3E' };
     MaweBoot.DATA.segments[1].sticker_ref = { headIdx: 0, name: '保存' };
     MaweCuePanel.renderAll({ waveform: 'full' });
   });
-  await expect(page.locator('.waveform-cue-block[data-idx="0"] .waveform-cue-label').first()).toHaveText('删除');
+  const waveformCue = page.locator('.waveform-cue-block[data-idx="0"]').first();
+  await expect(waveformCue.locator('.waveform-cue-label')).toHaveText('撤销 ({mod}+Z)');
+  await waveformCue.hover();
+  const tooltip = page.locator('.mawe-tooltip.show');
+  await expect(tooltip).toHaveText('撤销 ({mod}+Z)');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('zh', false));
+  await waveformCue.hover();
+  await expect(tooltip).toHaveText('撤销 ({mod}+Z)');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en', false));
   const row = page.locator('.cue[data-idx="0"]');
   await expect(row.locator('.sname')).toHaveText('保存');
   await expect(row.locator('.sticker-slot img')).toHaveAttribute('data-title', '保存');
@@ -479,6 +637,17 @@ test('larger subtitle-segment overlap requires an explicit repair direction', as
   await expect(hint.locator('.hint-project-conflict')).toContainText('重叠 2000ms');
   await expect(hint.locator('.hint-project-repair-trim')).toHaveText('缩短前一句');
   await expect(hint.locator('.hint-project-repair-shift')).toHaveText('推迟后一句');
+  for (const width of [558, 320]) {
+    await page.setViewportSize({ width, height: 600 });
+    const stack = page.locator('#hint-stack');
+    expect(await stack.evaluate(element => element.scrollWidth)).toBe(await stack.evaluate(element => element.clientWidth));
+    const cardBox = await hint.boundingBox();
+    const stackBox = await stack.boundingBox();
+    expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(stackBox.x + stackBox.width + 1);
+    await expect(hint.locator('.hint-close')).toBeInViewport({ ratio: 1 });
+  }
+  await hint.locator('.hint-close').click();
+  await expect(hint).toHaveCount(0);
 });
 
 test('shows a persistent warning when the server connection is lost and clears after recovery', async ({ page }) => {

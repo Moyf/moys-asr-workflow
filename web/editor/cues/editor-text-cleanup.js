@@ -80,11 +80,29 @@ export function initMaweTextCleanup() {
 
 
   function seekFromWaveform(timeSec, { dragPreview = false, mouseClick = false } = {}) {
+  const waveform = MaweCoreState.waveformEditor;
+  const timeMs = Math.max(0, timeSec * 1000);
+  const duration = MaweCoreState.player.duration;
+  const hasMedia = MaweMediaPlayback.hasLoadedMedia();
+  if (!hasMedia || (duration > 0 && timeSec > duration && waveform?.durationMs > duration * 1000)) {
+    if (!waveform?.durationMs || !Number.isFinite(timeMs)) return false;
+    if (hasMedia) {
+      MaweJklPlayback.stopJklReversePlayback({ render: false });
+      MaweCoreState.player.pause();
+      MaweMediaPlayback.setPlayerCurrentTime(duration);
+    }
+    MaweMediaPlayback.setTimelineCursor(Math.min(timeMs, waveform.durationMs));
+    if (!hasMedia && mouseClick) window.MaweKeyboardGuards.pausePlaybackAfterMouseClick();
+    if (!dragPreview) MawePlaybackLoop.update();
+    else if (!hasMedia) MaweMediaPlayback.syncSubtitlePreviewPosition();
+    waveform.updatePlayback();
+    return !hasMedia && MaweMediaPlayback.previewDuration() > 0;
+  }
   const seekableEnd = MaweCoreState.player.seekable.length ? MaweCoreState.player.seekable.end(MaweCoreState.player.seekable.length - 1) : 0;
   if (seekableEnd <= 0 && !MaweNavPreview.seekWarned) {
     if (MaweCoreState.player.readyState < 1 || MaweCoreState.player.networkState === HTMLMediaElement.NETWORK_LOADING) {
       MaweNavPreview.pendingMediaSeekTimeSec = timeSec;
-      return;
+      return true;
     }
     MaweNavPreview.seekWarned = true;
     MaweHint.flashHint('媒体尚不可 seek；请等待加载完成或用 file:// 直接打开 HTML', 'warning');
@@ -98,18 +116,12 @@ export function initMaweTextCleanup() {
       // 避免字幕已选中但红色播放头要等下一拍才移动。
       MaweCoreState.waveformEditor?.updatePlayback();
     }
+    return true;
   } catch (error) {
     MaweHint.flashHint(`跳转失败：${error.message}`, 'warning', { error });
+    return false;
   }
 }
-
-
-
-  function notifyAutoLoadedMediaReady(mediaElement) {
-    if (mediaElement !== MaweCoreState.player || MaweNavPreview.autoLoadedMediaReadyNotified || !MaweBoot.SERVER_CONFIG?.autoLoadedMediaName) return;
-    MaweNavPreview.autoLoadedMediaReadyNotified = true;
-    MaweHint.flashHint(MaweProjectSave.translatedEditorText(`已加载媒体：${MaweBoot.SERVER_CONFIG.autoLoadedMediaName}`), 'success');
-  }
 
 
 
@@ -124,7 +136,6 @@ export function initMaweTextCleanup() {
     cleanPunctuation,
     syncTimelineGroupRanges,
     seekFromWaveform,
-    notifyAutoLoadedMediaReady,
     flushPendingMediaSeek
   });
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -133,5 +144,4 @@ export function initMaweTextCleanup() {
 export function cleanPunctuation(...args) { return window.MaweTextCleanup.cleanPunctuation(...args); }
 export function syncTimelineGroupRanges(...args) { return window.MaweTextCleanup.syncTimelineGroupRanges(...args); }
 export function seekFromWaveform(...args) { return window.MaweTextCleanup.seekFromWaveform(...args); }
-export function notifyAutoLoadedMediaReady(...args) { return window.MaweTextCleanup.notifyAutoLoadedMediaReady(...args); }
 export function flushPendingMediaSeek(...args) { return window.MaweTextCleanup.flushPendingMediaSeek(...args); }

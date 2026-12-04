@@ -14,6 +14,8 @@
   'use strict';
 
   const ATTACH_SELECTOR = '[data-title]:not(iframe):not(object):not(embed)';
+  const FOCUS_SELECTOR = '[data-tooltip-on-focus][data-title]';
+  const KEYBOARD_FOCUS_SELECTOR = `${FOCUS_SELECTOR}:focus-visible`;
   const FORCE_NATIVE_SELECTOR = '[data-tooltip-force-native]';
   const TITLE_SOURCE_ATTR = 'title';
   const TITLE_STORE_ATTR = 'data-title';
@@ -61,9 +63,11 @@
   function absorbTitleChanges(records) {
     records.forEach((record) => {
       if (record.type === 'attributes') {
-        if (record.attributeName !== TITLE_SOURCE_ATTR) return;
         const element = record.target;
-        storeTitle(element);
+        if (record.attributeName === TITLE_SOURCE_ATTR) {
+          storeTitle(element);
+          return;
+        }
         if (element !== target) return;
         const text = element.getAttribute(TITLE_STORE_ATTR) || '';
         if (!text) { hideNow(); return; }
@@ -93,7 +97,7 @@
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: [TITLE_SOURCE_ATTR],
+      attributeFilter: [TITLE_SOURCE_ATTR, TITLE_STORE_ATTR],
     });
   }
 
@@ -234,7 +238,7 @@
   function onPointerOut(event) {
     if (event.pointerType === 'touch') return;
     const current = target || pendingTarget;
-    if (!current || (event.relatedTarget && current.contains(event.relatedTarget))) return;
+    if (!current || current.matches(KEYBOARD_FOCUS_SELECTOR) || (event.relatedTarget && current.contains(event.relatedTarget))) return;
     if (pendingTarget) { hideNow(); return; }
     if (!target || hideTimer) return;
     hideTimer = global.setTimeout(() => {
@@ -252,6 +256,14 @@
     storeTitlesInTree(document.documentElement);
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerout', onPointerOut, true);
+    document.addEventListener('focusin', event => {
+      if (!event.target.matches?.(KEYBOARD_FOCUS_SELECTOR)) return;
+      hideNow();
+      show(event.target);
+    });
+    document.addEventListener('focusout', event => {
+      if (event.target === target && target.matches(FOCUS_SELECTOR)) hideNow();
+    });
     document.addEventListener('keydown', event => { if (event.key === 'Escape') hideNow(); }, true);
     // scroll 不冒泡：capture 才能覆盖内部滚动容器；位置失效立即收起。
     document.addEventListener('scroll', hideNow, true);

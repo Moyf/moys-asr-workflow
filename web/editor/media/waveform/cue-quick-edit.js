@@ -1,3 +1,5 @@
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from '../../cues/editor-cue-edit-keys.js';
+
 // cue-quick-edit: 波形字幕块 / 字词块双击弹出的原位快速编辑气泡。
 // 结构与 waveform-markers 的 quick edit 浮层同款：浮层挂载在滚动内容层
 //（随内容滚动），点击浮层以外或 Esc 关闭。通用壳（DOM / 定位 / 键盘 /
@@ -91,7 +93,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     _openQuickEditPopup({
       caption, value, rows = 2, ariaLabel,
-      anchorElement, event, caret = 'click', commit, navigate = null, split = null,
+      anchorElement, event, caret = 'click', commit, navigate = null, split = null, merge = null,
     }) {
       this.closeCueQuickEdit();
       // 光标定位要在气泡挂载前完成：与字幕列表的行内编辑一致，把编辑
@@ -161,9 +163,23 @@ export function createWaveformModule(dependencies) {
         // Esc 是取消组词：跳过气泡快捷键，交给输入法原生处理，避免确认
         // 候选词误关气泡或打断组词。
         if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
+        const edges = cueEditCaretEdges(textarea);
+        const direction = merge && cueEditMergeDirection(keyEvent, edges);
+        if (direction) {
+          keyEvent.preventDefault();
+          keyEvent.stopPropagation();
+          if (!keyEvent.repeat) merge(direction, () => this.closeCueQuickEdit());
+          return;
+        }
         if (keyEvent.key === 'Enter' && !keyEvent.altKey && split) {
-          const action = this.options.getQuickEditEnterAction?.(keyEvent);
+          const action = cueEditEnterAction(this.options.getQuickEditEnterAction?.(keyEvent), edges);
           if (action === 'newline') return;
+          if (action === 'save') {
+            keyEvent.preventDefault();
+            keyEvent.stopPropagation();
+            this.closeCueQuickEdit();
+            return;
+          }
           if (action === 'split') {
             keyEvent.preventDefault();
             keyEvent.stopPropagation();
@@ -256,6 +272,11 @@ export function createWaveformModule(dependencies) {
         commit: (state) => this._commitCueQuickEditState({ ...state, track, index, segmentId: segment.id || null }),
         navigate: (state, direction) => this.navigateCueQuickEdit({ ...state, track, index, segmentId: segment.id || null }, direction),
         split: (state, offset) => this.options.onCueQuickEditSplit?.(track, index, offset, state),
+        merge: this.options.onCueQuickEditMerge && ((direction, finishEdit) => {
+          const current = this.options.getSegments(track).findIndex((candidate) =>
+            segment.id ? candidate.id === segment.id : candidate === segment);
+          if (current >= 0) this.options.onCueQuickEditMerge(track, current, direction, finishEdit);
+        }),
       });
     }
 

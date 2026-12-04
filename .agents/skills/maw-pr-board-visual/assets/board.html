@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MAW · PR 看板</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:var(--background,#fff);color:var(--foreground,#152033);font:14px/1.5 var(--font-sans,system-ui,sans-serif)} main{padding:clamp(14px,3vw,28px);max-width:1160px;margin:auto} h1{font-size:clamp(23px,4vw,32px);margin:3px 0} p{margin:6px 0} a{color:inherit;text-underline-offset:3px} :focus-visible{outline:2px solid var(--ring,#2661db);outline-offset:3px} .muted,caption,th,small{color:var(--muted-foreground,#4b586d)} .eyebrow{font-size:11px;letter-spacing:.15em;font-weight:750} .cards{display:grid;grid-template-columns:repeat(4,minmax(96px,1fr));gap:8px;margin:18px 0 14px} button,input,select{font:inherit;color:inherit} button{cursor:pointer} .cards button{border:1px solid var(--border,#dce2ea);border-top:3px solid var(--tone,#64748b);border-radius:9px;text-align:left;background:var(--card,#f8fafc);padding:8px 11px} .cards button:hover,.cards button[aria-pressed=true]{background:var(--accent,#eaf0fc);color:var(--accent-foreground,#18243e)} .cards strong{display:block;font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums} .toolbar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;align-items:center} .toolbar label{display:flex;align-items:center;gap:6px} .toolbar input,.toolbar select{border:1px solid var(--input,#cbd5e1);border-radius:7px;background:var(--background,#fff);padding:6px 8px} .toolbar input{width:min(45vw,230px)} .table-wrap{overflow-x:auto;border:1px solid var(--border,#dce2ea);border-radius:9px} table{border-collapse:collapse;width:100%;min-width:520px} caption{text-align:left;padding:7px 12px;font-size:12px} th,td{text-align:left;padding:8px 10px;vertical-align:top;border-top:1px solid var(--border,#dce2ea)} th{font-size:12px;background:var(--muted,#f1f5f9);white-space:nowrap} th button{background:none;border:0;padding:0;color:inherit} td:first-child{width:45%} .id{font:700 12px var(--font-mono,monospace);margin-right:6px} code{font-family:var(--font-mono,monospace)} .pill{display:inline-block;border:1px solid var(--border,#dce2ea);border-inline-start:3px solid var(--tone,#64748b);border-radius:6px;padding:1px 6px;white-space:nowrap;font-size:12px} .ready{--tone:var(--chart-2,#168060)} .review{--tone:var(--chart-4,#bd690d)} .conflict,.fail{--tone:var(--destructive,#c33b48)} .draft,.pending{--tone:var(--chart-1,#3d63dc)} details{margin-top:4px} summary{cursor:pointer;font-size:12px} details p,details ul{margin:5px 0;font-size:12px} details ul{padding:0 0 0 17px} .foot{border-inline-start:3px solid var(--chart-1,#3d63dc);margin-top:13px;padding-inline-start:10px;font-size:13px} @media(max-width:520px){.cards{grid-template-columns:repeat(2,1fr)}}
+.board{--board-green:#22854c;--board-yellow:#c38b19;--board-gray:#808894;--board-blue:#4c72d3;--board-red:#ce4653}
+.board .ready{--tone:var(--board-green)} .board .review{--tone:var(--board-yellow)}
+.board .conflict,.board .fail{--tone:var(--board-red)} .board .pending{--tone:var(--board-blue)}
+.board .pill.ready,.board .pill.review{border-color:var(--tone)}
+.group th{padding:8px 10px;font-size:13px;background:var(--secondary,#f0f4f8);color:var(--secondary-foreground,#27364c)}
+.draft-heading{margin:15px 0 6px} .draft-label{display:inline-block;padding:1px 8px;border-radius:5px;background:#e5e7eb;color:#46515d;border:1px solid var(--board-gray);font-size:13px}
+.feedback{display:inline-block;margin:0;vertical-align:top} .feedback summary{list-style:none}
+.feedback summary::-webkit-details-marker{display:none}
+.feedback ul{max-width:300px;white-space:normal}
+.feedback .pill{text-decoration:none} .feedback .pill:hover{text-decoration:underline}
+ .feedback .pill:focus-visible{outline-offset:2px}
+ .board-tooltip {
+   position:fixed;z-index:10;width:max-content;max-width:min(360px,calc(100vw - 16px));
+   padding:10px 12px;border:1px solid var(--border,#dce2ea);
+   border-inline-start:3px solid var(--tooltip-tone,var(--board-yellow));border-radius:9px;
+   background:var(--popover,var(--card,#fff));color:var(--popover-foreground,var(--foreground,#152033));
+   box-shadow:0 6px 22px #1018282e;font-size:12px;overflow-wrap:anywhere;
+ }
+ .board-tooltip strong{display:block;margin-bottom:4px;font-weight:700}
+ .board-tooltip ul{margin:0;padding-inline-start:17px}
+ .board-tooltip li+li{margin-top:4px}
+ .ci-tooltip{--tooltip-tone:var(--board-blue)}
+ .board-copy{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-inline-start:auto}
+ .board-button{background:var(--card,#f8fafc);border:1px solid var(--border,#dce2ea);border-radius:7px;padding:5px 10px;white-space:nowrap}
+ .board-button:hover:not(:disabled){background:var(--accent,#eaf0fc);color:var(--accent-foreground,#18243e)}
+ .board-button:disabled{cursor:default;opacity:.55}
+ #copy-status{
+   position:absolute;z-index:11;inset-block-end:calc(100% + 6px);inset-inline-end:0;
+   padding:4px 8px;border:1px solid var(--border,#dce2ea);border-radius:6px;
+   background:var(--popover,var(--card,#fff));color:var(--popover-foreground,var(--foreground,#152033));
+   box-shadow:0 3px 10px #10182826;font-size:12px;white-space:nowrap;pointer-events:none;
+ }
+ #copy-status:empty{visibility:hidden}
+ #copy-result{width:min(42vw,240px);margin-top:5px}
+ .board-list-footer{display:flex;justify-content:flex-end;margin-top:10px}
+ .board-list{border:1px solid var(--border,#dce2ea);border-radius:10px;background:var(--card,#f8fafc)}
+ .board-list > summary {
+   display:flex;align-items:center;justify-content:space-between;gap:12px;
+   padding:10px 12px;border-radius:9px;list-style:none;font-size:14px;font-weight:650;
+ }
+ .board-list > summary::-webkit-details-marker{display:none}
+ .board-list > summary:hover{background:var(--accent,#eaf0fc);color:var(--accent-foreground,#18243e)}
+ .board-list-action{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500}
+ .board-list-action::after {
+   content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+   transform:rotate(45deg);margin-inline:2px 4px;
+ }
+ .board-list[open] > summary .board-list-action::after{transform:rotate(225deg)}
+ .board-list[open] > summary{border-radius:9px 9px 0 0;border-bottom:1px solid var(--border,#dce2ea)}
+ .board-list-content{padding:10px 12px;background:var(--background,#fff);border-radius:0 0 9px 9px}
+ .board-list-content .toolbar{margin-top:0}
+</style>
+<main class="board">
+  <header>
+    <div class="eyebrow muted">MAWFLOW / GITHUB</div>
+    <h1>开放 PR 看板</h1>
+  </header>
+  <p id="stamp" class="muted"></p>
+  <p><a href="https://github.com/Moyf/moys-asr-workflow/issues/420" target="_blank" rel="noopener noreferrer">查看 GitHub #420 ↗</a></p>
+  <section class="cards" aria-label="快捷筛选">
+    <button type="button" data-view="all" aria-pressed="true"><strong></strong>开放 PR</button>
+    <button type="button" data-view="ready" class="ready" aria-pressed="false"><strong></strong>可验收</button>
+    <button type="button" data-view="review" class="review" aria-pressed="false"><strong></strong>反馈待修</button>
+    <button type="button" data-view="conflict" class="conflict" aria-pressed="false"><strong></strong>有分支冲突</button>
+  </section>
+  <details id="board-list" class="board-list" open>
+    <summary><span>PR 明细</span><span class="board-list-action muted" aria-hidden="true">收起</span></summary>
+    <div class="board-list-content">
+      <div class="toolbar">
+        <label>搜索 <input id="search" type="search" placeholder="PR 编号、功能、反馈"></label>
+        <label>目标 <select id="base"><option value="">全部分支</option><option>main</option><option>2.0dev</option></select></label>
+        <label>状态 <select id="view"><option value="all">全部状态</option><option value="ready">可验收</option><option value="review">反馈待修</option><option value="conflict">有分支冲突</option><option value="draft">草稿</option><option value="pending">必需 CI 未完成</option></select></label>
+        <div class="board-copy">
+          <span id="copy-status" role="status"></span>
+          <input id="copy-result" type="text" aria-label="筛选结果的 PR 号" readonly hidden>
+          <button id="copy-prs" class="board-button" type="button" aria-label="复制筛选结果的 PR 号">复制</button>
+        </div>
+      </div>
+      <div class="table-wrap" role="region" aria-label="开放 PR 表格" tabindex="0">
+        <table>
+          <caption id="count" aria-live="polite"></caption>
+          <thead><tr>
+            <th scope="col"><button data-sort="number">PR <span></span></button></th>
+            <th scope="col">目标</th>
+            <th scope="col">必需 CI</th>
+            <th scope="col"><button data-sort="priority">准备度 <span></span></button></th>
+          </tr></thead>
+        </table>
+      </div>
+      <section id="drafts" aria-labelledby="draft-heading" hidden>
+        <h2 id="draft-heading" class="draft-heading"><span class="draft-label">草稿</span></h2>
+        <div class="table-wrap" role="region" aria-label="草稿 PR 表格" tabindex="0">
+          <table aria-labelledby="draft-heading">
+            <thead><tr><th scope="col">PR</th><th scope="col">目标</th><th scope="col">必需 CI</th><th scope="col">准备度</th></tr></thead>
+          </table>
+        </div>
+      </section>
+      <p id="footnote" class="foot" hidden></p>
+      <p class="muted"><small>本表为只读快照。必需 CI 单列 Change acceptance 与 Ruff；草稿、冲突、审查问题和辅助检查另记。快捷筛选可以重叠。</small></p>
+      <div class="board-list-footer"><button id="collapse-list" type="button" class="board-button" aria-controls="board-list">收起 PR 明细</button></div>
+    </div>
+  </details>
+  <div id="board-tooltips"></div>
+</main>
+<script id="snapshot" type="application/json">__DATA__</script>
+<script>
+const { stamp, board, prs, footnote } = JSON.parse(document.querySelector('#snapshot').textContent);
+const byId = id => document.getElementById(id);
+const view = byId('view');
+const presets = [...document.querySelectorAll('[data-view]')];
+const headings = [...document.querySelectorAll('[data-sort]')];
+const regularTable = document.querySelector('table');
+const draftTable = document.querySelector('#drafts table');
+const boardList = byId('board-list');
+const boardListSummary = boardList.querySelector('summary');
+const tooltipLayer = byId('board-tooltips');
+const copyButton = byId('copy-prs');
+const copyStatus = byId('copy-status');
+const copyResult = byId('copy-result');
+let copyAttempt = 0;
+let copyStatusTimer;
+const predicates = {
+  all: () => true,
+  ready: row => row.ready,
+  review: row => row.feedback.length > 0,
+  conflict: row => row.conflict,
+  draft: row => row.draft,
+  pending: row => row.ci.tone === 'pending'
+};
+let sorting = { key: 'priority', direction: 1 };
+byId('stamp').textContent = `GitHub 快照 ${stamp}（北京时间） · #420 正文截至 ${board}`;
+if (footnote) {
+  byId('footnote').textContent = footnote;
+  byId('footnote').hidden = false;
+}
+for (const preset of presets) {
+  preset.querySelector('strong').textContent = prs.filter(predicates[preset.dataset.view]).length;
+  preset.addEventListener('click', () => {
+    boardList.open = true;
+    view.value = preset.dataset.view;
+    render();
+  });
+}
+function cell(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text != null) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+function link(label, href, className) {
+  const element = cell('a', label, className);
+  element.href = href; element.target = '_blank'; element.rel = 'noopener noreferrer';
+  return element;
+}
+function list(parent, links) {
+  if (!links.length) return;
+  const ul = cell('ul');
+  for (const [label, url] of links) {
+    const li = cell('li');
+    li.append(link(label, url));
+    ul.append(li);
+  }
+  parent.append(ul);
+}
+let activeTooltip;
+let hideTimer;
+
+function hideTooltip() {
+  clearTimeout(hideTimer);
+  if (activeTooltip) activeTooltip.card.hidden = true;
+  activeTooltip = undefined;
+}
+
+function positionTooltip() {
+  if (!activeTooltip) return;
+  const { trigger, card } = activeTooltip;
+  const gap = 8;
+  const { left, right, top, bottom } = trigger.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const width = card.offsetWidth;
+  const height = card.offsetHeight;
+  card.style.left = `${Math.max(gap, Math.min(left, right - width, clientWidth - width - gap))}px`;
+  const above = top - height - gap;
+  card.style.top = `${above >= gap ? above : Math.max(gap, Math.min(bottom + gap, clientHeight - height - gap))}px`;
+}
+
+function attachTooltip(trigger, id, title, labels, className = '') {
+  const card = cell('div', null, `board-tooltip ${className}`);
+  card.id = id;
+  card.setAttribute('role', 'tooltip');
+  card.hidden = true;
+  const summaries = cell('ul');
+  for (const label of labels) summaries.append(cell('li', label));
+  card.append(cell('strong', title), summaries);
+  tooltipLayer.append(card);
+  trigger.setAttribute('aria-describedby', card.id);
+
+  function show() {
+    hideTooltip();
+    activeTooltip = { trigger, card };
+    card.hidden = false;
+    positionTooltip();
+  }
+  function scheduleHide() {
+    if (activeTooltip?.card !== card) return;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (!trigger.matches(':hover, :focus-visible') && !card.matches(':hover')) hideTooltip();
+    }, 180);
+  }
+  trigger.addEventListener('pointerenter', event => {
+    if (event.pointerType !== 'touch') show();
+  });
+  trigger.addEventListener('pointerleave', scheduleHide);
+  trigger.addEventListener('focus', () => {
+    if (trigger.matches(':focus-visible')) show();
+  });
+  trigger.addEventListener('blur', scheduleHide);
+  trigger.addEventListener('click', hideTooltip);
+  card.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+  card.addEventListener('pointerleave', scheduleHide);
+}
+
+function feedbackControl(findings, number) {
+  const label = '反馈待修';
+  const describe = trigger => attachTooltip(trigger, `feedback-${number}`, `${findings.length} 项审查发现`,
+    findings.map(([summary]) => summary));
+  if (new Set(findings.map(([, url]) => url)).size === 1) {
+    const anchor = link(label, findings[0][1], 'pill review');
+    describe(anchor);
+    return anchor;
+  }
+  const details = cell('details', null, 'feedback');
+  const summary = cell('summary', label, 'pill review');
+  describe(summary);
+  details.append(summary);
+  list(details, findings);
+  return details;
+}
+function rowElement(row) {
+  const tr = cell('tr');
+  const title = cell('td');
+  title.append(link(`#${row.number}`, row.url, 'id'), document.createTextNode(row.short));
+  const ci = cell('td');
+  const ciBadge = link(row.ci.label, `${row.url}/checks`, `pill ${row.ci.tone}`);
+  const statusLabels = { SUCCESS: '通过', FAILURE: '失败', SKIPPED: '跳过', NEUTRAL: '中性',
+    CANCELLED: '取消', TIMED_OUT: '超时', IN_PROGRESS: '运行中', QUEUED: '排队中', PENDING: '等待中' };
+  const checks = row.checks.map(([label]) => label.replace(/：([A-Z_]+)$/, (_, status) => `：${statusLabels[status] ?? status}`));
+  attachTooltip(ciBadge, `ci-${row.number}`, 'CI 检查', checks.length ? checks : ['暂无逐项结果'], 'ci-tooltip');
+  ci.append(ciBadge);
+  const readiness = cell('td');
+  if (row.feedback.length) readiness.append(feedbackControl(row.feedback, row.number), document.createTextNode(' '));
+  for (const [label,tone] of row.state) {
+    readiness.append(cell('span', row.ready && tone === 'ready' ? '可验收' : label, `pill ${tone}`), document.createTextNode(' '));
+  }
+  tr.append(title, cell('td', row.base), ci, readiness);
+  return tr;
+}
+function renderGroups(table, rows) {
+  for (const group of [...table.tBodies]) group.remove();
+  const branches = [...new Set(['main','2.0dev', ...rows.map(row => row.base)])];
+  for (const branch of branches) {
+    const matches = rows.filter(row => row.base === branch);
+    if (!matches.length) continue;
+    const group = table.createTBody();
+    const heading = cell('th', `${branch} · ${matches.length} 条`);
+    heading.colSpan = 4;
+    heading.scope = 'rowgroup';
+    const headerRow = group.insertRow();
+    headerRow.className = 'group';
+    headerRow.append(heading);
+    group.append(...matches.map(rowElement));
+  }
+}
+function render() {
+  hideTooltip();
+  tooltipLayer.replaceChildren();
+  const term = byId('search').value.trim().toLocaleLowerCase();
+  const base = byId('base').value;
+  const filtered = prs.filter(row => (!base || row.base === base) && predicates[view.value](row) &&
+    `${row.number} #${row.number} ${row.title} ${row.short} ${row.note} ${row.author} ${row.feedback.map(([summary]) => summary).join(' ')}`.toLocaleLowerCase().includes(term));
+  const { key, direction } = sorting;
+  filtered.sort((a,b) => direction * (a[key] - b[key]) || b.number - a.number);
+  for (const button of headings) {
+    const active = button.dataset.sort === key;
+    button.closest('th').setAttribute('aria-sort', active ? (direction === 1 ? 'ascending' : 'descending') : 'none');
+    button.querySelector('span').textContent = active ? (direction === 1 ? '↑' : '↓') : '↕';
+  }
+  for (const preset of presets) preset.setAttribute('aria-pressed', preset.dataset.view === view.value);
+  const regular = filtered.filter(row => !row.draft);
+  const drafts = filtered.filter(row => row.draft);
+  renderGroups(regularTable, regular);
+  renderGroups(draftTable, drafts);
+  byId('drafts').hidden = drafts.length === 0;
+  if (!regular.length) {
+    const empty = cell('td', drafts.length ? '符合条件的草稿见下方。' : '没有符合筛选条件的 PR。', 'muted');
+    empty.colSpan = 4;
+    regularTable.createTBody().insertRow().append(empty);
+  }
+  byId('count').textContent = `显示 ${filtered.length} / ${prs.length} 条 · main ${prs.filter(p => p.base === 'main').length} · 2.0dev ${prs.filter(p => p.base === '2.0dev').length}`;
+  copyButton.disabled = filtered.length === 0;
+  copyAttempt += 1;
+  clearTimeout(copyStatusTimer);
+  copyStatus.textContent = '';
+  copyResult.hidden = true;
+}
+for (const button of headings) button.addEventListener('click', () => {
+  const key = button.dataset.sort;
+  sorting = { key, direction: key === sorting.key ? -sorting.direction : (key === 'number' ? -1 : 1) };
+  render();
+});
+byId('search').addEventListener('input', render);
+byId('base').addEventListener('change', render);
+view.addEventListener('change', render);
+byId('collapse-list').addEventListener('click', () => {
+  boardList.open = false;
+  boardListSummary.focus();
+});
+copyButton.addEventListener('click', async () => {
+  const attempt = ++copyAttempt;
+  const numbers = [...boardList.querySelectorAll('a.id')].map(anchor => anchor.textContent);
+  const text = numbers.join('、');
+  clearTimeout(copyStatusTimer);
+  copyStatus.textContent = '';
+  copyResult.hidden = true;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    if (attempt !== copyAttempt) return;
+    copyResult.value = text;
+    copyResult.hidden = false;
+    copyResult.select();
+    if (!document.execCommand('copy')) {
+      copyStatus.textContent = '请手动复制已选中的编号';
+      return;
+    }
+    copyResult.hidden = true;
+    copyButton.focus();
+  }
+  if (attempt !== copyAttempt) return;
+  copyStatus.textContent = `已复制 ${numbers.length} 条`;
+  copyStatusTimer = setTimeout(() => { copyStatus.textContent = ''; }, 1800);
+});
+boardList.addEventListener('toggle', () => {
+  boardListSummary.querySelector('.board-list-action').textContent = boardList.open ? '收起' : '展开';
+  if (!boardList.open) hideTooltip();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && activeTooltip) {
+    event.preventDefault();
+    hideTooltip();
+  }
+});
+window.addEventListener('resize', positionTooltip);
+window.addEventListener('scroll', positionTooltip, true);
+render();
+</script>
+</html>

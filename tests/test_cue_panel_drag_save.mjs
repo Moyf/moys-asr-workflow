@@ -10,12 +10,37 @@ function fixture() {
     { start: 25000, end: 30000, text: 'Third' },
   ];
   const posted = [];
+  const dragEndEvents = [];
+  let scheduledFlushes = 0;
+  const cuePanel = {
+    cuePanelText: { value: 'Second' },
+    cuePanelStart: { value: '10.100' },
+    cuePanelDuration: { value: '7.900' },
+  };
+  const waveform = {
+    durationMs: 30000,
+    drag: null,
+    endCueDrag(event) {
+      assert.equal(event.pointerId, this.drag.pointerId);
+      assert.ok(event.type === 'pointerup' || event.type === 'pointercancel');
+      dragEndEvents.push(event.type);
+      this.drag = null;
+      if (event.type === 'pointercancel') segments[0].end = segments[1].start = 10100;
+      // The waveform wiring refreshes the panel after committing or restoring the model.
+      cuePanel.cuePanelStart.value = (segments[1].start / 1000).toFixed(3);
+      cuePanel.cuePanelDuration.value = ((segments[1].end - segments[1].start) / 1000).toFixed(3);
+    },
+  };
+  const holdBoundary = () => {
+    waveform.drag = { kind: 'resize-boundary', started: true, changed: true, pointerId: 1 };
+    segments[0].end = segments[1].start = 10200;
+  };
   const noop = () => {};
   const context = vm.createContext({
     document: { activeElement: null, addEventListener: noop, getElementById: () => null },
     MaweBoot: { DATA: { segments }, SERVER_CONFIG: { saveUrl: '/api/project' } },
-    MaweCoreState: { waveformEditor: { durationMs: 30000, drag: null }, container: { querySelectorAll: () => [] } },
-    MaweDom: { cuePanelText: { value: 'Second' }, cuePanelStart: { value: '10.100' }, cuePanelDuration: { value: '7.900' } },
+    MaweCoreState: { waveformEditor: waveform, container: { querySelectorAll: () => [] } },
+    MaweDom: cuePanel,
     MaweCuePanelState: { currentCuePanelIdx: 1, currentCuePanelKind: 'main', resetCuePanelEditState: noop },
     projectTimebase: () => ({ unit: 'milliseconds' }),
     timelineMinimumDurationMs: () => 100,
@@ -28,7 +53,11 @@ function fixture() {
     MaweInlineEdit: {}, MaweHistory: {}, MaweAppearance: {},
     MaweSettings: { EDITOR_SETTINGS: { projectBackupEnabled: false } },
     MaweProjectLoad: { projectBindingEpoch: 0 },
-    MaweServerSave: { serverProjectSavingEnabled: () => true, showProjectSaveError: error => { throw error; } },
+    MaweServerSave: {
+      serverProjectSavingEnabled: () => true,
+      scheduleAutoSaveFlush: () => { scheduledFlushes += 1; },
+      showProjectSaveError: error => { throw error; },
+    },
     MaweJsonRepair: { buildJson: () => JSON.stringify({ segments }) },
     MaweHost: { server: { fetch: async (_url, request) => {
       posted.push(JSON.parse(request.body).project);
@@ -38,44 +67,39 @@ function fixture() {
   });
   vm.runInContext(invokedInitModuleSource('editor/cues/editor-cue-panel.js', 'initMaweCuePanel'), context);
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
-  return { context, segments, posted };
+  return { context, waveform, holdBoundary, cuePanel, posted, dragEndEvents, getScheduledFlushes: () => scheduledFlushes };
 }
 
-for (const silent of [true, false]) {
-  test(`save (silent=${silent}) during held boundary edit does not replay stale panel timing`, async () => {
-    const { context, segments, posted } = fixture();
-    // A/D updates the model while the held gesture has not yet committed and
-    // refreshed the current-cue panel. Its old duration must not become an edit.
-    context.MaweCoreState.waveformEditor.drag = { kind: 'resize-boundary', started: true };
-    segments[0].end = segments[1].start = 10200;
-    assert.equal(await context.MaweProjectSave.saveProjectToServer({ silent }), true);
-    assert.equal(segments[1].end, 18000);
-    assert.deepEqual(posted[0].segments.map(({ start, end }) => ({ start, end })), [
-      { start: 5100, end: 10200 }, { start: 10200, end: 18000 }, { start: 25000, end: 30000 },
-    ]);
-    // Once the gesture ends, ordinary panel edits must still be committed.
-    context.MaweCoreState.waveformEditor.drag = null;
-    context.MaweDom.cuePanelStart.value = '10.200';
-    context.MaweDom.cuePanelDuration.value = '8.000';
-    assert.equal(await context.MaweProjectSave.saveProjectToServer({ silent }), true);
-    assert.equal(segments[1].end, 18200);
-    assert.equal(posted[1].segments[1].end, 18200);
+const ranges = project => project.segments.map(({ start, end }) => [start, end]);
+
+test('manual save finishes a held boundary edit before flushing stale panel timing', async () => {
+  const { context, waveform, holdBoundary, cuePanel, posted, dragEndEvents } = fixture();
+  holdBoundary();
+  assert.equal(cuePanel.cuePanelDuration.value, '7.900');
+  assert.equal(await context.MaweProjectSave.saveProjectToServer(), true);
+  assert.deepEqual(dragEndEvents, ['pointerup']);
+  assert.equal(waveform.drag, null);
+  assert.equal(posted.length, 1);
+  assert.deepEqual(ranges(posted[0]), [[5100, 10200], [10200, 18000], [25000, 30000]]);
+
+  // Ordinary panel input must still be committed when there is no active gesture.
+  cuePanel.cuePanelDuration.value = '8.000';
+  assert.equal(await context.MaweProjectSave.saveProjectToServer(), true);
+  assert.equal(posted[1].segments[1].end, 18200);
+});
+
+for (const [type, boundary] of [['pointerup', 10200], ['pointercancel', 10100]]) {
+  test(`silent save waits until ${type} before writing the resulting boundary`, async () => {
+    const { context, waveform, holdBoundary, posted, dragEndEvents, getScheduledFlushes } = fixture();
+    holdBoundary();
+    assert.equal(await context.MaweProjectSave.saveProjectToServer({ silent: true }), false);
+    assert.equal(getScheduledFlushes(), 1);
+    assert.deepEqual(posted, []);
+    assert.deepEqual(dragEndEvents, []);
+
+    waveform.endCueDrag({ type, pointerId: 1 });
+    assert.equal(await context.MaweProjectSave.saveProjectToServer({ silent: true }), true);
+    assert.equal(posted.length, 1);
+    assert.deepEqual(ranges(posted[0]), [[5100, boundary], [boundary, 18000], [25000, 30000]]);
   });
 }
-
-test('saving after a cancelled boundary gesture preserves the restored range', async () => {
-  const { context, segments, posted } = fixture();
-  context.MaweCoreState.waveformEditor.drag = { kind: 'resize-boundary', started: true };
-  segments[0].end = segments[1].start = 10200;
-  await context.MaweProjectSave.saveProjectToServer({ silent: true });
-  assert.equal(segments[1].end, 18000);
-  // Model the cancel path: clear drag, restore the original snapshot and panel.
-  context.MaweCoreState.waveformEditor.drag = null;
-  segments[0].end = segments[1].start = 10100;
-  context.MaweDom.cuePanelStart.value = '10.100';
-  context.MaweDom.cuePanelDuration.value = '7.900';
-  assert.equal(await context.MaweProjectSave.saveProjectToServer({ silent: true }), true);
-  assert.equal(posted[1].segments[0].end, 10100);
-  assert.equal(posted[1].segments[1].start, 10100);
-  assert.equal(posted[1].segments[1].end, 18000);
-});

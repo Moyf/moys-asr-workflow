@@ -103,9 +103,9 @@ cur.classList.add('active');
 }
 }
 lastActive = idx;
-if (!MaweCoreState.player.paused && MaweCueListAnchor.cueListScroll.following && !MaweCueListAnchor.cueListScroll.owner
+ if (MaweMediaPlayback.isPreviewPlaying && MaweCueListAnchor.cueListScroll.following && !MaweCueListAnchor.cueListScroll.owner
 && !MaweInlineEdit.editingState && !MaweInlineEdit.extensionEditingState && document.activeElement !== MaweDom.cuePanelText
-&& !suppressCueListAutoScroll && !waveformPlayheadDragging) {
+ && !suppressCueListAutoScroll && !waveformPlayheadDragging && !MaweMediaPlayback.isMediaScrubbing) {
 const key = MaweCueListAnchor.playbackCueListKey();
 if (key !== MaweCueListAnchor.cueListScroll.playbackKey) {
 MaweCueListAnchor.cueListScroll.playbackKey = key;
@@ -120,8 +120,8 @@ MaweCueListAnchor.scrollCueIntoViewIfNeeded(MaweCueListAnchor.playbackCueListEle
     return window.MaweGapPlayback?.update(player, skippedGap) === true;
   }
 
-  function updatePlaybackFrame() {
-    const tMs = MaweCoreState.player.currentTime * 1000;
+  function updatePlaybackFrame(subtitleTimeMs) {
+    const tMs = subtitleTimeMs ?? MaweCoreState.player.currentTime * 1000;
     if (MaweCuePanelState.gapPreviewRange && (tMs < MaweCuePanelState.gapPreviewRange.start || tMs >= MaweCuePanelState.gapPreviewRange.end)) {
       MaweCuePanelState.gapPreviewRange = null;
     }
@@ -135,7 +135,7 @@ MaweCueListAnchor.scrollCueIntoViewIfNeeded(MaweCueListAnchor.playbackCueListEle
         previewRange: MaweCuePanelState.gapPreviewRange,
       },
     );
-    if (applyGapPlaybackSkip(skippedGap, MaweCoreState.player)) return;
+    if (subtitleTimeMs === undefined && applyGapPlaybackSkip(skippedGap, MaweCoreState.player)) return;
     const nowLabel = MaweCueElements.fmtShort(tMs);
     if (MaweDom.nowEl.textContent !== nowLabel) MaweDom.nowEl.textContent = nowLabel;
     const idx = findActive(tMs);
@@ -146,7 +146,7 @@ MaweCueListAnchor.scrollCueIntoViewIfNeeded(MaweCueListAnchor.playbackCueListEle
 
 
 
-  function refreshSubtitlePreview(tMs = MaweCoreState.player.currentTime * 1000, idx = findActive(tMs)) {
+  function refreshSubtitlePreview(tMs = MaweMediaPlayback.timelineTimeMs(), idx = findActive(tMs)) {
   // 编辑字幕文本时只刷新播放器预览，避免每输入一个字都触发字幕列表的自动滚动。
   const sourceSegment = idx >= 0 ? MaweBoot.DATA.segments[idx] : null;
   const seg = sourceSegment
@@ -367,7 +367,8 @@ MaweCueListAnchor.scrollCueIntoViewIfNeeded(MaweCueListAnchor.playbackCueListEle
 
 
   function update() {
-    const tMs = MaweCoreState.player.currentTime * 1000;
+    const tMs = MaweMediaPlayback.timelineTimeMs();
+    MaweMediaPlayback.syncSubtitlePreviewPosition();
     if (MaweCuePanelState.gapPreviewRange && (tMs < MaweCuePanelState.gapPreviewRange.start || tMs >= MaweCuePanelState.gapPreviewRange.end)) {
       MaweCuePanelState.gapPreviewRange = null;
     }

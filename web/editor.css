@@ -1,4 +1,4 @@
-#command-palette-open { white-space: nowrap; margin-inline-end: 4px; }
+#command-palette-open { margin-inline-end: 4px; }
 #command-palette {
   box-sizing: border-box;
   width: min(560px, calc(100% - 32px));
@@ -57,7 +57,7 @@
   border-top: 1px solid var(--border);
   font-size: 12px;
 }
-#command-palette kbd, #command-palette-open kbd {
+#command-palette kbd {
   padding: 1px 4px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -641,6 +641,7 @@
   }
   h1 .media-name {
     flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    padding: 0; border: 0; background: transparent; color: inherit; font: inherit;
     cursor: pointer;
     transition: color var(--t-fast);
   }
@@ -656,6 +657,7 @@
   }
   h1 .json-name:hover { background: var(--bg-raised); color: var(--accent-hover); border-color: var(--border-strong); }
   h1 .json-name.empty { color: var(--text-faint); border-color: var(--border-subtle); background: transparent; cursor: default; pointer-events: none; }
+  h1 :is(.json-name, .media-name):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
   /* 工程未保存指示：文件名前的琥珀色圆点（与工具栏 dirty 按钮同色系）；伪元素不进 textContent，不影响点击复制 */
   h1 .json-name.dirty::before {
     content: '●'; color: var(--amber-hover);
@@ -1046,17 +1048,12 @@
     min-height: var(--control-h);
   }
   .toolbar .right-group { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; }
-  .toolbar label#gap-export-option {
-    padding: 4px 8px; border: 1px solid var(--btn-border); border-radius: var(--radius-sm);
-    background: var(--btn-bg); white-space: nowrap;
-  }
+  .toolbar label#gap-export-option { white-space: nowrap; }
   .toolbar label#gap-export-option[hidden] { display: none; }
-  .toolbar button.dirty,
-  .toolbar label#gap-export-option:has(:checked) { background: var(--amber-tint); border-color: var(--amber); color: var(--amber-hover); }
-  .toolbar button.dirty:hover,
-  .toolbar label#gap-export-option:has(:checked):hover { background: var(--amber-soft); border-color: var(--amber-hover); }
-  #gap-export-checkbox { accent-color: var(--amber-line); margin: 0; }
-  .toolbar-utility-group { display: inline-flex; align-items: center; gap: 4px; }
+  .toolbar button.dirty, .toolbar button#editor-new-features-toolbar { background: var(--amber-tint); border-color: var(--amber); color: var(--amber-hover); }
+  .toolbar button.dirty:hover, .toolbar button#editor-new-features-toolbar:hover { background: var(--amber-soft); border-color: var(--amber-hover); }
+  .toolbar-utility-group, .toolbar-shortcuts { display: inline-flex; align-items: center; gap: 4px; }
+  .toolbar-utility-group { flex-wrap: wrap; min-inline-size: 0; }
 
   /* 面板内嵌工具栏（字幕列表 / 波形顶部 / 字幕编辑区）：复用 .toolbar 控件样式，
       额外固定高度、单行不换行 + 横向滚动，避免与波形 scroll 的 padding 错位。 */
@@ -1613,6 +1610,7 @@
   :is(a, button).editor-settings-about-entry:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
   button.editor-settings-about-entry { font-family: inherit; line-height: inherit; text-align: start; cursor: pointer; }
   .editor-settings-about-entry[hidden] { display: none; }
+  #editor-performance-report { box-sizing: border-box; width: 100%; }
   .editor-settings-about-entry > span:first-child { min-width: 0; overflow-wrap: anywhere; }
   .editor-settings-about-action { flex: 0 0 auto; color: var(--accent); white-space: nowrap; }
   /* The visible state button fills the entire About grid cell, including its padding. */
@@ -2597,7 +2595,7 @@
      帮助内容自己的琥珀色高亮（help-important / 快速上手按钮）保留。 */
   .gap-remove-panel.help-panel {
     width: min(780px, calc(100vw - 24px));
-    min-width: 400px; min-height: 240px; max-width: calc(100vw - 24px);
+    min-width: min(400px, calc(100vw - 24px)); min-height: 240px; max-width: calc(100vw - 24px);
     resize: both;
     container: help-panel / inline-size;
     background: var(--bg-overlay);
@@ -2717,14 +2715,25 @@
   .help-wasd [data-wasd-direction="left"] { grid-column: 1; grid-row: 2; }
   .help-wasd [data-wasd-direction="down"] { grid-column: 2; grid-row: 2; }
   .help-wasd [data-wasd-direction="right"] { grid-column: 3; grid-row: 2; }
-  .help-header-actions { display: flex; align-items: center; gap: 6px; }
-  .help-replay-button {
-    min-height: 26px; padding: 4px 8px; color: var(--bg-base); background: var(--amber);
-    border: 1px solid var(--amber-hover); border-radius: var(--radius-sm); cursor: pointer;
-    font-size: 11px; font-weight: 500; transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
+  .help-header-actions { display: grid; grid-template-columns: repeat(2, 1fr) auto; align-items: center; gap: 8px; }
+  .help-header-button {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 80px; min-height: 32px; padding: 5px 10px; color: var(--btn-text); background: var(--btn-bg);
+    border: 1px solid var(--btn-border); border-radius: var(--radius-sm); cursor: pointer;
+    font-size: 13px; font-weight: 500; white-space: nowrap;
+    transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);
   }
-  .help-replay-button:hover { color: var(--bg-base); background: var(--amber-hover); border-color: var(--amber-hover); }
-  .help-replay-button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+  .help-header-button:hover { background: var(--btn-bg-hover); border-color: var(--btn-border-hover); }
+  .help-header-button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
+  .help-header-button[data-unread] { color: var(--bg-base); background: var(--amber); border-color: var(--amber-hover); }
+  .help-header-button[data-unread]:hover { background: var(--amber-hover); border-color: var(--amber-hover); }
+  #editor-new-features { --help-unread-slot: 1.75em; }
+  .help-unread-icon { flex: 0 0 var(--help-unread-slot); text-align: start; visibility: hidden; }
+  .help-header-button[data-unread] .help-unread-icon { visibility: visible; }
+  /* Center the plain label without changing the space reserved for the icon. */
+  #editor-new-features:not([data-unread]) .help-unread-icon + span {
+    position: relative; inset-inline-end: calc(var(--help-unread-slot) / 2);
+  }
 
   /* === 首次打开快速上手 ===
      这是一个非模态 coach mark：编辑器仍可操作，只有按钮接收点击。
@@ -3362,26 +3371,34 @@
     background: var(--btn-bg); border-color: var(--border-subtle); color: var(--text-muted); cursor: not-allowed;
   }
   .multi-subtitle-main-toggle input { margin: 0; }
-  .multi-subtitle-import-modal { width: min(620px, calc(100vw - 32px)); }
-  /* 「替换当前字幕 / 作为副字幕」是选择方式的 tabs：分段式按钮组，
-     靠左放在预览框上方，激活态用强调色，不再占用底部按钮排。 */
+  .multi-subtitle-import-modal { width: min(620px, calc(100vw - 32px)); min-width: 0; }
+  #multi-subtitle-import-title:focus { outline: none; }
+  /* 沿用工具箱的分段槽：外框属于整组，强调边框只属于当前选项。 */
   .multi-subtitle-import-choice-actions {
-    justify-content: flex-start;
-    gap: 0;
-    width: max-content; max-width: 100%;
-    margin: 0 0 8px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden;
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+    gap: 4px; padding: 4px; margin: 0 0 8px;
+    width: max-content; max-width: 100%; box-sizing: border-box;
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    background: var(--bg-input);
   }
+  .multi-subtitle-import-choice-actions[hidden] { display: none; }
   .multi-subtitle-import-choice-actions button {
-    background: transparent; color: var(--text-secondary);
-    border: 0; border-radius: 0;
+    min-width: 0; min-height: var(--control-h); padding: 5px 12px;
+    background: transparent; color: var(--text-secondary); border: 0;
+    border-radius: var(--radius-sm); font-size: 12px; font-weight: 600;
+    white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+    transition: background var(--t-fast), color var(--t-fast);
   }
-  .multi-subtitle-import-choice-actions button + button { border-left: 1px solid var(--border); }
-  .multi-subtitle-import-choice-actions button:hover { background: var(--hover-bg); border-color: transparent; }
+  .multi-subtitle-import-choice-actions button:hover {
+    background: var(--btn-bg-hover); color: var(--text-primary);
+  }
+  .multi-subtitle-import-choice-actions button:focus-visible {
+    outline: 2px solid var(--accent-line); outline-offset: 1px;
+  }
   .multi-subtitle-import-choice-actions button[aria-pressed="true"] {
     background: var(--accent-tint-strong);
     color: var(--accent-hover);
-    box-shadow: 0 0 0 1px var(--accent-line) inset;
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .multi-subtitle-import-result-actions { justify-content: center; }
   .multi-subtitle-import-preview {
@@ -4452,8 +4469,11 @@
   }
   .hint-card.hint-project-error {
     width: min(440px, calc(100vw - 32px));
-    max-width: none;
+    max-width: 100%;
+    box-sizing: border-box;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
     gap: 7px;
     padding: 12px 14px 14px;
   }
@@ -4569,6 +4589,7 @@
   .hint-project-action:disabled { opacity: .55; cursor: wait; }
   .hint-project-action {
     justify-self: start; margin-top: 2px; padding: 6px 9px;
+    min-width: 0; max-width: 100%; overflow-wrap: anywhere;
     background: var(--btn-bg); color: var(--accent-hover); border: 1px solid var(--accent-strong);
     border-radius: var(--radius-sm); font-size: 12px; cursor: pointer;
     transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast);

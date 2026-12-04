@@ -203,11 +203,12 @@ export function initMaweMultiSubtitleCore() {
     const mainSet = new Set(mainIds.filter(Boolean));
     const extensionSet = new Set(extensionIds.filter(Boolean));
     const multi = getMultiSubtitleState();
-    window.AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
+    const removed = window.AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
       binding.main_segment_ids?.some((id) => mainSet.has(id))
         || binding.extension_segment_ids?.some((id) => extensionSet.has(id))
     ));
     window.AsrEditorUtils.rebuildBindingOffsets(multi, MaweBoot.DATA.segments);
+    return removed;
   }
 
 
@@ -260,7 +261,7 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function clampExtensionRange(segment, start, end, duration = MaweCoreState.waveformEditor?.durationMs || Infinity) {
+  function clampExtensionRange(segment, start, end, duration = MaweCoreState.waveformEditor?.cueEditLimitMs() ?? Infinity) {
     const safeStart = Math.max(0, Math.round(Number(start) || 0));
     const safeEnd = Math.max(
       safeStart + SUBTITLE_MIN_DURATION_MS,
@@ -291,7 +292,7 @@ export function initMaweMultiSubtitleCore() {
 
 
   function getSubtitleTimelineDuration() {
-    const duration = Number(MaweCoreState.waveformEditor?.durationMs);
+    const duration = MaweCoreState.waveformEditor?.cueEditLimitMs();
     return Number.isFinite(duration) && duration > 0 ? duration : Infinity;
   }
 
@@ -433,7 +434,7 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true } = {}) {
+  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true, onImpact = null } = {}) {
     const empty = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
     if (!track?.segments?.length) return empty;
 
@@ -458,6 +459,7 @@ export function initMaweMultiSubtitleCore() {
           removed.add(segment);
           return;
         }
+        onImpact?.(segment, 'shorten', track.id);
         const changed = setExtensionSegmentRange(segment, nextStart, segment.end).changed;
         if (changed) result.changed = true;
       }
@@ -495,6 +497,7 @@ export function initMaweMultiSubtitleCore() {
       viable.sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]) || left[0] - right[0]);
       const [nextStart, nextEnd] = viable[0];
       if (nextStart !== candidateStart || nextEnd !== candidateEnd) {
+        onImpact?.(candidate, 'shorten', track.id);
         setExtensionSegmentRange(candidate, nextStart, nextEnd);
         result.squeezedCount += 1;
         result.changed = true;
@@ -507,6 +510,16 @@ export function initMaweMultiSubtitleCore() {
       const removedBindings = window.AsrEditorUtils.removeSubtitleBindings(multi, (binding) => (
         binding.extension_segment_ids?.some((id) => removedIds.has(id))
       ));
+      if (onImpact) {
+        removed.forEach((segment) => onImpact(segment, 'remove', track.id));
+        removedBindings.forEach((binding) => {
+          const boundTrack = getExtensionTrack(binding.track_id);
+          binding.extension_segment_ids.forEach((id) => {
+            const segment = extensionSegmentById(id, boundTrack);
+            if (segment) onImpact(segment, 'unbind', binding.track_id);
+          });
+        });
+      }
       // 副轨 color_ref 是数组下标引用：先记录被删下标与旧 head 对象，删除后
       // 平移幸存 ref；指向被删 head 的成员物化自持颜色，避免颜色标记丢失。
       const segmentsBefore = track.segments;
@@ -552,7 +565,7 @@ export function initMaweMultiSubtitleCore() {
     mode,
     track,
     movedSegments = new Set(),
-    { sortSegments = true } = {},
+    { sortSegments = true, onImpact = null } = {},
   ) {
     if (!track?.segments?.includes(segment)) {
       const safe = clampExtensionRange(null, start, end);
@@ -565,7 +578,7 @@ export function initMaweMultiSubtitleCore() {
     const result = reconcileExtensionTrack(
       track,
       [segment, ...protectedSegments],
-      { sortSegments },
+      { sortSegments, onImpact },
     );
     return {
       start: segment.start,
@@ -599,14 +612,6 @@ export function initMaweMultiSubtitleCore() {
       gapEnd - duration,
     );
     return { start, end: start + duration, blocked: false };
-  }
-
-
-
-  function notifyBoundSyncWarning(drag, message) {
-    if (!drag || drag.boundSyncWarningShown) return;
-    drag.boundSyncWarningShown = true;
-    MaweHint.flashHint(message, 'warning');
   }
 
 
@@ -725,7 +730,6 @@ export function initMaweMultiSubtitleCore() {
     reconcileExtensionTrack,
     resolveExtensionFollowerRange,
     constrainCueRangeToTrack,
-    notifyBoundSyncWarning,
     syncBoundExtensionForMain,
     constrainBoundExtensionPanelEdit
   });
@@ -771,6 +775,5 @@ export function sortExtensionTrackSegments(...args) { return window.MaweMultiSub
 export function reconcileExtensionTrack(...args) { return window.MaweMultiSubtitleCore.reconcileExtensionTrack(...args); }
 export function resolveExtensionFollowerRange(...args) { return window.MaweMultiSubtitleCore.resolveExtensionFollowerRange(...args); }
 export function constrainCueRangeToTrack(...args) { return window.MaweMultiSubtitleCore.constrainCueRangeToTrack(...args); }
-export function notifyBoundSyncWarning(...args) { return window.MaweMultiSubtitleCore.notifyBoundSyncWarning(...args); }
 export function syncBoundExtensionForMain(...args) { return window.MaweMultiSubtitleCore.syncBoundExtensionForMain(...args); }
 export function constrainBoundExtensionPanelEdit(...args) { return window.MaweMultiSubtitleCore.constrainBoundExtensionPanelEdit(...args); }

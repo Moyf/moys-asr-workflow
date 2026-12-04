@@ -20,9 +20,56 @@ export function initMaweMultiImport() {
     if (MaweDom.multiSubtitleImportChoiceActions) MaweDom.multiSubtitleImportChoiceActions.hidden = false;
     if (MaweDom.multiSubtitleImportResultActions) MaweDom.multiSubtitleImportResultActions.hidden = false;
     if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = true;
-    [MaweDom.multiSubtitleImportReplace, MaweDom.multiSubtitleImportExtension].forEach((button) => {
-      button?.setAttribute('aria-pressed', 'false');
-    });
+    syncMultiImportChoice();
+  }
+
+
+
+  // 两个选项按钮是单选：选中态与右下角确认文案都只跟随 pending.choice。
+  // 「打开工程」与「使用工程字幕作为副字幕」在有副轨时最容易混淆：前者打开工程，
+  // 后者只导入字幕并替换已有副轨，所以不能再用 choice 的业务含义（replace-extension）
+  // 反推按下的按钮。
+  function syncMultiImportChoice() {
+    const pending = pendingMultiImport;
+    const choice = pending?.choice || null;
+    const replacePressed = choice === 'open-project' || choice === 'replace-main'
+      // SRT 路径的「替换副轨」由 prepareMultiSubtitleImport 默认选中；
+      // 工程导入时副轨替换归属「使用工程字幕作为副字幕」。
+      || (choice === 'replace-extension' && !pending?.projectImport);
+    if (MaweDom.multiSubtitleImportReplace) {
+      MaweDom.multiSubtitleImportReplace.setAttribute('aria-pressed', String(replacePressed));
+    }
+    if (MaweDom.multiSubtitleImportExtension) {
+      MaweDom.multiSubtitleImportExtension.setAttribute('aria-pressed', String(choice === 'extension'));
+    }
+    if (MaweDom.multiSubtitleImportResultConfirm) {
+      MaweDom.multiSubtitleImportResultConfirm.textContent = choice === 'open-project' ? '打开' : '导入';
+    }
+  }
+
+
+
+  // 选中一个导入行为：写回 choice、同步选中态/确认文案，并渲染对应预览。
+  function selectMultiSubtitleImportChoice(choice) {
+    const pending = pendingMultiImport;
+    if (!pending) return false;
+    pending.choice = choice;
+    pending.match = null;
+    if (choice === 'open-project') {
+      renderProjectImportPreview(pending);
+    } else if (choice === 'replace-main') {
+      renderMainImportPreview(pending);
+    } else {
+      pending.match = MULTI_SUBTITLE_UTILS.matchSubtitleSegments(
+        MaweBoot.DATA.segments,
+        pending.segments,
+        MaweMultiSubtitleCore.MULTI_SUBTITLE_TOLERANCE_MS,
+      );
+      renderMultiImportPreview(pending.match, pending.segments);
+    }
+    syncMultiImportChoice();
+    if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = false;
+    return true;
   }
 
 
@@ -97,17 +144,12 @@ export function initMaweMultiImport() {
   }
   if (MaweDom.multiSubtitleImportChoiceActions) MaweDom.multiSubtitleImportChoiceActions.hidden = false;
   if (MaweDom.multiSubtitleImportResultActions) MaweDom.multiSubtitleImportResultActions.hidden = false;
-  if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = true;
-  [MaweDom.multiSubtitleImportReplace, MaweDom.multiSubtitleImportExtension].forEach((button) => {
-    button?.setAttribute('aria-pressed', 'false');
-  });
-  if (projectImport) renderProjectImportPreview(pendingMultiImport);
-  else renderMultiImportPreview(null, segments);
+  // 默认选择打开工程，仍由右下角按钮确认后才切换。
+  if (projectImport) selectMultiSubtitleImportChoice('open-project');
+  else prepareMultiSubtitleImport();
   MaweDom.multiSubtitleImportModal?.classList.add('show');
-  // 工程文件必须明确选择“打开”或“作为副字幕”；SRT 保持原有默认导入路径。
-  if (!projectImport) prepareMultiSubtitleImport();
-  (projectImport ? MaweDom.multiSubtitleImportReplace
-    : (existingTrack ? MaweDom.multiSubtitleImportReplace : MaweDom.multiSubtitleImportExtension))?.focus();
+  // 首开先读标题，把键盘焦点描边留给 Tab 导航。
+  MaweDom.multiSubtitleImportModal?.querySelector('h3')?.focus({ preventScroll: true });
 }
 
 
@@ -115,21 +157,11 @@ export function initMaweMultiImport() {
   function prepareMultiSubtitleImport() {
     const pending = pendingMultiImport;
     if (!pending) return;
-    pending.choice = pending.existingTrackId ? 'replace-extension' : 'extension';
-    const match = window.AsrEditorUtils.matchSubtitleSegments(
-      MaweBoot.DATA.segments,
-      pending.segments,
-      MaweMultiSubtitleCore.MULTI_SUBTITLE_TOLERANCE_MS,
-    );
-    pending.match = match;
-    renderMultiImportPreview(match, pending.segments);
-    if (MaweDom.multiSubtitleImportReplace) {
-      MaweDom.multiSubtitleImportReplace.setAttribute('aria-pressed', pending.choice === 'replace-extension' ? 'true' : 'false');
-    }
-    if (MaweDom.multiSubtitleImportExtension) {
-      MaweDom.multiSubtitleImportExtension.setAttribute('aria-pressed', pending.choice === 'extension' ? 'true' : 'false');
-    }
-    if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = false;
+    // SRT 路径的默认选择：已有副轨时替换副轨，否则作为副字幕。
+    // 工程导入的「作为副字幕」始终归属右侧按钮，是否替换已有副轨由提交时按
+    // existingTrackId 决定，避免选中态错亮「打开工程」。
+    const choice = !pending.projectImport && pending.existingTrackId ? 'replace-extension' : 'extension';
+    selectMultiSubtitleImportChoice(choice);
   }
 
 
@@ -332,6 +364,7 @@ const expectedName = window.AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
     renderProjectImportPreview,
     showMultiSubtitleImportChoice,
     prepareMultiSubtitleImport,
+    selectMultiSubtitleImportChoice,
     commitMultiSubtitleImport,
     swapMainAndExtensionSubtitles,
     openSubtitleFile,
@@ -343,6 +376,7 @@ const expectedName = window.AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
 export function showMultiSubtitleImportChoice(...args) { return window.MaweMultiImport.showMultiSubtitleImportChoice(...args); }
 export function closeMultiSubtitleImportModal(...args) { return window.MaweMultiImport.closeMultiSubtitleImportModal(...args); }
 export function prepareMultiSubtitleImport(...args) { return window.MaweMultiImport.prepareMultiSubtitleImport(...args); }
+export function selectMultiSubtitleImportChoice(...args) { return window.MaweMultiImport.selectMultiSubtitleImportChoice(...args); }
 export function renderProjectImportPreview(...args) { return window.MaweMultiImport.renderProjectImportPreview(...args); }
 export function renderMainImportPreview(...args) { return window.MaweMultiImport.renderMainImportPreview(...args); }
 export function swapMainAndExtensionSubtitles(...args) { return window.MaweMultiImport.swapMainAndExtensionSubtitles(...args); }

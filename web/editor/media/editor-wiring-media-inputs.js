@@ -17,6 +17,19 @@ async function importSubtitleFromInput(event) {
   const importAsExtension = MaweMultiSubtitleCore.pendingSrtImportAsExtension;
   MaweMultiSubtitleCore.pendingSrtImportAsExtension = false;
   if (!file) return false;
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.ass') || name.endsWith('.ssa')) {
+    MaweHint.flashHint('编辑器不支持导入 ASS/SSA 字幕。可在 Launcher 的「烧录字幕」中使用。', 'warning');
+    return false;
+  }
+  const isSubtitle = MaweDragDrop.isSrtFile(file) || MaweDragDrop.isLrcFile(file);
+  const isSecondaryProject = importAsExtension && (name.endsWith('.json') || name.endsWith('.mosp'));
+  if (!isSubtitle && !isSecondaryProject) {
+    MaweHint.flashHint(importAsExtension
+      ? '请选择 SRT、LRC、JSON 或 MOSP 文件。'
+      : '请选择 SRT 或 LRC 字幕文件。', 'warning');
+    return false;
+  }
   if (importAsExtension) {
     try {
       const segments = await MaweLoadingProgress.parseSubtitleImportFile(file);
@@ -45,29 +58,21 @@ document.getElementById('load-srt')?.addEventListener('click', () => importSubti
 document.getElementById('load-lrc')?.addEventListener('click', () => importLyricsAction(false));
 
 MaweDom.multiSubtitleImportResultCancel?.addEventListener('click', MaweMultiImport.closeMultiSubtitleImportModal);
-MaweDom.multiSubtitleImportExtension?.addEventListener('click', MaweMultiImport.prepareMultiSubtitleImport);
+MaweDom.multiSubtitleImportExtension?.addEventListener('click', () => {
+  MaweMultiImport.selectMultiSubtitleImportChoice('extension');
+});
 MaweDom.multiSubtitleImportReplace?.addEventListener('click', () => {
   const pending = MaweMultiImport.pendingMultiImport;
   if (!pending) return;
   if (pending.projectImport) {
-    pending.choice = 'open-project';
-    pending.match = null;
-    MaweDom.multiSubtitleImportReplace?.setAttribute('aria-pressed', 'true');
-    MaweDom.multiSubtitleImportExtension?.setAttribute('aria-pressed', 'false');
-    MaweMultiImport.renderProjectImportPreview(pending);
-    if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = false;
+    MaweMultiImport.selectMultiSubtitleImportChoice('open-project');
     return;
   }
   if (pending.existingTrackId) {
-    MaweMultiImport.prepareMultiSubtitleImport();
+    MaweMultiImport.selectMultiSubtitleImportChoice('replace-extension');
     return;
   }
-  pending.choice = 'replace-main';
-  pending.match = null;
-  if (MaweDom.multiSubtitleImportReplace) MaweDom.multiSubtitleImportReplace.setAttribute('aria-pressed', 'true');
-  if (MaweDom.multiSubtitleImportExtension) MaweDom.multiSubtitleImportExtension.setAttribute('aria-pressed', 'false');
-  MaweMultiImport.renderMainImportPreview(pending);
-  if (MaweDom.multiSubtitleImportResultConfirm) MaweDom.multiSubtitleImportResultConfirm.disabled = false;
+  MaweMultiImport.selectMultiSubtitleImportChoice('replace-main');
 });
 MaweDom.multiSubtitleImportResultConfirm?.addEventListener('click', async () => {
   const pending = MaweMultiImport.pendingMultiImport;

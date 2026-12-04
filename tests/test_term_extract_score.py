@@ -98,6 +98,40 @@ class ScoringTests(unittest.TestCase):
         self.assertTrue(scored[0]["recommended"])
         self.assertFalse(scored[1]["recommended"])
 
+    def test_event_count_bonus_threshold_is_two(self) -> None:
+        self.assertIn("event_count", {r["key"] for r in score_candidate(candidate(eventCount=2))["reasons"]})
+        self.assertNotIn("event_count", {r["key"] for r in score_candidate(candidate(eventCount=1))["reasons"]})
+
+    def test_length_fit_bonus_descends_with_length(self) -> None:
+        def length_reason(word: str) -> dict[str, object]:
+            verdict = score_candidate(
+                candidate(word=word, eventCount=0, events=[], avgConf=0.7, templates=[], typeGuess="")
+            )
+            return next(reason for reason in verdict["reasons"] if reason["key"] == "length_fit")
+
+        self.assertEqual(length_reason("星核")["delta"], 12)
+        self.assertEqual(length_reason("苦痛镇")["delta"], 11)
+        self.assertEqual(length_reason("虚空回廊地图")["delta"], 8)
+        self.assertEqual(length_reason("abcdefghijkl")["delta"], 2)
+        # 理由文案体现具体长度。
+        self.assertIn("3 字", str(length_reason("苦痛镇")["detail"]))
+
+    def test_punctuated_sentence_gets_sentence_like_penalty(self) -> None:
+        verdict = score_candidate(candidate(word="冠军！"))
+        keys = {reason["key"] for reason in verdict["reasons"]}
+        self.assertIn("sentence_like", keys)
+        sentence = next(reason for reason in verdict["reasons"] if reason["key"] == "sentence_like")
+        self.assertEqual(int(sentence["delta"]), -40)
+        self.assertLess(int(verdict["score"]), 60)
+        self.assertNotIn("sentence_like", {reason["key"] for reason in score_candidate(candidate())["reasons"]})
+
+    def test_punctuated_dialogue_stays_below_recommend_line(self) -> None:
+        # 用户验收例：标点结尾的对白句必须被压到推荐线（60）之外。
+        for word, events in (("别犹豫了，说出你的答案，", 4), ("告诉他你还会回来的。", 7), ("回家吧.", 3)):
+            verdict = score_candidate(candidate(word=word, eventCount=events))
+            self.assertIn("sentence_like", {reason["key"] for reason in verdict["reasons"]}, word)
+            self.assertLess(int(verdict["score"]), 60, word)
+
     def test_ignore_extra_file_extends_list(self) -> None:
         import tempfile
 

@@ -18,6 +18,7 @@ from maw.postprocess_ocr import _levenshtein_similarity, normalize
 # 上下文模板：v1 内置中文游戏 UI 常见句式（SPEC §3.4）。
 CONTEXT_TEMPLATES: Final[tuple[tuple[str, str, re.Pattern[str]], ...]] = (
     ("goto", "地点", re.compile(r"前往(.{1,12}?)(?=[，。,！？!?\s]|$)")),
+    ("welcome", "地名", re.compile(r"欢迎来到[ \t]*([^\s，,。.!！？?…]{1,12})[ \t]*(?=[，,。.!！？?…\r\n]|$)")),
     ("talk", "人物", re.compile(r"与(.{1,8}?)(?:交谈|对话|谈话)")),
     ("obtain", "道具", re.compile(r"(?:获得|取得|拾取)(.{1,12}?)(?=[，。,！？!?\s]|$)")),
     ("unlock-skill", "技能", re.compile(r"解锁技能[「『“]?(.{1,12}?)(?:[」』”]|$)")),
@@ -28,6 +29,13 @@ MODEL_SHAPE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z]{1,6}[-–]?\d{1,5}$
 
 VARIANT_SIMILARITY: Final[float] = 0.85
 MIN_WORD_CHARS: Final[int] = 2
+
+# 纯数字与「数字:数字」时间不作为候选（用户反馈 150/23/12:30 这类值无热词价值）。
+# normalize 会丢弃标点并把全角转半角，「12:30」归一化后即「1230」，故只需按
+# 纯数字键排除；「12:30E车」「LJ-84」等字母数字混合词形不受影响。
+PURE_NUMBER_KEY: Final[re.Pattern[str]] = re.compile(r"\d+")
+# 余段只剩 ASCII 字母/数字时不启用截断规则，保留型号、英文词原有的相似度判定。
+_ASCII_ALNUM_REMAINDER: Final[re.Pattern[str]] = re.compile(r"[A-Za-z0-9]*")
 
 
 def event_gap_ms(fps: float) -> int:
@@ -48,7 +56,7 @@ def aggregate_events(blocks: Sequence[Mapping[str, object]], fps: float) -> list
     for block in blocks:
         text = str(block.get("text") or "").strip()
         key = normalize(text)
-        if not text or len(key) < MIN_WORD_CHARS:
+        if not text or len(key) < MIN_WORD_CHARS or PURE_NUMBER_KEY.fullmatch(key):
             continue
         grouped.setdefault(key, []).append(
             {
@@ -114,28 +122,53 @@ def _build_event(key: str, cluster: list[dict[str, object]]) -> dict[str, object
 
 
 def group_variants(
-    events: Sequence[Mapping[str, object]], threshold: float = VARIANT_SIMILARITY
+    events: Sequence[Mapping[str, object]], threshold: float = VARIANT_SIMILARITY,
+    *, template_keys: frozenset[str] = frozenset(),
 ) -> list[dict[str, object]]:
     """按编辑距离把近似写法归组；每组取命中最多者为标准候选，其余列为变体。
 
     短词（归一化 ≤ 3 字符，如「星核/星孩」）整体相似度天然偏低，补充规则：
     首字相同且编辑距离为 1 时也视为同一写法的近似变体。「LJ-84/LJ-85」这类
     4 字符以上型号不受短词规则影响，仍按 0.85 相似度判定，避免错误合并。
+    未命中模板的前后缀仅在唯一长词有模板支持时视为截断（如「痛镇」）。
+    先对完整写法分组，再挂接截断事件，避免高频截断覆盖标准写法。
     """
 
-    ordered = sorted(events, key=lambda event: event["hits"], reverse=True)  # type: ignore[arg-type]
+    keys = {str(event.get("key") or "") for event in events}
+    template_keys = template_keys & keys
+    truncations, protected = _template_truncations(template_keys, keys)
+    owners = set(truncations.values())
+    ordered = sorted(
+        events,
+        key=lambda event: (event["key"] in protected, event["key"] in owners, int(event["hits"])),
+        reverse=True,
+    )
+    deferred: list[tuple[str, Mapping[str, object]]] = []
+    groups_by_key: dict[str, dict[str, object]] = {}
     groups: list[dict[str, object]] = []
     for event in ordered:
         key = str(event.get("key") or "")
-        joined = False
+        full_key = truncations.get(key)
+        if full_key is not None:
+            deferred.append((full_key, event))
+            continue
+        if key in groups_by_key:
+            groups_by_key[key]["members"].append(event)
+            continue
         for group in groups:
             canonical = str(group["canonical"].get("key") or "")
-            if _keys_similar(canonical, key, threshold):
-                group["members"].append(event)
-                joined = True
-                break
-        if not joined:
-            groups.append({"canonical": event, "members": [event]})
+            # Only explicitly independent nested terms must keep their own
+            # candidates. Owners of distinct truncations may still be OCR variants.
+            if (key in protected and canonical in protected) or not _keys_similar(canonical, key, threshold):
+                continue
+            group["members"].append(event)
+            break
+        else:
+            group = {"canonical": event, "members": [event]}
+            groups.append(group)
+        groups_by_key[key] = group
+    for full_key, event in deferred:
+        groups_by_key[full_key]["members"].append(event)
     return groups
 
 
@@ -189,8 +222,36 @@ def _variant_counts(
     ]
 
 
+def _template_truncations(
+    template_keys: frozenset[str], observed_keys: set[str],
+) -> tuple[dict[str, str], set[str]]:
+    owners: dict[str, set[str]] = {}
+    protected: set[str] = set()
+    for full in template_keys:
+        for length in range(MIN_WORD_CHARS, len(full)):
+            for short, remainder in ((full[:length], full[length:]), (full[-length:], full[:-length])):
+                if short not in observed_keys or _ASCII_ALNUM_REMAINDER.fullmatch(remainder):
+                    continue
+                if short in template_keys:
+                    # Neither independently backed term may lose its own name
+                    # to an unrelated fuzzy canonical.
+                    protected.update((short, full))
+                else:
+                    owners.setdefault(short, set()).add(full)
+    truncations = {short: next(iter(full_keys)) for short, full_keys in owners.items() if len(full_keys) == 1}
+    return truncations, protected
+
+
+def _nested_keys(left: str, right: str) -> bool:
+    short, long = sorted((left, right), key=len)
+    return bool(
+        (long.startswith(short) and not _ASCII_ALNUM_REMAINDER.fullmatch(long[len(short):]))
+        or (long.endswith(short) and not _ASCII_ALNUM_REMAINDER.fullmatch(long[:-len(short)]))
+    )
+
+
 def _keys_similar(left: str, right: str, threshold: float) -> bool:
-    if not left or not right:
+    if not left or not right or _nested_keys(left, right):
         return False
     similarity = _levenshtein_similarity(left, right)
     if similarity >= threshold:
@@ -209,13 +270,12 @@ def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> li
     来源块的命中构造伪事件，保留时间点证据。
     """
 
-    template_hits = _template_hits(blocks)
+    template_hits, template_matched = _template_hits(blocks)
     # Direct blocks and template-derived terms enter the same event/group
     # pipeline. Per (source block, normalized term) dedup prevents multiple
     # templates (or an exact direct match) from inventing extra block hits.
     source_hits: dict[tuple[int, str], dict[str, object]] = {}
-    template_sources = {id(block) for matches in template_hits.values()
-                        for _name, _type, _term, block in matches}
+    template_sources = template_matched
     for block in blocks:
         text = str(block.get("text") or "").strip()
         # A matched instruction is context for its extracted term, not an
@@ -227,7 +287,7 @@ def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> li
         for _name, _type, term, block in matches:
             source_hits.setdefault((id(block), key), {**block, "text": term,
                                                       "_sourceText": str(block.get("text") or "")})
-    groups = group_variants(aggregate_events(list(source_hits.values()), fps))
+    groups = group_variants(aggregate_events(list(source_hits.values()), fps), template_keys=frozenset(template_hits))
     candidates: list[dict[str, object]] = []
     for group in groups:
         canonical = group["canonical"]
@@ -266,10 +326,15 @@ def extract_candidates(blocks: Sequence[Mapping[str, object]], fps: float) -> li
 
 def _template_hits(
     blocks: Sequence[Mapping[str, object]]
-) -> dict[str, list[tuple[str, str, str, Mapping[str, object]]]]:
-    """扫描全部识别行，收集模板命中的词 → (模板名, 类型, 提取词, 来源块)。"""
+) -> tuple[dict[str, list[tuple[str, str, str, Mapping[str, object]]]], set[int]]:
+    """扫描全部识别行，收集模板命中的词 → (模板名, 类型, 提取词, 来源块)。
+
+    同时返回所有命中过模板的块 id：即使提取词被排除（如纯数字），该行也
+    保持「模板上下文」身份，不回退成独立候选。
+    """
 
     hits: dict[str, list[tuple[str, str, str, Mapping[str, object]]]] = {}
+    matched: set[int] = set()
     for block in blocks:
         text = str(block.get("text") or "")
         if len(text) < 3:
@@ -278,9 +343,12 @@ def _template_hits(
             for match in pattern.finditer(text):
                 term = match.group(1).strip()
                 key = normalize(term)
-                if len(key) >= MIN_WORD_CHARS:
+                if PURE_NUMBER_KEY.fullmatch(key):
+                    matched.add(id(block))
+                elif len(key) >= MIN_WORD_CHARS:
+                    matched.add(id(block))
                     hits.setdefault(key, []).append((name, type_guess, term, block))
-    return hits
+    return hits, matched
 
 
 def _guess_type(word: str, templates: Sequence[Mapping[str, object]]) -> str:

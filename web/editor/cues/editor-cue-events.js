@@ -1,4 +1,5 @@
 import { selectCueByClick } from './editor-binding-align.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
 import { restoreCueListVisualAnchor, scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { setCurrentCuePanelIndex } from './editor-cue-panel.js';
 import { startEdit } from './editor-inline-edit.js';
@@ -135,8 +136,9 @@ export function initMaweCueEvents() {
       const previousSuppress = MawePlaybackLoop.suppressCueListAutoScroll;
       MawePlaybackLoop.suppressCueListAutoScroll = state?.preserveListScroll
         ? true : !MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick;
+      let mediaSeek;
       try {
-        seekFromWaveform(MaweBoot.DATA.segments[idx].start / 1000, { mouseClick: true });
+        mediaSeek = seekFromWaveform(MaweBoot.DATA.segments[idx].start / 1000, { mouseClick: true });
       } finally {
         MawePlaybackLoop.suppressCueListAutoScroll = state?.preserveListScroll
           ? true : previousSuppress;
@@ -144,7 +146,8 @@ export function initMaweCueEvents() {
       if (state?.preserveListScroll) {
         restoreCueListVisualAnchor(null, { scrollTop: state.listScrollBeforeClick }, 'navigate');
       }
-      if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play' && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
+      if (mediaSeek && MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play'
+          && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
     }
   });
   el.addEventListener('dblclick', (e) => {
@@ -181,7 +184,10 @@ export function initMaweCueEvents() {
   global.MaweCueEvents = Object.freeze({
     bindCueEvents,
     getSplitKey,
-    getConfiguredEnterAction
+    getConfiguredEnterAction,
+    cueEditCaretEdges,
+    cueEditEnterAction,
+    cueEditMergeDirection,
   });
 })(typeof window !== 'undefined' ? window : globalThis);
 }

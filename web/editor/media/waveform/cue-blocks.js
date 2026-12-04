@@ -48,6 +48,7 @@ export function createWaveformModule(dependencies) {
 
       this.appendGapBlocks(row, startMs, endMs);
       this.appendCueBlocks(row, startMs, endMs, groupBadges || this.computeGroupBadgesCached(this.options.getSegments('main')));
+      this.refreshCueDragImpactRanges(row);
       // 通用 Marker / Region 轨道：遵守标记编辑开关，启用时空轨也可添加标记。
       this.appendMarkerTrack(row, startMs, endMs);
 
@@ -176,7 +177,7 @@ export function createWaveformModule(dependencies) {
         event.stopPropagation();
         const time = this.pointerTimeMs(event, row);
         const track = this.trackAtPoint(event.clientX, event.clientY, row);
-        this.options.showBlankWaveformMenu?.(time, event.clientX, event.clientY, track);
+        this.options.showBlankWaveformMenu?.(time, event.clientX, event.clientY, track, event);
       });
       return row;
     }
@@ -698,7 +699,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshGapOverlay() {
-      if (!this.payload) return;
+      if (!this.renderedRows.length) return;
       (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
         (/** @type {NodeListOf<HTMLElement>} */ (row.querySelectorAll('.waveform-gap-block'))).forEach((element) => element.remove());
         this.appendGapBlocks(row, Number(row.dataset.startMs), Number(row.dataset.endMs));
@@ -878,7 +879,11 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshCueOverlay() {
-      if (!this.payload) return;
+      if (this.renderedDurationMs !== this.durationMs) {
+        this.render();
+        return;
+      }
+      if (!this.renderedRows.length) return;
       // 覆盖层重建的入口都可能伴随分组字段变化（颜色/表情包/拆分合并/
       // 撤销重做）：徽章缓存纪元在此推进，后续读取按新纪元重算。
       this.invalidateGroupBadges();
@@ -909,6 +914,7 @@ export function createWaveformModule(dependencies) {
             }));
         }
       }
+      this.refreshCueDragFeedback();
       this.updatePlayback(false);
       // 字块几何/文本可能随整层重建变化：同步重绘全文预览气泡层
       //（仅基础模式 + 字词码生效，内部自带模式守卫）。
@@ -931,9 +937,11 @@ export function createWaveformModule(dependencies) {
       }
       const activeCueDrag = this.drag && this.drag.started && !this.drag.sharedBoundaryZone
         ? this.drag : null;
-      if (activeCueDrag && (activeCueDrag.moveTracks || [activeCueDrag]).some((move) => this.cueDragOverlayOccupancyChanged(move))) {
+      if (this.drag?.rebuildFollowerOverlay
+          || (activeCueDrag && (activeCueDrag.moveTracks || [activeCueDrag]).some((move) => this.cueDragOverlayOccupancyChanged(move)))) {
         // 轻量块重排只能更新已有 DOM；当字幕跨行后，必须在目标行创建新片段、
         // 并移除源行旧片段。指针捕获在稳定 pane 上，覆盖层重建不会中断拖动。
+        delete this.drag.rebuildFollowerOverlay;
         this.refreshCueOverlay();
       }
       const segments = this.options.getSegments('main');
@@ -993,6 +1001,87 @@ export function createWaveformModule(dependencies) {
       }
       this.positionPlayheads();
       this.refreshBoundaryDragPointerLine();
+      this.refreshCueDragFeedback();
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    refreshCueDragFeedback() {
+      const panel = /** @type {HTMLElement} */ (this.pane.querySelector('.waveform-drag-feedback'));
+      if (!panel) return;
+      const drag = this.drag;
+      // 冲突结果已按字幕对象去重；同一条同时移除和解绑仍只计一条。
+      const impacts = drag?.dragImpacts || [];
+      const entries = impacts.map(({ segment, action, unbound, start, end }) => ({
+        segment, start, end,
+        label: action === 'shorten' ? (unbound ? '将裁短并解绑' : '将裁短')
+          : action === 'remove' ? (unbound ? '将移除并解绑' : '将移除') : '将解绑',
+      }));
+      if (drag?.transferOriginTrack && drag.transferOriginTrack !== drag.track) {
+        const segment = this.options.getSegments(drag.track)[drag.index];
+        if (segment) {
+          // 手势中换轨结果的标签保持固定，不因字幕继续移动而不断重报。
+          entries.unshift({
+            segment, start: null, end: null,
+            label: drag.track === 'overlay' ? '将转为叠加字幕' : '将转为主字幕',
+          });
+        }
+      }
+      if (!entries.length && panel.hidden && !this.content.querySelector('.waveform-drag-impact-range')) return;
+      const key = JSON.stringify([impacts.length, entries.map(({ segment, label, start, end }) =>
+        [segment.id, segment.text, label, start, end])]);
+      if (key !== panel.dataset.key) {
+        panel.dataset.key = key;
+        panel.hidden = !entries.length;
+        const lines = /** @type {HTMLElement[]} */ (entries.map(({ segment, label, start, end }) => {
+          const line = document.createElement('div');
+          line.className = 'waveform-drag-feedback-line';
+          line.dataset.cueId = segment.id;
+          const action = document.createElement('strong');
+          action.textContent = label;
+          const cue = document.createElement('span');
+          cue.className = 'waveform-drag-feedback-text';
+          const text = String(segment.text || '').replace(/\s+/g, ' ').trim();
+          cue.textContent = start === null ? text : `${formatCompact(start)}–${formatCompact(end)} ${text}`;
+          line.append(action, cue);
+          return line;
+        }));
+        if (impacts.length > 1) {
+          const summary = document.createElement('strong');
+          summary.className = 'waveform-drag-feedback-summary';
+          summary.textContent = `将影响 ${impacts.length} 条字幕`;
+          lines.unshift(summary);
+        }
+        panel.replaceChildren(...lines);
+      }
+      (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))
+        .forEach((row) => this.refreshCueDragImpactRanges(row));
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    refreshCueDragImpactRanges(row) {
+      const impacts = this.drag?.dragImpacts;
+      if (!impacts?.length && !row.dataset.dragImpactRanges) return;
+      const startMs = Number(row.dataset.startMs);
+      const endMs = Number(row.dataset.endMs);
+      const trackId = this.options.getActiveExtensionTrackId?.();
+      const visible = impacts?.filter((impact) => impact.trackId === trackId
+        && impact.start < endMs && impact.end > startMs) || [];
+      const key = visible.length ? JSON.stringify([startMs, endMs, ...visible.map(({ segment, action, start, end }) =>
+        [segment.id, action, start, end])]) : '';
+      if (key === (row.dataset.dragImpactRanges || '')) return;
+      row.dataset.dragImpactRanges = key;
+      row.querySelectorAll('.waveform-drag-impact-range').forEach((element) => element.remove());
+      for (const { segment, action, start, end } of visible) {
+        const mark = document.createElement('div');
+        mark.className = `waveform-drag-impact-range ${action}`;
+        mark.dataset.cueId = segment.id;
+        mark.setAttribute('aria-hidden', 'true');
+        mark.style.left = `${(Math.max(start, startMs) - startMs) / (endMs - startMs) * 100}%`;
+        mark.style.right = `${(endMs - Math.min(end, endMs)) / (endMs - startMs) * 100}%`;
+        row.appendChild(mark);
+      }
     }
 
 

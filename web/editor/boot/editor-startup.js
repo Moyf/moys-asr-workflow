@@ -43,7 +43,7 @@ window.MAWE_EDITOR_BRIDGE = Object.freeze({
   flashHint: MaweHint.flashHint,
   scrollCueToCenter: MaweCueListAnchor.scrollCueToCenter,
   setEditorSettingsPanelOpen: MaweSettingsPanels.setEditorSettingsPanelOpen,
-  modKeyLabel: MaweDisplaySettings.modKeyLabel,
+  modKeyLabel: window.AsrEditorUtils.modKeyLabel,
   splitKeyLabel: MaweDisplaySettings.splitKeyLabel,
   openHelp: () => MaweHelpPanel.helpFloatingPanel.open(),
   openHelpAtTab: MaweHelpPanel.openHelpAtTab,

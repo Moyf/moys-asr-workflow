@@ -31,6 +31,8 @@ export function initMaweWaveformInit() {
         ? (overlayTrackVisible() ? (getOverlayTrack()?.segments || []) : [])
         : MaweBoot.DATA.segments,
     getExtensionSegments: (trackId = null) => MaweMultiSubtitleCore.getExtensionTrack(trackId)?.segments || [],
+    getActiveExtensionTrackId: () => MaweMultiSubtitleCore.getActiveExtensionTrack()?.id,
+    getTimelineTimeMs: MaweMediaPlayback.timelineTimeMs,
     getCrossTrackSnapTargets: (track = 'main', excludedSegments = new Set()) => {
       if (!MaweSettings.EDITOR_SETTINGS.crossTrackSnap) return [];
       const collectEdges = (segments) => (segments || [])
@@ -81,6 +83,10 @@ export function initMaweWaveformInit() {
       MaweCuePanel.setCuePanelTarget('overlay', idx);
     },
     getQuickEditEnterAction: (event) => MaweCueEvents.getConfiguredEnterAction(event),
+    onCueQuickEditMerge: (kind, index, direction, finishEdit) => {
+      const track = kind === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
+      MaweMergeAdjacent.mergeAdjacentSubtitle(direction, { kind, index, track }, finishEdit);
+    },
     onCueQuickEditSplit: (track, index, offset, popupState) => {
       const waveform = MaweCoreState.waveformEditor;
       const segments = track === 'extension' ? MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments
@@ -189,9 +195,39 @@ export function initMaweWaveformInit() {
       }, { invalidate: { cueList: true, waveform: 'overlay', preview: 'update' } });
     },
     // Shift+拖动逃逸：主轨邻居挡路时把被拖字幕迁入叠加轨，返回新下标。
-    convertCueToOverlay: (idx) => convertMainCueToOverlayForDrag(idx),
+    convertCueToOverlay: (idx, drag) => {
+      if (drag.boundDragTimelineOriginals || MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
+        // 放弃主轨期间的临时跟随；叠加字幕不再驱动副轨。
+        MaweBoundDrag.ensureBoundDragTimelineOriginals(drag);
+        MaweBoundDrag.restoreBoundDragTimelineOriginals(drag);
+      }
+      return convertMainCueToOverlayForDrag(idx, (removedBindings) => {
+        const impacts = drag.boundDragImpacts ??= new Map();
+        impacts.clear();
+        drag.boundOriginals?.clear();
+        if (removedBindings.length) drag.shiftMainOriginal ??= drag.originals.get(idx);
+        removedBindings.forEach((binding) => {
+          const track = MaweMultiSubtitleCore.getExtensionTrack(binding.track_id);
+          binding.extension_segment_ids.forEach((id) => {
+            const segment = MaweMultiSubtitleCore.extensionSegmentById(id, track);
+            if (segment) impacts.set(segment, {
+              segment, trackId: binding.track_id, action: 'unbind', unbound: true,
+              start: segment.start, end: segment.end,
+            });
+          });
+        });
+      });
+    },
     // Shift+拖动往返：叠加轨字幕拖回主轨空隙时移回主轨，返回新下标。
-    convertOverlayCueToMainDrag: (idx) => convertOverlayCueToMainForDrag(idx),
+    convertOverlayCueToMainDrag: (idx, drag) => {
+      const mainIndex = convertOverlayCueToMainForDrag(idx);
+      if (mainIndex >= 0 && drag.shiftMainOriginal) {
+        // 回主轨就恢复绑定；随后按主字幕相对手势起点的位移继续跟随。
+        MaweBoundDrag.restoreBoundDragTimelineOriginals(drag);
+        drag.boundDragImpacts?.clear();
+      }
+      return mainIndex;
+    },
     showOverlayContextMenu: (x, y, idx) => window.MaweContextMenusWiring.showOverlayContextMenu(x, y, idx),
     selectCue: (idx) => {
       MaweBindingAlign.selectCueByClick(idx);
@@ -232,10 +268,12 @@ export function initMaweWaveformInit() {
       MaweSelection.addManyToExtensionSelection(idxs, track);
     },
     seek: (timeSec, options = {}) => {
-      MaweTextCleanup.seekFromWaveform(timeSec, options);
+      const mediaSeek = MaweTextCleanup.seekFromWaveform(timeSec, options);
       if (!options.dragPreview) MaweCueListAnchor.resumeCueListFollowing();
+      return mediaSeek;
     },
     isPlaybackActive: () => window.MaweKeyboardGuards.isPlaybackActive(),
+    isPreviewPlaying: () => MaweMediaPlayback.isPreviewPlaying,
     onPlayheadDragStateChange: (active) => {
       MawePlaybackLoop.waveformPlayheadDragging = active === true;
       if (!active) MaweCueListAnchor.resumeCueListFollowing();
@@ -265,7 +303,7 @@ export function initMaweWaveformInit() {
     showGapContextMenu: (x, y, index) => MaweContextMenus.showGapContextMenu(x, y, index),
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
-    showBlankWaveformMenu: (timeMs, x, y, track) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track),
+    showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
     addCueRange: (startMs, endMs, x, y, track = 'main') => (
       MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track)
     ),
@@ -357,6 +395,23 @@ export function initMaweWaveformInit() {
       if (command && !command.commit(listInvalidation)) return;
       if (!command) MaweViewUpdates.invalidate(listInvalidation);
       MaweViewUpdates.invalidate({ preview: 'update' });
+      if (details?.transferred) {
+        MaweHint.flashHint(track === 'main' ? '已转为主字幕'
+          : details.dragImpacts?.some(({ unbound }) => unbound) ? '已转为叠加字幕并解除副字幕绑定' : '已转为叠加字幕');
+        return;
+      }
+      if (details?.dragImpacts?.length) {
+        const shortened = details.dragImpacts.filter(({ action }) => action === 'shorten').length;
+        const removed = details.dragImpacts.filter(({ action }) => action === 'remove').length;
+        const unbound = details.dragImpacts.filter((impact) => impact.unbound).length;
+        const results = [
+          shortened && `已裁短 ${shortened} 条副字幕`,
+          removed && `已移除 ${removed} 条副字幕`,
+          unbound && `已解绑 ${unbound} 条副字幕`,
+        ].filter(Boolean);
+        MaweHint.flashHint(results.map((text) => window.MAWE_I18N?.translateText(text) || text).join(' · '), 'warning');
+        return;
+      }
       MaweHint.flashHint(kind === 'move'
         ? details?.moveTracks
           ? `已移动 ${editedTracks.reduce((total, entry) => total + entry.indices.length, 0)} 条字幕`
@@ -375,15 +430,14 @@ export function initMaweWaveformInit() {
     },
     onPayload: (payload) => {
       MaweBoot.DATA.waveform = payload;
-      MaweCoreState.waveformLoadedFromProject = false;
     },
   });
   MaweCoreState.waveformEditor.attachPlayer(MaweCoreState.player);
   MaweCoreState.waveformEditor.setLayoutData(MaweBoot.DATA.workspace || null, { render: false });
   MaweDisplaySettings.applyEditorDisplaySettings(MaweBoot.DATA.workspace?.editorDisplay);
   MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral || null, { render: false });
+  MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform || null, { render: false });
   MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks || null, { render: false });
-  MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform || null, { render: false });
   // 振幅拟合要在 setLayoutData 之后：得先知道本工程是否已有手调决定。
   MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness || null, { render: false });
 }
@@ -395,6 +449,11 @@ export function initMaweWaveformInit() {
   // 递增该纪元；在途的延迟加载响应据此作废并终止轮询，旧工程的
   // spectral / 波形 / 响度载荷绝不会套到新工程的波形上。
   let deferredReapeaksEpoch = 0;
+  let manualReapeaksEpoch = -1;
+
+  function noteManualReapeaks() {
+    manualReapeaksEpoch = deferredReapeaksEpoch;
+  }
 
   // 重试必须绑定发起时的工程纪元：排期期间原地切换了工程，这次重试就该取消。
   // 否则新纪元的调用会原样接受旧工程的服务器载荷。
@@ -408,26 +467,37 @@ export function initMaweWaveformInit() {
     const url = MaweBoot.SERVER_CONFIG?.waveformUrl;
     if (!url || !MaweCoreState.waveformEditor) return;
     const epoch = deferredReapeaksEpoch;
+    const binding = MaweBoot.SERVER_CONFIG?.bindingGeneration;
     try {
       const response = await fetch(url, { cache: 'no-store' });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || result.ok !== true) throw new Error(result.error || `服务器返回 ${response.status}`);
+      if (epoch !== deferredReapeaksEpoch) return;
+      const currentBinding = MaweBoot.SERVER_CONFIG?.bindingGeneration;
+      if (result.bindingGeneration != null && result.bindingGeneration !== currentBinding) {
+        if (binding !== currentBinding) scheduleDeferredReapeaksRetry(500, epoch);
+        return;
+      }
       if (result.status === 'loading' || result.status === 'pending') {
         scheduleDeferredReapeaksRetry(500, epoch);
         return;
       }
-      if (epoch !== deferredReapeaksEpoch) return;
       if (result.status !== 'ready') return;
-      const hasPayload = Boolean(result.spectral || result.waveform_reapeaks || result.loudness);
+      const hasPayload = Boolean(result.waveform || result.spectral || result.waveform_reapeaks || result.loudness);
       if (!hasPayload) return;
-      MaweBoot.DATA.spectral = result.spectral || null;
-      MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
-      MaweBoot.DATA.loudness = result.loudness || null;
-      MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-      MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-      // 响度标量可能先于/后于波形到达，setLoudnessStats 自己会决定要不要重绘。
-      MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness);
-      MaweCoreState.waveformEditor.renderSegments();
+      if (result.waveform) {
+        MaweBoot.DATA.waveform = result.waveform;
+        MaweCoreState.waveformEditor.setPayload(result.waveform, { render: false, preservePosition: true });
+      }
+      if (manualReapeaksEpoch !== epoch) {
+        MaweBoot.DATA.spectral = result.spectral || null;
+        MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
+        MaweBoot.DATA.loudness = result.loudness || null;
+        MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+        MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+        MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      }
+      MaweCoreState.waveformEditor.redrawWaveformCanvases();
     } catch (_error) {
       scheduleDeferredReapeaksRetry(1000, epoch);
     }
@@ -436,6 +506,7 @@ export function initMaweWaveformInit() {
   global.MaweWaveformInit = Object.freeze({
     initWaveformEditor,
     loadDeferredReapeaks,
+    noteManualReapeaks,
     get deferredReapeaksEpoch() { return deferredReapeaksEpoch; },
     set deferredReapeaksEpoch(v) { deferredReapeaksEpoch = v; }
   });

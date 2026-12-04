@@ -1,9 +1,11 @@
 import { getMaweDomPanels } from './editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { initEditorPerformanceDiagnostics } from './editor-performance-diagnostics.js';
 
 export function initMaweSettingsInitWiring() {
 'use strict';
 
+initEditorPerformanceDiagnostics();
 
 
 
@@ -75,7 +77,7 @@ getMaweDomPanels().overlayTrackToggle?.addEventListener('change', () => {
   MaweViewUpdates.invalidate({ save: true });
   MaweCuePanel.renderAll({ waveform: 'full' });
   if (getMaweDomPanels().overlayTrackToggle.checked) {
-    MaweHint.flashHint('已允许字幕重叠；Ctrl+拖拽波形空白或用右键菜单可创建叠加字幕', 'success');
+    MaweHint.flashHint('已允许字幕重叠；在已有主字幕的时间范围内，按住 {mod} 在波形空白处拖动，或用右键菜单创建叠加字幕', 'success');
   }
 });
 

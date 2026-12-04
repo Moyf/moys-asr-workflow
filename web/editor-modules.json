@@ -713,6 +713,12 @@
       "kind": "init",
       "name": "command-palette-init",
       "exportName": "initMaweCommandPalette"
+    },
+    {
+      "file": "shared/new-feats/gallery.js",
+      "kind": "init",
+      "name": "new-features-init",
+      "exportName": "initMawNewFeatures"
     }
   ],
   "externalBridges": []

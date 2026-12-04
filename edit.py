@@ -262,7 +262,9 @@ def build_palette_json() -> str:
 def render_editor_page(**context: str) -> str:
     """Render the modular web sources back into one portable HTML file."""
     replacements = {
-        "__EDITOR_CSS__": read_web_asset("editor.css").rstrip(),
+        "__EDITOR_CSS__": "\n".join(
+            read_web_asset(name).rstrip() for name in ("editor.css", "shared/new-feats/gallery.css")
+        ),
         "__WAVEFORM_CSS__": read_web_asset("waveform.css").rstrip(),
         "__EDITOR_SCRIPTS_JS__": build_editor_scripts(),
         "__PALETTE_JSON__": build_palette_json(),
@@ -281,6 +283,9 @@ def render_editor_page(**context: str) -> str:
         "__ABOUT_GIF_URL__": "assets/moi_dancing.gif"
         if context.get("server_config_json", "null") != "null"
         else "data:image/gif;base64," + base64.b64encode((WEB_DIR / "assets/moi_dancing.gif").read_bytes()).decode("ascii"),
+        "__FEATURE_MASCOT_URL__": "assets/moy_pride.png"
+        if context.get("server_config_json", "null") != "null"
+        else "data:image/png;base64," + base64.b64encode((WEB_DIR / "assets/moy_pride.png").read_bytes()).decode("ascii"),
         "__RELEASE_URL__": context.get(
             "release_url",
             html.escape(get_app_release_url(), quote=True),
