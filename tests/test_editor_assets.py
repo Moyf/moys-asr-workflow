@@ -314,7 +314,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("MaweBoot.STICKERS.splice(0, MaweBoot.STICKERS.length, ...result.stickers)", script)
         self.assertIn('id="project-sticker-root-override"', template)
         self.assertIn('id="project-sticker-root-input"', template)
-        self.assertIn("function activateProjectRoot()", sticker_root)
+        self.assertIn("function activateProjectRoot(", sticker_root)
         self.assertIn("generation !== epoch", sticker_root)
         self.assertIn("path: root, activate", sticker_root)
         self.assertIn(".sticker-root-controls", styles)

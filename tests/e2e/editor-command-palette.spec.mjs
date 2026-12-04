@@ -161,6 +161,17 @@ test('File picker commands are not recent while waiting or after cancellation', 
 test('New Project is recent only after creating a project, not after cancelling', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
+  await page.locator('#open-project-file').setInputFiles({
+    ...projectFile,
+    buffer: Buffer.from(JSON.stringify(createUtilsModule().makeProject([
+      { id: 'cue', start: 0, end: 1000, text: 'Original subtitle' },
+    ]))),
+  });
+  await expect(page.locator('#json-name')).toHaveText(projectFile.name);
+  const cue = page.locator('.cue[data-idx="0"]');
+  await cue.click();
+  await page.locator('#cue-panel-text').fill('Unsaved subtitle edit');
+  await expect(cue).toContainText('Unsaved subtitle edit');
   await page.evaluate(() => {
     window.newProjectPickerCalls = 0;
     window.showSaveFilePicker = async () => {
@@ -171,21 +182,28 @@ test('New Project is recent only after creating a project, not after cancelling'
   const entry = page.locator('#command-palette-open');
   const palette = page.locator('#command-palette');
   const newProject = palette.getByRole('option', { name: /新建工程/ });
-  await entry.click();
-  await newProject.click();
-  await expect(palette).not.toBeVisible();
-  expect(await page.evaluate(() => window.newProjectPickerCalls)).toBe(1);
-  expect(await commandRecent(page, 'file.new')).toBe(false);
-
-  await page.evaluate(() => {
-    window.showSaveFilePicker = async () => ({
-      name: 'palette-new.mosp',
-      createWritable: async () => ({ write: async () => {}, close: async () => {} }),
-    });
+  const confirmations = [];
+  page.once('dialog', dialog => {
+    confirmations.push(dialog.type());
+    return dialog.dismiss();
   });
   await entry.click();
   await newProject.click();
-  await expect(page.locator('#json-name')).toHaveText('palette-new.mosp');
+  await expect(palette).not.toBeVisible();
+  await expect(page.locator('#json-name')).toHaveText(projectFile.name);
+  await expect(cue).toContainText('Unsaved subtitle edit');
+  expect(await commandRecent(page, 'file.new')).toBe(false);
+
+  page.once('dialog', dialog => {
+    confirmations.push(dialog.type());
+    return dialog.accept();
+  });
+  await entry.click();
+  await newProject.click();
+  await expect(page.locator('#json-name')).toHaveText('untitled.mosp');
+  await expect(cue).toHaveCount(0);
+  expect(confirmations).toEqual(['confirm', 'confirm']);
+  expect(await page.evaluate(() => window.newProjectPickerCalls)).toBe(0);
   await expect.poll(() => commandRecent(page, 'file.new')).toBe(true);
 });
 
