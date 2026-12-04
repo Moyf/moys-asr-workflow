@@ -54,6 +54,11 @@ for (const [platform, modifier, alt, eventKey] of [
 ]) {
   shellTest(`editor shortcuts follow ${platform} through language and setting changes`, async ({ page, shellServerUrl }, info) => {
     await disableOnboarding(page);
+    // These cases exercise the Editor, not the idle feature dialog. Keep that
+    // independent preference off here; new-features.spec.mjs covers auto-open.
+    await page.route('**/api/new-features', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+      : route.fallback());
     await page.addInitScript(value => Object.defineProperty(navigator, 'platform', { get: () => value }), platform);
     await page.goto(`${shellServerUrl}?lang=zh`);
 
@@ -95,24 +100,24 @@ for (const [platform, modifier, alt, eventKey] of [
     };
 
     await shortcutHints(false);
-    const toolbarBounds = await command.evaluate(el => {
-      const toolbar = el.closest('.main-toolbar');
-      const bounds = el.getBoundingClientRect();
-      return {
-        button: [bounds.width, bounds.height],
-        gaps: [
-          bounds.top - toolbar.previousElementSibling.getBoundingClientRect().bottom,
-          el.nextElementSibling.getBoundingClientRect().left - bounds.right,
-        ],
-      };
-    });
+    const actionRow = page.locator('.toolbar.row-actions');
+    const projectSettings = page.locator('#project-settings-toggle');
+    await expect(actionRow).toBeVisible();
+    await expect(projectSettings).toBeVisible();
+    const [commandBox, actionRowBox, settingsBox] = await Promise.all([
+      command.boundingBox(), actionRow.boundingBox(), projectSettings.boundingBox(),
+    ]);
+    const toolbarBounds = {
+      button: [commandBox.width, commandBox.height],
+      gaps: [commandBox.y - actionRowBox.y - actionRowBox.height, settingsBox.x - commandBox.x - commandBox.width],
+    };
     expect(Math.min(...toolbarBounds.gaps)).toBeGreaterThanOrEqual(8);
     expect(Math.min(...toolbarBounds.button)).toBeGreaterThanOrEqual(24);
     await info.attach('toolbar-geometry', { body: JSON.stringify(toolbarBounds), contentType: 'application/json' });
     await page.screenshot({ path: info.outputPath('toolbar-zh.png') });
 
     const tooltip = page.locator('.mawe-tooltip.show');
-    await page.locator('#project-settings-toggle').focus();
+    await projectSettings.focus();
     await page.keyboard.press('Shift+Tab');
     await expect(command).toBeFocused();
     await expect(tooltip).toHaveText(`搜索命令 (${modifier}+K)`);

@@ -47,7 +47,7 @@ AI_TERMS_JSON_SCHEMA: Final[dict[str, object]] = {
 }
 
 SYSTEM_PROMPT: Final[str] = """你是游戏字幕的术语审核员。输入是从游戏录像画面 OCR 提取的候选词列表，\
-每个候选附带变体写法、出现频次、置信度与上下文样例。
+每个候选附带变体写法、出现频次、置信度、规则评分与理由、上下文样例。
 
 判断每个候选是否为需要在字幕中准确保留的游戏专有名词，包括：人物名、地名、\
 原创机制名、技能名称、道具名、特殊型号（如 LJ-84）与缩写。
@@ -140,7 +140,7 @@ def filter_candidates(
 
 
 def _candidate_row(candidate: Mapping[str, object]) -> dict[str, object]:
-    return {
+    row: dict[str, object] = {
         "word": str(candidate.get("word") or ""),
         "variants": [str(item.get("text")) for item in candidate.get("variants") or []],
         "typeGuess": str(candidate.get("typeGuess") or ""),
@@ -149,6 +149,22 @@ def _candidate_row(candidate: Mapping[str, object]) -> dict[str, object]:
         "avgConf": float(candidate.get("avgConf") or 0.0),
         "contexts": list(candidate.get("contexts") or []),
     }
+    # SPEC §3.5「输入含分数」：AI 请求附带机械评分与理由摘要（key/delta/detail），
+    # 便于模型区分整句噪声（sentence_like/length_over）与真正的专名候选。
+    if candidate.get("score") is not None:
+        row["score"] = int(candidate["score"])  # type: ignore[arg-type]
+    reasons = candidate.get("reasons") or []
+    if reasons:
+        row["reasons"] = [
+            {
+                "key": str(reason.get("key") or ""),
+                "delta": int(reason.get("delta") or 0),  # type: ignore[arg-type]
+                "detail": str(reason.get("detail") or ""),
+            }
+            for reason in reasons
+            if isinstance(reason, Mapping)
+        ]
+    return row
 
 
 def _default_transport(settings: LlmSettings) -> Complete:

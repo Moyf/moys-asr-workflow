@@ -1,0 +1,74 @@
+// Order determines both archive paging and recommendation priority.
+export const features = [
+  { id: 'new-feats-hub', surface: 'editor', sinceVersion: null, promoted: true,
+    copy: 'editorHub', demo: 'editorHub', action: 'helpEntry' },
+  { id: 'export-without-gaps', surface: 'editor', sinceVersion: '1.13.0', promoted: true,
+    copy: 'gaps', demo: 'gaps', action: 'addGap' },
+  { id: 'subtitle-only-timeline', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'subtitleOnlyTimeline', demo: 'subtitleOnly' },
+  { id: 'command-palette', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'commandPalette', demo: 'commandPalette', action: 'commandEntry' },
+  { id: 'subtitle-boundary-keys', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'subtitleBoundaryKeys', demo: 'boundaryKeys' },
+  { id: 'restore-part-of-gap', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'restorePartOfGap', demo: 'restoreGap' },
+  { id: 'preview-safe-areas', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'previewSafeAreas', demo: 'safeAreas', action: 'safeAreaSettings' },
+  { id: 'multi-track-drag-preview', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'multiTrackDragPreview', demo: 'trackDrag' },
+  { id: 'editor-performance-report', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'editorPerformanceReport', demo: 'performanceReport', action: 'diagnosticsSettings' },
+  { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: null, promoted: true,
+    copy: 'launcherHub', demo: 'hub', action: 'browse' },
+  { id: 'transcript-comparison', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
+    copy: 'transcriptComparison' },
+];
+
+function parseVersion(version) {
+  return typeof version === 'string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version.trim());
+}
+
+export function sameReleaseSeries(left, right) {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  return Boolean(a && b && a[1] === b[1] && a[2] === b[2]);
+}
+
+export function compareVersions(left, right) {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  if (!a || !b) return null;
+  const cmp = (x, y) => x === y ? 0 : x < y ? -1 : 1;
+  for (let i = 1; i <= 3; i++) {
+    const order = cmp(BigInt(a[i]), BigInt(b[i]));
+    if (order) return order;
+  }
+  if (!a[4] || !b[4]) return cmp(Number(!a[4]), Number(!b[4]));
+  const x = a[4].split('.');
+  const y = b[4].split('.');
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const nx = /^\d+$/.test(x[i]);
+    const ny = /^\d+$/.test(y[i]);
+    const order = nx && ny ? cmp(BigInt(x[i]), BigInt(y[i]))
+      : nx !== ny ? cmp(Number(ny), Number(nx)) : cmp(x[i], y[i]);
+    if (order) return order;
+  }
+  return cmp(x.length, y.length);
+}
+
+export function listFeatures({ surface, version, available }, registry = features) {
+  return registry.filter(card => card.surface === surface
+    && (!card.sinceVersion || compareVersions(version, card.sinceVersion) !== -1)
+    && available(card));
+}
+
+export function latestFeatures(cards) {
+  // Equal releases keep catalog order; a card without release metadata follows versioned cards.
+  return [...cards].sort((a, b) => compareVersions(b.sinceVersion, a.sinceVersion)
+    ?? Number(Boolean(parseVersion(b.sinceVersion))) - Number(Boolean(parseVersion(a.sinceVersion)))).slice(0, 5);
+}
+
+export function recommendFeature(cards, preferences, alreadyShown, used = () => false) {
+  if (!preferences || !preferences.enabled || alreadyShown) return null;
+  return cards.find(card => card.promoted && !preferences.seen.includes(card.id) && !used(card)) || null;
+}

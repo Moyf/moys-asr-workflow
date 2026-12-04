@@ -123,7 +123,7 @@ export function initMaweGapRemoveUi() {
 
   function gapRemoveMediaDurationMs() {
     const candidates = [
-      MaweCoreState.waveformEditor?.durationMs,
+      MaweCoreState.waveformEditor?.sourceDurationMs,
       MaweBoot.DATA.waveform?.duration_ms,
       Number(MaweCoreState.player?.duration) * 1000,
     ];
@@ -194,6 +194,7 @@ export function initMaweGapRemoveUi() {
 
 
   function updateGapRemoveUi() {
+    if (MaweDom.gapRemoveScanButton) MaweDom.gapRemoveScanButton.disabled = !MaweMediaPlayback.hasLoadedMedia();
     const state = MaweGapRemoveData.getGapRemoveData(false);
     const gaps = MaweGapRemoveData.getGapRemoveGaps();
     if (MaweDom.gapRemoveThreshold && state) MaweDom.gapRemoveThreshold.value = String(state.minimum_ms);
@@ -228,6 +229,7 @@ export function initMaweGapRemoveUi() {
 
 
   function scanAndRemoveGaps() {
+    if (!MaweMediaPlayback.hasLoadedMedia()) return;
     const minimumMs = MaweSettings.clampGapRemoveMinimum(MaweDom.gapRemoveThreshold?.value);
     const thresholdDb = MaweSettings.clampGapRemoveThreshold(MaweDom.gapRemoveVolumeThreshold?.value);
     const hysteresisDb = MaweSettings.clampGapRemoveHysteresis(MaweDom.gapRemoveHysteresis?.value);
@@ -480,6 +482,34 @@ export function initMaweGapRemoveUi() {
     return true;
   }
 
+  function addOpeningDemoGap() {
+    const timeline = MaweCoreState.waveformEditor;
+    const duration = gapRemoveMediaDurationMs()
+      || (!MaweMediaPlayback.hasLoadedMedia() ? timeline?.durationMs : 0);
+    if (!Number.isFinite(duration) || duration < 10) {
+      MaweHint.flashHint('请先打开含字幕或媒体的工程，等待时间轴就绪后再试。', 'invalid');
+      return false;
+    }
+    const end = Math.min(1000, Math.round(duration));
+    const state = MaweGapRemoveData.getGapRemoveData(true);
+    if (state.gaps.some(gap => gap.start < end && gap.end > 0)) {
+      MaweHint.flashHint('工程开头已有空隙记录，未添加或覆盖。', 'warning');
+      return false;
+    }
+    MaweHistory.pushGapRemoveUndo('添加演示空隙');
+    commitManualGapRemoveChange(state, [{ start: 0, end, removed: true }]);
+    MaweHint.flashHint('已在工程开头添加演示空隙，可撤销。', 'success');
+    return true;
+  }
+
+  function fillEntireMediaGap() {
+    const duration = gapRemoveMediaDurationMs();
+    if (!duration) {
+      MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再铺满空隙', 'invalid');
+      return;
+    }
+    applyManualGapRange(0, duration, true);
+  }
 
 
   function translateManualGap(index, deltaMs, mode = 'move') {
@@ -863,7 +893,9 @@ export function initMaweGapRemoveUi() {
     toggleGapRemoved,
     clearGap,
     applyManualGapRange,
+    fillEntireMediaGap,
     addGapAtWaveformTime,
+    addOpeningDemoGap,
     translateManualGap,
     resizeManualGapBoundary,
     clearAllGaps,

@@ -32,6 +32,7 @@ export function initMaweWaveformInit() {
         : MaweBoot.DATA.segments,
     getExtensionSegments: (trackId = null) => MaweMultiSubtitleCore.getExtensionTrack(trackId)?.segments || [],
     getActiveExtensionTrackId: () => MaweMultiSubtitleCore.getActiveExtensionTrack()?.id,
+    getTimelineTimeMs: MaweMediaPlayback.timelineTimeMs,
     getCrossTrackSnapTargets: (track = 'main', excludedSegments = new Set()) => {
       if (!MaweSettings.EDITOR_SETTINGS.crossTrackSnap) return [];
       const collectEdges = (segments) => (segments || [])
@@ -267,10 +268,12 @@ export function initMaweWaveformInit() {
       MaweSelection.addManyToExtensionSelection(idxs, track);
     },
     seek: (timeSec, options = {}) => {
-      MaweTextCleanup.seekFromWaveform(timeSec, options);
+      const mediaSeek = MaweTextCleanup.seekFromWaveform(timeSec, options);
       if (!options.dragPreview) MaweCueListAnchor.resumeCueListFollowing();
+      return mediaSeek;
     },
     isPlaybackActive: () => window.MaweKeyboardGuards.isPlaybackActive(),
+    isPreviewPlaying: () => MaweMediaPlayback.isPreviewPlaying,
     onPlayheadDragStateChange: (active) => {
       MawePlaybackLoop.waveformPlayheadDragging = active === true;
       if (!active) MaweCueListAnchor.resumeCueListFollowing();
@@ -300,7 +303,7 @@ export function initMaweWaveformInit() {
     showGapContextMenu: (x, y, index) => MaweContextMenus.showGapContextMenu(x, y, index),
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
-    showBlankWaveformMenu: (timeMs, x, y, track) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track),
+    showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
     addCueRange: (startMs, endMs, x, y, track = 'main') => (
       MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track)
     ),

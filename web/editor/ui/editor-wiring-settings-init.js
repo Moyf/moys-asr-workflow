@@ -1,9 +1,11 @@
 import { getMaweDomPanels } from './editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { initEditorPerformanceDiagnostics } from './editor-performance-diagnostics.js';
 
 export function initMaweSettingsInitWiring() {
 'use strict';
 
+initEditorPerformanceDiagnostics();
 
 
 

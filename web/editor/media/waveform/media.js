@@ -3,6 +3,12 @@ export function createWaveformModule(dependencies) {
   'use strict';
   const { BROWSER_DECODE_LIMIT, BROWSER_PCM_ESTIMATE_LIMIT, ENCODING, SCHEMA, bytesToBase64, clamp, decodePayload, decodeSpectralPayload, formatCompact, localizedWaveformMessage, peaksRateOf, publishPeakRate, sameSource, sourceForFile, syncSpectralColorToggle } = dependencies;
 
+  /** @param {import('./waveform-types.js').Cue[]} [segments] */
+  function trackEndMs(segments) {
+    const end = Number(segments?.at(-1)?.end);
+    return Number.isFinite(end) ? end : 0;
+  }
+
   class WaveformMethods {
 
 
@@ -39,7 +45,10 @@ export function createWaveformModule(dependencies) {
       if (next === this.mediaAvailable) return;
       this.mediaAvailable = next;
       this.pane.classList.toggle('waveform-media-unavailable', !next);
-      if (!this.payload) return;
+      if (!this.payload) {
+        this.updateTimelineStatus();
+        return;
+      }
       this.setStatus(next
         ? `${formatCompact(this.payload.duration_ms)} · ${this.payload.peak_count.toLocaleString()} peaks`
         : `${formatCompact(this.payload.duration_ms)} · 缓存波形（未加载媒体）`);
@@ -53,8 +62,7 @@ export function createWaveformModule(dependencies) {
       if (!decoded) {
         this.payload = null;
         this.peaks = null;
-        this.setStatus(localizedWaveformMessage('波形暂不可用', 'Waveform unavailable'));
-        this.empty.textContent = '导入媒体后显示波形（大媒体需要先用 MAW 生成波形后拖入）';
+        this.updateTimelineStatus();
         if (render) this.render();
         return false;
       }
@@ -75,8 +83,11 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    getPayload() {
-      return this.payload;
+    getPayload(audioTrack = null) {
+      if (audioTrack === null) return this.payload;
+      return [this.payload, this.reapeaksPayload].find((payload) =>
+        payload && (payload.audio_track ?? 0) === audioTrack
+        && Number.isFinite(payload.duration_ms) && payload.duration_ms > 0) || null;
     }
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
@@ -285,29 +296,68 @@ export function createWaveformModule(dependencies) {
     }
 
 
-    get durationMs() {
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    updateTimelineStatus() {
+      if (this.payload) return;
+      if (this.mediaAvailable) {
+        this.setStatus(localizedWaveformMessage('波形暂不可用', 'Waveform unavailable'));
+        this.empty.textContent = '导入媒体后显示波形（大媒体需要先用 MAW 生成波形后拖入）';
+        return;
+      }
+      this.setStatus(this.durationMs
+        ? localizedWaveformMessage('仅字幕时间轴', 'Subtitle-only timeline')
+        : localizedWaveformMessage('等待导入字幕或媒体', 'Waiting for subtitles or media'));
+      this.empty.textContent = localizedWaveformMessage('导入字幕或媒体后显示时间轴', 'Import subtitles or media to show the timeline');
+    }
+
+
+    get sourceDurationMs() {
       // Accessors cannot declare a JSDoc this parameter. They share the same receiver.
       const waveform = /** @type {import('./waveform-types.js').WaveformInstance} */ (this);
-      // Media defines the editable range. Peaks can arrive later or cover a shorter audio track.
+      // Peaks can arrive later or cover a shorter audio track.
       const mediaSeconds = waveform.player?.duration;
       if (Number.isFinite(mediaSeconds) && mediaSeconds > 0) return Math.round(mediaSeconds * 1000);
       const cachedMs = waveform.payload?.duration_ms;
       return Number.isFinite(cachedMs) && cachedMs > 0 ? cachedMs : 0;
     }
 
+    get durationMs() {
+      const waveform = /** @type {import('./waveform-types.js').WaveformInstance} */ (this);
+      // Hold the visible range stable while a drag mutates the cues in place.
+      if (waveform.drag && waveform.renderedDurationMs > 0) return waveform.renderedDurationMs;
+      const { options } = waveform;
+      const cueEnd = Math.max(0,
+        trackEndMs(options.getSegments('main')),
+        trackEndMs(options.getSegments('overlay')),
+        options.multiSubtitleVisible?.() ? trackEndMs(options.getExtensionSegments?.()) : 0,
+      );
+      const sourceEnd = waveform.sourceDurationMs;
+      if (cueEnd <= sourceEnd) return sourceEnd;
+      // Leave space after the last cue to drag it right or extend its boundary.
+      return Math.ceil(cueEnd / 1000) * 1000 + 1000;
+    }
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    cueEditLimitMs() {
+      const sourceEnd = this.sourceDurationMs;
+      return sourceEnd > 0 && this.durationMs === sourceEnd ? sourceEnd : Infinity;
+    }
+
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     currentTimeMs() {
+      const timelineTimeMs = this.options.getTimelineTimeMs?.();
+      if (Number.isFinite(timelineTimeMs)) return Math.round(timelineTimeMs);
       return this.player && Number.isFinite(this.player.currentTime)
         ? Math.round(this.player.currentTime * 1000) : 0;
     }
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    centerBasicOnCurrentTime() {
+    centerBasicOnCurrentTime(timeMs = this.currentTimeMs()) {
       const windowMs = this.settings.visibleSeconds * 1000;
       const maxStart = Math.max(0, this.durationMs - windowMs);
-      this.basicWindowStartMs = clamp(this.currentTimeMs() - windowMs / 2, 0, maxStart);
+      this.basicWindowStartMs = clamp(timeMs - windowMs / 2, 0, maxStart);
     }
   }
   const descriptors = Object.getOwnPropertyDescriptors(WaveformMethods.prototype);

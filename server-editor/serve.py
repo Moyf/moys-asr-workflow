@@ -49,7 +49,7 @@ NINJA_SFX_NAMES = frozenset(
 )
 # 界面静态资源（如关于页装饰图）：只允许白名单内的文件名，不开放任意读取。
 EDITOR_ASSET_ROOT = ROOT / "web" / "assets"
-EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif"})
+EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png"})
 mimetypes.add_type("audio/ogg", ".opus")
 
 import edit  # noqa: E402
@@ -59,6 +59,7 @@ from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
 from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload  # noqa: E402
 from maw.ass_fonts import font_alias_payload, normalize_ass_text_fontnames  # noqa: E402
@@ -2468,6 +2469,8 @@ class EditorServer(ThreadingHTTPServer):
         if not isinstance(status, str) or status not in ONBOARDING_STATUSES:
             raise ValueError("新手引导状态不正确")
         with self.settings_lock:
+            if status == "skipped" and self.settings.onboarding_status == "completed":
+                return
             self.settings = replace(self.settings, onboarding_status=status)
             self.persist_settings()
 
@@ -3287,6 +3290,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.open_recent_project()
         elif path == "/api/settings":
             self.update_settings()
+        elif path == "/api/new-features":
+            self.new_features_request(write=True)
         elif path in ("/api/github-star/status", "/api/github-star"):
             self.github_star_request(write=path == "/api/github-star")
         elif path == "/api/ass-styles":
@@ -4313,6 +4318,22 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             **binding_result,
         })
 
+    def new_features_request(self, *, write: bool = False, include_body: bool = True) -> None:
+        try:
+            if write:
+                request = self.read_json_request(max_bytes=4096)
+                self._check_request_token(request)
+                result = new_features.update_preferences("editor", request.get("patch"))
+            else:
+                result = new_features.read_preferences("editor")
+        except PermissionError:
+            # Token errors and unreadable stores must both fail closed.
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False}, include_body=include_body, close_connection=write)
+        except new_features.STORAGE_ERRORS:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False}, include_body=include_body, close_connection=write)
+        else:
+            self.send_json(HTTPStatus.OK, result, include_body=include_body)
+
     def update_settings(self) -> None:
         try:
             request = self.read_json_request()
@@ -4509,6 +4530,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def handle_request(self, *, include_body: bool) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/new-features":
+            self.new_features_request(include_body=include_body)
+            return
         if path.startswith("/api/exports/fcp7-png/jobs/"):
             handle_fcp7_png(self, path, include_body=include_body, tools_factory=editor_ffmpeg_tools)
             return

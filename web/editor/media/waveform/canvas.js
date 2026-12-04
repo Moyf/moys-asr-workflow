@@ -1,4 +1,5 @@
 // canvas: waveform class methods with explicit dependencies.
+import { beginEditorSpan, endEditorSpan } from '../../ui/editor-performance-diagnostics.js';
 export function createWaveformModule(dependencies) {
   'use strict';
   const { ZOOM_PRESETS, clamp, freqColor, sampleInterpolatedPeak, waveformAmplitude, waveformGridStepMs } = dependencies;
@@ -62,19 +63,32 @@ export function createWaveformModule(dependencies) {
     }
 
 
+    /**
+     * @this {import('./waveform-types.js').WaveformInstance}
+     * @param {import('./waveform-types.js').WaveformRow[]} rows
+     */
+    measureCanvasRows(rows) {
+      const timing = beginEditorSpan();
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect();
+        row._waveformCanvasWidth = Math.max(1, Math.round(rect.width));
+        row._waveformCanvasHeight = Math.max(1, Math.round(rect.height));
+      }
+      if (timing !== undefined) endEditorSpan('wave-row-layout', timing, rows.length);
+    }
+
     /** @this {import('./waveform-types.js').WaveformInstance} */
     drawRow(row, { measure = true } = {}) {
       const canvas = row.querySelector('canvas.waveform-canvas');
       if (!canvas) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      let width = Number(row._waveformCanvasWidth);
-      let height = Number(row._waveformCanvasHeight);
-      if (measure || !Number.isFinite(width) || !Number.isFinite(height)) {
-        const rect = row.getBoundingClientRect();
-        width = Math.max(1, Math.round(rect.width));
-        height = Math.max(1, Math.round(rect.height));
+      if (measure || !Number.isFinite(row._waveformCanvasWidth) || !Number.isFinite(row._waveformCanvasHeight)) {
+        this.measureCanvasRows([row]);
       }
+      const width = row._waveformCanvasWidth;
+      const height = row._waveformCanvasHeight;
       if (width <= 0 || height <= 0) return;
+      const timing = beginEditorSpan();
       const pixelWidth = Math.round(width * dpr);
       const pixelHeight = Math.round(height * dpr);
       if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
@@ -83,13 +97,12 @@ export function createWaveformModule(dependencies) {
       const cssHeight = `${height}px`;
       if (canvas.style.width !== cssWidth) canvas.style.width = cssWidth;
       if (canvas.style.height !== cssHeight) canvas.style.height = cssHeight;
-      row._waveformCanvasWidth = width;
-      row._waveformCanvasHeight = height;
       const ctx = canvas.getContext('2d', { alpha: false });
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const startMs = Number(row.dataset.startMs);
       const endMs = Number(row.dataset.endMs);
       this.paintWaveRow(row, ctx, width, height, startMs, endMs, 0, width, { withChips: true });
+      if (timing !== undefined) endEditorSpan('wave-draw', timing);
     }
 
 

@@ -261,7 +261,7 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function clampExtensionRange(segment, start, end, duration = MaweCoreState.waveformEditor?.durationMs || Infinity) {
+  function clampExtensionRange(segment, start, end, duration = MaweCoreState.waveformEditor?.cueEditLimitMs() ?? Infinity) {
     const safeStart = Math.max(0, Math.round(Number(start) || 0));
     const safeEnd = Math.max(
       safeStart + SUBTITLE_MIN_DURATION_MS,
@@ -292,7 +292,7 @@ export function initMaweMultiSubtitleCore() {
 
 
   function getSubtitleTimelineDuration() {
-    const duration = Number(MaweCoreState.waveformEditor?.durationMs);
+    const duration = MaweCoreState.waveformEditor?.cueEditLimitMs();
     return Number.isFinite(duration) && duration > 0 ? duration : Infinity;
   }
 

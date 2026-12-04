@@ -177,7 +177,7 @@ export function createWaveformModule(dependencies) {
         event.stopPropagation();
         const time = this.pointerTimeMs(event, row);
         const track = this.trackAtPoint(event.clientX, event.clientY, row);
-        this.options.showBlankWaveformMenu?.(time, event.clientX, event.clientY, track);
+        this.options.showBlankWaveformMenu?.(time, event.clientX, event.clientY, track, event);
       });
       return row;
     }
@@ -879,6 +879,10 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     refreshCueOverlay() {
+      if (this.renderedDurationMs !== this.durationMs) {
+        this.render();
+        return;
+      }
       if (!this.renderedRows.length) return;
       // 覆盖层重建的入口都可能伴随分组字段变化（颜色/表情包/拆分合并/
       // 撤销重做）：徽章缓存纪元在此推进，后续读取按新纪元重算。

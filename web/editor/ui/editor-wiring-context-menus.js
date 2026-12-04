@@ -51,7 +51,7 @@ function showOverlayContextMenu(x, y, index) {
   if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
     addItem('跳转并播放', () => {
       MaweTextCleanup.seekFromWaveform(segment.start / 1000);
-      if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+      if (!window.MaweKeyboardGuards.isPlaybackActive()) MaweMediaPlayback.togglePlayback();
     });
   }
   // 试听：只播放该叠加字幕自身的时间范围，到终点自动暂停。

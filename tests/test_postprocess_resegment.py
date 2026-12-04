@@ -130,11 +130,14 @@ class ResegmentTests(unittest.TestCase):
                     operation="proofread",
                 )
                 self.assertEqual(len(result), 1)
-                if changed or broken:
+                if broken:
                     self.assertNotIn("items", result[0])
-                    self.assertTrue(any("否则会清理" in warning for warning in artifact.warnings))
+                    self.assertTrue(any("无法可靠对齐" in warning for warning in artifact.warnings))
                 else:
-                    self.assertEqual(result[0]["items"], first["items"] + second["items"])
+                    expected = copy.deepcopy(first["items"] + second["items"])
+                    if changed:
+                        expected[0]["text"] = "您好"
+                    self.assertEqual(result[0]["items"], expected)
                     self.assertFalse(any("已清理受影响字幕的逐词时间" in warning for warning in artifact.warnings))
 
     def last_boundary(self, _prompt, rows):

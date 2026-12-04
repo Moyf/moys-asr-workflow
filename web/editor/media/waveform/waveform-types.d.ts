@@ -6,9 +6,9 @@ type DescriptorValues<D, K extends keyof D> = {
   [P in K]: D[P] extends TypedPropertyDescriptor<infer V> ? V : never;
 };
 type WaveformMethods =
-  DescriptorValues<ReturnType<typeof import('./thumbnails.js').createWaveformModule>, 'initThumbnails' | 'thumbnailStatusText' | 'updateThumbnailStatus' | 'setThumbnailBinding' | 'thumbnailHeight' | 'getTimelineRowHeight' | 'wrapThumbnailRow' | 'appendTimelineRow' | 'syncThumbnailView' | 'drawThumbnails' | 'thumbnailFadeAlpha' | 'scheduleThumbnailFade' | 'paintThumbnailStripCells' | 'panThumbnailStrip'> &
+  DescriptorValues<ReturnType<typeof import('./thumbnails.js').createWaveformModule>, 'initThumbnails' | 'thumbnailStatusText' | 'updateThumbnailStatus' | 'setThumbnailBinding' | 'thumbnailHeight' | 'getTimelineRowHeight' | 'wrapThumbnailRow' | 'appendTimelineRow' | 'measureThumbnailView' | 'syncThumbnailView' | 'drawThumbnails' | 'thumbnailFadeAlpha' | 'scheduleThumbnailFade' | 'paintThumbnailStripCells' | 'panThumbnailStrip'> &
   DescriptorValues<ReturnType<typeof import('./word-blocks.js').createWordBlocks>, 'appendWordBlocks' | 'appendWordHandle' | 'refreshWordBlocks' | 'previewWordBlocks' | 'rebuildWordBlocksForSegment' | 'beginWordDrag' | 'updateWordDrag' | 'detachWordDrag' | 'endWordDrag' | 'cancelWordDrag' | 'drawWordChips' | 'computeWordChipLayout' | 'refreshWordChips' | 'relayoutWordBlocksInRow'> &
-  DescriptorValues<ReturnType<typeof import('./canvas.js').createWaveformModule>, 'getWaveformColumnEnvelope' | 'drawRow' | 'paintWaveRow'> &
+  DescriptorValues<ReturnType<typeof import('./canvas.js').createWaveformModule>, 'getWaveformColumnEnvelope' | 'measureCanvasRows' | 'drawRow' | 'paintWaveRow'> &
   DescriptorValues<ReturnType<typeof import('./controls.js').createWaveformModule>, 'isAdjacentCueAdjustmentIndependent' | 'isSharedBoundaryHandleIndependent' | 'adjacentSnapModeStatusHint' | 'hasCueDrag' | 'bindControls'> &
   DescriptorValues<ReturnType<typeof import('./cue-blocks.js').createWaveformModule>, 'createRow' | 'appendGapBlocks' | 'appendCueBlocks' | 'appendCueHandle' | 'appendExtensionHandle' | 'isSegmentHiddenForDisplay' | 'appendSharedBoundaryZones' | 'setBindingMarker' | 'layoutBlock' | 'layoutGapBlock' | 'refreshGapOverlay' | 'relayoutCueBlocksInRow' | 'relayoutGapBlocksInRow' | 'bindWordModeSentenceHandle' | 'refreshCueOverlay' | 'cueDragOverlayOccupancyChanged' | 'refreshCueBlocks' | 'refreshCueDragFeedback' | 'refreshCueDragImpactRanges' | 'refreshBoundaryZones' | 'refreshCueLabel' | 'refreshExtensionCueLabel' | 'updateSelection'> &
   DescriptorValues<ReturnType<typeof import('./cue-commands.js').createWaveformModule>, 'adjustSelectedByKeyboard' | 'adjustSelectedBoundaryByKeyboard' | 'setCueBoundaryToTime' | 'snapSelectedCueBoundaryByKeyboard' | 'adjustActiveCueDragBy' | 'handleHeldCueKey' | 'snapActiveCueBoundaryByKeyboard' | 'cancelCueDrag' | 'applyIndependentBoundaryDrag'> &
@@ -18,7 +18,7 @@ type WaveformMethods =
   DescriptorValues<ReturnType<typeof import('./gap-drag.js').createWaveformModule>, 'beginGapBoundaryDrag' | 'beginGapMoveDrag' | 'gapMoveTarget' | 'moveGapMoveDrag' | 'scheduleGapMovePreview' | 'clearGapMovePreview' | 'previewGapMoveDrag' | 'endGapMoveDrag' | 'refreshGapBlocks' | 'clearGapBoundaryPreview' | 'appendGapBoundaryPreview' | 'previewGapBoundaryDrag' | 'moveGapBoundaryDrag' | 'scheduleGapPreview' | 'endGapBoundaryDrag' | 'beginGapRangeDrag' | 'gapRangePointerTime' | 'clearGapRangePreviews' | 'layoutGapRangePreview' | 'moveGapRangeDrag' | 'endGapRangeDrag'> &
   DescriptorValues<ReturnType<typeof import('./input.js').createWaveformModule>, 'seekFromPointer' | 'seekFromCue' | 'beginCreateCueDrag' | 'captureRowGeometry' | 'trackAtPoint' | 'isCueTimeOccupied' | 'clampCreateCueTime' | 'beginBlockedCueCreateDrag' | 'timeFromPointer' | 'timeFromPointerUnbounded' | 'flashSplitAtTime' | 'getSplitPointAtTime' | 'timeMsAtPoint' | 'beginPlayheadDrag' | 'beginMarqueeDrag' | 'handleWheel'> &
   DescriptorValues<ReturnType<typeof import('./markers.js').createWaveformModule>, 'getMarkers' | 'appendMarkerTrack' | 'appendMarkerElement' | 'refreshMarkerOverlay' | 'openMarkerQuickEdit' | 'syncMarkerQuickEdit' | 'positionMarkerQuickEdit' | 'closeMarkerQuickEdit' | 'findMarkerRowAtClientY' | 'markerPointerGeometry' | 'markerPointerTimeMs' | '_beginMarkerPointerTracking' | '_teardownMarkerPointerTracking' | 'beginMarkerDrag' | 'beginMarkerCreateDrag' | 'moveMarkerDrag' | 'applyMarkerDragTime' | 'markerEdgeAutoScroll' | 'stopMarkerEdgeAutoScroll' | 'clearMarkerDragPreviews' | 'refreshMarkerDragPointerLine' | 'updateMarkerDragPreview' | 'endMarkerDrag'> &
-  DescriptorValues<ReturnType<typeof import('./media.js').createWaveformModule>, 'attachPlayer' | 'setMediaAvailable' | 'setPayload' | 'getPayload' | 'hasPayloadForFile' | 'setSpectralPayload' | 'setReapeaksWaveform' | 'activeWaveShape' | 'getGapRemoveDetectionData' | 'processFile' | 'waitForPlayerDuration' | 'durationMs' | 'currentTimeMs' | 'centerBasicOnCurrentTime'> &
+  DescriptorValues<ReturnType<typeof import('./media.js').createWaveformModule>, 'attachPlayer' | 'setMediaAvailable' | 'setPayload' | 'getPayload' | 'hasPayloadForFile' | 'setSpectralPayload' | 'setReapeaksWaveform' | 'activeWaveShape' | 'getGapRemoveDetectionData' | 'processFile' | 'waitForPlayerDuration' | 'updateTimelineStatus' | 'sourceDurationMs' | 'durationMs' | 'cueEditLimitMs' | 'currentTimeMs' | 'centerBasicOnCurrentTime'> &
   DescriptorValues<ReturnType<typeof import('./playback.js').createWaveformModule>, 'updatePlayback' | 'getNavigationSnapshot' | 'restoreNavigation' | 'positionPlayheads'> &
   DescriptorValues<ReturnType<typeof import('./pointer.js').createWaveformModule>, 'pointerTimeMs' | 'refreshPointerLine' | 'showPointerLine' | 'hidePointerLine' | 'isCueBoundaryDrag' | 'findVisibleWaveformRowAtPoint' | 'findVisibleWaveformRowAtY' | 'findVisibleWaveformRowForTime' | 'cueBoundaryDragTimeMs' | 'showDragPointerLineAtTime' | 'refreshBoundaryDragPointerLine' | 'restorePointerLineAfterBoundaryDrag' | 'scheduleHoverSeekPreview' | 'cancelHoverSeekPreview' | 'flushHoverSeekPreview'> &
   DescriptorValues<ReturnType<typeof import('./render.js').createWaveformModule>, 'scheduleRender' | '_snapshotRenderedPaneSize' | 'scheduleMultiVisible' | 'scheduleBasicRender' | 'scheduleRefreshCueBlocks' | 'invalidateGroupBadges' | 'computeGroupBadgesCached' | '_readWaveColors' | '_getWaveColors' | 'render' | 'stretchWaveformCanvases' | 'redrawWaveformCanvases' | 'renderSegments' | 'renderBasic' | 'panBasicByMs' | 'relayoutBasicOverlays' | 'rebuildMarkerTrackForPan' | 'renderMulti' | 'renderMultiVisible' | 'createMultiRow'> &
@@ -54,6 +54,7 @@ export interface WaveformSettings {
 export interface Payload {
   schema: string; encoding: string; duration_ms: number; data: string;
   peaks_per_second?: number; sample_rate?: number; division?: number; peak_count?: number;
+  audio_track?: number;
   source?: {name: string; size: number; modified_ms: number};
 }
 export interface Clock {
@@ -146,6 +147,7 @@ export interface WaveformOptions {
   getRemovedGapRanges?(): Pick<Gap, 'start' | 'end'>[];
   getMarkers?(): Marker[];
   getCueTiming?(): Partial<Clock>;
+  getTimelineTimeMs?(): number;
   getBindingMarkerTargets?(): {main?: ReadonlySet<number>; extension?: ReadonlySet<number>};
   getCrossTrackSnapTargets?(track?: string, excludedSegments?: Set<Cue>): number[];
   getWaveShapeSource?(): string;
@@ -161,6 +163,7 @@ export interface WaveformOptions {
   getSnapToFrame?(): boolean;
   getHoverSeekPreview?(): boolean;
   isPlaybackActive?(): boolean;
+  isPreviewPlaying?(): boolean;
   convertCueToOverlay?(index: number, drag: CueDragState): number | null;
   convertOverlayCueToMainDrag?(index: number, drag: CueDragState): number | null;
   resizeGapBoundary?(...args: unknown[]): Gap[] | null;
@@ -170,7 +173,7 @@ export interface WaveformOptions {
   showBlankWaveformMenu?(...args: unknown[]): void;
   toggleGapRemoved?(...args: unknown[]): void;
   previewGapAt?(...args: unknown[]): void;
-  seek?(...args: unknown[]): void;
+  seek?(...args: unknown[]): boolean;
   showGapContextMenu?(...args: unknown[]): void;
   showContextMenu?(...args: unknown[]): void;
   activateCue?(...args: unknown[]): void;

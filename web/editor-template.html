@@ -37,9 +37,9 @@ __WAVEFORM_CSS__
 <body>
 
 <h1>
-  <span class="media-name __MEDIA_NAME_CLASS__" id="media-name" title="__MEDIA_NAME_TITLE__">__MEDIA_NAME_DISPLAY__</span>
+  <button type="button" class="media-name __MEDIA_NAME_CLASS__" id="media-name" title="__MEDIA_NAME_TITLE__">__MEDIA_NAME_DISPLAY__</button>
   <span class="app-version" id="app-version" data-label="版本号">版本号 __APP_VERSION__</span>
-  <span class="json-name __JSON_NAME_CLASS__" id="json-name" title="点击复制工程文件名">__JSON_DISPLAY__</span>
+  <button type="button" class="json-name __JSON_NAME_CLASS__" id="json-name" title="点击复制工程文件名">__JSON_DISPLAY__</button>
 </h1>
 <div class="server-connection-banner" id="server-connection-banner" hidden role="alert" aria-live="assertive">
   <span class="server-connection-banner-icon" aria-hidden="true">!</span>
@@ -89,7 +89,7 @@ __WAVEFORM_CSS__
 
 
   <span class="right-group">
-    <label id="gap-export-option" class="toggle" hidden><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
+    <label id="gap-export-option" class="maw-feature-outlined-toggle" hidden><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
     <span class="dropdown" id="subtitle-export-dropdown">
       <button id="subtitle-export-btn" title="导出 SRT/ASS 字幕，或按颜色拆分导出" aria-expanded="false" aria-controls="subtitle-export-menu" aria-haspopup="menu">导出字幕 ▾</button>
       <div class="dropdown-menu" id="subtitle-export-menu" role="menu">
@@ -178,9 +178,12 @@ __WAVEFORM_CSS__
   <span class="info">当前 <b id="now">00:00.000</b></span>
   <span class="info">已选 <b id="sel-count">0</b></span>
   <span class="toolbar-utility-group" role="group" aria-label="编辑器工具">
-    <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette" aria-label="搜索命令" aria-keyshortcuts="Control+K" data-mod-shortcuts data-tooltip-on-focus title="搜索命令 ({mod}+K)">
-      <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2Z"/></svg>
-    </button>
+    <span class="toolbar-shortcuts">
+      <button type="button" id="editor-new-features-toolbar" hidden><span aria-hidden="true">🎉</span> <span>新功能</span></button>
+      <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette" aria-label="搜索命令" aria-keyshortcuts="Control+K" data-mod-shortcuts data-tooltip-on-focus title="搜索命令 ({mod}+K)">
+        <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2Z"/></svg>
+      </button>
+    </span>
     <button type="button" id="project-settings-toggle" title="打开工程设置窗口" aria-expanded="false" aria-controls="project-settings-panel">工程设置</button>
 <button type="button" id="editor-settings-toggle" title="打开全局设置窗口" aria-expanded="false" aria-controls="editor-settings-panel">全局设置</button>
     <button type="button" id="help-toggle" title="查看鼠标操作与键盘快捷键" aria-expanded="false" aria-controls="help-panel">帮助</button>
@@ -376,7 +379,7 @@ __WAVEFORM_CSS__
       </label>
     </div>
     <div class="markers-summary-row">
-      <div class="markers-summary" id="markers-summary" aria-live="polite">尚无标记；在波形顶部标记轨道空白处点击或拖动即可添加。</div>
+      <div class="markers-summary" id="markers-summary" aria-live="polite">尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。</div>
       <input type="search" id="markers-search" class="markers-search-input" placeholder="按名称或备注搜索" maxlength="200" aria-label="按名称或备注搜索">
     </div>
     <div class="markers-filters-field">
@@ -534,7 +537,10 @@ __WAVEFORM_CSS__
   <header class="gap-remove-panel-header help-window-header" id="help-drag-handle">
     <h3 id="help-panel-title" class="help-window-title">操作帮助</h3>
     <div class="help-header-actions">
-      <button type="button" id="help-onboarding" class="help-replay-button" title="重新查看快速上手">快速上手</button>
+      <button type="button" id="editor-new-features" class="help-header-button" data-mascot-url="__FEATURE_MASCOT_URL__">
+        <span class="help-unread-icon" aria-hidden="true">🎉</span><span>新功能</span>
+      </button>
+      <button type="button" id="help-onboarding" class="help-header-button" title="重新查看快速上手">快速上手</button>
       <button type="button" id="help-close" class="help-window-close" title="关闭（Esc）" aria-label="关闭帮助窗口">×</button>
     </div>
   </header>
@@ -1375,6 +1381,8 @@ __WAVEFORM_CSS__
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-easter-eggs" role="tab" data-settings-tab="easter-eggs" aria-selected="false" aria-controls="editor-settings-page-easter-eggs" tabindex="-1">彩蛋</button>
       <div class="editor-settings-nav-group-label" aria-hidden="true">关于</div>
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-about" role="tab" data-settings-tab="about" aria-selected="false" aria-controls="editor-settings-page-about" tabindex="-1">关于</button>
+      <div class="editor-settings-nav-group-label" aria-hidden="true">开发者</div>
+      <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-developer" role="tab" data-settings-tab="developer" aria-selected="false" aria-controls="editor-settings-page-developer" tabindex="-1">开发者</button>
     </nav>
     <div class="editor-settings-pages">
   <div class="editor-settings-page" id="editor-settings-page-interface" role="tabpanel" aria-labelledby="editor-settings-tab-interface">
@@ -1840,7 +1848,7 @@ __WAVEFORM_CSS__
     <div class="editor-settings-group">
       <div class="editor-settings-about-version"><span>应用版本</span><strong id="editor-about-version">__APP_VERSION__</strong></div>
       <div class="editor-settings-about-grid" role="group" aria-label="发布与文档">
-        <a class="editor-settings-about-entry" href="__RELEASE_URL__" target="_blank" rel="noopener noreferrer"><span>新功能</span><span class="editor-settings-about-action">打开发布页 ↗</span></a>
+        <a class="editor-settings-about-entry" href="__RELEASE_URL__" target="_blank" rel="noopener noreferrer"><span>更新日志</span><span class="editor-settings-about-action">打开发布页 ↗</span></a>
         <a class="editor-settings-about-entry" href="https://moyf.github.io/moys-asr-workflow/docs/" target="_blank" rel="noopener noreferrer"><span>文档</span><span class="editor-settings-about-action">打开文档 ↗</span></a>
       </div>
     </div>
@@ -1869,6 +1877,19 @@ __WAVEFORM_CSS__
       <div class="editor-settings-about-credits">
         <img src="__ABOUT_GIF_URL__" alt="" width="120" height="120" loading="lazy">
         <p>来自 Moy 的用爱发电 ❤️</p>
+      </div>
+    </div>
+  </div>
+  <div class="editor-settings-page" id="editor-settings-page-developer" role="tabpanel" aria-labelledby="editor-settings-tab-developer" hidden>
+    <div class="editor-settings-group">
+      <div class="editor-settings-field">
+        <label class="toggle editor-settings-item">
+          <input id="editor-performance-diagnostics" type="checkbox" aria-describedby="editor-performance-hint">
+          <span>编辑器性能诊断</span>
+        </label>
+        <p id="editor-performance-hint" class="editor-settings-hint">开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。</p>
+        <button id="editor-performance-copy" type="button" class="editor-settings-about-entry" disabled>复制诊断</button>
+        <textarea id="editor-performance-report" aria-label="性能诊断报告" rows="6" readonly hidden></textarea>
       </div>
     </div>
   </div>
