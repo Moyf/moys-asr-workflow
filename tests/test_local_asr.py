@@ -905,6 +905,29 @@ class LocalAsrFlowTests(unittest.TestCase):
             ["Hello, world.", " Next sentence works!"],
         )
 
+    def test_qwen_chunk_tail_is_trimmed_only_if_it_overlaps_the_next_alignment(self) -> None:
+        for next_start, expected_end in ((0.0, 30000), (0.160, 30080)):
+            with self.subTest(next_start=next_start), tempfile.TemporaryDirectory() as temp_dir:
+                path = Path(temp_dir) / "source.wav"
+                path.touch()
+                runtime = mock.Mock()
+                runtime.transcribe.side_effect = [
+                    [SimpleNamespace(text=text, language="English", time_stamps=[
+                        SimpleNamespace(text=text, start_time=start, end_time=end),
+                    ])]
+                    for text, start, end in (("One.", 28.16, 30.08), ("Two.", next_start, 1.68))
+                ]
+                engine = QwenAsrEngine(forced_aligner="test-aligner")
+                engine._runtime = runtime
+                with mock.patch("maw.local_asr.get_duration_sec", return_value=60.0), mock.patch.object(
+                    engine, "_extract_chunk"
+                ):
+                    result = engine.transcribe(path, language="en", batch_size_s=30)
+
+                self.assertEqual(result.text, "One. Two.")
+                self.assertEqual([(item["start"], item["end"]) for item in result.items],
+                                 [(28160, expected_end), (30000 + round(next_start * 1000), 31680)])
+
     def test_qwen_long_audio_is_split_and_timestamps_are_shifted(self) -> None:
         class FakeRuntime:
             def __init__(self) -> None:
@@ -1878,6 +1901,31 @@ class LocalAsrFlowTests(unittest.TestCase):
             self.assertEqual(resolve_device("mps", allow_mps=True), "mps")
             with self.assertRaisesRegex(ValueError, "device must be one of"):
                 resolve_device("mps")
+
+    def test_qwen_cuda_inference_scope_surrounds_transcription_only(self) -> None:
+        context = mock.MagicMock()
+        inference_mode = mock.Mock(return_value=context)
+        runtime = mock.Mock()
+
+        def transcribe(**_kwargs):
+            context.__enter__.assert_called_once_with()
+            context.__exit__.assert_not_called()
+            return [{"text": "hello", "language": "English"}]
+
+        runtime.transcribe.side_effect = transcribe
+        fake_torch = SimpleNamespace(float16="float16", inference_mode=inference_mode)
+        fake_qwen = SimpleNamespace(Qwen3ASRModel=SimpleNamespace(from_pretrained=mock.Mock(return_value=runtime)))
+        engine = QwenAsrEngine(model="test-model", device="cuda", forced_aligner=None)
+        with (
+            mock.patch.dict("sys.modules", {"torch": fake_torch, "qwen_asr": fake_qwen}),
+            mock.patch("maw.local_asr.resolve_device", return_value="cuda"),
+            mock.patch("maw.local_asr.resolve_engine_model_source", return_value="test-model"),
+        ):
+            loaded = engine._load()
+            inference_mode.assert_not_called()
+            result = engine._transcribe_one(loaded, Path("speech.wav"), language="English", hotwords=[], on_event=None)
+        self.assertEqual(result.text, "hello")
+        context.__exit__.assert_called_once_with(None, None, None)
 
     def test_qwen_explicit_mps_load_uses_float16_for_model_and_aligner(self) -> None:
         calls: list[dict[str, object]] = []

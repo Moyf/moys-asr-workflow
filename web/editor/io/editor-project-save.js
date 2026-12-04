@@ -242,7 +242,8 @@ flushInlineEditsForSave();
 const projectJson = buildProjectJsonForSave();
 if (projectJson === null) return false;
 const contentEpoch = MaweState.projectEpoch;
-const contentFingerprint = MaweState.projectFingerprint(JSON.parse(projectJson));
+const project = JSON.parse(projectJson);
+const contentFingerprint = MaweState.projectFingerprint(project);
 MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
@@ -250,7 +251,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          project: JSON.parse(projectJson), filename: null,
+          project, filename: null,
           bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration,
           sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId,
           backupOnly,

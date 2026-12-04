@@ -34,7 +34,7 @@ function checkBadge(source) {
   const refresh = vm.runInNewContext(`(badge, speaker) => {${body}}`, {
     speakerName: s => s?.name || 'Unassigned', speakerDescription: s => s?.name || 'Unassigned',
   });
-  const badge = { hidden: false, classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} } };
+  const badge = { hidden: false, getAttribute(name) { return this[name] ?? null; }, classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} } };
   refresh(badge, null);
   assert.equal(badge.hidden, true);
   refresh(badge, { name: 'Alice', color: '#ffffff' });
