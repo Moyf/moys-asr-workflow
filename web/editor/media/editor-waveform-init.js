@@ -310,6 +310,7 @@ function initWaveformEditor() {
       return mediaSeek;
     },
     isPlaybackActive,
+    isSubtitlePlaying: () => MaweMediaPlayback.isSubtitlePlaying,
     onPlayheadDragStateChange: (active) => {
       MawePlaybackLoop.waveformPlayheadDragging = active === true;
       if (!active) MaweCueListAnchor.resumeCueListFollowing();
