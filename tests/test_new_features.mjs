@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { compareVersions, features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from '../web/shared/new-feats/registry.js';
-import { compileFeatureCard, readFeatureCardHeader } from '../scripts/build-editor.mjs';
+import { compileFeatureCard, compileSources, readFeatureCardHeader } from '../scripts/build-editor.mjs';
 
 const cardPath = (id, language) => `../web/shared/new-feats/cards/${language}/${id}.md`;
 const loadCard = (id, language) => {
@@ -90,11 +92,23 @@ test('newer cards have localized copy and only setting cards open settings', () 
   }
 });
 
-test('every registered card has both locale files and an action label exactly when needed', () => {
+test('the gallery resolves every registered card to its own Markdown in both locales', async () => {
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const file = 'feature-copy-test.js';
+  const { code } = await compileSources(root, [file], [
+    { file, name: 'featureCopyTest', exportName: 'initFeatureCopyTest', kind: 'init' },
+  ], () => `
+    import { newFeatureStrings } from './shared/new-feats/copy.js';
+    export function initFeatureCopyTest() { window.newFeatureStrings = newFeatureStrings; }
+  `);
+  const window = {};
+  runInNewContext(code, { window });
   for (const card of features) {
     for (const language of ['zh-CN', 'en']) {
-      const [title, , action] = loadCard(card.id, language);
-      assert.ok(title, `${card.id}/${language}`);
+      const strings = window.newFeatureStrings(language === 'zh-CN' ? 'zh' : 'en');
+      const expected = loadCard(card.id, language);
+      assert.equal(JSON.stringify(strings[card.copy]), JSON.stringify(expected), `${card.id}/${language}`);
+      const [, , action] = expected;
       assert.equal(Boolean(action), Boolean(card.action), `${card.id}/${language}`);
     }
   }
