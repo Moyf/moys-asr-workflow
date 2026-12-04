@@ -252,6 +252,11 @@
 
 [打开正文](plans/OCR_TERMS_TOOL.md)；完整规格见 [tools/term-extract/SPEC.md](../tools/term-extract/SPEC.md)。M1 独立工具已完成，待实测后合并。
 
+<a name="plan-ocr-check-tool"></a>
+### OCR 核对
+
+[查看设计与验证范围](plans/OCR_CHECK_TOOL.md)。
+
 <a name="engineering-server"></a>
 ### 源码服务与桌面开发
 

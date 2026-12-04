@@ -10,6 +10,7 @@ from pathlib import Path
 from threading import Event
 from unittest import mock
 
+from maw.ocr_review import OcrCheckRequest
 from maw.ocr_runtime import (
     OCR_MODEL_ID,
     OCR_SMALL_MODEL_ID,
@@ -19,6 +20,7 @@ from maw.ocr_runtime import (
     install_ocr_runtime,
     managed_ocr_runtime_status,
     recover_ocr_runtime_install,
+    run_ocr_check_in_runtime,
     run_ocr_in_runtime,
     run_ocr_scan_in_runtime,
 )
@@ -165,6 +167,30 @@ class OcrRuntimeTests(unittest.TestCase):
         self.assertIn("--media-path", command)
         self.assertIn("--output-directory", command)
         self.assertIn(str(self.root.parent / "ocr-output"), command)
+
+    def test_review_uses_existing_v5_runtime_and_streams_cue_rows(self) -> None:
+        self._make_ready_runtime()
+        self.assertEqual(managed_ocr_runtime_status(self.root).runtime_version, "5")
+        source = self.root.parent / "clip.srt"
+        frames = self.root.parent / "evidence"
+        request = OcrCheckRequest(source, frames, region=OcrRegion("bottom30"), points=5, offset_ms=-125)
+        row = {"index": 0, "frames": [{"time": 50, "status": "no_text"}]}
+        progress = mock.Mock()
+
+        def fake_run(command, *, on_line, **_kwargs):
+            self.assertEqual(command[2], "check")
+            for flag, value in [("--source", str(source)), ("--frames-dir", str(frames)),
+                                ("--points", "5"), ("--offset-ms", "-125"), ("--region-mode", "bottom30")]:
+                self.assertEqual(command[command.index(flag) + 1], value)
+            on_line(json.dumps({"type": "status", "key": "toolbox_status_ocr_frame", "details": {"current": 1}}))
+            on_line(json.dumps({"type": "segment", **row}))
+            on_line(json.dumps({"type": "result", "total": 1, "video": "clip.mp4", "digest": "snapshot"}))
+
+        with mock.patch("maw.ocr_runtime._run_process", side_effect=fake_run):
+            result = run_ocr_check_in_runtime(request, ffmpeg_path=Path("ffmpeg"), runtime_root=self.root,
+                                              on_status=progress)
+        self.assertEqual(result, {"total": 1, "video": "clip.mp4", "digest": "snapshot", "rows": [row]})
+        progress.assert_called_once_with("toolbox_status_ocr_frame", {"current": 1})
 
     def test_worker_scan_command_collects_blocks_and_summary(self) -> None:
         self._make_ready_runtime()

@@ -857,6 +857,9 @@
     settingsButton.dataset.i18n = ready ? "toolbox_ocr_view_settings" : "toolbox_ocr_open_settings";
     settingsButton.textContent = t(settingsButton.dataset.i18n);
     $("runOcrDedup").disabled = busy || !ready;
+    $("runOcrReview").disabled = busy || !ready;
+    $("ocrReviewPoints").disabled = busy;
+    $("ocrReviewOffset").disabled = busy;
   }
 
   function alignmentModelLabel(model) {
@@ -1032,6 +1035,7 @@
     $("toolboxAudioTrackField").classList.toggle("hidden", !(section === "utilities" && ["waveform", "extractAudio"].includes(tool)));
     $("toolboxChain").classList.toggle("hidden", section !== "postprocess" || !$("toolboxChainList").children.length);
     const configOnly = toolboxOpenMode === "auto-config";
+    $("ocrReviewOptions").classList.toggle("hidden", configOnly);
     $("toolboxOutputField").classList.toggle("hidden", section !== "postprocess" || configOnly);
     $("toolboxConfigOnlyHint")?.classList.toggle("hidden", !configOnly);
     renderMediaToolAction();
@@ -1149,7 +1153,8 @@
     const settings = $("toolboxPostprocessSettings");
     if (stop) {
       const canStop = busy && activePostprocessOperationId && postprocessOperationReady;
-      stop.textContent = t(postprocessCancelling ? "toolbox_status_cancelling_ai" : "toolbox_stop_ai");
+      stop.textContent = t(postprocessCancelling ? "toolbox_status_cancelling_ai"
+        : runningToolId === "ocr" ? "toolbox_ocr_review_stop" : "toolbox_stop_ai");
       stop.classList.toggle("hidden", !canStop);
       stop.disabled = !canStop || postprocessCancelling;
     }
@@ -2577,6 +2582,37 @@
     };
   }
 
+  async function runOcrReview() {
+    if (busy || toolboxOpenMode === "auto-config") return;
+    const paths = resolveInputPaths();
+    if (!paths) return;
+    const offsetField = $("ocrReviewOffset");
+    if (!offsetField.reportValidity()) return;
+    const operationId = beginAiPostprocessOperation();
+    setBusy(true, "toolbox_status_starting");
+    try {
+      const result = await bridge("open_ocr_review", {
+        operationId,
+        projectPath: paths.projectPath,
+        srtPath: paths.srtPath,
+        modelId: $("ocrModel").value,
+        videoPath: ocrVideoManual ? $("ocrVideoPath").value.trim() : "",
+        fallbackVideoPath: ocrVideoManual ? "" : autoOcrVideoPath(),
+        points: Number($("ocrReviewPoints").value),
+        offset: Number(offsetField.value),
+        lang: document.documentElement.lang === "en" ? "en" : "zh",
+        ...ocrRegionPayload(),
+      });
+      if (result.code === "postprocess_cancelled") setResult(t("toolbox_ocr_review_cancelled"));
+      else setResult(result.ok ? t("toolbox_ocr_review_opened") : postprocessErrorText(result), result.ok ? "success" : "error");
+    } catch (error) {
+      setResult(error.message || t("failed"), "error");
+    } finally {
+      finishAiPostprocessOperation(operationId);
+      setBusy(false);
+    }
+  }
+
   async function runOcrDedup() {
     const paths = resolveInputPaths();
     if (!paths) return;
@@ -3163,6 +3199,7 @@
     if (result.ok) { $("postprocessCleanupScriptPath").value = result.path; $("postprocessCleanupScriptPath").dispatchEvent(new Event("input", { bubbles: true })); }
   });
   $("runOcrDedup").addEventListener("click", runOcrDedup);
+  $("runOcrReview").addEventListener("click", runOcrReview);
   $("ocrModel").addEventListener("change", renderOcrModel);
   $("openOcrSettings").addEventListener("click", () => window.MAWLauncher.openSettings("ocrSettingsSection"));
   $("openPunctSettings").addEventListener("click", () => window.MAWLauncher.openSettings("punctuationSettingsSection"));

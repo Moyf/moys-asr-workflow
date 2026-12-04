@@ -126,6 +126,7 @@ from maw.postprocess_ffmpeg import (
 )
 from maw.postprocess_match import SCRIPT_EXTENSIONS, MatchCancelledError, MatchCoverageError, ScriptMatchRequest, ScriptMatchTrace, SubtitleMatchError, match_script_project, processed_script_text, read_match_script, run_script_match as process_script_match
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
+from maw.ocr_review import OcrCheckRequest, OcrReviewApi, ReviewSource
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion
 from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
@@ -150,7 +151,7 @@ from maw.timestamp_alignment import (
 )
 from maw.script_alignment import normalize_gap_remove_settings
 from maw.text_conversion import TextConversionUnavailable, normalize_text_conversion_mode
-from maw.ocr_runtime import OCR_MODEL_ID, OCR_MODEL_IDS, OCR_MODEL_LABELS, OCR_MODEL_TYPES, OcrRuntimeCancelled, OcrRuntimeError, install_ocr_runtime, managed_ocr_runtime_status, ocr_model_type, ocr_models_payload, recover_ocr_runtime_install, run_ocr_in_runtime
+from maw.ocr_runtime import OCR_MODEL_ID, OCR_MODEL_IDS, OCR_MODEL_LABELS, OCR_MODEL_TYPES, OcrRuntimeCancelled, OcrRuntimeError, install_ocr_runtime, managed_ocr_runtime_status, ocr_model_type, ocr_models_payload, recover_ocr_runtime_install, run_ocr_check_in_runtime, run_ocr_in_runtime
 from maw.waveform import is_waveform_payload
 from maw.project_preview import JsonValue
 from maw.soniox import SonioxContextError, build_soniox_context
@@ -1506,6 +1507,58 @@ class LauncherApi:
         except (OSError, UnicodeError, ValueError, OcrRuntimeError) as error:
             return {"ok": False, "field": "ocrVideoPath", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
         return {"ok": True, **result}
+
+    def open_ocr_review(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._run_postprocess_operation(
+            payload, run=lambda operation: self._open_ocr_review(payload, operation),
+            cancelled_detail="OCR Review scan was cancelled.",
+        )
+
+    def _open_ocr_review(self, payload: Mapping[str, object], operation: _PostprocessOperation) -> dict[str, object]:
+        import webview
+
+        lang = "en" if payload.get("lang") == "en" else "zh"
+        runtime = self._ocr_runtime_status()
+        if not runtime.ready or (self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive()):
+            return _error_result("ocrModel", "ocr_runtime_missing", runtime.detail)
+        ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
+        if ffmpeg is None:
+            return _error_result("ocrVideoPath", "toolbox_failed", "FFmpeg")
+        try:
+            path = _optional_path(payload.get("projectPath") or payload.get("srtPath"))
+            if path is None:
+                raise ValueError("Choose a MOSP or SRT file.")
+            source = ReviewSource(path)
+            page = self.paths.root / "web" / "launcher" / "ocr-review" / "index.html"
+            if not page.is_file():
+                raise OSError("OCR Review page is missing.")
+            model_id = str(payload.get("modelId") or OCR_MODEL_ID)
+            ocr_model_type(model_id)
+            region = _ocr_region(payload)
+            points = int(str(payload.get("points", 3)))
+            offset = int(str(payload.get("offset", 0)))
+            request = OcrCheckRequest(
+                source=source.path, frames_dir=Path(tempfile.mkdtemp(prefix="maw-ocr-review-")),
+                video_path=_optional_path(payload.get("videoPath")),
+                fallback_video_path=_optional_path(payload.get("fallbackVideoPath")),
+                region=region, points=points, offset_ms=offset,
+            )
+            scan = run_ocr_check_in_runtime(request, ffmpeg_path=ffmpeg, model_id=model_id,
+                                            runtime_root=runtime.path, cancel_event=operation.cancel_event,
+                                            on_status=lambda key, details: self._emit_postprocess_status(
+                                                key, details, operation_id=operation.operation_id,
+                                            ))
+            title = "MAW OCR Review" if lang == "en" else "MAW OCR 核对"
+            if not operation.begin_commit():
+                return {"ok": False, "code": "postprocess_cancelled"}
+            window = webview.create_window(title, url=page.resolve().as_uri(),
+                                           js_api=OcrReviewApi(source, scan, request, lang),
+                                           width=1240, height=830, min_size=(480, 520), text_select=True)
+            if window is None:
+                raise RuntimeError("Could not open OCR Review.")
+        except (OSError, RuntimeError, ValueError, KeyError) as error:
+            return _error_result("ocrVideoPath", "toolbox_failed", str(error))
+        return {"ok": True}
 
     def run_llm_postprocess(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._run_postprocess_operation(
