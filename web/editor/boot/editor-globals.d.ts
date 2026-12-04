@@ -324,5 +324,9 @@ interface Window {
     projectCleanupRetainedSegments(segments: ProjectSegment[], gapRemove: unknown): ProjectSegment[];
     getCleanupScopeItems(segment: ProjectSegment, gap: unknown): ProjectSegmentItem[];
     isGapRemoveDisplayProtected(gap: import('../media/waveform/waveform-types.js').Gap): boolean;
+    linkedRestoredGapMove(gaps: import('../media/waveform/waveform-types.js').Gap[], index: number, deltaMs: number):
+      import('../media/waveform/waveform-types.js').GapDragState['linkedMove'];
+    mergeRemovedGapMoveTarget(gaps: import('../media/waveform/waveform-types.js').Gap[], index: number,
+      target: import('../media/waveform/waveform-types.js').Gap): import('../media/waveform/waveform-types.js').Gap;
   };
 }

@@ -233,7 +233,9 @@
       const reviewMarkerId = typeof item.review_marker_id === 'string'
         ? item.review_marker_id.trim()
         : '';
-      if (reviewMarkerId) result.review_marker_id = reviewMarkerId;
+      // Older records used the range ID as their owner. Capture it before
+      // subsequent edits split a range and assign new IDs to its pieces.
+      result.review_marker_id = reviewMarkerId || result.id;
     }
     if (source === 'manual' || source === 'legacy') result.removed = item.removed !== false;
     else result.removed = true;
@@ -588,35 +590,75 @@
   }
 
   function removeGapRemoveProvenanceRange(value, startMs, endMs, fallbackGaps = []) {
-    const provenance = normalizeGapRemoveProvenance(value, fallbackGaps);
-    const start = Math.max(0, Math.round(Math.min(Number(startMs), Number(endMs))));
-    const end = Math.max(0, Math.round(Math.max(Number(startMs), Number(endMs))));
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return provenance;
+    return removeGapRemoveProvenanceRanges(value, [{
+      start: Math.min(Number(startMs), Number(endMs)),
+      end: Math.max(Number(startMs), Number(endMs)),
+    }], fallbackGaps, { clearMovedBase: true });
+  }
 
-    const baseRangesToClear = provenance.manual_overrides.flatMap((record) => (
-      isGapMoveRecord(record) && gapMoveTargetRanges(record).some((target) => (
-        target.start < end && target.end > start
-      ))
-        ? [{start: record.base_start, end: record.base_end}]
-        : []
-    ));
-    const clearRanges = [{start, end}, ...baseRangesToClear];
-    const removeFrom = (ranges, source, sort) => normalizeProvenanceRangeList(
-      ranges.flatMap((range) => {
-        if (isGapMoveRecord(range) && gapMoveTargetRanges(range).some((target) => (
-          target.start < end && target.end > start
-        ))) return [];
-        return clearRanges.reduce((remaining, clearRange) => remaining.flatMap((piece) => {
-          if (piece.end <= clearRange.start || piece.start >= clearRange.end) return [{...piece}];
-          const pieces = [];
-          if (piece.start < clearRange.start) pieces.push({...piece, end: clearRange.start});
-          if (piece.end > clearRange.end) pieces.push({...piece, start: clearRange.end});
-          return pieces;
-        }), [{...range}]);
-      }),
-      source,
-      {sort},
-    );
+  function removeGapRemoveProvenanceRanges(value, ranges, fallbackGaps = [], {
+    segments = [],
+    clearMovedBase = false,
+  } = {}) {
+    const provenance = normalizeGapRemoveProvenance(value, fallbackGaps);
+    const targetRanges = normalizeGapRangeList(ranges);
+    const overlapsTarget = ({ start, end }) => targetRanges.some((range) => range.start < end && range.end > start);
+    // Align's single-range command has always deleted the original base of a cleared move.
+    const clearedMoves = new Set(clearMovedBase ? provenance.manual_overrides.filter((record) => (
+      isGapMoveRecord(record) && gapMoveTargetRanges(record).some(overlapsTarget)
+    )) : []);
+    const clearRanges = normalizeGapRangeList([
+      ...targetRanges,
+      ...Array.from(clearedMoves, (record) => ({ start: record.base_start, end: record.base_end })),
+    ]);
+    if (!clearRanges.length) return provenance;
+    const overlaps = ({ start, end }) => clearRanges.some((range) => range.start < end && range.end > start);
+    const removeFrom = (records, source, sort) => {
+      const ids = new Set(records.map(({ id }) => id));
+      const pieces = records.flatMap((record) => {
+        if (clearedMoves.has(record)) return [];
+        let remaining;
+        if (isGapMoveRecord(record)) {
+          const targets = gapMoveTargetRanges(record);
+          if (!targets.some(overlapsTarget)) return [record];
+          // Keep the base cleared while trimming only the destination pieces.
+          remaining = [createGapMoveRecord({
+            id: record.id,
+            removed: record.removed,
+            baseStart: record.base_start,
+            baseEnd: record.base_end,
+            targetRanges: targets.flatMap((target) => subtractGapAbsorbRanges(target, clearRanges)),
+          })];
+        } else if (isBoundaryResizeRecord(record)) {
+          const startEdge = record.edge === 'start';
+          const expansion = startEdge ? record.boundary < record.base : record.boundary > record.base;
+          const range = {start: Math.min(record.base, record.boundary), end: Math.max(record.base, record.boundary)};
+          if (!expansion || !overlaps(range)) return [record];
+          // Replay the boundary's pre-existing clears once, before the surviving expansion pieces.
+          remaining = subtractGapAbsorbRanges(range, clearRanges).map((piece, index) => ({
+            ...record,
+            base: startEdge ? piece.end : piece.start,
+            boundary: startEdge ? piece.start : piece.end,
+            cleared_ranges: index === 0 ? record.cleared_ranges : undefined,
+          }));
+          if (!remaining.length && gapBoundaryClearedRanges(record).length) {
+            remaining = [{ ...record, boundary: record.base }];
+          }
+        } else {
+          if (!overlaps(record)) return [record];
+          remaining = subtractGapAbsorbRanges(record, clearRanges);
+          if (record.cleanup_scope && remaining.length) {
+            const segment = segments.find((item) => item?.id === record.cleanup_scope.segment_id);
+            remaining = clipCleanupScopeToGapPieces(segment, record, remaining);
+          }
+        }
+        return remaining.map((piece, index) => index === 0 ? piece : {
+          ...piece,
+          id: provenanceId(record.id.slice(0, 150), source, index, ids),
+        });
+      });
+      return normalizeProvenanceRangeList(pieces, source, {sort});
+    };
 
     return {
       schema: GAP_PROVENANCE_SCHEMA,
@@ -629,6 +671,30 @@
       manual_overrides: removeFrom(provenance.manual_overrides, 'manual', false),
       legacy: removeFrom(provenance.legacy, 'legacy', false),
     };
+  }
+
+  // A confirmed AI scope can authorize text removal only for complete, verified items.
+  // Keep any partial items as audio-only provenance so the remaining cuts do not change.
+  function clipCleanupScopeToGapPieces(segment, record, pieces) {
+    const { item_start, segment_id } = record.cleanup_scope;
+    const items = segment ? getCleanupScopeItems(segment, record) : [];
+    return pieces.flatMap((piece) => {
+      const first = items.findIndex((item) => item.start >= piece.start && item.end <= piece.end);
+      if (first < 0) return [{ ...piece, cleanup_scope: undefined }];
+      const selected = items.slice(first).filter((item) => item.end <= piece.end);
+      const scoped = {
+        ...piece,
+        start: selected[0].start,
+        end: selected.at(-1).end,
+        cleanup_scope: {
+          segment_id,
+          item_start: item_start + first,
+          item_end: item_start + first + selected.length,
+          text: selected.map(({ text }) => text).join(''),
+        },
+      };
+      return [scoped, ...subtractGapAbsorbRanges({ ...piece, cleanup_scope: undefined }, [scoped])];
+    });
   }
 
   // Boundary expansion is destructive only to the Gap portions it reaches.
@@ -702,10 +768,9 @@
     ));
     const cropOrAbsorb = (item) => {
       if (!overlapsAbsorbedRange(item)) return [{ ...item }];
-      // Equal-state gaps would otherwise coalesce with the moved target and
-      // make it visibly longer. Treat those as fully absorbed; for an
-      // inactive/restored Gap the differing-state overlap is only clipped.
-      if ((item.removed !== false) === targetState) return [];
+      // The removed target already includes the full visible union. Clip
+      // source records there without deleting any hidden tails outside it.
+      if (!targetState && item.removed === false) return [];
       return subtractGapAbsorbRanges(item, absorbRanges);
     };
     const removeFrom = (items, source, sort) => normalizeProvenanceRangeList(
@@ -722,7 +787,7 @@
         if (!targets.some(overlapsAbsorbedRange)) {
           return [{ ...item }];
         }
-        const remainingTargets = (item.removed !== false) === targetState
+        const remainingTargets = !targetState && item.removed === false
           ? targets.filter((target) => !overlapsAbsorbedRange(target))
           : targets.flatMap((target) => subtractGapAbsorbRanges(target, absorbRanges));
         return [createGapMoveRecord({
@@ -922,6 +987,51 @@
 
   function moveGapRemoveRange(gaps, index, deltaMs, durationMs) {
     return translateGapRemoveRange(gaps, index, deltaMs, durationMs, false);
+  }
+
+  function mergeRemovedGapMoveTarget(gaps, index, target) {
+    if (!target.removed) return target;
+    let { start, end } = target;
+    gaps.forEach((gap, gapIndex) => {
+      if (gapIndex === index || !gap.removed || gap.end <= target.start || gap.start >= target.end) return;
+      start = Math.min(start, gap.start);
+      end = Math.max(end, gap.end);
+    });
+    return { ...target, start, end };
+  }
+
+  // Work from the pointerdown projection, including when a neighbor reaches
+  // zero width. Reversing the drag can then bring that neighbor back.
+  function linkedRestoredGapMove(gaps, index, deltaMs) {
+    const left = gaps[index - 1];
+    const original = gaps[index];
+    const right = gaps[index + 1];
+    const delta = Math.round(Number(deltaMs));
+    if (original?.removed !== false || left?.removed !== true || right?.removed !== true
+        || left.end !== original.start || right.start !== original.end || !Number.isFinite(delta)) return null;
+
+    const offset = Math.max(left.start - original.start, Math.min(right.end - original.end, delta));
+    const target = { ...original, start: original.start + offset, end: original.end + offset };
+    const cuts = subtractGapAbsorbRanges(original, [target])
+      .map(({ start, end }) => ({ start, end, removed: true }));
+    const restores = subtractGapAbsorbRanges(target, [original])
+      .map(({ start, end }) => ({ start, end, removed: false }));
+    // At a clamp the restored window can touch another restored block and
+    // coalesce in the display. Its time is unchanged; include it for preview.
+    let firstIndex = index - 1;
+    let lastIndex = index + 1;
+    const preview = [{ ...left, end: target.start }, target, { ...right, start: target.end }];
+    const before = gaps[firstIndex - 1];
+    const after = gaps[lastIndex + 1];
+    if (target.start === left.start && before?.removed === false && before.end === left.start) {
+      firstIndex -= 1;
+      preview.unshift(before);
+    }
+    if (target.end === right.end && after?.removed === false && after.start === right.end) {
+      lastIndex += 1;
+      preview.push(after);
+    }
+    return { offset, firstIndex, lastIndex, preview: getGapRemoveDisplayGaps(preview), cuts, restores };
   }
 
   function copyGapRemoveRange(gaps, index, deltaMs, durationMs) {
@@ -1172,11 +1282,9 @@
     if (targetStart === original.start && targetEnd === original.end) {
       return { changed: false, provenance, gaps: gapRangesFromProvenance(provenance) };
     }
-    // Keep the dragged block's geometry exact. `moveGapRemoveRange()` is a
-    // useful visual overlay helper, but it coalesces adjacent ranges; using
-    // that merged result as the persisted target makes an active Gap pull an
-    // adjacent inactive Gap along with it.
-    const target = { ...original, start: targetStart, end: targetEnd };
+    const target = mergeRemovedGapMoveTarget(
+      visible, gapIndex, { ...original, start: targetStart, end: targetEnd },
+    );
     const absorbRanges = subtractGapAbsorbRanges(
       target,
       [{ start: original.start, end: original.end }],
@@ -1186,13 +1294,65 @@
       { original, target },
       absorbRanges,
     );
+    let next = recordResult.provenance;
+    let nextGaps = gapRangesFromProvenance(next);
+    if (!original.removed) {
+      // Updating an older restored move can expose removed records that
+      // were hidden below its destination. The vacated part was playable;
+      // keep it playable while retaining the original source records.
+      const removedRanges = getRemovedGapRanges(nextGaps);
+      const revealed = subtractGapAbsorbRanges(original, [target]).flatMap(({ start, end }) => (
+        clipRemovedGapRanges(removedRanges, start, end)
+      ));
+      if (revealed.length) {
+        next = appendGapRemoveManualOverrides(next, revealed.map(({ start, end }) => createGapMoveRecord({
+          removed: true, baseStart: start, baseEnd: end, targetRanges: [],
+        })));
+        nextGaps = gapRangesFromProvenance(next);
+      }
+    }
     return {
       changed: true,
-      provenance: recordResult.provenance,
-      gaps: gapRangesFromProvenance(recordResult.provenance),
+      provenance: next,
+      gaps: nextGaps,
       original,
       target,
     };
+  }
+
+  function moveLinkedRestoredGapProvenance(value, gaps, index, deltaMs, fallbackGaps, segments) {
+    const move = linkedRestoredGapMove(gaps, index, deltaMs);
+    if (!move?.offset) return null;
+    const provenance = normalizeGapRemoveProvenance(value, fallbackGaps);
+    const overrides = [...move.cuts, ...move.restores];
+    // Trim old manual destinations within the changed ranges, preserving
+    // their base clears so ordinary moves cannot resurrect or re-use them.
+    provenance.manual_overrides = removeGapRemoveProvenanceRanges(
+      { manual_overrides: provenance.manual_overrides }, overrides,
+    ).manual_overrides;
+    const aiRanges = provenance.sources.ai_cleanup;
+    const ids = new Set(aiRanges.map(({ id }) => id));
+    provenance.sources.ai_cleanup = aiRanges.flatMap((record) => {
+      if (!record.cleanup_scope || !move.cuts.some(({ start, end }) => start < record.end && end > record.start)) {
+        return [record];
+      }
+      // Newly cut audio is manual. Keep AI lineage everywhere and keep word
+      // authorization only for whole verified items outside the new cuts.
+      const segment = segments.find((item) => item?.id === record.cleanup_scope.segment_id);
+      const remaining = subtractGapAbsorbRanges(record, move.cuts);
+      const pieces = [
+        ...clipCleanupScopeToGapPieces(segment, record, remaining),
+        ...clipRemovedGapRanges(move.cuts, record.start, record.end).map((piece) => ({
+          ...record, ...piece, cleanup_scope: undefined,
+        })),
+      ];
+      return pieces.map((piece, i) => i === 0 ? piece : {
+        ...piece,
+        id: provenanceId(record.id.slice(0, 150), 'ai_cleanup', i, ids),
+      });
+    });
+    const next = appendGapRemoveManualOverrides(provenance, overrides);
+    return { changed: true, provenance: next, gaps: gapRangesFromProvenance(next) };
   }
 
   // Resize the final visible Gap as one object. The persisted boundary
@@ -1523,6 +1683,7 @@
     getGapRemoveDisplayType,
     isGapRemoveDisplayProtected,
     removeGapRemoveProvenanceRange,
+    removeGapRemoveProvenanceRanges,
     getGapRemoveDisplayGaps,
     applyGapRemoveRange,
     shrinkGapRemoveGaps,
@@ -1531,6 +1692,9 @@
     moveGapRemoveRange,
     copyGapRemoveRange,
     moveGapRemoveProvenance,
+    mergeRemovedGapMoveTarget,
+    linkedRestoredGapMove,
+    moveLinkedRestoredGapProvenance,
     resizeGapRemoveBoundary,
     resizeGapRemoveProvenanceBoundary,
     detectAudioGapRemoveGaps,

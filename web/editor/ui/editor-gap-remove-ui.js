@@ -171,8 +171,24 @@ export function initMaweGapRemoveUi() {
     const total = gapRemoveTotalMs(gaps);
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
-    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，{alt}+点击切换，空白处 {alt}+左键拖动增加，已移除空隙内 {alt}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，{mod}+拖动复制。`;
-    MaweDom.gapRemoveList.appendChild(summary);
+    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}`;
+
+    const key = (label) => {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = label;
+      return kbd;
+    };
+    const toggle = document.createElement('span');
+    toggle.className = 'gap-remove-tip-gesture';
+    toggle.append(key('{alt}+点击'), ' 切换状态。');
+    const gestures = document.createElement('p');
+    gestures.append('操作提示：波形区内 ', key('{alt}+左键拖动'), ' 增加/恢复空隙， ', toggle);
+    const move = document.createElement('p');
+    move.append('也可以直接拖动空隙来移动， ', key('{mod}+拖动'), ' 复制空隙。');
+    const tips = document.createElement('div');
+    tips.className = 'gap-remove-tips';
+    tips.append(gestures, move);
+    MaweDom.gapRemoveList.append(summary, tips);
   }
 
 
@@ -217,6 +233,9 @@ export function initMaweGapRemoveUi() {
       MaweDom.gapRemoveOperationMode.value = state?.operation_mode || MaweGapRemoveData.DEFAULT_GAP_REMOVE_OPERATION_MODE;
     }
     if (MaweDom.gapRemoveSkipPlayback) MaweDom.gapRemoveSkipPlayback.checked = state?.skip_playback !== false;
+    if (MaweDom.gapRemoveClearRestoredButton) {
+      MaweDom.gapRemoveClearRestoredButton.hidden = !gaps.some((gap) => gap.removed === false);
+    }
     if (MaweDom.gapRemoveClearAllButton) MaweDom.gapRemoveClearAllButton.disabled = !gaps.length;
     if (MaweDom.gapRemoveDisableButton) MaweDom.gapRemoveDisableButton.disabled = !gaps.some((gap) => gap.removed);
     updateGapRemoveDisableHint();
@@ -402,24 +421,32 @@ export function initMaweGapRemoveUi() {
 
 
   function clearGap(index) {
+    const gap = MaweGapRemoveData.getGapRemoveGaps()[index];
+    if (gap) clearGapRanges([gap], '清理空隙区段', '已清理空隙区段', { clearMovedBase: true });
+  }
+
+  function clearRestoredGaps() {
+    const restored = MaweGapRemoveData.getGapRemoveGaps().filter((gap) => gap.removed === false);
+    clearGapRanges(restored, '清理恢复空隙', '已清理恢复空隙');
+  }
+
+  function clearGapRanges(gaps, undoLabel, message, { clearMovedBase = false } = {}) {
+    if (!gaps.length) return;
     const state = MaweGapRemoveData.getGapRemoveData(false);
-    const gaps = MaweGapRemoveData.getGapRemoveGaps();
-    const gap = gaps[index];
-    if (!gap) return;
     const core = window.AsrGapRemoveCore;
-    const provenance = core.removeGapRemoveProvenanceRange(
-      state?.provenance,
-      gap.start,
-      gap.end,
-      state?.gaps,
+    const provenance = core.removeGapRemoveProvenanceRanges(
+      state.provenance,
+      gaps,
+      state.gaps,
+      { segments: MaweBoot.DATA.segments, clearMovedBase },
     );
     const nextGaps = core.gapRangesFromProvenance(provenance);
-    MaweHistory.pushGapRemoveUndo('清理空隙区段');
+    MaweHistory.pushGapRemoveUndo(undoLabel);
     state.gaps = nextGaps;
     state.provenance = provenance;
     state.manual_corrections = provenance.manual_overrides.length > 0;
     setGapRemoveData(state, { provenance });
-    MaweHint.flashHint('已清理空隙区段', 'success');
+    MaweHint.flashHint(message, 'success');
   }
 
 
@@ -512,7 +539,7 @@ export function initMaweGapRemoveUi() {
   }
 
 
-  function translateManualGap(index, deltaMs, mode = 'move') {
+  function translateManualGap(index, deltaMs, mode = 'move', linkedSnapshot = null) {
     const state = MaweGapRemoveData.getGapRemoveData(false);
     if (!state) return false;
     const core = window.AsrGapRemoveCore;
@@ -521,14 +548,10 @@ export function initMaweGapRemoveUi() {
     if (!original) return false;
     const duration = gapRemoveMediaDurationMs();
     if (mode === 'move') {
-      const result = core.moveGapRemoveProvenance(
-        state.provenance,
-        gaps,
-        index,
-        deltaMs,
-        duration,
-        state.gaps,
-      );
+      if (linkedSnapshot && linkedSnapshot !== gaps) return false;
+      const result = linkedSnapshot
+        ? core.moveLinkedRestoredGapProvenance(state.provenance, gaps, index, deltaMs, state.gaps, MaweBoot.DATA.segments)
+        : core.moveGapRemoveProvenance(state.provenance, gaps, index, deltaMs, duration, state.gaps);
       if (!result?.changed) return false;
       MaweHistory.pushGapRemoveUndo('整体偏移空隙');
       state.gaps = result.gaps;
@@ -892,6 +915,7 @@ export function initMaweGapRemoveUi() {
     disableSubtitlesInRemovedGaps,
     toggleGapRemoved,
     clearGap,
+    clearRestoredGaps,
     applyManualGapRange,
     fillEntireMediaGap,
     addGapAtWaveformTime,

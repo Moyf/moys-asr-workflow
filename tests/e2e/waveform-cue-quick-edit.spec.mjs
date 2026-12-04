@@ -141,6 +141,7 @@ for (const track of ['main', 'extension', 'overlay']) {
     await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
     await openEditor(page);
     await page.evaluate(() => {
+      MaweSettings.updateEditorSettings({ mergeJoinTextContinuous: ' ', mergeJoinTextWord: ' ' });
       const segments = [
         { id: 'extra-1', start: 1000, end: 5000, text: '前一句' },
         { id: 'extra-2', start: 5100, end: 6500, text: '后一句' },
@@ -184,16 +185,189 @@ for (const track of ['main', 'extension', 'overlay']) {
     await page.keyboard.down(mergeKey);
     await page.keyboard.down(mergeKey);
     await page.keyboard.up(mergeKey);
-    await expect(popup).toHaveCount(0);
+    const prefix = '修改 ';
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(prefix + original[1].text);
+    expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([prefix.length, prefix.length]);
     await expect.poll(getCues).toEqual([{
       start: original[0].start,
       end: original[1].end,
-      text: expect.stringMatching(new RegExp(`^修改\\s*${original[1].text}$`)),
+      text: prefix + original[1].text,
     }]);
-    await page.locator('#undo-btn').click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(popup).toHaveCount(0);
     await expect.poll(getCues).toEqual([{ ...original[0], text: '修改' }, original[1]]);
   });
 }
+
+for (const separator of ['', '💬 | ', '\r\n']) {
+  test(`merge shortcut places the caret at the joined text with separator ${JSON.stringify(separator)}`, async ({ page }) => {
+    await openEditor(page);
+    await page.evaluate(separator => {
+      MaweBoot.DATA.segments[0].text = '**甲**';
+      MaweBoot.DATA.segments[0].items = null;
+      MaweBoot.DATA.segments[1].text = '**乙丙丁戊己庚**';
+      MaweSettings.updateEditorSettings({ mergeJoinTextContinuous: separator });
+      MaweCuePanel.renderAll();
+    }, separator);
+    await page.locator('.cue[data-idx="0"]').click();
+    await page.keyboard.press('ControlOrMeta+Shift+d');
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    const prefix = '**甲' + separator.replace(/\r\n/g, '\n');
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(prefix + '乙丙丁戊己庚**');
+    expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([prefix.length, prefix.length]);
+
+    await page.keyboard.press('Space');
+    await expect(input).toHaveValue(prefix + ' 乙丙丁戊己庚**');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(input).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe(prefix + ' 乙丙丁戊己庚**');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('**甲' + separator + '乙丙丁戊己庚**');
+  });
+}
+
+test('merge from the context menu focuses the first join of three selected cues', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments.push({ id: 'last', start: 41000, end: 45000, text: '最后一句' });
+    MaweSettings.updateEditorSettings({ mergeJoinTextContinuous: '／' });
+    MaweCuePanel.renderAll();
+  });
+  const first = page.locator('.cue[data-idx="0"]');
+  await first.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await first.click({ button: 'right' });
+  await page.locator('#ctxmenu').getByText('合并 3 条字幕', { exact: true }).click();
+
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  const prefix = '第一句原文／';
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(prefix + '跨行长句需要分片显示／最后一句');
+  expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([prefix.length, prefix.length]);
+});
+
+test('merge popup setting is spaced, translated, and stays off after reload', async ({ page }, testInfo) => {
+  await openEditor(page);
+  const openSettings = () => page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-split-merge'));
+  await openSettings();
+  const toggle = page.getByRole('checkbox', { name: '合并后显示快捷弹窗', exact: true });
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toBeChecked();
+  const gap = await toggle.evaluate(el => {
+    const row = el.closest('label');
+    return row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
+  writeFileSync(testInfo.outputPath('settings-row-gap.txt'), String(gap));
+  await page.locator('#editor-settings-page-split-merge').screenshot({ path: testInfo.outputPath('merge-popup-settings.png') });
+  await toggle.uncheck();
+  await page.reload();
+  await openSettings();
+  await expect(toggle).not.toBeChecked();
+  await page.locator('#editor-settings-tab-interface').click();
+  await page.locator('#language-toggle').click();
+  await openSettings();
+  await expect(page.getByRole('checkbox', { name: 'Show quick edit after merging subtitles', exact: true })).not.toBeChecked();
+  await page.locator('#editor-settings-close').click();
+
+  await page.locator('.cue[data-idx="0"]').click();
+  const panel = page.locator('#cue-panel-text');
+  await panel.focus();
+  await panel.press('End');
+  await panel.press('Delete');
+  await expect(page.locator('.cue')).toHaveCount(1);
+  await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+  await expect(panel).not.toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.cue')).toHaveCount(2);
+});
+
+test('merge popup opens for a cue hidden only in the waveform', async ({ page }, testInfo) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments[0].disabled = true;
+    MaweSettings.updateEditorSettings({ mergeJoinTextContinuous: ' | ' });
+    MaweCuePanel.renderAll();
+  });
+  const firstCue = page.locator('.cue[data-idx="0"]');
+  const waveformBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]');
+  await page.locator('#cue-list-settings-toggle').click();
+  await expect(page.locator('#hide-disabled-toggle')).not.toBeChecked();
+  await page.locator('#cue-list-settings-toggle').click();
+  await page.locator('#waveform-settings-toggle').click();
+  await page.locator('#waveform-disabled-display').selectOption('hidden');
+  await page.locator('#waveform-settings-toggle').click();
+  await expect(waveformBlock).toHaveCount(0);
+  await expect(firstCue).toBeVisible();
+
+  await firstCue.click();
+  await page.keyboard.press('ControlOrMeta+Shift+d');
+  await expect(page.locator('.cue')).toHaveCount(1);
+  await expect(firstCue).toBeVisible();
+  await expect(waveformBlock).toHaveCount(0);
+  const popup = page.locator('.waveform-cue-quick-edit');
+  const input = popup.locator('textarea');
+  const prefix = '第一句原文 | ';
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(prefix + '跨行长句需要分片显示');
+  expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([prefix.length, prefix.length]);
+  const viewport = await page.locator('#waveform-scroll').boundingBox();
+  const toolbar = await page.locator('.waveform-toolbar').boundingBox();
+  const bounds = await popup.boundingBox();
+  const topGap = bounds.y - (toolbar.y + toolbar.height);
+  expect(topGap).toBeGreaterThanOrEqual(8);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.y + viewport.height);
+  writeFileSync(testInfo.outputPath('hidden-cue-popup-gap.txt'), String(topGap));
+  await page.locator('#waveform-pane').screenshot({ path: testInfo.outputPath('hidden-cue-popup.png') });
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+});
+
+for (const interruption of ['focus', 'pointer', 'escape', 'undo']) {
+  test(`merge popup gives up a deferred anchor after ${interruption}`, async ({ page }) => {
+    await openEditor(page);
+    await page.locator('.cue[data-idx="0"]').click();
+    await page.evaluate(() => {
+      MaweCoreState.waveformEditor.firstVisibleCueBlock = () => null;
+    });
+    await page.keyboard.press('ControlOrMeta+Shift+d');
+    await expect(page.locator('.cue')).toHaveCount(1);
+    const panel = page.locator('#cue-panel-text');
+    if (interruption === 'focus') await panel.focus();
+    else if (interruption === 'pointer') await page.locator('.cue[data-idx="0"]').click();
+    else if (interruption === 'escape') await page.keyboard.press('Escape');
+    else await page.keyboard.press('ControlOrMeta+z');
+    await page.evaluate(() => {
+      delete MaweCoreState.waveformEditor.firstVisibleCueBlock;
+    });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+    if (interruption === 'focus') await expect(panel).toBeFocused();
+    if (interruption === 'undo') await expect(page.locator('.cue')).toHaveCount(2);
+  });
+}
+
+test('project-wide short-cue merge leaves the waveform editor closed', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    const [first, second] = MaweBoot.DATA.segments;
+    first.text = '短';
+    first.items = null;
+    second.start = first.end;
+    MaweCuePanel.renderAll();
+  });
+  await page.locator('#auto-merge-manage').click();
+  const run = page.locator('#auto-merge-run');
+  await expect(run).toBeEnabled();
+  await page.locator('#auto-merge-absorb-short').check();
+  await page.locator('#auto-merge-absorb-direction').selectOption('next');
+  await page.locator('#auto-merge-short-count').fill('3');
+  await run.click();
+  await expect(page.locator('.cue')).toHaveCount(1);
+  await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+});
 
 test('Ctrl+Enter 拆分时，Enter 保存；拆分后继续编辑后半句', async ({ page }) => {
   await openEditor(page);

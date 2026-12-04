@@ -432,6 +432,131 @@ test('AI review mute reports partial removal after linked source clipping throug
   await expect(reviewToggle).toBeDisabled();
 });
 
+test('clearing a restored range keeps a legacy review mute attached to its marker after reopen', async ({ page }) => {
+  await seed(page);
+  await page.evaluate(() => {
+    MaweMarkersPanel.closePanel();
+    MaweGapRemoveUi.setGapRemoveData({
+      provenance: {
+        sources: {
+          ai_cleanup_review: [{ id: 'ai-review', start: 3000, end: 4000 }],
+          audio_gate: [{ id: 'unrelated', start: 5000, end: 5500 }],
+        },
+        manual_overrides: [{ start: 3300, end: 3500, removed: false }],
+      },
+    }, { dirty: false });
+  });
+  await page.locator('#gap-remove-manage').click();
+  await page.locator('#gap-remove-clear-restored').click();
+  const response = page.waitForResponse(res => res.url().endsWith('/api/project') && res.request().method() === 'POST');
+  await page.locator('#save-project').click();
+  expect((await response).ok()).toBe(true);
+  await page.reload();
+  await page.evaluate(() => MaweMarkersPanel.openPanel());
+  const row = page.locator('[data-marker-id="ai-review"]');
+  await row.locator('.markers-item-edit').click();
+  const muteButton = row.locator('.markers-ai-review-mute-toggle');
+  await expect(muteButton).toHaveText('部分静音');
+  await muteButton.click();
+  expect(await page.evaluate(() => MaweGapRemoveData.getRemovedGapRanges()))
+    .toEqual([{ start: 5000, end: 5500 }]);
+});
+
+test('clearing restored gaps keeps adjacent cuts and AI text through history and reopen', async ({ page }, testInfo) => {
+  await seed(page);
+  await page.evaluate(() => {
+    MaweMarkersPanel.closePanel();
+    const segment = MaweBoot.DATA.segments[0];
+    Object.assign(segment, {
+      start: 3000, end: 4000, text: 'keepdrop', disabled: false,
+      items: [{ start: 3000, end: 3500, text: 'keep' }, { start: 3500, end: 4000, text: 'drop' }],
+    });
+    MaweGapRemoveUi.setGapRemoveData({
+      provenance: {
+        sources: {
+          audio_gate: [{ id: 'scan', start: 1000, end: 2500 }],
+          ai_cleanup: [{
+            id: 'confirmed', start: 3000, end: 4000,
+            cleanup_scope: { segment_id: segment.id, item_start: 0, item_end: 2, text: 'keepdrop' },
+          }],
+          script_alignment: [{ id: 'alignment', start: 5000, end: 5500 }],
+        },
+        manual_overrides: [
+          { start: 1500, end: 2000, removed: false },
+          { start: 3000, end: 3500, removed: false },
+        ],
+      },
+    }, { dirty: false });
+  });
+  const panel = page.locator('#gap-remove-panel');
+  const clearRestored = panel.locator('#gap-remove-clear-restored');
+  const clearAll = panel.locator('#gap-remove-clear-all');
+  await page.locator('#gap-remove-manage').click();
+  await expect(clearRestored).toHaveText('清理恢复空隙');
+  await expect(clearRestored).toHaveAttribute('data-title', '将已恢复的空隙移除，还原成无空隙的区域');
+  await expect(clearAll).toHaveAttribute('data-title', '将所有的空隙（包括恢复的）全部移除，完全清空');
+  await clearRestored.hover();
+  await expect(page.locator('.mawe-tooltip-text')).toHaveText('将已恢复的空隙移除，还原成无空隙的区域');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('en', false));
+  await expect(clearRestored).toHaveText('Clear restored gaps');
+  await expect(clearRestored).toHaveAttribute('data-title', 'Clear the restored gap records so these regions are kept without gap markings');
+  await expect(clearAll).toHaveAttribute('data-title', 'Clear all gap records, including restored gaps');
+  await page.evaluate(() => MAWE_I18N.applyLanguage('zh', false));
+  const spacing = await panel.evaluate(el => {
+    const rect = selector => el.querySelector(selector).getBoundingClientRect();
+    const restored = rect('#gap-remove-clear-restored');
+    const all = rect('#gap-remove-clear-all');
+    const list = rect('#gap-remove-list');
+    const header = rect('.gap-remove-panel-header');
+    const heading = rect('.gap-remove-parameters-heading');
+    return { horizontalPx: all.left - restored.right, verticalPx: restored.top - list.bottom,
+      scanHeadingPx: heading.top - header.bottom };
+  });
+  expect(spacing.horizontalPx).toBeGreaterThanOrEqual(8);
+  expect(spacing.verticalPx).toBeGreaterThanOrEqual(8);
+  expect(spacing.scanHeadingPx).toBe(10);
+  await testInfo.attach('restored-gap-spacing', { body: JSON.stringify(spacing), contentType: 'application/json' });
+  await page.screenshot({ path: testInfo.outputPath('restored-gap-cleanup-before.png') });
+
+  const state = () => page.evaluate(() => {
+    const gapRemove = MaweGapRemoveData.getGapRemoveData(false);
+    return {
+      removed: MaweGapRemoveData.getRemovedGapRanges(),
+      overrides: gapRemove.provenance.manual_overrides,
+      alignment: gapRemove.provenance.sources.script_alignment,
+      text: window.AsrGapRemoveCore.projectCleanupRetainedSegments(MaweBoot.DATA.segments, gapRemove)[0].text,
+    };
+  });
+  const original = await state();
+  expect(original.text).toBe('keep');
+  await expect(page.locator('.waveform-gap-block.restored')).not.toHaveCount(0);
+  await clearRestored.click();
+  await expect(clearRestored).toBeHidden();
+  await expect(clearAll).toBeEnabled();
+  await expect(page.locator('.waveform-gap-block.restored')).toHaveCount(0);
+  const cleared = { ...original, overrides: [] };
+  expect(await state()).toEqual(cleared);
+  await page.screenshot({ path: testInfo.outputPath('restored-gap-cleanup-after.png') });
+
+  await page.locator('#undo-btn').click();
+  await expect(clearRestored).toBeVisible();
+  await expect(page.locator('.waveform-gap-block.restored')).not.toHaveCount(0);
+  expect(await state()).toEqual(original);
+  await page.locator('#redo-btn').click();
+  await expect(clearRestored).toBeHidden();
+  expect(await state()).toEqual(cleared);
+
+  const response = page.waitForResponse(res => res.url().endsWith('/api/project') && res.request().method() === 'POST');
+  await page.locator('#save-project').click();
+  expect((await response).ok()).toBe(true);
+  await page.reload();
+  await page.locator('#gap-remove-manage').click();
+  await expect(clearRestored).toBeHidden();
+  await expect(clearAll).toBeEnabled();
+  await expect(page.locator('.waveform-gap-block.restored')).toHaveCount(0);
+  expect(await state()).toEqual(cleared);
+});
+
 test('AI review mute keeps full marker ids through project save and reload', async ({ page }) => {
   await seed(page);
   const markerId = `review-${'x'.repeat(180)}😀`;

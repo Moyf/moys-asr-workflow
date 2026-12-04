@@ -48,8 +48,9 @@ export function createWaveformModule(dependencies) {
         startClientX: event.clientX,
         startClientY: event.clientY,
         startPointerMs: this.timeFromPointerUnbounded(event, row),
-        originalGaps: gaps.map((gap) => ({ ...gap })),
-        nextGaps: gaps.map((gap) => ({ ...gap })),
+        originalGaps: gaps,
+        nextGaps: gaps,
+        linkedMove: mode === 'move' ? window.AsrGapRemoveCore.linkedRestoredGapMove(gaps, index, 0) : null,
         targetGap: { ...original },
         deltaMs: 0,
         changed: false,
@@ -87,8 +88,20 @@ export function createWaveformModule(dependencies) {
       event.preventDefault();
       const pointerMs = this.timeFromPointerUnbounded(event, drag.row);
       const deltaMs = roundMs(pointerMs - drag.startPointerMs);
-      drag.targetGap = this.gapMoveTarget(drag.originalGaps[drag.index], deltaMs);
-      drag.deltaMs = drag.targetGap.start - drag.originalGaps[drag.index].start;
+      if (drag.linkedMove) {
+        const move = window.AsrGapRemoveCore.linkedRestoredGapMove(drag.originalGaps, drag.index, deltaMs);
+        if (!move) return;
+        drag.linkedMove = move;
+        drag.deltaMs = move.offset;
+        drag.changed = move.offset !== 0;
+        this.scheduleGapMovePreview(drag);
+        return;
+      }
+      const target = this.gapMoveTarget(drag.originalGaps[drag.index], deltaMs);
+      drag.deltaMs = target.start - drag.originalGaps[drag.index].start;
+      drag.targetGap = drag.mode === 'move' && drag.deltaMs
+        ? window.AsrGapRemoveCore.mergeRemovedGapMoveTarget(drag.originalGaps, drag.index, target)
+        : target;
       drag.nextGaps = drag.mode === 'copy'
         ? window.AsrEditorUtils.copyGapRemoveRange(
           drag.originalGaps, drag.index, drag.deltaMs, this.durationMs,
@@ -120,26 +133,36 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     previewGapMoveDrag(drag) {
       this.clearGapMovePreview();
-      this.refreshGapBlocks(drag.originalGaps);
-      if (!drag.moved) return;
+      const currentGaps = this.options.getGapRemoveGaps?.() || [];
+      this.refreshGapBlocks(currentGaps);
+      if (!drag.moved || currentGaps !== drag.originalGaps) return;
+      const { firstIndex = drag.index, lastIndex = drag.index } = drag.linkedMove || {};
       if (drag.mode === 'move') {
-        (/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(`.waveform-gap-block[data-gap-index="${drag.index}"]`)))
-          .forEach((block) => { block.hidden = true; });
+        (/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll('.waveform-gap-block[data-gap-index]')))
+          .forEach((block) => {
+            const index = Number(block.dataset.gapIndex);
+            const gap = currentGaps[index];
+            const merged = !drag.linkedMove && drag.deltaMs && drag.targetGap.removed && gap?.removed
+              && gap.start < drag.targetGap.end && gap.end > drag.targetGap.start;
+            if (merged || (index >= firstIndex && index <= lastIndex)) block.hidden = true;
+          });
       }
-      const target = drag.targetGap;
+      const targets = drag.linkedMove?.preview || [drag.targetGap];
       (/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row'))).forEach((row) => {
         const rowStart = Number(row.dataset.startMs);
         const rowEnd = Number(row.dataset.endMs);
-        if (target.end <= rowStart || target.start >= rowEnd) return;
-        const preview = document.createElement('div');
-        preview.className = `waveform-gap-block waveform-gap-drag-preview ${drag.mode}`;
-        if (target.removed === false) preview.classList.add('restored');
-        const label = document.createElement('span');
-        label.className = 'waveform-gap-label';
-        label.textContent = drag.mode === 'copy' ? '复制' : '移动';
-        preview.appendChild(label);
-        this.layoutGapBlock(preview, target, rowStart, rowEnd);
-        row.appendChild(preview);
+        for (const target of targets) {
+          if (target.end <= rowStart || target.start >= rowEnd) continue;
+          const preview = document.createElement('div');
+          preview.className = `waveform-gap-block waveform-gap-drag-preview ${drag.mode}`;
+          if (target.removed === false) preview.classList.add('restored');
+          const label = document.createElement('span');
+          label.className = 'waveform-gap-label';
+          label.textContent = drag.mode === 'copy' ? '复制' : '移动';
+          preview.appendChild(label);
+          this.layoutGapBlock(preview, target, rowStart, rowEnd);
+          row.appendChild(preview);
+        }
       });
     }
 
@@ -155,17 +178,13 @@ export function createWaveformModule(dependencies) {
       drag.captureTarget.classList.remove('dragging');
       this.clearGapMovePreview();
       this.gapMoveDrag = null;
-      if (event.type === 'pointercancel' || !drag.moved) {
-        this.refreshGapBlocks(drag.originalGaps);
-        return;
-      }
+      const currentGaps = this.options.getGapRemoveGaps?.() || [];
+      this.refreshGapBlocks(currentGaps);
+      if (event.type === 'pointercancel' || !drag.moved) return;
       this.suppressGapClickUntil = Date.now() + 250;
-      if (!drag.changed) {
-        this.refreshGapBlocks(drag.originalGaps);
-        return;
-      }
-      const callback = drag.mode === 'copy' ? this.options.copyGap : this.options.moveGap;
-      callback?.(drag.index, drag.deltaMs);
+      if (!drag.changed || currentGaps !== drag.originalGaps) return;
+      if (drag.mode === 'copy') this.options.copyGap?.(drag.index, drag.deltaMs);
+      else this.options.moveGap?.(drag.index, drag.deltaMs, drag.linkedMove ? drag.originalGaps : null);
     }
 
 

@@ -206,7 +206,9 @@ test('replacing media detaches the previous server-bound video export', async ({
   await page.evaluate(() => {
     navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
     document.execCommand = () => false;
-    document.querySelector('#hint-stack')?.replaceChildren();
+    for (const card of document.querySelectorAll('#hint-stack .hint-card')) {
+      MaweHint.dismissHintCard(card, { animate: false });
+    }
   });
   await mediaName.click();
   await expect(page.locator('.hint-warning')).toContainText('复制失败，请检查剪贴板权限。');

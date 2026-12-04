@@ -90,6 +90,9 @@ const cases = [
 
 async function configure(page, fixture) {
   await disableOnboarding(page);
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+    : route.fallback());
   await page.goto(server.url);
   await page.waitForFunction(() => window.MaweAssCanvas?.render);
   await page.evaluate(async () => {
@@ -802,13 +805,15 @@ for (const diagnostic of ['raw 3D perspective', 'negative base spacing', 'negati
     expect.soft(expectedDiagnostic, 'real project invokes the production planner diagnostic').not.toBe('');
     for (const gap of [false, true]) {
       const button = '#download-full-ass';
+      await page.locator('#hint-stack .hint-card').evaluateAll(cards => {
+        for (const card of cards) MaweHint.dismissHintCard(card, { animate: false });
+      });
       await page.locator('#gap-export-checkbox').setChecked(gap);
-      await page.evaluate(() => document.querySelector('#hint-stack')?.replaceChildren());
       await page.locator('#subtitle-export-btn').click();
       await page.locator(button).click();
       // Observe the real handler, DOM hint, browser picker and rejection event;
       // none of the production export or diagnostic functions are substituted.
-      const hint = page.locator('#hint-stack .hint-card').last();
+      const hint = page.locator('#hint-stack .hint-warning').filter({ hasText: 'ASS 导出失败' });
       await expect.soft(hint, `${button} surfaces the failed export`).toBeVisible();
       if (expectedDiagnostic) await expect.soft(hint, `${button} displays the actual planner reason`).toContainText(expectedDiagnostic);
       expect.soft(await page.evaluate(() => window.__stackSaveRequests), `${button} never opens a save picker`).toEqual([]);

@@ -135,6 +135,14 @@
 .maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
 .maw-feature-description strong { margin-inline: .14em; }
 .maw-feature-dialog[data-surface="editor"] .maw-feature-description strong { color: var(--accent); }
+.maw-feature-dialog .maw-feature-description .maw-feature-quote strong { color: inherit; }
+.maw-feature-quote {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  font-size: calc(1em - 2px);
+  color: var(--feature-muted);
+}
 .maw-feature-description kbd, .maw-feature-command-result kbd {
   padding: 1px 5px;
   border: 1px solid var(--border);
@@ -169,6 +177,53 @@
 .maw-feature-dialog .maw-feature-restart {
   font-size: 12px;
   color: var(--feature-muted);
+}
+.maw-feature-archive-preferences {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.maw-feature-archive-preferences .maw-feature-preference { margin-inline-start: 0; }
+.maw-feature-restart-tooltip {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  inset-block-end: 100%;
+  inline-size: max-content;
+  max-inline-size: min(16rem, calc(100cqi - 2.75rem));
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-panel);
+  color: var(--feature-text);
+  font-size: 12px;
+  visibility: hidden;
+}
+.maw-feature-restart:is(:hover, :focus-visible) + .maw-feature-restart-tooltip,
+.maw-feature-restart-tooltip:hover { visibility: visible; }
+
+.maw-feature-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-self: end;
+  gap: 8px;
+  color: var(--feature-muted);
+}
+.maw-feature-filter select {
+  appearance: auto;
+  inline-size: auto;
+  min-block-size: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  background: var(--bg-panel);
+  color: var(--feature-text);
+  font: inherit;
 }
 .maw-feature-status { color: var(--feature-muted); }
 .maw-feature-row-badge:empty { display: none; }
@@ -248,13 +303,13 @@
 .maw-feature-footer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .maw-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .maw-feature-footer-controls:has(.maw-feature-detail-pager) { display: grid; }
-.maw-feature-frame:has(.maw-feature-archive-pager) {
+.maw-feature-paged-archive {
   /* Keep the six-row overview and its final partial page the same size. */
   box-sizing: border-box;
   block-size: min(42.5rem, calc(100dvh - 26px));
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.maw-feature-frame:has(.maw-feature-archive-pager) .maw-feature-content {
+.maw-feature-paged-archive .maw-feature-content {
   overflow: auto;
   scrollbar-gutter: stable;
 }
