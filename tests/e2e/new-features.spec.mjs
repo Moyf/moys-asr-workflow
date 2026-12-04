@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { compileFeatureCard } from '../../scripts/build-editor.mjs';
 import { cleanupTempDir, findFreePort, generateProjectJson, generateWav, makeTempDir, openSettingsPage, startBlankServer, startServer } from './helpers.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
@@ -13,6 +14,23 @@ const dots = page => dialog(page).locator('.maw-feature-dot');
 const gapRow = page => dialog(page).locator('[data-feature-row="export-without-gaps"]');
 const archivePager = page => dialog(page).locator('.maw-feature-archive-pager');
 const rowIds = page => rows(page).evaluateAll(nodes => nodes.map(row => row.dataset.featureRow));
+async function expectCardQuote(page, text) {
+  const quote = dialog(page).locator('blockquote.maw-feature-quote');
+  await expect(quote).toHaveText(text);
+  const style = await quote.evaluate(element => {
+    const quoteStyle = getComputedStyle(element);
+    const body = element.previousElementSibling;
+    const bodyStyle = getComputedStyle(body);
+    return {
+      sizeDifference: parseFloat(bodyStyle.fontSize) - parseFloat(quoteStyle.fontSize),
+      differentColor: quoteStyle.color !== bodyStyle.color,
+      gap: element.getBoundingClientRect().top - body.getBoundingClientRect().bottom,
+    };
+  });
+  expect(style.sizeDifference).toBe(2);
+  expect(style.differentColor).toBe(true);
+  expect(style.gap).toBeGreaterThanOrEqual(8);
+}
 const editorCardIds = [
   'new-feats-hub', 'export-without-gaps', 'subtitle-only-timeline', 'command-palette',
   'subtitle-boundary-keys', 'restore-part-of-gap', 'preview-safe-areas',
@@ -635,7 +653,7 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
       await route.continue();
     });
     await dialog(page).getByRole('button', { name: 'All new features' }).click();
-    const restart = dialog(page).getByRole('button', { name: 'Start over' });
+    const restart = dialog(page).getByRole('button', { name: 'Reset read status' });
     try {
       await heldViewed;
       await restart.click();
@@ -890,9 +908,31 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
     await expect(page.locator('#onboarding-layer')).toBeVisible();
     await page.keyboard.press('Escape');
     await openEditorArchive(page);
+    const restoreRow = dialog(page).locator('[data-feature-row="restore-part-of-gap"]');
+    const restoreBadge = restoreRow.locator('.maw-feature-version-badge');
+    await expect(restoreRow.locator('.maw-feature-version')).toHaveText('发布版本： 1.14.0');
+    await expect(restoreBadge).toHaveAttribute('data-current-series', '');
+    await expect(restoreBadge).toHaveAttribute('data-title', '发布版本： 1.14.0 · 与当前应用同系列');
+    const olderBadge = gapRow(page).locator('.maw-feature-version-badge');
+    await expect(olderBadge).toHaveText('1.13.0');
+    await expect(olderBadge).not.toHaveAttribute('data-current-series');
+    await expect(olderBadge).toHaveAttribute('data-title', '发布版本： 1.13.0');
+    const filter = dialog(page).getByRole('combobox', { name: '筛选' });
+    await filter.focus();
+    await filter.selectOption('current');
+    await expect(filter).toBeFocused();
+    await expect(archivePager(page)).toContainText('第 1 / 2 页');
+    await expect(rows(page).first()).toHaveAttribute('data-feature-row', 'subtitle-only-timeline');
+    await archivePager(page).getByRole('button', { name: '下一页' }).click();
+    await expect(rows(page)).toHaveCount(1);
+    await filter.selectOption('all');
+    await expect(archivePager(page)).toContainText('第 1 / 2 页');
+    await filter.selectOption('unread');
+    await expect(restoreRow).toBeVisible();
     await selectRestore();
     await expect(title(page)).toHaveText('铺满空隙，再恢复要保留的片段');
     await expect(dialog(page).locator('.maw-feature-description')).toContainText('松手后只恢复划过的范围');
+    await expectCardQuote(page, '两步都可撤销。');
     await expect(dialog(page).locator('.maw-feature-primary')).toHaveCount(0);
     await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version')).toHaveText('1.14.0');
     await expect(dialog(page).locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
@@ -918,13 +958,19 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
     await expect(demo.locator('.waveform-gap-block.restored')).toBeVisible();
     await expect(demo.locator('.maw-feature-restore-pointer')).toBeHidden();
     expect(await demo.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+    await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+    await expect(filter).toHaveValue('unread');
+    await expect(restoreRow).toHaveCount(0);
 
     // Simulate an isolated preview whose catalog is newer than the Editor.
     const preview = await page.context().newPage();
     await useCatalogVersion(preview, '1.14.0', '1.13.0');
     await preview.goto(`${server.url}?lang=zh`);
     await openEditorArchive(preview);
-    await dialog(preview).locator('[data-feature-row="restore-part-of-gap"]').click();
+    await expect(gapRow(preview).locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
+    const previewRestoreRow = dialog(preview).locator('[data-feature-row="restore-part-of-gap"]');
+    await expect(previewRestoreRow.locator('.maw-feature-version-badge')).not.toHaveAttribute('data-current-series');
+    await previewRestoreRow.click();
     await expect(dialog(preview).locator('.maw-feature-version-badge')).toHaveAttribute('data-title', '发布版本： 1.14.0');
     await expect(dialog(preview).locator('.maw-feature-version-badge')).not.toHaveAttribute('data-current-series');
     await expect(dialog(preview).locator('.maw-feature-description kbd')).toHaveText(['Shift', 'Option', 'Alt / Option']);
@@ -935,6 +981,7 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
     await preview.emulateMedia({ reducedMotion: 'reduce' });
     await preview.goto(`${server.url}?lang=en`);
     await openEditorArchive(preview, 'All new features');
+    await dialog(preview).screenshot({ path: testInfo.outputPath('editor-archive-compact.png') });
     const original = await preview.evaluate(() => MaweBoot.DATA.gap_remove ?? null);
     await dialog(preview).locator('[data-feature-row="restore-part-of-gap"]').click();
     await expect(dialog(preview).locator('.maw-feature-description')).toContainText('Fill entire media with a gap');
@@ -957,6 +1004,7 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
 });
 
 test('Editor does not open What’s New over a command palette opened during a preference read', async ({ page }) => {
+  await useCatalogVersion(page, '1.13.0');
   const root = makeTempDir('feature-delayed-read');
   let server;
   let release;
@@ -989,9 +1037,9 @@ test('Editor does not open What’s New over a command palette opened during a p
   }
 });
 
-test('Launcher browses only its own cards and retains its automatic preference', async ({ page }) => {
+test('Launcher browses only its own cards and retains its automatic preference', async ({ page }, testInfo) => {
   const url = new URL('../../web/launcher/index.html', import.meta.url).href;
-  await useCatalogVersion(page);
+  await useCatalogVersion(page, '1.14.0', '1.14.1');
   await observeSaveShortcuts(page);
   await page.goto(url);
   await completeStaticLauncherDiscovery(page);
@@ -1011,18 +1059,50 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await dialog(page).getByRole('button', { name: '全部新功能' }).click();
   await expect(rows(page).first().locator('.maw-feature-row-badge[data-feature-status="latest"]')).toHaveText('上次查看');
   await expect(rows(page).last().locator('.maw-feature-row-badge[data-feature-status="unread"]')).toHaveText('未读');
+  const filter = dialog(page).getByRole('combobox', { name: '筛选' });
+  await filter.selectOption('read');
+  expect(await rowIds(page)).toEqual(['launcher-new-feats-hub']);
+  await filter.selectOption('unread');
+  expect(await rowIds(page)).toEqual(['transcript-comparison']);
+  const restart = dialog(page).getByRole('button', { name: '重置已读' });
+  const hint = dialog(page).getByRole('tooltip');
+  await expect(restart).toHaveAccessibleDescription(/保留「自动显示新功能」设置/);
+  await restart.hover();
+  await expect(hint).toBeVisible();
+  const layout = await restart.evaluate(node => {
+    const actions = node.parentElement;
+    const toggle = actions.querySelector('label').getBoundingClientRect();
+    const bounds = node.getBoundingClientRect();
+    const filterRow = node.closest('dialog').querySelector('.maw-feature-filter');
+    return {
+      buttonGap: toggle.left - bounds.right,
+      sameRow: Math.abs((toggle.top + toggle.bottom) - (bounds.top + bounds.bottom)) < 2,
+      footerRightGap: actions.parentElement.getBoundingClientRect().right - toggle.right,
+      filterGap: filterRow.nextElementSibling.getBoundingClientRect().top - filterRow.getBoundingClientRect().bottom,
+      filterLabelGap: filterRow.lastElementChild.getBoundingClientRect().left
+        - filterRow.firstElementChild.getBoundingClientRect().right,
+    };
+  });
+  expect(layout).toEqual({ buttonGap: 8, sameRow: true, footerRightGap: 0, filterGap: 12, filterLabelGap: 8 });
+  await dialog(page).screenshot({ path: testInfo.outputPath('launcher-archive-filter.png') });
   await page.keyboard.press('Escape');
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   const entry = page.locator('#launcher-new-features');
   await entry.click();
-  await expect(title(page)).toHaveText('最多对比 10 份转写');
+  await expect(title(page)).toHaveText('对比处理前后的文字和时间码');
+  await expectCardQuote(page, '两种对比都不会改写输入文件。');
+  await dialog(page).screenshot({ path: testInfo.outputPath('launcher-card-quote.png') });
   await expect(dots(page)).toHaveCount(0);
   await expect(preference).not.toBeChecked();
   await preference.check();
   await dialog(page).getByRole('button', { name: '全部新功能' }).click();
   await expect(rows(page)).toHaveCount(2);
-  await expect(rows(page).locator('.maw-feature-version-badge')).toHaveText(['1.14.0']);
+  const archiveBadge = rows(page).locator('.maw-feature-version-badge');
+  await expect(rows(page).locator('.maw-feature-version')).toHaveText(['发布版本： 1.14.0']);
+  await expect(archiveBadge).toHaveAttribute('data-current-series', '');
+  await expect(archiveBadge).toHaveAttribute('data-title', '发布版本： 1.14.0 · 与当前应用同系列');
+  const badgeColor = await archiveBadge.evaluate(node => getComputedStyle(node).borderColor);
   await expect(rows(page).last().locator('.maw-feature-row-badge[data-feature-status="latest"]')).toHaveText('上次查看');
   await expect(preference).toBeChecked();
   await rows(page).first().click();
@@ -1033,7 +1113,12 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(title(page)).toBeFocused();
   await expect(title(page)).toHaveText('全部新功能');
   await rows(page).last().click();
-  await expect(title(page)).toHaveText('最多对比 10 份转写');
+  await expect(title(page)).toHaveText('对比处理前后的文字和时间码');
+  const detailBadge = dialog(page).locator('.maw-feature-version-badge');
+  await expect(detailBadge).toHaveText('1.14.0');
+  await expect(detailBadge).toHaveAttribute('data-current-series', '');
+  await expect(detailBadge).toHaveCSS('border-top-color', badgeColor);
+  await expect(dialog(page).locator('.maw-feature-description strong')).toHaveText(['转写对比', '时间码对比']);
   await expect(dialog(page).locator('.maw-feature-demo, .maw-feature-primary')).toHaveCount(0);
   await expect(dialog(page).getByRole('button', { name: '下一张' })).toBeDisabled();
   await page.keyboard.press('ArrowLeft');
@@ -1042,13 +1127,25 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(entry).toBeFocused();
   await expect(dialog(page)).toBeHidden();
   await entry.click();
-  await expect(title(page)).toHaveText('最多对比 10 份转写'); // Versioned cards come first on reread.
+  await expect(title(page)).toHaveText('对比处理前后的文字和时间码'); // Versioned cards come first on reread.
   await expect(dialog(page).locator('.maw-feature-page-position')).toHaveText('第 1 / 2 张');
   await dialog(page).getByRole('button', { name: '全部新功能' }).click();
-  await dialog(page).getByRole('button', { name: '重新来过' }).click();
+  await filter.selectOption('unread');
+  await expect(dialog(page).locator('.maw-feature-empty')).toHaveText('没有符合筛选条件的卡片。');
+  await restart.click();
   await expect(title(page)).toHaveText('新功能，从这里找');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('maw.new-features.launcher.v1'))))
     .toEqual({ enabled: true, seen: [], recent: '' });
+  await page.keyboard.press('Escape');
+  await page.locator('#settingsButton').click();
+  await page.locator('#langEn').click();
+  await page.keyboard.press('Escape');
+  await entry.click();
+  await dialog(page).getByRole('button', { name: 'All new features' }).click();
+  await expect(dialog(page).getByRole('combobox', { name: 'Filter' })).toHaveValue('all');
+  await rows(page).last().click();
+  await expect(title(page)).toHaveText('Compare text and timing before and after processing');
+  await expect(dialog(page).locator('.maw-feature-description strong')).toHaveText(['Transcript compare', 'Timestamp compare']);
 });
 
 test('Launcher stays manual on preference read failure and reports an unsuccessful write', async ({ page }) => {
@@ -1087,7 +1184,7 @@ test('Launcher stays manual on preference read failure and reports an unsuccessf
   await expect(dialog(page).getByRole('status')).toContainText('未能保存新功能偏好');
   await expect(preference).toBeChecked();
   await dialog(page).getByRole('button', { name: '全部新功能' }).click();
-  await dialog(page).getByRole('button', { name: '重新来过' }).click();
+  await dialog(page).getByRole('button', { name: '重置已读' }).click();
   await expect(dialog(page).getByRole('status')).toContainText('未能清空查看记录');
   await expect(title(page)).toHaveText('全部新功能');
   await page.keyboard.press('Escape');
@@ -1096,7 +1193,7 @@ test('Launcher stays manual on preference read failure and reports an unsuccessf
 
 test('Playback retains a 24-card catalogue snapshot with a bounded adaptive pager', async ({ page }) => {
   const origin = 'http://127.0.0.1:39833';
-  const modules = new Set(['gallery.js', 'registry.js', 'copy.js', 'demos.js', 'gallery.css']);
+  const modules = new Set(['gallery.js', 'registry.js', 'copy.js', 'card-content.js', 'demos.js', 'gallery.css']);
   await page.route(`${origin}/**`, route => {
     const name = new URL(route.request().url()).pathname.slice(1);
     if (!name) return route.fulfill({
@@ -1107,6 +1204,13 @@ test('Playback retains a 24-card catalogue snapshot with a bounded adaptive page
       contentType: 'text/css',
       body: readFileSync(new URL('../../web/editor.css', import.meta.url), 'utf8'),
     });
+    if (/^cards\/(?:zh-CN|en)\/[a-z0-9-]+\.md$/.test(name)) {
+      const source = readFileSync(new URL(`../../web/shared/new-feats/${name}`, import.meta.url), 'utf8');
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: `export default ${JSON.stringify(compileFeatureCard(source, name))};`,
+      });
+    }
     if (!modules.has(name)) return route.fulfill({ status: 404 });
     return route.fulfill({
       contentType: name.endsWith('.css') ? 'text/css' : 'text/javascript',
@@ -1259,7 +1363,7 @@ test('Playback retains a 24-card catalogue snapshot with a bounded adaptive page
     await expect(archivePager(page)).toContainText('Page 2 of 2');
   }
   await expect(dialog(page).locator('.maw-feature-empty')).toBeVisible();
-  await dialog(page).getByRole('button', { name: 'Start over' }).click();
+  await dialog(page).getByRole('button', { name: 'Reset read status' }).click();
   await expect(dialog(page).locator('.maw-feature-status')).toHaveText(
     'Viewing history cleared. There are no features to browse here.');
   await expect(dialog(page)).toHaveAttribute('data-card', '');
