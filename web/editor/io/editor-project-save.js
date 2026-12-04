@@ -167,16 +167,45 @@ mediaEl.title = target ? translatedEditorText(target.path ? '点击复制媒体�
 mediaEl.onclick = target ? copyMediaName : null;
 }
 
-function updateProjectDirtyIndicator() {
+let mainCueIndexForPoll;
+
+/** @param {number} [editedMainCueIndex] */
+function updateProjectDirtyIndicator(editedMainCueIndex, cachedOnly = false) {
 const jsonEl = document.getElementById('json-name');
-if (!jsonEl || jsonEl.classList.contains('empty')) return;
-const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
+if (!jsonEl || jsonEl.classList.contains('empty')) {
+  mainCueIndexForPoll = undefined;
+  return;
+}
+const hasCueHint = editedMainCueIndex !== undefined;
+const changedText = hasCueHint && MaweState.savedMainCueTextDiffers(editedMainCueIndex, { cachedOnly });
+if (hasCueHint && !cachedOnly) mainCueIndexForPoll = changedText ? editedMainCueIndex : undefined;
+const dirty = changedText || Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
+if (!dirty) mainCueIndexForPoll = undefined;
 jsonEl.classList.toggle('dirty', dirty);
 if (!String(jsonEl.textContent || '').trim()) return;
 const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
 const text = dirty ? `有未保存的修改；${action}` : action;
 jsonEl.title = MAWE_I18N?.translateText?.(text) || text;
 jsonEl.onclick = copyProjectName;
+}
+
+// Other dirty-state subscribers still receive every notification.
+let batchingDirtyIndicator = false;
+/** @template T @param {() => T} edit @param {number} [editedMainCueIndex] */
+function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
+  if (batchingDirtyIndicator) return edit();
+  const before = MaweState.getProjectDirtyEpoch();
+  batchingDirtyIndicator = true;
+  try {
+    return edit();
+  } finally {
+    batchingDirtyIndicator = false;
+    if (MaweState.getProjectDirtyEpoch() !== before) {
+      try { updateProjectDirtyIndicator(editedMainCueIndex); } catch (error) {
+        window.console?.error?.('editor-project-save: dirty indicator failed', error);
+      }
+    }
+  }
 }
 
 
@@ -449,15 +478,13 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     return MAWE_I18N?.translateText?.(text) || text;
   }
 
-  // 脏态指示：事件驱动 + O(1) 轮询兜底 + 语言切换重译标题。dirty 事件由
-  // editor-state 的 markProjectDirty() 触发（changes 标志与各编辑路径收口），
-  // 保存完成走 markProjectSaved 的直接刷新（清洁态即时）。轮询只比较
-  // projectDirtyEpoch（O(1) 自愈），绝不在此做 hasProjectChanges 的 O(N) 扫描；
-  // 指纹等重判定只允许出现在事件回调驱动的 updateProjectDirtyIndicator 里。
+  // 编辑后定时补查复用已建立的文字索引。索引失效或文字回改时检查整份工程。
   // 仅浏览器页面环境启动（vm 单测环境无定时器/document 事件全局，恢复/保存
   // 流程测试不依赖；编辑器页面常驻，无需清除）。
   if (typeof window !== 'undefined' && typeof MaweState?.onProjectDirtyChange === 'function') {
-    MaweState.onProjectDirtyChange(() => updateProjectDirtyIndicator());
+    MaweState.onProjectDirtyChange(() => {
+      if (!batchingDirtyIndicator) updateProjectDirtyIndicator();
+    });
   }
   if (typeof window !== 'undefined' && typeof window.setInterval === 'function'
       && typeof MaweState?.getProjectDirtyEpoch === 'function') {
@@ -466,9 +493,11 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       const epoch = MaweState.getProjectDirtyEpoch();
       if (epoch === lastSeenDirtyEpoch) return;
       lastSeenDirtyEpoch = epoch;
-      updateProjectDirtyIndicator();
+      const editedMainCueIndex = mainCueIndexForPoll;
+      mainCueIndexForPoll = undefined;
+      updateProjectDirtyIndicator(editedMainCueIndex, true);
     }, 1000);
-    document.addEventListener('mawe:languagechange', updateProjectDirtyIndicator);
+    document.addEventListener('mawe:languagechange', () => updateProjectDirtyIndicator());
     document.addEventListener('mawe:languagechange', updateMediaCopyHint);
   }
 
@@ -482,6 +511,7 @@ saveTimedTextEditFromShortcut,
 exportProjectToFile,
 inlineEditHasUncommittedText,
 updateProjectDirtyIndicator,
+batchDirtyIndicatorUpdates,
 copyProjectName,
 copyMediaName,
 updateMediaCopyHint,

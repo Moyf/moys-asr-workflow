@@ -348,9 +348,11 @@ test('save-as picker completing after a project switch cannot write or take its 
 // 验证 markProjectDirty 事件即时刷新指示器，且 1s 轮询退化为 O(1) epoch 比较。
 function indicatorFixture() {
   const listeners = new Set();
-  const state = {epoch: 0, unsaved: false};
+  const state = {epoch: 0, unsaved: false, textDiffers: false};
+  const textChecks = [];
   let tick = null;
   let recomputes = 0;
+  let fullChecks = 0;
   const jsonEl = {
     classList: {
       contains: name => name === 'empty' ? false : jsonEl._classes.has(name),
@@ -381,13 +383,24 @@ function indicatorFixture() {
       projectEpoch: 0,
       noteSavedSegments() {},
       markSaved() {},
+      savedMainCueTextDiffers(index, {cachedOnly}) {
+        textChecks.push({index, cachedOnly});
+        return state.textDiffers;
+      },
       onProjectDirtyChange(listener) {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
       getProjectDirtyEpoch: () => state.epoch,
     },
-    MaweServerSave: {serverProjectSavingEnabled: () => true, showProjectSaveError() {}, hasUnsavedProjectChanges: () => state.unsaved},
+    MaweServerSave: {
+      serverProjectSavingEnabled: () => true,
+      showProjectSaveError() {},
+      hasUnsavedProjectChanges() {
+        fullChecks += 1;
+        return state.unsaved;
+      },
+    },
     MaweJsonRepair: {buildJson: () => JSON.stringify(project)},
     MaweHost: {server: {fetch: async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})})}},
     MaweHint: {flashHint() {}},
@@ -402,10 +415,54 @@ function indicatorFixture() {
     bumpEpochOnly() { state.epoch += 1; },
     runTick() { assert.ok(tick, 'poll must be scheduled in a browser-like environment'); tick(); },
     recomputeCount: () => recomputes,
+    fullCheckCount: () => fullChecks,
+    textChecks,
+    batch: (edit, index) => context.MaweProjectSave.batchDirtyIndicatorUpdates(edit, index),
     save: options => context.MaweProjectSave.saveProjectToServer(options),
     markSaved: () => context.MaweProjectSave.markProjectSaved('captions.mosp', null),
   };
 }
+
+test('a panel operation consolidates indicator checks and still notifies other subscribers', () => {
+  const view = indicatorFixture();
+  const seen = [];
+  view.listeners.add(epoch => seen.push(epoch));
+  const checksBefore = view.fullCheckCount();
+  const result = view.batch(() => {
+    view.fireDirtyEvent();
+    view.batch(() => view.fireDirtyEvent());
+    view.state.unsaved = true;
+    view.fireDirtyEvent();
+    assert.equal(view.fullCheckCount(), checksBefore);
+    return 'committed';
+  });
+  assert.equal(result, 'committed');
+  assert.deepEqual(seen, [1, 2, 3]);
+  assert.equal(view.fullCheckCount(), checksBefore + 1);
+  assert.equal(view.jsonEl._classes.has('dirty'), true);
+  assert.throws(() => view.batch(() => {
+    view.fireDirtyEvent();
+    throw new Error('edit failed');
+  }), /edit failed/);
+  view.fireDirtyEvent();
+  assert.equal(view.fullCheckCount(), checksBefore + 3);
+});
+
+test('typing and the next poll skip the full check while saved text proves the edit', () => {
+  const view = indicatorFixture();
+  const checksBefore = view.fullCheckCount();
+  view.state.textDiffers = true;
+  view.batch(() => view.fireDirtyEvent(), 4);
+  view.runTick();
+  assert.equal(view.jsonEl._classes.has('dirty'), true);
+  assert.deepEqual(view.textChecks, [{index: 4, cachedOnly: false}, {index: 4, cachedOnly: true}]);
+  assert.equal(view.fullCheckCount(), checksBefore);
+  view.batch(() => view.fireDirtyEvent(), 4);
+  view.state.textDiffers = false;
+  view.runTick();
+  assert.equal(view.fullCheckCount(), checksBefore + 1);
+  assert.equal(view.jsonEl._classes.has('dirty'), false);
+});
 
 test('dirty events refresh the unsaved indicator immediately and drive it from markProjectSaved', () => {
   const view = indicatorFixture();
