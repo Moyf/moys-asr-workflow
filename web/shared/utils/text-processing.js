@@ -954,6 +954,7 @@ export function createUtilsModule(dependencies) {
     const leadingSlices = source.map(() => 0);
     const trailingSlices = source.map(() => 0);
     let text = texts[0] || '';
+    let firstJoinOffset = null;
     for (let index = 1; index < texts.length; index += 1) {
       let part = texts[index];
       if (text && part) {
@@ -963,9 +964,12 @@ export function createUtilsModule(dependencies) {
           part = folded.right;
           leadingSlices[index] = folded.removed;
           trailingSlices[index - 1] = folded.leftTrimmed;
+          if (firstJoinOffset !== null) firstJoinOffset = Math.min(firstJoinOffset, text.length);
         }
       }
-      text += `${separator}${part}`;
+      text += `${separator}`;
+      if (index === 1) firstJoinOffset = text.length;
+      text += part;
     }
     const items = [];
     source.forEach((segment, index) => {
@@ -1018,7 +1022,7 @@ export function createUtilsModule(dependencies) {
         items.push(item);
       }
     });
-    return { text, items };
+    return { text, items, firstJoinOffset };
   }
 
 

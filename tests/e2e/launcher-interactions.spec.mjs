@@ -516,7 +516,7 @@ test('cloud ASR models show provider-specific price hints', async ({ page }) => 
   await expect(page.locator('#modelNote')).toContainText('OpenAI 官方参考价');
 });
 
-test('project and tutorial hero links open their configured URLs', async ({ page }) => {
+test('project and official website hero links open their configured URLs', async ({ page }, testInfo) => {
   await gotoLauncher(page);
   await page.evaluate(() => {
     window.__openedUrls = [];
@@ -527,12 +527,19 @@ test('project and tutorial hero links open their configured URLs', async ({ page
   });
 
   await page.locator('#homeLink').click();
-  await page.locator('#tutorialVideoLink').click();
+  const website = page.locator('#websiteLink');
+  await expect(website).toHaveText('官网');
+  await website.click();
 
   await expect.poll(() => page.evaluate(() => window.__openedUrls)).toEqual([
     'https://github.com/Moyf/moys-asr-workflow',
-    'https://www.bilibili.com/video/BV1S9bZ6pEHg',
+    'https://moyf.github.io/moys-asr-workflow/',
   ]);
+  await website.locator('..').screenshot({ path: testInfo.outputPath('launcher-website.png') });
+  await page.locator('#settingsButton').click();
+  await page.locator('#langEn').click();
+  await page.keyboard.press('Escape');
+  await expect(website).toHaveText('Website');
 });
 
 test('support link opens the sponsor QR modal and closes on Escape or backdrop', async ({ page }) => {

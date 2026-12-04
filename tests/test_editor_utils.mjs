@@ -1151,6 +1151,43 @@ test('clearing a moved gap removes its stateful provenance without restoring the
     JSON.parse(JSON.stringify(gapCore.gapRangesFromProvenance(cleared))),
     [],
   );
+  assert.equal(cleared.manual_overrides.length, 0);
+  assert.equal(cleared.sources.audio_gate.length, 0);
+});
+
+test('clearing restored ranges trims moved destinations and preserves prior boundary clears', () => {
+  const initial = gapCore.normalizeGapRemoveProvenance({
+    sources: {
+      audio_gate: [
+        { id: 'moved-base', start: 100, end: 400 },
+        { id: 'resized-source', start: 3800, end: 4700 },
+      ],
+    },
+    manual_overrides: [
+      {
+        id: 'move', operation: 'move', start: 100, end: 1300, removed: true,
+        base_start: 100, base_end: 400, target_start: 1000, target_end: 1300,
+      },
+      { start: 1100, end: 1200, removed: false },
+      { start: 4000, end: 4200, removed: false },
+      {
+        id: 'resize', operation: 'boundary_resize', edge: 'end', start: 3800, end: 4400,
+        base: 4200, boundary: 4400, removed: false, cleared_ranges: [{ start: 3800, end: 4000 }],
+      },
+    ],
+  });
+  const gaps = gapCore.gapRangesFromProvenance(initial);
+  const restored = gaps.filter((gap) => !gap.removed);
+  assert.deepEqual(JSON.parse(JSON.stringify(restored)), [
+    { start: 1100, end: 1200, removed: false },
+    { start: 4000, end: 4400, removed: false },
+  ]);
+  const cleared = gapCore.removeGapRemoveProvenanceRanges(initial, restored);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(gapCore.gapRangesFromProvenance(cleared))),
+    JSON.parse(JSON.stringify(gaps.filter((gap) => gap.removed))),
+  );
+  assert.equal(cleared.sources.audio_gate[0].id, 'moved-base');
 });
 
 test('replaces one provenance source without losing the other layers', () => {
@@ -1526,6 +1563,85 @@ test('a restored boundary can partially clear an enabled gap without coupling th
   ]);
 });
 
+test('linked restored move clamps and reverses within the pointerdown trio', () => {
+  const range = (start, end, removed) => ({ start, end, removed });
+  const initial = [
+    range(50, 100, false), range(100, 300, true), range(300, 400, false),
+    range(400, 700, true), range(800, 900, true),
+  ];
+  for (const [delta, offset, expected] of [
+    [-900, -200, [range(50, 200, false), range(200, 700, true), initial[4]]],
+    [-50, -50, [initial[0], range(100, 250, true), range(250, 350, false), range(350, 700, true), initial[4]]],
+    [50, 50, [initial[0], range(100, 350, true), range(350, 450, false), range(450, 700, true), initial[4]]],
+    [900, 300, [initial[0], range(100, 600, true), range(600, 700, false), initial[4]]],
+  ]) {
+    const move = gapCore.linkedRestoredGapMove(initial, 2, delta);
+    assert.equal(move.offset, offset);
+    const preview = [...initial.slice(0, move.firstIndex), ...move.preview, ...initial.slice(move.lastIndex + 1)];
+    assert.deepEqual(JSON.parse(JSON.stringify(preview)), expected);
+    const saved = gapCore.moveLinkedRestoredGapProvenance(null, initial, 2, delta, initial, []);
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.gaps)), expected);
+    assert.deepEqual(JSON.parse(JSON.stringify(gapCore.gapRangesFromProvenance(saved.provenance))), expected);
+  }
+  assert.equal(gapCore.moveLinkedRestoredGapProvenance(null, initial, 2, 0, initial, []), null);
+  assert.equal(gapCore.linkedRestoredGapMove(initial, 1, 50), null);
+  assert.equal(gapCore.linkedRestoredGapMove(initial.slice(0, 3), 2, 50), null);
+  assert.equal(gapCore.linkedRestoredGapMove([initial[1], initial[2], initial[4]], 1, 50), null);
+});
+
+test('linked restored move keeps AI lineage and cannot authorize newly cut words', () => {
+  const items = [
+    { start: 100, end: 300, text: 'Old ' },
+    { start: 300, end: 400, text: 'New ' },
+    { start: 400, end: 500, text: 'Restored ' },
+    { start: 500, end: 700, text: 'Tail' },
+  ];
+  const segments = [{ id: 'words', start: 100, end: 700, text: 'Old New Restored Tail', items }];
+  const initial = gapCore.normalizeGapRemoveProvenance({
+    sources: {
+      ai_cleanup: [{
+        id: 'ai', start: 100, end: 700,
+        cleanup_scope: { segment_id: 'words', item_start: 0, item_end: 4, text: segments[0].text },
+      }],
+      ai_cleanup_review: [{ id: 'review', start: 430, end: 470, review_marker_id: 'note' }],
+    },
+    manual_overrides: [
+      { id: 'restore', start: 300, end: 400, removed: false },
+      { id: 'manual', start: 550, end: 650, removed: true },
+    ],
+  });
+  const before = gapCore.gapRangesFromProvenance(initial);
+  const result = gapCore.moveLinkedRestoredGapProvenance(initial, before, 1, 100, before, segments);
+  const roundTrip = gapCore.normalizeGapRemoveData(JSON.parse(JSON.stringify({
+    gaps: result.gaps, provenance: result.provenance,
+  })));
+  assert.equal(gapCore.projectCleanupRetainedSegments(segments, roundTrip)[0].text, 'New Restored ');
+  const scopes = roundTrip.provenance.sources.ai_cleanup;
+  assert.deepEqual(JSON.parse(JSON.stringify(scopes.map(({ start, end, cleanup_scope }) => (
+    [start, end, cleanup_scope?.text ?? null]
+  )))), [[100, 300, 'Old '], [300, 400, null], [400, 700, 'Restored Tail']]);
+  assert.deepEqual(roundTrip.provenance.sources.ai_cleanup_review, initial.sources.ai_cleanup_review);
+  assert.ok(roundTrip.provenance.manual_overrides.some(({ id }) => id === 'manual'));
+  assert.ok(gapCore.getGapRemoveDisplayGaps(roundTrip.gaps)[0].origins.includes('ai_cleanup'));
+});
+
+test('linked edits keep an older move base cleared without letting it take over a later move', () => {
+  const initial = gapCore.normalizeGapRemoveProvenance({
+    sources: { audio_gate: [{ start: 100, end: 700 }] },
+    manual_overrides: [{ start: 10, end: 60, removed: false }],
+  });
+  const first = gapCore.moveGapRemoveProvenance(initial, gapCore.gapRangesFromProvenance(initial), 0, 290, 1000);
+  const linked = gapCore.moveLinkedRestoredGapProvenance(first.provenance, first.gaps, 1, 20, first.gaps, []);
+  const back = gapCore.moveLinkedRestoredGapProvenance(linked.provenance, linked.gaps, 1, -20, linked.gaps, []);
+  assert.deepEqual(back.gaps, first.gaps);
+  const independent = gapCore.moveGapRemoveProvenance(back.provenance, back.gaps, 1, 500, 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(independent.gaps)), [
+    { start: 100, end: 300, removed: true },
+    { start: 350, end: 700, removed: true },
+    { start: 800, end: 850, removed: false },
+  ]);
+});
+
 test('moving one enabled gap updates one move record instead of stacking restorations', () => {
   const initial = gapCore.normalizeGapRemoveProvenance({
     sources: { audio_gate: [{ id: 'audio', start: 100, end: 500 }] },
@@ -1618,7 +1734,7 @@ test('moving a restored gap removes the old restoration before applying its new 
   assert.equal(second.provenance.manual_overrides.at(-1).target_end, 600);
 });
 
-test('moving a gap absorbs an overlapping equal-state gap without changing target length', () => {
+test('moving a removed gap takes the union with an overlapping removed gap', () => {
   const initial = gapCore.normalizeGapRemoveProvenance({
     sources: {
       audio_gate: [
@@ -1635,7 +1751,7 @@ test('moving a gap absorbs an overlapping equal-state gap without changing targe
     1000,
   );
   assert.deepEqual(JSON.parse(JSON.stringify(first.gaps)), [
-    { start: 400, end: 600, removed: true },
+    { start: 400, end: 700, removed: true },
   ]);
   assert.deepEqual(JSON.parse(JSON.stringify(first.provenance.sources.audio_gate)), [{
     id: 'first',
@@ -1653,11 +1769,36 @@ test('moving a gap absorbs an overlapping equal-state gap without changing targe
     1000,
   );
   assert.deepEqual(JSON.parse(JSON.stringify(second.gaps)), [
-    { start: 500, end: 700, removed: true },
+    { start: 500, end: 800, removed: true },
   ]);
   assert.equal(second.provenance.manual_overrides.length, 1);
   assert.equal(second.provenance.manual_overrides[0].target_start, 500);
-  assert.equal(second.provenance.manual_overrides[0].target_end, 700);
+  assert.equal(second.provenance.manual_overrides[0].target_end, 800);
+});
+
+test('moving a saved restored gap away cannot reveal a hidden removed tail', () => {
+  const provenance = gapCore.normalizeGapRemoveProvenance({
+    manual_overrides: [
+      { start: 100, end: 300, removed: true },
+      { start: 400, end: 500, removed: true },
+      {
+        start: 100, end: 600, removed: false, operation: 'move',
+        base_start: 100, base_end: 500, target_start: 300, target_end: 600,
+      },
+    ],
+  });
+  const before = gapCore.gapRangesFromProvenance(provenance);
+  const moved = gapCore.moveGapRemoveProvenance(provenance, before, 1, -150, 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(moved.gaps)), [
+    { start: 100, end: 150, removed: true },
+    { start: 150, end: 450, removed: false },
+  ]);
+  const reopened = gapCore.normalizeGapRemoveData(JSON.parse(JSON.stringify(moved)));
+  assert.deepEqual(gapCore.gapRangesFromProvenance(reopened.provenance), moved.gaps);
+  const movedAgain = gapCore.moveGapRemoveProvenance(reopened.provenance, moved.gaps, 1, -150, 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(movedAgain.gaps)), [
+    { start: 0, end: 300, removed: false },
+  ]);
 });
 
 test('moving an enabled gap across a moved restoration only clips its visible target', () => {

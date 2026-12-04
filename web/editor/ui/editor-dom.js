@@ -901,6 +901,8 @@ export function initMaweDom() {
   const gapRemoveList = document.getElementById('gap-remove-list');
 
 
+  const gapRemoveClearRestoredButton = document.getElementById('gap-remove-clear-restored');
+  const gapRemoveFillEntireButton = document.getElementById('gap-remove-fill-entire');
   const gapRemoveClearAllButton = document.getElementById('gap-remove-clear-all');
 
 
@@ -1329,6 +1331,8 @@ export function initMaweDom() {
     gapRemoveScanButton,
     gapRemoveSkipPlayback,
     gapRemoveList,
+    gapRemoveClearRestoredButton,
+    gapRemoveFillEntireButton,
     gapRemoveClearAllButton,
     MARKERS_PANEL_POSITION_KEY,
     markersPanel,
