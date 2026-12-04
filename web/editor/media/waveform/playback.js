@@ -48,11 +48,12 @@ export function createWaveformModule(dependencies) {
           });
       }
 
+      const playing = this.options.isPreviewPlaying?.() ?? (this.player && !this.player.paused);
       if (allowFollow && this.settings.mode === 'basic' && !this.navigationRestoring) {
         const windowMs = this.settings.visibleSeconds * 1000;
         const relative = (now - this.basicWindowStartMs) / Math.max(1, windowMs);
         if (now < this.basicWindowStartMs || now > this.basicWindowStartMs + windowMs ||
-            (this.player && !this.player.paused && Date.now() > this.manualFollowUntil && (relative < 0.2 || relative > 0.8))) {
+            (playing && Date.now() > this.manualFollowUntil && (relative < 0.2 || relative > 0.8))) {
           const previousStart = this.basicWindowStartMs;
           this.centerBasicOnCurrentTime(now);
           if (this.basicWindowStartMs !== previousStart) {
@@ -63,7 +64,7 @@ export function createWaveformModule(dependencies) {
       }
 
       if (allowFollow && this.isMultiMode() && !this.navigationRestoring
-          && this.player && !this.player.paused && Date.now() > this.manualFollowUntil) {
+          && playing && Date.now() > this.manualFollowUntil) {
         const rowIndex = Math.floor(now / (this.settings.secondsPerRow * 1000));
         const shouldCheckFollow = this.multiFollowCheckPending || rowIndex !== this.multiFollowRowIndex;
         if (!shouldCheckFollow) {

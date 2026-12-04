@@ -173,7 +173,7 @@
 <a name="engineering-new-features"></a>
 ### 新功能卡片编写指南
 
-[注册、文案、可用版本与验证](engineering/NEW_FEATS_AUTHORING.md)
+[事实与版本、文案与演示、播放与布局、实机验收](engineering/NEW_FEATS_AUTHORING.md)
 
 ## 共享计划
 

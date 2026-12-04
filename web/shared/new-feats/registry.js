@@ -1,17 +1,37 @@
 // Order determines both archive paging and recommendation priority.
 export const features = [
   { id: 'new-feats-hub', surface: 'editor', sinceVersion: null, promoted: true,
-    copy: 'editorHub', demo: 'hub', action: 'browse' },
+    copy: 'editorHub', demo: 'editorHub', action: 'helpEntry' },
   { id: 'export-without-gaps', surface: 'editor', sinceVersion: '1.13.0', promoted: true,
-    copy: 'gaps', demo: 'gaps', action: 'gapOption' },
-  { id: 'copy-file-path', surface: 'editor', sinceVersion: '1.13.0', promoted: false,
-    copy: 'paths', demo: 'paths', action: 'fileName' },
+    copy: 'gaps', demo: 'gaps', action: 'addGap' },
+  { id: 'subtitle-only-timeline', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'subtitleOnlyTimeline', demo: 'subtitleOnly' },
+  { id: 'command-palette', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'commandPalette', demo: 'commandPalette', action: 'commandEntry' },
+  { id: 'subtitle-boundary-keys', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'subtitleBoundaryKeys', demo: 'boundaryKeys' },
+  { id: 'restore-part-of-gap', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'restorePartOfGap', demo: 'restoreGap' },
+  { id: 'preview-safe-areas', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'previewSafeAreas', demo: 'safeAreas', action: 'safeAreaSettings' },
+  { id: 'multi-track-drag-preview', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'multiTrackDragPreview', demo: 'trackDrag' },
+  { id: 'editor-performance-report', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'editorPerformanceReport', demo: 'performanceReport', action: 'diagnosticsSettings' },
   { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: null, promoted: true,
     copy: 'launcherHub', demo: 'hub', action: 'browse' },
+  { id: 'transcript-comparison', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
+    copy: 'transcriptComparison' },
 ];
 
 function parseVersion(version) {
   return typeof version === 'string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version.trim());
+}
+
+export function sameReleaseSeries(left, right) {
+  const a = parseVersion(left);
+  const b = parseVersion(right);
+  return Boolean(a && b && a[1] === b[1] && a[2] === b[2]);
 }
 
 export function compareVersions(left, right) {
@@ -40,6 +60,12 @@ export function listFeatures({ surface, version, available }, registry = feature
   return registry.filter(card => card.surface === surface
     && (!card.sinceVersion || compareVersions(version, card.sinceVersion) !== -1)
     && available(card));
+}
+
+export function latestFeatures(cards) {
+  // Equal releases keep catalog order; a card without release metadata follows versioned cards.
+  return [...cards].sort((a, b) => compareVersions(b.sinceVersion, a.sinceVersion)
+    ?? Number(Boolean(parseVersion(b.sinceVersion))) - Number(Boolean(parseVersion(a.sinceVersion)))).slice(0, 5);
 }
 
 export function recommendFeature(cards, preferences, alreadyShown, used = () => false) {

@@ -36,7 +36,7 @@ pnpm --dir website run preview        # 本地预览 dist/ 构建产物
 - 首页示例入口 `/editor-sample/` 同样在 Pages 构建时生成，使用 `website/public/editor-sample/practice.mosp` 和同目录 `practice.mp3`（三句合成中文语音与示例级字时间码）。替换这两个文件并保持文件名一致即可更新示例。要在本地预览，先构建网站，再从仓库根目录运行 `python edit.py website/dist/editor-sample/practice.mosp -o website/dist/editor-sample/index.html`。
 - 首页（中文 `/`、英文 `/en/`）由 `src/components/Home.astro` 渲染，文案集中在 `src/i18n/home.ts`，样式为独立的 `src/styles/home.css`（令牌沿用 Launcher 改版：亮色红白 / 暗色黑橙，明暗可切换），交互脚本在 `src/scripts/home.ts`。文档页仍使用 `global.css` / `docs.css`。
 - 首页配图在 `public/home/`，来自主仓库 `docs/assets/` 与 Launcher 改版原型截图；更新截图时应人工确认内容。演示走马灯在 `home.ts` 的 `demos` 里填 `video`（悬停播放）或 `img`，都不填显示「即将推出」。
-- `/releases/` 采用月份索引和连续正文，保留 `/releases/<版本>/` 独立说明与实际下载；`UpdatesLayout.astro` 与 `releases.css` 共同呈现独立的更新页主题。
+- `/releases/` 采用月份索引和连续正文，保留 `/releases/<版本>/` 独立说明与实际下载；`UpdatesLayout.astro` 复用文档页头，`releases.css` 负责版本索引和正文布局。
 
 ## 计划部署
 

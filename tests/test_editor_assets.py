@@ -49,6 +49,12 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moi_dancing.gif').read_bytes())
 
+    def test_feature_mascot_uses_the_packaged_png(self) -> None:
+        page = edit.build_blank_html()
+        match = re.search(r'data-mascot-url="data:image/png;base64,([^"]+)"', page)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moy_pride.png').read_bytes())
+
     def test_about_credits_footer_keeps_single_source_line(self) -> None:
         # 关于页署名与其它 UI 字符串走同一套 i18n 单源翻译：模板只保留
         # 中文原文，英文由 editor-i18n 词条提供，不再双语并列两行。

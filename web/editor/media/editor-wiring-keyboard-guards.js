@@ -108,11 +108,15 @@ document.addEventListener('keydown', (e) => {
 
 
 function isPlaybackActive() {
-  return MaweJklPlayback.jklReversePlaying || !MaweCoreState.player.paused || window.MaweGapPlayback?.pendingPlayback;
+  return MaweJklPlayback.jklReversePlaying || MaweMediaPlayback.isPreviewPlaying || window.MaweGapPlayback?.pendingPlayback;
 }
 
 function pausePlaybackAfterMouseClick() {
   if (!MaweSettings.EDITOR_SETTINGS.pauseOnMouseClick || !isPlaybackActive()) return;
+  if (MaweMediaPlayback.isSubtitlePreviewPlaying) {
+    MaweMediaPlayback.pauseSubtitlePreview();
+    return;
+  }
   if (MaweJklPlayback.jklReversePlaying) MaweJklPlayback.stopJklReversePlayback({ render: false });
   window.MaweGapPlayback?.cancelPendingPlayback();
   MaweCoreState.player.pause();

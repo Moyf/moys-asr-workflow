@@ -584,12 +584,12 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="editor-settings-panel"', page)
         self.assertIn('id="editor-settings-drag-handle"', page)
         self.assertIn('id="editor-settings-close"', page)
-        # 全局设置窗口：左侧垂直标签页与内容页配对，About 位于导航末尾
-        for settings_section in ('interface', 'general', 'subtitle-preview', 'subtitle-style', 'subtitle-color', 'timebase', 'split-merge', 'export', 'save', 'sticker', 'easter-eggs', 'about'):
+        # 全局设置窗口：左侧垂直标签页与内容页配对，开发者在关于之后。
+        for settings_section in ('interface', 'general', 'subtitle-preview', 'subtitle-style', 'subtitle-color', 'timebase', 'split-merge', 'export', 'save', 'sticker', 'easter-eggs', 'about', 'developer'):
             self.assertIn(f'id="editor-settings-tab-{settings_section}"', page)
             self.assertIn(f'id="editor-settings-page-{settings_section}"', page)
-        # 全局设置 13 页、工程设置 6 页；帮助导航复用该类，另有 13 页。
-        self.assertEqual(page.count('class="editor-settings-nav-tab"'), 32)
+        # 全局设置 14 页、工程设置 6 页；帮助导航复用该类，另有 13 页。
+        self.assertEqual(page.count('class="editor-settings-nav-tab"'), 33)
         for help_section in ('quick-edit', 'word-timing'):
             self.assertEqual(page.count(f'id="help-tab-{help_section}"'), 1)
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
@@ -597,9 +597,9 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(page.count(f'id="help-tab-{help_section}"'), 1)
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
             self.assertIn(f'data-help-tab-target="{help_section}"', page)
-        self.assertEqual(page.count('class="editor-settings-page"'), 19)
-        self.assertEqual(page.count('class="editor-settings-nav-group-label"'), 9)
-        for group_label in ('基础', '播放预览', '编辑', '保存导出', '扩展功能', '关于'):
+        self.assertEqual(page.count('class="editor-settings-page"'), 20)
+        self.assertEqual(page.count('class="editor-settings-nav-group-label"'), 10)
+        for group_label in ('基础', '播放预览', '编辑', '保存导出', '扩展功能', '关于', '开发者'):
             self.assertIn(f'class="editor-settings-nav-group-label" aria-hidden="true">{group_label}</div>', page)
         self.assertIn('id="editor-settings-tab-about" role="tab" data-settings-tab="about"', page)
         self.assertIn(f'<strong id="editor-about-version">v{edit.get_app_version()}</strong>', page)
@@ -1223,7 +1223,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('确定要清理全部 ${state.gaps.length} 个空隙区段吗？', source)
         self.assertIn("message.className = 'gap-remove-total';", source)
         self.assertIn('class="gap-remove-parameters-heading"', page)
-        self.assertIn('id="gap-export-option" class="toggle" hidden', page)
+        self.assertIn('id="gap-export-option" class="maw-feature-outlined-toggle" hidden', page)
         self.assertIn('id="gap-export-checkbox"', page)
         self.assertNotIn('id="gap-removed-export-btn"', page)
         self.assertIn('id="subtitle-export-dropdown"', page)
@@ -1264,7 +1264,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("schema: 'moy.asr.gap_removed_keep_regions.v1'", source)
         self.assertIn('waveform-gap-block', page)
         self.assertIn('waveform-gap-handle', page)
-        self.assertIn("addItem('添加空隙', '', () => MaweGapRemoveUi.addGapAtWaveformTime(timeMs));", source)
+        self.assertIn('MaweGapRemoveUi.addGapAtWaveformTime(timeMs)', source)
+        self.assertIn('MaweGapRemoveUi.fillEntireMediaGap()', source)
         self.assertIn('function addGapAtWaveformTime(timeMs)', source)
         self.assertIn('moveGapRemoveRange', page)
         self.assertIn('copyGapRemoveRange', page)

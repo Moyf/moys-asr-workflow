@@ -2498,6 +2498,11 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(server.settings.onboarding_status, "completed")
                 self.assertEqual(server_editor.read_server_settings(settings_path).onboarding_status, "completed")
 
+                status, result = post("/api/settings", {"onboardingStatus": "skipped"})
+                self.assertEqual(status, 200)
+                self.assertEqual(result["onboardingStatus"], "completed")
+                self.assertEqual(server_editor.read_server_settings(settings_path).onboarding_status, "completed")
+
                 status, result = post("/api/settings", {"onboardingStatus": "unknown"})
                 self.assertEqual(status, 400)
                 self.assertFalse(result["ok"])
