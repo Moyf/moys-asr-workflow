@@ -52,7 +52,7 @@ export function createWaveformModule(dependencies) {
     }
 
 
-    // 起点和轨道在按下时固定；仅文本打轴允许终点移到别的波形行。
+    // 起点和轨道在按下时固定。多行模式与字幕边界拖动一样，横向越界后时间继续延伸。
     /** @this {import('./waveform-types.js').WaveformInstance} */
     beginCreateCueDrag(event, row, track = 'main', textTiming = null) {
       if (event.button !== 0 || event.isPrimary === false || this.createCueDrag) return;
@@ -60,6 +60,7 @@ export function createWaveformModule(dependencies) {
       event.stopPropagation();
       this.focusWaveform();
       const geometry = this.captureRowGeometry(row);
+      const multi = this.isMultiMode();
       const timing = this.cueTiming();
       const snapToTimeline = (valueMs) => timing.toMs(timing.fromMs(valueMs));
       const startMs = snapToTimeline(this.timeFromPointer(event, row, geometry));
@@ -83,10 +84,17 @@ export function createWaveformModule(dependencies) {
 
       const updatePosition = (nextEvent) => {
         if (!nextEvent) return;
-        const targetRow = textTiming && this.isMultiMode() ? this.rowAtPointerY(nextEvent.clientY) : null;
-        // 行间空隙沿用上一行，避免短暂跳回起点行。
-        if (targetRow) drag.geometry = this.captureRowGeometry(targetRow);
-        const requestedMs = this.timeFromPointer(nextEvent, row, drag.geometry);
+        // 文本打轴也可用指针直接定位另一行；横向越界或经过行间空隙时沿用上一行。
+        const targetRow = textTiming && multi ? this.rowAtPointerY(nextEvent.clientY) : null;
+        if (targetRow) {
+          const targetGeometry = this.captureRowGeometry(targetRow);
+          if (nextEvent.clientX >= targetGeometry.left && nextEvent.clientX <= targetGeometry.left + targetGeometry.width) {
+            drag.geometry = targetGeometry;
+          }
+        }
+        const requestedMs = multi
+          ? clamp(this.timeFromPointerUnbounded(nextEvent, row, drag.geometry), 0, this.durationMs)
+          : this.timeFromPointer(nextEvent, row, drag.geometry);
         // 起点在空白时，拖入已有字幕只把终点挡在字幕边界，
         // 保留之前的“边界阻挡后仍可创建”行为。
         drag.currentMs = this.clampCreateCueTime(

@@ -223,6 +223,82 @@ test('Ctrl/Cmd creation keeps the origin row when the pointer crosses to the nex
   expect(await page.evaluate(() => MaweBoot.DATA.segments[1].end)).toBeCloseTo(9000, -2);
 });
 
+for (const mode of ['Ctrl/Cmd creation', 'text timing']) {
+  test(`${mode} extends into the next row when dragged horizontally past the row edge`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openEditor(page);
+    await page.locator('#waveform-scroll').evaluate(scroll => {
+      scroll.style.right = 'auto';
+      scroll.style.width = '700px';
+    });
+    const row = page.locator('.waveform-row[data-start-ms="0"]');
+    const nextRow = page.locator('.waveform-row[data-start-ms="10000"]');
+    const input = page.locator('#text-timing-input');
+    const continuous = mode === 'text timing';
+    if (continuous) {
+      await page.locator('#text-timing-manage').click();
+      await input.fill('横向跨行\n余稿');
+      await page.locator('#text-timing-toggle').click();
+    } else {
+      await page.keyboard.down('ControlOrMeta');
+    }
+
+    await moveToWaveformTime(page, row, 9200);
+    await page.mouse.down();
+    try {
+      // 固定在起点行的高度，横向拖到波形右边，但仍在浏览器视口内。
+      await moveToWaveformTime(page, row, 12500);
+      await expect(row.locator('.waveform-create-preview')).toHaveClass(/continues-to-next-row/);
+      await expect(nextRow.locator('.waveform-create-preview')).toHaveClass(/continues-from-previous-row/);
+    } finally {
+      await page.mouse.up();
+      if (!continuous) await page.keyboard.up('ControlOrMeta');
+    }
+    if (continuous) {
+      await expect(input).toHaveValue('余稿');
+    } else {
+      await expect(page.locator('.waveform-cue-quick-edit textarea')).toHaveValue('');
+    }
+    const range = await page.evaluate(() => MaweBoot.DATA.segments[1]);
+    expect(range.start).toBeCloseTo(9200, -2);
+    expect(range.end).toBeCloseTo(12500, -2);
+    if (continuous) {
+      const thirdRow = page.locator('.waveform-row[data-start-ms="20000"]');
+      await dragWaveformRange(page, thirdRow, 23100, 18800);
+      await expect(nextRow.getByText('余稿')).toBeVisible();
+      const backward = await page.evaluate(() => MaweBoot.DATA.segments[2]);
+      expect(backward.start).toBeCloseTo(18800, -2);
+      expect(backward.end).toBeCloseTo(23100, -2);
+      await expect(input).toHaveValue('');
+    }
+  });
+}
+
+test('text timing reaches the full-width row when starting from a short final row', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('#open-project-file').setInputFiles({
+    name: 'short-tail.mosp',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      segments: [{ start: 1000, end: 5000, text: '测试工程' }],
+      waveform: generateWaveformPayload(23000),
+    })),
+  });
+  const tail = page.locator('.waveform-row[data-start-ms="20000"][data-end-ms="23000"]');
+  const previous = page.locator('.waveform-row[data-start-ms="10000"]');
+  await expect(tail).toBeVisible();
+  await page.locator('#text-timing-manage').click();
+  await page.locator('#text-timing-input').fill('从短行往回拖');
+  await page.locator('#text-timing-toggle').click();
+  await moveToWaveformTime(page, tail, 21500);
+  await page.mouse.down();
+  await moveToWaveformTime(page, previous, 19000);
+  await page.mouse.up();
+  const range = await page.evaluate(() => MaweBoot.DATA.segments.find(cue => cue.text === '从短行往回拖'));
+  expect(range.start).toBeCloseTo(19000, -2);
+  expect(range.end).toBeCloseTo(21500, -2);
+});
+
 test('text timing labels the undo shortcut as Cmd on Mac in both languages', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
   await openEditor(page);
