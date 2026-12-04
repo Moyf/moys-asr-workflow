@@ -10,26 +10,21 @@ export function initMaweHint() {
   // 装配器无参调用；宿主对象固定为当前页面 window。
   const global = window;
 
-  // 报错类提示同时镜像到 DevTools 控制台：提示卡 1.8s 后消失，控制台
+  // 报错类提示同时镜像到 DevTools 控制台：提示卡消失后，控制台
   // 副本（含调用方透传的原始 error）供事后回查失败原因。
   const consoleMirror = createConsoleMirrorModule({ prefix: '[MAWE][hint]' });
 
 
 
   // === Hint ===
-  // 提示卡片堆栈：样式在 editor.css（#hint-stack / .hint-card），位置为本机偏好。
-  // 最多同时显示 3 条，新提示追加在下方。
+  // 普通提示独立计时，收起时最多叠放三条；常驻和富提示使用独立卡片。
   const HINT_MAX_VISIBLE = 3;
-
-
-  const HINT_DURATION_MS = 1800;
-
-
+  const HINT_DURATION_MS = 4000;
   const HINT_FADE_OUT_MS = 200;
-
   const hintTimers = new WeakMap();
-
-    // 与 editor.css 的 hint-fade-out 时长一致
+  const hintStacks = new WeakMap();
+  const transientStates = new WeakMap();
+  const stackIds = ['hint-stack', 'hint-stack-bottom-right'];
 
   function applyHintPosition(position) {
     const value = ['top-center', 'top-right', 'bottom-right'].includes(position) ? position : 'top-center';
@@ -40,15 +35,94 @@ export function initMaweHint() {
   function dismissHintCard(card, { animate = true } = {}) {
     if (!card || (animate && card.dataset.dismissed)) return;
     const timer = hintTimers.get(card);
-    if (timer) clearTimeout(timer.id);
+    if (timer?.id !== undefined) clearTimeout(timer.id);
+    hintTimers.delete(card);
+    const lane = transientStates.has(card.parentElement) ? card.parentElement : null;
     card.dataset.dismissed = '1';
-    if (!animate) {
+    // Covered cards can fade in place; a departing front card must free its slot.
+    if (!animate || (lane && !card.inert && liveHints(lane).length)) {
       card.remove();
-      return;
+    } else {
+      card.classList.add('hide');
+      setTimeout(() => card.remove(), HINT_FADE_OUT_MS);
     }
-    card.classList.add('hide');
-    setTimeout(() => card.remove(), HINT_FADE_OUT_MS);
+    if (lane) refreshTransientLane(lane);
   }
+
+  function syncHintTimer(card, paused) {
+    const timer = hintTimers.get(card);
+    if (!timer) return;
+    if (paused) {
+      if (timer.id !== undefined) {
+        clearTimeout(timer.id);
+        timer.id = undefined;
+        timer.remaining = Math.max(0, timer.remaining - (performance.now() - timer.started));
+      }
+      card.dataset.paused = '1';
+    } else if (timer.id === undefined) {
+      delete card.dataset.paused;
+      timer.started = performance.now();
+      timer.id = setTimeout(() => dismissHintCard(card), timer.remaining);
+    }
+  }
+
+  function liveHints(lane) {
+    return Array.from(lane.children).filter(card => !card.dataset.dismissed);
+  }
+
+  function refreshTransientLane(lane) {
+    const cards = liveHints(lane);
+    const { hovering, focused } = transientStates.get(lane);
+    const reading = hovering || focused;
+    lane.dataset.expanded = String(reading);
+    lane.tabIndex = cards.length ? 0 : -1;
+    cards.forEach((card, index) => {
+      const depth = cards.length - index - 1;
+      card.dataset.depth = String(depth);
+      card.inert = !reading && depth > 0;
+      syncHintTimer(card, reading || document.hidden);
+    });
+  }
+
+  function getTransientLane(stack) {
+    const saved = hintStacks.get(stack);
+    if (saved) return saved;
+    const lane = document.createElement('div');
+    lane.className = 'hint-transient';
+    lane.setAttribute('aria-label', '临时通知');
+    lane.setAttribute('role', 'region');
+    const state = { hovering: false, focused: false };
+    transientStates.set(lane, state);
+    hintStacks.set(stack, lane);
+    stack.appendChild(lane);
+
+    function update() {
+      // Let messages that arrive while reading remain visible until reading ends.
+      if (!state.hovering && !state.focused) {
+        const cards = liveHints(lane);
+        for (const card of cards.slice(0, Math.max(0, cards.length - HINT_MAX_VISIBLE))) {
+          dismissHintCard(card, { animate: false });
+        }
+      }
+      refreshTransientLane(lane);
+    }
+    lane.addEventListener('mouseenter', () => { state.hovering = true; update(); });
+    lane.addEventListener('mouseleave', () => { state.hovering = false; update(); });
+    lane.addEventListener('focusin', () => { state.focused = true; update(); });
+    lane.addEventListener('focusout', event => {
+      if (lane.contains(event.relatedTarget)) return;
+      state.focused = false;
+      update();
+    });
+    return lane;
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    for (const id of stackIds) {
+      const lane = hintStacks.get(document.getElementById(id));
+      if (lane) refreshTransientLane(lane);
+    }
+  });
 
 
   const inlineWarningMessages = new WeakMap();
@@ -138,17 +212,12 @@ export function initMaweHint() {
 
 
   function flashHint(msg, type = 'default', options = {}) {
-    const stackId = options.position === 'bottom-right' ? 'hint-stack-bottom-right' : 'hint-stack';
+    const stackId = stackIds[options.position === 'bottom-right' ? 1 : 0];
     let stack = document.getElementById(stackId);
     if (!stack) {
       stack = document.createElement('div'); stack.id = stackId;
       stack.setAttribute('aria-live', 'polite');
       document.body.appendChild(stack);
-    }
-    // 永久提示以及正在阅读的提示不能被后来的普通消息挤掉。
-    const transient = Array.from(stack.children).filter(card => !card.dataset.persistent && !card.dataset.paused);
-    while (transient.length >= HINT_MAX_VISIBLE) {
-      dismissHintCard(transient.shift(), { animate: false });
     }
     const card = document.createElement('div');
     // type → 语义类：default 中性 / success 成功 / info 信息 / invalid 不可用提醒 / warning 失败。
@@ -175,34 +244,34 @@ export function initMaweHint() {
     // 镜像放在卡片内容就绪之后：contentBuilder 路径 msg 可能为空，
     // 回退用卡片文本兜底，保证保存失败这类富卡片报错不漏镜像。
     consoleMirror.mirrorFeedback(String(msg || card.textContent || ''), type, options);
-    stack.appendChild(card);
+    const lane = durationMs > 0 && !options.dismissible && !options.contentBuilder ? getTransientLane(stack) : null;
+    if (lane) {
+      for (const child of Array.from(lane.children)) {
+        if (child.dataset.dismissed && !child.inert) child.remove();
+      }
+      if (lane.dataset.expanded !== 'true') {
+        const oldest = liveHints(lane);
+        while (oldest.length >= HINT_MAX_VISIBLE) dismissHintCard(oldest.shift(), { animate: false });
+      }
+    }
+    (lane || stack).appendChild(card);
     if (durationMs > 0) {
-      let remaining = durationMs;
-      let started = 0;
+      hintTimers.set(card, { remaining: durationMs });
+      if (lane) {
+        refreshTransientLane(lane);
+        return card;
+      }
       let hovering = false;
       let focused = false;
-      const resume = () => {
-        if (hovering || focused || card.dataset.dismissed) return;
-        delete card.dataset.paused;
-        started = performance.now();
-        const id = setTimeout(() => dismissHintCard(card), remaining);
-        hintTimers.set(card, { id });
-      };
-      const pause = () => {
-        if (card.dataset.paused || card.dataset.dismissed) return;
-        const timer = hintTimers.get(card);
-        if (timer) clearTimeout(timer.id);
-        remaining = Math.max(0, remaining - (performance.now() - started));
-        card.dataset.paused = '1';
-      };
-      card.addEventListener('mouseenter', () => { hovering = true; pause(); });
-      card.addEventListener('mouseleave', () => { hovering = false; resume(); });
-      card.addEventListener('focusin', () => { focused = true; pause(); });
+      const update = () => syncHintTimer(card, hovering || focused);
+      card.addEventListener('mouseenter', () => { hovering = true; update(); });
+      card.addEventListener('mouseleave', () => { hovering = false; update(); });
+      card.addEventListener('focusin', () => { focused = true; update(); });
       card.addEventListener('focusout', event => {
         if (event.relatedTarget && card.contains(event.relatedTarget)) return;
-        focused = false; resume();
+        focused = false; update();
       });
-      resume();
+      update();
     }
     return card;
   }

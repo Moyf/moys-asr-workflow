@@ -76,7 +76,13 @@ export function createWaveformModule(dependencies) {
         event.preventDefault();
         event.stopPropagation();
         if (event.button !== 0 || event.target !== track || !markerEditingEnabled()) return;
-        this.options.onMarkerAdd?.(roundMs(this.markerPointerTimeMs(event)));
+        // Keep a point at the right edge inside the clicked row's visible range.
+        const time = Math.min(roundMs(this.markerPointerTimeMs(event)), Math.ceil(endMs) - 1);
+        const marker = this.options.onMarkerAdd?.(time);
+        if (!marker) return;
+        // Adding the marker refreshes the track synchronously.
+        const anchor = row.querySelector(`[data-marker-id="${CSS.escape(marker.id)}"]`);
+        if (anchor) this.openMarkerQuickEdit(marker.id, anchor);
       });
       track.addEventListener('contextmenu', (event) => {
         if (event.target !== track) return;

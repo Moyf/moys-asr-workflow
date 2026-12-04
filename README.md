@@ -24,7 +24,7 @@ MAW 即 Moy's ASR Workflow，也可以叫做「阿墨的字幕工作台」。
 
 ## 为什么用 MAW？
 因为！它！超好用！
-![骄傲](docs/assets/stickers/骄傲.png)
+![骄傲](docs/assets/stickers/骄傲.webp)
 
 MAW 基于我自己的使用和朋友们的反馈，提供了非常完善的字幕生成与编辑体验。
 

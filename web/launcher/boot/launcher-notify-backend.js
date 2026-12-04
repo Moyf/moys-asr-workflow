@@ -342,7 +342,7 @@ document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
 });
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (state.theme === "system") applyTheme(); });
 $("homeLink").addEventListener("click", () => bridge("open_url", { url: HOME_URL }));
-$("tutorialVideoLink").addEventListener("click", () => bridge("open_url", { url: TUTORIAL_VIDEO_URL }));
+$("websiteLink").addEventListener("click", () => bridge("open_url", { url: WEBSITE_URL }));
 const supportGitHubStar = bindGitHubStar({
   entry: $("supportGitHubActions"),
   button: $("supportGitHubStar"),

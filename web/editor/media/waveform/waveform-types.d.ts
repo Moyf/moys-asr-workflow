@@ -213,7 +213,7 @@ export interface WaveformOptions {
   onMarkerQuickEditFields?(...args: unknown[]): void;
   onMarkerQuickEditDelete?(...args: unknown[]): void;
   onMarkerCreateRegion?(...args: unknown[]): void;
-  onMarkerAdd?(...args: unknown[]): void;
+  onMarkerAdd?(startMs: number): Marker | null;
   onMarkerMove?(...args: unknown[]): void;
   onMarkerResize?(...args: unknown[]): void;
   onPayload?(...args: unknown[]): void;
