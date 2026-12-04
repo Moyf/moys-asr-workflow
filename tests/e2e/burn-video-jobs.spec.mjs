@@ -89,6 +89,7 @@ async function install(page, origin, mode) {
   await page.addScriptTag({ content: stickerPlanSource });
 
   await page.evaluate(mode => {
+    window.htmlSubtitleEnabled = () => false;
     window.hints = []; window.saved = false;
     window.subtitleBuildOptions = [];
     window.MaweGapRemoveData = { getRemovedGapRanges: () => [] };

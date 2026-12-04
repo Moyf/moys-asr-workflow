@@ -5,6 +5,7 @@ import { MaweAudioProcessing } from '../media/editor-audio-processing.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweAssFontAliases } from '../styles/editor-wiring-ass-font-aliases.js';
+import { htmlSubtitleEnabled, prepareHtmlSubtitleBurn } from '../styles/editor-html-subtitles.js';
 import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
 import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
 import { MaweHint } from '../ui/editor-hint.js';
@@ -419,14 +420,17 @@ async function runBurnVideoJob({
 
   // Start lazily, but keep the save picker inside the original user gesture.
   // Only defer building ASS when inventory is still pending.
-  const needsAssFonts = greenScreen || MaweSettings.EDITOR_SETTINGS.assMode === true;
+  const needsAssFonts = greenScreen || (!htmlSubtitleEnabled() && MaweSettings.EDITOR_SETTINGS.assMode === true);
   const fontsReady = needsAssFonts ? MaweAssFontAliases?.ensureCoverage?.() : null;
   const deferRequest = needsAssFonts && MaweAssFontAliases?.pending?.();
   const audioGainDb = MaweAudioProcessing?.settings().gain_db || 0;
   let request;
+  let htmlLayers;
   const prepareRequest = () => {
     request = buildRequest();
     if (request) {
+      htmlLayers = request.htmlLayers;
+      delete request.htmlLayers;
       request.audioGainDb = audioGainDb;
       if (encoding) request.encoding = encoding;
     }
@@ -662,6 +666,28 @@ async function runBurnVideoJob({
     if (!admission.ok) throw burnResponseError(state.error, admission.status, state.code);
     if (typeof state.jobId !== 'string' || !state.jobId) throw new Error(tr('导出状态异常，请重试'));
     task.id = state.jobId;
+    if (htmlLayers) {
+      failureStage = 'subtitles';
+      const message = tr('正在生成 HTML 字幕图层…');
+      setProgress(message, 0);
+      await raceStop(htmlLayers.upload(async (index, png) => {
+        ensureCurrent();
+        const upload = await burnFetch(`${jobsUrl}/${encodeURIComponent(task.id)}/html-frame`, {
+          method: 'POST',
+          headers: { ...statusHeaders, 'Content-Type': 'image/png', 'X-MAW-Frame-Index': String(index) },
+          body: png,
+          signal: task.controller.signal,
+        });
+        if (!upload.ok) {
+          const error = await upload.json().catch(() => ({}));
+          throw burnResponseError(error.error, upload.status, error.code);
+        }
+        await upload.json();
+        ensureCurrent();
+        const total = htmlLayers.manifest.count;
+        setProgress(`${message} ${index + 1}/${total}`, (index + 1) / total);
+      }, task.controller.signal));
+    }
     failureStage = 'status';
     while (true) {
       ensureCurrent();
@@ -798,6 +824,18 @@ async function runBurnVideoJob({
 
 // 普通和去空隙烧录分别使用原时间轴和收缩后的字幕。
 function buildBurnVideoSubtitles(gapRemoved = false) {
+  if (htmlSubtitleEnabled()) {
+    if (gapRemoved) throw new Error('HTML 字幕仅支持整段源视频烧录');
+    const htmlLayers = prepareHtmlSubtitleBurn();
+    return {
+      htmlLayers,
+      htmlFrames: htmlLayers.manifest,
+      stickers: MaweStickerBurnPlan.collectStickerPlans({
+        resolution: { width: htmlLayers.manifest.width, height: htmlLayers.manifest.height },
+        mode: 'fixed',
+      }),
+    };
+  }
   // Burned captions and sticker plans share the media timeline, independently
   // of the subtitle-file preference that extends the first cue to zero.
   let assPlan = null;
@@ -833,7 +871,7 @@ document.getElementById('burn-video-export-btn')?.addEventListener('click', () =
       const context = MaweExportSrt.gapRemovedExportContext();
       if (!context) return null;
       const subtitles = buildBurnVideoSubtitles(true);
-      if (!(subtitles.ass || subtitles.srt)) return null;
+      if (!('ass' in subtitles ? subtitles.ass : 'srt' in subtitles && subtitles.srt)) return null;
       return { ...subtitles, intervals: context.intervals.map(({ start, end }) => ({ startMs: start, endMs: end })) };
     },
   });
@@ -852,7 +890,7 @@ document.getElementById('download-gap-removed-burn-video')?.addEventListener('cl
       const context = MaweExportSrt.gapRemovedExportContext();
       if (!context) return null;
       const subtitles = buildBurnVideoSubtitles(true);
-      if (!(subtitles.ass || subtitles.srt)) return null;
+      if (!('ass' in subtitles ? subtitles.ass : 'srt' in subtitles && subtitles.srt)) return null;
       return { ...subtitles, intervals: context.intervals.map(({ start, end }) => ({ startMs: start, endMs: end })) };
     },
   });

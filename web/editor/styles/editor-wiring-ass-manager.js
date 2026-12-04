@@ -1033,6 +1033,7 @@ function syncAssModeControl() {
 
 assModeToggle?.addEventListener('change', () => {
   MaweHistory.pushPreviewUndo('切换 ASS 字幕模式', MaweHistory.snapshotPreviewState());
+  if (assModeToggle.checked) disableHtmlSubtitleMode();
   MaweSettings.updateEditorSettings({ assMode: assModeToggle.checked });
   syncAssModeControl();
   MawePreviewGeometry.refreshPreviewGeometryEditable();
@@ -1073,3 +1074,4 @@ MaweAssManagerWiring = Object.freeze({
 
 
 }
+import { disableHtmlSubtitleMode } from './editor-html-subtitles.js';

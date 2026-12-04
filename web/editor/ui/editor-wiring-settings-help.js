@@ -34,6 +34,9 @@ export function initMaweSettingsHelpWiring() {
   const roots = ['#editor-settings-panel', '#project-settings-panel']
     .map((selector) => document.querySelector(selector))
     .filter(Boolean);
+  const htmlStyleFields = /** @type {HTMLFieldSetElement | null} */ (
+    document.querySelector('#html-subtitle-style > fieldset')
+  );
   const normalize = (text) => (text || '').replace(/\s+/g, ' ').trim();
   const states = inputs.map((input) => {
     const nav = input.closest('.editor-settings-nav');
@@ -50,6 +53,8 @@ export function initMaweSettingsHelpWiring() {
 
   // 页面和窗口本身可以隐藏；按功能开关隐藏的项目不应成为不可到达的结果。
   function available(item, page) {
+    // HTML 模式关闭时，这块仍可见，但其样式控件不能编辑。
+    if (htmlStyleFields?.disabled && htmlStyleFields.contains(item)) return false;
     for (let node = item; node && node !== page; node = node.parentElement) {
       if (node.hidden) return false;
     }
@@ -216,6 +221,14 @@ export function initMaweSettingsHelpWiring() {
       else buttons[Math.min(next, buttons.length - 1)].focus();
     });
   });
+  if (htmlStyleFields) {
+    new MutationObserver(([first]) => {
+      if ((first.oldValue !== null) === htmlStyleFields.disabled) return;
+      states.forEach((state) => {
+        if (state.input.value.trim()) applySettingsSearch(state);
+      });
+    }).observe(htmlStyleFields, { attributeFilter: ['disabled'], attributeOldValue: true });
+  }
   document.addEventListener('mawe:languagechange', () => {
     states.forEach((state) => {
       state.results.setAttribute('aria-label', MAWE_I18N.translateText('设置搜索结果'));

@@ -70,6 +70,7 @@ from maw.text_processing_presets import ProcessingConflict, load_library as load
 from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.github_star import check_maw_starred, star_maw  # noqa: E402
 from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
+from maw.html_subtitle_burn import HtmlSubtitleFrames, MAX_HTML_FRAME_BYTES, decoded_video_size  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
 from maw.media_jobs import (  # noqa: E402
     MEDIA_JOB_ADMISSION_TTL, MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S, MediaJob, MediaJobBusy, MediaJobCancelled,
@@ -918,7 +919,7 @@ def _burn_sticker_background_args(background: dict | None) -> str:
     return f"0x{background['color'][1:]}@{alpha}"
 
 
-def _burn_sticker_chain_lines(stickers: list[dict], entry_label: str) -> list[str]:
+def _burn_sticker_chain_lines(stickers: list[dict], entry_label: str, *, subtitle_filter=None) -> list[str]:
     """Overlay sticker inputs between the video entry and the ass filter.
 
     坐标是解析阶段按图片尺寸静态算好的 contain 显示矩形（整数）——不用
@@ -978,7 +979,8 @@ def _burn_sticker_chain_lines(stickers: list[dict], entry_label: str) -> list[st
                      f"x={sticker['x']}:y={sticker['y']}"
                      f":enable='{enable}':shortest=1{output_label}")
         previous = output_label
-    lines.append(f"{previous}ass=filename='burn.ass'[burn_video]")
+    final_filter = subtitle_filter or "ass=filename='burn.ass'"
+    lines.append(f"{previous}{final_filter}[burn_video]")
     return lines
 
 
@@ -1098,6 +1100,7 @@ def burn_ass_video(
     include_audio: bool = False,
     audio_track: int = 0,
     subtitle_format: str = "ass",
+    html_frames: HtmlSubtitleFrames | None = None,
     audio_gain_db: float = 0,
     crf: int = DEFAULT_BURN_CRF,
     preset: str = DEFAULT_BURN_PRESET,
@@ -1134,9 +1137,12 @@ def burn_ass_video(
         raise BurnVideoExportError("当前工程的源媒体文件不存在") from error
     if not source.is_file() or source.suffix.lower() not in (MEDIA_EXTENSIONS if green_screen else VIDEO_EXTENSIONS):
         raise BurnVideoExportError("当前工程绑定的媒体不是受支持的视频文件")
-    if subtitle_format not in {"ass", "srt"}:
+    if subtitle_format not in {"ass", "srt", "html"}:
         raise BurnVideoExportError("不支持的字幕格式")
-    if not isinstance(ass_text, str) or not ass_text.strip():
+    if subtitle_format == "html":
+        if not job or not html_frames or intervals or green_screen:
+            raise BurnVideoExportError("HTML 字幕仅支持整段源视频烧录")
+    elif not isinstance(ass_text, str) or not ass_text.strip():
         raise BurnVideoExportError("缺少字幕内容")
     if intervals and any(end <= start for start, end in intervals):
         raise BurnVideoExportError("去空隙保留区间无效")
@@ -1183,10 +1189,11 @@ def burn_ass_video(
             raise BurnVideoExportError("SRT 字幕转换失败，请检查字幕和样式", details=error) from error
     # 最终任务副本也统一归一化：旧客户端或异步字体表尚未就绪时，不能
     # 依赖前端改写；SRT 转换产物同样经过这里，保留事件和内联样式原文。
-    if job:
-        job.update("subtitles")
-    ass_text, _ = normalize_ass_text_fontnames(ass_text)
-    ass_path.write_text(ass_text, encoding="utf-8", newline="\n")
+    if html_frames is None:
+        if job:
+            job.update("subtitles")
+        ass_text, _ = normalize_ass_text_fontnames(ass_text)
+        ass_path.write_text(ass_text, encoding="utf-8", newline="\n")
     sticker_input_args = _burn_sticker_input_args(stickers)
     input_args = ["-i", str(source), *sticker_input_args]
     if green_screen and intervals:
@@ -1264,6 +1271,28 @@ def burn_ass_video(
         packet_duration = f'if(gt(DURATION,0),DURATION,max(1,min({remaining},{spacing})))'
         filter_args.extend(("-fps_mode", "vfr", "-bsf:v",
                             f"setts=pts=PTS:dts=DTS:duration='{packet_duration}'", "-t", duration))
+    elif html_frames is not None:
+        manifest = html_frames.await_manifest(job)
+        job.update("preparing")
+        duration_ms = _probe_media_duration_ms(source, ffprobe_path, job=job)
+        width, height = decoded_video_size(ffprobe_path, job)
+        job.update("filters")
+        # All concat entries are private server-generated numeric names.
+        input_args.extend(("-f", "concat", "-safe", "0", "-protocol_whitelist", "file", "-i", str(manifest)))
+        layer = 1 + len({str(sticker["path"]) for sticker in stickers})
+        layer_label = f"[{layer}:v]"
+        graph = []
+        # Canvas follows the browser's display pixels. Anamorphic sources need
+        # that layer resampled to FFmpeg's decoded raster before compositing.
+        if html_frames.size != (width, height):
+            graph.append(f"{layer_label}scale={width}:{height}[burn_html]")
+            layer_label = "[burn_html]"
+        overlay = f"{layer_label}overlay=eof_action=pass:repeatlast=0:alpha=straight"
+        graph.extend(_burn_sticker_chain_lines(stickers, "[0:v:0]", subtitle_filter=overlay))
+        graph_path = output_path.with_suffix(".filters")
+        graph_path.write_text(";\n".join(graph) + "\n", encoding="utf-8", newline="\n")
+        filter_args = ["-/filter_complex", str(graph_path), "-map", "[burn_video]", "-map", "0:a?",
+                       "-fps_mode", "passthrough"]
     elif stickers:
         if job:
             job.update("preparing")
@@ -3339,7 +3368,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         elif path == BURN_JOBS + "/cancel-admission":
             self.cancel_burn_video_admission()
         elif path.startswith(BURN_JOBS + "/"):
-            if path.rsplit("/", 1)[-1] in {"native-session", "native-target", "native-save", "native-open"}:
+            if path.rsplit("/", 1)[-1] == "html-frame":
+                self.upload_html_burn_frame(path)
+            elif path.rsplit("/", 1)[-1] in {"native-session", "native-target", "native-save", "native-open"}:
                 try:
                     handle_native_burn(self, path)
                 except ProjectBindingChangedError as error:
@@ -3862,15 +3893,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 now = time.time() * 1000
                 if type(deadline) is not int or not now < deadline <= now + MEDIA_JOB_ADMISSION_TTL * 1000:
                     raise MediaJobCancelled("视频烧录已停止")
-            if "ass" in request and "srt" in request:
-                raise ValueError("ASS 与 SRT 字幕内容不能同时提供")
-            subtitle_format = "srt" if "srt" in request else "ass"
-            ass_text = request.get(subtitle_format)
-            if not isinstance(ass_text, str) or not ass_text.strip():
-                raise ValueError("缺少字幕内容")
-            limit = MAX_SRT_BURN_TEXT_BYTES if subtitle_format == "srt" else MAX_ASS_TEXT_BYTES
-            if len(ass_text.encode("utf-8")) > limit:
-                raise ValueError(f"{subtitle_format.upper()} 字幕内容超过 {limit // (1024 * 1024)} MB")
+            if sum(key in request for key in ("ass", "srt", "htmlFrames")) > 1:
+                raise ValueError("一次只能提供一种烧录字幕格式")
+            html_frames = HtmlSubtitleFrames(request["htmlFrames"]) if "htmlFrames" in request else None
+            subtitle_format = "html" if html_frames is not None else "srt" if "srt" in request else "ass"
+            ass_text = request.get(subtitle_format, "")
+            if html_frames is None:
+                if not isinstance(ass_text, str) or not ass_text.strip():
+                    raise ValueError("缺少字幕内容")
+                limit = MAX_SRT_BURN_TEXT_BYTES if subtitle_format == "srt" else MAX_ASS_TEXT_BYTES
+                if len(ass_text.encode("utf-8")) > limit:
+                    raise ValueError(f"{subtitle_format.upper()} 字幕内容超过 {limit // (1024 * 1024)} MB")
             stickers = _parse_burn_sticker_inputs(
                 request.get("stickers"), self.editor_server.project.sticker_root)
             raw_intervals = request.get("intervals")
@@ -3885,6 +3918,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             include_audio = request.get("includeAudio", False)
             if type(green_screen) is not bool or type(include_audio) is not bool:
                 raise ValueError("绿幕视频和附带音轨选项必须是布尔值")
+            if html_frames is not None and (intervals or green_screen):
+                raise ValueError("HTML 字幕仅支持整段源视频烧录")
             if green_screen and stickers:
                 raise ValueError("绿幕视频暂不支持表情包烧录")
             if source_snapshot.kind != "video" and not green_screen:
@@ -3896,7 +3931,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                     "ok": False, "code": "media-tools-missing", "error": "视频烧录需要可用的 FFmpeg 和 FFprobe",
                 })
                 return
-            if not self.editor_server.ensure_libass_supported(tools.ffmpeg):
+            if html_frames is None and not self.editor_server.ensure_libass_supported(tools.ffmpeg):
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
                     "ok": False, "code": "libass-missing",
                     "error": "当前 FFmpeg 未编译 libass（ass 滤镜），无法烧录字幕；"
@@ -3911,6 +3946,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 burn_ass_video(job.source, list(job.intervals), ass_text, job.output,
                     ffmpeg_path=tools.ffmpeg, ffprobe_path=tools.ffprobe, job=job,
                     subtitle_format=subtitle_format, stickers=stickers, audio_gain_db=audio_gain_db,
+                    **({"html_frames": html_frames} if html_frames is not None else {}),
                     **encoding, **options)
 
             with self.editor_server.settings_lock:
@@ -3928,6 +3964,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         output_extension=".mp4", admission_token=admission_token,
                         temp_root=source.parent.resolve())
                     job.native_burn = target
+                    job.html_subtitle_frames = html_frames
                 if target is not None:
                     del native.targets[request["nativeTarget"]]
             self.send_json(HTTPStatus.ACCEPTED, job.snapshot())
@@ -3961,6 +3998,57 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         self._media_job_request(path, prefix="/api/exports/gap-removed-video/jobs",
             cancel=cancel, include_body=include_body,
             download_name=lambda job: f"{job.source.stem}_gap-removed{job.output.suffix.lower()}")
+
+    def upload_html_burn_frame(self, path: str) -> None:
+        try:
+            job_id, suffix = path.removeprefix(BURN_JOBS + "/").split("/")
+            if suffix != "html-frame":
+                raise ValueError("未知 HTML 字幕图层 API")
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            job = self.editor_server.media_jobs.get(job_id)
+            frames = job.html_subtitle_frames
+            if frames is None:
+                raise ValueError("当前任务不接收 HTML 字幕图层")
+            if job.native_burn is not None:
+                check_native_origin(self)
+                require_native_job_session(self.editor_server, job, self.headers.get(SESSION_HEADER))
+            self.editor_server.gap_removed_media_source_snapshot({
+                "bindingGeneration": job.binding[0], "sourceMediaId": job.binding[1],
+            })
+            lengths = self.headers.get_all("Content-Length", [])
+            if (len(lengths) != 1 or self.headers.get("Transfer-Encoding") is not None
+                    or self.headers.get("Content-Type") != "image/png"):
+                raise ValueError("HTML 字幕图层请求格式无效")
+            length = int(lengths[0])
+            index = int(self.headers.get("X-MAW-Frame-Index", "-1"))
+            if not 33 <= length <= MAX_HTML_FRAME_BYTES or not 0 <= index < frames.count:
+                raise ValueError("HTML 字幕图层过大或序号无效")
+            previous_timeout = self.connection.gettimeout()
+            deadline = time.monotonic() + 30
+            data = bytearray()
+            try:
+                while len(data) < length:
+                    job.check_cancelled()
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise TimeoutError
+                    self.connection.settimeout(remaining)
+                    chunk = self.rfile.read1(min(65536, length - len(data)))
+                    if not chunk:
+                        raise ValueError("HTML 字幕图层传输不完整")
+                    data.extend(chunk)
+            finally:
+                self.connection.settimeout(previous_timeout)
+            frames.write(job, index, data)
+        except PermissionError:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "无法写入字幕图层"}, close_connection=True)
+        except (MediaJobCancelled, MediaJobUnavailable, ProjectBindingChangedError, ValueError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)}, close_connection=True)
+        except OSError:
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE,
+                           {"ok": False, "error": "HTML 字幕图层传输或写入失败，请重试"}, close_connection=True)
+        else:
+            self.send_json(HTTPStatus.OK, {"ok": True})
 
     def burn_video_job_request(self, path: str, *, cancel: bool = False, include_body: bool = True) -> None:
         self._media_job_request(path, prefix=BURN_JOBS,
