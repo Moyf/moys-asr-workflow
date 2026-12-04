@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { compareVersions, features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from '../web/shared/new-feats/registry.js';
-import { newFeatureStrings } from '../web/shared/new-feats/copy.js';
+import { compileFeatureCard, readFeatureCardHeader } from '../scripts/build-editor.mjs';
+
+const cardPath = (id, language) => `../web/shared/new-feats/cards/${language}/${id}.md`;
+const loadCard = (id, language) => {
+  const path = cardPath(id, language);
+  return compileFeatureCard(readFileSync(new URL(path, import.meta.url), 'utf8'), path);
+};
 
 const editor = { surface: 'editor', version: 'v1.14.0', available: () => true };
 const editorUpdates = [
@@ -73,14 +80,65 @@ test('newer cards have localized copy and only setting cards open settings', () 
     assert.equal(card.action, actions[id], id);
     assert.equal(card.demo, demos[id], id);
     assert.equal(card.promoted, false, id);
-    for (const language of ['zh', 'en']) {
-      const [title, paragraphs, actionLabel] = newFeatureStrings(language)[card.copy];
+    for (const language of ['zh-CN', 'en']) {
+      const [title, paragraphs, actionLabel] = loadCard(id, language);
       assert.ok(title.trim(), id);
       assert.ok(paragraphs.length >= 2, id);
-      const expectedLabel = card.action ? (language === 'zh' ? '打开设置' : 'Open settings') : undefined;
+      const expectedLabel = card.action ? (language === 'zh-CN' ? '打开设置' : 'Open settings') : undefined;
       assert.equal(actionLabel, expectedLabel, id);
     }
   }
+});
+
+test('every registered card has both locale files and an action label exactly when needed', () => {
+  for (const card of features) {
+    for (const language of ['zh-CN', 'en']) {
+      const [title, , action] = loadCard(card.id, language);
+      assert.ok(title, `${card.id}/${language}`);
+      assert.equal(Boolean(action), Boolean(card.action), `${card.id}/${language}`);
+    }
+  }
+});
+
+test('Chinese card headers mirror the registered surface and release version', () => {
+  for (const { id, surface, sinceVersion } of features) {
+    const source = cardPath(id, 'zh-CN');
+    const localized = cardPath(id, 'en');
+    const metadata = path => readFeatureCardHeader(readFileSync(new URL(path, import.meta.url), 'utf8'), path).fields;
+    const header = metadata(source);
+    assert.equal(header.surface, surface, source);
+    assert.equal(header.sinceVersion, sinceVersion, source);
+    const translatedHeader = metadata(localized);
+    assert.equal(translatedHeader.surface, undefined, localized);
+    assert.equal(translatedHeader.sinceVersion, undefined, localized);
+  }
+});
+
+test('card Markdown compiles paragraphs, inline keys and lists without allowing HTML', () => {
+  assert.deepEqual(compileFeatureCard(
+    '---\naction: Open settings\n---\n\n# Find actions\n\n**Press** `Enter`\nThen choose an action.\n\n3. First\n4. Second',
+    'example.md',
+  ), ['Find actions', [
+    [{ strong: 'Press' }, ' ', { kbd: 'Enter' }, { br: true }, 'Then choose an action.'],
+    { list: [['First'], ['Second']], ordered: true, start: 3 },
+  ], 'Open settings']);
+  for (const markdown of ['# Empty\n\n', '# Unsafe\n\n<img src="x" onerror="alert(1)">',
+    '# Link\n\n[Open](https://example.com)', '# Task\n\n- [ ] Not a card checklist']) {
+    assert.throws(() => compileFeatureCard(markdown, 'example.md'), /example\.md:/);
+  }
+});
+
+test('card Markdown renders quote paragraphs as separate notes', () => {
+  assert.deepEqual(compileFeatureCard(
+    '# Title\n\nMain text.\n\n> **Note**\n> Keep `Shift` held.\n>\n> Second paragraph.', 'example.md',
+  ), ['Title', [
+    ['Main text.'],
+    { quote: [
+      [{ strong: 'Note' }, { br: true }, 'Keep ', { kbd: 'Shift' }, ' held.'],
+      ['Second paragraph.'],
+    ] },
+  ]]);
+  assert.throws(() => compileFeatureCard('# Title\n\n> <img src="x">', 'example.md'), /blockquote must contain/);
 });
 
 test('the current release series ignores patch, prerelease, and build metadata', () => {

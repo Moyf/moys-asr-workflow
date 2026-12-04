@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as acorn from 'acorn';
 import * as esbuild from 'esbuild';
+import { marked } from 'marked';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 export const BUNDLE = 'editor/boot/editor-bundle.js';
@@ -32,6 +33,73 @@ const json = value => JSON.stringify(value, null, 2) + '\n';
 const parse = (source, sourceType) => acorn.parse(source, {ecmaVersion:'latest', sourceType});
 const FILE_LOADERS = {'.js':'js','.mjs':'js','.cjs':'js','.jsx':'jsx',
   '.ts':'ts','.tsx':'tsx','.json':'json','.css':'css','.txt':'text'};
+const CARD_MARKDOWN = /^shared\/new-feats\/cards\/[a-z]{2}(?:-[A-Z]{2})?\/[a-z0-9-]+\.md$/;
+
+export function readFeatureCardHeader(source, file) {
+  let text = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
+  const fields = {};
+  if (text.startsWith('---\n')) {
+    const header = /^---\n([\s\S]*?)\n---\n/.exec(text);
+    if (!header) throw new Error(`${file}: expected a closing --- for card front matter`);
+    for (const line of header[1].split('\n')) {
+      const field = /^(action|surface|sinceVersion): (.+)$/.exec(line);
+      if (!field || !field[2].trim() || Object.hasOwn(fields, field[1])) {
+        throw new Error(`${file}: invalid or duplicate card front matter field: ${line}`);
+      }
+      fields[field[1]] = field[2].trim();
+    }
+    if (fields.surface && !['editor', 'launcher'].includes(fields.surface)) {
+      throw new Error(`${file}: surface must be editor or launcher`);
+    }
+    if (fields.sinceVersion === 'null') fields.sinceVersion = null;
+    text = text.slice(header[0].length).trimStart();
+  }
+  return { fields, text };
+}
+
+// Compile a small Markdown subset to display data. The gallery still builds
+// DOM nodes itself; Markdown never becomes HTML or a source of actions.
+export function compileFeatureCard(source, file) {
+  const { fields: { action }, text } = readFeatureCardHeader(source, file);
+  const fail = message => { throw new Error(`${file}: ${message}`); };
+  const heading = /^# (.+)\n\n/.exec(text);
+  if (!heading?.[1].trim()) fail('expected a # title followed by a blank line');
+  const tokens = marked.lexer(text.slice(heading[0].length), { gfm: true, breaks: true });
+  const inline = parts => parts.map(part => {
+    if (part.type === 'text' || part.type === 'escape') return part.text;
+    if (part.type === 'br') return { br: true };
+    if (part.type === 'codespan') return { kbd: part.text };
+    if (part.type === 'strong' && part.tokens.every(child => ['text', 'escape'].includes(child.type))) {
+      return { strong: part.tokens.map(child => child.text).join('') };
+    }
+    return fail(`unsupported inline Markdown: ${part.type}`);
+  });
+  const blocks = tokens.filter(token => token.type !== 'space').map(token => {
+    if (token.type === 'paragraph') return inline(token.tokens);
+    if (token.type === 'blockquote') {
+      const paragraphs = token.tokens.filter(part => part.type !== 'space');
+      if (!paragraphs.length || paragraphs.some(part => part.type !== 'paragraph')) {
+        return fail('blockquote must contain one or more paragraphs');
+      }
+      return { quote: paragraphs.map(part => inline(part.tokens)) };
+    }
+    if (token.type === 'list' && token.start !== undefined) {
+      return { list: token.items.map(item => {
+        const parts = item.tokens.filter(part => part.type !== 'space');
+        if (item.task || parts.length !== 1 || !['text', 'paragraph'].includes(parts[0].type)) {
+          return fail('list items must be single, non-task paragraphs');
+        }
+        return inline(parts[0].tokens);
+      }), ordered: token.ordered, start: token.start };
+    }
+    return fail(`unsupported block Markdown: ${token.type}`);
+  });
+  if (!blocks.length) fail('card body is empty');
+  // Retain the gallery's lightweight rendering for a single plain paragraph.
+  const body = blocks.length === 1 && Array.isArray(blocks[0])
+    && blocks[0].every(part => typeof part === 'string') ? blocks[0].join('') : blocks;
+  return action ? [heading[1].trim(), body, action] : [heading[1].trim(), body];
+}
 
 export const captureBuildInputs = (root, names) => Object.fromEntries(names
   .map(name => [name, fs.readFileSync(path.join(root, name), 'utf8')]));
@@ -281,7 +349,8 @@ export async function compileSources(root, files, modules, read, options = {}) {
           throw new Error(`Static import escapes web/: ${args.path}`);
         }
         const relative = supplied ? lexical : path.relative(webRoot,canonical).replaceAll('\\','/');
-        const loader = FILE_LOADERS[path.extname(args.path)];
+        const cardMarkdown = CARD_MARKDOWN.test(relative);
+        const loader = cardMarkdown ? 'json' : FILE_LOADERS[path.extname(args.path)];
         if (!loader) throw new Error(`Unsupported static import type: ${args.path}`);
         let contents = supplied ? sources.get(relative) : fs.readFileSync(canonical,'utf8');
         if (!supplied) {
@@ -294,6 +363,7 @@ export async function compileSources(root, files, modules, read, options = {}) {
           contents = options.transform ? options.transform(relative,contents) : contents;
         }
         loadedInputs.set(path.normalize(args.path),relative);
+        if (cardMarkdown) contents = JSON.stringify(compileFeatureCard(contents, relative));
         return {contents,loader,resolveDir:path.dirname(args.path)};
       });
     }}], bundle:true,format:'iife',target:['es2022'],charset:'utf8',minify:true,write:false,
