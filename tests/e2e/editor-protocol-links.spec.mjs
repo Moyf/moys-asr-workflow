@@ -156,6 +156,15 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     await expect(projectName).toHaveText('原工程 #1.mosp');
     expect(rejectedAfterOpen).toBe(true);
     await expect(page.getByText('媒体无法读取，未跳转到链接时间', { exact: true })).toBeVisible({ timeout: 12_000 });
+
+    const subtitleOnly = join(directory, '仅字幕.mosp');
+    const subtitleData = makeProject([{ start: 1000, end: 3500, text: '无媒体字幕' }], { projectFields: { media: '' } });
+    subtitleData.speakers = [];
+    writeFileSync(subtitleOnly, JSON.stringify(subtitleData));
+    await dispatch(`file=${encodeURIComponent(subtitleOnly)}&time=2500`);
+    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await expect(projectName).toHaveText('仅字幕.mosp');
+    await expect(page.locator('#now')).toHaveText('00:02.500');
   } finally {
     await server?.stop();
     cleanupTempDir(directory);
