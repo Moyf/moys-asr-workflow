@@ -598,12 +598,13 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
             self.assertIn(f'data-help-tab-target="{help_section}"', page)
         self.assertEqual(page.count('class="editor-settings-page"'), 20)
-        self.assertEqual(page.count('class="editor-settings-nav-group-label"'), 10)
-        for group_label in ('基础', '播放预览', '编辑', '保存导出', '扩展功能', '关于', '开发者'):
+        self.assertEqual(page.count('class="editor-settings-nav-group-label"'), 9)
+        for group_label in ('基础', '播放预览', '编辑', '保存导出', '扩展功能', '关于'):
             self.assertIn(f'class="editor-settings-nav-group-label" aria-hidden="true">{group_label}</div>', page)
         self.assertIn('id="editor-settings-tab-about" role="tab" data-settings-tab="about"', page)
         self.assertIn(f'<strong id="editor-about-version">v{edit.get_app_version()}</strong>', page)
-        self.assertIn(f'href="{edit.get_app_release_url()}"', page)
+        self.assertIn('href="https://moyf.github.io/moys-asr-workflow/releases/"', page)
+        self.assertIn('href="https://moyf.github.io/moys-asr-workflow/"', page)
         self.assertIn('href="https://moyf.github.io/moys-asr-workflow/docs/"', page)
         self.assertIn('href="https://www.bilibili.com/video/BV1S9bZ6pEHg"', page)
         self.assertIn('href="https://github.com/Moyf/moys-asr-workflow"', page)

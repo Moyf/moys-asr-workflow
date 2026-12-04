@@ -315,7 +315,7 @@ Object.assign(STRINGS.en, {
 });
 
 const HOME_URL = "https://github.com/Moyf/moys-asr-workflow";
-const TUTORIAL_VIDEO_URL = "https://www.bilibili.com/video/BV1S9bZ6pEHg";
+const WEBSITE_URL = "https://moyf.github.io/moys-asr-workflow/";
 const LAST_MODEL_KEY = "MAW_GUI_LAST_MODEL";
 const LAST_LANGUAGE_KEY = "MAW_GUI_LAST_LANGUAGE";
 const ZOOM_PERCENT_KEY = "MAW_GUI_ZOOM_PERCENT";

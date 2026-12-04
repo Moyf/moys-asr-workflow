@@ -21,7 +21,7 @@ function fixture() {
   }
   const body = new Element('body');
   const allElements = element => [element, ...element.children.flatMap(allElements)];
-  const document = { body, documentElement: {dataset: {}}, createElement: tag => new Element(tag), getElementById: id => body.children.find(c => c.id === id) || null,
+  const document = { body, documentElement: {dataset: {}}, addEventListener: (...args) => body.addEventListener(...args), createElement: tag => new Element(tag), getElementById: id => body.children.find(c => c.id === id) || null,
     querySelectorAll: selector => selector === '.hint-burn-open'
       ? allElements(body).filter(element => element.className === 'hint-burn-open') : [] };
   const window = { document, performance: { now: () => now }, addEventListener() {}, removeEventListener() {} };
@@ -40,13 +40,43 @@ function fixture() {
 test('hover and keyboard focus pause the remaining lifetime independently', () => {
   const { hint, advance } = fixture();
   const card = hint.flashHint('timed', 'success', {durationMs: 1000});
-  advance(400); card.dispatch('mouseenter'); advance(3000);
+  const lane = card.parentElement;
+  advance(400); lane.dispatch('mouseenter'); advance(3000);
   assert.equal(card.dataset.dismissed, undefined);
-  card.dispatch('focusin'); card.dispatch('mouseleave'); advance(3000);
+  lane.dispatch('focusin'); lane.dispatch('mouseleave'); advance(3000);
   assert.equal(card.dataset.dismissed, undefined);
-  card.dispatch('focusout', {relatedTarget: null}); advance(599);
+  lane.dispatch('focusout', {relatedTarget: null}); advance(599);
   assert.equal(card.dataset.dismissed, undefined);
   advance(1); assert.equal(card.dataset.dismissed, '1');
+});
+
+test('covered notifications keep counting down, but reading the stack pauses all of them', () => {
+  const { hint, advance } = fixture();
+  const old = hint.flashHint('A');
+  advance(450);
+  const latest = hint.flashHint('B');
+  const lane = latest.parentElement;
+  assert.equal(old.inert, true);
+  advance(500);
+  lane.dispatch('mouseenter');
+  assert.equal(old.inert, false);
+  advance(5000);
+  assert.equal(old.dataset.dismissed, undefined);
+  assert.equal(latest.dataset.dismissed, undefined);
+  lane.dispatch('mouseleave');
+  assert.equal(old.inert, true);
+  advance(3049);
+  assert.equal(old.dataset.dismissed, undefined);
+  advance(1);
+  assert.equal(old.dataset.dismissed, '1');
+  assert.match(old.className, /\bhide\b/);
+  assert.equal(old.inert, true);
+  assert.equal(old.parentElement, lane);
+  advance(200);
+  assert.equal(old.parentElement, null);
+  assert.equal(latest.dataset.depth, '0');
+  advance(250);
+  assert.equal(latest.dataset.dismissed, '1');
 });
 
 test('persistent cards survive unrelated messages and close independently', () => {
@@ -217,7 +247,8 @@ test('Launcher burn uses a task-scoped native destination and opens only a saved
   let grantRemoved = false;
   let cancelPicker = false;
   const pickerHint = '请稍等片刻，在 Launcher 的文件选择器中选择保存路径。';
-  const normalHints = () => f.body.children.find(c => c.id === 'hint-stack')?.children || [];
+  const normalHints = () => (f.body.children.find(c => c.id === 'hint-stack')?.children || [])
+    .flatMap(element => element.className === 'hint-transient' ? element.children : [element]);
   Object.assign(f.window, {
     location: {hash: '#maw-burn-host=grant', pathname: '/', search: '?lang=en'},
     MAWE_I18N: {language: 'en', translateText: text => text},
@@ -280,13 +311,12 @@ test('Launcher burn uses a task-scoped native destination and opens only a saved
     ['/jobs/job/native-open', {requestToken: 'editor', nativeSession: 'session', folder: false}],
     ['/jobs/job/native-open', {requestToken: 'editor', nativeSession: 'session', folder: true}],
   ]);
-  const hints = f.body.children.find(c => c.id === 'hint-stack');
-  assert.match(hints.children.at(-1).textContent,
+  assert.match(normalHints().at(-1).textContent,
     /已向系统发出打开请求/);
   openError = {ok: false, status: 503, json: async () => ({error: '无法向系统发出打开请求'})};
   await actions.children[0].dispatch('click');
   assert.equal(actions.children[0].disabled, false);
-  assert.match(hints.children.at(-1).textContent, /无法向系统发出打开请求/);
+  assert.match(normalHints().at(-1).textContent, /无法向系统发出打开请求/);
   f.context.showBurnVideoSuccess('saved', 'another.mp4', async () => ({openRequested: true}));
   openError = {ok: false, status: 410, json: async () => ({code: 'burn_open_expired', error: 'expired'})};
   await actions.children[0].dispatch('click');

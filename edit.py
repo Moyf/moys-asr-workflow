@@ -124,16 +124,6 @@ def get_app_version() -> str:
     return match.group(1) if match else BUNDLED_EDITOR_VERSION
 
 
-def get_app_release_url() -> str:
-    """Use the matching tag for a versioned build and the release list for dev builds."""
-    version = get_app_version().strip()
-    is_version = re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version)
-    is_dev_version = re.search(r"(?:^|[.-])(?:dev|local|dirty|unknown)(?:[.-]|$)", version, re.IGNORECASE)
-    if not is_version or is_dev_version:
-        return "https://github.com/Moyf/moys-asr-workflow/releases"
-    return f"https://github.com/Moyf/moys-asr-workflow/releases/tag/v{version}"
-
-
 def media_tag(media_path: Path, media_url: str) -> str:
     ext = media_path.suffix.lower()
     if ext in VIDEO_EXTS:
@@ -286,10 +276,6 @@ def render_editor_page(**context: str) -> str:
         "__FEATURE_MASCOT_URL__": "assets/moy_pride.png"
         if context.get("server_config_json", "null") != "null"
         else "data:image/png;base64," + base64.b64encode((WEB_DIR / "assets/moy_pride.png").read_bytes()).decode("ascii"),
-        "__RELEASE_URL__": context.get(
-            "release_url",
-            html.escape(get_app_release_url(), quote=True),
-        ),
         "__JSON_DISPLAY__": context["json_display"],
         "__JSON_NAME_CLASS__": context["json_name_class"],
         "__MEDIA_NAME_DISPLAY__": context["media_name_display"],

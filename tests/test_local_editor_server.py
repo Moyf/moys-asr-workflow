@@ -74,17 +74,10 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         # Bundle mutation/rebuild regressions live in test_web_build.
         cls.enterClassContext(mock.patch.object(edit, "build_editor_scripts", new=cache(edit.build_editor_scripts)))
 
-    def test_about_release_url_targets_the_build_tag_and_dev_release_list(self) -> None:
-        version = edit.get_app_version()
-        self.assertEqual(
-            edit.get_app_release_url(),
-            f"https://github.com/Moyf/moys-asr-workflow/releases/tag/v{version}",
-        )
-        with mock.patch("edit.get_app_version", return_value="1.9.0-dev.2"):
-            self.assertEqual(
-                edit.get_app_release_url(),
-                "https://github.com/Moyf/moys-asr-workflow/releases",
-            )
+    def test_about_release_url_targets_the_website_release_list(self) -> None:
+        project = server_editor.load_blank_project(str(self.stickers))
+        page = server_editor.build_server_page(project).decode("utf-8")
+        self.assertIn('href="https://moyf.github.io/moys-asr-workflow/releases/"', page)
 
     def test_gap_removed_intervals_are_ordered_integer_milliseconds(self) -> None:
         self.assertEqual(
