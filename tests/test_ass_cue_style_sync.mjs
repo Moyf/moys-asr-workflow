@@ -1,46 +1,42 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { loadEditorModule } from './helpers/editor-module-loader.mjs';
+import { cueStyleUpdates, cueStyleWriter } from '../web/shared/utils/cue-styles.js';
+import { projectModel, runtimeProject } from './helpers/runtime-project.mjs';
 
-const context = { window: {} };
-loadEditorModule(context, 'shared/editor-utils.js');
-const h = context.window.AsrEditorUtils;
+const saved = { id: 'red', name: '红色宋体', fontName: 'SimSun', fontSize: 42 };
 
-function style(overrides = {}) {
-  return h.normalizeAssStyle({ id: 'red', name: '红色宋体', fontName: 'SimSun', primaryColor: '#ff0000', ...overrides });
+function threeTracks(cueFields) {
+  return runtimeProject([{ text: '主', ...cueFields }], {
+    extensions: [{ segments: [{ text: '副', ...cueFields }] }],
+    overlay: { segments: [{ text: '叠', ...cueFields }] },
+  });
 }
 
-function project(saved = style()) {
-  const snapshot = JSON.parse(JSON.stringify(saved));
-  return { tracks: [
-    { id: 'main', role: 'main', segments: [{ id: 'm1', start: 0, end: 1000, text: '主', assStyle: { ...snapshot } }] },
-    { id: 'ext', role: 'secondary', segments: [{ id: 'e1', start: 0, end: 1000, text: '副', assStyle: { ...snapshot } }] },
-    { id: 'overlay', role: 'overlay', segments: [{ id: 'o1', start: 0, end: 1000, text: '叠', assStyle: { ...snapshot } }] },
-  ] };
-}
-
-test('cue style content keys ignore a rename but retain the style identity', () => {
-  assert.equal(h.assStyleContentKey(style()), h.assStyleContentKey(style({ name: '红宋' })));
-  assert.notEqual(h.assStyleContentKey(style()), h.assStyleContentKey(style({ fontSize: 42 })));
-  assert.notEqual(h.assStyleContentKey(style()), h.assStyleContentKey(style({ id: 'blue' })));
+test('library rename and rendering edits update one shared reference for all three v2 tracks', () => {
+  const project = threeTracks({ cue_style_id: 'linked' });
+  project.cue_styles = [{ id: 'linked', library_id: saved.id, style: saved }];
+  for (const style of [{ ...saved, name: '红宋' }, { ...saved, fontSize: 54 }]) {
+    assert.deepEqual(cueStyleUpdates(project, { styles: [style] }, { styles: [saved] }),
+      [{ entry: project.cue_styles[0], style, count: 3 }]);
+  }
 });
 
-test('style edits follow matching cue snapshots on all v2 tracks', () => {
-  const before = style();
-  const after = style({ fontSize: before.fontSize + 4 });
-  const { updates, changed } = h.planAssStyleCueSync(
-    h.assStyleCueGroups(project(before)), { styles: [before] }, { styles: [after] }, new Map(),
-  );
-  assert.equal(changed.size, 1);
-  assert.equal(updates.length, 3);
-  assert.ok(updates.every(({ style: next }) => next.fontSize === after.fontSize));
+test('migrated inline styles are pinned even when they match a library preset', () => {
+  const project = projectModel.importProject(threeTracks({ assStyle: saved })).project;
+  assert.equal(project.cue_styles.length, 1);
+  assert.equal(project.cue_styles[0].library_id, undefined);
+  const library = { styles: [{ ...saved, fontSize: 54 }] };
+  assert.deepEqual(cueStyleUpdates(project, library, { styles: [saved] }), []);
+  assert.deepEqual(cueStyleUpdates(project, library), []);
 });
 
-test('pre-existing divergent snapshots stay independent but are offered for explicit refresh', () => {
-  const before = style();
-  const after = style({ fontSize: before.fontSize + 4 });
-  const stale = project(style({ fontSize: 30 }));
-  const groups = h.assStyleCueGroups(stale);
-  assert.equal(h.planAssStyleCueSync(groups, { styles: [before] }, { styles: [after] }, new Map()).updates.length, 0);
-  assert.equal(h.planAssStyleCueRefresh(groups, { styles: [after] }).length, 3);
+test('stale linked cues are counted for explicit refresh and pinned cues are excluded', () => {
+  const project = threeTracks({ cue_style_id: 'linked' });
+  project.cue_styles = [{ id: 'linked', library_id: saved.id, style: saved }];
+  const pinnedId = cueStyleWriter(project)({ style: saved });
+  projectModel.getMainTrack(project).segments[0].cue_style_id = pinnedId;
+  const updated = { ...saved, fontSize: 54 };
+  assert.deepEqual(cueStyleUpdates(project, { styles: [updated] }, { styles: [updated] }), []);
+  assert.deepEqual(cueStyleUpdates(project, { styles: [updated] }),
+    [{ entry: project.cue_styles[0], style: updated, count: 2 }]);
 });

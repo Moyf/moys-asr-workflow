@@ -533,7 +533,7 @@ def _match_project_with_character_timings(
         check_match_cancelled(is_cancelled)
         _inherit_majority_speaker(cue, enabled, contributors)
         first = enabled[contributors[0][0]]
-        for key in ("assStyle", "assOverride"):
+        for key in ("cue_style_id", "assStyle", "assOverride"):
             if key in first and all(enabled[i].get(key) == first[key] for i, _ in contributors):
                 cue[key] = copy.deepcopy(first[key])
         if trace is not None:

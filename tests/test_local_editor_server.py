@@ -3217,13 +3217,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
                 legacy_project = {
                     "media": str(self.media),
-                    "segments": [{"start": 0, "end": 1000, "text": "浏览器打开的字幕"}],
+                    "segments": [
+                        {"start": 0, "end": 1000, "text": "浏览器打开的字幕", "assStyle": {"fontSize": 42}},
+                        {"start": 1000, "end": 2000, "text": "同一个样式", "assStyle": {"fontSize": 42.0}},
+                    ],
                 }
-                # The browser normalizes a legacy project before asking the
-                # server to take it over, while the on-disk copy still has no
-                # IDs. The server must apply the same deterministic migration to
-                # both copies before comparing their subtitle content.
-                browser_project = normalize_project(legacy_project)
+                # JSON.parse/stringify in the browser treats 42 and 42.0 as
+                # the same number, so the two cues share one migrated entry.
+                first, second = legacy_project["segments"]
+                browser_project = normalize_project({
+                    **legacy_project, "segments": [first, {**second, "assStyle": {"fontSize": 42}}],
+                })
+                self.assertEqual(len(browser_project["cue_styles"]), 1)
 
                 # 失败矩阵：任何一项不满足都不得绑定工程路径。
                 notes = self.root / "notes.txt"
@@ -3261,6 +3266,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
                 # 磁盘上的同名工程与浏览器副本一致：接管并恢复媒体与保存。
                 self.project_path.write_text(json.dumps(legacy_project), encoding="utf-8")
+                changed_style = {**browser_project["cue_styles"][0], "style": {"fontSize": 43}}
+                status, result = post("/api/project/attach", {
+                    "fileName": "clip.json", "project": {**browser_project, "cue_styles": [changed_style]},
+                })
+                self.assertEqual(status, 400)
+                self.assertIn("内容不一致", result["error"])
+                self.assertIsNone(server.project.json_path)
                 status, result = post("/api/project/attach", {"fileName": "clip.json", "project": browser_project})
                 self.assertEqual(status, 200)
                 self.assertTrue(result["ok"])

@@ -238,8 +238,6 @@ export function initMaweHistory() {
   const previousWaveformStructure = MaweMultiSubtitleCore.multiSubtitleWaveformStructureKey();
   MaweState.rememberSessionHighlights();
   AsrEditorUtils.restoreSegmentsHistorySnapshot(MaweBoot.DATA, snapshot);
-  // 样式库在当前会话中已修改过的单句，撤销其它编辑后仍应继续跟随其当前版本。
-  MaweAssManagerWiring?.reapplyFollowedCueStyles?.();
   if (record.fontPreview) applyPreviewState(record.fontPreview);
   MaweState.restoreSessionHighlights();
   if (record.projectChanges) Object.assign(MaweState.changes, record.projectChanges);

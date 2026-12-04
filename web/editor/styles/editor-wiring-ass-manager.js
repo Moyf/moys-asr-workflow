@@ -1,8 +1,10 @@
+import { cueStyleUpdates, cueStyleUsage } from '../../shared/utils/cue-styles.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweBurnVideoExport } from '../io/editor-wiring-burn-video.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MawePreviewGeometry } from '../media/editor-preview-geometry.js';
+import { MaweCommands } from '../state/editor-commands.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { syncTrackControls } from '../state/editor-project-settings.js';
@@ -101,8 +103,6 @@ let assProjectStyleEpoch = null;
 let assProjectStyleInvalid = false;
 let assStyleLibraryStatusText = '';
 let assStyleLibraryStatusState = 'idle';
-// 仅记录本会话内曾跟随库修改的内容键；打开工程时已有的旧快照必须保持原样。
-const followedAssStyleKeys = new Map();
 
 function assStyleLibraryUsesServerStorage() {
   return Boolean(MaweBoot.SERVER_CONFIG?.assStylesUrl);
@@ -116,66 +116,27 @@ function setAssStyleLibraryStatus(text, state = 'idle') {
 
 function updateAssStyleProjectHint() {
   if (!assStyleProjectHint) return;
-  const count = AsrEditorUtils.planAssStyleCueRefresh(
-    AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA), getAssStyleLibrary(),
-  ).length;
+  const updates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary());
+  const count = updates.reduce((total, update) => total + update.count, 0);
   assStyleProjectHint.textContent = MAWE_I18N?.language === 'en'
-    ? `${count} cue style${count === 1 ? ' differs' : 's differ'} from the style library`
-    : `工程内 ${count} 句的样式与样式库不一致`;
+    ? `${count} linked cue${count === 1 ? ' differs' : 's differ'} from the style library`
+    : `工程内 ${count} 句跟随字幕的样式与样式库不一致`;
   assStyleProjectHint.hidden = count === 0;
   if (assStyleProjectUpdateButton) {
-    assStyleProjectUpdateButton.textContent = MAWE_I18N?.language === 'en' ? 'Update from style library' : '用样式库更新';
     assStyleProjectUpdateButton.hidden = count === 0;
   }
 }
 
-function replaceCueStyleSnapshots(updates) {
-  const rawByStyle = new Map();
-  for (const { segment, style } of updates) {
-    let raw = rawByStyle.get(style);
-    if (raw === undefined) { raw = JSON.stringify(style); rawByStyle.set(style, raw); }
-    segment.assStyle = JSON.parse(raw);
-    segment._dirty = true;
-  }
-}
-
-function followCueStylesAfterLibraryEdit(previousLibrary) {
-  const { updates, changed } = AsrEditorUtils.planAssStyleCueSync(
-    AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA), previousLibrary, getAssStyleLibrary(), followedAssStyleKeys,
-  );
-  for (const [id, entry] of changed) {
-    let keys = followedAssStyleKeys.get(id);
-    if (!keys) { keys = new Set(); followedAssStyleKeys.set(id, keys); }
-    keys.add(entry.beforeKey); keys.add(entry.afterKey);
-  }
-  if (!updates.length) return 0;
-  replaceCueStyleSnapshots(updates);
-  MaweState.markProjectDirty();
-  return updates.length;
-}
-
-function reapplyFollowedCueStyles() {
-  const updates = AsrEditorUtils.planAssStyleCueFollow(
-    AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA), getAssStyleLibrary(), followedAssStyleKeys,
-  );
-  if (!updates.length) return 0;
-  replaceCueStyleSnapshots(updates);
-  return updates.length;
-}
-
-function updateAllCueStylesFromLibrary() {
-  const updates = AsrEditorUtils.planAssStyleCueRefresh(
-    AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA), getAssStyleLibrary(),
-  );
-  if (!updates.length) return 0;
-  const history = MaweHistory.captureSegmentsRecord('用样式库更新单句样式');
-  replaceCueStyleSnapshots(updates);
-  MaweHistory.commitRecord(history);
-  MaweState.markProjectDirty();
+assStyleProjectUpdateButton?.addEventListener('click', () => {
+  if (!canEditAssStyleLibrary()) return;
+  const updates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary());
+  if (!updates.length) return;
+  MaweCommands.run('更新工程内单句样式', command => {
+    for (const { entry, style } of updates) entry.style = assStyleManagerClone(style);
+    command.commit({ cueList: true, preview: 'update' });
+  });
   syncAssStyleManager();
-  MawePlaybackLoop.refreshSubtitlePreview?.();
-  return updates.length;
-}
+});
 
 function updateAssStyleLibraryStatus() {
   if (!assStyleLibraryStatus) return;
@@ -274,6 +235,21 @@ function updateAssStylePreviewModeHints() {
   });
 }
 
+function refreshCueStyleCounts() {
+  if (!assStyleList) return;
+  const usage = cueStyleUsage(MaweBoot.DATA);
+  const counts = new Map();
+  for (const entry of MaweBoot.DATA.cue_styles || []) {
+    if (entry.library_id) counts.set(entry.library_id, (counts.get(entry.library_id) || 0) + (usage.get(entry.id) || 0));
+  }
+  const label = MAWE_I18N?.translateText?.('跟随句数') || '跟随句数';
+  for (const badge of assStyleList.querySelectorAll('[data-cue-usage]')) {
+    const count = counts.get(badge.dataset.cueUsage) || 0;
+    badge.hidden = !count;
+    if (count) badge.textContent = label + ' ' + count;
+  }
+}
+
 function renderAssStyleList(list, items, kind, selectedId) {
   if (!list) return;
   list.replaceChildren();
@@ -305,10 +281,17 @@ function renderAssStyleList(list, items, kind, selectedId) {
     };
     if (item.id === mainStyleId) appendBadge('主', 'ass-style-list-badge-primary');
     if (extensionActive && item.id === extensionStyleId) appendBadge('副', 'ass-style-list-badge-extension');
+    if (kind === 'style') {
+      const countBadge = document.createElement('span');
+      countBadge.className = 'ass-style-list-badge';
+      countBadge.dataset.cueUsage = item.id;
+      button.append(countBadge);
+    }
     if (item.builtin) appendBadge('内置');
     button.addEventListener('click', () => assStyleManagerSetSelection(kind, item.id));
     list.append(button);
   });
+  if (kind === 'style') refreshCueStyleCounts();
 }
 
 function assStyleFormValue(field) {
@@ -328,9 +311,10 @@ function updateAssStyleManagerLibrary(mutator, { persist = true, recordProjectHi
   incrementAssStyleLibraryRevision();
   setAssStyleLibrary(next, { persistLocal: true });
   const history = MaweHistory.captureSegmentsRecord('更新联动样式');
+  const cueUpdates = cueStyleUpdates(MaweBoot.DATA, getAssStyleLibrary(), previous);
+  for (const { entry, style } of cueUpdates) entry.style = assStyleManagerClone(style);
   const linkedTracksChanged = AsrEditorUtils.updateLinkedTrackStyles(MaweBoot.DATA, previous, getAssStyleLibrary());
-  const followedCuesChanged = followCueStylesAfterLibraryEdit(previous) > 0;
-  if (linkedTracksChanged || followedCuesChanged) {
+  if (linkedTracksChanged || cueUpdates.length) {
     if (recordProjectHistory) MaweHistory.commitRecord(history);
     MaweState.markProjectDirty();
   }
@@ -692,9 +676,11 @@ const assStyleFloatingPanel = MaweFloatingPanel.createFloatingPanel({
   },
 });
 MaweState.onProjectDirtyChange(() => {
-  if (assStyleFloatingPanel.isOpen()) updateAssStyleProjectHint();
+  if (assStyleFloatingPanel.isOpen()) {
+    updateAssStyleProjectHint();
+    refreshCueStyleCounts();
+  }
 });
-MaweState.observeProjectLoad(() => followedAssStyleKeys.clear());
 document.getElementById('ass-frame-style-edit')?.addEventListener('click', () => assStyleFloatingPanel.open());
 assStyleWindowClose?.addEventListener('click', () => assStyleFloatingPanel.close());
 assStyleWindowCloseFooter?.addEventListener('click', () => assStyleFloatingPanel.close());
@@ -1042,7 +1028,6 @@ assModeToggle?.addEventListener('change', () => {
 
 document.getElementById('ass-mode-quick-toggle')?.addEventListener('click', () => assModeToggle?.click());
 document.getElementById('ass-style-quick-open')?.addEventListener('click', () => assStyleManagerOpenButton?.click());
-assStyleProjectUpdateButton?.addEventListener('click', () => updateAllCueStylesFromLibrary());
 
 assInlineTextToggles.forEach((input) => {
   input.addEventListener('change', () => {
@@ -1066,7 +1051,6 @@ MaweAssManagerWiring = Object.freeze({
   syncAssModeDependentControls,
   syncAssStyleManager,
   syncAssModeControl,
-  reapplyFollowedCueStyles,
   updateAssStyleLibraryStatus,
   updateAssStylePreviewModeHints,
 });

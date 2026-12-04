@@ -74,6 +74,7 @@ export function initLoadingProgressModule() {
       Object.defineProperties(validSegments, {
         subtitle_groups: { value: AsrEditorUtils.cloneJsonValue(data.subtitle_groups) },
         speakers: { value: AsrEditorUtils.cloneJsonValue(data.speakers) },
+        cueStyles: { value: data.cue_styles || [] },
         sourceTrack: { value: AsrEditorUtils.cloneJsonValue({ ...sourceTrack, segments: undefined }) },
         sourceStyle: { value: AsrEditorUtils.cloneJsonValue((data.styles || []).find(style => style.id === sourceTrack.style?.style_id) || null) },
       });
