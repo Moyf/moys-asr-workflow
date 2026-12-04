@@ -314,8 +314,11 @@ __WAVEFORM_CSS__
     </button>
     <div class="gap-remove-list" id="gap-remove-list" aria-live="polite">尚未扫描空隙。</div>
     <footer class="gap-remove-panel-footer">
-      <span>滚轮可调数值 · Esc 关闭</span>
-      <button type="button" id="gap-remove-clear-all" class="danger">全部清理</button>
+      <button type="button" id="gap-remove-fill-entire">填满空隙</button>
+      <div class="gap-remove-clear-actions">
+        <button type="button" id="gap-remove-clear-restored" data-tooltip-on-focus title="将已恢复的空隙移除，还原成无空隙的区域" hidden>清理恢复空隙</button>
+        <button type="button" id="gap-remove-clear-all" class="danger" data-tooltip-on-focus title="将所有的空隙（包括恢复的）全部移除，完全清空">全部清理</button>
+      </div>
     </footer>
   </div>
 </aside>

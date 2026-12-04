@@ -134,6 +134,8 @@ MaweDom.gapRemovePanel?.querySelectorAll('input[type="number"]').forEach((input)
 MaweDom.gapRemoveManageButton?.addEventListener('click', MaweGapRemoveUi.toggleGapRemovePanel);
 MaweDom.gapRemoveScanButton?.addEventListener('click', MaweGapRemoveUi.scanAndRemoveGaps);
 MaweDom.gapRemoveShrinkButton?.addEventListener('click', MaweGapRemoveUi.shrinkExistingGaps);
+MaweDom.gapRemoveFillEntireButton?.addEventListener('click', MaweGapRemoveUi.fillEntireMediaGap);
+MaweDom.gapRemoveClearRestoredButton?.addEventListener('click', MaweGapRemoveUi.clearRestoredGaps);
 MaweDom.gapRemoveClearAllButton?.addEventListener('click', MaweGapRemoveUi.clearAllGaps);
 MaweDom.gapRemoveCloseButton?.addEventListener('click', MaweGapRemoveUi.closeGapRemovePanel);
 MaweDom.gapRemoveOperationMode?.addEventListener('change', () => {

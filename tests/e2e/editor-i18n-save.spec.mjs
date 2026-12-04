@@ -161,9 +161,9 @@ for (const [platform, modifier, alt, eventKey] of [
     await page.keyboard.press('Escape');
 
     await page.evaluate(() => MaweGapRemoveUi.applyManualGapRange(50, 250, true));
-    const gapSummary = page.locator('#gap-remove-list .gap-remove-total');
-    await expect(gapSummary).toContainText(`${alt}+click toggles a gap`);
-    await expect(gapSummary).toContainText(`${modifier}+drag to copy it`);
+    const gapTips = page.locator('#gap-remove-list .gap-remove-tips');
+    await expect(gapTips.locator('kbd')).toHaveText([`${alt}+left-drag`, `${alt}+click`, `${modifier}+drag`]);
+    await expect(gapTips.locator('p').last()).toHaveText(`Drag a gap to move it, or ${modifier}+drag to copy it.`);
     await expect(undo).toBeEnabled();
     await page.keyboard.press(`${eventKey}+z`);
     await expect(redo).toBeEnabled();
@@ -188,8 +188,8 @@ for (const [platform, modifier, alt, eventKey] of [
 
     await page.evaluate(() => MAWE_I18N.applyLanguage('zh', false));
     await shortcutHints(false);
-    await expect(gapSummary).toContainText(`${alt}+点击切换`);
-    await expect(gapSummary).toContainText(`${modifier}+拖动复制`);
+    await expect(gapTips.locator('kbd')).toHaveText([`${alt}+左键拖动`, `${alt}+点击`, `${modifier}+拖动`]);
+    await expect(gapTips.locator('p').last()).toHaveText(`也可以直接拖动空隙来移动， ${modifier}+拖动 复制空隙。`);
     await expect(page.locator('#help-quick-split-key')).toHaveText(`${modifier}+Enter`);
     await openSettingsPage(page, 'split-merge');
     await splitKey.selectOption('enter');
