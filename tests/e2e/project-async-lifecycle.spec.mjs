@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, reapeaksFixture, startServer } from './helpers.mjs';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 
 const { importProject, getMainTrack } = createUtilsModule();
@@ -250,9 +250,170 @@ test('stale media-plus-subtitle drop cannot continue into a newer project', asyn
   expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(cue => cue.text))).toEqual(['new project']);
 });
 
+for (const action of ['undo', 'load cache']) {
+  test(`combined media and subtitle drop survives ${action} during waveform decoding`, async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const bytes = [...readFileSync(join(dir, 'a.wav'))];
+    await page.evaluate(async ({ action, bytes }) => {
+      MaweProjectLoad.applyCanonicalProject({ segments: [] }, 'empty.mosp');
+      if (action === 'undo') {
+        await MaweMediaLoad.loadMediaFile(new File([new Uint8Array(bytes)], 'seed.wav', { type: 'audio/wav' }));
+        MaweAddCue.addCueRangeFromWaveform(100, 500, 0, 0);
+      }
+    }, { action, bytes });
+    if (action === 'undo') {
+      await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(1);
+      await page.keyboard.press('Escape');
+    }
+    await page.evaluate(({ bytes, action }) => {
+      const read = File.prototype.arrayBuffer;
+      const subtitlesReady = new Promise(resolve => { window.releaseSubtitleRead = resolve; });
+      File.prototype.arrayBuffer = function () {
+        return this.name === 'combined.srt' ? subtitlesReady.then(() => read.call(this)) : read.call(this);
+      };
+      window.AudioContext = class {
+        decodeAudioData() {
+          return new Promise(resolve => { window.releaseCombinedDecode = () => resolve({
+            numberOfChannels: 1, sampleRate: 8000, length: 8000, duration: 1,
+            getChannelData: () => new Float32Array(8000),
+          }); });
+        }
+        async close() { window.combinedDecodeClosed = true; }
+      };
+      window.dropOnEditor = files => {
+        const dataTransfer = new DataTransfer();
+        for (const file of files) dataTransfer.items.add(file);
+        document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+      };
+      window.dropOnEditor([
+        new File([new Uint8Array(bytes)], 'combined.wav', { type: 'audio/wav' }),
+        new File(['1\n00:00:00,750 --> 00:00:01,200\nImported cue\n'], 'combined.srt'),
+      ]);
+      if (action !== 'undo') window.releaseSubtitleRead();
+    }, { bytes, action });
+    await page.waitForFunction(() => Boolean(window.releaseCombinedDecode));
+    await expect(page.locator('#editor-loading')).toBeHidden();
+    if (action === 'undo') {
+      await page.locator('#undo-btn').click();
+      await page.evaluate(() => window.releaseSubtitleRead());
+    } else {
+      await page.evaluate(bytes => window.dropOnEditor([
+        new File([new Uint8Array(bytes)], 'combined.wav.ReaPeaks'),
+      ]), reapeaksFixture(2, 1));
+      await expect.poll(() => page.evaluate(() => MaweBoot.DATA.waveform_reapeaks?.peak_count)).toBe(1);
+    }
+    await page.evaluate(() => window.releaseCombinedDecode());
+    await page.waitForFunction(() => window.combinedDecodeClosed);
+    await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(segment => segment.text))).toEqual(['Imported cue']);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const invalid of ['ReaPeaks', 'media candidate']) {
+  test(`invalid ${invalid} keeps the active browser waveform analysis running`, async ({ page }) => {
+    await page.evaluate(() => {
+      window.AudioContext = class extends window.AudioContext {
+        async decodeAudioData(bytes) {
+          const decoded = await super.decodeAudioData(bytes);
+          await new Promise(resolve => { window.releaseActiveDecode = resolve; });
+          return decoded;
+        }
+      };
+    });
+    const input = page.locator('#load-media-file');
+    await input.setInputFiles(join(dir, 'a.wav'));
+    await page.waitForFunction(() => Boolean(window.releaseActiveDecode));
+    if (invalid === 'ReaPeaks') {
+      await page.evaluate(() => {
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(['invalid'], 'a.wav.ReaPeaks'));
+        document.body.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+      });
+      await expect(page.getByText(/无法解析 \.ReaPeaks/)).toBeVisible();
+    } else {
+      await input.setInputFiles({ name: 'invalid.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid') });
+      await expect(page.getByText(/无法播放 invalid\.wav/)).toBeVisible({ timeout: 11_000 });
+    }
+    await page.evaluate(() => window.releaseActiveDecode());
+    await expect.poll(() => page.evaluate(() => MaweCoreState.waveformEditor.getPayload()?.duration_ms)).toBe(2000);
+    expect(await page.evaluate(() => MaweBoot.DATA.media)).toBe('a.wav');
+  });
+}
+
+for (const next of ['invalid project', 'valid project', 'replacement media']) {
+  test(`pending native waveform decode follows the active binding after ${next}`, async ({ page }) => {
+    await page.evaluate(() => {
+      let held = false;
+      window.AudioContext = class extends window.AudioContext {
+        async decodeAudioData(bytes) {
+          const decoded = await super.decodeAudioData(bytes);
+          if (!held) {
+            held = true;
+            this.heldForTest = true;
+            await new Promise(resolve => { window.releaseBindingDecode = resolve; });
+          }
+          return decoded;
+        }
+        async close() {
+          await super.close();
+          if (this.heldForTest) window.bindingDecodeClosed = true;
+        }
+      };
+    });
+    const mediaInput = page.locator('#load-media-file');
+    const status = page.locator('#waveform-status');
+    await mediaInput.setInputFiles(join(dir, 'a.wav'));
+    await page.waitForFunction(() => Boolean(window.releaseBindingDecode));
+    await expect(page.locator('#editor-loading')).toBeHidden();
+    await expect(status).toContainText('正在分析波形：a.wav');
+    const originalSrc = await page.locator('#player').evaluate(player => player.currentSrc);
+    expect(originalSrc).toMatch(/^blob:/);
+
+    if (next === 'replacement media') {
+      await mediaInput.setInputFiles(join(dir, 'b.wav'));
+      await expect.poll(() => page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe('b.wav');
+    } else {
+      page.on('dialog', dialog => dialog.accept());
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.locator('#open-project').click(),
+      ]);
+      const project = next === 'invalid project' ? '{' : JSON.stringify({
+        segments: [{ start: 0, end: 1000, text: 'new waveform owner' }],
+      });
+      await chooser.setFiles({ name: 'next.mosp', mimeType: 'application/json', buffer: Buffer.from(project) });
+      if (next === 'invalid project') {
+        await expect(page.getByText(/打开了错误的文件/)).toBeVisible();
+        await expect(page.locator('#json-name')).toHaveText('a.mosp');
+        expect(await page.locator('#player').evaluate(player => player.currentSrc)).toBe(originalSrc);
+      } else {
+        await expect(page.locator('#json-name')).toHaveText('next.mosp');
+        await expect(page.locator('#cues-container')).toContainText('new waveform owner');
+      }
+    }
+
+    await page.evaluate(() => window.releaseBindingDecode());
+    await page.waitForFunction(() => window.bindingDecodeClosed);
+    await expect(status).not.toContainText('正在分析波形');
+    if (next === 'valid project') {
+      expect(await page.evaluate(() => MaweBoot.DATA.waveform ?? null)).toBeNull();
+      expect(await page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData())).toBeNull();
+    } else {
+      const expectedMedia = next === 'invalid project' ? 'a.wav' : 'b.wav';
+      expect(await page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe(expectedMedia);
+      expect(await page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData()?.duration_ms)).toBe(2000);
+    }
+    if (next === 'invalid project') {
+      await page.locator('#gap-remove-manage').click();
+      await page.locator('#gap-remove-scan').click();
+      expect(await page.evaluate(() => MaweBoot.DATA.gap_remove?.detector)).toBe('audio_gate');
+    }
+  });
+}
+
 test('late waveform decode and late reapeaks reads cannot publish into a newer project', async ({page}) => {
   await page.evaluate(bytes => {
-    MaweCoreState.waveformLoadedFromProject = false;
     MaweCoreState.waveformEditor.setPayload(null);
     window.closedContexts = 0;
     window.AudioContext = class {
@@ -267,17 +428,21 @@ test('late waveform decode and late reapeaks reads cannot publish into a newer p
     window.pendingWaveMedia = MaweMediaLoad.loadMediaFile(new File([new Uint8Array(bytes)], 'wave.wav', {type: 'audio/wav'}));
   }, [...readFileSync(join(dir, 'a.wav'))]);
   await expect.poll(() => page.evaluate(() => Boolean(window.releaseDecode))).toBe(true);
+  expect(await page.evaluate(() => window.pendingWaveMedia)).toBe(true);
+  await expect(page.locator('#editor-loading')).toBeHidden();
+  const row = page.locator('.waveform-row').first();
+  const box = await row.boundingBox();
+  await row.click({ position: { x: Math.floor(box.width * 0.75), y: 30 } });
+  await expect.poll(() => page.locator('#player').evaluate(player => player.currentTime)).toBeGreaterThan(1.4);
   expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
   await page.evaluate(async () => {
     await MaweMediaLoad.loadReapeaksFile({name: 'cache.ReaPeaks', size: 1, arrayBuffer: async () => new ArrayBuffer(1)});
   });
-  expect(await page.evaluate(() => window.pendingWaveMedia)).toBe(false);
   expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
   await page.evaluate(() => {
     MaweProjectLoad.applyCanonicalProject({segments: [{start: 0, end: 1000, text: 'new waveform owner'}]}, 'new.mosp');
     window.releaseDecode();
   });
-  expect(await page.evaluate(() => window.pendingWaveMedia)).toBe(false);
   await expect.poll(() => page.evaluate(() => window.closedContexts)).toBe(1);
   expect(await page.evaluate(() => MaweBoot.DATA.waveform)).toBeFalsy();
   const stale = await page.evaluate(async () => {

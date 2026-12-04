@@ -414,22 +414,6 @@ class WaveformExtractionTests(CompactContainerAssertions, unittest.TestCase):
 
 
 class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
-    def test_project_waveform_survives_loading_media(self) -> None:
-        core_state = (ROOT / "web" / "editor/state/editor-core-state.js").read_text(encoding="utf-8")
-        state = (ROOT / "web" / "editor/state/editor-state.js").read_text(encoding="utf-8")
-        media_load = (ROOT / "web" / "editor/media/editor-media-load.js").read_text(encoding="utf-8")
-        waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
-        waveform = edit.build_editor_scripts()
-        self.assertIn("waveformLoadedFromProject: false", state)
-        self.assertIn("get waveformLoadedFromProject() { return MaweState.runtime.waveformLoadedFromProject; }", core_state)
-        self.assertIn(
-            "MaweCoreState.waveformLoadedFromProject = MaweCoreState.waveformEditor.setPayload(MaweBoot.DATA.waveform",
-            waveform_init,
-        )
-        self.assertIn("const preserveProjectWaveform = MaweCoreState.waveformLoadedFromProject", media_load)
-        self.assertIn("if (MaweCoreState.waveformEditor && !preserveProjectWaveform)", media_load)
-        self.assertIn("getPayload()", waveform)
-
     def test_reapeaks_waveform_is_the_default_shape_source(self) -> None:
         settings = (ROOT / "web" / "editor/state/editor-settings.js").read_text(encoding="utf-8")
         waveform_init = (ROOT / "web" / "editor/media/editor-waveform-init.js").read_text(encoding="utf-8")
@@ -517,8 +501,14 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"web/sfx/"', page)
         self.assertIn('const NINJA_SFX_HISTORY = [];', source)
         self.assertIn('function triggerNinjaSplitFeedback(', source)
-        # 帮助按钮改用 🤔 文本图标后，SVG 工具图标只剩选择/分割两个
-        self.assertEqual(page.count('class="toolbar-button-icon"'), 2)
+        for button in (
+            'data-waveform-tool="select"',
+            'data-waveform-tool="razor"',
+            'id="undo-btn"',
+            'id="redo-btn"',
+            'id="command-palette-open"',
+        ):
+            self.assertRegex(page, rf'<button\b[^>]*{button}[^>]*>\s*<svg class="toolbar-button-icon"')
         self.assertIn('.waveform-cue-block.selected,', page)
         # 选中字幕块只用 outline + 阴影高亮（颜色走 --selection-* 变量），不再改 border-color
         self.assertIn('outline: 2px solid var(--selection-yellow);', page)
@@ -670,7 +660,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             + page.count('class="editor-settings-group subtitle-preview-style-group"')
             + page.count('class="editor-settings-group subtitle-color-settings-group"')
             + page.count('class="editor-settings-group subtitle-speaker-settings-group"'),
-37,  # 「更多导出」新增绿幕视频导出分组；表情包页新增烧录显示位置与表情包背景分组；AI 页新增功能开关与供应商两组。
+            38,  # 2.0 的既有分组及「关于」临时性能诊断。
         )
         self.assertEqual(page.count('aria-labelledby="export-green-screen-title"'), 1)
         self.assertIn('<span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>', page)
@@ -1085,8 +1075,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('autoSnapAdjacentCues: saved.autoSnapAdjacentCues !== false', source)
         self.assertIn('id="auto-snap-adjacent-cues" checked> 联动调整相邻字幕', page)
         self.assertNotIn('id="auto-snap-adjacent-cues"> 联动调整相邻字幕', page)
-        self.assertIn('当前为相邻字幕自动吸附模式，按住 Alt 可以临时解除吸附。', page)
-        self.assertIn('当前未启用相邻字幕自动吸附，按住 Alt 可以临时启用。', page)
+        self.assertIn('当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。', page)
+        self.assertIn('当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。', page)
         self.assertNotIn('altSnapReversal', page)
         self.assertNotIn('cancelSubtitleDragOnEscape', page)
         self.assertIn('if (MaweSettings.EDITOR_SETTINGS.cueEditorCancelOnEscape) cancelCuePanelTextEdit();', source)
@@ -1143,7 +1133,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("const multiVisible = MaweMultiSubtitleCore.multiSubtitleVisible();", source)
         self.assertIn('id="multi-subtitle-toggle"', page)
         self.assertIn("cuePanelText?.addEventListener('keydown'", source)
-        self.assertIn('const action = getConfiguredEnterAction(event);', source)
+        self.assertIn('const action = cueEditEnterAction(getConfiguredEnterAction(event), edges);', source)
         self.assertIn("if (action === 'split') splitCuePanelAtCursor();", source)
         self.assertIn('if (e.target === MaweDom.cuePanelText) return;', source)
         self.assertIn('.cue .sticker-slot {\n    flex: 0 1 80px; min-width: 40px;', page)

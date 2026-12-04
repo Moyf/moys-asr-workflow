@@ -14,6 +14,7 @@
 | 写发布正文、上线或恢复 | [预发布正文](docs/releases/README.md#预发布正文)、[正式版归档](docs/releases/README.md#正式版归档)及[发布验收与恢复](docs/releases/README.md#发布顺序与恢复)，按本次操作选读。 |
 | 找功能源码与首批测试 | [代码入口](docs/engineering/DEVELOPMENT.md#代码入口)中与操作对应的行。 |
 | 修改指南或官网文档 | [文档约定与提交验证](docs/README.md#提交与验证) |
+| 预览 PR 跟踪和归档 | [只读 PR 跟踪工具](.agents/skills/pr-tracker/SKILL.md)；编辑看板和合并 PR 分别授权。 |
 | 检查待提交改动 | [提交前自审](docs/engineering/DEVELOPMENT.md#提交前自审)，先选工作区候选或 PR 已提交范围。 |
 
 - 从本次任务对应的章节开始。涉及新的数据、构建或发布边界时补读对应约定。其他专题查[文档索引](docs/INDEX.md)，接续已有任务按需查 [CURRENT](docs/logs/CURRENT.md) 和相关日志。
@@ -33,6 +34,7 @@
 
 - 修改 `web/` 的 JS、装配清单或构建配置后，先构建并检查受影响的 Editor / Launcher，再预览或测试。bundle 和 `.meta.json` 属于生成物，禁止提交。新增 Editor 模块经静态 import 接入所属领域或生产入口，Launcher 按清单初始化。依赖沿已有接口注入。见[源码地图与构建命令](docs/engineering/DEVELOPMENT.md#编辑器源码地图)。
 - 2.0 及以后（含预发布版）维护本地应用编辑入口，不生成、维护或分发独立编辑 HTML，也不发布 Pages `/editor/`。保留历史附件和用户副本；涉及旧文件或 1.x 发布时查[独立入口的版本边界](docs/engineering/DEVELOPMENT.md#独立编辑入口的版本边界)。
+- 新功能卡片共用 `web/shared/new-feats/`。按[编写指南](docs/engineering/NEW_FEATS_AUTHORING.md)填写可用版本、稳定 ID 和仅定位的动作，并在 Editor 和 Launcher 核对归属。
 
 ## 开发与验证
 
@@ -66,3 +68,9 @@
 - PR 写清为什么改、改了什么、验证和待确认边界。简单改动可合并小节，无待确认可省略。给出 reviewer 能访问的证据及必要验收。长正文用 UTF-8 文件提交并回读。Issue / PR 的条目序号用「条目 N」，`#数字` 留作真实引用。
 - 用户可感知的改动按 PR 或分支整体记入 CHANGELOG。[正文写法](docs/releases/README.md#更新日志写法)与各渠道发布步骤由发布指南维护。
 - 核对发布范围、支持与许可、敏感资产、正文及产物。正式版须分别验证公开 Release 和官网，按[验收与恢复](docs/releases/README.md#发布顺序与恢复)记录完成或失败。确认实际发布后更新日志基线。
+
+## 双线 PR 分流
+
+合并前在 PR 正文或审查结论中写明一个去向：`2.0 only`（仅 `2.0dev`）、`1.x only`（仅 `main`）、`两线都要`。以改动是否适用于另一条线为依据；PR 的当前 base 只表示本次合入目标。
+
+标为 `两线都要` 的修复，在验收本次修复时同步建好并链接另一条线的对应 PR；如果另一线已经有等价修复，就记录对应 PR 或提交及验证证据。不把这项判断留到下一轮跨线盘点。

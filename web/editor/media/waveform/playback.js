@@ -8,7 +8,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     updatePlayback(allowFollow = true) {
-      if (!this.payload) return;
+      if (this.durationMs <= 0) return;
       const now = this.currentTimeMs();
       this.thumbnailController?.setPlayhead(now);
       const segments = this.options.getSegments('main');
@@ -48,19 +48,23 @@ export function createWaveformModule(dependencies) {
           });
       }
 
+      const isPlaying = (this.player && !this.player.paused) || this.options.isSubtitlePlaying?.();
       if (allowFollow && this.settings.mode === 'basic' && !this.navigationRestoring) {
         const windowMs = this.settings.visibleSeconds * 1000;
         const relative = (now - this.basicWindowStartMs) / Math.max(1, windowMs);
         if (now < this.basicWindowStartMs || now > this.basicWindowStartMs + windowMs ||
-            (this.player && !this.player.paused && Date.now() > this.manualFollowUntil && (relative < 0.2 || relative > 0.8))) {
-          this.centerBasicOnCurrentTime();
-          this.renderBasic();
-          return;
+             (isPlaying && Date.now() > this.manualFollowUntil && (relative < 0.2 || relative > 0.8))) {
+          const previousStart = this.basicWindowStartMs;
+          this.centerBasicOnCurrentTime(now);
+          if (this.basicWindowStartMs !== previousStart) {
+            this.renderBasic({ reuseRow: true });
+            return;
+          }
         }
       }
 
       if (allowFollow && this.isMultiMode() && !this.navigationRestoring
-          && this.player && !this.player.paused && Date.now() > this.manualFollowUntil) {
+          && isPlaying && Date.now() > this.manualFollowUntil) {
         const rowIndex = Math.floor(now / (this.settings.secondsPerRow * 1000));
         const shouldCheckFollow = this.multiFollowCheckPending || rowIndex !== this.multiFollowRowIndex;
         if (!shouldCheckFollow) {
@@ -120,7 +124,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     restoreNavigation(snapshot) {
       if (!snapshot || typeof snapshot !== 'object') return false;
-      if (!this.payload) {
+      if (this.durationMs <= 0) {
         this.pendingNavigation = snapshot;
         if (typeof snapshot.cueListScrollTop === 'number' && Number.isFinite(snapshot.cueListScrollTop)) {
           const maxTop = Math.max(0, this.cues.scrollHeight - this.cues.clientHeight);

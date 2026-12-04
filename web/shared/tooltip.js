@@ -11,7 +11,8 @@
 // - 空间不足时按 下 → 上 → 右 → 左 顺序换位，箭头随位置翻转；
 // - 下/上方向气泡与目标左对齐，箭头靠近目标左缘（锚点在左不在中间）。
 export function initMaweTooltip(global = window) {
-  const FOCUS_SELECTOR = '[data-tooltip-focus][aria-label]';
+  const FOCUS_SELECTOR = '[data-tooltip-focus][aria-label], [data-tooltip-on-focus][data-title]';
+  const KEYBOARD_FOCUS_SELECTOR = '[data-tooltip-focus][aria-label], [data-tooltip-on-focus][data-title]:focus-visible';
   const ATTACH_SELECTOR = `:is([data-title],${FOCUS_SELECTOR}):not(iframe):not(object):not(embed)`;
   const FORCE_NATIVE_SELECTOR = '[data-tooltip-force-native]';
   const TITLE_SOURCE_ATTR = 'title';
@@ -60,9 +61,11 @@ export function initMaweTooltip(global = window) {
   function absorbTitleChanges(records) {
     records.forEach((record) => {
       if (record.type === 'attributes') {
-        if (record.attributeName !== TITLE_SOURCE_ATTR) return;
         const element = record.target;
-        storeTitle(element);
+        if (record.attributeName === TITLE_SOURCE_ATTR) {
+          storeTitle(element);
+          return;
+        }
         if (element !== target) return;
         const text = element.getAttribute(TITLE_STORE_ATTR) || '';
         if (!text) { hideNow(); return; }
@@ -92,7 +95,7 @@ export function initMaweTooltip(global = window) {
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: [TITLE_SOURCE_ATTR],
+      attributeFilter: [TITLE_SOURCE_ATTR, TITLE_STORE_ATTR],
     });
   }
 
@@ -258,7 +261,7 @@ export function initMaweTooltip(global = window) {
     document.addEventListener('pointerover', onPointerOver, true);
     document.addEventListener('pointerout', onPointerOut, true);
     document.addEventListener('focusin', (event) => {
-      if (!event.target.matches(FOCUS_SELECTOR)) return;
+      if (!event.target.matches?.(KEYBOARD_FOCUS_SELECTOR)) return;
       hideNow();
       show(event.target);
     }, true);

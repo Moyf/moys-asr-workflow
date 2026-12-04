@@ -47,7 +47,7 @@ export function initModuleSource(relativeWebPath, { isolate = true } = {}) {
       else if (target === 'editor-ass-preview-refresh') {
         shims.push(`var ${localName} = (...args) => window.MaweAssPreviewRefresh.${name}(...args);`);
       }
-      else if (target !== 'overlay-track' && !/^Mawe[A-Z]/.test(name)) {
+      else if (target !== 'overlay-track' && name !== 'AsrEditorUtils' && !/^Mawe[A-Z]/.test(name)) {
         shims.push(`var ${localName} = () => { throw new Error('No facade shim for ${name} (from ${target}.js)'); };`);
       }
       // 纯模块（overlay-track）不生成垫片：测试桩环境按 classic 时代语义

@@ -111,6 +111,7 @@ export function initJklModule() {
       MaweHint.flashHint('请先导入媒体，然后才能预览', 'invalid');
       return false;
     }
+    MaweMediaPlayback.setTimelineCursor(null);
     jklReversePlaying = true;
     MaweGapPlayback?.cancelPendingPlayback();
     jklReverseLastTimestamp = 0;

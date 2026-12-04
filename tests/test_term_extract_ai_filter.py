@@ -130,6 +130,31 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(seen_sizes, [3, 3, 1])
 
 
+class RowScoreTests(unittest.TestCase):
+    def test_candidate_rows_carry_score_and_reason_summary(self) -> None:
+        # SPEC §3.5：AI 输入含规则分数，让模型能把整句噪声与专名分开。
+        rows: list[dict[str, object]] = []
+
+        def complete(_system: str, batch: list[dict[str, object]]) -> str:
+            rows.extend(batch)
+            return response(
+                *(
+                    {"word": str(row["word"]), "verdict": "keep", "type": "地名", "reason": "ok"}
+                    for row in batch
+                )
+            )
+
+        enriched = candidate("星核")
+        enriched["score"] = 64
+        enriched["reasons"] = [{"key": "template_hit", "delta": 20, "detail": "命中模板"}]
+        filter_candidates([enriched], SETTINGS, complete=complete)
+        self.assertEqual(rows[0]["score"], 64)
+        self.assertEqual(
+            rows[0]["reasons"],
+            [{"key": "template_hit", "delta": 20, "detail": "命中模板"}],
+        )
+
+
 class SettingsTests(unittest.TestCase):
     def test_preset_with_env_key(self) -> None:
         env = {"MAW_POSTPROCESS_ZHIPU_API_KEY": "zk"}

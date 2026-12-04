@@ -19,13 +19,7 @@ MaweAudioProcessing?.init();
 MaweDom.mediaPlayToggle?.addEventListener('click', MaweMediaPlayback.togglePlayback);
 MaweDom.mediaStepBack?.addEventListener('click', () => MaweMediaPlayback.seekMediaBy(-MaweTimeline.timelineMediaSeekStepMilliseconds() / 1000));
 MaweDom.mediaStepForward?.addEventListener('click', () => MaweMediaPlayback.seekMediaBy(MaweTimeline.timelineMediaSeekStepMilliseconds() / 1000));
-MaweDom.mediaSeek?.addEventListener('input', () => {
-  if (!MaweMediaPlayback.hasLoadedMedia()) return;
-  MaweMediaPlayback.setPlayerCurrentTime(Number(MaweDom.mediaSeek.value) || 0);
-  MawePlaybackLoop.update();
-  MaweCueListAnchor.resumeCueListFollowing();
-  MaweMediaPlayback.syncMediaControls();
-});
+MaweMediaPlayback.bindMediaSeek();
 MaweDom.mediaVolume?.addEventListener('input', () => {
   MaweCoreState.player.volume = Math.min(1, Math.max(0, Number(MaweDom.mediaVolume.value) || 0));
   MaweMediaPlayback.syncMediaControls();
@@ -102,7 +96,7 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (commandKey || e.altKey) return;
-  if (!MaweMediaPlayback.hasLoadedMedia()) return;
+  if (!MaweMediaPlayback.hasLoadedMedia() && !MaweMediaPlayback.transportDuration()) return;
   e.preventDefault();
   e.stopPropagation();
   MaweMediaPlayback.seekMediaBy(direction * MaweTimeline.timelineMediaSeekStepMilliseconds() / 1000);
@@ -130,8 +124,8 @@ document.addEventListener('keydown', (e) => {
     e.stopPropagation();
     return;
   }
-  const duration = Number(MaweCoreState.player?.duration);
-  if (!MaweMediaPlayback.hasLoadedMedia() || !Number.isFinite(duration) || duration <= 0) return;
+  const duration = MaweMediaPlayback.transportDuration();
+  if (!duration) return;
   e.preventDefault();
   e.stopPropagation();
   MaweMediaPlayback.seekMediaTo(e.key === 'Home' ? 0 : duration);

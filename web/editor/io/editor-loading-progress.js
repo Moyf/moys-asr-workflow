@@ -38,7 +38,10 @@ export function initLoadingProgressModule() {
     editorLoadingDepth += 1;
     editorLoading.hidden = false;
     updateEditorLoading(progress, label);
+    let finished = false;
     return () => {
+      if (finished) return;
+      finished = true;
       editorLoadingDepth = Math.max(0, editorLoadingDepth - 1);
       if (!editorLoadingDepth) editorLoading.hidden = true;
     };

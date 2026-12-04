@@ -91,9 +91,11 @@ function shiftMainGroupRefsAfterMove(movedIndexes) {
   // Moving keeps stable group membership and only detaches bilingual relations.
   const movedIds = [...movedIndexes].map((index) => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index]?.id).filter(Boolean);
   if (movedIds.length) {
-    MaweMultiSubtitleCore.removeBindingsForSegmentIds(movedIds, []);
+    const removed = MaweMultiSubtitleCore.removeBindingsForSegmentIds(movedIds, []);
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    return removed;
   }
+  return [];
 }
 
 // 回轨方向：主轨在 insertAt 处插入一段后，其后所有 *_ref.headIdx 需 +1，
@@ -186,16 +188,17 @@ function convertMainCuesToOverlay(idxs, { label = '转为叠加字幕', pushHist
 // 波形自刷新，列表在 onCommitEdit 的 renderAll 里更新）。返回新叠加轨下标。
 // 迁移后主轨下标整体前移：同步主轨选中集与 Shift 锚点，避免选中状态落到
 // 后面的字幕上；被迁移字幕保持选中（转入叠加轨选中集与字幕面板）。
-function convertMainCueToOverlayForDrag(index) {
+function convertMainCueToOverlayForDrag(index, onBindingsRemoved = null) {
   if (!Number.isInteger(index) || index < 0 || index >= AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length) return -1;
   const panelWasHere = MaweCuePanelState.currentCuePanelKind === 'main' && MaweCuePanelState.currentCuePanelIdx === index;
   detachCuePanelDuringDrag();
   const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index];
   const colorSnapshot = captureCueColorSnapshot(segment);
   const stickerSnapshot = captureCueStickerSnapshot(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, index);
-  shiftMainGroupRefsAfterMove([index]);
+  const removedBindings = shiftMainGroupRefsAfterMove([index]);
   const newIndex = moveSegmentToOverlayTrack(index);
   if (newIndex < 0) return -1;
+  onBindingsRemoved?.(removedBindings || []);
   applyCueColorSnapshot(segment, colorSnapshot);
   applyCueStickerSnapshot(segment, stickerSnapshot);
   const { wasSelected, nextAnchor } = MaweState.selection.removeAndShift('main', index);

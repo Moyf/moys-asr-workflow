@@ -150,11 +150,14 @@ class ResegmentTests(unittest.TestCase):
                     operation="proofread",
                 )
                 self.assertEqual(len(result), 1)
-                if changed or broken:
+                if broken:
                     self.assertNotIn("items", result[0])
-                    self.assertTrue(any("逐词时间可能需要重新对齐" in warning for warning in artifact.warnings))
+                    self.assertTrue(any("无法可靠对齐" in warning for warning in artifact.warnings))
                 else:
-                    self.assertEqual(result[0]["items"], first["items"] + second["items"])
+                    expected = copy.deepcopy(first["items"] + second["items"])
+                    if changed:
+                        expected[0]["text"] = "您好"
+                    self.assertEqual(result[0]["items"], expected)
 
     def test_proofread_merge_rechecks_word_spaces_against_the_joined_text(self):
         sources = [timed("Hello,", [" Hello,"]), timed("world.", [" world."], start=300)]

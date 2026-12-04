@@ -44,11 +44,11 @@ export function createWaveformModule(dependencies) {
       // 一旦在本次拖动中进入相邻字幕独立模式，松开 Alt 也不要把已经
       // 调整过的字幕重新吸回邻居；下一次拖动再按设置决定默认模式。
       const adjacentCueAdjustmentIndependent = this.isAdjacentCueAdjustmentIndependent(event.altKey);
-      // Shift+拖动的逃生口是转入叠加轨，不做同轨挤压。
+      // Shift+拖动不做同轨挤压；重叠关闭时由邻居夹住。
       if (drag.kind === 'move' && adjacentCueAdjustmentIndependent && !drag.shiftOverlay) drag.allowSqueeze = true;
       // 主字幕/副字幕绑定的独立调整仍只由 Alt 临时触发，不受同轨自动吸附开关影响。
       if (drag.track === 'extension' && event.altKey) drag.independent = true;
-      // Shift+拖动是精确自由放置（邻居挡路时换轨而不是吸附），全程禁用吸附，
+      // Shift+拖动全程禁用吸附，与重叠开关无关，
       // 否则刚拖出重叠区就会被吸回邻居边界。
       const disableSnap = drag.independent === true || drag.shiftOverlay === true || keepKeyboardPosition;
       if (drag.moveTracks) this.applySelectedMoveDrag(drag, deltaTime, disableSnap);
@@ -56,7 +56,10 @@ export function createWaveformModule(dependencies) {
       else if (drag.kind === 'resize-boundary') this.applyBoundaryDrag(drag, deltaTime, drag.independent);
       else if (drag.kind === 'resize-boundary-independent') this.applyIndependentBoundaryDrag(drag, deltaTime);
       else this.applyResizeDrag(drag, deltaTime, drag.independent);
-      if (!drag.moveTracks) this.options.syncBoundCueDrag?.(drag);
+      if (!drag.moveTracks) {
+        this.options.syncBoundCueDrag?.(drag);
+        this.updateCueDragImpacts(drag, drag);
+      }
       drag.changed = true;
       if (this.isCueBoundaryDrag(drag)) this.refreshBoundaryDragPointerLine();
       this.scheduleRefreshCueBlocks();
@@ -64,8 +67,27 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
+    updateCueDragImpacts(drag, move) {
+      if (!drag.dragImpacts?.length && !move?.boundDragImpacts?.size) return;
+      const previous = (drag.dragImpacts || []).filter(({ action }) => action === 'remove');
+      drag.dragImpacts = [...(move?.boundDragImpacts?.values() || [])].flatMap((impact) => {
+        const { action, segment, start, end, unbound } = impact;
+        // Another bound follower may have overwritten a temporary squeeze in this frame.
+        if (action !== 'shorten' || segment.end - segment.start < end - start) return [impact];
+        return unbound ? [{ ...impact, action: 'unbind' }] : [];
+      });
+      const removed = drag.dragImpacts.filter(({ action }) => action === 'remove');
+      if (previous.length !== removed.length || removed.some((impact, index) => impact.segment !== previous[index].segment)) {
+        drag.rebuildFollowerOverlay = true;
+      }
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
     applyMoveDrag(drag, rawDelta, disableSnap, allowSqueeze = false, fixedDelta = null) {
       const clock = resolveTiming(drag.timing || this.cueTiming());
+      const shiftMain = drag.shiftOverlay && drag.track === 'main';
+      const overlapEnabled = shiftMain && this.options.getOverlayCreateEnabled?.() === true;
       // Shift+拖动的动态换轨（只作用于单条拖动）：
       // 1) 主轨上请求位移被邻居挡住 → 先把段移到指针对应位置，再转入叠加轨；
       // 2) 叠加轨上段的实际位置不再与主轨任何字幕重叠 → 转回主轨。
@@ -74,6 +96,7 @@ export function createWaveformModule(dependencies) {
       if (drag.shiftOverlay && drag.indices.length === 1) {
         const mainSegments = this.options.getSegments('main');
         if (drag.track === 'main' && !drag.convertedToOverlay
+            && overlapEnabled
             && typeof this.options.convertCueToOverlay === 'function') {
           const segment = mainSegments[drag.index];
           const mainOriginal = drag.originals.get(drag.index);
@@ -117,7 +140,7 @@ export function createWaveformModule(dependencies) {
                     return copy;
                   });
                 }
-                const overlayIndex = this.options.convertCueToOverlay(drag.index);
+                const overlayIndex = this.options.convertCueToOverlay(drag.index, drag);
                 if (Number.isInteger(overlayIndex) && overlayIndex >= 0) {
                   this.rebaseCueDragToTrack(drag, 'overlay', overlayIndex, clock, rawDelta);
                   return;
@@ -138,7 +161,7 @@ export function createWaveformModule(dependencies) {
               currentEnd <= clock.getStart(other) || currentStart >= clock.getEnd(other)
             ));
             if (fitsMain) {
-              const mainIndex = this.options.convertOverlayCueToMainDrag(drag.index);
+              const mainIndex = this.options.convertOverlayCueToMainDrag(drag.index, drag);
               if (Number.isInteger(mainIndex) && mainIndex >= 0) {
                 this.rebaseCueDragToTrack(drag, 'main', mainIndex, clock, rawDelta);
                 return;
@@ -161,10 +184,24 @@ export function createWaveformModule(dependencies) {
           if (!moved.has(idx)) restoreSegment(idx, original);
         });
       }
-      const delta = fixedDelta ?? this.moveDragDelta(drag, rawDelta, disableSnap, allowSqueeze).delta;
+      const plannedDelta = fixedDelta ?? this.moveDragDelta(drag, rawDelta, disableSnap, allowSqueeze).delta;
+      // Shift 在主轨被非整 10ms 的邻居挡住时，保留钳制后的毫秒位移。
+      // 对起止时间及字词分别再取整会跨过邻居，也可能改变字幕长度。
+      const exactShift = shiftMain && !overlapEnabled && clock.unit === 'milliseconds';
+      const delta = exactShift ? Math.trunc(plannedDelta) : plannedDelta;
       for (const idx of drag.indices) {
         const original = drag.originals.get(idx);
         const segment = segments[idx];
+        if (exactShift) {
+          segment.start = original.start + delta;
+          segment.end = original.end + delta;
+          if (Array.isArray(original.items)) {
+            segment.items = original.items.map((item) => ({
+              ...item, start: clock.getItemStart(item) + delta, end: clock.getItemEnd(item) + delta,
+            }));
+          }
+          continue;
+        }
         clock.setStart(segment, original.start + delta);
         clock.setEnd(segment, original.end + delta);
         if (Array.isArray(original.items)) {
@@ -317,12 +354,30 @@ export function createWaveformModule(dependencies) {
         Math.abs(delta - rawDelta) < Math.abs(best - rawDelta) ? delta : best)
         : rawDelta;
       const delta = clamp(clock.round(nearest), minDelta, maxDelta);
+      const mainMove = moves.find((move) => move.track === 'main');
+      const extensionTrackId = drag.allowSqueeze && this.options.getActiveExtensionTrackId?.();
       moves.forEach((move) => {
         this.applyMoveDrag(move, delta, true, drag.allowSqueeze, delta);
         const segments = this.options.getSegments(move.track);
         move.commitIndices.forEach((idx) => { if (segments[idx]) move.moveCommitSegments.add(segments[idx]); });
+        if (mainMove && move.track === 'extension' && extensionTrackId) {
+          // Explicitly selected translations squeeze their neighbors before implicit followers run.
+          const impacts = mainMove.boundDragImpacts ??= new Map();
+          impacts.clear();
+          move.commitIndices.forEach((idx) => {
+            const segment = segments[idx];
+            const original = move.squeezeOriginals?.get(idx);
+            if (!segment || !original || move.selectedMoveSegments.has(segment)) return;
+            if (clock.getEnd(segment) - clock.getStart(segment) >= original.end - original.start) return;
+            impacts.set(segment, {
+              segment, trackId: extensionTrackId, action: 'shorten', unbound: false,
+              start: original.startMs, end: original.endMs,
+            });
+          });
+        }
       });
       moves.forEach((move) => this.options.syncBoundCueDrag?.(move));
+      this.updateCueDragImpacts(drag, mainMove);
       this.reindexSelectedMoveTracks(drag);
       if (moves.some((move, index) => {
         const segments = this.options.getSegments(move.track);
@@ -431,6 +486,7 @@ export function createWaveformModule(dependencies) {
       this.pane.classList.remove('cue-drag-active');
       this.pane.classList.remove('shared-boundary-drag-active');
       this.drag = null;
+      this.refreshCueDragFeedback();
       if (event.type === 'pointercancel') {
         this.restoreSelectedMoveDrag(drag);
         this.options.onCancelEdit?.();
@@ -470,7 +526,12 @@ export function createWaveformModule(dependencies) {
       });
       this.options.markProjectDirty?.();
       this.options.onCommitEdit(commitIndices, drag.kind, drag.track || 'main', drag.independent === true,
-        { trackChanged: drag.trackChanged === true, moveTracks: drag.moveTracks ? tracks : null });
+        {
+          trackChanged: drag.trackChanged === true,
+          transferred: Boolean(drag.transferOriginTrack && drag.transferOriginTrack !== drag.track),
+          dragImpacts: drag.dragImpacts,
+          moveTracks: drag.moveTracks ? tracks : null,
+        });
       this.refreshCueOverlay();
       restorePointerLine();
     }

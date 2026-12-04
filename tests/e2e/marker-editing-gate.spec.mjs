@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
-import { buildBrowserEditorFixture, cleanupTempDir, disableOnboarding, findFreePort,
-  generateWaveformPayload, makeTempDir, startStaticServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort,
+  generateWaveformPayload, makeTempDir, startBlankServer } from './helpers.mjs';
 
 let tempDir;
 let server;
 test.beforeAll(async () => {
   tempDir = makeTempDir('marker-editing-gate');
-  server = await startStaticServer(buildBrowserEditorFixture(join(tempDir, 'blank.html')), await findFreePort());
+  server = await startBlankServer(await findFreePort(), join(tempDir, '.settings'));
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 
@@ -94,13 +94,29 @@ test('disabling auto-enabled markers leaves imported and rebuilt waveforms free 
   expect(await page.evaluate(() => AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments[1])).toMatchObject({ start: 2600, end: 3800 });
 });
 
-test('enabling marker editing creates markers and regions; disabling preserves them through redraw', async ({ page }) => {
+test('marker lane requires a double click for point markers and still creates dragged regions', async ({ page }) => {
   await seed(page);
   await page.locator('#markers-quick-toggle').click();
   await expect(page.locator('.waveform-marker-track')).toHaveCount(1);
+  const original = await markerData(page);
+  const singleClick = await point(page, 2100);
+  await page.mouse.click(singleClick.x, singleClick.y);
+  expect(await markerData(page)).toEqual(original);
+  await page.mouse.move(singleClick.x, singleClick.y);
+  await page.mouse.down();
+  await page.mouse.move(singleClick.x, singleClick.y + 5);
+  await page.mouse.up();
+  expect(await markerData(page)).toEqual(original);
   const click = await point(page, 2600);
-  await page.mouse.click(click.x, click.y);
+  await page.mouse.dblclick(click.x, click.y);
   await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);
+  const existing = await point(page, 100);
+  await page.mouse.click(existing.x, existing.y);
+  expect(await markerData(page)).toHaveLength(2);
+  await page.mouse.dblclick(existing.x, existing.y);
+  await expect(page.locator('.waveform-marker-quick-edit')).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await markerData(page)).toHaveLength(2);
   const start = await point(page, 4600);
   const end = await point(page, 4900);
   await page.mouse.move(start.x, start.y);
@@ -118,7 +134,7 @@ test('enabling marker editing creates markers and regions; disabling preserves t
     await page.locator(`[data-waveform-mode="${mode}"]`).click();
     await expect(page.locator('.waveform-marker-track')).toHaveCount(0);
   }
-  await page.mouse.click(click.x, click.y);
+  await page.mouse.dblclick(click.x, click.y);
   expect(await markerData(page)).toEqual(saved);
   await page.locator('#markers-quick-toggle').click();
   await expect(page.locator('.waveform-marker-item:not(.drag-preview)')).toHaveCount(3);
@@ -142,6 +158,6 @@ test('turning marker editing off during a drag cancels the pending region', asyn
   expect(await markerData(page)).toEqual(original);
   await page.locator('#markers-quick-toggle').click();
   const click = await point(page, 2600);
-  await page.mouse.click(click.x, click.y);
+  await page.mouse.dblclick(click.x, click.y);
   await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);
 });

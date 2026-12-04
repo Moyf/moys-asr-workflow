@@ -35,15 +35,17 @@ export function buildOverlayCueEl(seg, index) {
     // 列表从刚点击的叠加字幕行再次滚到对应的主字幕行。
     const wasPlaying = isPlaybackActive();
     MawePlaybackLoop.suppressCueListAutoScroll = true;
+    let mediaSeek;
     try {
       MaweCoreState.waveformEditor?.revealTime(segment.start, true);
       if (MaweSettings.EDITOR_SETTINGS.clickBehavior !== 'select-only') {
-        seekFromWaveform(segment.start / 1000, { mouseClick: true });
+        mediaSeek = seekFromWaveform(segment.start / 1000, { mouseClick: true });
       }
     } finally {
       MawePlaybackLoop.suppressCueListAutoScroll = previousSuppress;
     }
-    if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play' && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
+    if (mediaSeek && MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-and-play'
+        && MaweCoreState.player.paused && !wasPlaying) MaweMediaPlayback.togglePlayback();
     if (MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick) {
       const row = MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`);
       if (row) MaweCueListAnchor.scrollCueToCenter(row);

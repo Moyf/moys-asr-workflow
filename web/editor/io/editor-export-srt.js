@@ -208,17 +208,21 @@ export function initMaweExportSrt() {
       MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
       return null;
     }
-    // Waveform caches include the last partial peak bucket and can extend
-    // beyond the media. Use the loaded player's duration for export bounds.
+    const waveform = MaweCoreState.waveformEditor;
     const mediaDuration = Number(MaweCoreState.player?.duration);
-    const waveformDuration = MaweCoreState.waveformEditor?.durationMs || 0;
-    // A multi-track audio container can outlast the selected track. Its
-    // waveform describes that track, unlike the player's container duration.
-    const multiTrackAudio = MaweBoot.SERVER_CONFIG?.gapRemovedMediaKind === 'audio'
-      && (MaweBoot.DATA.media_metadata?.audio_tracks?.length || 0) > 1;
-    const durationMs = (multiTrackAudio ? waveformDuration : 0)
-      || (Number.isFinite(mediaDuration) && mediaDuration > 0
-        ? Math.round(mediaDuration * 1000) : 0) || waveformDuration;
+    const config = MaweBoot.SERVER_CONFIG;
+    const metadata = MaweBoot.DATA.media_metadata;
+    let selectedTrackDurationMs = 0;
+    if (config?.gapRemovedMediaKind === 'audio' && metadata?.audio_tracks?.length > 1) {
+      // A container may outlast the selected audio track; use the matching cache.
+      const audioTrack = metadata.selected_audio_track
+        ?? metadata.audio_tracks.find((track) => track.default)?.audio_index
+        ?? config.gapRemovedMediaAudioTrack ?? 0;
+      selectedTrackDurationMs = waveform?.getPayload(audioTrack)?.duration_ms || 0;
+    }
+    // For ordinary media the actual duration wins over any partial peak bucket.
+    const durationMs = selectedTrackDurationMs || (Number.isFinite(mediaDuration) && mediaDuration > 0
+      ? Math.round(mediaDuration * 1000) : 0) || waveform?.sourceDurationMs || 0;
     if (!durationMs) {
       MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再导出', 'invalid');
       return null;
@@ -238,7 +242,7 @@ export function initMaweExportSrt() {
       ...segment,
       text: MaweSpeakerLabels.subtitleExportText(segment, colorContext),
     }));
-    const sourceDurationMs = MaweCoreState.waveformEditor?.durationMs
+    const sourceDurationMs = MaweCoreState.waveformEditor?.sourceDurationMs
       || Math.round(Number(MaweCoreState.player?.duration) * 1000)
       || MaweBoot.DATA.waveform?.duration_ms
       || 0;

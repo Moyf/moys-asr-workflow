@@ -15,7 +15,7 @@ export function initEditorAudioProcessing() {
   const global = typeof window !== 'undefined' ? window : globalThis;
   const MIN_GAIN = -60, MAX_GAIN = 24, PEAK_CEILING = -1;
   const NORMAL_MIN_GAIN = -6, NORMAL_MAX_GAIN = 12, TARGET_PRESETS = [-14, -16, -23];
-  const routes = new WeakMap(), boundPlayers = new WeakSet();
+  const boundPlayers = new WeakSet();
   let context = null, activeRoute = null, activePlayer = null;
   let measurement = null, measurementSnapshot = null, measurementState = 'idle', measurementError = '';
   let controller = null, revision = 0, previewError = '', initialized = false, pendingGainUndo = null;
@@ -76,46 +76,47 @@ export function initEditorAudioProcessing() {
     render();
   }
 
+  function needsPreview(player) {
+    return settings().gain_db !== 0 || activeRoute || MaweGapPlayback?.needsAudioGate(player);
+  }
   async function applyPreview({ gesture = false } = {}) {
-    const player = MaweCoreState.player;
-    if (!player || (settings().gain_db === 0 && !routes.has(player)
-        && !MaweGapPlayback?.needsAudioGate(player))) return;
+    if (!activePlayer || activePlayer !== MaweCoreState.player || MaweState.projectLoadPending
+        || !needsPreview(activePlayer)) return;
+    let audioContext = context;
     try {
-      const source = new URL(sourceOf(player), global.location.href);
+      const source = new URL(sourceOf(activePlayer), global.location.href);
       if (source.protocol !== 'blob:' && !(source.origin === global.location.origin && source.pathname === '/media')) {
         throw new Error(tr('此媒体来源不支持增益预览，请从启动器打开或导入本地媒体'));
       }
       const AudioContextClass = global.AudioContext || global.webkitAudioContext;
       if (!AudioContextClass) throw new Error(tr('当前浏览器不支持音量增益预览'));
-      if (!context) context = new AudioContextClass();
+      if (!audioContext) context = audioContext = new AudioContextClass();
       // A suspended graph would take over the media element and silence it.
       // Resume before creating a source; never capture a new element on load.
-      if (context.state !== 'running' && gesture) await context.resume();
-      if (player !== MaweCoreState.player || MaweState.projectLoadPending) return;
-      if (context.state !== 'running') throw new Error(tr('请点击播放或音量滑块以启用增益预览'));
-      let route = routes.get(player);
-      if (!route) {
-        const gate = context.createGain();
+      if (audioContext.state !== 'running' && gesture) await audioContext.resume();
+      // A media replacement can close this context while resume is pending.
+      const player = activePlayer;
+      if (audioContext !== context || player !== MaweCoreState.player || MaweState.projectLoadPending
+          || !needsPreview(player)) return;
+      if (audioContext.state !== 'running') throw new Error(tr('请点击播放或音量滑块以启用增益预览'));
+      if (!activeRoute) {
+        const gate = audioContext.createGain();
         gate.gain.value = gapPlaybackMuted ? 0 : 1;
-        const gain = context.createGain();
+        const gain = audioContext.createGain();
         gain.gain.value = 10 ** (settings().gain_db / 20);
         gain.connect(gate);
-        gate.connect(context.destination);
+        gate.connect(audioContext.destination);
         let source;
-        try { source = context.createMediaElementSource(player); }
+        try { source = audioContext.createMediaElementSource(player); }
         catch (error) { gain.disconnect(); gate.disconnect(); throw error; }
         source.connect(gain);
-        route = { source, gain, gate, connected: true };
-        routes.set(player, route);
+        activeRoute = { source, gain, gate };
       }
-      if (activeRoute && activeRoute !== route) { activeRoute.source.disconnect(); activeRoute.connected = false; }
-      if (!route.connected) { route.source.connect(route.gain); route.connected = true; }
-      activeRoute = route;
-      activePlayer = player;
-      route.gain.gain.value = 10 ** (settings().gain_db / 20);
+      activeRoute.gain.gain.value = 10 ** (settings().gain_db / 20);
       previewError = '';
       MaweGapPlayback?.refresh(player);
     } catch (error) {
+      if (audioContext !== context) return;
       previewError = `${tr('增益预览未生效')}：${error?.message || error}`;
     }
     render();
@@ -137,23 +138,29 @@ export function initEditorAudioProcessing() {
     return true;
   }
   function waitForGapPlaybackSilence() {
-    if (!activeRoute || context?.state !== 'running') return null;
+    const audioContext = context;
+    if (!activeRoute || audioContext?.state !== 'running') return null;
     // Drain the old MediaElementSource queue while the element is paused and
     // the gate is closed. Waiting after resuming would trim retained speech.
-    const until = context.currentTime + Math.max(.02, Number(context.baseLatency) || 0) + 256 / (Number(context.sampleRate) || 48000);
+    const until = audioContext.currentTime + Math.max(.02, Number(audioContext.baseLatency) || 0) + 256 / (Number(audioContext.sampleRate) || 48000);
     return /** @type {Promise<void>} */ (new Promise(resolve => {
       const check = () => {
-        if (context.state !== 'running' || context.currentTime >= until) { resolve(); return; }
-        global.setTimeout(check, Math.max(1, (until - context.currentTime) * 1000));
+        if (audioContext !== context || audioContext.state !== 'running' || audioContext.currentTime >= until) { resolve(); return; }
+        global.setTimeout(check, Math.max(1, (until - audioContext.currentTime) * 1000));
       };
       check();
     }));
   }
   function bindPlayer(player) {
     if (activePlayer !== player) {
-      if (activeRoute) { activeRoute.source.disconnect(); activeRoute.connected = false; }
+      const previousContext = context;
+      context = null;
+      activeRoute?.source.disconnect();
       activeRoute = null;
       activePlayer = player;
+      // Disconnecting alone can leave the media element alive in Web Audio.
+      // Close the old context without delaying preview for the new player.
+      if (previousContext) void previousContext.close().catch(() => {});
       previewError = '';
       invalidateMeasurement();
     }
@@ -168,9 +175,6 @@ export function initEditorAudioProcessing() {
     player.addEventListener('volumechange', () => {
       if (player === MaweCoreState.player) render();
     });
-    // Existing routes may return to unity without needing another gesture.
-    const route = routes.get(player);
-    if (route) route.gain.gain.value = 10 ** (settings().gain_db / 20);
   }
   function commitGainGesture() {
     if (pendingGainUndo && JSON.stringify(pendingGainUndo) !== JSON.stringify(settings())) {

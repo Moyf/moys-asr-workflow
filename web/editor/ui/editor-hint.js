@@ -37,11 +37,15 @@ export function initMaweHint() {
     return value;
   }
 
-  function dismissHintCard(card) {
-    if (!card || card.dataset.dismissed) return;
+  function dismissHintCard(card, { animate = true } = {}) {
+    if (!card || (animate && card.dataset.dismissed)) return;
     const timer = hintTimers.get(card);
     if (timer) clearTimeout(timer.id);
     card.dataset.dismissed = '1';
+    if (!animate) {
+      card.remove();
+      return;
+    }
     card.classList.add('hide');
     setTimeout(() => card.remove(), HINT_FADE_OUT_MS);
   }
@@ -217,6 +221,18 @@ export function initMaweHint() {
 
   let lastScaleLimitAt = 0;
 
+  let mediaSuccessCard = null;
+
+  function clearMediaSuccessHint() {
+    dismissHintCard(mediaSuccessCard, { animate: false });
+    mediaSuccessCard = null;
+  }
+
+  function flashMediaSuccessHint(message) {
+    clearMediaSuccessHint();
+    mediaSuccessCard = flashHint(message, 'success');
+  }
+
   MaweHint = Object.freeze({
     HINT_MAX_VISIBLE,
     HINT_DURATION_MS,
@@ -224,6 +240,8 @@ export function initMaweHint() {
     dismissHintCard,
     applyHintPosition,
     flashHint,
+    flashMediaSuccessHint,
+    clearMediaSuccessHint,
     revealInlineWarning,
     get lastScaleLimitMsg() { return lastScaleLimitMsg; },
     set lastScaleLimitMsg(v) { lastScaleLimitMsg = v; },

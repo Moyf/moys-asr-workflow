@@ -2,6 +2,12 @@ import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('maw.new-features.launcher.v1', '{"enabled":false,"seen":[],"recent":""}');
+  });
+});
+
 async function gotoLauncher(page, { reload = false, realTimeStartup = false } = {}) {
   if (reload) await page.reload();
   else await page.goto(launcherFixtureUrl());
@@ -1854,6 +1860,7 @@ test('launcher points to the required project instead of opening an empty editor
   await expect(input).toHaveClass(/invalid/);
   await expect(input).toBeInViewport({ ratio: 1 });
   await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('#navProjects')).toHaveAttribute('aria-current', 'page');
   const spacing = await error.evaluate(element =>
     element.getBoundingClientRect().top - element.previousElementSibling.getBoundingClientRect().bottom);
   expect(spacing).toBeGreaterThanOrEqual(8);
@@ -1861,7 +1868,8 @@ test('launcher points to the required project instead of opening an empty editor
   await page.screenshot({ path: testInfo.outputPath('launcher-required-project.png') });
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const pulseDurations = await page.locator('#openMawe').evaluate((button) => {
+  const openProject = page.locator('#projectOpenEditor');
+  const pulseDurations = await openProject.evaluate((button) => {
     button.click();
     return document.getElementById('jsonPath').getAnimations()
       .map(animation => animation.effect.getTiming().duration);
@@ -1870,15 +1878,13 @@ test('launcher points to the required project instead of opening an empty editor
 
   await input.fill('D:/Demo/clip.mosp');
   await expect(error).toBeHidden();
-  await page.locator('#openMawe').click();
+  await openProject.click();
   await expect.poll(() => page.evaluate(() => window.__openUrlCalls.length)).toBe(1);
 });
 
 test('launcher reports a server disconnect without manual refresh', async ({ page }) => {
   await gotoLauncher(page);
-  await page.locator('#settingsButton').click();
-  await page.locator('#langZh').click();
-  await page.locator('#navTranscribe').click();
+  await page.locator('#navProjects').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
     window.__serverStatusCalls = 0;
@@ -1892,10 +1898,10 @@ test('launcher reports a server disconnect without manual refresh', async ({ pag
   });
 
   await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');
-  await page.locator('#openMawe').click();
+  await page.locator('#projectOpenEditor').click();
   await expect(page.locator('#status')).toContainText('字幕编辑服务器已断开', { timeout: 10_000 });
-  await expect(page.locator('#openMawe')).toContainText('打开编辑器');
-  await expect(page.locator('#stopServer')).toBeHidden();
+  await expect(page.locator('#projectServerState')).toHaveText('编辑器服务未启动');
+  await expect(page.locator('#projectStopServer')).toBeHidden();
   expect(await page.evaluate(() => window.__serverStatusCalls)).toBeGreaterThanOrEqual(2);
 });
 
@@ -1937,9 +1943,7 @@ test('launcher scrolls a new hidden warning into view once', async ({ page }) =>
 
 test('restarting after a server disconnect does not reopen the editor page', async ({ page }) => {
   await gotoLauncher(page);
-  await page.locator('#settingsButton').click();
-  await page.locator('#langZh').click();
-  await page.locator('#navTranscribe').click();
+  await page.locator('#navProjects').click();
   await page.evaluate(() => {
     const original = window.MAWLauncher.callBackend;
     window.__openUrlCalls = [];
@@ -1955,22 +1959,24 @@ test('restarting after a server disconnect does not reopen the editor page', asy
   });
 
   // 先让服务器上线，使监控启动并处于 connected 状态。
+  const openProject = page.locator('#projectOpenEditor');
+  const serverState = page.locator('#projectServerState');
   await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');
-  await page.locator('#openMawe').click();
-  await expect(page.locator('#openMawe')).toContainText('打开编辑器', { timeout: 10_000 });
+  await openProject.click();
+  await expect(serverState).toContainText('编辑器服务运行中');
   await page.waitForFunction(() => window.__openUrlCalls.length === 1);
 
   // 模拟断开。
   await page.evaluate(() => { window.__serverHealthy = false; });
   await expect(page.locator('#status')).toContainText('字幕编辑服务器已断开', { timeout: 10_000 });
-  await expect(page.locator('#openMawe')).toContainText('打开编辑器');
+  await expect(serverState).toHaveText('编辑器服务未启动');
 
   // 模拟重启成功：只更新提示，不再调用 open_url 打开新页面。
   await page.evaluate(() => { window.__serverHealthy = true; });
-  await page.locator('#openMawe').click();
+  await openProject.click();
   await expect(page.locator('#status')).toContainText('回到原编辑器页面', { timeout: 10_000 });
-  await expect(page.locator('#openMawe')).toContainText('打开编辑器');
-  await expect(page.locator('#stopServer')).toBeVisible();
+  await expect(serverState).toContainText('编辑器服务运行中');
+  await expect(page.locator('#projectStopServer')).toBeVisible();
   await page.waitForFunction(() => window.__openUrlCalls.length === 1, undefined, { timeout: 5_000 });
   expect(await page.evaluate(() => window.__openUrlCalls[0])).toBe('http://127.0.0.1:8250/');
 });

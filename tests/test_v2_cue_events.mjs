@@ -22,6 +22,7 @@ function fixture(clickBehavior, { pauseOnSeek = false } = {}) {
     seekFromWaveform(time, options) {
       calls.seek.push({ time, mouseClick: options.mouseClick });
       if (pauseOnSeek && options.mouseClick) context.MaweCoreState.player.paused = true;
+      return true;
     },
   };
   context.window = context;

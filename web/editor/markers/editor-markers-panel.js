@@ -141,7 +141,7 @@ export function initMaweMarkersPanel() {
     if (!summary.total) {
       MaweDom.markersSummary.textContent = filterActive
         ? '没有符合当前过滤条件的标记。'
-        : '尚无标记；在波形顶部标记轨道空白处点击或拖动即可添加。';
+        : '尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。';
       return;
     }
     const head = filterActive ? `过滤 ${summary.total} 项` : `共 ${summary.total} 项`;
@@ -704,7 +704,7 @@ export function initMaweMarkersPanel() {
     if (!markers.length) {
       const empty = document.createElement('div');
       empty.className = 'markers-empty';
-      empty.textContent = '尚无标记；在波形顶部标记轨道空白处点击（添加标记）或横向拖动（拉出区段）。';
+      empty.textContent = '尚无标记；双击波形顶部标记轨道的空白处可添加标记，横向拖动可创建区段。';
       list.appendChild(empty);
       return;
     }

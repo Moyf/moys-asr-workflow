@@ -9,7 +9,6 @@ import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweHistory } from '../state/editor-history.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweDom } from './editor-dom.js';
-import { MaweDisplaySettings } from './editor-display-settings.js';
 import { MaweFloatingPanel } from './editor-floating-panel.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
 import { MaweHint } from './editor-hint.js';
@@ -140,7 +139,7 @@ export function initMaweGapRemoveUi() {
 
   function gapRemoveMediaDurationMs() {
     const candidates = [
-      MaweCoreState.waveformEditor?.durationMs,
+      MaweCoreState.waveformEditor?.sourceDurationMs,
       MaweBoot.DATA.waveform?.duration_ms,
       Number(MaweCoreState.player?.duration) * 1000,
     ];
@@ -188,8 +187,7 @@ export function initMaweGapRemoveUi() {
     const total = gapRemoveTotalMs(gaps);
     const summary = document.createElement('div');
     summary.className = 'gap-remove-total';
-    const altLabel = MaweDisplaySettings?.altKeyLabel?.() || 'Alt';
-    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，${altLabel}+点击切换，空白处 ${altLabel}+左键拖动增加，已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，Ctrl/Cmd+拖动复制。`;
+    summary.textContent = `已移除 ${removedCount}/${gaps.length} 段，共 ${formatGapRemoveTotal(total)}；左键定位，{alt}+点击切换，空白处 {alt}+左键拖动增加，已移除空隙内 {alt}+左键拖动恢复拖过的范围，空隙块左键拖动偏移，{mod}+拖动复制。`;
     MaweDom.gapRemoveList.appendChild(summary);
   }
 
@@ -212,6 +210,7 @@ export function initMaweGapRemoveUi() {
 
 
   function updateGapRemoveUi() {
+    if (MaweDom.gapRemoveScanButton) MaweDom.gapRemoveScanButton.disabled = !MaweMediaPlayback.hasLoadedMedia();
     const state = MaweGapRemoveData.getGapRemoveData(false);
     const gaps = MaweGapRemoveData.getGapRemoveGaps();
     if (MaweDom.gapRemoveThreshold && state) MaweDom.gapRemoveThreshold.value = String(state.minimum_ms);
@@ -246,6 +245,7 @@ export function initMaweGapRemoveUi() {
 
 
   function scanAndRemoveGaps() {
+    if (!MaweMediaPlayback.hasLoadedMedia()) return;
     const minimumMs = MaweSettings.clampGapRemoveMinimum(MaweDom.gapRemoveThreshold?.value);
     const thresholdDb = MaweSettings.clampGapRemoveThreshold(MaweDom.gapRemoveVolumeThreshold?.value);
     const hysteresisDb = MaweSettings.clampGapRemoveHysteresis(MaweDom.gapRemoveHysteresis?.value);
@@ -253,7 +253,7 @@ export function initMaweGapRemoveUi() {
     const leadOutMs = MaweSettings.clampGapRemoveLeadMs(MaweDom.gapRemoveLeadOut?.value, MaweGapRemoveData.DEFAULT_GAP_REMOVE_LEAD_OUT_MS);
     const waveform = MaweCoreState.waveformEditor?.getGapRemoveDetectionData?.();
     if (!waveform) {
-      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙；请先导入媒体。', 'invalid');
+      MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙。', 'invalid');
       return;
     }
     const previousState = MaweGapRemoveData.getGapRemoveData(false);
@@ -927,3 +927,4 @@ export function initMaweGapRemoveUi() {
   });
 
 }
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';

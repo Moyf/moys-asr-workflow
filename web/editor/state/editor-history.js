@@ -48,10 +48,10 @@ export function initMaweHistory() {
 
 
 
-  function snapshotSegments() {
+  function snapshotSegments(onSerialized = undefined) {
   // 会话高亮可随快照保留，但不参与保存检查点；多字幕数据与主轨
   // 必须处于同一条记录中，绑定/成对删除/联动拆分才能原子撤销。
-  return AsrEditorUtils.buildSegmentsHistorySnapshot(MaweBoot.DATA);
+  return AsrEditorUtils.buildSegmentsHistorySnapshot(MaweBoot.DATA, onSerialized);
 }
 
 
@@ -68,11 +68,12 @@ export function initMaweHistory() {
 }
 
 
-  function captureSegmentsRecord(label, { captureView = true } = {}) {
+  /** @param {string} label @param {{captureView?: boolean, onSerialized?: (json: string) => void}} [options] */
+  function captureSegmentsRecord(label, { captureView = true, onSerialized } = {}) {
     // snapshotSegments() 已是深克隆；让 buildHistoryRecord 跳过二次克隆，
     // 长工程下省掉一遍 O(工程体积) 的 JSON 序列化。
     const record = AsrEditorUtils.buildHistoryRecord(
-      'segments', label, snapshotSegments(), captureView ? snapshotEditorSelection() : null,
+      'segments', label, snapshotSegments(onSerialized), captureView ? snapshotEditorSelection() : null,
       { clone: false },
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
@@ -259,7 +260,7 @@ export function initMaweHistory() {
   });
   // 暂停状态下撤销/重做不会触发播放器事件：与正向命令一致地刷新播放器
   // 字幕预览（SRT overlay），并通知 ASS 实际画面重查快照。
-  MaweViewUpdates.invalidate({ preview: 'refresh' });
+  MaweViewUpdates.invalidate({ preview: 'update' });
   MaweAssManagerWiring?.syncAssStyleManager?.();
   MaweAssFrame?.notifyProjectChanged?.();
   if (record.view) restoreEditorSelection(record.view);

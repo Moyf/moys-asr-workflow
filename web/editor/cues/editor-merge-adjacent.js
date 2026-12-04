@@ -8,8 +8,7 @@ import { getOverlayTrack, mergeOverlaySegments } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 // 相邻字幕合并。
-export function mergeAdjacentSubtitle(direction) {
-  const target = getCurrentCuePanelTarget();
+export function mergeAdjacentSubtitle(direction, target = getCurrentCuePanelTarget(), finishEdit = null) {
   const extension = target?.kind === 'extension';
   const overlay = target?.kind === 'overlay';
   const track = extension ? target.track : null;
@@ -30,6 +29,7 @@ export function mergeAdjacentSubtitle(direction) {
     return false;
   }
   const indices = direction < 0 ? [neighbor, index] : [index, neighbor];
+  finishEdit?.();
   if (extension) return mergeExtensionSegments(indices, track);
   if (overlay) return mergeOverlaySegments(indices);
   mergeSegments(indices);

@@ -1090,9 +1090,9 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn('"subtitles-only"', page)
         self.assertNotIn('__FILENAME_BASE_JSON__', page)
-        self.assertIn('id="json-name" title="点击复制工程文件名">subtitles-only.mosp</span>', page)
+        self.assertIn('id="json-name" title="点击复制工程文件名">subtitles-only.mosp</button>', page)
         self.assertNotIn('class="json-name empty"', page)
-        self.assertIn('id="media-name" title="">未导入媒体</span>', page)
+        self.assertIn('id="media-name" title="">未导入媒体</button>', page)
         self.assertIn('"canSave": true', page)
 
     def test_editor_home_exposes_bound_project_path_only_to_loopback_host(self) -> None:

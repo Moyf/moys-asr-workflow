@@ -113,9 +113,10 @@ cur.classList.add('active');
 }
 }
 lastActive = idx;
-if (!MaweCoreState.player.paused && MaweCueListAnchor.cueListScroll.following && !MaweCueListAnchor.cueListScroll.owner
+if ((!MaweCoreState.player.paused || MaweMediaPlayback.isSubtitlePlaying)
+ && MaweCueListAnchor.cueListScroll.following && !MaweCueListAnchor.cueListScroll.owner
 && !MaweInlineEdit.editingState && !MaweInlineEdit.extensionEditingState && document.activeElement !== MaweDom.cuePanelText
-&& !suppressCueListAutoScroll && !waveformPlayheadDragging) {
+ && !suppressCueListAutoScroll && !waveformPlayheadDragging && !MaweMediaPlayback.isMediaScrubbing) {
 const key = MaweCueListAnchor.playbackCueListKey();
 if (key !== MaweCueListAnchor.cueListScroll.playbackKey) {
 MaweCueListAnchor.cueListScroll.playbackKey = key;
@@ -131,21 +132,23 @@ function applyGapPlaybackSkip(skippedGap, player) {
 }
 
 function updatePlaybackFrame() {
-  const tMs = MaweCoreState.player.currentTime * 1000;
+  const tMs = MaweMediaPlayback.timelineTimeMs();
   if (MaweCuePanelState.gapPreviewRange && (tMs < MaweCuePanelState.gapPreviewRange.start || tMs >= MaweCuePanelState.gapPreviewRange.end)) {
     MaweCuePanelState.gapPreviewRange = null;
   }
-  const gapState = MaweGapRemoveData.getGapRemoveData(false);
-  const skippedGap = AsrGapRemoveCore.getGapPlaybackSkip(
-    MaweGapRemoveData.getRemovedGapRanges(),
-    tMs,
-    {
-      skipPlayback: gapState?.skip_playback === true && !MaweMediaPlayback.isAuditioning,
-      isPlaying: !MaweCoreState.player.paused,
-      previewRange: MaweCuePanelState.gapPreviewRange,
-    },
-  );
-  if (applyGapPlaybackSkip(skippedGap, MaweCoreState.player)) return;
+  if (!MaweMediaPlayback.isSubtitlePlaying) {
+    const gapState = MaweGapRemoveData.getGapRemoveData(false);
+    const skippedGap = AsrGapRemoveCore.getGapPlaybackSkip(
+      MaweGapRemoveData.getRemovedGapRanges(),
+      tMs,
+      {
+        skipPlayback: gapState?.skip_playback === true && !MaweMediaPlayback.isAuditioning,
+        isPlaying: !MaweCoreState.player.paused,
+        previewRange: MaweCuePanelState.gapPreviewRange,
+      },
+    );
+    if (applyGapPlaybackSkip(skippedGap, MaweCoreState.player)) return;
+  }
   const nowLabel = MaweCueElements.fmtShort(tMs);
   if (MaweDom.nowEl.textContent !== nowLabel) MaweDom.nowEl.textContent = nowLabel;
   const idx = findActive(tMs);
@@ -156,7 +159,7 @@ function updatePlaybackFrame() {
 
 
 
-function refreshSubtitlePreview(tMs = MaweCoreState.player.currentTime * 1000, idx = findActive(tMs)) {
+function refreshSubtitlePreview(tMs = MaweMediaPlayback.timelineTimeMs(), idx = findActive(tMs)) {
   // 编辑字幕文本时只刷新播放器预览，避免每输入一个字都触发字幕列表的自动滚动。
   const sourceSegment = idx >= 0 ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx] : null;
   const seg = sourceSegment
@@ -387,7 +390,7 @@ function refreshSubtitlePreview(tMs = MaweCoreState.player.currentTime * 1000, i
 
 
 function update() {
-  const tMs = MaweCoreState.player.currentTime * 1000;
+  const tMs = MaweMediaPlayback.timelineTimeMs();
   if (MaweCuePanelState.gapPreviewRange && (tMs < MaweCuePanelState.gapPreviewRange.start || tMs >= MaweCuePanelState.gapPreviewRange.end)) {
     MaweCuePanelState.gapPreviewRange = null;
   }

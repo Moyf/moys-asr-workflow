@@ -14,6 +14,14 @@ export function createUtilsModule(dependencies) {
     return /Mac|iPhone|iPad/.test(p);
   }
 
+  function modKeyLabel() {
+    return isMacPlatform() ? 'Cmd' : 'Ctrl';
+  }
+
+  function altKeyLabel() {
+    return isMacPlatform() ? 'Option' : 'Alt';
+  }
+
 
   function configuredEnterAction(event, splitKey) {
     if (event?.key !== 'Enter') return null;
@@ -24,5 +32,5 @@ export function createUtilsModule(dependencies) {
     return splitKey === 'enter' ? 'split' : 'save';
   }
 
-  return Object.freeze({ configuredEnterAction, isMacPlatform });
+  return Object.freeze({ altKeyLabel, configuredEnterAction, isMacPlatform, modKeyLabel });
 }

@@ -188,6 +188,7 @@ constructor(options) {
       this.pendingRowHeightDirection = 0;
       this.rowHeightDebounceTimer = 0;
       this.renderedRows = [];
+      this.renderedDurationMs = 0;
       // 波形交互工具：'select'（默认，保留 Ctrl/Shift/分组多选与拖动）或
       // 'razor'（左键点击字幕块即在指针位置安全拆分）。Alt 行为不随工具变化。
       this.tool = 'select';
@@ -228,6 +229,10 @@ constructor(options) {
       };
       const editor = /** @type {import('./waveform/waveform-types.js').WaveformInstance} */ (/** @type {unknown} */ (this));
       this._onPlayerTime = () => editor.updatePlayback();
+      this._onPlayerDuration = () => {
+        if (editor.renderedDurationMs !== editor.durationMs) editor.render();
+        else editor.updatePlayback();
+      };
       // 尺寸通知若与刚完成的 render 快照一致，说明变化完全由我们自己的渲染
       // 引起（几何切换重设内容高度/滚动条出现/工具栏换行），跳过冗余的
       // 第二次全量 render；外部真实尺寸变化必然偏离快照，照常触发重渲染。
