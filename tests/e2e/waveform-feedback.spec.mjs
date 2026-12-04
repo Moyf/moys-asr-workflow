@@ -157,7 +157,9 @@ test('occupied cue creation suggests overlap only while overlap is disabled', as
   await load(page);
   for (const enabled of [false, true]) {
     await page.evaluate(enabled => {
-      document.getElementById('hint-stack')?.replaceChildren();
+      for (const card of document.querySelectorAll('#hint-stack .hint-card')) {
+        MaweHint.dismissHintCard(card, { animate: false });
+      }
       MaweBoot.DATA.overlay_track.enabled = enabled;
       MaweCoreState.waveformEditor.options.onCueCreateRejected('occupied');
       MaweAddCue.addCueRangeFromWaveform(1100, 1600, 0, 0, 'main');

@@ -287,7 +287,7 @@ export function initMaweWaveformInit() {
     toggleGapRemoved: MaweGapRemoveUi.toggleGapRemoved,
     applyGapRange: MaweGapRemoveUi.applyManualGapRange,
     resizeGapBoundary: MaweGapRemoveUi.resizeManualGapBoundary,
-    moveGap: (index, deltaMs) => MaweGapRemoveUi.translateManualGap(index, deltaMs, 'move'),
+    moveGap: (index, deltaMs, linkedSnapshot) => MaweGapRemoveUi.translateManualGap(index, deltaMs, 'move', linkedSnapshot),
     copyGap: (index, deltaMs) => MaweGapRemoveUi.translateManualGap(index, deltaMs, 'copy'),
     // 通用 Marker / Region：数据读取与全部变更都收敛在 MaweMarkerEditing，
     // 波形模块只负责手势与预览。

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -90,11 +91,21 @@ test('source-only changes invalidate the artifact', async () => {
 });
 
 test('every manifest module exports its entry without browser initialization', async () => {
-  const { readModules } = await import(builder);
+  const { compileFeatureCard, readModules } = await import(builder);
   assert.equal(globalThis.window, undefined);
-  for (const item of readModules(root)) {
-    const imported = await import(new URL('../web/'+item.file,import.meta.url));
-    assert.equal(typeof imported[item.exportName],'function', item.file);
+  const cards = new URL('../web/shared/new-feats/cards/', import.meta.url);
+  const hooks = registerHooks({ load(url, context, nextLoad) {
+    if (!url.startsWith(cards.href) || !url.endsWith('.md')) return nextLoad(url, context);
+    const card = compileFeatureCard(fs.readFileSync(new URL(url), 'utf8'), url);
+    return { format: 'module', shortCircuit: true, source: `export default ${JSON.stringify(card)};` };
+  } });
+  try {
+    for (const item of readModules(root)) {
+      const imported = await import(new URL('../web/'+item.file,import.meta.url));
+      assert.equal(typeof imported[item.exportName],'function', item.file);
+    }
+  } finally {
+    hooks.deregister();
   }
 });
 

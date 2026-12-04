@@ -390,6 +390,7 @@ for (const language of ['zh', 'en']) for (const origin of ['global', 'project'])
 }
 
 test('Toast position changes immediately, stays in the viewport and persists as a personal preference', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await settings(page, 'interface');
   const select = page.locator('#editor-toast-position');
   await expect(select).toHaveValue('top-center');
@@ -397,14 +398,14 @@ test('Toast position changes immediately, stays in the viewport and persists as 
     await select.selectOption(position);
     await page.evaluate(() => {
       document.getElementById('hint-stack')?.remove();
-      MaweHint.flashHint('位置测试一', 'success', { durationMs: 0 });
-      MaweHint.flashHint('位置测试二', 'warning', { durationMs: 0 });
-      MaweHint.flashHint('位置测试三', 'invalid', { durationMs: 0 });
+      MaweHint.flashHint('第一条临时提示', 'info', { durationMs: 12000 });
+      MaweHint.flashHint('第二条临时提示', 'success', { durationMs: 12000 });
+      MaweHint.flashHint('固定警告', 'warning', { durationMs: 0, dismissible: true });
     });
     const geometry = await page.locator('#hint-stack').evaluate(el => {
       const rect = el.getBoundingClientRect();
       return { x: rect.x, y: rect.y, right: rect.right, bottom: rect.bottom, center: rect.x + rect.width / 2,
-        width: innerWidth, height: innerHeight, count: el.children.length };
+        width: innerWidth, height: innerHeight, count: el.querySelectorAll('.hint-card').length };
     });
     expect(geometry.count).toBe(3);
     expect(geometry.x).toBeGreaterThanOrEqual(15);
@@ -415,7 +416,30 @@ test('Toast position changes immediately, stays in the viewport and persists as 
     else expect(geometry.right).toBeCloseTo(geometry.width - 16, 0);
     if (position === 'bottom-right') expect(geometry.bottom).toBeCloseTo(geometry.height - 16, 0);
     else expect(geometry.y).toBeCloseTo(16, 0);
+    const lane = page.locator('#hint-stack .hint-transient');
+    const newest = lane.locator('[data-depth="0"]');
+    const older = lane.locator('[data-depth="1"]');
+    const warning = page.locator('#hint-stack .hint-dismissible');
+    const boxes = async () => Promise.all([newest.boundingBox(), older.boundingBox(), warning.boundingBox()]);
+    const [front, back, pinned] = await boxes();
+    expect(back.width).toBeLessThan(front.width);
+    if (position === 'bottom-right') {
+      expect(front.y - back.y).toBe(8);
+      expect(pinned.y - front.y - front.height).toBeGreaterThanOrEqual(8);
+    } else {
+      expect(back.y - front.y).toBe(8);
+      expect(front.y - pinned.y - pinned.height).toBeGreaterThanOrEqual(8);
+    }
     await page.screenshot({ path: testInfo.outputPath('toast-' + position + '.png') });
+    await newest.hover();
+    await expect(lane).toHaveAttribute('data-expanded', 'true');
+    const [openFront, openBack] = await boxes();
+    const gap = position === 'bottom-right'
+      ? openFront.y - openBack.y - openBack.height : openBack.y - openFront.y - openFront.height;
+    expect(gap).toBeGreaterThanOrEqual(8);
+    await page.screenshot({ path: testInfo.outputPath('toast-expanded-' + position + '.png') });
+    await page.mouse.move(1, 1);
+    await expect(lane).toHaveAttribute('data-expanded', 'false');
     const saved = await page.evaluate(() => ({
       personal: JSON.parse(localStorage.getItem(MaweSettings.EDITOR_SETTINGS_KEY)),
       project: JSON.parse(MaweJsonRepair.buildJson()),
@@ -432,6 +456,70 @@ test('Toast position changes immediately, stays in the viewport and persists as 
   const rect = await page.locator('#hint-stack').boundingBox();
   expect(rect.x + rect.width).toBeLessThanOrEqual(744.5);
   expect(rect.y + rect.height).toBeLessThanOrEqual(684.5);
+  // A caller can reserve the bottom-right lane, in which case the normal
+  // stack falls back to the top and must reverse its stacking direction.
+  await page.evaluate(() => {
+    for (const position of [undefined, 'bottom-right']) {
+      MaweHint.flashHint('第一条提示', 'info', { position });
+      MaweHint.flashHint('第二条提示', 'success', { position });
+    }
+  });
+  for (const [id, offset] of [['hint-stack', 8], ['hint-stack-bottom-right', -8]]) {
+    const lane = page.locator(`#${id} .hint-transient`);
+    const front = await lane.locator('[data-depth="0"]').boundingBox();
+    const back = await lane.locator('[data-depth="1"]').boundingBox();
+    expect(back.y - front.y).toBe(offset);
+  }
+});
+
+test('ordinary Toasts fade independently behind the front card and pause together on hover', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const start = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 1000));
+  await page.evaluate(() => {
+    document.getElementById('hint-stack')?.remove();
+    MaweHint.applyHintPosition('bottom-right');
+    MaweHint.flashHint('旧普通提示', 'info');
+  });
+  await page.clock.runFor(500);
+  await page.evaluate(() => {
+    MaweHint.flashHint('新普通提示', 'success');
+    MaweHint.flashHint('固定警告', 'warning', { durationMs: 0, dismissible: true });
+  });
+  const lane = page.locator('#hint-stack .hint-transient');
+  const old = lane.locator('.hint-card').filter({ hasText: '旧普通提示' });
+  const latest = lane.locator('.hint-card').filter({ hasText: '新普通提示' });
+  await expect(old).toHaveAttribute('inert', '');
+  expect(await lane.evaluate(element => getComputedStyle(element, '::after').content)).toBe('none');
+  expect(await latest.evaluate(element => getComputedStyle(element, '::after').content)).toBe('none');
+  await page.screenshot({ path: testInfo.outputPath('toast-plain-stack.png') });
+  await page.clock.runFor(3200);
+  const box = await latest.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(lane).toHaveAttribute('data-expanded', 'true');
+  await expect(old).not.toHaveAttribute('inert');
+  await expect(latest).toHaveAttribute('data-paused', '1');
+  await page.clock.runFor(4000);
+  await expect(old).toHaveCount(1);
+  await expect(latest).toHaveCount(1);
+  await page.mouse.move(1, 1);
+  await expect(latest).not.toHaveAttribute('data-paused');
+  await page.clock.runFor(340);
+  await expect(old).toHaveClass(/\bhide\b/);
+  expect(await old.evaluate(card => getComputedStyle(card).animationName)).toBe('hint-back-fade-out');
+  await expect(lane).toHaveCSS('padding-top', '8px');
+  await page.clock.runFor(200);
+  await expect(old).toHaveCount(0);
+  await expect(lane).toHaveCSS('padding-top', '0px');
+  await expect(latest).toHaveCount(1);
+  await page.clock.runFor(650);
+  await expect(latest).toHaveCount(0);
+  const warning = page.locator('#hint-stack .hint-dismissible');
+  await expect(warning).toBeVisible();
+  await warning.getByRole('button', { name: '关闭' }).click();
+  await page.clock.runFor(200);
+  await expect(warning).toHaveCount(0);
 });
 
 test('English language type hints are concise and fully localized, and invalid Toast settings fall back', async ({ page }) => {
@@ -721,6 +809,8 @@ test('default sticker directory and project override are independently validated
   expect(await page.evaluate(() => MaweBoot.STICKER_ROOT)).toBe(roots['default-b']);
 });
 test('all new settings pages have measured spacing in Chinese and English', async ({ page }, testInfo) => {
+  const websiteUrl = 'https://moyf.github.io/moys-asr-workflow/';
+  await page.context().route(`${websiteUrl}**`, route => route.fulfill({ body: 'Test website' }));
   for (const language of ['zh', 'en']) {
     await page.evaluate(language => MAWE_I18N.applyLanguage(language), language);
     await page.setViewportSize({ width: 760, height: 740 });
@@ -734,6 +824,7 @@ test('all new settings pages have measured spacing in Chinese and English', asyn
           expect(await page.locator('#editor-settings-page-' + key).evaluate(el => el.parentElement.classList.contains('editor-settings-pages'))).toBe(true);
         }
         if (scope === 'project' && key === 'project-tracks') {
+          await expect(page.locator('#project-settings-panel')).toHaveCSS('width', '580px');
           const geometry = await page.locator('#editor-settings-page-project-tracks .project-track-toggle').evaluateAll(labels => {
             const rows = labels.map(label => {
               const bounds = label.getBoundingClientRect();
@@ -749,9 +840,37 @@ test('all new settings pages have measured spacing in Chinese and English', asyn
           for (const gap of geometry.rowGaps) expect(gap).toBeGreaterThanOrEqual(7.9);
         }
         if (scope === 'global' && key === 'about') {
+          await expect(page.locator('#editor-settings-panel')).toHaveCSS('width', '720px');
+          const developer = page.locator('#editor-settings-tab-about + #editor-settings-tab-developer');
+          await expect(developer).toHaveText(language === 'zh' ? '开发者' : 'Developer');
+          const navGap = await developer.evaluate(tab => (
+            tab.getBoundingClientRect().top - tab.previousElementSibling.getBoundingClientRect().bottom
+          ));
+          expect(navGap).toBe(2);
+          await developer.click();
+          await expect(page.locator('#editor-settings-page-developer')).toBeVisible();
+          await page.locator('#editor-settings-tab-about').click();
           const version = await page.locator('#editor-about-version').innerText();
           expect(version.trim()).not.toBe('__APP_VERSION__');
-          expect(await page.locator('#editor-settings-page-about a[href*="github.com/Moyf/moys-asr-workflow/releases/tag/"]').getAttribute('href')).toBe(`https://github.com/Moyf/moys-asr-workflow/releases/tag/${version.trim()}`);
+          const about = page.locator('#editor-settings-page-about');
+          const website = about.locator(`a[href="${websiteUrl}"]:has(+ #editor-about-github-repository)`);
+          const releases = about.locator(`a[href="${websiteUrl}releases/"]`);
+          await expect(website).toHaveAccessibleName(language === 'zh' ? /官网/ : /Website/);
+          await expect(releases).toHaveAccessibleName(language === 'zh' ? /更新日志/ : /Release notes/);
+          const websiteGap = await website.evaluate(link => {
+            const bounds = link.getBoundingClientRect();
+            const next = link.nextElementSibling.getBoundingClientRect();
+            return Math.max(next.left - bounds.right, next.top - bounds.bottom);
+          });
+          expect(websiteGap).toBeGreaterThanOrEqual(8);
+          if (language === 'zh') {
+            for (const [link, url] of [[website, websiteUrl], [releases, `${websiteUrl}releases/`]]) {
+              const [popup] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+              await expect(popup).toHaveURL(url);
+              await popup.close();
+            }
+            await about.evaluate(panel => { panel.parentElement.scrollTop = 0; });
+          }
           expect(await page.locator('#editor-settings-page-about a[href*="moyf.github.io/moys-asr-workflow/docs/"]').count()).toBe(1);
           expect(await page.locator('#editor-settings-page-about .editor-settings-about-placeholder').count()).toBeGreaterThanOrEqual(1);
         }

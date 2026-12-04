@@ -94,7 +94,7 @@ test('disabling auto-enabled markers leaves imported and rebuilt waveforms free 
   expect(await page.evaluate(() => MaweBoot.DATA.overlay_track.segments[1])).toMatchObject({ start: 2600, end: 3800 });
 });
 
-test('marker lane requires a double click for point markers and still creates dragged regions', async ({ page }) => {
+test('double clicking the marker lane adds and opens a point marker, while dragging adds a region', async ({ page }) => {
   await seed(page);
   await page.locator('#markers-quick-toggle').click();
   await expect(page.locator('.waveform-marker-track')).toHaveCount(1);
@@ -110,11 +110,19 @@ test('marker lane requires a double click for point markers and still creates dr
   const click = await point(page, 2600);
   await page.mouse.dblclick(click.x, click.y);
   await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);
+  const popup = page.locator('.waveform-marker-quick-edit');
+  const name = popup.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await name.fill('New point marker');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+  expect((await markerData(page)).find(marker => marker.id !== 'original')?.name).toBe('New point marker');
   const existing = await point(page, 100);
   await page.mouse.click(existing.x, existing.y);
   expect(await markerData(page)).toHaveLength(2);
   await page.mouse.dblclick(existing.x, existing.y);
-  await expect(page.locator('.waveform-marker-quick-edit')).toBeVisible();
+  await expect(popup).toBeVisible();
   await page.keyboard.press('Escape');
   expect(await markerData(page)).toHaveLength(2);
   const start = await point(page, 4600);
@@ -124,6 +132,7 @@ test('marker lane requires a double click for point markers and still creates dr
   await page.mouse.move(end.x, end.y, { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(3);
+  await expect(popup).toHaveCount(0);
   const created = (await markerData(page)).filter(marker => marker.id !== 'original');
   expect(Math.abs(created[0].start - 2600)).toBeLessThanOrEqual(20);
   expect(Math.abs(created[1].start - 4600)).toBeLessThanOrEqual(20);

@@ -81,12 +81,13 @@ test('Alt+drag on empty waveform creates a manual removed gap and undo restores 
   expect(Math.abs(created[0].end - 9000)).toBeLessThanOrEqual(20);
   await expect(page.locator('.waveform-gap-block')).toHaveCount(1);
 
-  // 面板摘要按平台显示 Alt/Option（macOS 为 Option）。
-  await page.evaluate(() => MaweGapRemoveUi.renderGapRemoveList());
-  const summary = await page.evaluate(() => document.querySelector('#gap-remove-list .gap-remove-total')?.textContent || '');
-  expect(summary).toContain(`${altLabel}+点击切换`);
-  expect(summary).toContain(`空白处 ${altLabel}+左键拖动增加`);
-  expect(summary).toContain(`已移除空隙内 ${altLabel}+左键拖动恢复拖过的范围`);
+  const summary = page.locator('#gap-remove-list .gap-remove-total');
+  const tips = page.locator('#gap-remove-list .gap-remove-tips');
+  await expect(summary).toHaveText(/^已移除 1\/1 段，共 .*秒（占比 [\d.]+%）$/);
+  await expect(tips.locator('p').first()).toHaveText(
+    `操作提示：波形区内 ${altLabel}+左键拖动 增加/恢复空隙， ${altLabel}+点击 切换状态。`);
+  await expect(tips.locator('kbd').first()).toHaveText(`${altLabel}+左键拖动`);
+  await expect(tips.locator('kbd').nth(1)).toHaveText(`${altLabel}+点击`);
 
   await page.locator('#undo-btn').click();
   expect(await gaps(page)).toEqual([]);
@@ -273,7 +274,8 @@ test('English gap restore shows localized help, summary, preview and success fee
 
   await page.locator('#gap-remove-manage').click();
   await expect(page.locator('#gap-remove-list .gap-remove-total'))
-    .toContainText('restores audio inside removed gaps');
+    .toHaveText(/^1\/1 gaps removed, .* of media\) total$/);
+  await expect(page.locator('#gap-remove-list .gap-remove-tips')).toContainText('to add or restore gaps');
   await page.locator('#gap-remove-help').click();
   const help = page.locator('#help-tab-panel-gap');
   await expect(help).toBeVisible();

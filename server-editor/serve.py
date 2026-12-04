@@ -1895,10 +1895,6 @@ def build_server_page(
             "onboardingStatus": settings.onboarding_status,
         }, ensure_ascii=False),
         app_version=html.escape(f"v{edit.get_app_version()}"),
-        release_url=html.escape(
-            edit.get_app_release_url(),
-            quote=True,
-        ),
         json_display=html.escape(json_display),
         json_name_class=json_class,
         media_name_display=html.escape(media_display),

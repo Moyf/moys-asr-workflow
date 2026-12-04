@@ -20,6 +20,7 @@
     '显示与选择': 'Display and selection',
     '编辑字词': 'Edit words',
     '快捷编辑拆分后自动聚焦后半句': 'Focus the second subtitle after splitting in quick edit',
+    '合并后显示快捷弹窗': 'Show quick edit after merging subtitles',
     '在': 'In',
     '工程设置 → 字幕样式': 'Project settings → Subtitle style',
     '开启 ASS 字幕模式，点击「管理 ASS 样式」。': 'enable ASS subtitle mode, then open Manage ASS styles.',
@@ -308,6 +309,9 @@
     '已在工程开头添加演示空隙，可撤销。': 'A sample gap was added at the start of the project. You can undo it.',
     '请等当前操作完成后再试。': 'Wait for the current operation to finish, then try again.',
     '更新日志': 'Release notes',
+    '官网': 'Website',
+    '临时通知': 'Temporary notifications',
+    '打开官网 ↗': 'Open website ↗',
     '文档': 'Documentation',
     '打开发布页 ↗': 'Open release page ↗',
     '打开文档 ↗': 'Open documentation ↗',
@@ -958,6 +962,14 @@
     '正在生成表情包 OTIOZ 打包工程…': 'Generating sticker OTIOZ bundle…',
     'OTIOZ 已生成，图片已打包进 zip': 'OTIOZ generated; images are packed into the zip',
     '没有已移除的静音空隙；请先在「静音空隙」中扫描': 'No silent gaps removed yet; open "Silent gaps" and scan first',
+    '操作提示：波形区内': 'Waveform controls:',
+    '{alt}+左键拖动': '{alt}+left-drag',
+    '{alt}+点击': '{alt}+click',
+    '增加/恢复空隙，': 'to add or restore gaps;',
+    '切换状态。': 'to toggle a gap.',
+    '也可以直接拖动空隙来移动，': 'Drag a gap to move it, or',
+    '{mod}+拖动': '{mod}+drag',
+    '复制空隙。': 'to copy it.',
     '字幕': 'Subtitles', '字幕预览': 'Subtitle preview', '字幕样式': 'Subtitle style', '字幕颜色': 'Subtitle colors', '界面': 'Interface', '表情包预览': 'Sticker preview', '字幕列表和编辑区': 'Subtitle list & editor', '字幕编辑区': 'Subtitle editor',
     '双语字幕': 'Bilingual subtitles', '双语字幕设置': 'Bilingual-subtitle settings', '主轨': 'Main track', '副轨': 'Secondary track', '双列': 'Two columns', '绑定字幕后自动把副字幕的起止时间同步到主字幕，相当于随后按一次 H': 'After binding, sync the secondary subtitle start and end to the main subtitle, equivalent to pressing H', '交换主字幕和副字幕的文本、时间与绑定关系': 'Swap the main and secondary subtitle text, timing, and bindings',
     '拆分合并': 'Split & merge', '拆分与合并配置': 'Split and merge settings', '波形来源': 'Waveform source', '内置波形': 'Built-in waveform', 'REAPER 波形': 'REAPER waveform', '被禁用字幕的波形显示方式': 'How disabled subtitles appear on the waveform',
@@ -1352,6 +1364,9 @@
     '未导入媒体': 'No media loaded', '需重新扫描': 'Rescan needed', '人工修正': 'manually adjusted',
     '上次打开': 'Last opened', '已失效': 'Missing',
     '全部清理': 'Clear all', '字幕列表显示': 'Subtitle list',
+    '清理恢复空隙': 'Clear restored gaps', '已清理恢复空隙': 'Restored gaps cleared',
+    '将已恢复的空隙移除，还原成无空隙的区域': 'Clear the restored gap records so these regions are kept without gap markings',
+    '将所有的空隙（包括恢复的）全部移除，完全清空': 'Clear all gap records, including restored gaps',
     '序号': 'Index', '时间码': 'Timecode', '表情包': 'Stickers', '字数': 'Characters',
     '点击字幕列表时自动滚动': 'Auto-scroll when clicking the subtitle list',
     '仅影响“仅看超长”筛选和字幕字数标记': 'Only affects the “Long only” filter and subtitle character markers',
@@ -1571,6 +1586,7 @@
     '所选范围已经处于移除状态': 'The selected range is already removed',
     '添加空隙': 'Add gap',
     '铺满空隙': 'Fill entire media with a gap',
+    '填满空隙': 'Fill entire media with a gap',
     '媒体时长尚不可用；请先导入媒体再铺满空隙': 'Media duration is unavailable; import media before filling the entire timeline',
     '填充区间空隙': 'Fill range into one gap',
     '当前没有已激活的空隙，无法填充区间空隙': 'No active gaps available; nothing to fill',
@@ -2114,16 +2130,6 @@
     if (boundaryStatus) {
       return `${lang === EN ? 'Shared boundary' : '共享边界'} ${boundaryStatus[1]} · ${translateText(boundaryStatus[2], lang)}`;
     }
-    // 空隙摘要（工具窗完整版）
-    const gapSummary = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，\{alt\}\+点击切换，空白处 \{alt\}\+左键拖动增加，已移除空隙内 \{alt\}\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，\{mod\}\+拖动复制。$/.exec(text);
-    if (gapSummary) {
-      const [, removed, total, duration] = gapSummary;
-      return formatModifierLabels(lang === EN
-        ? `${removed}/${total} gaps removed, ${translateText(duration, EN)} total. `
-          + 'Left-click to seek; {alt}+click toggles a gap. {alt}+drag adds a gap on empty space or restores audio inside removed gaps. '
-          + 'Left-drag to move a gap; {mod}+drag to copy it.'
-        : text);
-    }
     if (lang !== EN) return text;
     let presetRule = /^规则 (\d+) (查找|替换为)$/.exec(text);
     if (presetRule) return `Rule ${presetRule[1]} ${presetRule[2] === '查找' ? 'find' : 'replace with'}`;
@@ -2294,6 +2300,9 @@
     if (match) return `${match[1]}m${match[2] ? ` ${match[2]}s` : ''}${match[3] ? ` (${match[3]} of media)` : ''}`;
     match = /^(\d+(?:\.\d+)?)\s*秒$/.exec(text);
     if (match) return `${match[1]}s`;
+    // 空隙统计：工具窗显示「共」，工具栏使用中点分隔并可带人工修正标签。
+    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)$/.exec(text);
+    if (match) return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total`;
     // 空隙摘要（工具栏紧凑版）：已移除 4/4 段 · 6秒（占比 2.1%）[ · 人工修正]
     // 先剥离可选的「· 人工修正」尾巴，再整体翻译中间的时长片段。
     {
