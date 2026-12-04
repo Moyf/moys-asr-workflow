@@ -873,6 +873,7 @@ export function initMaweCuePanel() {
   });
   repairCueListRowOrder(rows);
   renderCurrentCuePanel();
+  if (!MaweMediaPlayback.hasLoadedMedia()) MaweMediaPlayback.syncMediaControls();
 }
 
   MaweCuePanel = Object.freeze({
