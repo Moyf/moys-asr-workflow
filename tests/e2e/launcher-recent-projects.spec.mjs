@@ -55,7 +55,7 @@ async function openLauncher(page, entries = projects, webviewEditor = false) {
       if (method === 'open_webview_editor') {
         window.__webviewOpens.push(payload);
         if (window.__holdWebviewRequest) return new Promise(resolve => {
-          window.__finishWebviewRequest = () => resolve({ok: true});
+          window.__finishWebviewRequest = result => resolve(result || {ok: true});
         });
         return {ok: true};
       }
@@ -149,6 +149,23 @@ test('a WebView startup exit stays visible even if it precedes the launch respon
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#status')).toContainText('The WebView editor exited unexpectedly');
   expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
+});
+
+test('previous WebView exit survives a rejected replacement request', async ({page}) => {
+  await openLauncher(page, projects, true);
+  await page.locator('#projectOpenBlank').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(1);
+  await expect(page.locator('#projectOpenBlank')).toBeEnabled();
+  await page.evaluate(() => { window.__holdWebviewRequest = true; });
+  await page.locator('#projectOpenBlank').click();
+  await page.waitForFunction(() => typeof window.__finishWebviewRequest === 'function');
+  await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('maw:backend-events', {
+      detail: [{type: 'webviewEditorExited', exitCode: 7, requestId: window.__webviewOpens[0].requestId}],
+    }));
+  });
+  await page.evaluate(() => window.__finishWebviewRequest({ok: false, code: 'webview_editor_already_open'}));
+  await expect(page.locator('#errorNotice')).toContainText('7');
 });
 
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {

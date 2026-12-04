@@ -88,6 +88,8 @@ function openSettings(sectionId = "", focusId = "") {
   }
 }
 let webviewEditorRequestId = "";
+let previousWebviewExit = null;
+let pendingPreviousWebviewRequestId = "";
 
 function closeSettings() {
   if (activePage !== "settings") return;
@@ -149,6 +151,8 @@ async function openServerEditor({ allowBlank = false } = {}) {
       // An exit event can arrive before the bridge acknowledges the launch request.
       const previousRequestId = webviewEditorRequestId;
       const requestId = crypto.randomUUID();
+      previousWebviewExit = null;
+      pendingPreviousWebviewRequestId = previousRequestId;
       webviewEditorRequestId = requestId;
       setStatus(t("webview_editor_requested"));
       $("projectWebviewStatus").classList.remove("hidden");
@@ -156,8 +160,12 @@ async function openServerEditor({ allowBlank = false } = {}) {
       if (!result.ok) {
         webviewEditorRequestId = previousRequestId;
         $("projectWebviewStatus").classList.add("hidden");
-        applyErrorResult(result);
+        if (previousWebviewExit) {
+          handleBackendEvent(previousWebviewExit);
+        } else applyErrorResult(result);
       }
+      previousWebviewExit = null;
+      pendingPreviousWebviewRequestId = "";
       // The bridge confirms a process was started, not that a window opened.
       return;
     }

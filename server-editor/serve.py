@@ -34,7 +34,7 @@ from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, NamedTuple
 from hmac import compare_digest
 from urllib.parse import parse_qs, quote, unquote, urlsplit
@@ -62,6 +62,7 @@ from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending 
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
 from maw.app_paths import default_app_data_root, default_server_settings_path, legacy_server_settings_path  # noqa: E402
 from maw.file_mutex import file_mutex  # noqa: E402
+from maw.editor_recovery_drafts import DraftConflict, DraftPrivacyError, RecoveryDrafts  # noqa: E402
 from maw.launcher_recent import RecentProjects  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
@@ -1832,6 +1833,7 @@ def build_server_page(
         editor_loading_hidden="" if startup_status.get("status") == "loading" else " hidden",
         server_config_json=json.dumps({
             "saveUrl": "/api/project",
+            "recoveryDraftUrl": "/api/project/recovery",
             "requestToken": request_token,
             "githubStarUrl": "/api/github-star",
             "projectSwitchPageId": secrets.token_urlsafe(24),
@@ -2640,7 +2642,7 @@ class EditorServer(ThreadingHTTPServer):
         self.start_deferred_reapeaks_load()
         return project
 
-    def save_project(self, project_data: dict, filename: str | None = None, *, backup_limit: int | None = None, backup_only: bool = False, binding: dict | None = None, binding_result: dict | None = None) -> tuple[Path, Path | None]:
+    def save_project(self, project_data: dict, filename: str | None = None, *, create_new: bool = False, backup_limit: int | None = None, backup_only: bool = False, binding: dict | None = None, binding_result: dict | None = None) -> tuple[Path, Path | None]:
         if not self.save_lock.acquire(blocking=False):
             raise ProjectMutationInProgressError("另一个工程保存操作正在进行")
         binding_changed = False
@@ -2651,7 +2653,7 @@ class EditorServer(ThreadingHTTPServer):
                 self._check_project_binding_locked(binding)
                 generation = self.binding_generation
                 try:
-                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit, backup_only=backup_only)
+                    result = self._save_project_locked(project_data, filename, create_new=create_new, backup_limit=backup_limit, backup_only=backup_only)
                     if binding_result is not None:
                         binding_result.update(self._project_binding_payload_locked())
                     return result
@@ -2662,7 +2664,7 @@ class EditorServer(ThreadingHTTPServer):
             if binding_changed:
                 self.start_deferred_reapeaks_load()
 
-    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
+    def _save_project_locked(self, project_data: dict, filename: str | None, *, create_new: bool, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
         if not self.project.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
@@ -2680,25 +2682,31 @@ class EditorServer(ThreadingHTTPServer):
         target = self.project.json_path
         if filename is not None:
             target = safe_project_filename(target.parent, filename)
+        new_target = create_new or target != self.project.json_path
         requires_migration = self.project.source_schema != PROJECT_SCHEMA or self.project.requires_identity_upgrade
-        if requires_migration:
-            if filename is None or target.resolve() == self.project.json_path.resolve() or backup_only:
-                raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
-            if target.exists():
-                raise SaveProjectError("迁移目标已存在，请选择新的文件名")
-        normalized_project = rebase_project_media(
-            normalized_project, target, source_project_path=self.project.json_path,
-        )
+        if requires_migration and (not new_target or target == self.project.json_path or backup_only):
+            raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
         if backup_only:
+            normalized_project = rebase_project_media(
+                normalized_project, target, source_project_path=self.project.json_path,
+            )
             return target, write_backup(target, normalized_project, backup_limit)
         try:
             with file_mutex(default_app_data_root() / "editor-project-write.lock", timeout=5):
-                if target == self.project.json_path and self.project.disk_revision is not None:
+                directory = target.parent
+                if directory.resolve(strict=True) != directory:
+                    raise ProjectBindingChangedError("工程目录已更改；请重新打开工程。")
+                if new_target and os.path.lexists(target):
+                    raise FileExistsError
+                if not new_target and self.project.disk_revision is not None:
                     check_project_revision(target, self.project.disk_revision)
-                backup = write_project_json(target, normalized_project, exclusive=requires_migration)
+                normalized_project = rebase_project_media(
+                    normalized_project, target, source_project_path=self.project.json_path,
+                )
+                backup = write_project_json(target, normalized_project, exclusive=new_target)
                 disk_revision = sha256(target.read_bytes()).digest()
         except FileExistsError as error:
-            raise SaveProjectError("迁移目标已存在，请选择新的文件名") from error
+            raise SaveProjectError("目标文件已存在，请选择新的文件名") from error
         except TimeoutError as error:
             raise ProjectMutationInProgressError("另一个工程写入操作正在进行，请重试") from error
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
@@ -2722,6 +2730,8 @@ def safe_project_filename(directory: Path, filename: str) -> Path:
     if (
         not filename
         or candidate.name != filename
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', filename)
+        or PureWindowsPath(filename).is_reserved()
         or candidate.suffix.lower() not in {".json", ".mosp"}
         or filename in {".", ".."}
     ):
@@ -3168,6 +3178,8 @@ def export_ograf(project: ServerProject, graphic: dict) -> tuple[bytes, str]:
 
 def check_project_revision(target: Path, expected: bytes) -> bytes:
     try:
+        if target.resolve(strict=True) != target:
+            raise ProjectBindingChangedError("工程文件路径已更改；请重新打开工程。")
         raw = target.read_bytes()
     except FileNotFoundError as error:
         raise ProjectBindingChangedError("磁盘上的工程已移走；请另存当前改动。") from error
@@ -3214,7 +3226,11 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
     target.parent.mkdir(parents=True, exist_ok=True)
     backup = target.with_suffix(f"{target.suffix}.bak") if not exclusive and target.exists() else None
     if backup:
-        backup.write_bytes(target.read_bytes())
+        previous = target.read_bytes()
+        fd, backup_temp = tempfile.mkstemp(prefix=f".{target.stem}.backup-", suffix=".tmp", dir=target.parent)
+        with os.fdopen(fd, "wb") as output:
+            output.write(previous)
+        os.replace(backup_temp, backup)
     fd, temp_name = tempfile.mkstemp(prefix=f".{target.stem}.", suffix=".tmp", dir=target.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as output:
@@ -3229,6 +3245,10 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
                 os.unlink(temp_name)
         else:
             os.replace(temp_name, target)
+    except FileExistsError:
+        if exclusive:
+            Path(temp_name).unlink(missing_ok=True)
+        raise
     except Exception:
         # 保留未完成的临时文件以便排障；不要静默删除用户可恢复的文件。
         raise
@@ -3305,6 +3325,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.shutdown_server()
         elif path == "/api/project":
             self.save_project()
+        elif path == "/api/project/recovery":
+            self.recovery_drafts_request()
         elif path == "/api/project/backups/open":
             self.open_backup_directory()
         elif path == "/api/project/binding":
@@ -3400,6 +3422,45 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         starred = (True if star_maw() else None) if write else check_maw_starred()
         self.send_json(HTTPStatus.OK, {"starred": starred})
 
+    def recovery_drafts_request(self) -> None:
+        status = HTTPStatus.OK
+        try:
+            host = self.headers.get("Host")
+            port = self.editor_server.server_address[1]
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+                raise PermissionError
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            request = self.read_json_request()
+            store = RecoveryDrafts(default_app_data_root() / "editor-recovery")
+            action = request.pop("action", None)
+            if action == "list" and not request:
+                result = {"drafts": store.list()}
+            elif action == "load" and request.keys() == {"draft_id", "revision"}:
+                result = {"draft": store.load(**request)}
+            elif action == "delete" and request.keys() == {"draft_id", "revision"}:
+                store.delete(**request)
+                result = {}
+            elif action == "export" and request.keys() == {"project"}:
+                result = {"path": str(store.export_project(request["project"]))}
+            elif action == "save" and request.keys() in (
+                {"draft_id", "revision", "name", "owner", "project"},
+                {"draft_id", "revision", "name", "owner", "project", "requiresMigrationSaveAs"},
+            ):
+                result = {"id": store.save(**request)}
+            else:
+                raise ValueError("无效的草稿操作")
+        except PermissionError:
+            status, result = HTTPStatus.FORBIDDEN, {"error": "草稿访问未获授权"}
+        except DraftPrivacyError:
+            status, result = HTTPStatus.FORBIDDEN, {"error": "草稿目录或文件无法保证隐私", "code": "draft_privacy"}
+        except (DraftConflict, FileNotFoundError):
+            status, result = HTTPStatus.CONFLICT, {"error": "草稿已更新或删除，请重新查看"}
+        except (ValueError, TypeError, KeyError, ProjectValidationFailed):
+            status, result = HTTPStatus.BAD_REQUEST, {"error": "草稿内容无效或保存位置不安全"}
+        except OSError:
+            status, result = HTTPStatus.SERVICE_UNAVAILABLE, {"error": "草稿暂时无法读写"}
+        self.send_json(status, {"ok": status == HTTPStatus.OK, **result}, close_connection=status != HTTPStatus.OK)
+
     def thumbnail_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
         """Opaque assets and current binding only; client paths are never accepted."""
         manager = self.editor_server.thumbnail_jobs
@@ -3486,9 +3547,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             filename = request.get("filename")
             if filename is not None and not isinstance(filename, str):
                 raise SaveProjectError("文件名格式不正确")
+            create_new = request.get("createNew") is True
+            if create_new and not filename:
+                raise SaveProjectError("另存为需要新的文件名")
             binding_result = {}
             target, backup = self.editor_server.save_project(
                 request.get("project"), filename,
+                create_new=create_new,
                 backup_limit=request.get("backupLimit"),
                 backup_only=request.get("backupOnly") is True,
                 binding=request,
@@ -4695,6 +4760,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             with self.editor_server.settings_lock:
+                settings_path = self.editor_server.settings_path
+                if settings_path and settings_path.is_file():
+                    self.editor_server.settings = read_server_settings(settings_path)
                 project = self.editor_server.project
                 settings = self.editor_server.settings
                 project_binding = self.editor_server._project_binding_payload_locked()

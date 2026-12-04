@@ -49,11 +49,16 @@ async function editDraft(page, { single = false, english = false } = {}) {
 }
 async function routeSave(page, status = 200) {
   const payloads = [];
-  const url = new URL(await page.evaluate(() => MaweBoot.SERVER_CONFIG.saveUrl), server.url).href;
+  const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+  const url = new URL(config.saveUrl, server.url).href;
   await page.route(url, async route => {
-    payloads.push(route.request().postDataJSON().project);
+    const { project, filename } = route.request().postDataJSON();
+    payloads.push(project);
     await route.fulfill({ status, contentType: 'application/json',
-      body: JSON.stringify(status === 200 ? { ok: true, filename: 'saved.mosp' } : { ok: false, error: 'Synthetic save failure' }) });
+      body: JSON.stringify(status === 200 ? {
+        ok: true, filename: filename || 'saved.mosp',
+        bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId,
+      } : { ok: false, error: 'Synthetic save failure' }) });
   });
   return payloads;
 }
@@ -68,22 +73,14 @@ async function expectAppliedUnsaved(page, english = false) {
   await expect(warning(page)).toContainText(english ? 'Edits were applied, but the project was not saved' : '编辑已应用，但工程未保存');
   expect(await state(page)).toMatchObject({ text: draftText, dirty: true, applies: 1, draft: null, inFlight: false });
 }
-async function mockFileSave(page, outcome, saveAs = true) {
-  await page.evaluate(({ outcome, saveAs }) => {
-    window.__filePayloads = [];
-    window.__pickerCalls = 0;
-    const handle = { name: 'saved-as.mosp', async createWritable() {
-      if (outcome === 'failed') throw new Error('Synthetic write failure');
-      if (outcome === 'cancelled' && !saveAs) throw new DOMException('Cancelled', 'AbortError');
-      return { async write(blob) { window.__filePayloads.push(JSON.parse(await blob.text())); }, async close() {} };
-    } };
-    if (saveAs) window.showSaveFilePicker = async () => {
-      window.__pickerCalls += 1;
-      if (outcome === 'cancelled') throw new DOMException('Cancelled', 'AbortError');
-      return handle;
+async function mockSaveAsPrompt(page, outcome) {
+  await page.evaluate(outcome => {
+    window.__saveAsPrompts = 0;
+    window.prompt = () => {
+      window.__saveAsPrompts += 1;
+      return outcome === 'cancelled' ? null : 'saved-as.mosp';
     };
-    else MaweServerSave.projectFileHandle = handle;
-  }, { outcome, saveAs });
+  }, outcome);
 }
 
 for (const [key, single] of [['Control+s', false], ['Meta+s', true]]) {
@@ -101,7 +98,7 @@ for (const [key, single] of [['Control+s', false], ['Meta+s', true]]) {
 for (const failure of ['invalid-report', 'cannot-apply', 'exception', 'stale', 'stale-items', 'stale-style']) {
   test(`blocks save on ${failure}, warns and keeps the draft`, async ({ page }) => {
     const payloads = await routeSave(page);
-    await mockFileSave(page, 'saved');
+    await mockSaveAsPrompt(page, 'saved');
     await editDraft(page, { english: true });
     await page.evaluate(failure => {
       if (failure.startsWith('stale')) {
@@ -126,7 +123,7 @@ for (const failure of ['invalid-report', 'cannot-apply', 'exception', 'stale', '
     await expect(modal(page)).toHaveClass(/show/);
     await expect(page.locator('#timed-text-edit-rows textarea').first()).toHaveValue(draftText);
     expect(payloads).toEqual([]);
-    expect(await page.evaluate(() => window.__pickerCalls)).toBe(0);
+    expect(await page.evaluate(() => window.__saveAsPrompts)).toBe(0);
     expect(await state(page)).toMatchObject({ text: failure === 'stale' ? 'External edit' : 'Original first', draft: draftText, applies: 0 });
     expect(await page.evaluate(() => window.__saveKeys)).toEqual([true]);
     await page.screenshot({ path: test.info().outputPath(`${failure}.png`) });
@@ -148,36 +145,39 @@ test('server save failure keeps applied edits dirty; retry does not apply again'
 
 for (const outcome of ['saved', 'failed', 'cancelled']) {
   test(`save-as ${outcome} reports its result and preserves the applied state`, async ({ page }) => {
-    const payloads = await routeSave(page);
-    await mockFileSave(page, outcome);
+    const payloads = await routeSave(page, outcome === 'failed' ? 500 : 200);
+    await mockSaveAsPrompt(page, outcome);
     await editDraft(page, { english: outcome === 'cancelled' });
     await page.keyboard.press('Control+Shift+s');
     if (outcome === 'saved') {
       await expect.poll(() => state(page)).toMatchObject({ dirty: false, applies: 1, draft: null, inFlight: false });
-      expect(await page.evaluate(() => window.__filePayloads.map(project => project.tracks.find(track => track.role === 'main').segments[0].text))).toEqual([draftText]);
+      expect(payloads.map(firstText)).toEqual([draftText]);
       await expect(page.locator('#json-name')).toHaveText('saved-as.mosp');
       await expect(warning(page)).toHaveCount(0);
     } else {
       await expectAppliedUnsaved(page, outcome === 'cancelled');
-      expect(await page.evaluate(() => window.__filePayloads)).toEqual([]);
-      await mockFileSave(page, 'saved');
+      expect(payloads.map(firstText)).toEqual(outcome === 'cancelled' ? [] : [draftText]);
+      const retry = await routeSave(page);
+      await mockSaveAsPrompt(page, 'saved');
       await page.keyboard.press('Control+Shift+s');
       await expect.poll(() => state(page)).toMatchObject({ dirty: false, applies: 1, draft: null });
+      expect(retry.map(firstText)).toEqual([draftText]);
     }
-    expect(payloads).toEqual([]);
   });
 }
 
-test('normal save cancellation at an existing file handle keeps applied edits dirty', async ({ page }) => {
-  await mockFileSave(page, 'cancelled', false);
+test('saving unbound modal edits records a draft without claiming the project was saved', async ({ page }) => {
+  const payloads = await routeSave(page);
+  await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
   await editDraft(page);
   await page.keyboard.press('Control+s');
   await expectAppliedUnsaved(page);
-  expect(await page.evaluate(() => window.__filePayloads)).toEqual([]);
+  await expect(page.locator('#recovery-draft-status')).toContainText('已记录恢复快照');
+  expect(payloads).toEqual([]);
 });
 
 test('save-as download fallback reports uncertainty and retains dirty state', async ({ page }) => {
-  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
   await editDraft(page, { english: true });
   const downloadEvent = page.waitForEvent('download');
   await page.keyboard.press('Control+Shift+s');
@@ -380,27 +380,18 @@ test('a real in-flight server save does not silently swallow a modal save reques
 });
 
 
-test('an actual pending checkpoint picker warns and preserves the draft until retry', async ({ page }) => {
+test('a pending project load warns and preserves the draft until retry', async ({ page }) => {
   const payloads = await routeSave(page);
   await editDraft(page, { english: true });
-  await page.evaluate(() => {
-    window.__checkpointPickerStarted = false;
-    window.showSaveFilePicker = () => {
-      window.__checkpointPickerStarted = true;
-      return new Promise((resolve, reject) => { window.__cancelCheckpoint = () => reject(new DOMException('Cancelled', 'AbortError')); });
-    };
-    window.__checkpointResult = MaweProjectLoad.createProjectCheckpoint(MaweProjectLoad.buildBlankProject(), 'new.mosp');
-  });
-  await expect.poll(() => page.evaluate(() => window.__checkpointPickerStarted)).toBe(true);
-  expect(await page.evaluate(() => [MaweState.projectLoadPending, MaweServerSave.projectCheckpointInFlight])).toEqual([true, true]);
+  const generation = await page.evaluate(() => MaweState.beginProjectLoad());
+  expect(await page.evaluate(() => MaweState.projectLoadPending)).toBe(true);
   await page.keyboard.press('Meta+s');
   await expect(warning(page)).toContainText('draft was not applied or saved');
   await expect(modal(page)).toHaveClass(/show/);
   await expect(page.locator('#timed-text-edit-rows textarea').first()).toHaveValue(draftText);
   expect(payloads).toEqual([]);
-  await page.evaluate(() => window.__cancelCheckpoint());
-  expect(await page.evaluate(() => window.__checkpointResult)).toBe(false);
-  expect(await page.evaluate(() => [MaweState.projectLoadPending, MaweServerSave.projectCheckpointInFlight])).toEqual([false, false]);
+  await page.evaluate(generation => MaweState.finishProjectLoad(generation), generation);
+  expect(await page.evaluate(() => MaweState.projectLoadPending)).toBe(false);
   await page.keyboard.press('Control+s');
   await expect.poll(() => payloads.length).toBe(1);
   expect(firstText(payloads[0])).toBe(draftText);
@@ -408,11 +399,11 @@ test('an actual pending checkpoint picker warns and preserves the draft until re
 
 
 test('unchanged draft save cancellation reports no save without claiming edits applied', async ({ page }) => {
-  await mockFileSave(page, 'cancelled');
+  await mockSaveAsPrompt(page, 'cancelled');
   await page.locator('#timed-text-edit-btn').click();
   await expect(page.locator('#timed-text-edit-rows textarea').first()).toBeFocused();
   await page.keyboard.press('Control+Shift+s');
-  await expect.poll(() => page.evaluate(() => window.__pickerCalls)).toBe(1);
+  await expect.poll(() => page.evaluate(() => window.__saveAsPrompts)).toBe(1);
   await expect(warning(page)).toContainText('工程未保存');
   await expect(warning(page)).not.toContainText('编辑已应用');
   await expect(modal(page)).toHaveClass(/show/);
@@ -434,7 +425,7 @@ test('stale draft warning tells users to copy their retained work before reopeni
 
 
 test('English unchanged save failure clearly reports the project was not saved', async ({ page }) => {
-  await mockFileSave(page, 'cancelled');
+  await mockSaveAsPrompt(page, 'cancelled');
   await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
   await page.locator('#timed-text-edit-btn').click();
   await expect(page.locator('#timed-text-edit-rows textarea').first()).toBeFocused();

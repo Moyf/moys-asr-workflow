@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectModel } from '../helpers/runtime-project.mjs';
-import { getMainTrack, cleanupTempDir, disableOnboarding, findFreePort, generateWav, generateWaveformPayload, makeTempDir, startServer } from './helpers.mjs';
+import { getMainTrack, cleanupTempDir, disableOnboarding, findFreePort, generateWav, generateWaveformPayload,
+  makeTempDir, mockBoundProjectWrite, startServer } from './helpers.mjs';
 
 let tempDir, server;
 test.beforeAll(async () => {
@@ -798,30 +799,18 @@ for (const { timebase, startFrame } of [
 }
 
 test('saving focused cue panel text syncs word labels before resetting the edit snapshot', async ({ page }) => {
+  let saved;
+  await mockBoundProjectWrite(page, ({ project }) => { saved = project; });
   await page.evaluate(() => {
     MaweSettings.updateEditorSettings({ cueEditorCancelOnEscape: true });
-    const handle = {
-      name: 'word-label-save.mosp',
-      async getFile() { return { size: 0 }; },
-      async createWritable() {
-        return {
-          async write(blob) { window.__savedWordLabelProject = JSON.parse(await blob.text()); },
-          async close() {},
-        };
-      },
-    };
-    MaweServerSave.projectFileHandle = handle;
-    // This legacy fixture requires v2 Save As before the existing handle can be used.
-    window.showSaveFilePicker = async () => handle;
+    window.prompt = () => 'word-label-save.mosp';
   });
   await page.locator('.cue[data-idx="0"]').click();
   const panel = page.locator('#cue-panel-text');
   await panel.fill('我最喜欢！');
   await panel.press('Control+s');
-  await expect.poll(() => page.evaluate(() => window.__savedWordLabelProject
-    ? AsrEditorUtils.getMainTrack(window.__savedWordLabelProject).segments[0].text : null)).toBe('我最喜欢！');
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(window.__savedWordLabelProject).segments[0].items.map(item => item.text)))
-    .toEqual(['我', '最喜欢！']);
+  await expect.poll(() => saved && getMainTrack(saved).segments[0].text).toBe('我最喜欢！');
+  expect(getMainTrack(saved).segments[0].items.map(item => item.text)).toEqual(['我', '最喜欢！']);
   await expect(panel).toBeFocused();
   expect((await source(page)).items.map(item => item.text)).toEqual(['我', '最喜欢！']);
   await panel.fill('我更喜欢！');

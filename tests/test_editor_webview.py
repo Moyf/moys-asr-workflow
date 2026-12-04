@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 import maw_gui
 from maw.editor_webview import EditorAlreadyOpenError, editor_instance, run_editor_window
@@ -21,6 +21,52 @@ from tests.test_local_editor_server import server_editor
 
 
 class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
+    def test_recovery_http_rejects_cross_origin_bad_token_and_client_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):
+            blank = server_editor.load_blank_project(None)
+            with server_editor.EditorServer(("127.0.0.1", 0), blank) as server:
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                origin = f"http://127.0.0.1:{server.server_address[1]}"
+
+                def post(body, *, source=origin, token=server.request_token):
+                    url = origin + "/api/project/recovery"
+                    req = Request(url, json.dumps(body).encode(), headers={
+                        "Origin": source, "X-MAW-Request-Token": token, "Content-Type": "application/json",
+                    })
+                    try:
+                        with urlopen(req, timeout=5) as response:
+                            return response.status, json.load(response)
+                    except HTTPError as error:
+                        with error:
+                            return error.code, json.load(error)
+
+                try:
+                    self.assertEqual(post({"action": "list"}, source="http://example.invalid")[0], 403)
+                    self.assertEqual(post({"action": "list"}, token="wrong")[0], 403)
+                    self.assertEqual(post({"action": "list", "path": "somewhere"})[0], 400)
+                    self.assertEqual(post({"action": "load", "draft_id": "../elsewhere", "revision": 1})[0], 400)
+                    self.assertEqual(post({"action": "list"}), (200, {"ok": True, "drafts": []}))
+                    with mock.patch.object(server_editor.RecoveryDrafts, "list", side_effect=server_editor.DraftPrivacyError):
+                        status, payload = post({"action": "list"})
+                    self.assertEqual(status, 403)
+                    self.assertEqual(payload["code"], "draft_privacy")
+                    project = server_editor.make_project([{"id": "cue", "start": 0, "end": 200, "text": "current edit"}])
+                    export = {"action": "export", "project": project}
+                    self.assertEqual(post({**export, "path": "../outside.mosp"})[0], 400)
+                    self.assertEqual(post({**export, "filename": "chosen.mosp"})[0], 400)
+                    self.assertEqual(post(export, token="wrong")[0], 403)
+                    status, payload = post(export)
+                    self.assertEqual(status, 200)
+                    copy = Path(payload["path"])
+                    self.assertEqual(copy.parent, Path(directory).resolve() / "editor-recovery")
+                    self.assertEqual(copy.suffix, ".mosp")
+                    self.assertEqual(json.loads(copy.read_bytes())["tracks"][0]["segments"][0]["text"], "current edit")
+                    self.assertEqual(post({"action": "list"}), (200, {"ok": True, "drafts": []}))
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=5)
+
     def test_two_servers_cannot_overwrite_a_newer_project_from_a_stale_binding(self) -> None:
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):
             path = Path(directory) / "shared.mosp"
@@ -35,11 +81,21 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 server_editor.EditorServer(("127.0.0.1", 0), second) as desktop,
             ):
                 edited = make_project([{"id": "cue", "start": 0, "end": 100, "text": "browser edit"}])
+                outside_backup = Path(directory) / "other-file"
+                outside_backup.write_bytes(b"not a project backup")
+                os.link(outside_backup, path.with_suffix(".mosp.bak"))
                 browser.save_project(edited)
                 latest = path.read_bytes()
+                self.assertEqual(outside_backup.read_bytes(), b"not a project backup")
+                self.assertEqual(json.loads(path.with_suffix(".mosp.bak").read_bytes()), original)
                 with self.assertRaises(server_editor.ProjectBindingChangedError):
                     desktop.save_project(original)
                 self.assertEqual(path.read_bytes(), latest)
+                existing = Path(directory) / "existing.mosp"
+                existing.write_bytes(b"must not be overwritten")
+                with self.assertRaises(server_editor.SaveProjectError):
+                    desktop.save_project(original, existing.name)
+                self.assertEqual(existing.read_bytes(), b"must not be overwritten")
                 desktop.save_project(original, "separate.mosp")
                 browser.save_project(edited)  # Its own previous write is the new baseline.
 
@@ -61,6 +117,27 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertFalse(saved.auto_open_last_project)
                 self.assertEqual(set(saved.saved_workspaces), {"Browser", "Desktop"})
                 self.assertEqual([project.name for project in saved.recent_projects], ["browser.mosp", "desktop.mosp"])
+
+    def test_second_server_refreshes_settings_when_serving_a_page(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            blank = server_editor.load_blank_project(None)
+            with (
+                server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as first,
+                server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as second,
+            ):
+                first.save_workspace("PR484_workspace_unique_72b9", {"navigation": {}}, overwrite=False)
+                thread = threading.Thread(target=second.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    with urlopen(f"http://127.0.0.1:{second.server_address[1]}/", timeout=10) as response:
+                        self.assertIn("PR484_workspace_unique_72b9", response.read().decode("utf-8"))
+                    first.delete_workspace("PR484_workspace_unique_72b9")
+                    with urlopen(f"http://127.0.0.1:{second.server_address[1]}/", timeout=10) as response:
+                        self.assertNotIn("PR484_workspace_unique_72b9", response.read().decode("utf-8"))
+                finally:
+                    second.shutdown()
+                    thread.join(timeout=5)
 
     def test_webview_updates_launcher_history_after_project_load_if_enabled(self) -> None:
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):

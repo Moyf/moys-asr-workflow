@@ -101,7 +101,7 @@ export function initMaweProjectLoad() {
 
 
 
-function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null,
+function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null, recovered = false,
   requiresMigrationSaveAs = data?.schema !== AsrEditorUtils.PROJECT_TRACKS_SCHEMA || !Array.isArray(data?.speakers) } = {}) {
   const imported = AsrEditorUtils.importProject(data);
   data = imported.project;
@@ -181,7 +181,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   renderAll({ waveform: 'full', preserveCueListScroll: false });
   syncControls();
   MaweAssManagerWiring?.updateAssStyleLibraryStatus();
-  MaweStickerRoot.activateProjectRoot();
+  MaweStickerRoot.activateProjectRoot({ useProjectRoot: !recovered });
   MaweState.establishProjectCheckpoint({ repaired });
   MawePlaybackLoop.updateWithoutCueListAutoScroll();
   updateUnloadedMediaLabel(MaweBoot.DATA.media);
@@ -215,7 +215,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     const current = () => generation === MaweState.projectLoadGeneration;
     MaweServerSave.projectCheckpointInFlight = true;
     try {
-      if (!MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
+      if (MaweBoot.SERVER_CONFIG?.recoveryDraftUrl || !MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
         // 检查点只用于确认后续导入可以继续；无用户手势时不能弹出保存对话框，
         // 直接建立内存工程检查点，后续仍通过显式导出保存。
         applyCanonicalProject(project, suggestedName, { loadGeneration: generation });

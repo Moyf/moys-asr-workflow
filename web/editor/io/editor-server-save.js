@@ -309,18 +309,21 @@ export function initMaweServerSave() {
 
   function configureServerSaveControls() {
     const hasServer = !!(MaweBoot.SERVER_CONFIG && MaweBoot.SERVER_CONFIG.saveUrl);
-    // 浏览器持有工程句柄时同样显示保存控件；服务器绑定优先于句柄。
+    const draftOnly = Boolean(MaweBoot.SERVER_CONFIG?.recoveryDraftUrl && projectCheckpointed
+      && !serverProjectSavingEnabled() && !MaweState.projectLoadPending);
+    const enabled = draftOnly || projectSaveTargetEnabled();
     if (MaweDom.saveProjectDropdown) MaweDom.saveProjectDropdown.hidden = !(hasServer || projectFileHandle !== null);
     [MaweDom.saveProjectButton, document.getElementById('save-project-menu-btn')].forEach((button) => {
       if (!button) return;
-      button.disabled = !projectSaveTargetEnabled();
-       if (!projectSaveTargetEnabled()) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
+      button.disabled = !enabled;
+      if (!enabled) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
     });
-    if (MaweDom.saveProjectButton && projectSaveTargetEnabled()) {
-      MaweDom.saveProjectButton.title = requiresMigrationSaveAs
+    if (MaweDom.saveProjectButton && enabled) {
+      MaweDom.saveProjectButton.title = draftOnly ? '记录恢复草稿；工程文件不会被覆盖' : requiresMigrationSaveAs
         ? '旧工程需要另存为 v2，原文件将保留（{mod}+S）'
         : '保存回当前工程文件（{mod}+S）';
     }
+    MaweProjectSave?.refreshRecoveryStatus?.();
     // 另存为走系统文件对话框，不依赖服务器绑定，始终可用。
     if (MaweDom.saveProjectAsButton) {
       MaweDom.saveProjectAsButton.title = '另存为工程文件（{mod}+Shift+S）';

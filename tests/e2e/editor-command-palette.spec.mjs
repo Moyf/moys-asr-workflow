@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, downloadProjectCopy, findFreePort, generateWav,
+  makeTempDir, mockBoundProjectWrite, startBlankServer } from './helpers.mjs';
 
 let directory, server;
 const projectFile = {
@@ -403,10 +405,11 @@ test('Save As is recent only after a successful write, not after cancelling', as
   await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
-    window.savePickerCalls = 0;
-    window.showSaveFilePicker = async () => {
-      window.savePickerCalls++;
-      throw new DOMException('Save picker cancelled', 'AbortError');
+    MaweBoot.SERVER_CONFIG.canSave = true;
+    window.saveAsPrompts = 0;
+    window.prompt = () => {
+      window.saveAsPrompts++;
+      return null;
     };
   });
 
@@ -422,29 +425,23 @@ test('Save As is recent only after a successful write, not after cancelling', as
   };
 
   await runSaveAs();
-  expect(await page.evaluate(() => window.savePickerCalls)).toBe(1);
+  expect(await page.evaluate(() => window.saveAsPrompts)).toBe(1);
   await entry.click();
   await expect(saveAs).toBeVisible();
   await expect(recentSaveAs).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  await page.evaluate(() => {
-    window.showSaveFilePicker = async () => ({
-      name: 'palette-save.mosp',
-      createWritable: async () => ({
-        write: async blob => { window.paletteSavedProject = JSON.parse(await blob.text()); },
-        close: async () => {},
-      }),
-    });
-  });
+  let savedProject;
+  await mockBoundProjectWrite(page, ({ project }) => { savedProject = project; });
+  await page.evaluate(() => { window.prompt = () => 'palette-save.mosp'; });
   await runSaveAs();
   await expect(page.locator('#json-name')).toHaveText('palette-save.mosp');
-  expect(await page.evaluate(() => window.paletteSavedProject)).toBeTruthy();
+  expect(savedProject).toBeTruthy();
   await entry.click();
   await expect(recentSaveAs).toBeVisible();
 });
 
-test('Save As is recent after a fallback download without a save picker', async ({ page }) => {
+test('Save As is recent after an unbound project copy download', async ({ page }) => {
   await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
@@ -466,11 +463,11 @@ test('Export project records recent only after a download, and button shares exp
   await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
-    window.exportPickerCalls = 0;
-    window.showSaveFilePicker = async options => {
-      window.exportPickerCalls++;
-      window.exportPickerOptions = options;
-      throw new DOMException('Save picker cancelled', 'AbortError');
+    const create = URL.createObjectURL;
+    window.restoreProjectDownload = () => { URL.createObjectURL = create; };
+    URL.createObjectURL = blob => {
+      if (blob.type.startsWith('application/json')) throw new Error('Download unavailable');
+      return create(blob);
     };
   });
 
@@ -486,32 +483,19 @@ test('Export project records recent only after a download, and button shares exp
   };
 
   await runExport();
-  await expect.poll(() => page.evaluate(() => window.exportPickerCalls)).toBe(1);
+  await expect(page.locator('#hint-stack')).toContainText('Download unavailable');
   await entry.click();
   await expect(recent).toHaveCount(0);
   await page.keyboard.press('Escape');
 
-  await page.evaluate(() => {
-    window.exportedProjects = [];
-    window.showSaveFilePicker = async options => {
-      window.exportPickerOptions = options;
-      return { createWritable: async () => ({
-        write: async blob => window.exportedProjects.push(JSON.parse(await blob.text())),
-        close: async () => {},
-      }) };
-    };
-  });
-  await runExport();
-  await expect.poll(() => page.evaluate(() => window.exportedProjects.length)).toBe(1);
+  await page.evaluate(() => window.restoreProjectDownload());
+  const [download] = await Promise.all([page.waitForEvent('download'), runExport()]);
+  const exported = JSON.parse(readFileSync(await download.path(), 'utf8'));
   await entry.click();
   await expect(recent).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await page.locator('#download-json').dispatchEvent('click');
-  await expect.poll(() => page.evaluate(() => window.exportedProjects.length)).toBe(2);
-  const result = await page.evaluate(() => ({ projects: window.exportedProjects, options: window.exportPickerOptions }));
-  expect(result.projects[1]).toEqual(result.projects[0]);
-  expect(result.options.suggestedName).toMatch(/\.mosp$/);
+  expect(await downloadProjectCopy(page)).toEqual(exported);
 });
 
 
