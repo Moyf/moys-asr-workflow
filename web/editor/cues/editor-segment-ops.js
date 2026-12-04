@@ -183,7 +183,7 @@ export function initMaweSegmentOps() {
       remapRef(segment.color_ref);
     });
     syncTimelineGroupRanges();
-    return merged;
+    return { merged, firstJoinOffset: mainJoin.firstJoinOffset };
   }
 
 
@@ -202,15 +202,17 @@ export function initMaweSegmentOps() {
   const sourceEl = MaweCoreState.container.querySelector(`.cue[data-idx="${sorted[0]}"]`);
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
   commitCuePanelEdit();
-  return MaweCommands.run('合并字幕', (command) => {
+  const { merged, firstJoinOffset } = MaweCommands.run('合并字幕', (command) => {
     clearSelection({ silent: true });
-    mergeContiguousIndices(sorted);
+    const result = mergeContiguousIndices(sorted);
     command.commit({ cueList: true, cueListAnchor });
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
     selectOnly(sorted[0]);
     MaweViewUpdates.invalidate({ preview: 'update' });
     MaweHint.flashHint(`已合并 ${sorted.length} 条`, 'success');
+    return result;
   }, { captureView: true });
+  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('main', sorted[0], merged, firstJoinOffset);
 }
 
 
@@ -265,7 +267,7 @@ export function initMaweSegmentOps() {
       MaweMultiSubtitleCore.getMultiSubtitleState(), id, 'extension', track.id,
     ));
 
-    return MaweCommands.run('合并副字幕', (command) => {
+    MaweCommands.run('合并副字幕', (command) => {
       clearSelection();
       MaweMultiSubtitleCore.removeBindingsForSegmentIds([], oldIds);
       const originalLength = track.segments.length;
@@ -286,8 +288,9 @@ export function initMaweSegmentOps() {
           : `已合并 ${sorted.length} 条副字幕`,
         'success',
       );
-      return true;
     }, { captureView: true });
+    MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('extension', sorted[0], merged, extensionJoin.firstJoinOffset);
+    return true;
   }
 
 
@@ -812,7 +815,7 @@ export function initMaweSegmentOps() {
   }
 
   global.MaweSegmentOps = Object.freeze({
-    mergeContiguousIndices,
+    mergeContiguousIndices: (sorted) => mergeContiguousIndices(sorted).merged,
     mergeSegments,
     mergeExtensionSegments,
     parseSubtitleExtendMs,

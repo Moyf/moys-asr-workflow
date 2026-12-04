@@ -146,7 +146,8 @@ test('接线契约：气泡内 Tab 切换字幕并阻断原生焦点移动', () 
   assert.ok(source.includes('当前已经是第一个字词码，无法跳转'));
   assert.ok(source.includes("localizedWaveformMessage("));
   // 创建/导航入口的光标放句尾，双击入口按点击定位。
-  assert.ok(source.includes("caret: caretAtEnd ? 'end' : 'click'"));
+  assert.ok(source.includes("{ caret = 'click' } = {}"));
+  assert.ok(source.includes("{ caret: caretOffset ?? 'end' }"));
   assert.ok(source.includes("caret === 'select'"));
   // 光标定位兼容字词标签（不折叠空白时走恒等捷径）。
   assert.ok(source.includes("caretCollapsed.collapsed === text"));
