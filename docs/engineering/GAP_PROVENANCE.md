@@ -110,7 +110,7 @@
 
 - `sources.script_alignment`：对齐层当前贡献的移除范围。数组中的每项都表示 `removed: true`。
 - `sources.audio_gate`：静音检测层当前贡献的移除范围。数组中的每项都表示 `removed: true`。
-- `manual_overrides`：人工覆盖层。普通记录中，`removed: true` 表示强制移除，`removed: false` 表示强制恢复声音；后面的项覆盖前面的重叠部分。边界调整记录使用 `operation: "boundary_resize"`，保存 `edge`、`base`、`boundary`，以及可选的 `cleared_ranges`；整体移动记录使用 `operation: "move"`，保存 `base_start`/`base_end` 与 `target_start`/`target_end`。如果旧移动的目标被后续操作从中间盖住，记录改用 `target_ranges` 保存剩余的多个目标片段（可以为空，表示 base 仍需保持清除）。这些都是对已有 Gap 的内部控制记录，不是要显示出来的恢复层。整体移动始终按用户看到的整条 Gap 处理：清除原可见范围，再把相同状态放到固定长度的目标范围；同状态的被覆盖 Gap 被完整吸收，异状态的被覆盖部分只裁掉重叠范围。
+- `manual_overrides`：人工覆盖层。普通记录中，`removed: true` 表示强制移除，`removed: false` 表示强制恢复声音；后面的项覆盖前面的重叠部分。边界调整记录使用 `operation: "boundary_resize"`，保存 `edge`、`base`、`boundary`，以及可选的 `cleared_ranges`；普通整体移动记录使用 `operation: "move"`，保存 `base_start`/`base_end` 与 `target_start`/`target_end`。如果旧移动的目标被后续操作从中间盖住，记录改用 `target_ranges` 保存剩余的多个目标片段（可以为空，表示 base 仍需保持清除）。普通整体移动清除原可见范围，再把相同状态放到目标范围。移动已移除空隙时，目标与重叠的可见已移除空隙取并集。移动恢复段时，如果旧位置有被遮盖的移除记录，用空目标 `move` 保持该处可播放，不删除来源记录。
 - `legacy`：兼容读取字段。规范化时不会继续保留该层：`removed: true` 迁入 `sources.audio_gate`，`removed: false` 迁入 `manual_overrides`，因此输出中的 `legacy` 为空数组。
 
 ## 4. 最终 gaps 的计算
@@ -177,6 +177,8 @@ provenance.sources.script_alignment
 ### 5.3 用户手动操作
 
 用户操作不直接修改自动来源层，而是写入 `manual_overrides`：
+
+恢复段的双边联动是整体移动的特例：开始拖动时，恢复段必须与两侧已移除范围直接相接。联动保持最外侧的边界和恢复段长度，只调整两条内边界；普通、单侧相接和复制继续走各自原有规则。
 
 | 用户操作 | 写入方式 |
 | --- | --- |

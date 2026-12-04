@@ -961,6 +961,14 @@
     '字幕': 'Subtitles', '字幕预览': 'Subtitle preview', '字幕样式': 'Subtitle style', '字幕颜色': 'Subtitle colors', '界面': 'Interface', '表情包预览': 'Sticker preview', '字幕列表和编辑区': 'Subtitle list & editor', '字幕编辑区': 'Subtitle editor',
     '双语字幕': 'Bilingual subtitles', '双语字幕设置': 'Bilingual-subtitle settings', '主轨': 'Main track', '副轨': 'Secondary track', '双列': 'Two columns', '绑定字幕后自动把副字幕的起止时间同步到主字幕，相当于随后按一次 H': 'After binding, sync the secondary subtitle start and end to the main subtitle, equivalent to pressing H', '交换主字幕和副字幕的文本、时间与绑定关系': 'Swap the main and secondary subtitle text, timing, and bindings',
     '拆分合并': 'Split & merge', '拆分与合并配置': 'Split and merge settings', '波形来源': 'Waveform source', '内置波形': 'Built-in waveform', 'REAPER 波形': 'REAPER waveform', '被禁用字幕的波形显示方式': 'How disabled subtitles appear on the waveform',
+    '操作提示：波形区内': 'Waveform controls:',
+    '{alt}+左键拖动': '{alt}+left-drag',
+    '{alt}+点击': '{alt}+click',
+    '增加/恢复空隙，': 'to add or restore gaps;',
+    '切换状态。': 'to toggle a gap.',
+    '也可以直接拖动空隙来移动，': 'Drag a gap to move it, or',
+    '{mod}+拖动': '{mod}+drag',
+    '复制空隙。': 'to copy it.',
     '显示方式': 'Display mode', '语言类型': 'Language type',  '主字幕': 'Main subtitle', '副字幕': 'Secondary subtitle', '主字幕语言': 'Main subtitle language', '副字幕语言': 'Secondary subtitle language', '双语波形高度': 'Bilingual waveform row height', '跨轨道吸附': 'Cross-track snapping', '成对选中': 'Select the bound pair', '绑定时自动对齐': 'Align timing when binding', '显示轨道徽标': 'Show track badges', '在双语字幕波形中显示主字幕和副字幕的轨道编号徽标': 'Show main and secondary track number badges in the bilingual waveform', '交换主副字幕': 'Swap main and secondary subtitles', '点击成对字幕时，连它的绑定字幕一起选中。': 'Clicking a bound subtitle also selects its bound counterpart.',
     '开启后显示副轨、双列列表和绑定操作；关闭只隐藏副字幕数据，不删除': 'Show the secondary track, two-column list, and binding actions; turning it off only hides secondary data',
     '启用双语字幕时使用的波形行高度': 'Waveform row height used when bilingual subtitles are enabled', '请拖入第二个 srt 字幕以开启双语字幕功能': 'Drop a second SRT subtitle to enable bilingual subtitles', '请拖入第二条字幕以开启双语字幕编辑': 'Drop a second subtitle to enable bilingual subtitle editing', '是否导入第二条字幕？（后续也可以将字幕或工程拖入编辑器加载）': 'Import the second subtitle? (You can also drop a subtitle or project file into the editor later)', '当前工程如果有大于1条字幕，可以开启双语字幕模式，用于双语字幕编辑等。': 'When the current project has more than one subtitle, you can enable bilingual-subtitle mode for bilingual subtitle editing and similar workflows.',
@@ -1321,6 +1329,9 @@
     '序号': 'Index', '时间码': 'Timecode', '表情包': 'Stickers', '字数': 'Characters',
     '点击字幕列表时自动滚动': 'Auto-scroll when clicking the subtitle list',
     '仅影响“仅看超长”筛选和字幕字数标记': 'Only affects the “Long only” filter and subtitle character markers',
+    '清理恢复空隙': 'Clear restored gaps', '已清理恢复空隙': 'Restored gaps cleared',
+    '将已恢复的空隙移除，还原成无空隙的区域': 'Clear the restored gap records so these regions are kept without gap markings',
+    '将所有的空隙（包括恢复的）全部移除，完全清空': 'Clear all gap records, including restored gaps',
     '开启后，在“仅看超长”筛选中拆分出的字幕会暂时保留，直到点击其他字幕、波形或空白处': 'When enabled, split subtitles stay visible in the “Long only” filter until another subtitle, the waveform, or blank space is clicked',
     '关闭后，通过字幕列表点击字幕时不会自动滚动列表': 'When disabled, clicking a subtitle in the list will not scroll the list',
     '字幕编辑显示': 'Subtitle editor', '编辑': 'Edit', '编辑设置': 'Editor settings', '跳转按钮': 'Navigation buttons', '前后跳转': 'Navigation buttons', '时间操作': 'Time actions',
@@ -1540,6 +1551,7 @@
     '媒体时长尚不可用；请先导入媒体再铺满空隙': 'Media duration is unavailable; import media before filling the entire timeline',
     '填充区间空隙': 'Fill range into one gap',
     '当前没有已激活的空隙，无法填充区间空隙': 'No active gaps available; nothing to fill',
+    '填满空隙': 'Fill entire media with a gap',
     '媒体时长尚不可用；请先导入媒体再填充区间空隙': 'Media duration is unavailable; import media before filling the gap range',
     '空隙区段操作方式设为「中键拖动」时：': 'When gap region operation is “Middle-button drag”:',
     '增加恢复区段': 'Add restored region', '切换移除/保留': 'Toggle removed/kept',
@@ -2079,16 +2091,6 @@
     if (boundaryStatus) {
       return `${lang === EN ? 'Shared boundary' : '共享边界'} ${boundaryStatus[1]} · ${translateText(boundaryStatus[2], lang)}`;
     }
-    // 空隙摘要（工具窗完整版）
-    const gapSummary = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，\{alt\}\+点击切换，空白处 \{alt\}\+左键拖动增加，已移除空隙内 \{alt\}\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，\{mod\}\+拖动复制。$/.exec(text);
-    if (gapSummary) {
-      const [, removed, total, duration] = gapSummary;
-      return formatModifierLabels(lang === EN
-        ? `${removed}/${total} gaps removed, ${translateText(duration, EN)} total. `
-          + 'Left-click to seek; {alt}+click toggles a gap. {alt}+drag adds a gap on empty space or restores audio inside removed gaps. '
-          + 'Left-drag to move a gap; {mod}+drag to copy it.'
-        : text);
-    }
     if (lang !== EN) return text;
     let presetRule = /^规则 (\d+) (查找|替换为)$/.exec(text);
     if (presetRule) return `Rule ${presetRule[1]} ${presetRule[2] === '查找' ? 'find' : 'replace with'}`;
@@ -2262,6 +2264,9 @@
     // 空隙摘要（工具栏紧凑版）：已移除 4/4 段 · 6秒（占比 2.1%）[ · 人工修正]
     // 先剥离可选的「· 人工修正」尾巴，再整体翻译中间的时长片段。
     {
+    // 空隙统计：工具窗显示「共」，工具栏使用中点分隔并可带人工修正标签。
+    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)$/.exec(text);
+    if (match) return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total`;
       const manual = / ·\s*人工修正$/.test(text);
       const body = manual ? text.replace(/ ·\s*人工修正$/, '') : text;
       const m = /^已移除\s+(\d+)\/(\d+)\s+段\s+·\s+(.+)$/.exec(body);

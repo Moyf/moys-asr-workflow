@@ -157,7 +157,7 @@ test('gap click does not show drag styling until the pointer moves', async ({ pa
   await expect(block).not.toHaveClass(/dragging/);
 });
 
-test('whole-media gap can be filled from the context menu and partially restored', async ({ page }) => {
+test('whole-media gap can be filled from the context menu or panel and partially restored', async ({ page }, testInfo) => {
   await page.goto(server.url);
   const row = page.locator('.waveform-row[data-row-index="0"]').first();
   await expect(row).toBeVisible();
@@ -204,6 +204,30 @@ test('whole-media gap can be filled from the context menu and partially restored
   await expect(fill).toBeVisible();
   await page.keyboard.up('Shift');
   await expect(add).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const panel = page.locator('#gap-remove-panel');
+  await page.locator('#gap-remove-manage').click();
+  const fillButton = panel.getByRole('button', { name: '填满空隙' });
+  await fillButton.click();
+  await expect.poll(removed).toEqual(entire);
+  const spacing = await fillButton.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const footer = button.closest('footer');
+    const clear = footer.querySelector('.gap-remove-clear-actions').getBoundingClientRect();
+    return {
+      above: bounds.top - footer.previousElementSibling.getBoundingClientRect().bottom,
+      next: clear.left - bounds.right,
+      alignedLeft: bounds.left === footer.getBoundingClientRect().left,
+    };
+  });
+  expect(spacing.above).toBeGreaterThanOrEqual(8);
+  expect(spacing.next).toBeGreaterThanOrEqual(8);
+  expect(spacing.alignedLeft).toBe(true);
+  await testInfo.attach('gap-fill-spacing', { body: JSON.stringify(spacing), contentType: 'application/json' });
+  await panel.screenshot({ path: testInfo.outputPath('gap-fill-panel.png') });
+  await page.locator('#undo-btn').click();
+  await expect.poll(removed).toEqual([]);
 });
 
 test('gap context menu and modifier drags update the gap timeline', async ({ page }) => {

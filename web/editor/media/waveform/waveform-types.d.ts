@@ -120,6 +120,7 @@ export interface GapDragState {
   changed?: boolean; targetGap?: Gap; deltaMs?: number; startPointerMs?: number;
   edge?: string; mode?: string; valueMs?: number; removed?: boolean; previews?: HTMLElement[];
   clipToRemoved?: boolean;
+  linkedMove?: { offset: number; firstIndex: number; lastIndex: number; preview: Gap[] } | null;
 }
 export interface NavigationSnapshot {
   cueListScrollTop?: number; waveformTopEdgeMs?: number;
