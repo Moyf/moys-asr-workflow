@@ -21,7 +21,7 @@ export const { materializeTrackSegments } = createSubtitleGroups({ cloneJsonValu
 // fall back to a system interpreter with an incomplete dependency set. Set
 // MAW_E2E_PYTHON only when deliberately testing with a specific interpreter.
 const configuredPython = String(process.env.MAW_E2E_PYTHON || '').trim();
-const PYTHON_RUNNER = configuredPython
+export const PYTHON_RUNNER = configuredPython
   ? { command: configuredPython, prefixArgs: [] }
   : { command: 'uv', prefixArgs: ['run', '--no-sync', 'python'] };
 
@@ -497,6 +497,24 @@ export async function startBlankServer(port, settingsRoot, { production = false,
     MAW_APP_DATA_ROOT: settingsRoot,
     ...(isolateAiSettings ? { MAW_ENV_FILE: join(settingsRoot, 'fixture.env') } : {}),
   }, { isolateAiSettings }));
+}
+
+export function startProtocolEditor(port, settingsRoot, uri) {
+  const entry = [
+    'import os, sys, webbrowser',
+    'sys.path.insert(0, "server-editor")',
+    'import maw_gui, serve',
+    'serve.DEFAULT_EDITOR_PORT = int(sys.argv[1])',
+    'os.startfile = lambda url: None',
+    'def unexpected_browser(url): raise AssertionError("Protocol startup must not wait for BROWSER")',
+    'webbrowser.open = unexpected_browser',
+    'raise SystemExit(maw_gui.run_entrypoint(["--protocol-uri", sys.argv[2]]))',
+  ].join('\n');
+  return launchServerProcess(['-B', '-c', entry, String(port), uri], port, buildE2EProcessEnv({
+    PYTHONUNBUFFERED: '1',
+    MAW_APP_DATA_ROOT: settingsRoot,
+    MAW_ENV_FILE: join(settingsRoot, 'fixture.env'),
+  }, { isolateAiSettings: true }));
 }
 
 export function editorServerEntry(production = false) {

@@ -4,6 +4,7 @@ const configuredChromiumPath = String(process.env.MAW_E2E_CHROMIUM_PATH || '').t
 
 export default defineConfig({
   testDir: '../e2e',
+  testIgnore: process.platform === 'win32' ? [] : ['**/editor-protocol-links.spec.mjs'],
   globalSetup: './editor-fixture-setup.mjs',
   outputDir: '../../test-results',
   // 每个 spec 文件用 helpers 里的 findFreePort 起独立服务器，文件之间天然隔离，

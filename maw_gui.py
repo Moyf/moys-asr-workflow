@@ -9,6 +9,7 @@ import sys
 import traceback
 from collections.abc import Sequence
 from pathlib import Path
+from typing import BinaryIO
 
 from maw.app_paths import default_log_directory
 from maw.console import configure_utf8_stdio
@@ -128,6 +129,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     configure_utf8_stdio()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv[:1] == ["--protocol-uri"]:
+        from maw.editor_protocol import run_protocol_entry
+
+        return run_protocol_entry(
+            raw_argv[1:], start_launcher=_run_launcher, start_editor=_run_internal_serve,
+        )
     if raw_argv and not _is_gui_debug_invocation(raw_argv) and raw_argv[0] not in _INTERNAL_FLAGS:
         from maw.cli import main as cli_main
 
@@ -157,12 +164,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.serve_alignment:
         return _run_internal_alignment_serve(rest)
 
+    return _run_launcher(debug=args.debug or args.devtools, devtools=args.devtools, server_port=args.debug_port)
+
+
+def _run_launcher(*, debug: bool = False, devtools: bool = False, server_port: int | None = None) -> int:
     from maw.gui_web import run_app
 
-    if args.debug_port is None:
-        run_app(debug=args.debug or args.devtools, devtools=args.devtools)
+    if server_port is None:
+        run_app(debug=debug, devtools=devtools)
     else:
-        run_app(debug=args.debug or args.devtools, devtools=args.devtools, server_port=args.debug_port)
+        run_app(debug=debug, devtools=devtools, server_port=server_port)
     return 0
 
 
@@ -200,7 +211,14 @@ def run_entrypoint(argv: Sequence[str] | None = None) -> int:
 
 
 def _is_gui_invocation(argv: Sequence[str]) -> bool:
-    return not argv or _is_gui_debug_invocation(argv)
+    return (
+        not argv
+        or _is_gui_debug_invocation(argv)
+        or (
+            len(argv) == 2 and argv[0] == "--protocol-uri"
+            and argv[1][:6].lower() == "maw://" and argv[1][6:] == "launcher"
+        )
+    )
 
 
 def _is_transcription_invocation(argv: Sequence[str]) -> bool:
@@ -464,7 +482,9 @@ def _run_internal_transcribe_moss(argv: Sequence[str]) -> int:
     return 0 if result is None else int(result)
 
 
-def _run_internal_serve(argv: Sequence[str]) -> int:
+def _run_internal_serve(
+    argv: Sequence[str], *, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None,
+) -> int:
     server_dir = Path(__file__).resolve().parent / "server-editor"
     if str(server_dir) not in sys.path:
         sys.path.insert(0, str(server_dir))
@@ -473,7 +493,10 @@ def _run_internal_serve(argv: Sequence[str]) -> int:
     old_argv = sys.argv[:]
     try:
         sys.argv = ["serve.py", *argv]
-        result = serve.main()
+        if protocol_launch_lock is not None:
+            result = serve.main(protocol_uri=protocol_uri, protocol_launch_lock=protocol_launch_lock)
+        else:
+            result = serve.main()
     finally:
         sys.argv = old_argv
     return 0 if result is None else int(result)

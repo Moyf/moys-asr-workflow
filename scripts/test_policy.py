@@ -19,6 +19,20 @@ WINDOWS_RUNTIME_SKIP_REASONS = {
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_token_identity_is_independent_of_environment",
     ), "Actual Windows token and ACL APIs"),
 }
+WINDOWS_PROTOCOL_SKIP_REASONS = {
+    **dict.fromkeys((
+        "test_protocol_uri.EditorProtocolInboxTests.test_cold_start_keeps_project_in_inbox_until_consumed",
+        "test_protocol_uri.EditorProtocolInboxTests.test_cold_start_does_not_publish_a_lease_before_browser_opens",
+        "test_protocol_uri.EditorProtocolInboxTests.test_warm_start_reuses_inbox_and_preserves_pending_request",
+        "test_protocol_uri.EditorProtocolInboxTests.test_editor_exit_waits_until_dispatch_releases_the_lock",
+        "test_protocol_uri.EditorProtocolInboxTests.test_dispatch_removes_its_orphaned_inbox",
+        "test_protocol_uri.EditorProtocolInboxTests.test_peek_reclaims_an_expired_request_without_retiring_the_editor",
+        "test_protocol_uri.EditorProtocolInboxTests.test_normal_editor_registration_waits_past_the_dispatch_deadline",
+        "test_protocol_uri.EditorProtocolInboxTests.test_dispatch_retries_cold_start_if_editor_exits_during_publish",
+    ), "Windows file locks"),
+    "test_local_editor_server.LocalEditorServerTests.test_protocol_link_requires_same_origin_token_and_pending_request":
+        "Windows protocol paths and file locks",
+}
 MEDIA_MODULES = {"test_ffprobe_failure_integration", "test_gap_removed_audio_export", "test_gap_removed_video_compatibility",
                  "test_media_cache", "test_quapeaks_generation",
                  "test_thumbnail_jobs_integration", "test_thumbnail_server"}
@@ -84,6 +98,7 @@ def allowed_platform_skip(test_id: str, reason: str) -> bool:
                                 "test_process_tree_posix.RealPosixGroupTests.test_exited_root_sigterm_ignoring_child_is_reclaimed"}
                 and reason == "POSIX process groups require a POSIX host")
     return ((identity, reason) in WINDOWS_RUNTIME_SKIP_REASONS.items()
+            or (identity, reason) in WINDOWS_PROTOCOL_SKIP_REASONS.items()
             or identity in {name.removeprefix("tests.") for name in WINDOWS_FFMPEG_TESTS} and reason == "Windows PATHEXT resolution"
             or identity == "test_gui_web.GuiWebBridgeTests.test_open_output_folder_uses_startfile_on_windows"
             and reason == "os.startfile 仅 Windows 可用；os.name 补丁会让 pathlib 选择 WindowsPath"

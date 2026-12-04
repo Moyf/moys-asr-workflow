@@ -444,7 +444,7 @@ def bundles_consumed(root: Path, tests: set[str]) -> set[str]:
             for node in ast.walk(tree):
                 if isinstance(node, ast.Call):
                     name_ = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id if isinstance(node.func, ast.Name) else ''
-                    if name_ in {'render_empty_editor_page', 'ensure_editor_bundle'}:
+                    if name_ in {'render_editor_html', 'render_empty_editor_page', 'ensure_editor_bundle'}:
                         needed.add('editor')
                 if isinstance(node, ast.BinOp):
                     parts = list(ast.walk(node))

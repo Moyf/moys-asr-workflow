@@ -34,7 +34,7 @@ from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, BinaryIO, NamedTuple
 from hmac import compare_digest
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -79,7 +79,9 @@ from maw.native_burn_api import (  # noqa: E402
     SESSION_HEADER, NativeBurnJobs, check_native_origin, handle_native_burn,
     native_host_proof, require_native_job_session,
 )
+from maw.editor_protocol import EditorProtocolInbox, editor_protocol_inbox  # noqa: E402
 from maw.native_burn_host import BURN_JOBS, BurnHostClient, BurnSessions  # noqa: E402
+from maw.protocol_uri import ProtocolUriError, parse_protocol_uri, protocol_project_path  # noqa: E402
 from maw.media_export_audio import rebuild_gap_removed_audio  # noqa: E402
 from maw.media_export_video import (  # noqa: E402
     VideoNoOutput, VideoTimelineError, packet_filter, prepare_video_copy, verify_video_packets,
@@ -1742,6 +1744,7 @@ def build_server_page(
     defer_reapeaks: bool = True,
     project_binding: dict[str, object] | None = None,
     native_burn: bool = False,
+    protocol_links: bool = False,
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -1825,6 +1828,7 @@ def build_server_page(
         server_config_json=json.dumps({
             "saveUrl": "/api/project",
             "requestToken": request_token,
+            "protocolLinks": protocol_links,
             "githubStarUrl": "/api/github-star",
             "projectSwitchPageId": secrets.token_urlsafe(24),
             "stickerRootUrl": "/api/stickers/root",
@@ -1988,12 +1992,15 @@ class EditorServer(ThreadingHTTPServer):
         # Same-page intent ordering is independent of the published binding.
         self.project_switch_generations: dict[str, int] = {}
         self.binding_generation = 1
+        self.project_write_generation = 0
         self.source_media_id = secrets.token_urlsafe(24)
         self.reapeaks_lock = threading.Lock()
         self.ass_frame_lock = threading.Lock()
         self.gap_removed_video_lock = threading.Lock()
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
         self.native_burn: NativeBurnJobs | None = None
+        self.protocol_inbox: EditorProtocolInbox | None = None
+        self.protocol_open_result: tuple[str, dict] | None = None
         self.thumbnail_jobs = ThumbnailJobManager()
         self._ai_tasks: AiTaskManager | None = None
         self.loudness_analyzer = LoudnessAnalyzer()
@@ -2543,8 +2550,16 @@ class EditorServer(ThreadingHTTPServer):
             known = next((item for item in self.settings.recent_projects if item.path == candidate), None)
             if not known:
                 raise RecentProjectError("该工程不在本机最近打开记录中")
+        return self._switch_to_project(known.path, binding, binding_result, switch_intent)
+
+    def _switch_to_project(
+        self, path: Path, binding: dict | None, binding_result: dict | None, switch_intent: dict | None,
+        *, protocol_link: tuple[str, int | None] | None = None,
+    ) -> ServerProject:
+        with self.settings_lock:
+            write_generation = self.project_write_generation
         project = load_project(
-            known.path,
+            path,
             None,
             self.stickers_dir,
             no_waveform=self.no_waveform,
@@ -2557,11 +2572,20 @@ class EditorServer(ThreadingHTTPServer):
         with self.settings_lock:
             self._check_project_switch_locked(switch_intent)
             self._check_project_binding_locked(binding)
+            if self.project_write_generation != write_generation and self.project.json_path == project.json_path:
+                raise ProjectBindingChangedError("工程在打开期间已保存，请重新打开。")
+            settings = remember_project(self.settings, project.json_path)
+            if self.settings_path:
+                write_server_settings(self.settings_path, settings)
             self._bind_project_locked(project)
+            self.settings = settings
             if binding_result is not None:
                 binding_result.update(self._project_binding_payload_locked())
-            self.settings = remember_project(self.settings, project.json_path)
-            self.persist_settings()
+            if protocol_link is not None:
+                request_id, time_ms = protocol_link
+                self.protocol_open_result = (request_id, {
+                    "timeMs": time_ms, "bindingGeneration": self.binding_generation, "sourceMediaId": self.source_media_id,
+                })
         self.start_deferred_reapeaks_load()
         return project
 
@@ -2685,6 +2709,7 @@ class EditorServer(ThreadingHTTPServer):
             backup = write_project_json(target, normalized_project, exclusive=requires_migration)
         except FileExistsError as error:
             raise SaveProjectError("迁移目标已存在，请选择新的文件名") from error
+        self.project_write_generation += 1
         if backup_limit is not None:
             backup = write_backup(target, normalized_project, backup_limit)
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
@@ -3285,6 +3310,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.advance_project_switch()
         elif path == "/api/project/attach":
             self.attach_project()
+        elif path == "/api/project/protocol-link":
+            self.protocol_link()
         elif path == "/api/recent-projects/open":
             self.open_recent_project()
         elif path == "/api/settings":
@@ -4243,6 +4270,100 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             **binding_result,
         })
 
+    def protocol_link(self) -> None:
+        server = self.editor_server
+        inbox = server.protocol_inbox
+        if inbox is None:
+            self.send_json(HTTPStatus.NOT_FOUND, {"ok": False}, close_connection=True)
+            return
+        host = self.headers.get("Host")
+        port = server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        if port == 80:
+            hosts.update(("127.0.0.1", "localhost"))
+        if (host not in hosts or self.headers.get_all("Host") != [host]
+                or self.headers.get_all("Origin") != [f"http://{host}"]):
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False}, close_connection=True)
+            return
+        try:
+            request = self.read_json_request(max_bytes=2048)
+            self._check_request_token(request)
+            action = request.get("action")
+            allowed = {"action", "requestToken"}
+            if action in ("dismiss", "seek", "open", "result"):
+                allowed.add("requestId")
+            if action in ("open", "seek"):
+                allowed.update(("bindingGeneration", "sourceMediaId"))
+            if action in ("open", "result"):
+                allowed.update(("switchPageId", "switchGeneration"))
+            if request.keys() != allowed or action not in ("peek", "dismiss", "seek", "open", "result"):
+                raise ProtocolUriError("MAW 链接请求格式不正确。")
+            if action == "peek":
+                pending = inbox.peek()
+                link = None
+                if pending:
+                    request_id, uri = pending
+                    _, parameters = parse_protocol_uri(uri)
+                    file = parameters.get("file")
+                    link = {
+                        "id": request_id,
+                        "file": str(protocol_project_path(file)) if file else None,
+                        "timeMs": int(parameters["time"]) if "time" in parameters else None,
+                    }
+                self.send_json(HTTPStatus.OK, {"ok": True, "link": link})
+                return
+            request_id = request["requestId"]
+            if not isinstance(request_id, str) or not re.fullmatch(r"[a-f0-9]{32}", request_id):
+                raise ProtocolUriError("MAW 链接请求标识无效。")
+            if action == "result":
+                with server.settings_lock:
+                    server._check_project_switch_locked(request)
+                    # Fence a lost request which may still be preparing the project.
+                    server.project_switch_generations[request["switchPageId"]] = request["switchGeneration"] + 1
+                    receipt = server.protocol_open_result
+                    binding = {"bindingGeneration": server.binding_generation, "sourceMediaId": server.source_media_id}
+                    result = {"ok": True, "applied": False, **binding}
+                    if receipt and receipt[0] == request_id and receipt[1]["sourceMediaId"] == server.source_media_id:
+                        result.update({"applied": True, **receipt[1]})
+                self.send_json(HTTPStatus.OK, result)
+                return
+            if action in ("open", "seek"):
+                with server.settings_lock:
+                    server._check_project_binding_locked(request)
+                    if action == "open":
+                        server._check_project_switch_locked(request)
+                    uri = inbox.consume(request_id)
+            else:
+                uri = inbox.consume(request_id)
+            if uri is None:
+                raise ProjectBindingChangedError("MAW 链接已处理或过期，请重新点击链接。")
+            if action == "dismiss":
+                self.send_json(HTTPStatus.OK, {"ok": True})
+                return
+            _, parameters = parse_protocol_uri(uri)
+            file = parameters.get("file")
+            time_ms = int(parameters["time"]) if "time" in parameters else None
+            binding_result = {}
+            if action == "open" and file:
+                candidate = Path(str(protocol_project_path(file))).resolve(strict=True)
+                if candidate.suffix.lower() != ".mosp" or not candidate.is_file():
+                    raise ProtocolUriError("链接目标不是可打开的 .mosp 工程。")
+                server._switch_to_project(candidate, request, binding_result, request, protocol_link=(request_id, time_ms))
+            elif action != "seek" or file or time_ms is None:
+                raise ProtocolUriError("MAW 链接操作与请求不匹配。")
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            raise
+        except PermissionError:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": "链接请求未获授权或工程无法读取。"})
+        except ProjectBindingChangedError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+        except ProtocolUriError as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
+        except (ValueError, OSError, RuntimeError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "无法打开链接中的 .mosp 工程，请检查文件是否有效、可读取。"})
+        else:
+            self.send_json(HTTPStatus.OK, {"ok": True, "timeMs": time_ms, **binding_result})
+
     def attach_project(self) -> None:
         try:
             request = self.read_json_request()
@@ -4678,6 +4799,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 defer_reapeaks=self.editor_server.defer_reapeaks,
                 project_binding=project_binding,
                 native_burn=self.editor_server.native_burn is not None,
+                protocol_links=self.editor_server.protocol_inbox is not None,
             )
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -4856,7 +4978,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
     # 命中路径且状态码恰为 200 时跳过打印，非 200 响应与其他端点日志
     # 保持原样（含 send_error 经 log_error 进来的其他格式，解析不出
     # request 日志形态就不静默）。
-    _QUIET_HTTP_LOG_PATHS = ("/api/startup-status", "/api/thumbnails/demand")
+    _QUIET_HTTP_LOG_PATHS = ("/api/startup-status", "/api/thumbnails/demand", "/api/project/protocol-link")
 
     def _is_quiet_poll_response(self, message: str) -> bool:
         if urlsplit(getattr(self, "path", "") or "").path not in self._QUIET_HTTP_LOG_PATHS:
@@ -4944,7 +5066,7 @@ def open_editor_server(
     raise last_error
 
 
-def main() -> int:
+def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None) -> int:
     configure_utf8_stdio()
     native_host = BurnHostClient.from_environment(os.environ)
     parser = argparse.ArgumentParser(
@@ -5039,15 +5161,26 @@ def main() -> int:
         return 1
     if port_advanced:
         print(f"[serve] 端口 {DEFAULT_EDITOR_PORT} 已被占用，已改用 {server.server_address[1]}")
-    with server:
+    host, port = server.server_address[:2]
+    url = f"http://{host}:{port}/"
+
+    def open_protocol_browser() -> None:
+        try:
+            # ShellExecute hands this loopback URL to the Windows default
+            # browser without waiting for the browser process to exit.
+            os.startfile(url)
+        except OSError as error:
+            raise ProtocolUriError("无法打开默认浏览器。请检查浏览器设置后重试。") from error
+
+    protocol_browser = open_protocol_browser if protocol_launch_lock is not None and not args.no_open else None
+    with server, editor_protocol_inbox(port, protocol_uri, protocol_launch_lock, before_ready=protocol_browser) as inbox:
+        server.protocol_inbox = inbox
         if native_host is not None:
             server.native_burn = NativeBurnJobs(BurnSessions(native_host))
-        host, port = server.server_address[:2]
-        url = f"http://{host}:{port}/"
         print("MAWE 已启动（仅本机可访问）")
         print(f"地址: {url}")
         print("按 Ctrl+C 停止服务；修改 web/ 下源码后刷新页面即可看到最新界面。")
-        if not args.no_open:
+        if not args.no_open and protocol_browser is None:
             webbrowser.open(url)
         try:
             server.serve_forever()

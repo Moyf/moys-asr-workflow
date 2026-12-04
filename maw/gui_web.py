@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -19,7 +20,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from functools import partial
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from threading import Event, Lock
 from typing import TYPE_CHECKING, BinaryIO, Final, final
 
@@ -5296,11 +5297,24 @@ def _process_command_line(pid: int) -> str:
 
 
 def _maw_server_process_id(port: int) -> int | None:
-    """Recognise only MAW's frozen --serve process or its checked-out serve.py command."""
+    """Recognise MAW's server entrypoints, including a protocol-started Editor."""
     pid = _listening_process_id(port)
     if pid is None:
         return None
-    command = _process_command_line(pid).lower().replace("/", "\\")
+    command = _process_command_line(pid).lower()
+    if "--protocol-uri" in command:
+        try:
+            argv = [arg.strip('"') for arg in shlex.split(command, posix=False)]
+        except ValueError:
+            return None
+        if "--protocol-uri" in argv:
+            if len(argv) not in (3, 4) or argv[-2] != "--protocol-uri" or argv[-1].partition("?")[0] != "maw://editor":
+                return None
+            executable = PureWindowsPath(argv[0]).name
+            source = (len(argv) == 4 and executable in {"python.exe", "pythonw.exe"}
+                      and PureWindowsPath(argv[1]).name == "maw_gui.py")
+            return pid if source or (len(argv) == 3 and executable == "maw.exe") else None
+    command = command.replace("/", "\\")
     has_serve_flag = bool(re.search(r'(?:^|[\s"])--(?:serve|server)(?=$|[\s"])', command))
     is_frozen_maw = has_serve_flag and bool(
         re.search(r"(?:^|[\\\"\s])maw\.exe(?:[\\\"\s]|$)", command)
