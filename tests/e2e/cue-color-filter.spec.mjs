@@ -410,9 +410,6 @@ test('search filtering does not jump to the top when the selected subtitle is hi
 
 test('split trim chips and extra input drive shared trim behavior and persist', async ({ page }) => {
   await waitEditorReady(page);
-  await page.evaluate(() => {
-    window.MAWE_EDITOR_BRIDGE.setEditorSettingsPanelOpen(true);
-  });
   await openSettingsPage(page, 'split-merge');
   const settingsPanel = page.locator('#split-trim-settings-panel');
   const grid = page.locator('#split-trim-symbol-grid');
@@ -420,42 +417,80 @@ test('split trim chips and extra input drive shared trim behavior and persist', 
   await expect(settingsPanel).toBeVisible();
   await expect(grid).toBeVisible();
   await expect(settingsPanel).toHaveCSS('position', 'static');
-  const labels = grid.locator('label');
-  // 仅前 5 个高频符号提供 chip；其余走「其他符号」文本框。
-  await expect(labels).toHaveCount(
-    await page.evaluate(() => window.AsrEditorUtils.SPLIT_TRIM_PRIMARY_SYMBOLS.length),
-  );
+  const checked = grid.locator('input:checked');
+  await expect(checked).toHaveCount(5);
   const reset = page.locator('#split-trim-symbols-reset');
   await expect(reset).toBeHidden();
   const extra = page.locator('#split-trim-extra-symbols');
-  // 文本框默认预填半角逗号句点（延续历史行为）。
-  await expect(extra).toHaveValue(', .');
+  const preview = page.locator('#split-trim-extra-preview');
+  const chips = preview.locator('> span');
+  const status = page.locator('.split-trim-extra-output');
+  await expect(extra).toHaveValue('');
+  await expect(chips).toHaveCount(0);
+  expect((await status.boundingBox()).height).toBe(0);
 
-  // 关闭全角逗号 chip 后，拆分修剪不再移除右缘全角逗号（半角逗号仍由文本框生效）。
-  const fullwidthCommaChip = grid.locator('label[data-title="全角逗号"]');
+  // 用键盘关闭全角逗号，拆分修剪立即更新。
   const fullwidthComma = grid.locator('input[value="，"]');
+  const fullwidthCommaChip = fullwidthComma.locator('..');
   await expect(fullwidthComma).toBeChecked();
-  await fullwidthCommaChip.click();
+  await expect(fullwidthCommaChip).toHaveAttribute('data-title', '全角逗号');
+  await fullwidthComma.focus();
+  await page.keyboard.press('Space');
   await expect(fullwidthComma).not.toBeChecked();
   await expect(reset).toBeVisible();
   expect(await page.evaluate(() => window.AsrEditorUtils.applySplitEdgeTrim('世界，', 'end'))).toBe('世界，');
-  expect(await page.evaluate(() => window.AsrEditorUtils.applySplitEdgeTrim('ok,', 'end'))).toBe('ok');
+  expect(await page.evaluate(() => window.AsrEditorUtils.applySplitEdgeTrim('ok,', 'end'))).toBe('ok,');
 
-  // 文本框输入即时生效：改为省略号后存储与修剪行为同时体现。
-  await extra.fill('…');
+  // 编辑中预览按码点展开、去重，并把预设留在预设行。
+  await extra.fill('… … ， .🙂‍↔️');
+  await expect(chips.locator('bdi')).toHaveText(['…', '.', '🙂', 'U+200D', '↔', 'U+FE0F']);
+  await expect(page.getByRole('status').filter({ hasText: '生效的其他符号' })).toContainText('U+2026');
+  await extra.fill('');
+  await expect(chips).toHaveCount(0);
+  await extra.fill('… … ，');
   await extra.press('Tab');
-  await expect(extra).toHaveValue('…');
+  await expect(fullwidthComma).toBeChecked();
   const storedSymbols = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('moy.asr.editor.settings.v1')).splitTrimSymbols);
-  expect(storedSymbols).not.toContain('，');
+  expect(storedSymbols).toContain('，');
   expect(storedSymbols).toContain('。');
   expect(storedSymbols).toContain('…');
   expect(await page.evaluate(() => window.AsrEditorUtils.applySplitEdgeTrim('真的……', 'end'))).toBe('真的');
 
-  // 恢复默认符号：chip 全部回勾、文本框回到预填值、行为还原。
+  // 旧设置在重开后仍保留；恢复默认会清除额外符号。
+  await page.reload();
+  await openSettingsPage(page, 'split-merge');
+  await expect(extra).toHaveValue('…');
+  await expect(chips.locator('bdi')).toHaveText(['…']);
+  await settingsPanel.screenshot({ path: test.info().outputPath('split-trim-preview-zh.png') });
+  await openSettingsPage(page, 'interface');
+  await page.locator('[data-editor-theme="light"]').click();
+  await page.locator('#language-toggle').click();
+  await openSettingsPage(page, 'split-merge');
+  await expect(page.locator('#split-trim-settings-title')).toHaveText('Punctuation removed when splitting');
+  await expect(page.locator('#split-trim-extra-preview-label')).toHaveText('Active other symbols');
+  await expect(extra).toHaveAccessibleName('Other symbols');
+  await expect(fullwidthCommaChip).toHaveAttribute('data-title', 'Fullwidth comma');
+  await page.setViewportSize({ width: 640, height: 800 });
+  await extra.fill('… . 🙂‍↔️ ! @ # $ % ^ & * ( ) [ ] { } + = ? / / ①②③④⑤⑥⑦⑧⑨⑩ ★♠♥♦♣');
+  await expect(chips.first()).toBeVisible();
+  const spacing = await status.evaluate((element) => {
+    const field = element.previousElementSibling.getBoundingClientRect();
+    const output = element.getBoundingClientRect();
+    const cells = [...element.querySelectorAll('#split-trim-extra-preview > span')];
+    return {
+      gap: output.top - field.bottom,
+      wraps: cells.at(-1).getBoundingClientRect().top > cells[0].getBoundingClientRect().top,
+      fits: cells.every((cell) => cell.getBoundingClientRect().right <= output.right),
+    };
+  });
+  expect(spacing).toEqual({ gap: 8, wraps: true, fits: true });
+  await settingsPanel.screenshot({ path: test.info().outputPath('split-trim-preview-en.png') });
+  await extra.press('Tab');
   await reset.click();
-  await expect(fullwidthComma).toBeChecked();
-  await expect(extra).toHaveValue(', .');
+  await expect(checked).toHaveCount(5);
+  await expect(extra).toHaveValue('');
+  await expect(chips).toHaveCount(0);
   await expect(reset).toBeHidden();
   expect(await page.evaluate(() => window.AsrEditorUtils.applySplitEdgeTrim('世界，', 'end'))).toBe('世界');
 });
