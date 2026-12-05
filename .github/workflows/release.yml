@@ -423,7 +423,11 @@ jobs:
           echo "$PWD/build/linux-ffmpeg-tools/bin" >> "$GITHUB_PATH"
 
       - name: Run Python tests
-        run: uv run --no-sync python scripts/run_check.py --timeout 600 -- uv run --no-sync python scripts/run_tests.py --report .artifacts/release-python.json --github-summary
+        shell: bash
+        run: |
+          # The acceptance fixtures use GITHUB_SHA as the tested checkout SHA.
+          # Limit the adaptation to this test process; Actions keeps the dispatch SHA.
+          GITHUB_SHA="$(git rev-parse HEAD)" uv run --no-sync python scripts/run_check.py --timeout 600 -- uv run --no-sync python scripts/run_tests.py --report .artifacts/release-python.json --github-summary
 
       - name: Preserve complete Python report
         if: always()
