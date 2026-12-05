@@ -23,7 +23,7 @@ test('punctuation guidance covers new defaults and legacy project behavior', asy
     assert.ok(/已保存的显式配置继续生效/u.test(guide), 'guide preserves existing explicit settings');
   }
   assert.ok(/为 `true`、`false` 或缺失时，编辑器启动均不会自动清理字幕和字词标点/u.test(schema));
-  assert.ok(/拆分默认保留标点并修剪空白；已有显式符号设置继续生效/u.test(schema));
+  assert.ok(/执行拆分时默认修剪切口的空白和 `，。、！？`；已有显式符号设置继续生效/u.test(schema));
   assert.ok(/缺少该字段或字段为 `false` 的旧工程也不会在启动时自动清理标点/u.test(alignment));
 });
 
