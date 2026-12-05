@@ -29,6 +29,7 @@ __pycache__/
 *.avi
 *.wav
 *.mp3
+!website/public/editor-sample/practice.mp3
 *.m4a
 *.flac
 *.srt

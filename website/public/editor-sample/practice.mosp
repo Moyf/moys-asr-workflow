@@ -1,0 +1,189 @@
+{
+  "schema": "moy.asr.project.v1",
+  "language": "zh",
+  "media": "practice.mp3",
+  "segments": [
+    {
+      "id": "main-1",
+      "text": "先看字幕，再看波形。",
+      "start": 300,
+      "end": 2570,
+      "items": [
+        {
+          "text": "先",
+          "start": 300,
+          "end": 584
+        },
+        {
+          "text": "看",
+          "start": 584,
+          "end": 868
+        },
+        {
+          "text": "字",
+          "start": 868,
+          "end": 1151
+        },
+        {
+          "text": "幕，",
+          "start": 1151,
+          "end": 1435
+        },
+        {
+          "text": "再",
+          "start": 1435,
+          "end": 1719
+        },
+        {
+          "text": "看",
+          "start": 1719,
+          "end": 2002
+        },
+        {
+          "text": "波",
+          "start": 2002,
+          "end": 2286
+        },
+        {
+          "text": "形。",
+          "start": 2286,
+          "end": 2570
+        }
+      ]
+    },
+    {
+      "id": "main-2",
+      "text": "留一点呼吸。",
+      "start": 3570,
+      "end": 4572,
+      "items": [
+        {
+          "text": "留",
+          "start": 3570,
+          "end": 3770
+        },
+        {
+          "text": "一",
+          "start": 3770,
+          "end": 3971
+        },
+        {
+          "text": "点",
+          "start": 3971,
+          "end": 4171
+        },
+        {
+          "text": "呼",
+          "start": 4171,
+          "end": 4372
+        },
+        {
+          "text": "吸。",
+          "start": 4372,
+          "end": 4572
+        }
+      ]
+    },
+    {
+      "id": "main-3",
+      "text": "接着往下听。",
+      "start": 5572,
+      "end": 6674,
+      "items": [
+        {
+          "text": "接",
+          "start": 5572,
+          "end": 5792
+        },
+        {
+          "text": "着",
+          "start": 5792,
+          "end": 6013
+        },
+        {
+          "text": "往",
+          "start": 6013,
+          "end": 6233
+        },
+        {
+          "text": "下",
+          "start": 6233,
+          "end": 6454
+        },
+        {
+          "text": "听。",
+          "start": 6454,
+          "end": 6674
+        }
+      ]
+    }
+  ],
+  "multi_subtitle": {
+    "enabled": true,
+    "display_mode": "both",
+    "tracks": [
+      {
+        "id": "en",
+        "name": "English",
+        "segments": [
+          {
+            "id": "en-1",
+            "text": "Read the subtitles, then check the waveform.",
+            "start": 300,
+            "end": 2570
+          },
+          {
+            "id": "en-2",
+            "text": "Leave a little breathing room.",
+            "start": 3570,
+            "end": 4572
+          },
+          {
+            "id": "en-3",
+            "text": "Now listen to the next line.",
+            "start": 5572,
+            "end": 6674
+          }
+        ]
+      }
+    ],
+    "bindings": [
+      {
+        "id": "pair-1",
+        "track_id": "en",
+        "main_segment_ids": [
+          "main-1"
+        ],
+        "extension_segment_ids": [
+          "en-1"
+        ],
+        "start_offset_ms": 0,
+        "end_offset_ms": 0
+      },
+      {
+        "id": "pair-2",
+        "track_id": "en",
+        "main_segment_ids": [
+          "main-2"
+        ],
+        "extension_segment_ids": [
+          "en-2"
+        ],
+        "start_offset_ms": 0,
+        "end_offset_ms": 0
+      },
+      {
+        "id": "pair-3",
+        "track_id": "en",
+        "main_segment_ids": [
+          "main-3"
+        ],
+        "extension_segment_ids": [
+          "en-3"
+        ],
+        "start_offset_ms": 0,
+        "end_offset_ms": 0
+      }
+    ]
+  }
+}
