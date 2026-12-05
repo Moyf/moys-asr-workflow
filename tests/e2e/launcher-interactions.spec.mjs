@@ -30,6 +30,29 @@ async function runReplacement(page, { outputMode = 'both' } = {}) {
   await expect(page.locator('.toolbox-chain-item')).toHaveCount(previousCount + 1);
 }
 
+test('punctuation settings start with question and exclamation marks preserved', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript((initialConfig) => {
+    initialConfig.postprocessAutoPlan = null;
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return initialConfig;
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsProcessingTab').click();
+  const split = page.locator('#postprocessExtraSplitPunctuation');
+  const preserve = page.locator('#postprocessPreservePunctuation');
+  await expect(split).toHaveValue('，\n。\n？\n！\n；\n,\n.\n;\n?\n!');
+  await expect(preserve).toHaveValue('？\n！\n?\n!');
+  await preserve.fill('，\n。\n？\n！\n；\n,\n.\n;\n?\n!');
+  await expect(page.locator('#postprocessPreservePunctuationError')).toHaveText('');
+  await expect(preserve).toHaveValue(await split.inputValue());
+});
+
 test('alignment model shortcut opens the selected model without changing the ASR provider', async ({ page }, testInfo) => {
   await openLauncher(page);
   await page.locator('#provider').selectOption('qwen');

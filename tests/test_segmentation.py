@@ -416,10 +416,10 @@ class CjkNaturalLimitTests(unittest.TestCase):
                 segmentation.configure_extra_strong_punct(symbol)
                 self.assertEqual([len(g) for g in segmentation._split_long_western(items, 4)], [2, 3])
 
-    def test_default_semicolon_splits_and_remains_preserved(self) -> None:
+    def test_default_semicolon_is_a_split_point_and_stripped_after_segmentation(self) -> None:
         segmentation.configure_extra_strong_punct(segmentation._DEFAULT_EXTRA_STRONG_PUNCT)
         self.assertEqual(self.split("第一句话;第二句话", 20), ["第一句话;", "第二句话"])
-        self.assertEqual(segmentation._DEFAULT_STRIP_TAIL_PUNCT, "")
+        self.assertEqual(segmentation._DEFAULT_STRIP_TAIL_PUNCT, "，。；,.;")
 
 
 class WesternSplitTests(unittest.TestCase):

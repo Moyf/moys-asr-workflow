@@ -51,6 +51,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
                 srt_path=None,
                 script_path=self.script_path,
                 output_mode=OutputMode.BOTH,
+                preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
             )
         )
 
@@ -123,7 +124,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.script_path.write_text("错。字", encoding="utf-8")
 
         result = run_script_match(
-            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON, preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION)
         )
 
         assert result.project_path is not None
@@ -229,21 +230,38 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         )
 
     def test_processed_script_text_matches_default_split_and_punctuation_policy(self) -> None:
-        # 默认清单继续断句，全部句尾标点保留。
+        # 默认清单继续断句，只保留问号和感叹号。
         self.assertEqual(
             processed_script_text(
                 "第一句，第二句？第三句。",
                 extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
                 preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
             ),
-            "第一句，\n第二句？\n第三句。",
+            "第一句\n第二句？\n第三句",
         )
+
+    def test_default_preserves_questions_and_exclamations_in_both_widths(self) -> None:
+        text = "甲，乙。丙；丁,戊.己;庚？辛！壬?癸!"
+        actual = processed_script_text(
+            text,
+            extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
+            preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
+        )
+        self.assertEqual(actual, "甲\n乙\n丙\n丁\n戊\n己\n庚？\n辛！\n壬?\n癸!")
+
+    def test_explicit_split_subset_leaves_other_punctuation_untouched(self) -> None:
+        actual = processed_script_text(
+            "甲，乙？丙。",
+            extra_split_punctuation=("？", "！"),
+            preserve_punctuation=("？", "！"),
+        )
+        self.assertEqual(actual, "甲，乙？\n丙。")
 
     def test_default_semicolon_and_opt_in_enumeration_follow_shared_policy(self) -> None:
         self.assertEqual(processed_script_text(
             "这个、那个，都不错;下一项", extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
             preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
-        ), "这个、那个，\n都不错;\n下一项")
+        ), "这个、那个\n都不错\n下一项")
         self.assertEqual(processed_script_text("这个、那个", extra_split_punctuation=("、",), preserve_punctuation=()),
                          "这个\n那个")
         self.assertEqual(processed_script_text("这个、那个", extra_split_punctuation=("、",), preserve_punctuation=("、",)),
@@ -261,12 +279,12 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
             text,
         )
 
-    def test_default_preservation_keeps_repeated_marks_quotes_decimals_and_abbreviations(self) -> None:
+    def test_explicit_preservation_keeps_repeated_marks_quotes_decimals_and_abbreviations(self) -> None:
         text = '你好，世界。真的吗？！\n“3.14，U.S.！”'
         processed = processed_script_text(
             text,
             extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
-            preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
+            preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
         )
         self.assertEqual(processed.replace("\n", ""), text.replace("\n", ""))
         self.assertGreater(processed.count("\n"), text.count("\n"))
@@ -433,7 +451,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.script_path.write_text("甲乙丙。丁", encoding="utf-8")
 
         result = run_script_match(
-            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON, preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION)
         )
 
         assert result.project_path is not None
@@ -509,6 +527,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
 
         result = run_script_match(ScriptMatchRequest(
             self.project_path, None, self.script_path, OutputMode.JSON,
+            preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
         ))
 
         assert result.project_path is not None
@@ -546,6 +565,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
 
         result = run_script_match(ScriptMatchRequest(
             self.project_path, None, self.script_path, OutputMode.JSON,
+            preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
         ))
 
         assert result.project_path is not None
@@ -654,7 +674,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.script_path.write_text("甲。乙丙，丁", encoding="utf-8")
 
         result = run_script_match(
-            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.BOTH)
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.BOTH, preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION)
         )
 
         assert result.project_path is not None
