@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUtilsModule as createProjectTracks } from '../../web/shared/utils/project-tracks.js';
-import { disableOnboarding, findFreePort, generateWav, startServer } from './helpers.mjs';
+import { disableOnboarding, findFreePort, generateWav, openSettingsPage, startServer } from './helpers.mjs';
 
 test('generated punctuation survives Server open, split, merge, save and reopen', async ({ page }) => {
   const directory = test.info().outputPath('fixture');
@@ -16,8 +16,8 @@ test('generated punctuation survives Server open, split, merge, save and reopen'
 import json, sys
 from pathlib import Path
 from maw.local_asr import LocalTranscription, build_local_segments
-texts = ['你好，世界。真的吗？！', '“3.14，U.S.！”']
-tokens = [['你', '好，', '世', '界。', '真', '的', '吗？！'], ['“3.14，', 'U.S.！”']]
+texts = ['你好…，世界。真的吗？！', '“3.14，U.S.！”']
+tokens = [['你', '好…，', '世', '界。', '真', '的', '吗？！'], ['“3.14，', 'U.S.！”']]
 rows = []
 for index, text in enumerate(texts):
     start = index * 3000
@@ -43,12 +43,36 @@ Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'segments': s
     })));
     const expected = generated.segments.map(({ text, items }) => ({ text, items }));
     expect(await content()).toEqual(expected);
+    expect(await page.evaluate(() => MaweSettings.EDITOR_SETTINGS.splitTrimSymbols)).toEqual(['，', '。', '、', '！', '？']);
+    const confirmSplit = async () => {
+      await page.evaluate(() => MaweSplitCore.openMainWaveformSplitModal(0, 600));
+      await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
+      await page.locator('#multi-subtitle-split-confirm').click();
+      await expect.poll(async () => (await content()).length).toBe(3);
+    };
+    await confirmSplit();
+    expect((await content()).slice(0, 2).map(({ text }) => text)).toEqual(['你好…', '世界。真的吗？！']);
+    await page.locator('#undo-btn').click();
+    expect(await content()).toEqual(expected);
+
+    await openSettingsPage(page, 'split-merge');
+    const extra = page.locator('#split-trim-extra-symbols');
+    await extra.fill('… …');
+    await expect(page.locator('#split-trim-extra-preview > span')).toHaveCount(1);
+    await extra.press('Tab');
+    await page.locator('#editor-settings-close').click();
+    expect(await content()).toEqual(expected);
+    await confirmSplit();
+    expect((await content()).slice(0, 2).map(({ text }) => text)).toEqual(['你好', '世界。真的吗？！']);
+    await page.locator('#undo-btn').click();
+    expect(await content()).toEqual(expected);
+
+    await page.evaluate(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ splitTrimSymbols: [] })));
+    await page.reload();
+    await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText(expected[0].text);
     expect(await page.evaluate(() => MaweSettings.EDITOR_SETTINGS.splitTrimSymbols)).toEqual([]);
     // Exercise the same split modal and confirm control used by waveform split.
-    await page.evaluate(() => MaweSplitCore.openMainWaveformSplitModal(0, 600));
-    await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
-    await page.locator('#multi-subtitle-split-confirm').click();
-    await expect.poll(async () => (await content()).length).toBe(3);
+    await confirmSplit();
     const split = await content();
     expect(split[0].text + split[1].text).toBe(expected[0].text);
     expect([...split[0].items, ...split[1].items]).toEqual(expected[0].items);
