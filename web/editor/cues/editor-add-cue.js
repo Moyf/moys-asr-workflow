@@ -31,6 +31,7 @@ export function initMaweAddCue() {
     clickX,
     clickY,
     track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
+    textTiming = null,
   ) {
     const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
     if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
@@ -60,7 +61,7 @@ export function initMaweAddCue() {
         id: window.AsrEditorUtils.uniqueStableSegmentId(track.segments, `${track.id}-${index + 1}`, 'extension'),
         start: safeStart,
         end: safeEnd,
-        text: '',
+        text: textTiming?.text ?? '',
         items: [],
         _dirty: true,
       });
@@ -68,7 +69,8 @@ export function initMaweAddCue() {
       window.AsrEditorUtils.shiftGroupReferenceIndices(track.segments, index, 1);
       MaweMultiSubtitleCore.markMultiSubtitleDirty();
       clearSelection({ silent: true });
-      command.commit({ cueList: true, preserveCueListScroll: false });
+      const committed = command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) });
+      if (textTiming) return committed;
       selectOnlyExtension(index, track);
       const extensionText = MaweCoreState.container.querySelector(
         `.multi-extension-cue[data-ext-idx="${index}"] .multi-cue-column.extension, `
@@ -85,19 +87,17 @@ export function initMaweAddCue() {
       editNewCue('extension', index, () => focusCuePanelText(index, 'extension'));
       MaweCoreState.waveformEditor?.revealTime(safeStart, true);
       MaweHint.flashHint(`已新增第 ${index + 1} 条副字幕`, 'success');
-    });
+    }, { textTiming });
   }
 
 
 
-  function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, track = 'main') {
+  function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, track = 'main', textTiming = null) {
   if (track === 'extension') {
-    addExtensionRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY);
-    return;
+    return addExtensionRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, undefined, textTiming);
   }
   if (track === 'overlay') {
-    addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY);
-    return;
+    return addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, textTiming);
   }
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
   if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
@@ -128,13 +128,14 @@ export function initMaweAddCue() {
       id: window.AsrEditorUtils.uniqueStableSegmentId(MaweBoot.DATA.segments, `main-${index + 1}`, 'main'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: textTiming?.text ?? '',
       items: [],
       _dirty: true,
     });
     window.AsrEditorUtils.shiftGroupReferenceIndices(MaweBoot.DATA.segments, index, 1);
     clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    const committed = command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) });
+    if (textTiming) return committed;
     selectOnly(index);
     const cue = MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`);
     if (cue) {
@@ -144,7 +145,7 @@ export function initMaweAddCue() {
     editNewCue('main', index, () => focusCuePanelText(index));
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
     MaweHint.flashHint(`已新增第 ${index + 1} 条字幕`, 'success');
-  });
+  }, { textTiming });
 }
 
 

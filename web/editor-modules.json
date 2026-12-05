@@ -415,6 +415,12 @@
       "exportName": "initMaweWaveformInit"
     },
     {
+      "file": "editor/media/editor-text-timing.js",
+      "kind": "init",
+      "name": "text-timing-init",
+      "exportName": "initMaweTextTiming"
+    },
+    {
       "file": "editor/cues/editor-word-timing.js",
       "kind": "init",
       "name": "word-timing-init",

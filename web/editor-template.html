@@ -421,6 +421,71 @@ __WAVEFORM_CSS__
   </div>
 </aside>
 
+<aside class="gap-remove-panel text-timing-panel" id="text-timing-panel" data-state="empty" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="text-timing-title">
+  <header class="gap-remove-panel-header" id="text-timing-header">
+    <div class="gap-remove-heading text-timing-heading">
+      <span class="gap-remove-eyebrow">波形打轴</span>
+      <div class="text-timing-title-row">
+        <h3 id="text-timing-title">文本打轴</h3>
+        <span id="text-timing-badge" class="text-timing-badge">待粘贴</span>
+      </div>
+    </div>
+    <button type="button" id="text-timing-close" class="gap-remove-close" title="关闭（Esc）" aria-label="关闭文本打轴工具窗">×</button>
+  </header>
+  <div class="gap-remove-panel-body text-timing-body">
+    <section class="text-timing-stage" aria-label="当前待上屏字幕">
+      <div class="text-timing-stage-meta">
+        <span id="text-timing-stage-label" class="text-timing-stage-label">准备文稿</span>
+        <span id="text-timing-status" class="text-timing-status" aria-live="polite"></span>
+      </div>
+      <div id="text-timing-next-text" class="text-timing-stage-text"></div>
+      <div class="text-timing-progress-track" aria-hidden="true">
+        <div id="text-timing-progress-fill" class="text-timing-progress-fill"></div>
+      </div>
+    </section>
+
+    <section class="text-timing-queue">
+      <div class="text-timing-section-head">
+        <div class="text-timing-section-lead">
+          <label class="text-timing-section-title" for="text-timing-input">待打轴队列</label>
+          <span id="text-timing-queue-hint" class="text-timing-section-meta">空行自动跳过</span>
+        </div>
+        <button type="button" id="text-timing-split" class="text-timing-inline-btn" title="使用「拆分时移除的标点符号」设置转换待打轴文本">标点换行</button>
+      </div>
+      <textarea id="text-timing-input" rows="4" placeholder="粘贴多行文稿，每行一条字幕…" aria-label="待打轴文本"></textarea>
+    </section>
+
+    <div class="text-timing-actions">
+      <button type="button" id="text-timing-toggle" class="text-timing-toggle" aria-pressed="false">
+        <span class="text-timing-toggle-icon" aria-hidden="true">
+          <svg class="text-timing-icon-play" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M4.2 2.8a.9.9 0 0 1 1.36-.77l8.2 5.2a.9.9 0 0 1 0 1.54l-8.2 5.2A.9.9 0 0 1 4.2 13.2V2.8Z"/></svg>
+          <svg class="text-timing-icon-pause" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/></svg>
+        </span>
+        <span class="text-timing-toggle-copy">
+          <span id="text-timing-toggle-label" class="text-timing-toggle-label">开始连续输入</span>
+          <small id="text-timing-toggle-hint" class="text-timing-toggle-hint">在波形上左键拖动划出时间</small>
+        </span>
+      </button>
+    </div>
+
+    <section class="text-timing-history" aria-labelledby="text-timing-history-title">
+      <div class="text-timing-section-head">
+        <h4 id="text-timing-history-title" class="text-timing-section-title">最近上屏</h4>
+        <span class="text-timing-section-meta">最多 3 句</span>
+      </div>
+      <div class="text-timing-history-box">
+        <ol id="text-timing-history" aria-live="polite"></ol>
+        <p class="text-timing-history-empty">拖动波形上屏后，最近 3 句会显示在这里</p>
+      </div>
+    </section>
+
+    <footer class="gap-remove-panel-footer text-timing-footer">
+      <span>左键拖动划出时间 · {mod}+Z 撤销 · Esc 关闭</span>
+    </footer>
+  </div>
+</aside>
+<div id="text-timing-pointer" class="text-timing-pointer" aria-hidden="true" hidden></div>
+
 <!-- 可拖动的非模态拼合字幕工具窗 -->
 <aside class="gap-remove-panel auto-merge-panel" id="auto-merge-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="auto-merge-panel-title">
   <header class="gap-remove-panel-header" id="auto-merge-drag-handle">
@@ -2394,6 +2459,7 @@ __WAVEFORM_CSS__
       <span class="sep"></span>
       <button type="button" id="auto-merge-manage" title="将间隔过短的前后字幕直接吸附在一起，去除中间的短暂空白（可直接吸收短字幕）" aria-expanded="false" aria-controls="auto-merge-panel">拼合字幕</button>
       <button type="button" id="subtitle-extend-manage" title="打开可拖动的延长字幕工具窗" aria-expanded="false" aria-controls="subtitle-extend-panel">延长字幕</button>
+      <button type="button" id="text-timing-manage" aria-expanded="false" aria-controls="text-timing-panel">文本打轴</button>
       <span class="sep"></span>
 
       <span class="multi-subtitle-controls multi-subtitle-waveform-controls" id="multi-subtitle-waveform-controls" hidden>
