@@ -231,6 +231,88 @@ test('an unbound legacy project and its recovered copy publish separate v2 files
   }
 });
 
+test('browser exports a bound legacy copy and keeps migration for explicit save', async ({ page }) => {
+  const directory = makeTempDir('v2-browser-export');
+  const original = join(directory, 'original.mosp');
+  const migrated = join(directory, 'original_v2.mosp');
+  const legacy = JSON.stringify({ segments: [{ start: 0, end: 500, text: 'legacy' }] });
+  writeFileSync(original, legacy);
+  let server;
+  try {
+    server = await startServer(original, null, await findFreePort());
+    await disableOnboarding(page);
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = undefined;
+      localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));
+    });
+    await page.goto(new URL('?lang=en', server.url).href);
+    const name = page.locator('#json-name');
+    const cue = page.locator('.cue[data-idx="0"]');
+    const panel = page.locator('#cue-panel-text');
+    await expect(name).toHaveText('original.mosp');
+    await cue.click();
+    await panel.fill('edit at export');
+    await panel.press('Tab');
+    const binding = () => page.evaluate(() => ({
+      path: MaweBoot.SERVER_CONFIG.projectFilePath,
+      generation: MaweBoot.SERVER_CONFIG.bindingGeneration,
+      migration: MaweServerSave.requiresMigrationSaveAs,
+      dirty: MaweServerSave.hasUnsavedProjectChanges(),
+    }));
+    const before = await binding();
+    expect(before).toMatchObject({ path: original, migration: true, dirty: true });
+
+    // Accept the old (incorrect) prompt too, so a regression reports a real
+    // server write immediately instead of timing out waiting for the download.
+    const acceptUnexpectedPrompt = dialog => dialog.accept('exported.mosp');
+    page.once('dialog', acceptUnexpectedPrompt);
+    const saveUrl = await page.evaluate(() => new URL(MaweBoot.SERVER_CONFIG.saveUrl, location.href).href);
+    const outcome = Promise.race([
+      page.waitForEvent('download').then(download => ({ kind: 'download', download })),
+      page.waitForResponse(response => response.url() === saveUrl && response.request().method() === 'POST')
+        .then(() => ({ kind: 'server save' })),
+    ]);
+    await page.locator('#download-json').click();
+    const result = await outcome;
+    page.off('dialog', acceptUnexpectedPrompt);
+    expect(result.kind).toBe('download');
+    const downloadPath = await result.download.path();
+    const copy = readFileSync(downloadPath, 'utf8');
+    expect(JSON.parse(copy)).toMatchObject({
+      schema: 'moy.asr.project.v2',
+      tracks: [expect.objectContaining({ role: 'main', segments: [expect.objectContaining({ text: 'edit at export' })] })],
+    });
+    await expect(name).toHaveText('original.mosp');
+    expect(await binding()).toEqual(before);
+    expect(readFileSync(original, 'utf8')).toBe(legacy);
+
+    await cue.click();
+    await panel.fill('edit for migration');
+    const migrationPrompt = page.waitForEvent('dialog');
+    const save = page.locator('#save-project').click();
+    const dialog = await migrationPrompt;
+    expect(dialog.defaultValue()).toBe('original_v2.mosp');
+    await dialog.accept(dialog.defaultValue());
+    await save;
+    await expect(name).toHaveText('original_v2.mosp');
+    expect(JSON.parse(readFileSync(migrated, 'utf8')).tracks[0].segments[0].text).toBe('edit for migration');
+
+    await cue.click();
+    await panel.fill('edit after migration');
+    const written = page.waitForResponse(response => response.url() === saveUrl && response.request().method() === 'POST');
+    await page.locator('#save-project').click();
+    expect(await (await written).json()).toMatchObject({ ok: true, filename: 'original_v2.mosp' });
+    expect(JSON.parse(readFileSync(migrated, 'utf8')).tracks[0].segments[0].text).toBe('edit after migration');
+    expect(readFileSync(original, 'utf8')).toBe(legacy);
+    expect(readFileSync(downloadPath, 'utf8')).toBe(copy);
+    expect(readdirSync(directory).filter(file => file.endsWith('.mosp')).sort())
+      .toEqual(['original.mosp', 'original_v2.mosp']);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
 test('WebView saves a bound legacy project to a new sibling without a file picker', async ({ page }) => {
   const directory = makeTempDir('v2-webview-save');
   const projectPath = join(directory, 'original.mosp');

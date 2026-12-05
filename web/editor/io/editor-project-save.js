@@ -410,7 +410,8 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   }
 
   async function exportProjectToFile() {
-    if (recoveryDrafts && MaweServerSave.requiresMigrationSaveAs && MaweServerSave.serverProjectSavingEnabled()) {
+    if (recoveryDrafts && isDesktopWebview()
+        && MaweServerSave.requiresMigrationSaveAs && MaweServerSave.serverProjectSavingEnabled()) {
       return saveProjectAsToFile();
     }
     if (recoveryDrafts) return downloadProjectCopy();
@@ -431,8 +432,8 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     flushInlineEditsForSave();
     const project = buildProjectJsonForSave({ forFileExport: true });
     if (project === null) return false;
-    if (MaweServerSave.requiresMigrationSaveAs) {
-      if (!recoveryDrafts || MaweServerSave.serverProjectSavingEnabled()) return false;
+    if (MaweServerSave.requiresMigrationSaveAs && !MaweServerSave.serverProjectSavingEnabled()) {
+      if (!recoveryDrafts) return false;
       MaweServerSave.projectSaveInFlight = true;
       try {
         return await recoveryDrafts.exportCopy(JSON.parse(project));

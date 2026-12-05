@@ -33,3 +33,9 @@
 | Minor：启动日志测试违反紧凑断言规则 | 使用现有 `CompactContainerAssertions`，保留两条内容断言；全局巡检修前 3/4、修后通过。 |
 
 分流：`2.0 only`。本轮对应 2.0 ESM 编辑器和 Launcher 试验入口。
+
+## 2026-12-05 浏览器旧工程导出复核
+
+- 基线：PR 头 `9583ade4`，实际目标 `2.0dev@6df5c706` 已包含在 PR 头中，合并树与 PR 头一致。启动诊断行内线程已解决，紧凑断言和旧合并冲突均已关闭。
+- [Major：浏览器导出会改变后续保存目标](https://github.com/Moyf/moys-asr-workflow/pull/484#issuecomment-7429116981)。在基线点击导出，Chromium 收到真实服务端保存响应，没有触发下载。修复后在同一入口下载含当前编辑的 v2 副本，保留原工程名称、绑定和未保存状态；显式保存仍要求另存新文件，后续保存写回新文件，源文件与下载副本不变。已绑定 WebView 的旧工程另存方式和未绑定旧工程的私有副本仍由原流程处理。
+- Windows Chromium 定向 69/69，覆盖迁移、双窗口过期保存、草稿恢复、Launcher 最近工程、保存交互和快捷键；Node 保存与迁移 69/69，Python WebView／恢复／迁移／文档与发布定向 85/85。两套 bundle 构建和新鲜度、TypeScript、文档检查通过。未运行原生 WebView、安装包和全量 Chromium。
