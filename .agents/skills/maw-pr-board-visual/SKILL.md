@@ -13,7 +13,9 @@ description: 为 MAW-PR维护制作用户专属的交互 PR Board。用户说「
 
 ## 模板数据
 
-- `author` 填原始 GitHub login。模板在 PR 编号与标题之间显示作者胶囊，`jingkewsword`／`jingke` 显示「荆轲」，`drunkenQCat`／`drunkenQ` 显示「量子猫」，其余显示原始 login。匹配忽略大小写，`Moyf`／`Moy` 及缺失作者不显示。搜索可用原始 login 或显示名，复制仍只输出 PR 编号。
-- 必需门禁全部通过时，绿色标签写「CI 通过」。旧快照的「必需 CI 通过」由模板缩写。失败与等待文案、逐项检查提示和 GitHub 检查页链接沿用原规则。
+- `author` 填原始 GitHub login。作者胶囊显示在标题后，`jingkewsword`／`jingke` 显示「荆轲」，`drunkenQCat`／`drunkenQ` 显示「量子猫」，`HermesOfMoy` 显示「埃米」，其余显示原始 login。匹配忽略大小写，`Moyf`／`Moy` 及缺失作者不显示。搜索可用原始 login 或显示名，复制仍只输出 PR 编号。
+- 必需门禁全部通过时显示「CI 通过」，等待时显示「CI 等待」，冲突显示「冲突」。人工核验显示「待人工核验」，悬停或键盘聚焦显示具体内容。标签换行时保持间距。
 
 顶层含 `stamp`（数据时间）、`board`（Issue 正文时间）、`prs`（开放 PR 数组），可附 `footnote` 用于单列无 PR 的相关工作。每行使用 `number`、`title`、`short`、`url`、`head`、`author`、`base`、`note`、`draft`、`conflict`、`ready`、`priority`，可有 `item`。`ci` 含 `label` 和 `tone`（`ready`、`pending`、`fail`）；`state` 为 `[标签, 样式名]` 数组，不含草稿和待修标签；`feedback` 为 `[问题摘要, 原评论 URL]` 数组，只放待修反馈；`links` 和 `checks` 为 `[文字, URL]` 数组。
+
+人工核验用 `["待人工核验", "pending", "具体核验内容"]`；旧快照的待核验描述也会显示为简短标签及提示。

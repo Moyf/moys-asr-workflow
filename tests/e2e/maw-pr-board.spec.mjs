@@ -4,8 +4,8 @@ import { expect, test } from '@playwright/test';
 const templateUrl = new URL('../../.agents/skills/maw-pr-board-visual/assets/board.html', import.meta.url);
 
 test('PR 看板显示作者胶囊并保留必需 CI 与编号复制行为', async ({ page }) => {
-  const authors = ['jingkewsword', 'jingke', 'drunkenQCat', 'drunkenQ', 'OtherAuthor', 'Moyf', 'moy', null, '<img src=x>'];
-  const badges = ['荆轲', '荆轲', '量子猫', '量子猫', 'OtherAuthor', '', '', '', '<img src=x>'];
+  const authors = ['jingkewsword', 'jingke', 'drunkenQCat', 'drunkenQ', 'OtherAuthor', 'Moyf', 'moy', null, '<img src=x>', 'HermesOfMoy'];
+  const badges = ['荆轲', '荆轲', '量子猫', '量子猫', 'OtherAuthor', '', '', '', '<img src=x>', '埃米'];
   const ci = [
     { label: '必需 CI 通过', tone: 'ready' },
     { label: '必需 CI 失败', tone: 'fail' },
@@ -22,7 +22,7 @@ test('PR 看板显示作者胶囊并保留必需 CI 与编号复制行为', asyn
     draft: index === 1,
     ci: ci[index] ?? ci[0],
     checks: [['Change acceptance：SUCCESS', '']],
-    state: [],
+    state: index === 0 ? [['有冲突', 'conflict'], ['待真实素材 OCR 实测', 'pending'], ['待 CI', 'pending'], ['待验收', 'pending']] : [],
     feedback: [],
   }));
   const template = await readFile(templateUrl, 'utf8');
@@ -41,8 +41,8 @@ test('PR 看板显示作者胶囊并保留必需 CI 与编号复制行为', asyn
   for (const [index, badge] of badges.entries()) {
     const number = index + 1;
     const title = page.getByRole('cell').filter({ has: page.getByRole('link', { name: `#${number}`, exact: true }) });
-    await expect(title).toHaveText(`#${number}${badge}样本 ${number}`);
-    if (badge) await expect(title.locator('.id + .author-badge')).toHaveText(badge);
+    await expect(title).toHaveText(`#${number}样本 ${number}${badge}`);
+    if (badge) await expect(title.locator('.author-badge')).toHaveText(badge);
     else await expect(title.locator('.author-badge')).toHaveCount(0);
   }
   await expect(page.locator('.author-badge img')).toHaveCount(0);
@@ -55,7 +55,22 @@ test('PR 看板显示作者胶囊并保留必需 CI 与编号复制行为', asyn
   await page.keyboard.press('Escape');
   await expect(page.getByRole('tooltip')).toHaveCount(0);
   await expect(page.getByRole('link', { name: '必需 CI 失败', exact: true })).toHaveClass('pill fail');
-  await expect(page.getByRole('link', { name: '必需 CI 等待', exact: true })).toHaveClass('pill pending');
+  await expect(page.getByRole('link', { name: 'CI 等待', exact: true })).toHaveClass('pill pending');
+  const manual = page.getByText('待人工核验', { exact: true });
+  await expect(page.getByText('冲突', { exact: true })).toBeVisible();
+  await expect(page.getByText('待 CI', { exact: true })).toBeVisible();
+  await expect(page.getByText('待验收', { exact: true })).toBeVisible();
+  await manual.focus();
+  await expect(page.getByRole('tooltip')).toContainText('待真实素材 OCR 实测');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  const tags = manual.locator('..');
+  await tags.evaluate(element => { element.style.width = '100px'; });
+  const gap = await tags.evaluate(element => {
+    const [first, second] = [...element.children].map(child => child.getBoundingClientRect());
+    return second.top - first.bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
 
   const search = page.getByRole('searchbox');
   await search.fill('jingkewsword');
