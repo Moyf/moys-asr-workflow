@@ -2171,6 +2171,10 @@ textarea::placeholder {
   scroll-margin-bottom: calc(var(--launcher-footer-clearance, 116px) + 12px);
 }
 
+#webviewEditorFeedback > .error-notice {
+  margin: 8px 24px;
+}
+
 .error-notice-copy {
   min-width: 0;
   padding-right: 30px;
@@ -3881,6 +3885,7 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 }
 .project-server-strip { display: flex; align-items: center; gap: 12px; }
 .project-server-strip > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#projectWebviewStatus { margin-bottom: 12px; }
 .recent-projects-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .recent-projects-heading h2 { margin: 0; }
 .recent-projects-heading input { width: 220px; min-width: 0; }

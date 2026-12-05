@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  cleanupTempDir, disableOnboarding, DURATION_MS, findFreePort, generateProjectJson, generateWav, makeTempDir, startServer,
+  cleanupTempDir, disableOnboarding, DURATION_MS, findFreePort, generateProjectJson, generateWav,
+  makeTempDir, mockBoundProjectWrite, startServer, getMainTrack,
 } from './helpers.mjs';
 
 let server, tempDir, projectPath;
@@ -144,32 +145,19 @@ for (const saveAs of [false, true]) {
     await openProject(page);
     const historyBefore = await page.evaluate(() => MaweHistory.editorHistory.undoLength());
     await holdBoundary(page);
-    await page.evaluate(asNew => {
-      const saved = {writes: 0, content: ''};
-      window.__heldSave = saved;
-      const handle = {
-        name: 'saved.mosp',
-        async createWritable() {
-          return {
-            async write(blob) {
-              saved.dragActiveAtWrite = Boolean(MaweCoreState.waveformEditor.drag);
-              saved.undoLengthAtWrite = MaweHistory.editorHistory.undoLength();
-              saved.content = await blob.text();
-              saved.writes++;
-            },
-            async close() {},
-          };
-        },
-      };
-      if (asNew) window.showSaveFilePicker = async () => handle;
-      else MaweServerSave.projectFileHandle = handle;
-    }, saveAs);
+    const saved = [];
+    await mockBoundProjectWrite(page, async ({ project }) => {
+      const atWrite = await page.evaluate(() => ({
+        dragActive: Boolean(MaweCoreState.waveformEditor.drag), undoLength: MaweHistory.editorHistory.undoLength(),
+      }));
+      saved.push({ project, ...atWrite });
+    });
+    await page.evaluate(() => { window.prompt = () => 'saved.mosp'; });
     await page.keyboard.press(saveAs ? 'Control+Shift+s' : 'Control+s');
-    await expect.poll(() => page.evaluate(() => window.__heldSave.writes)).toBe(1);
-    const saved = await page.evaluate(() => window.__heldSave);
-    expect(saved.dragActiveAtWrite).toBe(false);
-    expect(saved.undoLengthAtWrite).toBe(historyBefore + 1);
-    expect(timings(JSON.parse(saved.content))).toEqual(expected);
+    await expect.poll(() => saved.length).toBe(1);
+    expect(saved[0].dragActive).toBe(false);
+    expect(saved[0].undoLength).toBe(historyBefore + 1);
+    expect(timings(saved[0].project)).toEqual(expected);
     await page.mouse.up();
     expect(await readTimings(page)).toEqual(expected);
     expect(await page.evaluate(() => MaweHistory.editorHistory.undoLength())).toBe(historyBefore + 1);
@@ -181,12 +169,10 @@ for (const saveAs of [false, true]) {
 for (const gesture of ['alt cue', 'shared boundary']) {
   test(`explicit save cancels unchanged ${gesture} without clicking`, async ({ page }) => {
     await openProject(page);
+    const saved = [];
+    await mockBoundProjectWrite(page, ({ project }) => { saved.push(project); });
     await page.evaluate(() => {
       MaweSettings.updateEditorSettings({ autoSaveProject: false, clickBehavior: 'select-and-play' });
-      window.__heldSave = { writes: 0, content: '' };
-      MaweServerSave.projectFileHandle = { name: 'saved.mosp', async createWritable() {
-        return { async write(blob) { window.__heldSave.writes++; window.__heldSave.content = await blob.text(); }, async close() {} };
-      } };
     });
     const target = gesture === 'alt cue'
       ? page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first()
@@ -209,8 +195,8 @@ for (const gesture of ['alt cue', 'shared boundary']) {
     expect(await page.evaluate(() => [...MaweState.selection.indices('main')].sort())).toEqual(selection);
     expect(await page.evaluate(() => Boolean(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].disabled))).toBe(false);
     expect(await page.evaluate(() => MaweHistory.editorHistory.undoLength())).toBe(historyBefore);
-    expect(await page.evaluate(() => ({ writes: window.__heldSave.writes, disabled: Boolean(AsrEditorUtils.getMainTrack(JSON.parse(window.__heldSave.content)).segments[0].disabled) })))
-      .toEqual({ writes: 1, disabled: false });
+    expect(saved).toHaveLength(1);
+    expect(Boolean(getMainTrack(saved[0]).segments[0].disabled)).toBe(false);
   });
 }
 

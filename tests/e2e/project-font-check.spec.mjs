@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import { findFreePort, makeTempDir, cleanupTempDir, startBlankServer, startServer, generateWav,
-  closeSettingsPanels, openSettingsPage } from './helpers.mjs';
+  closeSettingsPanels, downloadProjectCopy, openSettingsPage } from './helpers.mjs';
 
 let server;
 let temp;
@@ -31,15 +32,11 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(temp); });
 
 test('confirmation, cancel, replacement, undo and save/reopen', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.showSaveFilePicker = async () => ({ name: 'saved.mosp', async getFile() { return new File([], 'saved.mosp'); }, async createWritable() {
-      return { async write(blob) { window.savedProject = JSON.parse(await blob.text()); }, async close() {} };
-    } });
-  });
+  const input = createUtilsModule().importProject(project('Old Font', 'Missing Font')).project;
   await page.route('**/api/ass-font-aliases', route => route.fulfill({ json: good }));
   await page.goto(server.url);
   const libraryBefore = await page.evaluate(async () => (await fetch('/api/ass-styles')).json());
-  await open(page, project('Old Font', 'Missing Font'));
+  await open(page, input);
   const box = page.locator('.project-font-check');
   await expect(box).toContainText('Old Font → Good Font');
   await expect(box).toContainText('Missing Font');
@@ -67,7 +64,7 @@ test('confirmation, cancel, replacement, undo and save/reopen', async ({ page })
   await page.evaluate(() => MAWE_I18N.applyLanguage('zh'));
   await box.getByText('暂时继续').click();
   expect(await page.evaluate(() => MaweBoot.DATA.preview.subtitle.font_family)).toBe('Old Font');
-  await open(page, project('Old Font', 'Missing Font'));
+  await open(page, input);
   await box.getByText('确认并替换旧名称').click();
   await expect(box).not.toContainText('Old Font → Good Font');
   expect(await page.evaluate(() => MaweBoot.DATA.preview.subtitle.font_family)).toBe('Good Font');
@@ -79,8 +76,7 @@ test('confirmation, cancel, replacement, undo and save/reopen', async ({ page })
   await page.evaluate(() => MaweHistory.performUndo());
   expect(await page.evaluate(() => MaweBoot.DATA.preview.extension_subtitle.font_family)).toBe('Missing Font');
   await page.evaluate(() => MaweHistory.performRedo());
-  await page.evaluate(() => MaweProjectSave.saveProjectAsToFile());
-  const saved = await page.evaluate(() => window.savedProject);
+  const saved = await downloadProjectCopy(page);
   expect(saved.preview.extension_subtitle.font_family).toBe('Good Font');
   await open(page, saved, 'saved.mosp');
   await expect(box).toHaveCount(0);

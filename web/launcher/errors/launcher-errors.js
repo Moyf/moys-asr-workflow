@@ -79,6 +79,7 @@ function revealLauncherFeedback(element, message) {
   });
 }
 function revealErrorNotice(notice) {
+  if (notice.parentElement === $("webviewEditorFeedback")) return;
   if (notice.closest("#pageProjects")) {
     // The port field may also request scrolling. Leave this report in view.
     window.requestAnimationFrame(() => {
@@ -99,6 +100,9 @@ function revealErrorNotice(notice) {
     const overlap = notice.getBoundingClientRect().bottom - footer.getBoundingClientRect().top + 1;
     if (overlap > 0) window.scrollBy({ top: overlap, behavior: "smooth" });
   });
+}
+function placeWebviewErrorNotice(notice) {
+  if (activePage === "toolbox" || activePage === "settings") $("webviewEditorFeedback").append(notice);
 }
 function redactSensitive(value) {
   // Cover common key/value forms and HTTP Authorization: Bearer <token>
@@ -153,6 +157,8 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
+  if (code === "webview_editor_exited") placeWebviewErrorNotice(notice);
+  else if (notice.parentElement === $("webviewEditorFeedback")) $("logCard").after(notice);
   if (localRuntimeInstall) notice.classList.add("hidden");
   const settingsScroll = localRuntimeInstall ? placeErrorNoticeInSettings(notice) : null;
   if (!settingsScroll) {
@@ -187,6 +193,10 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   } else if (["asr_empty_result_multitrack", "audio_tracks_missing", "audio_track_invalid", "audio_extraction_failed"].includes(code)) {
     notice.dataset.action = "audio-track";
     action.textContent = t("error_check_audio_track");
+    action.classList.remove("hidden");
+  } else if (code === "webview_editor_exited") {
+    notice.dataset.action = "log-folder";
+    action.textContent = t("open_log_folder");
     action.classList.remove("hidden");
   } else {
     notice.dataset.action = "";

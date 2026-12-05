@@ -35,33 +35,31 @@ test.beforeEach(async ({ page }) => {
 const dirty = page => page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges());
 
 for (const saveAs of [false, true]) {
-  test(`file ${saveAs ? 'save-as' : 'save'} rebases media without leaving the runtime checkpoint dirty`, async ({ page }) => {
+  test(`server ${saveAs ? 'save-as' : 'save'} preserves the media reference and checkpoint`, async ({ page }) => {
+    const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+    let written;
+    await page.route(new URL(config.saveUrl, server.url).href, async route => {
+      written = route.request().postDataJSON();
+      await route.fulfill({ json: { ok: true, filename: written.filename || 'project.mosp',
+        bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId } });
+    });
     const result = await page.evaluate(async saveAs => {
       const originalMedia = MaweBoot.DATA.media;
-      const nativeMedia = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
-      let written;
-      const handle = { name: 'relocated.mosp', async createWritable() {
-        return { async write(blob) { written = JSON.parse(await blob.text()); }, async close() {} };
-      } };
-      if (saveAs) window.showSaveFilePicker = async () => handle;
-      else MaweServerSave.projectFileHandle = handle;
+      window.prompt = () => 'relocated.mosp';
       if (saveAs) await MaweProjectSave.saveProjectAsToFile();
       else await MaweProjectSave.saveCurrentProject({ silent: true });
       const clean = !MaweServerSave.hasUnsavedProjectChanges();
       MaweBoot.DATA.media = 'another.wav';
       const mediaEditIsDirty = MaweServerSave.hasUnsavedProjectChanges();
       MaweBoot.DATA.media = originalMedia;
-      return { originalMedia, nativeMedia, writtenMedia: written.media, clean, mediaEditIsDirty,
-        restoredIsClean: !MaweServerSave.hasUnsavedProjectChanges(),
-        sessionFlagsSaved: JSON.stringify(written).includes('"_dirty"') };
+      return { originalMedia, clean, mediaEditIsDirty, restoredIsClean: !MaweServerSave.hasUnsavedProjectChanges() };
     }, saveAs);
-    expect(result.nativeMedia).toBeTruthy();
-    expect(result.writtenMedia).toBe(result.nativeMedia);
-    expect(result.writtenMedia).not.toBe(result.originalMedia);
+    expect(written).toMatchObject({ filename: saveAs ? 'relocated.mosp' : null, createNew: saveAs });
+    expect(written.project.media).toBe(result.originalMedia);
+    expect(JSON.stringify(written.project)).not.toContain('"_dirty"');
     expect(result.clean).toBe(true);
     expect(result.mediaEditIsDirty).toBe(true);
     expect(result.restoredIsClean).toBe(true);
-    expect(result.sessionFlagsSaved).toBe(false);
   });
 }
 

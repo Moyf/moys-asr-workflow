@@ -7,6 +7,8 @@ from pathlib import Path
 import tempfile
 from threading import Lock
 
+from maw.file_mutex import file_mutex
+
 
 class RecentProjects:
     LIMIT = 30
@@ -74,7 +76,7 @@ class RecentProjects:
             return self._payload(self._load())
 
     def update(self, payload: dict) -> dict:
-        with self.lock:
+        with self.lock, file_mutex(self.path.with_suffix(".lock"), timeout=5):
             value = self._load()
             action = payload.get("action")
             if action == "enabled":

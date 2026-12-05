@@ -106,6 +106,7 @@
       <button id="supportLink" class="topbar-link" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
       <button id="themeToggle" class="topbar-icon" type="button" data-i18n-title="theme_toggle" data-i18n-aria-label="theme_toggle" title="切换主题" aria-label="切换主题"><svg class="i" aria-hidden="true"><use href="#i-sun"></use></svg></button>
     </header>
+    <div id="webviewEditorFeedback"></div>
     <section id="pageTranscribe" class="page" data-page="transcribe">
     <div class="shell-scroll">
 
@@ -647,6 +648,7 @@
       <p class="page-sub" data-i18n="page_projects_desc">选择要交给本机编辑器的工程。</p>
     </header>
     <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button></section>
+    <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">已请求打开独立 WebView 编辑器。</p>
     <section class="card recent-projects-card" aria-labelledby="recentProjectsTitle">
       <div class="recent-projects-heading"><h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2><input id="recentProjectSearch" type="search" data-i18n-placeholder="redesign_search_projects" data-i18n-aria-label="redesign_search_projects" placeholder="搜索文件名" aria-label="搜索文件名"></div>
       <p id="recentProjectStatus" class="hint" role="status" aria-live="polite"></p>

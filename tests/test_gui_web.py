@@ -6705,7 +6705,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("openMose", script)
         self.assertNotIn("open_mose", script)
         self.assertFalse(hasattr(LauncherApi, 'open_mose'))
-        self.assertIn('function openServerEditor(', script)
+        self.assertIn('async function openServerEditor(', script)
         self.assertIn('bridge("start_server"', script)
 
     def _assert_retired_tauri_entrypoints_absent(self, root: Path) -> None:

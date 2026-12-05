@@ -12,6 +12,8 @@ WINDOWS_FFMPEG_TESTS = (
 WINDOWS_RUNTIME_SKIP_REASONS = {
     "test_runtime_pathwin.Win32RealApiSmokeTests.test_existing_temp_dir_converts_and_points_to_same_dir":
         "真实 Windows API 冒烟",
+    "test_editor_recovery_drafts.RecoveryDraftTests.test_new_directory_does_not_inherit_read_access_from_its_parent":
+        "Windows inherited DACLs",
     **dict.fromkeys((
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_atomic_private_creation_and_reuse",
         "test_runtime_winsecurity.WindowsSecurityIntegrationTests.test_existing_world_writable_root_is_not_adopted_or_repaired",

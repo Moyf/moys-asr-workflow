@@ -687,6 +687,50 @@
   .server-connection-banner-copy { display: grid; gap: 2px; min-width: 0; }
   .server-connection-banner-title { color: var(--red-hover); font-size: 14px; line-height: 1.35; }
   .server-connection-banner-message { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  .recovery-draft-banner {
+    margin: 8px 0;
+    padding: 8px 12px;
+    border-inline-start: 3px solid var(--amber-line);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .recovery-draft-banner[hidden] { display: none; }
+  .recovery-draft-banner [role="status"]:not(:empty) { margin-top: 8px; }
+  .recovery-project-copy { display: grid; gap: 8px; margin-top: 8px; }
+  .recovery-project-copy[hidden] { display: none; }
+  .recovery-project-copy-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .recovery-project-copy-controls input { flex: 1 1 18rem; min-width: 0; }
+  .recovery-drafts-dialog {
+    width: min(560px, 85vw);
+    color: var(--text-primary);
+    background: var(--bg-overlay);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 16px;
+  }
+  .recovery-drafts-dialog::backdrop { background: #0008; }
+  .recovery-drafts-dialog > h2 { margin: 0 0 8px; }
+  .recovery-drafts-dialog button {
+    color: inherit;
+    background: var(--bg-raised);
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    padding: 4px 8px;
+  }
+  .recovery-drafts-dialog ul {
+    display: grid;
+    gap: 8px;
+    padding: 0;
+    max-height: 48vh;
+    overflow: auto;
+  }
+  .recovery-drafts-dialog li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
 
   /* === 媒体区 === */
   /* player-wrap 是媒体预览面板：.player-stage（视频与预览层）+ 下方 .media-controls。
