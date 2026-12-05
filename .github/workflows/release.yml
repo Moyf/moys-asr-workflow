@@ -378,30 +378,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          FfmpegVersion="8.1"
-          DownloadRoot="build/macos-ffmpeg/downloads"
-          ExtractRoot="build/macos-ffmpeg/test-tools"
-          FfmpegArchive="$DownloadRoot/ffmpeg81arm.zip"
-          FfprobeArchive="$DownloadRoot/ffprobe81arm.zip"
-          mkdir -p "$DownloadRoot" "$ExtractRoot/ffmpeg" "$ExtractRoot/ffprobe" build/ci-ffmpeg/bin
-          curl --fail --location --http1.1 --retry-all-errors --retry 5 --retry-delay 2 --silent --show-error --output "$FfmpegArchive" "https://www.osxexperts.net/ffmpeg81arm.zip"
-          curl --fail --location --http1.1 --retry-all-errors --retry 5 --retry-delay 2 --silent --show-error --output "$FfprobeArchive" "https://www.osxexperts.net/ffprobe81arm.zip"
-          printf '%s  %s\n' "ebb82529562b71170807bbc6b0e7eb4f0b13af8cbb0e085bb9e8f6fe709598ad" "$FfmpegArchive" | shasum -a 256 -c -
-          printf '%s  %s\n' "a6640a77d38a6f0527c5b597e599cb36a3427a6931444ed80bc62542421950a1" "$FfprobeArchive" | shasum -a 256 -c -
-          unzip -q -o "$FfmpegArchive" -d "$ExtractRoot/ffmpeg"
-          unzip -q -o "$FfprobeArchive" -d "$ExtractRoot/ffprobe"
-          FfmpegBinary="$(find "$ExtractRoot/ffmpeg" -type f -name ffmpeg ! -path '*/__MACOSX/*' -print -quit)"
-          FfprobeBinary="$(find "$ExtractRoot/ffprobe" -type f -name ffprobe ! -path '*/__MACOSX/*' -print -quit)"
-          test -n "$FfmpegBinary" && test -n "$FfprobeBinary"
-          chmod +x "$FfmpegBinary" "$FfprobeBinary"
-          file "$FfmpegBinary" | grep -q arm64
-          file "$FfprobeBinary" | grep -q arm64
-          printf '%s  %s\n' "9a08d61f9328e8164ba560ee7a79958e357307fcfeea6fe626b7d66cdc287028" "$FfmpegBinary" | shasum -a 256 -c -
-          printf '%s  %s\n' "aab17ac7379c1178aaf400c3ef36cdb67db0b75b1a23eeef2cb9f658be8844e6" "$FfprobeBinary" | shasum -a 256 -c -
-          cp "$FfmpegBinary" build/ci-ffmpeg/bin/ffmpeg
-          cp "$FfprobeBinary" build/ci-ffmpeg/bin/ffprobe
-          echo "$PWD/build/ci-ffmpeg/bin" >> "$GITHUB_PATH"
-          build/ci-ffmpeg/bin/ffmpeg -version | head -n 1
+          bash scripts/prepare_macos_ffmpeg.sh build/macos-ffmpeg-downloads build/macos-ffmpeg-tools
+          echo "$PWD/build/macos-ffmpeg-tools/bin" >> "$GITHUB_PATH"
 
       - name: Install Linux CJK test font
         if: matrix.platform == 'linux'
@@ -516,56 +494,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          FfmpegVersion="8.1"
-          FfmpegArchiveUrl="https://www.osxexperts.net/ffmpeg81arm.zip"
-          FfmpegArchiveSha256="ebb82529562b71170807bbc6b0e7eb4f0b13af8cbb0e085bb9e8f6fe709598ad"
-          FfprobeArchiveUrl="https://www.osxexperts.net/ffprobe81arm.zip"
-          FfprobeArchiveSha256="a6640a77d38a6f0527c5b597e599cb36a3427a6931444ed80bc62542421950a1"
-          FfmpegBinarySha256="9a08d61f9328e8164ba560ee7a79958e357307fcfeea6fe626b7d66cdc287028"
-          FfprobeBinarySha256="aab17ac7379c1178aaf400c3ef36cdb67db0b75b1a23eeef2cb9f658be8844e6"
-          LicenseBaseUrl="https://raw.githubusercontent.com/FFmpeg/FFmpeg/n8.1"
-          DownloadRoot="build/macos-ffmpeg/downloads"
-          ExtractRoot="build/macos-ffmpeg/extracted"
-          FfmpegArchive="$DownloadRoot/ffmpeg81arm.zip"
-          FfprobeArchive="$DownloadRoot/ffprobe81arm.zip"
-          mkdir -p "$DownloadRoot" "$ExtractRoot/ffmpeg" "$ExtractRoot/ffprobe"
-
-          curl --fail --location --http1.1 --retry-all-errors --retry 5 --retry-delay 2 --silent --show-error --output "$FfmpegArchive" "$FfmpegArchiveUrl"
-          curl --fail --location --http1.1 --retry-all-errors --retry 5 --retry-delay 2 --silent --show-error --output "$FfprobeArchive" "$FfprobeArchiveUrl"
-          printf '%s  %s\n' "$FfmpegArchiveSha256" "$FfmpegArchive" | shasum -a 256 -c -
-          printf '%s  %s\n' "$FfprobeArchiveSha256" "$FfprobeArchive" | shasum -a 256 -c -
-          unzip -q -o "$FfmpegArchive" -d "$ExtractRoot/ffmpeg"
-          unzip -q -o "$FfprobeArchive" -d "$ExtractRoot/ffprobe"
-
-          FfmpegBinary="$(find "$ExtractRoot/ffmpeg" -type f -name ffmpeg ! -path '*/__MACOSX/*' -print -quit)"
-          FfprobeBinary="$(find "$ExtractRoot/ffprobe" -type f -name ffprobe ! -path '*/__MACOSX/*' -print -quit)"
-          if [ -z "$FfmpegBinary" ] || [ -z "$FfprobeBinary" ]; then
-            echo "The downloaded macOS FFmpeg archives did not contain ffmpeg and ffprobe."
-            exit 1
-          fi
-          chmod +x "$FfmpegBinary" "$FfprobeBinary"
-          file "$FfmpegBinary" | grep -q 'arm64'
-          file "$FfprobeBinary" | grep -q 'arm64'
-          printf '%s  %s\n' "$FfmpegBinarySha256" "$FfmpegBinary" | shasum -a 256 -c -
-          printf '%s  %s\n' "$FfprobeBinarySha256" "$FfprobeBinary" | shasum -a 256 -c -
-
+          test ! -e dist/MAW.app/Contents/MacOS/ffmpeg
           cp -R dist/MAW.app dist/MAW-lite.app
-          FfmpegDirectory="dist/MAW.app/Contents/MacOS/ffmpeg"
-          mkdir -p "$FfmpegDirectory/bin"
-          cp "$FfmpegBinary" "$FfmpegDirectory/bin/ffmpeg"
-          cp "$FfprobeBinary" "$FfmpegDirectory/bin/ffprobe"
-          curl --fail --location --retry 3 --silent --show-error --output "$FfmpegDirectory/LICENSE.md" "$LicenseBaseUrl/LICENSE.md"
-          curl --fail --location --retry 3 --silent --show-error --output "$FfmpegDirectory/COPYING.GPLv3" "$LicenseBaseUrl/COPYING.GPLv3"
-          curl --fail --location --retry 3 --silent --show-error --output "$FfmpegDirectory/COPYING.LGPLv2.1" "$LicenseBaseUrl/COPYING.LGPLv2.1"
-          cat > "$FfmpegDirectory/SOURCE.txt" <<EOF
-          FFmpeg $FfmpegVersion Apple Silicon static binaries for MAW.
-          Build provider: https://www.osxexperts.net/
-          Original ffmpeg archive: $FfmpegArchiveUrl
-          Original ffprobe archive: $FfprobeArchiveUrl
-          FFmpeg license and reference source: $LicenseBaseUrl
-          This MAW package includes only ffmpeg and ffprobe from the original builds.
-          See LICENSE.md, COPYING.GPLv3, and COPYING.LGPLv2.1 in this directory.
-          EOF
+          cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg
 
           codesign --force --deep --sign - dist/MAW.app
           dist/MAW.app/Contents/MacOS/ffmpeg/bin/ffmpeg -version >/dev/null
@@ -573,6 +504,22 @@ jobs:
           dist/MAW.app/Contents/MacOS/MAW --smoke-import
           dist/MAW.app/Contents/MacOS/MAW --help >/dev/null
           codesign --verify --deep --strict --verbose=2 dist/MAW.app
+
+      - name: Smoke SRT burn with bundled macOS FFmpeg
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"
+          mkdir -p build/macos-srt-smoke
+          cd build/macos-srt-smoke
+          printf '1\n00:00:00,000 --> 00:00:00,900\nMAW SRT smoke\n' > smoke.srt
+          "$Tools/ffmpeg" -hide_banner -loglevel error -y \
+            -f lavfi -i 'color=c=black:s=160x96:r=10:d=1' \
+            -vf 'subtitles=smoke.srt' -c:v libx264 -pix_fmt yuv420p burned.mp4
+          Stream=$("$Tools/ffprobe" -v error -select_streams v:0 \
+            -show_entries stream=codec_name,width,height -of csv=p=0 burned.mp4)
+          test "$Stream" = 'h264,160,96'
 
       - name: Create release archives
         if: matrix.platform == 'macos'
