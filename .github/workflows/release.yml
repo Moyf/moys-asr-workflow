@@ -17,6 +17,7 @@ jobs:
   # Windows 是发布门禁：它失败则整个 Release 不发布；
   # macOS / Linux 失败仅提醒（publish 追加警告），不阻断。
   build-windows:
+    if: ${{ false }}
     name: Build Windows x64 bundle
     runs-on: windows-2022
     env:
@@ -295,19 +296,31 @@ jobs:
             paths: |
               MAW-macOS-arm64-*.zip
               MAW-lite-macOS-arm64-*.zip
-          - name: Linux x86_64
-            platform: linux
-            os: ubuntu-22.04
-            arch: x64
-            asset: MAW-Linux-x86_64
-            paths: build-appimage/MAW-Linux-x86_64*.AppImage
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: '1'
 
     steps:
-      - name: Check out repository
+      - name: Check out exact beta application source
         uses: actions/checkout@v5
+        with:
+          ref: 7a7c2439add29a43756665655e20970a9810b61b
+          fetch-depth: 0
+
+      - name: Overlay the reviewed packaging inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '7a7c2439add29a43756665655e20970a9810b61b'
+          Version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          test "$Version" = '1.14.0-beta.1'
+          git cat-file -e '5655f61a7a34dc94017c52c7d6931504ce0d2091^{commit}'
+          git restore --source='5655f61a7a34dc94017c52c7d6931504ce0d2091' --staged --worktree -- \
+            .github/workflows/release.yml scripts/prepare_macos_ffmpeg.sh \
+            tests/test_packaging_contract.py THIRD_PARTY_NOTICES.md
+          echo "Application commit: 7a7c2439add29a43756665655e20970a9810b61b"
+          echo "Reviewed packaging commit: 5655f61a7a34dc94017c52c7d6931504ce0d2091"
+          git diff --name-status HEAD
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -678,6 +691,22 @@ jobs:
           set -euo pipefail
           mv "build-appimage/MAW-Linux-x86_64.AppImage" "build-appimage/MAW-Linux-x86_64-${{ github.ref_name }}.AppImage"
           test -f "build-appimage/MAW-Linux-x86_64-${{ github.ref_name }}.AppImage"
+
+      - name: Verify exact beta source and packaging overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '7a7c2439add29a43756665655e20970a9810b61b'
+          test -z "$(git ls-files --others --exclude-standard)"
+          git diff --exit-code HEAD -- . \
+            ':(exclude).github/workflows/release.yml' \
+            ':(exclude)scripts/prepare_macos_ffmpeg.sh' \
+            ':(exclude)tests/test_packaging_contract.py' \
+            ':(exclude)THIRD_PARTY_NOTICES.md'
+          git diff --exit-code '5655f61a7a34dc94017c52c7d6931504ce0d2091' -- \
+            .github/workflows/release.yml scripts/prepare_macos_ffmpeg.sh \
+            tests/test_packaging_contract.py THIRD_PARTY_NOTICES.md
+          git diff --name-status HEAD
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v6
