@@ -9,7 +9,7 @@ import tomllib
 
 
 # Updated by scripts/sync_launcher_version.py from project.version.
-BUNDLED_APP_VERSION = "1.13.0"
+BUNDLED_APP_VERSION = "1.14.0-beta.1"
 
 
 def app_version(root: Path | None = None) -> str:
