@@ -118,6 +118,46 @@ async function expectModalSaveShortcutsBlocked(page) {
   }
 }
 
+test('Editor beta shows its release cards and current-series badge through Help', async ({ page }) => {
+  const root = makeTempDir('feature-beta-editor');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('#editor-about-version')).toHaveText('v1.14.0-beta.1');
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    const card = dialog(page).locator('[data-feature-row="subtitle-only-timeline"]');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
+    await card.click();
+    await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge'))
+      .toHaveAttribute('data-current-series', '');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher beta shows its release card and current-series badge through its entry', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('#appVersion')).toHaveText('v1.14.0-beta.1');
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#launcher-new-features').click();
+  await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+  const card = dialog(page).locator('[data-feature-row="transcript-comparison"]');
+  await expect(card).toBeVisible();
+  await expect(card.locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
+  await card.click();
+  await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge'))
+    .toHaveAttribute('data-current-series', '');
+});
+
 test('Editor card actions locate Help, add an undoable gap and preserve preferences across ports', async ({ page }) => {
   const root = makeTempDir('new-features');
   const project = join(root, 'interview.mosp');
@@ -1607,8 +1647,8 @@ test('Launcher stays manual on preference read failure and reports an unsuccessf
   await entry.click();
   await expect(dialog(page).getByRole('checkbox')).toBeDisabled();
   await expect(dialog(page).getByRole('status')).toContainText('无法读取新功能偏好');
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toHaveAttribute('data-feature-row', 'launcher-new-feats-hub');
+  await expect(rows(page)).toHaveCount(2);
+  expect(await rowIds(page)).toEqual(['launcher-new-feats-hub', 'transcript-comparison']);
   await page.evaluate(() => sessionStorage.setItem('test:allow-read', 'yes'));
   await page.reload();
   await completeStaticLauncherDiscovery(page);

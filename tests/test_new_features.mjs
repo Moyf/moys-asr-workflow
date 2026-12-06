@@ -28,10 +28,10 @@ test('registry has stable unique IDs and disjoint surfaces', () => {
 });
 
 test('first public version and current capabilities independently gate the archive', () => {
-  for (const version of ['v1.9.10', '1.12.100', 'v1.13.0-rc.1']) {
+  for (const version of ['v1.9.10', '1.12.100']) {
     assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub']);
   }
-  for (const version of ['v1.13.0', 'v1.13.1', 'v1.14.0-rc.1']) {
+  for (const version of ['v1.13.0-rc.1', 'v1.13.0', 'v1.13.1']) {
     assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub', 'export-without-gaps']);
     assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), ['launcher-new-feats-hub']);
   }
@@ -40,6 +40,38 @@ test('first public version and current capabilities independently gate the archi
   assert.equal(compareVersions('v1.13.0+dev', '1.13.0'), 0);
   assert.equal(compareVersions('1.13.0-beta.10', '1.13.0-beta.2'), 1);
   assert.equal(compareVersions('1.13.0-rc', '1.13.0'), -1);
+});
+
+test('prerelease runtimes expose only the matching final release and earlier stages', () => {
+  const catalogue = [
+    { id: 'older', surface: 'editor', sinceVersion: '1.13.9' },
+    { id: 'beta1', surface: 'editor', sinceVersion: '1.14.0-beta.1' },
+    { id: 'beta2', surface: 'editor', sinceVersion: '1.14.0-beta.2' },
+    { id: 'rc1', surface: 'editor', sinceVersion: '1.14.0-rc.1' },
+    { id: 'final', surface: 'editor', sinceVersion: '1.14.0' },
+    { id: 'next-patch-pre', surface: 'editor', sinceVersion: '1.14.1-beta.1' },
+    { id: 'next-patch', surface: 'editor', sinceVersion: '1.14.1' },
+    { id: 'next-minor', surface: 'editor', sinceVersion: '1.15.0' },
+    { id: 'next-major', surface: 'editor', sinceVersion: '2.0.0' },
+  ];
+  const visible = version => ids(listFeatures({ surface: 'editor', version, available: () => true }, catalogue));
+  assert.deepEqual(visible('1.14.0-beta.1'), ['older', 'beta1', 'final']);
+  assert.deepEqual(visible('1.14.0-rc.1'), ['older', 'beta1', 'beta2', 'rc1', 'final']);
+  for (const version of ['1.14.0-beta1', '1.14.0-dev.1']) {
+    assert.ok(visible(version).includes('final'), version);
+    for (const id of ['next-patch-pre', 'next-patch', 'next-minor', 'next-major']) {
+      assert.ok(!visible(version).includes(id), `${version}: ${id}`);
+    }
+  }
+  assert.deepEqual(visible('1.14.1-beta.1'),
+    ['older', 'beta1', 'beta2', 'rc1', 'final', 'next-patch-pre', 'next-patch']);
+  assert.deepEqual(visible('1.14.0'), ['older', 'beta1', 'beta2', 'rc1', 'final']);
+  assert.equal(compareVersions('1.14.0-beta.1', '1.14.0'), -1);
+  assert.deepEqual(ids(latestFeatures(catalogue.filter(card => ['beta1', 'rc1', 'final'].includes(card.id)))),
+    ['final', 'rc1', 'beta1']);
+  // Retain the existing development/invalid-version fallback for this change.
+  assert.equal(compareVersions('1.14.0beta1', '1.14.0'), null);
+  assert.deepEqual(visible('1.14.0beta1'), ids(catalogue));
 });
 
 test('recommendation uses priority, seen ID, used state and one-start limit, not versions', () => {

@@ -56,9 +56,19 @@ export function compareVersions(left, right) {
   return cmp(x.length, y.length);
 }
 
+function availableInVersion(version, sinceVersion) {
+  if (compareVersions(version, sinceVersion) !== -1) return true;
+  const running = parseVersion(version);
+  const introduced = parseVersion(sinceVersion);
+  // Prereleases may preview the final release's cards, but not later patches
+  // or newer prerelease stages. Keep SemVer comparison and sorting unchanged.
+  return Boolean(running && introduced && running[4] && !introduced[4]
+    && running[1] === introduced[1] && running[2] === introduced[2] && running[3] === introduced[3]);
+}
+
 export function listFeatures({ surface, version, available }, registry = features) {
   return registry.filter(card => card.surface === surface
-    && (!card.sinceVersion || compareVersions(version, card.sinceVersion) !== -1)
+    && (!card.sinceVersion || availableInVersion(version, card.sinceVersion))
     && available(card));
 }
 
