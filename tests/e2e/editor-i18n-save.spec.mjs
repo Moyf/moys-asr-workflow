@@ -14,6 +14,12 @@ let tempDir;
 let server;
 let projectPath;
 
+// These cases exercise editor controls and save errors independently of tips.
+async function disableFeatureTips(page) {
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
+}
+
 const shellTest = test.extend({
   shellServerUrl: async ({}, use) => {
     // Earlier literal-content cases may legitimately autosave Chinese text.
@@ -217,6 +223,7 @@ test('English markers panel translates controls and preserves project names', as
 
 test('English waveform and sticker names preserve project text', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     const segment = MaweBoot.DATA.segments[0];
@@ -254,6 +261,7 @@ test('English waveform and sticker names preserve project text', async ({ page }
 
 test('English overlay subtitles and the editing panel preserve literal input', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     MaweBoot.DATA.overlay_track = { enabled: true, segments: [
@@ -275,6 +283,7 @@ test('English overlay subtitles and the editing panel preserve literal input', a
 
 test('English timed-text differences preserve literal subtitle content', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     MaweBoot.DATA.segments[0].text = '删除';
@@ -384,6 +393,7 @@ shellTest('English locale covers the editor shell and recent-project setting sta
 
 test('English dynamic stored tooltips translate updates and restore Chinese without translating project names', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   const button = page.locator('#import-btn');
   await expect(button).toHaveAttribute('data-title', 'Import media / subtitles / lyrics');
@@ -563,6 +573,7 @@ test('validation save error previews the item and jumps to its subtitle', async 
 
 test('small subtitle-segment overlap can be auto-repaired and saved again', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(server.url);
   let saveAttempts = 0;
   await page.route('**/api/project', async (route) => {
@@ -609,6 +620,7 @@ test('small subtitle-segment overlap can be auto-repaired and saved again', asyn
 
 test('larger subtitle-segment overlap requires an explicit repair direction', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(server.url);
   await page.route('**/api/project', async (route) => {
     if (route.request().method() !== 'POST') {
