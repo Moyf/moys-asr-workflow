@@ -53,6 +53,11 @@ test('home trial trims a real subtitle, plays, downloads SRT, undoes and resets 
   page.on('pageerror', error => errors.push(error.message));
   const requests = [];
   page.on('request', request => requests.push(request.url()));
+  // The parent can fetch the editor document, but the isolated frame cannot
+  // fetch a login-protected sample from the host (as on a private preview).
+  await page.route('**/demo/assets/sample.wav', route => route.fulfill({
+    status: 403, body: 'Private preview requires sign-in.',
+  }));
   await page.goto(`${home}?shot`);
   await page.evaluate(() => localStorage.setItem('moy.asr.editor.settings.v1', '{"theme":"light"}'));
   const launch = page.getByRole('link', { name: '试玩字幕编辑' });
@@ -65,6 +70,7 @@ test('home trial trims a real subtitle, plays, downloads SRT, undoes and resets 
   const frame = page.frameLocator('[data-trial-mount] iframe');
   const player = frame.locator('#player');
   await expect.poll(() => player.evaluate(el => el.duration)).toBe(15);
+  expect(await player.evaluate(el => el.currentSrc.startsWith('data:audio/wav;base64,'))).toBe(true);
   const cueEnd = () => player.evaluate(() => window.MaweBoot.DATA.segments[0].end);
   const original = await cueEnd();
   const block = frame.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first();
@@ -86,7 +92,8 @@ test('home trial trims a real subtitle, plays, downloads SRT, undoes and resets 
   const changed = await cueEnd();
 
   await frame.locator('#media-play-toggle').click();
-  await expect.poll(() => player.evaluate(el => el.currentTime)).toBeGreaterThan(0.1);
+  await expect.poll(() => player.evaluate(el => el.currentTime)).toBeGreaterThan(0.65);
+  await expect(frame.locator('#overlay-main-text')).toContainText('欢迎来到字幕工作台');
   await frame.locator('#media-play-toggle').click();
   await expect.poll(() => player.evaluate(el => el.paused)).toBe(true);
 
@@ -109,6 +116,7 @@ test('home trial trims a real subtitle, plays, downloads SRT, undoes and resets 
   await expect(launch).toBeFocused();
   await launch.click();
   await expect.poll(cueEnd).toBe(original);
+  expect(requests.some(url => url.endsWith('/sample.wav'))).toBe(false);
   expect(errors).toEqual([]);
 });
 

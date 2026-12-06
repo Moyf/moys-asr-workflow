@@ -1,11 +1,13 @@
 """Build a disposable website sample using the same renderer as /editor/."""
 
 import argparse
+import base64
 import io
 import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import wave
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,11 +76,16 @@ def build_audio(destination: Path) -> list[int]:
 
 def build_trial(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
-    sample = output / "sample.wav"
-    ends = build_audio(sample)
-    # The waveform is calculated from the actual narration, not a drawing.
-    waveform = extract_waveform(sample)
-    waveform.pop("source", None)
+    with TemporaryDirectory(prefix="maw-website-trial-") as directory:
+        sample = Path(directory) / "sample.wav"
+        ends = build_audio(sample)
+        # The waveform is calculated from the actual narration, not a drawing.
+        waveform = extract_waveform(sample)
+        waveform.pop("source", None)
+        # The isolated iframe has no access to the private preview's cookies.
+        # The parent fetches the editor document; audio must not make a second
+        # authenticated request directly from the iframe.
+        audio = base64.b64encode(sample.read_bytes()).decode("ascii")
     for lang, label, text_index in (("zh", "官网试玩", 2), ("en", "Website trial", 1)):
         project = {
             "segments": [
@@ -92,7 +99,7 @@ def build_trial(output: Path) -> None:
         }
         editor = render_editor_page(
             title=f"MAWE · {label}",
-            media_html='<audio id="player" preload="metadata" src="sample.wav"></audio>',
+            media_html=f'<audio id="player" preload="metadata" src="data:audio/wav;base64,{audio}"></audio>',
             data_json=json.dumps(project, ensure_ascii=False),
             filename_base_json='"maw-demo"',
             stickers_json="[]",
