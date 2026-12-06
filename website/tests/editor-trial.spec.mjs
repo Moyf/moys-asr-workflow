@@ -79,6 +79,24 @@ test('home trial trims a real subtitle, plays, downloads SRT, undoes and resets 
   const intro = await page.locator('.trial-intro').boundingBox();
   expect((await iframe.boundingBox()).y - (intro.y + intro.height)).toBeGreaterThanOrEqual(8);
   await iframe.screenshot({ path: testInfo.outputPath('desktop-trial.png') });
+  const row = frame.locator('.waveform-row').first();
+  const cueTime = 1.1;
+  const seekX = await row.evaluate((el, time) =>
+    (time * 1000 - Number(el.dataset.startMs)) * el.clientWidth
+      / (Number(el.dataset.endMs) - Number(el.dataset.startMs)), cueTime);
+  await row.click({ position: { x: seekX, y: 45 } });
+  await expect.poll(() => player.evaluate((el, time) => Math.abs(el.currentTime - time), cueTime))
+    .toBeLessThan(0.07);
+  await expect(row.locator('.waveform-playhead')).toBeVisible();
+
+  // Deliver actual keyboard input to the focused iframe, not a synthetic
+  // keyboard event on the editor's internal controls.
+  await page.keyboard.press('Space');
+  await expect.poll(() => player.evaluate(el => el.currentTime)).toBeGreaterThan(1.3);
+  await expect(frame.locator('#overlay-main-text')).toContainText('欢迎来到字幕工作台');
+  await page.keyboard.press('Space');
+  await expect.poll(() => player.evaluate(el => el.paused)).toBe(true);
+
   await handle.scrollIntoViewIfNeeded();
   const box = await handle.boundingBox();
   expect(box).not.toBeNull();
@@ -90,12 +108,6 @@ test('home trial trims a real subtitle, plays, downloads SRT, undoes and resets 
   await page.mouse.up();
   await expect.poll(cueEnd).toBeGreaterThan(original);
   const changed = await cueEnd();
-
-  await frame.locator('#media-play-toggle').click();
-  await expect.poll(() => player.evaluate(el => el.currentTime)).toBeGreaterThan(0.65);
-  await expect(frame.locator('#overlay-main-text')).toContainText('欢迎来到字幕工作台');
-  await frame.locator('#media-play-toggle').click();
-  await expect.poll(() => player.evaluate(el => el.paused)).toBe(true);
 
   await frame.locator('#subtitle-export-btn').click();
   const downloaded = page.waitForEvent('download');
