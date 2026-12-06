@@ -4,6 +4,8 @@
 import '../styles/home.css';
 import { sitePath } from '../lib/site-path';
 import { copy, links, type Lang } from '../i18n/home';
+import { trialCopy } from '../i18n/trial';
+import EditorTrial from './EditorTrial.astro';
 
 interface Props { lang: Lang }
 const { lang } = Astro.props;
@@ -83,11 +85,12 @@ const demoGroups = [false, true];
             <p class="hero-lede reveal" data-delay="1">{t.hero.lede[0]}<br />{t.hero.lede[1]}</p>
             <div class="hero-actions reveal" data-delay="2">
               <a class="btn btn-primary" href="#download"><svg><use href="#i-down"/></svg>{t.hero.download}</a>
+              <a class="btn" href={sitePath(`demo/${lang}/`)} data-trial-launch aria-controls="editor-trial" aria-expanded="false"><svg><use href="#i-edit"/></svg>{trialCopy[lang].launch}</a>
               <a class="btn btn-gh" href={links.repo}><svg><use href="#i-gh"/></svg>{t.hero.github}<span class="star"><svg><use href="#i-star"/></svg><span data-stars>—</span></span></a>
             </div>
           </div>
 
-          <div class="stage reveal" data-delay="2">
+          <div class="stage reveal" data-delay="2" data-trial-poster>
             <div class="window stage-editor">
               <div class="window-bar"><i></i><i></i><i></i><span>MAWE</span></div>
               <img src={sitePath('home/editor-hero.webp')} alt={t.hero.editorAlt} width="1600" height="1199" fetchpriority="high" />
@@ -96,6 +99,7 @@ const demoGroups = [false, true];
               <img src={sitePath('home/launcher-done.webp')} alt={t.hero.launcherAlt} width="884" height="774" />
             </div>
           </div>
+          <EditorTrial lang={lang} />
         </div>
       </section>
 
