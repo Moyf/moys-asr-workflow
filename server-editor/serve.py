@@ -46,7 +46,7 @@ NINJA_SFX_ROOT = ROOT / "web" / "sfx"
 NINJA_SFX_NAMES = frozenset(
     f"sfx_katana_slash_{index:02d}.opus"
     for index in range(1, 5)
-)
+) | {"sfx_merge_forge.opus"}
 # 界面静态资源（如关于页装饰图）：只允许白名单内的文件名，不开放任意读取。
 EDITOR_ASSET_ROOT = ROOT / "web" / "assets"
 EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png"})

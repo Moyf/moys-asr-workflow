@@ -4547,6 +4547,19 @@
   /* === 字幕忍者刀光 ===
      全屏层只在拆分成功且用户开启特效时短暂存在，不捕获指针事件。
      刀光以实际拆分点为中心，采用纵向渐变细线；位置、角度与时长由 JS 在触发时写入。 */
+  .merge-forge-sparks {
+    position: fixed; width: 0; height: 0; z-index: 10000; pointer-events: none;
+  }
+  .merge-forge-sparks i {
+    position: absolute; width: 4px; height: 3px; border-radius: 50%;
+    background: #fff3ac; box-shadow: 0 0 3px 1px #ff8b29;
+    animation: forge-spark 290ms ease-out both;
+  }
+  @keyframes forge-spark {
+    from { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+    to { transform: translate(var(--dx), var(--dy)) scale(.35); opacity: 0; }
+  }
+
   #ninja-slash-flash {
     position: fixed; inset: 0; z-index: 1000; overflow: hidden;
     pointer-events: none; visibility: hidden; opacity: 0;

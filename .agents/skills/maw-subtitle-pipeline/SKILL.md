@@ -1,13 +1,17 @@
 ---
 name: maw-subtitle-pipeline
-description: 基于 MAW 的批量字幕流水线：长视频无损切分成多份 → Qwen 云端转写生成 SRT 与 .mosp 工程 → 用公开 CLI --burn 把字幕硬烧进视频（保留全部音轨）。当用户要求"切分/拆分视频""生成字幕""转写""烧录字幕""压字幕""硬字幕""批量出片"，提到 MAW、OBS 录像加字幕、长视频出多份成片，或要求在本仓库运行完整 ASR → 烧录流程时使用。转写与烧录均通过公开 CLI（源码入口 uv run --no-sync python maw_gui.py，或含 --burn 的 MAW.exe 发布包）；本技能以源码环境为准，需要 uv sync 与带 libass 的 FFmpeg。
+description: 基于 MAW 的批量字幕流水线：长视频无损切分成多份 → Qwen 云端转写生成 SRT 与 .mosp 工程 → 用公开 CLI --burn 把字幕硬烧进视频（保留全部音轨）。当用户要求"切分/拆分视频""生成字幕""转写""烧录字幕""压字幕""硬字幕""批量出片"，提到 MAW、OBS 录像加字幕、长视频出多份成片，或要求在本仓库运行完整 ASR → 烧录流程时使用。转写与烧录均通过公开 CLI（源码入口 uv run --no-sync python maw_gui.py，或含 --burn 的 MAW.exe 发布包）；发布包可直接调用 MAW，无需安装源码或 uv。
 ---
 
 # maw-subtitle-pipeline
 
-一条龙完成「长视频 → 切分 → 转写 → 硬字幕成片」。所有命令都在 **MAW 仓库根目录**执行；`uv` 一律加 `--no-sync`（环境由开发者手动 `uv sync` 维护，避免自动化时解析环境卡死超时）。
+一条龙完成「长视频 → 切分 → 转写 → 硬字幕成片」。下方示例使用源码入口，在 **MAW 仓库根目录**执行；`uv` 一律加 `--no-sync`（环境由开发者手动 `uv sync` 维护，避免自动化时解析环境卡死超时）。
 
-## 首次配置（一次性）
+## 在发布包中运行
+
+发布包不用安装源码或 uv。把 Step 2、Step 3 命令开头的 `uv run --no-sync python maw_gui.py` 替换为本版可执行文件（例如 PowerShell 的 `.\MAW.exe`、macOS 的 `./MAW.app/Contents/MacOS/MAW` 或 Linux 的 AppImage 路径）。先用 `--help` 核对参数；其他 Python 模块命令只适用于源码版。若需转写非默认音轨，可先用 Launcher 选择对应音轨；不要默认对第一轨执行。先在 Launcher 配置服务商和 Key，不要向聊天发送 Key。公开参数与配置位置见发布包的 `docs/user/CLI.md`、`docs/user/PROVIDERS.md`。探测和切分需要可调用的 ffprobe / ffmpeg；若不在 PATH，请指定实际工具路径。
+
+## 首次配置（源码环境）
 
 1. **依赖**：仓库根目录已 `uv sync`；`ffmpeg` / `ffprobe` 在 PATH（需带 libass，gyan.dev full/essentials 与 BtbN 构建均满足；`ffmpeg -version` 的 configuration 里查 `--enable-libass`）。
 2. **ASR Key**：先检查 `<仓库根>/.env` 是否存在（只查存在性，绝不读取或打印内容）。不存在时向用户询问 `DASHSCOPE_API_KEY`（阿里云百炼），把 `DASHSCOPE_API_KEY=<key>` 写入 `.env`（UTF-8、LF，`.env` 已在 .gitignore）。其他供应商见 `docs/user/PROVIDERS.md`。改用环境变量传入也可以，但不要把 key 放进命令行参数。

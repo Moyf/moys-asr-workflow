@@ -1,3 +1,4 @@
+import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { captureVisibleCueListVisualAnchor } from './editor-cue-list-anchor.js';
 import { commitCuePanelEdit } from './editor-cue-panel.js';
 import { finishEdit } from './editor-inline-edit.js';
@@ -188,7 +189,7 @@ export function initMaweSegmentOps() {
 
 
 
-  function mergeSegments(idxs) {
+  function mergeSegments(idxs, sourceIndex = null) {
   if (idxs.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
@@ -199,6 +200,7 @@ export function initMaweSegmentOps() {
       return;
     }
   }
+  const forgeSeam = captureForgeSeam('main', sorted, MaweBoot.DATA.segments, sourceIndex);
   const sourceEl = MaweCoreState.container.querySelector(`.cue[data-idx="${sorted[0]}"]`);
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
   commitCuePanelEdit();
@@ -212,6 +214,7 @@ export function initMaweSegmentOps() {
     MaweHint.flashHint(`已合并 ${sorted.length} 条`, 'success');
     return result;
   }, { captureView: true });
+  showForgeSeam(forgeSeam);
   MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('main', sorted[0], merged, firstJoinOffset);
 }
 
@@ -220,7 +223,7 @@ export function initMaweSegmentOps() {
   // 只合并副轨连续字幕，并按所在副轨维护颜色组；主轨文本与时间不变。
   // 如果被合并段存在一对一绑定，
   // 合并后无法同时指向多个主字幕，旧绑定会被移除并提示用户重新绑定。
-  function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+  function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getActiveExtensionTrack(), sourceIndex = null) {
     if (!track || !idxs?.length) return false;
     const sorted = [...new Set(idxs)].sort((a, b) => a - b);
     if (sorted.length < 2) {
@@ -235,6 +238,7 @@ export function initMaweSegmentOps() {
     }
     const segments = sorted.map((index) => track.segments[index]).filter(Boolean);
     if (segments.length !== sorted.length) return false;
+    const forgeSeam = captureForgeSeam('extension', sorted, track.segments, sourceIndex);
     const sourceEl = MaweCoreState.container.querySelector(`.cue[data-ext-idx="${sorted[0]}"]`);
     const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
 
@@ -289,6 +293,7 @@ export function initMaweSegmentOps() {
         'success',
       );
     }, { captureView: true });
+    showForgeSeam(forgeSeam);
     MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('extension', sorted[0], merged, extensionJoin.firstJoinOffset);
     return true;
   }

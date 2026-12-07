@@ -55,6 +55,39 @@ test('English builtin reset confirmations translate names and preserve cancel an
   expect(profileMessages).toEqual(Array(2).fill('Reset “ASS export profile” to its defaults?'));
 });
 
+test('style library pins track assignments and per-cue references without reordering the library', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  const library = await page.evaluate(() => window.AsrEditorUtils.defaultAssStyleLibrary());
+  const extra = ['unused', 'overlay-cue', 'main-cue', 'secondary-cue', 'primary', 'secondary'];
+  library.styles.push(...extra.map(id => ({ ...library.styles[1], id, name: id, builtin: false })));
+  library.assProfiles[0].styleId = 'primary';
+  library.assignments.assExtensionStyleId = 'secondary';
+  await page.route('**/api/ass-styles', route => route.fulfill({ json: { ...library, _revision: 'pin-test' } }));
+  await page.evaluate(() => {
+    const data = window.MaweBoot.DATA;
+    const cue = id => ({ start: 100, end: 900, text: id, assStyle: { id, name: id } });
+    data.segments[0].assStyle = cue('main-cue').assStyle;
+    data.overlay_track = { enabled: true, segments: [cue('overlay-cue'), cue('main-cue')] };
+    data.multi_subtitle = { enabled: true, tracks: [{ id: 'secondary-track', segments: [cue('secondary-cue')] }] };
+  });
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-style-manager-open').click();
+  const ids = () => page.locator('#ass-style-list [role="option"]').evaluateAll(rows => rows.map(row => row.dataset.assSelectionId));
+  await expect.poll(ids).toEqual(['primary', 'secondary', 'overlay-cue', 'main-cue', 'secondary-cue',
+    'default', 'ass', 'ass-extension', 'unused']);
+  await page.locator('#ass-style-list [data-ass-selection-id="overlay-cue"]').click();
+  await expect(page.locator('#ass-style-list [aria-selected="true"]')).toHaveAttribute('data-ass-selection-id', 'overlay-cue');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('moy.asr.ass.styles.v1')).styles.map(s => s.id)))
+    .toEqual(library.styles.map(style => style.id));
+  // The inactive extension default no longer applies; a saved cue reference still belongs to the project.
+  await page.locator('#ass-style-window-close').click();
+  await page.evaluate(() => { window.MaweMultiSubtitleCore.getMultiSubtitleState().enabled = false; });
+  await page.locator('#ass-style-manager-open').click();
+  await expect.poll(ids).toEqual(['primary', 'overlay-cue', 'main-cue', 'secondary-cue',
+    'default', 'ass', 'ass-extension', 'unused', 'secondary']);
+});
+
 test('sample Canvas contains scaled and rotated glyphs without edge clipping', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);

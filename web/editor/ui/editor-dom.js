@@ -252,6 +252,7 @@ export function initMaweDom() {
   const selectGroupMembersToggle = document.getElementById('select-group-members');
 
 
+  const mergeForgeToggle = document.getElementById('merge-forge-effect');
   const ninjaModeToggle = document.getElementById('ninja-mode');
 
 
@@ -1110,6 +1111,7 @@ export function initMaweDom() {
     cueEditorShowStickerToggle,
     cueEditorCancelOnEscapeToggle,
     selectGroupMembersToggle,
+    mergeForgeToggle,
     ninjaModeToggle,
     ninjaSoundToggle,
     ninjaSoundField,
