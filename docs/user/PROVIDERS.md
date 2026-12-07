@@ -30,6 +30,10 @@ MAW 不托管转写服务。云端方式把音频直接交给所选服务商，�
 
 Qwen 与 Fun-ASR 共用 Key。北京默认 `DASHSCOPE_REGION=beijing`，Workspace ID 可选；新加坡设为 `singapore` 并填写 `DASHSCOPE_WORKSPACE_ID`。Key、地域和业务空间必须匹配。Launcher 的 AI 模型配置提供对应设置。
 
+在转写的 Key 输入框旁点「测试并保存」，Launcher 会为当前选中的百炼模型申请一次临时上传凭证。它不上传文件、不启动转写；只有拿到凭证才写入本机配置，失败保留原配置。普通「保存」不联网检查，其他供应商暂用这个入口。
+
+拿到凭证说明当前 Key 能通过这一步验证，不保证正式任务一定有权限或额度。若百炼返回 Key、地域或工作空间、模型权限、欠费、配额等信息，Launcher 会给出相应处理建议。具体以[百炼错误码](https://help.aliyun.com/zh/model-studio/error-code)、[地域与可用模型](https://help.aliyun.com/zh/model-studio/regions/)和账户控制台为准。
+
 | 模型 | 当前 MAW 适配 |
 | --- | --- |
 | `qwen-audio-3.0-asr-flash-filetrans` | 默认；即时热词、上下文和说话人分离。 |

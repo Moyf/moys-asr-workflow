@@ -872,6 +872,26 @@ class LauncherApi:
             "message": "settings saved",
         }
 
+    def test_and_save_asr_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.asr_key_probe import check_asr_upload_policy
+
+        if not self._is_trusted_launcher_source() or not isinstance(payload, Mapping):
+            return {"ok": False, "errorCode": "probe_unsupported", "field": ""}
+        error = check_asr_upload_policy(payload)
+        if error:
+            return {"ok": False, "errorCode": error, "field": "apiKey"}
+        key = str(payload["apiKey"]).strip()
+        # The request may outlive a UI language change. Save only verified credentials.
+        try:
+            save_env(self.paths.env_path, {
+                "DASHSCOPE_API_KEY": key,
+                "DASHSCOPE_REGION": str(payload.get("region") or "beijing"),
+                "DASHSCOPE_WORKSPACE_ID": str(payload.get("workspaceId") or "").strip(),
+            })
+        except (OSError, UnicodeError, ValueError):
+            return {"ok": False, "errorCode": "config_save_failed", "field": ""}
+        return {"ok": True, "maskedApiKey": masked_secret(key) if len(key) > 7 else "…"}
+
     def new_feature_preferences(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw import new_features
 

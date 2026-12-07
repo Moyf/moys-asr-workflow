@@ -10,7 +10,7 @@ description: 基于 MAW 的批量字幕流水线：长视频无损切分成多�
 ## 首次配置（一次性）
 
 1. **依赖**：仓库根目录已 `uv sync`；`ffmpeg` / `ffprobe` 在 PATH（需带 libass，gyan.dev full/essentials 与 BtbN 构建均满足；`ffmpeg -version` 的 configuration 里查 `--enable-libass`）。
-2. **ASR Key**：先检查 `<仓库根>/.env` 是否存在（只查存在性，绝不读取或打印内容）。不存在时向用户询问 `DASHSCOPE_API_KEY`（阿里云百炼），把 `DASHSCOPE_API_KEY=<key>` 写入 `.env`（UTF-8、LF，`.env` 已在 .gitignore）。其他供应商见 `docs/user/PROVIDERS.md`。改用环境变量传入也可以，但不要把 key 放进命令行参数。
+2. **ASR Key**：如尚未配置，请用户自己在 Launcher 中输入阿里云百炼 Key 并点「测试并保存」，或在本机配置 `DASHSCOPE_API_KEY` 环境变量／`.env`（UTF-8、LF）。不要请用户把 Key 发到聊天，也不要读取 `.env` 内容、回显 Key 或把它放进命令行参数。配置完成后再继续；其他供应商见 `docs/user/PROVIDERS.md`。
 3. **GPU → 烧录编码器**：`powershell -NoProfile -Command "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name)"` 判断厂商，烧录步骤按映射显式传编码器：
    - AMD → `amf`；NVIDIA → `nvenc`；Intel 核显 → `qsv`；查不到 → `auto`（auto 按 nvenc → qsv → amf → cpu 顺序尝试、失败自动回退，AMD 机器显式指定可省去失败的尝试）。
 
