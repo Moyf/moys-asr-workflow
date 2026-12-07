@@ -38,6 +38,12 @@ vm.runInNewContext(source + '\nmockApi().get_config().then(value => console.log(
             with mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": str(root / "app")}, clear=True):
                 real = LauncherApi(paths=paths, window_getter=lambda: None).get_config()
         self.assertEqual(set(real), set(browser))
+        for key, default in (("autoCheckUpdates", True), ("includeBetaUpdates", False)):
+            with self.subTest(key=key):
+                self.assertIs(real[key], default)
+                self.assertIs(browser[key], default)
+        self.assertEqual(browser["releaseTarget"], {"platform": "windows", "arch": "", "variant": ""})
+        self.assertEqual(set(real["releaseTarget"]), set(browser["releaseTarget"]))
         for key in ("asrPresetRoot", "asrPresetRootConfigured", "serverPort", "models", "regions", "languages"):
             with self.subTest(key=key):
                 self.assertIs(type(browser[key]), type(real[key]))
