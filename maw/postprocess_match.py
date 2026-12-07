@@ -29,6 +29,7 @@ from scripts.mosp_match_text import (
     clean_markdown_text,
     clean_markdown_inline_symbols,
     generate_matched_mosp,
+    is_numeric_separator,
     normalize_character,
 )
 
@@ -1131,6 +1132,10 @@ def _split_script_segments(
     while index < len(text):
         check_match_cancelled(is_cancelled)
         symbol = next((candidate for candidate in symbols if text.startswith(candidate, index)), "")
+        if symbol in {".", ","} and is_numeric_separator(text, index):
+            current.append(symbol)
+            index += 1
+            continue
         if symbol:
             if symbol in preserve_punctuation:
                 current.append(symbol)

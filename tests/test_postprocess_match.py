@@ -69,6 +69,41 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("今天好，\n", rendered)
         self.assertIn("天气。", rendered)
 
+    def test_match_preserves_numeric_separators_and_time_slots(self) -> None:
+        self.project_path.write_text(json.dumps({"segments": [
+            {"start": 0, "end": 1000, "text": "版本1.14.0"},
+            {"start": 1000, "end": 2000, "text": "金额1,000.50"},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        self.script_path.write_text("版本1.14.0，金额1,000.50。", encoding="utf-8")
+        result = run_script_match(
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+        )
+        assert result.project_path is not None
+        segments = read_project(result.project_path)["segments"]
+        self.assertEqual([segment["text"] for segment in segments], ["版本1.14.0", "金额1,000.50"])
+        self.assertEqual([(segment["start"], segment["end"]) for segment in segments],
+                         [(0, 1000), (1000, 2000)])
+
+    def test_timed_match_keeps_numeric_separators_and_word_times(self) -> None:
+        rows = [
+            {"start": 0, "end": 1000, "text": "version 1.14.0",
+             "items": [{"start": 0, "end": 1000, "text": "version 1.14.0"}]},
+            {"start": 1000, "end": 2000, "text": "amount 1,000.50",
+             "items": [{"start": 1000, "end": 2000, "text": "amount 1,000.50"}]},
+        ]
+        self.project_path.write_text(json.dumps({"segments": rows}), encoding="utf-8")
+        self.script_path.write_text("version 1.14.0，amount 1,000.50。", encoding="utf-8")
+        result = run_script_match(
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+        )
+        assert result.project_path is not None
+        segments = read_project(result.project_path)["segments"]
+        self.assertEqual([segment["text"] for segment in segments],
+                         ["version 1.14.0", "amount 1,000.50"])
+        self.assertEqual([(item["start"], item["end"])
+                          for segment in segments for item in segment["items"]],
+                         [(0, 1000), (1000, 2000)])
+
     def test_disabled_segments_are_not_consumed_by_script_match(self) -> None:
         self.project_path.write_text(
             json.dumps(
@@ -248,6 +283,21 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
             preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
         )
         self.assertEqual(actual, "甲\n乙\n丙\n丁\n戊\n己\n庚？\n辛！\n壬?\n癸!")
+
+    def test_numeric_separators_survive_script_boundaries(self) -> None:
+        source = "版本1.14.0，金额1,000.50；结束."
+        cases = (
+            (DEFAULT_EXTRA_SPLIT_PUNCTUATION, DEFAULT_PRESERVE_PUNCTUATION,
+             "版本1.14.0\n金额1,000.50\n结束"),
+            ((), (), source),
+            (("，", ",", ".", "；"), ("，", ",", "."),
+             "版本1.14.0，\n金额1,000.50\n结束."),
+        )
+        for split, preserve, expected in cases:
+            with self.subTest(split=split, preserve=preserve):
+                self.assertEqual(processed_script_text(
+                    source, extra_split_punctuation=split, preserve_punctuation=preserve,
+                ), expected)
 
     def test_explicit_split_subset_leaves_other_punctuation_untouched(self) -> None:
         actual = processed_script_text(
