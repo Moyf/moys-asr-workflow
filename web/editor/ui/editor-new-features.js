@@ -26,12 +26,40 @@
       && !MaweInlineEdit.editingState && !MaweInlineEdit.extensionEditingState
       && !waveform?.hasCueDrag?.() && !waveform?.markerDrag && !waveform?.markerCreateDrag;
   };
-  const focusAndFlash = (target, highlight = target) => {
-    if (!gallery.visible(target)) return;
-    target.focus();
-    MaweSettingsPanels.flashSettingsTarget(highlight);
+  const coachCopy = {
+    zh: {
+      help: ['回看新功能', '点这里打开新功能卡片。'],
+      command: ['搜索命令', () => `点击这里，或按 ${window.AsrEditorUtils.modKeyLabel()}+K，搜索要用的功能或设置。`],
+      safe: ['显示安全区参考线', '打开后，视频预览里会显示 5% 和 10% 安全区参考线。'],
+      diagnostics: ['编辑器性能诊断', '开启后复现卡顿，再回来点「复制诊断」。'],
+      export: ['导出去空隙版本', '勾选后，再选你要的导出格式；已标记的空隙不会出现在导出结果里。'],
+      gaps: ['先标记空隙', '点这里管理空隙。标记好要移除的空隙后，就能选择导出去空隙版本。'],
+      import: ['先导入媒体', '导入音频或视频后，再标记要从导出中移除的空隙。'],
+    },
+    en: {
+      help: ['Revisit What’s New', 'Click here to open the new feature cards.'],
+      command: ['Search commands', () => `Click here or press ${window.AsrEditorUtils.modKeyLabel()}+K to find an action or setting.`],
+      safe: ['Show safe area guides', 'Turn this on to see the 5% and 10% guides in the video preview.'],
+      diagnostics: ['Editor performance diagnostics', 'Turn this on, reproduce the slowdown, then come back and select Copy diagnostics.'],
+      export: ['Export without gaps', 'Check this, then choose an export format to omit the gaps marked for removal.'],
+      gaps: ['Mark gaps first', 'Open the gap panel and mark the gaps you want to omit before exporting.'],
+      import: ['Import media first', 'Add audio or video before marking gaps to omit from your export.'],
+    },
   };
-  const settingsAction = (name, id) => {
+  const focusAndFlash = (target, coach, highlight = target) => {
+    if (!gallery.visible(target)) return;
+    target.focus({ preventScroll: true });
+    MaweSettingsPanels.flashSettingsTarget(highlight);
+    const english = window.MAWE_I18N?.language === 'en';
+    const copy = coachCopy[english ? 'en' : 'zh'][coach];
+    gallery.dismissCoachMark();
+    if (!copy) return;
+    const [title, message] = copy;
+    gallery.showCoachMark({ target, placementAnchor: target.closest('label') || target, title,
+      message: typeof message === 'function' ? message() : message,
+      dismissLabel: english ? 'Got it' : '知道了', delayMs: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200 });
+  };
+  const settingsAction = (name, id, coach) => {
     const tabId = `editor-settings-tab-${name}`;
     const target = () => {
       const tab = document.getElementById(tabId);
@@ -50,7 +78,7 @@
         const control = target();
         if (!gallery.visible(control)) return;
         control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        focusAndFlash(control);
+        focusAndFlash(control, coach);
       },
     };
   };
@@ -68,14 +96,14 @@
     languageEvent: 'mawe:languagechange',
     modKeyLabel: window.AsrEditorUtils.modKeyLabel,
     actions: {
-      safeAreaSettings: settingsAction('subtitle-preview', 'safe-area-guides-toggle'),
-      diagnosticsSettings: settingsAction('developer', 'editor-performance-diagnostics'),
+      safeAreaSettings: settingsAction('subtitle-preview', 'safe-area-guides-toggle', 'safe'),
+      diagnosticsSettings: settingsAction('developer', 'editor-performance-diagnostics', 'diagnostics'),
       helpEntry: {
         available: () => entry?.isConnected,
         run() {
           MaweSettingsPanels.setEditorSettingsPanelOpen(false);
           MaweHelpPanel.helpFloatingPanel.open();
-          focusAndFlash(entry);
+          focusAndFlash(entry, 'help');
         },
       },
       addGap: {
@@ -86,11 +114,12 @@
           if (projectReady()) MaweGapRemoveUi.addOpeningDemoGap();
           else MaweHint.flashHint('请等当前操作完成后再试。', 'invalid');
           const target = gapTarget();
-          if (gallery.visible(target)) focusAndFlash(target, target.closest('label'));
+          if (gallery.visible(target)) focusAndFlash(target, 'export', target.closest('label'));
           else {
             const gapTool = MaweCoreState.waveformEditor?.durationMs
               ? document.getElementById('gap-remove-manage') : null;
-            focusAndFlash([gapTool, document.getElementById('import-btn'), MaweDom.helpToggle].find(gallery.visible));
+            const destination = [gapTool, document.getElementById('import-btn'), MaweDom.helpToggle].find(gallery.visible);
+            focusAndFlash(destination, destination === gapTool ? 'gaps' : destination?.id === 'import-btn' ? 'import' : null);
           }
         },
       },
@@ -99,7 +128,7 @@
         run() {
           MaweHelpPanel.helpFloatingPanel.close();
           MaweSettingsPanels.setEditorSettingsPanelOpen(false);
-          focusAndFlash(commandTarget());
+          focusAndFlash(commandTarget(), 'command');
         },
       },
     },
@@ -110,5 +139,6 @@
           .some(gallery.visible);
     },
   });
+  document.addEventListener('mawe:languagechange', () => gallery.dismissCoachMark());
   MaweDom.helpPanel?.addEventListener('mawe:help-open', refresh);
 })();
