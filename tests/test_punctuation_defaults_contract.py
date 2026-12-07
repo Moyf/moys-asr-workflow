@@ -89,6 +89,18 @@ class PunctuationDefaultsContractTests(unittest.TestCase):
                 self.assertEqual(_transcribe_extra_strong_punct(env_path), "".join(split))
                 self.assertEqual(_transcribe_strip_tail_punct(env_path), "".join(s for s in split if s not in preserve))
 
+    def test_explicit_split_subset_limits_transcription_stripping(self) -> None:
+        from maw.gui_web import _transcribe_strip_tail_punct
+        from maw.postprocess_pipeline import POSTPROCESS_PLAN_VERSION, save_postprocess_plan
+
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / "settings.env"
+            save_postprocess_plan(env_path, {"version": POSTPROCESS_PLAN_VERSION, "steps": [{
+                "id": "match", "extraSplitPunctuation": ["？", "！"],
+                "preservePunctuation": ["？", "！"],
+            }]})
+            self.assertEqual(_transcribe_strip_tail_punct(env_path), "")
+
     def test_legacy_v1_symbols_migrate_once_then_allow_removing_defaults(self) -> None:
         from maw.postprocess_pipeline import POSTPROCESS_PLAN_VERSION, load_postprocess_plan, save_postprocess_plan
         with tempfile.TemporaryDirectory() as directory:
@@ -105,13 +117,27 @@ class PunctuationDefaultsContractTests(unittest.TestCase):
             self.assertEqual(loaded["steps"][0]["extraSplitPunctuation"], ["、"])
 
     def test_canonical_defaults_keep_expected_semantics(self) -> None:
-        # 切句与删除解耦：完整断句清单保持，默认全部保留。
+        # 切句清单不变，默认仅保留中英文问号和感叹号。
         self.assertEqual(EXPECTED_BREAK, "，。？！；,.;?!")
-        self.assertEqual(EXPECTED_KEEP, EXPECTED_BREAK)
-        self.assertEqual(EXPECTED_STRIP, "")
+        self.assertEqual(EXPECTED_KEEP, "？！?!")
+        self.assertEqual(EXPECTED_STRIP, "，。；,.;")
         # CLI 默认值的规范声明常量与派生值一致。
         self.assertEqual(DEFAULT_STRONG_PUNCT, EXPECTED_BREAK)
         self.assertEqual(DEFAULT_STRIP_TAIL_PUNCT, EXPECTED_STRIP)
+
+    def test_fresh_and_explicit_preservation_reach_transcription(self) -> None:
+        from maw.gui_web import _transcribe_strip_tail_punct
+        from maw.postprocess_pipeline import load_postprocess_plan, save_postprocess_plan
+
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / "settings.env"
+            fresh = load_postprocess_plan(env_path)
+            match = next(step for step in fresh["steps"] if step["id"] == "match")
+            self.assertEqual(match["preservePunctuation"], ["？", "！", "?", "!"])
+            self.assertEqual(_transcribe_strip_tail_punct(env_path), "，。；,.;")
+            match["preservePunctuation"] = list(DEFAULT_EXTRA_SPLIT_PUNCTUATION)
+            save_postprocess_plan(env_path, fresh)
+            self.assertEqual(_transcribe_strip_tail_punct(env_path), "")
 
     def test_asr_segmentation_defaults_follow_shared_constants(self) -> None:
         text = source_text("maw/asr/segmentation.py")
@@ -126,6 +152,17 @@ class PunctuationDefaultsContractTests(unittest.TestCase):
         match = next(step for step in plan["steps"] if step["id"] == "match")
         self.assertEqual(match["extraSplitPunctuation"], ["、"])
         self.assertEqual(match["preservePunctuation"], [])
+
+    def test_saved_legacy_and_current_preserve_all_remain_explicit(self) -> None:
+        from maw.postprocess_pipeline import normalize_plan
+
+        for version in (1, 2):
+            with self.subTest(version=version):
+                symbols = list(DEFAULT_EXTRA_SPLIT_PUNCTUATION)
+                plan = normalize_plan({"version": version, "steps": [{
+                    "id": "match", "extraSplitPunctuation": symbols, "preservePunctuation": symbols,
+                }]})
+                self.assertEqual(plan["steps"][0]["preservePunctuation"], symbols)
 
     def test_explicit_empty_current_split_list_is_not_repopulated_by_preserve_settings(self) -> None:
         from maw.postprocess_pipeline import POSTPROCESS_PLAN_VERSION, normalize_plan
