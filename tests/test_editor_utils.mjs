@@ -7586,6 +7586,28 @@ test('trims configured punctuation at a linked split point by default', () => {
 });
 
 
+test('word connector boundary retains configured punctuation under the existing split contract', () => {
+  try {
+    helpers.setSplitTrimSymbols([...helpers.DEFAULT_SPLIT_TRIM_SYMBOLS]);
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello,world', 5, 'word'))),
+      { left: 'hello', right: ',world', offset: 5 });
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello,world', 6, 'word'))),
+      { left: 'hello,', right: 'world', offset: 6 });
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello?world', 6, 'word'))),
+      { left: 'hello?', right: 'world', offset: 6 });
+    helpers.setSplitTrimSymbols(['-']);
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello-world', 6, 'word'))),
+      { left: 'hello-', right: 'world', offset: 6 });
+    helpers.setSplitTrimSymbols([]);
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello,world', 6, 'word'))),
+      { left: 'hello,', right: 'world', offset: 6 });
+  } finally {
+    helpers.setSplitTrimSymbols([...helpers.DEFAULT_SPLIT_TRIM_SYMBOLS]);
+  }
+});
+
+
+
 test('builds bindings with offsets and aligns bound/unbound dual display rows', () => {
   const main = [
     { id: 'm1', start: 0, end: 1000 },

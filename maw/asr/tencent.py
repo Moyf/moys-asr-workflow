@@ -197,18 +197,17 @@ def main() -> int:
     else:
         rtf = 0.0
         speed = 0
-    if not args.keep_punct:
+    if not args.keep_punct and args.strip_tail_punct:
         for segment in segments:
             segment["text"] = str(segment["text"]).rstrip(args.strip_tail_punct)
-            remaining_items = []
-            for item in segment.get("items", []):
-                item["text"] = str(item["text"]).rstrip(args.strip_tail_punct)
-                if item["text"]:
-                    remaining_items.append(item)
-            if "items" in segment:
-                if remaining_items:
-                    segment["items"] = remaining_items
-                else:
+            items = segment.get("items")
+            if items:
+                while items:
+                    items[-1]["text"] = str(items[-1]["text"]).rstrip(args.strip_tail_punct)
+                    if items[-1]["text"]:
+                        break
+                    items.pop()
+                if not items:
                     segment.pop("items")
     if args.speaker_colors:
         apply_speaker_colors(segments)

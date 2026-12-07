@@ -107,12 +107,12 @@ class ScriptMatchGuardrailTests(unittest.TestCase):
 
     def test_timed_matching_accepts_zero_duration_punctuation(self) -> None:
         result = self.match([
-            {**cue(0, 1000, "你好。"), "items": [cue(100, 900, "你好"), cue(900, 900, "。")]},
+            {**cue(0, 1000, "你好？"), "items": [cue(100, 900, "你好"), cue(900, 900, "？")]},
             cue(2000, 3000, "再见", timed=True),
-        ], "你好。\n再见。")
+        ], "你好？\n再见？")
         assert result.project_path is not None
         first = read_project(result.project_path)["segments"][0]
-        self.assertEqual((first["start"], first["end"], first["text"]), (100, 900, "你好。"))
+        self.assertEqual((first["start"], first["end"], first["text"]), (100, 900, "你好？"))
 
     def test_punctuation_only_source_segment_is_preserved_or_reported(self) -> None:
         segments = [cue(0, 900, "Hello", timed=True), cue(1000, 1200, "…"), cue(1500, 2100, "World", timed=True)]
