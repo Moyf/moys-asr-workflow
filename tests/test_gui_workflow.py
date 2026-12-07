@@ -561,7 +561,7 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(command[command.index("--base-url") + 1], "https://relay.test/v1")
         self.assertEqual(command[command.index("--model") + 1], "qwen3-asr-flash-filetrans")
         self.assertEqual(command[command.index("--language") + 1], "zh")
-        self.assertEqual(command[command.index("--strip-tail-punct") + 1], "")
+        self.assertEqual(command[command.index("--strip-tail-punct") + 1], "，。；,.;")
         self.assertNotIn("secret-key", " ".join(command))
 
     def test_build_transcribe_command_openai_passes_advanced_options(self) -> None:
