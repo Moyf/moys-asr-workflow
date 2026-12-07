@@ -9,12 +9,12 @@ description: 基于 MAW 的批量字幕流水线：长视频无损切分成多�
 
 ## 在发布包中运行
 
-发布包不用安装源码或 uv。把 Step 2、Step 3 命令开头的 `uv run --no-sync python maw_gui.py` 替换为本版可执行文件（例如 PowerShell 的 `.\MAW.exe`、macOS 的 `./MAW.app/Contents/MacOS/MAW` 或 Linux 的 AppImage 路径）。先用 `--help` 核对参数；其他 Python 模块命令只适用于源码版。若需转写非默认音轨，可先用 Launcher 选择对应音轨；不要默认对第一轨执行。先在 Launcher 配置服务商和 Key，不要向聊天发送 Key。公开参数与配置位置见发布包的 `docs/user/CLI.md`、`docs/user/PROVIDERS.md`。探测和切分需要可调用的 ffprobe / ffmpeg；若不在 PATH，请指定实际工具路径。
+发布包不用安装源码或 uv。把 Step 3（以及只转写第 0 条音轨时的 Step 2）命令开头的 `uv run --no-sync python maw_gui.py` 替换为本版可执行文件（例如 PowerShell 的 `.\MAW.exe`、macOS 的 `./MAW.app/Contents/MacOS/MAW` 或 Linux 的 AppImage 路径）。先用 `--help` 核对参数；其他 Python 模块命令只适用于源码版。要转写第 1 条及之后的音轨，**在 Launcher 里选中「声音轨道」，并在 Launcher 内完成转写**。该选择不会传给另开的公开 CLI。用 Launcher 生成的 SRT 和原始切分片段继续 Step 3；不要用公开 CLI 重跑 Step 2。先在 Launcher 配置服务商和 Key，不要向聊天发送 Key。公开参数与配置位置见发布包的 `docs/user/CLI.md`、`docs/user/PROVIDERS.md`。探测和切分需要可调用的 ffprobe / ffmpeg；若不在 PATH，请指定实际工具路径。
 
 ## 首次配置（源码环境）
 
 1. **依赖**：仓库根目录已 `uv sync`；`ffmpeg` / `ffprobe` 在 PATH（需带 libass，gyan.dev full/essentials 与 BtbN 构建均满足；`ffmpeg -version` 的 configuration 里查 `--enable-libass`）。
-2. **ASR Key**：先检查 `<仓库根>/.env` 是否存在（只查存在性，绝不读取或打印内容）。不存在时向用户询问 `DASHSCOPE_API_KEY`（阿里云百炼），把 `DASHSCOPE_API_KEY=<key>` 写入 `.env`（UTF-8、LF，`.env` 已在 .gitignore）。其他供应商见 `docs/user/PROVIDERS.md`。改用环境变量传入也可以，但不要把 key 放进命令行参数。
+2. **ASR Key**：如尚未配置，请用户自己在 Launcher 或本机环境变量／`.env` 中配置阿里云百炼 `DASHSCOPE_API_KEY`。配置完成后再继续；不要索取、读取、打印或把 Key 放进命令行。其他供应商见 `docs/user/PROVIDERS.md`。
 3. **GPU → 烧录编码器**：`powershell -NoProfile -Command "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name)"` 判断厂商，烧录步骤按映射显式传编码器：
    - AMD → `amf`；NVIDIA → `nvenc`；Intel 核显 → `qsv`；查不到 → `auto`（auto 按 nvenc → qsv → amf → cpu 顺序尝试、失败自动回退，AMD 机器显式指定可省去失败的尝试）。
 
@@ -45,7 +45,7 @@ ffprobe -v error -select_streams a -show_entries stream=index:stream_tags=langua
 
 - 单音轨：直接继续，无需询问。
 - ==多音轨：先向用户询问转写基于哪条音轨==，按出现顺序列出零基音轨序号与名称，如「音轨 0：Mix」「音轨 1：Voice」「音轨 2：OriginSound」。注意 ffprobe 输出的 `index=1/2/3` 是容器流序号，转写参数用零基音轨序号 0/1/2（一般相差 1，因为开头有一条视频流），两者不要混用；音轨无标签时标注「无标签」，可提示第一轨通常是混音轨。
-- 用户选定后：选第 0 条走默认公开 CLI；选其他条时 Step 2 改用模块命令（见 Step 2 的音轨说明）。烧录不受影响——它保留全部音轨。
+- 用户选定后：选第 0 条走默认公开 CLI；选其他条时，发布包用 Launcher 完成 Step 2，源码版可改用模块命令（见 Step 2）。烧录不受影响——它保留全部音轨。
 
 ### Step 1 无损切分
 
@@ -66,7 +66,7 @@ uv run --no-sync python maw_gui.py -i "<part>.mkv" -o "<part>.srt" "<part>.mosp"
 
 - 必须显式给 `-o` 两个路径（SRT + MOSP），自动化不要依赖自动命名。
 - 成功判据：退出码 0 + SRT/MOSP 文件真实存在 + 日志有 `MAW_STAT rtf=` 行；只看到进度信息不算成功。
-- 音轨按 Step 0 核验结果：默认第 0 条（`0:a:0`，OBS 录像第一轨通常是混音轨）；用户选定其他轨时，改用模块命令并带零基音轨序号：`uv run --no-sync python -m maw.asr.qwen "<part>.mkv" -o "<part>.srt" --json --no-html --audio-track <N>`（`--audio-track` 为零基序号，公开 CLI 无此参数）。
+- 音轨按 Step 0 核验结果：默认第 0 条（`0:a:0`，OBS 录像第一轨通常是混音轨）；用户选定其他轨时，发布包在 Launcher 中完成转写，再拿生成的 SRT 和原片段继续 Step 3；仅源码版可改用模块命令并带零基音轨序号：`uv run --no-sync python -m maw.asr.qwen "<part>.mkv" -o "<part>.srt" --json --no-html --audio-track <N>`（`--audio-track` 为零基序号，公开 CLI 无此参数）。
 - `-o` 指定的 SRT/MOSP 会直接覆盖已有文件；复用同名产物前先确认（见「任务目录与防覆盖」）。
 - 超时建议 ≥ 10 分钟/份；逐份串行执行，不要并发打 API。
 
