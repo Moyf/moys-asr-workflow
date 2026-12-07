@@ -201,15 +201,17 @@ class ScriptMatchGroupRetentionTests(unittest.TestCase):
             self.assertEqual(get_main_track(result)["segments"][0], original["tracks"][0]["segments"][0])
             self.assertEqual({binding["id"] for binding in result["bindings"]}, {"binding-1", "disabled-binding"})
 
-    def test_toolbox_default_keeps_period(self):
+    def test_toolbox_period_respects_default_and_explicit_preservation(self):
         original = project()
-        with TemporaryDirectory() as directory:
-            source, script = Path(directory) / "input.mosp", Path(directory) / "script.txt"
-            source.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
-            script.write_text("你好。", encoding="utf-8")
-            artifact = run_script_match(ScriptMatchRequest(source, None, script, OutputMode.JSON))
-            result = read_project(artifact.project_path)
-            self.assertEqual(get_main_track(result)["segments"][0]["text"], "你好。")
+        for preserve, expected in ((None, "你好"), (("。",), "你好。")):
+            with self.subTest(preserve=preserve), TemporaryDirectory() as directory:
+                source, script = Path(directory) / "input.mosp", Path(directory) / "script.txt"
+                source.write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
+                script.write_text("你好。", encoding="utf-8")
+                kwargs = {} if preserve is None else {"preserve_punctuation": preserve}
+                artifact = run_script_match(ScriptMatchRequest(source, None, script, OutputMode.JSON, **kwargs))
+                result = read_project(artifact.project_path)
+                self.assertEqual(get_main_track(result)["segments"][0]["text"], expected)
 
     def test_toolbox_rejects_count_change_without_word_timings(self):
         original = project()
