@@ -10,7 +10,7 @@
 - 仅段级时间码：超长句段按标点/字数设置二次拆分（段内时间为文本占比
   插值并吸附语音能量谷，不携带 items 冒充词级精度）；需要精确字词时间码
   时在 Launcher 用对齐模型补齐
-- 句尾标点默认保留（与统一 CLI 契约一致），仅显式 --strip-tail-punct 剥除
+- 句尾默认剥除逗号、句号和分号，可通过 --keep-punct 保留
 - 音频统一提取为 ogg + opus 24kbps 单声道 16kHz（约 10.8MB/小时）
 - 单次任务 ≤60 分钟（官方限制），超长素材请先用 -ll 截取或自行分割
 
@@ -188,11 +188,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--keep-punct", action="store_true",
-        help="兼容旧调用：默认已保留全部句尾标点；覆盖显式 --strip-tail-punct 删除设置",
+        help="保留全部句尾标点，覆盖 --strip-tail-punct 删除设置",
     )
     parser.add_argument(
-        "--strip-tail-punct", default="",
-        help="句尾剥除的标点集合；传空串禁用剥除（默认保留全部标点）",
+        "--strip-tail-punct", default="，。；,.;",
+        help="句尾剥除的标点集合；传空串禁用剥除（默认剥除 ，。；,.;）",
     )
     parser.add_argument(
         "-ll", "--length-limit", type=parse_duration, default=None,

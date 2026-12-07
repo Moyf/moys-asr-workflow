@@ -314,7 +314,7 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.assertFalse(translate_step["mergeBilingual"])
         self.assertEqual(plan["steps"][0]["matchMode"], "script")
         self.assertEqual(plan["steps"][0]["extraSplitPunctuation"], ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"])
-        self.assertEqual(plan["steps"][0]["preservePunctuation"], ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"])
+        self.assertEqual(plan["steps"][0]["preservePunctuation"], ["？", "！", "?", "!"])
         self.assertFalse(plan["steps"][0]["cleanMarkdownSymbols"])
         self.assertEqual(plan["steps"][-1]["videoEncoder"], "auto")
 
@@ -1608,13 +1608,13 @@ class PostprocessPreflightTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNotNone(request.postprocess_plan)
         self.assertEqual(request.postprocess_plan["steps"][0]["id"], "match")
 
-    def test_default_plan_preserves_all_punctuation_for_transcription(self) -> None:
+    def test_default_plan_preserves_questions_and_exclamations_for_transcription(self) -> None:
         self.assertEqual(
             default_postprocess_plan()["steps"][0]["preservePunctuation"],
-            ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"],
+            ["？", "！", "?", "!"],
         )
-        # 新设置保留全部标点，已存配置仍按用户列表派生。
-        self.assertEqual(_transcribe_strip_tail_punct(self.env_path), "")
+        # 新设置剥除逗号、句号和分号，已存配置仍按用户列表派生。
+        self.assertEqual(_transcribe_strip_tail_punct(self.env_path), "，。；,.;")
 
     def test_transcribe_strip_tail_punct_follows_saved_preserve_symbols(self) -> None:
         plan = default_postprocess_plan()

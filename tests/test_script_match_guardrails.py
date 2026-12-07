@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from maw.postprocess import OutputMode
@@ -24,12 +25,18 @@ class ScriptMatchGuardrailTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
 
-    def match(self, segments: list[JsonDict], script: str, *, mode: str = "script", extra: JsonDict | None = None) -> SubtitleArtifact:
+    def match(
+        self, segments: list[JsonDict], script: str, *, mode: str = "script",
+        extra: JsonDict | None = None, preserve_punctuation: tuple[str, ...] | None = None,
+    ) -> SubtitleArtifact:
         source = self.root / "original.mosp"
         document = self.root / "script.txt"
         source.write_text(json.dumps({**(extra or {}), "segments": segments}, ensure_ascii=False), encoding="utf-8")
         document.write_text(script, encoding="utf-8")
-        return run_script_match(ScriptMatchRequest(source, None, document, OutputMode.BOTH, match_mode=mode))
+        request = ScriptMatchRequest(source, None, document, OutputMode.BOTH, match_mode=mode)
+        if preserve_punctuation is not None:
+            request = replace(request, preserve_punctuation=preserve_punctuation)
+        return run_script_match(request)
 
     def test_wrong_manuscript_does_not_bypass_coverage_for_equal_counts(self) -> None:
         with self.assertRaises(MatchCoverageError) as raised:
@@ -107,12 +114,29 @@ class ScriptMatchGuardrailTests(unittest.TestCase):
 
     def test_timed_matching_accepts_zero_duration_punctuation(self) -> None:
         result = self.match([
+            {**cue(0, 1000, "你好？"), "items": [cue(100, 900, "你好"), cue(900, 900, "？")]},
+            cue(2000, 3000, "再见", timed=True),
+        ], "你好？\n再见？")
+        assert result.project_path is not None
+        first = read_project(result.project_path)["segments"][0]
+        self.assertEqual((first["start"], first["end"], first["text"]), (100, 900, "你好？"))
+
+    def test_timed_matching_accepts_zero_duration_explicitly_preserved_period(self) -> None:
+        result = self.match([
             {**cue(0, 1000, "你好。"), "items": [cue(100, 900, "你好"), cue(900, 900, "。")]},
             cue(2000, 3000, "再见", timed=True),
-        ], "你好。\n再见。")
+        ], "你好。\n再见。", preserve_punctuation=("。",))
         assert result.project_path is not None
         first = read_project(result.project_path)["segments"][0]
         self.assertEqual((first["start"], first["end"], first["text"]), (100, 900, "你好。"))
+
+    def test_timed_matching_default_strips_period_but_keeps_exclamation(self) -> None:
+        result = self.match([cue(100, 900, "你好", timed=True), cue(2000, 3000, "再见", timed=True)], "你好。\n再见！")
+        assert result.project_path is not None
+        segments = read_project(result.project_path)["segments"]
+        self.assertEqual([(s["start"], s["end"], s["text"]) for s in segments], [
+            (100, 900, "你好"), (2000, 3000, "再见！"),
+        ])
 
     def test_punctuation_only_source_segment_is_preserved_or_reported(self) -> None:
         segments = [cue(0, 900, "Hello", timed=True), cue(1000, 1200, "…"), cue(1500, 2100, "World", timed=True)]
