@@ -226,6 +226,32 @@ __WAVEFORM_CSS__
   </div>
 </dialog>
 
+<dialog class="modal" id="agent-bridge-dialog" aria-labelledby="agent-bridge-title">
+  <form id="agent-bridge-form">
+    <h3 id="agent-bridge-title">外部 Agent 只读配对</h3>
+    <p>接线试用：允许本机 Agent 读取此窗口的主轨、拓展轨及其选区，并发送只读探测，有效期 10 分钟。</p>
+    <p>打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。</p>
+    <details>
+      <summary>撤销与传输说明</summary>
+      <p>撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。</p>
+    </details>
+    <label><span>本机批准码</span> <input id="agent-bridge-approval" type="password" autocomplete="off" maxlength="128" required></label>
+    <label class="modal-check-row"><input id="agent-bridge-secondary" type="checkbox"><span>允许读取每次请求指定的双语轨（即使隐藏或停用）</span></label>
+    <div class="actions">
+      <button type="submit" class="primary">授权此窗口</button>
+      <button type="button" id="agent-bridge-close">关闭</button>
+    </div>
+  </form>
+  <p id="agent-bridge-status" role="status"></p>
+  <div class="actions"><button type="button" id="agent-bridge-retry" hidden>重试撤销</button></div>
+  <div id="agent-bridge-grant" hidden>
+    <label><span>配对凭据（仅提供给你信任的 Agent）</span>
+      <textarea id="agent-bridge-pairing" readonly rows="3" spellcheck="false"></textarea>
+    </label>
+    <div class="actions"><button type="button" id="agent-bridge-revoke">撤销授权</button></div>
+  </div>
+</dialog>
+
 <!-- 可拖动的非模态静音空隙工具窗 -->
 <aside class="gap-remove-panel" id="gap-remove-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="gap-remove-panel-title">
   <header class="gap-remove-panel-header" id="gap-remove-drag-handle">
