@@ -2856,6 +2856,17 @@ __WAVEFORM_CSS__
   </div>
 </div>
 
+<dialog id="protocol-link-dialog" class="modal protocol-link-dialog" aria-labelledby="protocol-link-title"
+        aria-describedby="protocol-link-message protocol-link-file">
+  <h3 id="protocol-link-title">MAW 工程链接</h3>
+  <p id="protocol-link-message" class="modal-desc" role="status"></p>
+  <code id="protocol-link-file"></code>
+  <div class="actions">
+    <button type="button" id="protocol-link-cancel" autofocus>取消</button>
+    <button type="button" id="protocol-link-open" class="primary">打开工程</button>
+  </div>
+</dialog>
+
 <!-- 支持调整字幕行结构并预览字词时间码映射的纯文本编辑 MVP。 -->
 <dialog id="subtitle-time-offset-dialog" class="subtitle-time-offset-dialog" aria-labelledby="subtitle-time-offset-title">
   <form id="subtitle-time-offset-form" class="subtitle-time-offset-form">

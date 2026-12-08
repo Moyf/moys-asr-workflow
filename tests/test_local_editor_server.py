@@ -25,7 +25,9 @@ from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
+from maw.editor_protocol import EditorProtocolInbox
 from maw.project import normalize_project
 from maw.project_tracks import get_main_track, make_project
 import edit
@@ -75,6 +77,78 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         # The first read uses the real builder; class cleanup restores it.
         # Bundle mutation/rebuild regressions live in test_web_build.
         cls.enterClassContext(mock.patch.object(edit, "build_editor_scripts", new=cache(edit.build_editor_scripts)))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows protocol paths and file locks")
+    def test_protocol_link_requires_same_origin_token_and_pending_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / name for name in ("original.mosp", "新工程 & 1.mosp", "broken.mosp")]
+            original, target, broken = paths
+            for path in paths[:2]:
+                path.write_text(json.dumps(make_project([{"start": 10, "end": 700, "text": path.stem}])),
+                                encoding="utf-8")
+            broken.write_text("invalid project", encoding="utf-8")
+
+            project = server_editor.load_project(
+                original, None, None, no_waveform=True, peaks_per_second=100,
+            )
+            with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
+                inbox = EditorProtocolInbox(root / "test.lock")
+                server.protocol_inbox = inbox
+                port = server.server_address[1]
+                origin = f"http://127.0.0.1:{port}"
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+
+                def post(action, *, token=server.request_token, request_origin=origin, **fields):
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        connection.request("POST", "/api/project/protocol-link", json.dumps({
+                            "action": action, "requestToken": token, **fields,
+                        }), {"Origin": request_origin, "Content-Type": "application/json"})
+                        response = connection.getresponse()
+                        return response.status, json.loads(response.read())
+                    finally:
+                        connection.close()
+
+                def publish(path):
+                    inbox.publish(f"maw://editor?file={quote(str(path), safe='')}&time=400")
+                    return post("peek")[1]["link"]["id"]
+
+                try:
+                    request_id = publish(target)
+                    self.assertEqual(post("peek", request_origin="https://example.test")[0], 403)
+                    self.assertEqual(post("peek", token="bad")[0], 403)
+                    self.assertEqual(post("open", requestId=request_id, path=str(target))[0], 400)
+                    self.assertEqual(post("dismiss", requestId=request_id)[0], 200)
+                    self.assertEqual(post("peek")[1]["link"], None)
+                    self.assertEqual(server.project.json_path, original.resolve())
+
+                    scope = {**server.project_binding_payload(), "switchPageId": "test", "switchGeneration": 1}
+                    scope = {key: scope[key] for key in (
+                        "bindingGeneration", "sourceMediaId", "switchPageId", "switchGeneration",
+                    )}
+                    server.advance_project_switch(scope)
+                    self.assertEqual(post("open", requestId=publish(broken), **scope)[0], 400)
+                    self.assertEqual(server.project.json_path, original.resolve())
+                    request_id = publish(target)
+                    status, result = post("open", requestId=request_id, **scope)
+                    self.assertEqual((status, result["timeMs"]), (200, 400))
+                    self.assertEqual(server.project.json_path, target.resolve())
+                    self.assertEqual(post("peek")[1]["link"], None)
+                    self.assertEqual(post("open", requestId=request_id, **scope)[0], 409)
+                    inbox.publish("maw://editor?time=625")
+                    time_id = post("peek")[1]["link"]["id"]
+                    keys = ("bindingGeneration", "sourceMediaId")
+                    self.assertEqual(post("seek", requestId=time_id, **{key: scope[key] for key in keys})[0], 409)
+                    self.assertEqual(post("peek")[1]["link"]["id"], time_id)
+                    current = server.project_binding_payload()
+                    self.assertEqual(post("seek", requestId=time_id, **{key: current[key] for key in keys}),
+                                     (200, {"ok": True, "timeMs": 625}))
+                    self.assertIsNone(post("peek")[1]["link"])
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=5)
 
     def test_about_release_url_targets_the_build_tag_and_dev_release_list(self) -> None:
         version = edit.get_app_version()
