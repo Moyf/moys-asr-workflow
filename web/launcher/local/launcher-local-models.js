@@ -525,7 +525,7 @@ function renderLocalModelStatus() {
   const entry = $("localModelSettingsEntry");
   const settingsSection = $("localAsrModelSettingsSection");
   if (!isLocalProvider()) {
-    $("model").disabled = false;
+    $("model").disabled = keySavePending;
     entry?.classList.add("hidden");
     settingsSection?.classList.add("hidden");
     renderLocalModelList();

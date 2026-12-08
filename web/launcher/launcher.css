@@ -533,6 +533,19 @@ body:not(.launcher-ready) .shell {
   margin-top: 0;
 }
 
+.server-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.card .server-card-heading h2 {
+  margin: 0;
+}
+
 /* 最近工程：serverCard 工程文件输入框下方的紧凑列表；空列表时整块隐藏。
    顶部间距由 .field 的 margin-top 提供（.field 只有上边距，见 UI 间距约定）。 */
 .recent-projects-field {
@@ -1399,7 +1412,15 @@ label {
 }
 
 .key-row {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.path-row.llm-key-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.llm-key-row .settings-actions {
+  flex-wrap: nowrap;
 }
 
 .llm-model-picker {

@@ -43,6 +43,27 @@ export function cueEditMergeDirection(event, edges) {
 
 const cueFormatMarkers = new Map([['b', '**'], ['i', '//'], ['/', '%%']]);
 
+function cueFormatPreservesContent(text, next) {
+  const { srtSentenceText, parseSentenceFadeMarkers, parseSentencePopMarkers, parseSentenceShakeMarkers }
+    = window.AsrEditorUtils;
+  const sentenceEffects = (value, rule) => {
+    const fade = parseSentenceFadeMarkers(value, rule);
+    const pop = parseSentencePopMarkers(fade.text, rule);
+    const { shake } = parseSentenceShakeMarkers(pop.text);
+    return [fade.fadeIn, fade.fadeOut, pop.pop, shake].join(',');
+  };
+  // A shortcut only edits inline formatting. Preserve visible SRT text and
+  // ASS sentence effects in both enabled symbol modes. A marker such as !!
+  // can still be stripped from SRT even after it stops being a sentence effect.
+  return ['both', 'double'].every(rule => srtSentenceText(text, rule) === srtSentenceText(next, rule)
+    && sentenceEffects(text, rule) === sentenceEffects(next, rule));
+}
+
+function rejectCueFormatEdit() {
+  window.MaweHint?.flashHint('此处切换格式会改变字幕正文或特效，已保留原文', 'invalid');
+  return null;
+}
+
 function cueFormatEdit(text, start, end, marker) {
   const matchingPairs = value => window.AsrEditorUtils.massMarkedRanges(value, 'double')
     .filter(range => range.marker === marker);
@@ -66,17 +87,12 @@ function cueFormatEdit(text, start, end, marker) {
     const insert = left + raw + right;
     const next = text.slice(0, range.start) + insert + text.slice(range.end + range.width);
     // Removing a delimiter can expose another marker, even when no part of
-    // this span stays styled. Check retained spans and use the SRT parser for
-    // both enabled symbol rules, including its sentence-level markers.
+    // this span stays styled. Check retained spans and exported content.
     const pairs = left || right ? matchingPairs(next) : [];
     const retained = (at, span) => !span || pairs.some(pair =>
       pair.start === at && pair.end === at + span.length - range.width);
-    const plain = window.AsrEditorUtils.srtSentenceText;
     if (!retained(range.start, left) || !retained(range.start + left.length + raw.length, right)
-      || ['both', 'double'].some(rule => plain(text, rule) !== plain(next, rule))) {
-      window.MaweHint?.flashHint('此处取消格式会改变字幕正文，已保留原文', 'invalid');
-      return null;
-    }
+      || !cueFormatPreservesContent(text, next)) return rejectCueFormatEdit();
     return {
       from: range.start, to: range.end + range.width, insert,
       start: range.start + left.length, end: range.start + left.length + raw.length,
@@ -106,6 +122,7 @@ function cueFormatEdit(text, start, end, marker) {
   if (!matchingPairs(next).some(
     range => range.start === from && range.end === from + insert.length - marker.length,
   )) return null;
+  if (!cueFormatPreservesContent(text, next)) return rejectCueFormatEdit();
   return { from, to, insert, start: visibleOffset(start), end: visibleOffset(end) };
 }
 

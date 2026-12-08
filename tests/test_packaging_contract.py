@@ -136,6 +136,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             {"ROOT": resolved_root, "str": str},
         )
         self.assertIn((str(ROOT / "docs" / "user" / "FAQ-常见问题.txt"), "."), data_files)
+        for sample_name in ("sample.mosp", "sample.mp4"):
+            self.assertIn((str(ROOT / "assets" / "sample-project" / sample_name), "assets/sample-project"), data_files)
         for source, _destination in data_files:
             self.assertTrue(Path(source).exists(), f"Missing packaged source: {Path(source).relative_to(ROOT)}")
 
@@ -353,6 +355,28 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('"waveform",', spec)
         self.assertNotIn('"*.mp4"', spec)
         self.assertNotIn('"*.srt"', spec)
+
+    def test_staged_release_docs_open_from_a_clean_package(self) -> None:
+        """An extracted package has readable, offline user guides and the runtime skill only."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            package = Path(temp_dir) / "MAW 体验版"
+            subprocess.run(
+                [sys.executable, str(ROOT / "scripts/packaging/stage_docs.py"), str(package)],
+                cwd=temp_dir, check=True,
+            )
+            docs = package / "docs"
+            sources = {f"user/{src.name}": src for src in (ROOT / "docs/user").glob("*.md")}
+            skill = "skills/maw-subtitle-pipeline/SKILL.md"
+            sources[skill] = ROOT / ".agents" / skill
+            sources["FAQ-常见问题.txt"] = ROOT / "docs/user/FAQ-常见问题.txt"
+            actual = {p.relative_to(docs).as_posix() for p in docs.rglob("*") if p.is_file()}
+            self.assertEqual(actual, set(sources) | {"README.md"})
+            for rel, source in sources.items():
+                self.assertEqual((docs / rel).read_bytes(), source.read_bytes(), rel)
+            for link in re.findall(r"\]\(([^)]+)\)", (docs / "README.md").read_text(encoding="utf-8")):
+                if not link.startswith("https://"):
+                    self.assertTrue((docs / link).is_file(), link)
+            self.assertIn("--help", (docs / skill).read_text(encoding="utf-8"))
 
     def test_runtime_uses_frozen_requirements_txt_not_handwritten_constants(self) -> None:
         """Given the frozen txt runtime install design, When runtime specs and base are read, Then no hand-written requirement constants remain and install reads -r txt."""
@@ -796,7 +820,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         build = read_text("scripts/build-appimage.sh")
         prepare = read_text("scripts/prepare_linux_ffmpeg.sh")
 
-        self.assertIn('cp "docs/user/FAQ-常见问题.txt" "dist/MAW/FAQ-常见问题.txt"', build)
+        self.assertIn('scripts/packaging/stage_docs.py dist/MAW', build)
         self.assertIn('bash scripts/prepare_linux_ffmpeg.sh build/linux-ffmpeg-cache dist/MAW/ffmpeg', build)
         self.assertIn('mv "$tools/LICENSE.txt" "$tools/GPLv3.txt"', prepare)
         self.assertIn('"$tools/SOURCE.txt"', prepare)
@@ -824,8 +848,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("uv run --group build pyinstaller", script)
         self.assertIn("MAW.spec", script)
         self.assertIn("dist\\MAW\\MAW.exe", script)
-        self.assertIn("$FaqSource", script)
-        self.assertIn("$FaqBundlePath", script)
+        self.assertIn("scripts/packaging/stage_docs.py dist/MAW", script)
         self.assertNotIn("cargo check --manifest-path", script)
         self.assertNotIn("npm run tauri -- build", script)
         self.assertNotIn("desktop", script)

@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -130,7 +131,7 @@ from maw.postprocess_match import SCRIPT_EXTENSIONS, MatchCancelledError, MatchC
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion
-from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
+from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, connection_service, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
 from maw.postprocess_pipeline import (
     PostprocessCancelled,
     default_postprocess_plan,
@@ -892,6 +893,22 @@ class LauncherApi:
             "message": "settings saved",
         }
 
+    def test_and_save_asr_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.asr_key_probe import verified_key_updates
+
+        if not self._is_trusted_launcher_source() or not isinstance(payload, Mapping):
+            return {"ok": False, "errorCode": "probe_unsupported", "field": ""}
+        error, updates = verified_key_updates(payload)
+        if error:
+            return {"ok": False, "errorCode": error, "field": "apiKey"}
+        key = str(payload["apiKey"]).strip()
+        # The request may outlive a UI language change. Save only verified credentials.
+        try:
+            save_env(self.paths.env_path, updates)
+        except (OSError, UnicodeError, ValueError):
+            return {"ok": False, "errorCode": "config_save_failed", "field": ""}
+        return {"ok": True, "maskedApiKey": masked_secret(key) if len(key) > 7 else "…"}
+
     def new_feature_preferences(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw import new_features
 
@@ -1085,7 +1102,7 @@ class LauncherApi:
         try:
             test_llm_connection(settings)
         except LlmClientError as error:
-            return _llm_error_result(
+            result = _llm_error_result(
                 "postprocessProvider",
                 "postprocess_connection_failed",
                 error,
@@ -1093,6 +1110,10 @@ class LauncherApi:
                 operation="connection test",
                 preserve_provider_response_code=False,
             )
+            result["connectionService"] = connection_service(settings.base_url)
+            if error.connection_hint:
+                result["connectionHint"] = error.connection_hint
+            return result
         if bool(payload.get("save")):
             saved = self.save_postprocess_settings({
                 "providerId": preset.id,
@@ -2310,7 +2331,41 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path.resolve().parent)
 
+    def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
+        process = self.server_process
+        if process is not None and process.poll() is None:
+            return _error_result("", "sample_project_editor_active")
+
+        template = self.paths.root / "assets" / "sample-project"
+        root = default_app_data_root() / "sample-projects"
+        copy_dir: Path | None = None
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            copy_dir = Path(tempfile.mkdtemp(prefix="maw-sample-", dir=root))
+            # Copy contents, not permissions: packaged resources may be read-only.
+            for name in ("sample.mosp", "sample.mp4"):
+                shutil.copyfile(template / name, copy_dir / name)
+        except OSError as error:
+            if copy_dir is not None:
+                shutil.rmtree(copy_dir, ignore_errors=True)
+            return _error_result("", "sample_project_unavailable", str(error))
+
+        project_path = copy_dir / "sample.mosp"
+        result = self._start_server(
+            {"jsonPath": str(project_path), "port": _port(payload), "guiLang": _gui_lang(payload)},
+            replace_running=False,
+        )
+        if not result.get("ok"):
+            shutil.rmtree(copy_dir, ignore_errors=True)
+            return result
+        return {**result, "projectPath": str(project_path)}
+
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._start_server(payload)
+
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text:
             return _error_result("jsonPath", "server_project_required")
@@ -2338,8 +2393,16 @@ class LauncherApi:
             return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
         command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
         command.append("--no-open")
-        if self._stop_owned_server() is None:
-            return _error_result("port", "server_stop_pending")
+        if replace_running:
+            if self._stop_owned_server() is None:
+                return _error_result("port", "server_stop_pending")
+        elif self.server_process is not None:
+            # The sample action must not end a working editor session, even
+            # if a normal Editor launch arrives while staging the sample.
+            if self.server_process.poll() is None:
+                return _error_result("", "sample_project_editor_active")
+            if self._stop_owned_server() is None:
+                return _error_result("port", "server_stop_pending")
         self.server_log_file = tempfile.TemporaryFile(mode="w+b")
         try:
             environment = _independent_app_child_environment()
@@ -3424,9 +3487,13 @@ class LauncherApi:
         return _open_existing_path(path)
 
     def open_faq(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        path = self.paths.root / "FAQ-常见问题.txt"
+        path = self.paths.root / "docs" / "FAQ-常见问题.txt"
+        if not path.is_file():
+            path = self.paths.root / "FAQ-常见问题.txt"
         if not path.is_file():
             path = self.paths.root / "docs" / "user" / "FAQ-常见问题.txt"
+        if not path.is_file():
+            path = Path(sys.executable).resolve().parent / "docs" / "FAQ-常见问题.txt"
         if not path.is_file():
             path = Path(sys.executable).resolve().parent / "FAQ-常见问题.txt"
         if not path.is_file():
