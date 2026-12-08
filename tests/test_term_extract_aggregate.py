@@ -113,6 +113,20 @@ class CandidateTests(unittest.TestCase):
         reason_keys = {r["key"] for r in score_candidate(candidate)["reasons"]}
         self.assertFalse({"event_count", "hit_count"} & reason_keys)
 
+    def test_obtain_template_consumes_le_before_term(self) -> None:
+        # 「获得了」优先当完整提示词消费：「获得了你的喵！」抽出「你的喵」，
+        # 不再生出「了你的喵」；「获得/取得/拾取」原样保留。
+        blocks = [
+            block("获得了你的喵！", 0),
+            block("获得白银", 5000),
+            block("取得钥匙", 10_000),
+            block("拾取火把", 15_000),
+        ]
+        candidates = {c["word"]: c for c in extract_candidates(blocks, fps=1.0)}
+        self.assertEqual(set(candidates), {"你的喵", "白银", "钥匙", "火把"})
+        self.assertEqual(candidates["你的喵"]["templates"],
+                         [{"name": "obtain", "type": "道具", "term": "你的喵", "source": "获得了你的喵！"}])
+
     def test_direct_canonical_keeps_variant_template_time_and_evidence(self) -> None:
         blocks = [block("AB1", 0, 0.8, frame="direct.jpg"),
                   block("获得AC1", 1000, 0.6, frame="template.jpg")]
@@ -156,7 +170,7 @@ class CandidateTests(unittest.TestCase):
         blocks.append(block("获得AB1", 4000, frame="late-template.jpg"))
         term = [c for c in extract_candidates(blocks, 1.0) if c["word"] == "AB1"][0]
         self.assertEqual(term["hitCount"], 5)
-        self.assertIn({"frame": "late-template.jpg", "box": [10, 10, 100, 30]},
+        self.assertIn({"frame": "late-template.jpg", "box": [10, 10, 100, 30], "tMs": 4000, "sourceText": "获得AB1"},
                       term["events"][0]["evidence"])
 
     def test_template_model_variants_do_not_expand_similarity_boundary(self) -> None:
@@ -209,6 +223,21 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(candidate["eventCount"], 3)
         self.assertEqual(candidate["variants"], [{"text": "星孩", "count": 2}])
 
+    def test_batch_variants_use_source_local_time_and_sampling_rate(self) -> None:
+        blocks = [
+            {**block(word, t), "sourceId": source}
+            for source in ("slow", "fast")
+            for word, t in (("星核", 0), ("星核", 500), ("星孩", 3000))
+        ]
+        candidate, = extract_candidates(blocks, fps={"slow": .5, "fast": 2.})
+        self.assertEqual(candidate["word"], "星核")
+        self.assertEqual(candidate["hitCount"], 6)
+        self.assertEqual(candidate["variants"], [{"text": "星孩", "count": 2}])
+        self.assertEqual(
+            [(e["sourceId"], e["startMs"], e["endMs"], e["hits"]) for e in candidate["events"]],
+            [("slow", 0, 3000, 3), ("fast", 0, 500, 2), ("fast", 3000, 3000, 1)],
+        )
+
     def test_template_source_dedup_retains_distinct_boxes_and_frame_times(self) -> None:
         blocks = [
             block("解锁技能「热情似火」", 0, frame="frame-a.jpg"),
@@ -257,20 +286,22 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(
             candidate["events"][0]["evidence"],
             [
-                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30]},
-                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30]},
+                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30], "tMs": 10_000, "sourceText": "星核"},
+                {"frame": "frame-a.jpg", "box": [10, 10, 100, 30], "tMs": 11_000, "sourceText": "星核"},
             ],
         )
         self.assertEqual(
             candidate["events"][1]["evidence"],
-            [{"frame": "frame-b.jpg", "box": [10, 10, 100, 30]}],
+            [{"frame": "frame-b.jpg", "box": [10, 10, 100, 30], "tMs": 300_000, "sourceText": "星核"}],
         )
 
     def test_template_only_candidate_keeps_source_evidence(self) -> None:
         blocks = [block("前往虚空回廊", 5_000, frame="frame-c.jpg")]
         candidates = {c["word"]: c for c in extract_candidates(blocks, fps=1.0)}
         candidate = candidates["虚空回廊"]
-        self.assertEqual(candidate["events"][0]["evidence"], [{"frame": "frame-c.jpg", "box": [10, 10, 100, 30]}])
+        self.assertEqual(candidate["events"][0]["evidence"], [
+            {"frame": "frame-c.jpg", "box": [10, 10, 100, 30], "tMs": 5000, "sourceText": "前往虚空回廊"},
+        ])
 
     def test_template_dedup_same_block_matched_by_multiple_templates(self) -> None:
         # 「解锁技能「热情似火」」同时命中 unlock-skill 与 quoted 两个模板，
@@ -370,6 +401,40 @@ class PrefixSuffixVariantTests(unittest.TestCase):
         self.assertEqual(target["typeGuess"], "地名")
         self.assertEqual(target["templates"][0]["name"], "welcome")
         self.assertEqual(target["events"][0]["frames"], ["welcome.jpg"])
+
+
+class WelcomeBoundaryTests(unittest.TestCase):
+    def test_colon_and_semicolon_split_welcome_dialogue(self) -> None:
+        # 中英文冒号/分号是对白分隔：只截取其前的地名，不把后半句带进热词。
+        for punctuation in ("：", ":", "；", ";"):
+            with self.subTest(punctuation=punctuation):
+                blocks = [block(f"欢迎来到新城{punctuation}快跑！", i * 5000) for i in range(2)]
+                candidates = extract_candidates(blocks, fps=1.0)
+                self.assertEqual([c["word"] for c in candidates], ["新城"])
+                self.assertEqual(candidates[0]["templates"][0]["name"], "welcome")
+
+    def test_abbreviated_english_place_name_keeps_original_line(self) -> None:
+        # 「St. Denis」的缩写点不是句读：不自动截成「St」，整行保留供人工复核。
+        blocks = [block("欢迎来到St. Denis!", i * 5000) for i in range(2)]
+        candidates = extract_candidates(blocks, fps=1.0)
+        self.assertEqual([c["word"] for c in candidates], ["欢迎来到St. Denis!"])
+        self.assertEqual(candidates[0]["templates"], [])
+        for variant in ("欢迎来到St.Denis!", "欢迎来到Dr. Who?"):
+            with self.subTest(variant=variant):
+                words = {c["word"] for c in extract_candidates([block(variant, 0)], fps=1.0)}
+                self.assertNotIn("St", words)
+                self.assertNotIn("Dr", words)
+
+    def test_trailing_period_still_extracts_place_name(self) -> None:
+        # 行尾的英文句点与中文句号仍是句读；中文句号后接正文也不受影响。
+        for text, expected in (
+            ("欢迎来到王城.", "王城"),
+            ("欢迎来到王城. ", "王城"),
+            ("欢迎来到苦痛镇。欢迎回来", "苦痛镇"),
+        ):
+            with self.subTest(text=text):
+                candidates = extract_candidates([block(text, 0)], fps=1.0)
+                self.assertEqual([c["word"] for c in candidates], [expected])
 
 
 if __name__ == "__main__":

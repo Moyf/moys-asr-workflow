@@ -11,6 +11,7 @@
 | [opencc-python-reimplemented](https://github.com/yichen0831/opencc-python) / [OpenCC](https://github.com/BYVoid/OpenCC) | Local Simplified/Traditional Chinese conversion in the post-processing toolbox | Apache-2.0 |
 | [quapeaks](https://pypi.org/project/quapeaks/) | Rust kernel that generates the `.quapeaks` peak container (REAPER-compatible `RPKN` layout plus MAW's own waveform layer) beside media files; renamed from `reapeaks-rs` | MIT OR Apache-2.0 |
 | [RapidOCR](https://github.com/RapidAI/RapidOCR) / PP-OCRv6 | Local CPU OCR for the 「OCR 字幕去重」 toolbox; the frozen bundle includes the PP-OCRv6 tiny model files | Apache-2.0; bundled model files remain subject to upstream model terms |
+| [pypinyin](https://github.com/mozillazg/python-pinyin) | Optional Mandarin readings for the source-only OCR hotword review experiment; not bundled | MIT |
 | [ONNX Runtime](https://onnxruntime.ai/) | CPU inference runtime for RapidOCR | MIT |
 | [Pillow](https://python-pillow.github.io/) | Decode, crop, and resize video frames in the optional OCR runtime; generate and verify macOS icon assets during builds | HPND |
 | [sv-ttk](https://github.com/rdbende/Sun-Valley-ttk-theme) | Sun Valley themed ttk widgets for the desktop GUI | MIT |

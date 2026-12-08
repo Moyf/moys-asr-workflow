@@ -63,7 +63,7 @@ def main() -> int:
     parser.add_argument("-ll", "--length-limit", type=parse_duration, help="只处理媒体前 N 秒")
     parser.add_argument("--file-url", help="公网或 COS 音频 URL；大于 5MB 时必须使用")
     parser.add_argument("--model", default=None, help=f"腾讯云引擎（默认 {DEFAULT_ENGINE}）")
-    parser.add_argument("--strip-tail-punct", default="", help="句尾剥除的标点集合；传空串禁用剥除")
+    parser.add_argument("--strip-tail-punct", default="，。；,.;", help="句尾剥除的标点集合；传空串禁用剥除")
     parser.add_argument("--debug", action="store_true", help="输出 API 调试摘要")
     parser.add_argument("--debug-raw", action="store_true", help="保存完整 API 原始 JSON")
     parser.add_argument("--no-model-tag", action="store_true", help="输出文件名不附加 tencent 供应商标识段")
@@ -198,18 +198,17 @@ def main() -> int:
     else:
         rtf = 0.0
         speed = 0
-    if not args.keep_punct:
+    if not args.keep_punct and args.strip_tail_punct:
         for segment in segments:
             segment["text"] = str(segment["text"]).rstrip(args.strip_tail_punct)
-            remaining_items = []
-            for item in segment.get("items", []):
-                item["text"] = str(item["text"]).rstrip(args.strip_tail_punct)
-                if item["text"]:
-                    remaining_items.append(item)
-            if "items" in segment:
-                if remaining_items:
-                    segment["items"] = remaining_items
-                else:
+            items = segment.get("items")
+            if items:
+                while items:
+                    items[-1]["text"] = str(items[-1]["text"]).rstrip(args.strip_tail_punct)
+                    if items[-1]["text"]:
+                        break
+                    items.pop()
+                if not items:
                     segment.pop("items")
     if args.speaker_colors:
         speaker_color_summary(segments)
