@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -2310,7 +2311,41 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path.resolve().parent)
 
+    def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
+        process = self.server_process
+        if process is not None and process.poll() is None:
+            return _error_result("", "sample_project_editor_active")
+
+        template = self.paths.root / "assets" / "sample-project"
+        root = default_app_data_root() / "sample-projects"
+        copy_dir: Path | None = None
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            copy_dir = Path(tempfile.mkdtemp(prefix="maw-sample-", dir=root))
+            # Copy contents, not permissions: packaged resources may be read-only.
+            for name in ("sample.mosp", "sample.mp4"):
+                shutil.copyfile(template / name, copy_dir / name)
+        except OSError as error:
+            if copy_dir is not None:
+                shutil.rmtree(copy_dir, ignore_errors=True)
+            return _error_result("", "sample_project_unavailable", str(error))
+
+        project_path = copy_dir / "sample.mosp"
+        result = self._start_server(
+            {"jsonPath": str(project_path), "port": _port(payload), "guiLang": _gui_lang(payload)},
+            replace_running=False,
+        )
+        if not result.get("ok"):
+            shutil.rmtree(copy_dir, ignore_errors=True)
+            return result
+        return {**result, "projectPath": str(project_path)}
+
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._start_server(payload)
+
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text:
             return _error_result("jsonPath", "server_project_required")
@@ -2338,8 +2373,16 @@ class LauncherApi:
             return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
         command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
         command.append("--no-open")
-        if self._stop_owned_server() is None:
-            return _error_result("port", "server_stop_pending")
+        if replace_running:
+            if self._stop_owned_server() is None:
+                return _error_result("port", "server_stop_pending")
+        elif self.server_process is not None:
+            # The sample action must not end a working editor session, even
+            # if a normal Editor launch arrives while staging the sample.
+            if self.server_process.poll() is None:
+                return _error_result("", "sample_project_editor_active")
+            if self._stop_owned_server() is None:
+                return _error_result("port", "server_stop_pending")
         self.server_log_file = tempfile.TemporaryFile(mode="w+b")
         try:
             environment = _independent_app_child_environment()
