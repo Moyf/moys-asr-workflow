@@ -1756,10 +1756,16 @@ __WAVEFORM_CSS__
               <div class="split-trim-symbol-grid" id="split-trim-symbol-grid" role="group" aria-labelledby="split-trim-settings-title"></div>
               <button type="button" id="split-trim-symbols-reset">恢复默认符号</button>
             </div>
-            <label class="editor-settings-item split-trim-extra-symbol-row" title="其他需要移除的符号，用空格分隔；输入的每个符号都会在拆分后从两侧文本边缘移除">
-              <span>其他符号</span>
-              <input type="text" id="split-trim-extra-symbols" placeholder="其他符号，用空格分隔" autocomplete="off">
-            </label>
+            <div>
+              <label class="editor-settings-item split-trim-extra-symbol-row" title="其他需要移除的符号，用空格分隔；输入的每个符号都会在拆分后从两侧文本边缘移除">
+                <span>其他符号</span>
+                <input type="text" id="split-trim-extra-symbols" placeholder="其他符号，用空格分隔" autocomplete="off">
+              </label>
+              <output class="split-trim-extra-output" for="split-trim-extra-symbols">
+                <span id="split-trim-extra-preview-label" hidden>生效的其他符号</span>
+                <span class="split-trim-symbol-grid" id="split-trim-extra-preview"></span>
+              </output>
+            </div>
             <small class="editor-settings-hint">勾选或填写的符号会在拆分后从两侧文本边缘自动移除；空格与换行始终修剪。</small>
   </div>
 
