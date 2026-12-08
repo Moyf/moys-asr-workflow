@@ -396,13 +396,13 @@ function clearOverlaySticker(index) {
 // 「下标连续」校验与颜色/表情包组继承语义。旧实现只延长首段自带的标记、
 // 且仅按时间连续校验：混合组会丢标记，跳过中间段的合并会留下被新段覆盖
 // 的旧段，保存后违反相邻段 end <= next.start 的契约导致工程无法再打开。
-function mergeOverlayCues(idxs) {
-  if (!mergeOverlaySegments(idxs, { detachPanel: true })) return;
+function mergeOverlayCues(idxs, onMerged = null) {
+  if (!mergeOverlaySegments(idxs, { detachPanel: true, onMerged })) return;
   MaweViewUpdates.invalidate({ save: true });
 }
 
 // 只合并叠加轨连续字幕。颜色同组继承、跨组同色新建组；表情包仅同组继承。
-function mergeOverlaySegments(idxs, { detachPanel = false } = {}) {
+function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null } = {}) {
   const track = getOverlayTrack();
   if (!track || !idxs?.length) return false;
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
@@ -475,7 +475,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false } = {}) {
       AsrEditorUtils.assignSubtitleGroup(MaweBoot.DATA, track.segments, [sorted[0]], 'color', colorGroup.value);
     }
     track._dirty = true;
-    command.commit({ cueList: true });
+    const committed = command.commit({ cueList: true });
     MaweState.selection.clear('overlay');
     MaweState.selection.add('overlay', sorted[0]);
     MaweState.selection.overlayAnchor = sorted[0];
@@ -484,6 +484,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false } = {}) {
     const el = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
+    if (committed) onMerged?.(sorted[0], merged, overlayJoin.firstJunctionOffset);
     return true;
   });
 }

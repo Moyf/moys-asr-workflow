@@ -237,6 +237,8 @@ export function initMaweHistory() {
   const cueListAnchor = MaweCueListAnchor.captureCueListRenderAnchor();
   const previousWaveformStructure = MaweMultiSubtitleCore.multiSubtitleWaveformStructureKey();
   MaweState.rememberSessionHighlights();
+  // The restored cue can reuse an ID that an open popup still holds.
+  MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
   AsrEditorUtils.restoreSegmentsHistorySnapshot(MaweBoot.DATA, snapshot);
   // 样式库在当前会话中已修改过的单句，撤销其它编辑后仍应继续跟随其当前版本。
   MaweAssManagerWiring?.reapplyFollowedCueStyles?.();
