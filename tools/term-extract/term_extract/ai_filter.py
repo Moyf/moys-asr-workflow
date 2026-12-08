@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Callable, Mapping, Sequence
+from threading import Event
 from typing import Final
 
 from maw.postprocess_llm import (
@@ -17,6 +18,7 @@ from maw.postprocess_llm import (
     LlmSettings,
     PRESETS,
     _request_completion,
+    _response_content,
     preset_by_id,
 )
 
@@ -24,6 +26,8 @@ AI_TERM_TYPES: Final[tuple[str, ...]] = (
     "人物", "地名", "技能", "道具", "型号", "缩写", "其他专名", "非术语",
 )
 AI_BATCH_SIZE: Final[int] = 30
+AI_MAX_BATCH_SIZE: Final[int] = 60
+AI_REQUEST_DATA_BYTES: Final[int] = 24 * 1024
 AI_ENV_API_KEY: Final[str] = "MAW_TERMS_LLM_API_KEY"
 
 AI_TERMS_JSON_SCHEMA: Final[dict[str, object]] = {
@@ -41,7 +45,20 @@ AI_TERMS_JSON_SCHEMA: Final[dict[str, object]] = {
                 },
                 "required": ["word", "verdict", "type", "reason"],
             },
-        }
+        },
+        "additions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "word": {"type": "string"},
+                    "source": {"type": "string"},
+                    "type": {"type": "string", "enum": list(AI_TERM_TYPES[:-1])},
+                    "reason": {"type": "string"},
+                },
+                "required": ["word", "source", "type", "reason"],
+            },
+        },
     },
     "required": ["terms"],
 }
@@ -56,8 +73,11 @@ SYSTEM_PROMPT: Final[str] = """你是游戏字幕的术语审核员。输入是�
 语气词、以及明显的 OCR 错字（如「星孩」若上下文明确是「星核」）。无法确定时判 reject 并在 reason 说明歧义。
 
 只输出 JSON：{"terms": [{"word": 原样返回输入词, "verdict": "keep" 或 "reject", \
-"type": 人物/地名/技能/道具/型号/缩写/其他专名/非术语 之一, "reason": 不超过 60 字的中文理由}]}。\
-每个输入词必须恰好出现一次，不得增删改写词本身。"""
+"type": 人物/地名/技能/道具/型号/缩写/其他专名/非术语 之一, "reason": 不超过 60 字的中文理由}], \
+"additions": [{"word": 增补词, "source": 原样引用的一条 word 或 contexts, "type": 专名类型, "reason": 中文理由}]}。
+terms 中每个输入词恰好出现一次，不得改写原词。additions 最多 5 项，没有则返回空数组。\
+增补词必须是 source 中连续出现的、更短的原文片段，并有语境证据表明本身也是专名，\
+例如由“白赤练的记忆之花”增补“记忆之花”。可同时保留有独立意义的长词；不要猜测、纠错或把普通词拆出来。"""
 
 Complete = Callable[[str, list[dict[str, object]]], str]
 
@@ -106,37 +126,86 @@ def filter_candidates(
     complete: Complete | None = None,
     batch_size: int = AI_BATCH_SIZE,
     on_status: Callable[[str], None] | None = None,
+    additions: list[dict[str, str]] | None = None,
+    cancel_event: Event | None = None,
 ) -> dict[str, dict[str, str]]:
-    """逐批请求语义判定；返回 词 → {verdict, type, reason}。"""
+    """逐批返回原词判定，并在指定时填入有输入原文支撑的增补提议。"""
 
-    transport = complete or _default_transport(settings)
-    if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
-        raise ValueError("AI 筛选 batch_size 必须是正整数")
+    validate_batch_size(batch_size)
+    transport = complete or _default_transport(settings, cancel_event=cancel_event)
+    batches = _candidate_batches(candidates, batch_size, cancel_event)
     verdicts: dict[str, dict[str, str]] = {}
     batch_start = 0
-    while batch_start < len(candidates):
-        batch = list(candidates[batch_start : batch_start + batch_size])
-        batch_start += batch_size
+    for rows in batches:
+        batch_start += len(rows)
         if on_status is not None:
-            on_status(f"AI 筛选 {batch_start - len(batch) + 1}-{batch_start} / {len(candidates)}")
-        rows = [_candidate_row(candidate) for candidate in batch]
+            on_status(f"AI 筛选 {batch_start - len(rows) + 1}-{batch_start} / {len(candidates)}")
+        sources = {str(text) for row in rows for text in [row["word"], *row["contexts"]]}
         last_error = "响应不是有效的 JSON。"
         for attempt in range(2):
+            check_cancelled(cancel_event)
             system = SYSTEM_PROMPT if not attempt else (
                 f"{SYSTEM_PROMPT}\n\n上一次回复违反协议：{last_error}\n请严格按要求重新输出完整 JSON。"
             )
             content = transport(system, rows)
+            check_cancelled(cancel_event)
             try:
-                parsed = _parse_verdicts(content, [str(row["word"]) for row in rows])
+                proposed: list[dict[str, str]] = []
+                parsed = _parse_verdicts(
+                    content, [str(row["word"]) for row in rows],
+                    additions=proposed, sources=sources,
+                )
             except _ProtocolError as error:
                 last_error = str(error)
                 continue
             verdicts.update(parsed)
+            if additions is not None:
+                additions.extend(proposed)
             last_error = ""
             break
         if last_error:
             raise TermAiFilterError(f"AI 筛选协议失败（已重试一次）：{last_error}")
     return verdicts
+
+
+def validate_batch_size(value: int) -> int:
+    if type(value) is not int or not 1 <= value <= AI_MAX_BATCH_SIZE:
+        raise ValueError(f"AI 每批候选数必须是 1–{AI_MAX_BATCH_SIZE} 的整数")
+    return value
+
+
+def check_cancelled(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise LlmClientError("操作已取消。", category="cancelled", operation="terms_ai_filter")
+
+
+def request_data_size(data: object) -> int:
+    return len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+
+def _candidate_batches(
+    candidates: Sequence[Mapping[str, object]], batch_size: int, cancel_event: Event | None,
+) -> list[list[dict[str, object]]]:
+    # Plan all requests before sending any. Never omit a term or strip its evidence
+    # to squeeze it into a request; a single oversized row is an explicit failure.
+    batches = []
+    rows = []
+    size = 2  # enclosing []
+    for candidate in candidates:
+        check_cancelled(cancel_event)
+        row = _candidate_row(candidate)
+        row_size = request_data_size(row)
+        if row_size + 2 > AI_REQUEST_DATA_BYTES:
+            raise TermAiFilterError("单条术语候选的证据超过 24 KiB，无法完整提交 AI 筛选。")
+        if rows and (len(rows) == batch_size or size + 2 + row_size > AI_REQUEST_DATA_BYTES):
+            batches.append(rows)
+            rows = []
+            size = 2
+        size += row_size + (2 if rows else 0)  # comma and space
+        rows.append(row)
+    if rows:
+        batches.append(rows)
+    return batches
 
 
 def _candidate_row(candidate: Mapping[str, object]) -> dict[str, object]:
@@ -167,18 +236,22 @@ def _candidate_row(candidate: Mapping[str, object]) -> dict[str, object]:
     return row
 
 
-def _default_transport(settings: LlmSettings) -> Complete:
+def _default_transport(
+    settings: LlmSettings, *, schema: Mapping[str, object] = AI_TERMS_JSON_SCHEMA,
+    cancel_event: Event | None = None, use_json_format: bool | None = True,
+) -> Complete:
     def transport(system_prompt: str, rows: list[dict[str, object]]) -> str:
         body = _request_completion(
             settings,
             system_prompt,
             rows,  # type: ignore[arg-type]
             on_delta=None,
-            use_json_format=True,
-            response_json_schema=AI_TERMS_JSON_SCHEMA,
+            use_json_format=use_json_format,
+            response_json_schema=schema,  # type: ignore[arg-type]
+            is_cancelled=cancel_event.is_set if cancel_event is not None else None,
         )
-        content = body.get("content")
-        if not isinstance(content, str) or not content.strip():
+        content = _response_content(body)
+        if not content.strip():
             raise LlmClientError(
                 "LLM 返回了空内容", category="protocol", operation="terms_ai_filter"
             )
@@ -191,7 +264,11 @@ class _ProtocolError(Exception):
     """可重试的协议违规。"""
 
 
-def _parse_verdicts(content: str, expected_words: Sequence[str]) -> dict[str, dict[str, str]]:
+def _parse_verdicts(
+    content: str, expected_words: Sequence[str], *,
+    additions: list[dict[str, str]] | None = None,
+    sources: set[str] | None = None,
+) -> dict[str, dict[str, str]]:
     try:
         payload = json.loads(_strip_json_fence(content))
     except json.JSONDecodeError as error:
@@ -228,6 +305,20 @@ def _parse_verdicts(content: str, expected_words: Sequence[str]) -> dict[str, di
         raise _ProtocolError(
             f"输入词与输出不一致（缺少 {missing[:3]}，多出 {extra[:3]}）"
         )
+    proposed = payload.get("additions") if isinstance(payload, dict) else None
+    if additions is not None and sources is not None and isinstance(proposed, list):
+        for item in proposed[:5]:
+            if not isinstance(item, dict):
+                continue
+            word, source, term_type, reason = (item.get(key) for key in ("word", "source", "type", "reason"))
+            if not all(isinstance(value, str) for value in (word, source, term_type, reason)):
+                continue
+            word = word.strip()
+            if (
+                2 <= len(word) < len(source) and source in sources
+                and word in source and term_type in AI_TERM_TYPES[:-1]
+            ):
+                additions.append({"word": word, "source": source, "type": term_type, "reason": reason.strip()[:120]})
     return verdicts
 
 
@@ -239,11 +330,14 @@ def _strip_json_fence(text: str) -> str:
         lines = stripped.splitlines()
         lines = [line for line in lines if not line.strip().startswith("```")]
         stripped = "\n".join(lines).strip()
-    for opener, closer in (("[", "]"), ("{", "}")):
-        start = stripped.find(opener)
-        end = stripped.rfind(closer)
-        if start != -1 and end > start:
-            return stripped[start : end + 1]
+    decoder = json.JSONDecoder()
+    for start, character in enumerate(stripped):
+        if character in "{[":
+            try:
+                _, length = decoder.raw_decode(stripped[start:])
+            except json.JSONDecodeError:
+                continue
+            return stripped[start : start + length]
     return stripped
 
 

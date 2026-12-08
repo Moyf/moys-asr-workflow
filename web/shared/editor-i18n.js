@@ -2157,6 +2157,7 @@ export function initEditorI18n() {
     '勾选或填写的符号会在拆分后从两侧文本边缘自动移除；空格与换行始终修剪。':
       'Checked symbols and symbols in the extra field are trimmed from both text edges after a split; spaces and line breaks are always trimmed.',
     '其他符号': 'Other symbols',
+    '生效的其他符号': 'Active other symbols',
     '其他符号，用空格分隔': 'Other symbols, separated by spaces',
     '其他需要移除的符号，用空格分隔；输入的每个符号都会在拆分后从两侧文本边缘移除':
       'Additional symbols to remove, separated by spaces; every symbol entered is trimmed from both text edges after a split',
