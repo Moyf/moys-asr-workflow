@@ -102,7 +102,7 @@ export function initMaweProjectLoad() {
 
 
 function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null,
-  requiresMigrationSaveAs = data?.schema !== AsrEditorUtils.PROJECT_TRACKS_SCHEMA || !Array.isArray(data?.speakers) } = {}) {
+  requiresMigrationSaveAs = AsrEditorUtils.requiresProjectMigrationSaveAs(data) } = {}) {
   const imported = AsrEditorUtils.importProject(data);
   data = imported.project;
   repaired ||= imported.changes.length > 0;

@@ -1,7 +1,7 @@
 // ass-style: private helpers; dependencies are injected by editor-utils.js.
 export function createUtilsModule(dependencies) {
   'use strict';
-  const { getNavigator, cloneJsonValue, iterSegments } = dependencies;
+  const { getNavigator, cloneJsonValue } = dependencies;
 
 
   // ASS 默认字体按操作系统选择：Arial 对中文没有合适的字形回退，
@@ -356,62 +356,6 @@ export function createUtilsModule(dependencies) {
   function assStyleSnapshotKey(style) {
     return JSON.stringify(normalizeAssStyle(style));
   }
-
-  // 单句样式跟随样式库时只比较渲染内容；重命名样式不应让工程快照分叉。
-  function assStyleContentKey(style) {
-    const { name, ...rest } = normalizeAssStyle(style);
-    return JSON.stringify(rest);
-  }
-
-  function assStyleCueGroups(project) {
-    // v2 的真源是 tracks[*].segments；通过统一迭代器兼容旧顶层字段而不写回它。
-    return [Array.from(iterSegments(project || {}))];
-  }
-
-  function planAssStyleCueSync(cueGroups, previousLibrary, nextLibrary, seen) {
-    const previousById = new Map((previousLibrary?.styles || []).map((style) => [style.id, style]));
-    const changed = new Map();
-    for (const style of nextLibrary?.styles || []) {
-      const before = previousById.get(style.id);
-      if (!before) continue;
-      const beforeKey = assStyleContentKey(before);
-      const afterKey = assStyleContentKey(style);
-      if (beforeKey !== afterKey) changed.set(style.id, { style, beforeKey, afterKey });
-    }
-    const updates = [];
-    for (const segments of cueGroups) for (const segment of segments || []) {
-      const saved = segment?.assStyle;
-      const entry = saved && changed.get(saved.id);
-      if (!entry || assStyleContentKey(saved) === entry.afterKey) continue;
-      const key = assStyleContentKey(saved);
-      if (key === entry.beforeKey || seen.get(saved.id)?.has(key)) updates.push({ segment, style: entry.style });
-    }
-    return { updates, changed };
-  }
-
-  function planAssStyleCueFollow(cueGroups, library, seen) {
-    const styles = new Map((library?.styles || []).map((style) => [style.id, style]));
-    const updates = [];
-    for (const segments of cueGroups) for (const segment of segments || []) {
-      const saved = segment?.assStyle;
-      const current = saved && styles.get(saved.id);
-      if (!current || assStyleContentKey(saved) === assStyleContentKey(current)) continue;
-      if (seen.get(saved.id)?.has(assStyleContentKey(saved))) updates.push({ segment, style: current });
-    }
-    return updates;
-  }
-
-  function planAssStyleCueRefresh(cueGroups, library) {
-    const styles = new Map((library?.styles || []).map((style) => [style.id, style]));
-    const updates = [];
-    for (const segments of cueGroups) for (const segment of segments || []) {
-      const saved = segment?.assStyle;
-      const current = saved && styles.get(saved.id);
-      if (current && assStyleContentKey(saved) !== assStyleContentKey(current)) updates.push({ segment, style: current });
-    }
-    return updates;
-  }
-
 
   function normalizeAssAnimations(value) {
     const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -872,5 +816,5 @@ export function createUtilsModule(dependencies) {
 
   // assMarkedRanges 同时供 text-processing 的 MASS 成对检测复用（strip /
   // 拆分补齐 / 合并折叠 / 字词块归位同一套配对语义），故从这里导出。
-  return Object.freeze({ ASS_COLOR_STYLE_NAMES, ASS_DEFAULT_ANIMATIONS, ASS_DEFAULT_ASS_STYLE, ASS_DEFAULT_COLOR, ASS_DEFAULT_EXTENSION_STYLE, ASS_DEFAULT_PLAY_RES_X, ASS_DEFAULT_PLAY_RES_Y, ASS_DEFAULT_PROFILE, ASS_DEFAULT_STYLE, ASS_EVENT_FORMAT, ASS_FALLBACK_COLOR_PALETTE, ASS_REFERENCE_PLAY_RES_Y, ASS_STYLE_FORMAT, ASS_STYLE_LIBRARY_SCHEMA, assAlphaFromOpacity, assColorFromHex, assCssColorWithOpacity, assDefaultFontFamily, assEmphasisRuns, assFontFamilyAliasChainCss, assInlineStyleRuns, assMarkedRanges, assOverrideColorFromHex, assPreviewStyleAt, assProfileForId, assStyleContentKey, assStyleCueGroups, assStyleForId, assStyleLine, assStyleSnapshotKey, planAssStyleCueFollow, planAssStyleCueRefresh, planAssStyleCueSync, assTransformStyleTargets, defaultAssStyleLibrary, escapeAssText, formatAssTime, normalizeAssAnimations, normalizeAssColorStyle, normalizeAssFontFamily, normalizeAssFontSize, normalizeAssLibraryColor, normalizeAssPlayResolution, normalizeAssProfile, normalizeAssStyle, normalizeAssStyleLibrary, normalizeAssTimeMs, resolveAssFontSize });
+  return Object.freeze({ ASS_COLOR_STYLE_NAMES, ASS_DEFAULT_ANIMATIONS, ASS_DEFAULT_ASS_STYLE, ASS_DEFAULT_COLOR, ASS_DEFAULT_EXTENSION_STYLE, ASS_DEFAULT_PLAY_RES_X, ASS_DEFAULT_PLAY_RES_Y, ASS_DEFAULT_PROFILE, ASS_DEFAULT_STYLE, ASS_EVENT_FORMAT, ASS_FALLBACK_COLOR_PALETTE, ASS_REFERENCE_PLAY_RES_Y, ASS_STYLE_FORMAT, ASS_STYLE_LIBRARY_SCHEMA, assAlphaFromOpacity, assColorFromHex, assCssColorWithOpacity, assDefaultFontFamily, assEmphasisRuns, assFontFamilyAliasChainCss, assInlineStyleRuns, assMarkedRanges, assOverrideColorFromHex, assPreviewStyleAt, assProfileForId, assStyleForId, assStyleLine, assStyleSnapshotKey, assTransformStyleTargets, defaultAssStyleLibrary, escapeAssText, formatAssTime, normalizeAssAnimations, normalizeAssColorStyle, normalizeAssFontFamily, normalizeAssFontSize, normalizeAssLibraryColor, normalizeAssPlayResolution, normalizeAssProfile, normalizeAssStyle, normalizeAssStyleLibrary, normalizeAssTimeMs, resolveAssFontSize });
 }
