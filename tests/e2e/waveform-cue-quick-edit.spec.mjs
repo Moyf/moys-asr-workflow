@@ -915,3 +915,28 @@ test('inline cue formatting preserves line breaks and supports removing existing
   await editor.press('Control+b');
   await expect.poll(() => editor.innerText()).toBe('**第一句**原文');
 });
+
+test('partial unformat preserves literal markers in the cue and plain SRT', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('.cue[data-idx="0"]').click();
+  const panel = page.locator('#cue-panel-text');
+  for (const [marker, key] of [['**', 'b'], ['//', 'i'], ['%%', 'Slash']]) {
+    for (const body of ['甲' + marker[0] + '乙丙', '甲乙' + marker[0] + '丙', '甲乙丙']) {
+      const original = marker + body + marker;
+      const expected = body === '甲乙丙' ? marker + '甲' + marker + '乙' + marker + '丙' + marker : original;
+      await panel.fill(original);
+      await panel.evaluate(el => {
+        const i = el.value.indexOf('乙');
+        el.setSelectionRange(i, i + 1);
+      });
+      await panel.press('Control+' + key);
+      expect(await panel.inputValue()).toBe(expected);
+      if (expected === original) {
+        await expect(page.locator('.hint-card').last()).toContainText('已保留原文');
+      }
+      expect(await panel.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('乙');
+      await expect.poll(() => page.evaluate(() => window.MaweBoot.DATA.segments[0].text)).toBe(expected);
+      expect(await page.evaluate(() => window.MaweExportSrt.buildSrt().split('\n')[2])).toBe(body);
+    }
+  }
+});

@@ -64,8 +64,21 @@ function cueFormatEdit(text, start, end, marker) {
     // Only unformat the selected portion, keeping the rest of the span styled.
     const left = start === bodyStart ? '' : marker + text.slice(bodyStart, start) + marker;
     const right = end === range.end ? '' : marker + text.slice(end, range.end) + marker;
+    const insert = left + raw + right;
+    const next = text.slice(0, range.start) + insert + text.slice(range.end + range.width);
+    // Adjacent literal symbols can turn new markers into an unparseable run.
+    // Validate both retained spans and the actual plain-text export semantics.
+    const pairs = matchingPairs(next);
+    const retained = (at, span) => !span || pairs.some(pair =>
+      pair.start === at && pair.end === at + span.length - range.width);
+    const plain = window.AsrEditorUtils.stripMassMarkers;
+    if (!retained(range.start, left) || !retained(range.start + left.length + raw.length, right)
+      || ['both', 'double'].some(rule => plain(text, rule) !== plain(next, rule))) {
+      window.MaweHint?.flashHint('此处取消格式会改变字幕正文，已保留原文', 'invalid');
+      return null;
+    }
     return {
-      from: range.start, to: range.end + range.width, insert: left + raw + right,
+      from: range.start, to: range.end + range.width, insert,
       start: range.start + left.length, end: range.start + left.length + raw.length,
     };
   }
