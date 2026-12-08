@@ -1575,6 +1575,7 @@ test('LLM settings refill the saved key and save only after a successful connect
     window.MAWLauncher.callBackend = async (method, payload) => {
       if (method === 'test_postprocess_connection' || method === 'save_postprocess_settings') {
         window.__llmCalls.push({ method, payload });
+        if (method === 'test_postprocess_connection') return { ok: true, saved: true, verified: true, maskedApiKey: 'sk-…mock' };
       }
       return callBackend(method, payload);
     };
@@ -1633,6 +1634,90 @@ test('Custom provider labels and missing-key errors follow the selected language
   await expect(page.locator('#llmSettingsSaveStatus')).toHaveText('Connection successful (saved to local environment automatically).');
   await expect(page.locator('#llmApiKeyError')).toHaveText('');
   await expect(page.locator('#llmApiKey')).not.toHaveClass(/invalid/);
+});
+
+test('LLM tests beside the key explain provider failures and open only official docs', async ({ page }, testInfo) => {
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  const testButton = page.locator('#testLlmConnection');
+  const key = page.locator('#llmApiKey');
+  await expect(testButton).toHaveText('测试并保存');
+  await expect(page.locator('#llmTestCostHint')).toContainText('云端服务可能计费');
+  await key.scrollIntoViewIfNeeded();
+  for (const width of [1280, 420]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [inputBox, testBox, saveBox] = await Promise.all([key, testButton, page.locator('#saveLlmSettings')].map(el => el.boundingBox()));
+    expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(testBox.x);
+    expect(testBox.x + testBox.width).toBeLessThanOrEqual(saveBox.x);
+    expect(Math.abs(inputBox.y - testBox.y)).toBeLessThan(12);
+  }
+  await key.fill('demo-only-candidate');
+  await testButton.click();
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('浏览器演示不会测试或保存');
+  expect(await page.evaluate(async () => (await window.MAWLauncher.callBackend('get_postprocess_settings', { providerId: 'deepseek' })).apiKey)).toBe('');
+  await page.locator('#llmProvider').selectOption('zhipu');
+  await key.fill('test-candidate');
+  await page.evaluate(() => {
+    window.__openedDocs = [];
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'test_postprocess_connection') return {
+        ok: false, code: 'postprocess_connection_failed', field: 'postprocessProvider',
+        providerId: 'zhipu', httpStatus: 429, connectionService: 'zhipu', connectionHint: 'balance',
+        detail: 'not for display', docsUrl: 'https://bad.invalid/',
+      };
+      if (method === 'open_url') window.__openedDocs.push(payload.url);
+      return { ok: true };
+    };
+  });
+  await testButton.click();
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('账户余额不足');
+  await expect(page.locator('#llmSettingsSaveStatus')).not.toContainText('not for display');
+  await page.locator('#llmTestDocs').click();
+  expect(await page.evaluate(() => window.__openedDocs)).toEqual(['https://docs.bigmodel.cn/cn/api/api-code']);
+  await page.screenshot({ path: testInfo.outputPath('llm-test-and-save.png') });
+  await page.locator('#llmProvider').selectOption('custom2');
+  await expect(page.locator('#llmTestDocs')).toBeHidden();
+});
+
+test('LLM test keeps plain Save disabled until the exact request is done', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = (method, payload) => method === 'test_postprocess_connection'
+      ? new Promise(resolve => { window.finishKeyProbe = resolve; })
+      : original(method, payload);
+  });
+  await page.locator('#llmApiKey').fill('dummy-candidate');
+  await page.locator('#testLlmConnection').click();
+  await expect(page.locator('#saveLlmSettings')).toBeDisabled();
+  await expect(page.locator('#testLlmConnection')).toBeDisabled();
+  await page.evaluate(() => window.finishKeyProbe({ ok: false, code: 'postprocess_connection_failed', connectionHint: 'network' }));
+  await expect(page.locator('#saveLlmSettings')).toBeEnabled();
+  await expect(page.locator('#testLlmConnection')).toBeEnabled();
+});
+
+test('LLM native bridge failure does not echo a candidate key into status or logs', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript((initialConfig) => {
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async (payload) => {
+      if (method === 'get_config') return initialConfig;
+      if (method === 'test_postprocess_connection') throw new Error('native exception: ' + payload.apiKey);
+      return { ok: true };
+    } }) };
+  }, config);
+  await page.reload();
+  await expect(page.locator('body')).toHaveClass(/launcher-ready/);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.locator('#llmApiKey').fill('dummy-sensitive-candidate');
+  await page.locator('#testLlmConnection').click();
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('没有收到 Launcher 的测试结果');
+  await expect(page.locator('body')).not.toContainText('dummy-sensitive-candidate');
+  await expect(page.locator('#log')).not.toContainText('native exception');
 });
 
 test('LLM HTTP failures give provider-aware actions without showing the key', async ({ page }) => {

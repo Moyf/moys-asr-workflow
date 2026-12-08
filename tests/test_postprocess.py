@@ -1685,7 +1685,8 @@ class PostprocessTests(unittest.TestCase):
             base_url="https://example.com/v1",
             model="custom-model",
         )
-        response = mock.Mock()
+        response = mock.Mock(status_code=200)
+        response.json.return_value = {"choices": [{"message": {"content": "OK"}}]}
         session = mock.MagicMock()
         session.__enter__.return_value = session
         session.post.return_value = response
@@ -1702,8 +1703,9 @@ class PostprocessTests(unittest.TestCase):
                 "max_tokens": 1,
             },
             timeout=(10, 30),
+            allow_redirects=False,
         )
-        response.raise_for_status.assert_called_once_with()
+        response.json.assert_called_once_with()
 
     def test_llm_connection_http_errors_keep_status_without_echoing_request_details(self) -> None:
         settings = LlmSettings(

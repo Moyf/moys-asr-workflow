@@ -51,6 +51,7 @@
   let pendingAutoStepRequest = null;
   const autoStepCheckRequests = new Map();
   let llmSettingsRequest = 0;
+  let llmActionPending = false;
   const providerSettingsRequests = new Map();
   let providerStatusRequest = 0;
   let providerStatusApplied = 0;
@@ -1313,6 +1314,7 @@
   function setSettingsSaveStatus(message, kind = "", timeoutMs = 2400) {
     const status = $("llmSettingsSaveStatus");
     if (!status) return;
+    $("llmTestDocs").classList.add("hidden");
     window.clearTimeout(saveStatusTimer);
     status.textContent = message;
     status.classList.toggle("success", kind === "success");
@@ -1344,6 +1346,7 @@
     ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrReport", "postprocessConversion"].forEach((id) => {
       $(id).disabled = busy;
     });
+    syncLlmActionButtons();
     syncUtilityMediaFieldState();
     renderOcrModel();
     renderTimestampModel();
@@ -2648,6 +2651,24 @@
     return false;
   }
 
+  function syncLlmActionButtons() {
+    for (const id of ["saveLlmSettings", "testLlmConnection", "getLlmModels"]) {
+      $(id).disabled = busy || llmActionPending;
+    }
+  }
+
+  async function runLlmAction(action) {
+    if (llmActionPending || busy) return;
+    llmActionPending = true;
+    syncLlmActionButtons();
+    try {
+      await action();
+    } finally {
+      llmActionPending = false;
+      syncLlmActionButtons();
+    }
+  }
+
   async function saveSettings() {
     const pendingRequest = pendingAutoStepRequest;
     const settingsRequest = ++llmSettingsRequest;
@@ -2721,11 +2742,26 @@
       }
       else {
         renderSettingsError(result);
+        const docs = {
+          deepseek: "https://api-docs.deepseek.com/quick_start/error_codes/",
+          qwen: "https://help.aliyun.com/zh/model-studio/error-code",
+          zhipu: "https://docs.bigmodel.cn/cn/api/api-code",
+          openai: "https://developers.openai.com/api/docs/guides/error-codes",
+          openrouter: "https://learn.openrouter.ai/courses/first-request/when-a-request-fails",
+        };
+        if (Object.hasOwn(docs, result.connectionService) || (result.connectionService === "" && isCustomSlot(item))) {
+          const button = $("llmTestDocs");
+          const known = Object.hasOwn(docs, result.connectionService);
+          button.textContent = t(known ? "llm_test_docs" : "key_probe_protocol_docs");
+          const url = known ? docs[result.connectionService] : docs.openai;
+          button.onclick = () => void bridge("open_url", { url });
+          button.classList.remove("hidden");
+        }
       }
       return result;
-    } catch (error) {
+    } catch {
       if (settingsRequest === llmSettingsRequest && settingsState === llmSettingsState()) {
-        setSettingsSaveStatus(String(error?.message || error || t("failed")), "error", 0);
+        setSettingsSaveStatus(t("llm_test_hint_bridge"), "error", 0);
       }
     } finally {
       $("testLlmConnection").disabled = busy;
@@ -3122,9 +3158,9 @@
   $("postprocessProvider").addEventListener("change", () => { renderProvider(); rememberProviderForTask($("postprocessOperation").value, $("postprocessProvider").value); renderAutoPostprocessState(); persistAutoPlanSoon(); });
   $("postprocessOperation").addEventListener("change", () => switchLlmOperation($("postprocessOperation").value));
   $("llmProvider").addEventListener("change", () => { renderProvider($("llmProvider").value, { syncToolbox: false }); });
-  $("saveLlmSettings").addEventListener("click", () => { void saveSettings(); });
-  $("testLlmConnection").addEventListener("click", testConnection);
-  $("getLlmModels").addEventListener("click", getModels);
+  $("saveLlmSettings").addEventListener("click", () => { void runLlmAction(saveSettings); });
+  $("testLlmConnection").addEventListener("click", () => void runLlmAction(testConnection));
+  $("getLlmModels").addEventListener("click", () => void runLlmAction(getModels));
   $("llmModelChoicesToggle").addEventListener("mousedown", (event) => event.preventDefault());
   $("llmModelChoicesToggle").addEventListener("click", () => setModelChoicesOpen(!modelChoicesOpen));
   $("generateWaveform").addEventListener("click", () => { void generateWaveformProject(false); });
