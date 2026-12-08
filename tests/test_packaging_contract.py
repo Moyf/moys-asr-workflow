@@ -136,6 +136,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             {"ROOT": resolved_root, "str": str},
         )
         self.assertIn((str(ROOT / "docs" / "user" / "FAQ-常见问题.txt"), "."), data_files)
+        for sample_name in ("sample.mosp", "sample.mp4"):
+            self.assertIn((str(ROOT / "assets" / "sample-project" / sample_name), "assets/sample-project"), data_files)
         for source, _destination in data_files:
             self.assertTrue(Path(source).exists(), f"Missing packaged source: {Path(source).relative_to(ROOT)}")
 
