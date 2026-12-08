@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort,
-  generateWaveformPayload, makeTempDir, startBlankServer } from './helpers.mjs';
+  generateWaveformPayload, generateWav, makeTempDir, startBlankServer, startServer } from './helpers.mjs';
 
 let tempDir;
 let server;
@@ -148,6 +149,106 @@ test('double clicking the marker lane adds and opens a point marker, while dragg
   await page.locator('#markers-quick-toggle').click();
   await expect(page.locator('.waveform-marker-item:not(.drag-preview)')).toHaveCount(3);
   expect(await markerData(page)).toEqual(saved);
+});
+
+test('Enter commits the marker quick edit name and closes the popup in one press', async ({ page }) => {
+  await seed(page);
+  await page.locator('#markers-quick-toggle').click();
+  await expect(page.locator('.waveform-marker-track')).toHaveCount(1);
+  // 真实双击空白轨道：只创建一枚标记并自动聚焦快速弹窗的名称输入。
+  const click = await point(page, 2600);
+  await page.mouse.dblclick(click.x, click.y);
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);
+  const popup = page.locator('.waveform-marker-quick-edit');
+  const name = popup.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await name.type('Quick enter save');
+  // 输入法组词中的 Enter 只是确认候选词：不提交也不关闭。
+  await name.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true });
+  await expect(popup).toBeVisible();
+  expect((await markerData(page)).find(marker => marker.id !== 'original')?.name).toBe('');
+  // 裸 Enter 一次提交当前编辑并关闭弹窗。
+  await page.keyboard.press('Enter');
+  await expect(popup).toHaveCount(0);
+  const committed = await markerData(page);
+  expect(committed).toHaveLength(2);
+  expect(committed.find(marker => marker.id !== 'original')?.name).toBe('Quick enter save');
+  // 该按键不冒泡触发其他快捷键，也不会重新打开弹窗。
+  await page.waitForTimeout(250);
+  expect(await popup.count()).toBe(0);
+  expect(await markerData(page)).toEqual(committed);
+  // 重开弹窗读回工程数据：再次 Enter 幂等提交（值未变不进命令层）并关闭。
+  await page.mouse.dblclick(click.x, click.y);
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('textbox')).toHaveValue('Quick enter save');
+  await page.keyboard.press('Enter');
+  await expect(popup).toHaveCount(0);
+  expect(await markerData(page)).toEqual(committed);
+  // Esc / 点击外部不经 Enter 新路径，保留 Chromium 基线语义：关闭本身
+  // 不改数据，草稿由输入框的 change（blur / 移除时）按原有机制提交。
+  await page.mouse.dblclick(click.x, click.y);
+  const escaped = popup.getByRole('textbox');
+  await expect(escaped).toBeFocused();
+  await escaped.press('End');
+  await escaped.type(' plus esc');
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+  const afterEscape = await markerData(page);
+  expect(afterEscape).toHaveLength(2);
+  expect(afterEscape.find(marker => marker.id !== 'original')?.name).toBe('Quick enter save plus esc');
+  await page.mouse.dblclick(click.x, click.y);
+  const clicked = popup.getByRole('textbox');
+  await expect(clicked).toBeFocused();
+  await clicked.press('End');
+  await clicked.type(' and click');
+  const outside = await point(page, 1200);
+  await page.mouse.click(outside.x, outside.y + 200);
+  await expect(popup).toHaveCount(0);
+  const afterClick = await markerData(page);
+  expect(afterClick).toHaveLength(2);
+  expect(afterClick.find(marker => marker.id !== 'original')?.name).toBe('Quick enter save plus esc and click');
+});
+
+test('the Enter-committed marker name persists through project save and reopen', async ({ page }) => {
+  // 独立的磁盘工程服务器：保存写回文件并整页重载，验证提交文本落盘。
+  const saveTempDir = makeTempDir('marker-editing-gate-enter-save');
+  const mediaPath = join(saveTempDir, 'synthetic.wav');
+  const projectPath = join(saveTempDir, 'marker-enter.mosp');
+  generateWav(mediaPath, 6);
+  writeFileSync(projectPath, JSON.stringify({
+    segments: [{ id: 'main', start: 0, end: 4200, text: 'main cue' }],
+    markers: [{ id: 'original', start: 100, name: 'keep this marker' }],
+    waveform: generateWaveformPayload(6000),
+  }), 'utf-8');
+  const saveServer = await startServer(projectPath, mediaPath, await findFreePort());
+  try {
+    await disableOnboarding(page);
+    await page.goto(saveServer.url);
+    await expect(page.locator('#markers-quick-toggle')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.waveform-marker-track')).toHaveCount(1);
+    const click = await point(page, 2600);
+    await page.mouse.dblclick(click.x, click.y);
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);
+    const popup = page.locator('.waveform-marker-quick-edit');
+    await popup.getByRole('textbox').type('Saved by Enter');
+    await page.keyboard.press('Enter');
+    await expect(popup).toHaveCount(0);
+    const response = page.waitForResponse(res => res.url().endsWith('/api/project') && res.request().method() === 'POST');
+    await page.locator('#save-project').click();
+    expect((await response).ok()).toBe(true);
+    await page.reload();
+    await expect(page.locator('.waveform-marker-track')).toHaveCount(1);
+    const persisted = await markerData(page);
+    expect(persisted).toHaveLength(2);
+    expect(persisted.find(marker => marker.id !== 'original')?.name).toBe('Saved by Enter');
+    // 保存往返只重规范化 id 等字段；字幕内容与时间码保持不变。
+    expect(await page.evaluate(() => MaweBoot.DATA.segments.map(segment => ({
+      start: segment.start, end: segment.end, text: segment.text,
+    })))).toEqual([{ start: 0, end: 4200, text: 'main cue' }]);
+  } finally {
+    await saveServer.stop();
+    cleanupTempDir(saveTempDir);
+  }
 });
 
 test('turning marker editing off during a drag cancels the pending region', async ({ page }) => {

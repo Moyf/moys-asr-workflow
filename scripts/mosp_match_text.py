@@ -281,6 +281,17 @@ def _clean_manuscript_for_display(text: str) -> str:
     )
 
 
+def is_numeric_separator(text: str, index: int) -> bool:
+    """Protect decimal, thousands and version separators within digits."""
+    return (
+        text[index] in {".", ","}
+        and index > 0
+        and index + 1 < len(text)
+        and text[index - 1].isdigit()
+        and text[index + 1].isdigit()
+    )
+
+
 def _raw_manuscript_segments(
     text: str,
     split_punctuation: frozenset[str],
@@ -302,7 +313,7 @@ def _raw_manuscript_segments(
         for symbol in multi_by_first.get(char, ()):
             if text.startswith(symbol, index):
                 return symbol
-        return char if char in single else ""
+        return char if char in single and not is_numeric_separator(text, index) else ""
 
     index = 0
     while index < len(text):

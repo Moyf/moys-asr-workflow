@@ -1,6 +1,7 @@
 ---
 surface: launcher
 sinceVersion: 1.14.0
+action: 查看入口
 ---
 
 # 对比处理前后的文字和时间码

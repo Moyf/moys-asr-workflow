@@ -79,7 +79,7 @@ CHANGELOG.md → docs/releases/<正式版本>.md → GitHub Release / 官网 / �
 | `base` | 系列基础版本；新补丁必须引用同系列 `X.Y.0`，历史无引用或主要版本为 `null` |
 | `source_sha256` | 对应 CL 条目的摘要，用于追溯 |
 
-注释之后是本版本正文，不包含下载或构建结果。官网读取归档生成正文 JSON，软件将来可选择展示增量或基础版本；本次不实现客户端更新检查或安装。
+注释之后是本版本正文，不包含下载或构建结果。官网读取归档生成正文 JSON；Launcher 的版本预览展示本次更新正文，完整历史继续在官网查看。Launcher 不自动安装更新。
 
 从根目录 CL 提取的相对链接在生成时转换为对应 tag 的 GitHub 链接，图片使用 raw URL；包括普通 Markdown 链接、引用定义与 HTML 的 `src` / `href`。代码示例保持原样。发布前 tag 尚不存在时，远端链接暂不可访问；本地仍需核对源资源是否存在。
 
@@ -105,7 +105,7 @@ python scripts/build_release_site.py --github --site-url https://moyf.github.io 
 
 图片由归档中的固定 tag / commit 引用读取，按内容摘要去重；缺失时构建失败，不使用 main 同名图片冒充。仅候选预览允许尚未存在的当前版本 tag 从工作树读取图片。需要 `git fetch --tags` 或完整 checkout。图片、HTML、JSON、页面 Markdown 均为构建产物、不入 Git，不增加安装包内容。现有外链图按原地址保留，不自动下载第三方资源。
 
-站点输出 `/releases/`、`/releases/<版本>/`、`/releases/index.json` 和 `/releases/<版本>/notes.json`。索引 schema 版本为 `1`，包含 `latest_stable`、`generated_at` 与按语义版本倒序的 `releases`；每版包含日期、实际发布时间、介绍与正文 JSON URL、系列基础版本及实际附件的系统 / 架构 / 完整或轻量变体 / 大小 / URL。正文 JSON 包含版本、基础版本和 `body_markdown`，本仓库图片为绝对站点地址。图片故障不应阻止未来客户端显示纯文本；客户端渲染前仍须清理 HTML，不执行正文中的代码。
+站点输出 `/releases/`、`/releases/<版本>/`、`/releases/index.json` 和 `/releases/<版本>/notes.json`。索引 schema 版本为 `1`，包含 `latest_stable`、`generated_at` 与按语义版本倒序的 `releases`；每版包含日期、实际发布时间、介绍与正文 JSON URL、系列基础版本及实际附件的系统 / 架构 / 完整或轻量变体 / 大小 / URL。正文 JSON 包含版本、基础版本和 `body_markdown`，本仓库图片为绝对站点地址。Launcher 只在打开预览时读取正文，不执行正文中的代码；图片故障不阻止阅读文字。启用 Beta 后才额外查询公开 GitHub Releases；草稿、非 Beta 预览和 PR 构建不会被推荐。
 
 生成期间不解析 CL 来补缺失归档。新增正式发布缺归档、API 失败、资源丢失均使网站任务失败，上一份成功部署继续服务；不会用空索引覆盖。撤回后重建会移除旧页面与索引条目。旧生成物移动到被忽略的 `.artifacts/release-site-previous/`，不影响源码模板。
 
