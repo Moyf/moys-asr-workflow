@@ -3487,9 +3487,13 @@ class LauncherApi:
         return _open_existing_path(path)
 
     def open_faq(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        path = self.paths.root / "FAQ-常见问题.txt"
+        path = self.paths.root / "docs" / "FAQ-常见问题.txt"
+        if not path.is_file():
+            path = self.paths.root / "FAQ-常见问题.txt"
         if not path.is_file():
             path = self.paths.root / "docs" / "user" / "FAQ-常见问题.txt"
+        if not path.is_file():
+            path = Path(sys.executable).resolve().parent / "docs" / "FAQ-常见问题.txt"
         if not path.is_file():
             path = Path(sys.executable).resolve().parent / "FAQ-常见问题.txt"
         if not path.is_file():

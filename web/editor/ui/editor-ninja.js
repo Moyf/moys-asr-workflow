@@ -1,3 +1,4 @@
+import { ninjaSfxUrl, ninjaSfxType, createEditorSfxPlayer as createNinjaSfxPlayer } from './editor-sfx.js';
 // 忍者拆分：音效播放、拆分点几何计算与斩击反馈。
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
 // window.MaweNinja 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
@@ -25,37 +26,6 @@ export function initMaweNinja() {
 
 
   let ninjaSlashFlashTimer = 0;
-
-
-
-  function ninjaSfxUrl(fileName) {
-    const baseUrl = MaweBoot.NINJA_SFX_BASE_URL || MaweBoot.SERVER_CONFIG?.ninjaSfxBaseUrl || 'web/sfx/';
-    try {
-      return new URL(`${baseUrl}${encodeURIComponent(fileName)}`, document.baseURI).href;
-    } catch (_) {
-      return `${baseUrl}${encodeURIComponent(fileName)}`;
-    }
-  }
-
-
-
-  function ninjaSfxType(fileName) {
-    return fileName.endsWith('.opus') ? 'audio/ogg; codecs=opus' : 'audio/ogg';
-  }
-
-
-
-  function createNinjaSfxPlayer(fileName) {
-    if (typeof Audio !== 'function') return null;
-    const player = new Audio();
-    player.preload = 'auto';
-    player.volume = 0.65;
-    const source = document.createElement('source');
-    source.src = ninjaSfxUrl(fileName);
-    source.type = ninjaSfxType(fileName);
-    player.appendChild(source);
-    return player;
-  }
 
 
 
@@ -174,6 +144,7 @@ export function initMaweNinja() {
   function applyNinjaSettings() {
     const enabled = MaweSettings.EDITOR_SETTINGS.ninjaMode === true;
     const slashEnabled = enabled && MaweSettings.EDITOR_SETTINGS.ninjaSlashEffect !== false;
+    if (MaweDom.mergeForgeToggle) MaweDom.mergeForgeToggle.checked = MaweSettings.EDITOR_SETTINGS.mergeForgeEffect !== false;
     if (MaweDom.ninjaModeToggle) MaweDom.ninjaModeToggle.checked = enabled;
     if (MaweDom.ninjaSoundToggle) MaweDom.ninjaSoundToggle.checked = MaweSettings.EDITOR_SETTINGS.ninjaSound !== false;
     if (MaweDom.ninjaSlashEffectToggle) MaweDom.ninjaSlashEffectToggle.checked = MaweSettings.EDITOR_SETTINGS.ninjaSlashEffect !== false;

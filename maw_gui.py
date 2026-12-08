@@ -226,7 +226,7 @@ def _show_unknown_startup_hint(*, context: object = None, log_path: Path | None 
         return
     message = (
         "MAW 启动时遇到未识别错误。\n\n"
-        "此提示不会替代随后出现的完整错误信息。请先查看发布包内的 FAQ-常见问题.txt；"
+        "此提示不会替代随后出现的完整错误信息。请先查看发布包内的 docs/FAQ-常见问题.txt；"
         "如仍无法解决，可前往项目 Issue 页面反馈：\n"
         "https://github.com/Moyf/moys-asr-workflow/issues/new\n\n"
         "随后将保留并显示原始错误详情。"
@@ -328,11 +328,11 @@ def _startup_error_message(error: Exception, log_path: Path | None = None, *, co
             "2. 右键 ZIP → 属性 → 勾选“解除锁定”→ 应用。\n"
             "3. 删除当前解压目录，再从已解除锁定的 ZIP 完整解压。\n"
             "4. 保留 MAW.exe、_internal 和 bootstrap 在同一目录中。\n\n"
-            "若仍无法启动，请查看发布包内的 FAQ-常见问题.txt。"
+            "若仍无法启动，请查看发布包内的 docs/FAQ-常见问题.txt。"
         )
     else:
         summary = detail or error.__class__.__name__
-        message = f"MAW 启动失败：{summary}\n\n请查看发布包内的 FAQ-常见问题.txt。"
+        message = f"MAW 启动失败：{summary}\n\n请查看发布包内的 docs/FAQ-常见问题.txt。"
     if log_path is not None:
         message += f"\n\n诊断日志：{log_path}"
     message += "\n\n" + _startup_context_text(context)

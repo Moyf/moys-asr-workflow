@@ -368,12 +368,15 @@ export function createWaveformModule(dependencies) {
 
     // 返回波形字幕切点的屏幕坐标，供全屏反馈动画把中心落在实际切分位置。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    getSplitPointAtTime(timeMs, track = 'main') {
+    getSplitPointAtTime(timeMs, track = 'main', cueEdge = null) {
       if (!Number.isFinite(timeMs)) return null;
       const rows = [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
       const row = rows.find((candidate) => {
         const startMs = Number(candidate.dataset.startMs);
         const endMs = Number(candidate.dataset.endMs);
+        // 行边界既是上一行末尾也是下一行开头；铸造火花跟随原字幕的那一侧。
+        if (cueEdge === 'start') return timeMs >= startMs && timeMs < endMs;
+        if (cueEdge === 'end') return timeMs > startMs && timeMs <= endMs;
         return timeMs >= startMs && timeMs <= endMs;
       });
       if (!row) return null;
@@ -387,6 +390,7 @@ export function createWaveformModule(dependencies) {
         const endMs = Number(candidate.dataset.end);
         return timeMs >= startMs && timeMs <= endMs;
       });
+      if (cueEdge && !block) return null;
       const blockRect = block?.getBoundingClientRect?.();
       return {
         clientX: rowRect.left + row.clientLeft + row.clientWidth * ratio,

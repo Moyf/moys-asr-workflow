@@ -195,7 +195,20 @@ function renderAssStyleList(list, items, kind, selectedId) {
     ? String(getAssStyleLibrary().assignments?.assExtensionStyleId || 'ass-extension')
     : '';
   const extensionActive = kind === 'style' && MaweMultiSubtitleCore.multiSubtitleVisible();
-  (Array.isArray(items) ? items : []).forEach((item) => {
+  let rows = Array.isArray(items) ? items : [];
+  if (kind === 'style') {
+    // 叠加默认继承主样式。单句的快照按 ID 引用库，改过名或内容也仍算引用。
+    const referenced = new Set();
+    for (const group of window.AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA)) {
+      for (const cue of group || []) {
+        if (cue?.assStyle?.id) referenced.add(cue.assStyle.id);
+      }
+    }
+    // 仅排序显示副本；各组内保持库顺序，不影响下拉框、共享库或导出。
+    const rank = (id) => id === mainStyleId ? 0 : extensionActive && id === extensionStyleId ? 1 : referenced.has(id) ? 2 : 3;
+    rows = [...rows].sort((a, b) => rank(a.id) - rank(b.id));
+  }
+  rows.forEach((item) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('role', 'option');

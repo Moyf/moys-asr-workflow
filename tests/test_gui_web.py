@@ -4126,7 +4126,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         open_path.assert_called_once_with(faq)
 
     def test_open_faq_uses_bundled_troubleshooting_file(self) -> None:
-        faq = self.root / "FAQ-常见问题.txt"
+        faq = self.root / "docs" / "FAQ-常见问题.txt"
+        faq.parent.mkdir(exist_ok=True)
         faq.write_text("help\n", encoding="utf-8")
 
         with mock.patch("maw.gui_web._open_existing_path", return_value={"ok": True}) as open_path:
