@@ -259,6 +259,10 @@ function errText(code, detail, context = {}) {
     ? t("transcription_model_hint")
     : "";
   if (["postprocess_connection_failed", "postprocess_models_failed"].includes(code)) {
+    if (context.connectionHint) {
+      const explanation = t("llm_test_hint_" + context.connectionHint);
+      if (explanation && explanation !== "llm_test_hint_" + context.connectionHint) return explanation;
+    }
     const guidance = llmHttpErrorText(context?.httpStatus, context);
     if (guidance) return [guidance, builtInGuidance].filter(Boolean).join(" ");
   }
