@@ -1,3 +1,7 @@
+---
+action: Show entry
+---
+
 # Compare text and timing before and after processing
 
 In Toolbox, find Comparison tools below Results.

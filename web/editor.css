@@ -1871,6 +1871,9 @@
     30%, 75% { box-shadow: 0 0 0 2px transparent; }
   }
   .settings-flash { animation: settings-flash-ring 1.2s ease; border-radius: var(--radius-md); }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-flash { animation: none; outline: 2px solid var(--accent-line); outline-offset: 1px; }
+  }
   .editor-settings-stepper {
     display: inline-flex; align-items: center; overflow: hidden;
     border: 1px solid var(--border); border-radius: var(--radius-sm);
