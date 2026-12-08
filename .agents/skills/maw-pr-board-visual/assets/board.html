@@ -9,6 +9,8 @@
 .board .ready{--tone:var(--board-green)} .board .review{--tone:var(--board-yellow)}
 .board .conflict,.board .fail{--tone:var(--board-red)} .board .pending{--tone:var(--board-blue)}
 .board .pill.ready,.board .pill.review{border-color:var(--tone)}
+.author-badge{display:inline-block;margin-inline-start:6px;padding:1px 7px;border:1px solid var(--border,#dce2ea);border-radius:999px;background:var(--muted,#f1f5f9);color:var(--muted-foreground,#4b586d);font-size:12px;overflow-wrap:anywhere;max-width:100%}
+.readiness-tags{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px}
 .group th{padding:8px 10px;font-size:13px;background:var(--secondary,#f0f4f8);color:var(--secondary-foreground,#27364c)}
 .draft-heading{margin:15px 0 6px} .draft-label{display:inline-block;padding:1px 8px;border-radius:5px;background:#e5e7eb;color:#46515d;border:1px solid var(--board-gray);font-size:13px}
 .feedback{display:inline-block;margin:0;vertical-align:top} .feedback summary{list-style:none}
@@ -74,7 +76,7 @@
     <summary><span>PR 明细</span><span class="board-list-action muted" aria-hidden="true">收起</span></summary>
     <div class="board-list-content">
       <div class="toolbar">
-        <label>搜索 <input id="search" type="search" placeholder="PR 编号、功能、反馈"></label>
+        <label>搜索 <input id="search" type="search" placeholder="PR 编号、作者、功能、反馈"></label>
         <label>目标 <select id="base"><option value="">全部分支</option><option>main</option><option>2.0dev</option></select></label>
         <label>状态 <select id="view"><option value="all">全部状态</option><option value="ready">可验收</option><option value="review">反馈待修</option><option value="conflict">有分支冲突</option><option value="draft">草稿</option><option value="pending">必需 CI 未完成</option></select></label>
         <div class="board-copy">
@@ -244,22 +246,53 @@ function feedbackControl(findings, number) {
   list(details, findings);
   return details;
 }
+function authorLabel(login) {
+  switch (login?.toLowerCase()) {
+    case 'moyf':
+    case 'moy':
+    case undefined:
+      return '';
+    case 'jingkewsword':
+    case 'jingke':
+      return '荆轲';
+    case 'drunkenqcat':
+    case 'drunkenq':
+      return '量子猫';
+    case 'hermesofmoy':
+      return '埃米';
+    default:
+      return login;
+  }
+}
 function rowElement(row) {
   const tr = cell('tr');
   const title = cell('td');
-  title.append(link(`#${row.number}`, row.url, 'id'), document.createTextNode(row.short));
+  title.append(link(`#${row.number}`, row.url, 'id'));
+  const author = authorLabel(row.author);
+  title.append(document.createTextNode(row.short));
+  if (author) title.append(cell('span', author, 'author-badge'));
   const ci = cell('td');
-  const ciBadge = link(row.ci.label, `${row.url}/checks`, `pill ${row.ci.tone}`);
+  const ciLabel = row.ci.label === '必需 CI 通过' ? 'CI 通过' : row.ci.label === '必需 CI 等待' ? 'CI 等待' : row.ci.label;
+  const ciBadge = link(ciLabel, `${row.url}/checks`, `pill ${row.ci.tone}`);
   const statusLabels = { SUCCESS: '通过', FAILURE: '失败', SKIPPED: '跳过', NEUTRAL: '中性',
     CANCELLED: '取消', TIMED_OUT: '超时', IN_PROGRESS: '运行中', QUEUED: '排队中', PENDING: '等待中' };
   const checks = row.checks.map(([label]) => label.replace(/：([A-Z_]+)$/, (_, status) => `：${statusLabels[status] ?? status}`));
   attachTooltip(ciBadge, `ci-${row.number}`, 'CI 检查', checks.length ? checks : ['暂无逐项结果'], 'ci-tooltip');
   ci.append(ciBadge);
   const readiness = cell('td');
-  if (row.feedback.length) readiness.append(feedbackControl(row.feedback, row.number), document.createTextNode(' '));
-  for (const [label,tone] of row.state) {
-    readiness.append(cell('span', row.ready && tone === 'ready' ? '可验收' : label, `pill ${tone}`), document.createTextNode(' '));
+  const tags = cell('div', null, 'readiness-tags');
+  if (row.feedback.length) tags.append(feedbackControl(row.feedback, row.number));
+  for (const [index, [label, tone, detail]] of row.state.entries()) {
+    const manualDetail = detail || (tone === 'pending' && /实测|人工核验|人工验收|异机字体|目标播放器/.test(label) && label !== '待人工核验' ? label : '');
+    const text = manualDetail ? '待人工核验' : label === '有冲突' ? '冲突' : row.ready && tone === 'ready' ? '可验收' : label;
+    const badge = cell('span', text, `pill ${tone}`);
+    if (manualDetail) {
+      badge.tabIndex = 0;
+      attachTooltip(badge, `manual-${row.number}-${index}`, '人工核验', [manualDetail]);
+    }
+    tags.append(badge);
   }
+  readiness.append(tags);
   tr.append(title, cell('td', row.base), ci, readiness);
   return tr;
 }
@@ -285,7 +318,7 @@ function render() {
   const term = byId('search').value.trim().toLocaleLowerCase();
   const base = byId('base').value;
   const filtered = prs.filter(row => (!base || row.base === base) && predicates[view.value](row) &&
-    `${row.number} #${row.number} ${row.title} ${row.short} ${row.note} ${row.author} ${row.feedback.map(([summary]) => summary).join(' ')}`.toLocaleLowerCase().includes(term));
+    `${row.number} #${row.number} ${row.title} ${row.short} ${row.note} ${row.author ?? ''} ${authorLabel(row.author)} ${row.feedback.map(([summary]) => summary).join(' ')}`.toLocaleLowerCase().includes(term));
   const { key, direction } = sorting;
   filtered.sort((a,b) => direction * (a[key] - b[key]) || b.number - a.number);
   for (const button of headings) {

@@ -59,7 +59,7 @@ class TranscriptionRequest:
     max_len: str = ""
     min_len: str = ""
     gap_split: str = ""
-    strip_tail_punct: str = ""
+    strip_tail_punct: str = "，。；,.;"
     extra_strong_punct: str = ""
     qwen_audio_context: str = ""
     qwen_audio_hotwords: str = ""

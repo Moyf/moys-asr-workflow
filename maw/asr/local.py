@@ -119,8 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gap-split", type=int, default=500, help="静音超过多少毫秒时切句")
     add_split_punctuation_argument(parser)
     parser.add_argument(
-        "--strip-tail-punct", default="",
-        help="句尾剥除的标点集合；传空串禁用剥除（默认保留全部标点）",
+        "--strip-tail-punct", default="，。；,.;",
+        help="句尾剥除的标点集合；传空串禁用剥除（默认剥除 ，。；,.;）",
     )
     parser.add_argument("--json", action="store_true", help="同时生成 .mosp 工程")
     parser.add_argument("--with-waveform", action="store_true", help="在媒体旁生成 .quapeaks 波形缓存（不再写进工程文件）")

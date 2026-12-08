@@ -146,8 +146,8 @@ def main() -> int:
         help="保留全部句尾标点，覆盖 --strip-tail-punct 的显式删除设置",
     )
     parser.add_argument(
-        "--strip-tail-punct", default="",
-        help="句尾剥除的标点集合；传空串禁用剥除（默认保留全部标点）",
+        "--strip-tail-punct", default="，。；,.;",
+        help="句尾剥除的标点集合；传空串禁用剥除（默认剥除 ，。；,.;）",
     )
     parser.add_argument(
         "--gap-split", type=int, default=500,

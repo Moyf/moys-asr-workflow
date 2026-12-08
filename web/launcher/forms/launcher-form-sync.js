@@ -33,6 +33,8 @@ function renderServerButton() {
     ? SERVER_STARTING_TEXT[state.lang]
     : ((state.serverRunning || state.detectedServerUrl) ? t("open_editor") : t("start_server_editor"));
   button.disabled = state.serverStarting;
+  const sampleButton = $("openSampleProject");
+  if (sampleButton) sampleButton.disabled = state.serverStarting || state.serverStopping;
   $("stopServer").classList.toggle("hidden", !state.serverRunning && !state.detectedServerUrl);
   $("stopServer").disabled = state.serverStarting || state.serverStopping;
 }

@@ -193,8 +193,9 @@ export function createWaveformModule(dependencies) {
 
 
     // 双击 marker 弹出的小型编辑浮层：名称 / 颜色 / 复核三态。
-    // 浮层挂载在滚动内容层（随内容滚动），点击浮层以外或 Esc 关闭；
-    // 数据变更经 options.onMarkerQuickEditFields 进入 MaweMarkerEditing。
+    // 浮层挂载在滚动内容层（随内容滚动），点击浮层以外或 Esc 沿原有
+    // 语义关闭；名称框内裸 Enter 明确提交并关闭。数据变更经
+    // options.onMarkerQuickEditFields 进入 MaweMarkerEditing。
     /** @this {import('./waveform-types.js').WaveformInstance} */
     openMarkerQuickEdit(markerId, anchorElement) {
       const utils = window.AsrEditorUtils;
@@ -213,8 +214,32 @@ export function createWaveformModule(dependencies) {
       nameInput.value = marker.name || '';
       nameInput.maxLength = utils.MARKER_NAME_MAX_LENGTH;
       nameInput.placeholder = utils.markerKind(marker) === 'region' ? '区段名称' : '标记名称';
-      nameInput.addEventListener('change', () => {
+      // change 提交保持原有语义（blur 或浏览器在移除输入框时触发 change
+      // 都走这里）；命名以便 Enter 路径提交后摘除，避免重复提交。
+      const commitName = () => {
         this.options.onMarkerQuickEditFields?.(markerId, { name: nameInput.value });
+      };
+      nameInput.addEventListener('change', commitName);
+      nameInput.addEventListener('keydown', (keyEvent) => {
+        // 输入法组词期间（isComposing / keyCode 229）Enter 是确认候选词：
+        // 交给输入法原生处理，不提交也不关浮层。
+        if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
+        // 名称框内裸 Enter 明确提交并关闭（与字幕快速编辑气泡的字词
+        // Enter 保存一致）；修饰键组合以及 Esc / 点击外部等其它关闭路径
+        // 保持原语义，不经此处理。
+        if (keyEvent.key !== 'Enter' || keyEvent.shiftKey || keyEvent.ctrlKey
+          || keyEvent.metaKey || keyEvent.altKey) return;
+        keyEvent.preventDefault();
+        keyEvent.stopPropagation();
+        // preventDefault 取消了 Enter 的原生 change 提交，这里显式提交
+        // 一次（值与当前数据一致时不进命令层）；先摘掉 change 监听，关闭
+        // 移除输入框时浏览器可能重放的 change 不会再提交。
+        nameInput.removeEventListener('change', commitName);
+        const latest = this.getMarkers().find((candidate) => candidate?.id === markerId);
+        if (latest && nameInput.value !== (latest.name || '')) {
+          this.options.onMarkerQuickEditFields?.(markerId, { name: nameInput.value });
+        }
+        this.closeMarkerQuickEdit();
       });
       nameField.append(nameCaption, nameInput);
 

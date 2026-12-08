@@ -1,0 +1,4 @@
+# macOS FFmpeg 发布构建独立审查
+
+- P1 · 对应源码。首轮候选的 x264 构建使用滚动主分支，无法确认与发布字节对应。改用 Jellyfin FFmpeg 8.1.3-2。[原生 arm64 发布构建](https://github.com/jellyfin/jellyfin-ffmpeg/actions/runs/41687933448/job/126101803095) 对应源码提交 `7250de8375a4959ac1c25c139ce9789fdac199fb`，其 [构建配方](https://github.com/jellyfin/jellyfin-ffmpeg/blob/7250de8375a4959ac1c25c139ce9789fdac199fb/builder/buildmac.sh) 和 [x264 锁定脚本](https://github.com/jellyfin/jellyfin-ffmpeg/blob/7250de8375a4959ac1c25c139ce9789fdac199fb/builder/scripts.d/50-x264.sh) 可读。实际下载的二进制归档 SHA-256 为 `d898cc819e7c4e9219d6410ddbdaada0838f14bec6ff89e283639915394cb43f`，与发行元数据一致。已下载对应源码归档，其 SHA-256 为 `7367430190d99cd756470e24d9cb5f64e1f60977d226c3cbcf41c79151e20ab9`。两件 Mach-O 都是 arm64，部署目标 macOS 12.0，仅依赖系统动态库。发布脚本在解包前校验归档、在执行前校验二进制。
+- P2 · 最终包的 SRT 烧录。发布流程用签名后的完整包内 `ffmpeg` 执行 `subtitles` 烧录合成短片，并用同目录 `ffprobe` 核验 H.264 和画面尺寸。媒体测试仍使用同一来源，原有包体、启动冒烟与签名验证保留。
