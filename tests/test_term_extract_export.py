@@ -48,6 +48,13 @@ class BuildHotwordsTests(unittest.TestCase):
         )
         self.assertEqual(text, "星核: 5\n真希: 4\n杂项\n")
 
+    def test_explicit_weight_is_not_replaced_or_counted_as_a_distinct_name(self) -> None:
+        text, rejected = build_hotwords([
+            {"word": "星核：2", "score": 90}, {"word": "星核", "score": 90}, {"word": "first\nsecond"},
+        ], weight_by_score=True)
+        self.assertEqual(text, "星核：2\n")
+        self.assertEqual(rejected, [{"word": "first\nsecond", "reason": "每个热词只能占一行"}])
+
     def test_invalid_entries_reported_not_exported(self) -> None:
         text, rejected = build_hotwords([{"word": "这是一个超过十五个字符的超长界面提示语", "score": 90}])
         self.assertEqual(text, "")

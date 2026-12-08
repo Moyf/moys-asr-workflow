@@ -13,11 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "term-ext
 
 from maw.postprocess_llm import LlmSettings  # noqa: E402
 from term_extract.ai_filter import (  # noqa: E402
+    AI_REQUEST_DATA_BYTES,
     TermAiFilterError,
     _parse_verdicts,
     _strip_json_fence,
     build_settings,
     filter_candidates,
+    request_data_size,
 )
 
 SETTINGS = LlmSettings(
@@ -82,8 +84,20 @@ class ParseTests(unittest.TestCase):
 
 
 class FilterTests(unittest.TestCase):
+    def test_additions_must_quote_a_contiguous_part_of_provided_ocr_text(self) -> None:
+        source = "白赤练的记忆之花"
+        verdict = {"word": source, "verdict": "reject", "type": "非术语", "reason": "整块包含人名和道具名"}
+        valid = {"word": "记忆之花", "source": source, "type": "道具", "reason": "具名任务物品"}
+        answer = json.dumps({"terms": [verdict], "additions": [
+            valid, {**valid, "word": "记忆花"}, {**valid, "source": "未发送的记忆之花"},
+        ]}, ensure_ascii=False)
+        additions = []
+        result = filter_candidates([candidate(source)], SETTINGS, complete=lambda _s, _r: answer, additions=additions)
+        self.assertEqual(result[source]["verdict"], "reject")
+        self.assertEqual(additions, [valid])
+
     def test_nonpositive_batch_size_rejected(self) -> None:
-        for size in (0, -1):
+        for size in (0, -1, 61, True, 1.5):
             with self.subTest(size=size), self.assertRaises(ValueError):
                 filter_candidates([candidate("星核")], SETTINGS, complete=lambda _s, _r: "", batch_size=size)
 
@@ -113,7 +127,7 @@ class FilterTests(unittest.TestCase):
         with self.assertRaises(TermAiFilterError):
             filter_candidates([candidate("星核")], SETTINGS, complete=complete)
 
-    def test_batches_respect_size(self) -> None:
+    def test_batches_respect_default_and_overridden_term_caps(self) -> None:
         seen_sizes: list[int] = []
 
         def complete(_system: str, rows: list[dict[str, object]]) -> str:
@@ -125,9 +139,46 @@ class FilterTests(unittest.TestCase):
                 )
             )
 
-        candidates = [candidate(f"词{index}") for index in range(7)]
-        filter_candidates(candidates, SETTINGS, complete=complete, batch_size=3)
+        candidates = [candidate(f"词{index}") for index in range(31)]
+        filter_candidates(candidates, SETTINGS, complete=complete)
+        self.assertEqual(seen_sizes, [30, 1])
+        seen_sizes.clear()
+        filter_candidates(candidates[:7], SETTINGS, complete=complete, batch_size=3)
         self.assertEqual(seen_sizes, [3, 3, 1])
+
+    def test_context_byte_limit_splits_without_truncating_or_dropping_sources(self) -> None:
+        batches = []
+        source = "画" * 4100
+
+        def complete(_system, rows):
+            batches.append(rows)
+            return response(*(
+                {"word": row["word"], "verdict": "keep", "type": "道具", "reason": "fixture"}
+                for row in rows
+            ))
+
+        rows = [candidate(word, contexts=[source]) for word in ("甲派", "乙派")]
+        self.assertEqual(set(filter_candidates(rows, SETTINGS, complete=complete)), {"甲派", "乙派"})
+        self.assertEqual([len(batch) for batch in batches], [1, 1])
+        self.assertTrue(all(request_data_size(batch) <= AI_REQUEST_DATA_BYTES for batch in batches))
+        self.assertEqual([batch[0]["contexts"] for batch in batches], [[source], [source]])
+        batches.clear()
+        with self.assertRaisesRegex(TermAiFilterError, "24 KiB"):
+            filter_candidates([rows[0], candidate("超长", contexts=[source * 3])], SETTINGS, complete=complete)
+        self.assertEqual(batches, [])
+
+    def test_five_additions_per_request_stays_independent_of_term_cap(self) -> None:
+        word = "白赤练的月芒赤铃黑甲尘叶"
+        items = [
+            {"word": added, "source": word, "type": "道具", "reason": "fixture"}
+            for added in ("白赤", "月芒", "赤铃", "黑甲", "尘叶", "白赤练")
+        ]
+        answer = json.dumps({"terms": [
+            {"word": word, "verdict": "keep", "type": "人物", "reason": "fixture"},
+        ], "additions": items})
+        additions = []
+        filter_candidates([candidate(word)], SETTINGS, batch_size=1, complete=lambda *_: answer, additions=additions)
+        self.assertEqual(additions, items[:5])
 
 
 class RowScoreTests(unittest.TestCase):
