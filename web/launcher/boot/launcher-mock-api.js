@@ -70,6 +70,15 @@ function mockApi() {
       maxWords: saved.maxWords || "",
       notifyOnComplete: saved.notifyOnComplete === true,
       appVersion: "1.14.0-beta.1",
+      // The demo is not a packaged install; don't guess its architecture or edition.
+      releaseTarget: {
+        platform: /^Mac/u.test(navigator.platform) ? "macos" :
+          /^Win/u.test(navigator.platform) ? "windows" : /^Linux/u.test(navigator.platform) ? "linux" : "",
+        arch: "",
+        variant: "",
+      },
+      autoCheckUpdates: true,
+      includeBetaUpdates: false,
       asrPresetRoot: saved.asrPresetRoot || "D:\\Models\\MAW\\asr-presets",
       asrPresetRootConfigured: Boolean(saved.asrPresetRoot),
       serverPort: null,

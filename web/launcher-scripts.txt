@@ -24,5 +24,8 @@ launcher/server/launcher-media-server.js
 launcher/boot/launcher-settings-startup.js
 launcher/boot/launcher-notify-backend.js
 shared/new-feats/gallery.js
+launcher/launcher-release-data.js
+launcher/boot/launcher-release-notes.js
+launcher/boot/launcher-release-updates.js
 launcher/boot/launcher-new-features.js
 launcher/boot/launcher-wiring.js

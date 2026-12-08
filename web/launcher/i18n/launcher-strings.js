@@ -1595,3 +1595,26 @@ Object.assign(STRINGS.en, {
   key_probe_bridge: "Could not confirm the test result. Check the Launcher connection and try again.",
   key_config_save_failed: "Test passed but the key could not be saved. Check that the configuration directory is writable, then try again.",
 });
+
+Object.assign(STRINGS.zh, {
+  release_settings: '版本更新', release_auto: '自动检查更新', release_beta_option: '包含预览版（Beta）',
+  release_auto_hint: '启动约一分钟后在后台检查；持续运行时每天检查一次，不自动下载或安装。',
+  release_beta_hint: '关闭时只提示正式版。此设置也适用于手动检查。',
+  release_check: '立即检查更新', release_checking: '正在检查…', release_current_ok: '当前没有更新的版本。',
+  release_failed: '无法检查更新，请确认网络后重试。', release_pref_failed: '设置未能保存，请重试。',
+  release_badge: '新版本', release_title: '发现新版本', release_stable: '正式版', release_beta: '预览版（Beta）',
+  release_current: '当前版本', release_new: '新版本', release_github: '在 GitHub 上查看',
+  release_download: '前往下载', release_later: '稍后', release_loading: '正在读取更新日志…',
+  release_notes_failed: '暂时无法读取更新日志。可以在 GitHub 上查看。', release_notes_empty: '这个版本没有提供更新说明。',
+});
+Object.assign(STRINGS.en, {
+  release_settings: 'Updates', release_auto: 'Automatically check for updates', release_beta_option: 'Include beta releases',
+  release_auto_hint: 'Check in the background about a minute after launch, then daily while running. Nothing is downloaded or installed automatically.',
+  release_beta_hint: 'When off, only stable releases are offered. This also applies to manual checks.',
+  release_check: 'Check for updates', release_checking: 'Checking…', release_current_ok: 'No newer version available.',
+  release_failed: 'Could not check for updates. Check your connection and try again.', release_pref_failed: 'Could not save settings. Try again.',
+  release_badge: 'New version', release_title: 'Update available', release_stable: 'Stable release', release_beta: 'Beta release',
+  release_current: 'Current version', release_new: 'New version', release_github: 'View on GitHub',
+  release_download: 'Go to download', release_later: 'Later', release_loading: 'Loading release notes…',
+  release_notes_failed: 'The release notes could not be loaded. You can view them on GitHub.', release_notes_empty: 'No release notes were provided.',
+});
