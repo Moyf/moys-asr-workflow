@@ -1,6 +1,7 @@
 import { features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from './registry.js';
 import { newFeatureStrings } from './copy.js';
 import { renderFeatureDemo } from './demos.js';
+import { dismissCoachMark, showCoachMark } from './coach-mark.js';
 
 const ARCHIVE_PAGE_SIZE = 6;
 const DETAIL_DOT_LIMIT = 6;
@@ -40,7 +41,7 @@ export function featureControlVisible(node) {
 }
 
 export function initMawNewFeatures() {
-  window.MawNewFeatures = { mount: mountGallery, browserStorage: featureBrowserStorage, visible: featureControlVisible };
+  window.MawNewFeatures = { mount: mountGallery, browserStorage: featureBrowserStorage, visible: featureControlVisible, showCoachMark, dismissCoachMark };
 }
 
 export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel }) {
@@ -260,6 +261,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   }
 
   function open(card = null, { keepFocus = false, dotShift = 0 } = {}) {
+    dismissCoachMark();
     if (!dialog.open) returnFocus = document.activeElement;
     current = card;
     if (issue === 'unavailable' || issue === 'restartEmpty') issue = '';

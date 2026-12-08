@@ -157,6 +157,8 @@ class EffectiveConfig:
     theme: str | None = None
     # 任务完成后是否发送系统通知（Launcher「通用 → 完成通知」，默认关闭）。
     notify_on_complete: bool = False
+    auto_check_updates: bool = True
+    include_beta_updates: bool = False
     # 断句与标点（Launcher「设置 → 断句与标点」，单 JSON 键 MAW_GUI_SEGMENTATION）。
     # 空串表示跟随模型默认；这里只透传 trim 字符串，数值合法性由任务提交校验。
     gap_split: str = ""
@@ -955,6 +957,8 @@ def effective_config(path: Path = DEFAULT_ENV_PATH, environ: Mapping[str, str] |
         zoom_percent=normalize_zoom_percent(pick("MAW_GUI_ZOOM_PERCENT", "100")),
         theme=_gui_theme(pick_optional("MAW_GUI_THEME")),
         notify_on_complete=_env_bool(pick("MAW_GUI_NOTIFY_ON_COMPLETE"), default=False),
+        auto_check_updates=_env_bool(pick("MAW_GUI_AUTO_CHECK_UPDATES"), default=True),
+        include_beta_updates=_env_bool(pick("MAW_GUI_INCLUDE_BETA_UPDATES")),
         gap_split=segmentation.get("gapSplit", ""),
         min_len=segmentation.get("minLen", ""),
         max_len=segmentation.get("maxLen", ""),

@@ -1269,6 +1269,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIn("MAW_GUI_LANG=en", self.env_path.read_text(encoding="utf-8"))
 
+    def test_launcher_update_preferences_default_and_survive_new_api_instance(self) -> None:
+        initial = self.api.get_config()
+        self.assertIs(initial["autoCheckUpdates"], True)
+        self.assertIs(initial["includeBetaUpdates"], False)
+        self.assertTrue(self.api.save_prefs({"autoCheckUpdates": False})["ok"])
+        self.assertTrue(self.api.save_prefs({"includeBetaUpdates": True})["ok"])
+        self.assertFalse(self.api.save_prefs({"includeBetaUpdates": "false"})["ok"])
+        restored = LauncherApi(paths=self.paths).get_config()
+        self.assertIs(restored["autoCheckUpdates"], False)
+        self.assertIs(restored["includeBetaUpdates"], True)
+
+    def test_launcher_update_target_only_labels_actual_packaged_variant(self) -> None:
+        with (
+            mock.patch("maw.gui_web.sys.platform", "win32"),
+            mock.patch("maw.gui_web.platform.machine", return_value="AMD64"),
+            mock.patch("maw.gui_web.sys.frozen", True, create=True),
+            mock.patch("maw.gui_web.bundled_ffmpeg_directory", return_value=None) as bundled,
+        ):
+            self.assertEqual(self.api.get_config()["releaseTarget"], {"platform": "windows", "arch": "x64", "variant": "lite"})
+            bundled.return_value = self.root / "ffmpeg" / "bin"
+            self.assertEqual(self.api.get_config()["releaseTarget"], {"platform": "windows", "arch": "x64", "variant": "full"})
+            with mock.patch("maw.gui_web.sys.frozen", False):
+                self.assertEqual(self.api.get_config()["releaseTarget"], {"platform": "windows", "arch": "x64", "variant": ""})
+
+    def test_launcher_update_bridge_requires_the_trusted_launcher(self) -> None:
+        url = "https://moyf.github.io/moys-asr-workflow/releases/index.json"
+        with mock.patch("maw.gui_web.fetch_release_json", return_value={"ok": True, "data": {}, "next": False}) as fetch:
+            self.assertEqual(self.api.release_update_json({"url": url}), {"ok": False})
+            fetch.assert_not_called()
+            self.api._trusted_launcher_source = lambda: True
+            self.assertEqual(self.api.release_update_json({"url": url}), {"ok": True, "data": {}, "next": False})
+            fetch.assert_called_once_with(url)
+
     def test_save_prefs_persists_file_output_flags_and_get_config_restores_them(self) -> None:
         """Given 文件输出 toggles, When saved, Then .env and bulk config reflect them."""
         for key in ("MAW_GUI_OUTPUT_SUBFOLDER", "MAW_GUI_PER_VIDEO_SUBFOLDER", "MAW_GUI_ATTACH_MODEL_NAME"):

@@ -246,6 +246,8 @@ export function initMaweMultiImport() {
     MaweHint.flashHint('主字幕和副字幕都不能为空', 'invalid');
     return false;
   }
+  // 面板按轨道和索引定位。先向原字幕提交，再交换，避免旧面板写到新轨。
+  MaweCuePanel.commitCuePanelEdit();
   return MaweCommands.run('交换主副字幕', (command) => {
     const result = MULTI_SUBTITLE_UTILS.swapMainAndExtensionSubtitle(MaweBoot.DATA, track.id);
     if (!result.swapped) {
@@ -254,7 +256,7 @@ export function initMaweMultiImport() {
     }
     MaweMultiSubtitleCore.markMainSegmentsDirty(MaweBoot.DATA.segments);
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    MaweSelection.clearSelection();
+    MaweSelection.clearSelection({ commitCuePanel: false });
     command.commit({ cueList: true, waveform: 'full', preview: 'update' });
 
     MaweHint.flashHint(`已交换主副字幕：主轨 ${result.mainCount} 条，副轨 ${result.extensionCount} 条`, 'success');
