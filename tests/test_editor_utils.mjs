@@ -863,8 +863,8 @@ test('normalizes the persisted selected audio track', () => {
 
 test('falls back to default split trim symbols and keeps single characters from free input', () => {
   const defaults = JSON.parse(JSON.stringify(helpers.DEFAULT_SPLIT_TRIM_SYMBOLS));
-  // 无已存设置时保留全部标点；旧默认列表也是显式配置，不能猜测用户意图。
-  assert.deepEqual(defaults, []);
+  // 新设置只修剪逗号、句号和分号；旧默认列表是显式配置。
+  assert.deepEqual(defaults, ['，', '。', '；', ',', '.', ';']);
   const oldDefault = ['，', '。', '、', '！', '？', ',', '.'];
   assert.deepEqual(JSON.parse(JSON.stringify(helpers.normalizeEditorSettings({ splitTrimSymbols: oldDefault }).splitTrimSymbols)), oldDefault);
   // undefined → 默认；多字符片段与重复项被丢弃，任意单字符保留（自由文本框）。
@@ -909,10 +909,10 @@ test('splits merge join separator settings per subtitle type with legacy fallbac
 test('applies configured split trim symbols at split edges across the shared helpers', () => {
   const restore = () => helpers.setSplitTrimSymbols([...helpers.DEFAULT_SPLIT_TRIM_SYMBOLS]);
   try {
-    // 默认拆分保留标点，空白仍修剪。
+    // 默认拆分修剪逗号，保留问号和顿号。
     assert.deepEqual(JSON.parse(JSON.stringify(
       helpers.splitSubtitleText('你好，世界', 2, 'continuous'),
-    )), { left: '你好', right: '，世界', offset: 2 });
+    )), { left: '你好', right: '世界', offset: 2 });
     assert.equal(helpers.applySplitEdgeTrim('真的？'), '真的？');
     assert.equal(helpers.applySplitEdgeTrim('、、是的', 'start'), '、、是的');
     assert.equal(helpers.applySplitEdgeTrim('真的？  '), '真的？');
@@ -7463,6 +7463,8 @@ test('matches extension cues within the 300ms tolerance and reports unmatched cu
 
 
 test('uses character boundaries for continuous text and protects words for word text', () => {
+  helpers.setSplitTrimSymbols([]);
+  try {
   assert.ok(helpers.splitSubtitleText('这是一句字幕', 3, 'continuous'));
   assert.equal(helpers.splitSubtitleText('split a word', 9, 'word'), null);
   assert.deepEqual(JSON.parse(JSON.stringify(helpers.subtitleSplitOffsets('A B', 'continuous'))), [2]);
@@ -7490,14 +7492,37 @@ test('uses character boundaries for continuous text and protects words for word 
   assert.deepEqual(JSON.parse(JSON.stringify(parts)), {
     left: 'split', right: 'a, sentence', offset: 6,
   });
+  } finally {
+    helpers.setSplitTrimSymbols([...helpers.DEFAULT_SPLIT_TRIM_SYMBOLS]);
+  }
 });
 
 
-test('preserves punctuation at a linked split point by default', () => {
+test('trims configured punctuation at a linked split point by default', () => {
   const parts = helpers.cleanSplitTextParts('这是一句。它是这样', 4);
   assert.deepEqual(JSON.parse(JSON.stringify(parts)), {
-    left: '这是一句', right: '。它是这样', offset: 4,
+    left: '这是一句', right: '它是这样', offset: 4,
   });
+});
+
+test('word connector boundary retains configured punctuation under the existing split contract', () => {
+  try {
+    helpers.setSplitTrimSymbols([...helpers.DEFAULT_SPLIT_TRIM_SYMBOLS]);
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello,world', 5, 'word'))),
+      { left: 'hello', right: ',world', offset: 5 });
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello,world', 6, 'word'))),
+      { left: 'hello,', right: 'world', offset: 6 });
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello?world', 6, 'word'))),
+      { left: 'hello?', right: 'world', offset: 6 });
+    helpers.setSplitTrimSymbols(['-']);
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello-world', 6, 'word'))),
+      { left: 'hello-', right: 'world', offset: 6 });
+    helpers.setSplitTrimSymbols([]);
+    assert.deepEqual(JSON.parse(JSON.stringify(helpers.splitSubtitleText('hello,world', 6, 'word'))),
+      { left: 'hello,', right: 'world', offset: 6 });
+  } finally {
+    helpers.setSplitTrimSymbols([...helpers.DEFAULT_SPLIT_TRIM_SYMBOLS]);
+  }
 });
 
 

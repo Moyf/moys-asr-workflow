@@ -262,6 +262,39 @@ class TencentCliOutputNamingTests(unittest.TestCase):
         self.assertEqual(names, ["20-走廊.srt"])
         self.assertEqual(self._stat_line(stdout), "MAW_STAT rtf=0.123")
 
+    def test_tail_punctuation_does_not_strip_internal_item_punctuation(self) -> None:
+        from maw.asr.tencent import main
+
+        for flags in ([], ["--strip-tail-punct=，。；,.;"], ["--strip-tail-punct="], ["--keep-punct"]):
+            with self.subTest(flags=flags), tempfile.TemporaryDirectory() as tmp_dir:
+                root = Path(tmp_dir)
+                media = root / "sample.mp3"
+                media.write_bytes(b"media")
+                segments = [{
+                    "start": 0, "end": 1000, "text": "你好，世界。",
+                    "items": [
+                        {"start": 0, "end": 400, "text": "你好，"},
+                        {"start": 400, "end": 900, "text": "世界"},
+                        {"start": 900, "end": 1000, "text": "。"},
+                    ],
+                }]
+                with mock.patch("sys.argv", ["maw.asr.tencent", str(media), *flags]), \
+                     mock.patch("maw.asr.tencent.load_config", return_value={"secret_id": "id", "secret_key": "key", "engine": "16k_zh"}), \
+                     mock.patch("maw.asr.tencent.resolve_ffmpeg_tools", return_value=SimpleNamespace(ffmpeg="ffmpeg", ffprobe="ffprobe")), \
+                     mock.patch("maw.asr.tencent.get_duration_sec", return_value=1.0), \
+                     mock.patch("maw.asr.tencent.shutil.copy2"), \
+                     mock.patch("maw.asr.tencent.transcribe", return_value={"text": "你好，世界。", "language": "zh", "sentences": [{}]}), \
+                     mock.patch("maw.asr.tencent.build_segments_from_api_sentences", return_value=segments), \
+                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    self.assertEqual(main(), 0)
+                kept = flags in (["--strip-tail-punct="], ["--keep-punct"])
+                self.assertEqual(segments[0]["text"], "你好，世界。" if kept else "你好，世界")
+                self.assertEqual(segments[0]["items"], [
+                    {"start": 0, "end": 400, "text": "你好，"},
+                    {"start": 400, "end": 900, "text": "世界"},
+                    *([{"start": 900, "end": 1000, "text": "。"}] if kept else []),
+                ])
+
     def test_debug_raw_default_goes_into_maw_dir(self) -> None:
         import tempfile
 

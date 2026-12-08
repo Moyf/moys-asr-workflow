@@ -1181,7 +1181,7 @@ def main():
     )
     parser.add_argument(
         "--strip-tail-punct", default=_DEFAULT_STRIP_TAIL_PUNCT,
-        help="句尾剥除的标点集合；传空串禁用剥除（默认保留全部标点）",
+        help="句尾剥除的标点集合；传空串禁用剥除（默认剥除 ，。；,.;）",
     )
     add_split_punctuation_argument(parser)
     parser.add_argument(

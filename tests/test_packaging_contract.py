@@ -861,8 +861,6 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("windows-2022", workflow)
         self.assertNotIn("actions/setup-node@v4", workflow)
         self.assertNotIn("dtolnay/rust-toolchain@stable", workflow)
-        self.assertIn("uv sync --group build --frozen", workflow)
-        self.assertIn("tests/test_packaging_contract.py", workflow)
         self.assertIn("pyproject.toml", workflow)
         self.assertIn("github.ref_name", workflow)
         self.assertIn(r's/^version = "\(.*\)"$/\1/p', workflow)
@@ -890,6 +888,19 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("--notes release-notes.md", workflow)
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", workflow)
         self.assertNotIn(".zip.sha256", workflow)
+
+    def test_windows_release_runs_python_tests_with_locked_build_and_test_dependencies(self) -> None:
+        workflow = read_text(".github/workflows/release.yml")
+        windows_job = workflow.split("\n  build-windows:\n", 1)[1].split("\n  build-aux:\n", 1)[0]
+        sync = "run: uv sync --group build --group test --frozen\n"
+        contract_tests = "run: uv run --no-sync python scripts/run_tests.py tests/test_packaging_contract.py\n"
+        full_tests = "run: uv run --no-sync python scripts/run_tests.py --github-summary\n"
+
+        self.assertIn(sync, windows_job)
+        self.assertIn(contract_tests, windows_job)
+        self.assertIn(full_tests, windows_job)
+        self.assertLess(windows_job.index(sync), windows_job.index(contract_tests))
+        self.assertLess(windows_job.index(sync), windows_job.index(full_tests))
 
     def test_pr_release_workflow_builds_only_the_no_ffmpeg_windows_preview(self) -> None:
         """Given a pull request, When packaging runs, Then only a read-only standard ZIP is uploaded."""
