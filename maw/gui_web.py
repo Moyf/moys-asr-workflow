@@ -225,6 +225,7 @@ ERROR_MESSAGES: Final[dict[str, str]] = {
     "hotwords_file_missing": "Choose an existing UTF-8 .txt hotword file.",
     "server_no_response": "Editor server did not respond.",
     "server_start_failed": "Editor server failed to start.",
+    "webview_editor_already_open": "Close the current WebView editor before opening another one.",
     "alignment_project_invalid": "Speech alignment requires a valid .mosp or .json project.",
     "alignment_script_missing": "Speech alignment requires a valid script file.",
     "alignment_media_invalid": "The selected speech-alignment media file does not exist or is unsupported.",
@@ -513,11 +514,15 @@ class LauncherApi:
         window_getter: Callable[[], object | None] | None = None,
         default_server_port: int | None = None,
         log_sink: LocalLogSink | None = None,
+        webview_editor: bool = False,
     ) -> None:
         self.paths = paths or default_paths()
         self.window_getter = window_getter or _active_window
         self.default_server_port = default_server_port
         self._log_sink = log_sink
+        self._webview_editor = webview_editor
+        self._webview_editor_lock = Lock()
+        self._webview_editor_process: subprocess.Popen[bytes] | None = None
         self.cancel_event: Event | None = None
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
@@ -736,6 +741,7 @@ class LauncherApi:
         ]
         return {
             "platform": sys.platform,
+            "webviewEditor": self._webview_editor,
             "providerId": provider.id,
             "modelId": selected_model.id,
             "apiKey": selected_api_key,
@@ -2280,6 +2286,71 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path.resolve().parent)
 
+    def open_webview_editor(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._webview_editor:
+            return _error_result("port", "server_start_failed")
+        project = _optional_path(payload.get("jsonPath"))
+        media = None
+        if project is None:
+            if payload.get("blank") is not True:
+                return _error_result("jsonPath", "server_project_required")
+        else:
+            project = project.expanduser()
+            media = _optional_path(payload.get("mediaPath"))
+            media_state = self.check_server_media({"jsonPath": str(project), "mediaPath": str(media or "")})
+            if media_state.get("field") == "jsonPath":
+                return media_state
+            if not media_state["ok"]:
+                detail = str(media_state.get("detail") or media_state.get("mediaPath") or "")
+                return _error_result("serverMediaPath", "server_media_missing", detail)
+
+        command = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            command.append(str(self.paths.root / "maw_gui.py"))
+        command.extend(["--desktop-editor", "--lang", _gui_lang(payload)])
+        if media is not None:
+            command.extend(["--media", str(media.expanduser().resolve())])
+            if payload.get("rememberMedia") is True:
+                command.append("--remember-media")
+        if project is not None:
+            command.extend(["--", str(project.resolve())])
+        else:
+            command.append("--blank")
+
+        with self._webview_editor_lock:
+            process = self._webview_editor_process
+            if process is not None and process.poll() is None:
+                return _error_result("port", "webview_editor_already_open")
+            try:
+                process = subprocess.Popen(
+                    command,
+                    cwd=self.paths.root,
+                    env=_independent_app_child_environment(),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    # The Editor must survive the Launcher; don't register it as an owned worker.
+                    creationflags=(
+                        subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS if os.name == "nt" else 0
+                    ),
+                    start_new_session=os.name != "nt",
+                )
+            except OSError as error:
+                return _error_result("port", "server_start_failed", redact_sensitive_text(str(error)))
+            self._webview_editor_process = process
+            threading.Thread(
+                target=self._watch_webview_editor, args=(process, str(payload.get("requestId") or "")),
+                name="maw-webview-editor-watch", daemon=True,
+            ).start()
+        return {"ok": True}
+
+    def _watch_webview_editor(self, process: subprocess.Popen[bytes], request_id: str) -> None:
+        exit_code = process.wait()
+        if exit_code:
+            with self._webview_editor_lock:
+                if self._webview_editor_process is process:
+                    self._emit({"type": "webviewEditorExited", "exitCode": exit_code, "requestId": request_id})
+
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text and payload.get("allowBlank") is not True:
@@ -2571,7 +2642,8 @@ class LauncherApi:
             return {**no_media, **_error_result("jsonPath", "server_project_unreadable", str(error))}
         if not isinstance(data, dict):
             return {**no_media, **_error_result("jsonPath", "server_project_unreadable", "Project file must contain a JSON object.")}
-        resolution = resolve_project_media(json_path, data)
+        explicit_media = str(payload.get("mediaPath") or "").strip()
+        resolution = resolve_project_media(json_path, data, explicit_media or None)
         resolved = resolution.resolved_path
         requested = resolution.requested_path
         return {
@@ -4259,7 +4331,9 @@ def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
     )
 
 
-def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | None = None) -> None:
+def run_app(
+    *, debug: bool = False, devtools: bool = False, server_port: int | None = None, webview_editor: bool = False,
+) -> None:
     import webview
 
     # pywebview opens DevTools automatically in debug mode when this setting is
@@ -4278,7 +4352,7 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         except BundlePreflightError as error:
             log_sink.write_text(str(error), label="session")
             raise SystemExit(f"MAW Launcher 无法启动：{error}") from error
-    api = LauncherApi(paths=paths, default_server_port=server_port, log_sink=log_sink)
+    api = LauncherApi(paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor)
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
     window = webview.create_window(

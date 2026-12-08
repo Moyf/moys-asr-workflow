@@ -87,14 +87,18 @@ function openSettings(sectionId = "", focusId = "") {
     });
   }
 }
+let webviewEditorRequestId = "";
+let previousWebviewExit = null;
+let pendingPreviousWebviewRequestId = "";
+
 function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
 async function openServerEditor({ allowBlank = false } = {}) {
+  if (state.serverStarting) return;
   clearErrors();
   $("htmlMenu").classList.add("hidden");
-  if (state.serverStarting) return;
   const projectInput = $("jsonPath");
   const requestedPayload = serverPayload();
   const projectPath = requestedPayload.jsonPath;
@@ -113,15 +117,18 @@ async function openServerEditor({ allowBlank = false } = {}) {
     }
     return;
   }
-  const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
-  if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
-  // All entry points share this guard, including result cards and batch outputs.
-  if (state.detectedServerUrl && projectPath) {
-    $("recentProjectStatus").textContent = t("redesign_external_server_warning");
-    showPage("projects");
-    return;
+  const webviewEditor = state.config?.webviewEditor === true;
+  if (!webviewEditor) {
+    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+    if (!requestedPayload.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
+    // All browser entry points share this guard, including result cards and batch outputs.
+    if (state.detectedServerUrl && projectPath) {
+      $("recentProjectStatus").textContent = t("redesign_external_server_warning");
+      showPage("projects");
+      return;
+    }
+    if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
   }
-  if (state.serverRunning && state.serverProjectPath !== projectPath && !(await confirmAction(t("redesign_switch_project_warning")))) return;
   if (state.serverStarting || JSON.stringify(serverPayload()) !== JSON.stringify(requestedPayload)) return;
   const restartProjectPath = serverRestartProjectPath;
   state.serverStarting = true;
@@ -135,10 +142,32 @@ async function openServerEditor({ allowBlank = false } = {}) {
         expandServer();
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
-      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
+      if ((!mediaState.hasMedia || !mediaState.mediaExists) && !requestedPayload.mediaPath) {
         expandServer();
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
+    }
+    if (webviewEditor) {
+      // An exit event can arrive before the bridge acknowledges the launch request.
+      const previousRequestId = webviewEditorRequestId;
+      const requestId = crypto.randomUUID();
+      previousWebviewExit = null;
+      pendingPreviousWebviewRequestId = previousRequestId;
+      webviewEditorRequestId = requestId;
+      setStatus(t("webview_editor_requested"));
+      $("projectWebviewStatus").classList.remove("hidden");
+      const result = await bridge("open_webview_editor", { ...requestedPayload, blank: allowBlank, requestId });
+      if (!result.ok) {
+        webviewEditorRequestId = previousRequestId;
+        $("projectWebviewStatus").classList.add("hidden");
+        if (previousWebviewExit) {
+          handleBackendEvent(previousWebviewExit);
+        } else applyErrorResult(result);
+      }
+      previousWebviewExit = null;
+      pendingPreviousWebviewRequestId = "";
+      // The bridge confirms a process was started, not that a window opened.
+      return;
     }
     serverStatusRequest += 1;
     const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);

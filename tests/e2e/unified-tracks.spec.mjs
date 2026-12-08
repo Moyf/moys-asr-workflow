@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, downloadProjectCopy, findFreePort, getMainTrack,
+  makeTempDir, mockBoundProjectWrite, startBlankServer } from './helpers.mjs';
 
 const legacy = JSON.parse(readFileSync(new URL('../fixtures/project-tracks/legacy-three-tracks.input.json', import.meta.url), 'utf8'));
 const canonical = JSON.parse(readFileSync(new URL('../fixtures/project-tracks/legacy-three-tracks.expected.json', import.meta.url), 'utf8'));
@@ -145,27 +146,26 @@ test('main cue typing uses the acknowledged text while other project changes sti
   await field.press('Tab');
   expect(await page.evaluate(() => MaweHistory.editorHistory.undoLength())).toBe(0);
 
+  let release;
+  let payload;
+  const held = new Promise(resolve => { release = resolve; });
+  await mockBoundProjectWrite(page, async ({ project }) => {
+    payload = project;
+    await held;
+  });
   await page.evaluate(() => {
-    MaweServerSave.projectFileHandle = {
-      name: 'main-cue-ack.mosp',
-      async createWritable() {
-        return { async write(blob) {
-          window.__mainCueSent = JSON.parse(await blob.text());
-          await new Promise(resolve => { window.__mainCueAck = resolve; });
-        }, async close() {} };
-      },
-    };
+    MaweBoot.SERVER_CONFIG.canSave = true; // The mock acknowledges the bound project bytes.
     MaweSettings.updateEditorSettings({ autoSaveProject: true });
   });
   await field.fill('甲丙');
-  await page.waitForFunction(() => typeof window.__mainCueAck === 'function');
-  const sent = await page.evaluate(() => AsrEditorUtils.getMainTrack(window.__mainCueSent).segments[0]);
+  await expect.poll(() => payload).toBeTruthy();
+  const sent = getMainTrack(payload).segments[0];
   expect([sent.text, sent.items[0].text]).toEqual(['甲丙', '甲丙']);
   await expect(field).toBeFocused();
   await page.evaluate(() => MaweSettings.updateEditorSettings({ autoSaveProject: false }));
   await field.fill('甲丁');
-  await page.evaluate(() => window.__mainCueAck());
-  await expect(name).toHaveText('main-cue-ack.mosp');
+  release();
+  await expect(name).toHaveText('saved.mosp');
   expect(await dirty()).toBe(true);
   await field.fill('甲丙');
   expect(await dirty()).toBe(false);
@@ -234,13 +234,7 @@ test('preview extension fields survive edits, undo, redo, save and reopen', asyn
   await page.evaluate(() => MaweHistory.performRedo());
   expect((await projectContent(page)).preview).toEqual(edited.preview);
 
-  const saved = await page.evaluate(async () => {
-    window.previewSave = '';
-    window.showSaveFilePicker = async () => ({ name: 'preview.mosp',
-      createWritable: async () => ({ write: async blob => { window.previewSave = await blob.text(); }, close: async () => {} }) });
-    await MaweProjectSave.saveProjectAsToFile();
-    return JSON.parse(window.previewSave);
-  });
+  const saved = await downloadProjectCopy(page);
   expect(saved.preview).toEqual(edited.preview);
   expect(await install(page, saved, 'preview-reopened.mosp')).toBe(true);
   const reopened = await projectContent(page);

@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir, closeSettingsPanels, disableOnboarding, findFreePort, generateWav,
-  generateWaveformPayload, getExtensionTrack, importProject, makeTempDir, openSettingsPage, startServer,
+  generateWaveformPayload, getExtensionTrack, importProject, makeTempDir, mockBoundProjectWrite, openSettingsPage, startServer,
 } from './helpers.mjs';
 
 const main = [
@@ -464,47 +464,37 @@ test('autosave waits for a bound Shift drag to finish before writing the project
   }
 });
 
-for (const dragWhilePicking of [false, true]) {
-  test(`Save As writes committed binding order when a Shift drag starts ${dragWhilePicking ? 'while picking' : 'before the shortcut'}`, async ({ page }) => {
+for (const dragDuringWrite of [false, true]) {
+  test(`Save As preserves binding order when a Shift drag starts ${dragDuringWrite ? 'during the write' : 'before the shortcut'}`, async ({ page }) => {
     await load(page);
     await page.evaluate(() => {
       MaweSettings.updateEditorSettings({ autoSaveProject: false });
-      window.dragSaveAsResult = null;
-      window.showSaveFilePicker = () => new Promise(resolve => {
-        window.finishDragSaveAsPicker = () => resolve({
-          name: 'shift-saved.mosp',
-          async createWritable() {
-            return {
-              async write(blob) {
-                window.dragSaveAsResult = {
-                  dragActive: Boolean(MaweCoreState.waveformEditor.drag),
-                  project: JSON.parse(await blob.text()),
-                };
-              },
-              async close() {},
-            };
-          },
-        });
-      });
+      window.prompt = () => 'shift-saved.mosp';
     });
-    const openPicker = () => page.keyboard.press('ControlOrMeta+Shift+s');
-    if (dragWhilePicking) {
-      await openPicker();
-      await page.waitForFunction(() => typeof window.finishDragSaveAsPicker === 'function');
+    let saved;
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await mockBoundProjectWrite(page, async ({ project }) => {
+      saved = project;
+      await held;
+    });
+    const save = () => page.keyboard.press('ControlOrMeta+Shift+s');
+    if (dragDuringWrite) {
+      await save();
+      await expect.poll(() => saved).toBeTruthy();
     }
     const drag = await beginDrag(page, 'main', 0, 'Shift');
     await drag.move(2500, 12);
     expect((await readProject(page)).extension[0].start).toBeGreaterThan(extension[1].start);
-    if (!dragWhilePicking) {
-      await openPicker();
-      await page.waitForFunction(() => typeof window.finishDragSaveAsPicker === 'function');
+    if (!dragDuringWrite) {
+      await save();
+      await expect.poll(() => saved).toBeTruthy();
+      expect(await page.evaluate(() => Boolean(MaweCoreState.waveformEditor.drag))).toBe(false);
     }
-    await page.evaluate(() => window.finishDragSaveAsPicker());
+    release();
     await expect(page.locator('#json-name')).toHaveText('shift-saved.mosp');
-    const saved = await page.evaluate(() => window.dragSaveAsResult);
-    expect(saved.dragActive).toBe(false);
-    expect(getExtensionTrack(saved.project).segments.map(segment => segment.id))
-      .toEqual(['translation-c', 'translation-b']);
+    expect(getExtensionTrack(saved).segments.map(segment => segment.id))
+      .toEqual(dragDuringWrite ? ['translation-b', 'translation-c'] : ['translation-c', 'translation-b']);
     await drag.release();
     expect((await readProject(page)).extension.map(segment => segment.id))
       .toEqual(['translation-c', 'translation-b']);

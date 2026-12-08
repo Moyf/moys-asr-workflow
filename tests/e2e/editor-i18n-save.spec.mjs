@@ -527,24 +527,7 @@ test('GUI launch language overrides the saved editor language once and persists 
 });
 
 test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem('mawe.language', 'en');
-    window.__saveAsCapture = null;
-    window.showSaveFilePicker = async (options) => ({
-      name: options.suggestedName,
-      async createWritable() {
-        return {
-          async write(blob) {
-            window.__saveAsCapture = {
-              suggestedName: options.suggestedName,
-              content: await blob.text(),
-            };
-          },
-          async close() {},
-        };
-      },
-    });
-  });
+  await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
   await page.goto(server.url);
 
   const saveResponse = page.waitForResponse((response) => (
@@ -555,11 +538,18 @@ test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
   await expect(page.locator('.hint-card').last()).toContainText('Saved!');
   await expect(page.locator('.hint-card').last()).toHaveClass(/hint-success/);
 
+  const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+  let write;
+  await page.route(new URL(config.saveUrl, server.url).href, async route => {
+    write = route.request().postDataJSON();
+    await route.fulfill({ json: { ok: true, filename: write.filename, bindingGeneration: config.bindingGeneration,
+      sourceMediaId: config.sourceMediaId } });
+  });
+  await page.evaluate(() => { window.prompt = (_message, suggested) => suggested; });
   await page.keyboard.press('Control+Shift+s');
-  await expect.poll(() => page.evaluate(() => window.__saveAsCapture)).not.toBeNull();
-  const saveAsCapture = await page.evaluate(() => window.__saveAsCapture);
-  expect(saveAsCapture.suggestedName).toBe('project.mosp');
-  expect(getMainTrack(JSON.parse(saveAsCapture.content)).segments).toHaveLength(6);
+  await expect(page.locator('#json-name')).toHaveText('project_copy.mosp');
+  expect(write).toMatchObject({ filename: 'project_copy.mosp', createNew: true });
+  expect(getMainTrack(write.project).segments).toHaveLength(6);
 });
 
 test('validation save error previews the item and jumps to its subtitle', async ({ page }) => {
@@ -681,7 +671,7 @@ test('a disconnected save endpoint offers a JSON fallback download', async ({ pa
   page.once('dialog', (dialog) => dialog.accept());
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
-  expect((await download).suggestedFilename()).toBe('project.mosp');
+  expect((await download).suggestedFilename()).toBe('project_copy.mosp');
 });
 
 test('shows a persistent warning when the server connection is lost and clears after recovery', async ({ page }) => {

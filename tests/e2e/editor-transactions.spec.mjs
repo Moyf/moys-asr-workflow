@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, DURATION_MS, findFreePort,
-  generateProjectJson, generateWav, makeTempDir, startServer } from './helpers.mjs';
+  generateProjectJson, generateWav, makeTempDir, mockBoundProjectWrite, startServer } from './helpers.mjs';
 
 let tempDir, server;
 test.beforeAll(async () => {
@@ -181,17 +181,8 @@ test('cancelling cue-panel text restores the original without clearing redo', as
   expect(await snapshot(page)).toEqual(before);
 });
 
-async function bindMemoryFile(page) {
-  await page.evaluate(() => {
-    MaweServerSave.projectFileHandle = {
-      name: 'saved.mosp',
-      async createWritable() { return { async write() {}, async close() {} }; },
-    };
-  });
-}
-
 test('undo after saving marks changed content dirty and redo back to the saved content is clean', async ({ page }) => {
-  await bindMemoryFile(page);
+  await mockBoundProjectWrite(page);
   await page.evaluate(() => MaweSegmentOps.mergeSegments([0, 1]));
   expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(true);
   expect((await snapshot(page)).dirty).toBe(false);
@@ -202,7 +193,7 @@ test('undo after saving marks changed content dirty and redo back to the saved c
 });
 
 test('saving clears overlay and extension track dirty flags', async ({ page }) => {
-  await bindMemoryFile(page);
+  await mockBoundProjectWrite(page);
   await page.evaluate(() => {
     const overlay = AsrEditorUtils.ensureOverlayTrack(MaweState.project);
     overlay._dirty = true;
@@ -217,7 +208,7 @@ test('saving clears overlay and extension track dirty flags', async ({ page }) =
 });
 
 test('saving focused panel text publishes it once and preserves typing focus', async ({ page }) => {
-  await bindMemoryFile(page);
+  await mockBoundProjectWrite(page);
   await page.evaluate(() => MaweSelection.selectOnly(0));
   const panel = page.locator('#cue-panel-text');
   await panel.focus();
@@ -237,34 +228,30 @@ test('saving focused panel text publishes it once and preserves typing focus', a
 
 for (const saveAs of [false, true]) {
   test(`${saveAs ? 'save as' : 'save'} keeps overlay edits made during the write dirty`, async ({ page }) => {
+    let release;
+    let content;
+    const hold = new Promise(resolve => { release = resolve; });
+    await mockBoundProjectWrite(page, async ({ project }) => {
+      content = project;
+      await hold;
+    });
     await page.evaluate(saveAs => {
-      let releaseWrite;
-      const writing = new Promise(resolve => { releaseWrite = resolve; });
-      window.__transactionWrite = { ready: false, release: releaseWrite };
-      const handle = { name: 'written.mosp', async createWritable() {
-        return { async write(blob) {
-          window.__transactionWrite.content = await blob.text();
-          window.__transactionWrite.ready = true;
-          await writing;
-        }, async close() {} };
-      } };
-      if (saveAs) window.showSaveFilePicker = async () => handle;
-      else MaweServerSave.projectFileHandle = handle;
-      window.__transactionWrite.save = saveAs ? MaweProjectSave.saveProjectAsToFile()
+      window.prompt = () => 'written.mosp';
+      window.__transactionWrite = saveAs ? MaweProjectSave.saveProjectAsToFile()
         : MaweProjectSave.saveCurrentProject({ silent: true });
     }, saveAs);
-    await page.waitForFunction(() => window.__transactionWrite.ready);
+    await expect.poll(() => content).toBeTruthy();
     await page.evaluate(() => {
       MaweCommands.run('add overlay during save', () => {
         const overlay = AsrEditorUtils.ensureOverlayTrack(MaweState.project, { enabled: true });
         overlay.enabled = true;
         overlay.segments.push({ id: 'in-flight', start: 0, end: 1000, text: 'Later' });
       }, { invalidate: { cueList: true } });
-      window.__transactionWrite.release();
     });
-    await page.evaluate(() => window.__transactionWrite.save);
+    release();
+    expect(await page.evaluate(() => window.__transactionWrite)).toBe(true);
     expect((await snapshot(page)).dirty).toBe(true);
-    expect(await page.evaluate(() => AsrEditorUtils.getOverlayTrack(JSON.parse(window.__transactionWrite.content))?.segments?.length || 0)).toBe(0);
+    expect(content.tracks.find(track => track.role === 'overlay')?.segments || []).toHaveLength(0);
     await page.locator('#undo-btn').click();
     expect((await snapshot(page)).dirty).toBe(false);
   });

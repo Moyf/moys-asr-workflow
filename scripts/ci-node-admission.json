@@ -97,6 +97,7 @@
       "an old server view save cannot acknowledge or rename a new project",
       "migration silent save does not write; cancelling the v2 picker leaves the project pending",
       "migration refuses a non-empty selected file without modifying it",
+      "WebView without a save picker cannot migrate by downloading over the legacy source",
       "successful migration saves a v2 file and later saves use its handle",
       "migration save commits the waveform quick edit before choosing and writing a new file",
       "migration download fallback includes the waveform quick edit and leaves the source pending",

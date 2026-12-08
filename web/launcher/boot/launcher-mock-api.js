@@ -61,6 +61,7 @@ function mockApi() {
       const verifiedProvider = (id) => Boolean(saved.postprocessVerified?.[id]);
       const config = {
       platform: /^Mac/u.test(navigator.platform) ? "darwin" : "win32",
+      webviewEditor: false,
       apiKey: saved.apiKey,
       maskedApiKey: saved.apiKey ? "sk-…demo" : "",
       providerId: "qwen",
