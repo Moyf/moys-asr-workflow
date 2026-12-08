@@ -543,7 +543,6 @@ def _generator_args(args: argparse.Namespace, input_path: Path, srt_path: Path) 
         ("--language", args.language),
         ("--base-url", args.base_url if args.provider == "openai" else None),
         ("--gap-split", args.gap_split),
-        ("--strip-tail-punct", args.strip_tail_punct),
         ("--length-limit", args.length_limit),
         ("--model", args.model),
         ("--stickers", args.stickers),
@@ -560,6 +559,10 @@ def _generator_args(args: argparse.Namespace, input_path: Path, srt_path: Path) 
             result.extend([flag, str(value)])
     if args.extra_strong_punct is not None:
         result.append(f"--extra-strong-punct={args.extra_strong_punct}")
+    if args.strip_tail_punct == "":
+        result.append("--strip-tail-punct=")
+    elif args.strip_tail_punct is not None:
+        result.extend(["--strip-tail-punct", args.strip_tail_punct])
     if args.keep_punct:
         result.append("--keep-punct")
     if args.keep_dialect:

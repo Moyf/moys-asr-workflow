@@ -490,7 +490,7 @@ export function initMaweContextMenus() {
     if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
       addItem('跳转并播放', '', () => {
         seekFromWaveform(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx].start / 1000);
-        if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+        if (MaweCoreState.player.paused && !MaweMediaPlayback.isSubtitlePlaying) MaweMediaPlayback.togglePlayback();
       });
     }
     // 试听：只播放该字幕自身的时间范围，到终点自动暂停；F 为全局快捷键。
@@ -763,7 +763,7 @@ export function showOverlayContextMenu(x, y, index) {
   if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
     addItem('跳转并播放', () => {
       seekFromWaveform(segment.start / 1000);
-      if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+      if (MaweCoreState.player.paused && !MaweMediaPlayback.isSubtitlePlaying) MaweMediaPlayback.togglePlayback();
     });
   }
   // 试听：只播放该叠加字幕自身的时间范围，到终点自动暂停。

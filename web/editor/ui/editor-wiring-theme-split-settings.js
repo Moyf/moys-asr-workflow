@@ -1,6 +1,6 @@
 import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
 import { refreshSplitKeyHelp } from '../cues/editor-split-mode.js';
-import { renderSplitTrimSymbolGrid, refreshSplitTrimExtraInput, splitTrimExtraInput, persistSplitTrimSymbols, splitTrimPrimaryCheckedSet, splitTrimSymbolsReset } from '../cues/editor-split-trim.js';
+import { renderSplitTrimSymbolGrid, refreshSplitTrimExtraInput, splitTrimSymbolsReset } from '../cues/editor-split-trim.js';
 import { MaweProcessing } from '../cues/editor-text-presets.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
@@ -91,11 +91,6 @@ if (MaweDom.mergeJoinTextWordInput) MaweDom.mergeJoinTextWordInput.addEventListe
 
 renderSplitTrimSymbolGrid();
 refreshSplitTrimExtraInput();
-splitTrimExtraInput?.addEventListener('change', () => {
-  const extras = AsrEditorUtils.parseSplitTrimSymbolInput(splitTrimExtraInput.value);
-  persistSplitTrimSymbols([...splitTrimPrimaryCheckedSet(), ...extras]);
-  refreshSplitTrimExtraInput();
-});
 splitTrimSymbolsReset?.addEventListener('click', () => {
   const defaults = AsrEditorUtils.setSplitTrimSymbols(
     [...AsrEditorUtils.DEFAULT_SPLIT_TRIM_SYMBOLS],

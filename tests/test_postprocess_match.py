@@ -52,6 +52,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
                 srt_path=None,
                 script_path=self.script_path,
                 output_mode=OutputMode.BOTH,
+                preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
             )
         )
 
@@ -90,6 +91,41 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         )
         self.assertFalse(segments[3].get("items"))
         self.assertTrue(any("1 个字幕段缺少字词时间码" in warning for warning in result.warnings))
+
+    def test_match_preserves_numeric_separators_and_time_slots(self) -> None:
+        self.project_path.write_text(json.dumps({"segments": [
+            {"start": 0, "end": 1000, "text": "版本1.14.0"},
+            {"start": 1000, "end": 2000, "text": "金额1,000.50"},
+        ]}, ensure_ascii=False), encoding="utf-8")
+        self.script_path.write_text("版本1.14.0，金额1,000.50。", encoding="utf-8")
+        result = run_script_match(
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+        )
+        assert result.project_path is not None
+        segments = main_segments(read_project(result.project_path))
+        self.assertEqual([segment["text"] for segment in segments], ["版本1.14.0", "金额1,000.50"])
+        self.assertEqual([(segment["start"], segment["end"]) for segment in segments],
+                         [(0, 1000), (1000, 2000)])
+
+    def test_timed_match_keeps_numeric_separators_and_word_times(self) -> None:
+        rows = [
+            {"start": 0, "end": 1000, "text": "version 1.14.0",
+             "items": [{"start": 0, "end": 1000, "text": "version 1.14.0"}]},
+            {"start": 1000, "end": 2000, "text": "amount 1,000.50",
+             "items": [{"start": 1000, "end": 2000, "text": "amount 1,000.50"}]},
+        ]
+        self.project_path.write_text(json.dumps({"segments": rows}), encoding="utf-8")
+        self.script_path.write_text("version 1.14.0，amount 1,000.50。", encoding="utf-8")
+        result = run_script_match(
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+        )
+        assert result.project_path is not None
+        segments = main_segments(read_project(result.project_path))
+        self.assertEqual([segment["text"] for segment in segments],
+                         ["version 1.14.0", "amount 1,000.50"])
+        self.assertEqual([(item["start"], item["end"])
+                          for segment in segments for item in segment["items"]],
+                         [(0, 1000), (1000, 2000)])
 
     def test_disabled_segments_are_not_consumed_by_script_match(self) -> None:
         self.project_path.write_text(
@@ -146,7 +182,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.script_path.write_text("错。字", encoding="utf-8")
 
         result = run_script_match(
-            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON, preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION)
         )
 
         assert result.project_path is not None
@@ -328,21 +364,53 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         )
 
     def test_processed_script_text_matches_default_split_and_punctuation_policy(self) -> None:
-        # 默认清单继续断句，全部句尾标点保留。
+        # 默认清单继续断句，只保留问号和感叹号。
         self.assertEqual(
             processed_script_text(
                 "第一句，第二句？第三句。",
                 extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
                 preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
             ),
-            "第一句，\n第二句？\n第三句。",
+            "第一句\n第二句？\n第三句",
         )
+
+    def test_default_preserves_questions_and_exclamations_in_both_widths(self) -> None:
+        text = "甲，乙。丙；丁,戊.己;庚？辛！壬?癸!"
+        actual = processed_script_text(
+            text,
+            extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
+            preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
+        )
+        self.assertEqual(actual, "甲\n乙\n丙\n丁\n戊\n己\n庚？\n辛！\n壬?\n癸!")
+
+    def test_numeric_separators_survive_script_boundaries(self) -> None:
+        source = "版本1.14.0，金额1,000.50；结束."
+        cases = (
+            (DEFAULT_EXTRA_SPLIT_PUNCTUATION, DEFAULT_PRESERVE_PUNCTUATION,
+             "版本1.14.0\n金额1,000.50\n结束"),
+            ((), (), source),
+            (("，", ",", ".", "；"), ("，", ",", "."),
+             "版本1.14.0，\n金额1,000.50\n结束."),
+        )
+        for split, preserve, expected in cases:
+            with self.subTest(split=split, preserve=preserve):
+                self.assertEqual(processed_script_text(
+                    source, extra_split_punctuation=split, preserve_punctuation=preserve,
+                ), expected)
+
+    def test_explicit_split_subset_leaves_other_punctuation_untouched(self) -> None:
+        actual = processed_script_text(
+            "甲，乙？丙。",
+            extra_split_punctuation=("？", "！"),
+            preserve_punctuation=("？", "！"),
+        )
+        self.assertEqual(actual, "甲，乙？\n丙。")
 
     def test_default_semicolon_and_opt_in_enumeration_follow_shared_policy(self) -> None:
         self.assertEqual(processed_script_text(
             "这个、那个，都不错;下一项", extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
             preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
-        ), "这个、那个，\n都不错;\n下一项")
+        ), "这个、那个\n都不错\n下一项")
         self.assertEqual(processed_script_text("这个、那个", extra_split_punctuation=("、",), preserve_punctuation=()),
                          "这个\n那个")
         self.assertEqual(processed_script_text("这个、那个", extra_split_punctuation=("、",), preserve_punctuation=("、",)),
@@ -360,12 +428,12 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
             text,
         )
 
-    def test_default_preservation_keeps_repeated_marks_quotes_decimals_and_abbreviations(self) -> None:
+    def test_explicit_preservation_keeps_repeated_marks_quotes_decimals_and_abbreviations(self) -> None:
         text = '你好，世界。真的吗？！\n“3.14，U.S.！”'
         processed = processed_script_text(
             text,
             extra_split_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
-            preserve_punctuation=DEFAULT_PRESERVE_PUNCTUATION,
+            preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
         )
         self.assertEqual(processed.replace("\n", ""), text.replace("\n", ""))
         self.assertGreater(processed.count("\n"), text.count("\n"))
@@ -532,7 +600,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.script_path.write_text("甲乙丙。丁", encoding="utf-8")
 
         result = run_script_match(
-            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON)
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.JSON, preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION)
         )
 
         assert result.project_path is not None
@@ -611,6 +679,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
 
         result = run_script_match(ScriptMatchRequest(
             self.project_path, None, self.script_path, OutputMode.JSON,
+            preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
         ))
 
         assert result.project_path is not None
@@ -650,6 +719,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
 
         result = run_script_match(ScriptMatchRequest(
             self.project_path, None, self.script_path, OutputMode.JSON,
+            preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION,
         ))
 
         assert result.project_path is not None
@@ -696,7 +766,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.script_path.write_text("甲。乙丙，丁", encoding="utf-8")
 
         result = run_script_match(
-            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.BOTH)
+            ScriptMatchRequest(self.project_path, None, self.script_path, OutputMode.BOTH, preserve_punctuation=DEFAULT_EXTRA_SPLIT_PUNCTUATION)
         )
 
         assert result.project_path is not None
