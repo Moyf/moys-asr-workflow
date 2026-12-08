@@ -21,7 +21,7 @@ export const features = [
   { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: null, promoted: true,
     copy: 'launcherHub', demo: 'hub', action: 'browse' },
   { id: 'transcript-comparison', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
-    copy: 'transcriptComparison' },
+    action: 'comparisonEntry', copy: 'transcriptComparison' },
 ];
 
 function parseVersion(version) {

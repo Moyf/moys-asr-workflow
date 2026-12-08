@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -41,7 +43,7 @@ from maw.asr_presets import (
 )
 from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
-from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
+from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
 from maw.github_star import check_maw_starred, star_maw
 from maw.media_cache import embed_media_caches
 from maw.gui_config import (
@@ -72,6 +74,7 @@ from maw.gui_config import (
 from maw.gui_platform import apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
+from maw.launcher_release_feed import fetch_release_json
 from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
 from maw.thumbnail_jobs import LauncherThumbnailQueue
 from maw.output_naming import format_elapsed, maw_root
@@ -329,6 +332,21 @@ class _PostprocessOperation:
 def _app_version(paths: object) -> str:
     """Read project.version from pyproject.toml for the hero wordmark; fall back to the bundled release."""
     return app_version(getattr(paths, "root", None))
+
+
+def _launcher_release_target() -> dict[str, str]:
+    # Match only packages we can identify. A system FFmpeg (PATH) must not
+    # turn a Lite installation into an apparent full installation.
+    system = {"win32": "windows", "darwin": "macos", "linux": "linux"}.get(sys.platform, "")
+    machine = platform.machine().lower()
+    arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(machine, "")
+    variant = ""
+    if getattr(sys, "frozen", False):
+        if bundled_ffmpeg_directory(frozen=True) is not None:
+            variant = "full"
+        elif system in {"windows", "macos"}:
+            variant = "lite"
+    return {"platform": system, "arch": arch, "variant": variant}
 
 
 def _is_ffprobe_start_failure(lines: Sequence[str]) -> bool:
@@ -746,6 +764,9 @@ class LauncherApi:
             "language": config.language,
             "guiLang": config.gui_lang,
             "appVersion": _app_version(self.paths),
+            "releaseTarget": _launcher_release_target(),
+            "autoCheckUpdates": config.auto_check_updates,
+            "includeBetaUpdates": config.include_beta_updates,
             "asrPresetRoot": str(asr_preset_root),
             "asrPresetRootConfigured": asr_preset_root_configured,
             "stickerDir": config.sticker_dir,
@@ -917,6 +938,15 @@ class LauncherApi:
         ):
             if payload_key in payload:
                 updates[env_key] = "true" if payload.get(payload_key) else "false"
+        for payload_key, env_key in (
+            ("autoCheckUpdates", "MAW_GUI_AUTO_CHECK_UPDATES"),
+            ("includeBetaUpdates", "MAW_GUI_INCLUDE_BETA_UPDATES"),
+        ):
+            if payload_key in payload:
+                value = payload[payload_key]
+                if not isinstance(value, bool):
+                    return _error_result(payload_key, "config_save_failed", "Expected a boolean preference")
+                updates[env_key] = "true" if value else "false"
         # 断句与标点五字段持久化（issue #355）：单 JSON 键存储，先例
         # MAW_GUI_LOCAL_MODEL_PATHS。前端提交 5 字段全量快照；值 trim 后存，
         # 空串剔除表示清除（跟随模型默认）。非法数值不在此校验——任务提交时
@@ -2242,6 +2272,11 @@ class LauncherApi:
     def github_star_status(self, payload: Mapping[str, object]) -> dict[str, object]:
         return {"starred": check_maw_starred() if payload == {} and self._is_trusted_launcher_source() else None}
 
+    def release_update_json(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False}
+        return fetch_release_json(payload.get("url"))
+
     def github_star(self, payload: Mapping[str, object]) -> dict[str, object]:
         starred = payload == {} and self._is_trusted_launcher_source() and star_maw()
         return {"starred": True if starred else None}
@@ -2276,7 +2311,41 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path.resolve().parent)
 
+    def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
+        process = self.server_process
+        if process is not None and process.poll() is None:
+            return _error_result("", "sample_project_editor_active")
+
+        template = self.paths.root / "assets" / "sample-project"
+        root = default_app_data_root() / "sample-projects"
+        copy_dir: Path | None = None
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            copy_dir = Path(tempfile.mkdtemp(prefix="maw-sample-", dir=root))
+            # Copy contents, not permissions: packaged resources may be read-only.
+            for name in ("sample.mosp", "sample.mp4"):
+                shutil.copyfile(template / name, copy_dir / name)
+        except OSError as error:
+            if copy_dir is not None:
+                shutil.rmtree(copy_dir, ignore_errors=True)
+            return _error_result("", "sample_project_unavailable", str(error))
+
+        project_path = copy_dir / "sample.mosp"
+        result = self._start_server(
+            {"jsonPath": str(project_path), "port": _port(payload), "guiLang": _gui_lang(payload)},
+            replace_running=False,
+        )
+        if not result.get("ok"):
+            shutil.rmtree(copy_dir, ignore_errors=True)
+            return result
+        return {**result, "projectPath": str(project_path)}
+
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._start_server(payload)
+
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text:
             return _error_result("jsonPath", "server_project_required")
@@ -2304,8 +2373,16 @@ class LauncherApi:
             return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
         command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
         command.append("--no-open")
-        if self._stop_owned_server() is None:
-            return _error_result("port", "server_stop_pending")
+        if replace_running:
+            if self._stop_owned_server() is None:
+                return _error_result("port", "server_stop_pending")
+        elif self.server_process is not None:
+            # The sample action must not end a working editor session, even
+            # if a normal Editor launch arrives while staging the sample.
+            if self.server_process.poll() is None:
+                return _error_result("", "sample_project_editor_active")
+            if self._stop_owned_server() is None:
+                return _error_result("port", "server_stop_pending")
         self.server_log_file = tempfile.TemporaryFile(mode="w+b")
         try:
             environment = _independent_app_child_environment()

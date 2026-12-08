@@ -73,7 +73,15 @@ if sys.platform == "linux":
     except Exception as exc:  # noqa: BLE001 - 收集失败时回退 ldd 默认行为
         print(f"Warning: libxcb-cursor collection failed: {exc}", file=sys.stderr)
 
+_SAMPLE_PROJECT_ROOT = ROOT / "assets" / "sample-project"
+_SAMPLE_PROJECT_FILES = [_SAMPLE_PROJECT_ROOT / name for name in ("sample.mosp", "sample.mp4")]
+for _sample_file in _SAMPLE_PROJECT_FILES:
+    if not _sample_file.is_file():
+        raise SystemExit(f"MAW.spec: missing bundled sample asset: {_sample_file.name}")
+
 datas = [
+    (str(ROOT / "assets" / "sample-project" / "sample.mosp"), "assets/sample-project"),
+    (str(ROOT / "assets" / "sample-project" / "sample.mp4"), "assets/sample-project"),
     (str(ROOT / "web"), "web"),
     (str(ROOT / "tools" / "compare.html"), "tools"),
     (str(ROOT / "tools" / "timestamp-compare.html"), "tools"),

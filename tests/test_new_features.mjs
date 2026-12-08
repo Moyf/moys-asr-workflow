@@ -107,7 +107,7 @@ test('latest playback uses numeric release order and keeps catalog ties', () => 
 test('newer cards have localized copy and only setting cards open settings', () => {
   const demos = { 'subtitle-boundary-keys': 'boundaryKeys', 'restore-part-of-gap': 'restoreGap', 'preview-safe-areas': 'safeAreas',
     'multi-track-drag-preview': 'trackDrag', 'editor-performance-report': 'performanceReport' };
-  const actions = { 'preview-safe-areas': 'safeAreaSettings', 'editor-performance-report': 'diagnosticsSettings' };
+  const actions = { 'transcript-comparison': 'comparisonEntry', 'preview-safe-areas': 'safeAreaSettings', 'editor-performance-report': 'diagnosticsSettings' };
   for (const id of [...editorUpdates.slice(2), 'transcript-comparison']) {
     const card = features.find(item => item.id === id);
     assert.equal(card.sinceVersion, '1.14.0', id);
@@ -118,7 +118,8 @@ test('newer cards have localized copy and only setting cards open settings', () 
       const [title, paragraphs, actionLabel] = loadCard(id, language);
       assert.ok(title.trim(), id);
       assert.ok(paragraphs.length >= 2, id);
-      const expectedLabel = card.action ? (language === 'zh-CN' ? '打开设置' : 'Open settings') : undefined;
+      const expectedLabel = card.action === 'comparisonEntry' ? (language === 'zh-CN' ? '查看入口' : 'Show entry')
+        : card.action ? (language === 'zh-CN' ? '打开设置' : 'Open settings') : undefined;
       assert.equal(actionLabel, expectedLabel, id);
     }
   }

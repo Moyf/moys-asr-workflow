@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { disableOnboarding, findFreePort, generateWav, startServer } from './helpers.mjs';
 
-test('generated punctuation survives Server open, split, merge, save and reopen', async ({ page }) => {
+test('old project retains text on open and save; default split trims only configured punctuation', async ({ page }) => {
   const directory = test.info().outputPath('fixture');
   mkdirSync(directory, { recursive: true });
   const media = generateWav(join(directory, 'synthetic.wav'), 6);
@@ -23,9 +23,9 @@ for index, text in enumerate(texts):
     items = [{'text': token, 'start': start + i * 300, 'end': start + (i + 1) * 300} for i, token in enumerate(tokens[index])]
     rows.append({'id': f'cue-{index}', 'start': start, 'end': items[-1]['end'], 'text': text, 'items': items})
 result = LocalTranscription(''.join(texts), 'zh', [], rows, 'synthetic')
-segments = build_local_segments(result, duration_ms=6000, max_len=100)
+segments = build_local_segments(result, duration_ms=6000, max_len=100, strip_tail_punct='')
 assert [segment['text'] for segment in segments] == texts
-Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'segments': segments}, ensure_ascii=False), encoding='utf-8')
+Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'preserve_punctuation': False, 'segments': segments}, ensure_ascii=False), encoding='utf-8')
 `, project], { encoding: 'utf8', timeout: 30_000 });
   const generated = JSON.parse(readFileSync(project, 'utf8'));
   let server;
@@ -40,18 +40,20 @@ Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'segments': s
     })));
     const expected = generated.segments.map(({ text, items }) => ({ text, items }));
     expect(await content()).toEqual(expected);
-    expect(await page.evaluate(() => MaweSettings.EDITOR_SETTINGS.splitTrimSymbols)).toEqual([]);
+    expect(await page.evaluate(() => MaweSettings.EDITOR_SETTINGS.splitTrimSymbols)).toEqual(['，', '。', '；', ',', '.', ';']);
     // Exercise the same split modal and confirm control used by waveform split.
     await page.evaluate(() => MaweSplitCore.openMainWaveformSplitModal(0, 600));
     await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
     await page.locator('#multi-subtitle-split-confirm').click();
     await expect.poll(async () => (await content()).length).toBe(3);
     const split = await content();
-    expect(split[0].text + split[1].text).toBe(expected[0].text);
-    expect([...split[0].items, ...split[1].items]).toEqual(expected[0].items);
+    expect(split[0].text + split[1].text).toBe(expected[0].text.replace('，', ''));
     await page.evaluate(() => MaweSegmentOps.mergeSegments([0, 1]));
-    expect(await content()).toEqual(expected);
+    expect((await content())[0].text).toBe(expected[0].text.replace('，', ''));
     await page.screenshot({ path: test.info().outputPath('punctuation-after-merge.png') });
+    // Discard the unsaved edit and verify opening the old file leaves its text untouched.
+    await page.reload();
+    await expect.poll(content).toEqual(expected);
     const save = page.waitForResponse((response) => response.url().endsWith('/api/project') && response.request().method() === 'POST');
     await page.locator('#save-project').click();
     expect((await save).ok()).toBe(true);
@@ -69,6 +71,15 @@ Path(sys.argv[1]).write_text(json.dumps({'media': 'synthetic.wav', 'segments': s
     await page.reload();
     await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText(expected[0].text);
     expect(await content()).toEqual(expected);
+    // A saved explicit empty list must survive a reload and keep the comma on split.
+    await page.evaluate(() => MaweSplitTrim.persistSplitTrimSymbols([]));
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => MaweSettings.EDITOR_SETTINGS.splitTrimSymbols)).toEqual([]);
+    await page.evaluate(() => MaweSplitCore.openMainWaveformSplitModal(0, 600));
+    await page.locator('#multi-subtitle-split-confirm').click();
+    await expect.poll(async () => (await content()).length).toBe(3);
+    const kept = await content();
+    expect(kept[0].text + kept[1].text).toBe(expected[0].text);
   } finally {
     await server?.stop();
   }
