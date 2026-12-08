@@ -167,7 +167,7 @@ class LocalAsrNormalizationTests(unittest.TestCase):
         self.assertEqual(result.segments[0]["items"], result.items)
         self.assertNotIn("items", result.segments[1])
         self.assertEqual(
-            [segment["text"] for segment in build_local_segments(result, duration_ms=2000)],
+            [segment["text"] for segment in build_local_segments(result, strip_tail_punct="", duration_ms=2000)],
             ["你好。", "没有逐字时间码。"],
         )
 
@@ -210,7 +210,7 @@ class LocalAsrNormalizationTests(unittest.TestCase):
         self.assertEqual(result.segments, [])
         self.assertEqual(result.timestamp_granularity, "unknown")
         self.assertEqual(
-            build_local_segments(result, duration_ms=2000),
+            build_local_segments(result, strip_tail_punct="", duration_ms=2000),
             [{"start": 0, "end": 2000, "text": "有时间码。没有可用范围。"}],
         )
 
@@ -323,6 +323,7 @@ class LocalSegmentationTuningTests(unittest.TestCase):
 
         segments = build_local_segments(
             result,
+            strip_tail_punct="",
             duration_ms=24_000,
             max_len=15,
             min_len=5,
@@ -355,7 +356,7 @@ class LocalSegmentationTuningTests(unittest.TestCase):
             "segment",
         )
 
-        segments = build_local_segments(result, duration_ms=4000, max_len=15)
+        segments = build_local_segments(result, strip_tail_punct="", duration_ms=4000, max_len=15)
 
         self.assertEqual([seg["text"] for seg in segments], ["嗯，", "好的。"])
         self.assertEqual([(s["start"], s["end"]) for s in segments], [(1000, 1800), (1800, 3000)])
@@ -372,7 +373,7 @@ class LocalSegmentationTuningTests(unittest.TestCase):
         }
         result = LocalTranscription(text, "zh", [], [coarse], "moss-test")
 
-        segments = build_local_segments(result, duration_ms=12_000, max_len=15, min_len=5, gap_split_ms=300)
+        segments = build_local_segments(result, strip_tail_punct="", duration_ms=12_000, max_len=15, min_len=5, gap_split_ms=300)
 
         self.assertEqual([seg["text"] for seg in segments], [
             # 共享断句配置下全角逗号仍切句，默认保留所有句尾符号。
@@ -404,6 +405,19 @@ class LocalSegmentationTuningTests(unittest.TestCase):
         self.assertEqual(segments[0]["text"], "这是结尾")
         self.assertEqual(segments[0]["items"][-1]["text"], "这是结尾")
 
+    def test_default_trailing_punctuation_and_explicit_keep(self) -> None:
+        for mark in "，。；,.;？！?!":
+            with self.subTest(mark=mark):
+                text = "这是结尾" + mark
+                coarse = {"start": 0, "end": 2000, "text": text, "items": [{"text": text, "start": 0, "end": 2000}]}
+                result = LocalTranscription(text, "zh", [], [coarse], "test-model")
+                segments = build_local_segments(result, duration_ms=2000)
+                expected = "这是结尾" if mark in "，。；,.;" else text
+                self.assertEqual(segments[0]["text"], expected)
+                self.assertEqual(segments[0]["items"][-1]["text"], expected)
+                kept = build_local_segments(result, duration_ms=2000, strip_tail_punct="")
+                self.assertEqual(kept[0]["text"], text)
+
     def test_strip_tail_punct_empty_disables_stripping(self) -> None:
         # 共享保留符号配置把 ，。 全部保留时，转写侧剥尾整体禁用。
         text = "这是结尾，"
@@ -434,7 +448,7 @@ class LocalSegmentationTuningTests(unittest.TestCase):
         coarse = {"start": 100, "end": 1800, "text": text, "items": word_items}
         result = LocalTranscription(text, "zh", [], [coarse], "test-model")
 
-        segments = build_local_segments(result, duration_ms=2000, max_len=7)
+        segments = build_local_segments(result, strip_tail_punct="", duration_ms=2000, max_len=7)
 
         self.assertEqual([seg["text"] for seg in segments], ["哈哈哈哈，", "呵呵呵呵"])
         # 切分边界来自真实词级时间码，而不是字符插值估计。
@@ -845,7 +859,7 @@ class LocalAsrFlowTests(unittest.TestCase):
         result = QwenAsrEngine(forced_aligner="test-aligner")._transcribe_one(
             runtime, Path("sample.wav"), language="zh", hotwords=[], on_event=None,
         )
-        segments = build_local_segments(result, duration_ms=6000)
+        segments = build_local_segments(result, strip_tail_punct="", duration_ms=6000)
         self.assertEqual(
             [(s["text"], s["start"], s["end"]) for s in segments],
             [("我昨天晚上去录音了。", 0, 2320), ("我昨天晚上又去录歌了。", 3200, 6000)],
@@ -900,7 +914,7 @@ class LocalAsrFlowTests(unittest.TestCase):
             ["Hello,", " world.", " Next", " sentence", " works!"],
         )
         self.assertEqual(
-            [segment["text"] for segment in build_local_segments(result, duration_ms=2200)],
+            [segment["text"] for segment in build_local_segments(result, strip_tail_punct="", duration_ms=2200)],
             # 默认保留全部标点，字词间空格不变。
             ["Hello, world.", " Next sentence works!"],
         )
@@ -1515,7 +1529,7 @@ class LocalAsrFlowTests(unittest.TestCase):
         self.assertEqual(result.text, "Hello, world. Next sentence works!")
         self.assertEqual(result.timestamp_granularity, "word")
         self.assertEqual(
-            [segment["text"] for segment in build_local_segments(result, duration_ms=2000)],
+            [segment["text"] for segment in build_local_segments(result, strip_tail_punct="", duration_ms=2000)],
             # 默认保留英文句尾句号。
             ["Hello, world.", " Next sentence works!"],
         )
@@ -1579,7 +1593,7 @@ class LocalAsrFlowTests(unittest.TestCase):
         self.assertEqual(result.segments[0]["items"][0]["text"], "有")
         self.assertNotIn("items", result.segments[1])
         self.assertEqual(
-            [segment["text"] for segment in build_local_segments(result, duration_ms=2200)],
+            [segment["text"] for segment in build_local_segments(result, strip_tail_punct="", duration_ms=2200)],
             ["有精确字词。", "只有句子级时间码。"],
         )
 
@@ -1836,7 +1850,7 @@ class LocalAsrFlowTests(unittest.TestCase):
 
         self.assertEqual(runtime.kwargs["batch_size_s"], 300)
         self.assertTrue(runtime.kwargs["sentence_timestamp"])
-        segments = build_local_segments(result, duration_ms=2000)
+        segments = build_local_segments(result, strip_tail_punct="", duration_ms=2000)
         self.assertEqual([segment["text"] for segment in segments], [
             # 默认保留英文句尾句号。
             "First sentence works here.",

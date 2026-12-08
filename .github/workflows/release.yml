@@ -73,7 +73,7 @@ jobs:
         run: python scripts/sync_launcher_version.py --check
 
       - name: Install locked dependencies
-        run: uv sync --group build --frozen
+        run: uv sync --group build --group test --frozen
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -111,10 +111,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'FFprobe is unavailable.' }
 
       - name: Run packaging contract tests
-        run: uv run python scripts/run_tests.py tests/test_packaging_contract.py
+        run: uv run --no-sync python scripts/run_tests.py tests/test_packaging_contract.py
 
       - name: Run Python tests
-        run: uv run python scripts/run_tests.py --github-summary
+        run: uv run --no-sync python scripts/run_tests.py --github-summary
 
       - name: Required media failure compatibility
         run: uv run --no-sync python scripts/run_check.py --timeout 180 -- uv run --no-sync python scripts/run_tests.py tests/test_media.py tests/test_ffmpeg.py tests/test_ffprobe_failure_integration.py --required --report .artifacts/media-required.json

@@ -52,6 +52,33 @@ def sample_report() -> dict[str, object]:
 
 
 class ReportTests(CompactContainerAssertions, unittest.TestCase):
+    def test_phonetic_quotes_resolve_exact_existing_ocr_frames_outside_candidate_evidence(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as temp:
+            frames = Path(temp)
+            frame = "frame-16000.jpg"
+            Image.new("RGB", (20, 20)).save(frames / frame)
+            result = {"status": "complete", "suggestions": [
+                {"words": ["真希", "珍惜"], "sources": ["与真希交谈", "与珍惜交谈"]},
+            ]}
+            payload = report_module.build_report(
+                video_name="synthetic.mp4", fps=1., model="tiny", duration_ms=20_000,
+                min_score=60, scan_summary={}, candidates=[scored_candidate("真希"), scored_candidate("珍惜")],
+                ai_enabled=True, phonetic_review=result, frames_dir=frames, ocr_blocks=[
+                    {"text": "与真希交谈", "frame": frame, "box": [2, 4, 10, 8]},
+                    {"text": "与真希交谈", "frame": frame, "box": [2, 4, 10, 8]},
+                    {"text": "与珍惜交谈", "frame": "frame-17000.jpg", "box": [2, 4, 10, 8]},
+                    {"text": "与珍惜交谈补充", "frame": frame, "box": [0, 0, 20, 20]},
+                ],
+            )
+        evidence = payload["phoneticReview"]["suggestions"][0]["sourceEvidence"]
+        self.assertEqual(evidence, [[
+            {"frame": frame, "box": [2, 4, 10, 8], "frameSize": [20, 20], "rect": [.1, .2, .4, .2]}
+        ], []])
+        self.assertNotIn("sourceEvidence", result["suggestions"][0])
+        self.assertEqual(payload["candidates"][0]["events"][0]["evidence"][0]["frame"], "frame-000000618000.jpg")
+
     def test_report_json_and_generated_html_reject_nonfinite_nested_values(self) -> None:
         for bad in (float("nan"), float("inf"), float("-inf")):
             payload = {**sample_report(), "scan": {"blocksRecognized": bad}}
@@ -113,9 +140,18 @@ class ReportTests(CompactContainerAssertions, unittest.TestCase):
         # 最低分数默认不设下限：≤0 分的候选进「排除」组（默认折叠）而非被过滤。
         self.assertIn('id="min-score" value=""', html)
         self.assertIn("-Infinity", html)
+        self.assertIn('id="max-len" value="6"', html)
+        self.assertIn('id="min-events" value="1"', html)
+        self.assertIn('"max-len":"6","min-events":"1"', html)
+        self.assertIn('minEvents=parseInt($("min-events").value||"0",10)||0', html)
+        self.assertIn('if(minEvents&&(c.eventCount||0)<minEvents)return false;', html)
+        # 候选指标行显示持续显示加分（含时长，不累计多段）。
+        self.assertIn("持续显示加分：最长单段连续显示", html)
+        self.assertIn('">持续<b>+', html)
+        self.assertIn("function fmtSeconds(", html)
         # 数字输入支持滚轮步进（悬停即可调，空值先落默认值）。
         self.assertIn('addEventListener("wheel"', html)
-        self.assertIn("wheelDefaults", html)
+        self.assertIn('if(el.value==="")el.value=FILTER_DEFAULTS[id]||"0";', html)
         self.assertIn("cursor:ns-resize", html)
 
     def test_html_has_export_preview_panel(self) -> None:
@@ -242,6 +278,23 @@ class ReportTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(len(loaded["candidates"]), 2)
             self.assertEqual(loaded["candidates"][0]["events"][0]["startMs"], 61_800)
 
+    def test_duration_bonus_reaches_payload_and_html_data(self) -> None:
+        # 持续显示加分与最长单段时长随候选落盘：确认页默认次数例外与指标行读取。
+        payload = report_module.build_report(
+            video_name="game.mp4", fps=1.0, model="tiny", duration_ms=120_000,
+            min_score=60, scan_summary={},
+            candidates=[scored_candidate("苦痛镇", score=63, durationBonus=5, longestDisplayMs=136_000)],
+            ai_enabled=False,
+        )
+        self.assertEqual(payload["candidates"][0]["durationBonus"], 5)
+        self.assertEqual(payload["candidates"][0]["longestDisplayMs"], 136_000)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "candidates.json"
+            report_module.write_candidates_json(path, payload)
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(loaded["candidates"][0]["durationBonus"], 5)
+        self.assertIn('"durationBonus": 5', report_module.render_report_html(payload))
+
     def test_csv_has_bom_and_columns(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "report.csv"
@@ -308,7 +361,7 @@ class PipelineTests(CompactContainerAssertions, unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             video = Path(temp) / "game.mp4"
             video.write_bytes(b"video")
-            args = build_parser().parse_args([str(video), "--no-ai"])
+            args = build_parser().parse_args([str(video), "--no-ai", "--min-score", "45"])
             code = run_pipeline(
                 args,
                 scan_provider=_FakeProvider(blocks),  # type: ignore[arg-type]

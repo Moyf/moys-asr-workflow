@@ -55,6 +55,7 @@ select = ["E4", "E7", "E9", "F"]
 
 [dependency-groups]
 test = [
+    { include-group = "term-phonetic" },
     "numpy>=2.2,<2.5",
     "soundfile>=0.12",
 ]
@@ -107,3 +108,5 @@ ocr = [
     "pillow>=10.0.0",
     "rapidocr>=3.9.0",
 ]
+# Opt-in source-tool experiment; excluded from the OCR worker/runtime bundle.
+term-phonetic = ["pypinyin>=0.55,<0.56"]
