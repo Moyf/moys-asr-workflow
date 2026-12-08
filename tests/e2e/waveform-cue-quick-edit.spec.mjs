@@ -850,3 +850,68 @@ test('滚动后贴近视口顶部的块：气泡翻到下方且完整可见，Ct
   await expect.poll(() => readFileSync(projectPath, 'utf8'), { timeout: 10_000 })
     .toContain('滚动后已改');
 });
+
+test('selected cue text toggles the existing markers in the panel and quick editor', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('.cue[data-idx="0"]').click();
+  const panel = page.locator('#cue-panel-text');
+  await panel.focus();
+  await panel.evaluate(el => el.setSelectionRange(0, 2));
+  await panel.press('Control+b');
+  await expect(panel).toHaveValue('**第一**句原文');
+  await expect.poll(() => page.evaluate(() => window.MaweBoot.DATA.segments[0].text)).toBe('**第一**句原文');
+  await panel.press('Control+b');
+  await expect(panel).toHaveValue('第一句原文');
+  await panel.press('Control+i');
+  await expect(panel).toHaveValue('//第一//句原文');
+  await panel.press('Control+z');
+  await expect(panel).toHaveValue('第一句原文');
+
+  await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().dblclick();
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await input.evaluate(el => el.setSelectionRange(2, 5));
+  await input.press('Control+Slash');
+  await expect(input).toHaveValue('第一%%句原文%%');
+  await input.press('Control+Slash');
+  await expect(input).toHaveValue('第一句原文');
+  await input.press('Control+Slash');
+  await input.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.MaweBoot.DATA.segments[0].text)).toBe('第一%%句原文%%');
+  expect(await page.evaluate(() => window.MaweBoot.DATA.segments[0].items.map(({ start, end }) => [start, end])))
+    .toEqual([[1000, 2500], [2500, 5000]]);
+});
+
+test('inline cue formatting preserves line breaks and supports removing existing formatting', async ({ page }) => {
+  await openEditor(page);
+  const editor = page.locator('.cue[data-idx="0"] .text');
+  await editor.dblclick();
+  await expect(editor).toHaveAttribute('contenteditable', 'plaintext-only');
+  await editor.fill('第一\n第二');
+  await editor.press('Control+a');
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一\n第二**');
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('第一\n第二');
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('第一\n第二');
+  await editor.press('Control+End');
+  await editor.press('Shift+Home');
+  await editor.press('Control+i');
+  await expect.poll(() => editor.innerText()).toBe('第一\n//第二//');
+
+  await editor.fill('**第一句原文**');
+  await editor.evaluate(el => window.getSelection().setBaseAndExtent(el.firstChild, 4, el.firstChild, 5));
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一**句**原文**');
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('句');
+  await editor.press('Control+z');
+  await expect.poll(() => editor.innerText()).toBe('**第一句原文**');
+
+  await editor.fill('**第一**句原文');
+  await editor.evaluate(el => window.getSelection().setBaseAndExtent(el.firstChild, 3, el.firstChild, 7));
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一句**原文');
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('一句');
+  await editor.press('End');
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一句**原文');
+});
