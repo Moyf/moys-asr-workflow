@@ -500,7 +500,10 @@
     </section>
 
     <section id="serverCard" class="card" aria-labelledby="serverTitle">
-      <h2 id="serverTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-5"></use></svg><span data-i18n="server">编辑器</span></h2>
+      <div class="server-card-heading">
+        <h2 id="serverTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-5"></use></svg><span data-i18n="server">编辑器</span></h2>
+        <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
+      </div>
       <div id="serverBody">
         <div class="field">
           <label for="jsonPath" data-i18n="json_project">工程文件</label>
