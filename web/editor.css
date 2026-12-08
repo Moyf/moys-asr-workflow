@@ -1719,6 +1719,11 @@
   .split-trim-extra-symbol-row > input[type="text"] {
     min-width: 0; width: 100%; flex: 1 1 auto;
   }
+  .split-trim-extra-output {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+    color: var(--text-secondary); font-size: 12px;
+  }
+  .split-trim-extra-output:has(#split-trim-extra-preview:not(:empty)) { margin-top: 8px; }
 
   /* chips 与「恢复默认符号」同行。 */
   .split-trim-symbol-row {
@@ -1780,18 +1785,24 @@
   .split-trim-symbol-grid input[type="checkbox"]:focus-visible + span {
     outline: 2px solid var(--accent-line); outline-offset: 1px;
   }
-  .split-trim-symbol-grid span {
+  .split-trim-symbol-grid label > span,
+  #split-trim-extra-preview > span {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 24px; padding: 2px 6px; border-radius: var(--radius-sm);
     background: var(--bg-overlay); border: 1px solid var(--border-subtle);
     color: var(--text-muted); font-size: 13px; line-height: 1.35;
   }
-  .split-trim-symbol-grid input[type="checkbox"]:checked + span {
+  .split-trim-symbol-grid input[type="checkbox"]:checked + span,
+  #split-trim-extra-preview > span {
     background: var(--accent-tint); border-color: var(--accent);
     color: var(--text-primary); font-weight: 600;
   }
   .split-trim-symbol-grid label:hover span {
     border-color: var(--btn-border-hover); color: var(--text-primary);
+  }
+  .split-trim-symbol-code {
+    position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%);
   }
   .editor-settings-list-fields { flex-wrap: wrap; }
   .editor-settings-list-fields > span { color: var(--text-muted); }
@@ -1860,6 +1871,9 @@
     30%, 75% { box-shadow: 0 0 0 2px transparent; }
   }
   .settings-flash { animation: settings-flash-ring 1.2s ease; border-radius: var(--radius-md); }
+  @media (prefers-reduced-motion: reduce) {
+    .settings-flash { animation: none; outline: 2px solid var(--accent-line); outline-offset: 1px; }
+  }
   .editor-settings-stepper {
     display: inline-flex; align-items: center; overflow: hidden;
     border: 1px solid var(--border); border-radius: var(--radius-sm);

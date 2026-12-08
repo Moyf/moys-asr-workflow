@@ -315,7 +315,24 @@ test('text timing labels the undo shortcut as Cmd on Mac in both languages', asy
   await expect(footer).toContainText('Cmd+Z undo');
 });
 
+test('text timing keeps version and number separators with the default punctuation', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('#text-timing-manage').click();
+  const input = page.locator('#text-timing-input');
+  const original = '版本 1.14.0，比例 1,000.50；然后,继续.最后？';
+  await input.fill(original);
+  await expect(input).toHaveValue(original);
+  await page.locator('#text-timing-split').click();
+  await expect(input).toHaveValue('版本 1.14.0\n比例 1,000.50\n然后\n继续\n最后？');
+});
+
 test('text timing splits the draft at configured punctuation and stops backward cross-row drags at an occupied cue', async ({ page }) => {
+  // Main has defaults now; explicitly opt out to exercise the no-symbol warning.
+  await page.addInitScript(() => {
+    const key = 'moy.asr.editor.settings.v1';
+    const settings = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...settings, splitTrimSymbols: [] }));
+  });
   await openEditor(page);
   const input = page.locator('#text-timing-input');
   const split = page.locator('#text-timing-split');

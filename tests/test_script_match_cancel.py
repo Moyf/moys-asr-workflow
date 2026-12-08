@@ -170,9 +170,9 @@ class ScriptMatchCancellationTests(unittest.TestCase):
             with self.subTest(timed=timed):
                 self.input(timed)
                 # Legacy callers still need no cancellation callbacks; the new
-                # punctuation default preserves the manuscript's terminal stop.
+                # punctuation default strips the manuscript's terminal stop.
                 artifact = run_script_match(ScriptMatchRequest(self.project, None, self.script, OutputMode.JSON))
-                self.assertEqual(read_project(artifact.project_path)["segments"][0]["text"], "今天开始测试。")
+                self.assertEqual(read_project(artifact.project_path)["segments"][0]["text"], "今天开始测试")
 
     def test_core_explicit_legacy_punctuation_rule_still_strips_terminal_stop(self) -> None:
         for timed in (False, True):

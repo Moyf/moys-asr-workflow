@@ -158,7 +158,15 @@ export function initMaweTextTiming() {
       MaweHint.flashHint('请先在全局设置的「拆分合并」中配置要移除的标点符号', 'warning');
       return;
     }
-    const nextText = input.value.replace(/./gu, character => symbols.has(character) ? '\n' : character);
+    const digit = /[0-9]/u;
+    const nextText = input.value.replace(/./gu, (character, offset, text) => {
+      if (!symbols.has(character)) return character;
+      // The shared defaults include ASCII comma and period. Leave them
+      // inside numbers, such as prices and version strings.
+      if ((character === '.' || character === ',')
+        && digit.test(text.charAt(offset - 1)) && digit.test(text.charAt(offset + 1))) return character;
+      return '\n';
+    });
     if (nextText === input.value) return;
     replaceDraft(draftLines(nextText));
     updateQueue();

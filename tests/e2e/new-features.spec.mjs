@@ -6,6 +6,7 @@ import { cleanupTempDir, findFreePort, generateProjectJson, generateWav, makeTem
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
 const dialog = page => page.locator('.maw-feature-dialog');
+const coach = page => page.locator('.maw-feature-coach');
 const editorEntry = page => page.locator('#editor-new-features');
 const rows = page => dialog(page).locator('[data-feature-row]');
 const title = page => dialog(page).getByRole('heading', { level: 2 });
@@ -267,6 +268,10 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     await expect(page.locator('#help-panel')).toBeVisible();
     await expect(editorEntry(page)).toBeFocused();
     await expect(editorEntry(page)).toHaveClass(/settings-flash/);
+    await expect(coach(page)).toContainText('点这里打开新功能卡片');
+    await coach(page).getByRole('button', { name: '知道了' }).click();
+    await expect(coach(page)).toBeHidden();
+    await expect(editorEntry(page)).toBeFocused();
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openEditorCards(page);
     await expect(dialog(page)).toHaveAttribute('data-card', 'export-without-gaps');
@@ -761,10 +766,13 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(safeToggle).toBeFocused();
     await expect(safeToggle.locator('xpath=ancestor::*[contains(@class,"editor-settings-group")][1]')).toHaveClass(/settings-flash/);
     await expect(safeToggle).not.toBeChecked();
+    await expect(coach(page)).toContainText('5% 和 10%');
+    await expect(safeToggle).toBeFocused();
     if (process.env.MAW_NEW_FEATURES_SCREENSHOTS) {
       await page.screenshot({ path: join(process.env.MAW_NEW_FEATURES_SCREENSHOTS, 'safe-settings-compact.png') });
     }
     await page.locator('#editor-settings-close').click();
+    await expect(coach(page)).toBeHidden();
     await openEditorArchive(page);
     await archivePager(page).getByRole('button', { name: '下一页' }).click();
     await rows(page).nth(1).click();
@@ -791,6 +799,7 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(diagnosticsToggle).toBeFocused();
     await expect(diagnosticsToggle).not.toBeChecked();
     await expect(developer.locator('.editor-settings-group')).toHaveClass(/settings-flash/);
+    await expect(coach(page)).toContainText('复现卡顿');
     await page.locator('#editor-settings-close').click();
     await openEditorArchive(page);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -816,12 +825,29 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(dialog(page)).toBeHidden();
     await expect(trigger).toBeFocused();
     await expect(trigger).toHaveClass(/settings-flash/);
+    await expect(coach(page)).toBeHidden();
     await expect(page.locator('#command-palette')).toBeHidden();
     await expect(page.locator('#editor-settings-panel')).toBeHidden();
     expect(await page.evaluate(() => document.getAnimations()
       .filter(animation => /maw-feature-(command|demo-click)/.test(animation.animationName)).length)).toBe(0);
 
+    await expect(coach(page)).toContainText(shortcut === 'Meta+K' ? 'Cmd+K' : 'Ctrl+K');
+    await expect(trigger).toBeFocused();
+    await expect(page.locator('.mawe-tooltip.show')).toHaveCount(0);
+    const anchored = await coach(page).evaluate(element => {
+      const box = element.getBoundingClientRect();
+      const button = document.getElementById('command-palette-open').getBoundingClientRect();
+      return {
+        fits: box.top >= 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        avoidsTarget: box.top >= button.bottom || box.bottom <= button.top || box.left >= button.right || box.right <= button.left,
+      };
+    });
+    expect(anchored).toEqual({ fits: true, avoidsTarget: true });
+    if (process.env.MAW_NEW_FEATURES_SCREENSHOTS) {
+      await page.screenshot({ path: join(process.env.MAW_NEW_FEATURES_SCREENSHOTS, 'command-coach.png') });
+    }
     await page.keyboard.press(shortcut);
+    await expect(coach(page)).toBeHidden();
     await page.locator('#command-palette-query').fill('播放预览');
     await page.keyboard.press('Enter');
     await expect(page.locator('#editor-settings-page-subtitle-preview')).toBeVisible();
@@ -877,6 +903,8 @@ test('Editor demo leaves an empty workspace alone and clamps a short source', as
     await expect(page.locator('#import-btn')).toBeFocused();
     await expect(page.locator('#undo-btn')).toBeDisabled();
     await expect(page.locator('#gap-export-checkbox')).toBeHidden();
+    await expect(coach(page)).toContainText('先导入媒体');
+    await expect(coach(page)).not.toContainText('勾选');
 
     const project = join(root, 'short.mosp');
     writeFileSync(project, JSON.stringify({ segments: [{ start: 100, end: 400, text: 'Short' }] }));
@@ -890,6 +918,7 @@ test('Editor demo leaves an empty workspace alone and clamps a short source', as
       .map(({ start, end, removed }) => ({ start, end, removed })));
     expect(gaps).toEqual([{ start: 0, end: 500, removed: true }]);
     await expect(page.locator('#gap-export-checkbox')).not.toBeChecked();
+    await expect(coach(page)).toContainText('勾选后');
   } finally {
     await short?.stop();
     await blank?.stop();
@@ -1119,7 +1148,8 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(detailBadge).toHaveAttribute('data-current-series', '');
   await expect(detailBadge).toHaveCSS('border-top-color', badgeColor);
   await expect(dialog(page).locator('.maw-feature-description strong')).toHaveText(['转写对比', '时间码对比']);
-  await expect(dialog(page).locator('.maw-feature-demo, .maw-feature-primary')).toHaveCount(0);
+  await expect(dialog(page).locator('.maw-feature-demo')).toHaveCount(0);
+  await expect(dialog(page).getByRole('button', { name: '查看入口' })).toBeVisible();
   await expect(dialog(page).getByRole('button', { name: '下一张' })).toBeDisabled();
   await page.keyboard.press('ArrowLeft');
   await expect(title(page)).toHaveText('新功能，从这里找');
@@ -1146,6 +1176,13 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await rows(page).last().click();
   await expect(title(page)).toHaveText('Compare text and timing before and after processing');
   await expect(dialog(page).locator('.maw-feature-description strong')).toHaveText(['Transcript compare', 'Timestamp compare']);
+  await dialog(page).getByRole('button', { name: 'Show entry' }).click();
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.locator('#toolboxFab')).toBeFocused();
+  await expect(page.locator('#toolboxFab')).toHaveAttribute('aria-expanded', 'false');
+  await expect(coach(page)).toContainText('After you process subtitles');
+  await coach(page).getByRole('button', { name: 'Got it' }).click();
+  await expect(coach(page)).toBeHidden();
 });
 
 test('Launcher stays manual on preference read failure and reports an unsuccessful write', async ({ page }) => {
@@ -1193,7 +1230,7 @@ test('Launcher stays manual on preference read failure and reports an unsuccessf
 
 test('Playback retains a 24-card catalogue snapshot with a bounded adaptive pager', async ({ page }) => {
   const origin = 'http://127.0.0.1:39833';
-  const modules = new Set(['gallery.js', 'registry.js', 'copy.js', 'card-content.js', 'demos.js', 'gallery.css']);
+  const modules = new Set(['gallery.js', 'registry.js', 'copy.js', 'card-content.js', 'demos.js', 'coach-mark.js', 'gallery.css']);
   await page.route(`${origin}/**`, route => {
     const name = new URL(route.request().url()).pathname.slice(1);
     if (!name) return route.fulfill({

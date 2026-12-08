@@ -55,14 +55,17 @@
           <span id="demoBadge" class="demo-badge hidden" data-i18n="demo_mode">演示模式</span>
         </div>
       </div>
-      <nav class="hero-links" aria-label="links">
-        <button id="launcher-new-features" class="ghost small" type="button">新功能</button>
-        <button id="settingsButton" class="ghost small" type="button" aria-label="settings" data-i18n-title="settings_title" title="设置">⚙️<span data-i18n="settings_button">设置</span><span id="settingsDot" class="settings-dot hidden"></span></button>
-      </nav>
-      <div class="hero-home-links">
-        <button id="homeLink" class="text-link" type="button" data-i18n="github_link">Github</button>
-        <button id="websiteLink" class="text-link" type="button" data-i18n="website_link">官网</button>
-        <button id="supportLink" class="text-link" type="button" data-i18n="support_link">支持 ❤️</button>
+      <div class="hero-actions">
+        <nav class="hero-links" aria-label="links">
+          <button id="launcher-new-features" class="ghost small" type="button">新功能</button>
+          <button id="settingsButton" class="ghost small" type="button" aria-label="settings" data-i18n-title="settings_title" title="设置">⚙️<span data-i18n="settings_button">设置</span><span id="settingsDot" class="settings-dot hidden"></span></button>
+          <button id="launcherUpdateBadge" class="ghost small release-badge" type="button" aria-haspopup="dialog" hidden></button>
+        </nav>
+        <div class="hero-home-links">
+          <button id="homeLink" class="text-link" type="button" data-i18n="github_link">Github</button>
+          <button id="websiteLink" class="text-link" type="button" data-i18n="website_link">官网</button>
+          <button id="supportLink" class="text-link" type="button" data-i18n="support_link">支持 ❤️</button>
+        </div>
       </div>
     </header>
 
@@ -492,7 +495,10 @@
     </section>
 
     <section id="serverCard" class="card" aria-labelledby="serverTitle">
-      <h2 id="serverTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-5"></use></svg><span data-i18n="server">编辑器</span></h2>
+      <div class="server-card-heading">
+        <h2 id="serverTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-5"></use></svg><span data-i18n="server">编辑器</span></h2>
+        <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
+      </div>
       <div id="serverBody">
         <div class="field">
           <label for="jsonPath" data-i18n="json_project">工程文件</label>
@@ -1368,6 +1374,15 @@
           <span data-i18n="attach_model_name">文件名内附带模型名称</span>
         </label>
       </div>
+      <div class="settings-section" id="launcherUpdateSettings">
+        <h3 data-i18n="release_settings">版本更新</h3>
+        <label class="check-field"><input id="launcherAutoUpdateCheck" type="checkbox" checked><span data-i18n="release_auto">自动检查更新</span></label>
+        <p class="hint" data-i18n="release_auto_hint">启动约一分钟后在后台检查；持续运行时每天检查一次，不自动下载或安装。</p>
+        <label class="check-field"><input id="launcherIncludeBeta" type="checkbox"><span data-i18n="release_beta_option">包含预览版（Beta）</span></label>
+        <p class="hint" data-i18n="release_beta_hint">关闭时只提示正式版。此设置也适用于手动检查。</p>
+        <button id="launcherCheckUpdates" class="ghost small" type="button" data-i18n="release_check">立即检查更新</button>
+        <span id="launcherUpdateStatus" class="hint" role="status"></span>
+      </div>
       <div class="settings-section">
         <h3 data-i18n="settings_notifications">通知</h3>
         <label class="check-field" for="notifyOnComplete">
@@ -1711,6 +1726,25 @@
       </footer>
     </section>
   </div>
+  <dialog id="launcherUpdateDialog" class="release-dialog" aria-labelledby="launcherUpdateTitle">
+    <div class="release-dialog-body">
+      <header>
+        <h2 id="launcherUpdateTitle" data-i18n="release_title" tabindex="-1">发现新版本</h2>
+        <p id="launcherUpdateMeta" class="hint"></p>
+      </header>
+      <div class="release-comparison">
+        <div><span data-i18n="release_current">当前版本</span><strong id="launcherUpdateCurrent"></strong></div>
+        <span aria-hidden="true">→</span>
+        <div><span data-i18n="release_new">新版本</span><strong id="launcherUpdateNew"></strong></div>
+      </div>
+      <section id="launcherUpdateNotes" class="release-notes" aria-live="polite"></section>
+    </div>
+    <footer>
+      <button id="launcherUpdateGithub" class="ghost small" type="button" data-i18n="release_github">在 GitHub 上查看</button>
+      <button id="launcherUpdateDownload" class="primary small" type="button" data-i18n="release_download">前往下载</button>
+      <button id="launcherUpdateLater" class="ghost small" type="button" data-i18n="release_later">稍后</button>
+    </footer>
+  </dialog>
   <div id="batchConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batchConfirmTitle">
     <div class="modal-backdrop"></div>
     <section class="modal-card batch-confirm-card">
