@@ -940,3 +940,31 @@ test('partial unformat preserves literal markers in the cue and plain SRT', asyn
     }
   }
 });
+
+const fullUnformatCases = [
+  ['URL slashes', 'b', 'https:/**/one.example** and https://two.example', '/one.example',
+    'https://one.example and https://two.example'],
+  ['italic delimiters', 'Slash', '甲/%%/乙%% and //丙', '%%/乙%%', '甲//乙 and //丙'],
+];
+
+for (const [name, key, original, selected, plain] of fullUnformatCases) {
+  test(`full unformat preserves ${name} in the cue and plain SRT`, async ({ page }) => {
+    await openEditor(page);
+    await page.locator('.cue[data-idx="0"]').click();
+    const panel = page.locator('#cue-panel-text');
+    const srtText = () => page.evaluate(() => window.MaweExportSrt.buildSrt().split('\n')[2]);
+    await panel.fill(original);
+    await expect.poll(srtText).toBe(plain);
+    await panel.evaluate((el, value) => {
+      const start = el.value.indexOf(value);
+      el.setSelectionRange(start, start + value.length);
+    }, selected);
+    await panel.press('Control+' + key);
+
+    await expect.poll(srtText).toBe(plain);
+    await expect(panel).toHaveValue(original);
+    expect(await panel.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(selected);
+    expect(await page.evaluate(() => window.MaweBoot.DATA.segments[0].text)).toBe(original);
+    await expect(page.locator('.hint-card').last()).toContainText('已保留原文');
+  });
+}

@@ -51,27 +51,27 @@ function cueFormatEdit(text, start, end, marker) {
     (start === range.start || start === range.start + range.width)
     && (end === range.end || end === range.end + range.width)
   ));
-  if (selected) {
-    const { start: from, end: to, width } = selected;
-    const insert = text.slice(from + width, to);
-    return { from, to: to + width, insert, start: from, end: from + insert.length };
-  }
-  const raw = text.slice(start, end);
-  const contained = ranges.find(range => range.start + range.width <= start && end <= range.end);
-  if (contained) {
-    const range = contained;
+  const range = selected ?? ranges.find(pair => pair.start + pair.width <= start && end <= pair.end);
+  if (range) {
     const bodyStart = range.start + range.width;
+    if (selected) {
+      // A full-span selection may include either of its delimiters.
+      start = bodyStart;
+      end = range.end;
+    }
+    const raw = text.slice(start, end);
     // Only unformat the selected portion, keeping the rest of the span styled.
     const left = start === bodyStart ? '' : marker + text.slice(bodyStart, start) + marker;
     const right = end === range.end ? '' : marker + text.slice(end, range.end) + marker;
     const insert = left + raw + right;
     const next = text.slice(0, range.start) + insert + text.slice(range.end + range.width);
-    // Adjacent literal symbols can turn new markers into an unparseable run.
-    // Validate both retained spans and the actual plain-text export semantics.
-    const pairs = matchingPairs(next);
+    // Removing a delimiter can expose another marker, even when no part of
+    // this span stays styled. Check retained spans and use the SRT parser for
+    // both enabled symbol rules, including its sentence-level markers.
+    const pairs = left || right ? matchingPairs(next) : [];
     const retained = (at, span) => !span || pairs.some(pair =>
       pair.start === at && pair.end === at + span.length - range.width);
-    const plain = window.AsrEditorUtils.stripMassMarkers;
+    const plain = window.AsrEditorUtils.srtSentenceText;
     if (!retained(range.start, left) || !retained(range.start + left.length + raw.length, right)
       || ['both', 'double'].some(rule => plain(text, rule) !== plain(next, rule))) {
       window.MaweHint?.flashHint('此处取消格式会改变字幕正文，已保留原文', 'invalid');
@@ -82,7 +82,7 @@ function cueFormatEdit(text, start, end, marker) {
       start: range.start + left.length, end: range.start + left.length + raw.length,
     };
   }
-  if (!raw.trim()) return null;
+  if (!text.slice(start, end).trim()) return null;
   // Add across mixed formatting without nesting the same delimiter. Preserve
   // any already-styled text on either side of the selection.
   const overlaps = ranges.filter(range => range.start < end && range.end + range.width > start);
