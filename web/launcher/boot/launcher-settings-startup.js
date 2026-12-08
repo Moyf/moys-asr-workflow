@@ -170,6 +170,30 @@ async function openServerEditor() {
   }
 }
 
+async function openSampleProject() {
+  if (state.serverStarting || state.serverStopping) return;
+  hideErrorNotice();
+  state.serverStarting = true;
+  renderServerButton();
+  try {
+    const result = await bridge("start_sample_project", { port: currentServerPort(), guiLang: state.lang });
+    if (!result.ok) return applyErrorResult(result);
+    serverStatusRequest += 1;
+    serverRestartProjectPath = null;
+    state.serverRunning = true;
+    state.serverProjectPath = result.projectPath;
+    state.detectedServerUrl = "";
+    setJsonPath(result.projectPath);
+    $("openMawe").classList.remove("attention");
+    setServerStatus(result.url);
+    startServerStatusMonitor();
+    await openEditorInBrowser(result.url);
+  } finally {
+    state.serverStarting = false;
+    renderServerButton();
+  }
+}
+
 async function openEditorInBrowser(url) {
   const result = await bridge("open_url", { url, editor: true });
   if (!result.ok) applyErrorResult(result);

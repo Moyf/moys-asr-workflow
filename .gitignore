@@ -24,6 +24,8 @@ __pycache__/
 !/examples/preview.html
 !/examples/serve_ograf_preview.py
 *.mp4
+# Bundled synthetic Launcher tutorial only, not user media.
+!/assets/sample-project/sample.mp4
 *.mov
 *.mkv
 *.avi

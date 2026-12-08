@@ -937,3 +937,27 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* A single, non-modal instruction attached to the real control, not the gallery. */
+.maw-feature-coach {
+  position: fixed; inset: auto; z-index: 10000; box-sizing: border-box;
+  width: 17rem; margin: 0; padding: 0; overflow: visible;
+  border: 1px solid var(--border-strong, var(--border)); border-radius: var(--radius-md, 9px);
+  background: var(--bg-panel); color: var(--text-primary, var(--text));
+  box-shadow: 0 6px 24px rgb(0 0 0 / .24); font: 14px/1.45 system-ui, sans-serif;
+}
+.maw-feature-coach::before {
+  content: ''; position: absolute; box-sizing: border-box; width: 10px; height: 10px;
+  left: clamp(12px, var(--coach-arrow-x), calc(100% - 12px));
+  top: -6px; background: inherit; border: solid var(--border-strong, var(--border));
+  border-width: 1px 0 0 1px; transform: translateX(-50%) rotate(45deg); pointer-events: none;
+}
+.maw-feature-coach[data-side="above"]::before { top: auto; bottom: -6px; transform: translateX(-50%) rotate(225deg); }
+.maw-feature-coach > div { box-sizing: border-box; padding: 12px 14px; overflow-y: auto; overflow-wrap: anywhere; }
+.maw-feature-coach strong { display: block; font-weight: 650; }
+.maw-feature-coach p { margin: 6px 0 10px; color: var(--text-secondary, var(--muted, inherit)); }
+.maw-feature-coach button {
+  padding: 4px 10px; min-height: 28px; border: 1px solid var(--border); border-radius: var(--radius-sm, 5px);
+  background: var(--bg-raised, var(--bg-panel)); color: inherit; cursor: pointer; font: inherit;
+}
+.maw-feature-coach button:is(:hover, :focus-visible) { border-color: var(--accent); }

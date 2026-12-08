@@ -533,6 +533,19 @@ body:not(.launcher-ready) .shell {
   margin-top: 0;
 }
 
+.server-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.card .server-card-heading h2 {
+  margin: 0;
+}
+
 /* 最近工程：serverCard 工程文件输入框下方的紧凑列表；空列表时整块隐藏。
    顶部间距由 .field 的 margin-top 提供（.field 只有上边距，见 UI 间距约定）。 */
 .recent-projects-field {
@@ -3448,10 +3461,14 @@ textarea.scrolling {
   background-clip: padding-box;
 }
 
+.hero-actions {
+  display: grid;
+  align-self: stretch;
+  align-content: space-between;
+  min-width: 0;
+  gap: 12px;
+}
 .hero-home-links {
-  position: absolute;
-  right: 14px;
-  bottom: 12px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -3782,3 +3799,38 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .mawe-tooltip .mawe-tooltip-arrow.above { clip-path: polygon(0px 7px, 14px 7px, 7px 14px); }
 .mawe-tooltip .mawe-tooltip-arrow.right { clip-path: polygon(7px 0px, 7px 14px, 0px 7px); }
 .mawe-tooltip .mawe-tooltip-arrow.left  { clip-path: polygon(7px 0px, 7px 14px, 14px 7px); }
+
+.hero-actions .hero-links {
+  display: grid; grid-template-columns: auto auto; gap: 8px 10px;
+}
+.hero-links .release-badge {
+  grid-column: 1 / -1; justify-self: end;
+  color: var(--accent); background: var(--accent-tint); border-color: var(--accent);
+}
+.release-dialog {
+  box-sizing: border-box; width: min(650px, calc(100vw - 32px)); max-height: min(84vh, 780px);
+  padding: 0; color: var(--text-primary); background: var(--bg-panel);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-3);
+}
+.release-dialog[open] { display: flex; flex-direction: column; }
+.release-dialog::backdrop { background: rgb(0 0 0 / 52%); }
+.release-dialog-body { min-height: 0; padding: 22px; overflow: auto; overscroll-behavior: contain; }
+.release-dialog h2 { margin: 0; }
+.release-dialog header p { margin: 6px 0 16px; }
+.release-comparison { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
+.release-comparison div { display: grid; gap: 4px; padding: 12px; border-radius: var(--radius-md); background: var(--bg-raised); }
+.release-comparison div > span { font-size: 13px; color: var(--text-muted); }
+.release-comparison div:last-child { background: var(--accent-tint); }
+.release-comparison div:last-child strong { color: var(--accent); }
+.release-notes { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--border); line-height: 1.65; overflow-wrap: anywhere; }
+.release-notes h3, .release-notes h4 { margin: 16px 0 6px; }
+.release-notes p, .release-notes ul, .release-notes ol { margin: 8px 0; }
+.release-notes ul, .release-notes ol { padding-inline-start: 24px; }
+.release-notes blockquote { margin: 8px 0; padding-inline-start: 12px; border-inline-start: 3px solid var(--border-strong); }
+.release-notes img { display: block; max-width: 100%; height: auto; margin: 8px 0; }
+.release-notes pre { white-space: pre-wrap; }
+.release-notes a { color: var(--accent); }
+.release-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--border); }
+#launcherUpdateGithub { margin-inline-end: auto; }
+#launcherUpdateSettings .check-field + .hint { margin: 8px 0 12px; }
+#launcherUpdateStatus { margin-inline-start: 8px; }

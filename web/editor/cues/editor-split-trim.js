@@ -16,6 +16,8 @@ export function initMaweSplitTrim() {
 
 
   const splitTrimExtraInput = document.getElementById('split-trim-extra-symbols');
+  const splitTrimExtraPreview = document.getElementById('split-trim-extra-preview');
+  const splitTrimExtraPreviewLabel = document.getElementById('split-trim-extra-preview-label');
 
 
   function currentSplitTrimPrimaryChars() {
@@ -29,11 +31,48 @@ export function initMaweSplitTrim() {
   }
 
 
-  function splitTrimExtraSymbols() {
+  function splitTrimExtraSymbols(symbols = MaweSettings.EDITOR_SETTINGS.splitTrimSymbols) {
     const primaries = new Set(currentSplitTrimPrimaryChars());
-    return MaweSettings.EDITOR_SETTINGS.splitTrimSymbols.filter((ch) => !primaries.has(ch));
+    return symbols.filter((ch) => !primaries.has(ch));
   }
 
+  function readSplitTrimInput() {
+    return window.AsrEditorUtils.parseSplitTrimSymbolInput(splitTrimExtraInput.value);
+  }
+
+  function renderSplitTrimExtraPreview(symbols) {
+    if (!splitTrimExtraPreview || !splitTrimExtraPreviewLabel) return;
+    splitTrimExtraPreviewLabel.hidden = symbols.length === 0;
+    const chips = document.createDocumentFragment();
+    for (const symbol of symbols) {
+      const code = `U+${symbol.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
+      const chip = document.createElement('span');
+      chip.title = code;
+      const glyph = document.createElement('bdi');
+      glyph.setAttribute('aria-hidden', 'true');
+      glyph.textContent = /[\p{C}\p{Default_Ignorable_Code_Point}]/u.test(symbol)
+        ? code
+        : /\p{M}/u.test(symbol) ? `◌${symbol}` : symbol;
+      const accessible = document.createElement('span');
+      accessible.className = 'split-trim-symbol-code';
+      accessible.textContent = `${symbol} ${code} `;
+      chip.append(glyph, accessible);
+      chips.appendChild(chip);
+    }
+    splitTrimExtraPreview.replaceChildren(chips);
+  }
+
+  splitTrimExtraInput?.addEventListener('input', () => {
+    renderSplitTrimExtraPreview(splitTrimExtraSymbols(readSplitTrimInput()));
+  });
+  splitTrimExtraInput?.addEventListener('change', () => {
+    persistSplitTrimSymbols([...splitTrimPrimaryCheckedSet(), ...readSplitTrimInput()]);
+    const checked = splitTrimPrimaryCheckedSet();
+    splitTrimSymbolGrid?.querySelectorAll('input').forEach((input) => {
+      input.checked = checked.has(input.value);
+    });
+    refreshSplitTrimExtraInput();
+  });
 
   function updateSplitTrimSymbolsResetVisibility() {
     const defaults = window.AsrEditorUtils.DEFAULT_SPLIT_TRIM_SYMBOLS;
@@ -82,9 +121,11 @@ export function initMaweSplitTrim() {
 
 
   function refreshSplitTrimExtraInput() {
+    const extras = splitTrimExtraSymbols();
     if (splitTrimExtraInput && document.activeElement !== splitTrimExtraInput) {
-      splitTrimExtraInput.value = splitTrimExtraSymbols().join(' ');
+      splitTrimExtraInput.value = extras.join(' ');
     }
+    renderSplitTrimExtraPreview(extras);
   }
 
   global.MaweSplitTrim = Object.freeze({
