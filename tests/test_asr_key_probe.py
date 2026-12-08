@@ -137,6 +137,27 @@ class AsrKeyProbeTests(unittest.TestCase):
         self.assertEqual(self.get.call_args.args, ("https://openrouter.ai/api/v1/key",))
         self.assertIn("MAW_OPENAI_ASR_MODEL=my-asr", self.env.read_text())
 
+    def test_official_equivalent_urls_use_read_only_probe(self):
+        with patch("maw.asr_key_probe.requests.post") as post:
+            for url, body, suffix in (
+                ("https://API.OPENAI.COM:443/v1", {"data": [{"id": "whisper-1"}]}, "/models"),
+                ("https://OpenRouter.AI:443/api/v1", {"data": {"label": "sample"}}, "/key"),
+            ):
+                with self.subTest(url=url):
+                    self.response(200, body)
+                    payload = dict(self.payload, providerId="openai", modelId="whisper-1", openaiBaseUrl=url)
+                    self.assertTrue(self.api.test_and_save_asr_settings(payload)["ok"])
+                    self.assertEqual(self.get.call_args.args, (url + suffix,))
+            post.assert_not_called()
+
+    def test_non_official_paths_and_ports_require_consent(self):
+        for url in ("https://api.openai.com:444/v1", "https://api.openai.com/other/v1",
+                    "https://openrouter.ai/v1", "https://openrouter.ai:444/api/v1"):
+            with self.subTest(url=url):
+                payload = dict(self.payload, providerId="openai", modelId="whisper-1", openaiBaseUrl=url)
+                self.assertEqual(self.api.test_and_save_asr_settings(payload)["errorCode"], "probe_consent")
+        self.get.assert_not_called()
+
     def test_doubao_and_custom_gateway_use_only_generated_audio_after_confirmation(self):
         import base64
         from io import BytesIO

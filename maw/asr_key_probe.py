@@ -160,8 +160,10 @@ def _get_model_access(provider: str, key: str, model: str, base_url: str, confir
         except ValueError:
             return "probe_endpoint"
         base = normalize_base_url(base_url)
+        normalized = urlsplit(base)
+        official = (normalized.scheme == "https" and normalized.port in (None, 443))
         # OpenRouter's /models is public and cannot authenticate a key.
-        if base == "https://openrouter.ai/api/v1":
+        if official and normalized.hostname == "openrouter.ai" and normalized.path == "/api/v1":
             response = requests.get(base + "/key", headers={"Authorization": f"Bearer {key}"}, **options)
             body = _body(response)
             if response.status_code != 200 or body.get("error"):
@@ -169,7 +171,7 @@ def _get_model_access(provider: str, key: str, model: str, base_url: str, confir
             data = body.get("data")
             return "" if isinstance(data, dict) and isinstance(data.get("label"), str) and data["label"] else "probe_unexpected"
         url = base + "/models"
-        if base != "https://api.openai.com/v1":
+        if not (official and normalized.hostname == "api.openai.com" and normalized.path == "/v1"):
             # Compatible gateways can expose a public catalog or omit /models. Check
             # the configured transcription route, with informed consent and no user media.
             if not confirmed:
