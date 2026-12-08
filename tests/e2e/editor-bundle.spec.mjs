@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer} from './helpers.mjs';
+import {cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, openSettingsPage, startBlankServer} from './helpers.mjs';
 
 let directory, server;
 const productionIdentity = readFileSync('web/editor/boot/editor-bundle.js', 'utf8').split('\n')[0];
@@ -90,3 +90,49 @@ test('production starts and opens the command palette without publishing editor 
     await production.stop();
   }
 });
+
+for (const [language, query, htmlLabel] of [
+  ['zh', '背景不透明度', '背景不透明度（%）'],
+  ['en', 'Background opacity', 'Background opacity (%)'],
+]) {
+  test(`production searches HTML opacity only while HTML mode is on (${language})`, async ({page}, info) => {
+    const production = await startBlankServer(await findFreePort(), join(directory, `search-${language}`), { production: true });
+    try {
+      await disableOnboarding(page);
+      await page.addInitScript(language => localStorage.setItem('mawe.language', language), language);
+      await page.goto(production.url);
+      await openSettingsPage(page, 'subtitle-style');
+
+      const mode = page.locator('#html-subtitle-enabled');
+      const htmlOpacity = page.locator('#html-subtitle-style [data-html-style=opacity]');
+      const search = page.locator('#project-settings-search');
+      const results = page.locator('#project-settings-search-results button[data-settings-search-tab="subtitle-style"]');
+      await expect(mode).not.toBeChecked();
+      await expect(htmlOpacity).toBeDisabled();
+      await search.fill(query);
+      await expect(results.locator('span')).toHaveText([query]);
+      await search.press('Enter');
+      await expect(page.locator('#subtitle-background-alpha')).toBeFocused();
+
+      // Keep the query open while the fieldset changes availability.
+      await mode.focus();
+      await mode.press('Space');
+      await expect(results.locator('span')).toHaveText([htmlLabel, query]);
+      await expect(htmlOpacity).toBeEnabled();
+      await page.locator('#project-settings-panel').screenshot({ path: info.outputPath(`html-opacity-search-${language}.png`) });
+      await search.press('ArrowDown');
+      await expect(results.first()).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(htmlOpacity).toBeFocused();
+
+      await mode.focus();
+      await mode.press('Space');
+      await expect(htmlOpacity).toBeDisabled();
+      await expect(results.locator('span')).toHaveText([query]);
+      await search.press('Enter');
+      await expect(page.locator('#subtitle-background-alpha')).toBeFocused();
+    } finally {
+      await production.stop();
+    }
+  });
+}
