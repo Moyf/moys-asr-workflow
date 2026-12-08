@@ -67,6 +67,200 @@ async function openEditor(page) {
   await page.waitForFunction(() => document.querySelectorAll('.waveform-cue-block[data-track="main"]').length > 0);
 }
 
+async function expectCaret(input, offset) {
+  await expect(input).toBeFocused();
+  await expect(input).toHaveJSProperty('selectionStart', offset);
+  await expect(input).toHaveJSProperty('selectionEnd', offset);
+}
+
+async function selectMergePair(page) {
+  await page.locator('.cue[data-idx="0"]').click();
+  await page.locator('.cue[data-idx="1"]').click({ modifiers: ['Shift'] });
+}
+
+test('manual merge opens quick edit at the actual join and saves a single typed space', async ({ page }, testInfo) => {
+  await openEditor(page);
+  await selectMergePair(page);
+  await page.keyboard.press('c');
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(input).toHaveValue('第一句原文跨行长句需要分片显示');
+  await expectCaret(input, '第一句原文'.length);
+  await input.locator('..').screenshot({ path: testInfo.outputPath('merge-quick-edit.png') });
+  await page.keyboard.press('Space');
+  await expect(input).toHaveValue('第一句原文 跨行长句需要分片显示');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await expect(input).toHaveCount(0);
+  const getCues = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text));
+  await expect.poll(getCues).toEqual(['第一句原文 跨行长句需要分片显示']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(getCues).toEqual(['第一句原文跨行长句需要分片显示']);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(getCues).toEqual(['第一句原文', '跨行长句需要分片显示']);
+});
+
+for (const { name, separator, previous } of [
+  { name: 'space', separator: ' ', previous: false },
+  { name: 'multiple characters', separator: ' :: ', previous: true },
+  { name: 'emoji', separator: '🧩', previous: false },
+  { name: 'line break', separator: '\n', previous: true },
+  { name: 'CRLF', separator: '\r\n', previous: false },
+]) {
+  test(`manual merge caret follows ${name} separator`, async ({ page }) => {
+    await openEditor(page);
+    await page.evaluate(separator => MaweSettings.updateEditorSettings({ mergeJoinTextContinuous: separator }), separator);
+    await page.locator(`.cue[data-idx="${previous ? 1 : 0}"]`).click();
+    await page.keyboard.press(previous ? 'ControlOrMeta+Shift+a' : 'ControlOrMeta+Shift+d');
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    const normalized = separator.replace(/\r\n?/g, '\n');
+    await expect(input).toHaveValue(`第一句原文${normalized}跨行长句需要分片显示`);
+    await expectCaret(input, '第一句原文'.length + normalized.length);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(input).toHaveCount(0);
+    await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+  });
+}
+
+test('manual merge from the context menu uses the folded first junction', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    const [first, second] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    first.text = '**甲**';
+    first.items = null;
+    second.text = '**乙丙丁**';
+    MaweSettings.updateEditorSettings({ mergeJoinTextContinuous: ' ' });
+    MaweCuePanel.renderAll();
+  });
+  await selectMergePair(page);
+  await page.locator('.cue[data-idx="0"]').click({ button: 'right' });
+  await page.locator('#ctxmenu').getByText('合并 2 条字幕', { exact: true }).click();
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(input).toHaveValue('**甲 乙丙丁**');
+  await expectCaret(input, '**甲 '.length);
+});
+
+test('manual merge quick edit defaults on and stays off after reloading the setting', async ({ page }, testInfo) => {
+  await openEditor(page);
+  const openSettings = async () => {
+    await page.locator('#editor-settings-toggle').click();
+    await page.locator('#editor-settings-tab-split-merge').click();
+  };
+  await openSettings();
+  const setting = page.getByRole('checkbox', { name: '合并后显示快捷弹窗' });
+  await expect(setting).toBeChecked();
+  const gap = await setting.evaluate(input => {
+    const row = input.closest('label');
+    return row.getBoundingClientRect().top - row.previousElementSibling.getBoundingClientRect().bottom;
+  });
+  expect(gap).toBeGreaterThanOrEqual(8);
+  await page.locator('#editor-settings-page-split-merge').screenshot({ path: testInfo.outputPath('merge-settings.png') });
+  await setting.uncheck();
+  await page.evaluate(() => localStorage.setItem('mawe.language', 'en'));
+  await openEditor(page);
+  await openSettings();
+  await expect(page.getByRole('checkbox', { name: 'Show quick edit after merging subtitles' })).not.toBeChecked();
+  await page.locator('#editor-settings-close').click();
+  await selectMergePair(page);
+  await page.keyboard.press('c');
+  await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText('第一句原文跨行长句需要分片显示');
+  await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+});
+
+test('rejected manual merge and a direct merge do not open quick edit', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    const [first, second] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    first.speaker = 'first';
+    second.speaker = 'second';
+  });
+  await selectMergePair(page);
+  await page.keyboard.press('c');
+  await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+  const popup = page.locator('.waveform-cue-quick-edit');
+  await expect(popup).toHaveCount(0);
+  await page.evaluate(() => {
+    const [first, second] = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments;
+    second.speaker = first.speaker;
+    MaweSegmentOps.mergeSegments([0, 1]);
+  });
+  await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText('第一句原文跨行长句需要分片显示');
+  await expect(popup).toHaveCount(0);
+});
+
+test('manual merge popup is discarded when undo runs from another focused control', async ({ page }) => {
+  await openEditor(page);
+  await selectMergePair(page);
+  await page.keyboard.press('c');
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await expectCaret(input, '第一句原文'.length);
+  await page.locator('#undo-btn').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+  await expect(input).toHaveCount(0);
+  await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText('第一句原文');
+  await expect(page.locator('#redo-btn')).toBeEnabled();
+});
+
+for (const mode of ['multi', 'basic']) {
+  test(`manual merge opens quick edit for a hidden waveform cue in ${mode} mode`, async ({ page }, testInfo) => {
+    await openEditor(page);
+    await page.evaluate(() => {
+      AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].disabled = true;
+      MaweCuePanel.renderAll();
+    });
+    await page.locator(`[data-waveform-mode="${mode}"]`).click();
+    const settings = page.locator('#waveform-settings-toggle');
+    await settings.click();
+    const disabledDisplay = page.locator('#waveform-disabled-display');
+    await disabledDisplay.selectOption('hidden');
+    await settings.click();
+    const firstCue = page.locator('.cue[data-idx="0"]');
+    const hiddenBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]');
+    await expect(firstCue).toHaveClass(/disabled/);
+    await expect(hiddenBlock).toHaveCount(0);
+    await selectMergePair(page);
+    await page.keyboard.press('c');
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    await expect(firstCue.locator('.text')).toHaveText('第一句原文跨行长句需要分片显示');
+    await expect(input).toHaveValue('第一句原文跨行长句需要分片显示');
+    await expectCaret(input, '第一句原文'.length);
+    await expect(hiddenBlock).toHaveCount(0);
+    await expect(firstCue).toHaveClass(/disabled/);
+    await input.locator('..').screenshot({ path: testInfo.outputPath('merge-hidden-cue.png') });
+    await input.press('Escape');
+    await expect(input).toHaveCount(0);
+    await expect(disabledDisplay).toHaveValue('hidden');
+  });
+}
+
+for (const action of ['wait', 'focus another input', 'undo']) {
+  test(`manual merge with a delayed waveform block can ${action}`, async ({ page }) => {
+    await openEditor(page);
+    await selectMergePair(page);
+    await page.evaluate(action => {
+      const waveform = MaweCoreState.waveformEditor;
+      waveform.firstVisibleCueBlock = () => null;
+      try {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true, cancelable: true }));
+        if (action === 'focus another input') document.getElementById('cue-panel-text').focus();
+        if (action === 'undo') MaweHistory.performUndo();
+      } finally {
+        delete waveform.firstVisibleCueBlock;
+      }
+    }, action);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    if (action === 'wait') {
+      await expectCaret(input, '第一句原文'.length);
+      return;
+    }
+    await expect(input).toHaveCount(0);
+    if (action === 'undo') await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+    else await expect(page.locator('#cue-panel-text')).toBeFocused();
+  });
+}
+
 async function seedExtraTracks(page, text, { disableFocus = false } = {}) {
   await page.evaluate(({ text, disableFocus }) => {
     if (disableFocus) MaweSettings.updateEditorSettings({ quickEditSplitFocusNext: false });
@@ -242,13 +436,14 @@ for (const track of ['main', 'extension', 'overlay']) {
     await page.keyboard.down(mergeKey);
     await page.keyboard.down(mergeKey);
     await page.keyboard.up(mergeKey);
-    await expect(popup).toHaveCount(0);
+    await expectCaret(input, '修改'.length);
     await expect.poll(getCues).toEqual([{
       start: original[0].start,
       end: original[1].end,
       text: expect.stringMatching(new RegExp(`^修改\\s*${original[1].text}$`)),
     }]);
     await page.keyboard.press('ControlOrMeta+z');
+    await expect(popup).toHaveCount(0);
     await expect.poll(getCues).toEqual([{ ...original[0], text: '修改' }, original[1]]);
   });
 }
@@ -710,4 +905,20 @@ test('滚动后贴近视口顶部的块：气泡翻到下方且完整可见，Ct
     .toHaveText('滚动后已改');
   await expect.poll(() => readFileSync(projectPath, 'utf8'), { timeout: 10_000 })
     .toContain('滚动后已改');
+});
+
+test('manual merge popup saves the edited junction to the project file', async ({ page }) => {
+  await openEditor(page);
+  const [left, right] = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text));
+  await selectMergePair(page);
+  await page.keyboard.press('c');
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await expectCaret(input, left.length);
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(input).toHaveValue(`${left} ${right}`);
+  await expect.poll(() => {
+    const saved = JSON.parse(readFileSync(projectPath, 'utf8'));
+    return projectModel.getMainTrack(saved).segments.map(segment => segment.text);
+  }).toEqual([`${left} ${right}`]);
 });

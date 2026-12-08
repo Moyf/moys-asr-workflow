@@ -4,6 +4,7 @@ import { addExtensionAtWaveformTime, addCueAtWaveformTime } from '../cues/editor
 import { unbindSelectedSubtitlePair, alignExtensionToMainTimeRange, bindSelectedSubtitlePair, beginPendingExtensionBinding } from '../cues/editor-binding-align.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
 import { commitCuePanelEdit, setCuePanelTarget, renderAll, focusCuePanelText } from '../cues/editor-cue-panel.js';
+import { mergeSubtitlesFromUser } from '../cues/editor-merge-adjacent.js';
 import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { splitFromContextMenu } from '../cues/editor-split-context.js';
@@ -538,7 +539,7 @@ export function initMaweContextMenus() {
     addAdvancedOverlayConvert([idx]);
   } else {
     // 组 1：合并与批量文本操作
-    addItem(`合并 ${targetIdxs.length} 条字幕`, 'C', () => MaweSegmentOps.mergeSegments(targetIdxs));
+    addItem(`合并 ${targetIdxs.length} 条字幕`, 'C', () => mergeSubtitlesFromUser(targetIdxs));
     addItem('替换选中字幕…', '', () => MaweTextProcess.openTextProcessModal({ replaceSelection: targetIdxs }));
     addSep();
     // 组 2：外观（表情包与颜色）；「延长表情包」仅在范围内已有表情包时显示
@@ -622,7 +623,7 @@ export function initMaweContextMenus() {
     addSpeakerSubmenu(track, extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index], segment, 'extension');
     addItem(
       '合并副字幕块',
-      () => MaweSegmentOps.mergeExtensionSegments([...MaweSelection.selectedExtensionIdxs], track),
+      () => mergeSubtitlesFromUser([...MaweSelection.selectedExtensionIdxs], { kind: 'extension', track }),
       false,
       !extensionSelectionOnly,
       'C',
