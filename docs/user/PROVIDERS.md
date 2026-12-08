@@ -30,7 +30,7 @@ MAW 不托管转写服务。云端方式把音频直接交给所选服务商，�
 
 Qwen 与 Fun-ASR 共用 Key。北京默认 `DASHSCOPE_REGION=beijing`，Workspace ID 可选；新加坡设为 `singapore` 并填写 `DASHSCOPE_WORKSPACE_ID`。Key、地域和业务空间必须匹配。Launcher 的 AI 模型配置提供对应设置。
 
-在转写的 Key 输入框旁点「测试并保存」，Launcher 会为当前选中的百炼模型申请一次临时上传凭证。它不上传文件、不启动转写；只有拿到凭证才写入本机配置，失败保留原配置。普通「保存」不联网检查，其他供应商暂用这个入口。
+在转写的 Key 输入框旁点「测试并保存」，Launcher 会为当前选中的百炼模型申请一次临时上传凭证。它不上传文件、不启动转写；只有拿到凭证才写入本机配置，失败保留原配置。普通「保存」不联网检查。
 
 拿到凭证说明当前 Key 能通过这一步验证，不保证正式任务一定有权限或额度。若百炼返回 Key、地域或工作空间、模型权限、欠费、配额等信息，Launcher 会给出相应处理建议。具体以[百炼错误码](https://help.aliyun.com/zh/model-studio/error-code)、[地域与可用模型](https://help.aliyun.com/zh/model-studio/regions/)和账户控制台为准。
 
@@ -44,6 +44,22 @@ Qwen 与 Fun-ASR 共用 Key。北京默认 `DASHSCOPE_REGION=beijing`，Workspac
 上下文提供背景或前文，即时热词提供短术语，二者可以同时使用。Qwen-Audio context 最多发送 400 字符；热词文件支持每行一个词或 `词: 权重`。CLI 权重支持 1–5 或 50，单词条可以覆盖全局权重；不符合限制的词条会提示并忽略。预编译词表必须为目标模型创建，Launcher 不提供词表 ID 输入，底层 CLI / `.env` 仍支持。
 
 参数和示例集中在 [CLI](CLI.md)，权限或地域报错看 [FAQ](FAQ.md)。
+
+## 「测试并保存」检查什么？
+
+Launcher 的两个 API Key 输入框（转写和全局设置中的 AI 后处理）右侧都有「测试并保存」和原来的「保存」。测试失败不替换原配置。不会把服务商原始 ASR 错误正文回显到界面，提示中有处理建议和文档入口。
+
+| 转写服务 | 测试范围 |
+| --- | --- |
+| 百炼 Qwen / Fun-ASR | 申请临时上传凭证，不上传媒体，不转写。 |
+| [Soniox](https://docs.soniox.com/api-reference/stt/get_models)、[MOSS](https://platform.moss.cn/docs/reference/models/)、OpenAI 官方 | 用 Key 读取模型列表，检查所选模型是否在列。查询权限不等于转写权限。 |
+| [OpenRouter](https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key) | 调用当前 Key 信息接口，不用公开的模型目录冒充鉴权。成功不验证所选模型的转写权限。 |
+| [豆包](https://docs.volcengine.com/docs/doubao-voice/task-submission-http-1?lang=zh)、其他 OpenAI 兼容 ASR | 单独确认后才向界面显示的服务发送一秒合成静音，可能按服务商最低单位计费。不读取工程或用户媒体，不重试；豆包只确认任务被接收。取消不请求、不保存。 |
+| 本地 ASR、必剪、DeepSeek ASR 占位 | 无 Key 输入，不显示密钥按钮。腾讯双凭据当前仅 CLI 支持，不是 Launcher 的可选项。 |
+
+AI 后处理（DeepSeek、智谱、百炼和三个自定义槽位）的测试向所选模型发送一句固定文本，不含字幕或文稿，云端可能计费。需要服务返回有效的对话响应才保存；HTML 登录页或返回错误对象不会被当作成功。
+
+余额、模型权限或限流提示只根据本次请求明确返回的信息判断；仅收到模糊的拒绝响应时，不会断言密钥错误。
 
 ## 其他云端服务
 

@@ -302,11 +302,9 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     open_sticker_folder: async () => { if (!saved.stickerDir) return { ok: false, code: "sticker_dir_invalid" }; window.__openedStickerFolder = saved.stickerDir; return { ok: true }; },
     get_postprocess_settings: async ({ providerId }) => { const apiKey = saved.postprocessApiKeys[providerId] || ""; return { ok: true, providerId, apiKey, maskedApiKey: apiKey ? "sk-…mock" : "" }; },
     save_postprocess_settings: async (payload) => savePostprocessSettings(payload),
-    test_postprocess_connection: async (payload) => {
-      const result = payload.save ? savePostprocessSettings(payload) : { ok: true, providerId: payload.providerId };
-      if (payload.save) saved.postprocessVerified[payload.providerId] = true;
-      return { ...result, verified: true, saved: Boolean(payload.save) };
-    },
+    test_postprocess_connection: async () => ({
+      ok: false, code: "postprocess_connection_failed", connectionHint: "demo",
+    }),
     save_postprocess_plan: async ({ plan }) => { saved.postprocessAutoPlan = plan; return { ok: true, plan }; },
     validate_postprocess_plan: async ({ plan }) => ({ ok: true, plan, errors: [] }),
     get_postprocess_models: async ({ providerId }) => ({ ok: true, providerId, models: providerId === "qwen" ? ["qwen-plus", "qwen3-max"] : (providerId === "zhipu" ? ["glm-5.2", "glm-4.5"] : (providerId === "custom" ? ["local-model"] : ["deepseek-flash", "deepseek-v4-pro"])) }),

@@ -1402,6 +1402,14 @@ label {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
 
+.path-row.llm-key-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.llm-key-row .settings-actions {
+  flex-wrap: nowrap;
+}
+
 .llm-model-picker {
   position: relative;
 }

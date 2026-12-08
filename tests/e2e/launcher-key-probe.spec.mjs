@@ -74,9 +74,36 @@ for (const lang of ['zh', 'en']) {
     await expect(feedback).toContainText(lang === 'zh' ? '未上传媒体' : 'No media was uploaded');
     await expect(page.locator('#keyStatus')).toContainText('repl…mask');
     expect(await page.evaluate(() => window.__saves)).toEqual([]);
+    for (const provider of ['soniox', 'moss', 'openai', 'doubao']) {
+      await page.locator('#provider').selectOption(provider);
+      await expect(button).toBeEnabled();
+      await key.fill('sk-provider-fixture');
+      await button.click();
+      await expect(button).toBeDisabled();
+      await page.evaluate(() => window.__finishProbe({ ok: false, errorCode: 'probe_denied', docsUrl: 'https://not-this.invalid/' }));
+      await expect(feedback).toContainText(({ soniox: 'Soniox', moss: 'MOSS', openai: 'OpenAI', doubao: lang === 'zh' ? '拒绝访问' : 'Access was denied' })[provider]);
+      await page.locator('#keyProbeDocs').click();
+      expect(await page.evaluate(() => new URL(window.__openedDoc).hostname)).toBe({
+        soniox: 'docs.soniox.com', moss: 'platform.moss.cn', openai: 'platform.openai.com', doubao: 'docs.volcengine.com',
+      }[provider]);
+    }
+    const count = await page.evaluate(() => window.__probeCalls.length);
+    await button.click();
+    await page.evaluate(() => window.__finishProbe({ ok:false, errorCode:'probe_consent' }));
+    await expect(page.locator('#batchConfirmMessage')).toContainText(lang === 'zh' ? '可能计费' : 'may charge');
+    await page.locator('#batchConfirmNo').click();
+    await expect(button).toBeEnabled();
+    expect(await page.evaluate(() => window.__probeCalls.length)).toBe(count + 1);
+    await button.click();
+    await page.evaluate(() => window.__finishProbe({ ok:false, errorCode:'probe_consent' }));
+    await page.locator('#batchConfirmYes').click();
+    await expect.poll(() => page.evaluate(() => window.__probeCalls.at(-1)?.allowSampleRequest)).toBe(true);
+    await page.evaluate(() => window.__finishProbe({ ok:true, maskedApiKey:'sample…mask' }));
+    await expect(feedback).toContainText(lang === 'zh' ? '已接受静音样例' : 'accepted the generated sample');
+    expect(await page.evaluate(() => window.__saves)).toEqual([]);
+    await page.locator('#provider').selectOption('local');
+    await expect(page.locator('#apiKeyField')).toBeHidden();
     await page.locator('#provider').selectOption('openai');
-    await expect(button).toBeDisabled();
-    await expect(feedback).toContainText(lang === 'zh' ? '可以直接保存' : 'still save');
     await key.fill('sk-manual-fixture');
     await save.click();
     expect(await page.evaluate(() => window.__saves)).toEqual(['sk-manual-fixture']);

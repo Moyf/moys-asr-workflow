@@ -1662,6 +1662,46 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("test-only-key", str(result))
         self.assertFalse(self.env_path.exists())
 
+    def test_llm_probe_recognizes_provider_failures_without_replacing_key(self) -> None:
+        original = "EXISTING=yes\n"
+        self.env_path.write_text(original, encoding="utf-8")
+        # Same HTTP 429, different actionable results. Include a malicious echo
+        # and verify neither the response text nor a caller-supplied link escapes.
+        secret = "test-only-candidate"
+        cases = [
+            ("deepseek", "https://api.deepseek.com", 402, "", "balance", "deepseek"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1113", "balance", "zhipu"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1302", "throttle", "zhipu"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1310", "plan_limit", "zhipu"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1311", "permission", "zhipu"),
+            ("qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", 403, "Arrearage", "balance", "qwen"),
+            ("qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", 403, "AllocationQuota.FreeTierOnly", "free_tier", "qwen"),
+            ("custom", "https://api.openai.com/v1", 429, "insufficient_quota", "quota", "openai"),
+            ("custom", "https://openrouter.ai/api/v1", 402, "402", "balance", "openrouter"),
+            ("custom2", "https://example.com/v1", 200, "error", "response", ""),
+            ("custom3", "http://127.0.0.1:1111/v1", 200, None, "response", ""),
+        ]
+        for provider, base_url, status, code, hint, service in cases:
+            with self.subTest(provider=provider, code=code):
+                session = mock.MagicMock()
+                session.__enter__.return_value = session
+                response = session.post.return_value
+                response.status_code = status
+                if code is None:
+                    response.json.side_effect = ValueError("HTML login page")
+                else:
+                    response.json.return_value = {"error": {"code": code, "message": secret + " https://bad.invalid/"}}
+                with mock.patch("maw.postprocess_llm.requests.Session", return_value=session):
+                    result = self.api.test_postprocess_connection({
+                        "providerId": provider, "apiKey": secret, "model": "candidate-model",
+                        "baseUrl": base_url, "save": True,
+                    })
+                self.assertFalse(result["ok"])
+                self.assertEqual((result["connectionHint"], result["connectionService"]), (hint, service))
+                self.assertNotIn(secret, str(result))
+                self.assertNotIn("bad.invalid", str(result))
+                self.assertEqual(self.env_path.read_text(encoding="utf-8"), original)
+
     def test_postprocess_models_use_form_values_without_writing_config(self) -> None:
         with mock.patch("maw.gui_web.list_llm_models", return_value=["model-a", "model-b"]) as list_models:
             result = self.api.get_postprocess_models({
@@ -6262,7 +6302,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('save: true,', script)
         self.assertIn('setSettingsSaveStatus(result.saved ? t("llm_connection_saved") : t("llm_connection_success"), "success");', script)
         self.assertNotIn("autoTest", script)
-        self.assertIn('$("saveLlmSettings").addEventListener("click", () => { void saveSettings(); });', script)
+        self.assertIn('$("saveLlmSettings").addEventListener("click", () => { void runLlmAction(saveSettings); });', script)
         pending_step = script[script.index("function maybeEnablePendingAutoStep("):script.index("function applyAutoPostprocessPlan")]
         self.assertNotIn("closeSettings", pending_step)
         self.assertNotIn("setOpen(true)", pending_step)
