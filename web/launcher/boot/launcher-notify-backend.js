@@ -451,7 +451,14 @@ for (const [buttonId, modelId] of [
 }
 $("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));
 $("openLanguageSettings").addEventListener("click", () => openSettings("settingsLanguageSection"));
-$("saveDashscopeRegionSettings").addEventListener("click", async () => { const payload = formPayload(); const result = await bridge("save_settings", payload); if (!result.ok) { applyErrorResult(result); return; } state.config.region = payload.region; state.config.workspaceId = payload.workspaceId; setStatus(t("saved")); });
+$("saveDashscopeRegionSettings").addEventListener("click", async () => {
+  const payload = { ...formPayload(), apiKey: provider().apiKey || "" };
+  await saveKeySettings(payload, () => {
+    state.config.region = payload.region;
+    state.config.workspaceId = payload.workspaceId;
+    setStatus(t("saved"));
+  });
+});
 $("installLocalRuntime").addEventListener("click", async () => {
   const runtime = state.config?.localRuntime || {};
   if (state.localRuntimeInstalling || runtime.status === "installing") { await bridge("cancel_local_runtime"); return; }
