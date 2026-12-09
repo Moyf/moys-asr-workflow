@@ -46,6 +46,7 @@ for (const kind of ['audio', 'video']) {
       await expect(page.locator('#burn-video-export-btn')).toBeHidden();
       await page.evaluate(() => { MAWE_I18N.applyLanguage('en'); MaweGapRemovedMediaExport.updateButton(); });
       await page.screenshot({ path: testInfo.outputPath('replaced-source.png') });
+      await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }));
       await expect.poll(() => JSON.parse(fs.readFileSync(project, 'utf8')).media).toBe('replacement.' + (kind === 'audio' ? 'wav' : 'mp4'));
       await page.reload();
       await page.waitForFunction(() => window.MaweMediaLoad && !MaweBoot.SERVER_CONFIG.canBurnVideoExport);
