@@ -13,9 +13,9 @@
   function boundSource(player) {
     const source = player?.currentSrc || player?.getAttribute('src')
       || player?.querySelector('source')?.getAttribute('src');
-    if (!source) return false;
+    if (!source) return null;
     const url = new URL(source, location.href);
-    return url.origin === location.origin && url.pathname === '/media';
+    return url.origin === location.origin && url.pathname === '/media' ? url.href : null;
   }
 
   function ownsBinding(state) {
@@ -61,11 +61,10 @@
         ?? MaweBoot.DATA.waveform?.audio_track ?? Number(state.active);
       const hasDifferentProjectTrack = projectTrack !== Number(state.active);
       if (hasDifferentProjectTrack) {
-        const original = new Option(tr('原始试听'), '');
-        original.disabled = true;
-        options.unshift(original);
+        options.unshift(new Option(tr('原始试听'), ''));
         state.active = '';
       }
+      state.originalChoice = state.active;
       menu.replaceChildren(...options);
       menu.value = state.active;
       label.textContent = hasDifferentProjectTrack ? tr('原始试听') : `${tr('音轨')} ${Number(state.active) + 1}`;
@@ -79,8 +78,9 @@
     if (MaweState.projectLoadPending || live(binding)) return;
     const config = MaweBoot.SERVER_CONFIG;
     const player = MaweCoreState.player;
+    const originalSource = boundSource(player);
     const available = config?.previewAudioUrl && config.requestToken && config.sourceMediaId
-      && Number.isSafeInteger(config.bindingGeneration) && boundSource(player)
+      && Number.isSafeInteger(config.bindingGeneration) && originalSource
       && MaweBoot.DATA.media_metadata?.audio_tracks?.length > 1;
     if (!binding && !available) return;
     binding?.list.abort();
@@ -93,7 +93,7 @@
     if (!available) return;
     binding = { config, player, generation: config.bindingGeneration, sourceId: config.sourceMediaId,
       epoch: MaweProjectLoad.projectBindingEpoch, list: new AbortController(), request: null,
-      originalDurationMs: 0, overridden: false };
+      originalSource, originalDurationMs: 0, overridden: false };
     void listTracks(binding);
   }
 
@@ -131,17 +131,19 @@
     });
   }
 
-  function showWaveform(track, waveform) {
+  function showWaveform(track, waveform, restoringOriginal) {
     const editor = MaweCoreState.waveformEditor;
     if (!editor) return;
     const data = MaweBoot.DATA;
-    const sameTrack = (payload) => payload && (payload.audio_track ?? 0) === track;
-    const stored = sameTrack(data.waveform) ? data.waveform : null;
-    const peaks = sameTrack(data.waveform_reapeaks) ? data.waveform_reapeaks : null;
+    // Restore the project payloads, including any deferred waveform which
+    // arrived while the alternate audio was being previewed.
+    const usable = (payload) => payload && (restoringOriginal || (payload.audio_track ?? 0) === track);
+    const stored = usable(data.waveform) ? data.waveform : null;
+    const peaks = usable(data.waveform_reapeaks) ? data.waveform_reapeaks : null;
     editor.setPayload(waveform || stored, { render: false, preservePosition: true });
     editor.setReapeaksWaveform(peaks, { render: false });
-    editor.setSpectralPayload(peaks ? data.spectral : null, { render: false });
-    editor.setLoudnessStats(peaks ? data.loudness : null, { render: false });
+    editor.setSpectralPayload(restoringOriginal || peaks ? data.spectral : null, { render: false });
+    editor.setLoudnessStats(restoringOriginal || peaks ? data.loudness : null, { render: false });
     editor.redrawWaveformCanvases();
   }
 
@@ -149,8 +151,8 @@
     const state = binding;
     if (!live(state)) return;
     state.request?.abort();
-    const track = Number(menu.value);
-    if (menu.value === state.active) {
+    const choice = menu.value;
+    if (choice === state.active) {
       state.request = null;
       menu.removeAttribute('aria-busy');
       menu.title = tr('预览音轨');
@@ -160,7 +162,8 @@
     const request = state.request = new AbortController();
     const { signal } = request;
     const current = () => !signal.aborted && live(state) && state.request === request;
-    const endpoint = state.config.previewAudioUrl;
+    const restoringOriginal = choice === state.originalChoice;
+    const track = restoringOriginal ? null : Number(choice);
     const options = { headers: headers(state), signal };
     const timeout = setTimeout(() => {
       if (!current()) return;
@@ -177,23 +180,32 @@
     menu.setAttribute('aria-busy', 'true');
     menu.title = status.textContent = tr('正在准备预览音轨…');
     try {
-      let result = await json(endpoint, { ...options, method: 'POST',
-        headers: { ...options.headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bindingGeneration: state.generation, sourceMediaId: state.sourceId, audioTrack: track }) });
-      let lastPercent = -1;
-      while (current() && result.status === 'pending') {
-        const percent = Number.isFinite(result.progress) ? Math.max(0, Math.min(99, Math.floor(result.progress * 100))) : 0;
-        if (Math.floor(percent / 10) > Math.floor(lastPercent / 10)) {
-          menu.title = status.textContent = `${tr('正在准备预览音轨…')} ${percent}%`;
-          lastPercent = percent;
+      // The original /media binding is always available independently of the
+      // preview cache, even when it is too full to generate another variant.
+      let source = state.originalSource;
+      let waveformUrl;
+      if (!restoringOriginal) {
+        const endpoint = state.config.previewAudioUrl;
+        let result = await json(endpoint, { ...options, method: 'POST',
+          headers: { ...options.headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bindingGeneration: state.generation, sourceMediaId: state.sourceId, audioTrack: track }) });
+        let lastPercent = -1;
+        while (current() && result.status === 'pending') {
+          const percent = Number.isFinite(result.progress) ? Math.max(0, Math.min(99, Math.floor(result.progress * 100))) : 0;
+          if (Math.floor(percent / 10) > Math.floor(lastPercent / 10)) {
+            menu.title = status.textContent = `${tr('正在准备预览音轨…')} ${percent}%`;
+            lastPercent = percent;
+          }
+          await delay(signal);
+          if (!current()) return;
+          result = await json(`${endpoint}/${encodeURIComponent(result.jobId)}`, options);
         }
-        await delay(signal);
         if (!current()) return;
-        result = await json(`${endpoint}/${encodeURIComponent(result.jobId)}`, options);
+        if (result.status !== 'ready' || !result.mediaUrl || !result.waveformUrl) throw previewError(result.error);
+        source = result.mediaUrl;
+        waveformUrl = result.waveformUrl;
       }
-      if (!current()) return;
-      if (result.status !== 'ready' || !result.mediaUrl || !result.waveformUrl) throw previewError(result.error);
-      const mediaUrl = new URL(result.mediaUrl, location.href);
+      const mediaUrl = new URL(source, location.href);
       if (mediaUrl.origin !== location.origin || mediaUrl.pathname !== '/media') throw new Error('Invalid preview URL');
       const oldPlayer = state.player;
       candidate = document.createElement(oldPlayer.tagName.toLowerCase());
@@ -202,9 +214,9 @@
       candidate.preload = 'auto';
       candidate.playsInline = true;
       candidate.src = mediaUrl.href;
-      const [peaks] = await Promise.all([json(result.waveformUrl, options), loadPlayer(candidate, signal)]);
+      const [peaks] = await Promise.all([waveformUrl ? json(waveformUrl, options) : null, loadPlayer(candidate, signal)]);
       if (!current() || !oldPlayer.parentNode) return;
-      const waveform = peaks.waveform;
+      const waveform = peaks?.waveform;
       if (waveform && (waveform.audio_track ?? 0) !== track) throw new Error('Preview waveform track mismatch');
 
       const shouldPlay = (!oldPlayer.paused && !oldPlayer.ended) || window.MaweGapPlayback?.pendingPlayback;
@@ -220,11 +232,11 @@
       oldPlayer.pause();
       oldPlayer.parentNode.replaceChild(candidate, oldPlayer);
       MaweCoreState.player = state.player = candidate;
-      state.active = String(track);
-      label.textContent = `${tr('音轨')} ${track + 1}`;
-      state.overridden = true;
+      state.active = choice;
+      label.textContent = choice === '' ? tr('原始试听') : `${tr('音轨')} ${Number(choice) + 1}`;
+      state.overridden = !restoringOriginal;
       committed = true;
-      showWaveform(track, waveform);
+      showWaveform(track, waveform, restoringOriginal);
       MaweCoreState.waveformEditor?.attachPlayer(candidate);
       MaweMediaPlayback.bindPlayerEvents(candidate);
       MaweMediaPlayback.setTimelineCursor(timelineMs > candidate.duration * 1000 ? timelineMs : null);
