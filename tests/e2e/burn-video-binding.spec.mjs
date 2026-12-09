@@ -17,6 +17,7 @@ async function withReplacement(page, kind, check) {
     const bytes = [...fs.readFileSync(replacement)];
     server = await startServer(project, source, await findFreePort());
     await disableOnboarding(page);
+    await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
     await page.goto(server.url);
     await page.waitForFunction(() => window.MaweMediaLoad && window.MaweCoreState.player.currentSrc.includes('/media'));
     const toggle = page.locator('#ass-mode-quick-toggle');
