@@ -313,6 +313,9 @@ def prepare_alignment_model(
     else:
         _download_firered(model_cache_root, emit, on_progress, stop)
     emit(f"[aligner] 正在检查 {model.label} 文件完整性……")
+    if on_progress is not None:
+        on_progress({"kind": "phase", "phase": "verify", "component": model.label,
+                     "message": f"正在检查 {model.label} 文件完整性……"})
     result = inspect_alignment_model(model.id, model_path, model_cache_root=model_cache_root)
     if not result.installed:
         raise RuntimeError(f"对齐模型下载完成但未通过完整性检查：{result.detail}")
@@ -396,20 +399,24 @@ def _download_firered(
     emit(f"[aligner] 正在下载 FireRedASR2-CTC：{FIRERED_ASR2_CTC_URL}")
     request = Request(FIRERED_ASR2_CTC_URL, headers={"User-Agent": "MAW/aligner"})
     downloaded = 0
-    last_report = -1.0
-    reported_bytes = -1
+    last_report = 0.0
+    reported_bytes = 0
 
     def report(total: int) -> None:
         nonlocal last_report, reported_bytes
         if on_progress is None:
             return
-        last_report, reported_bytes = time.monotonic(), downloaded
+        now = time.monotonic()
+        elapsed = now - last_report
+        rate = int((downloaded - reported_bytes) / elapsed) if elapsed >= 0.5 else 0
+        last_report, reported_bytes = now, downloaded
         known = total > 0 and downloaded <= total
         on_progress({
             "kind": "transfer", "component": "FireRedASR2-CTC", "source": "GitHub",
             "message": f"GitHub · FireRedASR2-CTC：已下载 {_format_bytes(downloaded)}"
             + (f" / {_format_bytes(total)}（{100 * downloaded // total}%）" if known else ""),
             "currentBytes": downloaded,
+            **({"bytesPerSecond": rate} if rate > 0 else {}),
             **({"totalBytes": total, "percent": 100 * downloaded / total} if known else {}),
         })
 
@@ -417,18 +424,28 @@ def _download_firered(
         with urlopen(request, timeout=60) as response, partial.open("wb") as handle:  # noqa: S310 - fixed official URL
             length = response.headers.get("Content-Length", "")
             total = int(length) if length.isascii() and length.isdecimal() and len(length) < 20 else 0
+            # Start measuring only once headers arrive, not during DNS/connect.
+            last_report = time.monotonic()
+            report(total)
+            read_chunk = getattr(response, "read1", response.read)
             while True:
                 if cancel_event.is_set():
                     raise RuntimeError("对齐模型准备已取消。")
-                chunk = response.read(1024 * 1024)
+                chunk = read_chunk(1024 * 1024)
+                if cancel_event.is_set():
+                    raise RuntimeError("对齐模型准备已取消。")
                 if not chunk:
                     break
                 handle.write(chunk)
                 downloaded += len(chunk)
                 if time.monotonic() - last_report >= 0.5:
                     report(total)
+            if total and downloaded < total:
+                raise OSError(f"下载中断：只收到 {downloaded} / {total} 字节。")
             if downloaded != reported_bytes:
                 report(total)
+        if cancel_event.is_set():
+            raise RuntimeError("对齐模型准备已取消。")
         partial.replace(archive_path)
     except RuntimeError:
         # Cancellation is deliberately allowed to keep its user-facing error
@@ -439,6 +456,9 @@ def _download_firered(
         partial.unlink(missing_ok=True)
         raise RuntimeError(f"FireRed 模型下载失败：{error}") from error
     emit("[aligner] 下载完成，正在解压 FireRedASR2-CTC……")
+    if on_progress is not None:
+        on_progress({"kind": "phase", "phase": "extract", "component": "FireRedASR2-CTC",
+                     "message": "正在解压 FireRedASR2-CTC……"})
     temp_parent = Path(tempfile.mkdtemp(prefix=".firered-extract-", dir=target_root))
     try:
         with tarfile.open(archive_path, mode="r:bz2") as archive:

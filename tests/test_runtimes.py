@@ -23,7 +23,7 @@ import maw.runtimes.base as base_mod
 from maw.runtime_manifest import STATUS_INSTALLING, STATUS_READY, write_runtime_manifest
 from maw.runtimes import LOCAL, MOSS, OCR, get_runtime
 from maw.runtimes import pathwin
-from maw.runtimes.base import ManagedRuntime, ManagedRuntimeError, RuntimeSpec
+from maw.runtimes.base import ManagedRuntime, ManagedRuntimeError, RuntimeCancelled, RuntimeSpec
 from maw.runtimes.local_spec import LOCAL_SPEC, PYTORCH_INDEX, LocalRuntimeCancelled, LocalRuntimeError
 from maw.runtimes.moss_spec import MOSS_SPEC, PYTORCH_INDEX as MOSS_PYTORCH_INDEX
 from maw.runtimes.ocr_spec import OCR_MODEL_ID, OCR_SPEC
@@ -803,6 +803,42 @@ class DependencyProgressTests(unittest.TestCase):
         ])
         self.assertEqual(events[2][0], "torch.whl · 512.0 KiB / 2.0 MiB · 25%")
         self.assertEqual(events[-2][0], "second.whl · 2.9 KiB")
+
+    def test_cancel_during_downloader_backoff_stops_child_and_next_attempt(self) -> None:
+        stop = Event()
+        lines = []
+
+        def on_line(line):
+            lines.append(line)
+            stop.set()  # like clicking Cancel as the child waits between download tries
+
+        with tempfile.TemporaryDirectory() as cwd:
+            kw = dict(env=dict(os.environ), cancel=stop, on_line=on_line, cwd=cwd,
+                      error_class=ManagedRuntimeError, cancelled_class=RuntimeCancelled,
+                      cancelled_message="cancelled", message_prefix="test")
+            cmd = [sys.executable, "-u", "-c", "import time; print('backoff'); time.sleep(30); print('retry')"]
+            with self.assertRaisesRegex(RuntimeCancelled, "cancelled"):
+                base_mod._run_process(cmd, **kw)
+            with mock.patch.object(base_mod, "popen_process_tree") as popen:
+                with self.assertRaises(RuntimeCancelled):
+                    base_mod._run_process(cmd, **kw)
+                popen.assert_not_called()
+        self.assertEqual(lines, ["backoff"])
+
+    def test_rate_uses_same_file_intervals_not_resumed_or_cached_bytes(self) -> None:
+        events = []
+        report = base_mod._dependency_line(lambda *event: events.append(event), pip_raw=True)
+        with mock.patch("maw.runtimes.base.time.monotonic", side_effect=[0.0, 2.0, 4.0, 9.0]):
+            report("Resuming download large.whl")
+            report("Progress 4096 of 8192")
+            report("Progress 6144 of 8192")
+            report("Progress 1024 of 8192")  # counter reset on another attempt
+            report("Downloading another.whl")
+            report("Progress 1024 of 0")
+        self.assertNotIn("/s", events[1][0])
+        self.assertIn("1.0 KiB/s", events[2][0])
+        self.assertNotIn("/s", events[3][0])
+        self.assertNotIn("/s", events[-1][0])
 
     def test_uv_parallel_announcements_do_not_invent_byte_progress(self) -> None:
         events = []

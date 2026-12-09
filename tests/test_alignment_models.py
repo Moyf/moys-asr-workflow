@@ -44,6 +44,77 @@ class AlignmentModelRegistryTests(unittest.TestCase):
                 self.assertTrue(any(isinstance(entry, str) and "正在解压" in entry for entry in events))
                 self.assertLess(events.index(transfers[-1]), next(i for i,v in enumerate(events) if isinstance(v,str) and "正在解压" in v))
 
+    def test_slow_disconnect_cancel_and_restart_preserve_only_valid_cache(self) -> None:
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:bz2") as tf:
+            for name in (FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE):
+                item = tarfile.TarInfo(f"model/{name}")
+                item.size = 1
+                tf.addfile(item, io.BytesIO(b"x"))
+        body = archive.getvalue()
+        request_count = 0
+        release_slow_response = threading.Event()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                nonlocal request_count
+                request_count += 1
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                cut = len(body) // 2
+                if request_count == 1:
+                    # Delay a genuine first increment beyond the sampling window.
+                    release_slow_response.wait(0.65)
+                self.wfile.write(body[:cut])
+                self.wfile.flush()
+                if request_count == 1:
+                    release_slow_response.wait(3)  # held mid-transfer until the callback cancels
+                    return
+                if request_count != 2:  # second attempt loses its connection mid-file
+                    self.wfile.write(body[cut:])
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 2)
+        self.addCleanup(server.shutdown)
+        with tempfile.TemporaryDirectory() as root, mock.patch(
+            "maw.alignment_models.FIRERED_ASR2_CTC_URL", f"http://127.0.0.1:{server.server_port}/model"
+        ):
+            preserved = Path(root) / "other-model.weights"
+            preserved.write_bytes(b"complete cache")
+            stop = threading.Event()
+            records = []
+
+            def cancel_after_data(record):
+                records.append(record)
+                if record.get("currentBytes", 0):
+                    stop.set()
+                    release_slow_response.set()
+
+            with self.assertRaisesRegex(RuntimeError, "取消"):
+                _download_firered(root, lambda _: None, cancel_after_data, stop)
+            self.assertEqual(records[-1]["currentBytes"], len(body) // 2)
+            self.assertGreater(records[-1]["bytesPerSecond"], 0)
+            self.assertFalse(any(Path(root).rglob("*.part")))
+            with self.assertRaisesRegex(RuntimeError, "下载中断"):
+                _download_firered(root, lambda _: None, records.append, threading.Event())
+            self.assertFalse(any(Path(root).rglob("*.part")))
+            self.assertFalse((Path(root) / "aligners" / FIRERED_ASR2_CTC_DIRECTORY).exists())
+
+            _download_firered(root, lambda _: None, records.append, threading.Event())
+            self.assertTrue(any(r.get("phase") == "extract" for r in records))
+            _download_firered(root, lambda _: None, records.append, threading.Event())
+            self.assertEqual(request_count, 3)  # fully cached restart: no fourth HTTP request
+            self.assertEqual(preserved.read_bytes(), b"complete cache")
+
     def test_aliases_are_normalized_to_stable_ids(self) -> None:
         self.assertEqual(normalize_alignment_model_id("Qwen/Qwen3-ForcedAligner-0.6B"), QWEN_FORCED_ALIGNER_MODEL_ID)
         self.assertEqual(normalize_alignment_model_id("fire-red"), "firered-asr2-ctc")

@@ -283,6 +283,11 @@ def prepare_hub_snapshot(
             raise RuntimeError("模型准备已取消。") from error
 
     notify(f"[hub] Hugging Face 下载失败（{hub_error}），改用 ModelScope 镜像……")
+    if progress := _prepare_progress.get():
+        progress({"kind": "phase", "phase": "fallback", "source": "ModelScope",
+                  "component": modelscope_repo_id(repo_id), "message": "Hugging Face 请求失败，改用 ModelScope 镜像。"})
+    if _is_cancelled(cancel_event):
+        raise RuntimeError("模型准备已取消。")
     try:
         path = _modelscope_snapshot_download(repo_id, model_cache_root, notify)
     except Exception as ms_error:  # noqa: BLE001 - 汇总两侧错误后向用户呈现

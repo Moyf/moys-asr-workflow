@@ -562,7 +562,8 @@ def model_worker_progress(line: str) -> dict[str, object] | None:
     if not isinstance(record, dict) or not isinstance(record.get("message"), str):
         return None
     return {k: record[k] for k in (
-        "kind", "message", "source", "component", "currentBytes", "totalBytes", "filesReady", "totalFiles",
+        "kind", "message", "phase", "source", "component", "currentBytes", "totalBytes", "bytesPerSecond",
+        "filesReady", "totalFiles",
     ) if k in record}
 
 

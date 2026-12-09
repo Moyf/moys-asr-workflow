@@ -1433,10 +1433,11 @@ def _dependency_line(emit: RuntimeEvent, *, pip_raw: bool) -> RuntimeLine:
     package announcements carry no transferred-byte count; never infer one.
     """
     filename = ""
-    last_update = 0.0
+    last_update = None
+    last_received = 0
 
     def report(line: str) -> None:
-        nonlocal filename, last_update
+        nonlocal filename, last_update, last_received
         text = line.strip()
         if not text:
             return
@@ -1446,18 +1447,25 @@ def _dependency_line(emit: RuntimeEvent, *, pip_raw: bool) -> RuntimeLine:
                 return
             received, total = map(int, progress.groups())
             now = time.monotonic()
-            if last_update and now - last_update < 1 and received != total:
+            if last_update is not None and received < last_received:
+                last_update = None  # restarted file: never carry rates across attempts
+            elapsed = now - last_update if last_update is not None else 0.0
+            if last_update is not None and elapsed < 1 and received != total:
                 return
-            last_update = now
+            rate = int((received - last_received) / elapsed) if elapsed >= 1 else 0
+            last_update, last_received = now, received
             detail = f"{filename} · {_transfer_size(received)}"
             percent = None
             if total and received <= total:
                 percent = received * 100 // total
                 detail += f" / {_transfer_size(total)} · {percent}%"
+            if rate > 0:
+                detail += f" · {_transfer_size(rate)}/s"
             emit(detail, percent, "download")
             return
         filename = ""
-        last_update = 0.0
+        last_update = None
+        last_received = 0
         stage = "dependencies"
         artifact = re.match(r"(?:Downloading|Resuming download) (\S+)", text)
         if artifact:
@@ -1487,6 +1495,8 @@ def _run_process(
     message_prefix: str,
 ) -> int:
     """运行子进程树，支持取消；失败时优先提取 JSON error 行（OCR worker 协议）。"""
+    if cancel.is_set():
+        raise cancelled_class(cancelled_message)
     try:
         process = popen_process_tree(
             command,
