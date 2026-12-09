@@ -671,9 +671,9 @@ test('merge from the context menu focuses the first join of three selected cues'
 
 test('merge popup setting is spaced, translated, and stays off after reload', async ({ page }, testInfo) => {
   await openEditor(page);
-  const openSettings = () => page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-split-merge'));
+  const openSettings = () => openSettingsPage(page, 'split-merge');
   await openSettings();
-  const toggle = page.getByRole('checkbox', { name: '合并后显示快捷弹窗', exact: true });
+  const toggle = page.getByRole('checkbox', { name: '合并后自动打开快捷编辑', exact: true });
   await expect(toggle).toBeVisible();
   await expect(toggle).toBeChecked();
   const gap = await toggle.evaluate(el => {
@@ -690,7 +690,7 @@ test('merge popup setting is spaced, translated, and stays off after reload', as
   await page.locator('#editor-settings-tab-interface').click();
   await page.locator('#language-toggle').click();
   await openSettings();
-  await expect(page.getByRole('checkbox', { name: 'Show quick edit after merging subtitles', exact: true })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Automatically open quick edit after merging subtitles', exact: true })).not.toBeChecked();
   await page.locator('#editor-settings-close').click();
 
   await page.locator('.cue[data-idx="0"]').click();
@@ -703,6 +703,8 @@ test('merge popup setting is spaced, translated, and stays off after reload', as
   await expect(panel).not.toBeFocused();
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('.cue')).toHaveCount(2);
+  await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().dblclick();
+  await expect(page.locator('.waveform-cue-quick-edit textarea')).toBeFocused();
 });
 
 test('merge popup opens for a cue hidden only in the waveform', async ({ page }, testInfo) => {
@@ -723,6 +725,8 @@ test('merge popup opens for a cue hidden only in the waveform', async ({ page },
   await expect(waveformBlock).toHaveCount(0);
   await expect(firstCue).toBeVisible();
 
+  const forgeRequests = [];
+  page.on('request', req => { if (req.url().includes('sfx_merge_forge')) forgeRequests.push(req.url()); });
   await firstCue.click();
   await page.keyboard.press('ControlOrMeta+Shift+d');
   await expect(page.locator('.cue')).toHaveCount(1);
@@ -732,6 +736,9 @@ test('merge popup opens for a cue hidden only in the waveform', async ({ page },
   const input = popup.locator('textarea');
   const prefix = '第一句原文 | ';
   await expect(input).toBeFocused();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
+  expect(forgeRequests).toEqual([]);
   await expect(input).toHaveValue(prefix + '跨行长句需要分片显示');
   expect(await input.evaluate(el => [el.selectionStart, el.selectionEnd])).toEqual([prefix.length, prefix.length]);
   const viewport = await page.locator('#waveform-scroll').boundingBox();
@@ -1270,4 +1277,58 @@ test('滚动后贴近视口顶部的块：气泡翻到下方且完整可见，Ct
     .toHaveText('滚动后已改');
   await expect.poll(() => readFileSync(projectPath, 'utf8'), { timeout: 10_000 })
     .toContain('滚动后已改');
+});
+
+test('merge forge sparks follow the last selected edge across a gap, and settings persist', async ({ page }) => {
+  await openEditor(page);
+  await expect(page.locator('#ninja-mode')).toBeChecked();
+  await expect(page.locator('#merge-forge-effect')).toBeChecked();
+  const cues = page.locator('#cues-container .cue[data-idx]');
+  const sfx = await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href);
+  expect(sfx.ok()).toBe(true);
+  expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
+  for (const [last, both] of [[0, true], [1, true], [0, false], [1, false]]) {
+    // Fit the two distinct, non-touching edges in the first visible waveform row.
+    await page.evaluate(() => {
+      Object.assign(MaweBoot.DATA.segments[1], { start: 6800, end: 8600 });
+      MaweCuePanel.renderAll({ waveform: 'full' });
+    });
+    if (both) await cues.nth(1 - last).click();
+    await cues.nth(last).click({ modifiers: both ? ['ControlOrMeta'] : [] });
+    const expected = await page.evaluate(last => {
+      const point = MaweCoreState.waveformEditor.getSplitPointAtTime(last ? 6800 : 5000, 'main', last ? 'start' : 'end');
+      window.__forgePoint = null;
+      const observer = new MutationObserver(() => {
+        const effect = document.querySelector('.merge-forge-sparks');
+        if (!effect) return;
+        window.__forgePoint = [parseFloat(effect.style.left), parseFloat(effect.style.top)];
+        observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true });
+      return [point.clientX, point.clientY];
+    }, last);
+    await page.keyboard.press(both ? 'c' : last ? 'ControlOrMeta+Shift+a' : 'ControlOrMeta+Shift+d');
+    await expect(cues).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => window.__forgePoint)).not.toBeNull();
+    const actual = await page.evaluate(() => window.__forgePoint);
+    expect(Math.abs(actual[0] - expected[0])).toBeLessThan(3);
+    expect(Math.abs(actual[1] - expected[1])).toBeLessThan(3);
+    await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(cues).toHaveCount(2);
+  }
+  await page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-easter-eggs'));
+  await page.locator('#merge-forge-effect').uncheck();
+  await page.locator('#ninja-mode').uncheck();
+  await page.reload();
+  await expect(page.locator('#merge-forge-effect')).not.toBeChecked();
+  await expect(page.locator('#ninja-mode')).not.toBeChecked();
+  const sounds = [];
+  page.on('request', request => { if (request.url().includes('sfx_merge_forge')) sounds.push(request.url()); });
+  await cues.first().click();
+  await page.keyboard.press('ControlOrMeta+Shift+d');
+  await expect(cues).toHaveCount(1);
+  await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
+  expect(sounds).toEqual([]);
 });

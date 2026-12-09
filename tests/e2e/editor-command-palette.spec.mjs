@@ -12,6 +12,11 @@ test.beforeAll(async () => {
   server = await startBlankServer(await findFreePort(), join(directory, 'settings'));
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
+test.beforeEach(async ({ page }) => {
+  // Palette tests exercise commands and picker lifecycles rather than tips.
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
+});
 
 test('command palette searches and executes, persists recents, and isolates editor shortcuts', async ({ page }, info) => {
   const errors = [];

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { chmodSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  cleanupTempDir,
   DURATION_MS,
   findFreePort,
   generateProjectJson,
@@ -11,19 +11,32 @@ import {
 
 let tempDir;
 let server;
+let mediaPath;
 
-test.beforeAll(async () => {
-  tempDir = makeTempDir('keyboardtiming');
-  const mediaPath = join(tempDir, 'synthetic.wav');
-  const projectPath = join(tempDir, 'project.json');
+test.beforeAll(() => {
+  // Each Playwright worker owns one immutable source; case projects and settings
+  // remain separate, including when several workers or runs execute together.
+  const mediaDirectory = makeTempDir('keyboardtiming-media');
+  mediaPath = join(mediaDirectory, 'synthetic.wav');
   generateWav(mediaPath, DURATION_MS / 1000);
-  generateProjectJson(projectPath);
-  server = await startServer(projectPath, mediaPath, await findFreePort());
+  chmodSync(mediaPath, 0o444);
 });
 
-test.afterAll(async () => {
+test.beforeEach(async ({ page }) => {
+  tempDir = makeTempDir('keyboardtiming');
+  const projectPath = join(tempDir, 'project.json');
+  generateProjectJson(projectPath);
+  server = await startServer(projectPath, mediaPath, await findFreePort());
+  // This spec verifies cue timing, not the independently tested feature gallery.
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+    : route.fallback());
+});
+
+test.afterEach(async () => {
   await server?.stop();
-  cleanupTempDir(tempDir);
+  server = undefined;
+  // Preserve each run's synthetic project and settings for failure diagnosis.
 });
 
 async function loadAttachedCues(page, autoSnapAdjacentCues, adjacentBoundaryMode) {
@@ -37,8 +50,7 @@ async function loadAttachedCues(page, autoSnapAdjacentCues, adjacentBoundaryMode
   }
   await page.goto(server.url);
   await page.evaluate(() => {
-    // Earlier frame-timebase cases autosave this shared test server's project.
-    // Restore the fixture's millisecond baseline before testing default steps.
+    // Establish the millisecond baseline before testing default steps.
     if (MaweTimeline.timelineIsFrameMode()) {
       MaweTimeline.setTimelineTimebase({ unit: 'milliseconds' });
     }
@@ -52,6 +64,49 @@ async function loadAttachedCues(page, autoSnapAdjacentCues, adjacentBoundaryMode
     MaweCuePanel.renderAll();
   });
 }
+
+test('fresh keyboard fixture removes prior bindings and saves the next edit', async ({ page }) => {
+  await loadAttachedCues(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments[0].id = 'frame-main-0';
+    MaweBoot.DATA.multi_subtitle = {
+      enabled: true, display_mode: 'both',
+      tracks: [{ id: 'frame-extension', segments: [{ id: 'frame-extension-0', start: 5000, end: 10000, text: '副字幕' }] }],
+      bindings: [{ id: 'frame-binding', track_id: 'frame-extension',
+        main_segment_ids: ['frame-main-0'], extension_segment_ids: ['frame-extension-0'] }],
+    };
+    MaweMultiSubtitleCore.normalizeMultiSubtitleState();
+  });
+  expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(true);
+  expect(JSON.parse(readFileSync(join(tempDir, 'project.json'), 'utf8')).multi_subtitle.bindings)
+    .toHaveLength(1);
+
+  // Use the same real server lifecycle as the next test but preserve evidence.
+  await server.stop();
+  const previousDirectory = tempDir;
+  const originalMedia = statSync(mediaPath);
+  tempDir = makeTempDir('keyboardtiming-next');
+  const projectPath = generateProjectJson(join(tempDir, 'project.json'));
+  server = await startServer(projectPath, mediaPath, await findFreePort());
+  await page.goto(server.url);
+  expect(previousDirectory).not.toBe(tempDir);
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.multi_subtitle?.bindings?.length || 0)).toBe(0);
+  const save = page.waitForResponse(response => response.url().endsWith('/api/project')
+    && response.request().method() === 'POST');
+  await loadAttachedCues(page);
+  await page.locator('.cue[data-idx="0"]').click();
+  await page.locator('#cue-panel-text').fill('Fixture saved');
+  await page.locator('#cue-panel-target').click();
+  const response = await save;
+  expect(response.ok(), await response.text()).toBe(true);
+  await expect.poll(() => page.evaluate(() => !MaweServerSave.projectSaveInFlight)).toBe(true);
+  const savedProject = JSON.parse(readFileSync(join(tempDir, 'project.json'), 'utf8'));
+  expect(savedProject.segments[0].text).toBe('Fixture saved');
+  expect(savedProject.multi_subtitle.bindings).toEqual([]);
+  const finalMedia = statSync(mediaPath);
+  expect({ size: finalMedia.size, modified: finalMedia.mtimeMs, mode: finalMedia.mode & 0o222 })
+    .toEqual({ size: originalMedia.size, modified: originalMedia.mtimeMs, mode: 0 });
+});
 
 function readTimings(page) {
   return page.evaluate(() => MaweBoot.DATA.segments.map(({ start, end }) => ({ start, end })));
@@ -1416,3 +1471,67 @@ test('Z/X place selected or pointer-hit subtitle boundaries at the waveform poin
     { start: 25000, end: 30000 },
   ]);
 });
+
+function readAllTrackTimings(page) {
+  return page.evaluate(() => {
+    const timings = segments => segments.map(({ start, end }) => ({ start, end }));
+    return { main: timings(MaweBoot.DATA.segments), overlay: timings(MaweBoot.DATA.overlay_track.segments) };
+  });
+}
+
+for (const { title, clicks, panel, selection, editedTrack } of [
+  { title: 'single overlay', clicks: [['overlay']], panel: '叠加字幕', selection: [[], [0]], editedTrack: 'overlay' },
+  { title: 'mixed selection with main panel', clicks: [['overlay'], ['main', 'ControlOrMeta']],
+    panel: '主字幕', selection: [[0], [0]], editedTrack: 'main' },
+  { title: 'mixed selection with overlay panel', clicks: [['main'], ['overlay', 'ControlOrMeta']],
+    panel: '叠加字幕', selection: [[0], [0]] },
+  { title: 'multiple overlay cues', clicks: [['overlay'], ['other', 'Shift']],
+    panel: '叠加字幕', selection: [[], [0, 1]] },
+]) {
+  test(`Z/X overlay selection: ${title}`, async ({ page }) => {
+    await loadAttachedCues(page);
+    await page.evaluate(() => {
+      MaweBoot.DATA.overlay_track = {
+        enabled: true,
+        segments: [
+          { id: 'overlay-kb-001', start: 6000, end: 12000, text: 'Overlay', items: [] },
+          { id: 'overlay-kb-002', start: 20000, end: 24000, text: 'Overlay 2', items: [] },
+        ],
+      };
+      MaweCuePanel.renderAll();
+    });
+    const rows = {
+      main: page.locator('.cue[data-idx="0"]'),
+      overlay: page.locator('.overlay-track-cue[data-overlay-idx="0"]'),
+      other: page.locator('.overlay-track-cue[data-overlay-idx="1"]'),
+    };
+    for (const [row, modifier] of clicks) {
+      await rows[row].click({ modifiers: modifier ? [modifier] : [] });
+    }
+    await expect(page.locator('#cue-panel-target')).toHaveText(panel);
+    await expect.poll(() => page.evaluate(() => ['main', 'overlay'].map(
+      track => [...MaweState.selection.indices(track)].sort((a, b) => a - b),
+    ))).toEqual(selection);
+
+    const block = page.locator('.waveform-overlay-block[data-overlay-idx="0"]').first();
+    const original = await readAllTrackTimings(page);
+    const afterStart = structuredClone(original);
+    if (editedTrack) afterStart[editedTrack][0].start = 7000;
+    await moveWaveformPointerToTime(page, block, 7000);
+    await page.keyboard.press('z');
+    await expect.poll(() => readAllTrackTimings(page)).toEqual(afterStart);
+
+    const afterEnd = structuredClone(afterStart);
+    if (editedTrack) afterEnd[editedTrack][0].end = 9000;
+    await moveWaveformPointerToTime(page, block, 9000);
+    await page.keyboard.press('x');
+    await expect.poll(() => readAllTrackTimings(page)).toEqual(afterEnd);
+
+    if (editedTrack) {
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(() => readAllTrackTimings(page)).toEqual(afterStart);
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect.poll(() => readAllTrackTimings(page)).toEqual(original);
+    }
+  });
+}

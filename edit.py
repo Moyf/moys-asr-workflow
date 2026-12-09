@@ -257,6 +257,7 @@ def render_editor_page(**context: str) -> str:
         ),
         "__WAVEFORM_CSS__": read_web_asset("waveform.css").rstrip(),
         "__EDITOR_SCRIPTS_JS__": build_editor_scripts(),
+        "__NEW_FEATURES_STARTUP_JS__": read_web_asset("shared/new-feats/startup.js").rstrip(),
         "__PALETTE_JSON__": build_palette_json(),
         "__TITLE__": context["title"],
         "__MEDIA_HTML__": context["media_html"],

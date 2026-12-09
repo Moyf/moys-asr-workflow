@@ -1,3 +1,4 @@
+import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 // 叠加轨（overlay track）领域模块：轨道查询、主轨 ↔ 叠加轨迁移与叠加轨
 // 编辑动作。ESM 纯模块，不进 editor-scripts.txt 清单：模块求值只有函数与
 // 状态定义、零副作用，共享状态（MaweBoot.DATA、MaweSelection 等）经 window
@@ -450,7 +451,7 @@ function mergeOverlayCues(idxs) {
 
 // 只合并叠加轨连续字幕。叠加轨的分组（颜色/表情包）引用叠加轨自身段，
 // 与主轨一致：颜色同组沿用引用、跨组同色独立保色；表情包仅同组继承。
-function mergeOverlaySegments(idxs) {
+function mergeOverlaySegments(idxs, sourceIndex = null) {
   const track = getOverlayTrack();
   if (!track || !idxs?.length) return false;
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
@@ -466,6 +467,7 @@ function mergeOverlaySegments(idxs) {
   }
   const segments = sorted.map((index) => track.segments[index]).filter(Boolean);
   if (segments.length !== sorted.length) return false;
+  const forgeSeam = captureForgeSeam('overlay', sorted, track.segments, sourceIndex);
   const sourceEl = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
   const cueListAnchor = MaweCueListAnchor.captureVisibleCueListVisualAnchor(sourceEl);
   const stickerGroup = window.AsrEditorUtils.resolveMergedGroupInheritance(
@@ -527,6 +529,7 @@ function mergeOverlaySegments(idxs) {
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
   });
+  showForgeSeam(forgeSeam);
   MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset);
   return true;
 }

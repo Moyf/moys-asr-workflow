@@ -131,7 +131,7 @@ from maw.postprocess_match import SCRIPT_EXTENSIONS, MatchCancelledError, MatchC
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion
-from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
+from maw.postprocess_llm import DEFAULT_REASONING_MODE, LlmClientError, LlmSettings, PRESETS as POSTPROCESS_PRESETS, complete_subtitle_groups, connection_service, is_custom_slot, list_llm_models, loopback_base_url, normalize_reasoning_mode, postprocess_api_key_required as _postprocess_api_key_required, preset_by_id, test_llm_connection
 from maw.postprocess_pipeline import (
     PostprocessCancelled,
     default_postprocess_plan,
@@ -893,6 +893,22 @@ class LauncherApi:
             "message": "settings saved",
         }
 
+    def test_and_save_asr_settings(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.asr_key_probe import verified_key_updates
+
+        if not self._is_trusted_launcher_source() or not isinstance(payload, Mapping):
+            return {"ok": False, "errorCode": "probe_unsupported", "field": ""}
+        error, updates = verified_key_updates(payload)
+        if error:
+            return {"ok": False, "errorCode": error, "field": "apiKey"}
+        key = str(payload["apiKey"]).strip()
+        # The request may outlive a UI language change. Save only verified credentials.
+        try:
+            save_env(self.paths.env_path, updates)
+        except (OSError, UnicodeError, ValueError):
+            return {"ok": False, "errorCode": "config_save_failed", "field": ""}
+        return {"ok": True, "maskedApiKey": masked_secret(key) if len(key) > 7 else "…"}
+
     def new_feature_preferences(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw import new_features
 
@@ -1086,7 +1102,7 @@ class LauncherApi:
         try:
             test_llm_connection(settings)
         except LlmClientError as error:
-            return _llm_error_result(
+            result = _llm_error_result(
                 "postprocessProvider",
                 "postprocess_connection_failed",
                 error,
@@ -1094,6 +1110,10 @@ class LauncherApi:
                 operation="connection test",
                 preserve_provider_response_code=False,
             )
+            result["connectionService"] = connection_service(settings.base_url)
+            if error.connection_hint:
+                result["connectionHint"] = error.connection_hint
+            return result
         if bool(payload.get("save")):
             saved = self.save_postprocess_settings({
                 "providerId": preset.id,
@@ -3467,9 +3487,13 @@ class LauncherApi:
         return _open_existing_path(path)
 
     def open_faq(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        path = self.paths.root / "FAQ-常见问题.txt"
+        path = self.paths.root / "docs" / "FAQ-常见问题.txt"
+        if not path.is_file():
+            path = self.paths.root / "FAQ-常见问题.txt"
         if not path.is_file():
             path = self.paths.root / "docs" / "user" / "FAQ-常见问题.txt"
+        if not path.is_file():
+            path = Path(sys.executable).resolve().parent / "docs" / "FAQ-常见问题.txt"
         if not path.is_file():
             path = Path(sys.executable).resolve().parent / "FAQ-常见问题.txt"
         if not path.is_file():

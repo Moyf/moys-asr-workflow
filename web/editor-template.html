@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <title>__TITLE__</title>
+<script data-surface="editor">
+__NEW_FEATURES_STARTUP_JS__
+</script>
 <script>
 /* 首帧前应用主题，避免亮色主题下先闪一帧暗色。
    与 editor.js 的 EDITOR_SETTINGS_KEY / theme 字段保持一致；
@@ -1755,8 +1758,9 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="quick-edit-split-focus-next" checked> 快捷编辑拆分后自动聚焦后半句
     </label>
     <label class="toggle editor-settings-item">
-      <input type="checkbox" id="quick-edit-after-merge" checked> 合并后显示快捷弹窗
+      <input type="checkbox" id="quick-edit-after-merge" aria-describedby="quick-edit-after-merge-hint" checked> 合并后自动打开快捷编辑
     </label>
+    <small class="editor-settings-hint" id="quick-edit-after-merge-hint">关闭后，合并不会弹窗；仍可双击波形上的字幕块进行快捷编辑。</small>
     </div>
   </div>
   <span class="editor-settings-group-heading" id="merge-join-settings-title">合并字幕时插入字符</span>
@@ -1891,7 +1895,7 @@ __WAVEFORM_CSS__
     <div class="editor-settings-sub-group">
       <div class="editor-settings-toggle-group ninja-toggle-group">
         <label class="toggle editor-settings-item" title="开启后，分割工具改用 🔪 图标，并可启用拆分音效与刀光特效">
-          <input type="checkbox" id="ninja-mode"> 字幕忍者
+          <input type="checkbox" id="ninja-mode" checked> 字幕忍者
         </label>
         <small class="editor-settings-hint">打开字幕忍者模式，让拆分字幕变得更加有趣</small>
         <label class="toggle editor-settings-item" id="ninja-sound-field" title="开启后，成功拆分时播放随机刀光音效" hidden>
@@ -1917,6 +1921,9 @@ __WAVEFORM_CSS__
           </label>
         </div>
       </div>
+      <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
+        <input type="checkbox" id="merge-forge-effect" checked> 合并铸造特效
+      </label>
     </div>
   </div>
   </div>
