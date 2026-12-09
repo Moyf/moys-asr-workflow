@@ -1,4 +1,4 @@
-import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from '../../cues/editor-cue-edit-keys.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from '../../cues/editor-cue-edit-keys.js';
 
 // cue-quick-edit: 波形字幕块 / 字词块双击弹出的原位快速编辑气泡。
 // 结构与 waveform-markers 的 quick edit 浮层同款：浮层挂载在滚动内容层
@@ -93,7 +93,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     _openQuickEditPopup({
       caption, value, rows = 2, ariaLabel,
-      anchorElement, event, caret = 'click', commit, navigate = null, split = null, merge = null,
+      anchorElement, event, caret = 'click', commit, navigate = null, split = null, merge = null, formatCueText = false,
     }) {
       this.closeCueQuickEdit();
       // 光标定位要在气泡挂载前完成：与字幕列表的行内编辑一致，把编辑
@@ -173,6 +173,7 @@ export function createWaveformModule(dependencies) {
           return;
         }
         ignoreHeldKey = false;
+        if (formatCueText && handleCueFormatShortcut(keyEvent, textarea)) return;
         if (canUndoMerge && (keyEvent.ctrlKey || keyEvent.metaKey) && !keyEvent.shiftKey && !keyEvent.altKey
           && keyEvent.key.toLowerCase() === 'z') {
           // 尚未输入时由全局快捷键撤销合并；开始编辑后交给 textarea 撤销文字。
@@ -288,6 +289,7 @@ export function createWaveformModule(dependencies) {
         anchorElement,
         event,
         caret,
+        formatCueText: true,
         commit: (state) => this._commitCueQuickEditState({ ...state, track, index, segmentId: segment.id || null }),
         navigate: (state, direction) => this.navigateCueQuickEdit({ ...state, track, index, segmentId: segment.id || null }, direction),
         split: (state, offset) => this.options.onCueQuickEditSplit?.(track, index, offset, state),
