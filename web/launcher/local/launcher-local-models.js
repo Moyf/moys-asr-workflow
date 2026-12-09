@@ -8,9 +8,10 @@ function isFireRedModel(model = selectedModel()) { return isLocalProvider() && S
 function syncLocalDeviceOptions(model = selectedModel()) {
   const select = $("localDevice");
   const nano = isLocalProvider() && model?.engine === "cohere-transcribe-nano";
-  const cpu = Array.from(select.options || []).find((option) => option.value === "cpu");
-  if (cpu) cpu.disabled = nano;
-  if (nano && select.value === "cpu") select.value = "auto";
+  for (const option of select.options) {
+    if (option.value === "cpu" || option.value === "cuda") option.disabled = nano;
+  }
+  if (nano) select.value = "auto";
   const mps = $("localDeviceMps") || Object.assign(new Option("MPS", "mps"), { id: "localDeviceMps" });
   const available = state.config?.platform === "darwin" && isLocalProvider() && model?.engine === "qwen-asr";
   if (available) {
@@ -457,7 +458,7 @@ function renderLocalRuntime() {
   $("localRuntimePath").value = runtime.path || $("localRuntimePath").value || "";
   $("localModelCachePath").value = state.config.modelCacheRoot || runtime.modelCachePath || $("localModelCachePath").value || "";
   const button = $("installLocalRuntime");
-  button.disabled = !installing && selectedModel()?.engine === "cohere-transcribe-nano" && state.config.platform !== "win32";
+  button.disabled = !installing && nanoRuntime && runtime.status === "unsupported";
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
   button.textContent = installing || runtime.status === "installing" ? t("local_runtime_cancel") : (upgrade ? t("local_runtime_upgrade_action") : (runtime.status === "missing" ? t("local_runtime_install") : t("local_runtime_repair")));
   $("refreshLocalRuntime").disabled = installing;
@@ -557,7 +558,7 @@ function renderLocalModelStatus() {
   const optionalFireRedPunc = isFireRedModel() && status.ctcReady && !status.puncReady;
   const key = optionalFireRedPunc ? "local_firered_punc_optional" : (status.status === "installed" && status.path ? "local_path_selected" : ({ installed: "local_installed", partial: "local_partial", runtime_missing: "local_runtime_missing", path_invalid: "local_model_path_invalid", path_mismatch: "local_model_path_mismatch", missing: "local_missing", checking: "local_checking" }[status.status] || "local_missing"));
   // 目录类失败把后端的具体原因一并展示，帮助用户识别「选了 runtime 根目录」。
-  const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch" || (status.status === "partial" && selectedModel()?.engine === "cohere-transcribe-nano")) && status.detail
+  const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch" || (["partial", "missing", "installed"].includes(status.status) && selectedModel()?.engine === "cohere-transcribe-nano")) && status.detail
     ? `${state.lang === "zh" ? "：" : ": "}${status.detail}`
     : "";
   // 与 runtime 面板一致：preparing 状态行固定"正在准备"文案，实时流水只在进度条下方。

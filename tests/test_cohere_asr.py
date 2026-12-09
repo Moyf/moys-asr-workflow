@@ -38,6 +38,7 @@ class CohereBeta(unittest.TestCase):
         (self.aligner / "config.json").write_text("{}")
         (self.aligner / "model.safetensors").write_bytes(b"fixture")
         self.stack.enter_context(mock.patch.dict(os.environ, {"MAW_COHERE_PYTHON": sys.executable}))
+        self.stack.enter_context(mock.patch("maw.cohere_platform.backend", return_value="cuda"))
         self.stack.enter_context(mock.patch("maw.cohere_asr.importlib.util.find_spec", return_value=True))
         self.kwargs = dict(model_path=self.model, forced_aligner=self.aligner, model_cache_root=self.root)
 
@@ -45,9 +46,9 @@ class CohereBeta(unittest.TestCase):
         engine = create_local_engine(COHERE_ENGINE, **self.kwargs)
         self.assertIsInstance(engine, CohereNanoEngine)
         for options in (dict(language="en"), dict(hotwords=["测试"])):
-            with self.assertRaisesRegex(LocalAsrError, "只支持中文"):
+            with self.assertRaisesRegex(LocalAsrError, "只支持普通话"):
                 engine.transcribe(self.wav, **options)
-        with self.assertRaisesRegex(LocalAsrError, "只支持中文"):
+        with self.assertRaisesRegex(LocalAsrError, "设备选自动"):
             create_local_engine(COHERE_ENGINE, device="cpu", **self.kwargs).transcribe(self.wav)
         with mock.patch.dict(os.environ, {"MAW_COHERE_PYTHON": ""}):
             with self.assertRaisesRegex(LocalAsrError, "独立"):

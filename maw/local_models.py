@@ -17,6 +17,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from maw import cohere_platform
 from maw.gui_config import ModelConfig
 from maw.alignment_models import (
     FIRERED_ASR2_CTC_MODEL_FILE,
@@ -89,38 +90,45 @@ def _inspect_cohere_model(
     model: ModelConfig, model_path: str | Path, model_cache_root: str | Path | None,
     nano_runtime: LocalRuntimeStatus | None,
 ) -> LocalModelStatus:
-    """Both weights and *both* separate interpreters must exist before transcription."""
+    """Inspect only the current machine's Nano runtime and weight format."""
+    selected = cohere_platform.backend()
+    profile, weight_size = cohere_platform.profile(selected)
+    requires_qwen = selected == "cuda"
 
     def result(state: str, detail: str, *, ready: bool = False, path: str = "", python: str = "") -> LocalModelStatus:
         return LocalModelStatus(
             model.id, model.engine, model.model_ref, state, ready, state == "installed",
-            path, detail, model.required_model_refs, "managed" if ready else "missing", python,
+            path, f"{profile} · {detail}" if profile else detail,
+            model.required_model_refs if requires_qwen else (), "managed" if ready else "missing", python,
+            weight_size,
         )
 
-    if sys.platform != "win32":
-        return result("runtime_missing", "此 Beta 仅支持 Windows x64 和具有 BF16 能力的 NVIDIA GPU。")
+    if not selected:
+        return result("runtime_missing", "此 Beta 仅支持 macOS 14+ Apple 芯片 Mac 和 Windows x64。")
     nano = nano_runtime or managed_runtime_status(model_cache_root, engine=model.engine)
     if not nano.ready:
         return result("runtime_missing", nano.detail or "请安装此模型专用的 Cohere Nano 环境。")
-    from maw.cohere_runtime import cached_nano_model, is_nano_model
-    shared = managed_runtime_status(model_cache_root)
-    if not shared.ready:
-        return result("runtime_missing", "请先选择 Qwen3-ASR，安装共享本地运行环境（无需下载 Qwen ASR 权重），再切回 Nano。")
-    # The outer CLI must be the Qwen interpreter, not the Nano interpreter.
-    kwargs = {"ready": True, "python": shared.python_path}
+    runtime = cohere_platform.adapter(selected)
+    kwargs = {"ready": True, "python": ""}
+    if requires_qwen:
+        shared = managed_runtime_status(model_cache_root)
+        if not shared.ready:
+            return result("runtime_missing", "请先选择 Qwen3-ASR，安装共享本地运行环境（无需下载 Qwen ASR 权重），再切回 Nano。")
+        kwargs["python"] = shared.python_path
+    # Native adapters run as a secondary process from the regular MAW CLI;
+    # their own executable must never be asked to run the MAW Python script.
     explicit = _normalise_directory(model_path)
     if explicit is not None:
-        if not is_nano_model(explicit):
-            return result("path_invalid", "请选择完整的 Cohere Transcribe 2 Nano 模型目录，而非 2B 或缓存根目录。", **kwargs)
+        if not runtime.is_nano_model(explicit):
+            return result("path_invalid", "该目录不是当前机器使用的 Nano 权重格式。请清除自定义路径后重新准备。", **kwargs)
         nano_path = str(explicit)
     else:
-        nano_path = str(cached_nano_model(model_cache_root=model_cache_root) or "")
-    aligner = find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root)
+        nano_path = str(runtime.cached_nano_model(model_cache_root=model_cache_root) or "")
     if not nano_path:
-        return result("missing", "尚未准备 Cohere Nano 权重。", **kwargs)
-    if not aligner:
+        return result("missing", f"尚未准备 Cohere Nano 权重（约 {weight_size}）。", **kwargs)
+    if requires_qwen and not find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root):
         return result("partial", "缺少 Qwen3-ForcedAligner-0.6B。点击准备模型将只补齐缺少的权重。", path=nano_path, **kwargs)
-    return result("installed", "Nano 与 Qwen 对齐器均已准备。", path=nano_path, **kwargs)
+    return result("installed", "权重已准备。", path=nano_path, **kwargs)
 
 
 def inspect_local_model(
@@ -421,19 +429,20 @@ def prepare_local_model(
         raise ValueError("only local models can be prepared")
 
     if model.engine == "cohere-transcribe-nano":
-        from maw.cohere_runtime import prepare_nano_model
         from maw.local_runtime import LocalRuntimeCancelled, runtime_python_path
 
+        selected = cohere_platform.backend()
+        runtime = cohere_platform.adapter(selected)
         emit = on_event or (lambda _message: None)
         if not status.path:
-            emit("[local] 正在准备 Cohere Nano 权重…")
-            prepare_nano_model(
+            emit(f"[local] 正在准备 Cohere Nano（{cohere_platform.profile(selected)[0]}）权重…")
+            runtime.prepare_nano_model(
                 runtime_python_path(engine=model.engine), model_cache_root=model_cache_root,
-                log_callback=emit, cancel_event=cancel_event,
+                log_callback=emit, progress_callback=on_progress, cancel_event=cancel_event,
             )
         if cancel_event and cancel_event.is_set():
             raise LocalRuntimeCancelled("已取消准备。")
-        if not find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root):
+        if selected == "cuda" and not find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root):
             emit("[local] 正在共享运行环境中准备 Qwen3-ForcedAligner-0.6B…")
             prepare_alignment_model_in_runtime(
                 model_id=QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root,

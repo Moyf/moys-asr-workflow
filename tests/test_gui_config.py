@@ -501,7 +501,7 @@ class GuiConfigTests(unittest.TestCase):
                 "MOSS Transcribe-Diarize 0.9B",
                 "FireRedASR2",
                 "Faster-Whisper large-v3（实验）",
-                "Cohere Nano + Qwen 对齐（Beta）",
+                "Cohere Nano（Beta）",
             ],
         )
         qwen06 = provider.models[0]

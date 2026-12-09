@@ -7,7 +7,7 @@
 | 模型 / 引擎 | 当前入口 | 时间码与主要边界 |
 | --- | --- | --- |
 | Qwen3-ASR 0.6B / 1.7B | `--engine qwen-asr` | 默认 0.6B，配合共享 Forced Aligner 输出字词时间码，默认 30 秒分块。 |
-| [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) + Qwen 对齐（Beta） | `--engine cohere-transcribe-nano` | Windows x64、支持 BF16 的 NVIDIA GPU、普通话。Nano 输出完整文本，Qwen3-ForcedAligner 负责字词时间码。 |
+| [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)（Beta） | `--engine cohere-transcribe-nano` | 普通话。按硬件自动选择 MLX、CUDA＋Qwen 或 GGUF／CPU。 |
 | SenseVoice Small | `--engine funasr --model iic/SenseVoiceSmall` | Launcher 的 FunASR 路线；FSMN-VAD 与富文本后处理，至少保留句级范围。 |
 | Fun-ASR-Nano | `--engine funasr --model FunAudioLLM/Fun-ASR-Nano-2512` | 使用远程模型代码，默认 VAD 与句级时间码请求；先验证设备和模型兼容。 |
 | Paraformer | `--engine funasr` | CLI 默认 `paraformer-zh`，Launcher 保留兼容选项。 |
@@ -30,18 +30,27 @@ Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重�
 
 运行环境与权重分开保存，默认位于 MAW 用户数据目录；可在设置修改目录，模型根目录对应 `MAW_MODEL_CACHE_ROOT`。路径和配置读取见 [PROVIDERS](PROVIDERS.md)。
 
-### 试用 Cohere Nano + Qwen 对齐（Beta）
+### 试用 Cohere Nano（Beta）
 
-1. 在「本地模型」选 Qwen3-ASR，确认共享本地运行环境已安装。**不需要下载 Qwen3-ASR 的识别权重**。
-2. 切换到「Cohere Nano + Qwen 对齐（Beta）」，在运行环境设置安装 Nano 专用环境。只选择模型不会触发安装。全新安装的 Nano 依赖约需下载 1.97 GB（另计模型、Python 引导和解压占用）。不要在共享环境里升级 Transformers。
-3. 点击「准备模型」。只准备 Nano 的标准权重（约 912 MB）和缺少的 Qwen3-ForcedAligner-0.6B（约 1.84 GB）；已有的 Qwen 对齐器直接复用。以上不含独立 Python、Torch 等运行依赖。也可选完整的 Nano 本地目录，然后准备缺少的对齐器。
-4. 选择一段普通话素材先「快速测试」，再在编辑器试听并检查字词时间码。此入口不包含 2B、热词、说话人分离、CPU 或 macOS 回退。不同音频、显卡和冷启动的耗时不同，不能保证比其他引擎快或准。
+「本地模型 → Cohere Nano（Beta）」会按机器选择一个后端。单纯选中模型不联网；先按提示安装专用运行环境，再点击「准备模型」，只下载该后端的权重。切回其他引擎不会碰 Nano 缓存。
 
-默认云端与现有本地引擎不变；不试用就不用下载，也不需要 Key。转写阶段使用本地权重，不把媒体发送到 Cohere。CLI 进阶用法：从**共享 Qwen 环境**运行下列命令，并将 `MAW_COHERE_PYTHON` 指向已安装的 Nano 独立解释器；不要从 Nano 环境运行整条命令。
+| 当前机器 | 自动选择 | 权重下载与字词时间码 |
+| --- | --- | --- |
+| Apple 芯片，macOS 14+ | MLX | 约 940 MB；用 Nano 原生时间码，不下载 Qwen。首次安装需先准备 uv。 |
+| Windows x64，检测到支持 BF16 的 NVIDIA 显卡 | CUDA | 约 912 MB；复用 Qwen3-ForcedAligner，缺少时才另下载约 1.84 GB。首次专用依赖约 1.97 GB，另计 Python 引导。先在 Qwen3-ASR 项安装共享运行环境，不用下载 Qwen 识别权重。 |
+| 其他 Windows x64（含 AMD） | GGUF／CPU | 权重约 504 MB、运行包约 9.3 MB；用 Nano 原生时间码，不下载 CUDA 或 Qwen。需要支持 AVX2 的处理器及 Windows Visual C++ x64 运行库；Windows N 可能需补 Media Feature Pack。不是 Radeon GPU 加速。 |
+
+用「快速测试」试听，并在编辑器核对字词时间码。Mac/CPU 的时间码若无法覆盖完整识别文本，会明确报错，不交付缺字字幕。本功能不改变任何默认引擎，不上传媒体，不支持 2B、热词和说话人分离，当前只开放普通话。
+
+验收时，建议额外使用两段普通话间隔长静音的样本，确认第二段时间码仍对齐到原媒体位置、文本不缺字。当前跨平台分支的间隔、时间码边界与损坏输出护栏有自动测试；这些测试不能替代在 Apple Silicon 和 Windows 目标机器上实跑。
+
+已准备模型后，本地 CLI 可以用自动设备：
 
 ```sh
-python -m maw.asr.local "clip.mp4" --engine cohere-transcribe-nano --language zh --device cuda --model-path "<Nano 模型目录>" --forced-aligner "<Qwen 对齐器目录>" --json --no-html
+python -m maw.asr.local "clip.mp4" --engine cohere-transcribe-nano --language zh --device auto --json --no-html
 ```
+
+CUDA 路线从**共享 Qwen 环境**运行，并把 `MAW_COHERE_PYTHON` 指向 Nano 独立解释器。MLX / GGUF 路线从普通 MAW 环境运行，停用旧的手动模型路径即可使用当前机器的缓存。
 
 ### 下载、扫描与中断
 

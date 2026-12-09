@@ -11,6 +11,7 @@ import wave
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from maw import cohere_platform
 from maw.alignment_models import (
     QWEN_FORCED_ALIGNER_MODEL_ID, QWEN_FORCED_ALIGNER_REF,
     resolve_alignment_model_path, resolve_model_cache_root,
@@ -78,8 +79,20 @@ class CohereNanoEngine:
         self, audio_path: Path, *, language: str | None = None, batch_size_s: int = MAX_CHUNK_SECONDS,
         hotwords: Sequence[str] = (), on_event=None, ffmpeg_path=None, ffprobe_path=None,
     ) -> LocalTranscription:
-        if (language or "zh").lower() != "zh" or hotwords or self.device not in ("auto", "cuda"):
-            raise LocalAsrError("Cohere Nano Beta 只支持中文 (zh)、NVIDIA CUDA BF16，不支持热词。")
+        selected = cohere_platform.backend()
+        if (language or "zh").lower() != "zh" or hotwords:
+            raise LocalAsrError("Cohere Nano Beta 只支持普通话，不支持热词。")
+        if selected in {"mlx", "gguf"}:
+            from maw.cohere_native import transcribe_native
+
+            if self.device not in ({"auto", "cpu"} if selected == "gguf" else {"auto", "mps"}):
+                raise LocalAsrError("请将 Cohere Nano 的计算设备设为自动，以使用当前机器的后端。")
+            return transcribe_native(
+                selected, audio_path, self.model_path, self.cache,
+                emit=on_event or (lambda _: None), ffmpeg_path=ffmpeg_path,
+            )
+        if selected != "cuda" or self.device not in ("auto", "cuda"):
+            raise LocalAsrError("Cohere Nano Beta 需要 macOS 14+ Apple 芯片 Mac 或 Windows x64；建议计算设备选自动。")
         explicit = self.model_path or (self.selected_model if self.selected_model not in (None, COHERE_MODEL) else None)
         model_dir = Path(explicit).expanduser() if explicit else self._cached_model()
         if model_dir is None or not model_dir.is_dir():

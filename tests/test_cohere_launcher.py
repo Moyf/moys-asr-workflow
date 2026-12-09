@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from maw.gui_config import provider_by_id
 from maw.gui_web import PreflightError, _request_from_payload
@@ -23,7 +23,7 @@ class CohereLauncherTests(unittest.TestCase):
         nano = SimpleNamespace(ready=True, python_path="nano-python", detail="")
         shared = SimpleNamespace(ready=False, python_path="qwen-python", detail="")
         with (
-            patch("maw.local_models.sys.platform", "win32"),
+            patch("maw.cohere_platform.backend", return_value="cuda"),
             patch("maw.local_models.managed_runtime_status", return_value=shared),
             patch("maw.cohere_runtime.cached_nano_model", return_value="") as cached,
             patch("maw.local_models.find_alignment_model_path", return_value=None) as aligner,
@@ -47,7 +47,7 @@ class CohereLauncherTests(unittest.TestCase):
 
     def test_preparation_reuses_existing_nano_and_only_fetches_missing_aligner(self):
         with (
-            patch("maw.local_models.sys.platform", "win32"),
+            patch("maw.cohere_platform.backend", return_value="cuda"),
             patch("maw.local_models.managed_runtime_status", return_value=SimpleNamespace(ready=True, python_path="python")),
             patch("maw.cohere_runtime.cached_nano_model", return_value="nano-weights"),
             patch("maw.cohere_runtime.prepare_nano_model") as nano_download,
@@ -71,7 +71,7 @@ class CohereLauncherTests(unittest.TestCase):
                        "mediaPath": str(media), "srtPath": str(root / "output.srt"), "device": "cuda",
                        "alignmentModel": "firered-asr2-ctc", "forcedAligner": "not-the-shared-aligner"}
             with (
-                patch("maw.gui_web.sys.platform", "win32"),
+                patch("maw.cohere_platform.backend", return_value="cuda"),
                 patch("maw.gui_web.inspect_local_model", return_value=ready),
                 patch("maw.gui_web.find_alignment_model_path", return_value=Path("qwen-weights")),
             ):
@@ -81,12 +81,44 @@ class CohereLauncherTests(unittest.TestCase):
                 for flag, expected in [("--language", "zh"), ("--model-path", "nano-weights"), ("--forced-aligner", "qwen-weights")]:
                     self.assertEqual(command[command.index(flag) + 1], expected)
                 self.assertNotIn("--alignment-model", command)
+                self.assertEqual(request.device, "auto")
                 with self.assertRaises(PreflightError):
-                    _request_from_payload({**payload, "device": "cpu"}, root / ".env")
+                    _request_from_payload({**payload, "language": "en"}, root / ".env")
             with (
+                patch("maw.cohere_platform.backend", return_value="cuda"),
                 patch("maw.local_runtime.runtime_python_path", return_value=Path("isolated-nano-python")),
                 patch("maw.gui_workflow.default_runtime_root", return_value=root / "shared") as shared,
             ):
                 environment = _child_environment({}, "", provider="local", engine=ENGINE)
                 self.assertEqual(environment["MAW_COHERE_PYTHON"], "isolated-nano-python")
                 shared.assert_called_once_with("")
+
+
+    def test_preparation_uses_only_the_hardware_variant_and_never_qwen_for_native(self):
+        for selected in ("gguf", "mlx"):
+            with (
+                self.subTest(selected=selected),
+                patch("maw.cohere_platform.backend", return_value=selected),
+                patch("maw.cohere_platform.adapter") as adapter,
+                patch("maw.local_models.managed_runtime_status", return_value=SimpleNamespace(ready=True)) as status,
+                patch("maw.local_models.find_alignment_model_path") as aligner,
+                patch("maw.local_models.prepare_alignment_model_in_runtime") as download_aligner,
+                patch("maw.local_runtime.runtime_python_path", return_value=Path("selected-runtime")),
+            ):
+                runtime = adapter.return_value
+                runtime.cached_nano_model.side_effect = ["", "", f"{selected}-weights"]
+                self.assertFalse(inspect_local_model(MODEL).installed)
+                runtime.prepare_nano_model.assert_not_called()
+                progress = Mock()
+                ready = prepare_local_model(MODEL, on_progress=progress)
+                self.assertTrue(ready.installed)
+                self.assertEqual(ready.runtime_python, "")
+                self.assertEqual(ready.required_model_refs, ())
+                self.assertEqual(ready.path, f"{selected}-weights")
+                self.assertIs(runtime.prepare_nano_model.call_args.kwargs["progress_callback"], progress)
+                adapter.assert_called_with(selected)
+                self.assertTrue(all(call.kwargs.get("engine") == ENGINE for call in status.call_args_list))
+                aligner.assert_not_called()
+                download_aligner.assert_not_called()
+                env = _child_environment({"MAW_COHERE_PYTHON": "old-cuda"}, "", provider="local", engine=ENGINE)
+                self.assertNotIn("MAW_COHERE_PYTHON", env)

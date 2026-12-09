@@ -2896,7 +2896,7 @@ for (const entry of ['cleanup', 'llm']) {
   });
 }
 
-test('Cohere Nano Beta opts into Mandarin and mandatory Qwen alignment without changing the local default', async ({ page }) => {
+test('Cohere Nano Beta opts into Mandarin and hardware routing without changing the local default', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem(
     'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
@@ -2909,7 +2909,7 @@ test('Cohere Nano Beta opts into Mandarin and mandatory Qwen alignment without c
   await page.locator('#localModelList [data-model-id="cohere-transcribe-nano"]').click();
   await expect(page.locator('#localModelList [data-model-id="cohere-transcribe-nano"]')).toContainText('Beta');
   await page.locator('#settingsClose').click();
-  await expect(page.locator('#modelNote')).toContainText('BF16');
+  await expect(page.locator('#modelNote')).toContainText('Apple MLX');
   await expect(page.locator('#language')).toHaveValue('zh');
   await expect(page.locator('#language option')).toHaveCount(1);
   await expect(page.locator('#localDevice')).toHaveValue('auto');

@@ -794,9 +794,14 @@ def _child_environment(
         # 复用开发环境解释器，必须显式前置，否则转写子进程 import 托管依赖
         # （moss_transcribe_diarize 等）失败。
         if engine == "cohere-transcribe-nano":
-            # The outer process aligns with Qwen. Only its Nano child may use
-            # the isolated interpreter; never take an executable from the UI.
+            from maw import cohere_platform
             from maw.local_runtime import runtime_python_path
+
+            env.pop("MAW_COHERE_PYTHON", None)
+            if cohere_platform.backend() != "cuda":
+                return env
+            # The outer process aligns with Qwen. Never take an executable
+            # from the UI or run the MAW entry point with a native adapter.
             env["MAW_COHERE_PYTHON"] = str(runtime_python_path(engine=engine))
         site_packages = LOCAL.site_packages(default_runtime_root("" if engine == "cohere-transcribe-nano" else engine))
         if site_packages.is_dir():

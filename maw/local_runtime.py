@@ -152,9 +152,11 @@ def _isolated_runtime(engine: str):
     if _is_moss_engine(engine):
         return _moss_runtime()
     if engine.strip().casefold() == "cohere-transcribe-nano":
-        from maw import cohere_runtime
+        from maw import cohere_platform, cohere_runtime
 
-        return cohere_runtime
+        selected = cohere_platform.backend()
+        # The existing adapter reports an unsupported status with no download.
+        return cohere_platform.adapter(selected) if selected else cohere_runtime
     return None
 
 

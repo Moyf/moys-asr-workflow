@@ -46,6 +46,7 @@ from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
 from maw.github_star import check_maw_starred, star_maw
 from maw.media_cache import embed_media_caches
+from maw import cohere_platform
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
     DEFAULT_MODEL_ID,
@@ -3336,8 +3337,8 @@ class LauncherApi:
         requested_model = str((payload or {}).get("modelId") or "")
         model = next((item for item in provider_by_id("local").models if item.id == requested_model), None)
         engine = model.engine if model else ""
-        if engine == "cohere-transcribe-nano" and sys.platform != "win32":
-            return _error_result("model", "local_runtime_install_failed", "Cohere Nano Beta 仅支持 Windows x64 和 NVIDIA CUDA BF16。")
+        if engine == "cohere-transcribe-nano" and not cohere_platform.backend():
+            return _error_result("model", "local_runtime_install_failed", "Cohere Nano Beta 仅支持 macOS 14+ Apple 芯片 Mac 和 Windows x64。")
         self.local_runtime_cancel_event = Event()
         self.local_runtime_worker_engine = engine
         self.pump.start()
@@ -4719,8 +4720,12 @@ def _request_from_payload(
         runtime_python = local_status.runtime_python
         allowed_devices = {"auto", "cpu", "cuda"}
         if model.engine == "cohere-transcribe-nano":
-            if sys.platform != "win32" or device not in {"auto", "cuda"} or payload.get("language") not in ("zh", "", None):
-                raise PreflightError("model", "local_model_path_invalid", "Cohere Nano Beta 仅支持 Windows、NVIDIA CUDA BF16 和普通话。")
+            nano_platform = cohere_platform.backend()
+            if not nano_platform or payload.get("language") not in ("zh", "", None):
+                raise PreflightError("model", "local_model_path_invalid", "Cohere Nano Beta 仅支持 macOS 14+ Apple 芯片 Mac、Windows x64 和普通话。")
+            # Saved CPU/CUDA choices from another local engine must not change
+            # which Nano package this machine was prepared to run.
+            device = "auto"
         if sys.platform == "darwin" and model.engine == "qwen-asr":
             allowed_devices.add("mps")
         if device not in allowed_devices:
@@ -4734,7 +4739,7 @@ def _request_from_payload(
     if provider.kind == "local":
         alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
         if model.engine == "cohere-transcribe-nano":
-            alignment_model = ""  # Mandatory Qwen alignment is internal to this engine.
+            alignment_model = ""  # Each Nano backend supplies its own alignment path.
             alignment_model_path = ""
         if alignment_model:
             # MOSS has a deliberately isolated runtime.  Alignment status must
@@ -4871,7 +4876,9 @@ def _request_from_payload(
         model_cache_root=model_cache_root,
         device=device,
         forced_aligner=(str(find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root) or "")
-                        if model.engine == "cohere-transcribe-nano" else str(payload.get("forcedAligner") or "").strip()),
+                        if model.engine == "cohere-transcribe-nano" and cohere_platform.backend() == "cuda"
+                        else "" if model.engine == "cohere-transcribe-nano"
+                        else str(payload.get("forcedAligner") or "").strip()),
         alignment_model=alignment_model,
         alignment_model_path=alignment_model_path,
         base_url=custom_base_url,
@@ -5634,6 +5641,14 @@ def _model_payload(
         ],
     }
     if model.kind == "local":
+        if include_local_status and model.engine == "cohere-transcribe-nano":
+            selected = cohere_platform.backend()
+            name, size = cohere_platform.profile(selected)
+            payload["runtimeVariant"] = selected
+            payload["estimatedSize"] = size
+            payload["note"] = f"普通话 · {name}" if name else "需要 macOS 14+ Apple 芯片 Mac 或 Windows x64。"
+            if selected != "cuda":
+                payload["requiredModelRefs"] = []
         if include_local_status:
             payload["localStatus"] = local_model_payload(
                 model,
