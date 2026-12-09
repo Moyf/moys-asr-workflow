@@ -1,5 +1,5 @@
 import { getOverlayTrack } from './overlay-track.js';
-import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from './editor-cue-edit-keys.js';
 
 export function initMaweCuePanelWiring() {
 'use strict';
@@ -122,6 +122,7 @@ MaweDom.cuePanelNext?.addEventListener('click', () => MaweCuePanel.navigateCuePa
 MaweDom.cuePanelText?.addEventListener('focus', MaweCuePanel.captureCuePanelTextEditSnapshot);
 MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
   if (event.isComposing || event.keyCode === 229) return;
+  if (handleCueFormatShortcut(event, MaweDom.cuePanelText)) return;
   // Esc：按当前字幕编辑区设置决定取消还是提交文本编辑。
   if (event.key === 'Escape') {
     event.preventDefault();
