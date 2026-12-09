@@ -515,6 +515,10 @@ def _find_qwen_model(model_ref: str, model_cache_root: str | Path | None) -> Pat
 
 
 def _find_qwen_model_in_huggingface_cache(model_ref: str, model_cache_root: str | Path | None) -> Path | None:
+    from maw.prepare_recovery import snapshot_pending
+
+    if snapshot_pending(model_cache_root, "huggingface", model_ref):
+        return None
     owner, name = model_ref.split("/", 1)
     repo_name = f"models--{owner}--{name}"
     for cache_root in _huggingface_cache_roots(model_cache_root):
@@ -532,8 +536,13 @@ def _find_qwen_model_in_huggingface_cache(model_ref: str, model_cache_root: str 
 def _find_qwen_model_in_modelscope_cache(model_ref: str, model_cache_root: str | Path | None) -> Path | None:
     from maw.hub_download import modelscope_repo_id
 
+    from maw.prepare_recovery import snapshot_pending
+
     model = alignment_model_by_id(QWEN_FORCED_ALIGNER_MODEL_ID)
-    parts = [part for part in modelscope_repo_id(model_ref).split("/") if part]
+    ref = modelscope_repo_id(model_ref)
+    if snapshot_pending(model_cache_root, "modelscope", ref):
+        return None
+    parts = [part for part in ref.split("/") if part]
     if not parts:
         return None
     joined = "--".join(parts) if len(parts) == 2 else ""

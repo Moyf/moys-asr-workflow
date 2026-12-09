@@ -28,6 +28,8 @@ from functools import wraps
 from importlib import import_module
 from pathlib import Path
 
+from maw.prepare_recovery import snapshot_attempt, snapshot_pending
+
 HubEvent = Callable[[str], None]
 
 # Only the dedicated Launcher prepare worker opts in. Transcription, CLI and
@@ -131,6 +133,11 @@ def _funasr_modelscope_progress(emit: _SnapshotProgress) -> Iterator[None]:
         bound = signature.bind(*args, **kwargs)
         existing = bound.arguments.get("progress_callbacks") or ()
         bound.arguments["progress_callbacks"] = [*existing, _mirror_file_progress(emit)]
+        repo = next(iter(bound.arguments.values()), "")
+        # Resolved Hub IDs only, not user-provided directories or aliases.
+        if isinstance(repo, str) and len(repo.split("/")) == 2 and all(repo.split("/")):
+            with snapshot_attempt(None, "modelscope", repo):
+                return original(*bound.args, **bound.kwargs)
         return original(*bound.args, **bound.kwargs)
 
     module.snapshot_download = download
@@ -181,6 +188,8 @@ def _huggingface_snapshot_download(
     repo_id: str,
     model_cache_root: str | Path | None,
     revision: str = "",
+    *,
+    verify_interrupted: bool = False,
 ) -> Path:
     from maw.alignment_models import resolve_model_cache_root
 
@@ -201,12 +210,21 @@ def _huggingface_snapshot_download(
     if revision:
         kwargs["revision"] = revision
     try:
-        return Path(snapshot_download(**kwargs))
+        path = Path(snapshot_download(**kwargs))
     except TypeError:
         # Older huggingface_hub versions accepted resume_download; newer ones
         # removed it. Keeping no version-specific keyword works for both.
         kwargs["resume_download"] = True
-        return Path(snapshot_download(**kwargs))
+        path = Path(snapshot_download(**kwargs))
+    if verify_interrupted:
+        # HF 0.36 silently returns an existing (possibly partial) snapshot if
+        # the network is offline. For an interrupted preparation, validate the
+        # pinned inventory instead of trusting directory existence.
+        from huggingface_hub import HfApi
+        files = HfApi().list_repo_files(repo_id, revision=path.name)
+        if not files or not all((path / filename).is_file() for filename in files):
+            raise RuntimeError("上次未完成的 Hugging Face 快照仍缺少文件。")
+    return path
 
 
 def _modelscope_snapshot_download(
@@ -273,7 +291,13 @@ def prepare_hub_snapshot(
     hub_error: Exception | None = None
     try:
         notify(f"[hub] 正在从 Hugging Face 下载 {repo_id}……")
-        path = _huggingface_snapshot_download(repo_id, model_cache_root, revision=revision)
+        tracked = _prepare_progress.get() or snapshot_pending(model_cache_root, "huggingface", repo_id)
+        receipt = snapshot_attempt(model_cache_root, "huggingface", repo_id) if tracked else nullcontext()
+        with receipt as interrupted:
+            if interrupted:
+                path = _huggingface_snapshot_download(repo_id, model_cache_root, revision=revision, verify_interrupted=True)
+            else:
+                path = _huggingface_snapshot_download(repo_id, model_cache_root, revision=revision)
         notify(f"[hub] Hugging Face 下载完成：{repo_id}")
         return HubSnapshot(path, "huggingface")
     except Exception as error:  # noqa: BLE001 - 回退判断在 except 内分类
@@ -289,7 +313,10 @@ def prepare_hub_snapshot(
     if _is_cancelled(cancel_event):
         raise RuntimeError("模型准备已取消。")
     try:
-        path = _modelscope_snapshot_download(repo_id, model_cache_root, notify)
+        mirror_id = modelscope_repo_id(repo_id)
+        tracked = _prepare_progress.get() or snapshot_pending(model_cache_root, "modelscope", mirror_id)
+        with snapshot_attempt(model_cache_root, "modelscope", mirror_id) if tracked else nullcontext():
+            path = _modelscope_snapshot_download(repo_id, model_cache_root, notify)
     except Exception as ms_error:  # noqa: BLE001 - 汇总两侧错误后向用户呈现
         if _is_cancelled(cancel_event):
             raise RuntimeError("模型准备已取消。") from ms_error

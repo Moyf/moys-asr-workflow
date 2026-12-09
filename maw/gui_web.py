@@ -47,6 +47,7 @@ from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
 from maw.github_star import check_maw_starred, star_maw
 from maw.media_cache import embed_media_caches
+from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, try_prepare_lease
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
     DEFAULT_MODEL_ID,
@@ -537,6 +538,8 @@ class LauncherApi:
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
         self.batch_cancel_event: Event | None = None
+        self._model_start_lock = Lock()
+        self._model_start_key: tuple | None = None
         self.local_prepare_cancel_event: Event | None = None
         self.local_prepare_worker: threading.Thread | None = None
         self.alignment_prepare_cancel_event: Event | None = None
@@ -3189,6 +3192,46 @@ class LauncherApi:
             ),
         }
 
+    def _model_prepare_inflight(self, key: tuple, field: str, code: str) -> dict[str, object] | None:
+        for worker, event in ((self.local_prepare_worker, self.local_prepare_cancel_event),
+                              (self.alignment_prepare_worker, self.alignment_prepare_cancel_event)):
+            if worker and worker.is_alive():
+                if self._model_start_key == key and event and not event.is_set():
+                    return {"ok": True, "preparing": True, "alreadyPreparing": True, "modelId": key[1]}
+                return _error_result(field, code)
+        return None
+
+    def _launch_model_prepare(self, key, model, cache_root, model_path, field, entry, *args):
+        kind = key[0]
+        try:
+            lease = try_prepare_lease(cache_root)
+            if lease is None:
+                return _error_result(field, f"{kind}_prepare_running")
+            try:
+                mark_pending(attempt_marker(model, cache_root, model_path))
+                event = Event()
+
+                def run() -> None:
+                    try:
+                        entry(*args, event)
+                    finally:
+                        lease.close()
+
+                worker = threading.Thread(target=run, daemon=True, name=f"maw-{kind}-prepare")
+                if kind == "local":
+                    self.local_prepare_cancel_event, self.local_prepare_worker = event, worker
+                else:
+                    self.alignment_prepare_cancel_event, self.alignment_prepare_worker = event, worker
+                self._model_start_key = key
+                self.pump.start()
+                worker.start()
+            except BaseException:
+                lease.close()
+                raise
+        except OSError as error:
+            return _error_result(field, f"{kind}_prepare_failed", str(error))
+        return {"ok": True, "preparing": True, "modelId": model.id}
+
     def cancel_alignment_model(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         event = self.alignment_prepare_cancel_event
         worker = self.alignment_prepare_worker
@@ -3198,12 +3241,12 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._model_start_lock:
+            return self._start_alignment_model(payload)
+
+    def _start_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
         if self.worker and self.worker.is_alive():
             return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("alignmentModel", "alignment_prepare_running")
-        if self.alignment_prepare_worker and self.alignment_prepare_worker.is_alive():
-            return _error_result("alignmentModel", "alignment_prepare_running")
         requested = str(payload.get("modelId") or "").strip()
         try:
             model_id = normalize_alignment_model_id(requested)
@@ -3212,6 +3255,11 @@ class LauncherApi:
             return _error_result("alignmentModel", "alignment_model_missing", str(error))
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
+        model_path = str(payload.get("modelPath") or "").strip()
+        key = ("alignment", model.id, str(model_cache_root), model_path)
+        busy = self._model_prepare_inflight(key, "alignmentModel", "alignment_prepare_running")
+        if busy is not None:
+            return busy
         status = inspect_alignment_model(
             model.id,
             str(payload.get("modelPath") or "").strip(),
@@ -3220,28 +3268,16 @@ class LauncherApi:
             runtime_source="managed" if runtime.ready else "current",
             runtime_python=runtime.python_path if runtime.ready else "",
         )
-        if status.status == "installed":
+        if status.status == "installed" and not recovery_info(model, model_cache_root, model_path):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id, "status": status.to_payload()}
         if not status.runtime_available:
             return _error_result("alignmentModel", "local_runtime_missing", status.detail)
         if status.status == "path_invalid":
             return _error_result("alignmentModelPath", "alignment_model_path_invalid", status.detail)
-        self.alignment_prepare_cancel_event = Event()
-        self.pump.start()
-        self.alignment_prepare_worker = threading.Thread(
-            target=self._alignment_prepare_main,
-            args=(
-                model.id,
-                str(payload.get("modelPath") or "").strip(),
-                model_cache_root,
-                runtime.ready,
-                self.alignment_prepare_cancel_event,
-            ),
-            daemon=True,
-            name="maw-alignment-model-prepare",
+        return self._launch_model_prepare(
+            key, model, model_cache_root, model_path, "alignmentModel", self._alignment_prepare_main,
+            model.id, model_path, model_cache_root, runtime.ready,
         )
-        self.alignment_prepare_worker.start()
-        return {"ok": True, "preparing": True, "modelId": model.id}
 
     def get_local_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3385,17 +3421,24 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._model_start_lock:
+            return self._start_local_model(payload)
+
+    def _start_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
         if self.worker and self.worker.is_alive():
             return {"ok": False, "error": "Transcription is already running."}
         if self.local_runtime_worker and self.local_runtime_worker.is_alive():
             return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         requested_model = str(payload.get("modelId") or "")
         model = next((item for item in provider.models if requested_model in (item.id, item.label)), provider.models[0])
         model_path = str(payload.get("modelPath") or "").strip()
+        key = ("local", model.id, str(model_cache_root), model_path, str(payload.get("device") or "auto"),
+               str(payload.get("forcedAligner") or "").strip(), str(payload.get("fireredPunc") or ""))
+        busy = self._model_prepare_inflight(key, "model", "local_prepare_running")
+        if busy is not None:
+            return busy
         status = inspect_local_model(model, model_path, model_cache_root=model_cache_root)
         if status.status == "runtime_missing":
             return _error_result("model", "local_runtime_missing", status.detail)
@@ -3410,22 +3453,11 @@ class LauncherApi:
         )
         if status.status == "installed" and not (model.engine == "firered" and ctc_ready and not punc_ready):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id}
-        self.local_prepare_cancel_event = Event()
-        self.pump.start()
-        self.local_prepare_worker = threading.Thread(
-            target=self._local_prepare_main,
-            args=(
-                model,
-                model_path,
-                str(payload.get("device") or "auto"),
-                str(payload.get("forcedAligner") or "").strip(),
-                model_cache_root,
-                self.local_prepare_cancel_event,
-            ),
-            daemon=True,
+        return self._launch_model_prepare(
+            key, model, model_cache_root, model_path, "model", self._local_prepare_main,
+            model, model_path, str(payload.get("device") or "auto"),
+            str(payload.get("forcedAligner") or "").strip(), model_cache_root,
         )
-        self.local_prepare_worker.start()
-        return {"ok": True, "preparing": True, "modelId": model.id}
 
     def cancel_transcription(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if self.cancel_event:
@@ -4138,6 +4170,8 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
                 return
+            if status.installed:
+                attempt_marker(model, model_cache_root, model_path).unlink(missing_ok=True)
             self._emit({
                 "type": "modelPrepared",
                 "modelId": model.id,
@@ -4196,6 +4230,8 @@ class LauncherApi:
                 runtime_source="managed" if use_managed_runtime else "current",
                 runtime_python=runtime.python_path if use_managed_runtime else "",
             )
+            if status.installed:
+                attempt_marker(alignment_model_by_id(model_id), model_cache_root, model_path).unlink(missing_ok=True)
             self._emit({
                 "type": "alignmentModelPrepared",
                 "modelId": model_id,
