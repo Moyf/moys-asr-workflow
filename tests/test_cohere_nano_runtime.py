@@ -12,9 +12,10 @@ from unittest.mock import patch
 from maw import cohere_nano_download as transfer
 from maw import cohere_runtime as runtime
 from maw import local_runtime
+from tests.compact_assertions import CompactContainerAssertions
 
 
-class NanoRuntimeTests(unittest.TestCase):
+class NanoRuntimeTests(CompactContainerAssertions, unittest.TestCase):
     def test_platform_guard_prevents_installation_or_cpu_fallback(self):
         with patch.object(sys, "platform", "linux"), patch.object(runtime.NANO, "install") as install:
             with self.assertRaisesRegex(local_runtime.LocalRuntimeError, "Windows x64"):
@@ -33,9 +34,9 @@ class NanoRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {
             "MAW_APP_DATA_ROOT": temp, "MAW_LOCAL_RUNTIME_ROOT": str(Path(temp) / "custom"),
             "MAW_MOSS_RUNTIME_ROOT": "", "MAW_COHERE_RUNTIME_ROOT": "",
-        }):
+        }), patch("maw.cohere_platform.backend", return_value="cuda"):
             root = local_runtime.default_runtime_root(runtime.ENGINE)
-            self.assertEqual(Path(temp) / "custom-cohere-nano", root)
+            self.assertEqual(Path(temp).resolve() / "custom-cohere-nano", root)
             self.assertTrue(local_runtime.runtime_python_path(engine=runtime.ENGINE).is_relative_to(root))
             for collides in ("custom", "custom/nested", "custom-moss"):
                 with patch.dict(os.environ, {"MAW_COHERE_RUNTIME_ROOT": str(Path(temp) / collides)}):

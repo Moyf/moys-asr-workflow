@@ -78,9 +78,9 @@ class CohereBeta(unittest.TestCase):
         with mock.patch("maw.cohere_nano_download.is_nano_model", side_effect=lambda p: (p / "ready").exists()):
             for path in (hub, local):
                 path.mkdir(parents=True)
-                self.assertNotEqual(engine._cached_model(), path)
+                self.assertNotEqual(engine._cached_model(), path.resolve())
                 (path / "ready").touch()
-                self.assertEqual(engine._cached_model(), path)
+                self.assertEqual(engine._cached_model(), path.resolve())
 
     def test_2b_or_unrelated_config_is_rejected_before_tensor_load(self):
         (self.model / "config.json").write_text('{"model_type":"cohere_asr_v2","encoder_config":{"hidden_size":1280}}')
