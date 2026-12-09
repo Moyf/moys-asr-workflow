@@ -50,7 +50,7 @@ export function initMediaLoadModule() {
     const name = file.name;
     const record = { name, size: file.size, modified_ms: file.lastModified };
     if (previous && previous.replaceAll('\\', '/').split('/').pop()?.toLowerCase() === name.toLowerCase()) {
-      return { ...record, needs_relink: true };
+      record.needs_relink = true; // Never auto-bind a same-name replacement, even with a fingerprint.
     }
     try {
       const block = 32 * 1024;

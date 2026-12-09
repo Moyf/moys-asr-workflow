@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
@@ -178,17 +179,30 @@ test('locating a replacement writes the selected path relative to the MOSP and r
   }, { times: 1 });
   await dropWav(page);
   await saving;
-  // Only the OS chooser is substituted. The drop, serialization, server disk
-  // write and process restart all use the normal application entry points.
+  // Stub the native picker response; the drop, disk save and reopen are real.
+  // test_native_project_open exercises the real picker endpoint against wrong and correct files.
   await page.evaluate(() => MaweProjectSave.connectMediaPicker('test-picker'));
+  let rejectWrongPick = true;
   await page.route('**/api/project/native-media-reference', async route => {
     expect(route.request().postDataJSON()).toMatchObject({
-      name: 'replacement.wav', bindingGeneration: savedBinding.bindingGeneration, sourceMediaId: savedBinding.sourceMediaId,
+      name: 'replacement.wav', sample_sha256: JSON.parse(readFileSync(project, 'utf8')).browser_media_reference.sample_sha256,
+      modified_ms: expect.any(Number), bindingGeneration: savedBinding.bindingGeneration, sourceMediaId: savedBinding.sourceMediaId,
     });
-    await route.fulfill({ json: { ok: true, path: located } });
+    if (rejectWrongPick) {
+      rejectWrongPick = false;
+      await route.fulfill({ status: 400, json: { ok: false, error: '所选文件与刚导入的音视频不符，未更改媒体关联' } });
+    } else {
+      await route.fulfill({ json: { ok: true, path: located } });
+    }
   });
   await page.locator('#media-link-action').click(); // while the first save reply is still in flight
   resumeSave();
+  await expect(page.locator('#hint-stack')).toContainText('未更改媒体关联');
+  await expect(page.locator('#media-link-state')).toHaveText('仅记录文件名');
+  const afterReject = JSON.parse(readFileSync(project, 'utf8'));
+  expect(afterReject.media).toBe('replacement.wav');
+  expect(afterReject.browser_media_reference.sample_sha256).toMatch(/^[0-9a-f]{64}$/);
+  await page.locator('#media-link-action').click();
   await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media).toBe('footage/replacement.wav');
   expect(JSON.parse(readFileSync(project, 'utf8')).browser_media_reference).toBeUndefined();
   await expect(page.locator('#media-link-state')).toHaveText('已定位媒体');
@@ -229,6 +243,7 @@ test('a different dropped MP4 with the same name cannot reactivate stale server 
   expect(await page.locator('#player source').count()).toBe(0);
   expect(readFileSync(original).equals(readFileSync(external))).toBe(false);
   expect(persisted.browser_media_reference.needs_relink).toBe(true);
+  expect(persisted.browser_media_reference.sample_sha256).toBe(createHash('sha256').update(readFileSync(external)).digest('hex'));
   await server.stop();
   server = await startServer(project, null, await findFreePort(), { waitForStartup: false });
   await expect.poll(async () => (await (await page.request.get(new URL('/api/startup-status', server.url).href)).json()).error)

@@ -44,7 +44,7 @@ def _write_bwf_wav(path: Path, sample_rate: int, time_reference_samples: int) ->
 class MediaResolutionTests(unittest.TestCase):
     def test_browser_reference_rejects_wrong_identity_and_never_guesses_project_stem(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()  # Match the resolver even when Windows TEMP uses its short alias.
             source = root / "replacement.wav"
             project = root / "previous.mosp"
             (root / "previous.wav").write_bytes(b"old audio")

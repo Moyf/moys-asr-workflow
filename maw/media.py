@@ -630,9 +630,9 @@ def _classify_candidates(
     )
 
 
-def _browser_reference_matches(candidate: Path, record: object) -> bool:
+def browser_reference_matches(candidate: Path, record: object) -> bool:
     """Fail closed for an ambiguous browser filename. Read at most 64 KiB."""
-    if not isinstance(record, dict) or record.get("needs_relink") is True:
+    if not isinstance(record, dict):
         return False
     if candidate.name != record.get("name") or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
         return False
@@ -683,7 +683,8 @@ def resolve_project_media(
         # via the legacy project-stem, parent-folder or paired-MP4 guesses.
         record = data.get("browser_media_reference")
         if (isinstance(raw_media, str) and raw_media and "/" not in raw_media and "\\" not in raw_media
-                and Path(raw_media).name == raw_media and _browser_reference_matches(base_dir / raw_media, record)):
+                and isinstance(record, dict) and record.get("needs_relink") is not True
+                and Path(raw_media).name == raw_media and browser_reference_matches(base_dir / raw_media, record)):
             return _classify_existing(project_path, base_dir / raw_media)
         return MediaResolution(MediaStatus.MISSING, project_path,
                                message="浏览器未提供原媒体位置，请手动定位导入的原始音视频文件")

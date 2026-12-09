@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import tempfile
 import threading
@@ -178,7 +179,9 @@ class NativeProjectOpenTests(unittest.TestCase):
         route = "/api/project/native-media-reference"
         binding = self.server.project_binding_payload()
         fields = {"bindingGeneration": binding["bindingGeneration"], "sourceMediaId": binding["sourceMediaId"],
-                  "name": self.media.name, "size": self.media.stat().st_size}
+                  "name": self.media.name, "size": self.media.stat().st_size,
+                  "sample_sha256": hashlib.sha256(self.media.read_bytes()).hexdigest(),
+                  "modified_ms": self.media.stat().st_mtime_ns // 1_000_000}
         before = self.original.read_bytes()
         self.assertEqual(self.post(route, **fields, path=str(self.media))[0], 400)
         self.assertEqual(self.post(route, **fields, nativeSession="")[0], 403)
@@ -190,6 +193,43 @@ class NativeProjectOpenTests(unittest.TestCase):
         self.media_window.create_file_dialog.return_value = None
         self.assertEqual(self.post(route, **fields), (200, {"ok": True, "cancelled": True}))
         self.assertEqual(self.original.read_bytes(), before)
+
+    def test_locating_dropped_media_rejects_a_same_name_same_size_recording_across_save_and_reopen(self):
+        route = "/api/project/native-media-reference"
+        original = self.media.read_bytes()
+        other = self.selected.parent / self.media.name
+        other.write_bytes(original[:-2] + b"\x01\x02")
+        reference = {"name": self.media.name, "size": len(original),
+                     "modified_ms": self.media.stat().st_mtime_ns // 1_000_000,
+                     "sample_sha256": hashlib.sha256(original).hexdigest()}
+        dropped = {"segments": [], "media": self.media.name, "browser_media_reference": {**reference, "needs_relink": True}}
+
+        def binding():
+            current = self.server.project_binding_payload()
+            return {key: current[key] for key in ("bindingGeneration", "sourceMediaId")}
+
+        def reopen():
+            return server_editor.load_project(self.original, None, None, no_waveform=True, peaks_per_second=100)
+
+        self.assertEqual(self.post("/api/project", project=dropped, **binding())[0], 200)
+        self.media_window.create_file_dialog.return_value = (str(other),)
+        for digest in (None, "", "bad", reference["sample_sha256"]):
+            with self.subTest(digest=digest):
+                status, result = self.post(route, **binding(), **(reference | {"sample_sha256": digest}))
+                self.assertEqual(status, 400)
+                self.assertNotIn("path", result)
+        persisted = json.loads(self.original.read_text(encoding="utf-8"))
+        self.assertEqual(persisted["browser_media_reference"], dropped["browser_media_reference"])
+        with self.assertRaises(server_editor.MediaResolutionError):
+            reopen()
+
+        self.media_window.create_file_dialog.return_value = (str(self.media),)
+        status, result = self.post(route, **binding(), **reference)
+        self.assertEqual(status, 200)
+        persisted["media"] = result["path"]
+        del persisted["browser_media_reference"]
+        self.assertEqual(self.post("/api/project", project=persisted, **binding())[0], 200)
+        self.assertEqual(reopen().source_media_path, self.media)
 
     def test_native_sticker_folder_fills_path_without_applying_or_accepting_browser_paths(self):
         route = "/api/stickers/native-pick-root"

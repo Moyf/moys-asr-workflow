@@ -110,6 +110,7 @@ from maw.media import (  # noqa: E402
     MediaResolution,
     MediaResolutionError,
     MediaStatus,
+    browser_reference_matches,
     convert_media_for_browser,
     read_bwf_time_reference,
     resolve_project_media,
@@ -4258,11 +4259,14 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         server = self.editor_server
         try:
             sessions, session, request = self._read_launcher_picker_request(
-                {"name", "size", "language", "bindingGeneration", "sourceMediaId"})
+                {"name", "size", "modified_ms", "sample_sha256", "language", "bindingGeneration", "sourceMediaId"})
             language, name, size = request.get("language", "zh"), request.get("name"), request.get("size")
             if (language not in ("zh", "en") or not isinstance(name, str) or not name
                     or "/" in name or "\\" in name or type(size) is not int or size < 0):
                 raise ValueError("无效的媒体信息")
+            digest = request.get("sample_sha256")
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ValueError("无法核对原文件，请重新导入要使用的音视频，或在 Launcher 中明确更换关联媒体")
             with server.settings_lock:
                 server._check_project_binding_locked(request)
             path = sessions.host.choose_media(language)
@@ -4274,8 +4278,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             else:
                 if not path.is_absolute() or path.suffix.lower() not in MEDIA_EXTENSIONS or not path.is_file():
                     raise ValueError("请选择原始音视频文件")
-                if path.name != name or path.stat().st_size != size:
-                    raise ValueError("请选择刚导入的同一份音视频文件（名称或大小不一致）")
+                if not browser_reference_matches(path, request):
+                    raise ValueError("所选文件与刚导入的音视频不符，未更改媒体关联")
                 result = {"path": str(path)}
         except (OSError, RuntimeError, ValueError) as error:
             self._send_launcher_picker_error(error)

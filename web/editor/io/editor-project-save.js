@@ -374,7 +374,9 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken, nativeSession: nativeMediaSession,
             ...MaweServerSave.currentServerBinding, language: window.MAWE_I18N?.language === 'en' ? 'en' : 'zh',
-            name: inputs.localMediaName, size: inputs.localMediaSize }),
+            name: inputs.localMediaName, size: inputs.localMediaSize,
+            modified_ms: MaweBoot.DATA.browser_media_reference?.modified_ms,
+            sample_sha256: MaweBoot.DATA.browser_media_reference?.sample_sha256 }),
         });
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);
