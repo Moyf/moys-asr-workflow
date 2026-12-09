@@ -167,6 +167,8 @@ test('punctuation settings start with question and exclamation marks preserved',
 });
 
 test('model preparation keeps measured file bytes separate from the cache heartbeat and unknown totals', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
   await page.locator('#provider').selectOption('local');
   await page.locator('#openLocalModelSettings').click();
@@ -204,6 +206,8 @@ test('model preparation keeps measured file bytes separate from the cache heartb
 });
 
 test('alignment model shortcut opens the selected model without changing the ASR provider', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await openLauncher(page);
   await page.locator('#provider').selectOption('qwen');
   await page.locator('#toolboxTimestampsTab').click();
@@ -291,6 +295,8 @@ async function openRuntimeSettings(page) {
 }
 
 test('local ASR runtime installation failure is visible inside settings and returns to the launcher', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await page.setViewportSize({ width: 480, height: 560 });
   await mockLocalRuntimeBackend(page);
   const install = page.locator('#installLocalRuntime');
@@ -504,6 +510,8 @@ for (const scenario of ['worker failure in settings', 'start refusal moved to la
 }
 
 test('runtime upgrade and alignment model states distinguish files, validation, and dependencies', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await openLauncher(page);
   await page.evaluate(() => {
     const names = ['faster_whisper', 'funasr', 'qwen_asr', 'jieba', 'torch', 'torchaudio', 'quapeaks', 'sherpa_onnx', 'soundfile'];
@@ -661,6 +669,9 @@ test('OpenAI ASR exposes official and OpenRouter models with a conditional Custo
 });
 
 test('cloud ASR models show provider-specific price hints', async ({ page }) => {
+  // This journey tests the native bridge fallback and prices, not the startup tip.
+  await page.addInitScript(() => localStorage.setItem(
+    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
   // Retain the native 1800ms fallback journey.
   await openLauncher(page, { realTimeStartup: true });
 
@@ -1477,6 +1488,8 @@ test('does not start local transcription while model status is still checking', 
 });
 
 test('keeps local runtime events working after the page learns that installation is in progress', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
   await page.locator('#provider').selectOption('local');
   await page.locator('#settingsButton').click();

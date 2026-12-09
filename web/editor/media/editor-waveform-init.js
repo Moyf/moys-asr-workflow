@@ -421,7 +421,7 @@ export function initMaweWaveformInit() {
             ? `已移动 ${idxs.length} 条叠加字幕`
             : `已${independent ? '独立' : '联动'}移动 ${idxs.length} 条字幕`
         : kind === 'resize-boundary-pointer'
-          ? `已将${track === 'extension' ? '副字幕' : track === 'overlay' ? '叠加字幕' : '字幕'}${details?.edge === 'start' ? '起点' : '终点'}定位到鼠标位置`
+          ? `已定位${track === 'extension' ? '副字幕' : track === 'overlay' ? '叠加字幕' : '字幕'}${details?.edge === 'start' ? '起点' : '终点'}`
         : kind === 'resize-boundary'
           ? `已${independent ? '独立' : '联动'}调整第 ${idxs[0] + 1} / ${idxs[1] + 1} 条边界`
           : kind === 'resize-boundary-independent'

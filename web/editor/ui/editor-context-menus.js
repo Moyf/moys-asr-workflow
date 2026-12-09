@@ -209,6 +209,73 @@ export function initMaweContextMenus() {
   }
 
 
+  // 「左右添加字符」子菜单：数据驱动预设 + 自定义输入。插入一律双符号形式；
+  // 「单双符号」设置只影响识别/解析，不影响这里插入的内容。
+  // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
+  // 分组：行内 MASS ／ 分隔线 ／ 句级效果（标签缀「整句」胶囊）／ 分隔线 ／ 常驻 +
+  // 自定义；组序与组内排序都跟随 WRAP_CHAR_PRESETS 数组序。
+  // targets 是主字幕下标数组，或叠加字幕目标 { kind: 'overlay', segment }。
+  function visibleWrapCharPresets() {
+    const assMode = MaweSettings.EDITOR_SETTINGS.assMode === true;
+    return (window.AsrEditorUtils.WRAP_CHAR_PRESETS || []).filter(preset => !preset.ass || assMode);
+  }
+  function addWrapCharsSubmenu(targets, container = MaweDom.ctxmenu) {
+    const wrapPresets = visibleWrapCharPresets();
+    const { wrapper: row, list } = createContextSubmenu('左右添加字符');
+    const addListSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'sep';
+      list.appendChild(sep);
+    };
+    const presetGroup = (preset) => (preset.sentenceLevel ? 'sentence' : (preset.ass ? 'ass' : 'common'));
+    let lastGroup = null;
+    wrapPresets.forEach((preset) => {
+      const group = presetGroup(preset);
+      if (lastGroup !== null && group !== lastGroup) addListSep();
+      lastGroup = group;
+      const entry = document.createElement('div');
+      entry.className = 'item';
+      entry.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
+      // 标签与「整句」badge 组合在左侧一个 span 里：.item 是 space-between 布局，
+      // 直接铺三个子元素会把 badge 挤到行中央。
+      const nameGroup = document.createElement('span');
+      nameGroup.style.cssText = 'display:inline-flex;align-items:center;gap:6px;min-width:0;';
+      const name = document.createElement('span');
+      name.textContent = preset.label;
+      nameGroup.appendChild(name);
+      if (preset.sentenceLevel) {
+        const badge = document.createElement('span');
+        badge.className = 'ctxmenu-sentence-badge';
+        badge.textContent = '整句';
+        nameGroup.appendChild(badge);
+      }
+      entry.appendChild(nameGroup);
+      const sample = document.createElement('kbd');
+      sample.textContent = `${preset.left}文${preset.right}`;
+      entry.appendChild(sample);
+      entry.addEventListener('click', (e) => {
+        e.stopPropagation();
+        MaweDom.ctxmenu.classList.remove('show');
+        MaweTextProcess.applyWrapChars(targets, preset.left, preset.right, preset.label, { warnWordTimings: false });
+      });
+      list.appendChild(entry);
+    });
+    const custom = document.createElement('div');
+    custom.className = 'item';
+    custom.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
+    const customName = document.createElement('span');
+    customName.textContent = '自定义…';
+    custom.appendChild(customName);
+    custom.addEventListener('click', (e) => {
+      e.stopPropagation();
+      MaweDom.ctxmenu.classList.remove('show');
+      MaweTextProcess.openWrapCharsModal(targets);
+    });
+    list.appendChild(custom);
+    container.appendChild(row);
+  }
+
+
   function showContextMenu(x, y, idx, waveformTimeMs = null, { splitTextMode = null } = {}) {
   ctxLastClickX = x; ctxLastClickY = y;
   MaweDom.ctxmenu.innerHTML = '';
@@ -304,71 +371,6 @@ export function initMaweContextMenus() {
     if (hasColorInRange) {
       addItem('清除颜色', '0', () => MaweStickerPicker.clearColorOnTargets(targets), { danger: true });
     }
-  }
-
-  // 「左右添加字符」子菜单：数据驱动预设 + 自定义输入。插入一律双符号形式；
-  // 「单双符号」设置只影响识别/解析，不影响这里插入的内容。
-  // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
-  // 分组：行内 MASS ／ 分隔线 ／ 句级效果（标签缀「整句」胶囊）／ 分隔线 ／ 常驻 +
-  // 自定义；组序与组内排序都跟随 WRAP_CHAR_PRESETS 数组序。
-  function visibleWrapCharPresets() {
-    const assMode = MaweSettings.EDITOR_SETTINGS.assMode === true;
-    return (window.AsrEditorUtils.WRAP_CHAR_PRESETS || []).filter(preset => !preset.ass || assMode);
-  }
-  function addWrapCharsSubmenu(targets, container = MaweDom.ctxmenu) {
-    const wrapPresets = visibleWrapCharPresets();
-    const { wrapper: row, list } = createContextSubmenu('左右添加字符');
-    const addListSep = () => {
-      const sep = document.createElement('div');
-      sep.className = 'sep';
-      list.appendChild(sep);
-    };
-    const presetGroup = (preset) => (preset.sentenceLevel ? 'sentence' : (preset.ass ? 'ass' : 'common'));
-    let lastGroup = null;
-    wrapPresets.forEach((preset) => {
-      const group = presetGroup(preset);
-      if (lastGroup !== null && group !== lastGroup) addListSep();
-      lastGroup = group;
-      const entry = document.createElement('div');
-      entry.className = 'item';
-      entry.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
-      // 标签与「整句」badge 组合在左侧一个 span 里：.item 是 space-between 布局，
-      // 直接铺三个子元素会把 badge 挤到行中央。
-      const nameGroup = document.createElement('span');
-      nameGroup.style.cssText = 'display:inline-flex;align-items:center;gap:6px;min-width:0;';
-      const name = document.createElement('span');
-      name.textContent = preset.label;
-      nameGroup.appendChild(name);
-      if (preset.sentenceLevel) {
-        const badge = document.createElement('span');
-        badge.className = 'ctxmenu-sentence-badge';
-        badge.textContent = '整句';
-        nameGroup.appendChild(badge);
-      }
-      entry.appendChild(nameGroup);
-      const sample = document.createElement('kbd');
-      sample.textContent = `${preset.left}文${preset.right}`;
-      entry.appendChild(sample);
-      entry.addEventListener('click', (e) => {
-        e.stopPropagation();
-        MaweDom.ctxmenu.classList.remove('show');
-        MaweTextProcess.applyWrapChars(targets, preset.left, preset.right, preset.label, { warnWordTimings: false });
-      });
-      list.appendChild(entry);
-    });
-    const custom = document.createElement('div');
-    custom.className = 'item';
-    custom.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
-    const customName = document.createElement('span');
-    customName.textContent = '自定义…';
-    custom.appendChild(customName);
-    custom.addEventListener('click', (e) => {
-      e.stopPropagation();
-      MaweDom.ctxmenu.classList.remove('show');
-      MaweTextProcess.openWrapCharsModal(targets);
-    });
-    list.appendChild(custom);
-    container.appendChild(row);
   }
 
   if (!isMulti) {
@@ -605,6 +607,7 @@ export function initMaweContextMenus() {
     showContextMenu,
     showExtensionContextMenu,
     showGapContextMenu,
+    addWrapCharsSubmenu,
     closeContextMenuOnOutsidePointerDown
   });
 }

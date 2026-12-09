@@ -107,6 +107,8 @@ function showOverlayContextMenu(x, y, index) {
     () => MaweStickerPicker.toggleDisabled([index], 'overlay'),
   );
   addSep();
+  MaweContextMenus.addWrapCharsSubmenu({ kind: 'overlay', segment });
+  addSep();
   addItem('删除此叠加字幕', () => deleteOverlayCues([index]), { danger: true });
   MaweDom.ctxmenu.classList.add('show');
   const rect = MaweDom.ctxmenu.getBoundingClientRect();
