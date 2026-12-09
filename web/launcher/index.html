@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MAW Launcher</title>
+  <script src="../shared/new-feats/startup.js" data-surface="launcher"></script>
   <link rel="icon" href="../../assets/show.webp" type="image/webp">
   <script>
     // 首屏防闪烁：样式表加载前按 localStorage / 系统偏好提前设置 data-theme
@@ -166,7 +167,12 @@
         <label for="apiKey" data-i18n="key">API Key</label>
         <div class="path-row key-row">
           <input id="apiKey" type="password" autocomplete="off">
+          <button id="testSaveSettings" class="ghost" type="button" aria-describedby="keyProbeFeedback" data-i18n-title="test_save_key_hint" data-i18n="test_save_key">测试并保存</button>
           <button id="saveSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+        </div>
+        <div id="keyProbeFeedback" class="hint" role="status" aria-live="polite" aria-atomic="true">
+          <span id="keyProbeText"></span>
+          <button id="keyProbeDocs" class="inline-link hidden" type="button" data-i18n="key_probe_docs">查看官方文档 ↗</button>
         </div>
         <p id="keyStatus" class="hint">未配置密钥</p>
         <p class="hint key-hint-callout"><span data-i18n="key_hint_prefix">在</span> <button id="openKeyUrl" class="inline-link" type="button">千问AI平台</button><span id="openKeyHintOr" class="hidden" data-i18n="openai_key_hint_or"> 或 </span><button id="openRouterKeyUrl" class="inline-link hidden" type="button" data-i18n="openrouter">OpenRouter</button> <span id="keyHintSuffix" data-i18n="key_hint_suffix">获取或查看 API Key ↗</span><span id="mossCreditsHint" class="hidden"><span data-i18n="moss_credits_hint_prefix">在</span> <button id="mossCreditsUrl" class="inline-link" type="button">MOSS Create</button> <span data-i18n="moss_credits_hint_suffix">可领取免费积分 ↗</span></span></p>
@@ -1452,7 +1458,6 @@
           <div class="field settings-grid-actions">
             <label class="settings-grid-action-label" data-i18n="llm_quick_actions">快捷功能</label>
             <div class="settings-actions">
-              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求">测试连接</button>
               <button id="getLlmModels" class="primary" type="button" data-i18n="llm_get_models" data-i18n-title="llm_get_models_title" title="使用当前填写的 API Key 获取可用模型列表">获取模型</button>
             </div>
             <p id="llmModelStatus" class="hint llm-model-status hidden" aria-live="polite"></p>
@@ -1460,13 +1465,16 @@
         </div>
         <div class="field">
           <label for="llmApiKey" data-i18n="llm_api_key">API Key</label>
-          <div class="path-row">
+          <div class="path-row llm-key-row">
             <input id="llmApiKey" type="password" autocomplete="off" data-i18n-placeholder="llm_api_key_placeholder" placeholder="填写你的 API KEY">
             <div class="settings-actions">
+              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求，成功后保存" aria-describedby="llmTestCostHint">测试并保存</button>
               <button id="saveLlmSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
             </div>
           </div>
+          <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">测试会向所选模型发送一句固定文本，不含字幕。云端服务可能计费或消耗套餐额度。</p>
           <p id="llmSettingsSaveStatus" class="settings-save-status hint" aria-live="polite"></p>
+          <button id="llmTestDocs" class="inline-link hidden" type="button" data-i18n="llm_test_docs">查看供应商错误码文档</button>
           <p id="llmKeyStatus" class="hint"></p>
           <p id="llmApiKeyError" class="field-error"></p>
         </div>

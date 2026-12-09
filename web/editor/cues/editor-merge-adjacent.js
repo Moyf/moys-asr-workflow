@@ -36,9 +36,9 @@ export function initMaweMergeAdjacent() {
   }
   const indices = direction < 0 ? [neighbor, index] : [index, neighbor];
   finishEdit?.();
-  if (extension) return mergeExtensionSegments(indices, track);
-  if (overlay) return mergeOverlaySegments(indices);
-  mergeSegments(indices);
+  if (extension) return mergeExtensionSegments(indices, track, index);
+  if (overlay) return mergeOverlaySegments(indices, index);
+  mergeSegments(indices, index);
   return true;
 }
 

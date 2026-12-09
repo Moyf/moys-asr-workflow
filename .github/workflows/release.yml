@@ -140,12 +140,12 @@ jobs:
       - name: Verify packaged ESM bundles and source hashes
         run: uv run python scripts/verify_web_bundle_payload.py dist/MAW/_internal/web
 
-      - name: Verify bundled FAQ
+      - name: Verify bundled user documentation
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path -LiteralPath 'dist\MAW\FAQ-常见问题.txt' -PathType Leaf)) {
-            throw 'Missing dist\MAW\FAQ-常见问题.txt after build.'
+          foreach ($Doc in @('FAQ-常见问题.txt', 'user/CLI.md', 'skills/maw-subtitle-pipeline/SKILL.md')) {
+            $Path = Join-Path 'dist/MAW/docs' $Doc
+            if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing $Path after build." }
           }
 
       - name: Smoke MAW executable
@@ -534,15 +534,15 @@ jobs:
           mkdir -p "$StandardStage" "$LiteStage"
           ditto dist/MAW.app "$StandardStage/MAW.app"
           ditto dist/MAW-lite.app "$LiteStage/MAW-lite.app"
-          cp "docs/user/FAQ-常见问题.txt" "$StandardStage/FAQ-常见问题.txt"
-          cp "docs/user/FAQ-常见问题.txt" "$LiteStage/FAQ-常见问题.txt"
+          python3 scripts/packaging/stage_docs.py "$StandardStage"
+          python3 scripts/packaging/stage_docs.py "$LiteStage"
           (
             cd "$StandardStage"
-            zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app FAQ-常见问题.txt
+            zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app docs
           )
           (
             cd "$LiteStage"
-            zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app FAQ-常见问题.txt
+            zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app docs
           )
           # 不使用 unzip | grep：macOS 的 unzip 输出、grep 管道和 pipefail
           # 组合过于脆弱，归档有效时也可能把校验误判为失败。
@@ -564,10 +564,13 @@ jobs:
                       raise SystemExit(
                           f"{archive_name} 缺少归档内容：{required_entry}"
                       )
+                  for entry in ("docs/user/CLI.md", "docs/skills/maw-subtitle-pipeline/SKILL.md"):
+                      if entry not in names:
+                          raise SystemExit(f"{archive_name} 缺少 {entry}")
                   faq_entries = [
                       name
                       for name in names
-                      if name.startswith("FAQ-") and name.endswith(".txt")
+                      if name.startswith("docs/FAQ-") and name.endswith(".txt")
                   ]
                   if not faq_entries:
                       raise SystemExit(f"{archive_name} 缺少 FAQ 文本文件")
@@ -600,7 +603,9 @@ jobs:
             echo "FAIL: AppImage 内置了 libstdc++/libgcc_s/libgbm/libreadline，会污染系统 Mesa 驱动加载"
             exit 1
           fi
-          test -f squashfs-root/FAQ-常见问题.txt
+          test -f squashfs-root/docs/FAQ-常见问题.txt
+          test -f squashfs-root/docs/user/CLI.md
+          test -f squashfs-root/docs/skills/maw-subtitle-pipeline/SKILL.md
           echo "OK: 未内置 libstdc++/libgcc_s/libgbm/libreadline"
           test -f squashfs-root/_internal/local-runtime/requirements-local.txt
           test -f squashfs-root/_internal/ocr-runtime/requirements-ocr.txt
