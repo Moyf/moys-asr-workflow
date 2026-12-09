@@ -1,6 +1,7 @@
 """Selected local transcription readiness, independent of downloads or GPUs."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -20,6 +21,16 @@ class PreparePlanTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.cache = str(self.root / "cache")
+        # The planner recognizes SDK fallback caches as well as the MAW cache.
+        # Do not let a developer's actual models influence fixture readiness.
+        home = str(self.root / "home")
+        env = patch.dict(os.environ, {
+            "HOME": home, "USERPROFILE": home, "LOCALAPPDATA": str(self.root / "appdata"),
+            "HF_HOME": "", "HF_HUB_CACHE": "", "HUGGINGFACE_HUB_CACHE": "",
+            "MODELSCOPE_CACHE": "", "MODELSCOPE_HOME": "",
+        })
+        env.start()
+        self.addCleanup(env.stop)
         self.models = {m.id: m for m in provider_by_id("local").models}
         self.managed = True
 

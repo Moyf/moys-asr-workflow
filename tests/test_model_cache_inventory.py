@@ -14,7 +14,9 @@ class CacheInventoryTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        # Windows runners may hand TemporaryDirectory a short 8.3 path.
+        # The inventory returns the resolved spelling used for cache identity.
+        self.root = Path(temp.name).resolve()
         self.env = mock.patch.dict(os.environ, {"HOME": str(self.root / "home"), "USERPROFILE": str(self.root / "home"),
                                                  "HF_HOME": str(self.root / "external"), "HF_HUB_CACHE": "",
                                                  "HUGGINGFACE_HUB_CACHE": "", "MODELSCOPE_CACHE": "", "MODELSCOPE_HOME": ""})

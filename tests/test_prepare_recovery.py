@@ -137,7 +137,16 @@ class PrepareRecoveryTests(unittest.TestCase):
             finally:
                 child.terminate()
                 child.wait(timeout=5)
-        with try_prepare_lease(self.cache) as acquired:
+        # Windows can signal process termination before completing file-lock
+        # cleanup. Keep this bounded and still require actual acquisition.
+        import time
+        deadline = time.monotonic() + 2
+        acquired = try_prepare_lease(self.cache)
+        while acquired is None and time.monotonic() < deadline:
+            time.sleep(0.02)
+            acquired = try_prepare_lease(self.cache)
+        self.assertIsNotNone(acquired, "OS never released the terminated worker's cache lease")
+        with acquired:
             self.assertFalse(acquired.closed)
 
 
