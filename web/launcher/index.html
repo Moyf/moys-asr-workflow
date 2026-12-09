@@ -1520,7 +1520,7 @@
             <button id="refreshLocalModels" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
           </div>
           <div id="localModelProgress" class="task-progress hidden" aria-live="polite">
-            <div id="localModelProgressTrack" class="task-progress-track indeterminate"><span id="localModelProgressBar"></span></div>
+            <div id="localModelProgressTrack" role="progressbar" aria-labelledby="localModelProgressMessage" class="task-progress-track indeterminate"><span id="localModelProgressBar"></span></div>
             <p id="localModelProgressMessage" class="hint"></p>
           </div>
           <button id="prepareLocalModel" class="ghost" type="button" data-i18n="local_prepare">下载模型</button>

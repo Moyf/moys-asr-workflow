@@ -100,6 +100,7 @@ from maw.local_models import (
     firered_components_ready,
     inspect_local_model,
     local_model_payload,
+    model_worker_progress,
     prepare_local_model as prepare_model,
 )
 from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
@@ -4013,7 +4014,7 @@ class LauncherApi:
         engine: str,
         cancel_event: Event,
     ) -> None:
-        def on_progress(message: str, percent: int, stage: str) -> None:
+        def on_progress(message: str, percent: int | None, stage: str) -> None:
             if cancel_event.is_set():
                 return
             self._emit({
@@ -4054,7 +4055,7 @@ class LauncherApi:
         runtime_root: str,
         cancel_event: Event,
     ) -> None:
-        def on_progress(message: str, percent: int, stage: str) -> None:
+        def on_progress(message: str, percent: int | None, stage: str) -> None:
             if cancel_event.is_set():
                 return
             self._emit({
@@ -4103,8 +4104,10 @@ class LauncherApi:
     ) -> None:
         def on_event(message: str) -> None:
             if not cancel_event.is_set():
-                self._emit({"type": "log", "message": message})
-                self._emit({"type": "modelProgress", "message": message})
+                progress = model_worker_progress(message)
+                self._emit({"type": "log", "message": progress["message"] if progress else message})
+                if progress or message.startswith(("[local]", "[hub]", "[aligner]")):
+                    self._emit({"type": "modelProgress", **(progress or {"message": message})})
 
         def on_progress(progress: Mapping[str, object]) -> None:
             if cancel_event.is_set():
@@ -4152,8 +4155,10 @@ class LauncherApi:
     ) -> None:
         def on_event(message: str) -> None:
             if not cancel_event.is_set():
-                self._emit({"type": "log", "message": message})
-                self._emit({"type": "alignmentModelProgress", "message": message})
+                progress = model_worker_progress(message)
+                self._emit({"type": "log", "message": progress["message"] if progress else message})
+                if progress or message.startswith(("[local]", "[hub]", "[aligner]")):
+                    self._emit({"type": "alignmentModelProgress", **(progress or {"message": message})})
 
         try:
             if use_managed_runtime:

@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -71,7 +72,7 @@ UV_MISSING_WARNING: Final = (
     "安装后重启 MAW 再重试。"
 )
 
-RuntimeEvent = Callable[[str, int, str], None]
+RuntimeEvent = Callable[[str, int | None, str], None]
 RuntimeLine = Callable[[str], None]
 
 
@@ -532,7 +533,7 @@ class ManagedRuntime:
             uv_executable = Path(found_uv) if found_uv else None
             if uv_executable is None:
                 # 先发进度事件（Launcher 日志可见），再以可操作文案中断安装。
-                emit(f"[警告] {UV_MISSING_WARNING}", 5, "bootstrap")
+                emit(f"[警告] {UV_MISSING_WARNING}", None, "bootstrap")
                 raise self._error(
                     f"源码模式安装{spec.feature_label}需要 uv。" + UV_MISSING_WARNING
                 )
@@ -562,7 +563,7 @@ class ManagedRuntime:
             python_version=spec.python_version,
         )
 
-        emit(f"正在准备{spec.feature_label}运行环境……", 5, "bootstrap")
+        emit(f"正在准备{spec.feature_label}运行环境……", None, "bootstrap")
         if frozen and host_venv:
             self._prepare_host_venv(
                 root,
@@ -581,18 +582,18 @@ class ManagedRuntime:
                 _extract_embed_python(embed_zip, python_dir)
             _may_cancel(cancel, spec)
 
-            emit("正在安装 pip……", 12, "bootstrap")
+            emit("正在安装 pip……", None, "bootstrap")
             self.run(
                 _get_pip_command(self.python_path(root), get_pip),
                 env=self.environment(root, model_cache_root),
                 cancel=cancel,
-                on_line=_bootstrap_line(emit, 15),
+                on_line=_bootstrap_line(emit),
             )
             _may_cancel(cancel, spec)
         if frozen and not python.exists():
             raise self._error(f"{spec.message_prefix}Python 环境创建失败：未找到 {python}")
 
-        emit(spec.requirements_emit, 25, "dependencies")
+        emit(spec.requirements_emit, None, "dependencies")
         # CUDA 兜底判定需先于清单获取：决定补齐/读取哪份 frozen txt。
         # 无 NVIDIA GPU（非 darwin）时直接使用构建期冻结的 CPU 版清单
         # （requirements-{key}-cpu.txt，原生 CPU wheel 版本与哈希，不附加
@@ -613,7 +614,7 @@ class ManagedRuntime:
         requirements_arg = requirements_file
         extra_index = _resolve_extra_index(spec.extra_index_url)
         if needs_cpu_fallback:
-            emit("未检测到 NVIDIA CUDA，改用 CPU 版 Torch……", 25, "dependencies")
+            emit("未检测到 NVIDIA CUDA，改用 CPU 版 Torch……", None, "dependencies")
             requirements_arg = self.requirements_path(cpu=True)
             extra_index = None
         if extra_index:
@@ -622,7 +623,7 @@ class ManagedRuntime:
             # 整体失败（#127 的 msgpack 案例）。先做轻量探测，失败立刻给出
             # 可操作提示，把两小时的盲等换成一目了然的失败原因。
             extra_label = _index_label(extra_index)
-            emit(f"正在检查 PyTorch 依赖源可达性：{extra_label}", 25, "dependencies")
+            emit(f"正在检查 PyTorch 依赖源可达性：{extra_label}", None, "dependencies")
             if not probe_index_reachable(extra_index):
                 raise self._error(
                     f"PyTorch 依赖源当前不可达：{extra_label}。"
@@ -682,17 +683,17 @@ class ManagedRuntime:
                     f"镜像 {_mirror_label(failed_url)} 安装失败（{failed_summary}），"
                     f"切换到 {_mirror_label(index_url)} 重试……"
                     f"（第 {attempt_number}/{len(mirror_attempts)} 次尝试）",
-                    25,
+                    None,
                     "dependencies",
                 )
             mtime = datetime.fromtimestamp(requirements_arg.stat().st_mtime, tz=timezone.utc).isoformat()
             extra_display = f"；额外源：{_index_label(extra_index)}" if extra_index else ""
             emit(
                 f"依赖清单：{requirements_arg}（mtime={mtime}）；主源：{_index_label(index_url)}{extra_display}",
-                25,
+                None,
                 "dependencies",
             )
-            report = _dependency_line(emit, requirements_arg)
+            report = _dependency_line(emit, pip_raw=frozen)
             content_failure = None
             in_hard_error = False
             streamed_extra_failure = False
@@ -797,14 +798,14 @@ class ManagedRuntime:
             raise self._error("未找到可用的镜像源，无法安装依赖。")
         _may_cancel(cancel, spec)
 
-        emit(f"正在验证{spec.feature_label}运行时……", 90, "verify")
+        emit(f"正在验证{spec.feature_label}运行时……", None, "verify")
         verify_command = [str(python), "-c", spec.verify_command]
         try:
             self.run(
                 verify_command,
                 env=self.environment(root, model_cache_root),
                 cancel=cancel,
-                on_line=lambda line: emit(line, 94, "verify"),
+                on_line=lambda line: emit(line, None, "verify"),
             )
         except spec.cancelled_class:
             raise
@@ -872,7 +873,7 @@ class ManagedRuntime:
         )
         if probe.returncode != 0:
             raise self._error(f"宿主 python3 版本过低：{spec.message_prefix}需要 Python 3.11+。")
-        emit(f"正在创建 {spec.feature_label} Python 虚拟环境（宿主 python3）……", 5, "bootstrap")
+        emit(f"正在创建 {spec.feature_label} Python 虚拟环境（宿主 python3）……", None, "bootstrap")
         venv_args = [host, "-m", "venv"]
         if repair:
             # 修复时重建：root 已在安装开始写 installing manifest 时创建，
@@ -883,13 +884,13 @@ class ManagedRuntime:
             venv_args,
             env=self.environment(root, model_cache_root),
             cancel=cancel,
-            on_line=_bootstrap_line(emit, 10),
+            on_line=_bootstrap_line(emit),
         )
         self.run(
             [str(python), "-m", "pip", "install", "--upgrade", "--no-deps", PIP_BOOTSTRAP_REQUIREMENT],
             env=self.environment(root, model_cache_root),
             cancel=cancel,
-            on_line=_bootstrap_line(emit, 15),
+            on_line=_bootstrap_line(emit),
         )
 
     def _ensure_frozen_requirements(
@@ -909,7 +910,7 @@ class ManagedRuntime:
         """
         if uv_executable is None:
             # 理论上不可达：install() 门槛已保证 uv 存在；防御时给出同款警告。
-            emit(f"[警告] {UV_MISSING_WARNING}", 22, "bootstrap")
+            emit(f"[警告] {UV_MISSING_WARNING}", None, "bootstrap")
             raise self._error(UV_MISSING_WARNING)
 
         def run(command: list[str]) -> int:
@@ -917,12 +918,12 @@ class ManagedRuntime:
                 command,
                 env=self.environment(),
                 cancel=cancel,
-                on_line=_bootstrap_line(emit, 23),
+                on_line=_bootstrap_line(emit),
                 cwd=_build_dir().parent,
             )
 
         def notify(message: str) -> None:
-            emit(message, 22, "bootstrap")
+            emit(message, None, "bootstrap")
 
         # 清单已可用（打包版随包分发 / 此前已生成）则通常直接跳过：
         # requirements_path 才是权威判定，避免对 build/ 目录的偶然状态敏感
@@ -940,7 +941,7 @@ class ManagedRuntime:
             cpu_stale = cpu and freezer.requirements_stale(self.spec, _build_dir(), cpu=True)
             if not main_stale and not cpu_stale:
                 return
-            emit("依赖清单与当前依赖声明不一致，正在重新冻结……", 22, "bootstrap")
+            emit("依赖清单与当前依赖声明不一致，正在重新冻结……", None, "bootstrap")
             try:
                 if main_stale:
                     freezer.ensure_frozen(
@@ -1152,7 +1153,7 @@ def _venv_pip_install_command(
 ) -> list[str]:
     """Build the pip install command inside a host venv（无 --target，直装 venv）。"""
     command = [
-        str(python_exe), "-m", "pip", "install", "--upgrade", "-vv",
+        str(python_exe), "-m", "pip", "install", "--upgrade", "-vv", "--progress-bar", "raw",
         "--index-url", index_url,
     ]
     if extra_index_url:
@@ -1173,7 +1174,7 @@ def _pip_install_command(
 ) -> list[str]:
     """Build a pip install --target command for the managed runtime."""
     command = [
-        str(python_exe), "-m", "pip", "install", "--upgrade", "-vv",
+        str(python_exe), "-m", "pip", "install", "--upgrade", "-vv", "--progress-bar", "raw",
         "--target", str(target_dir),
         "--index-url", index_url,
     ]
@@ -1276,7 +1277,7 @@ _PIP_MISSING_PATTERN = re.compile(
 _PIP_CUDA_PIN_PATTERN = re.compile(r"==[0-9][A-Za-z0-9.!_-]*\+cu[0-9]+", re.IGNORECASE)
 _PIP_LOOKUP_HTTP_FAILURE_PATTERN = re.compile(r"^:\s*(?:403|429) Client Error:")
 _PIP_PROGRESS_PATTERN = re.compile(
-    r"^\s*(?:WARNING:|ERROR:|Looking in indexes:|Collecting |Downloading |Using cached |"
+    r"^\s*(?:WARNING:|ERROR:|Looking in indexes:|Collecting |Downloading |Resuming download |Progress [0-9]+ of [0-9]+$|Using cached |"
     r"Processing |Requirement already satisfied:|Installing |Successfully )",
 )
 
@@ -1409,27 +1410,66 @@ def _mirror_retry_exhausted_message(failures: list[tuple[str, str]]) -> str:
     return "\n".join(lines)
 
 
-def _bootstrap_line(emit: RuntimeEvent, percent: int) -> RuntimeLine:
+def _bootstrap_line(emit: RuntimeEvent) -> RuntimeLine:
     def report(line: str) -> None:
         text = line.strip()
         if text:
-            emit(text, percent, "bootstrap")
+            emit(text, None, "bootstrap")
 
     return report
 
 
-def _dependency_line(emit: RuntimeEvent, requirements_file: Path) -> RuntimeLine:
-    """把 pip 的包日志翻译成粗略但诚实的安装进度信号。"""
-    markers = _requirement_package_names(requirements_file)
-    seen: set[str] = set()
+def _transfer_size(n: int) -> str:
+    for unit, divisor in (("GiB", 1 << 30), ("MiB", 1 << 20), ("KiB", 1 << 10)):
+        if n >= divisor:
+            return f"{n / divisor:.1f} {unit}"
+    return f"{n} B"
+
+
+def _dependency_line(emit: RuntimeEvent, *, pip_raw: bool) -> RuntimeLine:
+    """pip raw counters belong to the preceding file, not the whole install.
+
+    The development uv installer can prepare several packages concurrently. Its
+    package announcements carry no transferred-byte count; never infer one.
+    """
+    filename = ""
+    last_update = 0.0
 
     def report(line: str) -> None:
+        nonlocal filename, last_update
         text = line.strip()
         if not text:
             return
-        folded = text.casefold()
-        seen.update(marker for marker in markers if marker in folded)
-        emit(text, min(85, 30 + len(seen) * 8), "dependencies")
+        progress = re.fullmatch(r"Progress ([0-9]{1,20}) of ([0-9]{1,20})", text)
+        if pip_raw and progress:
+            if not filename:
+                return
+            received, total = map(int, progress.groups())
+            now = time.monotonic()
+            if last_update and now - last_update < 1 and received != total:
+                return
+            last_update = now
+            detail = f"{filename} · {_transfer_size(received)}"
+            percent = None
+            if total and received <= total:
+                percent = received * 100 // total
+                detail += f" / {_transfer_size(total)} · {percent}%"
+            emit(detail, percent, "download")
+            return
+        filename = ""
+        last_update = 0.0
+        stage = "dependencies"
+        artifact = re.match(r"(?:Downloading|Resuming download) (\S+)", text)
+        if artifact:
+            stage = "download"
+            # Work on the already redacted text. Don't echo a signed URL or
+            # assign counters to a previously downloaded artifact.
+            filename = artifact[1].rsplit("/", 1)[-1] if pip_raw else ""
+        elif text.startswith(("Using cached ", "Requirement already satisfied:")):
+            stage = "cached"
+        elif text.startswith(("Installing ", "Installed ", "Successfully installed")):
+            stage = "install"
+        emit(text, None, stage)
 
     return report
 

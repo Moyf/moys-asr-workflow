@@ -1,4 +1,7 @@
+import io
+import tarfile
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -8,6 +11,7 @@ from maw.alignment_models import (
     FIRERED_ASR2_CTC_MODEL_FILE,
     FIRERED_ASR2_CTC_TOKENS_FILE,
     QWEN_FORCED_ALIGNER_MODEL_ID,
+    _download_firered,
     find_alignment_model_path,
     inspect_alignment_model,
     normalize_alignment_model_id,
@@ -15,6 +19,31 @@ from maw.alignment_models import (
 
 
 class AlignmentModelRegistryTests(unittest.TestCase):
+    def test_firered_reports_exact_transfer_separately_from_extraction(self) -> None:
+        archive = io.BytesIO()
+        with tarfile.open(fileobj=archive, mode="w:bz2") as tf:
+            for name in (FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE):
+                item = tarfile.TarInfo(f"model/{name}")
+                item.size = 1
+                tf.addfile(item, io.BytesIO(b"x"))
+        data = archive.getvalue()
+        for header in (str(len(data)), "", "invalid"):
+            with self.subTest(header=header), tempfile.TemporaryDirectory() as root:
+                response = io.BytesIO(data)
+                response.headers = {"Content-Length": header}
+                events = []
+                with mock.patch("maw.alignment_models.urlopen", return_value=response):
+                    _download_firered(root, events.append, events.append, threading.Event())
+                transfers = [entry for entry in events if isinstance(entry, dict) and entry.get("kind") == "transfer"]
+                self.assertEqual(transfers[-1]["currentBytes"], len(data))
+                if header.isdecimal():
+                    self.assertEqual(transfers[-1]["totalBytes"], len(data))
+                else:
+                    self.assertNotIn("totalBytes", transfers[-1])
+                    self.assertNotIn("percent", transfers[-1])
+                self.assertTrue(any(isinstance(entry, str) and "正在解压" in entry for entry in events))
+                self.assertLess(events.index(transfers[-1]), next(i for i,v in enumerate(events) if isinstance(v,str) and "正在解压" in v))
+
     def test_aliases_are_normalized_to_stable_ids(self) -> None:
         self.assertEqual(normalize_alignment_model_id("Qwen/Qwen3-ForcedAligner-0.6B"), QWEN_FORCED_ALIGNER_MODEL_ID)
         self.assertEqual(normalize_alignment_model_id("fire-red"), "firered-asr2-ctc")

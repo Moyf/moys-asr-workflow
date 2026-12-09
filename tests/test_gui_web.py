@@ -7023,7 +7023,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('bridge("cancel_local_model"', script)
         self.assertIn("已等待", local_models)
         self.assertIn("_prepare_progress_payload", local_models)
-        self.assertIn("estimatedMinBytes", local_models)
+        self.assertIn("cacheBytes", local_models)
         self.assertIn('"type": "modelProgress"', backend)
         self.assertIn('"type": "localPrepareCancelled"', backend)
 

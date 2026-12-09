@@ -452,8 +452,19 @@ function renderLocalRuntime() {
   renderLocalRuntimeProgress();
   renderLocalRuntimeInventory();
 }
+function runtimeInstallMessage(event) {
+  const key = { bootstrap: "runtime_phase_prepare", dependencies: "runtime_phase_dependencies",
+    download: "runtime_phase_download", cached: "runtime_phase_cached",
+    install: "runtime_phase_install", verify: "runtime_phase_verify" }[event.stage];
+  return key ? [t(key), event.message].filter(Boolean).join(" · ") : (event.message || "");
+}
+function renderRuntimeProgressBar(bar, percent) {
+  const measured = Number.isFinite(percent);
+  bar.parentElement.classList.toggle("indeterminate", !measured);
+  bar.style.width = measured ? `${Math.max(0, Math.min(100, percent))}%` : "";
+}
 function renderLocalRuntimeProgress() {
-  $("localRuntimeProgressBar").style.width = `${Math.max(0, Math.min(100, state.localRuntimeProgress))}%`;
+  renderRuntimeProgressBar($("localRuntimeProgressBar"), state.localRuntimeProgress);
   $("localRuntimeProgressMessage").textContent = state.localRuntimeProgressMessage || "";
 }
 function renderOcrRuntime() {
@@ -473,7 +484,7 @@ function renderOcrRuntime() {
   $("refreshOcrRuntime").disabled = installing;
   const progress = $("ocrRuntimeProgress");
   progress.classList.toggle("hidden", !installing);
-  $("ocrRuntimeProgressBar").style.width = `${Math.max(0, Math.min(100, state.ocrRuntimeProgress))}%`;
+  renderRuntimeProgressBar($("ocrRuntimeProgressBar"), state.ocrRuntimeProgress);
   $("ocrRuntimeProgressMessage").textContent = state.ocrRuntimeProgressMessage || "";
   window.MAWLauncher?.onOcrRuntimeChanged?.();
 }
@@ -562,15 +573,48 @@ function renderLocalModelStatus() {
   button.textContent = preparing ? t("local_prepare_cancel") : (optionalFireRedPunc ? t("local_prepare_optional") : (status.status === "installed" ? t("local_prepare_again") : t("local_prepare")));
   $("model").disabled = preparing;
   $("localModelProgress").classList.toggle("hidden", !preparing);
-  const progress = state.localProgress || {};
-  const percent = Number(progress.percent);
-  const determinate = Number.isFinite(percent);
-  const track = $("localModelProgressTrack");
-  const bar = $("localModelProgressBar");
-  track.classList.toggle("indeterminate", !determinate);
-  bar.style.width = determinate ? `${Math.max(0, Math.min(99, percent))}%` : "";
-  $("localModelProgressMessage").textContent = state.localProgressMessage || "";
+  renderLocalModelProgress();
   renderLocalAlignmentModel();
+}
+
+function transferPercent(event) {
+  const { currentBytes, totalBytes } = event;
+  return event.kind === "transfer" && Number.isSafeInteger(currentBytes) && currentBytes >= 0
+    && Number.isSafeInteger(totalBytes) && totalBytes > 0 && currentBytes <= totalBytes
+    ? 100 * currentBytes / totalBytes : null;
+}
+
+function modelProgressSize(bytes) {
+  const index = bytes > 0 ? Math.min(3, Math.floor(Math.log2(bytes) / 10)) : 0;
+  return `${Number((bytes / (1024 ** index)).toFixed(index ? 1 : 0))} ${["B", "KiB", "MiB", "GiB"][index]}`;
+}
+
+function formatModelProgress(event) {
+  const prefix = [event.source, event.component].filter(Boolean).join(" · ");
+  if (event.kind === "transfer" && Number.isSafeInteger(event.currentBytes) && event.currentBytes >= 0) {
+    const percent = transferPercent(event);
+    return `${prefix} · ${t("model_progress_downloaded")} ${modelProgressSize(event.currentBytes)}`
+      + (percent === null ? "" : ` / ${modelProgressSize(event.totalBytes)} (${Math.floor(percent)}%)`);
+  }
+  if (event.kind === "file") return `${event.source} · ${t("model_progress_file")} ${event.component}`;
+  if (event.kind === "files" && Number.isSafeInteger(event.filesReady)) {
+    return `${prefix} · ${t("model_progress_files_ready")} ${event.filesReady}`
+      + (event.totalFiles > 0 ? ` / ${event.totalFiles}` : "");
+  }
+  if (event.kind === "cache" && Number.isSafeInteger(event.cacheBytes)) {
+    return `${t("model_progress_cache")} ${modelProgressSize(event.cacheBytes)} · ${t("model_progress_elapsed")} ${event.elapsed}`;
+  }
+  return event.message || "";
+}
+
+function renderLocalModelProgress() {
+  const percent = transferPercent(state.localProgress || {});
+  const track = $("localModelProgressTrack");
+  track.classList.toggle("indeterminate", percent === null);
+  if (percent === null) track.removeAttribute("aria-valuenow");
+  else track.setAttribute("aria-valuenow", String(Math.floor(percent)));
+  $("localModelProgressBar").style.width = percent === null ? "" : `${percent}%`;
+  $("localModelProgressMessage").textContent = [state.localProgressMessage, state.localCacheProgressMessage].filter(Boolean).join(" · ");
 }
 
 function renderLocalRuntimeMissingHint(target) {
@@ -649,7 +693,7 @@ function appendAlignmentModelDependencyStatus(target) {
 function renderAlignmentModelStatus(target, model, status) {
   target.replaceChildren();
   const statusText = status.preparing && state.alignmentProgressMessage
-    ? `${t(status.statusKey)} ${state.alignmentProgressMessage}`
+    ? state.alignmentProgressMessage
     : t(status.statusKey);
   target.append(document.createTextNode(statusText));
   if (!status.preparing && model.status !== "checking" && status.dependenciesMissing) {

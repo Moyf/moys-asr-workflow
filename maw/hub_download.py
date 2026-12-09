@@ -17,12 +17,95 @@ prepare 流程杀掉子进程来实现，本模块只在两次尝试之间响应
 
 from __future__ import annotations
 
+import inspect
 import threading
-from collections.abc import Callable
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 HubEvent = Callable[[str], None]
+
+# Only the dedicated Launcher prepare worker opts in. Transcription, CLI and
+# unrelated threads keep the upstream progress implementation untouched.
+_SnapshotProgress = Callable[[Mapping[str, object]], None]
+_prepare_progress: ContextVar[_SnapshotProgress | None] = ContextVar("maw_hub_progress", default=None)
+
+
+@contextmanager
+def reporting_snapshot_progress(emit: _SnapshotProgress) -> Iterator[None]:
+    token = _prepare_progress.set(emit)
+    try:
+        yield
+    finally:
+        _prepare_progress.reset(token)
+
+
+def _file_progress_class(repo_id: str, emit: _SnapshotProgress) -> type:
+    from tqdm.auto import tqdm  # optional dependency of huggingface_hub
+
+    class SnapshotFiles(tqdm):
+        def __iter__(self):
+            # HF 0.36 exposes the repository iterator, not byte updates for
+            # its parallel downloads. Cached files also count as ready.
+            total = self.total
+            last_count = -1
+            last_at = 0.0
+
+            def report(count: int) -> None:
+                nonlocal last_count, last_at
+                message = f"Hugging Face · {repo_id}：已就绪 {count}" + (f" / {total}" if total else "") + " 个文件"
+                emit({"kind": "files", "source": "Hugging Face", "component": repo_id,
+                      "filesReady": count, "totalFiles": total, "message": message})
+                last_count, last_at = count, time.monotonic()
+
+            count = 0
+            report(count)
+            for item in super().__iter__():
+                count += 1
+                if time.monotonic() - last_at >= 0.5:
+                    report(count)
+                yield item
+            if count != last_count:
+                report(count)
+
+        def __init__(self, *args, **kwargs):
+            # Avoid a duplicate terminal progress bar in the GUI's log pipe.
+            super().__init__(*args, **{**kwargs, "disable": True})
+
+    return SnapshotFiles
+
+
+def _mirror_file_progress(emit: _SnapshotProgress) -> type:
+    # In ModelScope Hub 0.2.0, retries credit the existing partial/range
+    # again. Even a count below file_size can be wrong (200 then +200 for
+    # exactly the same bytes). Use this callback solely to identify files.
+    lock = threading.Lock()
+    last_name = ""
+    last_at = float("-inf")
+
+    class FileProgress:
+        def __init__(self, filename: str, file_size: int):
+            self.name = str(filename).replace("\\", "/").rsplit("/", 1)[-1][:160]
+            self.update(0)
+
+        def update(self, size: int) -> None:
+            nonlocal last_name, last_at
+            with lock:
+                now = time.monotonic()
+                if self.name == last_name or now - last_at < 0.5:
+                    return
+                last_name, last_at = self.name, now
+                emit({"kind": "file", "source": "ModelScope", "component": self.name,
+                      "message": f"ModelScope · 正在下载 {self.name}……"})
+
+        def end(self) -> None:
+            pass  # called before the SDK verifies the file
+
+    return FileProgress
+
 
 # HF 与 ModelScope 仓库 ID 不同的模型（默认同名，仅组织名不一致时在此登记）。
 MODELSCOPE_REPO_ALIASES: dict[str, str] = {
@@ -80,6 +163,8 @@ def _huggingface_snapshot_download(
         "repo_id": repo_id,
         "cache_dir": str(hub_cache),
     }
+    if progress := _prepare_progress.get():
+        kwargs["tqdm_class"] = _file_progress_class(repo_id, progress)
     if revision:
         kwargs["revision"] = revision
     try:
@@ -113,7 +198,10 @@ def _modelscope_snapshot_download(
         emit(f"[hub] ModelScope 镜像仓库：{ms_repo_id}")
     # ModelScope 无法对齐 Hugging Face 的 commit pin；镜像仓库由 MS 侧维护，
     # 默认拉取其主版本。cache_dir 布局为 <cache>/models/<owner>--<name>/。
-    return Path(snapshot_download(ms_repo_id, cache_dir=ms_cache))
+    kwargs = {}
+    if (progress := _prepare_progress.get()) and "progress_callbacks" in inspect.signature(snapshot_download).parameters:
+        kwargs["progress_callbacks"] = [_mirror_file_progress(progress)]
+    return Path(snapshot_download(ms_repo_id, cache_dir=ms_cache, **kwargs))
 
 
 def _is_cancelled(cancel_event: threading.Event | None) -> bool:

@@ -27,6 +27,23 @@ class ModelScopeRepoIdTests(unittest.TestCase):
         )
 
 
+class PrepareProgressTests(unittest.TestCase):
+    def test_mirror_retry_replaying_partial_bytes_is_never_reported_as_transfer(self):
+        from maw.hub_download import _mirror_file_progress
+
+        for expected_size in (1000, 0):  # known and unknown denominator
+            with self.subTest(expected_size=expected_size):
+                reports = []
+                with mock.patch("maw.hub_download.time.monotonic", side_effect=[0.0, 1.0, 2.0]):
+                    callback = _mirror_file_progress(reports.append)("weights/model.safetensors", expected_size)
+                    callback.update(200)
+                    callback.update(200)  # retry credits same bytes, past the report throttle
+                self.assertEqual(reports[-1]["kind"], "file")
+                self.assertEqual(reports[-1]["component"], "model.safetensors")
+                self.assertNotIn("currentBytes", reports[-1])
+                self.assertNotIn("percent", reports[-1])
+
+
 class PrepareHubSnapshotTests(unittest.TestCase):
     def setUp(self) -> None:
         cache = tempfile.TemporaryDirectory()

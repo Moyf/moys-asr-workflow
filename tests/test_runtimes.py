@@ -784,6 +784,38 @@ class AutoFreezeRequirementsTests(CompactContainerAssertions, unittest.TestCase)
         self.assertIn("astral.sh/uv/install.sh", hint)
 
 
+class DependencyProgressTests(unittest.TestCase):
+    def test_counts_only_actual_bytes_of_current_pip_download(self) -> None:
+        events = []
+        report = base_mod._dependency_line(lambda *event: events.append(event), pip_raw=True)
+        for line in (
+            "Collecting torch", "Downloading torch.whl (2.0 MiB)",
+            "Progress 524288 of 2097152", "Progress 550000 of 2097152", "Progress 2097152 of 2097152",
+            "Using cached numpy.whl", "Progress 100 of 100",  # cannot attribute after cache hit
+            "Resuming download second.whl", "Progress 3000 of 0",  # unknown total
+            "Installing collected packages: torch, numpy",
+        ):
+            self.assertRegex(line, base_mod._PIP_PROGRESS_PATTERN)
+            report(line)
+        self.assertEqual([(p, stage) for _, p, stage in events], [
+            (None, "dependencies"), (None, "download"), (25, "download"), (100, "download"),
+            (None, "cached"), (None, "download"), (None, "download"), (None, "install"),
+        ])
+        self.assertEqual(events[2][0], "torch.whl · 512.0 KiB / 2.0 MiB · 25%")
+        self.assertEqual(events[-2][0], "second.whl · 2.9 KiB")
+
+    def test_uv_parallel_announcements_do_not_invent_byte_progress(self) -> None:
+        events = []
+        report = base_mod._dependency_line(lambda *event: events.append(event), pip_raw=False)
+        for line in ("Resolved 3 packages", "Downloading torch (3.0GiB)", "Downloading numpy (1.0MiB)",
+                     "Downloaded numpy", "Installed 3 packages"):
+            report(line)
+        self.assertEqual([p for _, p, _ in events], [None] * 5)
+        self.assertEqual([stage for _, _, stage in events], [
+            "dependencies", "download", "download", "dependencies", "install",
+        ])
+
+
 class RuntimeHostEnvironmentTests(unittest.TestCase):
     """回归：打包版 Linux 的运行时子进程不能继承包内更旧的 LD_LIBRARY_PATH。
 

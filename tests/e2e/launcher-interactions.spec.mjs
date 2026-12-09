@@ -166,6 +166,43 @@ test('punctuation settings start with question and exclamation marks preserved',
   await expect(preserve).toHaveValue(await split.inputValue());
 });
 
+test('model preparation keeps measured file bytes separate from the cache heartbeat and unknown totals', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.locator('#provider').selectOption('local');
+  await page.locator('#openLocalModelSettings').click();
+  // Keep the fake download pending while exercising the real button, event handler and cancellation.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 2000));
+  await page.evaluate(() => {
+    const model = window.MAWLauncher.config.providers.find(p => p.id === 'local').models
+      .find(m => m.id === document.getElementById('model').value);
+    model.localStatus = { status: 'missing', canPrepare: true, installed: false, runtimeAvailable: true };
+    window.MAWLauncher.onBackendEvent({ type: 'modelPrepared', modelId: model.id, status: model.localStatus });
+  });
+  await page.locator('#prepareLocalModel').click();
+  const message = page.locator('#localModelProgressMessage');
+  const track = page.locator('#localModelProgressTrack');
+  const send = payload => page.evaluate(detail => window.MAWLauncher.onBackendEvent({ type: 'modelProgress', ...detail }), payload);
+  await send({ kind: 'transfer', component: 'FireRed', source: 'GitHub', currentBytes: 524288, totalBytes: 1048576 });
+  await send({ kind: 'cache', cacheBytes: 3145728, elapsed: '00:05' });
+  await expect(message).toContainText('512 KiB / 1 MiB (50%)');
+  await expect(message).toContainText('当前缓存占用 3 MiB');
+  await expect(track).toHaveAttribute('aria-valuenow', '50');
+  await send({ kind: 'transfer', component: 'FireRed', currentBytes: 524288 });
+  await expect(message).not.toContainText('%');
+  await expect(track).toHaveClass(/indeterminate/);
+  await send({ kind: 'files', source: 'Hugging Face', component: 'org/model', filesReady: 3, totalFiles: 8 });
+  await expect(message).toContainText('已就绪文件 3 / 8');
+  await expect(track).not.toHaveAttribute('aria-valuenow', /.+/);
+  await send({ message: '正在校验模型……' });
+  await expect(message).toContainText('正在校验模型');
+  await page.locator('#prepareLocalModel').click();
+  await page.clock.runFor(100);
+  await expect(page.locator('#localModelProgress')).toBeHidden();
+  await send({ kind: 'cache', cacheBytes: 1, elapsed: '01:00' });
+  await expect(page.locator('#localModelProgress')).toBeHidden();
+});
+
 test('alignment model shortcut opens the selected model without changing the ASR provider', async ({ page }, testInfo) => {
   await openLauncher(page);
   await page.locator('#provider').selectOption('qwen');
@@ -1451,13 +1488,20 @@ test('keeps local runtime events working after the page learns that installation
     config.localRuntime = { status: 'installing', ready: false, path: 'D:\\Demo\\local-runtime', pythonPath: '' };
     window.MAWLauncher.onBackendEvent({
       type: 'localRuntimeProgress',
-      percent: 37,
-      message: '正在安装本地运行环境……',
+      stage: 'download', percent: 37,
+      message: 'torch.whl · 37 MiB / 100 MiB · 37%',
     });
   });
   await expect(page.locator('#localRuntimeProgress')).toBeVisible();
   await expect.poll(() => page.locator('#localRuntimeProgressBar').getAttribute('style')).toContain('37%');
-  await expect(page.locator('#localRuntimeProgressMessage')).toHaveText('正在安装本地运行环境……');
+  await expect(page.locator('#localRuntimeProgressMessage')).toHaveText('下载当前文件 · torch.whl · 37 MiB / 100 MiB · 37%');
+
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'localRuntimeProgress', stage: 'install', percent: null, message: 'Installing collected packages: torch',
+  }));
+  await expect(page.locator('#localRuntimeProgress .task-progress-track')).toHaveClass(/indeterminate/);
+  await expect(page.locator('#localRuntimeProgressBar')).not.toHaveAttribute('style', /37%/);
+  await expect(page.locator('#localRuntimeProgressMessage')).toHaveText('安装依赖 · Installing collected packages: torch');
 
   await page.locator('#toggleLocalRuntimeInventory').click();
   await expect(page.locator('#localRuntimeInventory .runtime-inventory-meta')).toBeVisible();
