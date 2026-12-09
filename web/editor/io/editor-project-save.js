@@ -69,6 +69,9 @@ return MaweCommands.run(extension ? '编辑副字幕' : '编辑文本', () => {
 });
 }
 
+// Only a successful write can promote a located path to a saved binding.
+let writtenMedia = null;
+
 function markProjectSaved(filename, backupName, { silent = false, fingerprint = null, contentFingerprint } = {}) {
 // 请求在途时的新编辑继续保持脏状态，失败请求从不进入这里。
 const unchanged = !inlineEditHasUncommittedText()
@@ -76,6 +79,11 @@ const unchanged = !inlineEditHasUncommittedText()
 MaweState.noteSavedSegments(contentFingerprint);
 if (unchanged) {
 MaweState.markSaved();
+const inputs = global.MaweProjectMediaInputs;
+if (inputs?.currentMediaBlobUrl && inputs.nativeMediaReference) {
+  writtenMedia = { url: inputs.currentMediaBlobUrl, path: inputs.nativeMediaReference,
+    epoch: MaweProjectLoad.projectBindingEpoch, handle: MaweServerSave.projectFileHandle };
+}
 MaweCoreState.container.querySelectorAll('.dirty').forEach(element => element.classList.remove('dirty'));
 }
 MaweBoot.PROJECT_NAME = filename.replace(/\.(json|mosp)$/i, '');
@@ -86,6 +94,7 @@ const jsonEl = document.getElementById('json-name');
  jsonEl.classList.remove('empty');
 }
 updateProjectDirtyIndicator();
+ updateMediaBindingHint();
  if (!silent) MaweHint.flashHint('保存成功！', 'success');
  }
 
@@ -104,13 +113,21 @@ function updateProjectDirtyIndicator() {
  const jsonEl = document.getElementById('json-name');
  if (!jsonEl) return;
  jsonEl.disabled = jsonEl.classList.contains('empty') || !jsonEl.textContent.trim();
+ const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
+ const status = document.getElementById('project-write-state');
+ if (status) {
+   const writable = Boolean(MaweServerSave.projectFileHandle || (MaweBoot.SERVER_CONFIG?.canSave && MaweBoot.SERVER_CONFIG.saveUrl));
+   const label = writable ? (dirty ? '字幕有未保存修改' : '字幕已保存')
+     : MaweHost.files?.hasSavePicker?.() ? (dirty ? '字幕未写回 · 可另存为' : '字幕无改动 · 可另存为')
+     : dirty ? '字幕未写回 · 请导出副本' : '字幕无改动 · 仅可导出副本';
+   status.textContent = translatedEditorText(label);
+   status.hidden = jsonEl.disabled && !dirty && !writable;
+ }
  if (jsonEl.disabled) return;
-const dirty = Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 jsonEl.classList.toggle('dirty', dirty);
  if (!jsonEl.textContent.trim()) return;
   const action = boundProjectPath() ? '点击复制工程完整路径' : '点击复制工程文件名';
  const text = dirty ? `有未保存的修改；${action}` : action;
- if (jsonEl.dataset) jsonEl.dataset.saveState = translatedEditorText(dirty ? '未保存' : '无未保存修改');
 jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
 }
 
@@ -244,11 +261,21 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
 
 
-  async function exportProjectToFile() {
-    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-    return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
+  async function downloadProjectCopy() {
+    const epoch = MaweProjectLoad.projectBindingEpoch;
+    const generation = MaweState.projectLoadGeneration;
+    const result = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
       desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
     });
+    if (result && epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration) {
+      MaweHint.flashHint(translatedEditorText('已请求导出副本，当前工程未切换。'), 'success');
+    }
+    return result;
+  }
+
+  async function exportProjectToFile() {
+    if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    return downloadProjectCopy();
   }
 
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
@@ -270,10 +297,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
       if (!MaweHost.files.hasSavePicker()) {
-        const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
-        return await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
-          desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-        });
+        return downloadProjectCopy();
       }
       const handle = await MaweHost.files.pickSaveFile({
         suggestedName: suggested,
@@ -335,16 +359,23 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     const blob = Boolean(window.MaweProjectMediaInputs?.currentMediaBlobUrl);
     const located = blob && Boolean(window.MaweProjectMediaInputs?.nativeMediaReference);
     const missing = !blob && Boolean(MaweBoot.DATA.media) && mediaNameEl?.classList.contains('empty');
-    const label = located ? '已定位媒体' : blob ? '仅记录文件名' : missing ? '媒体未连接' : '';
-    const detail = located ? '完整路径已选定；重新打开工程后可使用服务器媒体工具。'
+    const persisted = located && writtenMedia?.url === global.MaweProjectMediaInputs.currentMediaBlobUrl
+      && writtenMedia.path === global.MaweProjectMediaInputs.nativeMediaReference
+      && writtenMedia.epoch === MaweProjectLoad.projectBindingEpoch && writtenMedia.handle === MaweServerSave.projectFileHandle;
+    const serverMedia = !blob && !missing && Boolean(MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath);
+    const label = persisted ? '媒体路径已写入工程' : located ? '媒体已定位 · 路径未保存' : blob ? '媒体仅本次预览'
+      : missing ? '媒体未连接' : serverMedia ? '已连接本地媒体' : mediaNameEl?.classList.contains('empty') ? '未载入媒体' : '媒体已加载';
+    const detail = located && !persisted ? '请保存工程以记录定位的媒体路径。' : persisted ? '完整路径已选定；重新打开工程后可使用服务器媒体工具。'
       : blob ? mediaPathHelp
       : missing ? '可以继续编辑字幕，也可以重新选择原始音视频。' : '';
     state.hidden = !label;
     state.textContent = translatedEditorText(label);
     state.title = translatedEditorText(detail);
     action.hidden = selectingReplacement || !(blob && !located || missing);
-    action.textContent = translatedEditorText(missing ? '选择媒体' : nativeMediaSession ? '定位原文件' : '如何保留路径');
+    action.textContent = translatedEditorText(missing ? '选择媒体' : !nativeMediaSession ? '如何保留路径'
+      : MaweServerSave.projectSaveTargetEnabled() ? '定位并绑定原文件' : '定位原文件');
     action.title = translatedEditorText(detail);
+    window.MaweBurnVideoExport?.syncButton?.();
   }
 
   document.getElementById('media-link-action')?.addEventListener('click', async () => {
@@ -389,6 +420,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       MaweServerSave.projectImportDirty = true;
       MaweServerSave.configureServerSaveControls();
       updateProjectDirtyIndicator();
+      updateMediaBindingHint();
       const saved = MaweServerSave.projectSaveTargetEnabled() && await saveCurrentProject({ silent: true });
       if (current()) {
         if (!saved) MaweServerSave.scheduleAutoSave();

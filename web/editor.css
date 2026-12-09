@@ -659,7 +659,8 @@
     background: var(--bg-panel); max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast);
   }
-  h1 .json-name[data-save-state]:not(.empty)::after { content: ' · ' attr(data-save-state); color: var(--text-muted); }
+  h1 .project-media-status { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; color: var(--text-muted); font-size: 12px; font-weight: 400; }
+  h1 #project-write-state:not([hidden]) + .media-link-state:not([hidden])::before { content: '·'; margin-right: 8px; }
   h1 .json-name:hover { background: var(--bg-raised); color: var(--accent-hover); border-color: var(--border-strong); }
   h1 .json-name.empty { color: var(--text-faint); border-color: var(--border-subtle); background: transparent; cursor: default; pointer-events: none; }
   h1 :is(.json-name, .media-name):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }

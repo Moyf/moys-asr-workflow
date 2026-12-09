@@ -142,9 +142,9 @@ test('browser replacement saves its filename and refreshing cannot restore the o
   await page.goto(server.url);
   const project = join(dir, 'startup.mosp');
   await dropWav(page);
-  await expect(page.locator('#media-link-state')).toHaveText('仅记录文件名');
+  await expect(page.locator('#media-link-state')).toHaveText('媒体仅本次预览');
   await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media).toBe('replacement.wav');
-  await expect(page.locator('#json-name')).toHaveAttribute('data-save-state', '无未保存修改');
+  await expect(page.locator('#project-write-state')).toHaveText('字幕已保存');
   const spacing = await page.locator('h1').evaluate(el => Number.parseFloat(getComputedStyle(el).gap));
   expect(spacing).toBeGreaterThanOrEqual(8);
   await page.locator('h1').screenshot({ path: testInfo.outputPath('saved-project-browser-media.png') });
@@ -195,18 +195,19 @@ test('locating a replacement writes the selected path relative to the MOSP and r
       await route.fulfill({ json: { ok: true, path: located } });
     }
   });
+  await expect(page.locator('#media-link-action')).toHaveText('定位并绑定原文件');
   await page.locator('#media-link-action').click(); // while the first save reply is still in flight
   resumeSave();
   await expect(page.locator('#hint-stack')).toContainText('未更改媒体关联');
-  await expect(page.locator('#media-link-state')).toHaveText('仅记录文件名');
+  await expect(page.locator('#media-link-state')).toHaveText('媒体仅本次预览');
   const afterReject = JSON.parse(readFileSync(project, 'utf8'));
   expect(afterReject.media).toBe('replacement.wav');
   expect(afterReject.browser_media_reference.sample_sha256).toMatch(/^[0-9a-f]{64}$/);
   await page.locator('#media-link-action').click();
   await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media).toBe('footage/replacement.wav');
   expect(JSON.parse(readFileSync(project, 'utf8')).browser_media_reference).toBeUndefined();
-  await expect(page.locator('#media-link-state')).toHaveText('已定位媒体');
-  await expect(page.locator('#json-name')).toHaveAttribute('data-save-state', '无未保存修改');
+  await expect(page.locator('#media-link-state')).toHaveText('媒体路径已写入工程');
+  await expect(page.locator('#project-write-state')).toHaveText('字幕已保存');
   await server.stop();
   server = await startServer(project, null, await findFreePort());
   await page.goto(server.url);
@@ -230,7 +231,7 @@ test('a different dropped MP4 with the same name cannot reactivate stale server 
   }, { name: 'startup.mp4', bytes: readFileSync(external).toString('base64') });
   await page.locator('body').dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
-  await expect(page.locator('#media-link-state')).toHaveText('仅记录文件名');
+  await expect(page.locator('#media-link-state')).toHaveText('媒体仅本次预览');
   await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration)).toBeGreaterThan(binding.generation);
   const persisted = JSON.parse(readFileSync(project, 'utf8'));
   expect(persisted.media).toBe('startup.mp4'); // Filename alone cannot distinguish these two files.
@@ -248,4 +249,22 @@ test('a different dropped MP4 with the same name cannot reactivate stale server 
   server = await startServer(project, null, await findFreePort(), { waitForStartup: false });
   await expect.poll(async () => (await (await page.request.get(new URL('/api/startup-status', server.url).href)).json()).error)
     .toContain('请手动定位');
+});
+
+test('downloading a browser project copy after switching does not claim write-back or keep the previous media', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+  await page.goto(server.url);
+  await expect(page.locator('#project-write-state')).toHaveText('字幕已保存');
+  await expect(page.locator('#media-link-state')).toHaveText('已连接本地媒体');
+  await page.evaluate(() => MaweProjectLoad.applyCanonicalProject({ media: '', segments: [{ start: 0, end: 700, text: 'From browser' }] }, 'browser.mosp'));
+  await expect(page.locator('#project-write-state')).toHaveText('字幕无改动 · 仅可导出副本');
+  await expect(page.locator('#media-link-state')).toHaveText('未载入媒体');
+  await page.evaluate(() => MaweCommands.run('编辑文本', () => { MaweBoot.DATA.segments[0].text = 'Edited in browser'; }));
+  await expect(page.locator('#project-write-state')).toHaveText('字幕未写回 · 请导出副本');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => MaweProjectSave.saveProjectAsToFile())]);
+  expect(download.suggestedFilename()).toBe('browser.mosp');
+  expect(JSON.parse(readFileSync(await download.path(), 'utf8')).segments[0].text).toBe('Edited in browser');
+  await expect(page.locator('#hint-stack')).toContainText('已请求导出副本，当前工程未切换。');
+  await expect(page.locator('#project-write-state')).toHaveText('字幕未写回 · 请导出副本');
+  expect(JSON.parse(readFileSync(join(dir, 'startup.mosp'), 'utf8')).segments[0].text).toBe('Test caption');
 });
