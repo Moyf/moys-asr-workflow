@@ -42,7 +42,7 @@ function openSettings(sectionId = "", focusId = "") {
   const modal = $("settingsModal");
   modal.classList.remove("hidden");
   const notice = $("errorNotice");
-  const reportScroll = state.errorReport?.localRuntimeInstall && !notice.classList.contains("hidden")
+  const reportScroll = (state.errorReport?.localRuntimeInstall || state.errorReport?.downloadKind) && !notice.classList.contains("hidden")
     ? placeErrorNoticeInSettings(notice) : null;
   if (reportScroll) reportScroll.scrollTop = 0;
   refreshFfmpeg();

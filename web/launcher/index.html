@@ -1525,6 +1525,7 @@
             <p id="localModelProgressMessage" class="hint"></p>
           </div>
           <button id="prepareLocalModel" class="ghost" type="button" data-i18n="local_prepare">下载模型</button>
+          <span id="prepareLocalModelWait" class="hint hidden" role="status"></span>
         </div>
       </div>
       <div id="alignmentModelSettingsSection" class="settings-section hidden">
@@ -1538,6 +1539,7 @@
             </div>
             <p class="hint" data-i18n="local_alignment_model_hint">Qwen3-ForcedAligner 和 FireRedASR2-CTC 可单独下载。</p>
             <button id="prepareAlignmentModel" class="ghost" type="button" data-i18n="alignment_model_download">下载对齐模型</button>
+          <span id="prepareAlignmentModelWait" class="hint hidden" role="status"></span>
           </div>
         </div>
       </div>
@@ -1640,6 +1642,7 @@
         <div class="repair-row">
           <p id="localRuntimeHint" class="hint"></p>
           <button id="installLocalRuntime" class="primary small" type="button" data-i18n="local_runtime_install">安装本地模型支持</button>
+          <span id="installLocalRuntimeWait" class="hint hidden" role="status"></span>
         </div>
       </div>
        <div class="settings-section" id="ocrSettingsSection">
@@ -1664,6 +1667,7 @@
         </div>
         <p id="ocrRuntimeHint" class="hint"></p>
         <button id="installOcrRuntime" class="primary small" type="button" data-i18n="ocr_runtime_install">安装 OCR 支持</button>
+          <span id="installOcrRuntimeWait" class="hint hidden" role="status"></span>
       </div>
       <div id="ffmpegSettingsSection" class="settings-section">
         <h3 data-i18n="settings_ffmpeg">FFmpeg</h3>

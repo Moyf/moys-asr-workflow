@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import platform
@@ -4034,6 +4035,7 @@ class LauncherApi:
                 engine=engine,
             )
             if cancel_event.is_set():
+                self._emit({"type": "localRuntimeCancelled"})
                 return
             self._emit({"type": "localRuntimeReady", "runtime": status.to_payload()})
         except LocalRuntimeCancelled as error:
@@ -4044,8 +4046,10 @@ class LauncherApi:
                 self._emit({"type": "error", "code": "local_runtime_cancelled", "field": "model", "detail": str(error)})
         except (LocalRuntimeError, OSError) as error:
             recover_local_runtime_install(engine)
-            if not cancel_event.is_set():
-                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error)})
+            if cancel_event.is_set():
+                self._emit({"type": "localRuntimeCancelled"})
+            else:
+                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4074,6 +4078,7 @@ class LauncherApi:
                 runtime_root=runtime_root,
             )
             if cancel_event.is_set():
+                self._emit({"type": "ocrRuntimeCancelled"})
                 return
             self._emit({
                 "type": "ocrRuntimeReady",
@@ -4088,8 +4093,10 @@ class LauncherApi:
                 self._emit({"type": "error", "code": "ocr_runtime_cancelled", "field": "ocrModel", "detail": str(error)})
         except (OcrRuntimeError, OSError) as error:
             recover_ocr_runtime_install(runtime_root)
-            if not cancel_event.is_set():
-                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error)})
+            if cancel_event.is_set():
+                self._emit({"type": "ocrRuntimeCancelled"})
+            else:
+                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4141,7 +4148,7 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
             else:
-                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error)})
+                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4201,6 +4208,7 @@ class LauncherApi:
                 self._emit({
                     "type": "error",
                     "code": "alignment_prepare_failed",
+                    "downloadHint": _download_error_hint(error),
                     "field": "alignmentModel",
                     "detail": str(error),
                 })
@@ -4226,6 +4234,28 @@ class LauncherApi:
                 self._emit({**_route_dropped_path(path), "targetId": target_id,
                             "fileCount": file_count if file_count is not None else len(paths)})
                 self.pump.flush()
+
+
+def _download_error_hint(error: BaseException) -> dict[str, str]:
+    """Diagnose only recognizable failures; pip temp/cache and target can be on different disks."""
+    cause: BaseException | None = error
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, OSError) and (cause.errno == errno.ENOSPC or getattr(cause, "winerror", None) in {39, 112}):
+            hint = {"reason": "disk"}
+            if isinstance(cause.filename, str) and os.path.isabs(cause.filename):
+                hint["path"] = cause.filename
+            return hint
+        cause = cause.__cause__ or cause.__context__
+    detail = str(error)
+    if re.search(r"no space left on device|not enough space on the disk|\bENOSPC\b|\[(?:Errno 28|WinError (?:39|112))\]|磁盘空间不足", detail, re.I):
+        return {"reason": "disk"}
+    if isinstance(error, (TimeoutError, ConnectionError)) or re.search(
+        r"timed?\s*out|connection (?:reset|refused|aborted)|network is unreachable|连接超时|连接被重置", detail, re.I
+    ):
+        return {"reason": "network"}
+    return {}
 
 
 def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:

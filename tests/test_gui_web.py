@@ -736,6 +736,34 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(manifest["status"], "broken")
         self.assertIn("localRuntimeCancelled", "".join(self.window.scripts))
 
+    def test_late_runtime_cancellation_always_notifies_launcher(self) -> None:
+        cancelled = threading.Event()
+        cancelled.set()
+        for method, run, expected in (
+            ("install_local_runtime", lambda: self.api._local_runtime_main(False, "", "qwen-asr", cancelled), "localRuntimeCancelled"),
+            ("install_ocr_runtime", lambda: self.api._ocr_runtime_main(False, str(self.root / "ocr-runtime"), cancelled), "ocrRuntimeCancelled"),
+        ):
+            for failure in (None, OSError("connection interrupted")):
+                with self.subTest(method=method, failure=failure), mock.patch(
+                    f"maw.gui_web.{method}", side_effect=failure
+                ), mock.patch("maw.gui_web.recover_local_runtime_install"), mock.patch(
+                    "maw.gui_web.recover_ocr_runtime_install"
+                ), mock.patch.object(self.api, "_emit") as emit:
+                    run()
+                    emit.assert_called_once_with({"type": expected})
+
+    def test_download_diagnostics_do_not_guess_disk_from_install_target(self) -> None:
+        import errno
+        from maw.gui_web import _download_error_hint
+
+        path = str(self.root / "temporary-wheel")
+        wrapper = RuntimeError("download failed")
+        wrapper.__cause__ = OSError(errno.ENOSPC, "no space", path)
+        self.assertEqual(_download_error_hint(wrapper), {"reason": "disk", "path": path})
+        self.assertEqual(_download_error_hint(RuntimeError("pip: [Errno 28] no space left on device")), {"reason": "disk"})
+        self.assertEqual(_download_error_hint(RuntimeError("HTTPS read timed out")), {"reason": "network"})
+        self.assertEqual(_download_error_hint(ValueError("bad archive")), {})
+
     def test_local_runtime_failure_cleans_marker_before_emitting_error(self) -> None:
         """#127 缺陷 1：安装失败必须回写标记，否则 UI 永远卡在「正在安装中」。"""
         runtime_root = self.root / "local-runtime"
@@ -7020,7 +7048,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('event.type === "modelProgress"', script)
         self.assertIn('event.type === "localPrepareCancelled"', script)
         self.assertIn("localProgressMessage", script)
-        self.assertIn('bridge("cancel_local_model"', script)
+        self.assertIn('stopDownload("model", "cancel_local_model", renderLocalModelStatus)', script)
         self.assertIn("已等待", local_models)
         self.assertIn("_prepare_progress_payload", local_models)
         self.assertIn("cacheBytes", local_models)

@@ -128,6 +128,8 @@ function handleBackendEvent(event) {
   if (event.type === "media_tool_log") window.MAWLauncher?.onMediaToolLog?.(event);
   if (event.type === "modelProgress") {
     if (!state.localPreparing) return;
+    if (downloadTasks.model.cancelling) return;
+    observeDownload("model", event);
     if (event.kind === "cache") state.localCacheProgressMessage = formatModelProgress(event);
     else {
       state.localProgressMessage = formatModelProgress(event);
@@ -136,6 +138,7 @@ function handleBackendEvent(event) {
     renderLocalModelProgress();
   }
   if (event.type === "modelPrepared") {
+    finishDownload("model");
     state.localPreparing = false;
     state.localProgressMessage = "";
     state.localProgress = null; state.localCacheProgressMessage = "";
@@ -146,6 +149,7 @@ function handleBackendEvent(event) {
     appendLog(t("local_prepare_done"));
   }
   if (event.type === "localPrepareCancelled") {
+    finishDownload("model");
     state.localPreparing = false;
     state.localProgressMessage = "";
     state.localProgress = null; state.localCacheProgressMessage = "";
@@ -156,6 +160,8 @@ function handleBackendEvent(event) {
   }
   if (event.type === "alignmentModelProgress") {
     if (!state.alignmentPreparing) return;
+    if (downloadTasks.alignment.cancelling) return;
+    observeDownload("alignment", event);
     state.alignmentProgressMessage = formatModelProgress(event);
     // Do not rebuild selection buttons or steal focus for every progress tick.
     const model = (state.config?.alignmentModels || []).find(item => item.id === state.alignmentPreparing);
@@ -166,6 +172,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "alignmentModelPrepared") {
+    finishDownload("alignment");
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
     const model = (state.config?.alignmentModels || []).find((item) => item.id === event.modelId);
@@ -180,6 +187,7 @@ function handleBackendEvent(event) {
     appendLog(t("alignment_model_ready"));
   }
   if (event.type === "alignmentPrepareCancelled") {
+    finishDownload("alignment");
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
     renderLocalAlignmentModel();
@@ -188,6 +196,8 @@ function handleBackendEvent(event) {
   }
   if (event.type === "localRuntimeProgress") {
     if (localRuntimeIsInstalling()) {
+      if (downloadTasks.runtime.cancelling) return;
+      observeDownload("runtime", event);
       state.localRuntimeProgress = event.stage === "download" && Number.isFinite(event.percent) ? event.percent : null;
       state.localRuntimeProgressMessage = runtimeInstallMessage(event);
       if ($("localRuntimeProgress").classList.contains("hidden")) renderLocalRuntime();
@@ -195,6 +205,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "localRuntimeReady") {
+    finishDownload("runtime");
     const runtime = state.config?.localRuntime || {};
     const wasInstalling = state.localRuntimeInstalling || runtime.status === "installing";
     state.localRuntimeInstalling = false;
@@ -212,6 +223,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "localRuntimeCancelled") {
+    finishDownload("runtime");
     const runtime = state.config?.localRuntime || {};
     const wasInstalling = state.localRuntimeInstalling || runtime.status === "installing";
     state.localRuntimeInstalling = false;
@@ -228,12 +240,15 @@ function handleBackendEvent(event) {
   if (event.type === "ocrRuntimeProgress") {
     const runtime = state.config?.ocrRuntime || {};
     if (state.ocrRuntimeInstalling || runtime.status === "installing") {
+      if (downloadTasks.ocr.cancelling) return;
+      observeDownload("ocr", event);
       state.ocrRuntimeProgress = event.stage === "download" && Number.isFinite(event.percent) ? event.percent : null;
       state.ocrRuntimeProgressMessage = runtimeInstallMessage(event);
       renderOcrRuntime();
     }
   }
   if (event.type === "ocrRuntimeReady") {
+    finishDownload("ocr");
     const runtime = state.config?.ocrRuntime || {};
     const wasInstalling = state.ocrRuntimeInstalling || runtime.status === "installing";
     state.ocrRuntimeInstalling = false;
@@ -247,6 +262,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "ocrRuntimeCancelled") {
+    finishDownload("ocr");
     const runtime = state.config?.ocrRuntime || {};
     const wasInstalling = state.ocrRuntimeInstalling || runtime.status === "installing";
     state.ocrRuntimeInstalling = false;
@@ -258,12 +274,14 @@ function handleBackendEvent(event) {
       appendLog(t("ocr_runtime_cancelled"));
     }
   }
+  const downloadKind = event.type === "error" && Object.hasOwn(downloadFailureKinds, event.code) ? downloadFailureKinds[event.code] : null;
+  const failedTarget = downloadKind ? downloadTasks[downloadKind].target : undefined;
+  if (downloadKind) finishDownload(downloadKind);
   if (event.type === "error" && event.code === "local_prepare_failed") {
     state.localPreparing = false;
     state.localProgressMessage = "";
     state.localProgress = null; state.localCacheProgressMessage = "";
-    // 与本地运行环境安装失败保持一致：失败时自动滚到日志区看 [detail]。
-    $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if ($("settingsModal").classList.contains("hidden")) $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   if (event.type === "error" && event.code === "alignment_prepare_failed") {
     state.alignmentPreparing = "";
@@ -274,6 +292,7 @@ function handleBackendEvent(event) {
   if (event.type === "error" && ["local_runtime_install_failed", "local_runtime_cancelled"].includes(event.code)) {
     const runtime = state.config?.localRuntime || {};
     if (state.localRuntimeInstalling || runtime.status === "installing") {
+      if (event.code === "local_runtime_cancelled") finishDownload("runtime");
       state.localRuntimeInstalling = false;
       state.localRuntimeProgressMessage = "";
       void refreshLocalModels();
@@ -295,9 +314,16 @@ function handleBackendEvent(event) {
     if (state.ocrRuntimeInstalling || runtime.status === "installing") {
       state.ocrRuntimeInstalling = false;
       state.ocrRuntimeProgressMessage = "";
+      if (event.code === "ocr_runtime_cancelled") {
+        finishDownload("ocr");
+        renderOcrRuntime();
+        void refreshOcrRuntime();
+        setStatus(t("ocr_runtime_cancelled"));
+        return;
+      }
       void refreshOcrRuntime();
       renderOcrRuntime();
-      if (event.code === "ocr_runtime_install_failed") $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      if ($("settingsModal").classList.contains("hidden")) $("logTitle")?.scrollIntoView({ behavior: "smooth", block: "start" });
     } else {
       return;
     }
@@ -310,13 +336,18 @@ function handleBackendEvent(event) {
     if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
-    const message = event.code ? errText(event.code, detail, event) : detail || t("failed");
+    const baseMessage = event.code ? errText(event.code, detail, event) : detail || t("failed");
+    const hint = downloadKind ? event.downloadHint : null;
+    const guidance = hint?.reason === "disk" ? t("download_disk_help") + (hint.path ? "\n" + t("download_disk_path") + redactSensitive(hint.path) : "")
+      : hint?.reason === "network" ? t("download_network_help") : "";
+    const message = [baseMessage, guidance].filter(Boolean).join("\n");
     // 友好提示归错误卡片与 status；复制报告同时保留 detail 和诊断信息。
     setStatus(message);
     if (detail) appendLog(`[detail] ${detail}`);
     if (diagnostics) appendLog("[diagnostics] " + diagnostics);
     showErrorNotice(message, event.code || "", detail, diagnostics, event.errorContext, {
       localRuntimeInstall: event.code === "local_runtime_install_failed",
+      downloadKind, downloadTarget: failedTarget,
     });
     renderLocalModelStatus();
   }
@@ -376,6 +407,7 @@ $("errorNoticeFaq").addEventListener("click", () => { void openErrorFaq(); });
 $("errorNoticeIssue").addEventListener("click", () => { void openErrorIssue(); });
 $("errorNoticeAction").addEventListener("click", () => {
   const action = $("errorNotice").dataset.action;
+  if (action === "download-retry") { retryDownload(state.errorReport); return; }
   if (action === "ffmpeg-settings") openSettings("ffmpegSettingsSection", "ffmpegPath");
   if (action === "api-key") {
     closeSettings();
@@ -420,7 +452,7 @@ $("pickLocalRuntimePath").addEventListener("click", async () => { const result =
 $("localRuntimePath").addEventListener("input", () => setError("localRuntimePath", ""));
 $("localRuntimePath").addEventListener("change", async () => { await saveLocalRuntimePath($("localRuntimePath").value); });
 $("refreshOcrRuntime").addEventListener("click", async () => { $("refreshOcrRuntime").disabled = true; try { await refreshOcrRuntime(); } finally { $("refreshOcrRuntime").disabled = false; } });
-$("installOcrRuntime").addEventListener("click", async () => { const runtime = state.config?.ocrRuntime || {}; if (state.ocrRuntimeInstalling || runtime.status === "installing") { await bridge("cancel_ocr_runtime"); return; } state.ocrRuntimeInstalling = true; state.ocrRuntimeProgress = null; state.ocrRuntimeProgressMessage = t("ocr_runtime_installing"); renderOcrRuntime(); appendLog(t("ocr_runtime_installing")); const result = await bridge("install_ocr_runtime", { repair: state.config.ocrRuntime?.status === "broken" }); if (!result.ok) { state.ocrRuntimeInstalling = false; state.ocrRuntimeProgressMessage = ""; applyErrorResult(result); renderOcrRuntime(); } });
+$("installOcrRuntime").addEventListener("click", async () => { const runtime = state.config?.ocrRuntime || {}; if (state.ocrRuntimeInstalling || runtime.status === "installing") { await stopDownload("ocr", "cancel_ocr_runtime", renderOcrRuntime); return; } startDownload("ocr"); state.ocrRuntimeInstalling = true; state.ocrRuntimeProgress = null; state.ocrRuntimeProgressMessage = t("ocr_runtime_installing"); renderOcrRuntime(); appendLog(t("ocr_runtime_installing")); const result = await bridge("install_ocr_runtime", { repair: state.config.ocrRuntime?.status === "broken" }); if (!result.ok) { finishDownload("ocr"); state.ocrRuntimeInstalling = false; state.ocrRuntimeProgressMessage = ""; applyErrorResult(result); renderOcrRuntime(); } });
 $("localModelPath").addEventListener("input", () => { setError("localModelPath", ""); if (isLocalProvider()) { state.localModelPaths[selectedModel().id] = $("localModelPath").value.trim(); savePrefsDebounced({ localModelPaths: { ...state.localModelPaths } }); void refreshLocalModels(); } });
 $("clearLocalModelPath").addEventListener("click", async () => {
   const model = selectedModel();
@@ -472,7 +504,8 @@ $("saveDashscopeRegionSettings").addEventListener("click", async () => {
 });
 $("installLocalRuntime").addEventListener("click", async () => {
   const runtime = state.config?.localRuntime || {};
-  if (state.localRuntimeInstalling || runtime.status === "installing") { await bridge("cancel_local_runtime"); return; }
+  if (state.localRuntimeInstalling || runtime.status === "installing") { await stopDownload("runtime", "cancel_local_runtime", renderLocalRuntime); return; }
+  startDownload("runtime");
   state.localRuntimeInstalling = true;
   state.localRuntimeProgress = null;
   state.localRuntimeProgressMessage = t("local_runtime_installing");
@@ -480,6 +513,7 @@ $("installLocalRuntime").addEventListener("click", async () => {
   appendLog(t("local_runtime_installing"));
   const result = await bridge("install_local_runtime", { modelId: localRuntimeModelId(), repair: Boolean(runtime.status && runtime.status !== "missing") });
   if (!result.ok) {
+    finishDownload("runtime");
     state.localRuntimeInstalling = false;
     state.localRuntimeProgressMessage = "";
     applyErrorResult(result, true, { localRuntimeInstall: true });
@@ -487,34 +521,53 @@ $("installLocalRuntime").addEventListener("click", async () => {
   }
 });
  $("refreshLocalModels").addEventListener("click", async () => { $("refreshLocalModels").disabled = true; try { await refreshLocalModels(); } finally { $("refreshLocalModels").disabled = false; } });
- $("prepareLocalModel").addEventListener("click", async () => { if (!isLocalProvider()) return; if (state.localPreparing) { state.localProgressMessage = t("local_prepare_cancelling"); renderLocalModelStatus(); appendLog(t("local_prepare_cancelling")); const result = await bridge("cancel_local_model"); if (!result.ok) { state.localProgressMessage = t("local_prepare_running"); applyErrorResult(result); renderLocalModelStatus(); } return; } state.localPreparing = true; state.localProgressMessage = t("local_prepare_running"); state.localProgress = null; state.localCacheProgressMessage = ""; renderLocalModelStatus(); appendLog(t("local_prepare_running")); const result = await bridge("prepare_local_model", { modelId: $("model").value, modelPath: $("localModelPath").value.trim(), device: $("localDevice").value }); if (!result.ok) { state.localPreparing = false; state.localProgressMessage = ""; state.localProgress = null; state.localCacheProgressMessage = ""; applyErrorResult(result); renderLocalModelStatus(); } else if (result.alreadyInstalled) { state.localPreparing = false; state.localProgressMessage = ""; state.localProgress = null; state.localCacheProgressMessage = ""; renderLocalModelStatus(); setStatus(t("local_installed")); } });
+$("prepareLocalModel").addEventListener("click", async () => {
+  if (!isLocalProvider()) return;
+  if (state.localPreparing) { await stopDownload("model", "cancel_local_model", renderLocalModelStatus); return; }
+  startDownload("model");
+  state.localPreparing = true;
+  state.localProgressMessage = t("local_prepare_running");
+  state.localProgress = null;
+  state.localCacheProgressMessage = "";
+  renderLocalModelStatus();
+  appendLog(t("local_prepare_running"));
+  const result = await bridge("prepare_local_model", {
+    modelId: $("model").value, modelPath: $("localModelPath").value.trim(), device: $("localDevice").value,
+  });
+  if (!result.ok || result.alreadyInstalled) {
+    finishDownload("model");
+    state.localPreparing = false;
+    state.localProgressMessage = "";
+    state.localProgress = null;
+    state.localCacheProgressMessage = "";
+    renderLocalModelStatus();
+    if (!result.ok) applyErrorResult(result);
+    else setStatus(t("local_installed"));
+  }
+});
 $("recognitionAlignmentModel").addEventListener("change", () => { state.alignmentModelSelection = $("recognitionAlignmentModel").value; setError("recognitionAlignmentModel", ""); renderLocalAlignmentModel(); });
 $("prepareAlignmentModel").addEventListener("click", async () => {
   const modelId = state.alignmentModelManagementId;
   if (!modelId) return;
   if (state.alignmentPreparing) {
     if (state.alignmentPreparing !== modelId) return;
-    state.alignmentProgressMessage = t("alignment_model_downloading");
-    renderLocalAlignmentModel();
-    const result = await bridge("cancel_alignment_model");
-    if (!result.ok) {
-      state.alignmentProgressMessage = "";
-      applyErrorResult(result);
-      renderLocalAlignmentModel();
-    }
+    await stopDownload("alignment", "cancel_alignment_model", renderLocalAlignmentModel);
     return;
   }
+  startDownload("alignment");
   state.alignmentPreparing = modelId;
   state.alignmentProgressMessage = t("alignment_model_downloading");
   renderLocalAlignmentModel();
   appendLog(t("alignment_model_downloading"));
   const result = await bridge("prepare_alignment_model", { modelId });
   if (!result.ok) {
+    finishDownload("alignment");
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
     applyErrorResult(result);
     renderLocalAlignmentModel();
   } else if (result.alreadyInstalled) {
+    finishDownload("alignment");
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
     await refreshAlignmentModels();
