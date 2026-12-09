@@ -911,11 +911,62 @@ document.getElementById('download-green-screen-video')?.addEventListener('click'
 // 绿幕适用于音视频工程，不要求打开 ASS 预览模式。
 // 服务端视频工程可烧录：ASS 使用当前方案，SRT 由服务端应用样式库默认槽位。
 // ASS 模式切换由 editor-wiring-ass-manager.js 的 syncAssModeControl 调用 syncButton 同步。
+const burnSourceHelp = document.getElementById('burn-source-help');
+const burnSourceInfo = document.getElementById('burn-source-info');
+const burnSourcePanel = document.getElementById('burn-source-panel');
+const burnSourceLocate = document.getElementById('burn-source-locate');
+function setBurnSourceHelpOpen(open) {
+  if (burnSourcePanel) burnSourcePanel.hidden = !open;
+  burnSourceInfo?.setAttribute('aria-expanded', String(open));
+}
+function syncBurnSourceHelp(available) {
+  if (!burnSourceHelp) return;
+  burnSourceHelp.hidden = available;
+  if (available) { setBurnSourceHelpOpen(false); return; }
+  const config = MaweBoot.SERVER_CONFIG;
+  const inputs = window.MaweProjectMediaInputs;
+  const local = Boolean(inputs?.currentMediaBlobUrl);
+  const located = local && Boolean(inputs?.nativeMediaReference);
+  const player = window.MaweCoreState?.player;
+  const missing = !local && Boolean(MaweBoot.DATA.media) && document.getElementById('media-name')?.classList.contains('empty');
+  const audio = (local && player?.tagName === 'AUDIO') || config?.gapRemovedMediaKind === 'audio'
+    || (!missing && !local && config?.autoLoadedMediaPath && player?.tagName === 'AUDIO');
+  const locator = document.getElementById('media-link-action');
+  const canLocate = !audio && !located && (local || missing) && locator && !locator.hidden
+    && window.MaweProjectSave?.canLocateBurnSource && window.MaweServerSave?.serverProjectSavingEnabled();
+  const reason = audio ? '当前是纯音频；烧录字幕需要视频源。'
+    : located ? '视频路径已定位。请保存工程，再从 Launcher 重新打开后烧录。'
+    : canLocate ? (local ? '当前视频仅在浏览器中预览。请定位同一份原视频以记录路径。' : '工程找不到原视频。请重新选择原视频，再绑定文件路径。')
+    : local ? '当前视频仅在浏览器中预览。请从 Launcher 打开工程并关联原视频。'
+    : missing ? '工程找不到原视频。请从 Launcher 重新关联原视频。'
+    : !config?.autoLoadedMediaPath ? '烧录需要本机视频。请从 Launcher 打开工程并关联原视频。'
+    : '当前工程的视频烧录不可用。请在 Launcher 检查视频和 FFmpeg 环境。';
+  document.getElementById('burn-source-reason').textContent = burnVideoText(reason);
+  if (burnSourceLocate) burnSourceLocate.hidden = !canLocate;
+}
+burnSourceInfo?.addEventListener('click', () => {
+  syncBurnSourceHelp(burnVideoMediaCurrent(MaweBoot.SERVER_CONFIG));
+  if (!burnSourceHelp.hidden) setBurnSourceHelpOpen(burnSourcePanel.hidden);
+});
+burnSourceLocate?.addEventListener('click', () => {
+  syncBurnSourceHelp(burnVideoMediaCurrent(MaweBoot.SERVER_CONFIG));
+  if (!burnSourceHelp.hidden && !burnSourceLocate.hidden) document.getElementById('media-link-action')?.click();
+});
+burnSourceHelp?.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || burnSourcePanel.hidden) return;
+  event.preventDefault(); event.stopPropagation(); setBurnSourceHelpOpen(false); burnSourceInfo.focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (burnSourcePanel && !burnSourcePanel.hidden && !burnSourceHelp.contains(event.target)) setBurnSourceHelpOpen(false);
+});
+document.addEventListener('mawe:languagechange', () => syncBurnSourceHelp(burnVideoMediaCurrent(MaweBoot.SERVER_CONFIG)));
+
 function updateBurnVideoButton() {
   const config = MaweBoot.SERVER_CONFIG;
   const visible = burnVideoMediaCurrent(config);
   const button = document.getElementById('burn-video-export-btn');
   if (button) button.hidden = !visible;
+  syncBurnSourceHelp(visible);
   const greenVisible = burnVideoMediaCurrent(config, true);
   const greenButton = document.getElementById('download-green-screen-video');
   if (greenButton) {

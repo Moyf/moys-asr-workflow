@@ -1052,6 +1052,14 @@
     cursor: pointer; user-select: none; color: var(--text-secondary);
     min-height: var(--control-h);
   }
+  #burn-source-help { position: relative; }
+  #burn-source-panel:not([hidden]) {
+    display: grid; gap: .6rem; position: absolute; right: 0; top: calc(100% + 4px);
+    z-index: 200; width: min(17rem, 75vw); padding: .8rem; white-space: normal;
+    background: var(--bg-overlay); color: var(--text-primary); border: 1px solid var(--border);
+    border-radius: var(--radius-md); line-height: 1.5; box-shadow: var(--shadow-3);
+  }
+  #burn-source-locate { justify-self: start; }
   .toolbar .right-group { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; align-items: center; }
   .toolbar label#gap-export-option { white-space: nowrap; }
   .toolbar label#gap-export-option[hidden] { display: none; }

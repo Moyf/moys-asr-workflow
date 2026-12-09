@@ -470,6 +470,7 @@ exportProjectToFile,
 inlineEditHasUncommittedText,
  updateProjectDirtyIndicator,
  updateMediaCopyHint, connectMediaPicker,
+ get canLocateBurnSource() { return Boolean(nativeMediaSession) && !selectingReplacement; },
 mediaNameEl,
 jsonNameEl,
 translatedEditorText
