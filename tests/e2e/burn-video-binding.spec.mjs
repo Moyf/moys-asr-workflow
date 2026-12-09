@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { makeTempDir, cleanupTempDir, generateWav, generateWaveformPayload, startServer, findFreePort, disableOnboarding } from './helpers.mjs';
 
-async function withReplacement(page, kind, check) {
+async function withBurnProject(page, kind, check) {
   const dir = makeTempDir('burn-binding');
   let server;
   try {
@@ -13,8 +13,6 @@ async function withReplacement(page, kind, check) {
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', source], { timeout: 30000, stdio: 'pipe' });
     fs.writeFileSync(project, JSON.stringify({ media: source, waveform: generateWaveformPayload(1000),
       segments: [{ id: 'a', start: 0, end: 800, text: 'Caption' }] }));
-    const replacement = kind === 'audio' ? generateWav(join(dir, 'replacement.wav'), 1) : source;
-    const bytes = [...fs.readFileSync(replacement)];
     server = await startServer(project, source, await findFreePort());
     await disableOnboarding(page);
     await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
@@ -24,11 +22,15 @@ async function withReplacement(page, kind, check) {
     if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
     await expect(page.locator('#burn-video-export-btn')).toBeVisible();
     await expect(page.locator('#burn-source-info')).toBeHidden();
-    await page.evaluate(async ({ bytes, kind }) => {
-      await MaweMediaLoad.loadMediaFile(new File([new Uint8Array(bytes)],
-        kind === 'audio' ? 'replacement.wav' : 'replacement.mp4', { type: kind === 'audio' ? 'audio/wav' : 'video/mp4' }));
-    }, { bytes, kind });
-    await check();
+    if (kind) {
+      const replacement = kind === 'audio' ? generateWav(join(dir, 'replacement.wav'), 1) : source;
+      const bytes = [...fs.readFileSync(replacement)];
+      await page.evaluate(async ({ bytes, kind }) => {
+        await MaweMediaLoad.loadMediaFile(new File([new Uint8Array(bytes)],
+          kind === 'audio' ? 'replacement.wav' : 'replacement.mp4', { type: kind === 'audio' ? 'audio/wav' : 'video/mp4' }));
+      }, { bytes, kind });
+    }
+    await check(project);
   } finally {
     await server?.stop();
     cleanupTempDir(dir);
@@ -37,25 +39,22 @@ async function withReplacement(page, kind, check) {
 
 for (const kind of ['audio', 'video']) {
   test(`real editor revokes burn after replacing its source with browser ${kind}`, async ({ page }, testInfo) => {
-    await withReplacement(page, kind, async () => {
+    await withBurnProject(page, kind, async project => {
       expect(await page.evaluate(() => ({ capable: MaweBoot.SERVER_CONFIG.canBurnVideoExport,
         source: MaweBoot.SERVER_CONFIG.burnVideoSourceName, jobs: MaweBoot.SERVER_CONFIG.burnVideoJobsUrl,
         blob: MaweCoreState.player.currentSrc.startsWith('blob:') }))).toEqual({ capable: false, source: null, jobs: null, blob: true });
       await expect(page.locator('#burn-video-export-btn')).toBeHidden();
       await page.evaluate(() => { MAWE_I18N.applyLanguage('en'); MaweGapRemovedMediaExport.updateButton(); });
       await page.screenshot({ path: testInfo.outputPath('replaced-source.png') });
+      await expect.poll(() => JSON.parse(fs.readFileSync(project, 'utf8')).media).toBe('replacement.' + (kind === 'audio' ? 'wav' : 'mp4'));
       await page.reload();
-      await page.waitForFunction(() => window.MaweMediaLoad && window.MaweCoreState.player.currentSrc.includes('/media'));
-      await page.evaluate(() => {
-        MaweSettings.updateEditorSettings({ assMode: true });
-        MaweProjectLoad.detachServerProjectSaving();
-      });
-      await expect(page.locator('#burn-video-export-btn')).toBeHidden();
+      await page.waitForFunction(() => window.MaweMediaLoad && !MaweBoot.SERVER_CONFIG.canBurnVideoExport);
+      await expect(page.locator('#burn-source-info')).toBeVisible();
       expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canBurnVideoExport)).toBe(false);
     });
   });
   test(`burn entry explains an unbound browser ${kind} and offers only actionable recovery`, async ({ page }) => {
-    await withReplacement(page, kind, async () => {
+    await withBurnProject(page, kind, async () => {
       const help = page.locator('#burn-source-info');
       const reason = page.locator('#burn-source-reason'), locate = page.locator('#burn-source-locate');
       await help.click();
@@ -92,3 +91,12 @@ for (const kind of ['audio', 'video']) {
     });
   });
 }
+
+test('detaching a bound server project revokes burning without hiding its location', async ({ page }) => {
+  await withBurnProject(page, null, async () => {
+    await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
+    await expect(page.locator('#burn-video-export-btn')).toBeHidden();
+    await expect(page.locator('#burn-source-info')).toBeVisible();
+    expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canBurnVideoExport)).toBe(false);
+  });
+});
