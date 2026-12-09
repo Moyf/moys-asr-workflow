@@ -348,6 +348,14 @@ export function createUtilsModule() {
       if (getTracksByRole(project, 'secondary').length && !own(bilingual, 'active_track_id')) add('$.bilingual.active_track_id', 'must reference a secondary track');
     }
     const bindings = project.bindings;
+    // Track and cue IDs have passed structural validation. Index only tracks
+    // referenced by a binding, and keep the index local to this validation.
+    const cuesByTrack = new Map();
+    function bindingEndpoint(track, segmentId) {
+      if (!track) return null;
+      if (!cuesByTrack.has(track)) cuesByTrack.set(track, new Map(track.segments.map(cue => [cue.id, cue])));
+      return cuesByTrack.get(track).get(segmentId);
+    }
     const bindingIds = new Set();
     const sources = new Set();
     const targets = new Set();
@@ -368,7 +376,7 @@ export function createUtilsModule() {
       for (const [side, track] of [['source', source], ['target', target]]) {
         const ref = binding[side];
         if (!object(ref)) { add(`${path}.${side}`, 'must be a cue reference'); endpoints.push(null); continue; }
-        const segment = Array.isArray(track?.segments) ? track.segments.find(cue => cue?.id === ref.segment_id) : null;
+        const segment = bindingEndpoint(track, ref.segment_id);
         if (!segment) add(`${path}.${side}.segment_id`, 'must reference an existing cue in the endpoint track');
         endpoints.push(segment);
       }
@@ -388,6 +396,7 @@ export function createUtilsModule() {
   }
 
   function changesBetween(before, after, path = '$') {
+    if (before === after) return [];
     if (object(before) && object(after)) {
       return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort().flatMap(key => {
         const child = `${path}.${key}`;
@@ -655,11 +664,15 @@ export function createUtilsModule() {
     const candidate = raw.schema === PROJECT_TRACKS_SCHEMA ? clone(raw) : migrateLegacy(raw);
     const structural = validateTracksProject(candidate, { skipSpeakers: !own(candidate, 'speakers') });
     if (!structural.ok) throw new ProjectTracksError(structural.errors);
-    let project;
-    try { project = upgradeProjectSpeakers(candidate); }
-    catch (error) { throw new ProjectTracksError([{ path: error.path || '$.speakers', message: error.message }]); }
-    const result = validateTracksProject(project);
-    if (!result.ok) throw new ProjectTracksError(result.errors);
+    // A speaker-aware input is already a detached and fully validated tree.
+    // Only legacy speaker migration produces another project to validate.
+    let project = candidate;
+    if (!own(candidate, 'speakers')) {
+      try { project = upgradeProjectSpeakers(candidate); }
+      catch (error) { throw new ProjectTracksError([{ path: error.path || '$.speakers', message: error.message }]); }
+      const result = validateTracksProject(project);
+      if (!result.ok) throw new ProjectTracksError(result.errors);
+    }
     let changes = changesBetween(raw, project);
     const afterBindings = new Set(project.bindings.map(binding => binding.id));
     if (raw.schema !== PROJECT_TRACKS_SCHEMA && candidate.bindings.some(binding => !afterBindings.has(binding.id))) {
@@ -697,21 +710,33 @@ export function createUtilsModule() {
     for (const [field, value] of Object.entries({ bindings: [], bilingual: { display_mode: 'both' }, subtitle_groups: { next_id: 1, color: [], sticker: [] } })) if (!own(project, field)) project[field] = value;
     return importProject(project).project;
   }
+  // The read-only projection can be serialized immediately. Callers retaining
+  // a snapshot receive a detached JSON tree through snapshotProjectContent.
+  function projectContentFields(project) {
+    const fields = { ...project };
+    for (const field of CACHE_FIELDS) delete fields[field];
+    delete fields._dirty;
+    if (Array.isArray(fields.tracks)) fields.tracks = fields.tracks.map(track => {
+      const clean = { ...track };
+      delete clean._dirty;
+      clean.segments = track.segments.map(segment => {
+        if (!own(segment, '_dirty') && segment.items !== null) return segment;
+        const cue = { ...segment };
+        delete cue._dirty;
+        if (cue.items === null) delete cue.items;
+        return cue;
+      });
+      return clean;
+    });
+    return fields;
+  }
   function snapshotProjectContent(project) {
-    const snapshot = clone(project);
-    for (const field of CACHE_FIELDS) delete snapshot[field];
-    delete snapshot._dirty;
-    for (const track of projectTracks(snapshot)) delete track._dirty;
-    for (const segment of iterSegments(snapshot)) {
-      delete segment._dirty;
-      if (segment.items === null) delete segment.items;
-    }
-    return snapshot;
+    return clone(projectContentFields(project));
   }
   function selectSubtitleTracks(project, { subtitleTracks = 'main', includeOverlay = true, surface = 'export' } = {}) {
     return selectTracks(project, subtitleTracks, surface, { includeOverlay });
   }
   return Object.freeze({ PROJECT_TRACKS_SCHEMA, ProjectTracksError, importProject, migrateProjectTracks, makeProject,
     validateTracksProject, getTrack, getTracksByRole, getMainTrack, getExtensionTrack, getOverlayTrack,
-    projectTracks, iterSegments, snapshotProjectContent, selectSubtitleTracks });
+    projectTracks, iterSegments, projectContentFields, snapshotProjectContent, selectSubtitleTracks });
 }

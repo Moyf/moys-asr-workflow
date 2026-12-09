@@ -22,7 +22,7 @@ export function applySearch(query, { refreshText = true, preserveCueListScroll =
     const threshold = getCharCountThreshold();
     const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
     // 容器内还有布局拖拽栏和“加载工程后显示字幕列表”占位层；过滤只作用于真实字幕行。
-    const cueElements = MaweCoreState.container.querySelectorAll(':scope > .cue');
+    const cueElements = MaweCoreState.container.querySelectorAll('.cue');
     cueElements.forEach(el => {
       const mainIdx = el.dataset.mainIdx != null
         ? Number(el.dataset.mainIdx)

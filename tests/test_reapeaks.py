@@ -161,6 +161,24 @@ class ReapeaksParseTests(unittest.TestCase):
         freq2, density2 = struct.unpack("<HH", decoded[4:8])
         self.assertEqual((freq2, density2), (5000, 100))
 
+    def test_spectral_payload_ignores_flags_and_other_channels_across_batches(self) -> None:
+        peaks = 2051
+        build_reapeaks(self.reapeaks_path, self.media_path, peaks=peaks, channels=3)
+        # The last three input bits are unrelated flags. A carry into the
+        # next word or reading channels 1/2 would change this payload.
+        words = [0xFFFF_FFFF, 0x8000_0000, 0x1234_5678, 0x0000_8001]
+        packed = bytearray()
+        expected = bytearray()
+        for index in range(peaks):
+            value = words[index % len(words)]
+            packed.extend(struct.pack("<III", value, ~value & 0xFFFF_FFFF, 0))
+            expected.extend(struct.pack("<HH", value & 0x7FFF, (value >> 15) & 0x3FFF))
+        with self.reapeaks_path.open("r+b") as stream:
+            stream.seek(-len(packed), os.SEEK_END)
+            stream.write(packed)
+        payload = quapeaks.extract_spectral_payload(self.reapeaks_path, self.media_path)
+        self.assertEqual(base64.b64decode(payload["data"]), expected)
+
     def test_extract_waveform_payload_contract(self) -> None:
         payload = quapeaks.extract_waveform_payload(self.reapeaks_path, self.media_path)
         self.assertEqual(payload["schema"], "moy.asr.waveform.v1")

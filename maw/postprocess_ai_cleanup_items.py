@@ -27,9 +27,14 @@ def remaining_text(text: str, items: Sequence[Mapping[str, object]], deleted: Se
     if spans is None:
         return text
     removed = set(deleted)
-    return "".join(char for offset, char in enumerate(text) if not any(
-        start <= offset < end for index, (start, end) in enumerate(spans) if index in removed
-    )).strip()
+    pieces = []
+    cursor = 0
+    for index, (start, end) in enumerate(spans):
+        if index in removed:
+            pieces.append(text[cursor:start])
+            cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces).strip()
 
 
 def item_text_spans(text: str, items: Sequence[Mapping[str, object]]) -> list[tuple[int, int]] | None:
@@ -146,6 +151,8 @@ def active_deleted_items(project: Mapping[str, object], items: Sequence[Mapping[
         if segment is None or not verified_scope_indices(entry, segment):
             continue
         verified.append(entry)
+    if not verified:
+        return []
     ai_ranges = verified
     active = [gap for gap in gap_remove.get("gaps", []) if isinstance(gap, Mapping) and gap.get("removed", True)]
     deleted = []

@@ -77,6 +77,7 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
     segments: list[JsonValue] = []
     overlay_segments: list[JsonValue] = []
     previous_start = 0
+    main_end = overlay_end = 0
     stripped = text.strip()
     blocks = re.split(r"\r?\n\s*\r?\n", stripped) if stripped else []
     for cue_index, block in enumerate(blocks, 1):
@@ -95,13 +96,17 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
         end = _parse_srt_time(right_parts[0], source, cue_index)
         if start < previous_start or end <= start:
             raise PostprocessFileError(source, f"cue {cue_index} has overlapping or invalid timing")
-        if strict and not _fits_track(segments, start, end):
-            raise PostprocessFileError(source, f"cue {cue_index} has overlapping timing")
         cue = {"start": start, "end": end, "text": "\n".join(lines[timing_index + 1 :]).strip()}
-        if _fits_track(segments, start, end):
+        # Starts are ordered and each track is non-overlapping, so only its
+        # last accepted end can conflict with the incoming interval.
+        if start >= main_end:
             segments.append(cue)
-        elif _fits_track(overlay_segments, start, end):
+            main_end = end
+        elif strict:
+            raise PostprocessFileError(source, f"cue {cue_index} has overlapping timing")
+        elif start >= overlay_end:
             overlay_segments.append(cue)
+            overlay_end = end
         else:
             raise PostprocessFileError(source, f"cue {cue_index} cannot fit into the main and overlay tracks")
         previous_start = start
@@ -117,16 +122,6 @@ def read_srt(path: Path, *, strict: bool = False) -> JsonDict:
         project["tracks"].append({"id": "overlay", "role": "overlay", "name": "Overlay", "enabled": True,
                                   "segments": overlay_segments})
     return normalize_project(project)
-
-
-def _fits_track(segments: list[JsonValue], start: int, end: int) -> bool:
-    """Return whether a positive cue range fits without overlapping a track."""
-    return all(
-        not isinstance(segment, dict)
-        or end <= int(segment.get("start", 0))
-        or start >= int(segment.get("end", 0))
-        for segment in segments
-    )
 
 
 def write_artifacts(
@@ -166,7 +161,10 @@ def write_artifacts(
     if comparison_source is not None:
         from maw.postprocess_comparison import comparison_data, render_comparison
         comparison_html = render_comparison(comparison_data(comparison_source, normalized, operation, comparison_rows or [], translation=comparison_translation, line_order=bilingual_line_order, download_name=f"{base.stem}.核对后.mosp"))
-    srt_content = render_srt(normalize_project(srt_project) if srt_project is not None else normalized) if srt_path is not None else None
+    srt_content = None
+    if srt_path is not None:
+        export_project = normalize_project(srt_project) if srt_project is not None else normalized
+        srt_content = _render_normalized_srt(export_project, mode="main")
     if project_path is not None:
         from maw.project_io import rebase_project_media, serialize_mosp
 
@@ -188,7 +186,10 @@ def write_artifacts(
 
 
 def render_srt(project: JsonDict, *, mode: str = "main") -> str:
-    project = normalize_project(project)
+    return _render_normalized_srt(normalize_project(project), mode=mode)
+
+
+def _render_normalized_srt(project: JsonDict, *, mode: str) -> str:
     from maw.postprocess_ai_cleanup_items import cleaned_srt_segments
     selected = select_export_tracks(project, mode)
     main_segments = next((track["segments"] for track in selected if track["role"] == "main"), [])

@@ -42,3 +42,62 @@ test('dual-list binding markers follow re-render, unbind, rebind and track swap'
   await page.evaluate(() => MaweHistory.performUndo());
   await expect(column()).not.toHaveClass(/unbound/);
 });
+
+test('large bilingual lists keep filtered rows, range selection and edits across batches', async ({ page }) => {
+  const sample = structuredClone(project);
+  const main = sample.tracks.find(track => track.role === 'main');
+  const translation = sample.tracks.find(track => track.role === 'secondary');
+  sample.tracks = [main, translation];
+  for (const track of sample.tracks) {
+    track.segments = Array.from({ length: 200 }, (_, index) => ({
+      id: track.id + index, start: index * 1000, end: index * 1000 + 800,
+      text: track.id + ' line ' + index,
+    }));
+  }
+  sample.bindings = main.segments.map((segment, index) => ({
+    id: 'b' + index, source: { track_id: main.id, segment_id: segment.id },
+    target: { track_id: translation.id, segment_id: translation.segments[index].id },
+    start_offset_ms: 0, end_offset_ms: 0,
+  }));
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.waitForFunction(() => Boolean(window.MaweMultiImport));
+  await page.evaluate(input => {
+    MaweSettings.updateEditorSettings({ autoSaveProject: false });
+    MaweProjectLoad.applyCanonicalProject({ ...input, media: '' }, 'long-bilingual.mosp');
+  }, sample);
+
+  const list = page.locator('#cues-container');
+  const mainRows = list.locator('.cue[data-idx]');
+  await expect(mainRows).toHaveCount(200);
+  await expect(list.locator('.cue-list-batch').nth(1)).toBeAttached();
+  const search = page.locator('#search');
+  await search.fill('main line 150');
+  await expect(list.locator('.cue.hidden')).toHaveCount(199);
+  await expect(mainRows.filter({ visible: true })).toHaveCount(1);
+  await expect.poll(() => list.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThan(5);
+  await search.fill('');
+  const mainText = index => mainRows.nth(index).locator('.main .text');
+  await mainText(12).click();
+  await mainText(152).click({ modifiers: ['Shift'] });
+  await expect(list.locator('.cue[data-idx].selected')).toHaveCount(141);
+  await mainText(152).click();
+  const panel = page.locator('#cue-panel-text');
+  await expect(panel).toHaveValue('main line 152');
+  await panel.fill('Edited in a later batch');
+  await panel.press('Tab');
+  await expect(mainText(152)).toHaveText('Edited in a later batch');
+  await expect(mainRows.nth(152).locator('.extension .text')).toHaveText('translation-en line 152');
+  const extension = index => mainRows.nth(index).locator('.extension .text');
+  await extension(185).click({ button: 'right' });
+  await expect(page.locator('#ctxmenu')).toHaveClass(/show/);
+  await page.keyboard.press('Escape');
+  const edit = extension(90);
+  await edit.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await edit.dblclick();
+  await expect(edit).toHaveAttribute('contenteditable', 'plaintext-only');
+  await edit.fill('Edited translation');
+  await mainRows.nth(90).locator('.extension .multi-cue-column-header').click();
+  await expect(extension(90)).toHaveText('Edited translation');
+  await expect(mainText(90)).toHaveText('main line 90');
+});

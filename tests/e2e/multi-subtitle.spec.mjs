@@ -5064,3 +5064,56 @@ test('same-speaker merge reports linked trimming and undo restores the project',
   await page.evaluate(() => MaweHistory.performUndo());
   expect(await snapshot()).toEqual(before);
 });
+
+test('bulk selection keeps crossed bilingual binding order, hidden cues and waveform markers', async ({ page }) => {
+  const makeTrack = (id, role, disabled) => ({
+    id, role, name: id, enabled: true,
+    segments: Array.from({ length: 12 }, (_, i) => ({
+      id: id + i, start: i * 500, end: i * 500 + 400, text: id + i, disabled: i === disabled,
+    })),
+  });
+  const main = makeTrack('m', 'main', 7);
+  const secondary = makeTrack('s', 'secondary', 3);
+  const bindings = main.segments.flatMap((cue, i) => {
+    if (i === 5) return [];
+    const other = secondary.segments[11 - i];
+    return [{ id: 'b' + i, source: { track_id: 'm', segment_id: cue.id },
+      target: { track_id: 's', segment_id: other.id },
+      start_offset_ms: other.start - cue.start, end_offset_ms: other.end - cue.end }];
+  });
+  const project = { schema: 'moy.asr.project.v2', tracks: [main, secondary], bindings,
+    bilingual: { active_track_id: 's', display_mode: 'both' },
+    subtitle_groups: { next_id: 1, color: [], sticker: [] } };
+  await page.goto(server.url);
+  await dropFiles(page, [{ name: 'crossed.mosp', type: 'application/json',
+    base64: Buffer.from(JSON.stringify(project)).toString('base64') }]);
+  await expect(page.locator('.cue[data-idx]')).toHaveCount(12);
+  await page.evaluate(() => {
+    MaweDom.hideDisabled = true;
+    MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair = true;
+    document.getElementById('cues-container').focus();
+  });
+  await page.keyboard.press('Control+a');
+  const selection = () => page.evaluate(() => {
+    const markers = MaweMultiSubtitleCore.getBindingMarkerTargets();
+    return { main: [...MaweSelection.selectedIdxs], secondary: [...MaweSelection.selectedExtensionIdxs],
+      markedMain: [...markers.main].sort((a, b) => a - b), markedSecondary: [...markers.extension].sort((a, b) => a - b) };
+  });
+  expect(await selection()).toEqual({
+    main: [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11],
+    secondary: [11, 10, 9, 8, 7, 5, 2, 1, 0, 4, 6],
+    markedMain: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11],
+    markedSecondary: [0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11],
+  });
+  await page.keyboard.press('Control+d');
+  expect(await selection()).toEqual({ main: [], secondary: [], markedMain: [], markedSecondary: [] });
+  await page.evaluate(() => { MaweSelection.clearSelection(); MaweSelection.selectExtensionRange(0, 11); });
+  const secondaryRange = await selection();
+  expect(secondaryRange.secondary).toEqual([0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
+  expect(secondaryRange.main).toEqual([11, 10, 9, 6, 4, 3, 2, 1, 0]);
+  await expect(page.locator('.multi-cue-column.main.selected')).toHaveCount(9);
+  await page.evaluate(() => { MaweSelection.clearSelection(); MaweSelection.selectRange(0, 11); });
+  const mainRange = await selection();
+  expect(mainRange.main).toEqual([0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11]);
+  expect(mainRange.secondary).toEqual([11, 10, 9, 8, 7, 5, 2, 1, 0]);
+});

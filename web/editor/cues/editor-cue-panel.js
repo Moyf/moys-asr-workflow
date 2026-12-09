@@ -24,7 +24,7 @@ import { scheduleOnboarding } from '../boot/editor-onboarding.js';
 let MaweCuePanel;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { buildOverlayCueEl } from './editor-overlay-cue-rows.js';
-import { applyCharCount, buildBoundExtensionIds, buildCueEl, buildDualCueEl, buildExtensionCueEl, fmtShort, setTextHtml, speakerName } from './editor-cue-elements.js';
+import { applyCharCount, bindBatchedDualCueEvents, buildBoundExtensionIds, buildCueEl, buildDualCueEl, buildExtensionCueEl, fmtShort, setTextHtml, speakerName } from './editor-cue-elements.js';
 import { captureCueListRenderAnchor, invalidateCueListVisualAnchorRestore, restoreCueListRenderAnchor, scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { startEdit } from './editor-inline-edit.js';
 import { openExtensionSplitModal, openOverlaySplitModal, splitAtCursor, splitTimeForTextOffset } from './editor-split-core.js';
@@ -62,6 +62,8 @@ export function initMaweCuePanel() {
   // 同 start 时主/副行在前、叠加行在后（与 mergeMainAndOverlaySegments 一致）。
   const overlaySegments = overlayVisible ? getOverlayTrack().segments : [];
   const rows = [];
+  const batchSize = 64;
+  let batchedTrack = null;
   if (!multiVisible || displayMode === 'main') {
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.forEach((seg, i) => rows.push({ start: seg.start, order: 0, el: buildCueEl(seg, i) }));
   } else if (displayMode === 'extension') {
@@ -72,19 +74,34 @@ export function initMaweCuePanel() {
     const bindings = MaweMultiSubtitleCore.getMultiSubtitleState().bindings;
     const boundExtensionIds = buildBoundExtensionIds(bindings, track.id);
     const displayRows = AsrEditorUtils.buildMultiDisplayRows(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, track.segments, bindings);
+    if (displayRows.length + overlaySegments.length > batchSize) batchedTrack = track;
     displayRows.forEach((row) => {
       const mainSeg = row.mainIndex == null ? null : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[row.mainIndex];
       const extensionSeg = row.extensionIndex == null ? null : track.segments[row.extensionIndex];
       rows.push({
         start: mainSeg ? mainSeg.start : (extensionSeg ? extensionSeg.start : 0),
         order: 0,
-        el: buildDualCueEl(row.mainIndex, row.extensionIndex, track, boundExtensionIds),
+        el: buildDualCueEl(row.mainIndex, row.extensionIndex, track, boundExtensionIds, Boolean(batchedTrack)),
       });
     });
   }
   overlaySegments.forEach((seg, i) => rows.push({ start: seg.start, order: 1, el: buildOverlayCueEl(seg, i) }));
   rows.sort((a, b) => a.start - b.start || a.order - b.order);
-  rows.forEach((row) => cueFragment.appendChild(row.el));
+  // One visibility boundary per batch lets Chromium skip whole sections of a
+  // long bilingual list while every cue stays in document order and searchable.
+  if (batchedTrack) {
+    for (let start = 0; start < rows.length; start += batchSize) {
+      const batch = document.createElement('div');
+      batch.className = 'cue-list-batch';
+      bindBatchedDualCueEvents(batch, batchedTrack);
+      const end = Math.min(start + batchSize, rows.length);
+      batch.style.setProperty('--cue-batch-rows', String(end - start));
+      for (let i = start; i < end; i++) batch.appendChild(rows[i].el);
+      cueFragment.appendChild(batch);
+    }
+  } else {
+    rows.forEach((row) => cueFragment.appendChild(row.el));
+  }
   MaweCoreState.container.appendChild(cueFragment);
   MaweDom.totalCountEl.textContent = multiVisible && displayMode === 'extension'
     ? (MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments.length || 0) + overlaySegments.length
@@ -111,7 +128,7 @@ export function initMaweCuePanel() {
   // 数秒；这里单次扫描列表行，用选中集合判断。
   if (MaweSelection.selectedIdxs.size) {
     const selected = MaweSelection.selectedIdxs;
-    MaweCoreState.container.querySelectorAll(':scope > .cue').forEach((el) => {
+    MaweCoreState.container.querySelectorAll('.cue').forEach((el) => {
       const idx = el.dataset.idx != null ? Number(el.dataset.idx) : NaN;
       if (selected.has(idx)) el.classList.add('selected');
     });
@@ -224,7 +241,7 @@ export function initMaweCuePanel() {
     if (!target) return false;
     const textEl = getCuePanelTextElement(target);
     const row = textEl?.closest('.cue');
-    if (!row || row.parentElement !== MaweCoreState.container
+    if (!row || !MaweCoreState.container.contains(row)
         || !(textEl instanceof HTMLElement) || textEl.isContentEditable
         || MaweCoreState.waveformEditor?.drag) return false;
 
@@ -859,7 +876,7 @@ export function initMaweCuePanel() {
   const overlaySet = new Set(overlayIndices);
   const overlaySegments = getOverlayTrack()?.segments || [];
   const rows = [];
-  MaweCoreState.container.querySelectorAll(':scope > .cue').forEach((el) => {
+  MaweCoreState.container.querySelectorAll('.cue').forEach((el) => {
     rows.push(el);
     const overlayIdx = el.dataset.overlayIdx != null ? Number(el.dataset.overlayIdx) : NaN;
     if (Number.isInteger(overlayIdx)) {

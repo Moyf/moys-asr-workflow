@@ -392,7 +392,9 @@ export function initWiringAssCuePositionModule() {
   document.getElementById('ass-cue-scale-reset').addEventListener('click', () => edit('重置 ASS 字幕大小', segment => {
     const override = { ...segment.assOverride }; delete override.scale; write(segment, override);
   }));
-  document.addEventListener('wheel', wheelScale, { capture: true, passive: false });
+  // Only the preview can consume this gesture. A non-passive document
+  // listener makes unrelated subtitle-list scrolling wait for the main thread.
+  MaweDom.playerStage.addEventListener('wheel', wheelScale, { capture: true, passive: false });
   // One pointer gesture owns one snapshot. Keyboard navigation cannot publish
   // a second edit while the pointer is held; Escape and focus loss cancel it.
   global.addEventListener('keydown', event => {
