@@ -49,6 +49,20 @@ export function initMaweCueListAnchor() {
 
 
 
+  function rowsNearViewport(top, bottom) {
+    const container = MaweCoreState.container;
+    const batches = container.querySelectorAll(':scope > .cue-list-batch');
+    if (!batches.length) return [...container.querySelectorAll('.cue:not(.hidden)')];
+    const rows = [];
+    for (const batch of batches) {
+      const bounds = batch.getBoundingClientRect();
+      if (bounds.bottom > top && bounds.top < bottom) {
+        rows.push(...batch.querySelectorAll('.cue:not(.hidden)'));
+      }
+    }
+    return rows;
+  }
+
   function captureCueListVisualAnchor(cueEl) {
     if (!cueEl?.isConnected || cueEl.classList.contains('hidden')) return null;
     const { containerRect, top, bottom } = cueListVisibleBounds();
@@ -66,7 +80,7 @@ export function initMaweCueListAnchor() {
       scrollTop: MaweCoreState.container.scrollTop,
     };
     // 锚点被删除时，优先保持附近存活字幕自己的屏幕位置。
-    const neighbors = [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+    const neighbors = rowsNearViewport(top, bottom)
       .filter(element => element !== cueEl)
       .map(element => ({ element, rect: element.getBoundingClientRect() }))
       .filter(entry => entry.rect.height > 0 && entry.rect.bottom > top && entry.rect.top < bottom)
@@ -94,7 +108,7 @@ export function initMaweCueListAnchor() {
       || findCueListRenderAnchor(pending, { replacement: true }));
     if (pendingRow) return captureCueListVisualAnchor(pendingRow);
     const { top, bottom } = cueListVisibleBounds();
-    const candidates = [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')];
+    const candidates = rowsNearViewport(top, bottom);
     const visible = candidates.filter(element => {
       const rect = element.getBoundingClientRect();
       return rect.height > 0 && rect.bottom > top && rect.top < bottom;
@@ -110,7 +124,7 @@ export function initMaweCueListAnchor() {
 
   function findCueListRenderAnchor(anchor, { replacement = false } = {}) {
     if (!anchor?.segmentId) return null;
-    return [...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')].find(element => {
+    return [...MaweCoreState.container.querySelectorAll('.cue:not(.hidden)')].find(element => {
       const identity = cueListIdentity(element, anchor.kind);
       return identity.kind === anchor.kind && identity.trackId === anchor.trackId
         && (identity.segmentId === anchor.segmentId

@@ -172,6 +172,10 @@ uv run --no-sync python scripts/benchmark_waveform_read.py $media --checkout . -
 pnpm exec playwright test --config tests/config/playwright.config.mjs --project chromium --workers 1 --trace on tests/e2e/waveform-view-performance.spec.mjs tests/e2e/multi-subtitle.spec.mjs tests/e2e/editor-transactions.spec.mjs
 ```
 
+对比滚动回归时，使用同一浏览器依次运行目标分支、原 PR 和候选提交。轮换三者的全部六种顺序，分别报告各轮 P95 的中位数、滚动位移和同一时间窗口内的长任务次数与总时长。保存耗时从按键起计，另记成功响应和在目标文件中读到预期文字的时刻。
+
+内存另开一组浏览器测量。用 Chromium DevTools Protocol 的 `Runtime.getHeapUsage` 在滚动结束取样，再用 `HeapProfiler.collectGarbage` 强制回收后取样。反复正反向滚动并交替打开两个工程，每次完成后比较回收后的堆、文档、节点和监听器数，同时核对重开的字幕、时间码及波形。JS 堆、缓冲区后备存储和整个浏览器的进程内存分别统计。
+
 ### Windows 体积
 
 用相同 Python 和依赖锁、相同的五份托管 runtime requirements、嵌入式 Python 引导文件与 FFmpeg 输入，分别按各检出的 Windows release 工作流构建 full 和 lite。记录最终 ZIP 的字节数，以及解压后普通文件的大小之和。将 ZIP 解开并逐文件与对应 onedir 比对，同时核对 FAQ、引导文件、运行时依赖清单及 full 版的 FFmpeg/FFprobe。首次安装可选模型和运行时的占用单列。运行 `python scripts/run_tests.py tests/test_packaging_contract.py tests/test_ci_acceptance.py` 复查变体与工作流约定。

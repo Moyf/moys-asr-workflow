@@ -102,7 +102,7 @@ export function initMaweSelection() {
 
   function applyMainSelectionClasses(classFn) {
     if (selectedIdxs.size > BULK_SELECTION_CLASS_SCAN_THRESHOLD) {
-      MaweCoreState.container.querySelectorAll(':scope > .cue').forEach((el) => {
+      MaweCoreState.container.querySelectorAll('.cue').forEach((el) => {
         const idx = el.dataset.idx != null ? Number(el.dataset.idx) : NaN;
         if (selectedIdxs.has(idx)) classFn(el);
       });

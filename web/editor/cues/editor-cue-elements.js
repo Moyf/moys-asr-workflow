@@ -324,7 +324,30 @@ export function initMaweCueElements() {
 
 
 
-  function buildDualCueEl(mainIndex, extensionIndex, track, boundExtensionIds = null) {
+  function bindDualRowEvents(row, track) {
+    if (row.dataset.mainIdx != null) bindCueEvents(row, Number(row.dataset.mainIdx));
+    if (row.dataset.extIdx != null) {
+      const column = row.querySelector('.multi-cue-column.extension');
+      bindExtensionCueEvents(column, Number(row.dataset.extIdx), track, row);
+    }
+  }
+
+  // Attach the existing row handlers in the capture phase, before the first event
+  // reaches that row. Untouched bilingual rows need no per-cue event closures.
+  function bindBatchedDualCueEvents(batch, track) {
+    const active = new WeakSet();
+    function prepare(event) {
+      const row = event.target instanceof Element && event.target.closest('.multi-dual-cue');
+      if (!row || active.has(row)) return;
+      active.add(row);
+      bindDualRowEvents(row, track);
+    }
+    for (const type of ['pointerdown', 'pointermove', 'pointerleave', 'click', 'dblclick', 'contextmenu']) {
+      batch.addEventListener(type, prepare, { capture: true });
+    }
+  }
+
+  function buildDualCueEl(mainIndex, extensionIndex, track, boundExtensionIds = null, deferEvents = false) {
     const main = mainIndex == null ? null : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[mainIndex];
     const extension = extensionIndex == null ? null : track.segments[extensionIndex];
     const el = document.createElement('div');
@@ -340,11 +363,7 @@ export function initMaweCueElements() {
       buildMultiCueColumn(main, mainIndex ?? -1, track, 'main'),
       buildMultiCueColumn(extension, extensionIndex ?? -1, track, 'extension', boundExtensionIds),
     );
-    if (main) bindCueEvents(el, mainIndex);
-    if (extension) {
-      const extensionColumn = el.querySelector('.multi-cue-column.extension');
-      bindExtensionCueEvents(extensionColumn, extensionIndex, track, el);
-    }
+    if (!deferEvents) bindDualRowEvents(el, track);
     return el;
   }
 
@@ -554,7 +573,7 @@ export function initMaweCueElements() {
 
   function refreshAllCharCounts() {
     const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    MaweCoreState.container.querySelectorAll(':scope > .cue').forEach(el => {
+    MaweCoreState.container.querySelectorAll('.cue').forEach(el => {
       const idx = Number.parseInt(el.dataset.idx, 10);
       const extensionIdx = Number.parseInt(el.dataset.extIdx, 10);
       const cntEl = el.querySelector('.charcount');
@@ -580,6 +599,7 @@ export function initMaweCueElements() {
     buildMultiCueColumn,
     buildExtensionCueEl,
     buildDualCueEl,
+    bindBatchedDualCueEvents,
     fmtShort,
     fmtSrtTime,
     escapeHtml,
@@ -609,6 +629,7 @@ export function buildMultiTimeEl(...args) { return MaweCueElements.buildMultiTim
 export function buildMultiCueColumn(...args) { return MaweCueElements.buildMultiCueColumn(...args); }
 export function buildExtensionCueEl(...args) { return MaweCueElements.buildExtensionCueEl(...args); }
 export function buildBoundExtensionIds(...args) { return MaweCueElements.buildBoundExtensionIds(...args); }
+export function bindBatchedDualCueEvents(...args) { return MaweCueElements.bindBatchedDualCueEvents(...args); }
 export function buildDualCueEl(...args) { return MaweCueElements.buildDualCueEl(...args); }
 export function fmtShort(...args) { return MaweCueElements.fmtShort(...args); }
 export function fmtSrtTime(...args) { return MaweCueElements.fmtSrtTime(...args); }
