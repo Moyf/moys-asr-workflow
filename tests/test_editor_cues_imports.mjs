@@ -46,7 +46,7 @@ test('G08 cues modules call sibling function exports through static imports', ()
 
 test('adjacent merge exports the implementation directly without startup', async () => {
   const module = await import('../web/editor/cues/editor-merge-adjacent.js');
-  assert.deepEqual(Object.keys(module), ['mergeAdjacentSubtitle']);
+  assert.deepEqual(Object.keys(module), ['mergeAdjacentSubtitle', 'mergeSubtitlesFromUser']);
   assert.equal(module.mergeAdjacentSubtitle.length, 1);
 });
 
