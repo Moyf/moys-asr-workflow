@@ -22,6 +22,8 @@ test.beforeEach(async ({ page }) => {
   replacement = readFileSync(generateWav(join(dir, 'replacement.wav'), 2)).toString('base64');
   server = await startServer(project, media, await findFreePort());
   await disableOnboarding(page);
+  // These tests cover media/export, not the separate startup tour.
+  await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
   await page.addInitScript(selector => {
     window.mediaSuccessHistory = [];
     new MutationObserver(records => {

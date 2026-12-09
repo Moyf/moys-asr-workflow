@@ -624,6 +624,9 @@ test('OpenAI ASR exposes official and OpenRouter models with a conditional Custo
 });
 
 test('cloud ASR models show provider-specific price hints', async ({ page }) => {
+  // This journey tests the native bridge fallback and prices, not the startup tip.
+  await page.addInitScript(() => localStorage.setItem(
+    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
   // Retain the native 1800ms fallback journey.
   await openLauncher(page, { realTimeStartup: true });
 
@@ -1862,6 +1865,8 @@ test('provider HTTP failures keep retry guidance and original transcription disc
 });
 
 test('recover saved subtitles and resume only the failed stage without a new ASR request', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript((initial) => {

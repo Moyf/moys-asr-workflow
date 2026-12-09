@@ -21,6 +21,8 @@ test('burn summary describes the selected subtitle route, audio, gaps and sugges
     }));
     server = await startServer(project, source, await findFreePort());
     await disableOnboarding(page);
+    // These tests cover media/export, not the separate startup tour.
+    await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
     await page.addInitScript(() => {
       window.__pickNames = [];
       window.showSaveFilePicker = async ({ suggestedName }) => {

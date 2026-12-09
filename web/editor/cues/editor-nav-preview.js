@@ -163,11 +163,22 @@ export function initMaweNavPreview() {
 
   // Z/X 只接受一个“逻辑字幕”作为目标：点击主字幕时，绑定副字幕是它的
   // 联动对象；点击副字幕时，即使界面同时选中了主字幕，也仍只改副字幕。
-  // 其它多选或来自不同绑定组的混合选择直接不处理。
+  // 叠加字幕与主/副轨没有绑定关系，只在「仅选中叠加、主/副均未选中」时
+  // 接管 Z/X；其它多选或来自不同绑定组的混合选择直接不处理。
   function getPointerBoundaryEditTarget(context) {
     if (!context) return null;
     const mainIndices = [...MaweSelection.selectedIdxs];
     const extensionIndices = [...MaweSelection.selectedExtensionIdxs];
+    const overlayIndices = [...MaweState.selection.indices('overlay')];
+
+    // 仅选中叠加字幕：目标必须是当前字幕面板正持有的那条叠加段，且叠加
+    // 只允许单选（Shift 范围多选、或面板已切回主字幕时不处理）。
+    if (!mainIndices.length && !extensionIndices.length && overlayIndices.length) {
+      const panelTarget = getCurrentCuePanelTarget();
+      if (panelTarget?.kind !== 'overlay') return null;
+      if (overlayIndices.length !== 1 || overlayIndices[0] !== panelTarget.index) return null;
+      return panelTarget;
+    }
 
     if (!mainIndices.length && !extensionIndices.length) {
       const extension = context.track === 'extension' && MaweMultiSubtitleCore.multiSubtitleVisible();
@@ -201,7 +212,8 @@ export function initMaweNavPreview() {
       return panelTarget;
     }
 
-    if (extensionIndices.length !== 1 || extensionIndices[0] !== panelTarget.index) return null;
+    if (panelTarget.kind !== 'extension'
+        || extensionIndices.length !== 1 || extensionIndices[0] !== panelTarget.index) return null;
     const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(panelTarget.index, panelTarget.track);
     const boundMainIndices = (binding?.main_segment_ids || [])
       .map((id) => MaweBoot.DATA.segments.findIndex((segment) => segment?.id === id))
@@ -228,6 +240,7 @@ export function initMaweNavPreview() {
     )) return;
     if (MaweDom.textProcessModal.classList.contains('show') || MaweDom.stickerModal.classList.contains('show')
         || MaweDom.stickerPreviewModal.classList.contains('show') || MaweDom.projectMediaModal.classList.contains('show')
+        || MaweTextProcess.wrapCharsModal?.classList.contains('show')
         || MaweDom.multiSubtitleSplitModal?.classList.contains('show')
         || MaweDom.multiSubtitleImportModal?.classList.contains('show')
         || MaweDom.ctxmenu.classList.contains('show')) return;
@@ -240,8 +253,7 @@ export function initMaweNavPreview() {
       if (!reference) MaweHint.flashHint('无有效的快捷键时间基准', 'invalid');
       return;
     }
-    const track = target.kind === 'extension' ? 'extension' : 'main';
-    if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, track, target.index)) return;
+    if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, target.kind, target.index)) return;
     event.preventDefault();
     event.stopPropagation();
   }
