@@ -138,7 +138,7 @@ function handleBackendEvent(event) {
     renderLocalModelProgress();
   }
   if (event.type === "modelPrepared") {
-    finishDownload("model");
+    finishDownload("model", true);
     state.localPreparing = false;
     state.localProgressMessage = "";
     state.localProgress = null; state.localCacheProgressMessage = "";
@@ -149,7 +149,7 @@ function handleBackendEvent(event) {
     appendLog(t("local_prepare_done"));
   }
   if (event.type === "localPrepareCancelled") {
-    finishDownload("model");
+    finishDownload("model", true);
     state.localPreparing = false;
     state.localProgressMessage = "";
     state.localProgress = null; state.localCacheProgressMessage = "";
@@ -172,7 +172,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "alignmentModelPrepared") {
-    finishDownload("alignment");
+    finishDownload("alignment", true);
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
     const model = (state.config?.alignmentModels || []).find((item) => item.id === event.modelId);
@@ -187,7 +187,7 @@ function handleBackendEvent(event) {
     appendLog(t("alignment_model_ready"));
   }
   if (event.type === "alignmentPrepareCancelled") {
-    finishDownload("alignment");
+    finishDownload("alignment", true);
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
     renderLocalAlignmentModel();
@@ -205,7 +205,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "localRuntimeReady") {
-    finishDownload("runtime");
+    finishDownload("runtime", true);
     const runtime = state.config?.localRuntime || {};
     const wasInstalling = state.localRuntimeInstalling || runtime.status === "installing";
     state.localRuntimeInstalling = false;
@@ -223,7 +223,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "localRuntimeCancelled") {
-    finishDownload("runtime");
+    finishDownload("runtime", true);
     const runtime = state.config?.localRuntime || {};
     const wasInstalling = state.localRuntimeInstalling || runtime.status === "installing";
     state.localRuntimeInstalling = false;
@@ -248,7 +248,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "ocrRuntimeReady") {
-    finishDownload("ocr");
+    finishDownload("ocr", true);
     const runtime = state.config?.ocrRuntime || {};
     const wasInstalling = state.ocrRuntimeInstalling || runtime.status === "installing";
     state.ocrRuntimeInstalling = false;
@@ -262,7 +262,7 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "ocrRuntimeCancelled") {
-    finishDownload("ocr");
+    finishDownload("ocr", true);
     const runtime = state.config?.ocrRuntime || {};
     const wasInstalling = state.ocrRuntimeInstalling || runtime.status === "installing";
     state.ocrRuntimeInstalling = false;
@@ -292,7 +292,7 @@ function handleBackendEvent(event) {
   if (event.type === "error" && ["local_runtime_install_failed", "local_runtime_cancelled"].includes(event.code)) {
     const runtime = state.config?.localRuntime || {};
     if (state.localRuntimeInstalling || runtime.status === "installing") {
-      if (event.code === "local_runtime_cancelled") finishDownload("runtime");
+      if (event.code === "local_runtime_cancelled") finishDownload("runtime", true);
       state.localRuntimeInstalling = false;
       state.localRuntimeProgressMessage = "";
       void refreshLocalModels();
@@ -315,7 +315,7 @@ function handleBackendEvent(event) {
       state.ocrRuntimeInstalling = false;
       state.ocrRuntimeProgressMessage = "";
       if (event.code === "ocr_runtime_cancelled") {
-        finishDownload("ocr");
+        finishDownload("ocr", true);
         renderOcrRuntime();
         void refreshOcrRuntime();
         setStatus(t("ocr_runtime_cancelled"));

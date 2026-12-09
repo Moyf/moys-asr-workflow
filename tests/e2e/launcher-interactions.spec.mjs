@@ -335,6 +335,22 @@ test('a stalled download reports silence, retries the same target and allows an 
   expect(await page.evaluate(() => window.__installCalls.length)).toBe(2);
 });
 
+test('cancelling a manually restarted download retires its obsolete retry card', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  await openRuntimeSettings(page);
+  const install = page.locator('#installLocalRuntime');
+  await install.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'error', code: 'local_runtime_install_failed', detail: 'read timed out',
+  }));
+  await expect(page.locator('#errorNoticeAction')).toHaveText('重试');
+  await install.click();
+  await install.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeCancelled' }));
+  await expect(page.locator('#errorNotice')).toBeHidden();
+  expect(await page.evaluate(() => window.__installCalls.length)).toBe(2);
+});
+
 test('alignment download and OCR install both expose Cancel in place until their own acknowledgement', async ({ page }) => {
   await mockLocalRuntimeBackend(page);
   await openRuntimeSettings(page);

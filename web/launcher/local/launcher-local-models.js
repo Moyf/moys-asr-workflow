@@ -618,7 +618,9 @@ function observeDownload(kind, event) {
     hint.classList.remove("hidden");
   }, 30000);
 }
-function finishDownload(kind) {
+function finishDownload(kind, settled = false) {
+  if (settled && state.errorReport?.downloadKind === kind && downloadTasks[kind].target !== undefined
+    && state.errorReport.downloadTarget === downloadTasks[kind].target) hideErrorNotice();
   clearDownloadWait(kind);
   downloadTasks[kind].target = undefined;
   downloadTasks[kind].cancelling = false;
