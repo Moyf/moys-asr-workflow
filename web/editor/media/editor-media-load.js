@@ -216,9 +216,11 @@ export function initMediaLoadModule() {
       MaweBoot.DATA.waveform_reapeaks = parsed.waveform;
       MaweBoot.DATA.spectral = parsed.spectral;
       MaweBoot.DATA.loudness = null;
-      MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
-      MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
-      MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
+      if (!window.MawePreviewAudio?.active) {
+        MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
+        MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
+        MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
+      }
       MaweGapRemoveUi.updateGapRemoveUi();
       MaweHint.flashHint(`已加载 reapeaks 缓存：${file.name}`, 'success');
       return true;

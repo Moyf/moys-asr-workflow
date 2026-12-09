@@ -2201,6 +2201,11 @@ __WAVEFORM_CSS__
       <span class="media-clock"><span id="media-current-time">00:00</span> / <span id="media-duration">00:00</span></span>
       <input type="range" id="media-seek" min="0" max="0" step="0.01" value="0" aria-label="媒体进度">
       <button type="button" id="audio-processing-toggle" aria-expanded="false" aria-controls="audio-processing-panel" aria-label="工程音量" title="工程音量">📣</button>
+      <div class="media-preview-audio-control" id="media-preview-audio-control" hidden>
+        <span id="media-preview-audio-label" aria-hidden="true"></span>
+        <select id="media-preview-audio-track" aria-label="预览音轨" title="预览音轨"></select>
+      </div>
+      <span id="media-preview-audio-status" role="status"></span>
       <label class="media-rate-control" title="播放速度">速度
         <select id="media-playback-rate" aria-label="播放速度">
           <option value="0.5">0.5×</option>

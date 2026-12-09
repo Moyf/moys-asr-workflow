@@ -130,6 +130,7 @@ editor/media/editor-ass-preview-refresh.js
 editor/media/editor-safe-area-guides.js
 editor/media/editor-wiring-keyboard-guards.js
 editor/cues/editor-wiring-word-timing.js
+editor/media/editor-preview-audio.js
 editor/media/editor-wiring-media-controls.js
 editor/cues/editor-wiring-edit-shortcuts.js
 editor/styles/editor-wiring-font-geometry.js

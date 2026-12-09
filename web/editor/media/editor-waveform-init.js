@@ -487,15 +487,19 @@ export function initMaweWaveformInit() {
       if (!hasPayload) return;
       if (result.waveform) {
         MaweBoot.DATA.waveform = result.waveform;
-        MaweCoreState.waveformEditor.setPayload(result.waveform, { render: false, preservePosition: true });
+        if (!window.MawePreviewAudio?.active) {
+          MaweCoreState.waveformEditor.setPayload(result.waveform, { render: false, preservePosition: true });
+        }
       }
       if (manualReapeaksEpoch !== epoch) {
         MaweBoot.DATA.spectral = result.spectral || null;
         MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
         MaweBoot.DATA.loudness = result.loudness || null;
-        MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-        MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-        MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+        if (!window.MawePreviewAudio?.active) {
+          MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+          MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+          MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+        }
       }
       MaweCoreState.waveformEditor.redrawWaveformCanvases();
     } catch (_error) {
