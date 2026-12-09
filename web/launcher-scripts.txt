@@ -17,6 +17,7 @@ launcher/forms/launcher-form-sync.js
 launcher/local/launcher-local-models.js
 launcher/forms/launcher-key-probe.js
 launcher/forms/launcher-provider-language.js
+launcher/local/launcher-prepare-plan.js
 launcher/presets/launcher-presets.js
 launcher/forms/launcher-prefs-zoom.js
 launcher/forms/launcher-media-form.js

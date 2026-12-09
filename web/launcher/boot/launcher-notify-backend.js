@@ -109,6 +109,7 @@ function handleBackendEvents(events) {
 }
 
 function handleBackendEvent(event) {
+  onPreparePlanEvent(event);
   if (event.type === "editorShutdownPending") {
     setStatus(errText("server_stop_pending"));
     return;

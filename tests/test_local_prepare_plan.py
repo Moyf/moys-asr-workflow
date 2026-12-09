@@ -1,0 +1,116 @@
+"""Selected local transcription readiness, independent of downloads or GPUs."""
+from __future__ import annotations
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from maw.alignment_models import FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE, FIRERED_ASR2_CTC_MODEL_ID
+from maw.gui_config import provider_by_id
+from maw.gui_web import LauncherApi, LauncherPaths
+from maw.local_prepare_plan import model_prepare_plan
+from maw.local_runtime import LocalRuntimeStatus
+from maw.prepare_recovery import attempt_marker, mark_pending
+
+
+class PreparePlanTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.cache = str(self.root / "cache")
+        self.models = {m.id: m for m in provider_by_id("local").models}
+        self.managed = True
+
+    def runtime(self, root, engine=""):
+        path = self.root / ("moss-runtime" if engine == "moss" else "shared-runtime")
+        return LocalRuntimeStatus("ready" if self.managed else "missing", self.managed, str(path),
+                                  str(path / "python"), self.cache, "")
+
+    def plan(self, key, **options):
+        with patch("maw.local_models._missing_runtime_packages", return_value=("test_missing",)), \
+             patch("maw.alignment_models._missing_runtime_packages", return_value=("test_missing",)):
+            return model_prepare_plan(self.models[key], options, self.cache, self.runtime)
+
+    def material(self, dir, *files):
+        dir.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            (dir / name).write_text('{"model_type":"qwen3_asr"}' if name.endswith(".json") else ("model: SenseVoiceSmall" if name == "config.yaml" else "test"))
+        return str(dir)
+
+    def test_firered_selected_punctuation_changes_one_click_plan(self):
+        custom = self.material(self.root / "ctc", FIRERED_ASR2_CTC_TOKENS_FILE, FIRERED_ASR2_CTC_MODEL_FILE)
+        key = "firered-asr2-ctc-local"
+        off = self.plan(key, modelPath=custom, fireredPunc="none")
+        self.assertTrue(off["ready"])
+        self.assertEqual([r["kind"] for r in off["rows"]], ["runtime", "weights"])
+        on = self.plan(key, modelPath=custom, fireredPunc="ct-punc")
+        self.assertEqual(on["nextStep"], {"action":"model","target":key})
+        self.assertEqual(on["rows"][-1]["kind"], "punctuation")
+        blank = self.plan(key, fireredPunc="none")
+        self.assertEqual(blank["nextStep"], {"action":"alignment","target":FIRERED_ASR2_CTC_MODEL_ID})
+
+    def test_qwen_manual_weights_need_aligner_even_if_main_installed(self):
+        custom = self.material(self.root / "qwen", "config.json", "weights.safetensors")
+        self.managed = False
+        key = "qwen3-asr-local"
+        plan = self.plan(key, modelPath=custom)
+        self.assertEqual(plan["nextStep"], {"action":"runtime", "target":key})
+        self.assertTrue(plan["rows"][1]["ready"])
+        self.managed = True
+        self.assertEqual(self.plan(key, modelPath=custom)["nextStep"]["action"], "alignment")
+
+    def test_sensevoice_vad_checked_not_assumed_then_reuses_ready_files(self):
+        key = "sensevoice-small-local"
+        def fixture(ref):
+            return self.material(Path(self.cache) / "modelscope" / "iic" / ref, "config.yaml", "model.pt")
+        fixture("SenseVoiceSmall")
+        first = self.plan(key)
+        self.assertTrue(first["rows"][1]["ready"])
+        self.assertFalse(first["rows"][2]["ready"])
+        self.assertEqual(first["nextStep"], {"action":"model","target":key})
+        fixture("speech_fsmn_vad_zh-cn-16k-common-pytorch")
+        ready = self.plan(key)
+        self.assertTrue(ready["ready"])
+        self.assertTrue(all(r["ready"] for r in ready["rows"]))
+        mark_pending(attempt_marker(self.models[key], self.cache))
+        again = self.plan(key)
+        self.assertFalse(again["ready"])
+        self.assertEqual(again["recovery"]["mode"], "providerManaged")
+        self.assertEqual(again["nextStep"], {"action":"model","target":key})
+
+    def test_lone_weight_in_an_incomplete_cache_is_not_ready(self):
+        self.material(Path(self.cache) / "modelscope" / "iic" / "SenseVoiceSmall", "model.pt")
+        self.material(Path(self.cache) / "modelscope" / "iic" / "speech_fsmn_vad_zh-cn-16k-common-pytorch",
+                      "config.yaml", "model.pt")
+        result = self.plan("sensevoice-small-local")
+        self.assertFalse(result["ready"])
+        self.assertFalse(result["rows"][1]["ready"])
+        self.assertTrue(result["rows"][2]["ready"])
+        self.assertEqual(result["nextStep"]["action"], "model")
+
+    def test_invalid_explicit_folder_never_offers_another_download(self):
+        invalid = self.plan("qwen3-asr-local", modelPath=str(self.root / "missing"))
+        self.assertTrue(invalid["blocked"])
+        self.assertIsNone(invalid["nextStep"])
+
+    def test_moss_does_not_use_moss_runtime_for_selected_firered_aligner(self):
+        key = "moss-transcribe-diarize-local"
+        custom = self.material(self.root / "moss", "config.json", "weight.safetensors")
+        (Path(custom) / "config.json").write_text('{"model_type":"moss"}')
+        def separate(root, engine):
+            self.managed = engine == "moss"
+            return self.runtime(root, engine)
+        with patch("maw.local_models._missing_runtime_packages", return_value=("test_missing",)), \
+             patch("maw.alignment_models._missing_runtime_packages", return_value=("test_missing",)):
+            plan = model_prepare_plan(self.models[key], {"modelPath":custom, "alignmentModel":"firered"}, self.cache, separate)
+        self.assertEqual(plan["nextStep"], {"action":"runtime","target":""})
+        self.assertIn("shared-runtime", next(r["path"] for r in plan["rows"] if r["kind"]=="runtime" and not r["ready"]))
+
+    def test_bridge_does_not_fallback_on_unknown_id(self):
+        api = LauncherApi(paths=LauncherPaths(root=self.root, env_path=self.root / ".env", launcher_html=self.root / "ui"),
+                          window_getter=lambda: None)
+        self.assertFalse(api.get_local_prepare_plan({"modelId":"bogus"})["ok"])
+        self.assertEqual(api.get_prepare_plan_busy(), {"ok":True, "busy":False})
+        self.assertFalse(api.get_local_prepare_plan({"modelId":"qwen3-asr-local", "alignmentModel":"bogus"})["ok"])

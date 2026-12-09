@@ -1,0 +1,146 @@
+// The checklist does not run downloads on selection, startup or reopen. Every
+// plan step calls the same host entry point used by the individual controls.
+let planJob = null;
+let planRefreshId = 0;
+let planRefreshTimer;
+const preparePlanSteps = {
+  model: ["prepare_local_model", "cancel_local_model", "modelPrepared", "localPrepareCancelled", "local_prepare_failed"],
+  runtime: ["install_local_runtime", "cancel_local_runtime", "localRuntimeReady", "localRuntimeCancelled", "local_runtime_install_failed"],
+  alignment: ["prepare_alignment_model", "cancel_alignment_model", "alignmentModelPrepared", "alignmentPrepareCancelled", "alignment_prepare_failed"],
+};
+function preparePlanSelection() {
+  const modelId = $("model").value;
+  return { modelId, modelPath: state.localModelPaths?.[modelId] || "", alignmentModel: $("recognitionAlignmentModel").value,
+    fireredPunc: $("fireRedPunc").value, device: $("localDevice").value };
+}
+function planSameSelection(job) {
+  return isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection())
+    && (!job.root || !state.config.modelCacheRoot || job.root === state.config.modelCacheRoot);
+}
+function drawPreparePlan(result) {
+  $("localPlanRows").replaceChildren(...(result.rows || []).map(row => {
+    const li = document.createElement("li");
+    const source = ["current", "custom"].includes(row.source) ? t("plan_" + row.source) : row.source;
+    li.textContent = [t(row.ready ? "plan_present" : "plan_missing") + " · " + t("plan_" + row.kind), row.label,
+      source && (t("plan_source") + ": " + source), row.path, row.estimate && (row.estimate + " (" + t("plan_estimate") + ")")].filter(Boolean).join(" · ");
+    return li;
+  }));
+  const button = $("localPlanRun");
+  button.disabled = Boolean(planJob?.cancelled || (!planJob && (!result.ok || result.blocked || result.busy)));
+  button.textContent = t(planJob ? (planJob.cancelled ? "plan_stop" : "plan_cancel") : (result.ready ? "plan_verify" : "plan_run"));
+  $("localPlanStatus").textContent = result.blocked || (!result.ok ? (result.detail || result.error || t("plan_unavailable")) :
+    (result.ready ? t("plan_ready") : result.busy && !planJob ? t("plan_busy") : (result.recovery?.mode ? t("plan_recovery_" + result.recovery.mode) : "")));
+}
+function queuePreparePlanRefresh() {
+  ++planRefreshId;
+  clearTimeout(planRefreshTimer);
+  if (planJob || !$("localPreparePlan")?.open || !isLocalProvider()) return;
+  const request = planRefreshId;
+  planRefreshTimer = setTimeout(async () => {
+    const selection = preparePlanSelection();
+    const result = await bridge("get_local_prepare_plan", selection);
+    if (request === planRefreshId && !planJob && isLocalProvider() && JSON.stringify(selection) === JSON.stringify(preparePlanSelection())) drawPreparePlan(result);
+  }, 100);
+}
+function onPreparePlanEvent(event) {
+  const stage = planJob?.stage;
+  if (!stage) return;
+  function finish(result) {
+    if (!stage.outcome) stage.outcome = result;
+    if (stage.wake) stage.wake();
+  }
+  const [, , done, cancelled, failed] = preparePlanSteps[stage.action];
+  if (event.modelId && event.modelId !== stage.target) return;
+  if (event.type === done) finish("done");
+  if (event.type === cancelled || (event.type === "error" && event.code === "local_runtime_cancelled" && stage.action === "runtime")) finish("cancel");
+  if (event.type === "error" && event.code === failed) finish("failed");
+}
+function planActivity(action, target, active) {
+  if (action === "model") { state.localPreparing = active; renderLocalModelStatus(); }
+  if (action === "alignment") { state.alignmentPreparing = active ? target : ""; renderLocalAlignmentModel(); }
+  if (action === "runtime") { state.localRuntimeInstalling = active; renderLocalRuntime(); }
+}
+// A cancelled runtime shortcut can finish without an event. Use the lightweight
+// liveness probe as a fallback only; never infer a successful probe/transfer.
+async function awaitPreparePlanStep(stage, job) {
+  while (!stage.outcome) {
+    await new Promise(resolve => { stage.wake = resolve; stage.timer = setTimeout(resolve, 1500); });
+    clearTimeout(stage.timer);
+    if (stage.outcome) break;
+    const probe = await bridge("get_prepare_plan_busy");
+    if (!probe.ok || !probe.busy) return job.cancelled ? "cancel" : "unconfirmed";
+  }
+  return stage.outcome;
+}
+async function cancelPreparePlan(job) {
+  job.cancelled = true;
+  $("localPlanRun").disabled = true;
+  $("localPlanRun").textContent = t("plan_stop");
+  if (!job.stage?.accepted) return;
+  await bridge(preparePlanSteps[job.stage.action][1]);
+}
+async function runPreparePlan() {
+  if (planJob) return cancelPreparePlan(planJob);
+  if (!isLocalProvider()) return;
+  ++planRefreshId;
+  const job = { selection: preparePlanSelection(), root: "", cancelled: false, stage: null };
+  planJob = job;
+  const attempted = new Set();
+  let final = "", last;
+  try {
+    while (!job.cancelled && planSameSelection(job)) {
+      last = await bridge("get_local_prepare_plan", job.selection);
+      if (job.cancelled || !planSameSelection(job)) break;
+      if (job.root && last.cacheRoot && last.cacheRoot !== job.root) { final = t("plan_changed"); break; }
+      job.root = last.cacheRoot || job.root;
+      drawPreparePlan(last);
+      if (!last.ok || last.blocked || last.ready) break;
+      if (last.busy) { final = t("plan_busy"); break; }
+      const {action, target} = last.nextStep || {};
+      const key = action + ":" + target;
+      if (!preparePlanSteps[action] || attempted.has(key)) { final = t("plan_incomplete"); break; }
+      attempted.add(key);
+      job.stage = {action, target, outcome: "", wake: null, timer: null, accepted: false};
+      $("localPlanStatus").textContent = t("plan_working") + ": " + (target || t("plan_runtime"));
+      planActivity(action, target, true);
+      const args = action === "model" ? {...job.selection, prepareVad: true, verifyComponents: true} : {modelId: target};
+      if (action === "runtime" && last.nextStep.repair) args.repair = true;
+      if (action === "alignment" && isFireRedModel() && job.selection.fireredPunc === "none"
+          && target === "firered-asr2-ctc") args.modelPath = job.selection.modelPath;
+      const reply = await bridge(preparePlanSteps[action][0], args);
+      if (!reply.ok) { final = reply.detail || reply.error || t("plan_incomplete"); break; }
+      job.stage.accepted = true;
+      if (job.cancelled && !reply.alreadyInstalled) await cancelPreparePlan(job);
+      if (!reply.alreadyInstalled) {
+        const outcome = await awaitPreparePlanStep(job.stage, job);
+        if (outcome === "cancel") job.cancelled = true;
+        if (outcome === "failed" || outcome === "unconfirmed") { final = t("plan_incomplete"); break; }
+      }
+      planActivity(action, target, false);
+      job.stage = null;
+      // A worker emits its terminal event just before leaving its thread.
+      if (!job.cancelled && planSameSelection(job)) {
+        for (let n = 0; n < 10; n++) {
+          const busy = await bridge("get_prepare_plan_busy");
+          if (!busy.busy || job.cancelled) break;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+      }
+    }
+  } catch (error) {
+    final = t("plan_incomplete");
+    appendLog(String(error));
+  } finally {
+    if (job.stage) planActivity(job.stage.action, job.stage.target, false);
+    planJob = null;
+    if (!planSameSelection(job)) { queuePreparePlanRefresh(); return; }
+    drawPreparePlan(last || {ok: false});
+    if (job.cancelled || final) {
+      $("localPlanStatus").textContent = job.cancelled ? t("plan_stopped") : final;
+      $("localPlanRun").disabled = false;
+    }
+  }
+}
+$("localPlanRun").addEventListener("click", () => void runPreparePlan());
+$("localPreparePlan").addEventListener("toggle", queuePreparePlanRefresh);
+["fireRedPunc", "recognitionAlignmentModel", "localDevice", "provider", "model"].forEach(id => $(id).addEventListener("change", queuePreparePlanRefresh));

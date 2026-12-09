@@ -105,6 +105,8 @@ from maw.local_models import (
     model_worker_progress,
     prepare_local_model as prepare_model,
 )
+from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
+from maw.prepare_recovery import recovery_info
 from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
@@ -3140,6 +3142,22 @@ class LauncherApi:
             "reapeaksPath": str(cached.reapeaks_path) if cached.reapeaks_path else "",
         }
 
+    def get_local_prepare_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
+        model = next((item for item in provider_by_id("local").models
+                      if item.id == payload.get("modelId") and not item.hidden), None)
+        if model is None:
+            return _error_result("model", "local_model_missing")
+        root = effective_config(self.paths.env_path).model_cache_root
+        try:
+            plan = model_prepare_plan(model, payload, root, self._local_runtime_status)
+        except (ValueError, OSError) as error:
+            return _error_result("model", "local_prepare_failed", str(error))
+        return plan | self.get_prepare_plan_busy()
+
+    def get_prepare_plan_busy(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        return {"ok": True, "busy": any(worker and worker.is_alive() for worker in (
+            self.worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
+
     def get_local_models(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3451,7 +3469,15 @@ class LauncherApi:
             model_path,
             model_cache_root=model_cache_root,
         )
-        if status.status == "installed" and not (model.engine == "firered" and ctc_ready and not punc_ready):
+        # A valid ASR snapshot is not proof that its SDK-managed VAD exists.
+        missing_planned_vad = (payload.get("prepareVad") is True and model.engine == "funasr"
+                               and vad_path(model_cache_root) is None)
+        incomplete_cached_main = (payload.get("verifyComponents") is True and not model_path
+                                  and model.engine != "firered" and status.installed
+                                  and not usable_cached_main(model.engine, status.path))
+        if (status.status == "installed" and not missing_planned_vad and not incomplete_cached_main
+                and not recovery_info(model, model_cache_root, model_path)
+                and not (model.engine == "firered" and ctc_ready and not punc_ready)):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id}
         return self._launch_model_prepare(
             key, model, model_cache_root, model_path, "model", self._local_prepare_main,
