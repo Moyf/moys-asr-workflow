@@ -20,10 +20,12 @@ from __future__ import annotations
 import inspect
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import wraps
+from importlib import import_module
 from pathlib import Path
 
 HubEvent = Callable[[str], None]
@@ -35,10 +37,11 @@ _prepare_progress: ContextVar[_SnapshotProgress | None] = ContextVar("maw_hub_pr
 
 
 @contextmanager
-def reporting_snapshot_progress(emit: _SnapshotProgress) -> Iterator[None]:
+def reporting_snapshot_progress(emit: _SnapshotProgress, *, funasr: bool = False) -> Iterator[None]:
     token = _prepare_progress.set(emit)
     try:
-        yield
+        with _funasr_modelscope_progress(emit) if funasr else nullcontext():
+            yield
     finally:
         _prepare_progress.reset(token)
 
@@ -105,6 +108,36 @@ def _mirror_file_progress(emit: _SnapshotProgress) -> type:
             pass  # called before the SDK verifies the file
 
     return FileProgress
+
+
+@contextmanager
+def _funasr_modelscope_progress(emit: _SnapshotProgress) -> Iterator[None]:
+    """Observe FunASR's own downloads, only inside the dedicated prepare subprocess."""
+    # FunASR 1.4.2 imports this function inside get_or_download_model_dir,
+    # after alias resolution, for the main model and each auxiliary model.
+    try:
+        module = import_module("modelscope.hub.snapshot_download")
+        original = module.snapshot_download
+        signature = inspect.signature(original)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        yield  # Optional SDK or an older API: loading must still work.
+        return
+    if "progress_callbacks" not in signature.parameters:
+        yield
+        return
+
+    @wraps(original)
+    def download(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        existing = bound.arguments.get("progress_callbacks") or ()
+        bound.arguments["progress_callbacks"] = [*existing, _mirror_file_progress(emit)]
+        return original(*bound.args, **bound.kwargs)
+
+    module.snapshot_download = download
+    try:
+        yield
+    finally:
+        module.snapshot_download = original
 
 
 # HF 与 ModelScope 仓库 ID 不同的模型（默认同名，仅组织名不一致时在此登记）。

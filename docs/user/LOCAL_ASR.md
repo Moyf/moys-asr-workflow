@@ -33,7 +33,7 @@ Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重�
 
 Qwen3-ASR、MOSS、Faster-Whisper 和 Qwen 对齐器先尝试 Hugging Face，连接失败回退 ModelScope；FunASR 路线本身使用 ModelScope，FireRed CTC 从固定官方地址下载。
 
-缓存按来源保存到 `model-cache/huggingface/hub`、`model-cache/modelscope`，FireRed 对齐目录在 `aligners`。扫描识别已完成缓存，也允许显式指定本地模型目录。下载提示会标明来源；下载器提供实际文件总量时显示该文件的字节进度，Hugging Face 显示已就绪的文件数（含复用的文件）。「当前缓存」包含已有文件，不是本次下载量。
+缓存按来源保存到 `model-cache/huggingface/hub`、`model-cache/modelscope`，FireRed 对齐目录在 `aligners`。扫描识别已完成缓存，也允许显式指定本地模型目录。下载提示会标明来源；下载器提供实际文件总量时显示该文件的字节进度，Hugging Face 显示已就绪的文件数（含复用的文件）。SenseVoice、Fun-ASR Nano 等通过 FunASR 下载时，ModelScope 会显示当前文件名，不把缓存或重试字节算作本次进度。「当前缓存」包含已有文件，不是本次下载量。
 
 安装运行环境时，Launcher 区分准备依赖、下载、安装和验证。打包版能显示当前依赖文件的字节进度时，该百分比只代表一个文件，不代表整个安装。
 

@@ -89,7 +89,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             device = "cuda" if torch.cuda.is_available() else "cpu"
             model_source = args.model_path or "ct-punc"
-            AutoModel(model=model_source, device=device, disable_update=True)
+            from maw.hub_download import reporting_snapshot_progress
+
+            with reporting_snapshot_progress(_report_download, funasr=True):
+                AutoModel(model=model_source, device=device, disable_update=True)
             print("[local] FunASR ct-punc 模型组件准备完成。")
             return 0
         except Exception as error:  # noqa: BLE001 - worker boundary
@@ -209,7 +212,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise RuntimeError("本地模型运行时不支持预加载")
     from maw.hub_download import reporting_snapshot_progress
 
-    with reporting_snapshot_progress(_report_download):
+    with reporting_snapshot_progress(_report_download, funasr=args.engine.strip().lower() in {"funasr", "fun-asr"}):
         loader(print)
     print("[local] 模型组件准备完成。")
     return 0
