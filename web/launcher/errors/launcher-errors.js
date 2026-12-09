@@ -141,7 +141,7 @@ function hideErrorNotice() {
   revealLauncherFeedback(notice, "");
   clearErrorReport();
 }
-function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false } = {}) {
+function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false, recoveryProject = "", failedStep = "", completedSteps = [] } = {}) {
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
@@ -159,16 +159,28 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   });
   const version = context?.version || state.config?.appVersion || $("appVersion")?.textContent?.trim().replace(/^v/, "") || "unknown";
   const occurredAt = context?.occurredAt || new Date().toISOString();
-  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall };
+  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall, recoveryProject };
   renderErrorContext();
-  $("errorNoticeTitle").textContent = t("error_notice_title");
+  const title = $("errorNoticeTitle");
+  title.dataset.i18n = recoveryProject ? "recovery_title" : "error_notice_title";
+  title.textContent = t(title.dataset.i18n);
+  if (recoveryProject) {
+    const summary = [];
+    if (completedSteps.length) summary.push(t("recovery_completed").replace("{steps}", completedSteps.join(" → ")));
+    if (failedStep) summary.push(t("recovery_failed").replace("{step}", failedStep));
+    if (summary.length) message = summary.join(" · ") + "\n" + message;
+  }
   renderMessage($("errorNoticeMessage"), message);
   const diagnosticNode = $("errorNoticeDiagnostics");
   if (diagnosticNode) {
     renderMessage(diagnosticNode, diagnostic);
     diagnosticNode.classList.toggle("hidden", !diagnostic);
   }
-  if (code === "ffmpeg_missing") {
+  if (recoveryProject) {
+    notice.dataset.action = "recover-project";
+    action.textContent = t("recovery_open_project");
+    action.classList.remove("hidden");
+  } else if (code === "ffmpeg_missing") {
     notice.dataset.action = "ffmpeg-settings";
     action.textContent = t("error_open_ffmpeg_settings");
     action.classList.remove("hidden");

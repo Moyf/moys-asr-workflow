@@ -22,6 +22,8 @@ export function initMaweProjectMediaInputs() {
 
 
   let currentMediaBlobUrl = null;
+  let localMediaName = '', localMediaSize = 0, nativeMediaReference = '';
+
 
     // 跟踪 blob URL，便于切换时 revoke 防泄漏
   let pendingProjectMediaSelection = null;
@@ -47,7 +49,12 @@ export function initMaweProjectMediaInputs() {
     loadSrtFileInput,
     loadLrcFileInput,
     get currentMediaBlobUrl() { return currentMediaBlobUrl; },
-    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; },
+    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; nativeMediaReference = ''; localMediaName = ''; localMediaSize = 0; },
+    recordLocalFile(file) { localMediaName = file.name; localMediaSize = file.size; },
+    get localMediaName() { return localMediaName; },
+    get localMediaSize() { return localMediaSize; },
+    get nativeMediaReference() { return nativeMediaReference; },
+    set nativeMediaReference(v) { nativeMediaReference = v; },
     get pendingProjectMediaSelection() { return pendingProjectMediaSelection; },
     set pendingProjectMediaSelection(v) { pendingProjectMediaSelection = v; },
     closeProjectMediaModal,

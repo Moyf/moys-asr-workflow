@@ -479,12 +479,21 @@ export function initMaweWaveformInit() {
         return;
       }
       if (result.status === 'loading' || result.status === 'pending') {
+        if (!MaweCoreState.waveformEditor.payload && !MaweProjectMediaInputs.currentMediaBlobUrl && MaweBoot.SERVER_CONFIG?.autoLoadedMediaName) {
+          MaweCoreState.waveformEditor.setStatus(MaweProjectSave.translatedEditorText('可以编辑字幕，波形正在准备中'), 'busy');
+        }
         scheduleDeferredReapeaksRetry(500, epoch);
         return;
       }
-      if (result.status !== 'ready') return;
+      if (result.status !== 'ready') {
+        if (!MaweCoreState.waveformEditor.payload && !MaweProjectMediaInputs.currentMediaBlobUrl) MaweCoreState.waveformEditor.updateTimelineStatus();
+        return;
+      }
       const hasPayload = Boolean(result.waveform || result.spectral || result.waveform_reapeaks || result.loudness);
-      if (!hasPayload) return;
+      if (!hasPayload) {
+        if (!MaweCoreState.waveformEditor.payload && !MaweProjectMediaInputs.currentMediaBlobUrl) MaweCoreState.waveformEditor.updateTimelineStatus();
+        return;
+      }
       if (result.waveform) {
         MaweBoot.DATA.waveform = result.waveform;
         MaweCoreState.waveformEditor.setPayload(result.waveform, { render: false, preservePosition: true });

@@ -122,6 +122,7 @@ async function install(page, origin, mode) {
       burnVideoSourceName: 'source.mp4', burnVideoJobsUrl: '/jobs',
       requestToken: 'fixture', bindingGeneration: 1, sourceMediaId: 'opaque-source' } };
     window.MaweExportSrt = {
+      burnTrackSelection: () => ({ overlay: false, secondaryAvailable: false }),
       buildAss: options => { subtitleBuildOptions.push(['ass', options && { alignFirstStart: options.alignFirstStart }]); return '[Script Info] full'; },
       buildGapRemovedAss: options => { subtitleBuildOptions.push(['gap-ass', options && { alignFirstStart: options.alignFirstStart }]); return '[Script Info] gap-removed'; },
       buildSrt: options => { subtitleBuildOptions.push(['srt', options && { alignFirstStart: options.alignFirstStart }]); return '1\n00:00:00,000 --> 00:00:01,000\nCURRENT SRT\n'; },

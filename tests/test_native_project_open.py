@@ -174,6 +174,23 @@ class NativeProjectOpenTests(unittest.TestCase):
                                    bindingGeneration=result["bindingGeneration"], sourceMediaId=result["sourceMediaId"])[0], 200)
         self.assertEqual(json.loads(self.selected.read_text(encoding="utf-8"))["media"], "../media/source.wav")
 
+    def test_native_media_reference_is_dialog_only_and_requires_current_binding(self):
+        route = "/api/project/native-media-reference"
+        binding = self.server.project_binding_payload()
+        fields = {"bindingGeneration": binding["bindingGeneration"], "sourceMediaId": binding["sourceMediaId"],
+                  "name": self.media.name, "size": self.media.stat().st_size}
+        before = self.original.read_bytes()
+        self.assertEqual(self.post(route, **fields, path=str(self.media))[0], 400)
+        self.assertEqual(self.post(route, **fields, nativeSession="")[0], 403)
+        self.assertEqual(self.post(route, **fields, origin="https://example.invalid")[0], 403)
+        self.assertEqual(self.post(route, **(fields | {"bindingGeneration": -1}))[0], 409)
+        self.media_window.create_file_dialog.assert_not_called()
+        self.assertEqual(self.post(route, **(fields | {"size": 0}))[0], 400)
+        self.assertEqual(self.post(route, **fields), (200, {"ok": True, "path": str(self.media)}))
+        self.media_window.create_file_dialog.return_value = None
+        self.assertEqual(self.post(route, **fields), (200, {"ok": True, "cancelled": True}))
+        self.assertEqual(self.original.read_bytes(), before)
+
     def test_native_sticker_folder_fills_path_without_applying_or_accepting_browser_paths(self):
         route = "/api/stickers/native-pick-root"
         original_project = self.server.project

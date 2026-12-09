@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -629,6 +630,31 @@ def _classify_candidates(
     )
 
 
+def _browser_reference_matches(candidate: Path, record: object) -> bool:
+    """Fail closed for an ambiguous browser filename. Read at most 64 KiB."""
+    if not isinstance(record, dict) or record.get("needs_relink") is True:
+        return False
+    if candidate.name != record.get("name") or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
+        return False
+    try:
+        stat = candidate.stat()
+        block = 32 * 1024
+        if not candidate.is_file() or stat.st_size != record.get("size"):
+            return False
+        if stat.st_size > 2 * block and stat.st_mtime_ns // 1_000_000 != record.get("modified_ms"):
+            return False
+        with candidate.open("rb") as stream:
+            if stat.st_size <= 2 * block:
+                sample = stream.read(2 * block)
+            else:
+                sample = stream.read(block)
+                stream.seek(-block, 2)
+                sample += stream.read(block)
+        return hashlib.sha256(sample).hexdigest() == record.get("sample_sha256")
+    except (OSError, ValueError):
+        return False
+
+
 def resolve_project_media(
     project_path: Path,
     data: dict[str, Any],
@@ -652,6 +678,15 @@ def resolve_project_media(
         return _classify_existing(project_path, paired or requested, requested_path=requested)
 
     raw_media = data.get("media")
+    if "browser_media_reference" in data:
+        # A dropped File gives no native directory. Never select a lookalike
+        # via the legacy project-stem, parent-folder or paired-MP4 guesses.
+        record = data.get("browser_media_reference")
+        if (isinstance(raw_media, str) and raw_media and "/" not in raw_media and "\\" not in raw_media
+                and Path(raw_media).name == raw_media and _browser_reference_matches(base_dir / raw_media, record)):
+            return _classify_existing(project_path, base_dir / raw_media)
+        return MediaResolution(MediaStatus.MISSING, project_path,
+                               message="浏览器未提供原媒体位置，请手动定位导入的原始音视频文件")
     requested: Path | None = None
     if isinstance(raw_media, str) and raw_media.strip():
         requested = _path_from_value(raw_media.strip(), base_dir)

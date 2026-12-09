@@ -645,6 +645,10 @@
     cursor: pointer;
     transition: color var(--t-fast);
   }
+  h1 .media-link-state, h1 .media-link-action { font-size: 12px; font-weight: 400; }
+  h1 .media-link-state { color: var(--text-muted); }
+  h1 .media-link-action { color: var(--accent); }
+  h1 .media-link-state[hidden], h1 .media-link-action[hidden] { display: none; }
   h1 .media-name:hover { color: var(--text-primary); }
   h1 .media-name.empty { color: var(--text-faint); cursor: default; }
   h1 .app-version { flex: 0 0 auto; font-size: 12px; color: var(--text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
@@ -655,6 +659,7 @@
     background: var(--bg-panel); max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast);
   }
+  h1 .json-name[data-save-state]:not(.empty)::after { content: ' · ' attr(data-save-state); color: var(--text-muted); }
   h1 .json-name:hover { background: var(--bg-raised); color: var(--accent-hover); border-color: var(--border-strong); }
   h1 .json-name.empty { color: var(--text-faint); border-color: var(--border-subtle); background: transparent; cursor: default; pointer-events: none; }
   h1 :is(.json-name, .media-name):focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
@@ -3293,6 +3298,11 @@
   .modal.burn-video-encoding { width: min(520px, calc(100vw - 32px)); min-width: 0; margin: auto; overflow: auto; }
   .modal.burn-video-encoding:not([open]) { display: none; }
   .burn-video-encoding::backdrop { background: #0007; }
+  .burn-video-summary { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px;
+    margin: 0 0 16px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm);
+    color: var(--text-primary); font-size: 13px; }
+  .burn-video-summary dt { color: var(--text-secondary); }
+  .burn-video-summary dd { margin: 0; overflow-wrap: anywhere; }
   .burn-video-encoding-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px 16px; }
   .modal .burn-video-encoding-fields label { margin: 0 0 8px; }
   .burn-video-encoding-fields small { display: block; margin-top: 8px; color: var(--text-secondary); }

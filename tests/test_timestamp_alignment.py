@@ -1,5 +1,6 @@
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from maw.timestamp_alignment import (
     ALIGNMENT_MODE_GENERATE,
     FireRedCtcBackend,
     TimedToken,
+    TimestampAlignmentCancelled,
     TimestampAlignmentRequest,
     align_project,
     firered_tokens_to_items,
@@ -179,6 +181,34 @@ class TimestampAlignmentTests(unittest.TestCase):
             project = json.loads(Path(artifact.project_path).read_text(encoding="utf-8"))
             self.assertEqual([item["text"] for item in project["segments"][0]["items"]], ["你", "好"])
             self.assertIn("00:00:00,000 --> 00:00:01,000", Path(artifact.srt_path).read_text(encoding="utf-8-sig"))
+
+    def test_timestamp_alignment_does_not_write_when_stopped_during_last_segment(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            srt = root / "clip.srt"
+            media = root / "clip.wav"
+            media.write_bytes(b"placeholder")
+            srt.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n", encoding="utf-8")
+            cancel = threading.Event()
+
+            class FakeBackend:
+                def align(self, _audio_path: Path, text: str, *, language: str | None = None) -> list[TimedToken]:
+                    cancel.set()
+                    return [TimedToken(text[0], 0, 500), TimedToken(text[1], 500, 1000)]
+
+            with (
+                mock.patch("maw.timestamp_alignment.create_alignment_backend", return_value=FakeBackend()),
+                mock.patch("maw.timestamp_alignment._extract_audio_span") as extract,
+                mock.patch("maw.timestamp_alignment.write_artifacts") as write,
+                self.assertRaises(TimestampAlignmentCancelled),
+            ):
+                run_timestamp_alignment(
+                    TimestampAlignmentRequest(None, srt, media, "qwen3-forced-aligner-0.6b"),
+                    cancel_event=cancel,
+                )
+
+            extract.assert_called_once()
+            write.assert_not_called()
 
     def test_fill_does_not_treat_invalid_items_as_complete(self) -> None:
         self.assertFalse(

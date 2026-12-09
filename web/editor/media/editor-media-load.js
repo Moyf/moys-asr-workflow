@@ -44,6 +44,22 @@ export function initMediaLoadModule() {
     if (isCurrent()) MaweGapRemoveUi.updateGapRemoveUi();
   }
 
+  // Bounded identity check for a filename-only browser drop. No directory access,
+  // modelled disk scan, or whole-file read; a failed check requires explicit relinking.
+  async function browserFileReference(file, previous) {
+    const name = file.name;
+    const record = { name, size: file.size, modified_ms: file.lastModified };
+    if (previous && previous.replaceAll('\\', '/').split('/').pop()?.toLowerCase() === name.toLowerCase()) {
+      return { ...record, needs_relink: true };
+    }
+    try {
+      const block = 32 * 1024;
+      const sample = file.size <= 2 * block ? file : new Blob([file.slice(0, block), file.slice(-block)]);
+      const digest = await crypto.subtle.digest('SHA-256', await sample.arrayBuffer());
+      return { ...record, sample_sha256: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
+    } catch { return { ...record, needs_relink: true }; }
+  }
+
   async function loadMediaFile(file) {
     if (!file || MaweState.projectLoadPending) return false;
     const generation = ++mediaLoadGeneration;
@@ -98,6 +114,8 @@ export function initMediaLoadModule() {
     }
 
     if (!isCurrent()) return false;
+    const browserReference = await browserFileReference(file, MaweBoot.DATA.media);
+    if (!isCurrent()) return false;
     // A candidate only supersedes the previous source when it can take over playback.
     const waveformGeneration = ++waveformLoadGeneration;
     reapeaksRequest?.cancel();
@@ -145,12 +163,14 @@ export function initMediaLoadModule() {
     // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
     if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
     MaweProjectMediaInputs.currentMediaBlobUrl = url;
+    MaweProjectMediaInputs.recordLocalFile(file);
     committed = true;
 
     // 更新标题区媒体名 + FILENAME_BASE（用文件名去扩展名作为导出基名）
     const stem = file.name.replace(/\.[^.]+$/, '');
     MaweBoot.FILENAME_BASE = stem;
     MaweBoot.DATA.media = file.name;
+    MaweBoot.DATA.browser_media_reference = browserReference;
     window.MaweBurnVideoExport?.invalidateBinding();
     window.MaweGapRemovedMediaExport?.updateButton();
     MaweBoot.DATA.media_time_reference = mediaTimeReference;

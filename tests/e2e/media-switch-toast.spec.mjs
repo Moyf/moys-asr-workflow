@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
 
@@ -133,4 +133,102 @@ test('cancelling or dropping damaged media keeps the current source and its feed
   await expect(successes).toHaveText([startupMessage]);
   await expect(page.locator('#media-name')).toHaveText('startup.mp4');
   expect(await page.evaluate(() => window.mediaSuccessHistory)).toEqual([startupMessage]);
+});
+
+test('browser replacement saves its filename and refreshing cannot restore the old server video', async ({ page }, testInfo) => {
+  await page.goto(server.url);
+  const project = join(dir, 'startup.mosp');
+  await dropWav(page);
+  await expect(page.locator('#media-link-state')).toHaveText('仅记录文件名');
+  await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media).toBe('replacement.wav');
+  await expect(page.locator('#json-name')).toHaveAttribute('data-save-state', '无未保存修改');
+  const spacing = await page.locator('h1').evaluate(el => Number.parseFloat(getComputedStyle(el).gap));
+  expect(spacing).toBeGreaterThanOrEqual(8);
+  await page.locator('h1').screenshot({ path: testInfo.outputPath('saved-project-browser-media.png') });
+  await page.getByRole('button', { name: '如何保留路径' }).click();
+  await expect(page.locator('#hint-stack')).toContainText('记住关联，更新工程文件');
+  await page.reload();
+  await expect(page.locator('#media-link-state')).toHaveText('媒体未连接');
+  await expect(page.locator('#media-link-action')).toHaveText('选择媒体');
+  expect(await page.locator('#player source').count()).toBe(0);
+  await expect(page.locator('#json-name')).toHaveText('startup.mosp');
+  await server.stop();
+  server = await startServer(project, null, await findFreePort());
+  await page.goto(server.url);
+  await expect(page.locator('#media-name')).toHaveText('replacement.wav');
+});
+
+test('locating a replacement writes the selected path relative to the MOSP and reopens the right source', async ({ page }) => {
+  const project = join(dir, 'startup.mosp');
+  mkdirSync(join(dir, 'footage'));
+  const located = join(dir, 'footage', 'replacement.wav');
+  renameSync(join(dir, 'replacement.wav'), located);
+  await page.goto(server.url);
+  let resumeSave, saveEntered, savedBinding;
+  const release = new Promise(resolve => { resumeSave = resolve; });
+  const saving = new Promise(resolve => { saveEntered = resolve; });
+  await page.route('**/api/project', async route => {
+    const response = await route.fetch();
+    savedBinding = await response.json();
+    saveEntered();
+    await release;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await dropWav(page);
+  await saving;
+  // Only the OS chooser is substituted. The drop, serialization, server disk
+  // write and process restart all use the normal application entry points.
+  await page.evaluate(() => MaweProjectSave.connectMediaPicker('test-picker'));
+  await page.route('**/api/project/native-media-reference', async route => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      name: 'replacement.wav', bindingGeneration: savedBinding.bindingGeneration, sourceMediaId: savedBinding.sourceMediaId,
+    });
+    await route.fulfill({ json: { ok: true, path: located } });
+  });
+  await page.locator('#media-link-action').click(); // while the first save reply is still in flight
+  resumeSave();
+  await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media).toBe('footage/replacement.wav');
+  expect(JSON.parse(readFileSync(project, 'utf8')).browser_media_reference).toBeUndefined();
+  await expect(page.locator('#media-link-state')).toHaveText('已定位媒体');
+  await expect(page.locator('#json-name')).toHaveAttribute('data-save-state', '无未保存修改');
+  await server.stop();
+  server = await startServer(project, null, await findFreePort());
+  await page.goto(server.url);
+  await expect(page.locator('#media-name')).toHaveText('replacement.wav');
+  expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.autoLoadedMediaPath)).toBe(located);
+});
+
+test('a different dropped MP4 with the same name cannot reactivate stale server video after saving', async ({ page }) => {
+  const project = join(dir, 'startup.mosp');
+  const original = join(dir, 'startup.mp4');
+  mkdirSync(join(dir, 'other'));
+  const external = join(dir, 'other', 'startup.mp4');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=160x90:r=25:d=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', external], { timeout: 30_000 });
+  await page.goto(server.url);
+  const binding = await page.evaluate(() => ({ generation: MaweBoot.SERVER_CONFIG.bindingGeneration, id: MaweBoot.SERVER_CONFIG.sourceMediaId }));
+  const transfer = await page.evaluateHandle(({ name, bytes }) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))], name, { type: 'video/mp4' }));
+    return dt;
+  }, { name: 'startup.mp4', bytes: readFileSync(external).toString('base64') });
+  await page.locator('body').dispatchEvent('drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  await expect(page.locator('#media-link-state')).toHaveText('仅记录文件名');
+  await expect.poll(() => page.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration)).toBeGreaterThan(binding.generation);
+  const persisted = JSON.parse(readFileSync(project, 'utf8'));
+  expect(persisted.media).toBe('startup.mp4'); // Filename alone cannot distinguish these two files.
+  const staleSave = await page.request.post(server.url + '/api/project', { data: {
+    project: persisted, bindingGeneration: binding.generation, sourceMediaId: binding.id,
+  } });
+  expect(staleSave.status()).toBe(409);
+  await page.reload();
+  await expect(page.locator('#media-link-state')).toHaveText('媒体未连接');
+  expect(await page.locator('#player source').count()).toBe(0);
+  expect(readFileSync(original).equals(readFileSync(external))).toBe(false);
+  expect(persisted.browser_media_reference.needs_relink).toBe(true);
+  await server.stop();
+  server = await startServer(project, null, await findFreePort(), { waitForStartup: false });
+  await expect.poll(async () => (await (await page.request.get(new URL('/api/startup-status', server.url).href)).json()).error)
+    .toContain('请手动定位');
 });
