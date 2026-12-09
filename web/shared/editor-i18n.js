@@ -1548,6 +1548,7 @@
     'Ctrl+拖拽已有字幕': 'Ctrl+drag an existing subtitle', '启用「叠加字幕」后在叠加轨创建': 'Create on the overlay track when “Overlay subtitles” is enabled',
     '创建字幕': 'Create subtitle', '新增字幕': 'Create subtitle',
     '创建叠加字幕': 'Create overlay subtitle', '新增叠加字幕': 'Create overlay subtitle',
+    '此处切换格式会改变字幕正文或特效，已保留原文': 'Changing formatting here would alter the subtitle text or effects. The original was kept.',
     '该空白区域不足 100ms，无法新增字幕': 'The blank range is shorter than 100 ms; cannot create a subtitle',
     '该空白区域不足 100ms，无法新增叠加字幕': 'The blank range is shorter than 100 ms; cannot create an overlay subtitle',
     '这里没有足够的空白区域': 'There is not enough blank space here',
