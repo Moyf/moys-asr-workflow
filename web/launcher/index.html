@@ -1532,6 +1532,12 @@
           </div>
           <button id="prepareLocalModel" class="ghost" type="button" data-i18n="local_prepare">下载模型</button>
           <span id="prepareLocalModelWait" class="hint hidden" role="status"></span>
+          <details id="cacheInventory" class="field">
+            <summary data-i18n="cache_inventory">此模型的本地缓存</summary>
+            <p class="hint" data-i18n="cache_inventory_hint">只扫描本机；不知道的修订版本不会猜测。自定义、共享或无法确认未占用的缓存只读。</p>
+            <button id="cacheInventoryScan" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
+            <div id="cacheInventoryRows" class="field" aria-live="polite"></div>
+          </details>
         </div>
       </div>
       <div id="alignmentModelSettingsSection" class="settings-section hidden">

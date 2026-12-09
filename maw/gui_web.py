@@ -46,6 +46,7 @@ from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
 from maw.github_star import check_maw_starred, star_maw
+from maw.model_cache_inventory import cache_entries
 from maw.media_cache import embed_media_caches
 from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, try_prepare_lease
 from maw.gui_config import (
@@ -3190,6 +3191,19 @@ class LauncherApi:
                 for model in visible_models
             ],
         }
+
+    def inspect_model_cache(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False}
+        model = next((m for m in provider_by_id("local").models if m.id == payload.get("modelId")), None)
+        if model is None:
+            return {"ok": False, "error": "unknown-model"}
+        root = effective_config(self.paths.env_path).model_cache_root
+        saved = _local_model_paths_config(self.paths.env_path)
+        try:
+            return {"ok": True, "rows": cache_entries(model, root, saved)}
+        except (OSError, ValueError, RuntimeError):
+            return {"ok": False, "error": "cache-unavailable"}
 
     def get_alignment_models(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
