@@ -97,7 +97,7 @@ async function runPreparePlan() {
       if (!last.ok || last.blocked || last.ready) break;
       if (last.busy) { final = t("plan_busy"); break; }
       const {action, target} = last.nextStep || {};
-      const key = action + ":" + target;
+      const key = JSON.stringify([action, target, last.nextStep?.modelPath || ""]);
       if (!preparePlanSteps[action] || attempted.has(key)) { final = t("plan_incomplete"); break; }
       attempted.add(key);
       job.stage = {action, target, outcome: "", wake: null, timer: null, accepted: false};
@@ -105,8 +105,7 @@ async function runPreparePlan() {
       planActivity(action, target, true);
       const args = action === "model" ? {...job.selection, prepareVad: true, verifyComponents: true} : {modelId: target};
       if (action === "runtime" && last.nextStep.repair) args.repair = true;
-      if (action === "alignment" && isFireRedModel() && job.selection.fireredPunc === "none"
-          && target === "firered-asr2-ctc") args.modelPath = job.selection.modelPath;
+      if (action === "alignment" && last.nextStep.modelPath) args.modelPath = last.nextStep.modelPath;
       const reply = await bridge(preparePlanSteps[action][0], args);
       if (!reply.ok) { final = reply.detail || reply.error || t("plan_incomplete"); break; }
       job.stage.accepted = true;

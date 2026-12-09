@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from maw.alignment_models import FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE, FIRERED_ASR2_CTC_MODEL_ID
+from maw.alignment_models import alignment_model_by_id, FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE, FIRERED_ASR2_CTC_MODEL_ID
 from maw.gui_config import provider_by_id
 from maw.gui_web import LauncherApi, LauncherPaths
 from maw.local_prepare_plan import model_prepare_plan
@@ -107,6 +107,24 @@ class PreparePlanTests(unittest.TestCase):
             plan = model_prepare_plan(self.models[key], {"modelPath":custom, "alignmentModel":"firered"}, self.cache, separate)
         self.assertEqual(plan["nextStep"], {"action":"runtime","target":""})
         self.assertIn("shared-runtime", next(r["path"] for r in plan["rows"] if r["kind"]=="runtime" and not r["ready"]))
+
+    def test_actual_launcher_bridge_uses_distinct_manual_and_managed_firered_resources(self):
+        key = "firered-asr2-ctc-local"
+        custom = self.material(self.root / "manual", FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE)
+        env = self.root / ".env"
+        env.write_text(f"MAW_MODEL_CACHE_ROOT={self.cache}\n")
+        api = LauncherApi(paths=LauncherPaths(root=self.root, env_path=env, launcher_html=self.root / "ui"),
+                          window_getter=lambda: None)
+        options = dict(modelId=key, modelPath=custom, fireredPunc="none", alignmentModel="firered")
+        with patch.object(api, "_local_runtime_status", side_effect=self.runtime), \
+             patch("maw.local_models._missing_runtime_packages", return_value=("test_missing",)):
+            self.assertTrue(api.get_local_prepare_plan(options | {"alignmentModel":"none"})["ready"])
+            needs_managed = api.get_local_prepare_plan(options)
+            self.assertFalse(needs_managed["busy"])
+            self.assertEqual(needs_managed["nextStep"], {"action":"alignment","target":FIRERED_ASR2_CTC_MODEL_ID})
+            mark_pending(attempt_marker(alignment_model_by_id(FIRERED_ASR2_CTC_MODEL_ID), self.cache, custom))
+            needs_both = api.get_local_prepare_plan(options)
+            self.assertEqual(needs_both["nextStep"], needs_managed["nextStep"] | {"modelPath":custom})
 
     def test_bridge_does_not_fallback_on_unknown_id(self):
         api = LauncherApi(paths=LauncherPaths(root=self.root, env_path=self.root / ".env", launcher_html=self.root / "ui"),

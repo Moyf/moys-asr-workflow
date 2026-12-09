@@ -57,10 +57,12 @@ def model_prepare_plan(
     steps: list[dict[str, object]] = []
 
     def row(kind: str, label: str, ready: bool, source: str, path: str,
-            action: str, target: str, estimate: str = "") -> None:
+            action: str, target: str, estimate: str = "", model_path: str = "") -> None:
         rows.append(dict(kind=kind, label=label, ready=ready, source=source,
                          path=path, estimate=estimate if not ready else ""))
         step = dict(action=action, target=target)
+        if model_path:
+            step["modelPath"] = model_path
         if not ready and step not in steps:
             steps.append(step)
 
@@ -81,7 +83,8 @@ def model_prepare_plan(
         main_ready = False
     row("weights", model.model_ref, bool(main_ready and not invalid), "custom" if custom else model_source,
         (files.path if main_ready or custom else "") or cache,
-        "alignment" if no_punc else "model", FIRERED_ASR2_CTC_MODEL_ID if no_punc else model.id, model.estimated_size)
+        "alignment" if no_punc else "model", FIRERED_ASR2_CTC_MODEL_ID if no_punc else model.id, model.estimated_size,
+        model_path=custom if no_punc else "")
 
     recovery = recovery_info(model, root, custom) if not no_punc else restore_ctc
     if recovery and not no_punc and {"action": "model", "target": model.id} not in steps:
