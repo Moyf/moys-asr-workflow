@@ -261,6 +261,8 @@ def _srt_model_tag(provider: str, model: str) -> str:
             return ".funasr-local"
         if "qwen3-asr-1.7b" in local_model:
             return ".qwen3-asr-1.7b-local"
+        if "cohere" in local_model:
+            return ".cohere-nano-local"
         if "moss" in local_model:
             return ".moss-local"
         if "firered" in local_model or "fire-red" in local_model:
@@ -366,9 +368,11 @@ def build_transcribe_command(
         # Keeping the flags out of the MOSS child prevents it from importing a
         # conflicting qwen-asr installation before the hand-off.
         local_engine = str(request.engine or "").strip().casefold()
+        if local_engine == "cohere-transcribe-nano":
+            _append_option(command, "--language", request.language or "zh")
         if local_engine == "firered":
             _append_option(command, "--firered-punc", request.firered_punc)
-        if local_engine != "moss":
+        if local_engine not in {"moss", "cohere-transcribe-nano"}:
             _append_option(command, "--alignment-model", request.alignment_model)
             _append_option(command, "--alignment-model-path", request.alignment_model_path)
         if request.speaker_colors and local_engine == "moss":
@@ -789,7 +793,12 @@ def _child_environment(
         # 自带该路径（且 _pth 模式忽略 PYTHONPATH，写上无副作用）；源码模式
         # 复用开发环境解释器，必须显式前置，否则转写子进程 import 托管依赖
         # （moss_transcribe_diarize 等）失败。
-        site_packages = LOCAL.site_packages(default_runtime_root(engine))
+        if engine == "cohere-transcribe-nano":
+            # The outer process aligns with Qwen. Only its Nano child may use
+            # the isolated interpreter; never take an executable from the UI.
+            from maw.local_runtime import runtime_python_path
+            env["MAW_COHERE_PYTHON"] = str(runtime_python_path(engine=engine))
+        site_packages = LOCAL.site_packages(default_runtime_root("" if engine == "cohere-transcribe-nano" else engine))
         if site_packages.is_dir():
             existing = env.get("PYTHONPATH", "")
             env["PYTHONPATH"] = f"{site_packages}{os.pathsep}{existing}" if existing else str(site_packages)

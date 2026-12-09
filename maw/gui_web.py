@@ -82,7 +82,10 @@ from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, instal
 from maw.diagnostics import app_version, error_context
 from maw.file_errors import file_error_code
 from maw.local_debug import local_debug_manifest_path
-from maw.alignment_models import ALIGNMENT_MODELS, alignment_model_by_id, alignment_models_payload, inspect_alignment_model, normalize_alignment_model_id
+from maw.alignment_models import (
+    ALIGNMENT_MODELS, QWEN_FORCED_ALIGNER_MODEL_ID, alignment_model_by_id,
+    alignment_models_payload, find_alignment_model_path, inspect_alignment_model, normalize_alignment_model_id,
+)
 from maw.local_runtime import (
     LocalRuntimeCancelled,
     LocalRuntimeError,
@@ -665,10 +668,11 @@ class LauncherApi:
         """
         status = managed_runtime_status(model_cache_root, engine=engine)
         worker = self.local_runtime_worker
-        requested_is_moss = str(engine or "").strip().casefold() == "moss"
+        isolated = {"moss", "cohere-transcribe-nano"}
+        requested_engine = str(engine or "").strip().casefold()
         worker_engine = str(getattr(self, "local_runtime_worker_engine", "") or "").strip().casefold()
         worker_is_for_runtime = bool(worker and worker.is_alive()) and (
-            (worker_engine == "moss") == requested_is_moss
+            (worker_engine if worker_engine in isolated else "") == (requested_engine if requested_engine in isolated else "")
         )
         if getattr(status, "status", "") == "installing" and not worker_is_for_runtime:
             recover_local_runtime_install(engine)
@@ -3332,6 +3336,8 @@ class LauncherApi:
         requested_model = str((payload or {}).get("modelId") or "")
         model = next((item for item in provider_by_id("local").models if item.id == requested_model), None)
         engine = model.engine if model else ""
+        if engine == "cohere-transcribe-nano" and sys.platform != "win32":
+            return _error_result("model", "local_runtime_install_failed", "Cohere Nano Beta 仅支持 Windows x64 和 NVIDIA CUDA BF16。")
         self.local_runtime_cancel_event = Event()
         self.local_runtime_worker_engine = engine
         self.pump.start()
@@ -4694,7 +4700,7 @@ def _request_from_payload(
             raise PreflightError("model", "local_model_missing", local_status.detail)
         if local_status.status == "partial":
             raise PreflightError("model", "local_model_incomplete", local_status.detail)
-        if local_model_path and local_status.status == "installed" and local_status.path:
+        if (local_model_path or model.engine == "cohere-transcribe-nano") and local_status.status == "installed" and local_status.path:
             # Explicit cache roots may resolve to a snapshot; pass the checked
             # directory to the engine even if the UI refresh has not finished.
             local_model_path = local_status.path
@@ -4712,6 +4718,9 @@ def _request_from_payload(
                 )
         runtime_python = local_status.runtime_python
         allowed_devices = {"auto", "cpu", "cuda"}
+        if model.engine == "cohere-transcribe-nano":
+            if sys.platform != "win32" or device not in {"auto", "cuda"} or payload.get("language") not in ("zh", "", None):
+                raise PreflightError("model", "local_model_path_invalid", "Cohere Nano Beta 仅支持 Windows、NVIDIA CUDA BF16 和普通话。")
         if sys.platform == "darwin" and model.engine == "qwen-asr":
             allowed_devices.add("mps")
         if device not in allowed_devices:
@@ -4724,6 +4733,9 @@ def _request_from_payload(
     alignment_model_path = str(payload.get("alignmentModelPath") or "").strip()
     if provider.kind == "local":
         alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
+        if model.engine == "cohere-transcribe-nano":
+            alignment_model = ""  # Mandatory Qwen alignment is internal to this engine.
+            alignment_model_path = ""
         if alignment_model:
             # MOSS has a deliberately isolated runtime.  Alignment status must
             # be checked against the shared local runtime (or this process),
@@ -4858,7 +4870,8 @@ def _request_from_payload(
         model_path=local_model_path if provider.kind == "local" else "",
         model_cache_root=model_cache_root,
         device=device,
-        forced_aligner=str(payload.get("forcedAligner") or "").strip(),
+        forced_aligner=(str(find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root) or "")
+                        if model.engine == "cohere-transcribe-nano" else str(payload.get("forcedAligner") or "").strip()),
         alignment_model=alignment_model,
         alignment_model_path=alignment_model_path,
         base_url=custom_base_url,

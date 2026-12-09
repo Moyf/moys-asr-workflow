@@ -7,6 +7,7 @@
 | 模型 / 引擎 | 当前入口 | 时间码与主要边界 |
 | --- | --- | --- |
 | Qwen3-ASR 0.6B / 1.7B | `--engine qwen-asr` | 默认 0.6B，配合共享 Forced Aligner 输出字词时间码，默认 30 秒分块。 |
+| [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano) + Qwen 对齐（Beta） | `--engine cohere-transcribe-nano` | Windows x64、支持 BF16 的 NVIDIA GPU、普通话。Nano 输出完整文本，Qwen3-ForcedAligner 负责字词时间码。 |
 | SenseVoice Small | `--engine funasr --model iic/SenseVoiceSmall` | Launcher 的 FunASR 路线；FSMN-VAD 与富文本后处理，至少保留句级范围。 |
 | Fun-ASR-Nano | `--engine funasr --model FunAudioLLM/Fun-ASR-Nano-2512` | 使用远程模型代码，默认 VAD 与句级时间码请求；先验证设备和模型兼容。 |
 | Paraformer | `--engine funasr` | CLI 默认 `paraformer-zh`，Launcher 保留兼容选项。 |
@@ -28,6 +29,19 @@
 Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重放进基础冻结包。普通模型共用 `local-runtime`，MOSS 使用 `local-runtime-moss`，OCR 使用自己的环境。当前普通 runtime 版本为 7，MOSS 为 2；旧环境出现需要修复时应补齐依赖。
 
 运行环境与权重分开保存，默认位于 MAW 用户数据目录；可在设置修改目录，模型根目录对应 `MAW_MODEL_CACHE_ROOT`。路径和配置读取见 [PROVIDERS](PROVIDERS.md)。
+
+### 试用 Cohere Nano + Qwen 对齐（Beta）
+
+1. 在「本地模型」选 Qwen3-ASR，确认共享本地运行环境已安装。**不需要下载 Qwen3-ASR 的识别权重**。
+2. 切换到「Cohere Nano + Qwen 对齐（Beta）」，在运行环境设置安装 Nano 专用环境。只选择模型不会触发安装。全新安装的 Nano 依赖约需下载 1.97 GB（另计模型、Python 引导和解压占用）。不要在共享环境里升级 Transformers。
+3. 点击「准备模型」。只准备 Nano 的标准权重（约 912 MB）和缺少的 Qwen3-ForcedAligner-0.6B（约 1.84 GB）；已有的 Qwen 对齐器直接复用。以上不含独立 Python、Torch 等运行依赖。也可选完整的 Nano 本地目录，然后准备缺少的对齐器。
+4. 选择一段普通话素材先「快速测试」，再在编辑器试听并检查字词时间码。此入口不包含 2B、热词、说话人分离、CPU 或 macOS 回退。不同音频、显卡和冷启动的耗时不同，不能保证比其他引擎快或准。
+
+默认云端与现有本地引擎不变；不试用就不用下载，也不需要 Key。转写阶段使用本地权重，不把媒体发送到 Cohere。CLI 进阶用法：从**共享 Qwen 环境**运行下列命令，并将 `MAW_COHERE_PYTHON` 指向已安装的 Nano 独立解释器；不要从 Nano 环境运行整条命令。
+
+```sh
+python -m maw.asr.local "clip.mp4" --engine cohere-transcribe-nano --language zh --device cuda --model-path "<Nano 模型目录>" --forced-aligner "<Qwen 对齐器目录>" --json --no-html
+```
 
 ### 下载、扫描与中断
 

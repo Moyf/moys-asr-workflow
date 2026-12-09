@@ -2228,6 +2228,13 @@ def create_local_engine(
             rich_postprocess=rich_postprocess,
             debug_writer=debug_writer,
         )
+    if normalized == "cohere-transcribe-nano":
+        from maw.cohere_asr import CohereNanoEngine
+
+        return CohereNanoEngine(
+            model=model, model_path=model_path, device=device, forced_aligner=forced_aligner,
+            model_cache_root=model_cache_root,
+        )
     if normalized == "moss":
         return MossDiarizeEngine(
             model or MOSS_DEFAULT_MODEL,
@@ -2251,7 +2258,7 @@ def create_local_engine(
             device=device,
             debug_writer=debug_writer,
         )
-    raise ValueError("engine must be one of: qwen-asr, funasr, moss, firered, whisper")
+    raise ValueError("engine must be one of: qwen-asr, funasr, moss, firered, whisper, cohere-transcribe-nano")
 
 
 _LOCAL_TAIL_PUNCT = "，。；,.;"

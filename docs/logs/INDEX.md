@@ -14,6 +14,7 @@
 
 | 版本 / 范围 | 任务日期 | 主题与原文 | 说明 |
 | --- | --- | --- | --- |
+| 1.14.0-beta.1 之后 | 2026-12-09 | [Cohere Nano Beta 审查](release1.14.0-beta.1/261209_CohereNano/REVIEW_FINDINGS.md) | 时间窗、独立依赖锁和 Windows 实机验证边界 |
 | 1.14.0-beta.1 之后 | 2026-12-05 | [新功能卡片启动展示](release1.14.0-beta.1/261205_新功能卡片启动展示/REVIEW_FINDINGS.md) | 启动阶段一次展示与遮罩关闭的自审：先红后绿证据、跨 spec 影响与未验证边界 |
 | 1.14.0-beta.1 之后 | 2026-12-05 | [句尾标点默认值交叉风险](release1.14.0-beta.1/261205_句尾标点默认值/交叉风险.md) / [独立审查](release1.14.0-beta.1/261205_句尾标点默认值/REVIEW_FINDINGS.md) | 与 #524 / #525 的默认符号冲突及双线注意事项 |
 | 1.14.0-beta.1 之后 | 2026-12-05 | [macOS FFmpeg 发布构建独立审查](release1.14.0-beta.1/261205_macOS发布依赖/REVIEW_FINDINGS.md) | 对应源码与最终签名包 SRT 烧录检查 |

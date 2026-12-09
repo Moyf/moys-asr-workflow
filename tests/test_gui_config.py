@@ -487,6 +487,7 @@ class GuiConfigTests(unittest.TestCase):
                 "moss-transcribe-diarize-local",
                 "firered-asr2-ctc-local",
                 "whisper-large-v3-local",
+                "cohere-transcribe-nano",
             ],
         )
         self.assertEqual(
@@ -500,6 +501,7 @@ class GuiConfigTests(unittest.TestCase):
                 "MOSS Transcribe-Diarize 0.9B",
                 "FireRedASR2",
                 "Faster-Whisper large-v3（实验）",
+                "Cohere Nano + Qwen 对齐（Beta）",
             ],
         )
         qwen06 = provider.models[0]
@@ -516,13 +518,13 @@ class GuiConfigTests(unittest.TestCase):
         sensevoice = provider.models[4]
         self.assertEqual(sensevoice.model_ref, "iic/SenseVoiceSmall")
         self.assertIn("funasr", sensevoice.requires_runtime)
-        moss = provider.models[-3]
+        moss = provider.models[5]
         self.assertEqual(moss.engine, "moss")
         self.assertTrue(moss.supports_speaker)
         self.assertIn("transformers", moss.requires_runtime)
         # MOSS 输出契约只有段级时间戳（docs/user/LOCAL_ASR.md），说明里必须提前提醒。
         self.assertIn("仅段级时间码", moss.note)
-        firered = provider.models[-2]
+        firered = provider.models[6]
         self.assertEqual(firered.engine, "firered")
         self.assertEqual(firered.model_ref, "firered-asr2-ctc")
         self.assertIn("funasr", firered.requires_runtime)
@@ -534,7 +536,7 @@ class GuiConfigTests(unittest.TestCase):
         self.assertEqual(qwen06.estimated_size, "1.7G+")
         self.assertEqual(moss.device_support, "gpu_preferred")
         self.assertEqual(firered.device_support, "cpu")
-        whisper = provider.models[-1]
+        whisper = provider.models[7]
         self.assertEqual(whisper.engine, "whisper")
         self.assertEqual(whisper.model_ref, "Systran/faster-whisper-large-v3")
         self.assertIn("faster_whisper", whisper.requires_runtime)

@@ -679,6 +679,20 @@ LOCAL_MODELS: Final[tuple[ModelConfig, ...]] = (
         resource_level="high",
         estimated_size="3G+",
     ),
+    ModelConfig(
+        id="cohere-transcribe-nano",
+        label="Cohere Nano + Qwen 对齐（Beta）",
+        env_key="",
+        note="仅普通话、Windows x64 和支持 BF16 的 NVIDIA 显卡。Nano 负责识别，Qwen3-ForcedAligner 负责字词时间码；需分别准备两套运行环境。",
+        languages=(("zh", "普通话 / Mandarin"),),
+        kind="local",
+        engine="cohere-transcribe-nano",
+        model_ref="CohereLabs/cohere-transcribe-2.0-nano",
+        required_model_refs=("Qwen/Qwen3-ForcedAligner-0.6B",),
+        supports_word_timestamps=True,
+        resource_level="high",
+        estimated_size="912 MB",
+    ),
 )
 
 # 必剪（B 站非官方免费接口）：仅中文、无语言参数，单文件上限见 maw/bcut.py
