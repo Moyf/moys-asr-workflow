@@ -117,11 +117,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   let restarting = false;
   let deferred = false;
   let shown = false;
+  let backdropPress = null;
+  let backdropRelease = null;
+  const startup = window.MawFeatureStartup;
   let timer = 0;
-  let lastActivity = performance.now();
   let announcementTimer;
-  const pointers = new Set();
-  const activityEvents = ['keydown', 'input', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragover', 'drop', 'wheel', 'focusin', 'visibilitychange'];
 
   const read = Promise.resolve().then(() => storage.read()).then(prefs => {
     if (!prefs || typeof prefs.enabled !== 'boolean' || !Array.isArray(prefs.seen)
@@ -132,6 +132,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   }).catch(() => { issue = 'readError'; deferred = true; }).finally(() => {
     pendingRead = false;
     refreshDialogState();
+    checkStartupWindow();
   });
 
   function announce(key) {
@@ -248,6 +249,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   }
 
   function close({ focus = true, review = false } = {}) {
+    backdropPress = null;
+    backdropRelease = null;
     remember(review);
     playback = [];
     archivePage = null;
@@ -526,6 +529,36 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     event.preventDefault();
     close();
   });
+  // A click retargets to the common ancestor when a drag starts inside and
+  // ends outside (or vice versa). Require both real pointer endpoints to be
+  // on the backdrop, outside the dialog's own bounds.
+  const onBackdrop = event => {
+    const box = dialog.getBoundingClientRect();
+    return event.target === dialog && (event.clientX < box.left || event.clientX >= box.right
+      || event.clientY < box.top || event.clientY >= box.bottom);
+  };
+  window.addEventListener('pointerdown', event => {
+    backdropPress = null;
+    backdropRelease = null;
+    if (dialog.open && event.isTrusted && event.isPrimary && event.button === 0 && onBackdrop(event)) {
+      backdropPress = event.pointerId;
+    }
+  }, true);
+  window.addEventListener('pointerup', event => {
+    backdropRelease = dialog.open && event.isTrusted && event.isPrimary && event.button === 0
+      && backdropPress === event.pointerId && onBackdrop(event) ? event.pointerId : null;
+    backdropPress = null;
+  }, true);
+  window.addEventListener('pointercancel', () => { backdropPress = null; backdropRelease = null; }, true);
+  window.addEventListener('blur', () => { backdropPress = null; backdropRelease = null; });
+  dialog.addEventListener('click', event => {
+    const closeBackdrop = dialog.open && event.target === dialog && event.isTrusted && event.button === 0
+      && event.detail > 0 && backdropRelease !== null && onBackdrop(event)
+      && (event.pointerId === undefined || event.pointerId === backdropRelease);
+    backdropRelease = null;
+    if (dialog.open && event.target === dialog) event.stopPropagation();
+    if (closeBackdrop) close();
+  });
   // Intercept before host-level shortcut handlers (some run on document capture).
   window.addEventListener('keydown', event => {
     if (!dialog.open) return;
@@ -552,39 +585,27 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     }
   }, true);
 
-  function noteActivity(event) {
-    lastActivity = performance.now();
-    if (event.type === 'pointerdown') pointers.add(event.pointerId);
-    if (event.type === 'pointerup' || event.type === 'pointercancel') pointers.delete(event.pointerId);
-  }
-  const resetPointers = () => { pointers.clear(); lastActivity = performance.now(); };
-  for (const type of activityEvents) window.addEventListener(type, noteActivity, { capture: true, passive: true });
-  window.addEventListener('blur', resetPointers);
-  window.addEventListener('focus', resetPointers);
-  function checkIdle() {
-    if (deferred || shown || !preferences?.enabled
+  function checkStartupWindow() {
+    if (!startup?.active()) { clearInterval(timer); return; }
+    if (pendingRead) return;
+    if (deferred || !preferences || !preferences.enabled
         || !features.some(card => card.surface === surface && card.promoted && isUnread(card.id)
           && !preferences.seen.includes(card.id))) {
+      startup.finish();
       clearInterval(timer);
-      for (const type of activityEvents) window.removeEventListener(type, noteActivity, true);
-      window.removeEventListener('blur', resetPointers);
-      window.removeEventListener('focus', resetPointers);
       return;
     }
-    const active = document.activeElement;
-    if (dialog.open || document.hidden || !document.hasFocus() || pointers.size || active?.isContentEditable
-        || active?.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')
-        || performance.now() - lastActivity < 1500
+    if (!document.hasFocus() || dialog.open
         || document.querySelector('.mawe-tooltip[aria-hidden="false"]') || !readyAndIdle()) return;
     const unread = list().filter(card => isUnread(card.id));
     const candidate = recommendFeature(unread, preferences, shown, used);
     if (candidate) {
       shown = true;
+      startup.finish();
+      clearInterval(timer);
       startPlayback(unread, candidate);
     }
   }
-  void read.then(() => {
-    timer = window.setInterval(checkIdle, 500);
-  });
+  if (startup?.active()) timer = window.setInterval(checkStartupWindow, 250);
   return refreshDialogState;
 }

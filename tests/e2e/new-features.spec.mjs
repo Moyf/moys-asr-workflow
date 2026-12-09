@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compileFeatureCard } from '../../scripts/build-editor.mjs';
-import { cleanupTempDir, findFreePort, generateProjectJson, generateWav, makeTempDir, openSettingsPage, startBlankServer, startServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav, makeTempDir, openSettingsPage, startBlankServer, startServer } from './helpers.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
 const dialog = page => page.locator('.maw-feature-dialog');
@@ -15,6 +15,42 @@ const dots = page => dialog(page).locator('.maw-feature-dot');
 const gapRow = page => dialog(page).locator('[data-feature-row="export-without-gaps"]');
 const archivePager = page => dialog(page).locator('.maw-feature-archive-pager');
 const rowIds = page => rows(page).evaluateAll(nodes => nodes.map(row => row.dataset.featureRow));
+// Use Chromium's mouse for both endpoints; pointercancel is explicitly
+// simulated because Playwright cannot ask the OS to cancel a mouse gesture.
+async function expectBackdropGesturesKeepCard(page, outside, readSeen) {
+  const insideBox = await title(page).boundingBox();
+  const inside = { x: insideBox.x + insideBox.width / 2, y: insideBox.y + insideBox.height / 2 };
+  const drag = async (from, to) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.mouse.up();
+    await expect(dialog(page)).toBeVisible();
+    expect(await readSeen()).toEqual([]);
+  };
+  await drag(inside, outside);
+  await drag(outside, inside);
+  await page.mouse.click(inside.x, inside.y);
+  await expect(dialog(page)).toBeVisible();
+  expect(await readSeen()).toEqual([]);
+  await page.mouse.move(outside.x, outside.y);
+  await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, isPrimary: true })));
+  await page.mouse.up();
+  await expect(dialog(page)).toBeVisible();
+  expect(await readSeen()).toEqual([]);
+}
+
+async function expectPreexistingDragKeepsCard(page, entry) {
+  await page.mouse.move(4, 4);
+  await page.mouse.down();
+  await entry.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog(page)).toBeVisible();
+  await page.mouse.up();
+  await expect(dialog(page)).toBeVisible();
+}
+
 async function expectCardQuote(page, text) {
   const quote = dialog(page).locator('blockquote.maw-feature-quote');
   await expect(quote).toHaveText(text);
@@ -83,6 +119,46 @@ async function expectModalSaveShortcutsBlocked(page) {
   }
 }
 
+test('Editor beta shows its release cards and current-series badge through Help', async ({ page }) => {
+  const root = makeTempDir('feature-beta-editor');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('#editor-about-version')).toHaveText('v1.14.0-beta.1');
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    const card = dialog(page).locator('[data-feature-row="subtitle-only-timeline"]');
+    await expect(card).toBeVisible();
+    await expect(card.locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
+    await card.click();
+    await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge'))
+      .toHaveAttribute('data-current-series', '');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher beta shows its release card and current-series badge through its entry', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('#appVersion')).toHaveText('v1.14.0-beta.1');
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('#launcher-new-features').click();
+  await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+  const card = dialog(page).locator('[data-feature-row="transcript-comparison"]');
+  await expect(card).toBeVisible();
+  await expect(card.locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
+  await card.click();
+  await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge'))
+    .toHaveAttribute('data-current-series', '');
+});
+
 test('Editor card actions locate Help, add an undoable gap and preserve preferences across ports', async ({ page }) => {
   const root = makeTempDir('new-features');
   const project = join(root, 'interview.mosp');
@@ -103,7 +179,6 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => { window.downloadsOrCopies++; } } });
     });
     server = await startServer(project, media, await findFreePort());
-    await page.clock.install();
     await page.goto(`${server.url}?lang=zh`);
     const onboarding = page.locator('#onboarding-layer');
     const toolbarEntry = page.locator('#editor-new-features-toolbar');
@@ -111,22 +186,15 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     await expect(toolbarEntry).toHaveAccessibleName('新功能');
     await expect(page.locator('#editor-new-features-toolbar + #command-palette-open')).toBeVisible();
     await expect(onboarding).toBeVisible();
-    await page.clock.pauseAt(new Date(Date.now() + 1000));
-    // Hold an open onboarding dialog past the automatic quiet period.
-    await page.clock.runFor(2500);
-    await expect(dialog(page)).toBeHidden();
+    // The first-run tour owns the startup moment; dismissing it is already a
+    // user operation, so the automatic card is spent for this page life and
+    // is not replayed by later idle time.
     await page.keyboard.press('Escape');
     await expect(page.locator('#help-onboarding')).toHaveAttribute('data-unread', '');
-    // Start hovering just before the idle threshold, then keep reading the tooltip.
-    await page.clock.runFor(1450);
-    await page.locator('#import-btn').hover();
-    await page.clock.runFor(2100);
+    await page.waitForTimeout(2200);
     await expect(dialog(page)).toBeHidden();
-    await expect(page.locator('.mawe-tooltip[aria-hidden="false"]')).toHaveText('导入媒体 / 字幕 / 歌词');
-    await page.mouse.move(0, 0);
-    await page.clock.runFor(2000);
+    await openEditorCards(page);
     await expect(title(page)).toHaveText('新功能，从这里找');
-    await page.clock.resume();
     await expect(title(page)).toBeFocused();
     await expectModalSaveShortcutsBlocked(page);
     await expect(title(page)).toBeFocused();
@@ -681,6 +749,409 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
   }
 });
 
+test('Editor shows the startup card without an idle wait and closes it from the backdrop', async ({ page }) => {
+  const root = makeTempDir('feature-startup-show');
+  let server;
+  let releaseRead;
+  const holdRead = new Promise(resolve => { releaseRead = resolve; });
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.route('**/api/new-features', async route => {
+      if (route.request().method() === 'GET') await holdRead;
+      await route.continue();
+    });
+    const prefsUrl = base => new URL('/api/new-features', base).href;
+    const prefs = async () => (await page.request.get(prefsUrl(server.url))).json();
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    // A tooltip the user is reading holds the tip back; it never cancels it.
+    await page.locator('#import-btn').hover();
+    await expect(page.locator('.mawe-tooltip[aria-hidden="false"]')).toHaveText('导入媒体 / 字幕 / 歌词');
+    await expect(dialog(page)).toBeHidden();
+    await page.mouse.move(8, 780);
+    await expect(page.locator('.mawe-tooltip[aria-hidden="false"]')).toHaveCount(0);
+    // The pointer keeps moving like a present user: pure movement is not an
+    // operation, and the card appears once the host is ready, with no idle timer.
+    releaseRead();
+    let shownWhileMoving = false;
+    for (let step = 0; step < 24 && !shownWhileMoving; step++) {
+      await page.mouse.move(80 + (step % 4) * 40, 700);
+      shownWhileMoving = await dialog(page).isVisible();
+      if (!shownWhileMoving) await page.waitForTimeout(120);
+    }
+    expect(shownWhileMoving).toBe(true);
+    await expect(title(page)).toHaveText('新功能，从这里找');
+    await expect(title(page)).toBeFocused();
+    // Clicking the blank area outside the card closes it like Esc, without
+    // reaching the host control underneath (the help button).
+    const helpButton = page.locator('#help-toggle');
+    const helpBox = await helpButton.boundingBox();
+    const cardBox = await dialog(page).boundingBox();
+    const point = { x: helpBox.x + helpBox.width / 2, y: helpBox.y + helpBox.height / 2 };
+    const inside = box => point.x >= box.x && point.x <= box.x + box.width
+      && point.y >= box.y && point.y <= box.y + box.height;
+    expect(inside(cardBox)).toBe(false);
+    await expectBackdropGesturesKeepCard(page, point, async () => (await prefs()).seen);
+    await page.mouse.click(point.x, point.y);
+    await expect(dialog(page)).toBeHidden();
+    await expect(helpButton).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('#help-panel')).toBeHidden();
+    await expect.poll(async () => (await prefs()).seen).toEqual(['new-feats-hub']);
+    expect((await prefs()).reviewed ?? []).toEqual([]);
+    // Blank space inside the card and its own controls never close it.
+    await expectPreexistingDragKeepsCard(page, page.locator('#editor-new-features-toolbar'));
+    await page.mouse.click(point.x, point.y);
+    await expect(dialog(page)).toBeHidden();
+    await expect(helpButton).toHaveAttribute('aria-expanded', 'false');
+    await openEditorCards(page);
+    await dialog(page).locator('.maw-feature-kicker').click();
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(editorEntry(page)).toBeFocused();
+  } finally {
+    releaseRead();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor misses the startup card after a focus loss and never replays it', async ({ page }) => {
+  const root = makeTempDir('feature-focus-miss');
+  let server;
+  let releaseRead;
+  const holdRead = new Promise(resolve => { releaseRead = resolve; });
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.route('**/api/new-features', async route => {
+      if (route.request().method() === 'GET') await holdRead;
+      await route.continue();
+    });
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    // The window loses focus and the tab is switched away while preferences
+    // are still loading: the startup moment is spent.
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('blur'));
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    releaseRead();
+    await page.waitForTimeout(2200);
+    await expect(dialog(page)).toBeHidden();
+    // Coming back to the foreground must not replay the missed startup.
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await page.waitForTimeout(2200);
+    await expect(dialog(page)).toBeHidden();
+    const prefsUrl = new URL('/api/new-features', server.url).href;
+    const stored = await page.request.get(prefsUrl);
+    expect((await stored.json()).seen).toEqual([]); // Skipped cards stay unread.
+    await openEditorCards(page);
+    await expect(title(page)).toHaveText('新功能，从这里找');
+  } finally {
+    releaseRead();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor opened in the background does not auto-show the startup card', async ({ page }) => {
+  const root = makeTempDir('feature-background');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    // A tab restored in the background: never focused and never visible.
+    await page.addInitScript(() => {
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    });
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await expect(page.locator('#editor-new-features-toolbar')).toBeVisible();
+    await page.waitForTimeout(3400); // The focus grace passes while still away.
+    await page.evaluate(() => {
+      delete document.hidden;
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(2200);
+    await expect(dialog(page)).toBeHidden();
+    const prefsUrl = new URL('/api/new-features', server.url).href;
+    const stored = await page.request.get(prefsUrl);
+    expect((await stored.json()).seen).toEqual([]);
+    await openEditorCards(page);
+    await expect(title(page)).toHaveText('新功能，从这里找');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor stays quiet after startup activity and after a same-tab reload', async ({ page }) => {
+  const root = makeTempDir('feature-activity');
+  let server;
+  let releaseRead;
+  const holdRead = new Promise(resolve => { releaseRead = resolve; });
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.route('**/api/new-features', async route => {
+      if (route.request().method() === 'GET') await holdRead;
+      await route.continue();
+    });
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    // The user starts operating during startup: the tip is gone for good.
+    await page.keyboard.press('Shift');
+    releaseRead();
+    await page.waitForTimeout(2200);
+    await expect(dialog(page)).toBeHidden();
+    // Reloading the same tab continues the session; a project switch or a
+    // refresh in the middle of work must not pop the card again.
+    await page.reload();
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await page.waitForTimeout(2200);
+    await expect(dialog(page)).toBeHidden();
+    const prefsUrl = new URL('/api/new-features', server.url).href;
+    const stored = await page.request.get(prefsUrl);
+    expect((await stored.json()).seen).toEqual([]);
+    await openEditorCards(page);
+    await expect(title(page)).toHaveText('新功能，从这里找');
+  } finally {
+    releaseRead();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor does not show the startup card again after an uninterrupted reload', async ({ page }) => {
+  const root = makeTempDir('feature-reload');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(dialog(page)).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await page.waitForTimeout(3200);
+    await expect(dialog(page)).toBeHidden();
+    await openEditorCards(page);
+    await expect(title(page)).toHaveText('新功能，从这里找');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+
+test('Editor never replays a preference read that finishes after the startup deadline', async ({ page }) => {
+  const root = makeTempDir('feature-slow-preferences');
+  let server;
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.route('**/api/new-features', async route => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await page.waitForTimeout(3400);
+    release();
+    await expect(page.locator('#editor-new-features-toolbar')).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(dialog(page)).toBeHidden();
+    expect((await (await page.request.get(new URL('/api/new-features', server.url).href)).json()).seen).toEqual([]);
+    await page.reload();
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await expect(dialog(page)).toBeHidden();
+    await openEditorCards(page);
+    await expect(dialog(page)).toBeVisible();
+  } finally {
+    release();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor records a trusted key before the gallery mounts', async ({ page }) => {
+  const root = makeTempDir('feature-editor-before-mount');
+  let server;
+  let release;
+  let requested;
+  const held = new Promise(resolve => { release = resolve; });
+  const requestedScript = new Promise(resolve => { requested = resolve; });
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.route('**/__feature_hold.js', async route => {
+      requested();
+      await held;
+      await route.fulfill({ contentType: 'text/javascript', body: '' });
+    });
+    await page.route(`${server.url}*`, async route => {
+      if (route.request().resourceType() !== 'document') return route.fallback();
+      const response = await route.fetch();
+      const html = await response.text();
+      await route.fulfill({ response, body: html.replace('</head>', '<script src="/__feature_hold.js"></script></head>') });
+    });
+    const navigation = page.goto(`${server.url}?lang=zh`);
+    await requestedScript;
+    expect(await page.evaluate(() => Boolean(window.MawFeatureStartup))).toBe(true);
+    await expect(page.locator('.maw-feature-dialog')).toHaveCount(0);
+    await page.keyboard.press('Shift');
+    release();
+    await navigation;
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await page.waitForTimeout(2300);
+    await expect(dialog(page)).toBeHidden();
+    expect((await (await page.request.get(new URL('/api/new-features', server.url).href)).json()).seen).toEqual([]);
+    await openEditorCards(page);
+    await expect(dialog(page)).toBeVisible();
+  } finally {
+    release();
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher records a trusted key before the backend bridge is ready', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.goto(url);
+  // The bridge has not been released and the gallery has not mounted.
+  await expect(page.locator('.maw-feature-dialog')).toHaveCount(0);
+  await page.keyboard.press('Shift');
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+  await page.waitForTimeout(2300);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+  await expect(dialog(page)).toBeHidden();
+  await page.locator('#launcher-new-features').click();
+  await expect(dialog(page)).toBeVisible();
+});
+
+test('Launcher never opens after a long host readiness block', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'MawNewFeatures', {
+      configurable: true,
+      set(gallery) {
+        const mount = gallery.mount;
+        gallery.mount = options => mount({ ...options, readyAndIdle: () => window.__hostReady && options.readyAndIdle() });
+        Object.defineProperty(window, 'MawNewFeatures', { configurable: true, writable: true, value: gallery });
+      },
+    });
+  });
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+  await page.waitForTimeout(3400);
+  await page.evaluate(() => { window.__hostReady = true; });
+  await page.waitForTimeout(600);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
+});
+
+test('Editor preserves an unspent startup opportunity across the project-ready reload', async ({ page }) => {
+  const root = makeTempDir('feature-ready-reload');
+  let server;
+  let documents = 0;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.route(`${server.url}*`, async route => {
+      if (route.request().resourceType() !== 'document') return route.fallback();
+      const response = await route.fetch();
+      let html = await response.text();
+      documents++;
+      if (documents === 1) {
+        expect(html).toMatch(/"startupStatus":\s*"ready"/);
+        html = html.replace(/"startupStatus":\s*"ready"/, '"startupStatus": "loading"');
+      }
+      await route.fulfill({ response, body: html });
+    });
+    await page.goto(`${server.url}?lang=zh`, { waitUntil: 'commit' });
+    await expect.poll(() => documents).toBe(2);
+    await expect(dialog(page)).toBeVisible();
+    await page.reload();
+    await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+    await page.waitForTimeout(1800);
+    await expect(dialog(page)).toBeHidden();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor opened by another tab receives a separate startup opportunity', async ({ page, context }) => {
+  const root = makeTempDir('feature-opener-tab');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    const settingsUrl = await page.evaluate(() => new URL(MaweBoot.SERVER_CONFIG.settingsUrl, location.href).href);
+    expect((await page.request.post(settingsUrl, { data: { onboardingStatus: 'completed' } })).ok()).toBe(true);
+    const [child] = await Promise.all([
+      context.waitForEvent('page'),
+      page.evaluate(() => window.open(location.href, '_blank')),
+    ]);
+    await child.waitForLoadState();
+    await child.bringToFront();
+    await expect(dialog(child)).toBeVisible();
+    await child.reload();
+    await expect(child.locator('.maw-feature-dialog')).toBeAttached();
+    await child.waitForTimeout(1800);
+    await expect(dialog(child)).toBeHidden();
+    await child.close();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor project attach reload does not replay a spent startup opportunity', async ({ page }) => {
+  const root = makeTempDir('feature-project-switch');
+  let server;
+  try {
+    const media = generateWav(join(root, 'switch.wav'), 2);
+    const project = join(root, 'switch.mosp');
+    writeFileSync(project, JSON.stringify({ media, segments: [{ start: 0, end: 1000, text: 'switch' }] }));
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(dialog(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    const reloaded = page.waitForEvent('load');
+    await page.locator('#open-project-file').setInputFiles(project);
+    await reloaded;
+    await expect(page.locator('#json-name')).toContainText('switch.mosp');
+    await page.waitForTimeout(1800);
+    await expect(dialog(page)).toBeHidden();
+    await openEditorCards(page);
+    await expect(dialog(page)).toBeVisible();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
 test('Editor demos illustrate navigation and command search without invoking real controls', async ({ page }) => {
   const root = makeTempDir('feature-demos');
   let server;
@@ -995,6 +1466,10 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
     const preview = await page.context().newPage();
     await useCatalogVersion(preview, '1.14.0', '1.13.0');
     await preview.goto(`${server.url}?lang=zh`);
+    // A fresh tab owns its own startup moment, so the next unread tip opens
+    // there automatically; close it before browsing the preview catalogue.
+    await preview.keyboard.press('Escape');
+    await expect(dialog(preview)).toBeHidden();
     await openEditorArchive(preview);
     await expect(gapRow(preview).locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
     const previewRestoreRow = dialog(preview).locator('[data-feature-row="restore-part-of-gap"]');
@@ -1209,8 +1684,8 @@ test('Launcher stays manual on preference read failure and reports an unsuccessf
   await entry.click();
   await expect(dialog(page).getByRole('checkbox')).toBeDisabled();
   await expect(dialog(page).getByRole('status')).toContainText('无法读取新功能偏好');
-  await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first()).toHaveAttribute('data-feature-row', 'launcher-new-feats-hub');
+  await expect(rows(page)).toHaveCount(2);
+  expect(await rowIds(page)).toEqual(['launcher-new-feats-hub', 'transcript-comparison']);
   await page.evaluate(() => sessionStorage.setItem('test:allow-read', 'yes'));
   await page.reload();
   await completeStaticLauncherDiscovery(page);
@@ -1228,14 +1703,135 @@ test('Launcher stays manual on preference read failure and reports an unsuccessf
   await expect(entry).toBeFocused();
 });
 
+// Hold the launcher preference read so a test can act during the startup
+// window, then release it. The static page stores preferences in localStorage.
+async function holdLauncherFeatureRead(page) {
+  await page.addInitScript(() => {
+    let release;
+    window.__featureReadGate = new Promise(resolve => { release = resolve; });
+    window.__releaseFeatureRead = () => release();
+    Object.defineProperty(window, 'MawNewFeatures', {
+      configurable: true,
+      set(gallery) {
+        const mount = gallery.mount;
+        gallery.mount = options => mount({
+          ...options,
+          storage: {
+            read: () => window.__featureReadGate.then(() => options.storage.read()),
+            write: patch => options.storage.write(patch),
+          },
+        });
+        Object.defineProperty(window, 'MawNewFeatures', { configurable: true, writable: true, value: gallery });
+      },
+    });
+  });
+}
+
+test('Launcher closes the startup card from the backdrop without touching host controls', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await expect(dialog(page)).toBeVisible(); // The startup tip owns the moment.
+  await expect(title(page)).toHaveText('新功能，从这里找');
+  // Click the blank backdrop right over the settings button: it closes the
+  // card and must not activate the host control underneath.
+  const settings = page.locator('#settingsButton');
+  const settingsBox = await settings.boundingBox();
+  const cardBox = await dialog(page).boundingBox();
+  const point = { x: settingsBox.x + settingsBox.width / 2, y: settingsBox.y + settingsBox.height / 2 };
+  const inside = box => point.x >= box.x && point.x <= box.x + box.width
+    && point.y >= box.y && point.y <= box.y + box.height;
+  expect(inside(cardBox)).toBe(false);
+  await expectBackdropGesturesKeepCard(page, point, () => page.evaluate(
+    () => JSON.parse(localStorage.getItem('maw.new-features.launcher.v1') ?? '{\"seen\":[]}').seen));
+  await page.mouse.click(point.x, point.y);
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.locator('#settingsModal')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('maw.new-features.launcher.v1') ?? '{"seen":[]}').seen))
+    .toEqual(['launcher-new-feats-hub']);
+  // Blank space and buttons inside the card never close it.
+  await expectPreexistingDragKeepsCard(page, page.locator('#launcher-new-features'));
+  await page.mouse.click(point.x, point.y);
+  await expect(dialog(page)).toBeHidden();
+  await expect(page.locator('#settingsModal')).toBeHidden();
+  await page.locator('#launcher-new-features').click();
+  await dialog(page).locator('.maw-feature-kicker').click();
+  await expect(dialog(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#launcher-new-features')).toBeFocused();
+});
+
+test('Launcher stays quiet after startup activity and after a same-tab reload', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await holdLauncherFeatureRead(page);
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('.maw-feature-dialog')).toBeAttached();
+  // The user starts operating while preferences are still loading.
+  await page.keyboard.press('Shift');
+  await page.evaluate(() => window.__releaseFeatureRead());
+  await page.waitForTimeout(2200);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
+  // A reload of the same tab continues the session instead of restarting it.
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await page.evaluate(() => window.__releaseFeatureRead());
+  await page.waitForTimeout(2200);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
+  await page.locator('#launcher-new-features').click();
+  await expect(title(page)).toHaveText('新功能，从这里找');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#launcher-new-features')).toBeFocused();
+});
+
+test('Launcher opened in the background does not auto-show the startup card', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+  });
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('#launcher-new-features')).toBeVisible();
+  await page.waitForTimeout(3400); // The focus grace passes while still away.
+  await page.evaluate(() => {
+    delete document.hidden;
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForTimeout(2200);
+  await expect(dialog(page)).toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('maw.new-features.launcher.v1'))).toBe(null);
+  await page.locator('#launcher-new-features').click();
+  await expect(title(page)).toHaveText('新功能，从这里找');
+});
+
+test('Launcher with automatic tips disabled stays quiet at startup', async ({ page }) => {
+  const url = new URL('../../web/launcher/index.html', import.meta.url).href;
+  await page.addInitScript(() => localStorage.setItem(
+    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
+  await page.goto(url);
+  await completeStaticLauncherDiscovery(page);
+  await page.waitForTimeout(1200);
+  await expect(dialog(page)).toBeHidden();
+  await page.locator('#launcher-new-features').click();
+  await expect(dialog(page)).toBeVisible();
+  await expect(autoShow(page)).not.toBeChecked();
+});
+
 test('Playback retains a 24-card catalogue snapshot with a bounded adaptive pager', async ({ page }) => {
   const origin = 'http://127.0.0.1:39833';
-  const modules = new Set(['gallery.js', 'registry.js', 'copy.js', 'card-content.js', 'demos.js', 'coach-mark.js', 'gallery.css']);
+  const modules = new Set([
+    'startup.js', 'gallery.js', 'registry.js', 'copy.js', 'card-content.js', 'demos.js', 'coach-mark.js', 'gallery.css',
+  ]);
   await page.route(`${origin}/**`, route => {
     const name = new URL(route.request().url()).pathname.slice(1);
     if (!name) return route.fulfill({
       contentType: 'text/html; charset=utf-8',
-      body: '<!doctype html><link rel="stylesheet" href="/editor.css"><link rel="stylesheet" href="/gallery.css"><button id="entry">What’s New</button>',
+      body: '<!doctype html><script src="/startup.js" data-surface="editor"></script><link rel="stylesheet" href="/editor.css"><link rel="stylesheet" href="/gallery.css"><button id="entry">What’s New</button>',
     });
     if (name === 'editor.css') return route.fulfill({
       contentType: 'text/css',

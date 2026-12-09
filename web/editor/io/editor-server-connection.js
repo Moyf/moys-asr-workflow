@@ -170,6 +170,7 @@ export function initServerConnectionModule() {
           finishLoading();
           // 页面中的 DATA、媒体标签和保存能力都由服务端工程一起渲染；
           // 工程准备好后刷新一次即可无竞态地接管完整工程和波形。
+          window.MawFeatureStartup?.carryReload();
           window.location.reload();
           return;
         }
