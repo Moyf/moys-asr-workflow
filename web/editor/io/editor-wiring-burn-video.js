@@ -930,6 +930,7 @@ function syncBurnSourceHelp(available) {
   const player = window.MaweCoreState?.player;
   const missing = !local && Boolean(MaweBoot.DATA.media) && document.getElementById('media-name')?.classList.contains('empty');
   const audio = (local && player?.tagName === 'AUDIO') || config?.gapRemovedMediaKind === 'audio'
+    || (missing && /\.(wav|mp3|m4a|aac|flac|ogg|opus|wma|aiff?|ape)$/i.test(MaweBoot.DATA.media))
     || (!missing && !local && config?.autoLoadedMediaPath && player?.tagName === 'AUDIO');
   const locator = document.getElementById('media-link-action');
   const canLocate = !audio && !located && (local || missing) && locator && !locator.hidden

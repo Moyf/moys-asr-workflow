@@ -51,6 +51,12 @@ for (const kind of ['audio', 'video']) {
       await page.reload();
       await page.waitForFunction(() => window.MaweMediaLoad && !MaweBoot.SERVER_CONFIG.canBurnVideoExport);
       await expect(page.locator('#burn-source-info')).toBeVisible();
+      if (kind === 'audio') {
+        await page.evaluate(() => MaweProjectSave.connectMediaPicker('test-picker'));
+        await page.locator('#burn-source-info').click();
+        await expect(page.locator('#burn-source-reason')).toContainText('audio only');
+        await expect(page.locator('#burn-source-locate')).toBeHidden();
+      }
       expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canBurnVideoExport)).toBe(false);
     });
   });
