@@ -14,8 +14,7 @@ function preparePlanSelection() {
     fireredPunc: $("fireRedPunc").value, device: $("localDevice").value };
 }
 function planSameSelection(job) {
-  return isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection())
-    && (!job.root || !state.config.modelCacheRoot || job.root === state.config.modelCacheRoot);
+  return isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection());
 }
 function drawPreparePlan(result) {
   $("localPlanRows").replaceChildren(...(result.rows || []).map(row => {
@@ -91,6 +90,7 @@ async function runPreparePlan() {
     while (!job.cancelled && planSameSelection(job)) {
       last = await bridge("get_local_prepare_plan", job.selection);
       if (job.cancelled || !planSameSelection(job)) break;
+      // Plan replies use the resolved cache root; UI refreshes may carry its configured spelling.
       if (job.root && last.cacheRoot && last.cacheRoot !== job.root) { final = t("plan_changed"); break; }
       job.root = last.cacheRoot || job.root;
       drawPreparePlan(last);
