@@ -106,7 +106,6 @@ from maw.local_models import (
     prepare_local_model as prepare_model,
 )
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
-from maw.prepare_recovery import recovery_info
 from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
