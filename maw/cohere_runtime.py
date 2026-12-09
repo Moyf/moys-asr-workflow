@@ -10,10 +10,11 @@ from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from maw import cohere_platform
 from maw.cohere_nano_download import cache_candidates, is_nano_model
 from maw.runtimes import LOCAL
 from maw.runtimes import pathwin
-from maw.runtimes.base import ManagedRuntime, _has_cuda, resolve_model_cache_root
+from maw.runtimes.base import ManagedRuntime, resolve_model_cache_root
 from maw.runtimes.local_spec import LOCAL_SPEC, LocalRuntimeCancelled, LocalRuntimeError
 
 ENGINE = "cohere-transcribe-nano"
@@ -91,8 +92,10 @@ def managed_runtime_status(model_cache_root=None):
 
 
 def install_local_runtime(*, on_event=None, cancel_event=None, repair=False, model_cache_root=None):
-    if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"} or not _has_cuda():
-        raise LocalRuntimeError("Nano Beta 需要 Windows x64 与支持 BF16 的 NVIDIA GPU；请检查显卡驱动或改用其他引擎。")
+    if sys.platform != "win32" or platform.machine().lower() not in {"amd64", "x86_64"}:
+        raise LocalRuntimeError("Nano CUDA 运行环境仅支持 Windows x64。")
+    if reason := cohere_platform.cuda_fallback_reason():
+        raise LocalRuntimeError(f"{reason}。请使用 GGUF / CPU。")
     if cancel_event and cancel_event.is_set():
         raise LocalRuntimeCancelled("Nano 安装已取消。")
     from maw.local_runtime import _from_runtime_status

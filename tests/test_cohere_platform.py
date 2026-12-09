@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -23,11 +24,46 @@ class NanoPlatformTests(unittest.TestCase):
                 patch.object(cohere_platform.sys, "platform", os),
                 patch.object(cohere_platform.platform, "machine", return_value=arch),
                 patch.object(cohere_platform.platform, "mac_ver", return_value=("14.0", ("", "", ""), arch)),
-                patch.object(cohere_platform, "_nvidia_bf16", return_value=nvidia) as probe,
+                patch.object(cohere_platform, "cuda_fallback_reason", return_value="" if nvidia else "reason") as probe,
             ):
                 self.assertEqual(cohere_platform.backend(), backend)
                 if backend not in {"cuda", "gguf"}:
                     probe.assert_not_called()
+
+    def test_windows_requires_a_driver_that_supports_the_locked_cuda_runtime(self):
+        for output, expected in (
+            ("8.6, 576.80", "gguf"),
+            ("8.6, 580.87", "gguf"),
+            ("8.6, 580.88", "cuda"),
+            ("8.6, 580.100", "cuda"),
+            ("8.6, 600.01", "cuda"),
+            ("8.6, [N/A]", "gguf"),
+            ("8.6, 999.fake", "gguf"),
+            ("8.6", "gguf"),
+            ("", "gguf"),
+            ("7.5, 600.01\n8.6, 600.01", "gguf"),
+        ):
+            with (
+                self.subTest(output=output),
+                patch.object(cohere_platform.sys, "platform", "win32"),
+                patch.object(cohere_platform.platform, "machine", return_value="AMD64"),
+                patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi"),
+                patch.object(cohere_platform.subprocess, "check_output", side_effect=lambda args, **_: (
+                    output if args[1] == "--query-gpu=compute_cap,driver_version" else output.split(",")[0]
+                )),
+            ):
+                cohere_platform.cuda_fallback_reason.cache_clear()
+                self.addCleanup(cohere_platform.cuda_fallback_reason.cache_clear)
+                self.assertEqual(cohere_platform.backend(), expected)
+
+    def test_probe_timeout_falls_back_without_exposing_command_output(self):
+        cohere_platform.cuda_fallback_reason.cache_clear()
+        self.addCleanup(cohere_platform.cuda_fallback_reason.cache_clear)
+        with (
+            patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi"),
+            patch.object(cohere_platform.subprocess, "check_output", side_effect=subprocess.TimeoutExpired("nvidia-smi", 3)),
+        ):
+            self.assertEqual(cohere_platform.cuda_fallback_reason(), "无法确认 NVIDIA 显卡或驱动版本")
 
     def test_native_timecodes_restore_punctuation_and_reject_lost_text_or_out_of_range(self):
         items = [

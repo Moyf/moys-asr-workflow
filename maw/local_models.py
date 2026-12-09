@@ -93,6 +93,10 @@ def _inspect_cohere_model(
     selected = cohere_platform.backend()
     profile, weight_size = cohere_platform.profile(selected)
     requires_qwen = selected == "cuda"
+    if selected == "gguf":
+        reason = cohere_platform.cuda_fallback_reason()
+        if reason:
+            profile = f"{profile}（{reason}，跳过 CUDA 下载）"
 
     def result(state: str, detail: str, *, ready: bool = False, path: str = "", python: str = "") -> LocalModelStatus:
         return LocalModelStatus(

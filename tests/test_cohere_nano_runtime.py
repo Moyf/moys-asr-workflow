@@ -22,6 +22,19 @@ class NanoRuntimeTests(CompactContainerAssertions, unittest.TestCase):
                 local_runtime.install_local_runtime(engine=runtime.ENGINE)
             install.assert_not_called()
 
+    def test_direct_cuda_install_rejects_failed_preflight_before_bootstrapping(self):
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(runtime.platform, "machine", return_value="AMD64"),
+            patch("maw.cohere_platform.cuda_fallback_reason", return_value="NVIDIA 驱动过旧"),
+            patch.object(runtime, "default_runtime_root") as runtime_root,
+            patch.object(runtime.NANO, "install") as install,
+        ):
+            with self.assertRaisesRegex(local_runtime.LocalRuntimeError, "NVIDIA 驱动过旧.*GGUF"):
+                runtime.install_local_runtime()
+            runtime_root.assert_not_called()
+            install.assert_not_called()
+
     def test_cancellation_before_model_check_never_downloads(self):
         event = Event()
         event.set()

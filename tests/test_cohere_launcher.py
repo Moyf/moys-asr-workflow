@@ -8,6 +8,7 @@ from threading import Event
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from maw import cohere_platform, local_runtime
 from maw.gui_config import provider_by_id
 from maw.gui_web import PreflightError, _request_from_payload
 from maw.gui_workflow import _child_environment, build_transcribe_command
@@ -19,6 +20,30 @@ MODEL = next(model for model in provider_by_id("local").models if model.id == EN
 
 
 class CohereLauncherTests(unittest.TestCase):
+    def test_old_nvidia_driver_routes_install_to_gguf_before_downloading_cuda(self):
+        self.addCleanup(cohere_platform.cuda_fallback_reason.cache_clear)
+        cohere_platform.cuda_fallback_reason.cache_clear()
+        with (
+            patch.object(cohere_platform.sys, "platform", "win32"),
+            patch.object(cohere_platform.platform, "machine", return_value="AMD64"),
+            patch.object(cohere_platform.shutil, "which", return_value="nvidia-smi"),
+            patch.object(cohere_platform.subprocess, "check_output", side_effect=lambda args, **_: (
+                "8.6, 576.80\n" if args[1] == "--query-gpu=compute_cap,driver_version" else "8.6\n"
+            )) as probe,
+            patch("maw.cohere_runtime.install_local_runtime") as cuda,
+            patch("maw.cohere_gguf_runtime.install_local_runtime") as gguf,
+        ):
+            # Inspect the same Nano status the Launcher displays before installation.
+            status = inspect_local_model(MODEL, runtime_status=SimpleNamespace(ready=False, detail=""))
+            self.assertIn("GGUF / CPU", status.detail)
+            self.assertIn("576.80", status.detail)
+            self.assertIn("580.88", status.detail)
+            self.assertEqual(status.required_model_refs, ())
+            self.assertIs(local_runtime.install_local_runtime(engine=ENGINE), gguf.return_value)
+            cuda.assert_not_called()
+            gguf.assert_called_once()
+            self.assertEqual(probe.call_count, 1)
+
     def test_model_selection_is_offline_and_distinguishes_both_runtimes_and_weights(self):
         nano = SimpleNamespace(ready=True, python_path="nano-python", detail="")
         shared = SimpleNamespace(ready=False, python_path="qwen-python", detail="")

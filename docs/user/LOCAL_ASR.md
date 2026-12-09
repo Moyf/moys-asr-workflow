@@ -37,8 +37,10 @@ Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重�
 | 当前机器 | 自动选择 | 权重下载与字词时间码 |
 | --- | --- | --- |
 | Apple 芯片，macOS 14+ | MLX | 约 940 MB；用 Nano 原生时间码，不下载 Qwen。首次安装需先准备 uv。 |
-| Windows x64，检测到支持 BF16 的 NVIDIA 显卡 | CUDA | 约 912 MB；复用 Qwen3-ForcedAligner，缺少时才另下载约 1.84 GB。首次专用依赖约 1.97 GB，另计 Python 引导。先在 Qwen3-ASR 项安装共享运行环境，不用下载 Qwen 识别权重。 |
-| 其他 Windows x64（含 AMD） | GGUF／CPU | 权重约 504 MB、运行包约 9.3 MB；用 Nano 原生时间码，不下载 CUDA 或 Qwen。需要支持 AVX2 的处理器及 Windows Visual C++ x64 运行库；Windows N 可能需补 Media Feature Pack。不是 Radeon GPU 加速。 |
+| Windows x64，检测到支持 BF16 的 NVIDIA 显卡，且驱动为 580.88 或更高 | CUDA | 约 912 MB；复用 Qwen3-ForcedAligner，缺少时才另下载约 1.84 GB。首次专用依赖约 1.97 GB，另计 Python 引导。先在 Qwen3-ASR 项安装共享运行环境，不用下载 Qwen 识别权重。 |
+| 其他 Windows x64（含 AMD、驱动过旧或无法检测） | GGUF／CPU | 权重约 504 MB、运行包约 9.3 MB；用 Nano 原生时间码，不下载 CUDA 或 Qwen。需要支持 AVX2 的处理器及 Windows Visual C++ x64 运行库；Windows N 可能需补 Media Feature Pack。不是 Radeon GPU 加速。 |
+
+MAW 在下载前本地检查 NVIDIA 驱动。未达到 CUDA 13.0 要求或无法确认时，会在模型状态说明原因，直接使用 GGUF／CPU，不先下载 CUDA 依赖。升级驱动后，重启 MAW 再检查。
 
 用「快速测试」试听，并在编辑器核对字词时间码。Mac/CPU 的时间码若无法覆盖完整识别文本，会明确报错，不交付缺字字幕。本功能不改变任何默认引擎，不上传媒体，不支持 2B、热词和说话人分离，当前只开放普通话。
 

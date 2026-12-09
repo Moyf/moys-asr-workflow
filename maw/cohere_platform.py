@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -12,22 +13,40 @@ from maw.gui_platform import creationflags, startupinfo
 ENGINE = "cohere-transcribe-nano"
 
 
+# Nano locks the PyTorch cu130 wheel. Use the Windows CUDA 13.0 GA
+# R580 driver baseline, not the Linux driver number or the branch name alone.
+# https://docs.nvidia.com/datacenter/tesla/tesla-release-notes-580-65-06/index.html
+_MIN_WINDOWS_CUDA_DRIVER = (580, 88)
+
+
 @functools.lru_cache(maxsize=1)
-def _nvidia_bf16() -> bool:
+def cuda_fallback_reason() -> str:
+    """Return the Windows CUDA preflight rejection, or an empty string if eligible."""
     executable = shutil.which("nvidia-smi")
     if not executable:
-        return False
+        return "未检测到可用的 NVIDIA CUDA 驱动"
+    unknown = "无法确认 NVIDIA 显卡或驱动版本"
     try:
         output = subprocess.check_output(
-            [executable, "--query-gpu=compute_cap", "--format=csv,noheader"],
+            [executable, "--query-gpu=compute_cap,driver_version", "--format=csv,noheader"],
             text=True, timeout=3, startupinfo=startupinfo(), creationflags=creationflags(),
             stderr=subprocess.DEVNULL,
         )
-        # The CUDA worker uses device zero; do not claim BF16 from an unrelated
-        # second card when the default device cannot run the locked runtime.
-        return int(output.splitlines()[0].strip().split(".")[0]) >= 8
+        # Keep capability and driver from the same row. Do not use a second
+        # GPU to qualify the default device used by the existing CUDA worker.
+        capability, driver = (field.strip() for field in output.splitlines()[0].split(","))
+        cap = re.fullmatch(r"([0-9]{1,2})\.[0-9]{1,2}", capability)
+        version = re.fullmatch(r"([0-9]{3,5})\.([0-9]{1,3})", driver)
+        if not cap or not version:
+            return unknown
+        if int(cap[1]) < 8:
+            return "检测到的 NVIDIA 显卡不满足 BF16 要求"
+        if (int(version[1]), int(version[2])) < _MIN_WINDOWS_CUDA_DRIVER:
+            minimum = ".".join(map(str, _MIN_WINDOWS_CUDA_DRIVER))
+            return f"NVIDIA 驱动 {driver} 低于 CUDA 13.0 要求（{minimum} 或更高）"
+        return ""
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
-        return False
+        return unknown
 
 
 def backend() -> str:
@@ -36,7 +55,7 @@ def backend() -> str:
         major = platform.mac_ver()[0].split(".")[0]
         return "mlx" if major.isdigit() and int(major) >= 14 else ""
     if sys.platform == "win32" and arch in {"amd64", "x86_64"}:
-        return "cuda" if _nvidia_bf16() else "gguf"
+        return "gguf" if cuda_fallback_reason() else "cuda"
     return ""
 
 
