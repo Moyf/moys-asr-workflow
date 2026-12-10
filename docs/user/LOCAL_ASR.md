@@ -33,9 +33,11 @@ Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重�
 
 Qwen3-ASR、MOSS、Faster-Whisper 和 Qwen 对齐器先尝试 Hugging Face，连接失败回退 ModelScope；FunASR 路线本身使用 ModelScope，FireRed CTC 从固定官方地址下载。
 
-缓存按来源保存到 `model-cache/huggingface/hub`、`model-cache/modelscope`，FireRed 对齐目录在 `aligners`。扫描识别已完成缓存，也允许显式指定本地模型目录。进度中的大小区间是估计值，不代表推理内存占用。
+缓存按来源保存到 `model-cache/huggingface/hub`、`model-cache/modelscope`，FireRed 对齐目录在 `aligners`。扫描识别已完成缓存，也允许显式指定本地模型目录。下载提示会标明来源；下载器提供实际文件总量时显示该文件的字节进度，Hugging Face 显示已就绪的文件数（含复用的文件）。SenseVoice、Fun-ASR Nano 等通过 FunASR 下载时，ModelScope 会显示当前文件名，不把缓存或重试字节算作本次进度。「当前缓存」包含已有文件，不是本次下载量。
 
-「取消准备」终止准备子进程并保留缓存；重新准备优先复用已有文件，单个临时文件是否支持字节级续传取决于下载器。完全离线使用前，需先准备权重、附加 VAD/标点/对齐器及运行环境。
+安装运行环境时，Launcher 区分准备依赖、下载、安装和验证。打包版能显示当前依赖文件的字节进度时，该百分比只代表一个文件，不代表整个安装。
+
+有实际传输样本时，Launcher 会显示当前文件的速度；长时间没有收到新进度时，提示等待，不会仅凭沉默认定下载失败。下载出错后可以重试原任务，优先复用已完成的文件。下载中可点「取消下载」，依赖安装中可点「取消安装」；界面会等任务确认停止。单个未完成文件能否续传取决于下载器，FireRed 会重新下载未完成的压缩包。完全离线使用前，需先准备权重、附加 VAD/标点/对齐器及运行环境。
 
 ## 从源码调用
 

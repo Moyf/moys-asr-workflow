@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 # When Python executes a file by path, sys.path starts with the file's
@@ -17,6 +17,10 @@ if str(_BUNDLE_ROOT) not in sys.path:
     sys.path.insert(0, str(_BUNDLE_ROOT))
 
 from maw.console import configure_utf8_stdio  # noqa: E402
+
+
+def _report_download(progress: Mapping[str, object]) -> None:
+    print("[maw-download] " + json.dumps(progress, ensure_ascii=False), flush=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -70,11 +74,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "prepare-aligner":
         from maw.alignment_models import prepare_alignment_model
 
-        prepare_alignment_model(
-            args.model_id,
-            model_path=args.model_path,
-            on_event=print,
-        )
+        from maw.hub_download import reporting_snapshot_progress
+
+        with reporting_snapshot_progress(_report_download):
+            prepare_alignment_model(
+                args.model_id, model_path=args.model_path, on_event=print, on_progress=_report_download,
+            )
         print("[local] 对齐模型组件准备完成。")
         return 0
     if args.command == "prepare-punc":
@@ -84,7 +89,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             device = "cuda" if torch.cuda.is_available() else "cpu"
             model_source = args.model_path or "ct-punc"
-            AutoModel(model=model_source, device=device, disable_update=True)
+            from maw.hub_download import reporting_snapshot_progress
+
+            with reporting_snapshot_progress(_report_download, funasr=True):
+                AutoModel(model=model_source, device=device, disable_update=True)
             print("[local] FunASR ct-punc 模型组件准备完成。")
             return 0
         except Exception as error:  # noqa: BLE001 - worker boundary
@@ -202,7 +210,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     loader = getattr(engine, "_load", None)
     if not callable(loader):
         raise RuntimeError("本地模型运行时不支持预加载")
-    loader(print)
+    from maw.hub_download import reporting_snapshot_progress
+
+    with reporting_snapshot_progress(_report_download, funasr=args.engine.strip().lower() in {"funasr", "fun-asr"}):
+        loader(print)
     print("[local] 模型组件准备完成。")
     return 0
 

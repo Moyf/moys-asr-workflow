@@ -141,12 +141,12 @@ function hideErrorNotice() {
   revealLauncherFeedback(notice, "");
   clearErrorReport();
 }
-function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false } = {}) {
+function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false, downloadKind = null, downloadTarget = undefined } = {}) {
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
-  if (localRuntimeInstall) notice.classList.add("hidden");
-  const settingsScroll = localRuntimeInstall ? placeErrorNoticeInSettings(notice) : null;
+  if (localRuntimeInstall || downloadKind) notice.classList.add("hidden");
+  const settingsScroll = localRuntimeInstall || downloadKind ? placeErrorNoticeInSettings(notice) : null;
   if (!settingsScroll) {
     const hadFocus = notice.contains(document.activeElement);
     if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
@@ -159,7 +159,7 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   });
   const version = context?.version || state.config?.appVersion || $("appVersion")?.textContent?.trim().replace(/^v/, "") || "unknown";
   const occurredAt = context?.occurredAt || new Date().toISOString();
-  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall };
+  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall, downloadKind, downloadTarget };
   renderErrorContext();
   $("errorNoticeTitle").textContent = t("error_notice_title");
   renderMessage($("errorNoticeMessage"), message);
@@ -168,7 +168,11 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
     renderMessage(diagnosticNode, diagnostic);
     diagnosticNode.classList.toggle("hidden", !diagnostic);
   }
-  if (code === "ffmpeg_missing") {
+  if (downloadKind && downloadTarget !== undefined) {
+    notice.dataset.action = "download-retry";
+    action.textContent = t("download_retry");
+    action.classList.remove("hidden");
+  } else if (code === "ffmpeg_missing") {
     notice.dataset.action = "ffmpeg-settings";
     action.textContent = t("error_open_ffmpeg_settings");
     action.classList.remove("hidden");

@@ -17,12 +17,128 @@ prepare 流程杀掉子进程来实现，本模块只在两次尝试之间响应
 
 from __future__ import annotations
 
+import inspect
 import threading
-from collections.abc import Callable
+import time
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import wraps
+from importlib import import_module
 from pathlib import Path
 
 HubEvent = Callable[[str], None]
+
+# Only the dedicated Launcher prepare worker opts in. Transcription, CLI and
+# unrelated threads keep the upstream progress implementation untouched.
+_SnapshotProgress = Callable[[Mapping[str, object]], None]
+_prepare_progress: ContextVar[_SnapshotProgress | None] = ContextVar("maw_hub_progress", default=None)
+
+
+@contextmanager
+def reporting_snapshot_progress(emit: _SnapshotProgress, *, funasr: bool = False) -> Iterator[None]:
+    token = _prepare_progress.set(emit)
+    try:
+        with _funasr_modelscope_progress(emit) if funasr else nullcontext():
+            yield
+    finally:
+        _prepare_progress.reset(token)
+
+
+def _file_progress_class(repo_id: str, emit: _SnapshotProgress) -> type:
+    from tqdm.auto import tqdm  # optional dependency of huggingface_hub
+
+    class SnapshotFiles(tqdm):
+        def __iter__(self):
+            # HF 0.36 exposes the repository iterator, not byte updates for
+            # its parallel downloads. Cached files also count as ready.
+            total = self.total
+            last_count = -1
+            last_at = 0.0
+
+            def report(count: int) -> None:
+                nonlocal last_count, last_at
+                message = f"Hugging Face · {repo_id}：已就绪 {count}" + (f" / {total}" if total else "") + " 个文件"
+                emit({"kind": "files", "source": "Hugging Face", "component": repo_id,
+                      "filesReady": count, "totalFiles": total, "message": message})
+                last_count, last_at = count, time.monotonic()
+
+            count = 0
+            report(count)
+            for item in super().__iter__():
+                count += 1
+                if time.monotonic() - last_at >= 0.5:
+                    report(count)
+                yield item
+            if count != last_count:
+                report(count)
+
+        def __init__(self, *args, **kwargs):
+            # Avoid a duplicate terminal progress bar in the GUI's log pipe.
+            super().__init__(*args, **{**kwargs, "disable": True})
+
+    return SnapshotFiles
+
+
+def _mirror_file_progress(emit: _SnapshotProgress) -> type:
+    # In ModelScope Hub 0.2.0, retries credit the existing partial/range
+    # again. Even a count below file_size can be wrong (200 then +200 for
+    # exactly the same bytes). Use this callback solely to identify files.
+    lock = threading.Lock()
+    last_name = ""
+    last_at = float("-inf")
+
+    class FileProgress:
+        def __init__(self, filename: str, file_size: int):
+            self.name = str(filename).replace("\\", "/").rsplit("/", 1)[-1][:160]
+            self.update(0)
+
+        def update(self, size: int) -> None:
+            nonlocal last_name, last_at
+            with lock:
+                now = time.monotonic()
+                if self.name == last_name or now - last_at < 0.5:
+                    return
+                last_name, last_at = self.name, now
+                emit({"kind": "file", "source": "ModelScope", "component": self.name,
+                      "message": f"ModelScope · 正在下载 {self.name}……"})
+
+        def end(self) -> None:
+            pass  # called before the SDK verifies the file
+
+    return FileProgress
+
+
+@contextmanager
+def _funasr_modelscope_progress(emit: _SnapshotProgress) -> Iterator[None]:
+    """Observe FunASR's own downloads, only inside the dedicated prepare subprocess."""
+    # FunASR 1.4.2 imports this function inside get_or_download_model_dir,
+    # after alias resolution, for the main model and each auxiliary model.
+    try:
+        module = import_module("modelscope.hub.snapshot_download")
+        original = module.snapshot_download
+        signature = inspect.signature(original)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        yield  # Optional SDK or an older API: loading must still work.
+        return
+    if "progress_callbacks" not in signature.parameters:
+        yield
+        return
+
+    @wraps(original)
+    def download(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        existing = bound.arguments.get("progress_callbacks") or ()
+        bound.arguments["progress_callbacks"] = [*existing, _mirror_file_progress(emit)]
+        return original(*bound.args, **bound.kwargs)
+
+    module.snapshot_download = download
+    try:
+        yield
+    finally:
+        module.snapshot_download = original
+
 
 # HF 与 ModelScope 仓库 ID 不同的模型（默认同名，仅组织名不一致时在此登记）。
 MODELSCOPE_REPO_ALIASES: dict[str, str] = {
@@ -80,6 +196,8 @@ def _huggingface_snapshot_download(
         "repo_id": repo_id,
         "cache_dir": str(hub_cache),
     }
+    if progress := _prepare_progress.get():
+        kwargs["tqdm_class"] = _file_progress_class(repo_id, progress)
     if revision:
         kwargs["revision"] = revision
     try:
@@ -113,7 +231,10 @@ def _modelscope_snapshot_download(
         emit(f"[hub] ModelScope 镜像仓库：{ms_repo_id}")
     # ModelScope 无法对齐 Hugging Face 的 commit pin；镜像仓库由 MS 侧维护，
     # 默认拉取其主版本。cache_dir 布局为 <cache>/models/<owner>--<name>/。
-    return Path(snapshot_download(ms_repo_id, cache_dir=ms_cache))
+    kwargs = {}
+    if (progress := _prepare_progress.get()) and "progress_callbacks" in inspect.signature(snapshot_download).parameters:
+        kwargs["progress_callbacks"] = [_mirror_file_progress(progress)]
+    return Path(snapshot_download(ms_repo_id, cache_dir=ms_cache, **kwargs))
 
 
 def _is_cancelled(cancel_event: threading.Event | None) -> bool:
@@ -162,6 +283,11 @@ def prepare_hub_snapshot(
             raise RuntimeError("模型准备已取消。") from error
 
     notify(f"[hub] Hugging Face 下载失败（{hub_error}），改用 ModelScope 镜像……")
+    if progress := _prepare_progress.get():
+        progress({"kind": "phase", "phase": "fallback", "source": "ModelScope",
+                  "component": modelscope_repo_id(repo_id), "message": "Hugging Face 请求失败，改用 ModelScope 镜像。"})
+    if _is_cancelled(cancel_event):
+        raise RuntimeError("模型准备已取消。")
     try:
         path = _modelscope_snapshot_download(repo_id, model_cache_root, notify)
     except Exception as ms_error:  # noqa: BLE001 - 汇总两侧错误后向用户呈现

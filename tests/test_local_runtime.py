@@ -165,14 +165,10 @@ class LocalRuntimeTests(unittest.TestCase):
                 "    return Engine()\n",
                 encoding="utf-8",
             )
-            shutil.copyfile(
-                Path(__file__).resolve().parents[1] / "maw" / "local_runtime_worker.py",
-                package_root / "local_runtime_worker.py",
-            )
-            shutil.copyfile(
-                Path(__file__).resolve().parents[1] / "maw" / "console.py",
-                package_root / "console.py",
-            )
+            # These are the actual modules shipped into local-runtime/maw by
+            # the common MAW.spec. Only the optional inference engine is fake.
+            for name in ("local_runtime_worker.py", "console.py", "hub_download.py"):
+                shutil.copyfile(Path(__file__).resolve().parents[1] / "maw" / name, package_root / name)
             work_dir = temp_root / "work"
             work_dir.mkdir()
             environment = dict(os.environ)

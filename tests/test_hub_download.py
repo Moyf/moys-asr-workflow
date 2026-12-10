@@ -27,6 +27,23 @@ class ModelScopeRepoIdTests(unittest.TestCase):
         )
 
 
+class PrepareProgressTests(unittest.TestCase):
+    def test_mirror_retry_replaying_partial_bytes_is_never_reported_as_transfer(self):
+        from maw.hub_download import _mirror_file_progress
+
+        for expected_size in (1000, 0):  # known and unknown denominator
+            with self.subTest(expected_size=expected_size):
+                reports = []
+                with mock.patch("maw.hub_download.time.monotonic", side_effect=[0.0, 1.0, 2.0]):
+                    callback = _mirror_file_progress(reports.append)("weights/model.safetensors", expected_size)
+                    callback.update(200)
+                    callback.update(200)  # retry credits same bytes, past the report throttle
+                self.assertEqual(reports[-1]["kind"], "file")
+                self.assertEqual(reports[-1]["component"], "model.safetensors")
+                self.assertNotIn("currentBytes", reports[-1])
+                self.assertNotIn("percent", reports[-1])
+
+
 class PrepareHubSnapshotTests(unittest.TestCase):
     def setUp(self) -> None:
         cache = tempfile.TemporaryDirectory()
@@ -103,6 +120,25 @@ class PrepareHubSnapshotTests(unittest.TestCase):
         hf_download.assert_called_once()
         self.assertEqual(ms_download.call_args.args[0], "OpenMOSS-Team/MOSS-Transcribe-Diarize")
         self.assertTrue(any("ModelScope" in event for event in events))
+
+    def test_cancellation_at_fallback_does_not_begin_a_second_download(self) -> None:
+        from maw.hub_download import reporting_snapshot_progress
+
+        stop = Event()
+        reports = []
+
+        def observe(record):
+            reports.append(record)
+            stop.set()  # user cancels on seeing the switch after the first attempt
+
+        with reporting_snapshot_progress(observe), \
+                mock.patch("maw.hub_download._find_cached_snapshot", return_value=None), \
+                mock.patch("maw.hub_download._huggingface_snapshot_download", side_effect=TimeoutError), \
+                mock.patch("maw.hub_download._modelscope_snapshot_download") as mirror:
+            with self.assertRaisesRegex(RuntimeError, "取消"):
+                prepare_hub_snapshot("Qwen/model", cancel_event=stop)
+        self.assertEqual([(r["phase"], r["source"]) for r in reports], [("fallback", "ModelScope")])
+        mirror.assert_not_called()
 
     def test_double_failure_reports_both_errors(self) -> None:
         # 隔离开发机真实的 ~/.cache 缓存，确保走到下载分支。
