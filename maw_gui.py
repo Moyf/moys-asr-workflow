@@ -179,6 +179,12 @@ def run_entrypoint(argv: Sequence[str] | None = None) -> int:
     except Exception as error:  # noqa: BLE001 - final executable boundary
         context = error_context()
         if _is_gui_invocation(raw_argv):
+            from maw.webview_startup import WebView2Unavailable
+
+            if isinstance(error, WebView2Unavailable):
+                log_path = _write_startup_error_log(error, context=context)
+                _show_startup_error(error, log_path, context=context)
+                return 1
             if not _is_windows_blocked_runtime_error(error):
                 if sys.platform == "win32":
                     log_path = _write_startup_error_log(error, context=context)

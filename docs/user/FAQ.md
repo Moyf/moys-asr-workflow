@@ -2,6 +2,12 @@
 
 安装与第一次转写见 [工作流](WORKFLOW.md)，配置字段见 [服务商配置](PROVIDERS.md)。
 
+## Windows 启动时提示无法使用 WebView2
+
+Launcher 需要 Microsoft Edge WebView2 Runtime。在 Windows 10 或 11 上，请从 [微软下载页面](https://developer.microsoft.com/microsoft-edge/webview2/) 安装 Evergreen Standalone Installer 对应系统架构的版本，然后重新启动 MAW。已安装但仍失败时，请查看提示中的诊断日志；运行组件或系统环境也可能导致初始化失败。
+
+Windows 7 的兼容性尚未验证，不能保证安装旧版 WebView2 后 MAW 可以运行。项目要求 Python 3.11 或更新版本，而 [Python 3.11 不支持 Windows 7](https://docs.python.org/3.11/using/windows.html)。[微软当前的 WebView2 系统支持范围](https://learn.microsoft.com/microsoft-edge/webview2/)从 Windows 10 起；仅安装旧版 Runtime 不能解决其他运行组件和前端兼容问题。
+
 ## Windows 启动时报 Python.Runtime 错误
 
 `Python.Runtime.dll` 或 `Python.Runtime.Loader.Initialize` 可能由下载文件的安全标记阻止 DLL 加载，实例见 [Issue #40](https://github.com/Moyf/moys-asr-workflow/issues/40)。

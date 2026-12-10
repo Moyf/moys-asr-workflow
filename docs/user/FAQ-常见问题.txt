@@ -5,6 +5,11 @@ MAW 常见问题（随发布包附带）
 提交问题前，请先确认版本号和下载的完整压缩包名称。
 
 
+Windows 启动时提示无法使用 WebView2：
+Windows 10 或 11 请从 https://developer.microsoft.com/microsoft-edge/webview2/
+下载并安装 Evergreen Standalone Installer 对应系统架构的版本，然后重启 MAW。
+如果已经安装仍无法启动，请查看提示中的诊断日志。Windows 7 兼容性尚未验证。
+
 一、Windows 启动时报 Python.Runtime.Loader.Initialize 错误
 ------------------------------------------------------------
 
