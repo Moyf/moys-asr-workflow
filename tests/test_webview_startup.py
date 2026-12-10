@@ -54,7 +54,8 @@ class WebViewStartupTests(unittest.TestCase):
                 require_webview2()
         initialize.assert_not_called()
 
-    def test_runtime_registry_missing_and_access_denied(self):
+    @mock.patch("maw.webview_startup.platform.machine", return_value="AMD64")
+    def test_runtime_registry_missing_and_access_denied(self, _machine):
         registry = mock.Mock()
         registry.OpenKey.side_effect = FileNotFoundError()
         with mock.patch.dict(sys.modules, {"winreg": registry}):
@@ -63,7 +64,8 @@ class WebViewStartupTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"winreg": registry}):
             self.assertIsNone(webview2_registered())
 
-    def test_runtime_registry_accepts_preview_channel(self):
+    @mock.patch("maw.webview_startup.platform.machine", return_value="AMD64")
+    def test_runtime_registry_accepts_preview_channel(self, _machine):
         registry = mock.Mock()
         registry.OpenKey.return_value.__enter__ = mock.Mock(return_value="key")
         registry.OpenKey.return_value.__exit__ = mock.Mock(return_value=False)
@@ -71,7 +73,8 @@ class WebViewStartupTests(unittest.TestCase):
         with mock.patch.dict(sys.modules, {"winreg": registry}):
             self.assertTrue(webview2_registered())
 
-    def test_malformed_first_channel_does_not_continue_to_later_channel(self):
+    @mock.patch("maw.webview_startup.platform.machine", return_value="AMD64")
+    def test_malformed_first_channel_does_not_continue_to_later_channel(self, _machine):
         registry = mock.Mock()
         registry.OpenKey.return_value.__enter__ = mock.Mock(return_value="key")
         registry.OpenKey.return_value.__exit__ = mock.Mock(return_value=False)
