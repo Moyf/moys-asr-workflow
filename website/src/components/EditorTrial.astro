@@ -1,0 +1,147 @@
+---
+import { sitePath } from '../lib/site-path';
+import type { Lang } from '../i18n/home';
+import { trialCopy } from '../i18n/trial';
+
+interface Props { lang: Lang; standalone?: boolean }
+const { lang, standalone = false } = Astro.props;
+const t = trialCopy[lang];
+const href = sitePath(`demo/${lang}/`);
+---
+<section
+  class:list={['editor-trial', { 'editor-trial--standalone': standalone }]}
+  id="editor-trial"
+  aria-label={t.title}
+  data-editor-trial
+  data-trial-file={sitePath(`demo/assets/editor-${lang}.txt`)}
+  data-trial-standalone={standalone ? '' : undefined}
+  data-trial-title={t.title}
+>
+  <div class="trial-panel" data-trial-panel hidden={!standalone}>
+    <div class="trial-intro">
+      <p id="trial-instructions">{t.instructions}</p>
+      <div class="trial-actions">
+        {!standalone && <>
+          <a href={href} data-trial-large>{t.standalone}</a>
+          <button type="button" data-trial-close>{t.close}</button>
+        </>}
+        {standalone && <a href={sitePath(lang === 'en' ? 'en/' : '')}>{t.back}</a>}
+      </div>
+    </div>
+    <p role="status" data-trial-loading hidden>{t.loading}</p>
+    <div class="trial-error" data-trial-error hidden>
+      <p role="status">{t.unavailable}</p>
+      <button type="button" data-trial-retry>{lang === 'zh' ? '重试' : 'Retry'}</button>
+      <a href={sitePath('editor/')}>{lang === 'zh' ? '打开空白编辑器' : 'Open blank editor'}</a>
+    </div>
+    <div data-trial-mount></div>
+    <noscript><p>{t.noScript}</p></noscript>
+  </div>
+</section>
+
+<script>
+  for (const trial of document.querySelectorAll<HTMLElement>('[data-editor-trial]')) {
+    const panel = trial.querySelector<HTMLElement>('[data-trial-panel]')!;
+    const loading = trial.querySelector<HTMLElement>('[data-trial-loading]')!;
+    const error = trial.querySelector<HTMLElement>('[data-trial-error]')!;
+    const mount = trial.querySelector<HTMLElement>('[data-trial-mount]')!;
+    const trigger = document.querySelector<HTMLAnchorElement>('[data-trial-launch]');
+    const stage = document.querySelector<HTMLElement>('[data-trial-poster]');
+    let request: AbortController | undefined;
+
+    async function openTrial(moveFocus = false) {
+      if (request || mount.childElementCount) return;
+      const active = new AbortController();
+      request = active;
+      panel.hidden = false;
+      if (stage) stage.hidden = true;
+      trigger?.setAttribute('aria-expanded', 'true');
+      error.hidden = true;
+      loading.hidden = false;
+      if (moveFocus) {
+        trial.querySelector<HTMLAnchorElement>('[data-trial-large]')?.focus();
+        trial.scrollIntoView({ block: 'nearest' });
+      }
+      // Keep slow or failed requests recoverable, including offline and 404.
+      const timeout = window.setTimeout(() => active.abort(), 15000);
+      try {
+        const url = new URL(trial.dataset.trialFile!, location.href);
+        const response = await fetch(url, { signal: active.signal, redirect: 'error' });
+        if (!response.ok) throw new Error('Sample unavailable');
+        const source = await response.text();
+        if (!source.startsWith('<!DOCTYPE html>') || !source.slice(0, 300).includes('name="maw-website-trial"')) {
+          throw new Error('Sample missing');
+        }
+        if (request !== active) return;
+        const frame = document.createElement('iframe');
+        frame.title = trial.dataset.trialTitle!;
+        frame.setAttribute('aria-describedby', 'trial-instructions');
+        // Do not add allow-same-origin: no access to the site's editor data or storage.
+        frame.setAttribute('sandbox', 'allow-scripts allow-downloads');
+        const base = document.createElement('base');
+        base.href = new URL('./', url).href;
+        frame.srcdoc = source.replace('<head>', () => `<head>${base.outerHTML}`);
+        mount.append(frame);
+      } catch {
+        if (request === active) error.hidden = false;
+      } finally {
+        window.clearTimeout(timeout);
+        if (request === active) {
+          request = undefined;
+          loading.hidden = true;
+        }
+      }
+    }
+
+    trigger?.addEventListener('click', event => {
+      if (!matchMedia('(min-width: 760px)').matches || event.metaKey || event.ctrlKey
+        || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      void openTrial(true);
+    });
+    trial.querySelector('[data-trial-close]')?.addEventListener('click', () => {
+      const active = request;
+      request = undefined;
+      active?.abort();
+      mount.replaceChildren();
+      panel.hidden = true;
+      if (stage) stage.hidden = false;
+      trigger?.setAttribute('aria-expanded', 'false');
+      trigger?.focus();
+    });
+    trial.querySelector('[data-trial-retry]')?.addEventListener('click', () => void openTrial(true));
+    if (trial.hasAttribute('data-trial-standalone')) void openTrial();
+  }
+</script>
+
+<style>
+  .trial-panel {
+    margin-top: 20px;
+    padding: 12px;
+    border: 1px solid #8a85ad66;
+    border-radius: 16px;
+  }
+  .trial-intro { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .trial-intro p, .trial-error p { margin: 0; line-height: 1.5; }
+  .trial-actions, .trial-error { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .trial-panel a, .trial-panel button {
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .trial-panel button { background: none; border: 0; padding: 4px; cursor: pointer; }
+  .trial-panel :global(iframe) {
+    display: block;
+    width: 100%;
+    height: clamp(560px, 72dvh, 820px);
+    margin-top: 12px;
+    border: 1px solid #8a85ad66;
+    border-radius: 10px;
+    background: #171621;
+  }
+  .trial-error { margin-top: 12px; }
+  [hidden] { display: none !important; }
+  .editor-trial--standalone .trial-panel { margin-top: 0; border: none; border-radius: 0; }
+  .editor-trial--standalone :global(iframe) { height: calc(100dvh - 125px); min-height: 475px; }
+</style>

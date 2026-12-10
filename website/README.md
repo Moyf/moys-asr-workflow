@@ -26,6 +26,19 @@ pnpm --dir website run preview        # 本地预览 dist/ 构建产物
 
 每次 dev、check、build 结束或失败时清理本次新建的隔离临时目录；开发服务在支持的 SIGINT / SIGTERM 中断后也会清理。强制终止或系统崩溃可能留下临时目录，清理失败会报错并返回非零状态；不会扫描或删除以前的目录。
 
+### 试玩字幕编辑
+
+试玩复用正式编辑器的 HTML 渲染入口。中文和英文页面共用 15 秒合成英文口播，字幕和编辑器界面随官网语言变化。样片、波形和两份编辑器文档在构建后生成，不提交。官网使用隔离的浏览器框架，试玩里的设置和改动不会写入正常在线编辑器。样片音频随试玩文档一并加载，不让隔离窗口单独请求需要登录的媒体文件。
+
+本地预览完整流程时，先安装根目录依赖并构建编辑器（`pnpm install --frozen-lockfile`），再按上面的命令准备并构建网站。需要可用的 FFmpeg（含 `flite` 过滤器）：
+
+```powershell
+uv run --no-sync python website/scripts/build_editor_trial.py website/dist/demo/assets
+pnpm --dir website run preview
+```
+
+发布前可在 GitHub Pages 的路径前缀下验证：用环境变量 `BASE_PATH=/moys-asr-workflow` 构建网站并生成上述试玩产物，再执行 `pnpm exec playwright test --config website/tests/playwright.trial.config.mjs`。用例覆盖桌面拖动、播放、SRT、撤销、关闭后重开和手机宽度下的失败重试。
+
 ## 内容边界
 
 - MAW 是本地优先的字幕工作流，以云端 API 转写为主，连接 MAWE 编辑、文稿整理、可逆空隙移除与字幕交付；本地模型入口仍属实验性。
