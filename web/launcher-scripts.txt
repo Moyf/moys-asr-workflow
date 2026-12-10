@@ -2,10 +2,13 @@
 # Keep runtime/bootstrap modules before the modules that consume their exports.
 # 由 scripts/refactor-tools/split-launcher.mjs 自 launcher.js 机械切割而来；
 # 簇边界与等价性说明见 docs/logs/unversioned/2026-10-10/REFACTOR_LAUNCHER_SPLIT.md。
+shared/maw-ui-locale.js
 shared/tooltip.js
 launcher/i18n/launcher-strings.js
 launcher/theme/launcher-theme-keys.js
 launcher/boot/launcher-state.js
+launcher/i18n/launcher-zh-TW.js
+launcher/i18n/launcher-ja.js
 launcher/boot/launcher-mock-api.js
 launcher/i18n/launcher-labels.js
 launcher/forms/launcher-form-base.js

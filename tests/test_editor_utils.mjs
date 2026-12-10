@@ -6700,10 +6700,10 @@ test('translates every project-export option, outcome, and warning key in both l
     '导出 XML', 'FCP 7 XML 已保存', 'FCP 7 XML 下载已发起',
     'FCP 7 XML 保存已取消', 'FCP 7 XML 保存失败', 'FCP 7 XML 导出失败',
   ];
-  assert.equal(JSON.stringify(i18n.validateTranslationKeys(keys)), JSON.stringify({ zh: [], en: [] }));
+  assert.equal(JSON.stringify(i18n.validateTranslationKeys(keys)), JSON.stringify({ zh: [], en: [], 'zh-TW': [], ja: [] }));
   for (const key of keys) assert.equal(i18n.translateText(key, 'zh'), key);
   assert.equal(JSON.stringify(i18n.validateTranslationKeys([...keys, '不存在的 Todo 3 key'])), JSON.stringify({
-    zh: ['不存在的 Todo 3 key'], en: ['不存在的 Todo 3 key'],
+    zh: ['不存在的 Todo 3 key'], en: ['不存在的 Todo 3 key'], 'zh-TW': ['不存在的 Todo 3 key'], ja: ['不存在的 Todo 3 key'],
   }));
 });
 

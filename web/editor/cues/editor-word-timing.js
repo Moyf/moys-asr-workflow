@@ -21,7 +21,7 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 // 字词时间码：字词对齐数据与行渲染。
 export function initMaweWordTiming() {
   let enabled = false, selection = null, conversionTarget = null;
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   const dialog = () => /** @type {HTMLDialogElement} */ (document.getElementById('word-conversion-dialog'));
   const refresh = () => MaweCoreState.waveformEditor?.refreshCueOverlay();
   const clock = () => timelineTimingAdapter();

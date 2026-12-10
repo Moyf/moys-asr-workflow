@@ -1,10 +1,13 @@
 {
   "build": {
-    "files": ["tests/test_editor_entry.mjs"],
+    "files": ["tests/test_editor_entry.mjs", "tests/test_maw_ui_locale.mjs"],
     "names": [
       "the production Editor entry covers every Editor runtime source",
       "every imported production Editor initializer is called once",
-      "the production Editor bundle is fresh and runs as a classic script"
+      "the production Editor bundle is fresh and runs as a classic script",
+      "normalizes Chinese script and region without confusing Japanese with ASR settings",
+      "follows the first supported system language without overwriting an explicit override",
+      "shared feature gallery has every message in all supported locales"
     ]
   },
   "website": {
@@ -18,8 +21,10 @@
     ]
   },
   "editor": {
-    "files": ["tests/test_editor_recovery_save.mjs", "tests/test_project_save_state.mjs", "tests/test_v2_migration_save.mjs", "tests/test_editor_state.mjs", "tests/test_editor_commands.mjs"],
+    "files": ["tests/test_editor_recovery_save.mjs", "tests/test_project_save_state.mjs", "tests/test_v2_migration_save.mjs", "tests/test_editor_state.mjs", "tests/test_editor_commands.mjs", "tests/test_editor_locale_catalogs.mjs"],
     "names": [
+      "each Editor catalog has identical stable IDs, nonempty copy and all interpolation slots",
+      "translated onboarding and subtitle-format help retain their actionable syntax",
       "command fingerprints ignore nested dirty flags and preserve metadata key order",
       "a command without a saved view still captures selection for cancellation",
       "drag preview stages one record and publishes once at commit",
@@ -104,7 +109,7 @@
     ]
   },
   "launcher": {
-    "files": ["tests/test_launcher_local_model_paths.mjs", "tests/test_launcher_recent_projects.mjs"],
+    "files": ["tests/test_launcher_local_model_paths.mjs", "tests/test_launcher_recent_projects.mjs", "tests/test_launcher_locale_catalog.mjs"],
     "names": [
       "a programmatically filled path is not written into the previous model entry",
       "clearing an entry then a refresh backfill survives a model switch",
@@ -113,7 +118,9 @@
       "a failed clear does not overwrite the path of a model selected during saving",
       "a failed clear does not overwrite a newer edit to the same model",
       "recent list refresh waits for project readiness, repeats after restart and retries a failed read",
-      "older recent-list responses cannot overwrite a newer refresh; bridge failures are contained"
+      "older recent-list responses cannot overwrite a newer refresh; bridge failures are contained",
+      "all Launcher locales cover every primary UI key with identical parameter names",
+      "all registered Launcher errors have translated text and preserve literal diagnostic detail slots"
     ]
   },
   "tools": {

@@ -1,6 +1,8 @@
 // 文案与标签：翻译入口、诊断/供应商/模型/语言的英文映射与错误文案工具。
 
-const t = (key) => STRINGS[state.lang][key] || key;
+const t = (key) => STRINGS[state.lang]?.[key] ?? STRINGS.en[key] ?? key;
+function displayCopy(key, fallback) { return STRINGS[state.lang]?.[key] ?? fallback; }
+
 const DIAGNOSTIC_LABELS = {
   zh: { processState: "进程状态", pid: "PID", lastProbe: "最后探测", startupLogTail: "启动日志尾部" },
   en: { processState: "Process", pid: "PID", lastProbe: "Last probe", startupLogTail: "Startup log tail" },
@@ -13,9 +15,9 @@ function diagnosticText(value) {
     if (item === null || item === undefined || item === "") return "";
     const raw = typeof item === "object" ? JSON.stringify(item) : String(item);
     const shown = key === "processState" && item === "running"
-      ? (state.lang === "zh" ? "仍在运行" : "running")
+      ? displayCopy("runtime_running", state.lang === "zh" ? "仍在运行" : "running")
       : raw;
-    const label = DIAGNOSTIC_LABELS[state.lang]?.[key] || key;
+    const label = displayCopy("diagnostic." + key, DIAGNOSTIC_LABELS[state.lang]?.[key] || key);
     return label + ": " + redactSensitive(shown);
   }).filter(Boolean).join("\n");
 }
@@ -117,12 +119,25 @@ const MODEL_OPENROUTER_NOTES_EN = {
 };
 const REGION_LABELS_EN = { beijing: "Beijing (China North 2, default)", singapore: "Singapore (Workspace ID required)" };
 const LANGUAGE_LABELS_EN = { "": "Auto detect", zh: "Chinese", yue: "Cantonese", en: "English", ja: "Japanese", de: "German", ko: "Korean", ru: "Russian", fr: "French", pt: "Portuguese", ar: "Arabic", it: "Italian", es: "Spanish", hi: "Hindi", id: "Indonesian", th: "Thai", tr: "Turkish", uk: "Ukrainian", vi: "Vietnamese", cs: "Czech", da: "Danish", fil: "Filipino", fi: "Finnish", is: "Icelandic", ms: "Malay", no: "Norwegian", pl: "Polish", sv: "Swedish", nl: "Dutch", el: "Greek", hu: "Hungarian", ro: "Romanian", bg: "Bulgarian", hr: "Croatian", sk: "Slovak", sl: "Slovenian", sw: "Swahili", tl: "Tagalog", ta: "Tamil", te: "Telugu", ur: "Urdu", cy: "Welsh", af: "Afrikaans", sq: "Albanian", az: "Azerbaijani", eu: "Basque", be: "Belarusian", bn: "Bengali", bs: "Bosnian", ca: "Catalan", et: "Estonian", gl: "Galician", gu: "Gujarati", he: "Hebrew", kn: "Kannada", kk: "Kazakh", lv: "Latvian", lt: "Lithuanian", mk: "Macedonian", ml: "Malayalam", mr: "Marathi", fa: "Persian", pa: "Punjabi", sr: "Serbian" };
+const localizedLanguageNames = new Map();
 function localizedSelectLabel(selectId, item) {
-  if (state.lang !== "en") return item.label;
+  if (state.lang === "zh") return item.label;
   const map = { provider: PROVIDER_LABELS_EN, model: MODEL_LABELS_EN, region: REGION_LABELS_EN, language: LANGUAGE_LABELS_EN }[selectId];
-  return map?.[item.id] || item.label;
+  if (state.lang === "en") return map?.[item.id] || item.label;
+  if (selectId === "language") {
+    if (!item.id) return t("lang_auto_detect");
+    try {
+      if (!localizedLanguageNames.has(state.lang)) {
+        localizedLanguageNames.set(state.lang, new Intl.DisplayNames([state.lang], { type: "language", fallback: "none" }));
+      }
+      return localizedLanguageNames.get(state.lang).of(item.id.replaceAll("_", "-")) || item.label;
+    } catch { return item.label; } // Keep unknown aliases supplied by the provider.
+  }
+  return displayCopy(selectId + "_labels." + item.id, item.label);
 }
-function providerNoteText(providerItem) { return state.lang === "en" ? (PROVIDER_NOTES_EN[providerItem.id] || providerItem.note) : providerItem.note; }
+function providerNoteText(item) {
+  return displayCopy("provider_notes." + item.id, state.lang === "en" ? (PROVIDER_NOTES_EN[item.id] || item.note) : item.note);
+}
 function appendNoteText(parent, text) { if (text) parent.append(document.createTextNode(text)); }
 function renderProviderNote(providerItem) {
   // DeepSeek 彩蛋：第二行的「AI处理」是可点击入口，直接打开工具箱的 AI 处理标签页。
@@ -131,9 +146,9 @@ function renderProviderNote(providerItem) {
   noteElement.textContent = "";
   if (providerItem?.id === "deepseek") {
     const en = state.lang === "en";
-    appendNoteText(noteElement, en ? "🐳 The big blue fish now has speech recognition, but it only returns plain text — no timestamps, 2 minutes max — so it can't make subtitles!" : "🐳 蓝色大肥鱼上线了语音识别，但只回纯文本：没有时间码、单次最长 2 分钟，做不了字幕！");
+    appendNoteText(noteElement, displayCopy("deepseek_lead", en ? "🐳 The big blue fish now has speech recognition, but it only returns plain text — no timestamps, 2 minutes max — so it can't make subtitles!" : "🐳 蓝色大肥鱼上线了语音识别，但只回纯文本：没有时间码、单次最长 2 分钟，做不了字幕！"));
     noteElement.append(document.createElement("br"));
-    appendNoteText(noteElement, en ? " But you can use it for translation in " : " 不过你可以在 ");
+    appendNoteText(noteElement, displayCopy("deepseek_link_prefix", en ? " But you can use it for translation in " : " 不过你可以在 "));
     const link = document.createElement("button");
     link.type = "button";
     link.id = "providerNoteLlmLink";
@@ -142,7 +157,7 @@ function renderProviderNote(providerItem) {
     link.textContent = t("toolbox_llm");
     link.addEventListener("click", () => { launcherRuntime?.openToolboxAiProcessing?.(); });
     noteElement.append(link);
-    appendNoteText(noteElement, en ? " of the toolbox." : " 中使用它来翻译啥的。");
+    appendNoteText(noteElement, displayCopy("deepseek_link_suffix", en ? " of the toolbox." : " 中使用它来翻译啥的。"));
     noteElement.classList.remove("hidden");
     return;
   }
@@ -172,17 +187,17 @@ function isOpenAiOfficialBaseUrl(value) {
 // 价格文案统一加 🪙 前缀；非价格的备注（如 diarize 的 OpenRouter 提示）不加。
 function withPricePrefix(text) {
   const value = String(text || "");
-  return /参考价|reference price/iu.test(value) ? `🪙 ${value}` : value;
+  return /参考价|參考價|參考價格|参考料金|reference price/iu.test(value) ? `🪙 ${value}` : value;
 }
 function modelNoteParts(modelItem) {
   const openRouterNote = modelItem.openrouterNote || "";
   const baseUrl = $("openaiBaseUrl")?.value || state.config?.openaiBaseUrl;
   const isOpenai = isOpenAiProvider();
   const isOpenRouter = isOpenai && isOpenRouterBaseUrl(baseUrl);
-  if (isOpenRouter && openRouterNote) return { note: "", price: withPricePrefix(state.lang === "en" ? (MODEL_OPENROUTER_NOTES_EN[modelItem.id] || openRouterNote) : openRouterNote) };
-  const note = state.lang === "en" ? (MODEL_NOTES_EN[modelItem.id] || modelItem.note) : modelItem.note;
+  if (isOpenRouter && openRouterNote) return { note: "", price: withPricePrefix(displayCopy("model_openrouter_notes." + modelItem.id, state.lang === "en" ? (MODEL_OPENROUTER_NOTES_EN[modelItem.id] || openRouterNote) : openRouterNote)) };
+  const note = displayCopy("model_notes." + modelItem.id, state.lang === "en" ? (MODEL_NOTES_EN[modelItem.id] || modelItem.note) : modelItem.note);
   if (isOpenai && !isOpenAiOfficialBaseUrl(baseUrl)) return { note, price: "" };
-  const priceNote = state.lang === "en" ? (MODEL_PRICING_NOTES_EN[modelItem.id] || modelItem.priceNote) : modelItem.priceNote;
+  const priceNote = displayCopy("model_pricing_notes." + modelItem.id, state.lang === "en" ? (MODEL_PRICING_NOTES_EN[modelItem.id] || modelItem.priceNote) : modelItem.priceNote);
   return { note, price: withPricePrefix(priceNote) };
 }
 function modelNoteText(modelItem) { const parts = modelNoteParts(modelItem); return [parts.note, parts.price].filter(Boolean).join("\n"); }
@@ -218,7 +233,7 @@ function llmProviderLabel(providerId) {
   const labels = state.lang === "en"
     ? { deepseek: "DeepSeek", zhipu: "Zhipu Coding Plan", qwen: "Alibaba Qwen" }
     : { deepseek: "DeepSeek", zhipu: "智谱 Coding Plan", qwen: "阿里云 Qwen" };
-  return labels[id] || item?.label || t("llm_provider_unknown");
+  return ({ ja: { zhipu: "Zhipu Coding Plan", qwen: "Alibaba Cloud Qwen" }, "zh-TW": { zhipu: "智譜 Coding Plan", qwen: "阿里雲 Qwen" } })[state.lang]?.[id] || labels[id] || item?.label || t("llm_provider_unknown");
 }
 function llmBuiltInProviderKeyGuidance(context = {}) {
   const providerId = String(context?.providerId || "").trim();
@@ -262,7 +277,17 @@ function errText(code, detail, context = {}) {
     const guidance = llmHttpErrorText(context?.httpStatus, context);
     if (guidance) return [guidance, builtInGuidance].filter(Boolean).join(" ");
   }
-  const entry = ERROR_TEXT[state.lang][code];
+  if (state.lang !== "zh" && state.lang !== "en") {
+    if (code === "match_too_low") {
+      const percent = (value, fallback) => Number.isFinite(Number(value)) ? Math.round(Number(value)) + "%" : fallback;
+      return t("err.match_too_low").replace("{rate}", percent(context.matchRate, t("err.match_below_safe")))
+        .replace("{minimum}", percent(context.minimumMatchRate, "55%"));
+    }
+    const key = "err." + code;
+    const text = (compact && STRINGS[state.lang][key + ".detail"]) || STRINGS[state.lang][key];
+    if (text) return [text.replace("{detail}", () => compact), modelGuidance, builtInGuidance].filter(Boolean).join(" ");
+  }
+  const entry = (ERROR_TEXT[state.lang] || ERROR_TEXT.en)[code];
   const message = typeof entry === "function" ? entry(compact, context) : (entry || compact || t("failed"));
   return [message, modelGuidance, builtInGuidance].filter(Boolean).join(" ");
 }

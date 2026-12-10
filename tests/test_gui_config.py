@@ -66,6 +66,16 @@ class GuiConfigTests(unittest.TestCase):
         self.assertEqual(automatic.gui_lang, "")
         self.assertEqual(saved.gui_lang, "en")
 
+    def test_ui_preferences_do_not_change_the_asr_input_language(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir, mock.patch.dict(os.environ, {}, clear=True):
+            env_path = Path(temp_dir) / ".env"
+            for tag, expected in (("system", "system"), ("zh-Hans", "zh"), ("zh-Hant-HK", "zh-TW"),
+                                  ("ja-JP", "ja"), ("en-GB", "en"), ("fr-FR", "")):
+                with self.subTest(tag=tag):
+                    env_path.write_text(f"MAW_GUI_LANG={tag}\nDASHSCOPE_DEFAULT_LANGUAGE=de\n", encoding="utf-8")
+                    self.assertEqual(gui_config.effective_config(env_path).gui_lang, expected)
+                    self.assertEqual(gui_config.effective_config(env_path).language, "de")
+
     def test_default_env_path_keeps_repo_root_for_source_on_macos(self) -> None:
         with mock.patch.object(app_paths.sys, "platform", "darwin"):
             self.assertEqual(gui_config.default_env_path(), ROOT / ".env")

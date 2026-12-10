@@ -1691,3 +1691,16 @@ Object.assign(STRINGS.en, {
 });
 Object.assign(STRINGS.zh, { toolbox_open_match_review: "打开完整对照", toolbox_text_match_preview: "更正预览", toolbox_match_preview_pending: "正在匹配文稿与字幕，生成预览…" });
 Object.assign(STRINGS.en, { toolbox_open_match_review: "Open full comparison", toolbox_text_match_preview: "Correction preview", toolbox_match_preview_pending: "Matching the manuscript to the subtitles and preparing the preview…" });
+
+Object.assign(STRINGS.zh, { lang_system: "跟随系统" });
+Object.assign(STRINGS.en, { lang_system: "Follow system" });
+
+Object.assign(STRINGS["zh"], {
+  "alignment_note_qwen": "文本与音频对齐，生成字词时间码，与 Qwen Local 共用 Hugging Face 缓存。",
+  "alignment_note_firered": "sherpa-onnx int8 CTC；可独立运行，也可将识别 token 与已有稿件对齐。"
+});
+
+Object.assign(STRINGS["en"], {
+  "alignment_note_qwen": "Align text with audio to generate word/character timings; shares the Hugging Face cache with Qwen Local.",
+  "alignment_note_firered": "sherpa-onnx int8 CTC. Runs independently or aligns recognized tokens to an existing script."
+});

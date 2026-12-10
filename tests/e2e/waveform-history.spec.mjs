@@ -1356,7 +1356,7 @@ test('Home and End help explains cue-list and media routing in Chinese and Engli
   await expect(helpPanel).toContainText('选择并显示当前轨道首/末条可见字幕');
   await expect(helpPanel).toContainText('在波形区或播放器跳转到媒体开头/结尾');
 
-  await page.locator('#language-toggle').evaluate((button) => button.click());
+  await page.locator('#language-toggle').evaluate((select) => { select.value = 'en'; select.dispatchEvent(new Event('change')); });
   await expect(helpPanel).toContainText('Select and reveal the first/last visible subtitle on the current track');
   await expect(helpPanel).toContainText('Seek to the start/end of the media from the waveform or player');
 });

@@ -116,6 +116,11 @@ test('quick start teaches WASD, real merge with undo, then real split', async ({
   await expect(page.locator('#onboarding-extra-tips')).toContainText('你也可以右键点击字幕后选择拆分');
   await expect(page.locator('#onboarding-extra-tips')).toContainText('鼠标在波形区时，可以右键拆分，也可以按 E 在鼠标位置拆分');
   await expect(page.locator('#onboarding-extra-tips')).toContainText('编辑字幕时，也可以选择用 Enter 直接拆分——在设置中可修改按键');
+  // The embedded button must survive localized punctuation and work live.
+  for (const locale of ['ja', 'zh-TW']) {
+    await page.evaluate(locale => MAWE_I18N.applyLanguage(locale), locale);
+    await expect(page.locator('#onboarding-split-settings')).toHaveText('設定');
+  }
   await page.locator('#onboarding-split-settings').click();
   await expect(page.locator('#editor-settings-panel')).toBeVisible();
   await expect(layer).toBeVisible();

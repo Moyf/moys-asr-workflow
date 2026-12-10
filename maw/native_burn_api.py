@@ -13,6 +13,7 @@ from maw.burn_diagnostics import burn_error_kind
 from maw.media_jobs import MediaJobCancelled, MediaJobUnavailable
 from maw.native_burn_host import BURN_JOBS, BurnDialogBusy, BurnDialogUnavailable, BurnSessions, validate_suggested_name
 from maw.native_burn_output import BurnDestination, PublishedBurn, open_burn_output
+from maw.ui_locale import UI_LOCALES
 
 SESSION_HEADER = "X-MAW-Burn-Session"
 SESSION_REQUIRED = "启动器编辑器会话无效，请从启动器重新打开"
@@ -93,7 +94,7 @@ def _choose_target(server, native: NativeBurnJobs, request: dict) -> dict:
     server.media_jobs.validate_admission_token(admission)
     name = validate_suggested_name(request.get("suggestedName"))
     language = request.get("language", "zh")
-    if language not in ("zh", "en"):
+    if not isinstance(language, str) or language not in UI_LOCALES:
         raise ValueError("Invalid language")
     source = server.gap_removed_media_source_snapshot(request).path
     with server.settings_lock:

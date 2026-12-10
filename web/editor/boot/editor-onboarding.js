@@ -221,8 +221,8 @@ function onboardingSplitDescription() {
 }
 
 function onboardingSettingsTip() {
-  return onboardingText('编辑字幕时，也可以选择用 Enter 直接拆分——在【设置】中可修改按键')
-    .replace('【设置】', `<button type="button" id="onboarding-split-settings">${onboardingText('设置')}</button>`);
+  return onboardingText('编辑字幕时，也可以选择用 Enter 直接拆分——在{settingsButton}中可修改按键')
+    .replace('{settingsButton}', `<button type="button" id="onboarding-split-settings">${onboardingText('设置')}</button>`);
 }
 
 function onboardingSetStatus(parts) {

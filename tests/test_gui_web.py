@@ -1272,6 +1272,22 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIn("MAW_GUI_LANG=en", self.env_path.read_text(encoding="utf-8"))
 
+    def test_system_ui_choice_is_saved_without_freezing_the_effective_locale(self) -> None:
+        for preference, effective in (("system", "ja"), ("zh-TW", "zh-TW"), ("ja", "ja")):
+            with self.subTest(preference=preference):
+                self.assertTrue(self.api.save_prefs({"guiLang": preference, "uiLocale": effective})["ok"])
+                self.assertEqual(self.api.get_config()["guiLang"], preference)
+                self.assertTrue(self.api.save_prefs({"uiLocale": "en"})["ok"])
+                self.assertEqual(self.api.get_config()["guiLang"], preference)
+
+    def test_native_file_picker_translates_labels_not_file_patterns(self) -> None:
+        with mock.patch("maw.gui_web._file_dialog", return_value=None) as picker:
+            self.api.choose_file({"kind": "subtitle-burn", "uiLocale": "ja"})
+            self.assertEqual(picker.call_args.kwargs["file_types"],
+                             ("字幕ファイル (*.srt;*.ass;*.ssa;*.mosp;*.json)", "すべてのファイル (*.*)"))
+            self.api.choose_file({"kind": "json", "uiLocale": "zh-TW"})
+            self.assertEqual(picker.call_args.kwargs["file_types"], ("MAW 專案 (*.mosp;*.json)",))
+
     def test_save_prefs_persists_file_output_flags_and_get_config_restores_them(self) -> None:
         """Given 文件输出 toggles, When saved, Then .env and bulk config reflect them."""
         for key in ("MAW_GUI_OUTPUT_SUBFOLDER", "MAW_GUI_PER_VIDEO_SUBFOLDER", "MAW_GUI_ATTACH_MODEL_NAME"):
@@ -6095,7 +6111,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="toolboxModelOutput"', page)
         self.assertIn("function renderPostprocessStatus(event)", script)
         self.assertIn('event.kind === "reset"', script)
-        self.assertIn('taskPrompt: taskPromptText(operation)', script)
+        self.assertIn('taskPrompt: taskPromptText(operation, true)', script)
+        self.assertIn('const prompt = taskPromptText(operation)', script)
         self.assertIn('const customPrompt = $("postprocessPrompt").value.trim()', script)
         self.assertIn("const TASK_PROMPT_KEYS", script)
 
@@ -6934,16 +6951,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('id="langToggle"', page)
         self.assertIn('id="settingsButton" class="nav-item" type="button" data-nav-page="settings"', page)
         self.assertIn('data-i18n="nav_settings"', page)
-        self.assertIn('id="langZh"', page)
-        self.assertIn('id="langEn"', page)
-        self.assertIn('function systemLanguage()', script)
-        self.assertIn('state.lang = state.config.guiLang || systemLanguage();', script)
-        self.assertIn('if (!state.config.guiLang) {', script)
-        self.assertIn('await bridge("save_prefs", { guiLang: state.lang })', script)
-        self.assertIn('$("langZh").classList.toggle("active", state.lang === "zh");', script)
-        self.assertIn('$("langEn").classList.toggle("active", state.lang === "en");', script)
-        self.assertIn('$("langZh").addEventListener("click", () => setLanguage("zh"));', script)
-        self.assertIn('$("langEn").addEventListener("click", () => setLanguage("en"));', script)
+        for preference in ("system", "zh", "zh-TW", "ja", "en"):
+            self.assertIn(f'data-ui-language="{preference}"', page)
+        self.assertIn("refreshLanguagePreference(state.config.guiLang)", script)
+        self.assertIn('bridge("save_prefs", { guiLang: preference })', script)
+        self.assertNotIn('bridge("save_prefs", { guiLang: state.lang })', script)
+        self.assertIn("languagechange", script)
 
     def test_launcher_section_titles_share_emoji_numbering_and_size(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -6985,7 +6998,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
     def test_server_start_button_exposes_disabled_starting_state(self) -> None:
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…" };', script)
+        self.assertIn('const SERVER_STARTING_TEXT', script)
+        self.assertIn('SERVER_STARTING_TEXT[state.lang]', script)
         self.assertIn("button.disabled = state.serverStarting;", script)
         self.assertIn("state.serverStarting = true;", script)
         self.assertIn("state.serverStarting = false;", script)
@@ -6994,7 +7008,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("state.serverStopping = true;", script)
         self.assertIn("state.serverStopping = false;", script)
         self.assertIn('$("stopServer").disabled = state.serverStarting || state.serverStopping;', script)
-        self.assertIn("guiLang: state.lang", script)
+        self.assertIn("guiLang: state.langPreference, uiLocale: state.lang", script)
 
     def test_launcher_log_and_server_notice_layout(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -7255,7 +7269,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"": "Auto detect"', script)
         self.assertIn('function localizedSelectLabel(selectId, item)', script)
         self.assertIn('new Option(localizedSelectLabel(id, item), item.id)', script)
-        self.assertIn('function providerNoteText(providerItem)', script)
+        self.assertIn('function providerNoteText(', script)
         self.assertIn('function modelNoteText(modelItem)', script)
         self.assertIn('function renderModelNote()', script)
         self.assertIn('syncLocalModelPath(model); syncLocalDeviceOptions(model); renderModelNote();', script)

@@ -273,8 +273,8 @@ function refreshMediaSeekControlLabels() {
   const value = MaweTimeline.timelineMediaSeekStepValue();
   const unit = MaweTimeline.timelineIsFrameMode() ? 'F' : 'ms';
   const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-  const backLabel = language === 'en' ? `Back ${value}${unit}` : `后退 ${value}${unit}`;
-  const forwardLabel = language === 'en' ? `Forward ${value}${unit}` : `前进 ${value}${unit}`;
+  const backLabel = language === 'en' ? `Back ${value}${unit}` : (MAWE_I18N?.formatText?.('后退 {0}{1}', [value, unit]) ?? `后退 ${value}${unit}`);
+  const forwardLabel = language === 'en' ? `Forward ${value}${unit}` : (MAWE_I18N?.formatText?.('前进 {0}{1}', [value, unit]) ?? `前进 ${value}${unit}`);
   if (MaweDom.mediaStepBack) {
     MaweDom.mediaStepBack.setAttribute('aria-label', backLabel);
     MaweDom.mediaStepBack.title = backLabel;

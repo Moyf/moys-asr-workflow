@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from maw.native_burn_output import BurnDestination
+from maw.ui_locale import UI_LOCALES
 
 HOST_ENV = "_MAW_NATIVE_BURN_HOST"
 BURN_JOBS = "/api/exports/burned-video/jobs"
@@ -87,7 +88,7 @@ class BurnHost:
                         return
                     name = validate_suggested_name(data["name"])
                     language = data["language"]
-                    if language not in ("zh", "en"):
+                    if not isinstance(language, str) or language not in UI_LOCALES:
                         raise ValueError("Invalid language")
                     source = Path(data["source"])
                     if not source.is_absolute():

@@ -2001,7 +2001,7 @@ test('restarting after a server disconnect does not reopen the editor page', asy
   await expect(serverState).toContainText('编辑器服务运行中');
   await expect(page.locator('#projectStopServer')).toBeVisible();
   await page.waitForFunction(() => window.__openUrlCalls.length === 1, undefined, { timeout: 5_000 });
-  expect(await page.evaluate(() => window.__openUrlCalls[0])).toBe('http://127.0.0.1:8250/');
+  expect(await page.evaluate(() => window.__openUrlCalls[0])).toBe('http://127.0.0.1:8250/?lang=system');
 });
 
 test('unknown errors stay generic and do not expose FFmpeg actions', async ({ page }) => {

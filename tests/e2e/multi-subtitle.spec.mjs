@@ -3056,7 +3056,7 @@ test('localizes approved scanned font labels in both selectors', async ({ page }
   await page.locator('#subtitle-font-family-options .font-combobox-option', { hasText: '思源黑体' }).click();
   await page.locator('#extension-subtitle-font-family').selectOption('SimSun');
   await openSettingsPage(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await openSettingsPage(page, 'subtitle-style');
   await expect(page.locator('#subtitle-font-family')).toHaveValue('Source Han Sans SC');
   await expect(page.locator('#extension-subtitle-font-family option:checked')).toHaveText('SimSun');

@@ -110,9 +110,10 @@ function redactSensitive(value) {
 }
 function renderErrorContext() {
   const report = state.errorReport;
-  $("errorNoticeContext").textContent = !report ? "" : state.lang === "zh"
-    ? `版本：${report.version}\n发生时间：${report.occurredAt.replace("T", " ")}`
-    : `Version: ${report.version}\nOccurred at: ${report.occurredAt.replace("T", " ")}`;
+  const zh = state.lang === "zh";
+  const sep = state.lang === "en" ? ": " : "：";
+  $("errorNoticeContext").textContent = report ? displayCopy("label_version", zh ? "版本" : "Version") + sep + report.version
+    + "\n" + displayCopy("label_time", zh ? "发生时间" : "Occurred at") + sep + report.occurredAt.replace("T", " ") : "";
 }
 function clearErrorReport() {
   state.errorReport = null;
@@ -209,6 +210,7 @@ function errorReportText() {
   const labels = state.lang === "zh"
     ? { title: "MAW Launcher 错误报告", version: "版本", code: "错误码", message: "提示", detail: "详细信息", diagnostics: "诊断信息", log: "日志" }
     : { title: "MAW Launcher error report", version: "Version", code: "Error code", message: "Message", detail: "Detail", diagnostics: "Diagnostics", log: "Log" };
+  for (const key of Object.keys(labels)) labels[key] = displayCopy("label_" + (key === "title" ? "report" : key), labels[key]);
   const message = compactDetail(report.message);
   const detail = compactDetail(report.detail);
   const diagnostics = compactDetail(report.diagnostics);
@@ -216,7 +218,7 @@ function errorReportText() {
     labels.title,
     ...(diagnostics ? [labels.diagnostics + ": " + redactSensitive(report.diagnostics)] : []),
     `${labels.version}: ${redactSensitive(version)}`,
-    `${state.lang === "zh" ? "发生时间" : "Occurred at"}: ${report.occurredAt}`,
+    `${displayCopy("label_time", state.lang === "zh" ? "发生时间" : "Occurred at")}: ${report.occurredAt}`,
     `${labels.code}: ${redactSensitive(report.code)}`,
     `${labels.message}: ${redactSensitive(report.message)}`,
     ...(detail && detail !== message ? [`${labels.detail}: ${redactSensitive(report.detail)}`] : []),

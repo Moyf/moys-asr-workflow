@@ -3320,6 +3320,8 @@ textarea::placeholder {
   font-size: 13px;
 }
 
+.settings-language-switch .segmented { flex-wrap: wrap; }
+
 .settings-language-switch {
   margin-bottom: 14px;
 }

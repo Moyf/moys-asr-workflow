@@ -1,11 +1,11 @@
 // labels: waveform helpers with explicit dependencies.
 export function createWaveformModule(dependencies) {
   'use strict';
-  const { getLanguage, gapRemoveCore } = dependencies;
+  const { getLanguage, translateLabel = text => text, gapRemoveCore } = dependencies;
 
 
   function localizedWaveformMessage(zh, en) {
-    return getLanguage() === 'en' ? en : zh;
+    return getLanguage() === 'en' ? en : translateLabel(zh);
   }
 
 
@@ -44,7 +44,8 @@ export function createWaveformModule(dependencies) {
   function gapRemoveDisplayLabel(gap) {
     const type = gapRemoveCore?.getGapRemoveDisplayType?.(gap) || 'unknown';
     const language = getLanguage() === 'en' ? 'en' : 'zh';
-    return GAP_REMOVE_DISPLAY_LABELS[language][type] || GAP_REMOVE_DISPLAY_LABELS[language].unknown;
+    const source = GAP_REMOVE_DISPLAY_LABELS[language][type] || GAP_REMOVE_DISPLAY_LABELS[language].unknown;
+    return language === 'en' ? source : translateLabel(source);
   }
 
 

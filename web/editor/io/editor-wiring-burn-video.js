@@ -448,7 +448,7 @@ async function runBurnVideoJob({
       const basename = suggestedName.slice(0, -4).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 220);
       handle = await nativeBurnPost(`${jobsUrl}/native-target`, requestToken, {
         nativeSession, admissionToken, bindingGeneration, sourceMediaId, suggestedName: `${basename || 'export'}.mp4`,
-        language: MAWE_I18N?.language === 'en' ? 'en' : 'zh',
+        language: MAWE_I18N?.language || 'zh',
       });
       if (handle.cancelled) return;
       if (typeof handle.nativeTarget !== 'string' || typeof handle.name !== 'string') {
