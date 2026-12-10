@@ -9,6 +9,11 @@ Windows 启动时提示无法使用 WebView2：
 Windows 10 或 11 请从 https://developer.microsoft.com/microsoft-edge/webview2/
 下载并安装 Evergreen Standalone Installer 对应系统架构的版本，然后重启 MAW。
 如果已经安装仍无法启动，请查看提示中的诊断日志。Windows 7 兼容性尚未验证。
+如果提示 .NET Framework 缺失或版本不足，请按微软指南启用或安装适用于系统的版本：
+https://learn.microsoft.com/dotnet/framework/install/on-windows-and-server
+如果明确提示缺少 VCRUNTIME140.dll、VCRUNTIME140_1.dll 或 MSVCP140.dll，
+先重新完整解压 MAW；仍缺失时，可安装微软 Visual C++ Redistributable x64：
+https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
 
 一、Windows 启动时报 Python.Runtime.Loader.Initialize 错误
 ------------------------------------------------------------
@@ -20,6 +25,8 @@ Windows 10 或 11 请从 https://developer.microsoft.com/microsoft-edge/webview2
 
 这通常不是 Python 没有安装，而是 Windows 给下载的 ZIP 添加了“来自 Internet”的安全标记，
 解压后的运行时 DLL 被阻止加载。
+如果重新解压后文件仍然缺失，请检查安全软件隔离记录。
+无需安装 Python，也不要从第三方下载单独的 DLL。
 
 推荐处理步骤：
 

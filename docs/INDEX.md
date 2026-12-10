@@ -4,6 +4,11 @@
 
 ## 用户指南
 
+<a name="user-windows-dependencies"></a>
+### Windows 运行依赖
+
+[打开正文](user/WINDOWS_DEPENDENCIES.md)
+
 <a name="user-alignment-features"></a>
 ### 文稿、时间码与口播工具：当前差异和演进建议
 

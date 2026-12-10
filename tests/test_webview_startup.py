@@ -1,22 +1,63 @@
 import logging
+import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from maw.webview_startup import InitializationLogHandler, WebView2Unavailable, require_webview2
+from maw.webview_startup import (
+    FrameworkUnavailable, InitializationLogHandler, WebView2Unavailable,
+    framework_release, missing_vc_runtime, require_webview2,
+)
 
 
 class WebViewStartupTests(unittest.TestCase):
     def test_rejects_ie_fallback(self):
-        with mock.patch("webview.guilib.initialize", return_value=SimpleNamespace(renderer="mshtml")):
+        with mock.patch("maw.webview_startup.framework_release", return_value=528040), mock.patch(
+            "webview.guilib.initialize", return_value=SimpleNamespace(renderer="mshtml")
+        ):
             with self.assertRaisesRegex(WebView2Unavailable, "WebView2 Runtime"):
                 require_webview2()
 
     def test_accepts_webview2(self):
-        with mock.patch("webview.guilib.initialize", return_value=SimpleNamespace(renderer="edgechromium")) as initialize:
+        with mock.patch("maw.webview_startup.framework_release", return_value=528040), mock.patch(
+            "webview.guilib.initialize", return_value=SimpleNamespace(renderer="edgechromium")
+        ) as initialize:
             require_webview2()
         initialize.assert_called_once_with("edgechromium")
+
+    def test_missing_framework_stops_before_loading_webview(self):
+        with mock.patch("maw.webview_startup.framework_release", return_value=0), mock.patch(
+            "webview.guilib.initialize"
+        ) as initialize:
+            with self.assertRaisesRegex(FrameworkUnavailable, ".NET Framework"):
+                require_webview2()
+        initialize.assert_not_called()
+
+    def test_unknown_framework_does_not_claim_missing(self):
+        with mock.patch("maw.webview_startup.framework_release", return_value=None), mock.patch(
+            "webview.guilib.initialize", return_value=SimpleNamespace(renderer="edgechromium")
+        ):
+            require_webview2()
+
+    def test_framework_registry_access_denied_is_unknown(self):
+        fake_registry = mock.Mock()
+        fake_registry.OpenKey.side_effect = PermissionError("access denied")
+        with mock.patch.dict(sys.modules, {"winreg": fake_registry}):
+            self.assertIsNone(framework_release())
+        fake_registry.OpenKey.side_effect = FileNotFoundError()
+        with mock.patch.dict(sys.modules, {"winreg": fake_registry}):
+            self.assertEqual(framework_release(), 0)
+
+    def test_vc_hint_requires_specific_missing_filename(self):
+        missing = FileNotFoundError(2, "not found", r"C:\example\VCRUNTIME140.dll")
+        self.assertEqual(missing_vc_runtime(missing), "vcruntime140.dll")
+        self.assertEqual(
+            missing_vc_runtime(FileNotFoundError("Could not find module 'vcruntime140.dll' (or one of its dependencies)")),
+            "vcruntime140.dll",
+        )
+        self.assertIsNone(missing_vc_runtime(ImportError("DLL load failed: VCRUNTIME140.dll")))
+        self.assertIsNone(missing_vc_runtime(FileNotFoundError(2, "not found", "other.dll")))
 
     def test_async_initialization_failure_is_logged_and_reported_once(self):
         sink, notify = mock.Mock(), mock.Mock()
@@ -43,3 +84,35 @@ class WebViewStartupTests(unittest.TestCase):
             self.assertEqual(maw_gui.run_entrypoint([]), 1)
         self.assertIs(write_log.call_args.args[0], error)
         self.assertEqual(show_error.call_args.args, (error, log))
+
+    def test_entrypoint_displays_framework_failure(self):
+        import maw_gui
+
+        error = FrameworkUnavailable("需要 .NET Framework")
+        with mock.patch.object(maw_gui, "main", side_effect=error), mock.patch.object(
+            maw_gui, "_write_startup_error_log"
+        ), mock.patch.object(maw_gui, "_show_startup_error") as show_error:
+            self.assertEqual(maw_gui.run_entrypoint([]), 1)
+        self.assertIs(show_error.call_args.args[0], error)
+
+    def test_entrypoint_shows_redistributable_for_named_missing_dll(self):
+        import maw_gui
+
+        error = FileNotFoundError(2, "not found", "vcruntime140.dll")
+        with mock.patch.object(maw_gui.sys, "platform", "win32"), mock.patch.object(
+            maw_gui, "main", side_effect=error
+        ), mock.patch.object(maw_gui, "_write_startup_error_log"), mock.patch.object(
+            maw_gui, "_show_startup_error"
+        ) as show_error:
+            self.assertEqual(maw_gui.run_entrypoint([]), 1)
+        self.assertIn("Visual C++ Redistributable x64", str(show_error.call_args.args[0]))
+
+    def test_python_runtime_error_in_context_is_reported(self):
+        import maw_gui
+
+        original = RuntimeError("Failed to resolve Python.Runtime.Loader.Initialize")
+        error = RuntimeError("Failed to create a .NET runtime (coreclr)")
+        error.__context__ = original
+        with mock.patch.object(maw_gui.sys, "platform", "win32"):
+            self.assertTrue(maw_gui._is_windows_blocked_runtime_error(error))
+            self.assertIn("解除锁定", maw_gui._startup_error_message(error))
