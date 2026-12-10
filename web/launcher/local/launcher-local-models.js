@@ -243,7 +243,7 @@ function renderLocalRuntimeInventory() {
   const pythonValue = `${t("local_runtime_installed")}: ${inventory.pythonVersionInstalled || t("local_runtime_unknown")} · ${t("local_runtime_expected")}: ${inventory.pythonVersionExpected || t("local_runtime_unknown")}`;
   const installedAt = Number(inventory.installedAt || 0);
   const statusText = upgrade
-    ? `${t("local_runtime_upgrade_inventory")}${state.lang === "zh" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`
+    ? `${t("local_runtime_upgrade_inventory")}${state.lang !== "en" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`
     : t(statusKey);
   appendMeta("local_runtime_inventory_status", statusText);
   appendMeta("local_runtime_inventory_version", versionValue);
@@ -430,7 +430,7 @@ function renderLocalRuntime() {
   if (upgrade) {
     target.append(document.createTextNode("⚠️ "));
     const heading = document.createElement("strong");
-    heading.textContent = `${t("local_runtime_upgrade_required")}${state.lang === "zh" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`;
+    heading.textContent = `${t("local_runtime_upgrade_required")}${state.lang !== "en" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`;
     target.append(heading);
   } else {
     target.textContent = t(key);
@@ -542,7 +542,7 @@ function renderLocalModelStatus() {
   const key = optionalFireRedPunc ? "local_firered_punc_optional" : (status.status === "installed" && status.path ? "local_path_selected" : ({ installed: "local_installed", partial: "local_partial", runtime_missing: "local_runtime_missing", path_invalid: "local_model_path_invalid", path_mismatch: "local_model_path_mismatch", missing: "local_missing", checking: "local_checking" }[status.status] || "local_missing"));
   // 目录类失败把后端的具体原因一并展示，帮助用户识别「选了 runtime 根目录」。
   const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch") && status.detail
-    ? `${state.lang === "zh" ? "：" : ": "}${status.detail}`
+    ? `${state.lang !== "en" ? "：" : ": "}${status.detail}`
     : "";
   // 与 runtime 面板一致：preparing 状态行固定"正在准备"文案，实时流水只在进度条下方。
   target.textContent = "";
@@ -576,7 +576,7 @@ function renderLocalModelStatus() {
 function renderLocalRuntimeMissingHint(target) {
   target.textContent = "";
   target.append(document.createTextNode(t("local_runtime_missing")));
-  target.append(document.createTextNode(state.lang === "zh" ? "，" : ", "));
+  target.append(document.createTextNode(state.lang !== "en" ? "，" : ", "));
   target.append(document.createTextNode(t("local_runtime_configure_prefix")));
   const configure = document.createElement("button");
   configure.type = "button";
@@ -592,7 +592,7 @@ function renderLocalRuntimeMissingHint(target) {
 
 function alignmentModelLabel(model) {
   const id = String(model?.id || model?.modelId || "");
-  if (state.lang === "en") {
+  if (state.lang !== "zh") {
     if (id === "qwen3-forced-aligner-0.6b") return "Qwen3-ForcedAligner 0.6B";
     if (id === "firered-asr2-ctc") return "FireRedASR2";
   }
@@ -713,7 +713,8 @@ function renderLocalAlignmentModelList(models) {
     label.textContent = alignmentModelLabel(model);
     main.append(label);
     appendLocalModelBadges(main, model);
-    const note = model.note || model.modelRef || "";
+    const noteKey = { "qwen3-forced-aligner-0.6b": "alignment_note_qwen", "firered-asr2-ctc": "alignment_note_firered" }[model.id];
+    const note = noteKey && state.lang !== "zh" ? t(noteKey) : model.note || model.modelRef || "";
     if (note) {
       button.title = note;
       const noteElement = document.createElement("span");
@@ -833,7 +834,7 @@ function syncLocalModelPath(model) {
 }
 async function saveLocalModelCache(path) {
   const value = String(path || "").trim();
-  const result = await bridge("save_settings", { providerId: "local", modelId: $("model").value, apiKey: "", guiLang: state.lang, modelCacheRoot: value });
+  const result = await bridge("save_settings", { providerId: "local", modelId: $("model").value, apiKey: "", ...languagePayload(), modelCacheRoot: value });
   if (!result.ok) {
     applyErrorResult(result);
     setStatus(errText(result.code, result.detail || result.error));

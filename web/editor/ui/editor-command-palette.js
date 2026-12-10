@@ -15,7 +15,9 @@ const RECENTS_KEY = 'mawe-command-palette-recents';
 const RECENTS_LIMIT = 8;
 const SUGGESTIONS = ['file.open', 'file.save', 'settings.global', 'help.shortcuts'];
 
-export function createCommandRegistry({ storage, translate = text => text, reportError = console.error } = {}) {
+export function createCommandRegistry({
+  storage, translate = text => text, localeAliases = () => [], reportError = console.error,
+} = {}) {
   const normalize = value => value.normalize('NFKC').toLowerCase().trim();
 
   function score(text, term) {
@@ -88,8 +90,8 @@ export function createCommandRegistry({ storage, translate = text => text, repor
     for (const command of all.values()) {
       if (!available(command)) continue;
       const { title, category, shortcut, keywords } = command;
-      const titles = [title, translate(title)].map(normalize);
-      const aliases = [category, translate(category), command.id, ...keywords,
+      const titles = [title, translate(title), ...localeAliases(title)].map(normalize);
+      const aliases = [category, translate(category), ...localeAliases(category), command.id, ...keywords,
         ...(shortcut ? [shortcut, shortcut.replace('Ctrl', 'Cmd')] : [])].map(normalize);
       let rank = 0;
       for (const term of terms) {
@@ -127,7 +129,14 @@ export function initMaweCommandPalette(fileActions) {
   const translate = (text, language) => MAWE_I18N?.translateText(text, language) ?? text;
   let storage;
   try { storage = window.localStorage; } catch { /* Storage is optional. */ }
-  const registry = createCommandRegistry({ storage, translate: text => translate(text, 'en') });
+  const registry = createCommandRegistry({
+    storage,
+    translate: text => translate(text, 'en'),
+    localeAliases: text => {
+      const current = MAWE_I18N?.language;
+      return current === 'ja' || current === 'zh-TW' ? [translate(text, current)] : [];
+    },
+  });
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const modifierLabel = shortcut => mac ? shortcut.replace('Ctrl', 'Cmd') : shortcut;
   let previousFocus, rows = [], active = -1;

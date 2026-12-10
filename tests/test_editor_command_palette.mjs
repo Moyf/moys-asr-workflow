@@ -33,6 +33,23 @@ test('ranks exact title ahead of fuzzy results and matches both languages, alias
   assert.deepEqual(palette.list('save something-impossible'), []);
 });
 
+test('matches the current Japanese or Traditional Chinese title and category without losing English search', () => {
+  let language = 'ja';
+  const text = {
+    ja: { '打开工程': 'プロジェクトを開く', '文件': 'ファイル' },
+    'zh-TW': { '打开工程': '開啟專案', '文件': '檔案' },
+  };
+  const palette = createCommandRegistry({
+    translate: value => ({ '打开工程': 'Open project', '文件': 'File' })[value] ?? value,
+    localeAliases: value => [text[language][value] ?? value],
+  });
+  palette.register(def('file.open', { title: '打开工程', category: '文件' }));
+  assert.deepEqual(ids(palette.list('ファイル プロジェクトを開く')), ['file.open']);
+  language = 'zh-TW';
+  assert.deepEqual(ids(palette.list('檔案 開啟專案')), ['file.open']);
+  assert.deepEqual(ids(palette.list('Open project')), ['file.open']);
+});
+
 test('filters availability, keeps provider ids unique and isolates provider errors', () => {
   const errors = [];
   const palette = createCommandRegistry({ reportError: error => errors.push(error.message) });

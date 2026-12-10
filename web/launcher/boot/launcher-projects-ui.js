@@ -42,7 +42,7 @@ function initializeLauncherProjects() {
       const name = document.createElement("strong"); name.textContent = baseName(entry.path); name.title = entry.path;
       const detail = document.createElement("p"); detail.className = "hint";
       const date = new Date(entry.openedAt);
-      detail.textContent = entry.exists ? `${entry.path} · ${Number.isNaN(date.getTime()) ? "" : date.toLocaleString(state.lang === "zh" ? "zh-CN" : "en")}` : t("redesign_project_missing");
+      detail.textContent = entry.exists ? `${entry.path} · ${Number.isNaN(date.getTime()) ? "" : date.toLocaleString(document.documentElement.lang)}` : t("redesign_project_missing");
       meta.append(name, detail);
       if (state.serverRunning && state.serverProjectPath === entry.path) { const active = document.createElement("span"); active.className = "recent-project-active"; active.textContent = t("redesign_project_editing"); name.append(" ", active); }
       const actions = document.createElement("div"); actions.className = "recent-project-actions";

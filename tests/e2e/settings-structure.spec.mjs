@@ -125,7 +125,7 @@ test('word timing help stays concise and translates when switching language', as
   await page.locator('#help-panel').screenshot({ path: testInfo.outputPath('word-timing-help-zh.png') });
   await page.locator('#help-close').click();
   await settings(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await page.locator('#help-toggle').click();
   await page.locator('#help-tab-word-timing').click();
   await expect(panel.getByText(/Q toggles main subtitle word timings/i)).toBeVisible();
@@ -574,7 +574,7 @@ test('renamed tabs restore old keys and the English index fits a narrow window',
     await expect(page.locator(`#editor-settings-tab-${key}`)).toHaveAttribute('aria-selected', 'true');
   }
   await settings(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await expect(page.locator('#editor-settings-tab-subtitle-preview')).toHaveText('Playback & preview');
   await expect(page.locator('#editor-settings-tab-subtitle-color')).toHaveText('Palette');
   await page.setViewportSize({ width: 760, height: 700 });

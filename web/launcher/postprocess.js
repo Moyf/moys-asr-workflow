@@ -99,9 +99,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     return !raw || (/^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500);
   }
 
-  function taskPromptText(operation = $("postprocessOperation").value) {
+  function taskPromptText(operation = $("postprocessOperation").value, forModel = false) {
     const key = TASK_PROMPT_KEYS[operation];
-    return key ? t(key) : "";
+    return key ? (forModel ? launcherRuntime.taskPrompt(key) : t(key)) : "";
   }
 
   function renderTaskPrompt(operation = $("postprocessOperation").value) {
@@ -865,7 +865,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   function alignmentModelLabel(model) {
     const id = String(model?.id || model?.modelId || "");
-    if (document.documentElement.lang === "en") {
+    if (document.documentElement.lang !== "zh-CN") {
       if (id === "qwen3-forced-aligner-0.6b") return "Qwen3-ForcedAligner 0.6B";
       if (id === "firered-asr2-ctc") return "FireRedASR2-CTC (CPU)";
     }
@@ -1439,7 +1439,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
       const result = await bridge("start_alignment_server", {
         ...inputs, autoMarkSilence, ...(gapRemove ? { gapRemove } : {}),
-        guiLang: document.documentElement.lang === "en" ? "en" : "zh",
+        ...launcherRuntime.languagePayload(),
       });
       if (!result.ok) {
         if (result.code?.startsWith("alignment_server_")) {
@@ -2714,7 +2714,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         ...paths,
         operationId,
         operation,
-        taskPrompt: taskPromptText(operation),
+        taskPrompt: taskPromptText(operation, true),
         maxChars: operation === "resegment" ? $("postprocessResegmentMaxChars").value.trim() : 0,
         generateComparison: Boolean($("postprocessGenerateComparison")?.checked),
         customPrompt,

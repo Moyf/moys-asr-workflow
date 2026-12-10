@@ -37,8 +37,46 @@ const strings = {
     gaps: ['Remove gaps across exports', 'Turn on the gap-removal option in the toolbar, then choose an export format. Merged bilingual subtitles and green-screen video support it too.', 'Show export option'],
     paths: ['Click a file name to copy its path', 'Click the project or media name in the editor toolbar to copy its full path, or just the file name if the browser cannot access the path.', 'Show file name'],
   },
+  'zh-TW': {
+    title: '新功能', all: '所有新功能', browse: '瀏覽卡片', close: '關閉',
+    previous: '上一張', next: '下一張', optOut: '不再自動顯示',
+    editorAuto: '自動顯示編輯器新功能', launcherAuto: '自動顯示啟動器新功能',
+    editor: '編輯器', launcher: '啟動器', latest: '上次檢視', unread: '未讀',
+    archiveHint: '隨時回來瀏覽，也可以在這裡開啟或關閉自動提示。',
+    empty: '目前沒有可瀏覽的新功能。', unavailable: '目前無法定位這項功能。你可以返回清單繼續瀏覽。',
+    saveError: '無法儲存新功能偏好設定。', readError: '無法讀取新功能偏好設定。仍可手動瀏覽。',
+    editorOptedOut: '已關閉自動顯示。可在「全域設定 → 關於 → 新功能」再次開啟。',
+    launcherOptedOut: '已關閉自動顯示。可在啟動器頂部的「新功能」再次開啟。',
+    since: '首次提供於 ', demo: '操作示意', settings: '全域設定', about: '關於',
+    exportOption: '匯出去除空隙的版本', exportPreview: '匯出預覽',
+    keepGaps: '未勾選 · 保留空隙', skipGaps: '已勾選 · 去除空隙',
+    demoCue: '字幕', withPath: '有路徑 → 完整路徑', withoutPath: '無路徑 → 檔名',
+    editorHub: ['探索新功能', '隨時從「全域設定 → 關於 → 新功能」返回，也可在該處重新開啟自動顯示。', '瀏覽新功能'],
+    launcherHub: ['探索新功能', '從啟動器頂部的「新功能」瀏覽。你可以關閉自動提示，之後再開啟。', '瀏覽新功能'],
+    gaps: ['以去除空隙的時間軸匯出', '在編輯器工具列勾選「匯出去除空隙的版本」，再選擇匯出方式。也支援合併雙語字幕及綠幕影片。', '定位匯出選項'],
+    paths: ['點選檔名，複製專案或媒體路徑', '按一下編輯器工具列的專案名稱或媒體名稱，即可複製完整路徑。若瀏覽器無法讀取路徑，則只複製檔名。', '定位檔名'],
+  },
+  ja: {
+    title: '新機能', all: 'すべての新機能', browse: 'カードを見る', close: '閉じる',
+    previous: '前へ', next: '次へ', optOut: '自動表示しない',
+    editorAuto: 'エディターの新機能を自動表示', launcherAuto: 'ランチャーの新機能を自動表示',
+    editor: 'エディター', launcher: 'ランチャー', latest: '前回表示', unread: '未読',
+    archiveHint: 'いつでも見返せます。自動表示のオン・オフもここで切り替えられます。',
+    empty: '現在表示できる新機能はありません。', unavailable: '現在この機能の場所を表示できません。一覧に戻って閲覧を続けられます。',
+    saveError: '新機能の設定を保存できませんでした。', readError: '新機能の設定を読み込めませんでした。手動で閲覧できます。',
+    editorOptedOut: '自動表示をオフにしました。「全体設定 → このアプリについて → 新機能」から再度オンにできます。',
+    launcherOptedOut: '自動表示をオフにしました。ランチャー上部の「新機能」から再度オンにできます。',
+    since: '対応バージョン：', demo: '操作例', settings: '全体設定', about: 'このアプリについて',
+    exportOption: '空白区間を除いて書き出す', exportPreview: '書き出しプレビュー',
+    keepGaps: 'オフ · 空白区間を残す', skipGaps: 'オン · 空白区間を除く',
+    demoCue: '字幕', withPath: 'パスあり → フルパス', withoutPath: 'パスなし → ファイル名',
+    editorHub: ['新機能を見つける', '「全体設定 → このアプリについて → 新機能」からいつでも見返せます。自動表示も同じ場所で設定できます。', '新機能を見る'],
+    launcherHub: ['新機能を見つける', 'ランチャー上部の「新機能」から確認できます。自動表示はいつでも切り替えられます。', '新機能を見る'],
+    gaps: ['空白区間を除いたタイムラインで書き出す', 'ツールバーの「空白区間を除いて書き出す」をオンにして、書き出し方法を選びます。結合した二言語字幕やグリーンバック動画にも対応します。', '書き出しオプションを表示'],
+    paths: ['ファイル名をクリックしてパスをコピー', 'ツールバーのプロジェクト名またはメディア名をクリックすると、フルパスをコピーできます。ブラウザーで取得できない場合はファイル名をコピーします。', 'ファイル名を表示'],
+  },
 };
 
 export function newFeatureStrings(language) {
-  return language === 'en' ? strings.en : strings.zh;
+  return Object.hasOwn(strings, language) ? strings[language] : strings.zh;
 }

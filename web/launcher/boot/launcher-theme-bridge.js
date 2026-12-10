@@ -19,7 +19,7 @@ function revealLauncher() {
 
 async function bridge(method, payload = {}) {
   try {
-    return await api[method](payload);
+    return await api[method](method === "choose_file" ? { ...payload, uiLocale: state.lang } : payload);
   } catch (error) {
     const message = `${method}: ${error && error.message ? error.message : error}`;
     appendLog(`[bridge] ${message}`);

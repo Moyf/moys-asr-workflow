@@ -138,7 +138,8 @@ export function initServerConnectionModule() {
 
   function serverStartupLabel(stage) {
     const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-    return SERVER_STARTUP_LABELS[language][stage] || SERVER_STARTUP_LABELS[language].preparing;
+    const source = SERVER_STARTUP_LABELS[language][stage] || SERVER_STARTUP_LABELS[language].preparing;
+    return language === 'en' ? source : (MAWE_I18N?.translateText?.(source) ?? source);
   }
 
 

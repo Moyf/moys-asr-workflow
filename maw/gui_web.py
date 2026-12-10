@@ -78,6 +78,7 @@ from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
 from maw.thumbnail_jobs import LauncherThumbnailQueue
 from maw.launcher_recent import RecentProjects
 from maw.output_naming import format_elapsed, maw_root
+from maw.ui_locale import UI_LOCALES, normalize_ui_preference, ui_message
 from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, install_stdio_tee, redact_sensitive_text
 from maw.diagnostics import app_version, error_context
 from maw.file_errors import file_error_code
@@ -838,7 +839,8 @@ class LauncherApi:
         provider = provider_by_id(str(payload.get("providerId") or "qwen"))
         model_id = str(payload.get("modelId") or "")
         model = next((item for item in provider.models if model_id in (item.id, item.label)), provider.models[0] if provider.models else model_by_label(model_id))
-        updates = {"MAW_GUI_LANG": _gui_lang(payload)}
+        updates: dict[str, str] = {}
+        _update_ui_preference(payload, updates)
         if "modelCacheRoot" in payload:
             model_cache_root = str(payload.get("modelCacheRoot") or "").strip()
             if model_cache_root:
@@ -903,8 +905,7 @@ class LauncherApi:
                 ensure_ascii=False,
                 separators=(",", ":"),
             )
-        if "guiLang" in payload:
-            updates["MAW_GUI_LANG"] = _gui_lang(payload)
+        _update_ui_preference(payload, updates)
         if "modelId" in payload:
             updates["MAW_GUI_LAST_MODEL"] = str(payload.get("modelId") or "")
         if "language" in payload:
@@ -2036,22 +2037,8 @@ class LauncherApi:
 
     def choose_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         kind = str(payload.get("kind") or "media")
-        if kind == "json":
-            file_types = ("MAW projects (*.mosp;*.json)",)
-        elif kind == "subtitle":
-            file_types = ("Subtitle files (*.mosp;*.json;*.srt)",)
-        elif kind == "subtitle-burn":
-            file_types = ("Subtitle files (*.srt;*.ass;*.ssa;*.mosp;*.json)", "All files (*.*)")
-        elif kind == "video":
-            file_types = ("Video files (*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.flv;*.webm;*.ts;*.m4v)", "All files (*.*)")
-        elif kind == "ffconcat":
-            file_types = ("FFconcat scripts (*.ffconcat)",)
-        elif kind == "script":
-            file_types = ("Script files (*.txt;*.md;*.markdown)", "All files (*.*)")
-        elif kind == "hotwords":
-            file_types = ("Text files (*.txt)", "All files (*.*)")
-        else:
-            file_types = ("Media files (*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.flv;*.webm;*.ts;*.m4v;*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg)", "All files (*.*)")
+        lang = _gui_lang(payload)
+        file_types = _localized_file_types(kind, lang)
         multiple = bool(payload.get("multiple"))
         chosen = _file_dialog(open_dialog=True, file_types=file_types, multiple=multiple)
         return _dialog_result(chosen, include_paths=multiple)
@@ -2165,7 +2152,7 @@ class LauncherApi:
                 assert source_path is not None
                 review = ScriptMatchReview(
                     project, matched, trace, source_path, script_path, warnings, match_mode,
-                    media=request.media_path, lang="en" if payload.get("lang") == "en" else "zh",
+                    media=request.media_path, lang=_gui_lang({**payload, "uiLocale": payload.get("lang")}),
                 )
                 _open_script_match_review(self.paths.root, review)
                 return {"ok": True}
@@ -2286,7 +2273,7 @@ class LauncherApi:
             return _error_result("jsonPath", "server_project_required")
         port = _port(payload)
         url = f"http://127.0.0.1:{port}/"
-        launch_url = f"{url}?lang={_gui_lang(payload)}"
+        launch_url = f"{url}?lang={_launch_ui_preference(payload)}"
 
         owned_server_running = self.server_process is not None and self.server_process.poll() is None
         if _wait_for_server(
@@ -2436,7 +2423,7 @@ class LauncherApi:
                 if _wait_for_server(url, timeout=0.25):
                     return {
                         "ok": True,
-                        "url": f"{url}?lang={_gui_lang(payload)}",
+                        "url": f"{url}?lang={_launch_ui_preference(payload)}",
                         "serverAlreadyRunning": True,
                         "projectPath": str(project_path),
                         "scriptPath": str(script_path),
@@ -2452,7 +2439,7 @@ class LauncherApi:
         except OSError as error:
             return _error_result("", "alignment_server_start_failed", str(error))
         url = f"http://127.0.0.1:{port}/"
-        launch_url = f"{url}?lang={_gui_lang(payload)}"
+        launch_url = f"{url}?lang={_launch_ui_preference(payload)}"
         environment = _alignment_server_child_environment()
         temporary = None
         if inline is not None:
@@ -4156,7 +4143,9 @@ def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:
 
     def pick() -> Path | None:
         if window is None or not _FILE_DIALOG_LOCK.acquire(blocking=False):
-            raise ValueError("文件选择窗口正在使用。" if review.lang != "en" else "A file dialog is already open.")
+            raise ValueError(ui_message(review.lang, zh="文件选择窗口正在使用。",
+                                        en="A file dialog is already open.", traditional="檔案選擇視窗已開啟。",
+                                        ja="ファイル選択画面がすでに開いています。"))
         try:
             suffix = "reviewed" if review.lang == "en" else "文稿核对"
             selected = window.create_file_dialog(
@@ -4167,7 +4156,8 @@ def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:
         finally:
             _FILE_DIALOG_LOCK.release()
 
-    title = "MAW Script Match Review" if review.lang == "en" else "MAW 文稿匹配对照"
+    title = ui_message(review.lang, zh="MAW 文稿匹配对照", en="MAW Script Match Review",
+                       traditional="MAW 文稿比對核對", ja="MAW 原稿照合レビュー")
     window = webview.create_window(
         title, url=page.resolve().as_uri(), js_api=ScriptMatchReviewApi(review, pick),
         width=1240, height=830, min_size=(480, 520), background_color="#1c1c20", text_select=True,
@@ -4192,7 +4182,8 @@ def _pick_cocoa_burn_path(window: Window, name: str, directory: Path, lang: str)
                 parent.deminiaturize_(None)
                 parent.makeKeyAndOrderFront_(None)
             panel = AppKit.NSSavePanel.savePanel()
-            panel.setTitle_("Save Burned Video" if lang == "en" else "保存烧录视频")
+            panel.setTitle_(ui_message(lang, zh="保存烧录视频", en="Save Burned Video",
+                                       traditional="儲存燒錄影片", ja="字幕を焼き込んだ動画を保存"))
             panel.setDirectoryURL_(NSURL.fileURLWithPath_(str(directory)))
             panel.setNameFieldStringValue_(name)
 
@@ -4231,9 +4222,13 @@ def _pick_burn_target(window: Window, name: str, source: Path, lang: str) -> Bur
         if target.original is not None:
             # The picker reports a path, with no identity or overwrite decision.
             # Confirm the captured file explicitly, including on GTK backends.
-            title = "Overwrite video?" if lang == "en" else "覆盖视频？"
-            message = (f"Overwrite the existing file {str(target.path)!r}?" if lang == "en"
-                       else f"是否覆盖已有文件 {str(target.path)!r}？")
+            title = ui_message(lang, zh="覆盖视频？", en="Overwrite video?",
+                               traditional="覆寫影片？", ja="動画を上書きしますか？")
+            path_label = repr(str(target.path))
+            message = ui_message(lang, zh="是否覆盖已有文件 {path}？",
+                                 en="Overwrite the existing file {path}?",
+                                 traditional="是否覆寫現有檔案 {path}？",
+                                 ja="既存のファイル {path} を上書きしますか？").format(path=path_label)
             if window.create_confirmation_dialog(title, message) is not True:
                 return None
             target.validate()
@@ -4762,6 +4757,39 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
     )
 
 
+_FILE_TYPE_LABELS = {
+    "project": ("MAW 工程", "MAW projects", "MAW 專案", "MAW プロジェクト"),
+    "subtitle": ("字幕文件", "Subtitle files", "字幕檔案", "字幕ファイル"),
+    "video": ("视频文件", "Video files", "影片檔案", "動画ファイル"),
+    "ffconcat": ("FFconcat 脚本", "FFconcat scripts", "FFconcat 指令碼", "FFconcat スクリプト"),
+    "script": ("文稿文件", "Script files", "文稿檔案", "原稿ファイル"),
+    "text": ("文本文件", "Text files", "文字檔案", "テキストファイル"),
+    "media": ("媒体文件", "Media files", "媒體檔案", "メディアファイル"),
+    "all": ("所有文件", "All files", "所有檔案", "すべてのファイル"),
+}
+_VIDEO_FILE_PATTERNS = "*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.flv;*.webm;*.ts;*.m4v"
+_FILE_TYPE_PATTERNS = {
+    "json": ("project", "*.mosp;*.json", False),
+    "subtitle": ("subtitle", "*.mosp;*.json;*.srt", False),
+    "subtitle-burn": ("subtitle", "*.srt;*.ass;*.ssa;*.mosp;*.json", True),
+    "video": ("video", _VIDEO_FILE_PATTERNS, True),
+    "ffconcat": ("ffconcat", "*.ffconcat", False),
+    "script": ("script", "*.txt;*.md;*.markdown", True),
+    "hotwords": ("text", "*.txt", True),
+    "media": ("media", _VIDEO_FILE_PATTERNS + ";*.mp3;*.wav;*.m4a;*.flac;*.aac;*.ogg", True),
+}
+
+
+def _localized_file_types(kind: str, locale: str) -> tuple[str, ...]:
+    def label(identifier: str) -> str:
+        zh, en, traditional, ja = _FILE_TYPE_LABELS[identifier]
+        return ui_message(locale, zh=zh, en=en, traditional=traditional, ja=ja)
+
+    identifier, patterns, allow_all = _FILE_TYPE_PATTERNS.get(kind, _FILE_TYPE_PATTERNS["media"])
+    primary = f"{label(identifier)} ({patterns})"
+    return (primary, f"{label('all')} (*.*)") if allow_all else (primary,)
+
+
 def _file_dialog(*, open_dialog: bool, file_types: tuple[str, ...], save_filename: str = "", multiple: bool = False, directory: str = "") -> tuple[str, ...] | None:
     import webview
 
@@ -4841,7 +4869,22 @@ def _active_window() -> object | None:
 
 
 def _gui_lang(payload: Mapping[str, object]) -> str:
-    return "en" if str(payload.get("guiLang") or "zh").lower() == "en" else "zh"
+    for key in ("uiLocale", "guiLang"):
+        locale = normalize_ui_preference(payload.get(key))
+        if locale in UI_LOCALES:
+            return locale
+    return "zh"
+
+
+def _launch_ui_preference(payload: Mapping[str, object]) -> str:
+    # Pass the preference rather than freezing a system-resolved locale in a URL.
+    return normalize_ui_preference(payload.get("guiLang")) or "system"
+
+
+def _update_ui_preference(payload: Mapping[str, object], updates: dict[str, str]) -> None:
+    preference = normalize_ui_preference(payload.get("guiLang"))
+    if preference:
+        updates["MAW_GUI_LANG"] = preference
 
 
 def _port(payload: Mapping[str, object]) -> int:

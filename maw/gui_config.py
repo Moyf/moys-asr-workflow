@@ -11,6 +11,7 @@ from typing import Final
 from urllib.parse import urlparse
 
 from maw.app_paths import SOURCE_ROOT, default_env_path
+from maw.ui_locale import normalize_ui_preference
 
 
 ROOT: Final = SOURCE_ROOT
@@ -1047,10 +1048,8 @@ def _env_key(line: str) -> str | None:
 
 
 def _gui_language(value: str) -> str:
-    # 空串表示「用户从未手动设置」，由前端按系统语言自动选择；
-    # 后端消费者（resolve_lang 等）自行回退到默认语言。
-    normalized = value.strip().lower()
-    return normalized if normalized in ("zh", "en") else ""
+    # Unset (legacy) and explicitly selected system mode are distinct.
+    return normalize_ui_preference(value) or ""
 
 
 def _gui_theme(value: str | None) -> str | None:
