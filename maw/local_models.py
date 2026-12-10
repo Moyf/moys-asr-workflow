@@ -36,6 +36,7 @@ from maw.local_runtime import (
     resolve_model_cache_root,
 )
 from maw.punctuation import CT_PUNC_MODEL_REF
+from maw.prepare_recovery import snapshot_pending
 
 
 LocalModelEvent = Callable[[str], None]
@@ -921,6 +922,8 @@ def _find_huggingface_model(
 ) -> Path | None:
     if not model_ref or "/" not in model_ref:
         return None
+    if snapshot_pending(model_cache_root, "huggingface", model_ref):
+        return None
     for repo in _huggingface_repo_paths(model_ref, model_cache_root):
         snapshot_root = repo / "snapshots"
         candidates = (
@@ -963,6 +966,8 @@ def _find_modelscope_model(
     if mapped != model_name:
         refs.append(mapped)
     for ref in refs:
+        if snapshot_pending(model_cache_root, "modelscope", ref):
+            continue
         parts = [part for part in ref.split("/") if part]
         for root in _modelscope_cache_roots(model_cache_root):
             for candidate in _modelscope_repo_candidates(root, parts):

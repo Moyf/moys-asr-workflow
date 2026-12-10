@@ -1506,6 +1506,12 @@
           </div>
         </div>
         <div id="localModelList" class="local-model-list" role="list" data-i18n-aria-label="local_model_list_label" aria-label="本地模型列表"></div>
+        <details id="localPreparePlan" class="field">
+          <summary data-i18n="plan_title">准备清单</summary>
+          <ul id="localPlanRows"></ul>
+          <p id="localPlanStatus" class="hint" aria-live="polite"></p>
+          <div class="field"><button id="localPlanRun" class="ghost" type="button" data-i18n="plan_run">准备并验证</button></div>
+        </details>
         <div id="localModelDetails" class="local-model-panel">
           <div class="field">
             <label for="localModelPath" data-i18n="local_model_path">已有模型目录（可选）</label>
@@ -1526,6 +1532,12 @@
           </div>
           <button id="prepareLocalModel" class="ghost" type="button" data-i18n="local_prepare">下载模型</button>
           <span id="prepareLocalModelWait" class="hint hidden" role="status"></span>
+          <details id="cacheInventory" class="field">
+            <summary data-i18n="cache_inventory">此模型的本地缓存</summary>
+            <p class="hint" data-i18n="cache_inventory_hint">只扫描本机；不知道的修订版本不会猜测。自定义、共享或无法确认未占用的缓存只读。</p>
+            <button id="cacheInventoryScan" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
+            <div id="cacheInventoryRows" class="field" aria-live="polite"></div>
+          </details>
         </div>
       </div>
       <div id="alignmentModelSettingsSection" class="settings-section hidden">

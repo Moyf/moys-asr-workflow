@@ -535,6 +535,7 @@ async function saveLocalRuntimePath(path) {
   return result;
 }
 function renderLocalModelStatus() {
+  syncCacheInventorySelection();
   const entry = $("localModelSettingsEntry");
   const settingsSection = $("localAsrModelSettingsSection");
   if (!isLocalProvider()) {
@@ -548,6 +549,7 @@ function renderLocalModelStatus() {
   entry?.classList.remove("hidden");
   settingsSection?.classList.remove("hidden");
   renderLocalModelList();
+  queuePreparePlanRefresh();
   const status = localStatus();
   const preparing = state.localPreparing;
   const target = $("localModelStatus");
