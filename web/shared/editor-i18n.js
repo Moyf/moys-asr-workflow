@@ -48,6 +48,8 @@ export function initEditorI18n() {
     '.cue .sticker-slot .sref', '#cue-panel-sticker .ref',
     // The tooltip copies data-title, which already distinguishes UI and project text.
     '.mawe-tooltip-text', '#language-toggle option',
+    // Saved workspace names are user text; the built-in preset labels are UI.
+    '#workspace-preset optgroup[data-saved-workspaces] option',
     PROJECT_TEXT_SELECTOR, '#cue-panel-text', '#overlay', '#sticker-overlay-layer',
     '#media-name', '#json-name', '#sticker-grid', '.hint-project-preview-value', '[data-marker-project-content]', '[data-ai-preview-content]', 'script', 'style'
   ].join(',');

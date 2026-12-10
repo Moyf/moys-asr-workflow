@@ -19,15 +19,16 @@ function fixture() {
   const context = vm.createContext({$, state: {
     lang: 'zh', serverRunning: true, serverProjectPath: 'captions.mosp',
   }, serverRestartProjectPath: null, serverStatusRequest: 0,
-  window: {}, launcherRuntime: {}, clearTimeout() {},
+  window: {addEventListener() {}}, launcherRuntime: {}, clearTimeout() {}, URL,
   refreshServerMedia: async () => ({hasMedia: false, mediaExists: false}),
   bridge: async (method, payload) => { calls.push({method, ...payload}); return {ok: false}; },
    applyErrorResult() {}, expandServer() {}, syncFlvHints() {}, renderMessage() {},
   });
-  for (const file of ['forms/launcher-form-sync.js', 'forms/launcher-media-form.js', 'boot/launcher-settings-startup.js']) {
+  vm.runInContext(readFileSync(new URL('../web/shared/maw-ui-locale.js', import.meta.url), 'utf8'), context);
+  for (const file of ['forms/launcher-provider-language.js', 'forms/launcher-form-sync.js', 'forms/launcher-media-form.js', 'boot/launcher-settings-startup.js']) {
     vm.runInContext(readFileSync(new URL(`../web/launcher/${file}`, import.meta.url), 'utf8'), context);
   }
-  vm.runInContext('clearErrors = () => {}; renderServerButton = () => {}; applyErrorResult = () => {};', context);
+  vm.runInContext("refreshLanguagePreference('system'); clearErrors = () => {}; renderServerButton = () => {}; applyErrorResult = () => {};", context);
   return {context, $, calls};
 }
 
@@ -40,16 +41,20 @@ test('Launcher passes remember-media preference and does not bypass a changed as
     assert.equal(calls[0].method, 'start_server');
     assert.equal(calls[0].mediaPath, 'clip.mp4');
     assert.equal(calls[0].rememberMedia, remember);
+    assert.equal(calls[0].guiLang, 'system');
+    assert.equal(calls[0].uiLocale, 'en');
   }
 });
 
 test('without a new media selection the existing bound editor can be reused', async () => {
   const {context, $, calls} = fixture();
   $('serverMediaPath').value = '';
+  context.state.detectedServerUrl = 'http://127.0.0.1:8250/?lang=ja&keep=1#view';
   await vm.runInContext('openServerEditor()', context);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].method, 'open_url');
   assert.equal(calls[0].editor, true);
+  assert.equal(calls[0].url, 'http://127.0.0.1:8250/?lang=system&keep=1#view');
 });
 
 test('resetting the project clears stale manual media and restores remember default', () => {

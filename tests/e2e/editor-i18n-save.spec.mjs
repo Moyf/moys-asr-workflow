@@ -748,3 +748,27 @@ shellTest('all four editor locales update in place, protect project text and fol
   await expect(open).toHaveText('プロジェクトを開く');
   expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('system');
 });
+
+shellTest('saved workspace names stay literal through interface language changes', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await page.goto(shellServerUrl + '?lang=zh');
+  const workspace = page.locator('#workspace-preset');
+  await page.locator('#layout-edit-toggle').click();
+  page.once('dialog', dialog => dialog.accept('Settings'));
+  await page.locator('#workspace-save-as').click();
+  await expect(workspace).toHaveValue('saved:Settings');
+  const saved = workspace.locator('option[value="saved:Settings"]');
+  await expect(saved).toHaveText('Settings');
+
+  await openSettingsPage(page, 'interface');
+  const picker = page.locator('#language-toggle');
+  const builtin = workspace.locator('option[value="wave-right"]');
+  const chineseLabel = await builtin.textContent();
+  await picker.selectOption('en');
+  await expect(builtin).not.toHaveText(chineseLabel);
+  await expect(saved).toHaveText('Settings');
+  await picker.selectOption('zh');
+  await expect(builtin).toHaveText(chineseLabel);
+  await expect(saved).toHaveText('Settings');
+  await expect(workspace).toHaveValue('saved:Settings');
+});
