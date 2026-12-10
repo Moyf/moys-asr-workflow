@@ -252,10 +252,9 @@ def _show_unknown_startup_hint(*, context: object = None, log_path: Path | None 
         return
     message = (
         "MAW 启动时遇到未识别错误。\n\n"
-        "此提示不会替代随后出现的完整错误信息。请先查看发布包内的 docs/FAQ-常见问题.txt；"
-        "如仍无法解决，可前往项目 Issue 页面反馈：\n"
-        "https://github.com/Moyf/moys-asr-workflow/issues/new\n\n"
-        "随后将保留并显示原始错误详情。"
+        "请先查看发布包内的 docs/FAQ-常见问题.txt。\n"
+        "如仍无法解决，请复制随后显示的完整报错，并前往项目 Issue 页面反馈：\n"
+        "https://github.com/Moyf/moys-asr-workflow/issues/new"
     )
     message += "\n\n" + _startup_context_text(context)
     if log_path is not None:

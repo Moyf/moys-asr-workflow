@@ -7,13 +7,15 @@ from unittest import mock
 
 from maw.webview_startup import (
     FrameworkUnavailable, InitializationLogHandler, WebView2Unavailable,
-    framework_release, missing_vc_runtime, require_webview2,
+    framework_release, missing_vc_runtime, require_webview2, webview2_registered,
 )
 
 
 class WebViewStartupTests(unittest.TestCase):
     def test_rejects_ie_fallback(self):
         with mock.patch("maw.webview_startup.framework_release", return_value=528040), mock.patch(
+            "maw.webview_startup.webview2_registered", return_value=True
+        ), mock.patch(
             "webview.guilib.initialize", return_value=SimpleNamespace(renderer="mshtml")
         ):
             with self.assertRaisesRegex(WebView2Unavailable, "WebView2 Runtime"):
@@ -21,6 +23,8 @@ class WebViewStartupTests(unittest.TestCase):
 
     def test_accepts_webview2(self):
         with mock.patch("maw.webview_startup.framework_release", return_value=528040), mock.patch(
+            "maw.webview_startup.webview2_registered", return_value=True
+        ), mock.patch(
             "webview.guilib.initialize", return_value=SimpleNamespace(renderer="edgechromium")
         ) as initialize:
             require_webview2()
@@ -36,9 +40,57 @@ class WebViewStartupTests(unittest.TestCase):
 
     def test_unknown_framework_does_not_claim_missing(self):
         with mock.patch("maw.webview_startup.framework_release", return_value=None), mock.patch(
+            "maw.webview_startup.webview2_registered", return_value=True
+        ), mock.patch(
             "webview.guilib.initialize", return_value=SimpleNamespace(renderer="edgechromium")
         ):
             require_webview2()
+
+    def test_missing_webview_stops_before_pywebview_initializes_ie(self):
+        with mock.patch("maw.webview_startup.framework_release", return_value=528040), mock.patch(
+            "maw.webview_startup.webview2_registered", return_value=False
+        ), mock.patch("webview.guilib.initialize") as initialize:
+            with self.assertRaisesRegex(WebView2Unavailable, "WebView2 Runtime"):
+                require_webview2()
+        initialize.assert_not_called()
+
+    def test_runtime_registry_missing_and_access_denied(self):
+        registry = mock.Mock()
+        registry.OpenKey.side_effect = FileNotFoundError()
+        with mock.patch.dict(sys.modules, {"winreg": registry}):
+            self.assertFalse(webview2_registered())
+        registry.OpenKey.side_effect = PermissionError()
+        with mock.patch.dict(sys.modules, {"winreg": registry}):
+            self.assertIsNone(webview2_registered())
+
+    def test_runtime_registry_accepts_preview_channel(self):
+        registry = mock.Mock()
+        registry.OpenKey.return_value.__enter__ = mock.Mock(return_value="key")
+        registry.OpenKey.return_value.__exit__ = mock.Mock(return_value=False)
+        registry.QueryValueEx.return_value = ("109.0.0.0", 1)
+        with mock.patch.dict(sys.modules, {"winreg": registry}):
+            self.assertTrue(webview2_registered())
+
+    def test_malformed_first_channel_does_not_continue_to_later_channel(self):
+        registry = mock.Mock()
+        registry.OpenKey.return_value.__enter__ = mock.Mock(return_value="key")
+        registry.OpenKey.return_value.__exit__ = mock.Mock(return_value=False)
+        registry.QueryValueEx.side_effect = [("broken", 1), ("109.0.0.0", 1)]
+        with mock.patch.dict(sys.modules, {"winreg": registry}):
+            self.assertIsNone(webview2_registered())
+        self.assertEqual(registry.QueryValueEx.call_count, 1)
+
+    def test_unknown_startup_hint_requests_complete_error_report(self):
+        import maw_gui
+
+        fake_ctypes = SimpleNamespace(windll=SimpleNamespace(user32=SimpleNamespace(MessageBoxW=mock.Mock())))
+        with mock.patch.object(maw_gui.sys, "platform", "win32"), mock.patch.dict(
+            sys.modules, {"ctypes": fake_ctypes}
+        ):
+            maw_gui._show_unknown_startup_hint()
+        message = fake_ctypes.windll.user32.MessageBoxW.call_args.args[1]
+        self.assertIn("复制随后显示的完整报错", message)
+        self.assertIn("反馈", message)
 
     def test_framework_registry_access_denied_is_unknown(self):
         fake_registry = mock.Mock()
