@@ -7,6 +7,11 @@ function isDeepSeekProvider() { return provider()?.id === "deepseek"; }
 function isFireRedModel(model = selectedModel()) { return isLocalProvider() && String(model?.engine || "").toLowerCase() === "firered"; }
 function syncLocalDeviceOptions(model = selectedModel()) {
   const select = $("localDevice");
+  const nano = isLocalProvider() && model?.engine === "cohere-transcribe-nano";
+  for (const option of select.options) {
+    if (option.value === "cpu" || option.value === "cuda") option.disabled = nano;
+  }
+  if (nano) select.value = "auto";
   const mps = $("localDeviceMps") || Object.assign(new Option("MPS", "mps"), { id: "localDeviceMps" });
   const available = state.config?.platform === "darwin" && isLocalProvider() && model?.engine === "qwen-asr";
   if (available) {
@@ -302,7 +307,7 @@ function compareRuntimeVersions(left, right) {
 }
 
 function localRuntimeUpgradeInfo(runtime = state.config?.localRuntime, inventory = state.localRuntimeInventory) {
-  if (!runtime || runtime.ready || runtime.status !== "broken" || !inventory) return null;
+  if (!runtime || runtime.ready || runtime.status !== "broken" || !inventory || selectedModel()?.engine === "cohere-transcribe-nano") return null;
   const installedVersion = String(inventory.runtimeVersionInstalled || runtime.runtimeVersion || "").trim();
   const expectedVersion = String(inventory.runtimeVersionExpected || "").trim();
   if (compareRuntimeVersions(installedVersion, expectedVersion) !== -1) return null;
@@ -441,10 +446,19 @@ function renderLocalRuntime() {
   checkStatus.textContent = target.textContent;
   checkStatus.className = target.className;
   renderLocalRuntimeHint(runtime);
+  const nanoRuntime = isLocalProvider() && selectedModel()?.engine === "cohere-transcribe-nano";
+  // This input and inventory manage the shared Qwen runtime, not the isolated Nano one.
+  $("localRuntimePath").disabled = nanoRuntime;
+  $("pickLocalRuntimePath").disabled = nanoRuntime;
+  $("toggleLocalRuntimeInventory").classList.toggle("hidden", nanoRuntime);
+  if (nanoRuntime) {
+    state.localRuntimeInventoryOpen = false;
+    $("localRuntimeInventory").classList.add("hidden");
+  }
   $("localRuntimePath").value = runtime.path || $("localRuntimePath").value || "";
   $("localModelCachePath").value = state.config.modelCacheRoot || runtime.modelCachePath || $("localModelCachePath").value || "";
   const button = $("installLocalRuntime");
-  button.disabled = false;
+  button.disabled = !installing && nanoRuntime && runtime.status === "unsupported";
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
   button.textContent = installing || runtime.status === "installing" ? t("local_runtime_cancel") : (upgrade ? t("local_runtime_upgrade_action") : (runtime.status === "missing" ? t("local_runtime_install") : t("local_runtime_repair")));
   renderStopping("runtime");
@@ -556,13 +570,14 @@ function renderLocalModelStatus() {
   const optionalFireRedPunc = isFireRedModel() && status.ctcReady && !status.puncReady;
   const key = optionalFireRedPunc ? "local_firered_punc_optional" : (status.status === "installed" && status.path ? "local_path_selected" : ({ installed: "local_installed", partial: "local_partial", runtime_missing: "local_runtime_missing", path_invalid: "local_model_path_invalid", path_mismatch: "local_model_path_mismatch", missing: "local_missing", checking: "local_checking" }[status.status] || "local_missing"));
   // 目录类失败把后端的具体原因一并展示，帮助用户识别「选了 runtime 根目录」。
-  const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch") && status.detail
+  const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch" || (["partial", "missing", "installed"].includes(status.status) && selectedModel()?.engine === "cohere-transcribe-nano")) && status.detail
     ? `${state.lang === "zh" ? "：" : ": "}${status.detail}`
     : "";
   // 与 runtime 面板一致：preparing 状态行固定"正在准备"文案，实时流水只在进度条下方。
   target.textContent = "";
   if (!preparing && status.status === "runtime_missing") {
     renderLocalRuntimeMissingHint(target);
+    if (selectedModel()?.engine === "cohere-transcribe-nano" && status.detail) target.append(document.createTextNode(" · " + status.detail));
   } else {
     target.textContent = t(preparing ? "local_prepare_running" : key) + pathProblemDetail;
   }

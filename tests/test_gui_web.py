@@ -820,7 +820,9 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(local["models"][0]["estimatedSize"], "1.7G+")
         self.assertEqual(local["models"][3]["deviceSupport"], "gpu_preferred")
         self.assertEqual(local["models"][4]["deviceSupport"], "cpu")
-        whisper = local["models"][-1]
+        self.assertEqual(local["models"][-1]["id"], "cohere-transcribe-nano")
+        self.assertEqual(local["models"][-1]["languages"], [{"id": "zh", "label": "普通话 / Mandarin"}])
+        whisper = next(item for item in local["models"] if item["id"] == "whisper-large-v3-local")
         self.assertEqual(whisper["id"], "whisper-large-v3-local")
         self.assertTrue(whisper["supportsWordTimestamps"])
         self.assertIn("原生词级时间码", whisper["note"])
@@ -858,7 +860,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         ):
             result = self.api.get_local_models({"modelId": "qwen3-asr-local"})
 
-        self.assertEqual(calls, ["qwen-asr", "funasr", "moss", "firered", "whisper"])
+        self.assertEqual(calls, ["qwen-asr", "funasr", "moss", "firered", "whisper", "cohere-transcribe-nano"])
         self.assertEqual(
             [model["id"] for model in result["models"]],
             [
@@ -868,6 +870,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 "moss-transcribe-diarize-local",
                 "firered-asr2-ctc-local",
                 "whisper-large-v3-local",
+                "cohere-transcribe-nano",
             ],
         )
         model_runtime_status.assert_not_called()

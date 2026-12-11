@@ -7,6 +7,7 @@
 | 模型 / 引擎 | 当前入口 | 时间码与主要边界 |
 | --- | --- | --- |
 | Qwen3-ASR 0.6B / 1.7B | `--engine qwen-asr` | 默认 0.6B，配合共享 Forced Aligner 输出字词时间码，默认 30 秒分块。 |
+| [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)（Beta） | `--engine cohere-transcribe-nano` | 普通话。按硬件自动选择 MLX、CUDA＋Qwen 或 GGUF／CPU。 |
 | SenseVoice Small | `--engine funasr --model iic/SenseVoiceSmall` | Launcher 的 FunASR 路线；FSMN-VAD 与富文本后处理，至少保留句级范围。 |
 | Fun-ASR-Nano | `--engine funasr --model FunAudioLLM/Fun-ASR-Nano-2512` | 使用远程模型代码，默认 VAD 与句级时间码请求；先验证设备和模型兼容。 |
 | Paraformer | `--engine funasr` | CLI 默认 `paraformer-zh`，Launcher 保留兼容选项。 |
@@ -28,6 +29,30 @@
 Windows 打包版提供独立运行环境安装入口；不将 Torch 和权重放进基础冻结包。普通模型共用 `local-runtime`，MOSS 使用 `local-runtime-moss`，OCR 使用自己的环境。当前普通 runtime 版本为 7，MOSS 为 2；旧环境出现需要修复时应补齐依赖。
 
 运行环境与权重分开保存，默认位于 MAW 用户数据目录；可在设置修改目录，模型根目录对应 `MAW_MODEL_CACHE_ROOT`。路径和配置读取见 [PROVIDERS](PROVIDERS.md)。
+
+### 试用 Cohere Nano（Beta）
+
+「本地模型 → Cohere Nano（Beta）」会按机器选择一个后端。单纯选中模型不联网；先按提示安装专用运行环境，再点击「准备模型」，只下载该后端的权重。切回其他引擎不会碰 Nano 缓存。
+
+| 当前机器 | 自动选择 | 权重下载与字词时间码 |
+| --- | --- | --- |
+| Apple 芯片，macOS 14+ | MLX | 约 940 MB；用 Nano 原生时间码，不下载 Qwen。首次安装需先准备 uv。 |
+| Windows x64，检测到支持 BF16 的 NVIDIA 显卡，且驱动为 580.88 或更高 | CUDA | 约 912 MB；复用 Qwen3-ForcedAligner，缺少时才另下载约 1.84 GB。首次专用依赖约 1.97 GB，另计 Python 引导。先在 Qwen3-ASR 项安装共享运行环境，不用下载 Qwen 识别权重。 |
+| 其他 Windows x64（含 AMD、驱动过旧或无法检测） | GGUF／CPU | 权重约 504 MB、运行包约 9.3 MB；用 Nano 原生时间码，不下载 CUDA 或 Qwen。需要支持 AVX2 的处理器及 Windows Visual C++ x64 运行库；Windows N 可能需补 Media Feature Pack。不是 Radeon GPU 加速。 |
+
+MAW 在下载前本地检查 NVIDIA 驱动。未达到 CUDA 13.0 要求或无法确认时，会在模型状态说明原因，直接使用 GGUF／CPU，不先下载 CUDA 依赖。升级驱动后，重启 MAW 再检查。
+
+用「快速测试」试听，并在编辑器核对字词时间码。Mac/CPU 的时间码若无法覆盖完整识别文本，会明确报错，不交付缺字字幕。本功能不改变任何默认引擎，不上传媒体，不支持 2B、热词和说话人分离，当前只开放普通话。
+
+验收时，建议额外使用两段普通话间隔长静音的样本，确认第二段时间码仍对齐到原媒体位置、文本不缺字。当前跨平台分支的间隔、时间码边界与损坏输出护栏有自动测试；这些测试不能替代在 Apple Silicon 和 Windows 目标机器上实跑。
+
+已准备模型后，本地 CLI 可以用自动设备：
+
+```sh
+python -m maw.asr.local "clip.mp4" --engine cohere-transcribe-nano --language zh --device auto --json --no-html
+```
+
+CUDA 路线从**共享 Qwen 环境**运行，并把 `MAW_COHERE_PYTHON` 指向 Nano 独立解释器。MLX / GGUF 路线从普通 MAW 环境运行，停用旧的手动模型路径即可使用当前机器的缓存。
 
 ### 下载、扫描与中断
 

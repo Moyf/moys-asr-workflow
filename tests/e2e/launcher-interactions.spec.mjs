@@ -3050,3 +3050,27 @@ for (const entry of ['cleanup', 'llm']) {
     await expect(page.locator('#toolboxModelOutput')).toHaveText('pending result saved');
   });
 }
+
+test('Cohere Nano Beta opts into Mandarin and hardware routing without changing the local default', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem(
+    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
+  await gotoLauncher(page);
+  await expect(page.locator('#provider')).toHaveValue('qwen');
+  await page.locator('#provider').selectOption('local');
+  await expect(page.locator('#model')).toHaveValue('qwen3-asr-local');
+  await page.locator('#advancedToggle').click();
+  await page.locator('#localDevice').selectOption('cpu');
+  await page.locator('#openLocalModelSettings').click();
+  await page.locator('#localModelList [data-model-id="cohere-transcribe-nano"]').click();
+  await expect(page.locator('#localModelList [data-model-id="cohere-transcribe-nano"]')).toContainText('Beta');
+  await page.locator('#settingsClose').click();
+  await expect(page.locator('#modelNote')).toContainText('Apple MLX');
+  await expect(page.locator('#language')).toHaveValue('zh');
+  await expect(page.locator('#language option')).toHaveCount(1);
+  await expect(page.locator('#localDevice')).toHaveValue('auto');
+  await expect(page.locator('#localDevice option[value="cpu"]')).toBeDisabled();
+  await expect(page.locator('#recognitionAlignmentModelField')).toBeHidden();
+  await expect(page.locator('#speakerColorsField')).toBeHidden();
+  await page.locator('#model').selectOption('qwen3-asr-local');
+  await expect(page.locator('#localDevice option[value="cpu"]')).toBeEnabled();
+});

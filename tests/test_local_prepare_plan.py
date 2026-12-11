@@ -50,6 +50,49 @@ class PreparePlanTests(unittest.TestCase):
             (dir / name).write_text('{"model_type":"qwen3_asr"}' if name.endswith(".json") else ("model: SenseVoiceSmall" if name == "config.yaml" else "test"))
         return str(dir)
 
+    def test_native_nano_plan_uses_only_its_backend_and_ignores_stale_aligner(self):
+        key = "cohere-transcribe-nano"
+        for backend in ("gguf", "mlx"):
+            with (self.subTest(backend=backend),
+                  patch("maw.cohere_platform.backend", return_value=backend),
+                  patch("maw.cohere_platform.adapter") as adapter,
+                  patch("maw.local_prepare_plan.inspect_alignment_model") as aligner):
+                adapter.return_value.cached_nano_model.return_value = self.cache
+                plan = self.plan(key, alignmentModel="firered-asr2-ctc")
+                self.assertTrue(plan["ready"])
+                self.assertEqual([r["kind"] for r in plan["rows"]], ["runtime", "weights"])
+                self.assertEqual(plan["rows"][1]["path"], self.cache)
+                aligner.assert_not_called()
+                adapter.return_value.cached_nano_model.return_value = ""
+                self.assertEqual(self.plan(key)["nextStep"], {"action": "model", "target": key})
+                adapter.return_value.is_nano_model.return_value = False
+                invalid = self.plan(key, modelPath=str(self.root / "wrong-format"))
+                self.assertTrue(invalid["blocked"])
+                self.assertIsNone(invalid["nextStep"])
+
+    def test_cuda_nano_plan_requires_shared_runtime_not_reinstall_of_nano(self):
+        key = "cohere-transcribe-nano"
+        shared = self.runtime(self.cache)
+        missing = type(shared)("missing", False, "shared", "", self.cache, "")
+        own = self.runtime(self.cache, key)
+        def runtime(_root, engine):
+            return own if engine else missing
+        with (patch("maw.cohere_platform.backend", return_value="cuda"),
+              patch("maw.cohere_platform.adapter") as adapter,
+              patch("maw.local_models.managed_runtime_status", return_value=missing)):
+            adapter.return_value.cached_nano_model.return_value = self.cache
+            plan = model_prepare_plan(self.models[key], {"alignmentModel": "firered-asr2-ctc"}, self.cache, runtime)
+            self.assertEqual(plan["nextStep"], {"action": "runtime", "target": ""})
+            self.assertEqual([r["kind"] for r in plan["rows"]], ["runtime", "runtime", "weights", "aligner"])
+            self.assertTrue(plan["rows"][0]["ready"])
+            self.assertFalse(plan["rows"][1]["ready"])
+
+    def test_unsupported_nano_does_not_offer_installation(self):
+        with patch("maw.cohere_platform.backend", return_value=""):
+            plan = self.plan("cohere-transcribe-nano")
+            self.assertTrue(plan["blocked"])
+            self.assertIsNone(plan["nextStep"])
+
     def test_firered_selected_punctuation_changes_one_click_plan(self):
         custom = self.material(self.root / "ctc", FIRERED_ASR2_CTC_TOKENS_FILE, FIRERED_ASR2_CTC_MODEL_FILE)
         key = "firered-asr2-ctc-local"

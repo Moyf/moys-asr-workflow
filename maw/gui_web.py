@@ -48,6 +48,7 @@ from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_
 from maw.github_star import check_maw_starred, star_maw
 from maw.model_cache_inventory import cache_entries
 from maw.media_cache import embed_media_caches
+from maw import cohere_platform
 from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, try_prepare_lease
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
@@ -85,7 +86,10 @@ from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, instal
 from maw.diagnostics import app_version, error_context
 from maw.file_errors import file_error_code
 from maw.local_debug import local_debug_manifest_path
-from maw.alignment_models import ALIGNMENT_MODELS, alignment_model_by_id, alignment_models_payload, inspect_alignment_model, normalize_alignment_model_id
+from maw.alignment_models import (
+    ALIGNMENT_MODELS, QWEN_FORCED_ALIGNER_MODEL_ID, alignment_model_by_id,
+    alignment_models_payload, find_alignment_model_path, inspect_alignment_model, normalize_alignment_model_id,
+)
 from maw.local_runtime import (
     LocalRuntimeCancelled,
     LocalRuntimeError,
@@ -672,10 +676,11 @@ class LauncherApi:
         """
         status = managed_runtime_status(model_cache_root, engine=engine)
         worker = self.local_runtime_worker
-        requested_is_moss = str(engine or "").strip().casefold() == "moss"
+        isolated = {"moss", "cohere-transcribe-nano"}
+        requested_engine = str(engine or "").strip().casefold()
         worker_engine = str(getattr(self, "local_runtime_worker_engine", "") or "").strip().casefold()
         worker_is_for_runtime = bool(worker and worker.is_alive()) and (
-            (worker_engine == "moss") == requested_is_moss
+            (worker_engine if worker_engine in isolated else "") == (requested_engine if requested_engine in isolated else "")
         )
         if getattr(status, "status", "") == "installing" and not worker_is_for_runtime:
             recover_local_runtime_install(engine)
@@ -3401,6 +3406,8 @@ class LauncherApi:
         requested_model = str((payload or {}).get("modelId") or "")
         model = next((item for item in provider_by_id("local").models if item.id == requested_model), None)
         engine = model.engine if model else ""
+        if engine == "cohere-transcribe-nano" and not cohere_platform.backend():
+            return _error_result("model", "local_runtime_install_failed", "Cohere Nano Beta 仅支持 macOS 14+ Apple 芯片 Mac 和 Windows x64。")
         self.local_runtime_cancel_event = Event()
         self.local_runtime_worker_engine = engine
         self.pump.start()
@@ -4804,7 +4811,7 @@ def _request_from_payload(
             raise PreflightError("model", "local_model_missing", local_status.detail)
         if local_status.status == "partial":
             raise PreflightError("model", "local_model_incomplete", local_status.detail)
-        if local_model_path and local_status.status == "installed" and local_status.path:
+        if (local_model_path or model.engine == "cohere-transcribe-nano") and local_status.status == "installed" and local_status.path:
             # Explicit cache roots may resolve to a snapshot; pass the checked
             # directory to the engine even if the UI refresh has not finished.
             local_model_path = local_status.path
@@ -4822,6 +4829,13 @@ def _request_from_payload(
                 )
         runtime_python = local_status.runtime_python
         allowed_devices = {"auto", "cpu", "cuda"}
+        if model.engine == "cohere-transcribe-nano":
+            nano_platform = cohere_platform.backend()
+            if not nano_platform or payload.get("language") not in ("zh", "", None):
+                raise PreflightError("model", "local_model_path_invalid", "Cohere Nano Beta 仅支持 macOS 14+ Apple 芯片 Mac、Windows x64 和普通话。")
+            # Saved CPU/CUDA choices from another local engine must not change
+            # which Nano package this machine was prepared to run.
+            device = "auto"
         if sys.platform == "darwin" and model.engine == "qwen-asr":
             allowed_devices.add("mps")
         if device not in allowed_devices:
@@ -4834,6 +4848,9 @@ def _request_from_payload(
     alignment_model_path = str(payload.get("alignmentModelPath") or "").strip()
     if provider.kind == "local":
         alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
+        if model.engine == "cohere-transcribe-nano":
+            alignment_model = ""  # Each Nano backend supplies its own alignment path.
+            alignment_model_path = ""
         if alignment_model:
             # MOSS has a deliberately isolated runtime.  Alignment status must
             # be checked against the shared local runtime (or this process),
@@ -4968,7 +4985,10 @@ def _request_from_payload(
         model_path=local_model_path if provider.kind == "local" else "",
         model_cache_root=model_cache_root,
         device=device,
-        forced_aligner=str(payload.get("forcedAligner") or "").strip(),
+        forced_aligner=(str(find_alignment_model_path(QWEN_FORCED_ALIGNER_MODEL_ID, model_cache_root=model_cache_root) or "")
+                        if model.engine == "cohere-transcribe-nano" and cohere_platform.backend() == "cuda"
+                        else "" if model.engine == "cohere-transcribe-nano"
+                        else str(payload.get("forcedAligner") or "").strip()),
         alignment_model=alignment_model,
         alignment_model_path=alignment_model_path,
         base_url=custom_base_url,
@@ -5731,6 +5751,14 @@ def _model_payload(
         ],
     }
     if model.kind == "local":
+        if include_local_status and model.engine == "cohere-transcribe-nano":
+            selected = cohere_platform.backend()
+            name, size = cohere_platform.profile(selected)
+            payload["runtimeVariant"] = selected
+            payload["estimatedSize"] = size
+            payload["note"] = f"普通话 · {name}" if name else "需要 macOS 14+ Apple 芯片 Mac 或 Windows x64。"
+            if selected != "cuda":
+                payload["requiredModelRefs"] = []
         if include_local_status:
             payload["localStatus"] = local_model_payload(
                 model,

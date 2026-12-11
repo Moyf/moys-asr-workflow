@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
+from maw import cohere_platform
 from maw.alignment_models import (
     FIRERED_ASR2_CTC_MODEL_ID, QWEN_FORCED_ALIGNER_MODEL_ID,
     alignment_model_by_id, inspect_alignment_model, normalize_alignment_model_id,
@@ -67,13 +68,31 @@ def model_prepare_plan(
             steps.append(step)
 
     model_source = {"firered": "FireRed", "funasr": "ModelScope"}.get(model.engine, "Hugging Face / ModelScope")
+    nano = model.engine == cohere_platform.ENGINE
+    backend = cohere_platform.backend() if nano else ""
+    if nano and not backend:
+        return dict(ok=True, modelId=model.id, cacheRoot=cache, rows=[], ready=False,
+                    blocked=status.detail, recovery={}, nextStep=None)
+    profile, estimate = cohere_platform.profile(backend) if nano else ("", model.estimated_size)
     runtime_current = status.runtime_source == "current"
-    row("runtime", "MOSS" if model.engine == "moss" else "ASR", status.runtime_available,
-        "current" if runtime_current else "pip / uv", sys.executable if runtime_current else runtime.path,
+    row("runtime", profile or ("MOSS" if model.engine == "moss" else "ASR"), runtime.ready if nano else status.runtime_available,
+        "GitHub Releases" if backend == "gguf" else ("current" if runtime_current else "pip / uv"),
+        sys.executable if runtime_current else runtime.path,
         "runtime", model.id)
     invalid = files.status in {"path_invalid", "path_mismatch"}
     main_ready = files.installed or (files.status == "partial" and bool(files.path))
-    if model.engine == "firered":
+    weights_path = files.path
+    if nano:
+        # CUDA uses two independent environments; native MLX/GGUF never use the shared one.
+        if backend == "cuda":
+            shared = runtime_for(root, "")
+            row("runtime", "ASR / Qwen", shared.ready, "pip / uv", shared.path, "runtime", "")
+        adapter = cohere_platform.adapter(backend)
+        weights_path = custom or str(adapter.cached_nano_model(model_cache_root=root) or "")
+        main_ready = bool(weights_path and (not custom or adapter.is_nano_model(Path(custom).expanduser())))
+        invalid = bool(custom and not main_ready)
+        model_source = "Hugging Face"
+    elif model.engine == "firered":
         main_ready, _ = firered_components_ready(model, custom, model_cache_root=root)
     elif main_ready and not custom:
         main_ready = usable_cached_main(model.engine, files.path)
@@ -81,9 +100,9 @@ def model_prepare_plan(
     restore_ctc = recovery_info(alignment_model_by_id(FIRERED_ASR2_CTC_MODEL_ID), root, custom) if no_punc else {}
     if restore_ctc:
         main_ready = False
-    row("weights", model.model_ref, bool(main_ready and not invalid), "custom" if custom else model_source,
-        (files.path if main_ready or custom else "") or cache,
-        "alignment" if no_punc else "model", FIRERED_ASR2_CTC_MODEL_ID if no_punc else model.id, model.estimated_size,
+    row("weights", f"Cohere Nano · {profile}" if nano else model.model_ref, bool(main_ready and not invalid), "custom" if custom else model_source,
+        (weights_path if main_ready or custom else "") or cache,
+        "alignment" if no_punc else "model", FIRERED_ASR2_CTC_MODEL_ID if no_punc else model.id, estimate,
         model_path=custom if no_punc else "")
 
     recovery = recovery_info(model, root, custom) if not no_punc else restore_ctc
@@ -97,14 +116,15 @@ def model_prepare_plan(
         row("vad", "FSMN-VAD", bool(vad), "ModelScope", str(vad or cache), "model", model.id)
 
     requested = normalize_alignment_model_id(str(values.get("alignmentModel") or ""))
-    aligners = list(dict.fromkeys(normalize_alignment_model_id(ref) for ref in (*model.required_model_refs, requested) if ref))
+    refs = files.required_model_refs if nano else (*model.required_model_refs, requested)
+    aligners = list(dict.fromkeys(normalize_alignment_model_id(ref) for ref in refs if ref))
     for key in aligners:
         if key == FIRERED_ASR2_CTC_MODEL_ID and model.engine == "firered" and not custom:
             continue
         aligner = alignment_model_by_id(key)
-        ar = runtime if model.engine != "moss" else runtime_for(root, "")
+        ar = runtime_for(root, "") if model.engine == "moss" or nano else runtime
         st = inspect_alignment_model(key, model_cache_root=root, runtime_available=True if ar.ready else None)
-        if not st.runtime_available and (model.engine == "moss" or status.runtime_available):
+        if not nano and not st.runtime_available and (model.engine == "moss" or status.runtime_available):
             row("runtime", "ASR / " + aligner.label, False, "pip / uv", ar.path, "runtime", "")
         prior = recovery_info(aligner, root)
         if prior:
@@ -117,4 +137,4 @@ def model_prepare_plan(
             if needed_runtime.status not in {"missing", "ready"}:
                 step["repair"] = True
     return dict(ok=True, modelId=model.id, cacheRoot=cache, rows=rows, ready=not steps and not invalid,
-                blocked=files.detail if invalid else "", recovery=recovery, nextStep=steps[0] if steps and not invalid else None)
+                blocked=("该目录不是当前机器使用的 Nano 权重格式。" if nano else files.detail) if invalid else "", recovery=recovery, nextStep=steps[0] if steps and not invalid else None)

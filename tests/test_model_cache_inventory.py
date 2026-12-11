@@ -54,6 +54,29 @@ class CacheInventoryTests(unittest.TestCase):
         self.assertTrue(any(r["path"] == str(aligner)  for r in rows))
 
 
+    def test_nano_lists_only_selected_backend_cache_without_shared_qwen_on_native(self):
+        model = next(m for m in provider_by_id("local").models if m.engine == "cohere-transcribe-nano")
+        from maw import cohere_gguf_runtime as gguf
+        target = gguf.model_cache_file(self.root)
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"GGUFtest")
+        (target.parent / "not-a-weight").write_bytes(b"not counted")
+        unrelated = self.root / "huggingface/hub/models--Qwen--Qwen3-ForcedAligner-0.6B"
+        unrelated.mkdir(parents=True)
+        with (mock.patch("maw.cohere_platform.backend", return_value="gguf"),
+              mock.patch.object(gguf, "MODEL_SIZE", 8)):
+            row, = cache_entries(model, self.root, {})
+            self.assertEqual((row["ref"], row["path"], row["sizeBytes"], row["version"]),
+                             ("GGUF / CPU", str(target), 8, gguf.MODEL_REVISION))
+            target.unlink()
+            try:
+                target.symlink_to(target.parent / "not-a-weight")
+            except OSError:
+                return  # Link creation may be restricted on Windows.
+            with mock.patch.object(gguf, "is_nano_model") as inspect:
+                self.assertEqual(cache_entries(model, self.root, {}), [])
+                inspect.assert_not_called()
+
     def test_links_only_count_repo_blobs_never_external(self):
         self.seed()
         blob = self.repo / "blobs" / "example"
