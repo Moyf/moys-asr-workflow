@@ -1,5 +1,5 @@
 import { selectCueByClick } from './editor-binding-align.js';
-import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from './editor-cue-edit-keys.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from './editor-cue-edit-keys.js';
 import { restoreCueListVisualAnchor, scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { setCurrentCuePanelIndex } from './editor-cue-panel.js';
 import { startEdit } from './editor-inline-edit.js';
@@ -186,6 +186,7 @@ export function initMaweCueEvents() {
     getSplitKey,
     getConfiguredEnterAction,
     cueEditCaretEdges,
+    handleCueFormatShortcut,
     cueEditEnterAction,
     cueEditMergeDirection,
   });

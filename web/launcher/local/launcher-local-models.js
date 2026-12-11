@@ -461,16 +461,25 @@ function renderLocalRuntime() {
   button.disabled = !installing && nanoRuntime && runtime.status === "unsupported";
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
   button.textContent = installing || runtime.status === "installing" ? t("local_runtime_cancel") : (upgrade ? t("local_runtime_upgrade_action") : (runtime.status === "missing" ? t("local_runtime_install") : t("local_runtime_repair")));
+  renderStopping("runtime");
   $("refreshLocalRuntime").disabled = installing;
   $("localRuntimeProgress").classList.toggle("hidden", !installing);
   renderLocalRuntimeProgress();
   renderLocalRuntimeInventory();
 }
+function runtimeInstallMessage(event) {
+  const key = { bootstrap: "runtime_phase_prepare", dependencies: "runtime_phase_dependencies",
+    download: "runtime_phase_download", cached: "runtime_phase_cached",
+    install: "runtime_phase_install", verify: "runtime_phase_verify" }[event.stage];
+  return key ? [t(key), event.message].filter(Boolean).join(" · ") : (event.message || "");
+}
+function renderRuntimeProgressBar(bar, percent) {
+  const measured = Number.isFinite(percent);
+  bar.parentElement.classList.toggle("indeterminate", !measured);
+  bar.style.width = measured ? `${Math.max(0, Math.min(100, percent))}%` : "";
+}
 function renderLocalRuntimeProgress() {
-  const bar = $("localRuntimeProgressBar");
-  const nano = isLocalProvider() && selectedModel()?.engine === "cohere-transcribe-nano";
-  bar.parentElement.classList.toggle("indeterminate", nano);
-  bar.style.width = nano ? "" : `${Math.max(0, Math.min(100, state.localRuntimeProgress))}%`;
+  renderRuntimeProgressBar($("localRuntimeProgressBar"), state.localRuntimeProgress);
   $("localRuntimeProgressMessage").textContent = state.localRuntimeProgressMessage || "";
 }
 function renderOcrRuntime() {
@@ -487,10 +496,11 @@ function renderOcrRuntime() {
   button.disabled = false;
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
   button.textContent = installing || runtime.status === "installing" ? t("ocr_runtime_cancel") : (runtime.status === "missing" ? t("ocr_runtime_install") : t("ocr_runtime_repair"));
+  renderStopping("ocr");
   $("refreshOcrRuntime").disabled = installing;
   const progress = $("ocrRuntimeProgress");
   progress.classList.toggle("hidden", !installing);
-  $("ocrRuntimeProgressBar").style.width = `${Math.max(0, Math.min(100, state.ocrRuntimeProgress))}%`;
+  renderRuntimeProgressBar($("ocrRuntimeProgressBar"), state.ocrRuntimeProgress);
   $("ocrRuntimeProgressMessage").textContent = state.ocrRuntimeProgressMessage || "";
   window.MAWLauncher?.onOcrRuntimeChanged?.();
 }
@@ -539,6 +549,7 @@ async function saveLocalRuntimePath(path) {
   return result;
 }
 function renderLocalModelStatus() {
+  syncCacheInventorySelection();
   const entry = $("localModelSettingsEntry");
   const settingsSection = $("localAsrModelSettingsSection");
   if (!isLocalProvider()) {
@@ -552,6 +563,7 @@ function renderLocalModelStatus() {
   entry?.classList.remove("hidden");
   settingsSection?.classList.remove("hidden");
   renderLocalModelList();
+  queuePreparePlanRefresh();
   const status = localStatus();
   const preparing = state.localPreparing;
   const target = $("localModelStatus");
@@ -578,17 +590,141 @@ function renderLocalModelStatus() {
   button.disabled = preparing ? false : !canPrepare;
   button.classList.toggle("hidden", !preparing && !canPrepare);
   button.textContent = preparing ? t("local_prepare_cancel") : (optionalFireRedPunc ? t("local_prepare_optional") : (status.status === "installed" ? t("local_prepare_again") : t("local_prepare")));
+  renderStopping("model");
   $("model").disabled = preparing;
   $("localModelProgress").classList.toggle("hidden", !preparing);
-  const progress = state.localProgress || {};
-  const percent = Number(progress.percent);
-  const determinate = Number.isFinite(percent);
-  const track = $("localModelProgressTrack");
-  const bar = $("localModelProgressBar");
-  track.classList.toggle("indeterminate", !determinate);
-  bar.style.width = determinate ? `${Math.max(0, Math.min(99, percent))}%` : "";
-  $("localModelProgressMessage").textContent = state.localProgressMessage || "";
+  renderLocalModelProgress();
   renderLocalAlignmentModel();
+}
+
+// Track each independent task only for the current Launcher session. A cache heartbeat
+// is not download activity; opaque SDKs do not tell us whether the network stalled.
+const downloadTasks = {
+  model: { button: "prepareLocalModel" }, alignment: { button: "prepareAlignmentModel" },
+  runtime: { button: "installLocalRuntime" }, ocr: { button: "installOcrRuntime" },
+};
+const downloadFailureKinds = {
+  local_prepare_failed: "model", alignment_prepare_failed: "alignment",
+  local_runtime_install_failed: "runtime", ocr_runtime_install_failed: "ocr",
+};
+function downloadTarget(kind) {
+  const cache = state.config?.modelCacheRoot || "";
+  if (kind === "model") return JSON.stringify([$("provider").value, $("model").value, $("localModelPath").value.trim(), $("localDevice").value, cache]);
+  if (kind === "alignment") return JSON.stringify([state.alignmentModelManagementId, cache]);
+  if (kind === "runtime") return JSON.stringify([localRuntimeModelId(), $("localRuntimePath").value.trim(), cache]);
+  return $("ocrRuntimePath").value.trim();
+}
+function clearDownloadWait(kind) {
+  const task = downloadTasks[kind];
+  clearTimeout(task.timer);
+  task.activity = null;
+  $(task.button + "Wait").classList.add("hidden");
+}
+function observeDownload(kind, event) {
+  const task = downloadTasks[kind];
+  if (task.cancelling || event.kind === "cache") return;
+  const measured = ["file", "files", "transfer"].includes(event.kind) || event.stage === "download";
+  if (!measured) { clearDownloadWait(kind); return; }
+  const activity = JSON.stringify([event.kind, event.source, event.component, event.currentBytes, event.filesReady, event.message]);
+  if (task.activity === activity) return;
+  clearDownloadWait(kind);
+  task.activity = activity;
+  task.timer = setTimeout(() => {
+    const hint = $(task.button + "Wait");
+    hint.textContent = t("download_wait_hint");
+    hint.classList.remove("hidden");
+  }, 30000);
+}
+function finishDownload(kind, settled = false) {
+  if (settled && state.errorReport?.downloadKind === kind && downloadTasks[kind].target !== undefined
+    && state.errorReport.downloadTarget === downloadTasks[kind].target) hideErrorNotice();
+  clearDownloadWait(kind);
+  downloadTasks[kind].target = undefined;
+  downloadTasks[kind].cancelling = false;
+}
+function startDownload(kind) {
+  finishDownload(kind);
+  downloadTasks[kind].target = downloadTarget(kind);
+}
+async function stopDownload(kind, method, render) {
+  const task = downloadTasks[kind];
+  if (task.cancelling) return;
+  task.cancelling = true;
+  clearDownloadWait(kind);
+  render();
+  const result = await bridge(method);
+  if (!result.ok || result.cancelling === false) {
+    task.cancelling = false;
+    if (!result.ok) applyErrorResult(result);
+    render();
+  }
+}
+function renderStopping(kind) {
+  const task = downloadTasks[kind];
+  if (task.cancelling) {
+    const button = $(task.button);
+    button.textContent = t("download_cancelling");
+    button.disabled = true;
+  }
+}
+function retryDownload(report) {
+  const kind = report?.downloadKind;
+  const task = downloadTasks[kind];
+  if (!task) return;
+  const button = $(task.button);
+  const active = { model: state.localPreparing, alignment: state.alignmentPreparing,
+    runtime: localRuntimeIsInstalling(), ocr: state.ocrRuntimeInstalling || state.config?.ocrRuntime?.status === "installing" };
+  if (active[kind] || task.cancelling || button.disabled || button.classList.contains("hidden") || report.downloadTarget !== downloadTarget(kind)) {
+    setStatus(t("download_retry_changed"));
+    $("errorNoticeAction").classList.add("hidden");
+    return;
+  }
+  hideErrorNotice();
+  button.click();
+}
+
+function transferPercent(event) {
+  const { currentBytes, totalBytes } = event;
+  return event.kind === "transfer" && Number.isSafeInteger(currentBytes) && currentBytes >= 0
+    && Number.isSafeInteger(totalBytes) && totalBytes > 0 && currentBytes <= totalBytes
+    ? 100 * currentBytes / totalBytes : null;
+}
+
+function modelProgressSize(bytes) {
+  const index = bytes > 0 ? Math.max(0, Math.min(3, Math.floor(Math.log2(bytes) / 10))) : 0;
+  return `${Number((bytes / (1024 ** index)).toFixed(index ? 1 : 0))} ${["B", "KiB", "MiB", "GiB"][index]}`;
+}
+
+function formatModelProgress(event) {
+  const prefix = [event.source, event.component].filter(Boolean).join(" · ");
+  if (event.kind === "transfer" && Number.isSafeInteger(event.currentBytes) && event.currentBytes >= 0) {
+    const percent = transferPercent(event);
+    return `${prefix} · ${t("model_progress_downloaded")} ${modelProgressSize(event.currentBytes)}`
+      + (percent === null ? "" : ` / ${modelProgressSize(event.totalBytes)} (${Math.floor(percent)}%)`)
+      + (Number.isSafeInteger(event.bytesPerSecond) && event.bytesPerSecond > 0 ? ` · ${modelProgressSize(event.bytesPerSecond)}/s` : "");
+  }
+  if (event.kind === "phase" && ["fallback", "extract", "verify"].includes(event.phase)) {
+    return [t("download_phase_" + event.phase), prefix].filter(Boolean).join(" · ");
+  }
+  if (event.kind === "file") return `${event.source} · ${t("model_progress_file")} ${event.component}`;
+  if (event.kind === "files" && Number.isSafeInteger(event.filesReady)) {
+    return `${prefix} · ${t("model_progress_files_ready")} ${event.filesReady}`
+      + (event.totalFiles > 0 ? ` / ${event.totalFiles}` : "");
+  }
+  if (event.kind === "cache" && Number.isSafeInteger(event.cacheBytes)) {
+    return `${t("model_progress_cache")} ${modelProgressSize(event.cacheBytes)} · ${t("model_progress_elapsed")} ${event.elapsed}`;
+  }
+  return event.message || "";
+}
+
+function renderLocalModelProgress() {
+  const percent = transferPercent(state.localProgress || {});
+  const track = $("localModelProgressTrack");
+  track.classList.toggle("indeterminate", percent === null);
+  if (percent === null) track.removeAttribute("aria-valuenow");
+  else track.setAttribute("aria-valuenow", String(Math.floor(percent)));
+  $("localModelProgressBar").style.width = percent === null ? "" : `${percent}%`;
+  $("localModelProgressMessage").textContent = [state.localProgressMessage, state.localCacheProgressMessage].filter(Boolean).join(" · ");
 }
 
 function renderLocalRuntimeMissingHint(target) {
@@ -667,7 +803,7 @@ function appendAlignmentModelDependencyStatus(target) {
 function renderAlignmentModelStatus(target, model, status) {
   target.replaceChildren();
   const statusText = status.preparing && state.alignmentProgressMessage
-    ? `${t(status.statusKey)} ${state.alignmentProgressMessage}`
+    ? state.alignmentProgressMessage
     : t(status.statusKey);
   target.append(document.createTextNode(statusText));
   if (!status.preparing && model.status !== "checking" && status.dependenciesMissing) {
@@ -787,6 +923,7 @@ function renderLocalAlignmentModel() {
   statusTarget.className = `local-status ${model.installed && runtimeReady && !preparing ? "ready" : "warn"}`;
   button.disabled = preparing ? false : (!runtimeReady || model.status === "checking");
   button.textContent = preparing ? t("alignment_model_cancel") : (model.installed ? t("alignment_model_download_again") : t("alignment_model_download"));
+  renderStopping("alignment");
   renderRecognitionAlignmentModel(models);
 }
 async function refreshLocalRuntime() {

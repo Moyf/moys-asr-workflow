@@ -3842,3 +3842,10 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #launcherUpdateGithub { margin-inline-end: auto; }
 #launcherUpdateSettings .check-field + .hint { margin: 8px 0 12px; }
 #launcherUpdateStatus { margin-inline-start: 8px; }
+
+/* Keep long cache paths inside the settings sheet and actions distinct. */
+#localPreparePlan { margin-block: 12px; }
+#localPreparePlan > summary { cursor: pointer; }
+#localPlanRows { margin: 8px 0; padding-inline-start: 1.4em; overflow-wrap: anywhere; }
+#localPlanRows > li + li { margin-top: 6px; }
+#localPreparePlan > .field { margin-top: 0; padding-top: 12px; }

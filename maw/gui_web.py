@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import platform
@@ -45,8 +46,10 @@ from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
 from maw.github_star import check_maw_starred, star_maw
+from maw.model_cache_inventory import cache_entries
 from maw.media_cache import embed_media_caches
 from maw import cohere_platform
+from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, try_prepare_lease
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
     DEFAULT_MODEL_ID,
@@ -104,8 +107,10 @@ from maw.local_models import (
     firered_components_ready,
     inspect_local_model,
     local_model_payload,
+    model_worker_progress,
     prepare_local_model as prepare_model,
 )
+from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
 from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
@@ -539,6 +544,8 @@ class LauncherApi:
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
         self.batch_cancel_event: Event | None = None
+        self._model_start_lock = Lock()
+        self._model_start_key: tuple | None = None
         self.local_prepare_cancel_event: Event | None = None
         self.local_prepare_worker: threading.Thread | None = None
         self.alignment_prepare_cancel_event: Event | None = None
@@ -3140,6 +3147,22 @@ class LauncherApi:
             "reapeaksPath": str(cached.reapeaks_path) if cached.reapeaks_path else "",
         }
 
+    def get_local_prepare_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
+        model = next((item for item in provider_by_id("local").models
+                      if item.id == payload.get("modelId") and not item.hidden), None)
+        if model is None:
+            return _error_result("model", "local_model_missing")
+        root = effective_config(self.paths.env_path).model_cache_root
+        try:
+            plan = model_prepare_plan(model, payload, root, self._local_runtime_status)
+        except (ValueError, OSError) as error:
+            return _error_result("model", "local_prepare_failed", str(error))
+        return plan | self.get_prepare_plan_busy()
+
+    def get_prepare_plan_busy(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        return {"ok": True, "busy": any(worker and worker.is_alive() for worker in (
+            self.worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
+
     def get_local_models(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3174,6 +3197,19 @@ class LauncherApi:
             ],
         }
 
+    def inspect_model_cache(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False}
+        model = next((m for m in provider_by_id("local").models if m.id == payload.get("modelId")), None)
+        if model is None:
+            return {"ok": False, "error": "unknown-model"}
+        root = effective_config(self.paths.env_path).model_cache_root
+        saved = _local_model_paths_config(self.paths.env_path)
+        try:
+            return {"ok": True, "rows": cache_entries(model, root, saved)}
+        except (OSError, ValueError, RuntimeError):
+            return {"ok": False, "error": "cache-unavailable"}
+
     def get_alignment_models(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
@@ -3192,6 +3228,46 @@ class LauncherApi:
             ),
         }
 
+    def _model_prepare_inflight(self, key: tuple, field: str, code: str) -> dict[str, object] | None:
+        for worker, event in ((self.local_prepare_worker, self.local_prepare_cancel_event),
+                              (self.alignment_prepare_worker, self.alignment_prepare_cancel_event)):
+            if worker and worker.is_alive():
+                if self._model_start_key == key and event and not event.is_set():
+                    return {"ok": True, "preparing": True, "alreadyPreparing": True, "modelId": key[1]}
+                return _error_result(field, code)
+        return None
+
+    def _launch_model_prepare(self, key, model, cache_root, model_path, field, entry, *args):
+        kind = key[0]
+        try:
+            lease = try_prepare_lease(cache_root)
+            if lease is None:
+                return _error_result(field, f"{kind}_prepare_running")
+            try:
+                mark_pending(attempt_marker(model, cache_root, model_path))
+                event = Event()
+
+                def run() -> None:
+                    try:
+                        entry(*args, event)
+                    finally:
+                        lease.close()
+
+                worker = threading.Thread(target=run, daemon=True, name=f"maw-{kind}-prepare")
+                if kind == "local":
+                    self.local_prepare_cancel_event, self.local_prepare_worker = event, worker
+                else:
+                    self.alignment_prepare_cancel_event, self.alignment_prepare_worker = event, worker
+                self._model_start_key = key
+                self.pump.start()
+                worker.start()
+            except BaseException:
+                lease.close()
+                raise
+        except OSError as error:
+            return _error_result(field, f"{kind}_prepare_failed", str(error))
+        return {"ok": True, "preparing": True, "modelId": model.id}
+
     def cancel_alignment_model(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         event = self.alignment_prepare_cancel_event
         worker = self.alignment_prepare_worker
@@ -3201,12 +3277,12 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._model_start_lock:
+            return self._start_alignment_model(payload)
+
+    def _start_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
         if self.worker and self.worker.is_alive():
             return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("alignmentModel", "alignment_prepare_running")
-        if self.alignment_prepare_worker and self.alignment_prepare_worker.is_alive():
-            return _error_result("alignmentModel", "alignment_prepare_running")
         requested = str(payload.get("modelId") or "").strip()
         try:
             model_id = normalize_alignment_model_id(requested)
@@ -3215,6 +3291,11 @@ class LauncherApi:
             return _error_result("alignmentModel", "alignment_model_missing", str(error))
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
+        model_path = str(payload.get("modelPath") or "").strip()
+        key = ("alignment", model.id, str(model_cache_root), model_path)
+        busy = self._model_prepare_inflight(key, "alignmentModel", "alignment_prepare_running")
+        if busy is not None:
+            return busy
         status = inspect_alignment_model(
             model.id,
             str(payload.get("modelPath") or "").strip(),
@@ -3223,28 +3304,16 @@ class LauncherApi:
             runtime_source="managed" if runtime.ready else "current",
             runtime_python=runtime.python_path if runtime.ready else "",
         )
-        if status.status == "installed":
+        if status.status == "installed" and not recovery_info(model, model_cache_root, model_path):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id, "status": status.to_payload()}
         if not status.runtime_available:
             return _error_result("alignmentModel", "local_runtime_missing", status.detail)
         if status.status == "path_invalid":
             return _error_result("alignmentModelPath", "alignment_model_path_invalid", status.detail)
-        self.alignment_prepare_cancel_event = Event()
-        self.pump.start()
-        self.alignment_prepare_worker = threading.Thread(
-            target=self._alignment_prepare_main,
-            args=(
-                model.id,
-                str(payload.get("modelPath") or "").strip(),
-                model_cache_root,
-                runtime.ready,
-                self.alignment_prepare_cancel_event,
-            ),
-            daemon=True,
-            name="maw-alignment-model-prepare",
+        return self._launch_model_prepare(
+            key, model, model_cache_root, model_path, "alignmentModel", self._alignment_prepare_main,
+            model.id, model_path, model_cache_root, runtime.ready,
         )
-        self.alignment_prepare_worker.start()
-        return {"ok": True, "preparing": True, "modelId": model.id}
 
     def get_local_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3390,17 +3459,24 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._model_start_lock:
+            return self._start_local_model(payload)
+
+    def _start_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
         if self.worker and self.worker.is_alive():
             return {"ok": False, "error": "Transcription is already running."}
         if self.local_runtime_worker and self.local_runtime_worker.is_alive():
             return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         requested_model = str(payload.get("modelId") or "")
         model = next((item for item in provider.models if requested_model in (item.id, item.label)), provider.models[0])
         model_path = str(payload.get("modelPath") or "").strip()
+        key = ("local", model.id, str(model_cache_root), model_path, str(payload.get("device") or "auto"),
+               str(payload.get("forcedAligner") or "").strip(), str(payload.get("fireredPunc") or ""))
+        busy = self._model_prepare_inflight(key, "model", "local_prepare_running")
+        if busy is not None:
+            return busy
         status = inspect_local_model(model, model_path, model_cache_root=model_cache_root)
         if status.status == "runtime_missing":
             return _error_result("model", "local_runtime_missing", status.detail)
@@ -3413,24 +3489,21 @@ class LauncherApi:
             model_path,
             model_cache_root=model_cache_root,
         )
-        if status.status == "installed" and not (model.engine == "firered" and ctc_ready and not punc_ready):
+        # A valid ASR snapshot is not proof that its SDK-managed VAD exists.
+        missing_planned_vad = (payload.get("prepareVad") is True and model.engine == "funasr"
+                               and vad_path(model_cache_root) is None)
+        incomplete_cached_main = (payload.get("verifyComponents") is True and not model_path
+                                  and model.engine != "firered" and status.installed
+                                  and not usable_cached_main(model.engine, status.path))
+        if (status.status == "installed" and not missing_planned_vad and not incomplete_cached_main
+                and not recovery_info(model, model_cache_root, model_path)
+                and not (model.engine == "firered" and ctc_ready and not punc_ready)):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id}
-        self.local_prepare_cancel_event = Event()
-        self.pump.start()
-        self.local_prepare_worker = threading.Thread(
-            target=self._local_prepare_main,
-            args=(
-                model,
-                model_path,
-                str(payload.get("device") or "auto"),
-                str(payload.get("forcedAligner") or "").strip(),
-                model_cache_root,
-                self.local_prepare_cancel_event,
-            ),
-            daemon=True,
+        return self._launch_model_prepare(
+            key, model, model_cache_root, model_path, "model", self._local_prepare_main,
+            model, model_path, str(payload.get("device") or "auto"),
+            str(payload.get("forcedAligner") or "").strip(), model_cache_root,
         )
-        self.local_prepare_worker.start()
-        return {"ok": True, "preparing": True, "modelId": model.id}
 
     def cancel_transcription(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if self.cancel_event:
@@ -4020,7 +4093,7 @@ class LauncherApi:
         engine: str,
         cancel_event: Event,
     ) -> None:
-        def on_progress(message: str, percent: int, stage: str) -> None:
+        def on_progress(message: str, percent: int | None, stage: str) -> None:
             if cancel_event.is_set():
                 return
             self._emit({
@@ -4040,6 +4113,7 @@ class LauncherApi:
                 engine=engine,
             )
             if cancel_event.is_set():
+                self._emit({"type": "localRuntimeCancelled"})
                 return
             self._emit({"type": "localRuntimeReady", "runtime": status.to_payload()})
         except LocalRuntimeCancelled as error:
@@ -4050,8 +4124,10 @@ class LauncherApi:
                 self._emit({"type": "error", "code": "local_runtime_cancelled", "field": "model", "detail": str(error)})
         except (LocalRuntimeError, OSError) as error:
             recover_local_runtime_install(engine)
-            if not cancel_event.is_set():
-                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error)})
+            if cancel_event.is_set():
+                self._emit({"type": "localRuntimeCancelled"})
+            else:
+                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4061,7 +4137,7 @@ class LauncherApi:
         runtime_root: str,
         cancel_event: Event,
     ) -> None:
-        def on_progress(message: str, percent: int, stage: str) -> None:
+        def on_progress(message: str, percent: int | None, stage: str) -> None:
             if cancel_event.is_set():
                 return
             self._emit({
@@ -4080,6 +4156,7 @@ class LauncherApi:
                 runtime_root=runtime_root,
             )
             if cancel_event.is_set():
+                self._emit({"type": "ocrRuntimeCancelled"})
                 return
             self._emit({
                 "type": "ocrRuntimeReady",
@@ -4094,8 +4171,10 @@ class LauncherApi:
                 self._emit({"type": "error", "code": "ocr_runtime_cancelled", "field": "ocrModel", "detail": str(error)})
         except (OcrRuntimeError, OSError) as error:
             recover_ocr_runtime_install(runtime_root)
-            if not cancel_event.is_set():
-                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error)})
+            if cancel_event.is_set():
+                self._emit({"type": "ocrRuntimeCancelled"})
+            else:
+                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4110,8 +4189,10 @@ class LauncherApi:
     ) -> None:
         def on_event(message: str) -> None:
             if not cancel_event.is_set():
-                self._emit({"type": "log", "message": message})
-                self._emit({"type": "modelProgress", "message": message})
+                progress = model_worker_progress(message)
+                self._emit({"type": "log", "message": progress["message"] if progress else message})
+                if progress or message.startswith(("[local]", "[hub]", "[aligner]")):
+                    self._emit({"type": "modelProgress", **(progress or {"message": message})})
 
         def on_progress(progress: Mapping[str, object]) -> None:
             if cancel_event.is_set():
@@ -4135,6 +4216,8 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
                 return
+            if status.installed:
+                attempt_marker(model, model_cache_root, model_path).unlink(missing_ok=True)
             self._emit({
                 "type": "modelPrepared",
                 "modelId": model.id,
@@ -4145,7 +4228,7 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
             else:
-                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error)})
+                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4159,8 +4242,10 @@ class LauncherApi:
     ) -> None:
         def on_event(message: str) -> None:
             if not cancel_event.is_set():
-                self._emit({"type": "log", "message": message})
-                self._emit({"type": "alignmentModelProgress", "message": message})
+                progress = model_worker_progress(message)
+                self._emit({"type": "log", "message": progress["message"] if progress else message})
+                if progress or message.startswith(("[local]", "[hub]", "[aligner]")):
+                    self._emit({"type": "alignmentModelProgress", **(progress or {"message": message})})
 
         try:
             if use_managed_runtime:
@@ -4191,6 +4276,8 @@ class LauncherApi:
                 runtime_source="managed" if use_managed_runtime else "current",
                 runtime_python=runtime.python_path if use_managed_runtime else "",
             )
+            if status.installed:
+                attempt_marker(alignment_model_by_id(model_id), model_cache_root, model_path).unlink(missing_ok=True)
             self._emit({
                 "type": "alignmentModelPrepared",
                 "modelId": model_id,
@@ -4203,6 +4290,7 @@ class LauncherApi:
                 self._emit({
                     "type": "error",
                     "code": "alignment_prepare_failed",
+                    "downloadHint": _download_error_hint(error),
                     "field": "alignmentModel",
                     "detail": str(error),
                 })
@@ -4228,6 +4316,28 @@ class LauncherApi:
                 self._emit({**_route_dropped_path(path), "targetId": target_id,
                             "fileCount": file_count if file_count is not None else len(paths)})
                 self.pump.flush()
+
+
+def _download_error_hint(error: BaseException) -> dict[str, str]:
+    """Diagnose only recognizable failures; pip temp/cache and target can be on different disks."""
+    cause: BaseException | None = error
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, OSError) and (cause.errno == errno.ENOSPC or getattr(cause, "winerror", None) in {39, 112}):
+            hint = {"reason": "disk"}
+            if isinstance(cause.filename, str) and os.path.isabs(cause.filename):
+                hint["path"] = cause.filename
+            return hint
+        cause = cause.__cause__ or cause.__context__
+    detail = str(error)
+    if re.search(r"no space left on device|not enough space on the disk|\bENOSPC\b|\[(?:Errno 28|WinError (?:39|112))\]|磁盘空间不足", detail, re.I):
+        return {"reason": "disk"}
+    if isinstance(error, (TimeoutError, ConnectionError)) or re.search(
+        r"timed?\s*out|connection (?:reset|refused|aborted)|network is unreachable|连接超时|连接被重置", detail, re.I
+    ):
+        return {"reason": "network"}
+    return {}
 
 
 def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:

@@ -125,7 +125,7 @@ def install_local_runtime(*, on_event=None, cancel_event=None, repair=False, mod
     root.mkdir(parents=True, exist_ok=True)
     def report(done, total):
         if on_event:
-            on_event(f"正在准备 Nano GGUF CPU 运行环境：{done}/{total} 字节", 5 + int(90 * done / total), "download")
+            on_event(f"正在准备 Nano GGUF CPU 运行环境：{done}/{total} 字节", int(100 * done / total), "download")
     with tempfile.TemporaryDirectory(prefix=".stage-", dir=root) as folder:
         staging = Path(folder)
         archive = staging / "runtime.zip"
@@ -148,7 +148,7 @@ def recover_local_runtime_install() -> bool:
     return False
 
 
-def _model_path(model_cache_root=None) -> Path:
+def model_cache_file(model_cache_root=None) -> Path:
     return resolve_model_cache_root(model_cache_root) / "cohere-nano-gguf" / MODEL_REVISION / MODEL_FILE
 
 
@@ -178,7 +178,7 @@ def recognize(executable: Path, model: Path, audio: Path, output: Path, *, on_ev
 
 
 def cached_nano_model(model_cache_root=None) -> str:
-    path = _model_path(model_cache_root)
+    path = model_cache_file(model_cache_root)
     return str(path) if is_nano_model(path) else ""
 
 
@@ -188,7 +188,7 @@ def prepare_nano_model(python, *, model_cache_root=None, log_callback=None, prog
     _check_cancel(cancel_event)
     if found := cached_nano_model(model_cache_root):
         return found
-    target = _model_path(model_cache_root)
+    target = model_cache_file(model_cache_root)
     target.parent.mkdir(parents=True, exist_ok=True)
     def report(done, total):
         message = "正在下载 Cohere Nano Q8 GGUF"
