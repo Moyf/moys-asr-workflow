@@ -33,6 +33,7 @@
       "server silent save does not flush a held waveform drag",
       "handle silent save does not flush a held waveform drag",
       "backup silent save does not flush a held waveform drag",
+      "explicit export settles ASS but neither binds the copy nor marks the project saved",
       "current finishes a held waveform drag before flushing",
       "server finishes a held waveform drag before flushing",
       "handle finishes a held waveform drag before flushing",
