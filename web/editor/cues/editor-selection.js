@@ -583,6 +583,7 @@ export function toggleExtensionSelection(...args) { return MaweSelection.toggleE
 export function selectExtensionRange(...args) { return MaweSelection.selectExtensionRange(...args); }
 export function toggleSel(...args) { return MaweSelection.toggleSel(...args); }
 export function selectRange(...args) { return MaweSelection.selectRange(...args); }
+export function extendCueSelection(...args) { return MaweSelection.extendCueSelection(...args); }
 export function selectOnly(...args) { return MaweSelection.selectOnly(...args); }
 export function addToSelection(...args) { return MaweSelection.addToSelection(...args); }
 export function addManyToSelection(...args) { return MaweSelection.addManyToSelection(...args); }

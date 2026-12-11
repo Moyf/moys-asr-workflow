@@ -14,7 +14,7 @@ import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
-import { selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
+import { extendCueSelection, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 import { syncTextChange } from './editor-word-timing.js';
@@ -150,7 +150,7 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
     pointerDown = { x: event.clientX, y: event.clientY };
     const toggle = event.ctrlKey || event.metaKey;
     if (event.shiftKey && (!toggle || MaweSelection.lastClickedExtensionIdx >= 0)) {
-      MaweSelection.extendCueSelection('extension', index);
+      extendCueSelection('extension', index);
     } else if (toggle) toggleExtensionSelection(index);
     else selectOnlyExtension(index);
     MaweSelection.lastClickedExtensionIdx = index;
