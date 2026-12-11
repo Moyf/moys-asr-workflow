@@ -173,6 +173,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
                 "editor/ui/editor-context-menus.js",
                 "editor/cues/editor-text-cleanup.js",
                 "editor/media/editor-waveform-init.js",
+                "editor/media/editor-text-timing.js",
                 "editor/cues/editor-word-timing.js",
                 "editor/media/editor-media-step.js",
                 "editor/styles/editor-appearance-inputs.js",
