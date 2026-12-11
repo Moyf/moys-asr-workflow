@@ -68,6 +68,10 @@ from maw.ass_styles import AssStyleConflict, read_ass_style_backup, read_ass_sty
 from maw.text_processing_presets import ProcessingConflict, load_library as load_text_presets, save_library as save_text_presets  # noqa: E402
 from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.github_star import check_maw_starred, star_maw  # noqa: E402
+from maw.preview_audio import (  # noqa: E402
+    PREVIEW_AUDIO_URL, PreviewAudioCapacity, PreviewAudioError, PreviewAudioManager,
+    PreviewAudioMissing, PreviewAudioSource, PreviewAudioStale,
+)
 from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
 from maw.media_jobs import (  # noqa: E402
@@ -1861,6 +1865,7 @@ def build_server_page(
             "lottieExportUrl": "/api/exports/lottie",
             "ografExportUrl": "/api/exports/ograf",
             "waveformUrl": "/api/waveform",
+            "previewAudioUrl": PREVIEW_AUDIO_URL,
             "thumbnailUrls": {"status": "/api/thumbnails", "demand": "/api/thumbnails/demand",
                               "asset": "/api/thumbnails/asset/", "release": "/api/thumbnails/release"},
             "startupStatusUrl": "/api/startup-status",
@@ -1972,6 +1977,8 @@ class EditorServer(ThreadingHTTPServer):
         self.project_switch_generations: dict[str, int] = {}
         self.binding_generation = 1
         self.source_media_id = secrets.token_urlsafe(24)
+        self.preview_audio = PreviewAudioManager()
+        self.preview_audio.bind((self.binding_generation, self.source_media_id))
         self.reapeaks_lock = threading.Lock()
         self.ass_frame_lock = threading.Lock()
         self.gap_removed_video_lock = threading.Lock()
@@ -2004,6 +2011,7 @@ class EditorServer(ThreadingHTTPServer):
     def shutdown(self) -> None:
         try:
             self._close_waveform_jobs()
+            self.preview_audio.close()
             self.loudness_analyzer.close()
             self.media_jobs.close()
             self.thumbnail_jobs.close()
@@ -2013,6 +2021,7 @@ class EditorServer(ThreadingHTTPServer):
     def server_close(self) -> None:
         try:
             self._close_waveform_jobs()
+            self.preview_audio.close()
             self.loudness_analyzer.close()
             self.media_jobs.close()
             self.thumbnail_jobs.close()
@@ -2035,6 +2044,7 @@ class EditorServer(ThreadingHTTPServer):
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
+        self.preview_audio.bind((self.binding_generation, self.source_media_id))
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
                                  f"{self.binding_generation}:{self.source_media_id}")
 
@@ -2095,6 +2105,18 @@ class EditorServer(ThreadingHTTPServer):
         if (not isinstance(page_id, str) or type(generation) is not int
                 or self.project_switch_generations.get(page_id) != generation):
             raise ProjectBindingChangedError("工程切换已过期，请重新打开工程")
+
+    def preview_audio_source(self, request: dict) -> tuple[tuple[int, str], PreviewAudioSource]:
+        with self.settings_lock:
+            self._check_project_binding_locked(request)
+            project = self.project
+            source = project.source_media_path or project.media_path
+            if source is None or project.media_path is None or source.suffix.lower() not in MEDIA_EXTENSIONS:
+                raise PreviewAudioMissing("当前工程没有可预览的本地音视频。")
+            return (self.binding_generation, self.source_media_id), PreviewAudioSource(
+                source, project.media_path, project.media_path.suffix.lower() in VIDEO_EXTENSIONS,
+                project.default_audio_track, None if self.no_waveform else self.peaks_per_second,
+            )
 
     def gap_removed_video_source_snapshot(self, request: dict) -> Path:
         """Compatibility wrapper for callers which only need the source path."""
@@ -3296,6 +3318,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.update_text_processing_presets()
         elif path == "/api/ass-frame":
             self.render_ass_frame()
+        elif path == PREVIEW_AUDIO_URL:
+            self.preview_audio_request(path, mutate=True)
         elif path == "/api/audio/loudness":
             self.measure_audio_loudness()
         elif path == "/api/prproj":
@@ -3343,6 +3367,72 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.export_ograf()
         else:
             self.send_localized_error(HTTPStatus.NOT_FOUND, "未知 API")
+
+    def preview_audio_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
+        body_consumed = not mutate
+
+        def send(status, payload):
+            self.send_json(status, payload, include_body=include_body, close_connection=not body_consumed)
+
+        try:
+            port = self.editor_server.server_address[1]
+            hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            host = self.headers.get_all("Host", [])
+            origin = self.headers.get("Origin")
+            if (len(host) != 1 or host[0].lower() not in hosts
+                    or (origin and origin != f"http://{host[0]}")
+                    or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
+                raise PermissionError("请求来源无效")
+            if path == "/media":
+                values = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("previewAudio") or []
+                if len(values) != 1:
+                    raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
+                with self.editor_server.preview_audio.media(values[0]) as asset:
+                    self.send_file(asset, include_body, private=True)
+                return
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            if path == PREVIEW_AUDIO_URL:
+                if mutate:
+                    request = self.read_json_request(max_bytes=1024)
+                    body_consumed = True
+                    if request.keys() != {"bindingGeneration", "sourceMediaId", "audioTrack"}:
+                        raise ValueError("音轨预览只接受当前工程绑定和音轨编号。")
+                else:
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                    if (query.keys() != {"bindingGeneration", "sourceMediaId"}
+                            or any(len(values) != 1 for values in query.values())):
+                        raise ValueError("音轨预览只接受当前工程绑定。")
+                    request = {"bindingGeneration": int(query["bindingGeneration"][0]),
+                               "sourceMediaId": query["sourceMediaId"][0]}
+                binding, source = self.editor_server.preview_audio_source(request)
+                tools = editor_ffmpeg_tools()
+                if tools.ffprobe is None or tools.ffmpeg is None:
+                    raise PreviewAudioError("切换预览音轨需要 FFmpeg 和 FFprobe。")
+                manager = self.editor_server.preview_audio
+                payload = (manager.start(binding, source, request["audioTrack"], tools.ffmpeg, tools.ffprobe)
+                           if mutate else manager.list_tracks(binding, source, tools.ffprobe))
+                send(HTTPStatus.OK, payload)
+                return
+            parts = path[len(PREVIEW_AUDIO_URL) + 1:].split("/")
+            if len(parts) == 1:
+                payload = self.editor_server.preview_audio.status(parts[0])
+            elif len(parts) == 2 and parts[1] == "waveform":
+                payload = self.editor_server.preview_audio.waveform(parts[0])
+            else:
+                raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
+            send(HTTPStatus.OK, payload)
+        except PermissionError as error:
+            send(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+        except (ProjectBindingChangedError, PreviewAudioStale) as error:
+            send(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+        except PreviewAudioMissing as error:
+            send(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(error)})
+        except PreviewAudioCapacity as error:
+            send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
+        except (ValueError, UnicodeError):
+            send(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "音轨预览请求无效。"})
+        except PreviewAudioError as error:
+            send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
 
     def github_star_request(self, *, write: bool) -> None:
         # Only the existing editor request token is accepted, not a repo or command.
@@ -4525,7 +4615,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         return False
 
     def handle_request(self, *, include_body: bool) -> None:
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
+        if (path == PREVIEW_AUDIO_URL or path.startswith(PREVIEW_AUDIO_URL + "/")
+                or (path == "/media" and "previewAudio" in parse_qs(url.query, keep_blank_values=True))):
+            self.preview_audio_request(path, include_body=include_body)
+            return
         if path == "/api/new-features":
             self.new_features_request(include_body=include_body)
             return
@@ -4734,7 +4829,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return None
         return candidate if candidate.is_file() else None
 
-    def send_file(self, path: Path, include_body: bool) -> None:
+    def send_file(self, path: Path, include_body: bool, *, private: bool = False) -> None:
         try:
             size = path.stat().st_size
             selected_range = parse_byte_range(self.headers.get("Range"), size)
@@ -4752,6 +4847,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.PARTIAL_CONTENT if selected_range else HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         self.send_header("Accept-Ranges", "bytes")
+        if private:
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(length))
         if selected_range:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -4791,6 +4889,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         message = format % args
+        path = urlsplit(getattr(self, "path", "") or "")
+        if path.path.startswith(PREVIEW_AUDIO_URL + "/") or (
+                path.path == "/media" and "previewAudio" in parse_qs(path.query, keep_blank_values=True)):
+            # The opaque URL is a read capability for a media element, not a
+            # token to be copied into local logs for every Range request.
+            message = message.replace(self.path, "/[preview-audio]")
         if self._is_quiet_poll_response(message):
             return
         print(f"[http] {self.address_string()} - {message}")

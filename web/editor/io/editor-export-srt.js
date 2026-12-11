@@ -179,7 +179,8 @@ export function initMaweExportSrt() {
       return null;
     }
     const waveform = MaweCoreState.waveformEditor;
-    const mediaDuration = Number(MaweCoreState.player?.duration);
+    const preview = window.MawePreviewAudio;
+    const mediaDuration = preview?.originalDurationMs / 1000 || Number(MaweCoreState.player?.duration);
     const config = MaweBoot.SERVER_CONFIG;
     const metadata = MaweBoot.DATA.media_metadata;
     let selectedTrackDurationMs = 0;
@@ -188,7 +189,11 @@ export function initMaweExportSrt() {
       const audioTrack = metadata.selected_audio_track
         ?? metadata.audio_tracks.find((track) => track.default)?.audio_index
         ?? config.gapRemovedMediaAudioTrack ?? 0;
-      selectedTrackDurationMs = waveform?.getPayload(audioTrack)?.duration_ms || 0;
+      const payload = preview?.active
+        ? [MaweBoot.DATA.waveform, MaweBoot.DATA.waveform_reapeaks].find((value) =>
+          value && (value.audio_track ?? 0) === audioTrack && value.duration_ms > 0)
+        : waveform?.getPayload(audioTrack);
+      selectedTrackDurationMs = payload?.duration_ms || 0;
     }
     // For ordinary media the actual duration wins over any partial peak bucket.
     const durationMs = selectedTrackDurationMs || (Number.isFinite(mediaDuration) && mediaDuration > 0
@@ -212,7 +217,7 @@ export function initMaweExportSrt() {
       ...segment,
       text: MaweSpeakerLabels.subtitleExportText(segment, colorContext),
     }));
-    const sourceDurationMs = MaweCoreState.waveformEditor?.sourceDurationMs
+    const sourceDurationMs = window.MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs
       || Math.round(Number(MaweCoreState.player?.duration) * 1000)
       || MaweBoot.DATA.waveform?.duration_ms
       || 0;
