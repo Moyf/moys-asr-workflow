@@ -23,7 +23,7 @@ import maw.runtimes.base as base_mod
 from maw.runtime_manifest import STATUS_INSTALLING, STATUS_READY, write_runtime_manifest
 from maw.runtimes import LOCAL, MOSS, OCR, get_runtime
 from maw.runtimes import pathwin
-from maw.runtimes.base import ManagedRuntime, ManagedRuntimeError, RuntimeSpec
+from maw.runtimes.base import ManagedRuntime, ManagedRuntimeError, RuntimeCancelled, RuntimeSpec
 from maw.runtimes.local_spec import LOCAL_SPEC, PYTORCH_INDEX, LocalRuntimeCancelled, LocalRuntimeError
 from maw.runtimes.moss_spec import MOSS_SPEC, PYTORCH_INDEX as MOSS_PYTORCH_INDEX
 from maw.runtimes.ocr_spec import OCR_MODEL_ID, OCR_SPEC
@@ -782,6 +782,74 @@ class AutoFreezeRequirementsTests(CompactContainerAssertions, unittest.TestCase)
         hint = str(ctx.exception)
         self.assertIn("astral.sh/uv/install.ps1", hint)
         self.assertIn("astral.sh/uv/install.sh", hint)
+
+
+class DependencyProgressTests(unittest.TestCase):
+    def test_counts_only_actual_bytes_of_current_pip_download(self) -> None:
+        events = []
+        report = base_mod._dependency_line(lambda *event: events.append(event), pip_raw=True)
+        for line in (
+            "Collecting torch", "Downloading torch.whl (2.0 MiB)",
+            "Progress 524288 of 2097152", "Progress 550000 of 2097152", "Progress 2097152 of 2097152",
+            "Using cached numpy.whl", "Progress 100 of 100",  # cannot attribute after cache hit
+            "Resuming download second.whl", "Progress 3000 of 0",  # unknown total
+            "Installing collected packages: torch, numpy",
+        ):
+            self.assertRegex(line, base_mod._PIP_PROGRESS_PATTERN)
+            report(line)
+        self.assertEqual([(p, stage) for _, p, stage in events], [
+            (None, "dependencies"), (None, "download"), (25, "download"), (100, "download"),
+            (None, "cached"), (None, "download"), (None, "download"), (None, "install"),
+        ])
+        self.assertEqual(events[2][0], "torch.whl · 512.0 KiB / 2.0 MiB · 25%")
+        self.assertEqual(events[-2][0], "second.whl · 2.9 KiB")
+
+    def test_cancel_during_downloader_backoff_stops_child_and_next_attempt(self) -> None:
+        stop = Event()
+        lines = []
+
+        def on_line(line):
+            lines.append(line)
+            stop.set()  # like clicking Cancel as the child waits between download tries
+
+        with tempfile.TemporaryDirectory() as cwd:
+            kw = dict(env=dict(os.environ), cancel=stop, on_line=on_line, cwd=cwd,
+                      error_class=ManagedRuntimeError, cancelled_class=RuntimeCancelled,
+                      cancelled_message="cancelled", message_prefix="test")
+            cmd = [sys.executable, "-u", "-c", "import time; print('backoff'); time.sleep(30); print('retry')"]
+            with self.assertRaisesRegex(RuntimeCancelled, "cancelled"):
+                base_mod._run_process(cmd, **kw)
+            with mock.patch.object(base_mod, "popen_process_tree") as popen:
+                with self.assertRaises(RuntimeCancelled):
+                    base_mod._run_process(cmd, **kw)
+                popen.assert_not_called()
+        self.assertEqual(lines, ["backoff"])
+
+    def test_rate_uses_same_file_intervals_not_resumed_or_cached_bytes(self) -> None:
+        events = []
+        report = base_mod._dependency_line(lambda *event: events.append(event), pip_raw=True)
+        with mock.patch("maw.runtimes.base.time.monotonic", side_effect=[0.0, 2.0, 4.0, 9.0]):
+            report("Resuming download large.whl")
+            report("Progress 4096 of 8192")
+            report("Progress 6144 of 8192")
+            report("Progress 1024 of 8192")  # counter reset on another attempt
+            report("Downloading another.whl")
+            report("Progress 1024 of 0")
+        self.assertNotIn("/s", events[1][0])
+        self.assertIn("1.0 KiB/s", events[2][0])
+        self.assertNotIn("/s", events[3][0])
+        self.assertNotIn("/s", events[-1][0])
+
+    def test_uv_parallel_announcements_do_not_invent_byte_progress(self) -> None:
+        events = []
+        report = base_mod._dependency_line(lambda *event: events.append(event), pip_raw=False)
+        for line in ("Resolved 3 packages", "Downloading torch (3.0GiB)", "Downloading numpy (1.0MiB)",
+                     "Downloaded numpy", "Installed 3 packages"):
+            report(line)
+        self.assertEqual([p for _, p, _ in events], [None] * 5)
+        self.assertEqual([stage for _, _, stage in events], [
+            "dependencies", "download", "download", "dependencies", "install",
+        ])
 
 
 class RuntimeHostEnvironmentTests(unittest.TestCase):

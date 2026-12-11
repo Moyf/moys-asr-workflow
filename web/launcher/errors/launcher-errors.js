@@ -141,12 +141,12 @@ function hideErrorNotice() {
   revealLauncherFeedback(notice, "");
   clearErrorReport();
 }
-function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false, recoveryProject = "", failedStep = "", completedSteps = [] } = {}) {
+function showErrorNotice(message, code = "", detail = "", diagnostics = "", context = null, { localRuntimeInstall = false, recoveryProject = "", failedStep = "", completedSteps = [], downloadKind = null, downloadTarget = undefined } = {}) {
   const notice = $("errorNotice");
   const action = $("errorNoticeAction");
   const issue = $("errorNoticeIssue");
-  if (localRuntimeInstall) notice.classList.add("hidden");
-  const settingsScroll = localRuntimeInstall ? placeErrorNoticeInSettings(notice) : null;
+  if (localRuntimeInstall || downloadKind) notice.classList.add("hidden");
+  const settingsScroll = localRuntimeInstall || downloadKind ? placeErrorNoticeInSettings(notice) : null;
   if (!settingsScroll) {
     const hadFocus = notice.contains(document.activeElement);
     if (restoreMainErrorNotice(notice) && hadFocus) $("settingsClose").focus({ preventScroll: true });
@@ -159,7 +159,7 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   });
   const version = context?.version || state.config?.appVersion || $("appVersion")?.textContent?.trim().replace(/^v/, "") || "unknown";
   const occurredAt = context?.occurredAt || new Date().toISOString();
-  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall, recoveryProject };
+  state.errorReport = { code: code || "backend_error", message: String(message || ""), detail: String(detail || ""), diagnostics: diagnostic, version, occurredAt, localRuntimeInstall, recoveryProject, downloadKind, downloadTarget };
   renderErrorContext();
   const title = $("errorNoticeTitle");
   title.dataset.i18n = recoveryProject ? "recovery_title" : "error_notice_title";
@@ -179,6 +179,10 @@ function showErrorNotice(message, code = "", detail = "", diagnostics = "", cont
   if (recoveryProject) {
     notice.dataset.action = "recover-project";
     action.textContent = t("recovery_open_project");
+    action.classList.remove("hidden");
+  } else if (downloadKind && downloadTarget !== undefined) {
+    notice.dataset.action = "download-retry";
+    action.textContent = t("download_retry");
     action.classList.remove("hidden");
   } else if (code === "ffmpeg_missing") {
     notice.dataset.action = "ffmpeg-settings";

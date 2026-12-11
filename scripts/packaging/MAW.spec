@@ -135,6 +135,7 @@ datas = [
     (str(ROOT / "maw" / "runtimes" / "pathwin.py"), "local-runtime/maw/runtimes"),
     (str(ROOT / "maw" / "runtimes" / "winsecurity.py"), "local-runtime/maw/runtimes"),
     (str(ROOT / "maw" / "alignment_models.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "prepare_recovery.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "hub_download.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "timestamp_alignment.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "script_timestamp_alignment.py"), "local-runtime/maw"),

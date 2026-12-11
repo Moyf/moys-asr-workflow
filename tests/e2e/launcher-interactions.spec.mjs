@@ -166,7 +166,50 @@ test('punctuation settings start with question and exclamation marks preserved',
   await expect(preserve).toHaveValue(await split.inputValue());
 });
 
+test('model preparation keeps measured file bytes separate from the cache heartbeat and unknown totals', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
+  await gotoLauncher(page);
+  await page.locator('#provider').selectOption('local');
+  await page.locator('#openLocalModelSettings').click();
+  // Keep the fake download pending while exercising the real button, event handler and cancellation.
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 2000));
+  await page.evaluate(() => {
+    const model = window.MAWLauncher.config.providers.find(p => p.id === 'local').models
+      .find(m => m.id === document.getElementById('model').value);
+    model.localStatus = { status: 'missing', canPrepare: true, installed: false, runtimeAvailable: true };
+    window.MAWLauncher.onBackendEvent({ type: 'modelPrepared', modelId: model.id, status: model.localStatus });
+  });
+  await page.locator('#prepareLocalModel').click();
+  const message = page.locator('#localModelProgressMessage');
+  const track = page.locator('#localModelProgressTrack');
+  const send = payload => page.evaluate(detail => window.MAWLauncher.onBackendEvent({ type: 'modelProgress', ...detail }), payload);
+  await send({ kind: 'transfer', component: 'FireRed', source: 'GitHub', currentBytes: 524288, totalBytes: 1048576, bytesPerSecond: 262144 });
+  await expect(page.locator('#prepareLocalModel')).toHaveText('取消下载');
+  await expect(message).toContainText('256 KiB/s');
+  await send({ kind: 'cache', cacheBytes: 3145728, elapsed: '00:05' });
+  await expect(message).toContainText('512 KiB / 1 MiB (50%)');
+  await expect(message).toContainText('当前缓存占用 3 MiB');
+  await expect(track).toHaveAttribute('aria-valuenow', '50');
+  await send({ kind: 'transfer', component: 'FireRed', currentBytes: 524288 });
+  await expect(message).not.toContainText('%');
+  await expect(track).toHaveClass(/indeterminate/);
+  await send({ kind: 'files', source: 'Hugging Face', component: 'org/model', filesReady: 3, totalFiles: 8 });
+  await expect(message).toContainText('已就绪文件 3 / 8');
+  await expect(track).not.toHaveAttribute('aria-valuenow', /.+/);
+  await send({ message: '正在校验模型……' });
+  await expect(message).toContainText('正在校验模型');
+  await page.locator('#prepareLocalModel').click();
+  await page.clock.runFor(100);
+  await expect(page.locator('#localModelProgress')).toBeHidden();
+  await send({ kind: 'cache', cacheBytes: 1, elapsed: '01:00' });
+  await expect(page.locator('#localModelProgress')).toBeHidden();
+});
+
 test('alignment model shortcut opens the selected model without changing the ASR provider', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await openLauncher(page);
   await page.locator('#provider').selectOption('qwen');
   await page.locator('#toolboxTimestampsTab').click();
@@ -229,6 +272,7 @@ async function mockLocalRuntimeBackend(page) {
     window.__runtimeBackend = { status: 'missing', ready: false };
     initialConfig.localRuntime = { ...window.__runtimeBackend };
     window.__runtimeRequests = [];
+    window.__installCalls = [];
     window.__runtimeReports = [];
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async (text) => window.__runtimeReports.push(text) },
@@ -239,7 +283,7 @@ async function mockLocalRuntimeBackend(page) {
         window.__runtimeRequests.push(payload);
         return { ok: true, ...window.__runtimeBackend };
       }
-      if (method === 'install_local_runtime') return window.__runtimeStartResult ?? { ok: true, installing: true };
+      if (method === 'install_local_runtime') { window.__installCalls.push(payload); return window.__runtimeStartResult ?? { ok: true, installing: true }; }
       if (method === 'get_alignment_models') return { ok: true, models: initialConfig.alignmentModels };
       return { ok: true };
     } }) };
@@ -253,7 +297,107 @@ async function openRuntimeSettings(page) {
   await page.locator('#settingsRuntimeTab').click();
 }
 
+test('a stalled download reports silence, retries the same target and allows an acknowledged cancel', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  await openRuntimeSettings(page);
+  await page.clock.install();
+  const install = page.locator('#installLocalRuntime');
+  const note = page.locator('#installLocalRuntimeWait');
+  const send = event => page.evaluate(value => window.MAWLauncher.onBackendEvent(value), event);
+  await install.click();
+  await expect(install).toHaveText('取消安装');
+  await send({ type: 'localRuntimeProgress', stage: 'download', message: 'torch.whl · 3 MiB', percent: null });
+  await page.clock.fastForward(30_001);
+  await expect(note).toBeVisible();
+  await expect(note).toContainText('30 秒没有新的下载进度');
+  await expect(note).not.toContainText('正在重试');
+  await send({ type: 'localRuntimeProgress', stage: 'verify', message: 'torch' });
+  await expect(note).toBeHidden();
+  await page.clock.fastForward(30_001);
+  await expect(note).toBeHidden();
+  await send({ type: 'error', code: 'local_runtime_install_failed', detail: 'read timed out', downloadHint: { reason: 'network' } });
+  const card = page.locator('#errorNotice');
+  await expect(card).toContainText('完整缓存');
+  const retry = card.getByRole('button', { name: '重试', exact: true });
+  await page.locator('#settingsClose').click();
+  await expect(retry).toBeVisible();
+  await openRuntimeSettings(page);
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => window.__installCalls.length)).toBe(2);
+  expect(await page.evaluate(() => window.__installCalls[0].modelId === window.__installCalls[1].modelId)).toBe(true);
+  await install.click();
+  await expect(install).toBeDisabled();
+  await expect(install).toHaveText('正在取消……');
+  await send({ type: 'localRuntimeCancelled' });
+  await expect(page.locator('#errorNotice')).toBeHidden();
+  await expect(page.locator('#status')).toContainText('已取消');
+  await expect(install).toBeEnabled();
+  expect(await page.evaluate(() => window.__installCalls.length)).toBe(2);
+});
+
+test('cancelling a manually restarted download retires its obsolete retry card', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  await openRuntimeSettings(page);
+  const install = page.locator('#installLocalRuntime');
+  await install.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'error', code: 'local_runtime_install_failed', detail: 'read timed out',
+  }));
+  await expect(page.locator('#errorNoticeAction')).toHaveText('重试');
+  await install.click();
+  await install.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeCancelled' }));
+  await expect(page.locator('#errorNotice')).toBeHidden();
+  expect(await page.evaluate(() => window.__installCalls.length)).toBe(2);
+});
+
+test('alignment download and OCR install both expose Cancel in place until their own acknowledgement', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  await openRuntimeSettings(page);
+  const ocr = page.locator('#installOcrRuntime');
+  await ocr.click();
+  await expect(ocr).toHaveText('取消安装');
+  await ocr.click();
+  await expect(ocr).toHaveText('正在取消……');
+  await expect(ocr).toBeDisabled();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'ocrRuntimeCancelled' }));
+  await expect(ocr).toBeEnabled();
+  await page.locator('#settingsClose').click();
+  await page.evaluate(() => {
+    const config = window.MAWLauncher.config;
+    for (const model of config.alignmentModels) { model.runtimeAvailable = true; model.status = 'missing'; }
+    window.MAWLauncher.openSettings('alignmentModelSettingsSection', 'prepareAlignmentModel');
+    window.MAWLauncher.onBackendEvent({ type: 'alignmentPrepareCancelled' });
+  });
+  const align = page.locator('#prepareAlignmentModel');
+  await align.click();
+  await expect(align).toHaveText('取消下载');
+  await align.click();
+  await expect(align).toBeDisabled();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'alignmentPrepareCancelled' }));
+  await expect(page.locator('#errorNotice')).toBeHidden();
+  await expect(align).not.toHaveText('正在取消……');
+});
+
+test('retry does not start another target when its settings changed', async ({ page }) => {
+  await mockLocalRuntimeBackend(page);
+  await openRuntimeSettings(page);
+  await page.locator('#installLocalRuntime').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'error', code: 'local_runtime_install_failed', detail: 'ENOSPC',
+    downloadHint: { reason: 'disk', path: 'E:/temp/wheel' },
+  }));
+  const card = page.locator('#errorNotice');
+  await expect(card).toContainText('E:/temp/wheel');
+  await page.locator('#localRuntimePath').fill('D:/Other');
+  await card.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(page.locator('#status')).toContainText('已改变');
+  expect(await page.evaluate(() => window.__installCalls.length)).toBe(1);
+});
+
 test('local ASR runtime installation failure is visible inside settings and returns to the launcher', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await page.setViewportSize({ width: 480, height: 560 });
   await mockLocalRuntimeBackend(page);
   const install = page.locator('#installLocalRuntime');
@@ -467,6 +611,8 @@ for (const scenario of ['worker failure in settings', 'start refusal moved to la
 }
 
 test('runtime upgrade and alignment model states distinguish files, validation, and dependencies', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await openLauncher(page);
   await page.evaluate(() => {
     const names = ['faster_whisper', 'funasr', 'qwen_asr', 'jieba', 'torch', 'torchaudio', 'quapeaks', 'sherpa_onnx', 'soundfile'];
@@ -1443,6 +1589,8 @@ test('does not start local transcription while model status is still checking', 
 });
 
 test('keeps local runtime events working after the page learns that installation is in progress', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
+    JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
   await page.locator('#provider').selectOption('local');
   await page.locator('#settingsButton').click();
@@ -1454,13 +1602,20 @@ test('keeps local runtime events working after the page learns that installation
     config.localRuntime = { status: 'installing', ready: false, path: 'D:\\Demo\\local-runtime', pythonPath: '' };
     window.MAWLauncher.onBackendEvent({
       type: 'localRuntimeProgress',
-      percent: 37,
-      message: '正在安装本地运行环境……',
+      stage: 'download', percent: 37,
+      message: 'torch.whl · 37 MiB / 100 MiB · 37%',
     });
   });
   await expect(page.locator('#localRuntimeProgress')).toBeVisible();
   await expect.poll(() => page.locator('#localRuntimeProgressBar').getAttribute('style')).toContain('37%');
-  await expect(page.locator('#localRuntimeProgressMessage')).toHaveText('正在安装本地运行环境……');
+  await expect(page.locator('#localRuntimeProgressMessage')).toHaveText('下载当前文件 · torch.whl · 37 MiB / 100 MiB · 37%');
+
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'localRuntimeProgress', stage: 'install', percent: null, message: 'Installing collected packages: torch',
+  }));
+  await expect(page.locator('#localRuntimeProgress .task-progress-track')).toHaveClass(/indeterminate/);
+  await expect(page.locator('#localRuntimeProgressBar')).not.toHaveAttribute('style', /37%/);
+  await expect(page.locator('#localRuntimeProgressMessage')).toHaveText('安装依赖 · Installing collected packages: torch');
 
   await page.locator('#toggleLocalRuntimeInventory').click();
   await expect(page.locator('#localRuntimeInventory .runtime-inventory-meta')).toBeVisible();
