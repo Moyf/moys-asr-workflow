@@ -7,6 +7,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock, patch
@@ -119,6 +120,110 @@ class PrepareRecoveryTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             self.assertEqual(recovery_info(self.model, self.cache), {})
             self.assertFalse(attempt_marker(self.model, self.cache).exists())
+
+    def test_overlapping_runtime_installs_have_one_owner_and_can_be_retried(self):
+        # Both bridge calls have passed their initial busy check before either can
+        # publish its worker. No UI timing assumptions and no actual downloads.
+        for kind in ("local", "ocr"):
+            with self.subTest(kind=kind):
+                api = self.launcher()
+                ready = threading.Barrier(2)
+                finish = threading.Event()
+                entered = threading.Event()
+                events = []
+                is_local = kind == "local"
+                field = "effective_config" if is_local else "effective_config_value"
+
+                def config(*_):
+                    ready.wait(5)
+                    return SimpleNamespace(model_cache_root=str(self.cache)) if is_local else str(self.cache)
+
+                def install(*args):
+                    events.append(args[-1])
+                    entered.set()
+                    finish.wait(5)
+
+                start = getattr(api, f"install_{kind}_runtime")
+                with patch.object(api, f"_{kind}_runtime_main", side_effect=install):
+                    try:
+                        with patch("maw.gui_web." + field, side_effect=config), ThreadPoolExecutor(2) as pool:
+                            replies = list(pool.map(start, [{}, {"repair": True}]))
+                        self.assertEqual(sum(reply["ok"] for reply in replies), 1)
+                        self.assertTrue(entered.wait(2))
+                        old_worker = getattr(api, f"{kind}_runtime_worker")
+                        old_event = getattr(api, f"{kind}_runtime_cancel_event")
+                        getattr(api, f"cancel_{kind}_runtime")()
+                        self.assertEqual(events, [old_event])
+                        self.assertTrue(old_event.is_set())
+                        self.assertFalse(start({})["ok"], "cancelling is not finished")
+                    finally:
+                        finish.set()
+                    old_worker.join(3)
+                    self.assertFalse(old_worker.is_alive())
+                    self.assertTrue(start({})["ok"])
+                    getattr(api, f"{kind}_runtime_worker").join(3)
+                    self.assertEqual(len(events), 2)
+                    self.assertIsNot(events[1], old_event)
+                    self.assertFalse(events[1].is_set())
+
+    def test_ongoing_install_rejects_transcription_that_started_preflight_earlier(self):
+        from maw.gui_workflow import TranscriptionRequest
+
+        api = self.launcher()
+        validating, proceed, finish_install = (threading.Event() for _ in range(3))
+        request = TranscriptionRequest(self.root / "clip.wav", self.root / "clip.srt")
+
+        def preflight(*_):
+            validating.set()
+            self.assertTrue(proceed.wait(5))
+            return request
+
+        with patch("maw.gui_web._request_from_payload", side_effect=preflight), \
+             patch.object(api, "_local_runtime_main", side_effect=lambda *_: finish_install.wait(5)), \
+             patch.object(api, "_worker_main") as transcribe, ThreadPoolExecutor(1) as pool:
+            pending = pool.submit(api.start_transcription, {})
+            try:
+                self.assertTrue(validating.wait(2))
+                self.assertTrue(api.install_local_runtime({})["ok"])
+                self.assertTrue(api.get_prepare_plan_busy()["busy"])
+                self.assertFalse(api.prepare_alignment_model({})["ok"])
+                self.assertFalse(api.prepare_local_model({})["ok"])
+                proceed.set()
+                self.assertEqual(pending.result(3)["code"], "local_runtime_install_failed")
+                transcribe.assert_not_called()
+            finally:
+                proceed.set()
+                finish_install.set()
+                if api.local_runtime_worker:
+                    api.local_runtime_worker.join(3)
+            self.assertFalse(api.get_prepare_plan_busy()["busy"])
+
+    def test_failed_install_releases_ownership_and_reports_failure(self):
+        from maw.local_runtime import LocalRuntimeError
+
+        api = self.launcher()
+        status = SimpleNamespace(to_payload=lambda: {"ready": True})
+        with patch("maw.gui_web.install_local_runtime", side_effect=[LocalRuntimeError("fixture"), status]), \
+             patch("maw.gui_web.recover_local_runtime_install") as recover:
+            self.assertTrue(api.install_local_runtime({})["ok"])
+            api.local_runtime_worker.join(3)
+            self.assertFalse(api.get_prepare_plan_busy()["busy"])
+            recover.assert_called_once()
+            reported = [call.args[0] for call in api.pump.enqueue.call_args_list]
+            self.assertIn("local_runtime_install_failed", [e.get("code") for e in reported])
+            self.assertTrue(api.install_local_runtime({"repair": True})["ok"])
+            api.local_runtime_worker.join(3)
+            self.assertIn("localRuntimeReady", [call.args[0]["type"] for call in api.pump.enqueue.call_args_list])
+
+    def test_stale_batch_cancel_does_not_cancel_current_single_transcription(self):
+        api = self.launcher()
+        api.batch_cancel_event = threading.Event()
+        api.cancel_event = threading.Event()
+        self.assertTrue(api.cancel_batch_transcription()["ok"])
+        self.assertTrue(api.batch_cancel_event.is_set())
+        self.assertFalse(api.cancel_event.is_set())
+        api.cancel_transcription()
+        self.assertTrue(api.cancel_event.is_set())
 
     def test_firered_does_not_promise_partial_file_resume(self):
         from maw.alignment_models import alignment_model_by_id, FIRERED_ASR2_CTC_MODEL_ID
