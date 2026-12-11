@@ -5850,6 +5850,20 @@ class _FakeLauncherWindow:
 
 @final
 class LauncherRuntimeTests(unittest.TestCase):
+    def test_windows_rejects_missing_webview_before_creating_window(self) -> None:
+        from maw.webview_startup import WebView2Unavailable
+
+        fake_webview = mock.Mock()
+        with (
+            mock.patch.dict(sys.modules, {"webview": fake_webview}),
+            mock.patch("maw.gui_web.sys.platform", "win32"),
+            mock.patch("maw.webview_startup.require_webview2", side_effect=WebView2Unavailable("missing")),
+        ):
+            with self.assertRaises(WebView2Unavailable):
+                run_app()
+        fake_webview.create_window.assert_not_called()
+        fake_webview.start.assert_not_called()
+
     def test_launcher_icon_uses_bundle_icns_in_frozen_macos_app(self) -> None:
         """打包版 macOS Launcher 使用 App 内的 ICNS 图标。"""
 
@@ -5890,6 +5904,7 @@ class LauncherRuntimeTests(unittest.TestCase):
                 mock.patch("maw.gui_web.LauncherApi") as launcher_api_cls,
                 mock.patch("maw.gui_web.install_stdio_tee") as install_tee,
                 mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
+                mock.patch("maw.webview_startup.require_webview2"),
             ):
                 run_app(debug=debug, devtools=devtools)
 
@@ -5920,6 +5935,7 @@ class LauncherRuntimeTests(unittest.TestCase):
             mock.patch("maw.gui_web.install_stdio_tee"),
             mock.patch("maw.gui_web.asset_path", return_value=Path("missing.ico")),
             mock.patch("maw.gui_web.apply_dark_title_bar"),
+            mock.patch("maw.webview_startup.require_webview2"),
         ):
             run_app()
 

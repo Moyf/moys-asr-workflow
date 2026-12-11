@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 import os
 import platform
 import re
@@ -4477,6 +4478,11 @@ def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
 def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | None = None) -> None:
     import webview
 
+    if sys.platform == "win32":
+        from maw.webview_startup import require_webview2
+
+        require_webview2()
+
     # pywebview opens DevTools automatically in debug mode when this setting is
     # enabled. Keep debug mode and automatic DevTools opening independently
     # controllable so normal development does not force an extra window.
@@ -4528,11 +4534,33 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         api._trusted_launcher_source = _trusted_launcher_page
         window.events.loaded += _on_loaded
     icon = _launcher_icon_path()
-    webview.start(
-        lambda: bind_launcher_drop(window, api),
-        debug=debug or devtools,
-        icon=str(icon) if icon.exists() else None,
-    )
+    handler = None
+    if sys.platform == "win32":
+        from maw.webview_startup import InitializationLogHandler
+
+        def report_initialization_failure() -> None:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(
+                None,
+                "WebView2 初始化失败。请检查或重新安装 Microsoft Edge WebView2 Runtime。\n"
+                f"详细错误已写入日志目录：{log_sink.directory}\n\n"
+                "https://developer.microsoft.com/microsoft-edge/webview2/",
+                "MAW 启动失败", 0x10,
+            )
+
+        handler = InitializationLogHandler(log_sink, report_initialization_failure)
+        logging.getLogger("pywebview").addHandler(handler)
+    try:
+        webview.start(
+            lambda: bind_launcher_drop(window, api),
+            debug=debug or devtools,
+            icon=str(icon) if icon.exists() else None,
+            **({"gui": "edgechromium"} if sys.platform == "win32" else {}),
+        )
+    finally:
+        if handler is not None:
+            logging.getLogger("pywebview").removeHandler(handler)
 
 
 def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:
