@@ -1,5 +1,5 @@
 import { getAssStyleLibrary } from '../styles/editor-wiring-ass-storage.js';
-import { activeExtensionSegments } from '../cues/overlay-track.js';
+import { activeExtensionSegments, overlayTrackVisible } from '../cues/overlay-track.js';
 
 export function initMaweExportSrt() {
 'use strict';
@@ -512,6 +512,11 @@ export function initMaweExportSrt() {
 
   global.MaweExportSrt = Object.freeze({
     cleanupMainSegments,
+    // Report track routing, not a promise that every cue survives timing/text filters.
+    burnTrackSelection: () => ({
+      overlay: overlayTrackVisible(),
+      secondaryAvailable: activeExtensionSegments().length > 0,
+    }),
     currentAssVideoResolution,
     assExportOptions,
     buildAss,

@@ -123,6 +123,7 @@ interface MaweBootApi {
 
 interface MaweExportSrtApi {
   cleanupMainSegments: () => ProjectSegment[];
+  burnTrackSelection: () => { overlay: boolean; secondaryAvailable: boolean };
   currentAssVideoResolution: any;
   assExportOptions: any;
   buildAss: any;

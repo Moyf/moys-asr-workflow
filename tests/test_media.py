@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import subprocess
@@ -41,6 +42,33 @@ def _write_bwf_wav(path: Path, sample_rate: int, time_reference_samples: int) ->
 
 
 class MediaResolutionTests(unittest.TestCase):
+    def test_browser_reference_rejects_wrong_identity_and_never_guesses_project_stem(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()  # Match the resolver even when Windows TEMP uses its short alias.
+            source = root / "replacement.wav"
+            project = root / "previous.mosp"
+            (root / "previous.wav").write_bytes(b"old audio")
+            for size in (25, 100000):
+                content = bytes((i % 251 for i in range(size)))
+                source.write_bytes(content)
+                sample = content if size <= 65536 else content[:32768] + content[-32768:]
+                record = {"name": source.name, "size": size, "modified_ms": source.stat().st_mtime_ns // 1_000_000,
+                          "sample_sha256": hashlib.sha256(sample).hexdigest()}
+                data = {"media": source.name, "browser_media_reference": record}
+                self.assertEqual(resolve_project_media(project, data).resolved_path, source)
+                if size > 65536:
+                    record["modified_ms"] -= 5000
+                    self.assertFalse(resolve_project_media(project, data).loadable)
+                    record["modified_ms"] += 5000
+                record["needs_relink"] = True
+                self.assertFalse(resolve_project_media(project, data).loadable)
+                self.assertEqual(resolve_project_media(project, data, str(source)).resolved_path, source)
+                del record["needs_relink"]
+                record["sample_sha256"] = "0" * 64
+                self.assertFalse(resolve_project_media(project, data).loadable)
+                source.unlink()
+                self.assertFalse(resolve_project_media(project, data).loadable)
+
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name).resolve()

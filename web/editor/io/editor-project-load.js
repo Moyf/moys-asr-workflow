@@ -88,6 +88,7 @@ function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
   );
   MaweBoot.DATA.schema = window.AsrEditorUtils.PROJECT_SCHEMA;
   MaweBoot.DATA.media = typeof data.media === 'string' ? data.media : '';
+  MaweBoot.DATA.browser_media_reference = data.browser_media_reference;
   window.MaweAudioProcessing?.loadProject(data.audio_processing);
   // A browser-imported project is not the server's native media binding.
   if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;

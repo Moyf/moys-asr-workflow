@@ -152,6 +152,7 @@ from maw.postprocess_pipeline import (
 )
 from maw.postprocess_pipeline import PostprocessPipelineError
 from maw.timestamp_alignment import (
+    TimestampAlignmentCancelled,
     TimestampAlignmentError,
     TimestampAlignmentRequest,
     run_timestamp_alignment as process_timestamp_alignment,
@@ -576,6 +577,7 @@ class LauncherApi:
         self.media_tool_process: subprocess.Popen[str] | None = None
         self.media_tool_cancel_event: Event | None = None
         self.result: TranscriptionResult | None = None
+        self.alignment_retry_request: TranscriptionRequest | None = None
         self.postprocess_retry_context: dict[str, object] | None = None
         self.postprocess_workspace_directory: Path | None = None
         self.postprocess_translation_srt_path: Path | None = None
@@ -2898,6 +2900,8 @@ class LauncherApi:
         if output_renamed:
             request = replace(request, srt_path=selected_output)
         self.result = None
+        self.alignment_retry_request = None
+        self.postprocess_retry_context = None
         self.cancel_event = Event()
         self.postprocess_workspace_directory = None
         self.postprocess_translation_srt_path = None
@@ -3505,18 +3509,28 @@ class LauncherApi:
 
     def retry_postprocess(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         context = self.postprocess_retry_context
-        if not context:
-            return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
-        if self.worker and self.worker.is_alive():
+        alignment = self.alignment_retry_request
+        if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
             return {"ok": False, "error": "任务仍在运行中。"}
+        result = self.result
+        if result is None or (alignment is None and not context):
+            return {"ok": False, "error": "没有可恢复的任务。"}
+        if alignment is not None and (not result.json_path.is_file() or not result.srt_path.is_file()):
+            return {"ok": False, "error": "原始转写文件已移动或删除，不能从此步骤继续。"}
+        if alignment is not None and not alignment.media_path.is_file():
+            return {"ok": False, "error": "原始媒体已移动或删除，不能继续对齐。"}
         self.cancel_event = Event()
         self._last_postprocess_progress_at = 0.0
         self.pump.start()
-        self.worker = threading.Thread(
-            target=self._retry_postprocess_main,
-            args=(context, self.cancel_event),
-            daemon=True,
-        )
+        if alignment is not None:
+            # Already have ASR output: never enter _worker_main on this route.
+            self.worker = threading.Thread(
+                target=self._finish_saved_transcription, args=(alignment, result, self.cancel_event), daemon=True,
+            )
+        else:
+            self.worker = threading.Thread(
+                target=self._retry_postprocess_main, args=(context, self.cancel_event), daemon=True,
+            )
         self.worker.start()
         return {"ok": True, "retrying": True}
 
@@ -3709,32 +3723,53 @@ class LauncherApi:
                 self.worker = None
             self.pump.flush()
             return
-        if request.alignment_model and str(request.engine or "").strip().casefold() == "moss":
-            try:
-                result = self._align_transcription_result(request, result, cancel_event)
-            except (LocalRuntimeCancelled, TimestampAlignmentError, LocalRuntimeError, OSError, ValueError) as error:
-                if isinstance(error, LocalRuntimeCancelled) or cancel_event.is_set():
-                    self._emit({
-                        "type": "error",
-                        "code": "transcription_cancelled",
-                        "detail": str(error),
-                        "originalProjectPath": str(result.json_path),
-                        "originalSrtPath": str(result.srt_path),
-                    })
-                else:
-                    self._emit({
-                        "type": "error",
-                        "code": "alignment_failed",
-                        "detail": str(error),
-                        "originalProjectPath": str(result.json_path),
-                        "originalSrtPath": str(result.srt_path),
-                    })
-                if self.worker is threading.current_thread():
-                    self.worker = None
-                self.pump.flush()
-                return
+        self._finish_saved_transcription(request, result, cancel_event, flow_t0)
+
+    def _finish_saved_transcription(
+        self,
+        request: TranscriptionRequest,
+        result: TranscriptionResult,
+        cancel_event: Event,
+        flow_t0: float | None = None,
+    ) -> None:
+        self.result = result  # Even an alignment failure leaves usable segment-level subtitles.
+        self.alignment_retry_request = None
+        try:
+            if cancel_event.is_set():
+                raise TranscriptionCancelledError()
+            if request.alignment_model and str(request.engine or "").strip().casefold() == "moss":
+                self._emit({"type": "transcriptionStage", "stage": "alignment"})
+                aligned_result = self._align_transcription_result(request, result, cancel_event)
+                if cancel_event.is_set():
+                    raise TranscriptionCancelledError()
+                result = aligned_result
+        except (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentError,
+                LocalRuntimeError, OSError, ValueError) as error:
+            if isinstance(error, (TranscriptionCancelledError, LocalRuntimeCancelled, TimestampAlignmentCancelled)) or cancel_event.is_set():
+                self._emit({
+                    "type": "error",
+                    "code": "transcription_cancelled",
+                    "detail": str(error),
+                    "originalProjectPath": str(result.json_path),
+                    "originalSrtPath": str(result.srt_path),
+                })
+            else:
+                self.alignment_retry_request = replace(request, api_key="")
+                self._emit({
+                    "type": "error",
+                    "code": file_error_code(error) or "alignment_failed",
+                    "failedStep": "alignment",
+                    "canRetry": True,
+                    "detail": str(error),
+                    "originalProjectPath": str(result.json_path),
+                    "originalSrtPath": str(result.srt_path),
+                })
+            if self.worker is threading.current_thread():
+                self.worker = None
+            self.pump.flush()
+            return
         self.result = result
-        transcription_elapsed = time.perf_counter() - flow_t0
+        transcription_elapsed = time.perf_counter() - flow_t0 if flow_t0 is not None else 0.0
         self.postprocess_retry_context = None
         self._last_postprocess_progress_at = 0.0
         auto_run_directory: Path | None = None
@@ -3807,7 +3842,7 @@ class LauncherApi:
                 return
         result = self.result
         assert result is not None
-        if request.postprocess_plan:
+        if request.postprocess_plan and flow_t0 is not None:
             total_elapsed = time.perf_counter() - flow_t0
             postprocess_elapsed = max(0.0, total_elapsed - transcription_elapsed)
             self._emit({"type": "log", "message": f"[计时] 全程总用时: {format_elapsed(total_elapsed)}"})
@@ -3863,16 +3898,8 @@ class LauncherApi:
             )
             artifact = worker_result.get("artifact")
             report = worker_result.get("report")
-            if not isinstance(artifact, Mapping):
-                raise LocalRuntimeError("本地字词时间码命令返回了无效产物。")
-            if isinstance(report, Mapping):
-                self._emit({
-                    "type": "log",
-                    "message": (
-                        f"[aligner] 已对齐 {report.get('alignedSegments', 0)} 段，"
-                        f"跳过 {report.get('skippedSegments', 0)} 段。"
-                    ),
-                })
+            if not isinstance(artifact, Mapping) or not isinstance(report, Mapping):
+                raise LocalRuntimeError("本地字词时间码命令返回了无效结果。")
         else:
             artifact_obj, report_obj = process_timestamp_alignment(
                 TimestampAlignmentRequest(
@@ -3885,13 +3912,22 @@ class LauncherApi:
                     model_path=Path(request.alignment_model_path) if request.alignment_model_path else None,
                     model_cache_root=Path(model_cache_root) if model_cache_root else None,
                     device=request.device,
-                ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path)
+                ), ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path), cancel_event=cancel_event,
             )
             artifact = {
                 "projectPath": str(artifact_obj.project_path or ""),
                 "srtPath": str(artifact_obj.srt_path or ""),
             }
             report = report_obj.to_payload()
+        aligned_segments = report.get("alignedSegments", 0)
+        skipped_segments = report.get("skippedSegments", 0)
+        failed_segments = report.get("failedSegments", 0)
+        self._emit({
+            "type": "log",
+            "message": f"[aligner] 已对齐 {aligned_segments} 段，跳过 {skipped_segments} 段，失败 {failed_segments} 段。",
+        })
+        if aligned_segments == 0 and type(failed_segments) is int and failed_segments > 0:
+            raise TimestampAlignmentError(f"本次未能生成字词时间码（{failed_segments} 段对齐失败），已保留原字幕。")
         project_path = Path(str(artifact.get("projectPath") or ""))
         srt_path = Path(str(artifact.get("srtPath") or ""))
         if not project_path.is_file() or not srt_path.is_file():
@@ -4383,8 +4419,8 @@ def _pick_editor_project(window: Window) -> Path | None:
 
 def _pick_editor_media(window: Window, lang: str) -> Path | None:
     confirmation = (
-        ("Locate linked media?", "MAW could not locate the linked source. Select the original audio or video to continue?")
-        if lang == "en" else ("重新定位关联媒体？", "无法自动定位工程的关联媒体。是否选择原始音视频后继续打开工程？")
+        ("Locate linked media?", "Select the original audio or video to link to this project?")
+        if lang == "en" else ("重新定位关联媒体？", "是否选择原始音视频文件，与此工程建立关联？")
     )
     patterns = ";".join(f"*{suffix}" for suffix in sorted(MEDIA_EXTENSIONS))
     return _pick_editor_path(window, OPEN_DIALOG, file_types=(f"Audio / Video ({patterns})",),

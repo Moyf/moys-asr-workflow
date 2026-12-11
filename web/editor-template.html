@@ -41,6 +41,11 @@ __WAVEFORM_CSS__
 
 <h1>
   <button type="button" class="media-name __MEDIA_NAME_CLASS__" id="media-name" title="__MEDIA_NAME_TITLE__">__MEDIA_NAME_DISPLAY__</button>
+  <span class="project-media-status">
+    <span id="project-write-state" hidden></span>
+    <span class="media-link-state" id="media-link-state" hidden></span>
+  </span>
+  <button type="button" class="media-link-action" id="media-link-action" hidden></button>
   <span class="app-version" id="app-version" data-label="版本号">版本号 __APP_VERSION__</span>
   <button type="button" class="json-name __JSON_NAME_CLASS__" id="json-name" title="点击复制工程文件名">__JSON_DISPLAY__</button>
 </h1>
@@ -105,6 +110,13 @@ __WAVEFORM_CSS__
       </div>
     </span>
     <button id="download-json">导出工程</button>
+    <span id="burn-source-help" hidden>
+      <button type="button" id="burn-source-info" aria-expanded="false" aria-controls="burn-source-panel" title="查看暂时无法烧录的原因">烧录视频 ⓘ</button>
+      <span id="burn-source-panel" hidden>
+        <span id="burn-source-reason"></span>
+        <button type="button" id="burn-source-locate" hidden>定位视频</button>
+      </span>
+    </span>
     <button type="button" id="burn-video-export-btn" hidden title="将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。">烧录视频</button>
     <span class="dropdown" id="extra-export-dropdown">
       <button id="extra-export-btn" title="更多导出" aria-expanded="false" aria-controls="extra-export-menu" aria-haspopup="menu">更多导出 ▾</button>

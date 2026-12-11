@@ -110,6 +110,7 @@ from maw.media import (  # noqa: E402
     MediaResolution,
     MediaResolutionError,
     MediaStatus,
+    browser_reference_matches,
     convert_media_for_browser,
     read_bwf_time_reference,
     resolve_project_media,
@@ -1577,6 +1578,8 @@ def load_project(
     if not resolution.loadable:
         raise MediaResolutionError(resolution)
     assert resolution.resolved_path is not None
+    if explicit_media is not None:  # The native user explicitly confirmed this association.
+        data.pop("browser_media_reference", None)
     source_media_path = resolution.resolved_path
     media_path = source_media_path
     ffmpeg_path = editor_ffmpeg_binary()
@@ -2668,7 +2671,10 @@ class EditorServer(ThreadingHTTPServer):
                 self._check_project_binding_locked(binding)
                 generation = self.binding_generation
                 try:
-                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit, backup_only=backup_only)
+                    result = self._save_project_locked(
+                        project_data, filename, backup_limit=backup_limit, backup_only=backup_only,
+                        browser_local_media=binding is not None and binding.get("browserLocalMedia") is True,
+                    )
                     if binding_result is not None:
                         binding_result.update(self._project_binding_payload_locked())
                     return result
@@ -2679,7 +2685,7 @@ class EditorServer(ThreadingHTTPServer):
             if binding_changed:
                 self.start_deferred_reapeaks_load()
 
-    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
+    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool, browser_local_media: bool = False) -> tuple[Path, Path | None]:
         if not self.project.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
@@ -2709,9 +2715,16 @@ class EditorServer(ThreadingHTTPServer):
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
         # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
-        _restore_runtime_inline_caches(self.project.data, normalized_project)
+        detached = browser_local_media and self.project.media_path is not None
+        if not browser_local_media:
+            _restore_runtime_inline_caches(self.project.data, normalized_project)
         saved_project = replace(self.project, data=normalized_project, json_path=target)
-        if target != self.project.json_path:
+        if detached:
+            # The browser File is not proof of a filesystem location (even when names
+            # match). Never serve/render the old source on reload or to a stale tab.
+            saved_project = replace(saved_project, media_path=None, source_media_path=None,
+                                    reapeaks_path=None, waveform_pending=False)
+        if target != self.project.json_path or detached:
             self._bind_project_locked(saved_project)
         else:
             self.project = saved_project
@@ -3175,8 +3188,9 @@ def remember_project_media(target: Path, media_reference: str) -> None:
         original = json.loads(target.read_text(encoding="utf-8-sig"))
         if not isinstance(original, dict):
             raise ValueError("工程必须是 JSON 对象")
-        if original.get("media") == media_reference:
+        if original.get("media") == media_reference and "browser_media_reference" not in original:
             return
+        original.pop("browser_media_reference", None)
         original["media"] = media_reference
         write_project_json(target, original, strip_caches=False)
     except (OSError, ValueError) as error:
@@ -3280,6 +3294,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.advance_project_switch()
         elif path == "/api/project/attach":
             self.attach_project()
+        elif path == "/api/project/native-media-reference":
+            self.pick_native_media_reference()
         elif path in ("/api/project/native-pick", "/api/project/native-bind"):
             self.open_native_project(commit=path.endswith("/native-bind"))
         elif path == "/api/recent-projects/open":
@@ -4237,6 +4253,38 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         else:
             status, message = HTTPStatus.SERVICE_UNAVAILABLE, "无法读取所选位置"
         self.send_json(status, {"ok": False, "error": message}, close_connection=True)
+
+    def pick_native_media_reference(self) -> None:
+        """Return only the media explicitly chosen in the Launcher; never accept a client path."""
+        server = self.editor_server
+        try:
+            sessions, session, request = self._read_launcher_picker_request(
+                {"name", "size", "modified_ms", "sample_sha256", "language", "bindingGeneration", "sourceMediaId"})
+            language, name, size = request.get("language", "zh"), request.get("name"), request.get("size")
+            if (language not in ("zh", "en") or not isinstance(name, str) or not name
+                    or "/" in name or "\\" in name or type(size) is not int or size < 0):
+                raise ValueError("无效的媒体信息")
+            digest = request.get("sample_sha256")
+            if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ValueError("无法核对原文件，请重新导入要使用的音视频，或在 Launcher 中明确更换关联媒体")
+            with server.settings_lock:
+                server._check_project_binding_locked(request)
+            path = sessions.host.choose_media(language)
+            with server.settings_lock:
+                sessions.require(session)
+                server._check_project_binding_locked(request)
+            if path is None:
+                result = {"cancelled": True}
+            else:
+                if not path.is_absolute() or path.suffix.lower() not in MEDIA_EXTENSIONS or not path.is_file():
+                    raise ValueError("请选择原始音视频文件")
+                if not browser_reference_matches(path, request):
+                    raise ValueError("所选文件与刚导入的音视频不符，未更改媒体关联")
+                result = {"path": str(path)}
+        except (OSError, RuntimeError, ValueError) as error:
+            self._send_launcher_picker_error(error)
+            return
+        self.send_json(HTTPStatus.OK, {"ok": True, **result})
 
     def open_native_project(self, *, commit: bool) -> None:
         server = self.editor_server
