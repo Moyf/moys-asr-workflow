@@ -1496,7 +1496,7 @@ test('cross-track Shift in the list borrows the main binding and falls back safe
   expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S1');
   await cue('S0').click();
   await cue('M2').click({ modifiers: ['Shift'] });
-  expect(await selectedIds()).toEqual(['M2', 'S0']);
+  expect(await selectedIds()).toEqual(['M2', 'S0', 'S2']);
   await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
   await cue('M4').click();
   await cue('S1').click({ modifiers: ['Shift'] });
@@ -1512,8 +1512,8 @@ async function openOffsetRangeProject(page, { includeSingleGap = false } = {}) {
   ];
   const secondary = [
     clip('leftOverlap', 600, 1100), clip('S1', 1200, 1800), clip('hiddenCue', 2200, 2500, true),
-    ...(includeSingleGap ? [clip('singleGap', 3000, 3500)] : []),
-    clip('S2', 5100, 5700), clip('rightTouch', 5700, 6000), clip('inGap', 7000, 7500),
+    ...(includeSingleGap ? [clip('singleGap', 2650, 3100)] : []),
+    clip('S2', 5100, 5710), clip('rightTouch', 5710, 6000), clip('inGap', 7000, 7500),
     clip('outsideWindow', 9700, 9950), clip('S3', 10000, 10800),
     clip('SOffset', 14500, 15000), clip('S4', 16000, 17000),
   ];
@@ -1561,6 +1561,50 @@ async function openOffsetRangeProject(page, { includeSingleGap = false } = {}) {
     MaweBoot.DATA.tracks.flatMap((track) => track.segments.map(({ id }) => id)).sort()
   ));
   return { cue, selectedIds, remainingIds };
+}
+
+for (const surface of ['list', 'waveform']) {
+  test(`cross-track Shift from an unbound anchor in the ${surface} selects the time window`, async ({ page }) => {
+    const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page, { includeSingleGap: true });
+    if (surface === 'waveform') await page.locator('[data-waveform-mode="multi"]').click();
+    const main = (id, index) => surface === 'list' ? cue(id)
+      : page.locator(`.waveform-cue-block[data-track="main"][data-idx="${index}"]`).first();
+    const secondary = (id, index) => surface === 'list' ? cue(id)
+      : page.locator(`.waveform-cue-block[data-ext-idx="${index}"]`).first();
+
+    await main('leftTouch', 0).click();
+    expect(await selectedIds()).toEqual(['leftTouch']);
+    await secondary('S2', 4).click({ modifiers: ['Shift'] });
+    const forward = ['M1', 'M2', 'S1', 'S2', 'leftOverlap', 'leftTouch', 'singleGap'];
+    expect.soft(await selectedIds()).toEqual(forward);
+    await expect.soft(page.locator('#sel-count')).toHaveText('7', { timeout: 1200 });
+    const before = await remainingIds();
+    await page.keyboard.press('Delete');
+    expect.soft(await remainingIds()).toEqual(before.filter((id) => !forward.includes(id)));
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await remainingIds()).toEqual(before);
+    await page.keyboard.press('Escape');
+
+    await secondary('singleGap', 3).click();
+    expect(await selectedIds()).toEqual(['singleGap']);
+    await main('M3', 5).click({ modifiers: ['Shift'] });
+    expect(await selectedIds()).toEqual([
+      'M2', 'M3', 'MOffset', 'S2', 'S3', 'inGap', 'mainGap', 'rightTouch', 'singleGap',
+    ]);
+
+    await page.keyboard.press('Escape');
+    await secondary('singleGap', 3).click();
+    await secondary('S4', 10).click({ modifiers: ['ControlOrMeta'] });
+    await secondary('singleGap', 3).click({ modifiers: ['ControlOrMeta'] });
+    expect(await selectedIds()).toEqual(['M4', 'S4']);
+    await main('M2', 2).click({ modifiers: ['Shift'] });
+    expect(await selectedIds()).toEqual(['M2', 'M4', 'S4']);
+
+    await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
+    await main('leftTouch', 0).click();
+    await secondary('S2', 4).click({ modifiers: ['Shift'] });
+    expect(await selectedIds()).toEqual(['S2', 'leftTouch']);
+  });
 }
 
 test('repeated cross-track Shift uses the latest endpoint in both directions', async ({ page }) => {

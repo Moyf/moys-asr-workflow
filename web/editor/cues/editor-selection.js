@@ -323,22 +323,26 @@ export function initMaweSelection() {
 }
 
 
-  function boundRangeAnchor(sourceKind, main, extension) {
+  function crossTrackRangeAnchors(sourceKind, main, extension) {
     if (!extension || !MaweMultiSubtitleCore.multiSubtitleVisible()
       || !MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair) return null;
 
     const sourceIndex = MaweState.selection.anchor(sourceKind);
-    if (!MaweState.selection.indices(sourceKind).has(sourceIndex)) return null;
+    const sourceTrack = sourceKind === 'main' ? main : extension;
+    const source = sourceTrack.segments[sourceIndex];
+    if (!source || !MaweState.selection.indices(sourceKind).has(sourceIndex)
+      || isHiddenDisabled(sourceIndex, sourceTrack)) return null;
+
     const binding = sourceKind === 'main'
       ? MaweMultiSubtitleCore.bindingForMainIndex(sourceIndex)
       : MaweMultiSubtitleCore.bindingForExtensionIndex(sourceIndex, extension);
-    if (binding?.source?.track_id !== main.id || binding?.target?.track_id !== extension.id) return null;
+    if (binding?.source?.track_id !== main.id || binding?.target?.track_id !== extension.id) return [source];
 
-    const mainIndex = main.segments.findIndex(({ id }) => id === binding.source.segment_id);
-    const extensionIndex = extension.segments.findIndex(({ id }) => id === binding.target.segment_id);
-    if (mainIndex < 0 || extensionIndex < 0 || isHiddenDisabled(mainIndex, main)
-      || isHiddenDisabled(extensionIndex, extension)) return null;
-    return [main.segments[mainIndex], extension.segments[extensionIndex]];
+    const partnerTrack = sourceKind === 'main' ? extension : main;
+    const partnerRef = sourceKind === 'main' ? binding.target : binding.source;
+    const partnerIndex = partnerTrack.segments.findIndex(({ id }) => id === partnerRef.segment_id);
+    return partnerIndex >= 0 && !isHiddenDisabled(partnerIndex, partnerTrack)
+      ? [source, partnerTrack.segments[partnerIndex]] : [source];
   }
 
   function extendCueSelection(kind, index) {
@@ -369,10 +373,10 @@ export function initMaweSelection() {
     hideCueSplitPreview();
     releaseTemporaryVisibleSplitCuesUnless(kind, index, kind === 'extension' ? extension : null);
     const otherKind = kind === 'main' ? 'extension' : 'main';
-    const pair = sourceKind === otherKind ? boundRangeAnchor(otherKind, main, extension) : null;
-    if (pair) {
-      const start = Math.min(target.start, pair[0].start, pair[1].start);
-      const end = Math.max(target.end, pair[0].end, pair[1].end);
+    const rangeAnchors = sourceKind === otherKind ? crossTrackRangeAnchors(otherKind, main, extension) : null;
+    if (rangeAnchors) {
+      const start = Math.min(target.start, ...rangeAnchors.map(({ start }) => start));
+      const end = Math.max(target.end, ...rangeAnchors.map(({ end }) => end));
       // 两轨共用时间范围，字幕与范围有正长度交集时整条入选。
       const addOverlapping = (lane, laneTrack) => {
         laneTrack.segments.forEach((segment, cueIndex) => {
@@ -383,7 +387,7 @@ export function initMaweSelection() {
       };
       addOverlapping('main', main);
       addOverlapping('extension', extension);
-      // 目标的绑定搭档直接补选，时间窗口仍由源锚点对和目标本身确定。
+      // 目标的绑定搭档直接补选，不扩大时间窗口。
       syncBoundSelection(kind, index, extension);
     }
 
