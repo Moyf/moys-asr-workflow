@@ -666,8 +666,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn("os: macos-15", workflow)
         self.assertIn("arch: arm64", workflow)
-        self.assertIn("https://www.osxexperts.net/ffmpeg81arm.zip", workflow)
-        self.assertIn("https://www.osxexperts.net/ffprobe81arm.zip", workflow)
+        self.assertNotIn("osxexperts.net", workflow)
         self.assertNotIn("MOSE", workflow)
         self.assertNotIn("actions/setup-node@v4", workflow)
         self.assertNotIn("dtolnay/rust-toolchain@stable", workflow)
@@ -694,8 +693,6 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         # macOS-specific assertions
         macos_workflow = read_text(".github/workflows/release.yml")
         self.assertNotIn("tauri.macos.conf.json", macos_workflow)
-        self.assertIn("ebb82529562b71170807bbc6b0e7eb4f0b13af8cbb0e085bb9e8f6fe709598ad", macos_workflow)
-        self.assertIn("a6640a77d38a6f0527c5b597e599cb36a3427a6931444ed80bc62542421950a1", macos_workflow)
         self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", macos_workflow)
         self.assertIn("codesign --force --deep --sign - dist/MAW.app", macos_workflow)
         self.assertIn("MAW-macOS-arm64-${Version}.zip", macos_workflow)
@@ -734,15 +731,51 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(macos_install, tests_at)
         self.assertLess(linux_install, tests_at)
         self.assertLess(linux_media_ffmpeg, tests_at)
-        self.assertIn('"ebb82529562b71170807bbc6b0e7eb4f0b13af8cbb0e085bb9e8f6fe709598ad"', workflow[macos_install:tests_at])
-        self.assertIn('"9a08d61f9328e8164ba560ee7a79958e357307fcfeea6fe626b7d66cdc287028"', workflow[macos_install:tests_at])
-        self.assertIn('--http1.1 --retry-all-errors --retry 5', workflow[macos_install:tests_at])
+        macos_setup = workflow[macos_install:linux_install]
+        self.assertIn("if: matrix.platform == 'macos'", macos_setup)
+        self.assertIn("bash scripts/prepare_macos_ffmpeg.sh build/macos-ffmpeg-downloads build/macos-ffmpeg-tools", macos_setup)
+        self.assertIn('echo "$PWD/build/macos-ffmpeg-tools/bin" >> "$GITHUB_PATH"', macos_setup)
         self.assertIn("if: matrix.platform == 'linux'", workflow[linux_install:tests_at])
         self.assertIn("ffmpeg squashfs-tools", workflow[linux_install:tests_at])
         linux_media_setup = workflow[linux_media_ffmpeg:tests_at]
         self.assertIn('bash scripts/prepare_linux_ffmpeg.sh build/linux-ffmpeg-cache build/linux-ffmpeg-tools', linux_media_setup)
         self.assertIn('echo "$PWD/build/linux-ffmpeg-tools/bin" >> "$GITHUB_PATH"', linux_media_setup)
         self.assertNotIn('/releases/latest', linux_media_setup)
+
+    def test_macos_release_reuses_verified_media_tools_in_full_bundle(self) -> None:
+        workflow = read_text(".github/workflows/release.yml")
+        start = workflow.index("- name: Create MAW-lite app bundle")
+        finish = workflow.index("- name: Create release archives", start)
+        bundle = workflow[start:finish]
+        self.assertLess(
+            bundle.index("cp -R dist/MAW.app dist/MAW-lite.app"),
+            bundle.index("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg"),
+        )
+        self.assertNotIn("curl ", bundle)
+        self.assertIn("codesign --verify --deep --strict", bundle)
+        self.assertIn("dist/MAW.app/Contents/MacOS/MAW --smoke-import", bundle)
+        smoke = bundle[bundle.index("- name: Smoke SRT burn with bundled macOS FFmpeg"):]
+        self.assertIn('Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"', smoke)
+        self.assertIn("-vf 'subtitles=smoke.srt'", smoke)
+        self.assertIn('"$Tools/ffprobe"', smoke)
+        self.assertIn("h264,160,96", smoke)
+        self.assertIn("-frames:v 1 -pix_fmt gray -f rawvideo cue.luma", smoke)
+        self.assertIn("did not render visible SRT glyphs", smoke)
+
+    def test_macos_ffmpeg_has_pinned_archives_binaries_and_distribution_checks(self) -> None:
+        prepare = read_text("scripts/prepare_macos_ffmpeg.sh")
+        self.assertIn("version=8.1.3", prepare)
+        self.assertIn('release="$version-2"', prepare)
+        for variable in ("archive_sha", "ffmpeg_binary_sha", "ffprobe_binary_sha"):
+            self.assertRegex(prepare, rf"(?m)^{variable}=[0-9a-f]{{64}}$")
+        self.assertLess(prepare.index('"$archive_sha" "$archive" | shasum'), prepare.index('tar -xJf'))
+        self.assertLess(prepare.index('"$binary_sha" "$binary" | shasum'), prepare.index('lipo -archs'))
+        self.assertIn("otool -L", prepare)
+        self.assertIn('codesign --verify --strict "$binary"', prepare)
+        self.assertIn('libx264 libx265 libwebp aac libopus libmp3lame', prepare)
+        self.assertIn("COPYING.GPLv3", prepare)
+        self.assertIn("Corresponding source archive:", prepare)
+        self.assertIn("Dependency sources and revisions:", prepare)
 
     def test_release_workflow_verifies_esm_payload_in_all_three_platform_packages(self) -> None:
         """Given release packages for Windows/macOS/Linux, When CI completes, Then each package's ESM bundle and source hashes are checked."""
