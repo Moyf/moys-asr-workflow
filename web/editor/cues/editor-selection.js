@@ -262,23 +262,24 @@ export function initMaweSelection() {
   const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
   if (!track) return;
   releaseTemporaryVisibleSplitCuesUnless('extension', b, track);
+  // 像主轨一样追加范围，保留此前手动选择及其自动补选的搭档。
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
-  MaweState.selection.clear('extension');
   let lastSelected = -1;
   for (let index = lo; index <= hi; index++) {
     if (!track.segments[index] || isHiddenDisabled(index, track)) continue;
-    MaweState.selection.add('extension', index);
+    if (!selectedExtensionIdxs.has(index)) MaweState.selection.add('extension', index);
     syncBoundSelection('extension', index, track);
     lastSelected = index;
   }
+  if (lastSelected < 0) return;
+  const target = selectedExtensionIdxs.has(b) ? b : lastSelected;
+  MaweState.selection.add('extension', target);
+  MaweState.selection.extensionAnchor = target;
   updateMultiSelectionClasses();
   updateSelectionCountText();
-  if (lastSelected < 0) return;
-  if (selectedExtensionIdxs.has(b)) MaweState.selection.add('extension', b);
-  MaweState.selection.extensionAnchor = lastSelected;
   MaweCoreState.waveformEditor?.updateSelection();
-  setCurrentCuePanelExtensionIndex(lastSelected, track);
+  setCurrentCuePanelExtensionIndex(target, track);
 }
 
 
@@ -321,6 +322,84 @@ export function initMaweSelection() {
   setCurrentCuePanelIndex(selectedIdxs.has(b) ? b : (selectedIdxs.values().next().value ?? -1));
 }
 
+
+  function crossTrackRangeAnchors(sourceKind, main, extension) {
+    if (!extension || !MaweMultiSubtitleCore.multiSubtitleVisible()
+      || !MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair) return null;
+
+    const sourceIndex = MaweState.selection.anchor(sourceKind);
+    const sourceTrack = sourceKind === 'main' ? main : extension;
+    const source = sourceTrack.segments[sourceIndex];
+    if (!source || !MaweState.selection.indices(sourceKind).has(sourceIndex)
+      || isHiddenDisabled(sourceIndex, sourceTrack)) return null;
+
+    const binding = sourceKind === 'main'
+      ? MaweMultiSubtitleCore.bindingForMainIndex(sourceIndex)
+      : MaweMultiSubtitleCore.bindingForExtensionIndex(sourceIndex, extension);
+    if (binding?.source?.track_id !== main.id || binding?.target?.track_id !== extension.id) return [source];
+
+    const partnerTrack = sourceKind === 'main' ? extension : main;
+    const partnerRef = sourceKind === 'main' ? binding.target : binding.source;
+    const partnerIndex = partnerTrack.segments.findIndex(({ id }) => id === partnerRef.segment_id);
+    return partnerIndex >= 0 && !isHiddenDisabled(partnerIndex, partnerTrack)
+      ? [source, partnerTrack.segments[partnerIndex]] : [source];
+  }
+
+  function extendCueSelection(kind, index) {
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const extension = MaweMultiSubtitleCore.getActiveExtensionTrack();
+    const track = kind === 'main' ? main : extension;
+    const target = track?.segments[index];
+    if (!target || isHiddenDisabled(index, track)) return;
+
+    const hasCueSelection = selectedIdxs.size > 0 || selectedExtensionIdxs.size > 0;
+    if (!hasCueSelection && !MaweState.selection.indices('overlay').size) {
+      if (kind === 'main') selectOnly(index);
+      else selectOnlyExtension(index, extension);
+      MaweState.selection.setAnchor(kind, index);
+      return;
+    }
+
+    // 编辑目标跟随实际点击，联动补选和另一轨残留的锚点不会改变来源轨。
+    const sourceKind = MaweCuePanelState.currentCuePanelKind;
+    const anchor = MaweState.selection.anchor(kind);
+    if (sourceKind === kind && anchor >= 0 && hasCueSelection) {
+      if (kind === 'main') selectRange(anchor, index);
+      else selectExtensionRange(anchor, index);
+      MaweState.selection.setAnchor(kind, index);
+      return;
+    }
+
+    hideCueSplitPreview();
+    releaseTemporaryVisibleSplitCuesUnless(kind, index, kind === 'extension' ? extension : null);
+    const otherKind = kind === 'main' ? 'extension' : 'main';
+    const rangeAnchors = sourceKind === otherKind ? crossTrackRangeAnchors(otherKind, main, extension) : null;
+    if (rangeAnchors) {
+      const start = Math.min(target.start, ...rangeAnchors.map(({ start }) => start));
+      const end = Math.max(target.end, ...rangeAnchors.map(({ end }) => end));
+      // 两轨共用时间范围，字幕与范围有正长度交集时整条入选。
+      const addOverlapping = (lane, laneTrack) => {
+        laneTrack.segments.forEach((segment, cueIndex) => {
+          if (segment.start < end && segment.end > start && !isHiddenDisabled(cueIndex, laneTrack)) {
+            MaweState.selection.add(lane, cueIndex, { activate: false });
+          }
+        });
+      };
+      addOverlapping('main', main);
+      addOverlapping('extension', extension);
+      // 目标的绑定搭档直接补选，不扩大时间窗口。
+      syncBoundSelection(kind, index, extension);
+    }
+
+    MaweState.selection.add(kind, index);
+    MaweState.selection.setAnchor(kind, index);
+    applyMainSelectionClasses((element) => element.classList.add('selected'));
+    updateMultiSelectionClasses();
+    updateSelectionCountText();
+    MaweCoreState.waveformEditor?.updateSelection();
+    if (kind === 'main') setCurrentCuePanelIndex(index);
+    else setCurrentCuePanelExtensionIndex(index, extension);
+  }
 
   function selectOnly(idx, syncPair = true) {
   hideCueSplitPreview();
@@ -481,6 +560,7 @@ export function initMaweSelection() {
     selectExtensionRange,
     toggleSel,
     selectRange,
+    extendCueSelection,
     selectOnly,
     addToSelection,
     addManyToSelection,
@@ -507,6 +587,7 @@ export function toggleExtensionSelection(...args) { return MaweSelection.toggleE
 export function selectExtensionRange(...args) { return MaweSelection.selectExtensionRange(...args); }
 export function toggleSel(...args) { return MaweSelection.toggleSel(...args); }
 export function selectRange(...args) { return MaweSelection.selectRange(...args); }
+export function extendCueSelection(...args) { return MaweSelection.extendCueSelection(...args); }
 export function selectOnly(...args) { return MaweSelection.selectOnly(...args); }
 export function addToSelection(...args) { return MaweSelection.addToSelection(...args); }
 export function addManyToSelection(...args) { return MaweSelection.addManyToSelection(...args); }

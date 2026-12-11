@@ -15,7 +15,7 @@ import { restoreCueListVisualAnchor, scrollCueToCenter } from './editor-cue-list
 import { setCurrentCuePanelIndex } from './editor-cue-panel.js';
 import { startEdit } from './editor-inline-edit.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
-import { selectOnly, selectRange, toggleSel } from './editor-selection.js';
+import { extendCueSelection, selectOnly, toggleSel } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
@@ -41,9 +41,7 @@ export function bindCueEvents(el, idx) {
     // Shift / Ctrl 多选
     if (event.shiftKey) {
       event.preventDefault();
-      if (MaweSelection.lastClickedIdx >= 0) selectRange(MaweSelection.lastClickedIdx, idx);
-      else selectOnly(idx);
-      MaweSelection.lastClickedIdx = idx;
+      extendCueSelection('main', idx);
       return 'shift';
     }
     if (event.ctrlKey || event.metaKey) {

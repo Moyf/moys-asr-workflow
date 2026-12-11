@@ -354,6 +354,24 @@ export function initMaweContextMenus() {
     const s = document.createElement('div'); s.className = 'sep'; MaweDom.ctxmenu.appendChild(s);
   }
 
+  function addDeleteItem() {
+    const extensionTrack = MaweMultiSubtitleCore.multiSubtitleVisible()
+      ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null;
+    const extensionIdxs = extensionTrack ? [...MaweSelection.selectedExtensionIdxs] : [];
+    const binding = !isMulti && extensionIdxs.length === 1
+      ? MaweMultiSubtitleCore.bindingForMainIndex(idx) : null;
+    // 单条主字幕及其联选搭档仍属于单项菜单。其他混合选区按实际选中项删除。
+    const onlyBoundPartner = binding && binding.target?.track_id === extensionTrack?.id
+      && binding.target.segment_id === extensionTrack?.segments[extensionIdxs[0]]?.id;
+    if (isMulti || (extensionIdxs.length > 0 && !onlyBoundPartner)) {
+      addItem(`删除 ${targetIdxs.length + extensionIdxs.length} 条字幕`, 'Delete', () => {
+        MaweSegmentOps.deleteSegments(targetIdxs, extensionIdxs);
+      }, { danger: true });
+    } else {
+      addItem('删除字幕', 'Delete', () => MaweSegmentOps.deleteSegments([idx]), { danger: true });
+    }
+  }
+
   // 颜色子菜单：22px 圆点，五列排列；九色时第二行居中错位。
   function addColorSubmenu(targets) {
     const row = document.createElement('div');
@@ -522,9 +540,7 @@ export function initMaweContextMenus() {
       altClickHint(),
       () => MaweStickerPicker.toggleDisabled([idx])
     );
-    addItem('删除字幕', 'Delete', () => {
-      MaweSegmentOps.deleteSegments([idx]);
-    }, { danger: true });
+    addDeleteItem();
     if (MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
       addItem('解绑', 'Shift+G', () => {
         MaweSelection.selectOnly(idx);
@@ -561,9 +577,7 @@ export function initMaweContextMenus() {
       '',
       () => MaweStickerPicker.toggleDisabled(targetIdxs)
     );
-    addItem(`删除 ${targetIdxs.length} 条字幕`, 'Delete', () => {
-      MaweSegmentOps.deleteSegments(targetIdxs);
-    }, { danger: true });
+    addDeleteItem();
     addItem('取消选择', `${AsrEditorUtils.modKeyLabel()}+D`, () => MaweSelection.clearSelection());
     // 多选分支同样把「左右添加字符」放顶层、「高级操作」上方。
     addSep();
