@@ -1,0 +1,29 @@
+body { margin: 0; background: var(--bg-base); color: var(--text-primary); font: 13px/1.5 var(--font-sans); }
+.topbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 16px; background: var(--bg-panel); border-bottom: 1px solid var(--border-subtle); }
+.brand { font-size: 15px; }
+main { max-width: 1120px; margin: auto; padding: 16px; overflow-wrap: anywhere; }
+#workspace, #rows { display: grid; gap: 12px; }
+[hidden] { display: none !important; }
+p, h2 { margin: 0; }
+.toolbar, .actions, .frames { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.row { border: 1px solid var(--border); border-radius: var(--radius-md, 8px); padding: 12px; display: grid; gap: 8px; }
+.row h2 { font-size: 14px; font-variant-numeric: tabular-nums; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.comparison section { min-width: 0; display: grid; gap: 8px; align-content: start; }
+.original, .candidate, .decision { white-space: pre-wrap; }
+.hint { color: var(--text-muted); }
+.btn, select, textarea { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 5px 12px; color: var(--text-primary); background: var(--bg-input); font: inherit; }
+.btn { color: var(--btn-text); background: var(--btn-bg); cursor: pointer; }
+.btn:hover:not(:disabled) { background: var(--btn-bg-hover); border-color: var(--border-strong); }
+.btn.primary { color: var(--accent-text); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select, textarea { max-width: 100%; min-width: 0; }
+textarea { box-sizing: border-box; width: 100%; }
+textarea + .btn { display: block; margin-top: 8px; }
+dialog { box-sizing: border-box; max-width: min(900px, calc(100vw - 32px)); color: inherit; background: var(--bg-panel, var(--bg)); border: 1px solid var(--border); border-radius: 8px; }
+dialog[open] { display: grid; gap: 12px; }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog img { max-width: 100%; max-height: 68vh; object-fit: contain; }
+@media (max-width: 620px) { .comparison { grid-template-columns: minmax(0, 1fr); } }

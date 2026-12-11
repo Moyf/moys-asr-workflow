@@ -1288,6 +1288,26 @@ Object.assign(STRINGS.zh, {
 Object.assign(STRINGS.zh, { toolbox_script_preview: "处理后文稿预览（前 240 字）" });
 Object.assign(STRINGS.en, { toolbox_script_preview: "Processed script preview (first 240 chars)" });
 Object.assign(STRINGS.zh, {
+  toolbox_ocr_review: "OCR 核对",
+  toolbox_ocr_review_hint: "沿用上面的视频、区域和模型。画面文字可能与口播不同，候选仅供参考；确认后才会另存与输入同格式的文件。",
+  toolbox_ocr_review_points: "每条字幕抽帧数",
+  toolbox_ocr_review_offset: "抽帧偏移（毫秒，正数向后）",
+  toolbox_ocr_review_run: "扫描并打开核对",
+  toolbox_ocr_review_opened: "已打开 OCR 核对窗口。尚未写出字幕。",
+  toolbox_ocr_review_stop: "停止 OCR 核对扫描",
+  toolbox_ocr_review_cancelled: "OCR 核对扫描已停止，未写出字幕。",
+});
+Object.assign(STRINGS.en, {
+  toolbox_ocr_review: "OCR Review",
+  toolbox_ocr_review_hint: "Uses the video, region and model above. On-screen text may differ from speech. Review the suggestions, then save a new file in the source format.",
+  toolbox_ocr_review_points: "Frames per cue",
+  toolbox_ocr_review_offset: "Sampling offset (ms; positive is later)",
+  toolbox_ocr_review_run: "Scan and open review",
+  toolbox_ocr_review_opened: "OCR Review is open. No subtitle file has been written.",
+  toolbox_ocr_review_stop: "Stop OCR review scan",
+  toolbox_ocr_review_cancelled: "OCR review scan stopped. No subtitle file was written.",
+});
+Object.assign(STRINGS.zh, {
   toolbox_ocr_dedup: "OCR 去重", toolbox_ocr_video: "视频画面", toolbox_ocr_video_placeholder: "优先使用工程视频，也可选择视频文件", toolbox_ocr_video_hint: "工程有可用视频时自动使用；独立 SRT 会回退到当前 Launcher 视频；如果当前媒体是音频或无视频，必须选择视频。", toolbox_ocr_video_reject: "请选择支持的视频文件。", toolbox_ocr_region: "识别区域", toolbox_ocr_region_full: "100% 完整画面", toolbox_ocr_region_bottom: "底部 30%", toolbox_ocr_region_custom: "自定义百分比区域", toolbox_ocr_region_hint: "缩小处理区域可减少 OCR 输入量。", toolbox_ocr_model: "OCR 模型", toolbox_ocr_model_tiny: "PP-OCRv6 tiny（CPU）", toolbox_ocr_model_small: "PP-OCRv6 small（CPU）", toolbox_ocr_model_hint: "tiny 更快；small 对复杂画面更稳，但会占用更多 CPU 和内存。", toolbox_ocr_x1: "左（X1）%", toolbox_ocr_y1: "上（Y1）%", toolbox_ocr_x2: "右（X2）%", toolbox_ocr_y2: "下（Y2）%", toolbox_ocr_threshold: "相似度阈值", toolbox_ocr_threshold_hint: "参考算法取三种相似度的最高值；默认 0.5。", toolbox_ocr_threshold_invalid: "相似度阈值必须是 0 到 1 之间的数字。", toolbox_ocr_report: "生成判定报告（CSV）", toolbox_ocr_hint: "使用 OCR 识别画面中的文字，并禁用和画面文字重复的字幕。", toolbox_run_ocr: "执行 OCR 去重", toolbox_status_ocr_initializing: "正在初始化 OCR 模型……", toolbox_status_ocr_frame: "正在识别第 {current}/{total} 条字幕画面……", toolbox_ocr_report_path: "OCR 报告：", toolbox_chain_ocr: "[OCR 字幕去重]"
 });
 Object.assign(STRINGS.en, {

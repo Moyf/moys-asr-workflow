@@ -1123,6 +1123,21 @@
           </div>
         </div>
       </div>
+      <div id="ocrReviewOptions" class="adv-group">
+        <h3 data-i18n="toolbox_ocr_review">OCR 核对</h3>
+        <p class="hint" data-i18n="toolbox_ocr_review_hint">沿用上面的视频、区域和模型。画面文字可能与口播不同，候选仅供参考；确认后才会另存与输入同格式的文件。</p>
+        <div class="toolbox-grid">
+          <div class="field">
+            <label for="ocrReviewPoints" data-i18n="toolbox_ocr_review_points">每条字幕抽帧数</label>
+            <select id="ocrReviewPoints"><option>1</option><option selected>3</option><option>5</option></select>
+          </div>
+          <div class="field">
+            <label for="ocrReviewOffset" data-i18n="toolbox_ocr_review_offset">抽帧偏移（毫秒，正数向后）</label>
+            <input id="ocrReviewOffset" type="number" step="1" value="0">
+          </div>
+        </div>
+        <button id="runOcrReview" class="ghost" style="margin-top: 12px" type="button" data-i18n="toolbox_ocr_review_run">扫描并打开核对</button>
+      </div>
     </section>
 
     <section id="toolboxLlmPanel" class="toolbox-panel hidden" role="tabpanel" aria-labelledby="toolboxLlmTab">
