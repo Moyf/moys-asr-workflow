@@ -151,8 +151,11 @@ test('save-as pending picker is exclusive and cannot write a newly switched proj
   assert.equal(await c.MaweProjectSave.saveCurrentProject(), false);
   c.MaweState.beginProjectSession();
   c.MaweBoot.PROJECT_NAME = 'new';
+  let commits = 0;
+  c.MaweAssCuePosition = { dragging: true, commitDrag() { commits++; } };
   picker.resolve({ name: 'picked.mosp' });
   assert.equal(await saving, false);
+  assert.equal(commits, 0, "stale save-as must not settle the new project's ASS edit");
   assert.equal(writes, 0);
   assert.equal(c.MaweServerSave.projectSaveInFlight, false);
   assert.equal(c.MaweBoot.PROJECT_NAME, 'new');
