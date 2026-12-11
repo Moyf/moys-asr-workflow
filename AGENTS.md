@@ -15,7 +15,7 @@
 | 找功能源码与首批测试 | [代码入口](docs/engineering/DEVELOPMENT.md#代码入口)中与操作对应的行。 |
 | 修改指南或官网文档 | [文档约定与提交验证](docs/README.md#提交与验证) |
 | 预览 PR 跟踪和归档 | [只读 PR 跟踪工具](.agents/skills/pr-tracker/SKILL.md)；编辑看板和合并 PR 分别授权。 |
-| 检查待提交改动 | [提交前自审](docs/engineering/DEVELOPMENT.md#提交前自审)，先选工作区候选或 PR 已提交范围。 |
+| 准备 PR 自审 | [PR 自审](docs/engineering/DEVELOPMENT.md#pr-自审)，核对完整待交付范围并报告结果。 |
 
 - 从本次任务对应的章节开始。涉及新的数据、构建或发布边界时补读对应约定。其他专题查[文档索引](docs/INDEX.md)，接续已有任务按需查 [CURRENT](docs/logs/CURRENT.md) 和相关日志。
 - 优先更新已有正文，按[文档约定](docs/README.md#doc-policy)放置文档和共享日志，原始输出、临时产物和个人待办留在 `.artifacts/`。官网源文档、映射或配图变化时，按[提交与验证](docs/README.md#提交与验证)同步、检查并提交生成副本。
@@ -24,7 +24,7 @@
 
 - 在共享工作树操作前后检查 `git status --short`，只改本任务范围。核对暂存区，共享工作树提交时用 `git commit -- <本次路径>` 限定范围，保留他人的在途和暂存改动。禁止以 `git reset`、`git clean` 或覆盖无关 diff 清理工作树。删除文件时移入回收站，禁用 `rm -rf`。
 - 所有文本使用 UTF-8 与 LF，换行遵循 `.gitattributes`。`.env` 中的 Key 仅供本机使用，禁止读取、打印、提交或放入测试夹具。禁止提交媒体、识别结果、波形 sidecar、原始截图及个人工作流资产。
-- 报错、日志和复现记录须隐去本机绝对路径与用户名。用分支名和短 SHA 标识复现环境。提交前用 `.githooks` 或 `python scripts/check_personal_paths.py` 检查个人路径。提交只用维护者身份，提交信息禁加代理或 AI 署名、`Co-authored-by` 及工具链接。
+- 报错、日志和复现记录须隐去本机绝对路径与用户名。用分支名和短 SHA 标识复现环境。推送共享分支或提 PR 前用 `python scripts/check_personal_paths.py` 检查个人路径，也可选择启用 `.githooks`。不得擅自添加 AI 或代理署名，包括 Claude Code 自动添加的贡献者尾注和工具链接；人类贡献者使用自己的 Git 身份，并按仓库 CLA 要求处理署名。
 - 本地服务器只监听 `127.0.0.1`，禁止开放任意文件浏览和任意路径写入。
 - v2 落盘字幕以 `tracks[*].segments` 为准，顶层 `segments` 用于旧格式兼容。字幕和字词的 `start` / `end` 为源媒体整数毫秒。`waveform` 只作为可重建缓存。旧工程首次保存为 v2 时显式另存，取消或失败须保留原件。涉及工程读写先核对 [JSON 契约](docs/engineering/JSON_SCHEMA.md)的相关章节。改格式时同步更新契约、相关测试与 CHANGELOG。
 - 引入外部代码时逐项审核、补测试、更新文档。排除整目录覆盖与外部机器的配置、缓存和辅助工具。
@@ -40,7 +40,7 @@
 
 - Agent 的 `uv run` 一律加 `--no-sync`。新工作树先[核对环境与依赖](docs/engineering/DEBUG_WORKFLOW.md#开始前只做一次环境确认)，只修缺失层。用[有界执行入口](docs/engineering/DEBUG_WORKFLOW.md#有界执行入口)运行测试，保留原始输出、摘要和退出状态。
 - Windows 上 Agent shell 统一用 **PowerShell 7（pwsh 7.6+）**，不用 Windows PowerShell 5.1 或 Git Bash。长文本、含反引号或中文的内容走 UTF-8 文件传给原生 CLI（如 `git commit -F`、`gh --body-file`）。
-- [按影响选测](docs/engineering/DEBUG_WORKFLOW.md#本地按影响选测)，先跑最小相关集合；行为修复用最小回归用例验证旧行为失败、修复后通过，已有合适用例就复用。连续两轮同类失败先分诊，自动化反复挂起时标记未测并转人工验收。结束时运行 `git diff --check`。
+- [按影响选测](docs/engineering/DEBUG_WORKFLOW.md#本地按影响选测)，先跑最小相关集合；根据风险和现有覆盖选择验证，有助于防止实际回归时补充或复用测试；关键回归可按需做旧行为对照，不一律要求回退验证。连续两轮同类失败先分诊，自动化反复挂起时标记未测并转人工验收。结束时运行 `git diff --check`。
 - 长命令分开执行并限时。[后台服务](docs/engineering/DEBUG_WORKFLOW.md#长命令与后台服务)独立启动、探活、用后停止。E2E 中断或失败后只清理[已确认属于本次的残留进程](docs/engineering/E2E_SERVER_HANG.md#残留进程清理)，再重跑。
 - 2.0dev 日常准入看 `Change acceptance`；缺报告、错 SHA、取消或意外跳过均失败。按[分支 CI 约定](docs/engineering/DEVELOPMENT.md#日常变更准入与手动辅助检查20dev)分诊辅助失败。分别报告实际验证层及失败、超时、跳过和未测项的原因、影响与下一步；不能以其他层通过代替。
 
@@ -49,9 +49,11 @@
 - 仅当用户以「测试反馈」明确启动、要求记入反馈账本、整理测试反馈、按 triage 处理或直接调用[反馈技能](.opencode/skills/feedback-issue-triage/SKILL.md)时启用。普通问答、只读调查、引用、附件或否定请求不因此建账、写调查文档或改索引；泛称「记录一下」「收口」「发 Issue」只按本次请求处理。
 - 同一已启用任务先入账再核对，续记无需重复口令；收尾、退出、换话题或要求只回答时停止记录。实施、提交及 GitHub 写操作另按授权；登记、回写与恢复按技能办理。
 
-### 提交前自审
+### PR 自审与报告
 
-批量改动、功能开发或反馈修复在自检通过后、提交前按[自审步骤](docs/engineering/DEVELOPMENT.md#提交前自审)独立审查，Agent 用后台子代理。按步骤记录发现与处置，解决 blocker / major 后才提交。小笔误与纯措辞可省略。
+本地 commit 可用于保存阶段性进度，不以全量测试、独立审查、同步上游或 PR 就绪为前提。提 PR 前按[自审步骤](docs/engineering/DEVELOPMENT.md#pr-自审)审查完整改动并按风险验证；复杂或高风险改动必须由未参与实现的审查者复核；普通小改动可按风险自审。
+
+在 PR 正文或紧接着的评论中报告审查范围与结论、已运行的测试及结果、失败或未验收项及原因。未处理的问题和接受的风险在报告中说明；仅有共享追踪价值时写入日志，不为 nit 强制建账。未处置的严重问题须明确标出，不应作为可合并成果交付。
 
 ## 批量改动的人工核查清单
 
@@ -64,7 +66,7 @@
 
 ## PR 与发布
 
-- 合并、提交、推送、开 PR、建远端、打 tag 和发布须经维护者明确授权。开 PR 或向已有 PR 推送改动前，核对实际目标仓库与 base，从对应远端 fetch 最新目标分支并合入当前分支，处理冲突。勿默认用 fork 的 `origin` 或同步 `main`，勿擅自改 base。仅本地提交不要求为 PR 同步。
+- 合并、提交、推送、开 PR、建远端、打 tag 和发布须经维护者明确授权。提 PR 前核对实际目标仓库与 base，从对应远端 fetch 最新目标分支并检查冲突，必要时解决。在 PR 正文或紧接着的评论中报告检查的目标分支、是否有冲突及处理结果；无法检查时说明原因。勿默认用 fork 的 `origin` 或同步 `main`，勿擅自改 base。仅本地提交不要求为 PR 同步。
 - PR 写清为什么改、改了什么、验证和待确认边界。简单改动可合并小节，无待确认可省略。给出 reviewer 能访问的证据及必要验收。长正文用 UTF-8 文件提交并回读。Issue / PR 的条目序号用「条目 N」，`#数字` 留作真实引用。
 - 用户可感知的改动按 PR 或分支整体记入 CHANGELOG。[正文写法](docs/releases/README.md#更新日志写法)与各渠道发布步骤由发布指南维护。
 - 核对发布范围、支持与许可、敏感资产、正文及产物。正式版须分别验证公开 Release 和官网，按[验收与恢复](docs/releases/README.md#发布顺序与恢复)记录完成或失败。确认实际发布后更新日志基线。
