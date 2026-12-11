@@ -96,10 +96,14 @@ function initWaveformEditor() {
     getBindingMarkerTargets: MaweMultiSubtitleCore.getBindingMarkerTargets,
     multiSubtitleVisible: () => MaweMultiSubtitleCore.multiSubtitleVisible(),
     // 波形上已经选中的块不会再次调用 selectCue；单独提供激活回调，
-    // 避免联动选中主副字幕后点击另一条字幕时编辑区不切换。
-    activateCue: (idx) => setCurrentCuePanelIndex(idx),
+    // 保留当前选区，同时让编辑面板和下一次 Shift 扩选跟随实际点击。
+    activateCue: (idx) => {
+      setCurrentCuePanelIndex(idx);
+      MaweSelection.lastClickedIdx = idx;
+    },
     activateExtensionCue: (idx) => {
       setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
+      MaweSelection.lastClickedExtensionIdx = idx;
     },
     selectOverlayCue: (idx) => {
       selectOverlayCueRow(idx);

@@ -1596,6 +1596,62 @@ test('cross-track Shift pairs an offset secondary endpoint and respects explicit
   expect(await selectedIds()).toEqual(['M4', 'S3', 'S4', 'SOffset']);
 });
 
+test('waveform Shift starts from the clicked bound partner in either direction', async ({ page }) => {
+  const { remainingIds } = await openOffsetRangeProject(page);
+  await page.locator('[data-waveform-mode="multi"]').click();
+  const main = (index) => page.locator(`.waveform-cue-block[data-track="main"][data-idx="${index}"]`).first();
+  const secondary = (index) => page.locator(`.waveform-cue-block[data-ext-idx="${index}"]`).first();
+  const row = (cue) => cue.evaluate((element) => element.closest('.waveform-row').dataset.startMs);
+  const current = () => page.evaluate(() => MaweState.selection.getCurrentCueRef());
+  const selected = () => page.evaluate(() => MaweState.selection.getSelectedCueRefs()
+    .sort((a, b) => a.track_id.localeCompare(b.track_id) || a.segment_id.localeCompare(b.segment_id)));
+  const refs = (mainIds, secondaryIds) => [['main', mainIds], ['secondary', secondaryIds]]
+    .flatMap(([track_id, ids]) => [...ids].sort((a, b) => a.localeCompare(b))
+      .map((segment_id) => ({ track_id, segment_id })));
+
+  await main(1).click();
+  await secondary(1).click();
+  expect(await current()).toEqual({ track_id: 'secondary', segment_id: 'S1' });
+  expect(await selected()).toEqual(refs(['M1'], ['S1']));
+  expect(await row(secondary(1))).toEqual(await row(main(5)));
+  await main(5).click({ modifiers: ['Shift'] });
+  const forward = refs(
+    ['M1', 'M2', 'M3', 'MOffset', 'mainGap'],
+    ['S1', 'S2', 'S3', 'inGap', 'leftOverlap', 'rightTouch'],
+  );
+  expect.soft(await selected()).toEqual(forward);
+  const before = await remainingIds();
+  await page.keyboard.press('Delete');
+  expect.soft(await remainingIds()).toEqual(before.filter((id) => !forward.some((ref) => ref.segment_id === id)));
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await remainingIds()).toEqual(before);
+  await page.keyboard.press('Escape');
+
+  await page.locator('#waveform-settings-toggle').click();
+  await page.locator('#waveform-seconds-per-row').selectOption('5');
+  await page.locator('#waveform-settings-toggle').click();
+  await secondary(9).click();
+  await main(6).click();
+  expect(await current()).toEqual({ track_id: 'main', segment_id: 'M4' });
+  expect(await selected()).toEqual(refs(['M4'], ['S4']));
+  expect(await row(main(6))).not.toEqual(await row(secondary(7)));
+  await secondary(7).click({ modifiers: ['Shift'] });
+  expect(await selected()).toEqual(refs(['M3', 'M4'], ['S3', 'S4', 'SOffset']));
+});
+
+test('waveform same-track Shift uses the reactivated cue in a disjoint selection', async ({ page }) => {
+  const { selectedIds } = await openOffsetRangeProject(page);
+  await page.locator('[data-waveform-mode="multi"]').click();
+  const main = page.locator('.waveform-cue-block[data-track="main"][data-idx="5"]').first();
+  const secondary = (index) => page.locator(`.waveform-cue-block[data-ext-idx="${index}"]`).first();
+  await main.click();
+  await secondary(1).click({ modifiers: ['ControlOrMeta'] });
+  await secondary(7).click();
+  expect(await selectedIds()).toEqual(['M1', 'M3', 'S1', 'S3']);
+  await secondary(9).click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M1', 'M3', 'M4', 'MOffset', 'S1', 'S3', 'S4', 'SOffset']);
+});
+
 for (const entry of ['keyboard', 'main context menu']) {
   test(`cross-track Shift endpoint pairing and exact Delete via ${entry}`, async ({ page }) => {
     const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page);
