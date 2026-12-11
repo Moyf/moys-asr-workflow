@@ -1696,6 +1696,26 @@ test('waveform same-track Shift uses the reactivated cue in a disjoint selection
   expect(await selectedIds()).toEqual(['M1', 'M3', 'M4', 'MOffset', 'S1', 'S3', 'S4', 'SOffset']);
 });
 
+test('large secondary Shift range preserves a disjoint pair across list and waveform, then undoes exact deletion', async ({ page }) => {
+  const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page, { includeSingleGap: true });
+  await page.locator('[data-waveform-mode="multi"]').click();
+  await cue('S4').click();
+  await cue('S1').click({ modifiers: ['ControlOrMeta'] });
+  await page.locator('.waveform-cue-block[data-ext-idx="9"]').first().click({ modifiers: ['Shift'] });
+  // Nine secondary indices span S1…SOffset (one hidden); the disjoint S4/M4 must survive.
+  const expected = [
+    'M1', 'M2', 'M3', 'M4', 'MOffset', 'S1', 'S2', 'S3', 'S4', 'SOffset',
+    'inGap', 'outsideWindow', 'rightTouch', 'singleGap',
+  ].sort();
+  expect(await selectedIds()).toEqual(expected);
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('SOffset');
+  const before = await remainingIds();
+  await page.keyboard.press('Delete');
+  expect(await remainingIds()).toEqual(before.filter((id) => !expected.includes(id)));
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await remainingIds()).toEqual(before);
+});
+
 for (const entry of ['keyboard', 'main context menu']) {
   test(`cross-track Shift endpoint pairing and exact Delete via ${entry}`, async ({ page }) => {
     const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page);
