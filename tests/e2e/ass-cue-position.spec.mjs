@@ -60,6 +60,94 @@ test.beforeEach(async ({ page }, info) => {
 const snapshot = page => page.evaluate(() => ({ override: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].assOverride ?? null,
   undo: MaweHistory.editorHistory.undoLength(), redo: MaweHistory.editorHistory.redoLength(), dirty: MaweServerSave.hasUnsavedProjectChanges() }));
 
+async function beginAssMove(page) {
+  const box = await page.locator('.ass-cue-drag-target.selected').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y - 12, { steps: 4 });
+  expect(await page.evaluate(() => MaweAssCuePosition.dragging)).toBe(true);
+}
+
+test('backup never writes a cancellable ASS edit', async ({ page }) => {
+  const before = await snapshot(page);
+  await page.evaluate(() => { MaweSettings.EDITOR_SETTINGS.projectBackupEnabled = true; });
+  let backupRequests = 0;
+  await page.route('**/api/project', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    backupRequests++;
+    return route.fulfill({ json: { ok: true } });
+  });
+  await beginAssMove(page);
+  expect((await snapshot(page)).override?.pos).toBeTruthy();
+  expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer({ silent: true, backupOnly: true }))).toBe(false);
+  expect(backupRequests).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  expect(await snapshot(page)).toEqual(before);
+});
+
+test('Save As commits an ASS edit started while picking and reopens its bytes', async ({ page }) => {
+  const before = await snapshot(page);
+  const handle = await page.evaluateHandle(async () => {
+    const root = await navigator.storage.getDirectory();
+    return root.getFileHandle('ass-copy.mosp', { create: true });
+  });
+  await page.evaluate(() => {
+    window.showSaveFilePicker = () => new Promise(resolve => { window.finishAssSavePicker = resolve; });
+  });
+  await page.keyboard.press('ControlOrMeta+Shift+s');
+  await page.waitForFunction(() => typeof window.finishAssSavePicker === 'function');
+  await beginAssMove(page);
+  const preview = await snapshot(page);
+  expect(preview.undo).toBe(before.undo);
+  await page.evaluate(file => window.finishAssSavePicker(file), handle);
+  await page.waitForFunction(() => !MaweServerSave.projectSaveInFlight);
+  expect(await page.evaluate(() => MaweAssCuePosition.dragging)).toBe(false);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  const saved = await snapshot(page);
+  expect(saved.override).toEqual(preview.override);
+  expect(saved.undo).toBe(before.undo + 1);
+  expect(saved.dirty).toBe(false);
+  const json = await handle.evaluate(async file => JSON.parse(await (await file.getFile()).text()));
+  expect(json.tracks.find(track => track.role === 'main').segments[0].assOverride).toEqual(saved.override);
+  await page.keyboard.press('ControlOrMeta+z');
+  const undone = await snapshot(page);
+  expect(undone.override).toEqual(before.override);
+  expect(undone.dirty).toBe(true);
+  await page.evaluate(project => MaweProjectLoad.applyCanonicalProject(project, 'ass-copy.mosp'), json);
+  expect((await snapshot(page)).override).toEqual(saved.override);
+});
+
+test('exporting a grouped ASS wheel resize writes the scale without adopting or acknowledging the copy', async ({ page }) => {
+  const before = await snapshot(page);
+  const result = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const file = await root.getFileHandle('exported.mosp', { create: true });
+    window.showSaveFilePicker = async () => file;
+    const oldHandle = MaweServerSave.projectFileHandle;
+    const overlay = document.getElementById('overlay'), rect = overlay.getBoundingClientRect();
+    // Export in the same turn, before the grouped wheel transaction's 240 ms timeout.
+    overlay.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100,
+      clientX: rect.x + rect.width / 2, clientY: rect.y + rect.height / 2 }));
+    const activeBeforeExport = MaweAssCuePosition.dragging;
+    const exporting = MaweProjectSave.exportProjectToFile();
+    const activeAfterExport = MaweAssCuePosition.dragging;
+    if (!(await exporting)) throw new Error('Project export was not written');
+    const project = JSON.parse(await (await file.getFile()).text());
+    return { activeBeforeExport, activeAfterExport, sameHandle: oldHandle === MaweServerSave.projectFileHandle,
+      override: AsrEditorUtils.getMainTrack(project).segments[0].assOverride };
+  });
+  const after = await snapshot(page);
+  expect(result).toEqual({ activeBeforeExport: true, activeAfterExport: false, sameHandle: true, override: after.override });
+  expect(after.override?.scale).toBeGreaterThan(1);
+  expect(after.undo).toBe(before.undo + 1);
+  expect(after.dirty).toBe(true);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect((await snapshot(page)).override).toEqual(before.override);
+});
+
 test('extension cue drag enables coordinates and exports fixed position', async ({ page }, info) => {
   await page.evaluate(() => {
     const track = MaweMultiSubtitleCore.ensureEmptyExtensionTrack();
