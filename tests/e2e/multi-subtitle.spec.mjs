@@ -1401,6 +1401,317 @@ test('selects bound subtitle pairs without changing the current editor target', 
   await expect(panelTarget).toHaveText('副字幕');
 });
 
+const rangeCues = [
+  ['1', 1000], ['2', 5000], ['3', 12000], ['4', 13000],
+].map(([id, start]) => ({ id, start, end: start + 1000 }));
+
+async function openBoundRangeProject(page, settings = {}) {
+  const segments = (prefix) => rangeCues.map(({ id, start, end }) => ({
+    id: prefix + id, start, end, text: prefix + id,
+  }));
+  const project = {
+    schema: 'moy.asr.project.v2',
+    tracks: [
+      { id: 'main', role: 'main', name: 'Main', enabled: true, segments: segments('M') },
+      { id: 'secondary', role: 'secondary', name: 'Secondary', enabled: true, segments: [
+        ...segments('S'), { id: 'S0', start: 3000, end: 3500, text: 'S0' },
+      ].sort((a, b) => a.start - b.start) },
+      { id: 'overlay', role: 'overlay', name: 'Overlay', enabled: true,
+        segments: [{ id: 'O1', start: 3000, end: 3500, text: 'O1' }] },
+    ],
+    bilingual: { active_track_id: 'secondary', display_mode: 'both' },
+    bindings: rangeCues.map(({ id }) => ({
+      id: 'B' + id,
+      source: { track_id: 'main', segment_id: 'M' + id },
+      target: { track_id: 'secondary', segment_id: 'S' + id },
+      start_offset_ms: 0, end_offset_ms: 0,
+    })),
+    subtitle_groups: { next_id: 1, color: [], sticker: [] },
+    waveform: generateWaveformPayload(20000),
+  };
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.evaluate((options) => MaweSettings.updateEditorSettings(options), {
+    clickBehavior: 'select-only', ...settings,
+  });
+  await dropFiles(page, [{
+    ...srtSpec('bound-range.mosp', JSON.stringify(project)), type: 'application/json',
+  }]);
+  await expect(page.locator('.waveform-cue-block[data-ext-idx="0"]').first()).toBeVisible();
+  await page.locator('[data-waveform-mode="multi"]').click();
+}
+
+test('secondary Shift range accumulates binding pairs across waveform rows and deletes the selected cues', async ({ page }) => {
+  await openBoundRangeProject(page);
+  const cue = (index) => page.locator(`.waveform-cue-block[data-ext-idx="${index}"]`).first();
+  const rowStart = (index) => cue(index).evaluate((element) => element.closest('.waveform-row').dataset.startMs);
+  await expect(cue(0)).toBeVisible();
+  expect(await rowStart(2)).not.toEqual(await rowStart(3));
+  const selectedIds = () => page.evaluate(() => (
+    MaweState.selection.getSelectedCueRefs().map(({ segment_id }) => segment_id).sort()
+  ));
+  await cue(0).click();
+  expect(await selectedIds()).toEqual(['M1', 'S1']);
+  await cue(2).click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M1', 'M2', 'S0', 'S1', 'S2']);
+  await cue(3).click({ modifiers: ['Shift'] });
+  const finalSelection = await selectedIds();
+  console.log('Cross-row selection:', finalSelection);
+  expect.soft(finalSelection).toEqual(['M1', 'M2', 'M3', 'S0', 'S1', 'S2', 'S3']);
+  await expect.soft(page.locator('#sel-count')).toHaveText('7');
+  await expect.soft(cue(0)).toHaveClass(/\bselected\b/);
+  await page.keyboard.press('Delete');
+  const remaining = await page.evaluate(() => MaweBoot.DATA.tracks.flatMap(
+    (track) => track.segments.map(({ id }) => id),
+  ));
+  console.log('After waveform Delete:', remaining);
+  expect(remaining).toEqual(['M4', 'S4', 'O1']);
+});
+
+test('cross-track Shift from secondary to main selects both lanes across waveform rows', async ({ page }) => {
+  await openBoundRangeProject(page);
+  const source = page.locator('.waveform-cue-block[data-ext-idx="0"]').first();
+  const target = page.locator('.waveform-cue-block[data-track="main"][data-idx="2"]').first();
+  const rowStart = (cue) => cue.evaluate((element) => element.closest('.waveform-row').dataset.startMs);
+  expect(await rowStart(source)).not.toEqual(await rowStart(target));
+  await source.click();
+  await target.click({ modifiers: ['Shift'] });
+  const selection = await page.evaluate(() => MaweState.selection.getSelectedCueRefs().map((ref) => ref.segment_id).sort());
+  console.log('Cross-track selection:', selection);
+  expect.soft(selection).toEqual(['M1', 'M2', 'M3', 'S0', 'S1', 'S2', 'S3']);
+  await expect.soft(page.locator('#sel-count')).toHaveText('7');
+  await page.keyboard.press('Delete');
+  const remaining = await page.evaluate(() => MaweBoot.DATA.tracks.flatMap((track) => track.segments.map(({ id }) => id)));
+  console.log('After cross-track Delete:', remaining);
+  expect(remaining).toEqual(['M4', 'S4', 'O1']);
+});
+
+test('cross-track Shift in the list borrows the main binding and falls back safely', async ({ page }) => {
+  await openBoundRangeProject(page);
+  const cue = (id) => page.locator('#cues-container').getByText(id, { exact: true }).first();
+  const selectedIds = () => page.evaluate(() => MaweState.selection.getSelectedCueRefs().map((ref) => ref.segment_id).sort());
+  await cue('M3').click();
+  await cue('S1').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M1', 'M2', 'M3', 'S0', 'S1', 'S2', 'S3']);
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S1');
+  await cue('S0').click();
+  await cue('M2').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M2', 'S0']);
+  await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
+  await cue('M4').click();
+  await cue('S1').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M4', 'S1']);
+});
+
+async function openOffsetRangeProject(page, { includeSingleGap = false } = {}) {
+  const clip = (id, start, end, disabled = false) => ({ id, text: id, start, end, disabled });
+  const main = [
+    clip('leftTouch', 500, 1000), clip('M1', 1000, 1700), clip('M2', 5000, 5500),
+    clip('MOffset', 6000, 6500), clip('mainGap', 7600, 8000),
+    clip('M3', 9000, 9700), clip('M4', 16000, 17000),
+  ];
+  const secondary = [
+    clip('leftOverlap', 600, 1100), clip('S1', 1200, 1800), clip('hiddenCue', 2200, 2500, true),
+    ...(includeSingleGap ? [clip('singleGap', 3000, 3500)] : []),
+    clip('S2', 5100, 5700), clip('rightTouch', 5700, 6000), clip('inGap', 7000, 7500),
+    clip('outsideWindow', 9700, 9950), clip('S3', 10000, 10800),
+    clip('SOffset', 14500, 15000), clip('S4', 16000, 17000),
+  ];
+  const project = {
+    schema: 'moy.asr.project.v2',
+    tracks: [
+      { id: 'main', role: 'main', name: 'Main', enabled: true, segments: main },
+      { id: 'secondary', role: 'secondary', name: 'Secondary', enabled: true, segments: secondary },
+      { id: 'overlay', role: 'overlay', name: 'Overlay', enabled: true,
+        segments: [clip('O1', 3000, 3500)] },
+    ],
+    bilingual: { active_track_id: 'secondary', display_mode: 'both' },
+    bindings: ['1', '2', '3', '4', 'Offset'].map((suffix) => {
+      const source = main.find(({ id }) => id === 'M' + suffix);
+      const target = secondary.find(({ id }) => id === 'S' + suffix);
+      return {
+        id: 'B' + suffix,
+        source: { track_id: 'main', segment_id: source.id },
+        target: { track_id: 'secondary', segment_id: target.id },
+        start_offset_ms: target.start - source.start,
+        end_offset_ms: target.end - source.end,
+      };
+    }),
+    subtitle_groups: { next_id: 1, color: [], sticker: [] },
+    waveform: generateWaveformPayload(20000),
+  };
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  await page.evaluate(() => MaweSettings.updateEditorSettings({
+    clickBehavior: 'select-only', selectBoundSubtitlePair: true,
+  }));
+  await dropFiles(page, [{
+    ...srtSpec('offset-range.mosp', JSON.stringify(project)), type: 'application/json',
+  }]);
+  const cue = (id) => page.locator('#cues-container').getByText(id, { exact: true }).first();
+  await expect(cue('M1')).toBeVisible();
+  await page.locator('#cue-list-settings-toggle').click();
+  await page.locator('#hide-disabled-toggle').check();
+  await page.locator('#cue-list-settings-toggle').click();
+  await expect(cue('hiddenCue')).toBeHidden();
+  const selectedIds = () => page.evaluate(() => (
+    MaweState.selection.getSelectedCueRefs().map(({ segment_id }) => segment_id).sort()
+  ));
+  const remainingIds = () => page.evaluate(() => (
+    MaweBoot.DATA.tracks.flatMap((track) => track.segments.map(({ id }) => id)).sort()
+  ));
+  return { cue, selectedIds, remainingIds };
+}
+
+test('repeated cross-track Shift uses the latest endpoint in both directions', async ({ page }) => {
+  const { cue, selectedIds } = await openOffsetRangeProject(page);
+  await cue('M1').click();
+  await cue('S2').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M1', 'M2', 'S1', 'S2', 'leftOverlap']);
+  await cue('M3').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual([
+    'M1', 'M2', 'M3', 'MOffset', 'S1', 'S2', 'S3', 'inGap', 'leftOverlap', 'mainGap', 'rightTouch',
+  ]);
+
+  await cue('S1').click();
+  await cue('M2').click({ modifiers: ['Shift'] });
+  await cue('S3').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual([
+    'M1', 'M2', 'M3', 'MOffset', 'S1', 'S2', 'S3', 'inGap', 'leftOverlap', 'mainGap',
+    'outsideWindow', 'rightTouch',
+  ]);
+});
+
+test('cross-track Shift pairs an offset secondary endpoint and respects explicit unbinding', async ({ page }) => {
+  const { cue, selectedIds } = await openOffsetRangeProject(page);
+  await cue('M4').click();
+  await cue('S3').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M3', 'M4', 'S3', 'S4', 'SOffset']);
+
+  await cue('S3').click();
+  await page.keyboard.press('Shift+G');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.bindings.some(({ id }) => id === 'B3'))).toBe(false);
+  await cue('M4').click();
+  await cue('S3').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M4', 'S3', 'S4', 'SOffset']);
+});
+
+for (const entry of ['keyboard', 'main context menu']) {
+  test(`cross-track Shift endpoint pairing and exact Delete via ${entry}`, async ({ page }) => {
+    const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page);
+    await cue('S1').click();
+    await cue('M3').click({ modifiers: ['Shift'] });
+    expect.soft(await selectedIds()).toEqual([
+      'M1', 'M2', 'M3', 'MOffset', 'S1', 'S2', 'S3', 'inGap', 'leftOverlap', 'mainGap', 'rightTouch',
+    ]);
+    await expect(page.locator('#sel-count')).toHaveText('11');
+    if (entry === 'keyboard') {
+      await page.keyboard.press('Delete');
+    } else {
+      await cue('M3').click({ button: 'right' });
+      const del = page.locator('#ctxmenu .item').filter({ has: page.getByText('Delete', { exact: true }) });
+      await expect.soft(del.locator('span')).toHaveText('删除 11 条字幕');
+      await del.click();
+    }
+    expect(await remainingIds()).toEqual(['M4', 'O1', 'S4', 'SOffset', 'hiddenCue', 'leftTouch', 'outsideWindow']);
+  });
+}
+
+for (const surface of ['list', 'waveform']) {
+  test(`first Shift click in the ${surface} behaves like a first selection`, async ({ page }) => {
+    const { cue, selectedIds } = await openOffsetRangeProject(page);
+    if (surface === 'waveform') await page.locator('[data-waveform-mode="multi"]').click();
+    const main = (index) => surface === 'list' ? cue(`M${index}`)
+      : page.locator(`.waveform-cue-block[data-track="main"][data-idx="${index}"]`).first();
+    expect(await selectedIds()).toEqual([]);
+    await main(1).click({ modifiers: ['Shift'] });
+    expect(await selectedIds()).toEqual(['M1', 'S1']);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
+    expect(await selectedIds()).toEqual([]);
+    await main(2).click({ modifiers: ['Shift'] });
+    expect(await selectedIds()).toEqual(['M2']);
+  });
+}
+
+for (const entry of ['keyboard', 'list menu', 'waveform menu']) {
+  test(`deletes the exact mixed range with one main cue via ${entry}`, async ({ page }) => {
+    const { cue, selectedIds, remainingIds } = await openOffsetRangeProject(page, { includeSingleGap: true });
+    const waveform = entry === 'waveform menu';
+    if (waveform) await page.locator('[data-waveform-mode="multi"]').click();
+    const main = waveform ? page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]').first() : cue('M1');
+    const gap = waveform ? page.locator('.waveform-cue-block[data-ext-idx="3"]').first() : cue('singleGap');
+    await main.click();
+    await gap.click({ modifiers: ['Shift'] });
+    const selected = ['M1', 'S1', 'leftOverlap', 'singleGap'];
+    expect(await selectedIds()).toEqual(selected);
+    const before = await remainingIds();
+    if (entry === 'keyboard') {
+      await page.keyboard.press('Delete');
+    } else {
+      await main.click({ button: 'right' });
+      const del = page.locator('#ctxmenu .item').filter({ has: page.getByText('Delete', { exact: true }) });
+      await expect(del.locator('span')).toHaveText('删除 4 条字幕');
+      await expect(page.locator('#ctxmenu').getByText(/^合并 \d+ 条字幕$/)).toHaveCount(0);
+      await del.click();
+    }
+    expect(await remainingIds()).toEqual(before.filter((id) => !selected.includes(id)));
+  });
+}
+
+test('single main context menu keeps its bound-pair deletion', async ({ page }) => {
+  const { cue, remainingIds } = await openOffsetRangeProject(page);
+  await cue('M1').click();
+  const before = await remainingIds();
+  await cue('M1').click({ button: 'right' });
+  const del = page.locator('#ctxmenu .item').filter({ has: page.getByText('Delete', { exact: true }) });
+  await expect(del.locator('span')).toHaveText('删除字幕');
+  await del.click();
+  expect(await remainingIds()).toEqual(before.filter((id) => id !== 'M1' && id !== 'S1'));
+});
+
+test('list secondary Shift ranges retain active picks and use the clicked endpoint', async ({ page }) => {
+  await openBoundRangeProject(page, { selectBoundSubtitlePair: false });
+  const cue = (id) => page.locator('#cues-container').getByText(id, { exact: true }).first();
+  const selectedIds = () => page.evaluate(() => (
+    MaweState.selection.getSelectedCueRefs().map(({ segment_id }) => segment_id).sort()
+  ));
+  await cue('M4').click();
+  await cue('S3').click({ modifiers: ['ControlOrMeta'] });
+  await cue('S2').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M4', 'S2', 'S3']);
+  expect(await page.evaluate(() => MaweState.selection.getCurrentCueRef()?.segment_id)).toBe('S2');
+  await cue('S1').click({ modifiers: ['Shift'] });
+  await cue('S2').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M4', 'S0', 'S1', 'S2', 'S3']);
+  await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: true }));
+  await cue('S1').click({ modifiers: ['Shift'] });
+  expect(await selectedIds()).toEqual(['M1', 'M2', 'M4', 'S0', 'S1', 'S2', 'S3']);
+  await cue('S1').click({ modifiers: ['ControlOrMeta'] });
+  expect(await selectedIds()).toEqual(['M1', 'M2', 'M4', 'S0', 'S2', 'S3']);
+});
+
+test('ordinary waveform clicks with select and seek reveal the paired list row and playhead', async ({ page }) => {
+  await openBoundRangeProject(page, {
+    clickBehavior: 'select-and-seek', clickTarget: 'cue-start',
+  });
+  const list = page.locator('#cues-container');
+  await list.evaluate((element) => { element.style.maxHeight = '96px'; });
+  const first = list.locator('.multi-dual-cue[data-ext-idx="0"]');
+  const target = list.locator('.multi-dual-cue[data-ext-idx="3"]');
+  const wave = page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="3"]').first();
+  await expect(target).not.toBeInViewport();
+  await wave.click();
+  await expect.poll(() => page.evaluate(() => MaweMediaPlayback.timelineTimeMs())).toBe(12000);
+  await expect(wave.locator('xpath=ancestor::div[contains(@class, "waveform-row")][1]')
+    .locator('.waveform-playhead')).toBeVisible();
+  await expect(target).toBeInViewport();
+  await expect(first).not.toBeInViewport();
+  await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().click();
+  await expect.poll(() => page.evaluate(() => MaweMediaPlayback.timelineTimeMs())).toBe(1000);
+  await expect(first).toBeInViewport();
+});
+
 test('ends dual-column inline editing when clicking outside the text input', async ({ page }) => {
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
