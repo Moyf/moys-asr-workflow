@@ -1,6 +1,7 @@
 """Select test consumers for local feedback and the finite CI gate."""
 from __future__ import annotations
 
+import ast
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -91,6 +92,17 @@ def node_pack(filename: str) -> str:
     if filename in NODE_TOOLS:
         return 'tools'
     return 'common'
+
+
+def _defines_media_test(source: str) -> bool:
+    if not any(name in source for name in MEDIA_METHODS):
+        return False
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return True  # Keep preparation conservative for unparseable candidates.
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in MEDIA_METHODS
+               for node in ast.walk(tree))
 
 
 def select_packs(paths: list[str], *, release: bool = False, base_ref: str | None = None) -> dict:
@@ -229,6 +241,14 @@ def select_packs(paths: list[str], *, release: bool = False, base_ref: str | Non
             bundles.update({component} if component in {'editor', 'launcher'} else {'editor', 'launcher'})
         reasons.append('direct imports, reads and exercised UI consumers')
 
+    # helpers.mjs chooses this script at runtime. Exercise both blank and
+    # project startup without selecting every spec importing shared helpers.
+    fixture = 'tests/helpers/serve-editor-fixture.py'
+    if fixture in inputs:
+        add_consumers(fixture, [p for p in ('tests/e2e/editor-bundle.spec.mjs',
+                                           'tests/e2e/editor-transactions.spec.mjs') if (ROOT / p).is_file()])
+        reasons.append('editor fixture: blank and project server startup')
+
     # Thumbnail jobs are reached through a dynamically loaded server endpoint;
     # the specs actually call that endpoint rather than merely starting Server.
     thumbnail_inputs = [p for p in domains if p.startswith('maw/thumbnail')]
@@ -280,7 +300,7 @@ def select_packs(paths: list[str], *, release: bool = False, base_ref: str | Non
         else:
             try:
                 text = (ROOT / path).read_text(encoding='utf-8')
-                if any(f'def {name}(' in text for name in MEDIA_METHODS):
+                if _defines_media_test(text):
                     media = True
             except (OSError, UnicodeError):
                 pass
