@@ -324,11 +324,12 @@ export function initMaweCuePanel() {
 
 
 
-  function ensureCuePanelUndo(label = null) {
+  function ensureCuePanelUndo(label = null, fromTextInput = false) {
     if (!MaweCuePanelState.cuePanelUndoPushed) {
       const target = getCurrentCuePanelTarget();
       MaweCuePanelState.cuePanelUndoRecord = MaweCommands.begin(
         label || (target?.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕'),
+        fromTextInput && target?.kind === 'main' ? { panelTextIndex: target.index } : {},
       );
       MaweCuePanelState.cuePanelUndoPushed = true;
       return true;
@@ -395,6 +396,9 @@ export function initMaweCuePanel() {
     if (document.activeElement === MaweDom.cuePanelText) captureCuePanelTextEditSnapshot();
     return false;
   }
+  // Once timing can change, retain the original text in a complete record
+  // before mutating bounds, linked items or bindings.
+  if (timingRequested) MaweCuePanelState.cuePanelUndoRecord?.expandPanelText?.();
   ensureCuePanelUndo();
   seg.text = nextText;
   seg.start = newStart;

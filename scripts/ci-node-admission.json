@@ -22,6 +22,7 @@
     "names": [
       "command fingerprints ignore nested dirty flags and preserve metadata key order",
       "panel text changes keep undo snapshots and still compare unchanged text edits",
+      "panel history restores only edited text and labels and promotes timing edits",
       "a command without a saved view still captures selection for cancellation",
       "drag preview stages one record and publishes once at commit",
       "a drag returning to its origin preserves redo and restores dirty flags",

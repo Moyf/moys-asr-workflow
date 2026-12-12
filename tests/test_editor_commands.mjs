@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import { createUtilsModule as createHistory } from '../web/shared/utils/history.js';
 import { createUtilsModule as createData } from '../web/shared/utils/data.js';
-import { runtimeProject } from './helpers/runtime-project.mjs';
+import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
 
 // 命令与视图更新已转 ESM 模块（register/resolve 注册表退役）：
 // 源码在 vm 里还原为可执行文本后直调工厂。
@@ -90,6 +90,61 @@ test('panel text changes keep undo snapshots and still compare unchanged text ed
   const timing = fixture.commands.begin('timing');
   segment.end += 1;
   assert.equal(timing.commit(), true);
+});
+
+test('panel history restores only edited text and labels and promotes timing edits', () => {
+  const cue = { id: 'one', text: '甲', items: [{ start: 0, end: 500, start_frame: 0, end_frame: 15, text: '甲' }] };
+  const project = runtimeProject([cue, { id: 'two', text: '乙' }]);
+  const context = vm.createContext({
+    AsrEditorUtils: { ...projectModel, ...createHistory(createData({})), refreshSubtitleGroupViews() {} },
+    MaweBoot: { DATA: project }, MaweState: { project, changes: {}, selection: { snapshot: () => ({}) },
+      markProjectDirty() {}, reconcileSegmentsDirty() {} },
+    MaweCuePanelState: { currentCuePanelKind: 'main', currentCuePanelIdx: 0, resetCuePanelEditState() {} },
+    MaweCueListAnchor: { rememberCueListMutation() {}, captureCueListRenderAnchor() {} },
+    document: { getElementById: () => null }, MaweWordTiming: { clearSelection() {} },
+    MaweDom: { searchEl: { value: '' } }, MaweInlineEdit: {}, MawePlaybackLoop: {},
+    MaweCoreState: {}, MaweAssCuePosition: null, MaweAssManagerWiring: null,
+    MaweViewUpdates: { invalidate() {} }, MaweHint: { flashHint() {} }, renderAll() {},
+  });
+  const source = readFileSync(new URL('../web/editor/state/editor-history.js', import.meta.url), 'utf8');
+  const history = context.MaweHistory = moduleExports(source,
+    'history: (initMaweHistory(), MaweHistory)', context).history;
+  const commands = moduleExports(COMMANDS_SRC, 'api: (initMaweCommands(), MaweCommands)', context).api;
+  const begin = () => commands.begin('edit', { panelTextIndex: 0 });
+  const edit = begin();
+  cue.text = cue.items[0].text = '丙';
+  assert.equal(edit.commit(), true);
+  assert.equal(history.editorHistory.peekUndo().kind, 'panelText');
+  // Switching from 30 to 60 fps is not a history command.
+  cue.items[0].end_frame = 30;
+  cue.vendor = { keep: 1 };
+  cue.id = 'replacement';
+  history.performUndo();
+  assert.equal(history.editorHistory.undoLength(), 1);
+  assert.equal(cue.text, '丙');
+  cue.id = 'one';
+  history.performUndo();
+  assert.equal(cue.text, '甲');
+  assert.equal(cue.items[0].text, '甲');
+  assert.equal(cue.vendor.keep, 1);
+  assert.equal(cue.items[0].end_frame, 30);
+  history.performRedo();
+  assert.equal(cue.text, '丙');
+  assert.equal(cue.items[0].text, '丙');
+  assert.equal(cue.items[0].end_frame, 30);
+  const timed = begin();
+  cue.text = '丁';
+  timed.expandPanelText();
+  cue.end = 900;
+  assert.equal(timed.commit(), true);
+  const previous = history.editorHistory.peekUndo().segs.tracks[0].segments[0];
+  assert.equal(previous.text, '丙');
+  assert.equal(previous.end, 1000);
+  project.tracks.push({ role: 'overlay', id: 'overlay', segments: [] });
+  const multi = begin();
+  cue.text = '戊';
+  assert.equal(multi.commit(), true);
+  assert.equal(history.editorHistory.peekUndo().segs.tracks.length, 2);
 });
 
 test('a command without a saved view still captures selection for cancellation', () => {

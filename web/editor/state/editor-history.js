@@ -32,7 +32,8 @@ export function initMaweHistory() {
   // 撤销/重做：历史栈、快照与各类型记录的入栈恢复。
   // 由 split-cluster codemod 自 editor.js 拆出。
   // === 统一撤销/重做 ===
-  // 四种记录 kind 共享一个历史栈：
+  // 不同类型的记录共享一个历史栈：
+  //   panelText  —— 单主轨面板改字与同步后的字词标签
   //   segments   —— 字幕增删改、拆分合并、表情包/颜色、批量替换等
   //   layout     —— 布局导入/重置/拖动停靠
   //   gap_remove —— 静音空隙扫描与人工修正
@@ -78,6 +79,58 @@ export function initMaweHistory() {
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
     return record;
+  }
+
+  // Plain main-track typing owns text and its synchronized word labels.
+  // Never replace unrelated cue properties on undo or redo.
+  function panelFields(cue) {
+    const fields = { text: cue.text, labels: cue.items?.map(item => item.text) };
+    if (Object.hasOwn(cue, '_dirty')) fields._dirty = cue._dirty;
+    return fields;
+  }
+
+  function panelRecord(label, index) {
+    const project = MaweBoot.DATA;
+    const track = project.tracks?.[0];
+    const cue = track?.segments?.[index];
+    if (project.tracks?.length !== 1 || track?.role !== 'main' || !track.id || !cue?.id
+        || typeof cue.text !== 'string' || project.bindings?.length) return null;
+    if (cue.items != null && (!Array.isArray(cue.items)
+        || cue.items.some(item => typeof item?.text !== 'string'))) return null;
+    return { kind: 'panelText', label, index, trackId: track.id, cueId: cue.id,
+      fields: panelFields(cue), view: snapshotEditorSelection(),
+      projectChanges: { projectImportDirty: MaweState.changes.projectImportDirty } };
+  }
+
+  function panelTarget(record) {
+    const track = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    if (!track || track.id !== record.trackId) return null;
+    const index = track.segments[record.index]?.id === record.cueId ? record.index
+      : track.segments.findIndex(cue => cue.id === record.cueId);
+    if (index < 0) return null;
+    const cue = track.segments[index];
+    if (record.fields.labels?.length !== cue.items?.length) return null;
+    return { index, cue };
+  }
+
+  function applyPanelFields(cue, fields) {
+    cue.text = fields.text;
+    // FPS can change outside history. Never roll back the current frame projection.
+    fields.labels?.forEach((text, i) => { cue.items[i].text = text; });
+    if (Object.hasOwn(fields, '_dirty')) cue._dirty = fields._dirty;
+    else delete cue._dirty;
+  }
+
+  function expandPanelRecord(record) {
+    if (record.kind !== 'panelText') return;
+    const target = panelTarget(record);
+    if (!target) throw new Error('字幕已变更，无法恢复编辑前状态');
+    const segs = snapshotSegments();
+    const track = AsrEditorUtils.getMainTrack(segs);
+    applyPanelFields(track.segments[target.index], record.fields);
+    record.kind = 'segments';
+    record.segs = segs;
+    delete record.fields;
   }
 
   function commitRecord(record) {
@@ -151,6 +204,10 @@ export function initMaweHistory() {
 
   // 按记录 kind 拍下当前状态，作为对端栈的镜像（label 沿用原记录）
   function snapshotCurrentForKind(kind, label, sourceRecord = null) {
+    if (kind === 'panelText') {
+      const target = panelTarget(sourceRecord);
+      return target && panelRecord(label, target.index);
+    }
     if (kind === 'audio_processing') {
       return { kind, label, audioProcessing: MaweAudioProcessing.settings() };
     }
@@ -233,6 +290,30 @@ export function initMaweHistory() {
     applyPreviewState(record.preview);
     return true;
   }
+  if (record.kind === 'panelText') {
+    const target = panelTarget(record);
+    if (!target) return false;
+    // Selection changes and active filters must take the normal restoration path.
+    if (record.view.panel?.segment_id === record.cueId
+        && record.view.panel.track_id === record.trackId
+        && JSON.stringify(snapshotEditorSelection()) === JSON.stringify(record.view)
+        && !MaweDom.searchEl.value && !MaweWordTiming.enabled && !MaweCoreState.waveformEditor?.drag
+        && MaweBoot.DATA.tracks.length === 1) {
+      const anchor = MaweCueListAnchor.captureCueListRenderAnchor();
+      MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
+      const highlighted = target.cue._dirty;
+      applyPanelFields(target.cue, record.fields);
+      if (highlighted) target.cue._dirty = true;
+      MaweCuePanelState.resetCuePanelEditState({ discard: true });
+      MaweState.reconcileSegmentsDirty();
+      MawePlaybackLoop.lastActive = -1;
+      renderAll({ panelTextOnly: true, cueListAnchor: anchor });
+      MaweViewUpdates.invalidate({ preview: 'update' });
+      MaweAssManagerWiring?.syncAssStyleManager?.();
+      return true;
+    }
+    expandPanelRecord(record);
+  }
   const snapshot = record.segs;
   const cueListAnchor = MaweCueListAnchor.captureCueListRenderAnchor();
   const previousWaveformStructure = MaweMultiSubtitleCore.multiSubtitleWaveformStructureKey();
@@ -296,6 +377,7 @@ export function initMaweHistory() {
     }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(false);  // 撤销前丢弃当前编辑（保持快照前后一致）
     const current = snapshotCurrentForKind(top.kind, top.label, top);
+    if (!current && top.kind === 'panelText') { MaweHint.flashHint('字幕已变化，无法撤销这次编辑', 'warning'); return; }
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
@@ -316,6 +398,7 @@ export function initMaweHistory() {
     }
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(false);
     const current = snapshotCurrentForKind(top.kind, top.label, top);
+    if (!current && top.kind === 'panelText') { MaweHint.flashHint('字幕已变化，无法重做这次编辑', 'warning'); return; }
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);
@@ -358,7 +441,7 @@ export function initMaweHistory() {
     editorHistory,
     get gapRemoveDirty() { return MaweState.changes.gapRemoveDirty; },
     set gapRemoveDirty(v) { MaweState.changes.gapRemoveDirty = v; },
-    snapshotSegments,
+    panelRecord, panelTarget, expandPanelRecord, snapshotSegments,
     snapshotEditorSelection,
     captureSegmentsRecord,
     commitRecord,
