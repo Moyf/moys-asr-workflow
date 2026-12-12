@@ -601,6 +601,7 @@ export function initExportTimelineModule() {
   segments = AsrEditorUtils.subtitleGroupRanges(MaweBoot.DATA, 'sticker', { trackIds: AsrEditorUtils.TrackPolicy.selectTracks(MaweBoot.DATA, 'all', 'export').map(track => track.id) })
     .filter(range => range.enabled && (allGroups || range.track === role))
     .map(range => ({ start: range.start, end: range.end, sticker: range.source }));
+  const mapTime = removed.length ? AsrGapRemoveCore.createGapTimeMapping(removed).mapTime : null;
   const entries = [];
   for (let idx = 0; idx < segments.length; idx++) {
     const seg = segments[idx];
@@ -615,12 +616,8 @@ export function initExportTimelineModule() {
     const origStart = seg.start;
     const origEnd = seg.end;
     if (origEnd <= origStart) continue;
-    const startMs = removed.length
-      ? AsrEditorUtils.mapGapRemovedTime(origStart, removed)
-      : origStart;
-    const endMs = removed.length
-      ? AsrEditorUtils.mapGapRemovedTime(origEnd, removed)
-      : origEnd;
+    const startMs = mapTime ? mapTime(origStart) : origStart;
+    const endMs = mapTime ? mapTime(origEnd) : origEnd;
     // 映射后归零说明整张表情包都在被移除的空隙内，丢弃
     if (endMs <= startMs) continue;
     entries.push({

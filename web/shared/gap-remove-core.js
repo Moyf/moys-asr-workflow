@@ -1375,8 +1375,7 @@ export const AsrGapRemoveCore = (() => {
   }
 
   // `ranges` comes from getRemovedGapRanges: sorted, disjoint half-open intervals.
-  function clipRemovedGapRanges(ranges, start, end) {
-    if (!(end > start)) return [];
+  function firstRangeEndingAfter(ranges, start) {
     let low = 0;
     let high = ranges.length;
     while (low < high) {
@@ -1384,6 +1383,12 @@ export const AsrGapRemoveCore = (() => {
       if (ranges[middle].end <= start) low = middle + 1;
       else high = middle;
     }
+    return low;
+  }
+
+  function clipRemovedGapRanges(ranges, start, end) {
+    if (!(end > start)) return [];
+    const low = firstRangeEndingAfter(ranges, start);
     const clipped = [];
     for (let index = low; index < ranges.length && ranges[index].start < end; index += 1) {
       const range = ranges[index];
@@ -1451,25 +1456,38 @@ export const AsrGapRemoveCore = (() => {
     return gap && !isGapPreviewActive(gap, timeMs, previewRange) ? gap : null;
   }
 
-  function mapGapRemovedTime(sourceMs, gaps) {
-    const source = Math.max(0, Math.round(Number(sourceMs) || 0));
-    let removedBefore = 0;
-    for (const gap of getRemovedGapRanges(gaps)) {
-      if (source <= gap.start) break;
-      if (source < gap.end) return Math.max(0, gap.start - removedBefore);
-      removedBefore += gap.end - gap.start;
+  // 一次导出共用一份区间快照。前缀和只包含当前区间之前已移除的时长。
+  function createGapTimeMapping(gaps) {
+    const ranges = getRemovedGapRanges(gaps);
+    const removedBefore = [0];
+    for (const gap of ranges) {
+      removedBefore.push(removedBefore.at(-1) + (gap.end - gap.start));
     }
-    return Math.max(0, source - removedBefore);
+    function mapTime(sourceMs) {
+      const source = Math.max(0, Math.round(Number(sourceMs) || 0));
+      const index = firstRangeEndingAfter(ranges, source);
+      const gap = ranges[index];
+      return Math.max(0, (gap && source > gap.start ? gap.start : source) - removedBefore[index]);
+    }
+    function containsRange(startMs, endMs) {
+      const start = Math.max(0, Math.round(Number(startMs) || 0));
+      const end = Math.max(0, Math.round(Number(endMs) || 0));
+      if (end <= start) return false;
+      const gap = ranges[firstRangeEndingAfter(ranges, start)];
+      return !!gap && start >= gap.start && end <= gap.end;
+    }
+    return { mapTime, containsRange };
+  }
+
+  function mapGapRemovedTime(sourceMs, gaps) {
+    return createGapTimeMapping(gaps).mapTime(sourceMs);
   }
 
   // 字幕完全落在某个已移除空隙内时，mapGapRemovedTime 会把它与同空隙的其他
   // 字幕一起映射到空隙收缩后的同一边界时刻（开头空隙即输出第一帧堆叠）。
   // 去空隙导出/烧录前应整体丢弃这类字幕；跨越切点的字幕维持原映射规则。
   function isRangeInsideRemovedGap(startMs, endMs, gaps) {
-    const start = Math.max(0, Math.round(Number(startMs) || 0));
-    const end = Math.max(0, Math.round(Number(endMs) || 0));
-    if (end <= start) return false;
-    return getRemovedGapRanges(gaps).some((gap) => start >= gap.start && end <= gap.end);
+    return createGapTimeMapping(gaps).containsRange(startMs, endMs);
   }
 
   function buildGapRemovedIntervals(durationMs, gaps) {
@@ -1513,9 +1531,13 @@ export const AsrGapRemoveCore = (() => {
   }
 
   function getCleanupScopeItems(segment, gap) {
-    const items = reliableCleanupItems(segment);
     const scope = normalizeCleanupScope(gap?.cleanup_scope);
-    if (!items.length || !scope || scope.segment_id !== segment.id || scope.item_end > items.length) return [];
+    if (!scope || scope.segment_id !== segment?.id) return [];
+    return matchingCleanupItems(reliableCleanupItems(segment), gap, scope);
+  }
+
+  function matchingCleanupItems(items, gap, scope) {
+    if (scope.item_end > items.length) return [];
     const selected = items.slice(scope.item_start, scope.item_end);
     return selected[0].start === gap.start && selected.at(-1).end === gap.end
       && selected.map((item) => item.text).join('') === scope.text ? selected : [];
@@ -1539,6 +1561,7 @@ export const AsrGapRemoveCore = (() => {
         const bySegment = new Map();
         for (const gap of provenance.sources.ai_cleanup) {
           const id = gap.cleanup_scope?.segment_id;
+          if (!id) continue;
           if (!bySegment.has(id)) bySegment.set(id, []);
           bySegment.get(id).push(gap);
         }
@@ -1546,14 +1569,18 @@ export const AsrGapRemoveCore = (() => {
       }
       const { bySegment, effective } = prepared;
       return source.map((segment) => {
+        const local = bySegment.get(segment?.id);
+        if (!local || segment.disabled === true) return segment;
         const items = reliableCleanupItems(segment);
-        if (!items.length || segment.disabled === true) return segment;
+        if (!items.length) return segment;
         const hidden = new Set();
-        for (const gap of bySegment.get(segment.id) || []) {
+        for (const gap of local) {
           const scope = gap.cleanup_scope;
-          if (!getCleanupScopeItems(segment, gap).length) continue;
+          if (!matchingCleanupItems(items, gap, scope).length) continue;
           for (let index = scope.item_start; index < scope.item_end; index += 1) {
-            if (effective.some((range) => range.start <= items[index].start && items[index].end <= range.end)) hidden.add(index);
+            const item = items[index];
+            const range = effective[firstRangeEndingAfter(effective, item.start)];
+            if (range && range.start <= item.start && item.end <= range.end) hidden.add(index);
           }
         }
         if (!hidden.size) return segment;
@@ -1615,6 +1642,7 @@ export const AsrGapRemoveCore = (() => {
     findGapRemoveAtTime,
     isGapPreviewActive,
     getGapPlaybackSkip,
+    createGapTimeMapping,
     mapGapRemovedTime,
     isRangeInsideRemovedGap,
     buildGapRemovedIntervals,
