@@ -57,7 +57,7 @@
     const [title, message] = copy;
     gallery.showCoachMark({ target, placementAnchor: target.closest('label') || target, title,
       message: typeof message === 'function' ? message() : message,
-      dismissLabel: english ? 'Got it' : '知道了', delayMs: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200 });
+      dismissLabel: english ? 'Got it' : '知道了', delayMs: 280 });
   };
   const settingsAction = (name, id, coach) => {
     const tabId = `editor-settings-tab-${name}`;
@@ -90,6 +90,15 @@
     entry,
     shortcut: document.getElementById('editor-new-features-toolbar'),
     fallbackFocus: MaweDom.helpToggle,
+    onFirstClose() {
+      const target = MaweDom.helpToggle;
+      if (!gallery.visible(target) || target.getAttribute('aria-expanded') === 'true') return;
+      const english = window.MAWE_I18N?.language === 'en';
+      MaweSettingsPanels.flashSettingsTarget(target);
+      gallery.showCoachMark({ target, title: english ? 'Help' : '帮助',
+        message: english ? 'Reopen What’s New here.' : '可从这里重新查看新功能',
+        dismissLabel: english ? 'Got it' : '知道了', delayMs: 280 });
+    },
     mascotUrl: entry?.dataset.mascotUrl,
     storage,
     language: () => window.MAWE_I18N?.language,

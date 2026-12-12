@@ -49,6 +49,10 @@ export function initMaweHistory() {
     mainIds: [...MaweSelection.selectedIdxs]
       .map((index) => MaweBoot.DATA.segments[index]?.id)
       .filter(Boolean),
+    passiveMainIds: [...MaweSelection.selectedIdxs]
+      .filter(index => MaweState.selection.isPassiveMain(index))
+      .map(index => MaweBoot.DATA.segments[index]?.id)
+      .filter(Boolean),
     extensionTrackId: extensionTrack?.id || null,
     extensionIds: extensionTrack
       ? [...MaweSelection.selectedExtensionIdxs].map((index) => extensionTrack.segments[index]?.id).filter(Boolean)
@@ -184,8 +188,9 @@ export function initMaweHistory() {
   MaweState.selection.clear('extension');
   MaweState.selection.clear('overlay');
   const mainIds = new Set(snapshot.mainIds || []);
+  const passiveMainIds = new Set(snapshot.passiveMainIds || []);
   MaweBoot.DATA.segments.forEach((segment, index) => {
-    if (mainIds.has(segment?.id)) MaweState.selection.add('main', index);
+    if (mainIds.has(segment?.id)) MaweState.selection.add('main', index, passiveMainIds.has(segment.id));
   });
   const extensionTrack = MaweMultiSubtitleCore.getExtensionTrack(snapshot.extensionTrackId) || MaweMultiSubtitleCore.getActiveExtensionTrack();
   const extensionIds = new Set(snapshot.extensionIds || []);

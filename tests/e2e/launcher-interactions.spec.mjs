@@ -1513,7 +1513,8 @@ test('Launcher settings switch between accessible tabs and deep links', async ({
   expect(tabLayout.overflow).toBe(false);
 });
 
-test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }) => {
+test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }, testInfo) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   await gotoLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
 
@@ -1526,14 +1527,20 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
     return { gridColumnStart: style.gridColumnStart, gridColumnEnd: style.gridColumnEnd };
   })).toEqual({ gridColumnStart: '1', gridColumnEnd: '-1' });
   await expect(regionalHint.locator('button')).toHaveCount(1);
-  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → 运行环境');
-  await expect(regionalHint).toContainText('配置阿里云百炼地域。');
+  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → AI 模型');
+  await expect(regionalHint).toContainText('配置服务地域。');
+  await expect(page.locator('#dashscopeRegionOptions')).not.toHaveAttribute('open');
   await page.locator('#openDashscopeRegionSettings').click();
   await expect(page.locator('#settingsModal')).toBeVisible();
   await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#settingsRuntimeTab')).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('#dashscopeRegionPanel')).toBeVisible();
   await expect(page.locator('#dashscopeRegionPanel h3')).toHaveText('阿里云百炼 地域设置');
+  await expect(page.locator('#region')).toHaveValue('beijing');
+  await expect(page.locator('#dashscopeRegionOptions')).toContainText('现有密钥可能无法使用');
+  await page.locator('#region').selectOption('singapore');
+  await page.locator('#dashscopeRegionPanel').screenshot({path: testInfo.outputPath('region.png')});
+  await page.locator('#region').selectOption('beijing');
   expect(await page.locator('#dashscopeRegionPanel').evaluate((element) => element.parentElement?.id)).toBe('settingsLlmPanel');
 });
 
@@ -3052,3 +3059,101 @@ for (const entry of ['cleanup', 'llm']) {
     await expect(page.locator('#toolboxModelOutput')).toHaveText('pending result saved');
   });
 }
+
+test('alignment cache keeps installed models and downloads only verified missing models', async ({page}, testInfo) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    window.requests = [];
+    window.states = ['installed', 'installed'];
+    window.pywebview = {api: new Proxy({}, {get: (_, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return config;
+      if (method === 'save_settings' && payload.modelCacheRoot) {
+        window.root = payload.modelCacheRoot;
+        return {ok:true, modelCacheRoot:window.root};
+      }
+      if (method === 'choose_folder') {
+        window.cancelled = true;
+        return {ok:false, cancelled:true};
+      }
+      if (method === 'get_alignment_models' && window.root) {
+        if (window.root.endsWith('empty')) return {ok:true, models:[]};
+        return {ok:false};
+      }
+      if (method === 'get_alignment_models' && window.delay) {
+        window.delay = false;
+        return new Promise(resolve => {
+          window.releases.push(() => resolve({ok:true, modelCacheRoot:'D:/Demo/cache',
+            models:config.alignmentModels.map(m => ({...m, installed:true,status:'installed'}))}));
+        });
+      }
+      if (method === 'get_alignment_models') return {ok:true, modelCacheRoot:'D:/Demo/cache',
+        models: config.alignmentModels.map((m,i) => ({...m, runtimeAvailable:true, status:window.states[i], installed:window.states[i] === 'installed'}))};
+      if (method === 'prepare_alignment_model') {
+        window.requests.push(payload.modelId);
+        if (window.requests.length === 1) return {ok:false, code:'alignment_prepare_failed'};
+        window.states[1] = 'installed';
+        return {ok:true, alreadyInstalled:true};
+      }
+      return {ok:true};
+    }})};
+  }, config);
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  const open = async states => {
+    await page.evaluate(states => {
+      window.states = states;
+      window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+    }, states);
+  };
+  const button = page.locator('#prepareAlignmentModel');
+  await open(['installed','installed']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(2);
+  await expect(button).toBeHidden();
+  await page.locator('#alignmentModelSettingsSection').screenshot({path:testInfo.outputPath('installed.png')});
+  await open(['unknown','checking']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(0);
+  await expect(button).toBeHidden();
+  await open(['missing','missing']);
+  await expect(button).toBeEnabled();
+  await open(['installed','missing']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(1);
+  await button.click();
+  await expect(page.locator('#errorNotice')).toBeVisible();
+  await page.locator('#settingsClose').click();
+  await page.locator('#errorNoticeClose').click();
+  await open(['installed','missing']);
+  await button.click();
+  await expect(button).toBeHidden();
+  expect(await page.evaluate(() => window.requests)).toEqual([config.alignmentModels[1].id, config.alignmentModels[1].id]);
+  await page.locator('#settingsClose').click();
+  await open(['installed','installed']);
+  await expect(button).toBeHidden();
+  await open(['installed','missing']);
+  await expect(button).toBeEnabled();
+  await page.locator('#pickLocalModelCachePath').evaluate(el => el.click());
+  await page.waitForFunction(() => window.cancelled);
+  await expect(button).toBeEnabled();
+  expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/cache');
+  await page.evaluate(() => { window.releases = []; });
+  for (const count of [1, 2]) {
+    await page.evaluate(() => {
+      window.delay = true;
+      window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+    });
+    await page.waitForFunction(count => window.releases.length === count, count);
+  }
+  for (const name of ['failed', 'empty']) {
+    await page.locator('#localModelCachePath').evaluate((input, name) => {
+      input.value = 'D:/Demo/' + name;
+      input.dispatchEvent(new Event('change', { bubbles:true }));
+    }, name);
+    await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
+    await expect(page.locator('#localModelCachePath')).toBeEnabled();
+    await page.evaluate(() => window.releases.pop()());
+    await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(0);
+    await expect(button).toBeHidden();
+    expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
+  }
+});

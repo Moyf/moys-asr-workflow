@@ -753,6 +753,10 @@ function renderAlignmentModelOptions(select, models, selected) {
   select.value = selected;
 }
 
+function alignmentModelMissing(model) {
+  return model?.installed === false && ["missing", "runtime_missing"].includes(model.status);
+}
+
 function alignmentModelStatus(model) {
   const preparing = state.alignmentPreparing === model.id;
   const runtimeReady = model.runtimeAvailable === undefined
@@ -768,7 +772,7 @@ function alignmentModelStatus(model) {
     : !runtimeReady;
   const statusKey = preparing
     ? "alignment_model_downloading"
-    : (model.status === "checking" ? "alignment_model_checking" : (model.installed ? "alignment_model_ready" : "alignment_model_missing"));
+    : (model.installed === true ? "alignment_model_ready" : alignmentModelMissing(model) ? "alignment_model_missing" : "alignment_model_checking");
   return { preparing, runtimeReady, dependenciesMissing, statusKey };
 }
 
@@ -889,8 +893,9 @@ function renderLocalAlignmentModel() {
   section?.classList.remove("hidden");
   const selected = models.some((model) => model.id === state.alignmentModelManagementId)
     ? state.alignmentModelManagementId
-    : models[0]?.id || "";
+    : (models.find(alignmentModelMissing) || models[0])?.id || "";
   state.alignmentModelManagementId = selected;
+  $("localModelCachePath").disabled = $("pickLocalModelCachePath").disabled = Boolean(state.alignmentPreparing || savingModelCache);
   renderLocalAlignmentModelList(models);
   const model = models.find((item) => item.id === selected);
   if (!model) {
@@ -901,13 +906,14 @@ function renderLocalAlignmentModel() {
     renderRecognitionAlignmentModel(models);
     return;
   }
-  button.classList.remove("hidden");
   const status = alignmentModelStatus(model);
   const { preparing, runtimeReady } = status;
   renderAlignmentModelStatus(statusTarget, model, status);
   statusTarget.className = `local-status ${model.installed && runtimeReady && !preparing ? "ready" : "warn"}`;
-  button.disabled = preparing ? false : (!runtimeReady || model.status === "checking");
-  button.textContent = preparing ? t("alignment_model_cancel") : (model.installed ? t("alignment_model_download_again") : t("alignment_model_download"));
+  const missing = alignmentModelMissing(model);
+  button.classList.toggle("hidden", !preparing && !missing);
+  button.disabled = !preparing && (!runtimeReady || !missing || savingModelCache);
+  button.textContent = t(preparing ? "alignment_model_cancel" : "alignment_model_download");
   renderStopping("alignment");
   renderRecognitionAlignmentModel(models);
 }
@@ -919,7 +925,6 @@ async function refreshLocalRuntime() {
   if (requestId !== localRuntimeRequest || statusRequestId !== localStatusRequest || localRuntimeModelId() !== modelId) return result;
   if (!result.ok) { applyErrorResult(result); return result; }
   state.config.localRuntime = result;
-  state.config.modelCacheRoot = result.modelCachePath || state.config.modelCacheRoot || "";
   renderLocalRuntime();
   renderLocalAlignmentModel();
   if (result.status === "broken") void refreshLocalRuntimeInventory();
@@ -937,7 +942,6 @@ async function refreshLocalModels() {
   if (!result.ok) { applyErrorResult(result); return result; }
   if (result.runtime) {
     state.config.localRuntime = result.runtime;
-    state.config.modelCacheRoot = result.runtime.modelCachePath || state.config.modelCacheRoot || "";
   }
   const models = result.models || [];
   models.forEach((item) => { const local = provider().models.find((model) => model.id === item.id); if (local && item.localStatus) local.localStatus = item.localStatus; });
@@ -956,8 +960,12 @@ async function refreshAlignmentModels() {
     appendLog(`[alignment models] ${result.detail || result.error || "failed to inspect models"}`);
     return result;
   }
-  if (Array.isArray(result.models)) state.config.alignmentModels = result.models;
-  if (result.modelCacheRoot) state.config.modelCacheRoot = result.modelCacheRoot;
+  if (Array.isArray(result.models) && result.models.length) {
+    state.config.alignmentModels = result.models;
+    const missing = result.models.filter(alignmentModelMissing);
+    if (!state.alignmentPreparing && missing.length === 1) state.alignmentModelManagementId = missing[0].id;
+  }
+  if (typeof result.modelCacheRoot === "string") state.config.modelCacheRoot = result.modelCacheRoot;
   if (result.runtime && typeof result.runtime === "object") state.config.localRuntime = result.runtime;
   renderLocalAlignmentModel();
   window.MAWLauncher?.onAlignmentModelsChanged?.();
@@ -971,7 +979,22 @@ function syncLocalModelPath(model) {
   state.localModelId = model.id;
   setError("localModelPath", "");
 }
+let savingModelCache = false;
 async function saveLocalModelCache(path) {
+  if (savingModelCache || state.alignmentPreparing) return;
+  savingModelCache = true;
+  alignmentModelsRequest++;
+  localRuntimeRequest++;
+  localModelsRequest++;
+  renderLocalAlignmentModel();
+  try {
+    return await persistLocalModelCache(path);
+  } finally {
+    savingModelCache = false;
+    renderLocalAlignmentModel();
+  }
+}
+async function persistLocalModelCache(path) {
   const value = String(path || "").trim();
   const result = await bridge("save_settings", { providerId: "local", modelId: $("model").value, apiKey: "", guiLang: state.lang, modelCacheRoot: value });
   if (!result.ok) {
@@ -979,7 +1002,14 @@ async function saveLocalModelCache(path) {
     setStatus(errText(result.code, result.detail || result.error));
     return result;
   }
-  state.config.modelCacheRoot = result.modelCacheRoot || value;
+  // 保存期间可能又启动了旧目录的查询，保存完成时也需使这些结果失效。
+  alignmentModelsRequest++;
+  state.config.modelCacheRoot = result.modelCacheRoot ?? value;
+  state.config.alignmentModels = (state.config.alignmentModels || []).map(model => ({
+    ...model, installed: false, status: "checking", path: "",
+  }));
+  renderLocalAlignmentModel();
+  window.MAWLauncher?.onAlignmentModelsChanged?.();
   await refreshLocalModels();
   await refreshAlignmentModels();
   setError("localModelCachePath", "");

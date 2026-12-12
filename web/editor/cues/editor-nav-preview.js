@@ -161,25 +161,26 @@ export function initMaweNavPreview() {
 
 
 
-  // Z/X 只接受一个“逻辑字幕”作为目标：点击主字幕时，绑定副字幕是它的
-  // 联动对象；点击副字幕时，即使界面同时选中了主字幕，也仍只改副字幕。
-  // 叠加字幕与主/副轨没有绑定关系，只在「仅选中叠加、主/副均未选中」时
-  // 接管 Z/X；其它多选或来自不同绑定组的混合选择直接不处理。
+  // 同轨两句无法共用同一边界并保持正时长和互不重叠。
   function getPointerBoundaryEditTarget(context) {
     if (!context) return null;
-    const mainIndices = [...MaweSelection.selectedIdxs];
+    const mainIndices = MaweSelection.activeMainIndices();
     const extensionIndices = [...MaweSelection.selectedExtensionIdxs];
     const overlayIndices = [...MaweState.selection.indices('overlay')];
-
-    // 仅选中叠加字幕：目标必须是当前字幕面板正持有的那条叠加段，且叠加
-    // 只允许单选（Shift 范围多选、或面板已切回主字幕时不处理）。
-    if (!mainIndices.length && !extensionIndices.length && overlayIndices.length) {
-      const panelTarget = getCurrentCuePanelTarget();
-      if (panelTarget?.kind !== 'overlay') return null;
-      if (overlayIndices.length !== 1 || overlayIndices[0] !== panelTarget.index) return null;
-      return panelTarget;
+    if ([mainIndices, extensionIndices, overlayIndices].some(indices => indices.length > 1)) return null;
+    const panelTarget = getCurrentCuePanelTarget();
+    const targets = [];
+    const add = (kind, index) => targets.push({ kind, index });
+    if (overlayIndices.length) add('overlay', overlayIndices[0]);
+    if (mainIndices.length || extensionIndices.length || overlayIndices.length) {
+      if (!panelTarget) return null;
+      const main = mainIndices[0];
+      const extension = extensionIndices[0];
+      if (main !== undefined) add('main', main);
+      if (extension !== undefined) add('extension', extension);
+      if (!targets.some(t => t.kind === panelTarget.kind && t.index === panelTarget.index)) return null;
+      return { ...panelTarget, targets };
     }
-
     if (!mainIndices.length && !extensionIndices.length) {
       const extension = context.track === 'extension' && MaweMultiSubtitleCore.multiSubtitleVisible();
       const track = extension ? MaweMultiSubtitleCore.getExtensionTrack(context.trackId) : null;
@@ -195,40 +196,10 @@ export function initMaweNavPreview() {
       };
     }
 
-    const panelTarget = getCurrentCuePanelTarget();
-    if (!panelTarget) return null;
-    if (panelTarget.kind === 'main') {
-      if (mainIndices.length !== 1 || mainIndices[0] !== panelTarget.index) return null;
-      const binding = MaweMultiSubtitleCore.bindingForMainIndex(panelTarget.index);
-      const bindingTrack = binding ? MaweMultiSubtitleCore.getExtensionTrack(binding.track_id) : null;
-      const boundExtensionIndices = (binding?.extension_segment_ids || [])
-        .map((id) => bindingTrack?.segments?.findIndex((segment) => segment?.id === id) ?? -1)
-        .filter((index) => index >= 0);
-      const extensionMatchesBinding = extensionIndices.length === 0
-        || (boundExtensionIndices.length === 1
-          && extensionIndices.length === 1
-          && extensionIndices[0] === boundExtensionIndices[0]);
-      if (!extensionMatchesBinding) return null;
-      return panelTarget;
-    }
-
-    if (panelTarget.kind !== 'extension'
-        || extensionIndices.length !== 1 || extensionIndices[0] !== panelTarget.index) return null;
-    const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(panelTarget.index, panelTarget.track);
-    const boundMainIndices = (binding?.main_segment_ids || [])
-      .map((id) => MaweBoot.DATA.segments.findIndex((segment) => segment?.id === id))
-      .filter((index) => index >= 0);
-    const mainMatchesBinding = mainIndices.length === 0
-      || (boundMainIndices.length === 1
-        && mainIndices.length === 1
-        && mainIndices[0] === boundMainIndices[0]);
-    return mainMatchesBinding ? panelTarget : null;
+    return null;
   }
 
-
-
-  // Z：起点定位；X：终点定位。无选中时使用波形指针命中的字幕；有选中时
-  // 只允许一个逻辑字幕，避免把多选误当成批量边界调整。
+  // 无选区时沿用波形指针命中逻辑。
   function handlePointerBoundaryShortcut(event, edge) {
     if (event.key !== (edge === 'start' ? 'z' : 'x')
         && event.key !== (edge === 'start' ? 'Z' : 'X')) return;
@@ -253,7 +224,7 @@ export function initMaweNavPreview() {
       if (!reference) MaweHint.flashHint('无有效的快捷键时间基准', 'invalid');
       return;
     }
-    if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, target.kind, target.index)) return;
+    if (!MaweCoreState.waveformEditor.setCueBoundaryToTime(context.timeMs, edge, target.kind, target.index, target.targets)) return;
     event.preventDefault();
     event.stopPropagation();
   }

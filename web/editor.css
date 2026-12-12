@@ -2743,13 +2743,8 @@
   .help-header-button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 1px; }
   .help-header-button[data-unread] { color: var(--bg-base); background: var(--amber); border-color: var(--amber-hover); }
   .help-header-button[data-unread]:hover { background: var(--amber-hover); border-color: var(--amber-hover); }
-  #editor-new-features { --help-unread-slot: 1.75em; }
-  .help-unread-icon { flex: 0 0 var(--help-unread-slot); text-align: start; visibility: hidden; }
-  .help-header-button[data-unread] .help-unread-icon { visibility: visible; }
-  /* Center the plain label without changing the space reserved for the icon. */
-  #editor-new-features:not([data-unread]) .help-unread-icon + span {
-    position: relative; inset-inline-end: calc(var(--help-unread-slot) / 2);
-  }
+  #editor-new-features { gap: 0; }
+  #editor-new-features .help-unread-icon { flex: none; }
 
   /* === 首次打开快速上手 ===
      这是一个非模态 coach mark：编辑器仍可操作，只有按钮接收点击。
@@ -4419,6 +4414,11 @@
     display: flex; flex-direction: var(--hint-stack-flow, column); gap: 8px;
     width: max-content; max-width: min(380px, calc(100vw - 32px));
     max-height: calc(100vh - 32px); overflow-y: auto;
+    /* 在滚动容器裁剪完成后按整叠卡片的轮廓投影，避免逐层阴影叠黑。 */
+    filter: drop-shadow(0 3px 5px rgb(0 0 0 / 24%));
+  }
+  [data-theme="light"] :is(#hint-stack, #hint-stack-bottom-right) {
+    filter: drop-shadow(0 3px 5px rgb(15 23 35 / 14%));
   }
   #hint-stack-bottom-right,
   html[data-toast-position="bottom-right"]:not(:has(#hint-stack-bottom-right .hint-card)) #hint-stack {
@@ -4496,7 +4496,6 @@
     font-size: 14px; line-height: 1.55; word-break: break-word;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-3);
     animation: hint-fade-in .18s ease-out;
   }
   .hint-dismissible { position: relative; padding-right: 48px; }

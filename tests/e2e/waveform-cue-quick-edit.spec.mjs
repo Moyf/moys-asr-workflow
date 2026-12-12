@@ -53,6 +53,7 @@ test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
   // 用例各自从磁盘夹具冷加载，已完成编辑不得写回磁盘影响下一条用例。
   await page.addInitScript(() => {
+    sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
     const key = 'moy.asr.editor.settings.v1';
     const settings = JSON.parse(localStorage.getItem(key) || '{}');
     localStorage.setItem(key, JSON.stringify({ ...settings, autoSaveProject: false }));
@@ -742,6 +743,36 @@ test('字词码模式：双击字词块弹出字词气泡，等长改字同步�
   await expect(textarea).toBeFocused();
   await expect(textarea).toHaveValue('第一');
 
+  for (const [key, marker] of [['b', '**'], ['i', '//'], ['/', '%%']]) {
+    await textarea.selectText();
+    await textarea.press('ControlOrMeta+' + key);
+    await expect(textarea).toHaveValue(marker + '第一' + marker);
+    await expect(textarea).toBeFocused();
+    await textarea.press('ControlOrMeta+' + key);
+    await expect(textarea).toHaveValue('第一');
+  }
+  await textarea.evaluate(el => el.setSelectionRange(1, 1));
+  await textarea.press('ControlOrMeta+b');
+  await expect(textarea).toHaveValue('第一');
+
+  await textarea.selectText();
+  await textarea.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, isComposing: true, bubbles: true })));
+  await expect(textarea).toHaveValue('第一');
+  await textarea.press('ControlOrMeta+b');
+  await textarea.press('Enter');
+  await expect(popup).toHaveCount(0);
+  const saved = () => page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start, end, text}) => [start, end, text]));
+  const expected = [[1000, 2500, '**第一**'], [2500, 5000, '句原文']];
+  await expect.poll(saved).toEqual(expected);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(saved).toEqual([[1000, 2500, '第一'], expected[1]]);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(saved).toEqual(expected);
+  await word.dblclick();
+  await expect(textarea).toHaveValue('**第一**');
+  await textarea.selectText();
+  await textarea.press('ControlOrMeta+b');
+
   // 等长改字 '第一' → '第A'：句文本与字词文字经既有同步一起更新。
   await textarea.fill('第A');
   await textarea.press('Enter');
@@ -1069,4 +1100,22 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(cues).toHaveCount(1);
   await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
   expect(sounds).toEqual([]);
+});
+
+test('跨行合并定位在第二句起点，关闭铁匠特效仍可定位', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    MaweSettings.updateEditorSettings({ mergeForgeEffect: false, showQuickEditAfterMerge: true });
+    MaweSegmentOps.mergeSegments([0, 1], 1);
+  });
+  await expect(page.locator('.waveform-cue-quick-edit')).toBeVisible();
+  const point = await page.evaluate(() => {
+    const editor = MaweCoreState.waveformEditor;
+    const seam = editor.getSplitPointAtTime(25000, 'main', 'start');
+    const rect = editor.content.getBoundingClientRect();
+    const anchor = editor.cueQuickEdit.anchor;
+    return { dx: anchor.pointerX + rect.left - seam.clientX, dy: anchor.blockTop + rect.top - seam.clientY };
+  });
+  expect(Math.abs(point.dx)).toBeLessThan(1);
+  expect(Math.abs(point.dy)).toBeLessThan(45);
 });

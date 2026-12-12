@@ -44,6 +44,12 @@ class AsrKeyProbeTests(unittest.TestCase):
 
     def test_provider_diagnostics_never_overwrite_settings_or_echo_secrets(self):
         cases = [
+            (401, {"code": "InvalidApiKey"}, "probe_auth"),
+            (401, {"error": {"code": "invalid_api_key"}}, "probe_auth"),
+            (401, {"code": "unknown"}, "probe_unauthenticated"),
+            (403, {"code": "AccessDenied.Unpurchased"}, "probe_inactive"),
+            (200, {"data": {"code": "Model.AccessDenied"}}, "probe_model_access"),
+            (400, {"code": "unknown"}, "probe_unexpected"),
             (403, {"code": "InvalidApiKey"}, "probe_auth"),
             (401, {"code": "Workspace.AccessDenied"}, "probe_workspace"),
             (403, {"code": "access_denied", "message": "Access denied by API-Key restrictions."}, "probe_model_access"),

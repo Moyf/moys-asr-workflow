@@ -66,6 +66,28 @@ export function createWaveformModule(dependencies) {
       // 空轨道也要能双击添加 / 拖出 Region，而不是等第一个标记出现才显示。
       const track = document.createElement('div');
       track.className = 'waveform-marker-track';
+      const pointTime = event => Math.min(roundMs(this.markerPointerTimeMs(event)), Math.ceil(endMs) - 1);
+      const preview = document.createElement('div');
+      preview.className = 'waveform-marker-item point marker-add-preview';
+      preview.setAttribute('aria-hidden', 'true');
+      const shape = document.createElement('span');
+      shape.className = 'waveform-marker-point-shape';
+      const label = document.createElement('span');
+      label.textContent = window.MAWE_I18N?.translateText('双击添加') || '双击添加';
+      preview.append(shape, label);
+      track.addEventListener('pointermove', event => {
+        if (event.target !== track || event.buttons || this.markerDrag || this.markerCreateDrag || !markerEditingEnabled()) {
+          preview.remove();
+          return;
+        }
+        const time = pointTime(event);
+        preview.style.left = `${100 * (time - startMs) / Math.max(1, endMs - startMs)}%`;
+        if (!preview.isConnected) track.appendChild(preview);
+        const right = Math.min(track.getBoundingClientRect().right, this.scroll.getBoundingClientRect().right);
+        label.classList.toggle('before-point', event.clientX + label.offsetWidth + 14 > right);
+      });
+      track.addEventListener('pointerleave', () => preview.remove());
+      track.addEventListener('pointerdown', () => preview.remove(), true);
       track.addEventListener('pointerdown', (event) => {
         // 只有轨道空白区才进入创建区段的拖动流程；已有标记元素
         // 会自行 stopPropagation，不会走到这里。
@@ -77,7 +99,8 @@ export function createWaveformModule(dependencies) {
         event.stopPropagation();
         if (event.button !== 0 || event.target !== track || !markerEditingEnabled()) return;
         // Keep a point at the right edge inside the clicked row's visible range.
-        const time = Math.min(roundMs(this.markerPointerTimeMs(event)), Math.ceil(endMs) - 1);
+        preview.remove();
+        const time = pointTime(event);
         const marker = this.options.onMarkerAdd?.(time);
         if (!marker) return;
         // Adding the marker refreshes the track synchronously.

@@ -548,6 +548,10 @@ body:not(.launcher-ready) .shell {
 
 /* 最近工程：serverCard 工程文件输入框下方的紧凑列表；空列表时整块隐藏。
    顶部间距由 .field 的 margin-top 提供（.field 只有上边距，见 UI 间距约定）。 */
+#dashscopeRegionOptions > summary { cursor: pointer; }
+#dashscopeRegionOptions > .hint,
+#dashscopeRegionOptions > button { margin-top: 10px; }
+
 .recent-projects-field {
   gap: 8px;
 }

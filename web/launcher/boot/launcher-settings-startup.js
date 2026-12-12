@@ -5,6 +5,7 @@ function selectSettingsTab(tabName) {
   const tab = tabs.find((item) => item.dataset.settingsTab === tabName);
   if (!tab) return;
   activeSettingsTab = tabName;
+  if (tabName === "llm" && state.config && !state.alignmentPreparing) void refreshAlignmentModels();
   tabs.forEach((item) => {
     const active = item === tab;
     item.classList.toggle("active", active);
