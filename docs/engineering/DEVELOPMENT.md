@@ -89,7 +89,7 @@ Agent 调试与测试使用[有界输出与分层调试](DEBUG_WORKFLOW.md)中�
 
 开发者手动维护环境：`uv sync --group dev --group test`；`dev` 组提供 Pillow，`test` 组为真实媒体夹具补充 NumPy / soundfile，不需要为此安装 OCR 或本地模型组。前端验证工具使用根目录 `pnpm install --frozen-lockfile`。Agent 执行已安装环境中的命令时一律加 `--no-sync`。
 
-下列是可用的检查命令示例，不是每次改动或本地提交的必跑清单。按变更范围选择；不带目标的 Python 命令会运行完整测试发现，完整巡检按需或发布时运行。
+以下命令按需选用。Python 测试示例只运行指定模块，省略目标会运行完整测试集。完整巡检按需或发布时运行。
 
 ```sh
 uv run --no-sync ruff check
@@ -98,7 +98,7 @@ node --test tests/test_editor_script_syntax.mjs tests/test_editor_script_order.m
 node --test tests/test_editor_utils.mjs tests/test_waveform_js.mjs
 node --test tests/test_editor_state.mjs tests/test_editor_commands.mjs
 pnpm run typecheck
-uv run --no-sync python scripts/run_tests.py
+uv run --no-sync python scripts/run_tests.py tests/test_docs_check.py
 git diff --check
 ```
 
@@ -107,6 +107,10 @@ git diff --check
 ### PR 提交前检查
 
 提 PR 前确认实际目标分支，获取最新状态并检查冲突，必要时解决；在 PR 中报告检查和处理结果，不擅自更改目标分支。本地阶段性提交无需先同步。对外步骤见[贡献指南](../../CONTRIBUTING.md#提交-pr-前)。
+
+准备 PR 时，在推送前集中回看将要共享的提交，留意误加的文件、个人路径和其他敏感信息。后续提交删除了某一行，早先的提交仍会保留它。可在本地重写自己尚未共享的提交，移除误带内容后只需复核受影响的部分。已推送的内容可能已被他人获取，改写共享历史前先协调。
+
+按需选择检查方式。以已获取的实际目标引用 `upstream/main` 为例，`python scripts/check_personal_paths.py --diff-ref upstream/main` 扫描分支相对共同祖先最终新增的行。要回看中间提交，可用 `git log -p upstream/main..HEAD` 查看相关补丁。路径脚本不带参数时只查暂存区新增行，适合可选的 pre-commit 检查。
 
 ### PR / main 的改动检查
 
@@ -146,11 +150,13 @@ Windows 使用 `scripts/run-e2e.ps1`，脚本检查 quapeaks，并在需要时�
 
 ### PR 自审
 
-提 PR 前按改动范围审查和验证；本地阶段性提交不受自审门槛限制。复杂或高风险改动必须由未参与实现的审查者复核，普通小改动可按风险自审。按具体风险选择测试和旧逻辑对照。
+提 PR 前按改动范围审查和验证；本地阶段性提交不受自审门槛限制。复杂或高风险改动必须由未参与实现的审查者复核，普通小改动可按风险自审。已验证的内容未受后续改动影响时，直接复用结果。
 
 1. 核对目标分支与完整改动：已提交部分可用 `git diff <目标分支>...HEAD`；若工作区还有待纳入 PR 的修改，另查 `git diff HEAD`（包含暂存和未暂存的已跟踪文件）以及 `git status --short` 中的未跟踪文件。不要用仅含 HEAD 的 diff 冒充全部改动。
-2. 按适用范围检查正确性、边界、回归、异常处理、跨平台、性能、测试有效性和仓库约定；真实缺陷修复并复验。
-3. 在 PR 正文或紧接着的评论中写自审报告：审查范围与结论、已运行测试及结果、失败和未验收项及原因、目标分支的冲突检查与处理结果。未处置的严重问题应明确标出；有长期共享追踪价值的发现才另建日志。
+2. 从实际使用场景判断哪些行为可能改变，现有证据能否说明结果。修复缺陷后复验受影响的行为，必要时与旧行为对照。
+3. 在 PR 正文或紧接着的评论中说明自审结论、冲突检查和验证证据。给出相关用例、实测结果或 CI 链接即可。区分已失败和未运行的检查。未跑相关测试时，说明原因、尚未确认的行为和补验方法。只有长期需要追踪的发现才另建日志。
+
+例如，「保存与重开用例通过，重开后文字与时间码一致。当前环境无法启动浏览器，未测手动取消另存。可在编辑器修改一条字幕，另存时取消，确认原文件未被覆盖、修改仍可继续编辑。」
 
 ## 文档与发布
 

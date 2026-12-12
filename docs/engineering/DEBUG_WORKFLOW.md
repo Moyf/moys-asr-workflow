@@ -96,7 +96,7 @@ e2e helper 仅保留最近 4096 字符的服务输出，stdout/stderr 分别解�
 
 任务记录只维护：问题、状态、修改文件、验证命令、对应 HEAD/工作区变化、结果路径、未验证边界。恢复先读这个表与 diff 文件清单，再读所需源码和某一次 result.json。不要重新调入完整历史会话或整个测试日志；引用旧会话时先取少量回合与所需字段。
 
-已有结果在对应源码未变且环境一致时复用；代码变化只使相关层证据失效。失败次数、跳过原因、环境阻塞和人工未验收必须单列，不能用总体退出码 0 代替覆盖范围说明。
+已有结果在对应源码未变且环境一致时复用；代码变化只使相关层证据失效。说明影响判断的失败、跳过原因、环境阻塞和未验收项，不能用总体退出码 0 代替覆盖范围说明。
 
 
 ### unittest 分组与可信报告
@@ -134,7 +134,7 @@ GitHub 缓存遵循分支及 fork 的访问范围，并可能被回收；冷启�
 
 浏览器层在同 job 保存 `browser-list.json`、`browser-results.json`、`browser-validated.json` 和成功凭据 `receipt.json`。`scripts/browser_results.py <list.json> <results.json> --current 1 --total 4` 可独立复核：比较文件 + 完整 describe / test 标题 + project 集合、分片坐标和逐案结果，不以 `stats.expected > 0` 代替覆盖检查。失败执行即使没生成成功凭据仍上传已有 JSON / traces / checks；缺报告不能通过聚合门禁。只有五个精确弃维护 portable case 的原始 skip 原因获准，libass / 编码器等能力缺失仍失败。计划未选中的层属于 intentional skip，与实际用例 skip 分开。
 
-完整 Python 不加 blanket `--required`：完整标准发现允许人工私有夹具、平台 guard 等 skip，并将每个原因和 expected failure 留在报告；完整巡检的真实 media pack 单独 `--required`，`allowed_platform_skip` 不扩大。这里的required是所执行集合的严格结果语义，不等于GitHub必需合并状态。Release 三平台报告、Windows 阻断与辅助平台警告政策不变，不追加tag全量矩阵。本地或当前PR未跑完整浏览器集合时必须标明，不能以Change acceptance绿宣称全仓测试全绿。
+完整 Python 不加 blanket `--required`：完整标准发现允许人工私有夹具、平台 guard 等 skip，并将每个原因和 expected failure 留在报告；完整巡检的真实 media pack 单独 `--required`，`allowed_platform_skip` 不扩大。这里的required是所执行集合的严格结果语义，不等于GitHub必需合并状态。Release 三平台报告、Windows 阻断与辅助平台警告政策不变，不追加tag全量矩阵。说明实际验证范围和影响判断的缺口，无需罗列不适用的测试。不能用 `Change acceptance` 通过宣称全仓测试通过。
 
 ### 中文 CI 检查摘要
 
