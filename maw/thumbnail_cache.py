@@ -940,7 +940,7 @@ def sample_manifest(media_path: Path | str, requested_ms: Sequence[int], *, stre
             covering = next((dict(row) for row in reversed(previews) if row["requested_ms"] <= target + 0.001), None)
             if covering is not None:
                 sample = dict(covering)
-                sample["requested_ms"] = target
+                sample["requested_ms"], sample["status"] = target, "preview"
             else:
                 limit = min(max(0, nearby_ms), max(10000, 2 * result["sampling_interval"]))
                 nearby = [s for s in base_map.values() if abs(s["requested_ms"] - target) <= limit]
@@ -1082,8 +1082,9 @@ def load_or_build_base(media_path: Path | str, *, cancel=None, progress=None, ba
     """Launcher grid generation with bounded staging and cancellable packing.
 
     The keyframe stage decodes only keyframes in one fast full-file pass and
-    registers the whole grid as preview cells; the exact stage then upgrades
-    them batch by batch. At most 64 source JPEGs are retained by the packer.
+    registers previews or verified exact grid hits. The exact stage then
+    upgrades the remaining cells batch by batch. The packer retains at most
+    64 source JPEGs.
     Completed sprites are staged on disk, then streamed into an atomic ZIP.
     Every short source batch independently persists first, so cancellation can
     resume without tiling unsealed frames after the cancellation signal.
@@ -1129,9 +1130,10 @@ def load_or_build_base(media_path: Path | str, *, cancel=None, progress=None, ba
         if progress:
             progress("[thumbnails] 正在生成关键帧底图……")
         try:
-            frames = (keyframe_extract() if keyframe_extract is not None else
+            grid = targets if exact and limit_ms is None else ()
+            frames = (keyframe_extract(info=video, exact_grid=grid) if keyframe_extract is not None else
                 extract_keyframes(media_path, stream_index=video.stream_index, cancel=cancel,
-                    ffmpeg_path=ffmpeg_path, info=video, threads=decode_threads,
+                    ffmpeg_path=ffmpeg_path, info=video, threads=decode_threads, exact_grid=grid,
                     timeout_s=min(600, max(30, timeout_s)), duration_limit_sec=duration_limit_sec))
             if frames:
                 # Keyframes are stored at their own PTS: the marker tier keeps

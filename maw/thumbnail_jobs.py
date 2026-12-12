@@ -383,8 +383,8 @@ def build_base(path, *, cancel=None, progress=None, ffmpeg_path=None, coordinato
     """Build the keyframe tier and optionally the exact grid.
 
     The keyframe stage decodes only keyframes (seconds for a whole film) and
-    covers the display grid as preview cells; the exact stage — bounded by the
-    same visible-demand priority as before — upgrades them when enabled.
+    verifies exact grid hits when enabled. The exact stage fills the
+    remaining cells with the same visible-demand priority as before.
     ``duration_limit_sec`` bounds both stages to the first N seconds of the
     media (quick-test parity with the audio-side trim); the resulting cache is
     marked and isolated from full-media caches.
@@ -439,7 +439,7 @@ def build_base(path, *, cancel=None, progress=None, ffmpeg_path=None, coordinato
             if profile is not None:
                 profile["pack"] += max(0, time.monotonic() - started - (profile["pause"] - paused))
 
-    def keyframe_extract():
+    def keyframe_extract(*, info=None, exact_grid=()):
         """Pause-aware keyframe pass; playback and visible demand win."""
         from maw import thumbnails
         while True:
@@ -471,7 +471,7 @@ def build_base(path, *, cancel=None, progress=None, ffmpeg_path=None, coordinato
             watcher.start()
             started = time.monotonic()
             try:
-                return thumbnails.extract_keyframes(path, cancel=kf_cancel, threads=threads,
+                return thumbnails.extract_keyframes(path, cancel=kf_cancel, threads=threads, info=info, exact_grid=exact_grid,
                     ffmpeg_path=ffmpeg_path, timeout_s=min(600, remaining),
                     duration_limit_sec=duration_limit_sec)
             except thumbnails.ThumbnailCancelled:
