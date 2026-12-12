@@ -9,6 +9,21 @@ from scripts import local_test_impact as impact
 
 
 class ConsumerSelectionTests(unittest.TestCase):
+    def test_editor_server_fixture_covers_blank_and_project_start_in_one_job(self):
+        fixture = 'tests/helpers/serve-editor-fixture.py'
+        plan = impact.select_packs([fixture])
+        self.assertEqual(plan['e2e_specs'], ['tests/e2e/editor-bundle.spec.mjs',
+                                             'tests/e2e/editor-transactions.spec.mjs'])
+        self.assertTrue(plan['preparation']['editor_bundle'])
+        self.assertTrue(plan['preparation']['python_dependencies'])
+        self.assertFalse(plan['preparation']['real_media'])
+        self.assertFalse(plan['fallback_checks'])
+
+        mixed = impact.select_packs([fixture, 'tests/e2e/tool-markdown.spec.mjs', 'unknown-input'])
+        self.assertEqual(mixed['e2e_specs'], [*plan['e2e_specs'], 'tests/e2e/tool-markdown.spec.mjs'])
+        self.assertTrue(mixed['fallback_checks'])
+        self.assertFalse(mixed['preparation']['real_media'])
+
     def test_marker_migration_rejects_changed_optional_call_semantics(self):
         path = 'web/editor/markers/editor-markers-panel.js'
         before = "(function initMaweMarkersPanel(global) {\n})(typeof window !== 'undefined' ? window : globalThis);\n"
