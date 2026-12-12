@@ -320,6 +320,10 @@ interface Window {
   MaweAssFrame?: { notifyProjectChanged?(): void };
   webkitAudioContext?: typeof AudioContext;
   AsrGapRemoveCore: {
+    createGapTimeMapping(gaps: { start: number; end: number; removed?: boolean }[]): {
+      mapTime(sourceMs: number): number;
+      containsRange(startMs: number, endMs: number): boolean;
+    };
     clipRemovedGapRanges(ranges: { start: number; end: number }[], start: number, end: number): { start: number; end: number }[];
     projectCleanupRetainedSegments(segments: ProjectSegment[], gapRemove: unknown): ProjectSegment[];
     getCleanupScopeItems(segment: ProjectSegment, gap: unknown): ProjectSegmentItem[];

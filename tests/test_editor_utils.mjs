@@ -3535,6 +3535,21 @@ test('applies forward snaps by extending the earlier subtitle end later', () => 
   assert.deepEqual([segments[0].start, segments[0].end], [0, 1150]);
 });
 
+test('whole-track offsets still check bounds and partial offsets keep disabled obstacles', () => {
+  const segments = [
+    { start: 0, end: 400 }, { start: 500, end: 900, disabled: true }, { start: 1000, end: 1400 },
+  ];
+  const selected = [2, '1', 0, 1];
+  const all = helpers.planSubtitleTimeOffset(segments, selected, 600, 2000);
+  assert.equal(all.ok, true);
+  assert.deepEqual(Array.from(all.changes, cue => cue.start), [600, 1100, 1600]);
+  assert.equal(helpers.planSubtitleTimeOffset(segments, selected, 601, 2000).reason, 'media_bounds');
+  assert.equal(helpers.planSubtitleTimeOffset(segments, [2, 0, 2], 101, 2000).reason, 'overlap');
+  const plan = helpers.planSubtitleExtension(segments, [2, '0', 0, -1, 4], { backwardMs: 50 });
+  assert.deepEqual(Array.from(plan.indices), [0, 2]);
+  assert.deepEqual(Array.from(helpers.planSubtitleExtension(segments, [-1]).indices), []);
+});
+
 test('extends all subtitles in two phases and keeps items at absolute times', () => {
   const segments = [
     { start: 0, end: 1000, text: '第一句', items: [{ text: '一', start: 200, end: 500 }] },
@@ -5478,6 +5493,22 @@ test('dragging a gap boundary partially covering the next gap trims that gap', (
   ]);
 });
 
+
+test('gap mapping snapshots merged cuts and preserves endpoints in arbitrary query order', () => {
+  const gaps = [
+    { start: 800, end: 900 }, { start: 300, end: 500 }, { start: 100, end: 350 },
+    { start: 0, end: 100 }, { start: 500, end: 800, removed: false },
+  ];
+  const { mapTime, containsRange } = gapCore.createGapTimeMapping(gaps);
+  gaps[0].removed = false;
+  assert.deepEqual([999, 0, 500, 600, 800, 900, 350, 810].map(mapTime), [399, 0, 0, 100, 300, 300, 0, 300]);
+  assert.equal(containsRange(0, 500), true);
+  assert.equal(containsRange(500, 800), false);
+  assert.equal(containsRange(799, 900), false);
+  assert.equal(containsRange(800, 900), true);
+  assert.equal(containsRange(800, 800), false);
+  assert.equal(gapCore.createGapTimeMapping(gaps).mapTime(999), 499);
+});
 
 test('maps source time and media intervals after restored gaps are excluded', () => {
   const gaps = [

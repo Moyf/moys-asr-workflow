@@ -290,14 +290,12 @@ export function createUtilsModule(dependencies) {
   // 返回每条字幕的实际前/后延长量，供 UI 统计“完整 / 部分 / 未延长”。
   function planSubtitleExtension(segments, indices, options = {}) {
     const source = Array.isArray(segments) ? segments : [];
-    const requestedIndices = indices == null
-      ? []
-      : Array.from(indices || []);
-    const targetIndices = (requestedIndices.length ? requestedIndices : source.map((_, index) => index))
-      .map((index) => Number(index))
-      .filter((index) => Number.isInteger(index) && index >= 0 && index < source.length)
-      .filter((index, position, values) => values.indexOf(index) === position)
-      .sort((a, b) => a - b);
+    const requested = Array.from(indices || [], Number);
+    const targetIndices = requested.length
+      ? [...new Set(requested)]
+        .filter((index) => Number.isInteger(index) && index >= 0 && index < source.length)
+        .sort((a, b) => a - b)
+      : source.map((_, index) => index).filter(Number.isInteger);
     const normalizeMs = (value) => {
       const numeric = Number(value);
       return Number.isFinite(numeric) && numeric >= 0 ? Math.round(numeric) : 0;
@@ -387,8 +385,8 @@ export function createUtilsModule(dependencies) {
   // 或与未选中的字幕产生新冲突时，整批拒绝，调用方不会得到部分变更。
   function planSubtitleTimeOffset(segments, indices, offsetMs, durationMs, timing = null) {
     const source = Array.isArray(segments) ? segments : [];
-    const requested = Array.from(indices || [], Number);
-    const targets = [...new Set(requested)].sort((a, b) => a - b);
+    const selected = new Set(Array.from(indices || [], Number));
+    const targets = [...selected].sort((a, b) => a - b);
     const requestedOffset = Number(offsetMs);
     const duration = Number(durationMs);
     if (!targets.length || targets.some((index) => !Number.isInteger(index) || index < 0 || index >= source.length)) {
@@ -408,7 +406,13 @@ export function createUtilsModule(dependencies) {
     const toMs = value => frameMode ? Number(timing.toMs(value)) : value;
     const offset = frameMode
       ? Math.sign(requestedOffset) * Number(timing.fromMs(Math.abs(requestedOffset))) : requestedOffset;
-    const selected = new Set(targets);
+    // 整轨平移时没有固定字幕；部分平移只需和未选中的字幕比较。
+    const stationary = [];
+    if (selected.size < source.length) {
+      for (let i = 0; i < source.length; i++) {
+        if (!selected.has(i)) stationary.push(i);
+      }
+    }
     const changes = [];
     for (const index of targets) {
       const segment = source[index];
@@ -422,8 +426,7 @@ export function createUtilsModule(dependencies) {
       if (nextStart < 0 || toMs(nextEnd) > duration) {
         return { ok: false, reason: 'media_bounds', indices: targets, changes: [] };
       }
-      for (let otherIndex = 0; otherIndex < source.length; otherIndex++) {
-        if (selected.has(otherIndex)) continue;
+      for (const otherIndex of stationary) {
         const other = source[otherIndex];
         if (!other) continue;
         const otherStart = getStart(other);

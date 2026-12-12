@@ -766,12 +766,15 @@ def _match_project(
     has_manuscript_boundaries = len(punctuation_segments) > 1 and (
         "\n" in script_text or "\r" in script_text or any(symbol in script_text for symbol in split_punctuation)
     )
-    script_boundary_positions = {0}
-    script_offset = 0
-    for manuscript_segment in punctuation_segments:
+    script_boundaries = [0]
+    same_aligned_lines = len(punctuation_segments) == len(spans)
+    for index, manuscript_segment in enumerate(punctuation_segments):
         check_match_cancelled(is_cancelled)
-        script_offset += len(_normalize_text(manuscript_segment, is_cancelled=is_cancelled).value)
-        script_boundary_positions.add(script_offset)
+        line = _normalize_text(manuscript_segment, is_cancelled=is_cancelled).value
+        script_boundaries.append(script_boundaries[-1] + len(line))
+        if same_aligned_lines:
+            same_aligned_lines = line == source_parts[index]
+    script_boundary_positions = set(script_boundaries)
     has_boundary_source_only_text = any(
         tag == "delete"
         and i1 < i2
@@ -780,10 +783,6 @@ def _match_project(
         for tag, i1, i2, j1, j2 in opcodes
     )
     explicit_newlines = "\n" in script_text or "\r" in script_text
-    same_aligned_lines = len(punctuation_segments) == len(spans) and all(
-        _normalize_text(line, is_cancelled=is_cancelled).value == source_text[span.normalized_start:span.normalized_end]
-        for span, line in zip(spans, punctuation_segments)
-    )
     boundaries = _alignment_boundaries(len(source_text), len(script.value), blocks)
     kept_source_segmentation = False
     if has_manuscript_boundaries and (
@@ -795,8 +794,7 @@ def _match_project(
             segments,
             spans,
             punctuation_segments,
-            source_text,
-            script,
+            script_boundaries,
             boundaries,
             opcodes,
             blocks[-1].a + blocks[-1].size if blocks else 0,
@@ -885,8 +883,7 @@ def _resegment_project(
     segments: Sequence[JsonValue],
     spans: list[_CueSpan],
     manuscript_segments: tuple[str, ...],
-    source_text: str,
-    script: _NormalizedText,
+    script_boundaries: Sequence[int],
     boundaries: tuple[tuple[int, int], ...],
     opcodes: Sequence[tuple[str, int, int, int, int]],
     matched_source_end: int,
@@ -897,33 +894,22 @@ def _resegment_project(
     check_match_cancelled(is_cancelled)
     if any(isinstance(segment, dict) and segment.get("disabled") is True for segment in segments):
         return None
-    result = copy.deepcopy(project)
     original_segments: list[JsonDict] = [
         segment for segment in segments if isinstance(segment, dict)
     ]
     if len(original_segments) != len(spans):
         return None
-    source_length = len(source_text)
-    script_offsets: list[int] = []
-    offset = 0
-    for value in manuscript_segments:
-        check_match_cancelled(is_cancelled)
-        offset += len(_normalize_text(value, is_cancelled=is_cancelled).value)
-        script_offsets.append(offset)
-    script_boundaries = (0, *script_offsets)
     equal_runs = [(j1, j2, i1) for tag, i1, _i2, j1, j2 in opcodes if tag == "equal"]
     script_match_ranges = [(start, end) for start, end, _ in equal_runs]
-    if any(not _range_has_match(script_match_ranges, start, end) for start, end in zip(script_boundaries, script_offsets)):
+    if any(not _range_has_match(script_match_ranges, start, end) for start, end in zip(script_boundaries, script_boundaries[1:])):
         # No line-level match: fall back to cue-preserving corrections rather
         # than building timestamps for the unmatched manuscript line.
         return None
-    source_offsets = [
-        _map_script_boundary(boundary, boundaries, source_length)
-        for boundary in script_boundaries
-    ]
-    source_offsets = [min(offset, matched_source_end) for offset in source_offsets]
-    source_starts = list(source_offsets)
-    source_ends = list(source_offsets)
+    source_starts = []
+    for boundary in script_boundaries:
+        check_match_cancelled(is_cancelled)
+        source_starts.append(min(_map_boundary(boundary, boundaries, reverse=True), matched_source_end))
+    source_ends = source_starts.copy()
     # A deletion at a manuscript boundary has two valid source positions: the
     # previous manuscript cue must end before the deleted source range, while
     # the next cue must start after it.  The old single boundary mapping chose
@@ -933,10 +919,8 @@ def _resegment_project(
         check_match_cancelled(is_cancelled)
         if tag != "delete" or script_start != script_end or source_start >= source_end:
             continue
-        for boundary_index, boundary in enumerate(script_boundaries):
-            check_match_cancelled(is_cancelled)
-            if boundary != script_start:
-                continue
+        boundary_index = bisect_left(script_boundaries, script_start)
+        if boundary_index < len(script_boundaries) and script_boundaries[boundary_index] == script_start:
             source_starts[boundary_index] = max(
                 source_starts[boundary_index],
                 min(source_end, matched_source_end),
@@ -1020,17 +1004,15 @@ def _resegment_project(
         # cue as well.  Boundary deletions (the common "extra sentence between
         # two script lines" case) are unambiguous and are retained below.
         check_match_cancelled(is_cancelled)
-        if any(
-            delete_start < matched_end and delete_end > matched_start
-            for matched_start, matched_end in matched_ranges
-        ):
+        if _range_has_match(matched_ranges, delete_start, delete_end):
             continue
-        for span in spans:
+        for span_index in range(bisect_right(span_ends, delete_start), len(spans)):
             check_match_cancelled(is_cancelled)
+            span = spans[span_index]
+            if span.normalized_start >= delete_end:
+                break
             overlap_start = max(delete_start, span.normalized_start)
             overlap_end = min(delete_end, span.normalized_end)
-            if overlap_start >= overlap_end:
-                continue
             source_segment = original_segments[span.segment_index]
             source_text = str(source_segment.get("text") or "")
             normalized_source = _normalize_text(source_text, is_cancelled=is_cancelled)
@@ -1070,8 +1052,7 @@ def _resegment_project(
     entries.sort(key=lambda item: (item[0], item[1], item[2]))
     new_segments: list[JsonValue] = [segment for _start, _end, _kind, segment in entries]
     _remap_segment_references(segments, new_segments, is_cancelled=is_cancelled)
-    result["segments"] = new_segments
-    normalized = normalize_project(result)
+    normalized = normalize_project({**project, "segments": new_segments})
     if trace is not None:
         for _start, _end, segment in rebuilt:
             trace.candidates[_cue_range(segment)] = str(segment["text"])
@@ -1095,22 +1076,6 @@ def _plausible_replacement(replacement_length: int, source_length: int) -> bool:
     if source_length <= 0:
         return replacement_length > 0
     return replacement_length * 2 >= source_length and replacement_length <= source_length * 2 + 2
-
-
-def _map_script_boundary(script_index: int, boundaries: tuple[tuple[int, int], ...], source_length: int) -> int:
-    if script_index <= boundaries[0][1]:
-        return boundaries[0][0]
-    if script_index >= boundaries[-1][1]:
-        return boundaries[-1][0]
-    for (left_source, left_script), (right_source, right_script) in zip(boundaries, boundaries[1:]):
-        if script_index == left_script:
-            return left_source
-        if script_index <= right_script:
-            script_span = right_script - left_script
-            if script_span <= 0:
-                return left_source
-            return left_source + round((script_index - left_script) * (right_source - left_source) / script_span)
-    return source_length
 
 
 def _split_script_segments(
@@ -1178,21 +1143,17 @@ def _alignment_boundaries(
     return tuple(sorted(points))
 
 
-def _map_boundary(source_index: int, boundaries: tuple[tuple[int, int], ...]) -> int:
-    if source_index <= boundaries[0][0]:
-        return boundaries[0][1]
-    if source_index >= boundaries[-1][0]:
-        return boundaries[-1][1]
-    for (left_source, left_script), (right_source, right_script) in zip(boundaries, boundaries[1:]):
-        if source_index == left_source:
-            return left_script
-        if source_index <= right_source:
-            source_span = right_source - left_source
-            if source_span <= 0:
-                return left_script
-            distance = source_index - left_source
-            return left_script + round(distance * (right_script - left_script) / source_span)
-    return boundaries[-1][1]
+def _map_boundary(position: int, boundaries: tuple[tuple[int, int], ...], *, reverse: bool = False) -> int:
+    # Matching blocks advance monotonically on both axes. At an interior
+    # insertion/deletion use the first equal point, but preserve the final endpoint.
+    src, dst = (1, 0) if reverse else (0, 1)
+    if position <= boundaries[0][src]:
+        return boundaries[0][dst]
+    if position >= boundaries[-1][src]:
+        return boundaries[-1][dst]
+    index = bisect_left(boundaries, position, key=lambda point: point[src])
+    left, right = boundaries[index - 1], boundaries[index]
+    return left[dst] + round((position - left[src]) * (right[dst] - left[dst]) / (right[src] - left[src]))
 
 
 def _slice_normalized(

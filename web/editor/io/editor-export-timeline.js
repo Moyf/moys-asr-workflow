@@ -565,6 +565,7 @@ export function initExportTimelineModule() {
   // 表情包必须有真实磁盘路径（服务器 OTIO/OTIOZ 均按 sticker_rel 读盘）。
   function collectStickerOtioEntries(removed, segments = MaweBoot.DATA.segments) {
   const entries = [];
+  const mapTime = removed.length ? window.AsrGapRemoveCore.createGapTimeMapping(removed).mapTime : null;
   for (let idx = 0; idx < segments.length; idx++) {
     const seg = segments[idx];
     if (seg.disabled) continue;
@@ -580,12 +581,8 @@ export function initExportTimelineModule() {
     const origStart = seg.sticker?.start != null ? seg.sticker.start : seg.start;
     const origEnd = seg.sticker?.end != null ? seg.sticker.end : seg.end;
     if (origEnd <= origStart) continue;
-    const startMs = removed.length
-      ? window.AsrEditorUtils.mapGapRemovedTime(origStart, removed)
-      : origStart;
-    const endMs = removed.length
-      ? window.AsrEditorUtils.mapGapRemovedTime(origEnd, removed)
-      : origEnd;
+    const startMs = mapTime ? mapTime(origStart) : origStart;
+    const endMs = mapTime ? mapTime(origEnd) : origEnd;
     // 映射后归零说明整张表情包都在被移除的空隙内，丢弃
     if (endMs <= startMs) continue;
     entries.push({
