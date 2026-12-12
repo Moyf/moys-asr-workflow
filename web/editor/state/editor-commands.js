@@ -68,6 +68,17 @@ export function initMaweCommands() {
     ...Object.fromEntries(['styles', 'speakers', 'annotation_mode', 'palette_size', 'speaker_shortcuts']
       .filter(field => Object.hasOwn(MaweState.project, field)).map(field => [field, MaweState.project[field]])),
   });
+  // A different panel text proves a change. Equality proves nothing about
+  // other fields, timings, group membership, or edits to another track.
+  function panelTextChanged(snapshot) {
+    const panel = snapshot.selection?.panel;
+    if (!panel?.track_id || !panel.segment_id) return false;
+    const text = project => project.tracks?.find(track => track.id === panel.track_id)
+      ?.segments?.find(cue => cue.id === panel.segment_id)?.text;
+    const before = text(snapshot.record.segs);
+    const after = text(MaweState.project);
+    return typeof before === 'string' && typeof after === 'string' && before !== after;
+  }
   function restoreDirtyFlags(current, previous) {
     if (!current || typeof current !== 'object') return;
     if (previous && Object.hasOwn(previous, '_dirty')) current._dirty = previous._dirty;
@@ -85,12 +96,13 @@ export function initMaweCommands() {
       });
       // With no dirty keys, the JSON used to clone the snapshot is already its fingerprint.
       const baseline = snapshotJson !== undefined && !snapshotJson.includes('"_dirty":')
-        ? snapshotJson : fingerprint(record.segs);
+        ? snapshotJson : undefined;
       return { record, fingerprint: baseline, selection: record.view ?? MaweHistory.snapshotEditorSelection() };
     },
     hasChanges: snapshot => {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
-      return fingerprint(projectSegments()) !== snapshot.fingerprint;
+      return panelTextChanged(snapshot)
+        || fingerprint(projectSegments()) !== (snapshot.fingerprint ?? fingerprint(snapshot.record.segs));
     },
     publish(snapshot) {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);

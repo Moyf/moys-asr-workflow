@@ -22,7 +22,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweProjectLoad: {projectBindingEpoch: 0},
     MaweServerSave: {serverProjectSavingEnabled: () => true, showProjectSaveError(error) {calls.errors.push(error);}},
-    MaweJsonRepair: {buildJson(options) {
+    MaweJsonRepair: {buildServerProject() { return JSON.parse(this.buildJson()); }, buildJson(options) {
       calls.build.push(options?.forFileExport === true);
       const media = options?.forFileExport && !replacement ? 'D:/demo/clip.mp4' : data.media;
       return JSON.stringify({...data, media});
@@ -401,7 +401,7 @@ function indicatorFixture() {
         return state.unsaved;
       },
     },
-    MaweJsonRepair: {buildJson: () => JSON.stringify(project)},
+    MaweJsonRepair: {buildServerProject: () => structuredClone(project), buildJson: () => JSON.stringify(project)},
     MaweHost: {server: {fetch: async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})})}},
     MaweHint: {flashHint() {}},
   });

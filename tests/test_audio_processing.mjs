@@ -315,6 +315,17 @@ function serializeProject(f) {
   return JSON.parse(context.MaweJsonRepair.buildJson());
 }
 
+test('server and file snapshots preserve the same JSON fields without sharing runtime data', () => {
+  const f = fixture();
+  f.context.MaweBoot.DATA.vendor = { included: [1, null], omitted: undefined };
+  const saved = serializeProject(f);
+  const server = f.context.MaweJsonRepair.buildServerProject();
+  assert.deepEqual(clone(server), saved);
+  assert.deepEqual(saved.vendor, { included: [1, null] });
+  server.vendor.included.push(2);
+  assert.equal(f.context.MaweBoot.DATA.vendor.included.length, 2);
+});
+
 test('project serializer and reload preserve a custom reference and extended gain without persisting measurement', async () => {
   const f = fixture();
   await f.api.measure();

@@ -73,6 +73,25 @@ test('command fingerprints ignore nested dirty flags and preserve metadata key o
   assert.deepEqual(Object.keys(fixture.published[0].segs.tracks[0].segments[0].vendor), ['alpha', 'beta', '_dirty']);
 });
 
+test('panel text changes keep undo snapshots and still compare unchanged text edits', () => {
+  const segment = { id: 'one', text: 'same', _dirty: true };
+  const fixture = runtimeCommandFixture(runtimeProject([segment]));
+  fixture.view.panel = { track_id: 'main', segment_id: 'one' };
+  const edit = fixture.commands.begin('text');
+  segment.text = 'after';
+  assert.equal(edit.commit(), true);
+  assert.equal(fixture.published[0].segs.tracks[0].segments[0].text, 'same');
+  const noop = fixture.commands.begin('revert');
+  segment.text = 'reverted';
+  segment.text = 'after';
+  delete segment._dirty;
+  assert.equal(noop.commit(), false);
+  assert.equal(segment._dirty, true);
+  const timing = fixture.commands.begin('timing');
+  segment.end += 1;
+  assert.equal(timing.commit(), true);
+});
+
 test('a command without a saved view still captures selection for cancellation', () => {
   const segment = { id: 'one', text: 'before' };
   const fixture = runtimeCommandFixture(runtimeProject([segment]));

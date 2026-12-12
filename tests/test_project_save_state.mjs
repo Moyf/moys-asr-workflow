@@ -28,7 +28,10 @@ function fixture() {
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
   context.MaweState.beginProjectSession();
   context.MaweState.establishProjectCheckpoint();
-  context.MaweJsonRepair = { buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)) };
+  context.MaweJsonRepair = {
+    buildServerProject: () => context.MaweState.persistenceSnapshot(data),
+    buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)),
+  };
   return context;
 }
 const ok = filename => ({ ok: true, json: async () => ({ ok: true, filename }) });
@@ -83,6 +86,23 @@ test('pending project loading blocks all three save destinations', async () => {
   assert.equal(await c.MaweProjectSave.saveProjectToServer(), false);
   assert.equal(await c.MaweProjectSave.saveProjectToHandle(), false);
   assert.equal(await c.MaweProjectSave.saveProjectAsToFile(), false);
+});
+
+test('server backup posts a snapshot without export formatting or a save checkpoint', async () => {
+  const c = fixture();
+  const cue = projectModel.getMainTrack(c.MaweBoot.DATA).segments[0];
+  cue.text = 'changed';
+  c.MaweJsonRepair.buildJson = () => assert.fail('backup must not format file JSON');
+  c.MaweState = { ...c.MaweState, projectFingerprint: () => assert.fail('backup has no receipt') };
+  let posted;
+  c.MaweHost.server.fetch = async (_url, options) => {
+    posted = JSON.parse(options.body);
+    return ok('backup.mosp');
+  };
+  assert.equal(await c.MaweProjectSave.saveProjectToServer({ backupOnly: true }), true);
+  assert.equal(posted.backupOnly, true);
+  assert.equal(projectModel.getMainTrack(posted.project).segments[0].text, 'changed');
+  assert.equal(c.MaweState.hasProjectChanges(), true);
 });
 
 test('server failure and backup do not advance the saved checkpoint', async () => {

@@ -118,7 +118,8 @@ export function initMaweCuePanel() {
     ? cueListAnchor || MaweCueListAnchor.cueListScroll.mutationAnchor || captureCueListRenderAnchor() : null;
   invalidateCueListVisualAnchorRestore();
   MaweStickerOverlay.stickerOverlayDataVersion += 1;
-  if (!panelTextOnly || !patchPanelTextRow(getCurrentCuePanelTarget())) rebuildCueList();
+  const patchedText = panelTextOnly && patchPanelTextRow(getCurrentCuePanelTarget());
+  if (!patchedText) rebuildCueList();
   MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
   refreshColorFilterUi();
   // 文字节点已按搜索词更新；这里只重算隐藏状态及数量。
@@ -147,7 +148,7 @@ export function initMaweCuePanel() {
   }
   renderCurrentCuePanel();
   MaweMediaPlayback.syncPlayerPlaceholder();
-  MaweDisplaySettings.updateMultiSubtitleUi();
+  MaweDisplaySettings.updateMultiSubtitleUi({ textOnly: patchedText });
   MaweExportSrt.updateSubtitleExportUi();
   refreshTimedTextEditButton();
   MaweGapRemoveUi.updateGapRemoveDisableHint();

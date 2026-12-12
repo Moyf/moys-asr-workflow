@@ -120,6 +120,39 @@ test('cue panel text commit refreshes the secondary export and updates the overl
 });
 
 
+test('color export menu ignores group names inherited from Object', async ({ page }) => {
+  const project = structuredClone(canonical);
+  Object.assign(project.subtitle_groups.color[0].value, { name: 'constructor', value: '#ff0000' });
+  expect(await install(page, project)).toBe(true);
+  const colors = await page.evaluate(() => {
+    MaweExportSrt.updateSubtitleExportUi();
+    return MaweExportSrt.usedSubtitleColors().map(color => color.name);
+  });
+  expect(colors.filter(name => name !== 'default')).toEqual([]);
+  await expect(page.locator('#download-color-srt')).toHaveJSProperty('hidden', true);
+});
+
+test('text-only commits refresh automatic split modes on both tracks', async ({ page }) => {
+  const project = structuredClone(canonical);
+  delete project.tracks[0].split_mode_override;
+  delete project.tracks[2].split_mode;
+  expect(await install(page, project)).toBe(true);
+  const row = page.locator('.multi-dual-cue[data-main-idx="0"]');
+  const panel = page.locator('#cue-panel-text');
+  const main = page.locator('#multi-subtitle-main-language-mode');
+  const secondary = page.locator('#multi-subtitle-extension-language-mode');
+  await expect(main).toHaveValue('continuous');
+  await expect(secondary).toHaveValue('word');
+  await row.locator('.multi-cue-column.main').click();
+  await panel.fill('hello');
+  await panel.press('Tab');
+  await expect(main).toHaveValue('word');
+  await row.locator('.multi-cue-column.extension').click();
+  await panel.fill('你好');
+  await panel.press('Tab');
+  await expect(secondary).toHaveValue('continuous');
+});
+
 test('main cue typing uses the acknowledged text while other project changes still count', async ({ page }) => {
   const project = structuredClone(canonical);
   Object.assign(project.tracks[0].segments[0], {

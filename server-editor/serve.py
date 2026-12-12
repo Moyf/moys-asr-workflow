@@ -58,7 +58,7 @@ from maw.console import configure_utf8_stdio  # noqa: E402
 from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
-from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
+from maw.project_backups import backup_directory_candidates, write_backup_content  # noqa: E402
 from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
@@ -115,7 +115,7 @@ from maw.media import (  # noqa: E402
     read_bwf_time_reference,
     resolve_project_media,
 )
-from maw.project_io import INLINE_CACHE_KEYS, rebase_project_media, strip_inline_caches  # noqa: E402
+from maw.project_io import INLINE_CACHE_KEYS, rebase_project_media, serialize_project_snapshot  # noqa: E402
 from maw.waveform import (  # noqa: E402
     audio_track_from_payloads,
     waveform_matches_media,
@@ -2679,14 +2679,17 @@ class EditorServer(ThreadingHTTPServer):
         normalized_project = rebase_project_media(
             normalized_project, target, source_project_path=self.project.json_path,
         )
+        # Both destinations use the same validated, target-relative snapshot.
+        # The .bak below still retains the previous file byte-for-byte.
+        content = serialize_project_snapshot(normalized_project)
         if backup_only:
-            return target, write_backup(target, normalized_project, backup_limit)
+            return target, write_backup_content(target, content, backup_limit)
         try:
-            backup = write_project_json(target, normalized_project, exclusive=requires_migration)
+            backup = _write_project_content(target, content, exclusive=requires_migration)
         except FileExistsError as error:
             raise SaveProjectError("迁移目标已存在，请选择新的文件名") from error
         if backup_limit is not None:
-            backup = write_backup(target, normalized_project, backup_limit)
+            backup = write_backup_content(target, content, backup_limit)
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
         # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
@@ -3171,8 +3174,7 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
 
     落盘前剥掉内联波形缓存：磁盘工程的波形真源在媒体旁的 ``.quapeaks`` /
     ``.mopeaks``，写进工程只会被 base64 撑大并在下次加载时"复活"内联。
-    ``strip_inline_caches`` 返回副本，调用方持有的运行态工程不受影响，
-    页面波形不消失。
+    序列化时保留调用方持有的运行态缓存。
     """
     if preserve_format:
         imported = prepare_project(project_data)
@@ -3182,7 +3184,12 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
     else:
         validated = normalize_project(project_data)
     portable = rebase_project_media(project_data if preserve_format else validated, target)
-    content = json.dumps(strip_inline_caches(portable) if strip_caches else portable, ensure_ascii=False, indent=2) + "\n"
+    content = serialize_project_snapshot(portable) if strip_caches else json.dumps(portable, ensure_ascii=False, indent=2) + "\n"
+    return _write_project_content(target, content, exclusive=exclusive)
+
+
+def _write_project_content(target: Path, content: str, *, exclusive: bool = False) -> Path | None:
+    """Atomically publish a prepared snapshot, keeping the previous bytes."""
     target.parent.mkdir(parents=True, exist_ok=True)
     backup = target.with_suffix(f"{target.suffix}.bak") if not exclusive and target.exists() else None
     if backup:

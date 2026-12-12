@@ -39,21 +39,37 @@ function importRequiresSave(changes) {
   return changes.some((change) => change.kind !== 'add' || /\.(start|end)$/.test(change.path));
 }
 
-function buildJson({ forFileExport = false } = {}) {
+function prepareSaveFields({ forFileExport = false } = {}) {
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
   const repairedTimingCount = repairCurrentProjectTimings();
   if (repairedTimingCount > 0) {
     MaweHint.flashHint(`已自动修复 ${repairedTimingCount} 处异常时间码（保底 100ms）`, 'warning');
   }
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
-  const out = projectSnapshot();
+  const out = currentProjectContent();
   if (forFileExport && !MaweProjectMediaInputs.currentMediaBlobUrl
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
     out.media = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
   }
+  return out;
+}
+
+function validateSaveJson(json) {
+  // Validate exactly what JSON persists, including omitted undefined fields.
+  const out = JSON.parse(json);
   const validation = AsrEditorUtils.validateTracksProject(out);
   if (!validation.ok) throw new AsrEditorUtils.ProjectTracksError(validation.errors);
-  return JSON.stringify(out, null, 2);
+  return out;
+}
+
+function buildServerProject() {
+  return validateSaveJson(JSON.stringify(prepareSaveFields()));
+}
+
+function buildJson(options = {}) {
+  const json = JSON.stringify(prepareSaveFields(options), null, 2);
+  validateSaveJson(json);
+  return json;
 }
 
   // One pure projection drives both save and content checkpoints. Preserve all
@@ -335,6 +351,7 @@ function repairCurrentProjectTimings() {
 
 export const MaweJsonRepair = Object.freeze({
   buildJson,
+  buildServerProject,
   noteImportReport,
   importRequiresSave,
   setMarkerContainer,

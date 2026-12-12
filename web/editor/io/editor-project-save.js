@@ -239,11 +239,15 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
 if (!prepareWaveformDragForSave(silent, backupOnly)) return false;
 flushInlineEditsForSave();
-const projectJson = buildProjectJsonForSave();
-if (projectJson === null) return false;
+let project;
+try {
+  project = MaweJsonRepair.buildServerProject();
+} catch (error) {
+  MaweServerSave.showProjectSaveError(error?.message || error);
+  return false;
+}
 const contentEpoch = MaweState.projectEpoch;
-const project = JSON.parse(projectJson);
-const contentFingerprint = MaweState.projectFingerprint(project);
+const contentFingerprint = backupOnly ? undefined : MaweState.projectFingerprint(project);
 MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;

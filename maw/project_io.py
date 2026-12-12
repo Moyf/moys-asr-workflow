@@ -46,40 +46,46 @@ def rebase_project_media(
     return result
 
 
+def _persistent_fields(project: Mapping[str, Any]) -> dict[str, Any]:
+    """Read-only projection. Copy only the containers we need to edit."""
+    def clean(value):
+        if not isinstance(value, dict) or "_dirty" not in value:
+            return value
+        result = value.copy()
+        del result["_dirty"]
+        return result
+
+    def clean_track(track):
+        if not isinstance(track, dict) or not isinstance(track.get("segments"), list):
+            return clean(track)
+        return {**clean(track), "segments": [clean(cue) for cue in track["segments"]]}
+
+    def clean_tracks(container):
+        if not isinstance(container, dict) or not isinstance(container.get("tracks"), list):
+            return clean(container)
+        return {**clean(container), "tracks": [clean_track(track) for track in container["tracks"]]}
+
+    result = dict(project)
+    for key in INLINE_CACHE_KEYS:
+        result.pop(key, None)
+    result = clean_tracks(clean_track(result))
+    if "overlay_track" in result:
+        result["overlay_track"] = clean_track(result["overlay_track"])
+    if "multi_subtitle" in result:
+        result["multi_subtitle"] = clean_tracks(result["multi_subtitle"])
+    if "bilingual" in result:
+        result["bilingual"] = clean(result["bilingual"])
+    return result
+
+
 def strip_inline_caches(project: Mapping[str, Any]) -> dict[str, Any]:
     """Copy persistent content without caches or reserved session highlights."""
-    stripped = copy.deepcopy(dict(project))
-    for key in INLINE_CACHE_KEYS:
-        stripped.pop(key, None)
-    stripped.pop("_dirty", None)
+    return copy.deepcopy(_persistent_fields(project))
 
-    def strip_track(track: object) -> None:
-        if not isinstance(track, dict):
-            return
-        track.pop("_dirty", None)
-        segments = track.get("segments")
-        if isinstance(segments, list):
-            for segment in segments:
-                if isinstance(segment, dict):
-                    segment.pop("_dirty", None)
 
-    strip_track(stripped)
-    tracks = stripped.get("tracks")
-    if isinstance(tracks, list):
-        for track in tracks:
-            strip_track(track)
-    strip_track(stripped.get("overlay_track"))
-    multi = stripped.get("multi_subtitle")
-    if isinstance(multi, dict):
-        multi.pop("_dirty", None)
-        tracks = multi.get("tracks")
-        if isinstance(tracks, list):
-            for track in tracks:
-                strip_track(track)
-    bilingual = stripped.get("bilingual")
-    if isinstance(bilingual, dict):
-        bilingual.pop("_dirty", None)
-    return stripped
+def serialize_project_snapshot(project: Mapping[str, Any]) -> str:
+    """Immediately serialize a validated project without retaining shared references."""
+    return json.dumps(_persistent_fields(project), ensure_ascii=False, indent=2) + "\n"
 
 
 def selected_audio_track_from_metadata(metadata: object) -> int | None:

@@ -754,6 +754,41 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsInstance(warnings, list)
         self.assertNotEqual(png, plain.stdout)
 
+    def test_server_save_and_version_share_one_target_relative_snapshot(self) -> None:
+        target = self.root / "exports" / "字幕.mosp"
+        target.parent.mkdir()
+        initial = make_project([], project_fields={"media": "../clip.mp3"})
+        previous = json.dumps(initial, indent=4, sort_keys=True).replace("\n", "\r\n").encode("utf-8")
+        target.write_bytes(previous)
+        project = server_editor.load_project(target, None, None, no_waveform=True, peaks_per_second=100)
+        clean = make_project(
+            [{"start": 0, "end": 100, "text": "换行\n字幕", "vendor": {"_dirty": "keep"}}],
+            project_fields={"media": "../clip.mp3", "vendor": {"z": 1, "a": 2}},
+        )
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
+            binding = server.project_binding_payload()
+            for expected in (clean, dict(reversed(clean.items()))):
+                data = json.loads(json.dumps(expected))
+                data.update(media=str(self.media), _dirty=True, loudness={"runtime": True})
+                data["bilingual"]["_dirty"] = True
+                get_main_track(data)["_dirty"] = True
+                get_main_track(data)["segments"][0]["_dirty"] = True
+                before = json.dumps(data)
+                receipt = {}
+                with mock.patch.object(server_editor, "normalize_project", wraps=server_editor.normalize_project) as normalize:
+                    saved, version = server.save_project(data, backup_limit=2, binding=binding, binding_result=receipt)
+                normalize.assert_called_once_with(data)
+                self.assertEqual(saved, target)
+                self.assertEqual(receipt, binding)
+                self.assertEqual(json.dumps(data), before)
+                self.assertEqual(target.with_suffix(".mosp.bak").read_bytes(), previous)
+                expected_bytes = (json.dumps(expected, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                self.assertEqual(target.read_bytes(), expected_bytes)
+                self.assertNotEqual(version.parent, target.parent)
+                self.assertEqual(version.read_bytes(), expected_bytes)
+                self.assertEqual(server.project.data["media"], "../clip.mp3")
+                previous = expected_bytes
+
     def test_version_backup_does_not_save_or_remember_snapshot(self) -> None:
         self.project_path.write_text(json.dumps(normalize_project(json.loads(self.project_path.read_text(encoding='utf-8')))), encoding='utf-8')
         project = server_editor.load_project(

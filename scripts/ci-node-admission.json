@@ -21,6 +21,7 @@
     "files": ["tests/test_editor_recovery_save.mjs", "tests/test_project_save_state.mjs", "tests/test_v2_migration_save.mjs", "tests/test_editor_state.mjs", "tests/test_editor_commands.mjs"],
     "names": [
       "command fingerprints ignore nested dirty flags and preserve metadata key order",
+      "panel text changes keep undo snapshots and still compare unchanged text edits",
       "a command without a saved view still captures selection for cancellation",
       "drag preview stages one record and publishes once at commit",
       "a drag returning to its origin preserves redo and restores dirty flags",
@@ -84,6 +85,7 @@
       "audio settings participate in content checkpoints and in-flight save confirmation",
       "an in-flight server save cannot confirm after a new load or binding intent",
       "pending project loading blocks all three save destinations",
+      "server backup posts a snapshot without export formatting or a save checkpoint",
       "server failure and backup do not advance the saved checkpoint",
       "successful request confirms sent content and keeps in-flight edits plus highlights",
       "pending inline text after a save remains unsaved even with identical project bytes",
