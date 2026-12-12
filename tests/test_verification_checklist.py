@@ -29,6 +29,23 @@ def example_source():
 
 
 class VerificationChecklistTests(CompactContainerAssertions, unittest.TestCase):
+    def test_pro_embeds_escaped_source_and_guide_and_round_trips(self):
+        source = example_source()
+        guide = {"manual": {"caption": "</script>{{JS}}", "steps": ["选择", "确认"], "prs": [42]},
+                 "manual-export": {"before": "待查", "after": "已通过"}}
+        page = builder.render_pro(source, guide)
+        self.assertNotIn("</script>{{JS}}", page)
+        saved = builder.pro_payload(builder.PRO_DATA.search(page))
+        self.assertEqual(saved, {"data": source, "guide": guide})
+        self.assertEqual(builder.render_pro(saved["data"], saved["guide"]), page)
+
+    def test_pro_rejects_invalid_guides(self):
+        for guide in ({"other": {}}, {"manual": {"before": "旧值"}}, {"manual": {"prs": [True]}},
+                      {"manual": {"image": "https://example.invalid", "caption": "外部图片"}},
+                      {"manual": {"steps": [""]}}, {"manual": {"url": "file:///etc"}}):
+            with self.subTest(guide=guide), self.assertRaises(ValueError):
+                builder.render_pro(example_source(), guide)
+
     def test_escape_metadata_without_replacing_inserted_placeholders(self):
         result = builder.render('A < B & "C"', "范围 <测试>", SECTIONS)
         self.assertIn('<title>A &lt; B &amp; &quot;C&quot;</title>', result)

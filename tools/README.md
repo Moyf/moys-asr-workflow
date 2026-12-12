@@ -13,7 +13,7 @@
 | [转写对比](compare.html) | 本地打开，最多载入 10 个 SRT / MOSP；也可从 Launcher 结果链「转写对比」预载打开 | 文件卡片可随时显示或隐藏列与时间线轨道；多列按时间对齐、字符差异、对照行与时间线双向定位 |
 | 文稿匹配对照 | Launcher → 文稿修正 → 预览下方「打开完整对照」 | 三栏对照、逐字高亮、异常筛选、匹配说明卡片、可双向定位的底部时间线、改字与按组恢复；可另存完整 MOSP，不覆盖原件 |
 | [时间码对比](timestamp-compare.html) | 本地打开，最多载入两个文件；也可从 Launcher 结果链「时间码对比」预载打开 | 按重叠的时间区间归组，拆句和合句可并排查看，缺段不顺延配对；精简仅隐藏辅助时间条，明细仍可展开 |
-| [人工核对清单](verification-checklist/README.md) | Markdown / JSON 生成 | 分区进度、整行打勾、备注、结果导出；保留稳定 ID 与原存储键 |
+| [人工核对清单](verification-checklist/README.md) | Markdown / JSON 生成 | 默认生成 Pro 分类核验页，支持图文指引、问题分级和备份恢复。加 `--classic` 可生成经典勾选页 |
 | [文案重写／文案评审](copy-review/README.md) | 已过期，不再维护 | 保留历史页面与数据用于追溯，不再作为当前文案工作入口 |
 | [开发看板](dev-dashboard/README.md) | 受限 localhost 服务 | 保留任务列、拖拽与状态选择；共用资源走精确路由，CSP 不放宽 |
 | [CHANGELOG 编辑器](changelog-editor/README.md) | 本地 / 看板入口 | 保留编辑预览与文件授权；窄屏上下分屏，不改变写盘与冲突流程；「未发布」带图完成时弹版本号就地升格 |
