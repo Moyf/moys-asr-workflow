@@ -241,6 +241,14 @@ def select_packs(paths: list[str], *, release: bool = False, base_ref: str | Non
             bundles.update({component} if component in {'editor', 'launcher'} else {'editor', 'launcher'})
         reasons.append('direct imports, reads and exercised UI consumers')
 
+    # helpers.mjs chooses this script at runtime. Exercise both blank and
+    # project startup without selecting every spec importing shared helpers.
+    fixture = 'tests/helpers/serve-editor-fixture.py'
+    if fixture in inputs:
+        add_consumers(fixture, [p for p in ('tests/e2e/editor-bundle.spec.mjs',
+                                           'tests/e2e/editor-transactions.spec.mjs') if (ROOT / p).is_file()])
+        reasons.append('editor fixture: blank and project server startup')
+
     # Thumbnail jobs are reached through a dynamically loaded server endpoint;
     # the specs actually call that endpoint rather than merely starting Server.
     thumbnail_inputs = [p for p in domains if p.startswith('maw/thumbnail')]
