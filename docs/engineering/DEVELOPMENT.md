@@ -104,7 +104,7 @@ Editor 跨模块通信使用静态 import 与工厂注入。共享工具、i18n 
 
 Agent 调试与测试使用[有界输出与分层调试](DEBUG_WORKFLOW.md)中的入口：默认按模块依赖与功能选择消费者，完整日志落盘并保留退出码。维护目标和验收准则见[2.0dev 测试治理](https://github.com/Moyf/moys-asr-workflow/blob/2.0dev/docs/engineering/TEST_GOVERNANCE.md)。
 
-环境准备以当前分支的 [Node 和 pnpm 配置](../../package.json)与锁文件为准，使用 `pnpm install --frozen-lockfile`。开发者用 `uv sync --group dev` 准备 Python 开发依赖。涉及真实媒体夹具时加 `--group test` 准备 NumPy。Agent 使用已准备环境并给 `uv run` 加 `--no-sync`。下面是各层常用入口，按改动选择，不是每次改动或本地提交的必跑清单；不带目标的 Python 命令会运行完整测试发现。
+环境准备以当前分支的 [Node 和 pnpm 配置](../../package.json)与锁文件为准，使用 `pnpm install --frozen-lockfile`。开发者用 `uv sync --group dev` 准备 Python 开发依赖。涉及真实媒体夹具时加 `--group test` 准备 NumPy。Agent 使用已准备环境并给 `uv run` 加 `--no-sync`。以下命令按需选用。Python 测试示例只运行指定模块，省略目标会运行完整测试集。
 
 ```sh
 uv run --no-sync ruff check
@@ -113,7 +113,7 @@ node --test tests/test_editor_entry.mjs
 node --test tests/test_editor_utils.mjs tests/test_waveform_js.mjs
 node --test tests/test_editor_state.mjs tests/test_editor_commands.mjs
 pnpm run typecheck
-uv run --no-sync python scripts/run_tests.py
+uv run --no-sync python scripts/run_tests.py tests/test_docs_check.py
 git diff --check
 ```
 
@@ -121,7 +121,11 @@ git diff --check
 
 ### PR 提交前检查
 
-按[根 AGENTS 的 PR 规则](../../AGENTS.md)确认目标仓库与分支、检查冲突并报告结果；确认本次 Git 操作的授权。本地阶段性提交无需先同步。
+按[根 AGENTS 的 PR 规则](../../AGENTS.md)确认操作授权、推送去向和 PR 实际目标分支，获取最新目标引用并报告冲突检查结果。本地阶段性提交无需先同步。
+
+准备 PR 时，在推送前集中回看将要共享的提交，留意误加的文件、个人路径和其他敏感信息。后续提交删除了某一行，早先的提交仍会保留它。发现误带内容时，可在本地重写自己尚未共享的提交，移除误带内容后只需复核受影响的部分。已推送的内容可能已被他人获取，改写共享历史前先协调。
+
+按需选择检查方式。以已获取的目标引用 `upstream/2.0dev` 为例，`python scripts/check_personal_paths.py --diff-ref upstream/2.0dev` 扫描分支相对共同祖先最终新增的行。要回看中间提交，可用 `git log -p upstream/2.0dev..HEAD` 查看相关补丁。路径脚本不带参数时只查暂存区新增行，适合可选的 pre-commit 检查。
 
 ### 日常变更准入与手动辅助检查（2.0dev）
 
@@ -153,11 +157,13 @@ Windows 使用 `scripts/run-e2e.ps1`，脚本检查 quapeaks，并在需要时�
 
 ### PR 自审
 
-提 PR 前按改动范围审查和验证；本地阶段性提交不受自审门槛限制。复杂或高风险改动必须由未参与实现的审查者复核，普通小改动可按风险自审。按具体风险选择测试和旧逻辑对照。
+提 PR 前按改动范围审查和验证；本地阶段性提交不受自审门槛限制。复杂或高风险改动必须由未参与实现的审查者复核，普通小改动可按风险自审。已验证的内容未受后续改动影响时，直接复用结果。
 
 1. 核对目标分支与完整改动。已提交部分用 `git diff <实际目标引用>...<PR 头>`；工作区待纳入 PR 的已跟踪文件另用 `git diff HEAD -- <本次路径>`，并从 `git status --short --untracked-files=all` 中检查本次未跟踪文件。核对暂存与未暂存可分别用 `git diff --cached` 和 `git diff`。同一文件混有他人改动时先协调或隔离，避免覆盖；快照变化后复核新增差异。
-2. 按适用范围检查正确性、边界、回归、异常处理、跨平台、性能、测试有效性和仓库约定；真实缺陷修复并复验。关键回归可按风险选择旧逻辑对照，不要求所有测试一律回退验证。
-3. 在 PR 正文或紧接着的评论中写自审报告：审查范围与结论、已运行测试及结果、失败和未验收项及原因、目标分支的冲突检查与处理结果。未处置的严重问题应明确标出；有长期共享追踪价值的发现才另建日志。
+2. 从实际使用场景判断哪些行为可能改变，现有证据能否说明结果。修复缺陷后复验受影响的行为，必要时与旧行为对照。
+3. 在 PR 正文或紧接着的评论中说明自审结论、冲突检查和验证证据。给出相关用例、实测结果或 CI 链接即可。区分已失败和未运行的检查。未跑相关测试时，说明原因、尚未确认的行为，以及可复现的操作和预期结果或补验命令。只写与改动有关的缺口。只有长期需要追踪的发现才另建日志。
+
+例如，修复字幕保存问题后可以写「保存与重开用例通过，重开后文字与时间码一致。当前环境无法启动浏览器，未测手动取消另存。可在编辑器修改一条字幕，另存时取消，确认原文件未被覆盖、修改仍可继续编辑。」
 
 ## 文档与发布
 
