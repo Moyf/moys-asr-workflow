@@ -1,3 +1,4 @@
+import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MawePreviewGeometry } from '../media/editor-preview-geometry.js';
 import { MaweStickerOverlay } from '../media/editor-sticker-overlay.js';
 import { MaweSettings } from '../state/editor-settings.js';
@@ -37,17 +38,16 @@ function collectStickerIntervals({ gapRemoved = null } = {}) {
   if (!overlay) return [];
   const intervals = overlay.rebuildStickerIntervals('export');
   const windows = [];
+  const mapTime = gapRemoved ? AsrGapRemoveCore.createGapTimeMapping(gapRemoved).mapTime : null;
   intervals.forEach((interval) => {
     const rel = interval.source?.rel;
     if (typeof rel !== 'string' || !rel.trim()) return;
     let start = Number(interval.start);
     let end = Number(interval.end);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-    if (gapRemoved) {
-      const mapTime = AsrEditorUtils?.mapGapRemovedTime;
-      if (typeof mapTime !== 'function') return;
-      start = mapTime(start, gapRemoved);
-      end = mapTime(end, gapRemoved);
+    if (mapTime) {
+      start = mapTime(start);
+      end = mapTime(end);
       if (end <= start) return;
     }
     windows.push({ rel: rel.trim(), start: Math.round(start), end: Math.round(end) });

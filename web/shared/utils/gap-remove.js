@@ -138,13 +138,14 @@ export function createUtilsModule(dependencies) {
   // zero-duration highlight ranges when appropriate.
   function buildGapRemovedDynamicSegments(segments, gaps) {
     const source = Array.isArray(segments) ? segments : [];
+    const { mapTime } = gapRemoveCore.createGapTimeMapping(gaps);
     return source.flatMap((segment) => {
       if (!segment || typeof segment !== 'object') return [];
       const start = Number(segment.start);
       const end = Number(segment.end);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return [];
-      const mappedStart = mapGapRemovedTime(start, gaps);
-      const mappedEnd = mapGapRemovedTime(end, gaps);
+      const mappedStart = mapTime(start);
+      const mappedEnd = mapTime(end);
       if (mappedEnd <= mappedStart) return [];
       const mapped = { ...segment, start: mappedStart, end: mappedEnd };
       if (Array.isArray(segment.items)) {
@@ -155,8 +156,8 @@ export function createUtilsModule(dependencies) {
           if (!Number.isFinite(itemStart) || !Number.isFinite(itemEnd)) return { ...item };
           return {
             ...item,
-            start: mapGapRemovedTime(itemStart, gaps),
-            end: mapGapRemovedTime(itemEnd, gaps),
+            start: mapTime(itemStart),
+            end: mapTime(itemEnd),
           };
         });
       }
