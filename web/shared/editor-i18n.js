@@ -2320,6 +2320,9 @@ export function initEditorI18n() {
         : text);
     }
     if (lang !== EN) return text;
+    // Every bilingual row has these labels, including when switching language.
+    const cueLabel = /^(主字幕|副字幕)\s+(\d+)$/.exec(text);
+    if (cueLabel) return `${translateText(cueLabel[1], EN)} ${cueLabel[2]}`;
     const trackWarning = /^不支持的叠加轨类型：([\s\S]*)。数据已保留。$/.exec(text);
     if (trackWarning) return `Unsupported overlay track type: ${trackWarning[1]}. Data has been preserved.`;
     const trackExportError = /^不支持导出叠加轨“([\s\S]*)”的类型“([\s\S]*)”；请关闭该轨或其导出开关$/.exec(text);
@@ -2416,8 +2419,6 @@ export function initEditorI18n() {
     if (match) return `Selected ${match[1]} item(s)`;
     match = /^已删除 (\d+) 项标记与区段$/.exec(text);
     if (match) return `Deleted ${match[1]} marker(s) and region(s)`;
-    match = /^(主字幕|副字幕)\s+(\d+)$/.exec(text);
-    if (match) return `${translateText(match[1], EN)} ${match[2]}`;
     match = /^已读取\s+(\d+)\s+种本机字体$/.exec(text);
     if (match) return `Read ${match[1]} local font families`;
     // 叠加轨字幕行的紧凑序号徽标（叠N），英文用 OVL（overlay 缩写）
@@ -2768,6 +2769,13 @@ export function initEditorI18n() {
   }
 
   function translateTextNode(node) {
+    // Chinese is the UI source language. New nodes only need a write for
+    // platform modifier labels. Capture their source when first translating.
+    if (!textOriginals.has(node)) {
+      if (language === ZH && !node.nodeValue.includes('{')) return;
+      // Clock labels and cue numbers are identical in both UI languages.
+      if (/^\s*\d[\d:.]*(?:\s*→\s*[\d:.]+)?\s*$/.test(node.nodeValue)) return;
+    }
     const parent = node.parentElement;
     if (!parent || parent.closest(SKIP_SELECTOR)) return;
     if (!textOriginals.has(node)) textOriginals.set(node, node.nodeValue);
@@ -2816,13 +2824,12 @@ export function initEditorI18n() {
       return;
     }
     if (root.nodeType !== Node.ELEMENT_NODE && root.nodeType !== Node.DOCUMENT_NODE) return;
-    if (root.nodeType === Node.ELEMENT_NODE) translateAttributes(root);
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    const selector = '[title], [placeholder], [aria-label], [data-title]';
+    if (root.nodeType === Node.ELEMENT_NODE && root.matches(selector)) translateAttributes(root);
+    root.querySelectorAll(selector).forEach(translateAttributes);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let node;
-    while ((node = walker.nextNode())) {
-      if (node.nodeType === Node.TEXT_NODE) translateTextNode(node);
-      else translateAttributes(node);
-    }
+    while ((node = walker.nextNode())) translateTextNode(node);
   }
 
   function refreshToggle() {

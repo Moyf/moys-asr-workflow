@@ -74,9 +74,11 @@ export function bindCueEvents(el, idx) {
 
     const now = performance.now();
     const listScrollBeforeClick = MaweCoreState.container.scrollTop;
+    const batch = el.offsetParent;
+    const listRowTop = el.offsetTop + (batch?.classList.contains('cue-list-batch') ? batch.offsetTop : 0);
     const listCenterScroll = Math.max(
       0,
-      el.offsetTop - MaweCoreState.container.clientHeight / 2 + el.offsetHeight / 2,
+      listRowTop - MaweCoreState.container.clientHeight / 2 + el.offsetHeight / 2,
     );
     const isSecondDoubleClick = e.detail > 1
       || (lastPrimaryPointerDownAt > 0 && now - lastPrimaryPointerDownAt < 500);
@@ -95,7 +97,7 @@ export function bindCueEvents(el, idx) {
       handled: true,
       suppressClick: action !== 'select',
       time: now,
-      preserveListScroll: listScrollBeforeClick > 0 && el.offsetTop < listScrollBeforeClick,
+      preserveListScroll: listScrollBeforeClick > 0 && listRowTop < listScrollBeforeClick,
       listScrollBeforeClick,
     };
   });

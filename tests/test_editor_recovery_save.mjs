@@ -22,7 +22,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweProjectLoad: {projectBindingEpoch: 0},
     MaweServerSave: {serverProjectSavingEnabled: () => true, showProjectSaveError(error) {calls.errors.push(error);}},
-    MaweJsonRepair: {buildJson(options) {
+    MaweJsonRepair: {buildServerProject() { return JSON.parse(this.buildJson()); }, buildJson(options) {
       calls.build.push(options?.forFileExport === true);
       const media = options?.forFileExport && !replacement ? 'D:/demo/clip.mp4' : data.media;
       return JSON.stringify({...data, media});
@@ -379,7 +379,7 @@ function indicatorFixture() {
     MaweHistory: {}, MaweAppearance: {},
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweState: {
-      projectFingerprint: (value = project) => JSON.stringify(projectModel.snapshotProjectContent(value)),
+      projectCheckpoint: (value = project) => JSON.stringify(projectModel.snapshotProjectContent(value)),
       projectEpoch: 0,
       noteSavedSegments() {},
       markSaved() {},
@@ -401,7 +401,7 @@ function indicatorFixture() {
         return state.unsaved;
       },
     },
-    MaweJsonRepair: {buildJson: () => JSON.stringify(project)},
+    MaweJsonRepair: {buildServerProject: () => structuredClone(project), buildJson: () => JSON.stringify(project)},
     MaweHost: {server: {fetch: async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})})}},
     MaweHint: {flashHint() {}},
   });
@@ -457,7 +457,8 @@ test('typing and the next poll skip the full check while saved text proves the e
   assert.equal(view.jsonEl._classes.has('dirty'), true);
   assert.deepEqual(view.textChecks, [{index: 4, cachedOnly: false}, {index: 4, cachedOnly: true}]);
   assert.equal(view.fullCheckCount(), checksBefore);
-  view.batch(() => view.fireDirtyEvent(), 4);
+  view.fireDirtyEvent();
+  assert.equal(view.fullCheckCount(), checksBefore, 'a later event rechecks the saved text first');
   view.state.textDiffers = false;
   view.runTick();
   assert.equal(view.fullCheckCount(), checksBefore + 1);

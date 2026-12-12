@@ -110,6 +110,7 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   const overlay = page.locator('.overlay-track-cue[data-overlay-idx="0"]');
   await overlay.click();
   const sameOverlayRows = await rememberCueRows(page);
+  const beforeOverlay = await projectContent(page);
   await text.fill('叠加修改');
   await text.press('Tab');
   await sameOverlayRows();
@@ -117,8 +118,65 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   expect((await projectContent(page)).tracks[1].segments[0]).toMatchObject({
     id: 'overlay-1', start: 1200, end: 1800, text: '叠加修改',
   });
+  const saved = await page.evaluate(async () => {
+    let content;
+    window.showSaveFilePicker = async () => ({ name: 'overlay.mosp',
+      createWritable: async () => ({ write: async blob => { content = await blob.text(); }, close: async () => {} }) });
+    await MaweProjectSave.saveProjectAsToFile();
+    return JSON.parse(content);
+  });
+  const tracks = structuredClone(beforeOverlay.tracks);
+  tracks[1].segments[0].text = '叠加修改';
+  expect(saved.tracks).toEqual(tracks);
+  expect(saved.bindings).toEqual(beforeOverlay.bindings);
+  const dirty = () => page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges());
+  expect(await dirty()).toBe(false);
+  await page.locator('#undo-btn').click();
+  expect((await projectContent(page)).tracks).toEqual(beforeOverlay.tracks);
+  expect(await dirty()).toBe(true);
+  await page.locator('#redo-btn').click();
+  expect(await dirty()).toBe(false);
+  expect(await install(page, saved, 'overlay.mosp')).toBe(true);
+  const reopened = await projectContent(page);
+  expect(reopened.tracks).toEqual(tracks);
+  expect(reopened.bindings).toEqual(beforeOverlay.bindings);
+  await expect(overlay.locator('.text')).toHaveText('叠加修改');
+  await expect(page.locator('#undo-btn')).toBeDisabled();
 });
 
+
+test('color export menu ignores group names inherited from Object', async ({ page }) => {
+  const project = structuredClone(canonical);
+  Object.assign(project.subtitle_groups.color[0].value, { name: 'constructor', value: '#ff0000' });
+  expect(await install(page, project)).toBe(true);
+  const colors = await page.evaluate(() => {
+    MaweExportSrt.updateSubtitleExportUi();
+    return MaweExportSrt.usedSubtitleColors().map(color => color.name);
+  });
+  expect(colors.filter(name => name !== 'default')).toEqual([]);
+  await expect(page.locator('#download-color-srt')).toHaveJSProperty('hidden', true);
+});
+
+test('text-only commits refresh automatic split modes on both tracks', async ({ page }) => {
+  const project = structuredClone(canonical);
+  delete project.tracks[0].split_mode_override;
+  delete project.tracks[2].split_mode;
+  expect(await install(page, project)).toBe(true);
+  const row = page.locator('.multi-dual-cue[data-main-idx="0"]');
+  const panel = page.locator('#cue-panel-text');
+  const main = page.locator('#multi-subtitle-main-language-mode');
+  const secondary = page.locator('#multi-subtitle-extension-language-mode');
+  await expect(main).toHaveValue('continuous');
+  await expect(secondary).toHaveValue('word');
+  await row.locator('.multi-cue-column.main').click();
+  await panel.fill('hello');
+  await panel.press('Tab');
+  await expect(main).toHaveValue('word');
+  await row.locator('.multi-cue-column.extension').click();
+  await panel.fill('你好');
+  await panel.press('Tab');
+  await expect(secondary).toHaveValue('continuous');
+});
 
 test('main cue typing uses the acknowledged text while other project changes still count', async ({ page }) => {
   const project = structuredClone(canonical);

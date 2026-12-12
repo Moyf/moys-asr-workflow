@@ -522,6 +522,18 @@ export function initMaweExportSrt() {
 
 
 
+  // The menu needs presence only. Stop at the first exportable color.
+  function hasSubtitleColors() {
+    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
+    const resolveColor = MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments);
+    return segments.some(segment => {
+      if (segment.disabled) return false;
+      const color = AsrEditorUtils.effectiveSegmentColor(MaweBoot.DATA, segment, resolveColor(segment));
+      return MaweBoot.DATA.annotation_mode === 'speaker' ? Boolean(color?.value)
+        : Boolean(color?.name && color.name !== 'default' && Object.hasOwn(MaweColors.COLOR_BY_NAME, color.name));
+    });
+  }
+
   function updateSubtitleExportUi() {
     const bilingual = AsrEditorUtils.TrackPolicy.isTrackEnabled(MaweMultiSubtitleCore.getActiveExtensionTrack(), 'export');
     const hasSecondary = MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments
@@ -529,7 +541,7 @@ export function initMaweExportSrt() {
     const mainItem = document.getElementById('download-full-srt');
     if (mainItem) mainItem.textContent = MAWE_I18N?.translateText?.(bilingual ? '主字幕 SRT' : 'SRT')
       || (bilingual ? '主字幕 SRT' : 'SRT');
-    const hasColors = usedSubtitleColors().some((color) => color.name !== 'default');
+    const hasColors = hasSubtitleColors();
     if (MaweDom.downloadColorSrtItem) MaweDom.downloadColorSrtItem.hidden = !hasColors;
     if (MaweDom.subtitleExportSeparator) MaweDom.subtitleExportSeparator.hidden = !(hasColors || bilingual);
     if (MaweDom.downloadGapRemovedColorSrtItem) MaweDom.downloadGapRemovedColorSrtItem.hidden = !hasColors;

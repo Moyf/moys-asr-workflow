@@ -356,11 +356,11 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     if (start === null || end === null || end <= start || !cueText) throw new Error('包含无效字幕段');
     if (start < previousStart) throw new Error('字幕时间码未按时间顺序排列');
     previousStart = start;
-    const fitsTrack = (list) => list.every((segment) => end <= segment.start || start >= segment.end);
+    // Ordered starts and non-overlapping tracks leave only the last cue to check.
     const cue = { start, end, text: cueText };
-    if (fitsTrack(segments)) {
+    if (start >= (segments.at(-1)?.end ?? 0)) {
       segments.push(cue);
-    } else if (fitsTrack(overlaySegments)) {
+    } else if (start >= (overlaySegments.at(-1)?.end ?? 0)) {
       overlaySegments.push(cue);
     } else {
       throw new Error('同一时间已存在主轨与叠加轨字幕，第三层重叠无法导入');

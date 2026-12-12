@@ -8,6 +8,22 @@ const read = path => fs.readFileSync(new URL(`../web/${path}`, import.meta.url),
 const factory = (source, dependencies, globals = {}) => vm.runInNewContext(
   source.replace('export function createWaveformModule', 'function createWaveformModule') + '\ncreateWaveformModule', globals)(dependencies);
 
+test('main label refresh keeps every visible waveform tooltip in sync when text changes back', () => {
+  const methods = factory(read('editor/media/waveform/cue-blocks.js'), {});
+  const cue = { text: 'before' };
+  const labels = [{ parentElement: {} }, { parentElement: {} }];
+  const instance = { settings: { showCueTooltip: true }, options: { getSegments: () => [cue] },
+    content: { querySelectorAll: () => labels } };
+  for (const value of ['after\nedit', 'before', 'after\nedit']) {
+    cue.text = value;
+    methods.refreshCueLabel.value.call(instance, 0);
+    for (const label of labels) {
+      assert.equal(label.textContent, value.replace('\n', ' '));
+      assert.equal(label.parentElement.title, label.textContent);
+    }
+  }
+});
+
 function checkSettings(source) {
   let stored = '{}';
   const api = factory(source, {
@@ -34,7 +50,7 @@ function checkBadge(source) {
   const refresh = vm.runInNewContext(`(badge, speaker) => {${body}}`, {
     speakerName: s => s?.name || 'Unassigned', speakerDescription: s => s?.name || 'Unassigned',
   });
-  const badge = { hidden: false, classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} } };
+  const badge = { hidden: false, getAttribute(name) { return this[name] ?? null; }, classList: { toggle() {} }, style: { setProperty() {}, removeProperty() {} } };
   refresh(badge, null);
   assert.equal(badge.hidden, true);
   refresh(badge, { name: 'Alice', color: '#ffffff' });

@@ -10,11 +10,9 @@ export function createWaveformModule(dependencies) {
     if (!peaksRateOf(payload)) return null;
     if (typeof payload.data !== 'string') return null;
     try {
-      const binary = atob(payload.data);
-      if (binary.length !== payload.peak_count * 2) return null;
-      const unsigned = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) unsigned[i] = binary.charCodeAt(i);
-      return new Int8Array(unsigned.buffer);
+      const bytes = bytesFromBase64(payload.data);
+      if (bytes.length !== payload.peak_count * 2) return null;
+      return new Int8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     } catch (_) {
       return null;
     }
@@ -105,72 +103,43 @@ export function createWaveformModule(dependencies) {
     };
     const waveMips = [];
     const spectralMips = [];
+    const waveChannelBytes = magic === 'RPKM' ? 2 : 4;
     let offset = headerEnd;
-    const need = (count) => {
-      if (count < 0 || offset + count > bytes.length) throw new Error('短文件');
-    };
-    try {
-      for (const mip of mipmaps) {
-        if (mip.kind === 'wave') {
-          const encoded = new Uint8Array(mip.peakCount * 2);
-          for (let peak = 0; peak < mip.peakCount; peak++) {
-            let low = 127;
-            let high = -127;
-            for (let channel = 0; channel < channels; channel++) {
-              need(magic === 'RPKL' ? 4 : magic === 'RPKM' ? 2 : 4);
-              const maxRaw = view.getInt16(offset, true);
-              offset += 2;
-              const minRaw = magic === 'RPKM' ? -maxRaw : view.getInt16(offset, true);
-              if (magic !== 'RPKM') offset += 2;
-              const maxValue = quantize(maxRaw);
-              const minValue = quantize(minRaw);
-              low = Math.min(low, minValue);
-              high = Math.max(high, maxValue);
-            }
-            encoded[peak * 2] = low & 0xff;
-            encoded[peak * 2 + 1] = high & 0xff;
-          }
-          waveMips.push({ mip, data: encoded });
-          continue;
-        }
-        if (mip.kind === 'spectral') {
-          const spectral = new Uint16Array(mip.peakCount * 2);
-          for (let peak = 0; peak < mip.peakCount; peak++) {
-            let freq = 0;
-            let density = 0;
-            for (let channel = 0; channel < channels; channel++) {
-              need(4);
-              const packed = view.getUint32(offset, true);
-              offset += 4;
-              if (channel === 0) {
-                freq = packed & 0x7fff;
-                density = (packed >>> 15) & 0x3fff;
-              }
-            }
-            spectral[peak * 2] = freq;
-            spectral[peak * 2 + 1] = density;
-          }
-          spectralMips.push({ mip, data: spectral });
-          continue;
-        }
-        if (mip.kind === 'self-wave') {
-          need(8 + mip.peakCount * 2);
-          offset += 8 + mip.peakCount * 2;
-          continue;
-        }
-        // 跳过当前编辑器不显示的 spectrogram/loudness 层，但仍准确推进
-        // offset，避免后面的 wave/spectral 层被错误解释。
-        const bytesPerValue = mip.kind === 'spectrogram' ? 192 : 4;
-        need(mip.peakCount * channels * bytesPerValue);
-        offset += mip.peakCount * channels * bytesPerValue;
+    // Index and validate every extent before allocating output. Only the first
+    // waveform and closest-to-100-Hz spectral layer are returned to the editor.
+    for (const mip of mipmaps) {
+      let layerSize;
+      if (mip.kind === 'self-wave') {
+        layerSize = 8 + mip.peakCount * 2;
+      } else {
+        const channelBytes = mip.kind === 'wave' ? waveChannelBytes : mip.kind === 'spectrogram' ? 192 : 4;
+        layerSize = mip.peakCount * channels * channelBytes;
       }
-    } catch (_) {
-      return null;
+      if (offset + layerSize > bytes.length) return null;
+      const entry = { mip, offset };
+      if (mip.kind === 'wave') waveMips.push(entry);
+      if (mip.kind === 'spectral') spectralMips.push(entry);
+      offset += layerSize;
     }
     if (!waveMips.length) return null;
     const finest = waveMips[0];
     const division = Math.abs(finest.mip.division);
     if (!division) return null;
+    const encoded = new Uint8Array(finest.mip.peakCount * 2);
+    offset = finest.offset;
+    for (let peak = 0; peak < finest.mip.peakCount; peak++) {
+      let low = 127;
+      let high = -127;
+      for (let channel = 0; channel < channels; channel++) {
+        const maxRaw = view.getInt16(offset, true);
+        const minRaw = magic === 'RPKM' ? -maxRaw : view.getInt16(offset + 2, true);
+        low = Math.min(low, quantize(minRaw));
+        high = Math.max(high, quantize(maxRaw));
+        offset += waveChannelBytes;
+      }
+      encoded[peak * 2] = low & 0xff;
+      encoded[peak * 2 + 1] = high & 0xff;
+    }
     const baseSource = source && typeof source === 'object' ? source : undefined;
     // 与 maw/reapeaks.py::extract_waveform_payload 完全一致：精确比率 + sample_rate/division。
     const waveform = {
@@ -182,7 +151,7 @@ export function createWaveformModule(dependencies) {
       peak_count: finest.mip.peakCount,
       duration_ms: Math.round(finest.mip.peakCount * division / sampleRate * 1000),
       ...(baseSource ? { source: baseSource } : {}),
-      data: bytesToBase64(finest.data),
+      data: bytesToBase64(encoded),
     };
     let spectral = null;
     if (spectralMips.length) {
@@ -195,11 +164,13 @@ export function createWaveformModule(dependencies) {
         Math.abs(entry.division - targetDivision) < Math.abs(best.division - targetDivision)
           ? entry : best
       ), paired[0]);
-      const payloadBytes = new Uint8Array(selected.data.length * 2);
-      selected.data.forEach((value, index) => {
-        payloadBytes[index * 2] = value & 0xff;
-        payloadBytes[index * 2 + 1] = value >>> 8;
-      });
+      const payloadBytes = new Uint8Array(selected.mip.peakCount * 4);
+      const spectralView = new DataView(payloadBytes.buffer);
+      for (let peak = 0; peak < selected.mip.peakCount; peak++) {
+        const packed = view.getUint32(selected.offset + peak * channels * 4, true);
+        spectralView.setUint16(peak * 4, packed & 0x7fff, true);
+        spectralView.setUint16(peak * 4 + 2, (packed >>> 15) & 0x3fff, true);
+      }
       spectral = {
         schema: SPECTRAL_SCHEMA,
         encoding: SPECTRAL_ENCODING,
@@ -215,7 +186,19 @@ export function createWaveformModule(dependencies) {
   }
 
 
+  function bytesFromBase64(data) {
+    if ('fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function') {
+      return Uint8Array.fromBase64(data);
+    }
+    const binary = atob(data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+
+
   function bytesToBase64(bytes) {
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64();
     const chunkSize = 0x8000;
     const parts = [];
     for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -236,20 +219,21 @@ export function createWaveformModule(dependencies) {
     if (!Number.isInteger(payload.sample_rate) || payload.sample_rate <= 0) return null;
     if (!Number.isInteger(payload.division) || payload.division <= 0) return null;
     if (typeof payload.data !== 'string') return null;
-    let binary;
+    let bytes;
     try {
-      binary = atob(payload.data);
+      bytes = bytesFromBase64(payload.data);
     } catch (_) {
       return null;
     }
-    if (binary.length !== payload.peak_count * 4) return null;
+    if (bytes.length !== payload.peak_count * 4) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const freq = new Uint16Array(payload.peak_count);
     const density = new Uint16Array(payload.peak_count);
     let densityMax = 1;
     for (let i = 0; i < payload.peak_count; i++) {
       const offset = i * 4;
-      freq[i] = binary.charCodeAt(offset) | (binary.charCodeAt(offset + 1) << 8);
-      const d = binary.charCodeAt(offset + 2) | (binary.charCodeAt(offset + 3) << 8);
+      freq[i] = view.getUint16(offset, true);
+      const d = view.getUint16(offset + 2, true);
       density[i] = d;
       if (d > densityMax) densityMax = d;
     }

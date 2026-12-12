@@ -36,7 +36,10 @@ function fixture() {
   }
   context.MaweState.beginProjectSession();
   context.MaweState.establishProjectCheckpoint();
-  context.MaweJsonRepair = { buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)) };
+  context.MaweJsonRepair = {
+    buildServerProject: () => context.MaweState.persistenceSnapshot(data),
+    buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)),
+  };
   return context;
 }
 const ok = filename => ({ ok: true, json: async () => ({ ok: true, filename }) });

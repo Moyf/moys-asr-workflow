@@ -302,7 +302,7 @@ export function initMaweColorFilter() {
   function refreshCueColorRows() {
     MaweMultiSubtitleCore.invalidateSegmentPresentation?.();
   const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-  MaweCoreState.container.querySelectorAll(':scope > .cue').forEach((el) => {
+  MaweCoreState.container.querySelectorAll('.cue').forEach((el) => {
     const colorBar = el.querySelector(':scope > .color-bar');
     if (!colorBar) return;
     if (el.dataset.overlayIdx != null) {
@@ -336,7 +336,7 @@ export function initMaweColorFilter() {
   function refreshCueStickerRows() {
     MaweMultiSubtitleCore.invalidateSegmentPresentation?.();
   const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-  MaweCoreState.container.querySelectorAll(':scope > .cue').forEach((el) => {
+  MaweCoreState.container.querySelectorAll('.cue').forEach((el) => {
     const slotEl = el.querySelector(':scope > .sticker-slot');
     if (!slotEl) return;
     if (el.dataset.overlayIdx != null) {

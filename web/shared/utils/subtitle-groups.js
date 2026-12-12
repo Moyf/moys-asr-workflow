@@ -16,21 +16,32 @@ export function createUtilsModule({ cloneJsonValue }) {
   }
   function subtitleGroupRanges(project, kind = 'sticker', { activeTracksOnly = false, trackIds = null, includeDisabled = true } = {}) {
     requireKind(kind);
+    const groups = project.subtitle_groups?.[kind] || [];
+    if (!groups.length) return [];
     const selectedIds = trackIds === null ? null : new Set(trackIds);
-    const tracks = (project.tracks || []).filter(track => (!selectedIds || selectedIds.has(track.id))
-      && (!activeTracksOnly || (track.enabled && (track.role !== 'secondary' || track.id === project.bilingual?.active_track_id))));
-    return (project.subtitle_groups?.[kind] || []).flatMap(group => {
-      const members = tracks.flatMap(track => track.segments.filter(segment => segment[`${kind}_group_id`] === group.id
-        && (includeDisabled || segment.disabled !== true))
-        .map(segment => ({ segment, track: track.role, trackId: track.id })));
-      if (!members.length) return [];
-      return [{ id: group.id, source: group.value, members,
-        start: Math.min(...members.map(member => member.segment.start)),
-        end: Math.max(...members.map(member => member.segment.end)),
-        enabled: members.some(member => !member.segment.disabled),
-        hasOverlay: members.some(member => member.track === 'overlay' && !member.segment.disabled),
-        track: members.some(member => member.track !== 'overlay') ? 'main' : 'overlay' }];
-    });
+    // Preserve registry order for ranges and track/cue order within each range.
+    const field = `${kind}_group_id`;
+    const ranges = new Map(groups.map(group => [group.id, {
+      id: group.id, source: group.value, members: [], start: Infinity, end: -Infinity,
+      enabled: false, hasOverlay: false, track: 'overlay',
+    }]));
+    for (const track of project.tracks || []) {
+      if (selectedIds && !selectedIds.has(track.id)) continue;
+      if (activeTracksOnly && (!track.enabled || (track.role === 'secondary' && track.id !== project.bilingual?.active_track_id))) continue;
+      for (const segment of track.segments) {
+        const range = ranges.get(segment[field]);
+        if (!range || (!includeDisabled && segment.disabled === true)) continue;
+        range.members.push({ segment, track: track.role, trackId: track.id });
+        range.start = Math.min(range.start, segment.start);
+        range.end = Math.max(range.end, segment.end);
+        if (track.role !== 'overlay') range.track = 'main';
+        if (!segment.disabled) {
+          range.enabled = true;
+          if (track.role === 'overlay') range.hasOverlay = true;
+        }
+      }
+    }
+    return [...ranges.values()].filter(range => range.members.length);
   }
   // Historical callers refresh after edits. The canonical model needs no
   // per-cue attribute views and retains even temporarily unreferenced groups.
@@ -69,6 +80,49 @@ export function createUtilsModule({ cloneJsonValue }) {
     project.subtitle_groups[kind] = project.subtitle_groups[kind].filter(group => used.has(group.id));
     return project;
   }
+  function applyGroupView(segment, kind, range, headIdx, index) {
+    if (index === headIdx) segment[kind] = { ...cloneJsonValue(range.source), start: range.start, end: range.end };
+    else segment[`${kind}_ref`] = { ...cloneJsonValue(segment[`${kind}_group_metadata`] || {}), name: range.source.name, headIdx };
+  }
+  // A panel refresh typically requests just one cue. Index group membership once
+  // per edit, but only clone the cues that the panel or list actually renders.
+  function createSegmentPresentation(project) {
+    const positions = new WeakMap();
+    const ranges = new Map();
+    for (const kind of KINDS) {
+      // Retain only display fields, not all member records, across panel reads.
+      ranges.set(kind, new Map(subtitleGroupRanges(project, kind).map(
+        ({ id, source, start, end }) => [id, { source, start, end }],
+      )));
+    }
+    for (const track of project.tracks) {
+      const heads = { color: new Map(), sticker: new Map() };
+      track.segments.forEach((cue, index) => {
+        if (!cue.color_group_id && !cue.sticker_group_id) return;
+        for (const kind of KINDS) {
+          const id = cue[`${kind}_group_id`];
+          if (id && !heads[kind].has(id)) heads[kind].set(id, index);
+        }
+        positions.set(cue, { heads, index });
+      });
+    }
+    const views = new WeakMap();
+    return cue => {
+      const position = positions.get(cue);
+      if (!position) return cue;
+      if (views.has(cue)) return views.get(cue);
+      const view = cloneJsonValue(cue);
+      for (const kind of KINDS) {
+        const id = cue[`${kind}_group_id`];
+        if (!id) continue;
+        const range = ranges.get(kind).get(id);
+        if (!range) throw new Error(`${cue.id}.${kind}_group_id: missing group`);
+        applyGroupView(view, kind, range, position.heads[kind].get(id), position.index);
+      }
+      views.set(cue, view);
+      return view;
+    };
+  }
   function materializeTrackSegments(project, trackId, options = {}) {
     const track = project.tracks?.find(candidate => candidate.id === trackId);
     if (!track) return [];
@@ -84,10 +138,8 @@ export function createUtilsModule({ cloneJsonValue }) {
           if (!getSubtitleGroupValue(project, segment, kind)) throw new Error(`${segment.id}.${kind}_group_id: missing group`);
           return;
         }
-        if (!heads.has(groupId)) {
-          heads.set(groupId, index);
-          segment[kind] = { ...cloneJsonValue(range.source), start: range.start, end: range.end };
-        } else segment[`${kind}_ref`] = { ...cloneJsonValue(segment[`${kind}_group_metadata`] || {}), name: range.source.name, headIdx: heads.get(groupId) };
+        if (!heads.has(groupId)) heads.set(groupId, index);
+        applyGroupView(segment, kind, range, heads.get(groupId), index);
       });
     }
     return segments;
@@ -100,5 +152,5 @@ export function createUtilsModule({ cloneJsonValue }) {
     return project;
   }
   return Object.freeze({ subtitleGroupTracks, migrateSubtitleGroups, getSubtitleGroupValue, subtitleGroupRanges,
-    refreshSubtitleGroupViews, assignSubtitleGroup, clearSubtitleGroupMembers, materializeTrackSegments, serializeSubtitleGroups });
+    refreshSubtitleGroupViews, assignSubtitleGroup, clearSubtitleGroupMembers, createSegmentPresentation, materializeTrackSegments, serializeSubtitleGroups });
 }

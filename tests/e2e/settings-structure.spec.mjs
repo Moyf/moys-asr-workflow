@@ -657,10 +657,13 @@ test('project ASS and speaker exports are undoable, reloadable and isolated from
 });
 test('default sticker directory and project override are independently validated and restored', async ({ page }) => {
   const roots = Object.fromEntries(['default-a', 'default-b', 'override'].map(key => [key, join(tempDir, key).replaceAll('\\', '/')]));
+  const firstCue = await page.locator('#cues-container > .cue').first().elementHandle();
   await settings(page, 'sticker');
   await page.locator('#sticker-root-input').fill(roots['default-a']);
   await page.locator('#sticker-root-read').click();
   await expect(page.locator('#sticker-root-status')).toContainText('读取 1 张');
+  // Changing an unassigned library must preserve the row the user was editing.
+  expect(await firstCue.evaluate(row => row.isConnected)).toBe(true);
   expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).sticker_root)).toBe('');
   await page.locator('#editor-settings-close').click();
   await projectSettings(page, 'project-sticker');

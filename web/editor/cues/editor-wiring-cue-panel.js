@@ -166,7 +166,7 @@ MaweDom.cuePanelText?.addEventListener('keydown', (event) => {
 MaweDom.cuePanelText?.addEventListener('input', () => {
   const target = getCurrentCuePanelTarget();
   if (!target) return;
-  const beganUndo = ensureCuePanelUndo(target.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕');
+  const beganUndo = ensureCuePanelUndo(target.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕', true);
   const cueListAnchor = beganUndo ? MaweCueListAnchor.cueListScroll.mutationAnchor
     : MaweCueListAnchor.captureCueListRenderAnchor();
   const seg = target.segment;

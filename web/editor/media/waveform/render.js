@@ -90,8 +90,9 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     render() {
-      // 主题切换后令牌值变化：每次全量渲染前刷新画布颜色缓存，供 drawRow 读取。
-      this._readWaveColors();
+      // Read current theme tokens at paint, after the new geometry is measured.
+      // Reading here would flush styles before applyLayout changes the DOM.
+      this._waveColors = null;
       // 全量渲染可能来自数据变更（工程加载/撤销重做）：徽章缓存作废。
       this.invalidateGroupBadges();
       this.applyLayout();
@@ -145,8 +146,10 @@ export function createWaveformModule(dependencies) {
         this.render();
         return;
       }
-      this.renderedRows.forEach((row) => this.drawRow(row, { measure }));
-      this.syncThumbnailView();
+      if (measure) this.measureCanvasRows(this.renderedRows);
+      const thumbnailView = this.measureThumbnailView();
+      this.renderedRows.forEach(row => this.drawRow(row, { measure: false }));
+      this.syncThumbnailView(thumbnailView);
       this.updatePlayback(false);
     }
 
@@ -384,9 +387,10 @@ export function createWaveformModule(dependencies) {
         }
       }
       const created = [];
+      const bindingMarkers = this.options.getBindingMarkerTargets?.() || {};
       for (let index = first; index <= last; index++) {
         if (existing.has(index)) continue;
-        created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
+        created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges, bindingMarkers)));
       }
       this.renderedRows = force ? created : [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
       // 挂载后批量读取几何，再写入所有波形和缩略图 Canvas。
@@ -399,10 +403,10 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    createMultiRow(index, rowDurationMs, groupBadges = null) {
+    createMultiRow(index, rowDurationMs, groupBadges = null, bindingMarkers = undefined) {
       const startMs = index * rowDurationMs;
       const endMs = Math.min(this.durationMs, startMs + rowDurationMs);
-      const row = this.createRow(startMs, endMs, index, false, groupBadges);
+      const row = this.createRow(startMs, endMs, index, false, groupBadges, bindingMarkers);
       row.style.top = `${index * (this.getTimelineRowHeight() + ROW_GAP)}px`;
       row.style.height = `${this.settings.rowHeight}px`;
       // 最后一行只代表媒体剩余的真实时长；缩短容器不会减少采样量，

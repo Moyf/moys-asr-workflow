@@ -31,6 +31,8 @@ export function createEditorState(project) {
     return track?.id != null && segment?.id != null ? { track_id: track.id, segment_id: segment.id } : null;
   }
   function validRefs() {
+    if (!refs.size) return [];
+    if (refs.size <= 4) return [...refs.values()].filter(ref => resolve(ref));
     const ids = new Map((project.tracks || []).map(track =>
       [track.id, new Set((track.segments || []).map(segment => segment?.id))]));
     return [...refs.values()].filter(ref => ids.get(ref.track_id)?.has(ref.segment_id));
@@ -54,7 +56,16 @@ export function createEditorState(project) {
   }
   function indexValues(kind) {
     const track = trackForKind(kind);
-    if (!track) return [];
+    if (!track || !refs.size) return [];
+    if (refs.size <= 4) {
+      const indices = [];
+      for (const ref of refs.values()) {
+        if (ref.track_id !== track.id) continue;
+        const index = track.segments.findIndex(segment => segment?.id === ref.segment_id);
+        if (index >= 0) indices.push(index);
+      }
+      return indices;
+    }
     // Preserve selection insertion order, rather than track order.
     const indexById = new Map((track.segments || []).map((segment, index) => [segment?.id, index]));
     return [...refs.values()].filter(ref => ref.track_id === track.id && indexById.has(ref.segment_id))
@@ -196,48 +207,91 @@ export function createEditorState(project) {
   };
   Object.freeze(changes);
 
-  // Readers return the detached save projection. The default is used before wiring.
-  let snapshotReader = () => persistenceSnapshot(project);
+  // The serializer owns persistence. Readers must not repair or mutate the project.
+  // The fallback also keeps this state owner usable before editor wiring is ready.
+  let snapshotReader = () => project;
   let projectEpoch = 0;
   let importNeedsSave = false;
-  function persistenceSnapshot(value) {
+  function persistenceFields(value) {
     const fields = { ...value };
-    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness']) delete fields[key];
-    const out = JSON.parse(JSON.stringify(fields));
-    if (out.timed_text_edit_view === 'rows') delete out.timed_text_edit_view;
-    delete out._dirty;
-    const clear = track => {
-      if (!track) return;
-      delete track._dirty;
-      for (const segment of track.segments || []) delete segment._dirty;
-    };
-    for (const track of out.tracks || []) clear(track);
-    return out;
+    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness', '_dirty']) delete fields[key];
+    if (fields.timed_text_edit_view === 'rows') delete fields.timed_text_edit_view;
+    if (fields.tracks) {
+      fields.tracks = fields.tracks.map(track => {
+        if (!track) return track;
+        const clean = { ...track };
+        delete clean._dirty;
+        if (Array.isArray(track.segments)) clean.segments = track.segments.map(segment => {
+          if (!segment || !Object.hasOwn(segment, '_dirty')) return segment;
+          const cue = { ...segment };
+          delete cue._dirty;
+          return cue;
+        });
+        return clean;
+      });
+    }
+    return fields;
   }
-  function projectFingerprint(value) {
-    const snapshot = value === undefined ? snapshotReader() : persistenceSnapshot(value);
-    // Sort object keys, not arrays: reordered extension keys are not an edit.
-    return JSON.stringify(snapshot, (_key, item) =>
-      item && typeof item === 'object' && !Array.isArray(item)
-        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+  function persistenceSnapshot(value) {
+    return JSON.parse(JSON.stringify(persistenceFields(value)));
+  }
+  // Checkpoints are compact JSON from the same projection as the serializer.
+  // Keep the public fingerprint canonical for consumers that compare strings.
+  function projectCheckpoint(value = snapshotReader()) {
+    return JSON.stringify(persistenceFields(value));
+  }
+  let lastContents;
+  let lastFingerprint;
+  function projectFingerprint(value = snapshotReader()) {
+    const fields = persistenceFields(value);
+    const contents = JSON.stringify(fields);
+    // Compare the bytes, so direct edits to nested project data remain visible.
+    if (contents === lastContents) return lastFingerprint;
+    const fingerprint = JSON.stringify(fields, (_key, item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const ordered = Object.hasOwn(item, '__proto__') ? Object.create(null) : {};
+      for (const key of Object.keys(item).sort()) ordered[key] = item[key];
+      return ordered;
+    });
+    lastContents = contents;
+    lastFingerprint = fingerprint;
+    return fingerprint;
   }
   function setSnapshotReader(reader) {
     snapshotReader = reader;
     savedMainCueTexts = null;
   }
-  let savedProject = projectFingerprint();
+  let savedProject = projectCheckpoint();
   let savedProjectWithStyleDefaults = savedProject;
   // undefined means the current checkpoint has not been indexed yet.
   let savedMainCueTexts = null;
   const projectStyleDefaults = [];
-  function noteSavedSegments(fingerprint = projectFingerprint()) {
+  // Only called for parsed JSON: no accessors, undefined, cycles or prototypes
+  // to serialize. Compare array order, but not object insertion order.
+  function sameJsonValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; ++i) if (!sameJsonValue(a[i], b[i])) return false;
+      return true;
+    }
+    if (Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const k of keys) if (!Object.hasOwn(b, k) || !sameJsonValue(a[k], b[k])) return false;
+    return true;
+  }
+  let lastComparison;
+  function noteSavedSegments(fingerprint = projectCheckpoint()) {
+    lastComparison = undefined;
     savedProject = savedProjectWithStyleDefaults = fingerprint;
     savedMainCueTexts = undefined;
     if (!projectStyleDefaults.length) return;
     const snapshot = JSON.parse(fingerprint);
     let defaultsAdded = false;
     for (const applyDefaults of projectStyleDefaults) defaultsAdded = applyDefaults(snapshot) || defaultsAdded;
-    if (defaultsAdded) savedProjectWithStyleDefaults = projectFingerprint(snapshot);
+    if (defaultsAdded) savedProjectWithStyleDefaults = projectCheckpoint(snapshot);
   }
   function indexSavedMainCueTexts() {
     let snapshot;
@@ -305,6 +359,7 @@ export function createEditorState(project) {
     savedMainCueTexts = null;
     projectStyleDefaults.length = 0;
     savedProjectWithStyleDefaults = savedProject;
+    lastComparison = undefined;
     selection.reset();
     panelRef = null; panelKind = 'main'; panelTrackId = null;
     sessionHighlights.clear();
@@ -320,8 +375,20 @@ export function createEditorState(project) {
   }
   function hasProjectChanges(pendingText = false) {
     if (pendingText || importNeedsSave) return true;
-    const current = projectFingerprint();
-    return current !== savedProject && current !== savedProjectWithStyleDefaults;
+    const current = projectCheckpoint();
+    if (current === savedProject || current === savedProjectWithStyleDefaults) return false;
+    // Key reordering preserves compact JSON length. Equal length alone proves nothing.
+    if (current.length !== savedProject.length && current.length !== savedProjectWithStyleDefaults.length) return true;
+    if (lastComparison?.current === current) return lastComparison.changed;
+    const matches = saved => {
+      if (current.length !== saved.length) return false;
+      try { return sameJsonValue(JSON.parse(current), JSON.parse(saved)); }
+      catch { return false; }
+    };
+    const changed = !matches(savedProject)
+      && (savedProjectWithStyleDefaults === savedProject || !matches(savedProjectWithStyleDefaults));
+    lastComparison = { current, changed };
+    return changed;
   }
 
   let projectLoadGeneration = 0;
@@ -349,7 +416,7 @@ export function createEditorState(project) {
   }
 
   return Object.freeze({ project, selection, preferences, runtime, panel, editing, changes, hasProjectChanges,
-    projectFingerprint, persistenceSnapshot, setSnapshotReader, beginProjectSession, establishProjectCheckpoint,
+    projectCheckpoint, projectFingerprint, persistenceSnapshot, setSnapshotReader, beginProjectSession, establishProjectCheckpoint,
     includeProjectStyleDefaults,
     rememberSessionHighlights, restoreSessionHighlights, get projectEpoch() { return projectEpoch; },
     // Kept as narrow compatibility aliases for existing command/history callers.
