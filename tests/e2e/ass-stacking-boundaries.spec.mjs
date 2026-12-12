@@ -258,13 +258,14 @@ async function capture(page, timeMs) {
 // Per-test, source-content keyed reuse: a changed browser export cannot hit an
 // earlier sequence. Raw files are still materialized under each original label.
 const oracleSeries = new WeakMap();
-function libass(ass, timeMs, testInfo, label, times = [timeMs]) {
+function libass(ass, timeMs, testInfo, label, times = [timeMs], role = 'actual') {
   const path = testInfo.outputPath(`${label}.ass`);
   writeFileSync(path, ass);
   if (times.length > 1) {
     let cache = oracleSeries.get(testInfo);
     if (!cache) oracleSeries.set(testInfo, cache = new Map());
-    const key = JSON.stringify([ass, times]);
+    // Render controls independently even when their ASS matches the export byte for byte.
+    const key = JSON.stringify([role, ass, times]);
     let series = cache.get(key);
     if (!series) {
       const stem = join(tempDir, `oracle-series-${testInfo.testId}-${cache.size}`);
@@ -477,11 +478,12 @@ for (const fixture of cases) test(fixture.name, async ({ page }, testInfo) => {
 
 test('solo inline italic and immediate targets agree before during and after the original transform clock', async ({ page }, testInfo) => {
   test.setTimeout(180_000); // Six frames from exported ASS and an explicit per-run reference.
+  const times = [50, 500, 1500];
   for (const target of [0, 1]) {
     await configure(page, { main: 'MAIN //MMMM// TAIL', extensionSegments: [], overlaySegments: [],
       animations: { t: { enabled: true, startMs: 100, endMs: 1100, tags: `\\i${target}` } } });
     await page.evaluate(value => { ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass').italic = !value; }, target);
-    for (const time of [50, 500, 1500]) {
+    for (const time of times) {
       const frame = await capture(page, time);
       const label = `solo-italic-${target}-${time}`;
       await evidence(frame, testInfo, label);
@@ -495,8 +497,8 @@ test('solo inline italic and immediate targets agree before during and after the
       expect(event).toContain(`\\t(100,1100,1,\\i${target})`);
       const expectedBody = target ? 'MAIN MMMM TAIL' : String.raw`MAIN {\i1}MMMM{\i0} TAIL`;
       const expected = frame.ass.replace(event, event.slice(0, event.indexOf('MAIN ')) + expectedBody);
-      const actualPixels = libass(frame.ass, time, testInfo, label);
-      const expectedPixels = libass(expected, time, testInfo, `${label}-expected`);
+      const actualPixels = libass(frame.ass, time, testInfo, label, times);
+      const expectedPixels = libass(expected, time, testInfo, `${label}-expected`, times, 'expected');
       expect(actualPixels.sha256, 'real libass matches the explicit per-run italic reference').toBe(expectedPixels.sha256);
     }
   }
@@ -862,8 +864,9 @@ test('exported layout slices preserve the original main cue nonlinear and fade c
     return { grouped, standalone: MaweExportSrt.buildAss() };
   });
   const rows = [];
-  for (const time of [750, 1750]) {
-    const main = isolatedLayer(sources.grouped, 0);
+  const times = [750, 1750];
+  const main = isolatedLayer(sources.grouped, 0);
+  for (const time of times) {
     const toMs = clock => clock.split(':').reduce((total, part) => total * 60 + Number(part), 0) * 1000;
     const active = main.split('\n').find(line => line.startsWith('Dialogue: ')
       && toMs(line.split(',')[1]) <= time && time < toMs(line.split(',')[2]));
@@ -880,7 +883,8 @@ test('exported layout slices preserve the original main cue nonlinear and fade c
       return 'Dialogue: ' + fields.join(',');
     }).join('\n');
     const restartedSource = reference.replace(/^(Dialogue: 0,)[^,]+/mu, `$1${active.split(',')[1]}`);
-    const grouped = libass(main, time, testInfo, `candidate-clock-grouped-${time}`);
+    const grouped = libass(main, time, testInfo, `candidate-clock-grouped-${time}`, times);
+    // The control geometry depends on the active slice at this timestamp.
     const original = libass(reference, time, testInfo, `candidate-clock-standalone-${time}`);
     const restarted = libass(restartedSource, time, testInfo, `candidate-clock-restarted-${time}`);
     rows.push({ time, grouped: grouped.tracks.main, original: original.tracks.main, restarted: restarted.tracks.main });
