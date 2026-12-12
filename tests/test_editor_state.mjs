@@ -370,6 +370,30 @@ test('changes flag writes notify on dirty transitions only, and markSaved stays 
 });
 
 
+test('a compact receipt compares same-length edits and ignores reordered object keys', () => {
+  const project = runtimeProject([{ id: 'one', text: '旧字' }]);
+  const state = loadState(project);
+  const cue = projectModel.getMainTrack(project).segments[0];
+  project.vendor = JSON.parse('{"__proto__":{"value":1},"codes":[1,2]}');
+  const sent = state.projectCheckpoint();
+  cue.text = '新字';
+  state.noteSavedSegments(sent);
+  state.markSaved();
+  assert.equal(state.hasProjectChanges(), true);
+  cue.text = '旧字';
+  project.vendor = JSON.parse('{"codes":[1,2],"__proto__":{"value":1}}');
+  assert.equal(state.hasProjectChanges(), false);
+  project.vendor.codes.reverse();
+  assert.equal(state.hasProjectChanges(), true);
+  project.vendor.codes.reverse();
+  project.vendor.__proto__.value = 2;
+  assert.equal(state.hasProjectChanges(), true);
+  state.noteSavedSegments();
+  assert.equal(state.hasProjectChanges(), false);
+  state.noteSavedSegments(sent);
+  assert.equal(state.hasProjectChanges(), true, 'same bytes compared against a different checkpoint');
+});
+
 test('checkpoints compare nested edits, reordered extension keys and literal __proto__ fields', () => {
   const project = runtimeProject();
   project.vendor = JSON.parse('{"__proto__":{"enabled":true},"notes":[2,1],"future":3}');

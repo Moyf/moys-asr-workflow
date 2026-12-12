@@ -222,6 +222,7 @@ interface MaweStateApi {
   readonly projectEpoch: number;
   readonly projectLoadGeneration: number;
   readonly projectLoadPending: boolean;
+  projectCheckpoint(value?: any): string;
   projectFingerprint(value?: any): string;
   persistenceSnapshot(value: any): any;
   setSnapshotReader(reader: () => any): void;

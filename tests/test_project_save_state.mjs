@@ -93,7 +93,8 @@ test('server backup posts a snapshot without export formatting or a save checkpo
   const cue = projectModel.getMainTrack(c.MaweBoot.DATA).segments[0];
   cue.text = 'changed';
   c.MaweJsonRepair.buildJson = () => assert.fail('backup must not format file JSON');
-  c.MaweState = { ...c.MaweState, projectFingerprint: () => assert.fail('backup has no receipt') };
+  c.MaweState = { ...c.MaweState, projectFingerprint: () => assert.fail('backup has no receipt'),
+    projectCheckpoint: () => assert.fail('backup has no checkpoint') };
   let posted;
   c.MaweHost.server.fetch = async (_url, options) => {
     posted = JSON.parse(options.body);

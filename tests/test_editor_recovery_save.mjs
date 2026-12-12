@@ -379,7 +379,7 @@ function indicatorFixture() {
     MaweHistory: {}, MaweAppearance: {},
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweState: {
-      projectFingerprint: (value = project) => JSON.stringify(projectModel.snapshotProjectContent(value)),
+      projectCheckpoint: (value = project) => JSON.stringify(projectModel.snapshotProjectContent(value)),
       projectEpoch: 0,
       noteSavedSegments() {},
       markSaved() {},
@@ -457,7 +457,8 @@ test('typing and the next poll skip the full check while saved text proves the e
   assert.equal(view.jsonEl._classes.has('dirty'), true);
   assert.deepEqual(view.textChecks, [{index: 4, cachedOnly: false}, {index: 4, cachedOnly: true}]);
   assert.equal(view.fullCheckCount(), checksBefore);
-  view.batch(() => view.fireDirtyEvent(), 4);
+  view.fireDirtyEvent();
+  assert.equal(view.fullCheckCount(), checksBefore, 'a later event rechecks the saved text first');
   view.state.textDiffers = false;
   view.runTick();
   assert.equal(view.fullCheckCount(), checksBefore + 1);

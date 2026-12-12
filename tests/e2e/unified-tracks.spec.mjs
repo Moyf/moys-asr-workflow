@@ -110,6 +110,7 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   const overlay = page.locator('.overlay-track-cue[data-overlay-idx="0"]');
   await overlay.click();
   const sameOverlayRows = await rememberCueRows(page);
+  const beforeOverlay = await projectContent(page);
   await text.fill('叠加修改');
   await text.press('Tab');
   await sameOverlayRows();
@@ -117,6 +118,30 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   expect((await projectContent(page)).tracks[1].segments[0]).toMatchObject({
     id: 'overlay-1', start: 1200, end: 1800, text: '叠加修改',
   });
+  const saved = await page.evaluate(async () => {
+    let content;
+    window.showSaveFilePicker = async () => ({ name: 'overlay.mosp',
+      createWritable: async () => ({ write: async blob => { content = await blob.text(); }, close: async () => {} }) });
+    await MaweProjectSave.saveProjectAsToFile();
+    return JSON.parse(content);
+  });
+  const tracks = structuredClone(beforeOverlay.tracks);
+  tracks[1].segments[0].text = '叠加修改';
+  expect(saved.tracks).toEqual(tracks);
+  expect(saved.bindings).toEqual(beforeOverlay.bindings);
+  const dirty = () => page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges());
+  expect(await dirty()).toBe(false);
+  await page.locator('#undo-btn').click();
+  expect((await projectContent(page)).tracks).toEqual(beforeOverlay.tracks);
+  expect(await dirty()).toBe(true);
+  await page.locator('#redo-btn').click();
+  expect(await dirty()).toBe(false);
+  expect(await install(page, saved, 'overlay.mosp')).toBe(true);
+  const reopened = await projectContent(page);
+  expect(reopened.tracks).toEqual(tracks);
+  expect(reopened.bindings).toEqual(beforeOverlay.bindings);
+  await expect(overlay.locator('.text')).toHaveText('叠加修改');
+  await expect(page.locator('#undo-btn')).toBeDisabled();
 });
 
 

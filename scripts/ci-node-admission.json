@@ -83,6 +83,7 @@
       "markProjectDirty increments the epoch and notifies registered listeners exactly once",
       "onProjectDirtyChange dedupes repeat registration and ignores non-functions",
       "changes flag writes notify on dirty transitions only, and markSaved stays silent",
+      "a compact receipt compares same-length edits and ignores reordered object keys",
       "checkpoints compare nested edits, reordered extension keys and literal __proto__ fields",
       "audio settings participate in content checkpoints and in-flight save confirmation",
       "an in-flight server save cannot confirm after a new load or binding intent",
