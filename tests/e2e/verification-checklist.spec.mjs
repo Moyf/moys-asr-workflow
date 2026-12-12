@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const builder = fileURLToPath(new URL('../../tools/verification-checklist/build.py', import.meta.url));
 const example = fileURLToPath(new URL('../../tools/verification-checklist/examples/checklist.json', import.meta.url));
 
-function generate(testInfo, update = () => {}, format = 'json') {
+function generate(testInfo, update = () => {}, format = 'json', classic = true, guide = null) {
   const source = JSON.parse(readFileSync(example, 'utf8'));
   update(source);
   const data = testInfo.outputPath('source.json');
@@ -21,7 +21,9 @@ function generate(testInfo, update = () => {}, format = 'json') {
     run(['--to-md', data, '--meta', 'task=checklist-regression', '--meta', 'status=pending', '--output', input]);
     run(['--check', input]);
   }
-  run(['--data', input, '--output', output]);
+  const guidePath = testInfo.outputPath('guide.json');
+  if (guide) writeFileSync(guidePath, JSON.stringify(guide));
+  run([...(guide ? ['--guide', guidePath] : []), ...(classic ? ['--classic'] : []), '--data', input, '--output', output]);
   return pathToFileURL(output).href;
 }
 
@@ -245,4 +247,132 @@ test('JSON command whitespace and long metadata survive rendering at narrow widt
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
+});
+
+test('default workbench preserves issues, filters, evidence and backup identity', async ({page}, testInfo) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (/^https?:/.test(request.url())) errors.push(request.url()); });
+  await page.goto(generate(testInfo, source => {
+    delete source.sections[2].badge;
+    source.sections[2].blocks[0].purpose = '</script><img src=x> 字幕';
+  }, 'json', false, {
+    manual: { group: '编辑器', prs: [12] },
+    'manual-persistence': { focus: '复核', before: '上午', after: '下午' },
+  }));
+  await expect(page.locator('article h2')).toContainText('</script>');
+  await expect(page.locator('article a')).toHaveText('#12');
+  await page.getByText('看操作前').click();
+  await expect(page.locator('.plot')).toHaveText('上午');
+  await page.getByText('范围与证据').click();
+  await expect(page.locator('dialog pre')).toContainText('run_tests');
+  await page.keyboard.press('Escape');
+  await page.locator('.choices button').nth(2).click();
+  await page.locator('article textarea').fill('实际结果\n第二行');
+  await page.locator('article select').selectOption({label:'阻断'});
+  await page.reload();
+  await expect(page.locator('article select')).toHaveValue('阻断');
+  await page.getByRole('searchbox').fill('不存在');
+  await page.getByText('清除筛选').click();
+  await page.getByText('导出反馈', {exact:false}).click();
+  const preview = await page.locator('.preview').inputValue();
+  expect(preview).toContain('阻断');
+  expect(preview).toContain('第二行');
+  expect(preview).not.toContain('manual-export');
+  const download = page.waitForEvent('download');
+  await page.getByText('备份完整进度 · JSON').click();
+  const path = await (await download).path();
+  await page.keyboard.press('Escape');
+  const partial = JSON.parse(readFileSync(path, 'utf8'));
+  expect(Object.keys(partial.results)).toHaveLength(2);
+  delete partial.results['manual-export'];
+  await page.locator('input[type=file]').setInputFiles({name:'partial.json', mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(partial))});
+  await expect(page.locator('.toast')).toContainText('请选择');
+  await expect(page.locator('article select')).toHaveValue('阻断');
+  await page.locator('.choices button').nth(1).click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('input[type=file]').setInputFiles(path);
+  await expect(page.locator('article select')).toHaveValue('阻断');
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width,height:900});
+    await page.screenshot({path:testInfo.outputPath('pro-'+width+'.png'),fullPage:true});
+    const gap=await page.evaluate(()=>document.querySelector('article textarea').getBoundingClientRect().top -
+      document.querySelector('.notehead').getBoundingClientRect().bottom);
+    expect(gap).toBeGreaterThanOrEqual(8);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('workbench imports classic full JSON and keeps a single pending item reachable', async ({page}, testInfo) => {
+  await page.goto(generate(testInfo, source => { source.sections = source.sections.slice(2); }, 'markdown', false));
+  page.once('dialog', dialog=>dialog.dismiss());
+  await page.locator('input[type=file]').setInputFiles({name:'original.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({title:await page.title(),schema:'maw.verification-checklist.v1',scope:'all',
+      sections:[{items:['manual-persistence','manual-export'].map((id,i)=>({id,confirmed:i===0,ignored:false,note:'旧备注'}))}]}))});
+  await expect(page.locator('input[type=file]')).toHaveValue('');
+  await expect(page.locator('.summary')).toContainText('0 / 2');
+  page.once('dialog', dialog=>dialog.accept());
+  await page.locator('input[type=file]').setInputFiles({name:'original.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({title:await page.title(),schema:'maw.verification-checklist.v1',scope:'all',
+      sections:[{items:['manual-persistence','manual-export'].map((id,i)=>({id,confirmed:i===0,ignored:false,note:'旧备注'}))}]}))});
+  await expect(page.locator('.summary')).toContainText('1 / 2');
+  await page.getByText('待查 1',{exact:true}).click();
+  await page.getByText('通过并继续',{exact:false}).click();
+  await expect(page.locator('.summary')).toContainText('2 / 2');
+  await page.getByText('撤销上次标记').click();
+  await expect(page.locator('article textarea')).toHaveValue('旧备注');
+});
+
+test('same title isolates changed item sets and protects an unreadable record', async ({ page }, testInfo) => {
+  const url = generate(testInfo, undefined, 'json', false);
+  await page.goto(url);
+  await page.locator('article textarea').fill('original');
+  generate(testInfo, source => source.sections[2].blocks.pop(), 'json', false);
+  await page.reload();
+  await expect(page.locator('article textarea')).toHaveValue('');
+  await page.locator('article textarea').fill('other');
+  generate(testInfo, undefined, 'json', false);
+  await page.reload();
+  await expect(page.locator('article textarea')).toHaveValue('original');
+  const key = await page.evaluate(() => {
+    const name = Object.keys(localStorage).find(k=>localStorage.getItem(k).includes('original'));
+    localStorage.setItem(name,'broken');
+    return name;
+  });
+  await page.reload();
+  await page.locator('article textarea').fill('new note');
+  await expect(page.locator('[role=alert]')).toContainText('暂停自动保存');
+  expect(await page.evaluate(k=>localStorage.getItem(k),key)).toBe('broken');
+});
+
+test('workbench keeps local illustrations offline and long lists scrollable', async ({page}, testInfo) => {
+  const image = await page.evaluate(()=>document.createElement('canvas').toDataURL().split(',')[1]);
+  await page.goto(generate(testInfo, source => {
+    const sample = source.sections[2].blocks[0];
+    source.sections[2].blocks = Array.from({length:500}, (_,i)=>({...sample, id:'item-'+i}));
+    source.sections[1].blocks[0].text = 'a'.repeat(2000);
+    source.sections[1].blocks[1].rows[0][1] = 'x'.repeat(1000);
+  }, 'json', false, {manual:{image, caption:'本地示意图'}}));
+  await page.locator('.picture').click();
+  await expect(page.locator('dialog img')).toHaveJSProperty('naturalWidth',300);
+  await page.keyboard.press('Escape');
+  await page.getByText('范围与证据').click();
+  await expect(page.locator('dialog pre')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.locator('.task').last().click();
+  await expect(page.locator('.task').last()).toHaveAttribute('aria-pressed','true');
+  const metrics=await page.evaluate(()=>{
+    const times=[];
+    for (let i=0;i<25;i++){
+      const start=performance.now();
+      document.body.style.width=(1050+i*8)+'px';
+      void document.body.offsetHeight;
+      times.push(performance.now()-start);
+    }
+    return {max:Math.max(...times),median:times.sort((a,b)=>a-b)[12]};
+  });
+  console.log('500-item resize (ms)',metrics);
+  expect(await page.locator('.list').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
 });

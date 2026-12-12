@@ -13,7 +13,13 @@ description: 在 moys-asr-workflow（MAW）中编写「人工核对清单」并�
 - `tools/AGENTS.md` — HTML 工具页性能与测量约定
 - 根 [AGENTS 的人工核查清单规则](../../../AGENTS.md#批量改动的人工核查清单) — 何时生成清单、校验与产物边界
 
-## 标准工作流（agents 只写 Markdown）
+## 默认生成 Pro 工作台
+
+今后统一用 `--data` 生成 Pro，按使用场景分区，同一操作路径的条目放在一起。保留实现证据和未验收边界。对需要视觉对照的条目，在本地 .artifacts 中按 README「可选图文指引」准备 JSON，优先使用已脱敏的界面截图、步骤或前后对照，标明模拟数据。可附 group、prs 和 focus，校验与生成传同一份 `--guide`。不要把单次任务数据写死在模板中。
+
+在浏览器实测切换分类、记录问题、刷新和导出。反馈默认用「问题与备注」Markdown，恢复进度用完整 JSON。仅明确需要旧版整页勾选等交互时加 `--classic`。刷新旧页保留原版式。
+
+## 标准工作流（清单正文只写 Markdown）
 
 1. **写 `<主题>.checklist.md`**：YAML front-matter（`task` / `pr` / `date` / `status: pending`）+ `# 标题` + `> 副标题` + `## 分区`。依次列实现／审查结论（只读）、修复与提交记录、自动化验证结果（命令与已知环境性失败）、人工核验、后续步骤。勾选项写操作和可观察的预期；间距项按[根 UI 约定](../../../AGENTS.md#ui-间距约定)附实测数据。完整语法见 README「Markdown 源格式（v2）」，要点：
 
@@ -70,6 +76,6 @@ status: pending
 
 ## 改模板本身（而不是某次清单）
 
-- 不要为单次清单改动模板结构；确需改进直接改 `templates/verification-checklist.html`，并同步 README 与本 skill。
+- 不要为单次清单改动模板结构；确需改进时维护 `templates/pro.*` 或经典版 `templates/verification-checklist.html`，并同步 README 与本 skill。
 - 模板改动后的验证：`node --test tests/test_verification_checklist.mjs`、`uv run --no-sync python scripts/run_tests.py tests/test_verification_checklist.py tests/test_verification_checklist_build.py`、e2e `pnpm exec playwright test --config=tests/config/playwright.config.mjs tests/e2e/verification-checklist.spec.mjs --project=chromium`。
 - 模板脚本用 `content-visibility: auto` 控制长页排版成本；改渲染路径后用压力实例实测连续 resize（单次重排 < 8ms）与滚动。后台 webview 的 rAF / longtask 测量不可靠，用同步强制重排计时。
