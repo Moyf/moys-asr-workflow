@@ -34,6 +34,7 @@
     const overlay = global.MaweStickerOverlay;
     if (!overlay) return [];
     overlay.rebuildStickerIntervals();
+    const mapTime = gapRemoved ? global.AsrGapRemoveCore.createGapTimeMapping(gapRemoved).mapTime : null;
     const windows = [];
     overlay.stickerIntervals.forEach((interval) => {
       const rel = interval.source?.rel;
@@ -41,11 +42,9 @@
       let start = Number(interval.start);
       let end = Number(interval.end);
       if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-      if (gapRemoved) {
-        const mapTime = global.AsrEditorUtils?.mapGapRemovedTime;
-        if (typeof mapTime !== 'function') return;
-        start = mapTime(start, gapRemoved);
-        end = mapTime(end, gapRemoved);
+      if (mapTime) {
+        start = mapTime(start);
+        end = mapTime(end);
         if (end <= start) return;
       }
       windows.push({ rel: rel.trim(), start: Math.round(start), end: Math.round(end) });
