@@ -299,11 +299,11 @@ test('custom reference matching, dirty state and undo/redo keep the same target 
   assert.deepEqual(clone(f.api.settings()), { gain_db: 11.5, target_lufs: -18.5, peak_ceiling_dbtp: -1 });
 });
 
-function serializeProject(f) {
+function serializeProject(f, syncProjectTimebaseAndBindingOffsets = () => {}) {
   const context = f.context;
   Object.assign(context, {
     getOverlayTrack: () => null,
-    MaweTimeline: { syncProjectTimebaseAndBindingOffsets() {}, projectTimebase: () => ({ unit: 'milliseconds', fps: 30 }),
+    MaweTimeline: { syncProjectTimebaseAndBindingOffsets, projectTimebase: () => ({ unit: 'milliseconds', fps: 30 }),
       normalizeMediaMetadata: () => null },
     MaweSettings: { EDITOR_SETTINGS: {} }, MaweProjectMediaInputs: {},
     MawePreviewGeometry: { getStickerGeometry: () => editorUtils.normalizePreviewGeometry(undefined, editorUtils.DEFAULT_STICKER_GEOMETRY) },
@@ -318,10 +318,17 @@ function serializeProject(f) {
 test('server and file snapshots preserve the same JSON fields without sharing runtime data', () => {
   const f = fixture();
   f.context.MaweBoot.DATA.vendor = { included: [1, null], omitted: undefined };
-  const saved = serializeProject(f);
+  function sync(project, options) {
+    assert.equal(project, f.context.MaweBoot.DATA);
+    assert.equal(options.preferFrames, false);
+    project.vendor.synced = true;
+  }
+  const saved = serializeProject(f, sync);
+  assert.equal(saved.vendor.synced, true);
+  delete f.context.MaweBoot.DATA.vendor.synced;
   const server = f.context.MaweJsonRepair.buildServerProject();
   assert.deepEqual(clone(server), saved);
-  assert.deepEqual(saved.vendor, { included: [1, null] });
+  assert.deepEqual(saved.vendor, { included: [1, null], synced: true });
   server.vendor.included.push(2);
   assert.equal(f.context.MaweBoot.DATA.vendor.included.length, 2);
 });

@@ -886,7 +886,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('AsrEditorUtils.normalizeFrameItemTimingRanges(segment);', source)
         self.assertRegex(
             edit.read_web_asset("editor/io/editor-json-repair.js"),
-            r'function buildJson\(\{ forFileExport = false \} = \{\}\) \{\s+'
+            r'function prepareSaveFields\(\{ forFileExport = false \} = \{\}\) \{\s+'
             r'MaweTimeline\.syncProjectTimebaseAndBindingOffsets\(MaweBoot\.DATA, \{ preferFrames: false \}\);',
         )
         self.assertIn('id="help-media-seek-step"', page)
