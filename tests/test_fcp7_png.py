@@ -1,6 +1,5 @@
 """Frame planning and real libass coverage for transparent FCP 7 assets."""
 import json
-import io
 import shutil
 import subprocess
 import tempfile
@@ -202,6 +201,20 @@ for fmt in ('png', 'webp'):
                     render_png_assets(job, plan(HEADER + event()), Path(shutil.which('ffmpeg')), job.directory / 'package')
                 self.assertFalse(job.output.exists())
 
+    def reference_frames(self, directory, fps, background, frames):
+        rate = Fraction(fps)
+        timing = "+".join(f"eq(N,{index})*{frame * rate.denominator}" for index, frame in enumerate(frames))
+        reference = subprocess.run([
+            shutil.which("ffmpeg"), "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            f"color={background}:s=320x180:r={fps},format=rgb24", "-vf",
+            f"settb=1/{rate.numerator},setpts='{timing}',ass=reference.ass,settb=1/1,setpts=N",
+            "-frames:v", str(len(frames)), "-r", "1", "-threads", "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+        ], cwd=directory, capture_output=True, check=True, timeout=30)
+        size = 320 * 180 * 3
+        self.assertEqual(len(reference.stdout), len(frames) * size)
+        return {frame: Image.frombytes("RGB", (320, 180), reference.stdout[index * size:(index + 1) * size])
+                for index, frame in enumerate(frames)}
+
     def test_instantaneous_animation_changes_match_libass(self):
         class Job:
             def check_cancelled(self): pass
@@ -215,20 +228,16 @@ for fmt in ('png', 'webp'):
                 ass = HEADER + event(text='{' + tag + '}CHANGE')
                 (job.directory / 'reference.ass').write_text(ass, encoding='utf8')
                 result = render_png_assets(job, plan(ass), Path(shutil.which('ffmpeg')), job.directory / 'package', fmt)
-                for frame in (0, 15, 30, 40):
+                references = self.reference_frames(job.directory, '25', 'black', (0, 15, 30, 40))
+                for frame, expected in references.items():
                     composed = Image.new('RGBA', (320,180), (0,0,0,255))
                     for track in result['tracks']:
                         for clip in track['clips']:
                             if clip['startFrame'] <= frame < clip['endFrame']:
                                 with Image.open(job.directory / 'images' / clip['filename']) as png:
                                     composed = Image.alpha_composite(composed, png)
-                    reference = subprocess.run([shutil.which('ffmpeg'), '-hide_banner', '-loglevel', 'error',
-                        '-f', 'lavfi', '-i', 'color=black:s=320x180:r=25,format=rgb24', '-vf',
-                        f'settb=1/25,setpts={frame},ass=reference.ass', '-frames:v', '1', '-threads', '1',
-                        '-c:v', 'png', '-f', 'image2pipe', 'pipe:1'], cwd=job.directory, capture_output=True, check=True, timeout=30)
-                    with Image.open(io.BytesIO(reference.stdout)) as expected:
-                        diff = ImageChops.difference(expected.convert('RGB'), composed.convert('RGB'))
-                        self.assertLessEqual(max(high for _, high in diff.getextrema()), 3, (tag,frame))
+                    diff = ImageChops.difference(expected, composed.convert('RGB'))
+                    self.assertLessEqual(max(high for _, high in diff.getextrema()), 3, (tag, frame))
 
     def test_all_transparent_subtitles_do_not_publish_an_empty_timeline(self):
         class Job:
@@ -258,24 +267,20 @@ for fmt in ('png', 'webp'):
                 (job.directory / 'reference.ass').write_text(ass, encoding='utf8')
                 result = render_png_assets(job, plan(ass, fps=fps, duration_ms=2000, image_format=fmt),
                                            Path(shutil.which('ffmpeg')), job.directory / 'published')
-                rate = Fraction(fps)
-                for frame in (0, 2, 3, 4, 7, 12, 13, 20, 29, 30, 36, 39, 40, 49):
-                    for label, rgb in [('black', (0, 0, 0)), ('white', (255, 255, 255)), ('0x2266aa', (34, 102, 170))]:
+                frames = (0, 2, 3, 4, 7, 12, 13, 20, 29, 30, 36, 39, 40, 49)
+                backgrounds = [('black', (0, 0, 0)), ('white', (255, 255, 255)), ('0x2266aa', (34, 102, 170))]
+                references = {label: self.reference_frames(job.directory, fps, label, frames) for label, _ in backgrounds}
+                for frame in frames:
+                    for label, rgb in backgrounds:
                         composite = Image.new('RGBA', (320, 180), (*rgb, 255))
                         for track in result['tracks']:
                             for clip in track['clips']:
                                 if clip['startFrame'] <= frame < clip['endFrame']:
                                     with Image.open(job.directory / 'images' / clip['filename']) as png:
                                         composite = Image.alpha_composite(composite, png.convert('RGBA'))
-                        command = [shutil.which('ffmpeg'), '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
-                            f'color={label}:s=320x180:r={fps},format=rgb24', '-vf',
-                            f'settb=1/{rate.numerator},setpts={frame * rate.denominator},ass=reference.ass',
-                            '-frames:v', '1', '-threads', '1', '-c:v', 'png', '-pix_fmt', 'rgb24', '-f', 'image2pipe', 'pipe:1']
-                        reference = subprocess.run(command, cwd=job.directory, capture_output=True, timeout=30, check=True)
-                        with Image.open(io.BytesIO(reference.stdout)) as expected:
-                            difference = ImageChops.difference(expected.convert('RGB'), composite.convert('RGB'))
-                            self.assertLessEqual(max(high for _, high in difference.getextrema()), 6,
-                                                 f'fps={fps}, frame={frame}, background={label}')
+                        difference = ImageChops.difference(references[label][frame], composite.convert('RGB'))
+                        self.assertLessEqual(max(high for _, high in difference.getextrema()), 6,
+                                             f'fps={fps}, frame={frame}, background={label}')
 
     def test_real_fade_and_static_hold_generate_valid_manifest(self):
         self.check_fade_manifest('png')
