@@ -178,12 +178,13 @@ function renderRecentProjects(projects) {
     label.className = "recent-project-name";
     label.textContent = project.name;
     item.append(label);
-    if (project.exists === false) {
-      item.classList.add("is-missing");
+    const missing = project.exists === false;
+    if (missing || project.isSample === true) {
+      item.classList.toggle("is-missing", missing);
       const badge = document.createElement("span");
       badge.className = "recent-project-badge";
-      badge.dataset.i18n = "recent_project_missing_badge";
-      badge.textContent = t("recent_project_missing_badge");
+      badge.dataset.i18n = missing ? "recent_project_missing_badge" : "recent_project_sample_badge";
+      badge.textContent = t(badge.dataset.i18n);
       item.append(badge);
     }
     item.title = project.path;

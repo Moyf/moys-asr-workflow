@@ -628,6 +628,11 @@ body:not(.launcher-ready) .shell {
   font-size: 12px;
 }
 
+.recent-project-item:not(.is-missing) .recent-project-badge {
+  background: var(--accent-tint);
+  color: var(--accent);
+}
+
 label {
   color: var(--text-muted);
   font-size: 13px;
@@ -2007,7 +2012,15 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+.error-notice-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .error-notice-context {
+  min-width: 0;
   margin: 0;
   white-space: pre-line;
   color: var(--text-muted);
@@ -2036,6 +2049,7 @@ textarea::placeholder {
 }
 
 .error-notice-actions {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2048,7 +2062,9 @@ textarea::placeholder {
 .error-notice-actions .small {
   width: auto;
   min-height: 30px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .error-notice-close {

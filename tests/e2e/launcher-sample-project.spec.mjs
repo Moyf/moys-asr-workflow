@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 const launcher = new URL('../../web/launcher/index.html', import.meta.url).href;
 
 test('opens and registers a sample through the Launcher editor card', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(launcher);
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
   const config = await page.evaluate(() => window.MAWLauncher.config);
@@ -29,6 +30,14 @@ test('opens and registers a sample through the Launcher editor card', async ({ p
   await field.fill('D:/Demo/my-existing-project.mosp');
   await button.click();
   await expect(page.locator('#errorNoticeMessage')).toContainText('请先保存工作');
+  const notice = page.locator('#errorNotice');
+  const context = await page.locator('#errorNoticeContext').boundingBox();
+  const actions = await page.locator('#errorNoticeActions').boundingBox();
+  expect(actions.x - context.x - context.width).toBeGreaterThanOrEqual(16);
+  expect(Math.abs(context.y + context.height / 2 - actions.y - actions.height / 2)).toBeLessThan(1);
+  await notice.screenshot({path: testInfo.outputPath('notice.png')});
+  await page.locator('#errorNoticeClose').click();
+  await expect(notice).toBeHidden();
   await expect(field).toHaveValue('D:/Demo/my-existing-project.mosp');
   expect(await page.evaluate(() => window.sampleCalls.map(pair => pair[0]))).toEqual(['start_sample_project']);
 
