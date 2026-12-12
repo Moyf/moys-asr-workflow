@@ -1223,6 +1223,11 @@
   box-shadow: 0 0 0 1px rgba(89, 62, 0, .72), 0 0 8px var(--selection-yellow-glow);
 }
 
+.waveform-cue-block[data-track="main"].selected.passive-main {
+  outline: 1px solid color-mix(in srgb, var(--selection-yellow) 58%, transparent);
+  box-shadow: none;
+}
+
 /* Ctrl(Cmd)+左键拖动空白处：使用和正式字幕块一致的几何形状，
    以半透明虚影预览将要创建的时间范围。 */
 .waveform-cue-block.waveform-create-preview {
@@ -1355,6 +1360,22 @@
   clip-path: polygon(0 0, 100% 0, 100% 75%, 50% 100%, 0 75%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--marker-color, #3e63dd) 70%, black);
 }
+.waveform-marker-item.marker-add-preview {
+  width: 8px;
+  opacity: .72;
+  pointer-events: none;
+}
+.marker-add-preview > span:last-child {
+  position: absolute;
+  left: 12px;
+  padding-inline: 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: var(--bg-overlay);
+  font: 12px/16px var(--font-sans);
+}
+.marker-add-preview > span.before-point { left: auto; right: 12px; }
 .waveform-marker-item.region {
   height: 12px;
   top: 2px;

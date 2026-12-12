@@ -215,7 +215,7 @@ export function initMaweSegmentOps() {
     return result;
   }, { captureView: true });
   showForgeSeam(forgeSeam);
-  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('main', sorted[0], merged, firstJoinOffset);
+  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('main', sorted[0], merged, firstJoinOffset, forgeSeam);
 }
 
 
@@ -294,7 +294,7 @@ export function initMaweSegmentOps() {
       );
     }, { captureView: true });
     showForgeSeam(forgeSeam);
-    MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('extension', sorted[0], merged, extensionJoin.firstJoinOffset);
+    MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('extension', sorted[0], merged, extensionJoin.firstJoinOffset, forgeSeam);
     return true;
   }
 

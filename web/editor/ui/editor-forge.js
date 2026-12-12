@@ -2,7 +2,7 @@ import { createEditorSfxPlayer } from './editor-sfx.js';
 
 // Capture timing before the merge replaces the cues/selection. No layout reads here.
 export function captureForgeSeam(track, sorted, segments, sourceIndex = null) {
-  if (!MaweSettings.EDITOR_SETTINGS.mergeForgeEffect) return null;
+  if (!MaweSettings.EDITOR_SETTINGS.mergeForgeEffect && !MaweSettings.EDITOR_SETTINGS.showQuickEditAfterMerge) return null;
   const selected = MaweState.selection.indices(track);
   const anchor = MaweState.selection.anchor(track);
   const first = sorted[0];
@@ -22,7 +22,7 @@ let sound = null;
 // Only successful manual merges call this. At most one queued frame, burst and voice;
 // no recurring animation loop or pointer/playback listeners.
 export function showForgeSeam(seam) {
-  if (!seam || document.hidden) return;
+  if (!seam || document.hidden || !MaweSettings.EDITOR_SETTINGS.mergeForgeEffect) return;
   cancelAnimationFrame(pendingFrame);
   pendingFrame = requestAnimationFrame(() => {
     pendingFrame = 0;

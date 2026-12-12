@@ -76,11 +76,9 @@ export function createWaveformModule(dependencies) {
     }
 
 
-    // 把单条字幕的一个边界直接定位到波形指针时间。与方向键微调一样，
-    // 保留最短时长和同轨不重叠约束，但不联动同轨邻居；跨轨绑定由编辑器
-    // 的提交回调处理。targetIndex 用于“当前没有选中字幕但指针命中字幕”的路径。
+    // 先求所有目标的合法时间交集，再在同一条历史命令内调整。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    setCueBoundaryToTime(timeMs, edge, track = 'main', targetIndex = null) {
+    setCueBoundaryToTime(timeMs, edge, track = 'main', targetIndex = null, targets = null) {
       const segments = this.options.getSegments(track);
       const selectedIndices = normalizedIndices(segments, this.options.getSelection?.(track));
       const hasExplicitTarget = targetIndex !== null && targetIndex !== undefined;
@@ -90,58 +88,47 @@ export function createWaveformModule(dependencies) {
           || (!hasExplicitTarget && selectedIndices.length !== 1)
           || (edge !== 'start' && edge !== 'end')) return false;
 
-      const segment = segments[index];
       const timing = this.cueTiming();
-      const current = edge === 'start' ? timing.getStart(segment) : timing.getEnd(segment);
       const requested = timing.fromMs(timeMs);
-      if (!Number.isFinite(current) || !Number.isFinite(requested)) return false;
-
-      const previous = segments[index - 1];
-      const next = segments[index + 1];
-      let lower;
-      let upper;
-      if (edge === 'start') {
-        lower = previous ? timing.getEnd(previous) : 0;
-        upper = timing.getEnd(segment) - timing.minDuration;
-      } else {
-        lower = timing.getStart(segment) + timing.minDuration;
-        upper = next ? timing.getStart(next) : this.cueTimingDuration();
-        if (!Number.isFinite(upper) || upper <= 0) upper = Infinity;
+      if (!Number.isFinite(requested)) return false;
+      let lower = 0;
+      let upper = Infinity;
+      const plans = [];
+      for (const entry of targets || [{ kind: track, index }]) {
+        const cues = this.options.getSegments(entry.kind);
+        const i = entry.index;
+        const segment = cues[i];
+        if (!segment) return false;
+        if (edge === 'start') {
+          if (i > 0) lower = Math.max(lower, timing.getEnd(cues[i - 1]));
+          upper = Math.min(upper, timing.getEnd(segment) - timing.minDuration);
+        } else {
+          lower = Math.max(lower, timing.getStart(segment) + timing.minDuration);
+          const limit = cues[i + 1] ? timing.getStart(cues[i + 1]) : this.cueTimingDuration();
+          if (cues[i + 1] || limit > 0) upper = Math.min(upper, limit);
+        }
+        plans.push({ segment, original: snapshotTiming(segment, timing), track: entry.kind, indices: [i] });
       }
       if (!Number.isFinite(lower) || lower > upper) return true;
-
       const target = clamp(timing.round(requested), lower, upper);
-      if (!Number.isFinite(target) || target === current) return true;
+      if (!Number.isFinite(target) || plans.every(plan => plan.original[edge] === target)) return true;
 
-      const original = snapshotTiming(segment, timing);
       this.options.onBeginEdit?.(edge === 'start' ? '定位字幕起点' : '定位字幕终点');
-      if (edge === 'start') {
-        timing.setStart(segment, target);
-      } else {
-        timing.setEnd(segment, target);
+      for (const { segment, original } of plans) {
+        if (original[edge] === target) continue;
+        if (edge === 'start') timing.setStart(segment, target);
+        else timing.setEnd(segment, target);
+        segment.items = remapItems(original.items, original.start, original.end,
+          timing.getStart(segment), timing.getEnd(segment), timing);
+        segment._dirty = true;
       }
-      segment.items = remapItems(
-        original.items,
-        original.start,
-        original.end,
-        timing.getStart(segment),
-        timing.getEnd(segment),
-        timing,
-      );
-      segment._dirty = true;
       this.options.markProjectDirty?.();
-      this.options.onCommitEdit?.(
-        [index],
-        'resize-boundary-pointer',
-        track,
-        false,
-        {
-          edge,
-          targetIndex: index,
-          targetTimeMs: timing.toMs(target),
-          original: { ...original, start: original.startMs, end: original.endMs },
-        },
-      );
+      const original = plans.find(plan => plan.track === track).original;
+      this.options.onCommitEdit?.([index], 'resize-boundary-pointer', track, plans.length > 1, {
+        edge, targetIndex: index, targetTimeMs: timing.toMs(target),
+        original: { ...original, start: original.startMs, end: original.endMs },
+        moveTracks: plans.length > 1 ? plans.map(({ track, indices }) => ({ track, indices })) : undefined,
+      });
       this.refreshCueOverlay();
       return true;
     }

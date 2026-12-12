@@ -2656,7 +2656,13 @@ class LauncherApi:
         legacy fallback the editor uses); a missing or malformed file simply
         yields an empty list so the card stays hidden.
         """
-        return {"ok": True, "projects": load_recent_projects()}
+        projects = load_recent_projects()
+        sample_root = (default_app_data_root() / "sample-projects").resolve()
+        for project in projects:
+            path = Path(str(project["path"]))
+            if path.parent.parent == sample_root and path.match("maw-sample-?*/sample.mosp"):
+                project["isSample"] = True
+        return {"ok": True, "projects": projects}
 
     def check_server_media(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()

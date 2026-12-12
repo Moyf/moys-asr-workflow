@@ -4595,7 +4595,9 @@ test('labels a linked split time inferred from main word timestamps', async ({ p
   await page.keyboard.press('Escape');
 });
 
-test('Z/X adjust one main or extension cue at the pointer and ignore multi-selection', async ({ page }) => {
+test('Z/X align a bound pair and keep extension edits independent', async ({ page }, testInfo) => {
+  await disableOnboarding(page);
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
   const project = {
     segments: [
       { id: 'main-pointer-001', start: 1000, end: 4000, text: 'main one' },
@@ -4635,28 +4637,35 @@ test('Z/X adjust one main or extension cue at the pointer and ignore multi-selec
   const secondMainBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="1"]');
   const extensionBlock = page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="0"]');
 
-  // 主字幕当前面板激活时，绑定副字幕随同一边界增量调整。
+  // 主字幕当前面板激活时，绑定副字幕对齐同一边界。
   await mainBlock.click();
   await moveWaveformPointerToTime(page, mainBlock, 2000);
   await page.keyboard.press('z');
   await expect.poll(readRanges).toEqual({
     main: [[2000, 4000], [5000, 7000]],
-    extension: [[2200, 3800]],
+    extension: [[2000, 3800]],
   });
   await moveWaveformPointerToTime(page, mainBlock, 3500);
   await page.keyboard.press('x');
   await expect.poll(readRanges).toEqual({
     main: [[2000, 3500], [5000, 7000]],
-    extension: [[2200, 3300]],
+    extension: [[2000, 3500]],
   });
 
   // 副字幕当前面板激活时，即使主副同时处于选中状态，也只改变副字幕。
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(readRanges).toEqual({main: [[2000, 4000], [5000, 7000]], extension: [[2000, 3800]]});
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(readRanges).toEqual({main: [[2000, 3500], [5000, 7000]], extension: [[2000, 3500]]});
   await extensionBlock.click();
   await moveWaveformPointerToTime(page, extensionBlock, 2500);
+  await expect(mainBlock).toHaveCSS('outline-width', '1px');
+  await expect(extensionBlock).toHaveCSS('outline-width', '2px');
+  await page.locator('#waveform-pane').screenshot({path: testInfo.outputPath('extension-active.png')});
   await page.keyboard.press('z');
   await expect.poll(readRanges).toEqual({
     main: [[2000, 3500], [5000, 7000]],
-    extension: [[2500, 3300]],
+    extension: [[2500, 3500]],
   });
   await moveWaveformPointerToTime(page, extensionBlock, 3000);
   await page.keyboard.press('x');
@@ -4665,7 +4674,14 @@ test('Z/X adjust one main or extension cue at the pointer and ignore multi-selec
     extension: [[2500, 3000]],
   });
 
-  // 多选时不执行，即使指针落在其中一条字幕上。
+  await mainBlock.click();
+  await expect(mainBlock).toHaveCSS('outline-width', '2px');
+  await page.locator('#waveform-pane').screenshot({path: testInfo.outputPath('main-active.png')});
+  await moveWaveformPointerToTime(page, mainBlock, 2000);
+  await page.keyboard.press('z');
+  await expect.poll(readRanges).toEqual({main: [[2000, 3500], [5000, 7000]], extension: [[2000, 3000]]});
+  await page.keyboard.press('ControlOrMeta+z');
+  // 同轨两句没有共同合法时间。
   await mainBlock.click();
   await secondMainBlock.click({ modifiers: ['ControlOrMeta'] });
   await moveWaveformPointerToTime(page, secondMainBlock, 6000);
@@ -5038,4 +5054,122 @@ test('ASS export gates extension cues on the multi-subtitle toggle and keeps gap
   const enabledGapRemovedLines = enabled.gapRemoved.split('\n').filter((line) => line.startsWith('Dialogue:'));
   assertSecondaryCoverage(enabledGapRemovedLines, 1000);
   expect(pageErrors, `Page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+});
+
+test('Z/X distinguish passive main selection across overlay clicks from explicit extension selection', async ({ page }, testInfo) => {
+  await disableOnboarding(page);
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+  const project = {
+    segments: [
+      { id: 'main-pointer-001', start: 1000, end: 4000, text: 'main one' },
+      { id: 'main-pointer-002', start: 5000, end: 7000, text: 'main two' },
+    ],
+    overlay_track: { enabled:true, segments:[{id:'overlay-001',start:1000,end:4000,text:'overlay'}] },
+    waveform: generateWaveformPayload(8000),
+    multi_subtitle: {
+      schema: 'moy.asr.multi_subtitle.v1',
+      enabled: true,
+      display_mode: 'both',
+      tracks: [{
+        id: 'extension-pointer-1', role: 'extension', name: 'English', language: 'English',
+        split_mode: 'word', segments: [
+          { id: 'extension-pointer-001', start: 1200, end: 3800, text: 'extension one' },
+        ],
+      }],
+      bindings: [{
+        id: 'binding-pointer-001', track_id: 'extension-pointer-1',
+        main_segment_ids: ['main-pointer-001'],
+        extension_segment_ids: ['extension-pointer-001'],
+        start_offset_ms: 200, end_offset_ms: -200,
+      }],
+    },
+  };
+  await page.goto(server.url);
+  await dropFiles(page, [{
+    name: 'pointer-boundary-project.json',
+    type: 'application/json',
+    base64: Buffer.from(JSON.stringify(project), 'utf8').toString('base64'),
+  }]);
+
+  const readRanges = () => page.evaluate(() => ({
+    main: MaweBoot.DATA.segments.map((segment) => [segment.start, segment.end]),
+    extension: MaweBoot.DATA.multi_subtitle.tracks[0].segments.map((segment) => [segment.start, segment.end]),
+  }));
+  const mainBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]');
+  const extensionBlock = page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="0"]');
+
+
+  const overlay = page.locator('.overlay-track-cue[data-overlay-idx="0"]');
+  await extensionBlock.click();
+  await overlay.click({modifiers:['ControlOrMeta']});
+  expect(await page.evaluate(() => MaweSelection.activeMainIndices())).toEqual([]);
+  await moveWaveformPointerToTime(page, extensionBlock, 2200);
+  await page.keyboard.press('z');
+  const starts = () => page.evaluate(() => [
+    MaweBoot.DATA.segments[0].start, MaweBoot.DATA.multi_subtitle.tracks[0].segments[0].start,
+    MaweBoot.DATA.overlay_track.segments[0].start, MaweState.selection.isPassiveMain(0),
+  ]);
+  expect(await starts()).toEqual([1000, 2200, 2200, true]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await starts()).toEqual([1000, 1200, 1000, true]);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  expect(await starts()).toEqual([1000, 2200, 2200, true]);
+  await page.keyboard.press('1');
+  const colors = () => page.evaluate(() => [MaweBoot.DATA.segments[0], MaweBoot.DATA.overlay_track.segments[0]]
+    .map(cue => Boolean(cue.color)));
+  expect(await colors()).toEqual([false, true]);
+  const menu = page.locator('#ctxmenu');
+  await overlay.click({ button: 'right' });
+  await menu.getByText('清除颜色', { exact: true }).click();
+  expect(await colors()).toEqual([false, false]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await colors()).toEqual([false, true]);
+  await extensionBlock.click();
+  await overlay.click({ modifiers: ['ControlOrMeta'] });
+  await overlay.click({ button: 'right' });
+  await menu.getByText('标记颜色', { exact: true }).locator('../..').locator('div').last().locator('span').nth(1).click();
+  expect(await colors()).toEqual([false, true]);
+  await overlay.click({ button: 'right' });
+  await menu.getByRole('button', { name: '左右添加字符' }).click();
+  await menu.getByText('中括号', { exact: true }).click();
+  expect(await page.evaluate(() => [MaweBoot.DATA.segments[0].text,
+    MaweBoot.DATA.overlay_track.segments[0].text])).toEqual(['main one', '[overlay]']);
+  const rightClickMain = async () => {
+    await page.evaluate(() => MaweSelection.clearSelection());
+    await extensionBlock.click();
+    expect(await page.evaluate(() => MaweState.selection.isPassiveMain(0))).toBe(true);
+    await mainBlock.click({ button: 'right' });
+    expect(await page.evaluate(() => MaweSelection.activeMainIndices())).toEqual([0]);
+  };
+  await rightClickMain();
+  await menu.getByText('标记颜色', { exact: true }).locator('../..').locator('div').last().locator('span').first().click();
+  expect(await colors()).toEqual([true, true]);
+  await rightClickMain();
+  await menu.getByText('清除颜色', { exact: true }).click();
+  expect(await colors()).toEqual([false, true]);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await colors()).toEqual([true, true]);
+  await rightClickMain();
+  await menu.getByRole('button', { name: '左右添加字符' }).click();
+  await menu.getByText('中括号', { exact: true }).click();
+  const texts = () => page.evaluate(() => [MaweBoot.DATA.segments[0].text,
+    MaweBoot.DATA.multi_subtitle.tracks[0].segments[0].text, MaweBoot.DATA.overlay_track.segments[0].text]);
+  expect(await texts()).toEqual(['[main one]', 'extension one', '[overlay]']);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await texts()).toEqual(['main one', 'extension one', '[overlay]']);
+  await page.evaluate(() => {
+    MaweSelection.clearSelection();
+    MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false });
+  });
+  await mainBlock.click();
+  await extensionBlock.click({modifiers:['ControlOrMeta']});
+  expect(await page.evaluate(() => MaweSelection.activeMainIndices())).toEqual([0]);
+  await moveWaveformPointerToTime(page, extensionBlock, 2800);
+  await page.keyboard.press('z');
+  expect((await readRanges()).main[0][0]).toBe(2800);
+  expect((await readRanges()).extension[0][0]).toBe(2800);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect((await readRanges()).main[0][0]).toBe(1000);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  expect((await readRanges()).main[0][0]).toBe(2800);
 });

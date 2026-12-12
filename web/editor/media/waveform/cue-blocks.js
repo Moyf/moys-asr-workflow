@@ -636,6 +636,8 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     setBindingMarker(block, visible) {
       block.classList.toggle('has-binding-marker', visible);
+      block.classList.toggle('passive-main', block.dataset.track === 'main'
+        && this.options.isPassiveMain?.(Number(block.dataset.idx)) === true);
       const marker = (/** @type {HTMLElement} */ (block.querySelector('.waveform-binding-marker')));
       if (!visible) {
         marker?.remove();

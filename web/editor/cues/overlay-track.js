@@ -334,26 +334,23 @@ function deleteOverlayCues(indices) {
 // === 叠加轨的颜色标记 ===
 // 叠加段的颜色组只引用叠加轨自身段；这里按「单段自持 head」分配，
 // 不产生跨轨引用，也不走主轨的组拆分逻辑。
-function assignOverlayColor(idxs, colorName) {
+// 混合选区由一条命令提交；仅调整叠加轨数据，保留主轨的颜色组规则。
+function updateOverlayColors(idxs, colorName) {
   const overlay = getOverlayTrack();
   const def = MaweColors.COLOR_BY_NAME[colorName];
-  if (!overlay || !def) return;
-  const targets = [...new Set(idxs)].filter((index) => Number.isInteger(index) && overlay.segments[index]);
-  if (!targets.length) return;
-  return MaweCommands.run('标记颜色', () => {
-    targets.forEach((index) => {
-      const segment = overlay.segments[index];
-      segment.color = { name: colorName, value: def.value, start: segment.start, end: segment.end };
-      segment.color_ref = null;
-      segment._dirty = true;
-    });
+  if (!overlay || (colorName && !def)) return;
+  for (const index of idxs) {
+    const segment = overlay.segments[index];
+    if (!segment) continue;
+    segment.color = def ? { name: colorName, value: def.value, start: segment.start, end: segment.end } : null;
+    segment.color_ref = null;
+    segment._dirty = true;
     overlay._dirty = true;
-    MaweColorFilter.refreshColorAssignmentUi();
+  }
+}
 
-    MaweHint.flashHint(targets.length === 1
-      ? `已将字幕设为「${def.label}色」`
-      : `已将 ${targets.length} 条字幕设为「${def.label}色」`, 'success');
-  });
+function assignOverlayColor(idxs, colorName) {
+  return MaweStickerPicker.assignColor([], colorName, idxs);
 }
 
 // === 主轨颜色组（右键「移出颜色组」的数据面） ===
@@ -404,23 +401,7 @@ function detachColorFromGroup(idx) {
 }
 
 function clearOverlayColorOnTargets(idxs) {
-  const overlay = getOverlayTrack();
-  if (!overlay) return;
-  const targets = [...new Set(idxs)].filter((index) => Number.isInteger(index) && overlay.segments[index]);
-  if (!targets.length) return;
-  return MaweCommands.run('清除颜色', () => {
-    targets.forEach((index) => {
-      const segment = overlay.segments[index];
-      if (!segment) return;
-      segment.color = null;
-      segment.color_ref = null;
-      segment._dirty = true;
-    });
-    overlay._dirty = true;
-    MaweColorFilter.refreshColorAssignmentUi();
-
-    MaweHint.flashHint('已清除颜色', 'success');
-  });
+  return MaweStickerPicker.clearColorOnTargets([], idxs);
 }
 
 function clearOverlaySticker(index) {
@@ -530,7 +511,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
   });
   showForgeSeam(forgeSeam);
-  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset);
+  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset, forgeSeam);
   return true;
 }
 
@@ -649,6 +630,7 @@ export {
   convertOverlayCueToMain,
   deleteOverlayCues,
   assignOverlayColor,
+  updateOverlayColors,
   colorGroupHeadIndex,
   detachColorFromGroup,
   clearOverlayColorOnTargets,

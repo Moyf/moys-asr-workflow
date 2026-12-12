@@ -1,4 +1,4 @@
-import { deleteOverlayCues, assignOverlayColor, clearOverlayColorOnTargets, mergeOverlayCues } from './overlay-track.js';
+import { deleteOverlayCues, mergeOverlayCues } from './overlay-track.js';
 
 export function initMaweEditShortcutsWiring() {
 'use strict';
@@ -309,23 +309,11 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   if (MaweSelection.selectedIdxs.size === 0 && MaweState.selection.indices('overlay').size === 0) return;
   e.preventDefault();
-  if (MaweState.selection.indices('overlay').size > 0) {
-    const overlayIdxs = [...MaweState.selection.indices('overlay')].sort((x, y) => x - y);
-    if (e.key === '0') {
-      clearOverlayColorOnTargets(overlayIdxs);
-      return;
-    }
-    const overlayColor = MaweColors.COLOR_PALETTE[Number(e.key) - 1];
-    if (overlayColor) assignOverlayColor(overlayIdxs, overlayColor.name);
-    return;
-  }
-  const idxs = [...MaweSelection.selectedIdxs].sort((x, y) => x - y);
-  if (e.key === '0') {
-    MaweStickerPicker.clearColorOnTargets(idxs);
-    return;
-  }
-  const color = MaweColors.COLOR_PALETTE[Number(e.key) - 1];
-  if (color) MaweStickerPicker.assignColor(idxs, color.name);
+  const overlay = [...MaweState.selection.indices('overlay')];
+  const main = MaweSelection.activeMainIndices();
+  if (!main.length && !overlay.length) return;
+  if (e.key === '0') MaweStickerPicker.clearColorOnTargets(main, overlay);
+  else MaweStickerPicker.assignColor(main, MaweColors.COLOR_PALETTE[Number(e.key) - 1].name, overlay);
 });
 
 // Enter：弹出最后点击的主/副/叠加字幕的快速编辑气泡（光标置于句尾）。

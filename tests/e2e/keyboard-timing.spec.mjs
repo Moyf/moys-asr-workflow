@@ -1482,13 +1482,14 @@ function readAllTrackTimings(page) {
 for (const { title, clicks, panel, selection, editedTrack } of [
   { title: 'single overlay', clicks: [['overlay']], panel: '叠加字幕', selection: [[], [0]], editedTrack: 'overlay' },
   { title: 'mixed selection with main panel', clicks: [['overlay'], ['main', 'ControlOrMeta']],
-    panel: '主字幕', selection: [[0], [0]], editedTrack: 'main' },
+    panel: '主字幕', selection: [[0], [0]], editedTrack: 'both' },
   { title: 'mixed selection with overlay panel', clicks: [['main'], ['overlay', 'ControlOrMeta']],
-    panel: '叠加字幕', selection: [[0], [0]] },
+    panel: '叠加字幕', selection: [[0], [0]], editedTrack: 'both' },
   { title: 'multiple overlay cues', clicks: [['overlay'], ['other', 'Shift']],
     panel: '叠加字幕', selection: [[], [0, 1]] },
 ]) {
   test(`Z/X overlay selection: ${title}`, async ({ page }) => {
+    await page.route('**/api/new-features', route => route.fulfill({json: {enabled: false, seen: [], recent: ''}}));
     await loadAttachedCues(page);
     await page.evaluate(() => {
       MaweBoot.DATA.overlay_track = {
@@ -1516,13 +1517,15 @@ for (const { title, clicks, panel, selection, editedTrack } of [
     const block = page.locator('.waveform-overlay-block[data-overlay-idx="0"]').first();
     const original = await readAllTrackTimings(page);
     const afterStart = structuredClone(original);
-    if (editedTrack) afterStart[editedTrack][0].start = 7000;
+    if (editedTrack === 'both') afterStart.main[0].start = afterStart.overlay[0].start = 7000;
+    else if (editedTrack) afterStart[editedTrack][0].start = 7000;
     await moveWaveformPointerToTime(page, block, 7000);
     await page.keyboard.press('z');
     await expect.poll(() => readAllTrackTimings(page)).toEqual(afterStart);
 
     const afterEnd = structuredClone(afterStart);
-    if (editedTrack) afterEnd[editedTrack][0].end = 9000;
+    if (editedTrack === 'both') afterEnd.main[0].end = afterEnd.overlay[0].end = 9000;
+    else if (editedTrack) afterEnd[editedTrack][0].end = 9000;
     await moveWaveformPointerToTime(page, block, 9000);
     await page.keyboard.press('x');
     await expect.poll(() => readAllTrackTimings(page)).toEqual(afterEnd);
@@ -1535,3 +1538,25 @@ for (const { title, clicks, panel, selection, editedTrack } of [
     }
   });
 }
+
+test('Z/X respect the tightest track limit and leave disjoint ranges untouched', async ({page}) => {
+  await loadAttachedCues(page);
+  const actual = await page.evaluate(() => {
+    const editor = MaweCoreState.waveformEditor;
+    const run = (edge, main, overlay, time) => {
+      const tracks = {main, overlay};
+      const scope = Object.create(editor);
+      scope.options = {getSegments: track => tracks[track]};
+      scope.refreshCueOverlay = () => {};
+      scope.setCueBoundaryToTime(time, edge, 'main', 1, [{kind:'main',index:1},{kind:'overlay',index:1}]);
+      return [main[1][edge],overlay[1][edge]];
+    };
+    const cues=(prev,start,end,next)=>[{start:0,end:prev},{start,end},{start:next,end:10000}];
+    return [
+      run('start',cues(1300,2000,5000,6000),cues(1500,2500,5500,7000),500),
+      run('end',cues(1300,2000,5000,6000),cues(1500,2500,5500,7000),9000),
+      run('start',cues(1300,2000,5000,6000),cues(6000,6500,7000,7500),3000),
+    ];
+  });
+  expect(actual).toEqual([[1500,1500],[6000,6000],[2000,6500]]);
+});

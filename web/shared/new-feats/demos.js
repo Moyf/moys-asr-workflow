@@ -5,7 +5,7 @@ function hubDemo(el, copy, card) {
     el('p', 'maw-feature-demo-path', [copy.launcher, copy.title].join(' → ')),
     el('div', 'maw-feature-demo-paper',
       el('strong', '', copy.all),
-      el('div', 'maw-feature-demo-item', copy[card.copy][0], el('span', '', ' → ')),
+      el('div', 'maw-feature-demo-item maw-feature-browse', copy[card.copy][0], el('span', '', ' → '), demoPointer()),
       el('div', 'maw-feature-demo-pref', check, copy.autoShow)),
   ];
 }
@@ -128,8 +128,15 @@ function safeAreasDemo(el, copy) {
   const guides = el('div', 'safe-area-guides',
     ...['outer', 'inner'].map(side => el('span', `safe-area-rect safe-area-${side}`)),
     ...['n', 's', 'w', 'e'].map(side => el('span', `safe-area-tick safe-area-tick-${side}`)));
-  return inertDemo(el, el('div', 'maw-feature-demo-paper',
-    el('p', 'maw-feature-demo-path', copy.commandDemoQuery),
+  const toggle = checked => {
+    const box = el('input');
+    box.type = 'checkbox';
+    box.checked = checked;
+    box.tabIndex = -1;
+    return el('label', 'toggle editor-settings-item', box, copy.commandDemoSetting);
+  };
+  return inertDemo(el, el('div', 'maw-feature-demo-paper maw-feature-safe-demo',
+    el('div', 'maw-feature-safe-toggle', toggle(false), toggle(true), demoPointer()),
     el('div', 'maw-feature-safety-stage', guides,
       el('span', 'maw-feature-safety-caption', copy.safeDemoCaption))), copy.safeDemoHint);
 }
@@ -153,12 +160,12 @@ function performanceDemo(el, copy) {
   const check = el('input');
   check.type = 'checkbox';
   check.checked = true;
-  const copyButton = el('button', 'editor-settings-about-entry', copy.diagnosticsDemoCopy);
+  const copyButton = el('button', 'editor-settings-about-entry', copy.diagnosticsDemoCopy, demoPointer());
   copyButton.type = 'button';
   return inertDemo(el, el('div', 'maw-feature-demo-paper maw-feature-diagnostics-demo',
     el('p', 'maw-feature-demo-path', copy.diagnosticsDemoPath),
     el('div', 'editor-settings-field',
-      el('label', 'toggle editor-settings-item', check, el('span', '', copy.diagnosticsDemoToggle)),
+      el('label', 'toggle editor-settings-item', check, demoPointer(), el('span', '', copy.diagnosticsDemoToggle)),
       copyButton)), copy.diagnosticsDemoHint);
 }
 

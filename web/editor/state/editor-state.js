@@ -23,7 +23,13 @@ export function createEditorState(project) {
     if (!Object.hasOwn(sets, kind)) throw new TypeError('Unknown selection track: ' + kind);
     return sets[kind];
   }
+  // 被副字幕联动带入的主字幕仅作定位。切到叠加轨后仍需保留选择来源。
+  const passiveMain = new Set();
   const selection = Object.freeze({
+    isPassiveMain(index) { return passiveMain.has(index); },
+    markPassiveMain(index) {
+      if (trackSet('main').has(index)) passiveMain.add(index);
+    },
     get mainAnchor() { return anchors.main; },
     set mainAnchor(index) { anchors.main = index; },
     get extensionAnchor() { return anchors.extension; },
@@ -31,15 +37,27 @@ export function createEditorState(project) {
     get overlayAnchor() { return anchors.overlay; },
     set overlayAnchor(index) { anchors.overlay = index; },
     indices(kind) { trackSet(kind); return views[kind]; },
-    add(kind, index) {
+    add(kind, index, passive = false) {
       const set = trackSet(kind);
-      if (Number.isInteger(index) && index >= 0) set.add(index);
+      if (!Number.isInteger(index) || index < 0) return;
+      if (kind === 'main') {
+        if (!passive) passiveMain.delete(index);
+        else if (!set.has(index)) passiveMain.add(index);
+      }
+      set.add(index);
     },
-    remove: (kind, index) => trackSet(kind).delete(index),
-    clear: kind => trackSet(kind).clear(),
+    remove(kind, index) {
+      if (kind === 'main') passiveMain.delete(index);
+      return trackSet(kind).delete(index);
+    },
+    clear(kind) {
+      if (kind === 'main') passiveMain.clear();
+      trackSet(kind).clear();
+    },
     replace(kind, indices) {
       const set = trackSet(kind);
       const next = [...indices].filter(index => Number.isInteger(index) && index >= 0);
+      if (kind === 'main') passiveMain.clear();
       set.clear();
       next.forEach(index => set.add(index));
     },
@@ -48,6 +66,11 @@ export function createEditorState(project) {
       const anchor = anchors[kind];
       if (!Number.isInteger(removedIndex) || removedIndex < 0) return { wasSelected: false, nextAnchor: anchor };
       const wasSelected = set.has(removedIndex);
+      if (kind === 'main') {
+        const previous = [...passiveMain];
+        passiveMain.clear();
+        for (const i of previous) if (i !== removedIndex) passiveMain.add(i > removedIndex ? i - 1 : i);
+      }
       const next = [...set].filter(index => index !== removedIndex)
         .map(index => index > removedIndex ? index - 1 : index);
       set.clear();
@@ -61,6 +84,7 @@ export function createEditorState(project) {
       anchors[kind] = Number.isInteger(index) && index >= 0 ? index : -1;
     },
     reset() {
+      passiveMain.clear();
       for (const kind of Object.keys(sets)) { sets[kind].clear(); anchors[kind] = -1; }
     },
   });
