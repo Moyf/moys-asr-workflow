@@ -56,7 +56,7 @@ class WorkflowCollectionTests(unittest.TestCase):
     def test_browser_media_preparation_matches_the_selected_commands(self):
         paths = [f"tests/e2e/{name}.spec.mjs" for name in (
             "ass-cue-position", "ass-frame-preview", "ass-position-hit-order",
-            "ass-preview-geometry", "sticker-preview-lifecycle",
+            "ass-preview-geometry", "ass-stacking-boundaries", "sticker-preview-lifecycle",
         )]
         tool = "tests/e2e/tool-markdown.spec.mjs"
         for path in paths:
@@ -77,6 +77,19 @@ class WorkflowCollectionTests(unittest.TestCase):
         self.assertEqual(runnable, command)
         self.assertEqual(blocked, {})
 
+    def test_media_method_in_runner_sample_is_not_an_executable_test(self):
+        self.assertNotIn("ffmpeg", test_requirements("tests/test_run_tests_runner.py", workflow.ROOT))
+        self.assertIn("ffmpeg", test_requirements("tests/test_script_timestamp_alignment.py", workflow.ROOT))
+
+    def test_pixel_oracle_consumers_and_standalone_python_test_need_media(self):
+        unit = "tests/test_ass_stacking_pixel_oracle.py"
+        plan = local_test_impact.select_packs(["tests/helpers/ass-stacking-pixel-oracle.py"])
+        self.assertEqual(plan["e2e_specs"], ["tests/e2e/ass-cue-position.spec.mjs",
+                                            "tests/e2e/ass-stacking-boundaries.spec.mjs"])
+        self.assertIn(unit, plan["python_tests"])
+        self.assertTrue(plan["preparation"]["real_media"])
+        self.assertIn("ffmpeg", test_requirements(unit, workflow.ROOT))
+
     def test_ffmpeg_override_used_only_for_diagnostics_needs_no_media_setup(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -87,6 +100,7 @@ class WorkflowCollectionTests(unittest.TestCase):
                 "const configured = process.env.FFMPEG_PATH || 'ffmpeg';\n"
                 "const example = \"execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', [])\";\n"
                 "console.log(configured);\n"
+                "execFileSync('node', [resolve('tests/helpers/ass-stacking-pixel-oracle.py')]);\n"
                 "execFileSync('node', ['--version']);\n",
                 encoding="utf-8",
             )

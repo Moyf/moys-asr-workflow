@@ -1,6 +1,7 @@
 """Select test consumers for local feedback and the finite CI gate."""
 from __future__ import annotations
 
+import ast
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -91,6 +92,17 @@ def node_pack(filename: str) -> str:
     if filename in NODE_TOOLS:
         return 'tools'
     return 'common'
+
+
+def _defines_media_test(source: str) -> bool:
+    if not any(name in source for name in MEDIA_METHODS):
+        return False
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return True  # Keep preparation conservative for unparseable candidates.
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in MEDIA_METHODS
+               for node in ast.walk(tree))
 
 
 def select_packs(paths: list[str], *, release: bool = False, base_ref: str | None = None) -> dict:
@@ -280,7 +292,7 @@ def select_packs(paths: list[str], *, release: bool = False, base_ref: str | Non
         else:
             try:
                 text = (ROOT / path).read_text(encoding='utf-8')
-                if any(f'def {name}(' in text for name in MEDIA_METHODS):
+                if _defines_media_test(text):
                     media = True
             except (OSError, UnicodeError):
                 pass
