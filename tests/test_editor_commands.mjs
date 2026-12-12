@@ -147,6 +147,36 @@ test('panel history restores only edited text and labels and promotes timing edi
   assert.equal(history.editorHistory.peekUndo().segs.tracks.length, 2);
 });
 
+test('long list anchors preserve visible neighbors without measuring every cue', () => {
+  let reads = 0;
+  const children = Array.from({ length: 256 }, (_, index) => ({
+    isConnected: true, dataset: { mainId: String(index), mainStart: String(index * 100) },
+    classList: { contains: name => name === 'cue' },
+    matches: () => index === 124, querySelector: () => null,
+    getBoundingClientRect() {
+      reads++;
+      const top = (index - 122) * 20 + index % 2 * 5;
+      return { top, height: index % 2 ? 15 : 25, bottom: top + (index % 2 ? 15 : 25) };
+    },
+  }));
+  const container = { isConnected: true, children, lastElementChild: children.at(-1),
+    getBoundingClientRect: () => ({ top: 0, bottom: 80 }), querySelector: () => null,
+    querySelectorAll: selector => selector.includes('batch') ? [] : children,
+    contains: row => children.includes(row) };
+  const source = readFileSync(new URL('../web/editor/cues/editor-cue-list-anchor.js', import.meta.url), 'utf8');
+  const { api } = moduleExports(source, 'api: (initMaweCueListAnchor(), MaweCueListAnchor)', {
+    document: { getElementById: () => null }, MaweCoreState: { container }, MaweCuePanelState: {},
+  });
+  const anchor = api.captureCueListRenderAnchor();
+  assert.equal(anchor.segmentId, '124');
+  assert.deepEqual(Array.from(anchor.neighbors, row => row.segmentId), ['123', '125', '122']);
+  assert.ok(reads < children.length, 'viewport lookup should not read every row');
+  const cached = children[124];
+  cached.dataset.mainId = 'replacement';
+  children[125].dataset.mainId = '124';
+  assert.equal(api.findCueListRenderAnchor(anchor), children[125]);
+});
+
 test('a command without a saved view still captures selection for cancellation', () => {
   const segment = { id: 'one', text: 'before' };
   const fixture = runtimeCommandFixture(runtimeProject([segment]));
