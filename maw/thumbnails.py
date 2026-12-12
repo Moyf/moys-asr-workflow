@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 import threading
 import time
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Literal, Sequence
 
@@ -199,7 +201,7 @@ def batches(requests: Sequence[int], *, max_span_ms: int = MAX_BATCH_SPAN_MS) ->
     return result
 
 
-def _packet_times(media_path: Path | str, video: VideoInfo, begin_s: float, end_s: float, *, timeout_s: float, cancel: threading.Event | None, ffmpeg_path: str | None = None) -> tuple[list[float], list[float]]:
+def _packet_times(media_path: Path | str, video: VideoInfo, begin_s: float, end_s: float, *, timeout_s: float, cancel: threading.Event | None, ffmpeg_path: str | None = None, clocks: set[Fraction | None] | None = None) -> tuple[list[float], list[float]]:
     """Presentation times plus the keyframe-only subset of one interval.
 
     Packet timestamps carry the same presentation PTS as decoded frames
@@ -210,8 +212,11 @@ def _packet_times(media_path: Path | str, video: VideoInfo, begin_s: float, end_
     probe = resolve_ffmpeg_tool("ffprobe", ffmpeg_path)
     if probe is None:
         raise ThumbnailError("ffprobe is unavailable")
+    entries = "packet=pts_time,dts_time,flags"
+    if clocks is not None:
+        entries += ":stream=index,time_base,start_time:format=start_time"
     # Explicit end avoids ffprobe's relative-end-after-keyframe-seek behavior.
-    command = [str(probe), "-v", "error", "-select_streams", str(video.stream_index), "-read_intervals", f"{begin_s:.6f}%{end_s:.6f}", "-show_entries", "packet=pts_time,dts_time,flags", "-of", "json", str(media_path)]
+    command = [str(probe), "-v", "error", "-select_streams", str(video.stream_index), "-read_intervals", f"{begin_s:.6f}%{end_s:.6f}", "-show_entries", entries, "-of", "json", str(media_path)]
     result = _run(command, timeout_s=timeout_s, cancel=cancel)
     if result.returncode:
         raise ThumbnailError(result.stderr.decode("utf-8", "replace")[-500:])
@@ -226,6 +231,8 @@ def _packet_times(media_path: Path | str, video: VideoInfo, begin_s: float, end_
             if result.returncode:
                 raise ThumbnailError(result.stderr.decode("utf-8", "replace")[-500:])
             payload = json.loads(result.stdout)
+        if clocks is not None:
+            clocks.add(None if result.stderr else _keyframe_clock(payload, video))
         values, keyframes = set(), set()
         for packet in payload.get("packets", []):
             stamp = packet.get("pts_time", packet.get("dts_time"))
@@ -318,7 +325,45 @@ def extract_frames(media_path: Path | str, requested_ms: Sequence[int], *, strea
     return [output[t] for t in values]
 
 
-def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None, cancel: threading.Event | None = None, timeout_s: float = 600, ffmpeg_path: str | None = None, info: VideoInfo | None = None, threads: int = 2, max_cells: int = 4000, duration_limit_sec: float | None = None) -> list[FrameResult]:
+def _keyframe_clock(payload: dict, video: VideoInfo) -> Fraction | None:
+    """A unique PTS per packet, with ticks wider than the exact selector's 1 µs tolerance."""
+    try:
+        stream, = payload["streams"]
+        tick = Fraction(stream["time_base"])
+        if (stream["index"] != video.stream_index or float(stream["start_time"]) != 0
+                or float(payload["format"]["start_time"]) != 0 or tick <= Fraction(2, 1_000_000)):
+            return None
+        packets = payload["packets"]
+        if len({float(packet["pts_time"]) for packet in packets}) != len(packets):
+            return None
+        if any("C" in packet["flags"] or "D" in packet["flags"] for packet in packets):
+            return None
+        return tick
+    except (KeyError, ValueError, TypeError, ZeroDivisionError):
+        return None
+
+
+def _verified_targets(trace: bytes, stamps: list[float], tick: Fraction, targets: set[int]) -> set[int]:
+    """Match every decoded JPEG in order, before rounding or clamping preview timestamps."""
+    lines = trace.splitlines()
+    if len(lines) != 2 * len(stamps):
+        return set()
+    verified = set()
+    for i, stamp in enumerate(stamps):
+        row = re.fullmatch(rb"frame:\s*(\d+)\s+pts:\s*(-?\d{1,20})\s+pts_time:\S+", lines[2*i])
+        if not row or row[1] != str(i).encode() or lines[2*i+1] != b"maw=1":
+            return set()
+        decoded = int(row[2]) * tick
+        # ffprobe prints pts_time to six decimals. Only the integer decoder
+        # ticks can establish equality, even on the zero boundary.
+        if abs(float(decoded) - stamp) > 0.00000051:
+            return set()
+        if decoded * 1000 == stamp * 1000 and stamp * 1000 in targets:
+            verified.add(int(stamp * 1000))
+    return verified
+
+
+def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None, cancel: threading.Event | None = None, timeout_s: float = 600, ffmpeg_path: str | None = None, info: VideoInfo | None = None, threads: int = 2, max_cells: int = 4000, duration_limit_sec: float | None = None, exact_grid: Sequence[int] = ()) -> list[FrameResult]:
     """Decode only keyframes in one full-file pass and stamp their real PTS.
 
     Keyframes decode independently, so a whole film costs a small fraction of
@@ -329,6 +374,7 @@ def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None
     the first N seconds of stream time (quick-test range); the decode reads a
     slightly wider input window and the result is trimmed back to the scanned
     stamps, so the scan/decode 1:1 pairing invariant survives the bound.
+    Only this build's explicitly requested exact grid can reuse verified frames.
     """
     video = info or probe_video(media_path, cancel=cancel, ffmpeg_path=ffmpeg_path)
     if video is None:
@@ -365,6 +411,7 @@ def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None
             raise ThumbnailError("keyframe extraction timed out")
         return seconds
 
+    clocks = set() if exact_grid and limit_ms is None and not video.start_ms and not video.video_start_ms else None
     keyframe_times: set[float] = set()
     chunk_s = 300.0
     # Under heavy load the ffprobe drain has been observed to silently drop
@@ -372,10 +419,14 @@ def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None
     # dropped landmark require two independent losses in the same window.
     for _pass in range(2):
         position = begin_s
+        scanned = set()
         while position < end_s:
-            _, keyframes = _packet_times(media_path, video, position, min(position + chunk_s, end_s), timeout_s=remaining(), cancel=cancel, ffmpeg_path=ffmpeg_path)
-            keyframe_times.update(keyframes)
+            _, keyframes = _packet_times(media_path, video, position, min(position + chunk_s, end_s), timeout_s=remaining(), cancel=cancel, ffmpeg_path=ffmpeg_path, clocks=clocks)
+            scanned.update(keyframes)
             position += chunk_s
+        if _pass and scanned != keyframe_times:
+            clocks = None
+        keyframe_times.update(scanned)
     stamps = sorted(keyframe_times)
     if limit_ms is not None:
         stamps = [stamp for stamp in stamps if stamp * 1000 - video.start_ms < limit_ms]
@@ -385,6 +436,12 @@ def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None
     if len(stamps) > max_cells:
         stride = math.ceil(len(stamps) / max_cells)
         stamps = stamps[::stride]
+    tick = next(iter(clocks)) if clocks and len(clocks) == 1 and stride == 1 else None
+    targets = set(exact_grid) if tick is not None else set()
+    # Reject collisions in the millisecond-keyed preview cache as well.
+    if tick is not None and (len({max(0, round(p * 1000)) for p in stamps}) != len(stamps)
+                             or not any(p * 1000 in targets for p in stamps)):
+        tick = None
     with tempfile.TemporaryDirectory(prefix="maw-keyframes-") as temp:
         decimate = f"select='not(mod(n\\,{stride}))'," if stride > 1 else ""
         vf = decimate + "scale=w='trunc(min(160/iw/sar,90/ih)*iw*sar/2)*2':h='trunc(min(160/iw/sar,90/ih)*ih/2)*2',setsar=1,pad=160:90:(ow-iw)/2:(oh-ih)/2"
@@ -395,8 +452,24 @@ def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None
             # of content for any start offset — a superset of the scanned
             # stamps without seeking; the trim below restores the 1:1 pairing.
             command += ["-t", f"{float(duration_limit_sec) + 0.5:.3f}"]
-        command += ["-i", str(media_path), "-map", f"0:{video.stream_index}", "-an", "-sn", "-dn", "-vf", vf, "-fps_mode", "passthrough", "-q:v", "5", "-pix_fmt", "yuvj420p", "-y", str(Path(temp) / "%06d.jpg")]
-        result = _run(command, timeout_s=remaining(), cancel=cancel)
+
+        def decode(verify):
+            # One frame number and raw source PTS per JPEG on bounded stdout.
+            trace = ",metadata=add:key=maw:value=1,metadata=print:key=maw:file=-" if verify else ""
+            options = ["-copyts"] if verify else []
+            options += ["-i", str(media_path), "-map", f"0:{video.stream_index}", "-an", "-sn", "-dn",
+                        "-vf", vf + trace, "-fps_mode", "passthrough", "-q:v", "5", "-pix_fmt", "yuvj420p"]
+            if verify:
+                options += ["-threads", str(threads)]
+            return _run(command + options + ["-y", str(Path(temp) / "%06d.jpg")], timeout_s=remaining(), cancel=cancel)
+
+        result = decode(tick is not None)
+        if (tick is not None and result.returncode and b"metadata" in result.stderr.lower()
+                and not any(Path(temp).glob("*.jpg"))):
+            # A minimal FFmpeg build may lack the metadata filter. Retry the
+            # original preview command only on setup failure, never a partial pass.
+            tick = None
+            result = decode(False)
         if result.returncode:
             raise ThumbnailError(result.stderr.decode("utf-8", "replace")[-500:])
         files = sorted(Path(temp).glob("*.jpg"))
@@ -408,10 +481,11 @@ def extract_keyframes(media_path: Path | str, *, stream_index: int | None = None
             files = files[:len(stamps)]
         elif len(files) != len(stamps):
             raise ThumbnailError("keyframe decode did not match the packet scan")
+        verified = _verified_targets(result.stdout, stamps, tick, targets) if tick is not None and not result.stderr else set()
         frames = []
         for stamp, file in zip(stamps, files):
             pts = max(0, round(stamp * 1000) - video.start_ms)
-            frames.append(FrameResult(pts, pts, "preview", file.read_bytes()))
+            frames.append(FrameResult(pts, pts, "target" if pts in verified else "preview", file.read_bytes()))
     if (Path(media_path).stat().st_size, Path(media_path).stat().st_mtime_ns) != source_identity:
         raise ThumbnailError("source changed during thumbnail extraction")
     return frames
