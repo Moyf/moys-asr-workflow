@@ -1947,6 +1947,7 @@ test('LLM HTTP failures give provider-aware actions without showing the key', as
 });
 
 test('runtime errors show an actionable notice outside the log', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
   await gotoLauncher(page);
   await expect(page.locator('#status')).toBeVisible();
   await expect(page.locator('#status')).toHaveText('就绪');
@@ -2101,6 +2102,7 @@ test('error notice and status remain above the fixed footer at desktop and narro
 });
 
 test('error reports copy safe details and support file URL fallback', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
   await gotoLauncher(page);
   await page.locator('#apiKey').fill('sk-secret-test-key');
   await page.evaluate(() => {
