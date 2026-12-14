@@ -31,7 +31,7 @@ html.home {
   --radius: 14px;
   --radius-sm: 9px;
   --font: -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, monospace;
+  --mono: "Cascadia Mono", SFMono-Regular, Consolas, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", monospace;
 
   /* 字号阶梯：不出现 15px 以下 */
   --fs-xs: 15px;
