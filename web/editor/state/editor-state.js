@@ -31,6 +31,8 @@ export function createEditorState(project) {
     return track?.id != null && segment?.id != null ? { track_id: track.id, segment_id: segment.id } : null;
   }
   function validRefs() {
+    if (!refs.size) return [];
+    if (refs.size <= 4) return [...refs.values()].filter(ref => resolve(ref));
     const ids = new Map((project.tracks || []).map(track =>
       [track.id, new Set((track.segments || []).map(segment => segment?.id))]));
     return [...refs.values()].filter(ref => ids.get(ref.track_id)?.has(ref.segment_id));
@@ -54,7 +56,16 @@ export function createEditorState(project) {
   }
   function indexValues(kind) {
     const track = trackForKind(kind);
-    if (!track) return [];
+    if (!track || !refs.size) return [];
+    if (refs.size <= 4) {
+      const indices = [];
+      for (const ref of refs.values()) {
+        if (ref.track_id !== track.id) continue;
+        const index = track.segments.findIndex(segment => segment?.id === ref.segment_id);
+        if (index >= 0) indices.push(index);
+      }
+      return indices;
+    }
     // Preserve selection insertion order, rather than track order.
     const indexById = new Map((track.segments || []).map((segment, index) => [segment?.id, index]));
     return [...refs.values()].filter(ref => ref.track_id === track.id && indexById.has(ref.segment_id))
@@ -196,30 +207,50 @@ export function createEditorState(project) {
   };
   Object.freeze(changes);
 
-  // Readers return the detached save projection. The default is used before wiring.
-  let snapshotReader = () => persistenceSnapshot(project);
+  // The serializer owns persistence. Readers must not repair or mutate the project.
+  // The fallback also keeps this state owner usable before editor wiring is ready.
+  let snapshotReader = () => project;
   let projectEpoch = 0;
   let importNeedsSave = false;
-  function persistenceSnapshot(value) {
+  function persistenceFields(value) {
     const fields = { ...value };
-    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness']) delete fields[key];
-    const out = JSON.parse(JSON.stringify(fields));
-    if (out.timed_text_edit_view === 'rows') delete out.timed_text_edit_view;
-    delete out._dirty;
-    const clear = track => {
-      if (!track) return;
-      delete track._dirty;
-      for (const segment of track.segments || []) delete segment._dirty;
-    };
-    for (const track of out.tracks || []) clear(track);
-    return out;
+    for (const key of ['waveform', 'spectral', 'waveform_reapeaks', 'loudness', '_dirty']) delete fields[key];
+    if (fields.timed_text_edit_view === 'rows') delete fields.timed_text_edit_view;
+    if (fields.tracks) {
+      fields.tracks = fields.tracks.map(track => {
+        if (!track) return track;
+        const clean = { ...track };
+        delete clean._dirty;
+        if (Array.isArray(track.segments)) clean.segments = track.segments.map(segment => {
+          if (!segment || !Object.hasOwn(segment, '_dirty')) return segment;
+          const cue = { ...segment };
+          delete cue._dirty;
+          return cue;
+        });
+        return clean;
+      });
+    }
+    return fields;
   }
-  function projectFingerprint(value) {
-    const snapshot = value === undefined ? snapshotReader() : persistenceSnapshot(value);
-    // Sort object keys, not arrays: reordered extension keys are not an edit.
-    return JSON.stringify(snapshot, (_key, item) =>
-      item && typeof item === 'object' && !Array.isArray(item)
-        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+  function persistenceSnapshot(value) {
+    return JSON.parse(JSON.stringify(persistenceFields(value)));
+  }
+  let lastContents;
+  let lastFingerprint;
+  function projectFingerprint(value = snapshotReader()) {
+    const fields = persistenceFields(value);
+    const contents = JSON.stringify(fields);
+    // Compare the bytes, so direct edits to nested project data remain visible.
+    if (contents === lastContents) return lastFingerprint;
+    const fingerprint = JSON.stringify(fields, (_key, item) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+      const ordered = Object.hasOwn(item, '__proto__') ? Object.create(null) : {};
+      for (const key of Object.keys(item).sort()) ordered[key] = item[key];
+      return ordered;
+    });
+    lastContents = contents;
+    lastFingerprint = fingerprint;
+    return fingerprint;
   }
   function setSnapshotReader(reader) {
     snapshotReader = reader;

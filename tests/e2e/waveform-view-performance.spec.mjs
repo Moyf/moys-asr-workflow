@@ -354,8 +354,8 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
   const settings = page.locator('#editor-settings-toggle');
   const toggle = page.locator('#editor-performance-diagnostics');
   const copy = page.locator('#editor-performance-copy');
-  async function openAbout() {
-    await settings.click();
+  async function openAbout(options) {
+    await settings.click(options);
     await page.locator('#editor-settings-tab-about').click();
   }
   await openAbout();
@@ -396,7 +396,9 @@ test('performance diagnostics are opt-in, bounded, sanitized and cleared on disa
     slider.value = '44';
     slider.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await openAbout();
+  // A single synthetic turn submits 200 canvas draws. On a software renderer
+  // their presentation can take longer than the normal UI action timeout.
+  await openAbout({ timeout: 45_000 });
   await copy.click();
   const report = await page.evaluate(() => navigator.clipboard.readText());
   expect(report).toMatch(/^MAW Editor performance diagnostics \| \d+\.\d+\.\d+/);
