@@ -34,8 +34,7 @@
   const key = schema + ':' + JSON.stringify([data.title, ids]);
   const viewKey = key + ':current';
   let protectStorage = false;
-  const pendingItems = new Set();
-  let pendingReplacement = false;
+  const pendingFields = new Map();
   let results = {},
     current = items[0]?.id,
     category = '',
@@ -43,7 +42,8 @@
     q = '',
     undo = null,
     timer;
-  const state = (x) => results[x.id] || { status: 0, note: '', level: '一般' };
+  const emptyResult = { status: 0, note: '', level: '一般' };
+  const state = (x) => results[x.id] || emptyResult;
   const done = (x) => state(x).status !== 0;
   const field = (p, tag, name, placeholder) => {
     let x = named(el(p, tag), name);
@@ -143,31 +143,54 @@
       // Navigation is ephemeral if storage is blocked; do not clear a results warning.
     }
   }
-  // Only an explicitly confirmed import can replace the complete result set.
-  function saveResult(id) {
-    if (id === undefined) pendingReplacement = true;
-    else pendingItems.add(id);
-    if (protectStorage) return;
+  // Merge only fields edited here, including changes that failed to persist.
+  // localStorage has no atomic cross-tab read/modify/write operation.
+  function refreshResults(restoreView = false) {
+    if (protectStorage) return false;
+    let raw;
     try {
-      let next = results;
-      if (!pendingReplacement) {
-        const raw = localStorage.getItem(key);
-        try {
-          next = raw === null ? {} : valid(JSON.parse(raw).results);
-        } catch {
-          protectStorage = true;
-          warn('未能恢复本地记录，已暂停自动保存以保护旧记录。请导出 JSON 留存或导入有效备份。');
-          return;
-        }
-        for (const item of pendingItems) next[item] = results[item];
+      raw = localStorage.getItem(key);
+    } catch {
+      warn('浏览器无法读取进度，请在关闭前导出当前页面的 JSON。');
+      return false;
+    }
+    try {
+      const saved = raw === null ? null : JSON.parse(raw);
+      const next = raw === null ? {} : valid(saved.results);
+      if (restoreView && idMap.has(saved?.current)) current = saved.current;
+      for (const [id, patch] of pendingFields) {
+        next[id] = { ...(next[id] || emptyResult), ...patch };
       }
-      localStorage.setItem(key, JSON.stringify({ results: next, current }));
       results = next;
-      pendingItems.clear();
-      pendingReplacement = false;
+      return true;
+    } catch {
+      protectStorage = true;
+      warn('未能恢复本地记录，已暂停自动保存以保护旧记录。请导出 JSON 留存或导入有效备份。');
+      return false;
+    }
+  }
+  function persist() {
+    try {
+      localStorage.setItem(key, JSON.stringify({ results, current }));
+      pendingFields.clear();
       warn('');
+      return true;
     } catch {
       warn('浏览器无法保存进度，请在关闭前导出完整 JSON。');
+      return false;
+    }
+  }
+  function editField(x, field, value) {
+    const writable = refreshResults();
+    const previous = state(x);
+    const pending = pendingFields.get(x.id);
+    results[x.id] = { ...previous, [field]: value };
+    pendingFields.set(x.id, { ...pending, [field]: value });
+    const saved = writable && persist();
+    if (field === 'status') {
+      undo = saved && pending?.status === undefined
+        ? { id: x.id, old: previous.status, marked: value }
+        : null;
     }
   }
   function valid(r) {
@@ -184,18 +207,12 @@
       Object.entries(r).map(([id, { status, note, level }]) => [id, { status, note, level }]),
     );
   }
+  refreshResults(true);
   try {
-    const raw = localStorage.getItem(key);
-    if (raw !== null) {
-      const old = JSON.parse(raw);
-      results = valid(old.results);
-      if (idMap.has(old.current)) current = old.current;
-    }
     const savedView = localStorage.getItem(viewKey);
     if (idMap.has(savedView)) current = savedView;
   } catch {
-    protectStorage = true;
-    warn('未能恢复本地记录，已暂停自动保存以保护旧记录。请导出 JSON 留存或导入有效备份。');
+    // Failure to restore navigation must not prevent recovery of results.
   }
   function download(text, name, type = 'text/plain') {
     const a = document.createElement('a');
@@ -243,7 +260,12 @@
       results = r;
       current = sel;
       undo = null;
-      saveResult();
+      // Only a confirmed import may replace the entire snapshot.
+      pendingFields.clear();
+      if (!persist()) {
+        protectStorage = true;
+        warn('本次导入仅在当前页面生效。请导出 JSON，恢复存储后重新导入。');
+      }
       clear();
       say('已导入进度');
     } catch {
@@ -258,6 +280,11 @@
     const options = ['问题与备注', '问题和暂缓', '当前筛选', '全部核对项'];
     const choose = named(el(row, 'select'), '反馈范围');
     options.forEach((t) => el(choose, 'option', '', t));
+    modal.addEventListener('close', () => {
+      const rows = visible();
+      if (rows.length && !rows.some((x) => x.id === current)) current = rows[0].id;
+      draw();
+    }, { once: true });
     const copy = btn(row, '复制 Markdown', async () => {
       try {
         await navigator.clipboard.writeText(view.value);
@@ -273,6 +300,7 @@
     const view = named(el(p, 'textarea', 'preview'), '反馈预览');
     view.readOnly = true;
     choose.onchange = () => {
+      refreshResults();
       const rows = [
         items.filter((x) => state(x).status === 2 || !!state(x).note.trim()),
         items.filter((x) => state(x).status >= 2),
@@ -316,7 +344,8 @@
       view.value = rows.length ? m.join('\n') : '这个范围没有条目。可切换范围，或直接备份全部进度。';
     };
     choose.onchange();
-    btn(p, '备份完整进度 · JSON', () =>
+    btn(p, '备份完整进度 · JSON', () => {
+      refreshResults();
       download(
         JSON.stringify(
           {
@@ -330,8 +359,8 @@
         ),
         'MAW-Pro.json',
         'application/json',
-      ),
-    );
+      );
+    });
     el(p, 'p', 'sub', 'JSON 保留全部状态与备注，可从「导入进度」恢复。Markdown 用于反馈，不能导入。');
   }
   function refs(x) {
@@ -510,11 +539,9 @@
   function update(status, advance = false) {
     const x = idMap.get(current),
       rows = visible(),
-      i = rows.indexOf(x),
-      old = state(x);
+      i = rows.indexOf(x);
     const ahead = rows.slice(i + 1).concat(rows.slice(0, i));
-    undo = { id: x.id, old };
-    results[x.id] = { ...old, status };
+    editField(x, 'status', status);
     if (!advance && status >= 2 && !matches(x)) {
       filter = '全部';
       q = search.value = '';
@@ -523,14 +550,22 @@
       const next = ahead.find((y) => matches(y) && !done(y)) || ahead.find(matches);
       if (next) current = next.id;
     }
-    saveResult(x.id);
     apply();
   }
   function revert() {
-    if (!undo) return;
-    results[undo.id] = undo.old;
+    if (!undo || !refreshResults()) return;
+    const previous = state(idMap.get(undo.id));
+    if (previous.status !== undo.marked) {
+      say('状态已在其他页面改变，未撤销。');
+    } else {
+      // Never replay an unverified undo on an unrelated later edit.
+      results[undo.id] = { ...previous, status: undo.old };
+      if (!persist()) {
+        results[undo.id] = previous;
+        return;
+      }
+    }
     current = undo.id;
-    saveResult(undo.id);
     undo = null;
     clear();
   }
@@ -594,8 +629,7 @@
       for (let t of ['阻断', '一般', '轻微']) el(level, 'option', '', t);
       level.value = v.level;
       level.onchange = () => {
-        results[x.id] = { ...state(x), level: level.value };
-        saveResult(x.id);
+        editField(x, 'level', level.value);
       };
     }
     let note = field(
@@ -607,9 +641,7 @@
     note.value = v.note;
     note.rows = 2;
     note.oninput = () => {
-      results[x.id] = { ...state(x), note: note.value };
-      if (undo?.id === x.id) undo.old = { ...undo.old, note: note.value };
-      saveResult(x.id);
+      editField(x, 'note', note.value);
       counts();
       if (filter === '有备注' || q) {
         menu();

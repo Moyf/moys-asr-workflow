@@ -328,6 +328,148 @@ test('stale workbench browsing and editing another item preserve saved notes', a
   await expect(page.getByLabel('验收备注')).toHaveValue('第一条已保存');
 });
 
+async function openPair(page, context, testInfo) {
+  const url = generate(testInfo, undefined, 'json', false);
+  await page.goto(url);
+  const stale = await context.newPage();
+  await stale.goto(url);
+  return stale;
+}
+
+async function backupResults(page) {
+  const downloaded = page.waitForEvent('download');
+  await page.getByText('备份完整进度 · JSON').click();
+  return JSON.parse(readFileSync(await (await downloaded).path(), 'utf8')).results;
+}
+
+test('workbench merges same-item fields and undoes only the status it marked', async ({ page, context }, testInfo) => {
+  const stale = await openPair(page, context, testInfo);
+  await page.locator('.choices .s2').click();
+  await page.getByLabel('影响程度').selectOption('阻断');
+  await page.getByLabel('验收备注').fill('保存的备注');
+  await stale.locator('.choices .s1').click();
+  await page.reload();
+  await expect(page.locator('.choices .s1')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.getByLabel('验收备注').inputValue()).toBe('保存的备注');
+  await page.getByLabel('验收备注').fill('撤销前更新');
+  await stale.getByText('撤销标记', { exact: true }).click();
+  await page.reload();
+  await expect(page.getByLabel('影响程度')).toHaveValue('阻断');
+  await expect(page.getByLabel('验收备注')).toHaveValue('撤销前更新');
+  await page.locator('.choices .s3').click();
+  await stale.getByLabel('影响程度').selectOption('轻微');
+  await stale.getByLabel('验收备注').fill('修改备注，保留对方的暂缓');
+  await page.getByRole('button', { name: '导出反馈' }).click();
+  expect((await backupResults(page))['manual-persistence']).toEqual({
+    status: 3, level: '轻微', note: '修改备注，保留对方的暂缓',
+  });
+});
+
+test('workbench stale export refreshes preview and reads again at backup time', async ({ page, context }, testInfo) => {
+  const stale = await openPair(page, context, testInfo);
+  await page.getByLabel('验收备注').fill('另一个标签的备注');
+  await stale.getByRole('button', { name: '导出反馈' }).click();
+  expect(await stale.locator('.preview').inputValue()).toContain('另一个标签的备注');
+  await page.getByLabel('验收备注').fill('弹窗打开后又更新');
+  expect((await backupResults(stale))['manual-persistence'].note).toBe('弹窗打开后又更新');
+});
+
+test('workbench retries only unsaved fields after storage failures', async ({ page, context }, testInfo) => {
+  const stale = await openPair(page, context, testInfo);
+  await stale.evaluate(() => {
+    window.restoreWrites = () => { Storage.prototype.setItem = original; };
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw new Error('quota'); };
+  });
+  await stale.getByLabel('验收备注').fill('本页暂存');
+  await expect(stale.getByRole('alert')).toContainText('无法保存');
+  await page.locator('.choices .s2').click();
+  await page.getByLabel('影响程度').selectOption('阻断');
+  await stale.getByRole('button', { name: '导出反馈' }).click();
+  expect((await backupResults(stale))['manual-persistence']).toEqual({
+    status: 2, level: '阻断', note: '本页暂存',
+  });
+  await stale.keyboard.press('Escape');
+  await stale.evaluate(() => window.restoreWrites());
+  await stale.locator('.task').last().click();
+  await stale.getByLabel('验收备注').fill('触发重试');
+  await page.reload();
+  await page.locator('.task').first().click();
+  await expect(page.getByLabel('影响程度')).toHaveValue('阻断');
+  await expect(page.getByLabel('验收备注')).toHaveValue('本页暂存');
+});
+
+test('workbench read failures keep local edits exportable without overwriting unknown storage', async ({ page, context }, testInfo) => {
+  const stale = await openPair(page, context, testInfo);
+  await page.getByLabel('验收备注').fill('已落盘');
+  await stale.evaluate(() => {
+    const original = Storage.prototype.getItem;
+    window.restoreReads = () => { Storage.prototype.getItem = original; };
+    Storage.prototype.getItem = () => { throw new Error('unavailable'); };
+  });
+  await stale.locator('.choices .s1').click();
+  await stale.getByRole('button', { name: '导出反馈' }).click();
+  expect((await backupResults(stale))['manual-persistence'].status).toBe(1);
+  await page.reload();
+  await expect(page.getByLabel('验收备注')).toHaveValue('已落盘');
+  await expect(page.locator('.choices .s0')).toHaveAttribute('aria-pressed', 'true');
+  await stale.evaluate(() => window.restoreReads());
+  expect((await backupResults(stale))['manual-persistence']).toEqual({
+    status: 1, level: '一般', note: '已落盘',
+  });
+});
+
+for (const method of ['getItem', 'setItem']) {
+  test(`workbench does not replay a failed undo after ${method} recovers`, async ({page, context}, testInfo) => {
+    const stale = await openPair(page, context, testInfo);
+    await stale.locator('.choices .s1').click();
+    await stale.evaluate(name => {
+      const original = Storage.prototype[name];
+      window.restoreStorage = () => { Storage.prototype[name] = original; };
+      Storage.prototype[name] = () => { throw new Error('blocked'); };
+    }, method);
+    if (method === 'getItem') await page.locator('.choices .s2').click();
+    await stale.getByText('撤销标记', { exact: true }).click();
+    if (method === 'setItem') await page.locator('.choices .s2').click();
+    await stale.evaluate(() => window.restoreStorage());
+    await stale.getByLabel('验收备注').fill('保留其他页状态');
+    await stale.getByText('撤销标记', { exact: true }).click();
+    await page.reload();
+    await expect(page.locator('.choices .s2')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('验收备注')).toHaveValue('保留其他页状态');
+  });
+}
+
+test('workbench failed import stays local until explicit re-import', async ({page, context}, testInfo) => {
+  const stale = await openPair(page, context, testInfo);
+  await stale.evaluate(() => {
+    const original = Storage.prototype.setItem;
+    window.restoreWrites = () => { Storage.prototype.setItem = original; };
+    Storage.prototype.setItem = () => { throw new Error('quota'); };
+  });
+  const backup = { name: 'original.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ title: await page.title(), schema: 'maw.verification-checklist.v1',
+      scope: 'all', sections: [{ items: ['manual-persistence','manual-export'].map(id =>
+        ({ id, confirmed: true, ignored: false, note: '备份' })) }] })) };
+  stale.once('dialog', dialog => dialog.accept());
+  await stale.locator('input[type=file]').setInputFiles(backup);
+  await expect(stale.getByRole('alert')).toContainText('重新导入');
+  await stale.evaluate(() => window.restoreWrites());
+  await page.getByLabel('验收备注').fill('原进度');
+  await stale.locator('.task').last().click();
+  await stale.getByLabel('验收备注').fill('本地记录');
+  await stale.getByRole('button', { name: '导出反馈' }).click();
+  expect((await backupResults(stale))['manual-export'].note).toBe('本地记录');
+  await page.reload();
+  await expect(page.getByLabel('验收备注')).toHaveValue('原进度');
+  await stale.keyboard.press('Escape');
+  stale.once('dialog', dialog => dialog.accept());
+  await stale.locator('input[type=file]').setInputFiles(backup);
+  await expect(stale.getByLabel('验收备注')).toHaveValue('备份');
+  await page.reload();
+  await expect(page.getByLabel('验收备注')).toHaveValue('备份');
+});
+
 test('workbench imports classic full JSON and keeps a single pending item reachable', async ({page}, testInfo) => {
   await page.goto(generate(testInfo, source => { source.sections = source.sections.slice(2); }, 'markdown', false));
   page.once('dialog', dialog=>dialog.dismiss());
