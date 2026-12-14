@@ -823,11 +823,10 @@ for (const diagnostic of ['raw 3D perspective', 'negative base spacing', 'negati
     }, diagnostic);
     expect.soft(expectedDiagnostic, 'real project invokes the production planner diagnostic').not.toBe('');
     for (const gapExport of [false, true]) {
-      if (gapExport) await page.locator('#gap-export-checkbox').check();
+      await page.locator('#gap-export-checkbox').setChecked(gapExport);
       await page.locator('#hint-stack .hint-card').evaluateAll(cards => {
         for (const card of cards) MaweHint.dismissHintCard(card, { animate: false });
       });
-      else await page.locator('#gap-export-checkbox').uncheck();
       // 统一开关复用常规 ASS 入口，不能回退到已废止的第二套字幕菜单。
       await page.locator('#subtitle-export-btn').click();
       await page.locator('#download-full-ass').click();
