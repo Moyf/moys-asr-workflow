@@ -352,7 +352,9 @@ test('media name copies only the trusted bound source path and falls back after 
     navigator.clipboard.writeText = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
     window.__execCopyCalls = 0;
     document.execCommand = () => { window.__execCopyCalls += 1; return true; };
-    document.querySelector('#hint-stack')?.replaceChildren();
+    for (const card of document.querySelectorAll('#hint-stack .hint-card')) {
+      MaweHint.dismissHintCard(card, { animate: false });
+    }
   });
   await mediaName.click();
   await expect(page.locator('.hint-warning')).toContainText('Could not copy. Check clipboard permission.');

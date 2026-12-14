@@ -90,6 +90,9 @@ const cases = [
 
 async function configure(page, fixture) {
   await disableOnboarding(page);
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+    : route.fallback());
   await page.goto(server.url);
   await page.waitForFunction(() => window.MaweAssCanvas?.render);
   await page.evaluate(async f => {
@@ -820,15 +823,17 @@ for (const diagnostic of ['raw 3D perspective', 'negative base spacing', 'negati
     }, diagnostic);
     expect.soft(expectedDiagnostic, 'real project invokes the production planner diagnostic').not.toBe('');
     for (const gapExport of [false, true]) {
-      await page.evaluate(() => document.querySelector('#hint-stack')?.replaceChildren());
       if (gapExport) await page.locator('#gap-export-checkbox').check();
+      await page.locator('#hint-stack .hint-card').evaluateAll(cards => {
+        for (const card of cards) MaweHint.dismissHintCard(card, { animate: false });
+      });
       else await page.locator('#gap-export-checkbox').uncheck();
       // 统一开关复用常规 ASS 入口，不能回退到已废止的第二套字幕菜单。
       await page.locator('#subtitle-export-btn').click();
       await page.locator('#download-full-ass').click();
       // Observe the real handler, DOM hint, browser picker and rejection event;
       // none of the production export or diagnostic functions are substituted.
-      const hint = page.locator('#hint-stack .hint-card').last();
+      const hint = page.locator('#hint-stack .hint-warning').filter({ hasText: 'ASS 导出失败' });
       const mode = gapExport ? '去空隙' : '原始';
       await expect.soft(hint, `${mode} ASS surfaces the failed export`).toBeVisible();
       if (expectedDiagnostic) await expect.soft(hint, `${mode} ASS displays the actual planner reason`).toContainText(expectedDiagnostic);
