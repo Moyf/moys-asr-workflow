@@ -540,7 +540,10 @@ class LauncherApi:
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
         self.batch_cancel_event: Event | None = None
-        self._model_start_lock = Lock()
+        # pywebview can dispatch multiple bridge calls on different threads. Share
+        # admission across every writer of the ASR/preparation worker slots.
+        self._asr_start_lock = Lock()
+        self._ocr_start_lock = Lock()
         self._model_start_key: tuple | None = None
         self.local_prepare_cancel_event: Event | None = None
         self.local_prepare_worker: threading.Thread | None = None
@@ -2836,10 +2839,32 @@ class LauncherApi:
         with self._alignment_server_lock:
             return {"ok": True, "stopped": self._stop_owned_alignment_server()}
 
+    def _asr_start_conflict(self, *, check_prepare: bool = True) -> dict[str, object] | None:
+        """Caller must recheck under _asr_start_lock before publishing a worker.
+
+        Model requests resolve duplicate prepares themselves using their exact key.
+        Cancellation and status reads never wait for a preflight or a download.
+        """
+        worker, batch = self.worker, self.batch_worker
+        if worker and worker.is_alive():
+            return {"ok": False, "error": "Transcription is already running."}
+        if batch and batch.is_alive():
+            return {"ok": False, "error": "A batch transcription is already running."}
+        runtime = self.local_runtime_worker
+        if runtime and runtime.is_alive():
+            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if check_prepare:
+            local, alignment = self.local_prepare_worker, self.alignment_prepare_worker
+            if local and local.is_alive():
+                return _error_result("model", "local_prepare_running")
+            if alignment and alignment.is_alive():
+                return _error_result("alignmentModel", "alignment_prepare_running")
+        return None
+
     def start_recording_review(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw.recording_preparation import RecordingPreparation
-        if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
-            return {"ok": False, "error": "已有转写正在运行，请先完成或停止。"}
+        if conflict := self._asr_start_conflict():
+            return conflict
         try:
             script, _ = _validate_recording_manuscript(_optional_path(payload.get("scriptPath")), _inline_manuscript(payload))
             config = payload.get("transcription")
@@ -2856,9 +2881,12 @@ class LauncherApi:
             return error.as_result()
         except (OSError, ValueError) as error:
             return {"ok": False, "error": str(error)}
-        self._recording_preparation = job
-        self.worker = job.thread
-        job.thread.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self._recording_preparation = job
+            self.worker = job.thread
+            job.thread.start()
         return {"ok": True, **job.snapshot()}
 
     def recording_review_status(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -2878,14 +2906,8 @@ class LauncherApi:
         return {"ok": True}
 
     def start_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.batch_worker and self.batch_worker.is_alive():
-            return {"ok": False, "error": "A batch transcription is already running."}
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
-        if self.local_runtime_worker and self.local_runtime_worker.is_alive():
-            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if conflict := self._asr_start_conflict():
+            return conflict
         try:
             request = _request_from_payload(payload, self.paths.env_path)
         except PreflightError as error:
@@ -2897,15 +2919,18 @@ class LauncherApi:
         output_renamed = selected_output != request.srt_path
         if output_renamed:
             request = replace(request, srt_path=selected_output)
-        self.result = None
-        self.cancel_event = Event()
-        self.postprocess_workspace_directory = None
-        self.postprocess_translation_srt_path = None
-        self.postprocess_media_path = None
-        self._last_postprocess_progress_at = 0.0
-        self.pump.start()
-        self.worker = threading.Thread(target=self._worker_main, args=(request, self.cancel_event), daemon=True)
-        self.worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self.result = None
+            self.cancel_event = Event()
+            self.postprocess_workspace_directory = None
+            self.postprocess_translation_srt_path = None
+            self.postprocess_media_path = None
+            self._last_postprocess_progress_at = 0.0
+            self.pump.start()
+            self.worker = threading.Thread(target=self._worker_main, args=(request, self.cancel_event), daemon=True)
+            self.worker.start()
         return {
             "ok": True,
             "outputPath": str(request.srt_path),
@@ -2928,8 +2953,8 @@ class LauncherApi:
         }
 
     def start_batch_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
+        if conflict := self._asr_start_conflict():
+            return conflict
         raw_items = payload.get("items")
         if not isinstance(raw_items, Sequence) or isinstance(raw_items, (str, bytes)) or not raw_items:
             return {"ok": False, "field": "items", "code": "batch_items_required", "error": "Batch items are required."}
@@ -3029,21 +3054,22 @@ class LauncherApi:
             manifest_root = maw_root(first_request.media_path)
             manifest_root.mkdir(parents=True, exist_ok=True)
             manifest_path = _unique_batch_manifest_path(manifest_root)
-        self.batch_cancel_event = Event()
-        self.pump.start()
-        self.batch_worker = threading.Thread(
-            target=self._batch_main,
-            args=(tuple(items), settings, manifest_path, self.batch_cancel_event),
-            daemon=True,
-        )
-        self.batch_worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self.batch_cancel_event = Event()
+            self.pump.start()
+            self.batch_worker = threading.Thread(
+                target=self._batch_main,
+                args=(tuple(items), settings, manifest_path, self.batch_cancel_event),
+                daemon=True,
+            )
+            self.batch_worker.start()
         return {"ok": True, "manifestPath": str(manifest_path), "itemCount": len(items)}
 
     def cancel_batch_transcription(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if self.batch_cancel_event:
             self.batch_cancel_event.set()
-        if self.cancel_event:
-            self.cancel_event.set()
         return {"ok": True}
 
     def _batch_main(self, items: Sequence[BatchItem], settings: Mapping[str, object], manifest_path: Path, cancel_event: Event) -> None:
@@ -3156,7 +3182,7 @@ class LauncherApi:
 
     def get_prepare_plan_busy(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         return {"ok": True, "busy": any(worker and worker.is_alive() for worker in (
-            self.worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
+            self.worker, self.batch_worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
 
     def get_local_models(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         provider = provider_by_id("local")
@@ -3272,12 +3298,12 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
-        with self._model_start_lock:
+        with self._asr_start_lock:
             return self._start_alignment_model(payload)
 
     def _start_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
+        if conflict := self._asr_start_conflict(check_prepare=False):
+            return conflict
         requested = str(payload.get("modelId") or "").strip()
         try:
             model_id = normalize_alignment_model_id(requested)
@@ -3369,18 +3395,19 @@ class LauncherApi:
         return {"ok": True, "runtimePath": status.path, "runtime": status.to_payload()}
 
     def install_ocr_runtime(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        if self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive():
-            return _error_result("ocrModel", "ocr_runtime_install_failed", "OCR 运行环境正在安装中。")
         repair = bool((payload or {}).get("repair"))
         runtime_root = effective_config_value(self.paths.env_path, "MAW_OCR_RUNTIME_ROOT")
-        self.ocr_runtime_cancel_event = Event()
-        self.pump.start()
-        self.ocr_runtime_worker = threading.Thread(
-            target=self._ocr_runtime_main,
-            args=(repair, runtime_root, self.ocr_runtime_cancel_event),
-            daemon=True,
-        )
-        self.ocr_runtime_worker.start()
+        with self._ocr_start_lock:
+            if self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive():
+                return _error_result("ocrModel", "ocr_runtime_install_failed", "OCR 运行环境正在安装中。")
+            self.ocr_runtime_cancel_event = Event()
+            self.pump.start()
+            self.ocr_runtime_worker = threading.Thread(
+                target=self._ocr_runtime_main,
+                args=(repair, runtime_root, self.ocr_runtime_cancel_event),
+                daemon=True,
+            )
+            self.ocr_runtime_worker.start()
         return {"ok": True, "installing": True, "repair": repair}
 
     def cancel_ocr_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -3390,26 +3417,25 @@ class LauncherApi:
         return {"ok": True}
 
     def install_local_runtime(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
-        if getattr(self, "local_runtime_worker", None) and self.local_runtime_worker.is_alive():
-            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if conflict := self._asr_start_conflict():
+            return conflict
         repair = bool((payload or {}).get("repair"))
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         requested_model = str((payload or {}).get("modelId") or "")
         model = next((item for item in provider_by_id("local").models if item.id == requested_model), None)
         engine = model.engine if model else ""
-        self.local_runtime_cancel_event = Event()
-        self.local_runtime_worker_engine = engine
-        self.pump.start()
-        self.local_runtime_worker = threading.Thread(
-            target=self._local_runtime_main,
-            args=(repair, model_cache_root, engine, self.local_runtime_cancel_event),
-            daemon=True,
-        )
-        self.local_runtime_worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self.local_runtime_cancel_event = Event()
+            self.local_runtime_worker_engine = engine
+            self.pump.start()
+            self.local_runtime_worker = threading.Thread(
+                target=self._local_runtime_main,
+                args=(repair, model_cache_root, engine, self.local_runtime_cancel_event),
+                daemon=True,
+            )
+            self.local_runtime_worker.start()
         return {"ok": True, "installing": True, "repair": repair}
 
     def cancel_local_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -3452,14 +3478,12 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
-        with self._model_start_lock:
+        with self._asr_start_lock:
             return self._start_local_model(payload)
 
     def _start_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_runtime_worker and self.local_runtime_worker.is_alive():
-            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if conflict := self._asr_start_conflict(check_prepare=False):
+            return conflict
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         requested_model = str(payload.get("modelId") or "")
@@ -3504,20 +3528,21 @@ class LauncherApi:
         return {"ok": True}
 
     def retry_postprocess(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        context = self.postprocess_retry_context
-        if not context:
-            return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "任务仍在运行中。"}
-        self.cancel_event = Event()
-        self._last_postprocess_progress_at = 0.0
-        self.pump.start()
-        self.worker = threading.Thread(
-            target=self._retry_postprocess_main,
-            args=(context, self.cancel_event),
-            daemon=True,
-        )
-        self.worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            context = self.postprocess_retry_context
+            if not context:
+                return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
+            self.cancel_event = Event()
+            self._last_postprocess_progress_at = 0.0
+            self.pump.start()
+            self.worker = threading.Thread(
+                target=self._retry_postprocess_main,
+                args=(context, self.cancel_event),
+                daemon=True,
+            )
+            self.worker.start()
         return {"ok": True, "retrying": True}
 
     def open_output_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
