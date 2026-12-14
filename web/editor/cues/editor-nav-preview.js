@@ -1,6 +1,7 @@
 import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
 import { caretInfoFromPoint } from './editor-inline-edit.js';
 import { isTextEditingTarget } from './editor-keyboard-targets.js';
+import { activeMainIndices } from './editor-selection.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 
 // 导航与预览：导航归属、拆分预览与 seek 状态。
@@ -164,7 +165,7 @@ export function initMaweNavPreview() {
   // 同轨两句无法共用同一边界并保持正时长和互不重叠。
   function getPointerBoundaryEditTarget(context) {
     if (!context) return null;
-    const mainIndices = MaweSelection.activeMainIndices();
+    const mainIndices = activeMainIndices();
     const extensionIndices = [...MaweSelection.selectedExtensionIdxs];
     const overlayIndices = [...MaweState.selection.indices('overlay')];
     if ([mainIndices, extensionIndices, overlayIndices].some(indices => indices.length > 1)) return null;

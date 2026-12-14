@@ -829,6 +829,14 @@ function renderRecognitionAlignmentModel(models) {
   statusTarget.className = `hint ${model.installed && runtimeReady && !preparing ? "success" : ""}`;
 }
 
+let explicitAlignmentModelId = "";
+function selectAlignmentModelForManagement(id) {
+  explicitAlignmentModelId = id;
+  if (state.alignmentModelManagementId === id) return false;
+  state.alignmentModelManagementId = id;
+  return true;
+}
+
 function renderLocalAlignmentModelList(models) {
   const container = $("localAlignmentModelList");
   if (!container) return;
@@ -877,9 +885,7 @@ function renderLocalAlignmentModelList(models) {
     item.append(button);
     container.append(item);
     button.addEventListener("click", () => {
-      if (button.disabled || state.alignmentModelManagementId === model.id) return;
-      state.alignmentModelManagementId = model.id;
-      renderLocalAlignmentModel();
+      if (!button.disabled && selectAlignmentModelForManagement(model.id)) renderLocalAlignmentModel();
     });
   });
 }
@@ -963,7 +969,11 @@ async function refreshAlignmentModels() {
   if (Array.isArray(result.models) && result.models.length) {
     state.config.alignmentModels = result.models;
     const missing = result.models.filter(alignmentModelMissing);
-    if (!state.alignmentPreparing && missing.length === 1) state.alignmentModelManagementId = missing[0].id;
+    // 自动定位缺失项仅用于尚未手选的列表。异步回包也要尊重刚刚点击的条目。
+    if (!result.models.some(model => model.id === explicitAlignmentModelId)) {
+      explicitAlignmentModelId = "";
+      if (!state.alignmentPreparing && missing.length === 1) state.alignmentModelManagementId = missing[0].id;
+    }
   }
   if (typeof result.modelCacheRoot === "string") state.config.modelCacheRoot = result.modelCacheRoot;
   if (result.runtime && typeof result.runtime === "object") state.config.localRuntime = result.runtime;

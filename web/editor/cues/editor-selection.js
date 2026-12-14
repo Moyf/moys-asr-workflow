@@ -480,6 +480,7 @@ export function initMaweSelection() {
 })(typeof window !== 'undefined' ? window : globalThis);
 }
 
+export function activeMainIndices() { return window.MaweSelection.activeMainIndices(); }
 export function stickerUrl(...args) { return window.MaweSelection.stickerUrl(...args); }
 export function stickerAbsPath(...args) { return window.MaweSelection.stickerAbsPath(...args); }
 export function selectedIdxs(...args) { return window.MaweSelection.selectedIdxs(...args); }

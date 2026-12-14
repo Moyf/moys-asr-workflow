@@ -486,7 +486,7 @@ for (const [buttonId, modelId] of [
   $(buttonId).addEventListener("click", () => {
     const selectedId = $(modelId).value;
     if (state.config.alignmentModels?.some((model) => model.id === selectedId)) {
-      state.alignmentModelManagementId = selectedId;
+      selectAlignmentModelForManagement(selectedId);
     }
     renderLocalAlignmentModel();
     openSettings("alignmentModelSettingsSection", "prepareAlignmentModel");

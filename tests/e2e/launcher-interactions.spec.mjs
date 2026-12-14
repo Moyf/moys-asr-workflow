@@ -3068,7 +3068,8 @@ test('alignment cache keeps installed models and downloads only verified missing
     window.requests = [];
     window.states = ['installed', 'installed'];
     window.pywebview = {api: new Proxy({}, {get: (_, method) => method === 'then' ? undefined : async payload => {
-      if (method === 'get_config') return config;
+      // Like the native bridge, return a copy: UI refreshes must not mutate the backend catalog.
+      if (method === 'get_config') return structuredClone(config);
       if (method === 'save_settings' && payload.modelCacheRoot) {
         window.root = payload.modelCacheRoot;
         return {ok:true, modelCacheRoot:window.root};
@@ -3089,7 +3090,7 @@ test('alignment cache keeps installed models and downloads only verified missing
         });
       }
       if (method === 'get_alignment_models') return {ok:true, modelCacheRoot:'D:/Demo/cache',
-        models: config.alignmentModels.map((m,i) => ({...m, runtimeAvailable:true, status:window.states[i], installed:window.states[i] === 'installed'}))};
+        models: config.alignmentModels.map((m,i) => ({...m, runtimeAvailable:true, status:window.states[i], installed:window.states[i] === 'installed'})).filter(m => m.id !== window.omitModel)};
       if (method === 'prepare_alignment_model') {
         window.requests.push(payload.modelId);
         if (window.requests.length === 1) return {ok:false, code:'alignment_prepare_failed'};
@@ -3119,6 +3120,20 @@ test('alignment cache keeps installed models and downloads only verified missing
   await expect(button).toBeEnabled();
   await open(['installed','missing']);
   await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(1);
+  const installed = page.locator('#localAlignmentModelList button.ready');
+  await installed.click();
+  await installed.evaluate(el => { window.manualRow = el; });
+  await page.locator('#settingsLlmTab').click();
+  // Wait for the new list, not the pre-refresh state, before checking the selection.
+  await expect.poll(() => installed.evaluate(el => el === window.manualRow)).toBe(false);
+  await expect(installed).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toBeHidden();
+  // Removing the selected model restores the missing-model fallback.
+  await page.evaluate(id => { window.omitModel = id; }, config.alignmentModels[0].id);
+  await page.locator('#settingsLlmTab').click();
+  await expect(installed).toHaveCount(0);
+  await expect(page.locator('#localAlignmentModelList [aria-pressed=true]')).toHaveAttribute('data-model-id', config.alignmentModels[1].id);
+  await page.evaluate(() => { window.omitModel = null; });
   await button.click();
   await expect(page.locator('#errorNotice')).toBeVisible();
   await page.locator('#settingsClose').click();
