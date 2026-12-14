@@ -185,9 +185,8 @@ export function createWaveformModule(dependencies) {
         });
       }
       const plannedDelta = fixedDelta ?? this.moveDragDelta(drag, rawDelta, disableSnap, allowSqueeze).delta;
-      // Shift 在主轨被非整 10ms 的邻居挡住时，保留钳制后的毫秒位移。
-      // 对起止时间及字词分别再取整会跨过邻居，也可能改变字幕长度。
-      const exactShift = shiftMain && !overlapEnabled && clock.unit === 'milliseconds';
+      // 只量化位移。分别取整起止和字词会跨过非整 10ms 的邻居，或压扁极短词。
+      const exactShift = clock.unit === 'milliseconds';
       const delta = exactShift ? Math.trunc(plannedDelta) : plannedDelta;
       for (const idx of drag.indices) {
         const original = drag.originals.get(idx);
@@ -331,7 +330,7 @@ export function createWaveformModule(dependencies) {
           snapDelta = nearest;
         }
       }
-      return { minDelta, maxDelta, snapDelta, delta: clamp(clock.round(delta), minDelta, maxDelta) };
+      return { minDelta, maxDelta, snapDelta, delta: clamp(snapDelta ?? clock.round(delta), minDelta, maxDelta) };
     }
 
 
@@ -353,7 +352,7 @@ export function createWaveformModule(dependencies) {
       const nearest = snaps.length ? snaps.reduce((best, delta) =>
         Math.abs(delta - rawDelta) < Math.abs(best - rawDelta) ? delta : best)
         : rawDelta;
-      const delta = clamp(clock.round(nearest), minDelta, maxDelta);
+      const delta = clamp(snaps.length ? nearest : clock.round(nearest), minDelta, maxDelta);
       const mainMove = moves.find((move) => move.track === 'main');
       const extensionTrackId = drag.allowSqueeze && this.options.getActiveExtensionTrackId?.();
       moves.forEach((move) => {
