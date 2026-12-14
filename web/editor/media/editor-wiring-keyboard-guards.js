@@ -1,6 +1,6 @@
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
 import { getConfiguredEnterAction } from '../cues/editor-cue-events.js';
-import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from '../cues/editor-cue-edit-keys.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from '../cues/editor-cue-edit-keys.js';
 import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweSelection } from '../cues/editor-selection.js';
@@ -25,6 +25,7 @@ document.addEventListener('keydown', (event) => {
   const extension = MaweInlineEdit.extensionEditingState;
   const state = main?.textEl === event.target ? main : extension?.textEl === event.target ? extension : null;
   if (!state || event.isComposing || event.keyCode === 229) return;
+  if (handleCueFormatShortcut(event, state.textEl)) return;
   const finishEdit = state === main ? MaweInlineEdit.finishEdit : MaweInlineEdit.finishExtensionEdit;
   if (event.key === 'Escape') {
     event.preventDefault();
