@@ -260,7 +260,7 @@ export function initMaweCuePanel() {
     // 主／副字幕提交仍将整组副字幕标为已修改。
     if (kind !== 'overlay') {
       MaweCoreState.container.querySelectorAll(
-        ':scope > .multi-extension-cue:not(.dirty), :scope > .multi-dual-cue > .extension[data-ext-idx]:not(.dirty)',
+        ':scope > .multi-extension-cue:not(.dirty), :scope .multi-dual-cue > .extension[data-ext-idx]:not(.dirty)',
       ).forEach(element => element.classList.add('dirty'));
     }
     return true;

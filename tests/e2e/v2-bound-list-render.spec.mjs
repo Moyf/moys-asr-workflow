@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, startServer } from './helpers.mjs';
 
 const project = JSON.parse(readFileSync(new URL('../fixtures/project-tracks/legacy-three-tracks.expected.json', import.meta.url), 'utf8'));
 let directory, server;
@@ -43,13 +44,13 @@ test('dual-list binding markers follow re-render, unbind, rebind and track swap'
   await expect(column()).not.toHaveClass(/unbound/);
 });
 
-test('large bilingual lists keep filtered rows, range selection and edits across batches', async ({ page }) => {
+function bilingualProject(count) {
   const sample = structuredClone(project);
   const main = sample.tracks.find(track => track.role === 'main');
   const translation = sample.tracks.find(track => track.role === 'secondary');
   sample.tracks = [main, translation];
   for (const track of sample.tracks) {
-    track.segments = Array.from({ length: 200 }, (_, index) => ({
+    track.segments = Array.from({ length: count }, (_, index) => ({
       id: track.id + index, start: index * 1000, end: index * 1000 + 800,
       text: track.id + ' line ' + index,
     }));
@@ -59,12 +60,62 @@ test('large bilingual lists keep filtered rows, range selection and edits across
     target: { track_id: translation.id, segment_id: translation.segments[index].id },
     start_offset_ms: 0, end_offset_ms: 0,
   }));
+  sample.media = '';
+  return sample;
+}
+
+for (const count of [64, 65]) {
+  test(`panel edits highlight secondary columns across ${count} bilingual rows until reload`, async ({ page }) => {
+    const file = join(directory, `bound-${count}.mosp`);
+    const sample = bilingualProject(count);
+    writeFileSync(file, JSON.stringify(sample));
+    const bound = await startServer(file, null, await findFreePort());
+    try {
+      await disableOnboarding(page);
+      await page.goto(bound.url);
+      const list = page.locator('#cues-container');
+      const columns = list.locator('.multi-dual-cue > .extension[data-ext-idx]');
+      await expect(columns).toHaveCount(count);
+      await expect(list.locator('.cue-list-batch')).toHaveCount(count === 64 ? 0 : 2);
+      await page.evaluate(() => MaweSettings.updateEditorSettings({ autoSaveProject: false }));
+      const edited = list.locator('.multi-dual-cue[data-main-idx="20"] .main .text');
+      await edited.click();
+      const panel = page.locator('#cue-panel-text');
+      await panel.fill('Edited main');
+      await panel.press('Tab');
+      await expect(edited).toHaveText('Edited main');
+      await expect(list.locator('.extension[data-ext-idx].dirty')).toHaveCount(count);
+      await expect(columns.first()).toHaveClass(/\bdirty\b/);
+      await expect(columns.last()).toHaveClass(/\bdirty\b/);
+      const filename = page.locator('#json-name');
+      await expect(filename).toHaveClass(/\bdirty\b/);
+      await page.keyboard.press('Control+s');
+      await expect(filename).not.toHaveClass(/\bdirty\b/);
+      // Saving clears the unsaved indicator, not this session's edit highlights.
+      await expect(list.locator('.extension[data-ext-idx].dirty')).toHaveCount(count);
+      const saved = JSON.parse(readFileSync(file, 'utf8'));
+      expect(saved.tracks.find(t => t.role === 'main').segments[20].text).toBe('Edited main');
+      expect(saved.tracks.find(t => t.role === 'secondary').segments.map(s => s.text))
+        .toEqual(sample.tracks[1].segments.map(s => s.text));
+      expect(JSON.stringify(saved)).not.toContain('"_dirty"');
+      await page.reload();
+      await expect(edited).toHaveText('Edited main');
+      await expect(columns).toHaveCount(count);
+      await expect(list.locator('.extension[data-ext-idx].dirty')).toHaveCount(0);
+    } finally {
+      await bound.stop();
+    }
+  });
+}
+
+test('large bilingual lists keep filtered rows, range selection and edits across batches', async ({ page }) => {
+  const sample = bilingualProject(200);
   await disableOnboarding(page);
   await page.goto(server.url);
   await page.waitForFunction(() => Boolean(window.MaweMultiImport));
   await page.evaluate(input => {
     MaweSettings.updateEditorSettings({ autoSaveProject: false });
-    MaweProjectLoad.applyCanonicalProject({ ...input, media: '' }, 'long-bilingual.mosp');
+    MaweProjectLoad.applyCanonicalProject(input, 'long-bilingual.mosp');
   }, sample);
 
   const list = page.locator('#cues-container');
