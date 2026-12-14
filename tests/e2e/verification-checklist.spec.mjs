@@ -194,7 +194,7 @@ test('markdown export mirrors confirmations and notes and disables with no expor
   expect(markdown).not.toContain('## 自动化验证证据');
   expect(markdown).toContain('- [x] 勾选与备注在刷新后保留\n  （操作）生成的 HTML 页面 → 勾选本项，点击备注填写两行文字，然后刷新\n  （预期）勾选与备注仍保留，进度显示 1 / 2\n  <!-- id: manual-persistence -->');
   expect(markdown).toContain('  > 第一行\n  > <script>仅为备注文本</script>');
-  expect(markdown).toContain('- [ ] 默认导出范围为未确认与备注并集\n  （操作）侧栏导出范围 → 选择默认范围并导出 JSON\n  （预期）包含未确认或有非空备注的项目，排除忽略组，保留稳定 ID 与备注\n  <!-- id: manual-export -->');
+  expect(markdown).toContain('- [ ] 默认反馈只包含问题或带备注的条目\n  （操作）默认工作台 → 导出反馈 → 查看「问题与备注」预览\n  （预期）问题或带非空备注的条目入选；无备注的待查项不入选。经典版请改查「仅未确认和备注项」\n  <!-- id: manual-export -->');
   expect(errors).toEqual([]);
 
   await page.locator('#export-scope').selectOption('unconfirmed');
@@ -202,7 +202,7 @@ test('markdown export mirrors confirmations and notes and disables with no expor
   await page.locator('#export-md').click();
   const pending = readFileSync(await (await pendingDownload).path(), 'utf8');
   expect(pending).toContain('> 导出范围：仅未确认和备注项');
-  expect(pending).toContain('- [ ] 默认导出范围为未确认与备注并集');
+  expect(pending).toContain('- [ ] 默认反馈只包含问题或带备注的条目');
   expect(pending).not.toContain('## 实现 / 审查结论');
   expect(pending).toContain('第一行');
   expect(pending).toContain('<!-- id: manual-persistence -->');
@@ -303,6 +303,29 @@ test('default workbench preserves issues, filters, evidence and backup identity'
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
   expect(errors).toEqual([]);
+});
+
+test('stale workbench browsing and editing another item preserve saved notes', async ({ page, context }, testInfo) => {
+  const url = generate(testInfo, undefined, 'json', false);
+  await page.goto(url);
+  const stale = await context.newPage();
+  await stale.goto(url);
+  await page.getByLabel('验收备注').fill('第一条已保存');
+  const saved = () => page.evaluate(() => Object.entries(localStorage)
+    .find(([key]) => key.startsWith('maw.verification-workbench.v1:') && !key.endsWith(':current'))?.[1]);
+  const before = await saved();
+  expect(before).toContain('第一条已保存');
+  await stale.getByRole('searchbox').fill('manual-export');
+  await stale.locator('.task').click();
+  expect(await saved()).toBe(before);
+  await stale.getByLabel('验收备注').fill('第二条已保存');
+  await stale.locator('.choices button').nth(1).click();
+  await stale.getByText('撤销标记', {exact: true}).click();
+  await page.reload();
+  await expect(page.getByLabel('验收备注')).toHaveValue('第二条已保存');
+  await expect(page.locator('.choices button').first()).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('.task').first().click();
+  await expect(page.getByLabel('验收备注')).toHaveValue('第一条已保存');
 });
 
 test('workbench imports classic full JSON and keeps a single pending item reachable', async ({page}, testInfo) => {

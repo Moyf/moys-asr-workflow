@@ -32,7 +32,10 @@
   // Reordering should preserve progress. A different set of checks must not overwrite it.
   const ids = [...idMap.keys()].sort();
   const key = schema + ':' + JSON.stringify([data.title, ids]);
+  const viewKey = key + ':current';
   let protectStorage = false;
+  const pendingItems = new Set();
+  let pendingReplacement = false;
   let results = {},
     current = items[0]?.id,
     category = '',
@@ -132,10 +135,36 @@
     );
     el(p, 'p', '', '请先移除反馈里的密钥、私人路径和真实素材。');
   }
-  function save() {
+  function saveView() {
     if (protectStorage) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ results, current }));
+      localStorage.setItem(viewKey, current);
+    } catch {
+      // Navigation is ephemeral if storage is blocked; do not clear a results warning.
+    }
+  }
+  // Only an explicitly confirmed import can replace the complete result set.
+  function saveResult(id) {
+    if (id === undefined) pendingReplacement = true;
+    else pendingItems.add(id);
+    if (protectStorage) return;
+    try {
+      let next = results;
+      if (!pendingReplacement) {
+        const raw = localStorage.getItem(key);
+        try {
+          next = raw === null ? {} : valid(JSON.parse(raw).results);
+        } catch {
+          protectStorage = true;
+          warn('未能恢复本地记录，已暂停自动保存以保护旧记录。请导出 JSON 留存或导入有效备份。');
+          return;
+        }
+        for (const item of pendingItems) next[item] = results[item];
+      }
+      localStorage.setItem(key, JSON.stringify({ results: next, current }));
+      results = next;
+      pendingItems.clear();
+      pendingReplacement = false;
       warn('');
     } catch {
       warn('浏览器无法保存进度，请在关闭前导出完整 JSON。');
@@ -162,6 +191,8 @@
       results = valid(old.results);
       if (idMap.has(old.current)) current = old.current;
     }
+    const savedView = localStorage.getItem(viewKey);
+    if (idMap.has(savedView)) current = savedView;
   } catch {
     protectStorage = true;
     warn('未能恢复本地记录，已暂停自动保存以保护旧记录。请导出 JSON 留存或导入有效备份。');
@@ -212,8 +243,8 @@
       results = r;
       current = sel;
       undo = null;
+      saveResult();
       clear();
-      save();
       say('已导入进度');
     } catch {
       say('请选择本轮 Pro 备份或原版「全部核对项」JSON。');
@@ -333,11 +364,11 @@
     const rows = visible();
     if (!rows.some((x) => x.id === current) && rows.length) current = rows[0].id;
     draw();
-    save();
+    saveView();
   }
   function select(id) {
     current = id;
-    save();
+    saveView();
     draw();
     if (innerWidth < 850) detail.scrollIntoView({ block: 'start' });
   }
@@ -492,12 +523,14 @@
       const next = ahead.find((y) => matches(y) && !done(y)) || ahead.find(matches);
       if (next) current = next.id;
     }
+    saveResult(x.id);
     apply();
   }
   function revert() {
     if (!undo) return;
     results[undo.id] = undo.old;
     current = undo.id;
+    saveResult(undo.id);
     undo = null;
     clear();
   }
@@ -562,7 +595,7 @@
       level.value = v.level;
       level.onchange = () => {
         results[x.id] = { ...state(x), level: level.value };
-        save();
+        saveResult(x.id);
       };
     }
     let note = field(
@@ -576,7 +609,7 @@
     note.oninput = () => {
       results[x.id] = { ...state(x), note: note.value };
       if (undo?.id === x.id) undo.old = { ...undo.old, note: note.value };
-      save();
+      saveResult(x.id);
       counts();
       if (filter === '有备注' || q) {
         menu();
