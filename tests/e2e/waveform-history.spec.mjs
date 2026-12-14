@@ -157,6 +157,79 @@ test('gap click does not show drag styling until the pointer moves', async ({ pa
   await expect(block).not.toHaveClass(/dragging/);
 });
 
+test('whole-media gap can be filled from the context menu or panel and partially restored', async ({ page }, testInfo) => {
+  await page.goto(server.url);
+  const row = page.locator('.waveform-row[data-row-index="0"]').first();
+  await expect(row).toBeVisible();
+  const box = await row.boundingBox();
+  const x = box.x + box.width * 0.4;
+  const y = box.y + 20;
+  const menu = page.locator('#ctxmenu');
+  const add = menu.getByText('添加空隙', { exact: true });
+  const fill = menu.getByText('铺满空隙', { exact: true });
+  const removed = () => page.evaluate(() => MaweGapRemoveData.getRemovedGapRanges());
+  const entire = [{ start: 0, end: DURATION_MS }];
+
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(add).toBeVisible();
+  await page.keyboard.down('Shift');
+  await expect(fill).toBeVisible();
+  await expect(add).toHaveCount(0);
+  await page.keyboard.up('Shift');
+  await expect(add).toBeVisible();
+  await page.keyboard.down('Shift');
+  await fill.click();
+  await page.keyboard.up('Shift');
+  await expect.poll(removed).toEqual(entire);
+
+  await page.keyboard.down('Alt');
+  await page.mouse.move(box.x + box.width * 0.82, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.94, y);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  const remaining = await removed();
+  expect(remaining).toHaveLength(2);
+  expect(remaining[0].start).toBe(0);
+  expect(remaining[0].end).toBeLessThan(remaining[1].start);
+  expect(remaining[1].end).toBe(DURATION_MS);
+
+  await page.locator('#undo-btn').click();
+  await expect.poll(removed).toEqual(entire);
+  await page.locator('#undo-btn').click();
+  await expect.poll(removed).toEqual([]);
+
+  await page.keyboard.down('Shift');
+  await page.mouse.click(x, y, { button: 'right' });
+  await expect(fill).toBeVisible();
+  await page.keyboard.up('Shift');
+  await expect(add).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  const panel = page.locator('#gap-remove-panel');
+  await page.locator('#gap-remove-manage').click();
+  const fillButton = panel.getByRole('button', { name: '填满空隙' });
+  await fillButton.click();
+  await expect.poll(removed).toEqual(entire);
+  const spacing = await fillButton.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const footer = button.closest('footer');
+    const clear = footer.querySelector('.gap-remove-clear-actions').getBoundingClientRect();
+    return {
+      above: bounds.top - footer.previousElementSibling.getBoundingClientRect().bottom,
+      next: clear.left - bounds.right,
+      alignedLeft: bounds.left === footer.getBoundingClientRect().left,
+    };
+  });
+  expect(spacing.above).toBeGreaterThanOrEqual(8);
+  expect(spacing.next).toBeGreaterThanOrEqual(8);
+  expect(spacing.alignedLeft).toBe(true);
+  await testInfo.attach('gap-fill-spacing', { body: JSON.stringify(spacing), contentType: 'application/json' });
+  await panel.screenshot({ path: testInfo.outputPath('gap-fill-panel.png') });
+  await page.locator('#undo-btn').click();
+  await expect.poll(removed).toEqual([]);
+});
+
 test('gap context menu and modifier drags update the gap timeline', async ({ page }) => {
   await page.goto(server.url);
   const setGaps = async (gaps, operationMode = 'boundary_drag') => {
