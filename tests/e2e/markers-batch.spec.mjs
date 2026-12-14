@@ -466,7 +466,7 @@ test('clearing restored gaps keeps adjacent cuts and AI text through history and
   await seed(page);
   await page.evaluate(() => {
     MaweMarkersPanel.closePanel();
-    const segment = MaweBoot.DATA.segments[0];
+    const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
     Object.assign(segment, {
       start: 3000, end: 4000, text: 'keepdrop', disabled: false,
       items: [{ start: 3000, end: 3500, text: 'keep' }, { start: 3500, end: 4000, text: 'drop' }],
@@ -524,7 +524,7 @@ test('clearing restored gaps keeps adjacent cuts and AI text through history and
       removed: MaweGapRemoveData.getRemovedGapRanges(),
       overrides: gapRemove.provenance.manual_overrides,
       alignment: gapRemove.provenance.sources.script_alignment,
-      text: window.AsrGapRemoveCore.projectCleanupRetainedSegments(MaweBoot.DATA.segments, gapRemove)[0].text,
+      text: window.AsrGapRemoveCore.projectCleanupRetainedSegments(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, gapRemove)[0].text,
     };
   });
   const original = await state();

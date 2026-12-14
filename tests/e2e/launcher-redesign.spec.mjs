@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
 const productionUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
+
 async function open(page) {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
@@ -43,6 +45,23 @@ test('production toolbox availability toggles once and re-pin does not re-enable
 });
 
 test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
+  // Only a desktop bridge can verify a provider. Keep the production bundle
+  // and exercise the actual test-and-save button before opening the drawer.
+  await open(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    window.pywebview = { api: {
+      get_config: async () => initial,
+      new_feature_preferences: async () => ({ ok: true, preferences: { enabled: false, seen: [], recent: '' } }),
+      save_prefs: async () => ({ ok: true }),
+      test_postprocess_connection: async payload => {
+        const provider = initial.postprocessProviders.find(item => item.id === payload.providerId);
+        if (!provider || !payload.save || payload.apiKey !== 'demo-key') return { ok: false };
+        Object.assign(provider, { verified: true, hasApiKey: true, maskedApiKey: 'demo…' });
+        return { ok: true, saved: true, verified: true, maskedApiKey: provider.maskedApiKey };
+      },
+    } };
+  }, config);
   await openProduction(page);
   await page.locator('#settingsButton').click();
   await page.locator('#settingsLlmTab').click();

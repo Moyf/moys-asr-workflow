@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compileFeatureCard } from '../../scripts/build-shared.mjs';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav, makeTempDir, openSettingsPage, startBlankServer, startServer } from './helpers.mjs';
+import { cleanupTempDir, disableEditorTour, findFreePort, generateProjectJson, generateWav, makeTempDir, openSettingsPage, startBlankServer, startServer } from './helpers.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
 const dialog = page => page.locator('.maw-feature-dialog');
@@ -125,8 +125,7 @@ test('Editor beta shows its release cards and prior-series badge through Help', 
   let server;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
-    await page.unroute('**/api/new-features');
+    await disableEditorTour(page);
     await page.goto(`${server.url}?lang=zh`);
     await expect(page.locator('#editor-about-version')).toHaveText('v2.0.0-beta.1');
     await expect(dialog(page)).toBeVisible();
@@ -749,7 +748,7 @@ test('Editor shows the startup card without an idle wait and closes it from the 
   const holdRead = new Promise(resolve => { releaseRead = resolve; });
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.route('**/api/new-features', async route => {
       if (route.request().method() === 'GET') await holdRead;
       await route.continue();
@@ -816,7 +815,7 @@ test('Editor misses the startup card after a focus loss and never replays it', a
   const holdRead = new Promise(resolve => { releaseRead = resolve; });
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.route('**/api/new-features', async route => {
       if (route.request().method() === 'GET') await holdRead;
       await route.continue();
@@ -858,7 +857,7 @@ test('Editor opened in the background does not auto-show the startup card', asyn
   let server;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     // A tab restored in the background: never focused and never visible.
     await page.addInitScript(() => {
       Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
@@ -894,7 +893,7 @@ test('Editor stays quiet after startup activity and after a same-tab reload', as
   const holdRead = new Promise(resolve => { releaseRead = resolve; });
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.route('**/api/new-features', async route => {
       if (route.request().method() === 'GET') await holdRead;
       await route.continue();
@@ -929,7 +928,7 @@ test('Editor does not show the startup card again after an uninterrupted reload'
   let server;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.goto(`${server.url}?lang=zh`);
     await expect(dialog(page)).toBeVisible();
     await page.reload();
@@ -952,7 +951,7 @@ test('Editor never replays a preference read that finishes after the startup dea
   const held = new Promise(resolve => { release = resolve; });
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.route('**/api/new-features', async route => {
       if (route.request().method() === 'GET') await held;
       await route.continue();
@@ -986,7 +985,7 @@ test('Editor records a trusted key before the gallery mounts', async ({ page }) 
   const requestedScript = new Promise(resolve => { requested = resolve; });
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.route('**/__feature_hold.js', async route => {
       requested();
       await held;
@@ -1065,7 +1064,7 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
   let documents = 0;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.route(`${server.url}*`, async route => {
       if (route.request().resourceType() !== 'document') return route.fallback();
       const response = await route.fetch();
@@ -1095,7 +1094,7 @@ test('Editor opened by another tab receives a separate startup opportunity', asy
   let server;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.goto(`${server.url}?lang=zh`);
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1127,7 +1126,7 @@ test('Editor project attach reload does not replay a spent startup opportunity',
     const project = join(root, 'switch.mosp');
     writeFileSync(project, JSON.stringify({ media, segments: [{ start: 0, end: 1000, text: 'switch' }] }));
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
-    await disableOnboarding(page);
+    await disableEditorTour(page);
     await page.goto(`${server.url}?lang=zh`);
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.press('Escape');
@@ -1317,6 +1316,10 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(page.locator('#editor-settings-page-subtitle-preview')).toBeVisible();
 
     await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
+    // A missing default font on Linux can cover Help at this narrow viewport.
+    await page.addLocatorHandler(page.locator('.project-font-check'), async panel => {
+      await panel.locator('[data-action="continue"]').click();
+    });
     await page.goto(`${server.url}?lang=en`);
     await openEditorArchive(page, 'All new features');
     await rows(page).nth(3).click();

@@ -1,8 +1,10 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 const launcherUrl = launcherFixtureUrl();
+
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 test('automatic processing reports skipped AI steps at the end', async ({ page }, testInfo) => {
   await page.goto(launcherUrl);

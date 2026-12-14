@@ -1,14 +1,12 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 test('Launcher theme choice remains selected after reload', async ({ page }) => {
-  // The theme persistence journey does not exercise the startup tip.
-  await page.addInitScript(() => localStorage.setItem(
-    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);

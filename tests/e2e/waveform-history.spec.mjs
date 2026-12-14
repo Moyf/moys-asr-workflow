@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   cleanupTempDir,
+  disableOnboarding,
   addBwfTimeReference,
   DURATION_MS,
   findFreePort,
@@ -33,6 +34,7 @@ test.afterAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  await disableOnboarding(page);
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));
   });
