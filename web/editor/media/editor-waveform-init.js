@@ -65,8 +65,17 @@ export function initMaweWaveformInit() {
     multiSubtitleVisible: () => MaweMultiSubtitleCore.multiSubtitleVisible(),
     // 波形上已经选中的块不会再次调用 selectCue；单独提供激活回调，
     // 避免联动选中主副字幕后点击另一条字幕时编辑区不切换。
-    activateCue: (idx) => MaweCuePanel.setCurrentCuePanelIndex(idx),
+    isPassiveMain: (idx) => MaweState.selection.isPassiveMain(idx),
+    activateCue: (idx) => {
+      MaweState.selection.add('main', idx);
+      MaweCoreState.waveformEditor?.updateSelection();
+      MaweCuePanel.setCurrentCuePanelIndex(idx);
+    },
     activateExtensionCue: (idx) => {
+      if (MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair) {
+        MaweState.selection.markPassiveMain(MaweMultiSubtitleCore.mainIndexForExtensionIndex(idx));
+        MaweCoreState.waveformEditor?.updateSelection();
+      }
       MaweCuePanel.setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
     },
     selectOverlayCue: (idx) => {
