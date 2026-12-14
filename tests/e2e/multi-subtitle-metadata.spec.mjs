@@ -216,11 +216,11 @@ for (const linked of [false, true]) {
   });
 }
 
-test('swapping once and twice preserves speaker and discarded cues through save and reopen', async ({ page }) => {
+test('swapping with either track selected preserves text, timing and metadata through undo, redo and reopen', async ({ page }) => {
   const identities = await page.evaluate(() => {
     const makeSegments = (prefix) => [
       { id: `${prefix}-discarded`, start: 1000, end: 2000, text: `${prefix} discarded`, speaker: `${prefix}-speaker`, disabled: true, assOverride: { pos: { x: 123, y: 456 } }, vendor: { nested: ['keep'] }, sticker: { name: prefix, filename: `${prefix}.png`, start: 1000, end: 2000 }, color: { name: prefix === 'main' ? 'blue' : 'yellow', value: '#123456', start: 1000, end: 2000 } },
-      { id: `${prefix}-enabled`, start: 3000, end: 4000, text: `${prefix} enabled`, speaker: `${prefix}-other`, disabled: false },
+      { id: `${prefix}-enabled`, start: prefix === 'main' ? 3000 : 3200, end: prefix === 'main' ? 4000 : 4300, text: `${prefix} enabled`, speaker: `${prefix}-other`, disabled: false },
     ];
     MaweSelection.clearSelection({ silent: true, commitCuePanel: false });
     MaweCuePanelState.resetCuePanelEditState({ discard: true });
@@ -237,7 +237,22 @@ test('swapping once and twice preserves speaker and discarded cues through save 
     return { main: AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.speaker),
       ext: AsrEditorUtils.getExtensionTrack(MaweBoot.DATA).segments.map(s => s.speaker) };
   });
+  const readEnabledCues = () => page.evaluate(() => [
+    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1], AsrEditorUtils.getExtensionTrack(MaweBoot.DATA).segments[1],
+  ].map(({ id, text, start, end }) => ({ id, text, start, end })));
+  const original = await readEnabledCues();
   for (let round = 0; round < 2; round++) {
+    const selected = round === 0 ? 'main' : 'extension';
+    const before = round === 0 ? original : [...original].reverse();
+    await page.locator(`.multi-dual-cue .multi-cue-column.${selected}`)
+      .filter({ hasText: 'main enabled' }).click();
+    const panel = page.locator('#cue-panel-text');
+    await expect(panel).toHaveValue('main enabled');
+    if (round === 1) {
+      await panel.fill('edited before swapping back');
+      before[1] = { ...before[1], text: 'edited before swapping back' };
+    }
+    const after = [...before].reverse();
     // 双语字幕设置已并入工程设置 → 字幕轨道页。
     await openSettingsPage(page, 'multi-subtitle');
     await expect(page.locator('#multi-subtitle-swap')).toBeVisible();
@@ -245,7 +260,14 @@ test('swapping once and twice preserves speaker and discarded cues through save 
     const expectedMain = round === 0 ? 'ext' : 'main';
     await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].id))
       .toBe(`${expectedMain}-discarded`);
+    expect(await readEnabledCues()).toEqual(after);
+    await page.locator('#project-settings-close').click();
+    await page.locator('#undo-btn').click();
+    expect(await readEnabledCues()).toEqual(before);
+    await page.locator('#redo-btn').click();
+    expect(await readEnabledCues()).toEqual(after);
     const saved = await saveAndReopen(page);
+    expect(await readEnabledCues()).toEqual(after);
     for (const segments of [getMainTrack(saved).segments, getExtensionTrack(saved).segments]) {
       const prefix = segments[0].id.split('-')[0];
       expect(segments[0].assOverride).toEqual({ pos: { x: 123, y: 456 } });
@@ -265,8 +287,8 @@ test('swapping once and twice preserves speaker and discarded cues through save 
     expect(reopened.ext).toEqual(getExtensionTrack(saved).segments.map(s => [s.speaker, Boolean(s.disabled)]));
     expect(reopened.mainSrt).not.toContain('discarded');
     expect(reopened.extSrt).not.toContain('discarded');
-    expect(reopened.mainSrt).toContain('enabled');
-    expect(reopened.extSrt).toContain('enabled');
+    expect(reopened.mainSrt).toContain(after[0].text);
+    expect(reopened.extSrt).toContain(after[1].text);
   }
 });
 
