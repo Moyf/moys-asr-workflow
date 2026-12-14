@@ -14,6 +14,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from pathlib import Path
 
 from tests.launcher_sources import launcher_sources_text
@@ -834,6 +835,24 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             "bootstrap 下载步骤必须在调用 build-windows.ps1 之前",
         )
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows archive build")
+    def test_windows_zip_preserves_non_ascii_filenames_for_standard_extractors(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "MAW"
+            source.mkdir()
+            name = "常见问题 FAQ.txt"
+            (source / name).write_bytes(b"FAQ")
+            archive = root / "release.zip"
+            subprocess.run([
+                "pwsh", "-NoProfile", "-File", str(ROOT / "scripts/packaging/compress-windows-archive.ps1"),
+                "-Source", str(source), "-Destination", str(archive),
+            ], check=True, capture_output=True, timeout=30)
+            with zipfile.ZipFile(archive) as package:
+                member = package.getinfo(f"MAW/{name}")
+                self.assertTrue(member.flag_bits & 0x800, "ZIP must declare UTF-8 member names")
+                self.assertEqual(package.read(member), b"FAQ")
+
     def test_release_workflow_is_tag_triggered_and_publishes_both_windows_packages(self) -> None:
         """Given a v* tag push, When workflow is read, Then it releases MAW and MAW-lite builds."""
         workflow = read_text(".github/workflows/release.yml")
@@ -850,7 +869,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("PYTHONUTF8: '1'", workflow)
         self.assertIn("dist\\MAW\\MAW.exe", workflow)
         self.assertNotIn("MOSE", workflow)
-        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("scripts/packaging/compress-windows-archive.ps1", workflow)
         self.assertIn("Get-FileHash", workflow)
         self.assertIn("$FfmpegVersion = '8.1.2'", workflow)
         self.assertIn("ffmpeg-$FfmpegVersion-essentials_build.zip", workflow)
@@ -906,7 +925,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("dist\\MAW\\MAW.exe", workflow)
         self.assertNotIn("MOSE", workflow)
         self.assertIn("Verify no FFmpeg is bundled", workflow)
-        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("scripts/packaging/compress-windows-archive.ps1", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertIn("retention-days: 14", workflow)
         self.assertIn("MAW-lite-Windows-x64-pr-", workflow)

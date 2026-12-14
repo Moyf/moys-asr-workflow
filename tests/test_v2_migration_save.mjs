@@ -35,7 +35,10 @@ function fixture() {
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
   context.MaweState.beginProjectSession();
   context.MaweState.establishProjectCheckpoint({ repaired: true });
-  context.MaweJsonRepair = { buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)) };
+  context.MaweJsonRepair = {
+    buildServerProject: () => context.MaweState.persistenceSnapshot(data),
+    buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)),
+  };
   return { context, calls };
 }
 

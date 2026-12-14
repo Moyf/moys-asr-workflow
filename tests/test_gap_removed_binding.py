@@ -68,7 +68,7 @@ class GapRemovedBindingTests(unittest.TestCase):
 
     def test_autosave_keeps_binding_but_save_as_rotates_it(self):
         old = self.server.project_binding_payload()
-        with mock.patch.object(server_editor, "write_project_json", return_value=None):
+        with mock.patch.object(server_editor, "_write_project_content", return_value=None):
             self.server.save_project(make_project([]))
             self.assertEqual(self.server.project_binding_payload(), old)
             self.server.save_project(make_project([]), filename="renamed.mosp")

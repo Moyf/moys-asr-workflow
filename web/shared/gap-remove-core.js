@@ -451,19 +451,13 @@ export const AsrGapRemoveCore = (() => {
 
   function gapRangesFromProvenance(value, fallbackGaps = []) {
     const provenance = normalizeGapRemoveProvenance(value, fallbackGaps);
-    let result = [];
-    provenance.sources.script_alignment.forEach((gap) => {
-      result = applyGapStateRange(result, gap.start, gap.end, true);
-    });
-    provenance.sources.ai_cleanup.forEach((gap) => {
-      result = applyGapStateRange(result, gap.start, gap.end, true);
-    });
-    provenance.sources.ai_cleanup_review.forEach((gap) => {
-      result = applyGapStateRange(result, gap.start, gap.end, true);
-    });
-    provenance.sources.audio_gate.forEach((gap) => {
-      result = applyGapStateRange(result, gap.start, gap.end, true);
-    });
+    const automaticRanges = [
+      ...provenance.sources.script_alignment,
+      ...provenance.sources.ai_cleanup,
+      ...provenance.sources.ai_cleanup_review,
+      ...provenance.sources.audio_gate,
+    ].map(({start, end}) => ({start, end, removed: true}));
+    let result = coalesceGapRemoveGaps(automaticRanges);
     provenance.legacy.forEach((gap) => {
       result = applyGapStateRange(result, gap.start, gap.end, gap.removed, gap.removed === false);
     });
@@ -489,12 +483,22 @@ export const AsrGapRemoveCore = (() => {
         !isBoundaryResizeRecord(record) && !isGapMoveRecord(record)
       )),
       ...provenance.legacy,
-    ];
+    ].sort((left, right) => left.start - right.start);
     const boundaryRecords = provenance.manual_overrides.filter(isBoundaryResizeRecord);
     const moveRecords = provenance.manual_overrides.filter(isGapMoveRecord);
+    const manualBoundaries = new Set(boundaryRecords.map((record) => record.boundary));
+    let cursor = 0;
+    let overlapping = [];
     return finalGaps.flatMap((gap) => {
+      // Gap starts are ordered. Keep records crossing that start, including
+      // records from a wider preceding gap when handling a nested range.
+      overlapping = overlapping.filter((record) => record.end > gap.start);
+      while (cursor < records.length && records[cursor].start < gap.end) {
+        const record = records[cursor++];
+        if (record.end > gap.start) overlapping.push(record);
+      }
       const boundaries = new Set([gap.start, gap.end]);
-      records.forEach((record) => {
+      overlapping.forEach((record) => {
         if (record.end > gap.start && record.start < gap.end) {
           boundaries.add(Math.max(gap.start, record.start));
           boundaries.add(Math.min(gap.end, record.end));
@@ -507,15 +511,13 @@ export const AsrGapRemoveCore = (() => {
         const end = points[index + 1];
         if (end <= start) continue;
         const origins = GAP_PROVENANCE_SOURCES.filter((source) => {
-          if (source === 'manual' && boundaryRecords.some((record) => (
-            record.boundary === start || record.boundary === end
-          ))) return true;
+          if (source === 'manual' && (manualBoundaries.has(start) || manualBoundaries.has(end))) return true;
           if (source === 'manual' && moveRecords.some((record) => (
             gapMoveTargetRanges(record).some((target) => (
               target.start < end && target.end > start
             ))
           ))) return true;
-          return records.some((record) => (
+          return overlapping.some((record) => (
             record.source === source && record.start < end && record.end > start
           ));
         });

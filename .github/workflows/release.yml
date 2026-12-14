@@ -273,8 +273,8 @@ jobs:
           ) | Set-Content -LiteralPath 'dist\MAW\ffmpeg\SOURCE.txt' -Encoding utf8
 
           $Version = '${{ steps.version.outputs.version }}'
-          Compress-Archive -LiteralPath 'dist\MAW-lite' -DestinationPath "MAW-lite-Windows-x64-$Version.zip" -Force
-          Compress-Archive -LiteralPath 'dist\MAW' -DestinationPath "MAW-Windows-x64-$Version.zip" -Force
+          & ./scripts/packaging/compress-windows-archive.ps1 -Source 'dist\MAW-lite' -Destination "MAW-lite-Windows-x64-$Version.zip"
+          & ./scripts/packaging/compress-windows-archive.ps1 -Source 'dist\MAW' -Destination "MAW-Windows-x64-$Version.zip"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v6

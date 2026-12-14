@@ -3021,6 +3021,17 @@
     content-visibility: auto;
     contain-intrinsic-size: 0 46px;
   }
+  .cue-list-batch {
+    display: flow-root;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto calc(var(--cue-batch-rows) * 5.5em);
+  }
+  /* Filtering can collapse an entire offscreen batch. Recompute its height
+     immediately so scrolling and search navigation use the filtered list. */
+  .cue-list-batch:has(> .cue.hidden),
+  .hide-disabled .cue-list-batch:has(> .cue.disabled) {
+    content-visibility: visible;
+  }
   #cue-list-follow { padding: 4px 8px; font-size: 11px; white-space: nowrap; }
   #cue-list-follow[aria-pressed="false"] { color: var(--accent); border-color: var(--accent); }
   .cue-split-flash {
@@ -3076,7 +3087,7 @@
     box-shadow: inset 0 0 0 1px var(--border-strong);
     filter: brightness(1.08);
   }
-  .cue.hidden { display: none; }
+  .cues-container .cue.hidden { display: none; }
   .cue .color-bar {
     flex-shrink: 0; width: 4px; align-self: stretch;
     border-radius: 2px; background: transparent;

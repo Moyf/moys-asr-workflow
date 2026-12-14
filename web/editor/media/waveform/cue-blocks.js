@@ -8,7 +8,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    createRow(startMs, endMs, rowIndex, basic, groupBadges = null) {
+    createRow(startMs, endMs, rowIndex, basic, groupBadges = null, bindingMarkers = undefined) {
       const row = /** @type {import('./waveform-types.js').WaveformRow} */ (document.createElement('div'));
       row.className = 'waveform-row';
       const multiLane = this.options.multiSubtitleVisible?.() === true;
@@ -48,7 +48,7 @@ export function createWaveformModule(dependencies) {
       row.appendChild(splitFlash);
 
       this.appendGapBlocks(row, startMs, endMs);
-      this.appendCueBlocks(row, startMs, endMs, groupBadges || this.computeGroupBadgesCached(this.options.getSegments('main')));
+      this.appendCueBlocks(row, startMs, endMs, groupBadges || this.computeGroupBadgesCached(this.options.getSegments('main')), bindingMarkers);
       this.refreshCueDragImpactRanges(row);
       // 通用 Marker / Region 轨道：遵守标记编辑开关，启用时空轨也可添加标记。
       this.appendMarkerTrack(row, startMs, endMs);
@@ -289,7 +289,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    appendCueBlocks(row, startMs, endMs, groupBadges = null) {
+    appendCueBlocks(row, startMs, endMs, groupBadges = null, bindingMarkerTargets = this.options.getBindingMarkerTargets?.() || {}) {
       // 传统模式沿用旧版系统光标（ew-resize）；原创边界光标只在
       const multiLane = this.options.multiSubtitleVisible?.() === true;
       // 单行波形始终上下等高分层（双语只增补底部译文格，不改变叠加轨与
@@ -299,7 +299,6 @@ export function createWaveformModule(dependencies) {
         this.options.wordTiming?.enabled, this.settings.mode, this.settings.rowHeight, multiLane);
       const segments = this.options.getSegments('main');
       const selected = this.options.getSelection('main');
-      const bindingMarkerTargets = this.options.getBindingMarkerTargets?.() || {};
       const mainBindingMarkers = bindingMarkerTargets.main;
       const now = this.currentTimeMs();
       const activeMainIndex = findActiveCueIndex(segments, now);
@@ -898,6 +897,7 @@ export function createWaveformModule(dependencies) {
       const rows = [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
       if (!rows.length) return;
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
+      const bindingMarkers = this.options.getBindingMarkerTargets?.() || {};
       rows.forEach((row) => {
         // 绑定、解绑和字幕时间变化只影响覆盖层；保留已有行与 Canvas，
         // 避免重新采样/绘制波形导致操作出现一帧卡顿。
@@ -907,7 +907,7 @@ export function createWaveformModule(dependencies) {
           row,
           Number(row.dataset.startMs),
           Number(row.dataset.endMs),
-          groupBadges,
+          groupBadges, bindingMarkers,
         );
       });
       const drag = this.drag;
@@ -1158,7 +1158,12 @@ export function createWaveformModule(dependencies) {
       const segment = this.options.getSegments('main')[index];
       if (!segment) return;
       (/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(`.waveform-cue-block[data-track="main"][data-idx="${index}"] .waveform-cue-label`)))
-        .forEach((label) => { label.textContent = segment.text.replace(/\s+/g, ' '); });
+        .forEach((label) => {
+          label.textContent = segment.text.replace(/\s+/g, ' ');
+          if (this.settings.showCueTooltip === true && label.parentElement) {
+            label.parentElement.title = label.textContent;
+          }
+        });
     }
 
 

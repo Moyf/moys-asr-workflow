@@ -525,7 +525,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('layout-insert-preview', page)
         self.assertIn('insertLayoutModuleAtEdge', page)
         self.assertIn('const dockHandle = MaweCoreState.container.querySelector', source)
-        self.assertIn("const cueElements = MaweCoreState.container.querySelectorAll(':scope > .cue');", source)
+        self.assertIn("const cueElements = MaweCoreState.container.querySelectorAll('.cue');", source)
         self.assertIn('onLayoutUndo: (label, snapshot) => MaweHistory.pushLayoutUndo(label, snapshot)', source)
         self.assertIn("this.cues = document.getElementById('cues-container')", source)
         self.assertIn('flex-direction: column;', page)
@@ -886,7 +886,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('AsrEditorUtils.normalizeFrameItemTimingRanges(segment);', source)
         self.assertRegex(
             edit.read_web_asset("editor/io/editor-json-repair.js"),
-            r'function buildJson\(\{ forFileExport = false \} = \{\}\) \{\s+'
+            r'function prepareSaveFields\(\{ forFileExport = false \} = \{\}\) \{\s+'
             r'MaweTimeline\.syncProjectTimebaseAndBindingOffsets\(MaweBoot\.DATA, \{ preferFrames: false \}\);',
         )
         self.assertIn('id="help-media-seek-step"', page)

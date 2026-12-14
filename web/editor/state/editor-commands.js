@@ -20,6 +20,9 @@ export function createEditorCommands(dependencies) {
     let finished = false;
     let committed = false;
     return Object.freeze({
+      expandPanelText() {
+        if (!finished && snapshot.record?.kind === 'panelText') MaweHistory.expandPanelRecord(snapshot.record);
+      },
       get committed() { return committed; },
       commit(invalidation = {}) {
         if (finished) return false;
@@ -68,6 +71,17 @@ export function initMaweCommands() {
     ...Object.fromEntries(['styles', 'speakers', 'annotation_mode', 'palette_size', 'speaker_shortcuts']
       .filter(field => Object.hasOwn(MaweState.project, field)).map(field => [field, MaweState.project[field]])),
   });
+  // A different panel text proves a change. Equality proves nothing about
+  // other fields, timings, group membership, or edits to another track.
+  function panelTextChanged(snapshot) {
+    const panel = snapshot.selection?.panel;
+    if (!panel?.track_id || !panel.segment_id) return false;
+    const text = project => project.tracks?.find(track => track.id === panel.track_id)
+      ?.segments?.find(cue => cue.id === panel.segment_id)?.text;
+    const before = text(snapshot.record.segs);
+    const after = text(MaweState.project);
+    return typeof before === 'string' && typeof after === 'string' && before !== after;
+  }
   function restoreDirtyFlags(current, previous) {
     if (!current || typeof current !== 'object') return;
     if (previous && Object.hasOwn(previous, '_dirty')) current._dirty = previous._dirty;
@@ -79,26 +93,42 @@ export function initMaweCommands() {
   MaweCommands = createEditorCommands({
     capture(label, options) {
       MaweCueListAnchor.rememberCueListMutation();
+      if (Number.isInteger(options.panelTextIndex)) {
+        const brief = MaweHistory.panelRecord(label, options.panelTextIndex);
+        if (brief) return { record: brief, selection: brief.view, fingerprint: undefined };
+      }
       let snapshotJson;
       const record = MaweHistory.captureSegmentsRecord(label, {
         ...options, onSerialized(json) { snapshotJson = json; },
       });
       // With no dirty keys, the JSON used to clone the snapshot is already its fingerprint.
       const baseline = snapshotJson !== undefined && !snapshotJson.includes('"_dirty":')
-        ? snapshotJson : fingerprint(record.segs);
+        ? snapshotJson : undefined;
       return { record, fingerprint: baseline, selection: record.view ?? MaweHistory.snapshotEditorSelection() };
     },
     hasChanges: snapshot => {
+      if (snapshot.record.kind === 'panelText') {
+        const cue = MaweHistory.panelTarget(snapshot.record)?.cue;
+        const before = snapshot.record.fields;
+        return !!cue && (before.text !== cue.text || before.labels?.some((text, i) => text !== cue.items[i].text) === true);
+      }
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
-      return fingerprint(projectSegments()) !== snapshot.fingerprint;
+      return panelTextChanged(snapshot)
+        || fingerprint(projectSegments()) !== (snapshot.fingerprint ?? fingerprint(snapshot.record.segs));
     },
     publish(snapshot) {
-      AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
+      if (snapshot.record.kind !== 'panelText') AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
       MaweHistory.commitRecord(snapshot.record);
       MaweState.changes.projectImportDirty = true;
     },
     restore(snapshot, { dirtyOnly }) {
-      if (dirtyOnly) restoreDirtyFlags(projectSegments(), snapshot.record.segs);
+      if (dirtyOnly && snapshot.record.kind === 'panelText') {
+        const cue = MaweHistory.panelTarget(snapshot.record)?.cue;
+        if (cue) {
+          if (Object.hasOwn(snapshot.record.fields, '_dirty')) cue._dirty = snapshot.record.fields._dirty;
+          else delete cue._dirty;
+        }
+      } else if (dirtyOnly) restoreDirtyFlags(projectSegments(), snapshot.record.segs);
       else MaweHistory.applyHistoryRecord({ ...snapshot.record, view: snapshot.selection });
       Object.assign(MaweState.changes, snapshot.record.projectChanges);
       // 恢复（命令取消/无实效提交/面板撤销）会把脏标志拨回快照状态，可能变脏

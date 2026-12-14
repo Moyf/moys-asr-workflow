@@ -25,6 +25,7 @@ from maw.asr.qwen import (
     poll_task,
     submit_filetrans,
     supports_speaker_diarization,
+    upload_to_oss,
 )
 from maw.asr.segmentation import build_segments_from_api_sentences
 from maw.qwen_audio import parse_qwen_audio_hotwords
@@ -32,6 +33,64 @@ from tests.track_helpers import main_segments, main_track
 
 
 class QwenAudioAdapterTests(CompactContainerAssertions, unittest.TestCase):
+    def test_oss_upload_preserves_multipart_fields_and_replays_file_in_bounded_chunks(self) -> None:
+        import requests
+
+        fields = {
+            "upload_host": "https://bucket.example.test",
+            "upload_dir": "folder",
+            "policy": "policy-data",
+            "signature": "signature-data",
+            "oss_access_key_id": "access-data",
+            "x_oss_object_acl": "private",
+            "x_oss_forbid_overwrite": "true",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            media = Path(temp) / "讲解 demo.wav"
+            for payload in (b"", bytes(range(256)) * 10000):
+                with self.subTest(size=len(payload)):
+                    media.write_bytes(payload)
+
+                    def capture(url, **kwargs):
+                        kwargs.pop("timeout")
+                        request = requests.Request("POST", url, **kwargs).prepare()
+                        self.assertFalse(isinstance(request.body, bytes), "upload was buffered into one bytes object")
+                        chunks = list(request.body)
+                        self.assertLessEqual(max(map(len, chunks)), 1024 * 1024)
+                        body = b"".join(chunks)
+                        self.assertEqual(b"".join(request.body), body)
+                        self.assertEqual(int(request.headers["Content-Length"]), len(body))
+                        fields_on_wire = {
+                            "key": "folder/讲解_demo.wav", "OSSAccessKeyId": "access-data",
+                            "policy": "policy-data", "signature": "signature-data",
+                            "success_action_status": "200", "x-oss-object-acl": "private",
+                            "x-oss-forbid-overwrite": "true",
+                        }
+                        boundary = request.headers["Content-Type"].split("boundary=", 1)[1]
+                        with mock.patch("urllib3.filepost.choose_boundary", return_value=boundary):
+                            buffered = requests.Request(
+                                "POST", url, data=fields_on_wire, files={"file": ("讲解_demo.wav", payload)}
+                            ).prepare()
+                        self.assertTrue(body == buffered.body, "Multipart framing or audio bytes changed")
+                        return mock.Mock(status_code=200)
+
+                    with mock.patch("maw.asr.qwen.requests.post", side_effect=capture):
+                        self.assertEqual(upload_to_oss(fields, str(media)), "oss://folder/讲解_demo.wav")
+
+    def test_oss_upload_respects_size_when_audio_changes_after_preparation(self) -> None:
+        from maw.asr.qwen import _OssMultipartUpload
+
+        with tempfile.TemporaryFile() as audio:
+            audio.write(b"abc")
+            audio.flush()
+            body = _OssMultipartUpload({}, "media.wav", audio)
+            audio.write(b"appended")
+            audio.flush()
+            self.assertEqual(len(b"".join(body)), len(body))
+            audio.truncate(1)
+            with self.assertRaisesRegex(OSError, "declared upload length"):
+                b"".join(body)
+
     def test_qwen_audio_is_the_default_filetrans_model(self) -> None:
         self.assertEqual(FILETRANS_MODEL, QWEN_AUDIO_FILETRANS_MODEL)
 

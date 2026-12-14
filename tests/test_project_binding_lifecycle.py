@@ -216,7 +216,7 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
 
     def test_save_and_binding_publication_cannot_cross_destinations(self):
         started, release = threading.Event(), threading.Event()
-        real_write = server_editor.write_project_json
+        real_write = server_editor._write_project_content
         errors = []
         data = self.load("a").data
         get_main_track(data)["segments"][0]["text"] = "saved a"
@@ -241,7 +241,7 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
             except Exception as error:
                 errors.append(error)
 
-        with mock.patch.object(server_editor, "write_project_json", side_effect=delayed_write):
+        with mock.patch.object(server_editor, "_write_project_content", side_effect=delayed_write):
             saving = threading.Thread(target=save)
             switching = threading.Thread(target=attach)
             saving.start()
