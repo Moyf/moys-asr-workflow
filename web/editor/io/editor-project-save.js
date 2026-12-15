@@ -12,7 +12,7 @@ export function initMaweProjectSave() {
 
 
   function projectSaveFingerprint() {
-    return JSON.stringify([MaweBoot.DATA.segments, MaweBoot.DATA.multi_subtitle, MaweBoot.DATA.overlay_track, MaweBoot.DATA.gap_remove,
+    return JSON.stringify([MaweBoot.DATA.media, MaweBoot.DATA.segments, MaweBoot.DATA.multi_subtitle, MaweBoot.DATA.overlay_track, MaweBoot.DATA.gap_remove,
       MaweBoot.DATA.markers, MaweBoot.DATA.timed_text_edit_view === 'single' ? 'single' : 'rows',
       MaweBoot.DATA.preview, MaweBoot.DATA.processing_overrides, MaweBoot.DATA.media_metadata, MaweBoot.DATA.audio_processing, MaweHistory.gapRemoveDirty, MaweAppearance.previewGeometryDirty, MaweServerSave.projectImportDirty]);
   }
@@ -174,7 +174,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       if (epoch === MaweProjectLoad.projectBindingEpoch && sourceId === MaweBoot.SERVER_CONFIG.sourceMediaId) {
         MaweServerSave.acceptSavedBinding(result);
       }
-      if (!current()) return false;
+      if (!current() || MaweServerSave.projectFileHandle) return false;
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });
       for (const warning of result.saveWarnings || []) MaweHint.flashHint(translatedEditorText(warning), 'warning');
       return true;

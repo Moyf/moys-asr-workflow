@@ -88,6 +88,15 @@ export function initMediaLoadModule() {
       await waitForMediaMetadata(candidatePlayer, file, request.signal);
       mp3 = await needsMp3Conversion(file);
       if (mp3 && isCurrent()) {
+        const sourceId = MaweBoot.SERVER_CONFIG?.sourceMediaId;
+        const handle = MaweServerSave.projectFileHandle;
+        const checkTarget = () => {
+          if (MaweServerSave.projectSaveInFlight || sourceId !== MaweBoot.SERVER_CONFIG?.sourceMediaId
+              || handle !== MaweServerSave.projectFileHandle) {
+            throw new Error(MaweProjectSave.translatedEditorText('工程正在保存或已切换，请在保存完成后重新导入。'));
+          }
+        };
+        checkTarget();
         MaweLoadingProgress.updateEditorLoading(55, MaweProjectSave.translatedEditorText('正在将 MP3 转为 M4A…'));
         ({ file, path: importedPath } = await persistMp3(file, request.signal));
         if (!isCurrent()) return false;
@@ -96,6 +105,7 @@ export function initMediaLoadModule() {
         source.src = url;
         candidatePlayer.load();
         await waitForMediaMetadata(candidatePlayer, file, request.signal);
+        checkTarget();
       }
     } catch (error) {
       if (!isCurrent()) return false;

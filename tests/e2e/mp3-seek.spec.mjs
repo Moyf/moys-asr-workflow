@@ -124,16 +124,22 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     const gate = new Promise(resolve => { release = resolve; });
     const pending = new Promise(resolve => {
       page.route('**/api/project', async route => {
-        const response = await route.fetch();
         resolve();
         await gate;
-        await route.fulfill({ response });
+        await route.fulfill({ response: await route.fetch() });
       }, { times: 1 });
     });
     const copy = join(other, 'copy.mosp');
+    const second = join(other, 'second.mp3');
+    execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'sine=frequency=900:duration=3',
+      '-c:a', 'libmp3lame', '-q:a', '2', second], { timeout: 15000, windowsHide: true });
     try {
       await page.setInputFiles('#load-media-file', vbr);
       await pending;
+      await page.setInputFiles('#load-media-file', second);
+      await expect(page.getByText(/请在保存完成后重新导入/).first()).toBeVisible();
+      expect(await page.evaluate(() => MaweBoot.DATA.media)).toBe(saved.media);
+      expect(readdirSync(dir).filter(name => name.endsWith('.m4a'))).toEqual([saved.media]);
       const json = await page.evaluate(async () => {
         const root = await navigator.storage.getDirectory();
         const handle = await root.getFileHandle('copy.mosp', { create: true });
@@ -147,6 +153,8 @@ test('server rebind saves beside the actual project and refresh uses the new aud
       release();
     }
     await page.waitForFunction(() => !MaweServerSave.projectSaveInFlight);
+    await expect(page.locator('#json-name')).toHaveText('copy.mosp');
+    expect(await page.evaluate(() => MaweServerSave.projectFileHandle.name)).toBe('copy.mosp');
     const reopened = await startServer(copy, null, await findFreePort());
     try {
       expect((await (await page.request.get(reopened.url + 'media')).body()).equals(bytes)).toBe(true);

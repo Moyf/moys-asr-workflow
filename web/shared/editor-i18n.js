@@ -930,6 +930,7 @@
     'MP3 已转为 M4A，保存工程后将使用 M4A。': 'MP3 converted to M4A. Save the project to keep using the M4A.',
     'MP3 转 M4A 失败，仍使用原音频，跳转可能不准。请检查 FFmpeg 和磁盘空间。': 'Could not convert MP3 to M4A. Seeking may be inaccurate with the original audio. Check FFmpeg and free disk space.',
     'MP3 导入失败': 'MP3 import failed',
+    '工程正在保存或已切换，请在保存完成后重新导入。': 'The project is saving or has changed. Import again after saving finishes.',
     '备份写入失败': 'Could not save the backup',
     '最近工程设置写入失败': 'Could not save recent project settings',
     '所选表情包目录不存在或无法访问': 'The selected sticker folder is missing or inaccessible.',
