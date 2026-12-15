@@ -448,19 +448,28 @@ def encode_mp3_m4a(source: Path, output: Path, ffmpeg_path: Path | None) -> None
         )
     except subprocess.TimeoutExpired as error:
         raise MediaConversionError("MP3 转 M4A 超时") from error
-    if result.returncode or not output.is_file() or output.stat().st_size < 512:
+    if result.returncode or not _looks_like_m4a(output):
         raise MediaConversionError("无法完整转换 MP3，请检查源文件和磁盘空间")
+
+
+def _looks_like_m4a(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size < 512:
+        return False
+    with path.open("rb") as stream:
+        return stream.read(8)[4:] == b"ftyp"
 
 
 def project_mp3_m4a(source: Path, directory: Path, *, ffmpeg_path: Path | None = None) -> Path:
     """Keep the project audio beside the MOSP, independent of disposable caches."""
     if not mp3_seek_risk(source):
         return source
-    prefix = f"{source.stem[:40]}.mp3-{_media_digest(source)}-"
+    # Browser uploads have a server-generated temporary name. Match by content
+    # so re-selecting the native source does not trigger a second encode.
+    marker = f".mp3-{_media_digest(source)}-"
+    prefix = f"{source.stem[:40]}{marker}"
     for path in directory.iterdir():
-        if (path.name.startswith(prefix) and path.suffix == ".m4a"
-                and not path.is_symlink() and path.is_file()
-                and path.stem[len(prefix):] == _media_digest(path)):
+        if (path.suffix == ".m4a" and path.stem[:-16].endswith(marker)
+                and _looks_like_m4a(path) and path.stem[-16:] == _media_digest(path)):
             return path
 
     with tempfile.TemporaryDirectory(dir=directory, prefix=".maw-mp3-") as work:
@@ -475,7 +484,7 @@ def project_mp3_m4a(source: Path, directory: Path, *, ffmpeg_path: Path | None =
             else:
                 os.link(temp, output)
         except FileExistsError:
-            if output.is_symlink() or _media_digest(output) != digest:
+            if not _looks_like_m4a(output) or _media_digest(output) != digest:
                 raise MediaConversionError("目标 M4A 已存在且内容不同，未覆盖") from None
         return output
 

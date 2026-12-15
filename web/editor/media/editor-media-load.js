@@ -183,7 +183,7 @@ export function initMediaLoadModule() {
 
     MawePlaybackLoop.lastActive = -1;
     if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
-    MaweHint.flashMediaSuccessHint(mp3 ? 'MP3 已转为 M4A 并保存到所选文件夹。'
+    MaweHint.flashMediaSuccessHint(mp3 ? 'MP3 已转为 M4A 并保存。'
       : MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
     // The waveform status handles optional decoding progress once playback is ready.
     finishLoading();

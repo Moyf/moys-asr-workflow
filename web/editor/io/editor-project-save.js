@@ -169,6 +169,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
         throw new Error(result.error || `服务器返回 ${response.status}`);
       }
       if (!current()) return false;
+      MaweServerSave.acceptSavedBinding(result);
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });
       return true;
     } catch (error) {

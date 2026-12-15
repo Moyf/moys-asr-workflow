@@ -36,11 +36,9 @@ async function projectDirectory(signal) {
     controls.abort();
     dialog.close();
   });
-  const serverName = MaweServerSave.serverProjectSavingEnabled()
-    ? MaweBoot.SERVER_CONFIG.projectFilePath?.split(/[\\/]/).pop() : '';
-  if (handle || serverName) {
-    const saved = await directory.getFileHandle(handle?.name || serverName).catch(() => null);
-    if (!saved || (handle && !await saved.isSameEntry(handle))) throw new Error('请选择当前工程所在的文件夹。');
+  if (handle) {
+    const saved = await directory.getFileHandle(handle.name).catch(() => null);
+    if (!saved || !await saved.isSameEntry(handle)) throw new Error('请选择当前工程所在的文件夹。');
   }
   return directory;
 }
@@ -55,17 +53,30 @@ export async function persistMp3(file, signal) {
   if (!token || file.size > 512 * 1024 * 1024) {
     throw new Error('请用 Launcher 生成波形工程，再打开生成的 M4A。');
   }
-  const directory = await projectDirectory(signal);
+  const bound = MaweServerSave.serverProjectSavingEnabled() && !MaweServerSave.projectFileHandle;
+  const directory = bound ? null : await projectDirectory(signal);
   signal.throwIfAborted();
-  const prefix = Array.from(file.name.slice(0, -4)).slice(0, 40).join('') + '.mp3-' + await digest(await file.arrayBuffer()) + '-';
-  for await (const [name, existing] of directory.entries()) {
-    if (!name.startsWith(prefix) || !name.endsWith('.m4a') || existing.kind !== 'file') continue;
-    const saved = await existing.getFile();
-    if (saved.size <= 512 * 1024 * 1024 && name === prefix + await digest(await saved.arrayBuffer()) + '.m4a') return saved;
+  const headers = { 'X-MAW-Request-Token': token, 'Content-Type': 'audio/mpeg' };
+  let prefix = '';
+  if (bound) {
+    // The server owns the actual directory. A second folder with a same-named
+    // project is indistinguishable using browser filenames alone.
+    const binding = MaweServerSave.currentServerBinding;
+    headers['X-MAW-Binding-Generation'] = String(binding.bindingGeneration);
+    headers['X-MAW-Source-Id'] = binding.sourceMediaId;
+  } else {
+    prefix = Array.from(file.name.slice(0, -4)).slice(0, 40).join('') + '.mp3-' + await digest(await file.arrayBuffer()) + '-';
+    for await (const [name, existing] of directory.entries()) {
+      if (!name.startsWith(prefix) || !name.endsWith('.m4a') || existing.kind !== 'file') continue;
+      const saved = await existing.getFile();
+      if (saved.size < 512 || saved.size > 512 * 1024 * 1024) continue;
+      const bytes = await saved.arrayBuffer();
+      if (String.fromCharCode(...new Uint8Array(bytes, 4, 4)) === 'ftyp'
+          && name === prefix + await digest(bytes) + '.m4a') return saved;
+    }
   }
   const response = await MaweHost.server.fetch('/api/media/mp3-m4a', {
-    method: 'POST', headers: { 'X-MAW-Request-Token': token, 'Content-Type': 'audio/mpeg' },
-    body: file, signal, redirect: 'error',
+    method: 'POST', headers, body: file, signal, redirect: 'error',
   });
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.error || '本地转换失败');
   if (response.status !== 200 || Number(response.headers.get('Content-Length')) > 512 * 1024 * 1024) {
@@ -75,14 +86,34 @@ export async function persistMp3(file, signal) {
   if (bytes.byteLength < 512 || String.fromCharCode(...new Uint8Array(bytes, 4, 4)) !== 'ftyp') {
     throw new Error('本地转换未返回有效的 M4A。');
   }
+  if (bound) {
+    const name = decodeURIComponent(response.headers.get('X-MAW-Import-Name') || '');
+    if (!/^[^/\\]+\.mp3-[a-f0-9]{16}-[a-f0-9]{16}\.m4a$/.test(name)) throw new Error('工程媒体名称无效。');
+    return new File([bytes], name, { type: 'audio/mp4' });
+  }
   const name = prefix + await digest(bytes) + '.m4a';
   signal.throwIfAborted();
+  const existing = await directory.getFileHandle(name).catch(error => {
+    if (error.name !== 'NotFoundError') throw error;
+    return null;
+  });
+  if (existing) throw new Error('目标 M4A 已存在，未覆盖。');
   const target = await directory.getFileHandle(name, { create: true });
   if ((await target.getFile()).size) throw new Error('目标 M4A 已存在，未覆盖。');
-  await MaweHost.files.writeBlob(target, () => {
-    signal.throwIfAborted();
-    return new Blob([bytes], { type: 'audio/mp4' });
-  });
+  try {
+    await MaweHost.files.writeBlob(target, () => {
+      signal.throwIfAborted();
+      return new Blob([bytes], { type: 'audio/mp4' });
+    });
+  } catch (error) {
+    // Only remove the newly created, still empty placeholder.
+    try {
+      if (!(await target.getFile()).size && await (await directory.getFileHandle(name)).isSameEntry(target)) {
+        await directory.removeEntry(name);
+      }
+    } catch (_) { /* Permission may already have been revoked. */ }
+    throw error;
+  }
   const saved = await target.getFile();
   if (saved.size !== bytes.byteLength) throw new Error('M4A 未完整写入。');
   return saved;

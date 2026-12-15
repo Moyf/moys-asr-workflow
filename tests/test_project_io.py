@@ -32,7 +32,10 @@ class ProjectIoTests(CompactContainerAssertions, unittest.TestCase):
             unrelated = root / "clip.m4a"
             unrelated.write_bytes(b"mine")
             project = {"media": source.name, "segments": [{"start": 12, "end": 98, "text": "sample"}]}
-            with (mock.patch("maw.media.encode_mp3_m4a", side_effect=lambda src, out, tool: out.write_bytes(src.read_bytes())) as encode,
+            def fake_encode(src, out, tool):
+                out.write_bytes(bytes(4) + b"ftyp" + bytes(512) + src.read_bytes())
+
+            with (mock.patch("maw.media.encode_mp3_m4a", side_effect=fake_encode) as encode,
                   mock.patch("maw.project_io.probe_video_fps", return_value=None),
                   mock.patch("maw.project_io.probe_audio_tracks", return_value=None)):
                 write_mosp(target, project)
@@ -40,16 +43,33 @@ class ProjectIoTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(saved["segments"], project["segments"])
                 audio = root / saved["media"]
                 self.assertEqual(audio.suffix, ".m4a")
-                self.assertEqual(audio.read_bytes(), original)
-                write_mosp(target, project, media_path=source)
+                self.assertTrue(audio.read_bytes().endswith(original))
+                upload = root / "input.mp3"
+                upload.write_bytes(original)
+                write_mosp(target, project, media_path=upload)
+                self.assertEqual(json.loads(target.read_text(encoding="utf8"))["media"], audio.name)
                 self.assertEqual(encode.call_count, 1)
                 self.assertEqual(source.read_bytes(), original)
                 source.write_bytes(original + b"changed")
                 write_mosp(target, project, media_path=source)
                 self.assertEqual(encode.call_count, 2)
                 self.assertNotEqual(json.loads(target.read_text(encoding="utf8"))["media"], saved["media"])
-                self.assertEqual(audio.read_bytes(), original)
+                self.assertTrue(audio.read_bytes().endswith(original))
                 self.assertEqual(unrelated.read_bytes(), b"mine")
+
+    def test_empty_digest_named_file_is_not_accepted_as_converted_audio(self) -> None:
+        from maw.media import _media_digest, project_mp3_m4a
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "clip.mp3"
+            source.write_bytes(b"\xff\xfb\x50\x00" + bytes(32) + b"Xing")
+            empty = root / f"clip.mp3-{_media_digest(source)}-e3b0c44298fc1c14.m4a"
+            empty.touch()
+            with mock.patch("maw.media.encode_mp3_m4a", side_effect=OSError("no space")) as encode:
+                with self.assertRaises(OSError):
+                    project_mp3_m4a(source, root)
+            encode.assert_called_once()
+            self.assertEqual(empty.read_bytes(), b"")
 
     def test_mp3_risk_marker_must_be_in_first_frame_and_not_cbr_info(self) -> None:
         from maw.media import mp3_seek_risk

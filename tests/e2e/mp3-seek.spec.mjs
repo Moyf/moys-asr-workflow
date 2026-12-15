@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer, startServer, generateWav } from './helpers.mjs';
 
 test('VBR import writes one M4A and saves its reference, CBR and failed imports leave the source alone', async ({ page }) => {
   const dir = makeTempDir('mp3-seek');
@@ -71,6 +71,46 @@ test('VBR import writes one M4A and saves its reference, CBR and failed imports 
     expect(await saved()).toBe(name);
     expect(encodes).toBe(2);
     expect(readFileSync(vbr).equals(original)).toBe(true);
+  } finally {
+    await server.stop();
+    cleanupTempDir(dir);
+  }
+});
+
+test('server rebind saves beside the actual project and refresh uses the new audio', async ({ page }) => {
+  const dir = makeTempDir('mp3-rebind');
+  const project = join(dir, 'sample.mosp'), old = join(dir, 'old.wav'), other = join(dir, 'other');
+  mkdirSync(other);
+  generateWav(old, 6);
+  const original = JSON.stringify({ media: 'old.wav', segments: [{ start: 80, end: 500, text: 'sample' }] });
+  writeFileSync(project, original);
+  writeFileSync(join(other, 'sample.mosp'), original);
+  const vbr = join(other, 'new.mp3');
+  execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'sine=frequency=600:duration=2',
+    '-c:a', 'libmp3lame', '-q:a', '2', vbr], { timeout: 15000, windowsHide: true });
+  const server = await startServer(project, null, await findFreePort());
+  try {
+    await disableOnboarding(page);
+    await page.addInitScript(() => {
+      window.showDirectoryPicker = () => { throw Error('Server imports must not ask for a directory'); };
+    });
+    await page.goto(server.url);
+    await page.waitForFunction(() => MaweCoreState.player.duration === 6);
+    const generation = await page.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration);
+    await page.setInputFiles('#load-media-file', vbr);
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media, { timeout: 15000 }).toMatch(/\.m4a$/);
+    const saved = JSON.parse(readFileSync(project, 'utf8'));
+    expect(saved.segments[0]).toMatchObject({ start: 80, end: 500, text: 'sample' });
+    expect(readFileSync(join(other, 'sample.mosp'), 'utf8')).toBe(original);
+    expect(readdirSync(other).filter(name => name.endsWith('.m4a'))).toEqual([]);
+    const bytes = readFileSync(join(dir, saved.media));
+    await page.waitForFunction(g => MaweBoot.SERVER_CONFIG.bindingGeneration > g && !MaweServerSave.projectSaveInFlight, generation);
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+    await page.reload();
+    await page.waitForFunction(() => MaweCoreState.player.readyState >= 1);
+    expect(await page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
+    expect((await (await page.request.get(server.url + 'media')).body()).equals(bytes)).toBe(true);
+    expect(await page.evaluate(() => MaweBoot.DATA.media)).toBe(saved.media);
   } finally {
     await server.stop();
     cleanupTempDir(dir);

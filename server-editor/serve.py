@@ -1982,6 +1982,7 @@ class EditorServer(ThreadingHTTPServer):
         self.peaks_per_second = peaks_per_second
         self.request_token = secrets.token_urlsafe(32)
         self.mp3_import_lock = threading.Lock()
+        self.mp3_imports: dict[str, tuple[Path, tuple[int, ...]]] = {}
         self.save_lock = threading.Lock()
         self.sticker_lock = threading.Lock()
         self.timeline_otioz_lock = threading.Lock()
@@ -2052,6 +2053,7 @@ class EditorServer(ThreadingHTTPServer):
         if self.native_burn is not None:
             self.native_burn.targets.clear()
         self.native_project_selections.clear()
+        self.mp3_imports.clear()
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
@@ -2718,11 +2720,19 @@ class EditorServer(ThreadingHTTPServer):
         target = self.project.json_path
         if filename is not None:
             target = safe_project_filename(target.parent, filename)
+        imported = self.mp3_imports.get(normalized_project.get("media", ""))
         normalized_project = rebase_project_media(
             normalized_project, target, source_project_path=self.project.json_path,
         )
         if backup_only:
             return target, write_backup(target, normalized_project, backup_limit)
+        # Only an output registered by the current binding may become /media.
+        # A project JSON string alone must never grant access to a local file.
+        if imported:
+            audio, revision = imported
+            if audio.is_symlink() or not audio.is_file() or _project_file_revision(audio) != revision:
+                raise SaveProjectError("转换的 M4A 已变更或丢失，请重新导入 MP3")
+            normalized_project = strip_inline_caches(normalized_project)
         backup = write_project_json(target, normalized_project)
         if backup_limit is not None:
             backup = write_backup(target, normalized_project, backup_limit)
@@ -2734,7 +2744,12 @@ class EditorServer(ThreadingHTTPServer):
             self.project, data=normalized_project, json_path=target,
             mp3_conversion="failed" if self.project.mp3_conversion == "failed" else "",
         )
-        if target != self.project.json_path:
+        if imported:
+            saved_project = replace(
+                saved_project, media_path=audio, source_media_path=audio, reapeaks_path=audio,
+                audio_track=0, default_audio_track=0, waveform_pending=not self.no_waveform, mp3_conversion="",
+            )
+        if imported or target != self.project.json_path:
             self._bind_project_locked(saved_project)
         else:
             self.project = saved_project
@@ -3535,11 +3550,27 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         length -= len(chunk)
                 if not mp3_seek_risk(source):
                     raise ValueError("未找到 MP3 变码率标记")
-                encode_mp3_m4a(source, output, editor_ffmpeg_binary())
+                server = self.editor_server
+                generation = self.headers.get("X-MAW-Binding-Generation")
+                if generation is not None:
+                    binding = {"bindingGeneration": int(generation), "sourceMediaId": self.headers.get("X-MAW-Source-Id")}
+                    with server.settings_lock:
+                        server._check_project_binding_locked(binding)
+                        project_path = server.project.json_path
+                    if project_path is None:
+                        raise ValueError("未绑定工程")
+                    output = project_mp3_m4a(source, project_path.parent, ffmpeg_path=editor_ffmpeg_binary())
+                    with server.settings_lock:
+                        server._check_project_binding_locked(binding)
+                        server.mp3_imports[output.name] = (output, _project_file_revision(output))
+                else:
+                    encode_mp3_m4a(source, output, editor_ffmpeg_binary())
                 try:
-                    self.send_file(output, include_body=True)
+                    self.send_file(output, include_body=True, import_name=output.name if generation is not None else None)
                 except OSError:
                     self.close_connection = True
+        except ProjectBindingChangedError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"error": str(error)}, close_connection=True)
         except (ValueError, OSError) as error:
             message = str(error) if isinstance(error, ValueError) else "无法转换 MP3，请检查磁盘空间和 FFmpeg"
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": message}, close_connection=True)
@@ -4805,7 +4836,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return None
         return candidate if candidate.is_file() else None
 
-    def send_file(self, path: Path, include_body: bool) -> None:
+    def send_file(self, path: Path, include_body: bool, *, import_name: str | None = None) -> None:
         try:
             size = path.stat().st_size
             selected_range = parse_byte_range(self.headers.get("Range"), size)
@@ -4822,6 +4853,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         length = end - start + 1
         self.send_response(HTTPStatus.PARTIAL_CONTENT if selected_range else HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        if import_name:
+            self.send_header("X-MAW-Import-Name", quote(import_name))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
         if selected_range:
