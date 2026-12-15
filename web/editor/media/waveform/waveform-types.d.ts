@@ -196,6 +196,7 @@ export interface WaveformOptions {
   toggleDisabled?(...args: unknown[]): void;
   splitOverlayCueAtTime?(...args: unknown[]): void;
   splitCueAtTime?(...args: unknown[]): void;
+  isPassiveMain?(index: number): boolean;
   toggleExtensionSelection?(...args: unknown[]): void;
   toggleOverlaySelection?(...args: unknown[]): void;
   toggleCueSelection?(...args: unknown[]): void;

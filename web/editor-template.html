@@ -1856,9 +1856,12 @@ __WAVEFORM_CSS__
           </label>
         </div>
       </div>
-      <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
-        <input type="checkbox" id="merge-forge-effect" checked> 合并铸造特效
-      </label>
+      <div class="editor-settings-toggle-group">
+        <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
+          <input type="checkbox" id="merge-forge-effect" checked aria-describedby="merge-forge-hint"> 字幕铁匠
+        </label>
+        <small class="editor-settings-hint" id="merge-forge-hint">打开字幕铁匠模式，合并字幕时迸发出敲击的火花</small>
+      </div>
     </div>
   </div>
   </div>

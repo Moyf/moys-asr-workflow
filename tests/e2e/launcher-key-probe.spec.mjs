@@ -5,6 +5,7 @@ const launcher = new URL('../../web/launcher/index.html', import.meta.url).href;
 
 for (const lang of ['zh', 'en']) {
   test('test and save checks the entered ASR settings without leaking service responses (' + lang + ')', async ({ page }, testInfo) => {
+    await page.addInitScript(() => sessionStorage.setItem("maw.new-features.launcher.session.v1", "done"));
     await page.setViewportSize({ width: 760, height: 880 });
     await page.goto(launcher);
     await completeStaticLauncherDiscovery(page);
@@ -41,6 +42,15 @@ for (const lang of ['zh', 'en']) {
     await expect(feedback).toContainText(lang === 'zh' ? '请先输入' : 'Enter the API key');
     expect(await page.evaluate(() => window.__probeCalls.length)).toBe(0);
     await key.fill('sk-fake-candidate');
+    for (const [code, message] of [['probe_auth', /无效|rejected/], ['probe_unauthenticated', /401/],
+      ['probe_inactive', /未开通|not activated/], ['probe_denied', /拒绝|denied/]]) {
+      await button.click();
+      await page.evaluate(errorCode => window.__finishProbe({ok:false, errorCode, detail:'SECRET PROVIDER BODY'}), code);
+      await expect(feedback).toContainText(message);
+      await expect(feedback).not.toContainText(/SECRET PROVIDER BODY|地区|地域|region/i);
+      if (code === 'probe_auth') await page.locator('#apiKeyField').screenshot({path:testInfo.outputPath('auth-' + lang + '.png')});
+    }
+    await page.evaluate(() => { window.__probeCalls = []; });
     await button.click();
     await expect(button).toBeDisabled();
     await expect(save).toBeDisabled();

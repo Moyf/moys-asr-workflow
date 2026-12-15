@@ -318,6 +318,7 @@ export function createWaveformModule(dependencies) {
         value: String(entry.text ?? ''),
         rows: 1,
         ariaLabel: localizedWaveformMessage('字词文本', 'Word text'),
+        formatCueText: true,
         anchorElement,
         event,
         caret: 'click',
@@ -336,7 +337,7 @@ export function createWaveformModule(dependencies) {
     // 重试期间若打开了其他气泡或字幕已被撤销删除则静默放弃，彻底找不到
     // 时调用 onGiveUp（调用方回退到旧版聚焦字幕面板文本框）。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openCueQuickEditAtIndex(track, index, onGiveUp = null, { mergedSegment = null, caretOffset = null } = {}) {
+    openCueQuickEditAtIndex(track, index, onGiveUp = null, { mergedSegment = null, caretOffset = null, seam = null } = {}) {
       const pendingMerge = mergedSegment ? new AbortController() : null;
       const cancelPendingMerge = () => pendingMerge?.abort();
       const maxAttempts = 30;
@@ -355,10 +356,11 @@ export function createWaveformModule(dependencies) {
           return;
         }
         const hiddenOnWaveform = mergedSegment && this.isSegmentHiddenForDisplay(mergedSegment);
-        let anchor = hiddenOnWaveform ? null : this.firstVisibleCueBlock(track, index);
+        const locate = () => this.firstVisibleCueBlock(track, index, seam);
+        let anchor = hiddenOnWaveform ? null : locate();
         if (!anchor && mergedSegment && !hiddenOnWaveform && attempts === 0) {
-          this.revealTime(Number(mergedSegment.start), true, { behavior: 'instant' });
-          anchor = this.firstVisibleCueBlock(track, index);
+          this.revealTime(seam?.time ?? Number(mergedSegment.start), true, { behavior: 'instant' });
+          anchor = locate();
         }
         // 合并结果可能按显示设置隐藏，或在等待期间始终未渲染到。此时用
         // 波形工具栏为锚点，在工具栏下方继续编辑同一条字幕。
@@ -370,8 +372,10 @@ export function createWaveformModule(dependencies) {
         if (anchor) {
           cancelPendingMerge();
           const rect = anchor.getBoundingClientRect();
+          const point = seam && anchor.matches('.waveform-cue-block')
+            ? this.getSplitPointAtTime(seam.time, track, seam.edge) : null;
           this.openCueQuickEdit(track, index, anchor, {
-            clientX: rect.left + rect.width / 2,
+            clientX: point?.clientX ?? rect.left + rect.width / 2,
             clientY: rect.top + rect.height / 2,
           }, { caret: caretOffset ?? 'end' });
           return;
@@ -398,9 +402,9 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openMergedCueQuickEdit(track, index, mergedSegment, caretOffset) {
+    openMergedCueQuickEdit(track, index, mergedSegment, caretOffset, seam = null) {
       if (!MaweSettings.EDITOR_SETTINGS.showQuickEditAfterMerge) return;
-      this.openCueQuickEditAtIndex(track, index, null, { mergedSegment, caretOffset });
+      this.openCueQuickEditAtIndex(track, index, null, { mergedSegment, caretOffset, seam });
     }
 
 
@@ -439,26 +443,33 @@ export function createWaveformModule(dependencies) {
     // 片段）。只渲染在视口外的缓冲行不算就绪：气泡锚在视口外的话用户
     // 看不到，宁可等 revealTime 把它滚进来。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    firstVisibleBlock(selector) {
+    firstVisibleBlock(selector, seam = null) {
       const blocks = [...(/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(selector)))]
         .filter((block) => block.isConnected && !block.hidden);
       if (!blocks.length) return null;
       const viewport = this.scroll.getBoundingClientRect();
       return blocks.find((block) => {
         const rect = block.getBoundingClientRect();
+        if (seam) {
+          const row = /** @type {HTMLElement | null} */ (block.closest('.waveform-row'));
+          const start = Number(row?.dataset.startMs);
+          const end = Number(row?.dataset.endMs);
+          if (seam.edge === 'start' ? seam.time < start || seam.time >= end
+            : seam.time <= start || seam.time > end) return false;
+        }
         return rect.bottom > viewport.top && rect.top < viewport.bottom;
       }) || null;
     }
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    firstVisibleCueBlock(track, index) {
+    firstVisibleCueBlock(track, index, seam = null) {
       const selector = track === 'extension'
         ? `.waveform-cue-block[data-track="extension"][data-ext-idx="${index}"]`
         : track === 'overlay'
           ? `.waveform-cue-block[data-track="overlay"][data-overlay-idx="${index}"]`
           : `.waveform-cue-block[data-track="main"][data-idx="${index}"]`;
-      return this.firstVisibleBlock(selector);
+      return this.firstVisibleBlock(selector, seam);
     }
 
 
