@@ -85,7 +85,24 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     applyMoveDrag(drag, rawDelta, disableSnap, allowSqueeze = false, fixedDelta = null) {
-      const clock = resolveTiming(drag.timing || this.cueTiming());
+      const grid = resolveTiming(drag.timing || this.cueTiming());
+      // 仅将指针位移对齐到 10ms 网格。写回时，平移、换轨、挤压和还原
+      // 快照都用原始毫秒 setter；相邻字幕的字词也按最终边界映射到整数毫秒。
+      const clock = grid.unit === 'milliseconds'
+        ? resolveTiming({ minDuration: grid.minDuration, round: Math.round }) : grid;
+      const moveDelta = (delta) => clock.unit === 'milliseconds' ? Math.trunc(delta) : delta;
+      const translate = (segment, original, delta) => {
+        clock.setStart(segment, original.start + delta);
+        clock.setEnd(segment, original.end + delta);
+        if (Array.isArray(original.items)) {
+          segment.items = original.items.map((item) => {
+            const copy = { ...item };
+            clock.setItemStart(copy, clock.getItemStart(item) + delta);
+            clock.setItemEnd(copy, clock.getItemEnd(item) + delta);
+            return copy;
+          });
+        }
+      };
       const shiftMain = drag.shiftOverlay && drag.track === 'main';
       const overlapEnabled = shiftMain && this.options.getOverlayCreateEnabled?.() === true;
       // Shift+拖动的动态换轨（只作用于单条拖动）：
@@ -109,10 +126,10 @@ export function createWaveformModule(dependencies) {
             if (drag.index + 1 < mainSegments.length) {
               neighborMaxDelta = clock.getStart(mainSegments[drag.index + 1]) - mainOriginal.end;
             }
-            const requestedDelta = clock.round(rawDelta);
+            const requestedDelta = grid.round(rawDelta);
             if (requestedDelta > neighborMaxDelta || requestedDelta < neighborMinDelta) {
               const mediaDuration = Number(this.durationMs) > 0 ? clock.fromMs(this.durationMs) : Infinity;
-              const appliedDelta = clamp(requestedDelta, -mainOriginal.start, mediaDuration - mainOriginal.end);
+              const appliedDelta = moveDelta(clamp(requestedDelta, -mainOriginal.start, mediaDuration - mainOriginal.end));
               // 换轨只为落进与主轨重叠（主轨自己进不去）的区域。指针目标落点
               // 若与主轨并无重叠——典型是目标处已有另一条叠加字幕把上方占住，
               // 转上去也站不稳——下一帧就会满足回轨条件，两条轨来回换导致
@@ -130,16 +147,7 @@ export function createWaveformModule(dependencies) {
               ));
               if (landsOnMainOverlap && !overlayOccupied) {
                 // 先把段移到指针对应位置（可越过邻居），迁移后快照才与实际一致。
-                clock.setStart(segment, mainOriginal.start + appliedDelta);
-                clock.setEnd(segment, mainOriginal.end + appliedDelta);
-                if (Array.isArray(mainOriginal.items)) {
-                  segment.items = mainOriginal.items.map((item) => {
-                    const copy = { ...item };
-                    clock.setItemStart(copy, clock.getItemStart(item) + appliedDelta);
-                    clock.setItemEnd(copy, clock.getItemEnd(item) + appliedDelta);
-                    return copy;
-                  });
-                }
+                translate(segment, mainOriginal, appliedDelta);
                 const overlayIndex = this.options.convertCueToOverlay(drag.index, drag);
                 if (Number.isInteger(overlayIndex) && overlayIndex >= 0) {
                   this.rebaseCueDragToTrack(drag, 'overlay', overlayIndex, clock, rawDelta);
@@ -185,32 +193,9 @@ export function createWaveformModule(dependencies) {
         });
       }
       const plannedDelta = fixedDelta ?? this.moveDragDelta(drag, rawDelta, disableSnap, allowSqueeze).delta;
-      // 只量化位移。分别取整起止和字词会跨过非整 10ms 的邻居，或压扁极短词。
-      const exactShift = clock.unit === 'milliseconds';
-      const delta = exactShift ? Math.trunc(plannedDelta) : plannedDelta;
+      const delta = moveDelta(plannedDelta);
       for (const idx of drag.indices) {
-        const original = drag.originals.get(idx);
-        const segment = segments[idx];
-        if (exactShift) {
-          segment.start = original.start + delta;
-          segment.end = original.end + delta;
-          if (Array.isArray(original.items)) {
-            segment.items = original.items.map((item) => ({
-              ...item, start: clock.getItemStart(item) + delta, end: clock.getItemEnd(item) + delta,
-            }));
-          }
-          continue;
-        }
-        clock.setStart(segment, original.start + delta);
-        clock.setEnd(segment, original.end + delta);
-        if (Array.isArray(original.items)) {
-          segment.items = original.items.map((item) => {
-            const copy = { ...item };
-            clock.setItemStart(copy, clock.getItemStart(item) + delta);
-            clock.setItemEnd(copy, clock.getItemEnd(item) + delta);
-            return copy;
-          });
-        }
+        translate(segments[idx], drag.originals.get(idx), delta);
       }
       if (allowSqueeze) {
         for (const idx of drag.indices) {
