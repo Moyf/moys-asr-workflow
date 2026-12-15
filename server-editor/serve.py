@@ -2755,8 +2755,6 @@ class EditorServer(ThreadingHTTPServer):
             )
         if imported or target != self.project.json_path:
             self._bind_project_locked(saved_project)
-            if imported and binding_result is not None:
-                binding_result["importedMediaPath"] = str(audio)
         else:
             self.project = saved_project
         self.settings = remember_project(self.settings, target)
@@ -3589,7 +3587,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 else:
                     encode_mp3_m4a(source, output, editor_ffmpeg_binary())
                 try:
-                    self.send_file(output, include_body=True, import_name=output.name if generation is not None else None)
+                    self.send_file(output, include_body=True, imported=generation is not None)
                 except OSError:
                     self.close_connection = True
         except ProjectBindingChangedError as error:
@@ -4859,7 +4857,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return None
         return candidate if candidate.is_file() else None
 
-    def send_file(self, path: Path, include_body: bool, *, import_name: str | None = None) -> None:
+    def send_file(self, path: Path, include_body: bool, *, imported: bool = False) -> None:
         try:
             size = path.stat().st_size
             selected_range = parse_byte_range(self.headers.get("Range"), size)
@@ -4876,8 +4874,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         length = end - start + 1
         self.send_response(HTTPStatus.PARTIAL_CONTENT if selected_range else HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
-        if import_name:
-            self.send_header("X-MAW-Import-Name", quote(import_name))
+        if imported:
+            self.send_header("X-MAW-Import-Name", quote(path.name))
+            self.send_header("X-MAW-Import-Path", quote(str(path)))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Content-Length", str(length))
         if selected_range:

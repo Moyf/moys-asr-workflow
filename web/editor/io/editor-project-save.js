@@ -153,7 +153,6 @@ MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       const sourceId = MaweBoot.SERVER_CONFIG.sourceMediaId;
-      const mediaUrl = globalThis.MaweProjectMediaInputs?.currentMediaBlobUrl;
       const response = await MaweHost.server.fetch(saveUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -174,10 +173,6 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       // credentials if the original binding survived, without clearing edits.
       if (epoch === MaweProjectLoad.projectBindingEpoch && sourceId === MaweBoot.SERVER_CONFIG.sourceMediaId) {
         MaweServerSave.acceptSavedBinding(result);
-        if (result.importedMediaPath && mediaUrl && mediaUrl === MaweProjectMediaInputs.currentMediaBlobUrl) {
-          MaweBoot.SERVER_CONFIG.importedMediaUrl = mediaUrl;
-          MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = result.importedMediaPath;
-        }
       }
       if (!current()) return false;
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });

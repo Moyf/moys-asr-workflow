@@ -57,6 +57,7 @@ export function initMediaLoadModule() {
       && projectLoad === MaweState.projectLoadGeneration;
     const finishLoading = MaweLoadingProgress.beginEditorLoading(`正在导入媒体 ${file.name}…`, 5);
     let mp3 = false;
+    let importedPath;
     let url = URL.createObjectURL(file);
     let committed = false;
     let candidatePlayer;
@@ -88,7 +89,7 @@ export function initMediaLoadModule() {
       mp3 = await needsMp3Conversion(file);
       if (mp3 && isCurrent()) {
         MaweLoadingProgress.updateEditorLoading(55, MaweProjectSave.translatedEditorText('正在将 MP3 转为 M4A…'));
-        file = await persistMp3(file, request.signal);
+        ({ file, path: importedPath } = await persistMp3(file, request.signal));
         if (!isCurrent()) return false;
         URL.revokeObjectURL(url);
         url = URL.createObjectURL(file);
@@ -160,6 +161,12 @@ export function initMediaLoadModule() {
     // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
     if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
     MaweProjectMediaInputs.currentMediaBlobUrl = url;
+    // Save As can run before autosave returns. Associate the native path
+    // with this candidate only after it becomes the active media.
+    if (importedPath) {
+      MaweBoot.SERVER_CONFIG.importedMediaUrl = url;
+      MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = importedPath;
+    }
     committed = true;
 
     // 更新标题区媒体名 + FILENAME_BASE（用文件名去扩展名作为导出基名）

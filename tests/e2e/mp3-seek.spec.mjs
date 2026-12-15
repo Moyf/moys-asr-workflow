@@ -119,6 +119,40 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     expect(await page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);
     expect((await (await page.request.get(server.url + 'media')).body()).equals(bytes)).toBe(true);
     expect(await page.evaluate(() => MaweBoot.DATA.media)).toBe(saved.media);
+    // Save As must already know the native path while the first save is pending.
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const pending = new Promise(resolve => {
+      page.route('**/api/project', async route => {
+        const response = await route.fetch();
+        resolve();
+        await gate;
+        await route.fulfill({ response });
+      }, { times: 1 });
+    });
+    const copy = join(other, 'copy.mosp');
+    try {
+      await page.setInputFiles('#load-media-file', vbr);
+      await pending;
+      const json = await page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        const handle = await root.getFileHandle('copy.mosp', { create: true });
+        window.showSaveFilePicker = async () => handle;
+        if (!await MaweProjectSave.saveProjectAsToFile()) throw Error('Save As failed');
+        return (await handle.getFile()).text();
+      });
+      expect(JSON.parse(json).media).toBe(join(dir, saved.media));
+      writeFileSync(copy, json);
+    } finally {
+      release();
+    }
+    await page.waitForFunction(() => !MaweServerSave.projectSaveInFlight);
+    const reopened = await startServer(copy, null, await findFreePort());
+    try {
+      expect((await (await page.request.get(reopened.url + 'media')).body()).equals(bytes)).toBe(true);
+    } finally {
+      await reopened.stop();
+    }
   } finally {
     await server.stop();
     cleanupTempDir(dir);

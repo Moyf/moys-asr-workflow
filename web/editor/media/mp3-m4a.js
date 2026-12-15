@@ -72,7 +72,7 @@ export async function persistMp3(file, signal) {
       if (saved.size < 512 || saved.size > 512 * 1024 * 1024) continue;
       const bytes = await saved.arrayBuffer();
       if (String.fromCharCode(...new Uint8Array(bytes, 4, 4)) === 'ftyp'
-          && name === prefix + await digest(bytes) + '.m4a') return saved;
+          && name === prefix + await digest(bytes) + '.m4a') return { file: saved };
     }
   }
   const response = await MaweHost.server.fetch('/api/media/mp3-m4a', {
@@ -89,7 +89,9 @@ export async function persistMp3(file, signal) {
   if (bound) {
     const name = decodeURIComponent(response.headers.get('X-MAW-Import-Name') || '');
     if (!/^[^/\\]+\.mp3-[a-f0-9]{16}-[a-f0-9]{16}\.m4a$/.test(name)) throw new Error('工程媒体名称无效。');
-    return new File([bytes], name, { type: 'audio/mp4' });
+    const path = decodeURIComponent(response.headers.get('X-MAW-Import-Path') || '');
+    if (!path.endsWith('/' + name) && !path.endsWith('\\' + name)) throw new Error('工程媒体路径无效。');
+    return { file: new File([bytes], name, { type: 'audio/mp4' }), path };
   }
   const name = prefix + await digest(bytes) + '.m4a';
   signal.throwIfAborted();
@@ -116,5 +118,5 @@ export async function persistMp3(file, signal) {
   }
   const saved = await target.getFile();
   if (saved.size !== bytes.byteLength) throw new Error('M4A 未完整写入。');
-  return saved;
+  return { file: saved };
 }
