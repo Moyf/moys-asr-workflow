@@ -12,12 +12,12 @@ from maw.asr_errors import api_key_error_code
 from maw.gui_config import QWEN_MODELS
 
 
-# https://help.aliyun.com/zh/model-studio/error-code
+# https://help.aliyun.com/zh/model-studio/error-code-start
 _CODES = {
     "invalidapikey": "probe_auth", "invalid_api_key": "probe_auth",
     "workspace.accessdenied": "probe_workspace", "workspacenotfound": "probe_workspace",
     "bailiangateway.workspace.notauthorised": "probe_workspace",
-    "model.accessdenied": "probe_model_access", "accessdenied.unpurchased": "probe_model_access",
+    "model.accessdenied": "probe_model_access", "accessdenied.unpurchased": "probe_inactive",
     "modelnotfound": "probe_model_unavailable", "model_not_found": "probe_model_unavailable",
     "arrearage": "probe_balance", "accountoverdue": "probe_balance",
     "allocationquota.freetieronly": "probe_free_quota",
@@ -28,7 +28,7 @@ _CODES = {
 
 def _failure(status: int, body: dict) -> str:
     denied = False
-    for part in (body, body.get("output"), body.get("error")):
+    for part in (body, body.get("output"), body.get("error"), body.get("data")):
         if not isinstance(part, dict):
             continue
         code = str(part.get("code") or "").casefold()
@@ -40,7 +40,7 @@ def _failure(status: int, body: dict) -> str:
             denied = True
     if denied:
         return "probe_denied"
-    return {401: "probe_auth", 403: "probe_denied", 408: "probe_timeout", 429: "probe_throttled",
+    return {401: "probe_unauthenticated", 403: "probe_denied", 408: "probe_timeout", 429: "probe_throttled",
             504: "probe_timeout"}.get(status, "probe_service" if status >= 500 else "probe_unexpected")
 
 

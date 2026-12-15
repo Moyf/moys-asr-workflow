@@ -6931,13 +6931,15 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("北京地域选填（推荐），新加坡地域必填。", page)
         self.assertIn('id="dashscopeRegionHint"', page)
         self.assertIn('id="openDashscopeRegionSettings"', page)
-        self.assertIn('data-i18n="dashscope_region_hint_prefix">如果你不是中国大陆地区的用户，请前往 </span>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → 运行环境</button>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置阿里云百炼地域。</span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span>', page)
+        self.assertIn('<details id="dashscopeRegionOptions" class="field">', page)
+        self.assertIn('data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>', page)
         self.assertNotIn('data-i18n="dashscope_region_hint_advanced"', page)
         self.assertIn('$("dashscopeRegionPanel").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("dashscopeRegionHint").classList.toggle("hidden", current.id !== "qwen");', script)
-        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));', script)
+        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });', script)
         self.assertRegex(script, r'\$\("saveDashscopeRegionSettings"\)\.addEventListener\("click", async \(\) => \{\s*const payload = \{ \.\.\.formPayload\(\), apiKey: provider\(\)\.apiKey \|\| "" \};\s*await saveKeySettings\(payload,')
         self.assertNotIn("SHOW_REGIONAL_FIELDS", script)
         self.assertNotIn("syncWorkspace", script)
@@ -7033,8 +7035,22 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('error_open_faq: "View FAQ"', script)
         self.assertIn('error_open_issue: "Open project homepage"', script)
         self.assertIn(".error-notice {\n  position: relative;\n  display: flex;\n  flex-direction: column;", stylesheet)
-        self.assertIn(".error-notice-actions {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  flex-wrap: wrap;", stylesheet)
-        self.assertIn(".error-notice-actions .small {\n  width: auto;\n  min-height: 30px;\n  white-space: nowrap;", stylesheet)
+        footer = page.split('<div class="error-notice-footer">', 1)[1].split("</div>", 1)[0]
+        self.assertLess(footer.index('id="errorNoticeContext"'), footer.index('id="errorNoticeActions"'))
+        for selector, expected in {
+            ".error-notice-footer": {"display: flex", "align-items: center", "flex-wrap: wrap"},
+            ".error-notice-actions": {
+                "display: flex", "align-items: center", "justify-content: flex-end",
+                "flex-wrap: wrap", "margin-inline-start: auto",
+            },
+            ".error-notice-actions .small": {
+                "width: auto", "min-height: 30px", "max-width: 100%", "white-space: normal", "overflow-wrap: anywhere",
+            },
+        }.items():
+            with self.subTest(selector=selector):
+                rule = stylesheet.split(selector + " {", 1)[1].split("}", 1)[0]
+                declarations = {value.strip() for value in rule.split(";")}
+                self.assertFalse(expected - declarations, expected - declarations)
         self.assertIn(".error-notice-close {\n  position: absolute;\n  top: 13px;\n  right: 14px;", stylesheet)
         self.assertNotIn("grid-template-columns: minmax(0, 1fr) minmax(0, 250px) 26px;", stylesheet)
         self.assertNotIn(".error-notice-actions {\n  display: grid;", stylesheet)

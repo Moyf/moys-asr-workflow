@@ -548,6 +548,10 @@ body:not(.launcher-ready) .shell {
 
 /* 最近工程：serverCard 工程文件输入框下方的紧凑列表；空列表时整块隐藏。
    顶部间距由 .field 的 margin-top 提供（.field 只有上边距，见 UI 间距约定）。 */
+#dashscopeRegionOptions > summary { cursor: pointer; }
+#dashscopeRegionOptions > .hint,
+#dashscopeRegionOptions > button { margin-top: 10px; }
+
 .recent-projects-field {
   gap: 8px;
 }
@@ -626,6 +630,11 @@ body:not(.launcher-ready) .shell {
   background: color-mix(in srgb, var(--amber) 16%, transparent);
   color: var(--amber-hover);
   font-size: 12px;
+}
+
+.recent-project-item:not(.is-missing) .recent-project-badge {
+  background: var(--accent-tint);
+  color: var(--accent);
 }
 
 label {
@@ -2007,7 +2016,15 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+.error-notice-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .error-notice-context {
+  min-width: 0;
   margin: 0;
   white-space: pre-line;
   color: var(--text-muted);
@@ -2036,6 +2053,7 @@ textarea::placeholder {
 }
 
 .error-notice-actions {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2048,7 +2066,9 @@ textarea::placeholder {
 .error-notice-actions .small {
   width: auto;
   min-height: 30px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .error-notice-close {
