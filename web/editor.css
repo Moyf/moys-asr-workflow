@@ -65,6 +65,9 @@
   white-space: nowrap;
 }
 
+#mp3-m4a-dialog { width: min(440px, 90vw); min-width: 0; margin: auto; color: var(--text-primary); line-height: 1.6; }
+#mp3-m4a-dialog:not([open]) { display: none; }
+#mp3-m4a-dialog::backdrop { background: #0007; }
 .word-conversion-dialog {
   width: min(560px, calc(100vw - 32px)); min-width: 0; max-width: none;
   box-sizing: border-box; overflow: auto;
