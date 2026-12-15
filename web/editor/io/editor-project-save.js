@@ -171,6 +171,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       if (!current()) return false;
       MaweServerSave.acceptSavedBinding(result);
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });
+      for (const warning of result.saveWarnings || []) MaweHint.flashHint(translatedEditorText(warning), 'warning');
       return true;
     } catch (error) {
       if (!current()) return false;

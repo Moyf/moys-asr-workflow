@@ -1520,6 +1520,7 @@ def load_project(
     peaks_per_second: int,
     progress: ProjectLoadProgressCallback | None = None,
     remember_media: bool = False,
+    attach_expected: dict | None = None,
 ) -> ServerProject:
     def report(stage: str, progress_value: int) -> None:
         if progress is not None:
@@ -1536,6 +1537,8 @@ def load_project(
     if repaired_count:
         print(f"[project] 已兜底修复 {repaired_count} 处异常时间码（保底 100ms）")
     data = normalize_project(raw_data)
+    if attach_expected is not None and not _attach_segments_match(data, attach_expected):
+        raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
     payload_audio_track = audio_track_from_payloads(
         data.get("waveform"),
         data.get("spectral"),
@@ -2527,11 +2530,12 @@ class EditorServer(ThreadingHTTPServer):
                 self.settings = replace(self.settings, preset_workspaces=workspaces)
             self.persist_settings()
 
-    def _load_switch_project(self, path: Path, explicit_media: str | None = None) -> ServerProject:
+    def _load_switch_project(self, path: Path, explicit_media: str | None = None, *, attach_expected: dict | None = None) -> ServerProject:
         project = load_project(
             path,
             explicit_media,
             self.stickers_dir,
+            attach_expected=attach_expected,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
             defer_waveform=self.defer_reapeaks,
@@ -2665,9 +2669,7 @@ class EditorServer(ThreadingHTTPServer):
             normalized_browser = normalize_project(browser_data)
         except ProjectValidationFailed as error:
             raise AttachProjectError(f"打开的工程内容无效：{error}") from error
-        project = self._load_switch_project(project_path)
-        if not _attach_segments_match(project.data, normalized_browser):
-            raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
+        project = self._load_switch_project(project_path, attach_expected=normalized_browser)
         with self.settings_lock:
             self._check_project_switch_locked(switch_intent)
             self._check_project_binding_locked(binding)
@@ -2690,7 +2692,8 @@ class EditorServer(ThreadingHTTPServer):
                 self._check_project_binding_locked(binding)
                 generation = self.binding_generation
                 try:
-                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit, backup_only=backup_only)
+                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit,
+                                                       backup_only=backup_only, binding_result=binding_result)
                     if binding_result is not None:
                         binding_result.update(self._project_binding_payload_locked())
                     return result
@@ -2701,7 +2704,8 @@ class EditorServer(ThreadingHTTPServer):
             if binding_changed:
                 self.start_deferred_reapeaks_load()
 
-    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
+    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None,
+                             backup_only: bool, binding_result: dict | None = None) -> tuple[Path, Path | None]:
         if not self.project.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
@@ -2734,7 +2738,7 @@ class EditorServer(ThreadingHTTPServer):
                 raise SaveProjectError("转换的 M4A 已变更或丢失，请重新导入 MP3")
             normalized_project = strip_inline_caches(normalized_project)
         backup = write_project_json(target, normalized_project)
-        if backup_limit is not None:
+        if backup_limit is not None and not imported:
             backup = write_backup(target, normalized_project, backup_limit)
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
@@ -2754,7 +2758,24 @@ class EditorServer(ThreadingHTTPServer):
         else:
             self.project = saved_project
         self.settings = remember_project(self.settings, target)
-        self.persist_settings()
+        # A committed rebind must reach the editor even if ancillary writes
+        # fail. Otherwise the old generation makes every subsequent save stale.
+        warnings = []
+        if imported and backup_limit is not None:
+            try:
+                backup = write_backup(target, normalized_project, backup_limit)
+            except (OSError, ValueError):
+                if binding_result is None:
+                    raise
+                warnings.append("备份写入失败")
+        try:
+            self.persist_settings()
+        except OSError:
+            if not imported or binding_result is None:
+                raise
+            warnings.append("最近工程设置写入失败")
+        if warnings:
+            binding_result["saveWarnings"] = warnings
         return target, backup
 
 

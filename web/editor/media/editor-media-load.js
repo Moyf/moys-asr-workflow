@@ -87,7 +87,7 @@ export function initMediaLoadModule() {
       await waitForMediaMetadata(candidatePlayer, file, request.signal);
       mp3 = await needsMp3Conversion(file);
       if (mp3 && isCurrent()) {
-        MaweLoadingProgress.updateEditorLoading(55, '正在将 MP3 转为 M4A…');
+        MaweLoadingProgress.updateEditorLoading(55, MaweProjectSave.translatedEditorText('正在将 MP3 转为 M4A…'));
         file = await persistMp3(file, request.signal);
         if (!isCurrent()) return false;
         URL.revokeObjectURL(url);
@@ -99,7 +99,7 @@ export function initMediaLoadModule() {
     } catch (error) {
       if (!isCurrent()) return false;
       if (mp3 && error.name === 'AbortError') return false;
-      MaweHint.flashHint(mp3 ? `MP3 导入失败：${error.message || error}` : error.message || String(error), 'warning', { error });
+      MaweHint.flashHint(mp3 ? `${MaweProjectSave.translatedEditorText('MP3 导入失败')}：${error.message || error}` : error.message || String(error), 'warning', { error });
       return false;
     }
 
@@ -183,7 +183,7 @@ export function initMediaLoadModule() {
 
     MawePlaybackLoop.lastActive = -1;
     if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
-    MaweHint.flashMediaSuccessHint(mp3 ? 'MP3 已转为 M4A 并保存。'
+    MaweHint.flashMediaSuccessHint(mp3 ? MaweProjectSave.translatedEditorText('MP3 已转为 M4A 并保存。')
       : MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
     // The waveform status handles optional decoding progress once playback is ready.
     finishLoading();
