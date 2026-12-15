@@ -152,6 +152,8 @@ const contentFingerprint = MaweState.segmentsFingerprint();
 MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
+      const sourceId = MaweBoot.SERVER_CONFIG.sourceMediaId;
+      const mediaUrl = globalThis.MaweProjectMediaInputs?.currentMediaBlobUrl;
       const response = await MaweHost.server.fetch(saveUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -168,8 +170,16 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       if (!response.ok || !result.ok) {
         throw new Error(result.error || `服务器返回 ${response.status}`);
       }
+      // Even an invalid open increments projectLoadGeneration. Keep the new
+      // credentials if the original binding survived, without clearing edits.
+      if (epoch === MaweProjectLoad.projectBindingEpoch && sourceId === MaweBoot.SERVER_CONFIG.sourceMediaId) {
+        MaweServerSave.acceptSavedBinding(result);
+        if (result.importedMediaPath && mediaUrl && mediaUrl === MaweProjectMediaInputs.currentMediaBlobUrl) {
+          MaweBoot.SERVER_CONFIG.importedMediaUrl = mediaUrl;
+          MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = result.importedMediaPath;
+        }
+      }
       if (!current()) return false;
-      MaweServerSave.acceptSavedBinding(result);
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });
       for (const warning of result.saveWarnings || []) MaweHint.flashHint(translatedEditorText(warning), 'warning');
       return true;

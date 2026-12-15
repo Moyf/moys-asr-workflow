@@ -2755,6 +2755,8 @@ class EditorServer(ThreadingHTTPServer):
             )
         if imported or target != self.project.json_path:
             self._bind_project_locked(saved_project)
+            if imported and binding_result is not None:
+                binding_result["importedMediaPath"] = str(audio)
         else:
             self.project = saved_project
         self.settings = remember_project(self.settings, target)

@@ -97,6 +97,12 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     await page.goto(server.url);
     await page.waitForFunction(() => MaweCoreState.player.duration === 6);
     const generation = await page.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration);
+    // A failed open changes the load generation while the server save is in flight.
+    await page.route('**/api/project', async route => {
+      const response = await route.fetch();
+      await page.evaluate(() => MaweState.finishProjectLoad(MaweState.beginProjectLoad()));
+      await route.fulfill({ response });
+    }, { times: 1 });
     await page.setInputFiles('#load-media-file', vbr);
     await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media, { timeout: 15000 }).toMatch(/\.m4a$/);
     const saved = JSON.parse(readFileSync(project, 'utf8'));
@@ -105,6 +111,8 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     expect(readdirSync(other).filter(name => name.endsWith('.m4a'))).toEqual([]);
     const bytes = readFileSync(join(dir, saved.media));
     await page.waitForFunction(g => MaweBoot.SERVER_CONFIG.bindingGeneration > g && !MaweServerSave.projectSaveInFlight, generation);
+    expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson({ forFileExport: true })).media))
+      .toBe(join(dir, saved.media));
     expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
     await page.reload();
     await page.waitForFunction(() => MaweCoreState.player.readyState >= 1);
