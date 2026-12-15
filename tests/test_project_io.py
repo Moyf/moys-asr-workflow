@@ -22,6 +22,45 @@ from maw.project_io import (
 
 
 class ProjectIoTests(CompactContainerAssertions, unittest.TestCase):
+    def test_vbr_project_keeps_source_reuses_m4a_and_rechecks_content(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "clip.MP3"
+            original = b"ID3\x04\x00\x00\x00\x00\x00\x04Info" + b"\xff\xfb\x50\x00" + bytes(32) + b"Xing"
+            source.write_bytes(original)
+            target = root / "clip.mosp"
+            unrelated = root / "clip.m4a"
+            unrelated.write_bytes(b"mine")
+            project = {"media": source.name, "segments": [{"start": 12, "end": 98, "text": "sample"}]}
+            with (mock.patch("maw.media.encode_mp3_m4a", side_effect=lambda src, out, tool: out.write_bytes(src.read_bytes())) as encode,
+                  mock.patch("maw.project_io.probe_video_fps", return_value=None),
+                  mock.patch("maw.project_io.probe_audio_tracks", return_value=None)):
+                write_mosp(target, project)
+                saved = json.loads(target.read_text(encoding="utf8"))
+                self.assertEqual(saved["segments"], project["segments"])
+                audio = root / saved["media"]
+                self.assertEqual(audio.suffix, ".m4a")
+                self.assertEqual(audio.read_bytes(), original)
+                write_mosp(target, project, media_path=source)
+                self.assertEqual(encode.call_count, 1)
+                self.assertEqual(source.read_bytes(), original)
+                source.write_bytes(original + b"changed")
+                write_mosp(target, project, media_path=source)
+                self.assertEqual(encode.call_count, 2)
+                self.assertNotEqual(json.loads(target.read_text(encoding="utf8"))["media"], saved["media"])
+                self.assertEqual(audio.read_bytes(), original)
+                self.assertEqual(unrelated.read_bytes(), b"mine")
+
+    def test_mp3_risk_marker_must_be_in_first_frame_and_not_cbr_info(self) -> None:
+        from maw.media import mp3_seek_risk
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "clip.mp3"
+            for marker, expected in ((b"Info", False), (b"Xing", True), (b"VBRI", True), (bytes(4), False)):
+                source.write_bytes(b"ID3\x04\x00\x00\x00\x00\x00\x04Xing" + b"\xff\xfb\x50\x00" + bytes(32) + marker)
+                self.assertEqual(mp3_seek_risk(source), expected, marker)
+            source.write_bytes(b"\xff\xf3\x50\xc0" + bytes(9) + b"Xing" + bytes(30))
+            self.assertTrue(mp3_seek_risk(source))
+
     def test_write_mosp_enriches_project_once_and_writes_utf8_lf(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)

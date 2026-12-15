@@ -2345,6 +2345,40 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 server.shutdown()
                 thread.join(timeout=2)
 
+    def test_mp3_conversion_failure_keeps_the_existing_project(self) -> None:
+        original = self.project_path.read_bytes()
+        with mock.patch.object(server_editor, "project_mp3_m4a", side_effect=server_editor.MediaConversionError("no space")):
+            project = server_editor.load_project(
+                self.project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
+            )
+        self.assertEqual(project.mp3_conversion, "failed")
+        self.assertEqual(project.media_path, self.media)
+        self.assertEqual(project.data["media"], self.media.name)
+        self.assertEqual(self.project_path.read_bytes(), original)
+
+    def test_mp3_import_requires_local_origin_token_and_vbr_bytes(self) -> None:
+        project = server_editor.load_blank_project(str(self.stickers))
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+            thread.start()
+            origin = f"http://127.0.0.1:{server.server_address[1]}"
+            try:
+                with mock.patch.object(server_editor, "encode_mp3_m4a") as encode:
+                    for site, token, status in [(origin, "", 403), ("https://example.invalid", server.request_token, 403),
+                                                (origin, server.request_token, 400)]:
+                        connection = http.client.HTTPConnection(*server.server_address, timeout=5)
+                        try:
+                            connection.request("POST", "/api/media/mp3-m4a", b"not an MP3", {
+                                "Origin": site, "X-MAW-Request-Token": token,
+                            })
+                            self.assertEqual(connection.getresponse().status, status)
+                        finally:
+                            connection.close()
+                    encode.assert_not_called()
+            finally:
+                server.shutdown()
+                thread.join(timeout=2)
+
     def test_flv_project_uses_persistent_conversion_without_overwriting_project_media(self) -> None:
         source = self.root / "clip.flv"
         source.write_bytes(b"flv")

@@ -107,7 +107,7 @@ from maw.local_models import (
     prepare_local_model as prepare_model,
 )
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
-from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
+from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, project_mp3_m4a, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
@@ -3131,10 +3131,12 @@ class LauncherApi:
 
         output_seed = unique_output_path(media_path.with_suffix(".waveform.srt"))
         project_path = output_seed.with_suffix(".mosp")
-        project: dict[str, object] = {"media": str(media_path), "segments": []}
+        original_media = media_path
         try:
             ffmpeg_tools = _postprocess_ffmpeg_tools(self.paths.env_path)
             ffmpeg_path = ffmpeg_tools.ffmpeg
+            media_path = project_mp3_m4a(media_path, project_path.parent, ffmpeg_path=ffmpeg_path)
+            project: dict[str, object] = {"media": str(media_path), "segments": []}
             cached = embed_media_caches(
                 project,
                 media_path,
@@ -3164,6 +3166,8 @@ class LauncherApi:
             return _error_result("mediaPath", "waveform_generation_failed", str(error))
 
         warnings: list[str] = []
+        if media_path != original_media:
+            warnings.append(f"MP3 已转为 M4A：{media_path.name}")
         if cached.reapeaks_path is None:
             warnings.append("reapeaks cache was not generated.")
         return {

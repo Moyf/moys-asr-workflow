@@ -111,6 +111,9 @@ from maw.media import (  # noqa: E402
     MediaResolutionError,
     MediaStatus,
     convert_media_for_browser,
+    project_mp3_m4a,
+    encode_mp3_m4a,
+    mp3_seek_risk,
     read_bwf_time_reference,
     resolve_project_media,
 )
@@ -189,6 +192,7 @@ class ServerProject:
     audio_track: int = 0
     default_audio_track: int = 0
     waveform_pending: bool = False
+    mp3_conversion: str = ""
 
 
 @dataclass(frozen=True)
@@ -1580,6 +1584,19 @@ def load_project(
     source_media_path = resolution.resolved_path
     media_path = source_media_path
     ffmpeg_path = editor_ffmpeg_binary()
+    mp3_conversion = ""
+    if source_media_path.suffix.lower() == ".mp3":
+        try:
+            media_path = project_mp3_m4a(source_media_path, json_path.parent, ffmpeg_path=ffmpeg_path)
+        except (OSError, MediaConversionError) as error:
+            mp3_conversion = "failed"
+            print(f"[media] MP3 转 M4A 失败，保留原音频：{error}")
+        if media_path != source_media_path:
+            mp3_conversion = "converted"
+            source_media_path = media_path
+            data = strip_inline_caches(data)
+            data.pop("media_metadata", None)
+            payload_audio_track = 0
     if resolution.status is MediaStatus.CONVERSION_NEEDED:
         print("[media] flv 无法预览，将会自动转换成 mp4 格式")
         try:
@@ -1593,7 +1610,7 @@ def load_project(
         media_value,
         source_media_path,
         resolution,
-        explicit_media,
+        str(media_path) if mp3_conversion == "converted" else explicit_media,
     )
     # 旧工程可能没有源音轨清单；在加载时补探测，确保 OTIO 导出不会只
     # 看见容器中的第一条音频流。探测失败时继续按旧工程兼容路径导出。
@@ -1605,7 +1622,7 @@ def load_project(
     # .ReaPeaks 是转写时对"工程 media 字段原始文件"生成的；转换场景下
     # resolved_path 可能已被 _paired_mp4 升级为配对的 mp4，必须用原始
     # 请求路径（requested_path）查找，否则会漏读源媒体旁的缓存。
-    reapeaks_base = resolution.requested_path or source_media_path
+    reapeaks_base = source_media_path if mp3_conversion == "converted" else resolution.requested_path or source_media_path
     if defer_waveform and not no_waveform:
         existing = data.get("waveform")
         if not waveform_matches_media(existing, source_media_path, audio_track=audio_track) or existing["peaks_per_second"] != peaks_per_second:
@@ -1699,6 +1716,7 @@ def load_project(
         reapeaks_path=reapeaks_base,
         audio_track=audio_track,
         default_audio_track=default_audio_track,
+        mp3_conversion=mp3_conversion,
         waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
     )
 
@@ -1876,6 +1894,7 @@ def build_server_page(
             "initialStickerCount": len(project.stickers),
             "canLottieExport": project.json_path is not None,
             "canOgrafExport": project.json_path is not None,
+            "mp3Conversion": project.mp3_conversion,
             "autoLoadedMediaName": (project.source_media_path or project.media_path).name if project.media_path else None,
             "autoLoadedMediaPath": str(project.source_media_path or project.media_path) if project.media_path else None,
             "recentProjectsUrl": "/api/recent-projects/open",
@@ -1962,6 +1981,7 @@ class EditorServer(ThreadingHTTPServer):
         self.no_waveform = no_waveform
         self.peaks_per_second = peaks_per_second
         self.request_token = secrets.token_urlsafe(32)
+        self.mp3_import_lock = threading.Lock()
         self.save_lock = threading.Lock()
         self.sticker_lock = threading.Lock()
         self.timeline_otioz_lock = threading.Lock()
@@ -2710,7 +2730,10 @@ class EditorServer(ThreadingHTTPServer):
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
         # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
         _restore_runtime_inline_caches(self.project.data, normalized_project)
-        saved_project = replace(self.project, data=normalized_project, json_path=target)
+        saved_project = replace(
+            self.project, data=normalized_project, json_path=target,
+            mp3_conversion="failed" if self.project.mp3_conversion == "failed" else "",
+        )
         if target != self.project.json_path:
             self._bind_project_locked(saved_project)
         else:
@@ -3270,6 +3293,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.thumbnail_request(path, mutate=True)
         elif path == "/api/shutdown":
             self.shutdown_server()
+        elif path == "/api/media/mp3-m4a":
+            self.import_mp3()
         elif path == "/api/project":
             self.save_project()
         elif path == "/api/project/backups/open":
@@ -3475,6 +3500,52 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         token = request.get("requestToken")
         if not isinstance(token, str) or not token.isascii() or not compare_digest(token, self.editor_server.request_token):
             raise PermissionError("请求令牌无效")
+
+    def import_mp3(self) -> None:
+        """Convert browser-selected bytes only. Neither path is supplied by the client."""
+        host = self.headers.get("Host", "")
+        port = self.editor_server.server_address[1]
+        try:
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+                raise PermissionError("无效的编辑器来源")
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get("Transfer-Encoding") or not 0 < length <= 512 * 1024 * 1024:
+                raise ValueError("请选择不超过 512 MB 的 MP3")
+        except (PermissionError, ValueError) as error:
+            status = HTTPStatus.FORBIDDEN if isinstance(error, PermissionError) else HTTPStatus.BAD_REQUEST
+            self.send_json(status, {"error": str(error)}, close_connection=True)
+            return
+        lock = self.editor_server.mp3_import_lock
+        if not lock.acquire(blocking=False):
+            self.send_json(HTTPStatus.CONFLICT, {"error": "正在转换其他 MP3，请稍后再试"}, close_connection=True)
+            return
+        previous_timeout = self.connection.gettimeout()
+        try:
+            with tempfile.TemporaryDirectory(prefix="maw-import-") as work:
+                source = Path(work) / "input.mp3"
+                output = Path(work) / "audio.m4a"
+                self.connection.settimeout(30)
+                with source.open("wb") as stream:
+                    while length:
+                        chunk = self.rfile.read(min(length, 1024 * 1024))
+                        if not chunk:
+                            raise ValueError("MP3 文件未接收完整")
+                        stream.write(chunk)
+                        length -= len(chunk)
+                if not mp3_seek_risk(source):
+                    raise ValueError("未找到 MP3 变码率标记")
+                encode_mp3_m4a(source, output, editor_ffmpeg_binary())
+                try:
+                    self.send_file(output, include_body=True)
+                except OSError:
+                    self.close_connection = True
+        except (ValueError, OSError) as error:
+            message = str(error) if isinstance(error, ValueError) else "无法转换 MP3，请检查磁盘空间和 FFmpeg"
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": message}, close_connection=True)
+        finally:
+            lock.release()
+            self.connection.settimeout(previous_timeout)
 
     def measure_audio_loudness(self) -> None:
         """Poll analysis of the current preview, never a client-supplied path."""
