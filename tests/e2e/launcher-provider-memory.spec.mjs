@@ -1,5 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 const launcherUrl = launcherFixtureUrl();
@@ -61,8 +61,7 @@ test('startup migrates legacy cleanup memory, preserves newer choices and restor
 test('AI cleanup independently remembers its provider for manual requests and saved plans', async ({ page }, testInfo) => {
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.goto(launcherUrl);
-  await completeStaticLauncherDiscovery(page);
+  await openLauncherStorageFixture(page, launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
   await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());
   await page.locator('#toolboxLlmTab').click();
@@ -70,7 +69,11 @@ test('AI cleanup independently remembers its provider for manual requests and sa
   await page.locator('#toolboxCleanupTab').click();
   await chooseTaskProvider(page, 'deepseek');
   expect(await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload().steps.find(s => s.id === 'cleanup').providerId)).toBe('deepseek');
+  const remembered = () => page.evaluate(() => JSON.parse(localStorage.getItem('maw.launcher.llm.provider_by_task')));
+  const expected = { translate: 'qwen', cleanup: 'deepseek' };
+  expect(await remembered()).toMatchObject(expected);
   await page.reload();
+  expect(await remembered()).toMatchObject(expected);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
   await page.evaluate(() => window.MAWLauncher.openToolboxAiProcessing());

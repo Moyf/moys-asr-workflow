@@ -1,5 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,8 +7,7 @@ import { fileURLToPath } from 'node:url';
 test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 test('Launcher theme choice remains selected after reload', async ({ page }) => {
-  await page.goto(launcherFixtureUrl());
-  await completeStaticLauncherDiscovery(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 
   await page.locator('#settingsButton').click();
@@ -17,6 +16,7 @@ test('Launcher theme choice remains selected after reload', async ({ page }) => 
   await expect.poll(() => page.evaluate(() => localStorage.getItem('MAW_GUI_THEME'))).toBe('dark');
 
   await page.reload();
+  expect(await page.evaluate(() => localStorage.getItem('MAW_GUI_THEME'))).toBe('dark');
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
   await page.locator('#settingsButton').click();

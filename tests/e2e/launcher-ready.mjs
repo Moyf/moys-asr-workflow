@@ -1,3 +1,24 @@
+import { fileURLToPath } from 'node:url';
+
+// file: storage is not guaranteed to survive a document reload. Give the
+// persistence cases a stable origin, using the real page and fixture bundle.
+// Playwright answers every request locally; no listener or storage mock.
+export async function openLauncherStorageFixture(page, fixtureUrl) {
+  const origin = 'http://127.0.0.1:39834';
+  const files = new Map([
+    'web/launcher/index.html', 'web/launcher/launcher.css',
+    'web/shared/new-feats/startup.js', 'web/shared/new-feats/gallery.css',
+    'assets/show.webp', 'assets/support-qr.png',
+  ].map(name => [`/${name}`, new URL(`../../${name}`, import.meta.url)]));
+  files.set('/web/launcher/boot/launcher-bundle.js', new URL('launcher-fixture.js', fixtureUrl));
+  await page.route(`${origin}/**`, route => {
+    const file = files.get(new URL(route.request().url()).pathname);
+    return file ? route.fulfill({ path: fileURLToPath(file) }) : route.fulfill({ status: 404 });
+  });
+  await page.goto(`${origin}/web/launcher/index.html`);
+  await completeStaticLauncherDiscovery(page);
+}
+
 // File-page journeys have an absent or injected host. Complete discovery via
 // the real listener, leaving application clocks and bridge methods untouched.
 // The native timeout journey stays in launcher-interactions.spec.mjs.
