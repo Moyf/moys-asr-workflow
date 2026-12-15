@@ -2,7 +2,7 @@ import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
 import { refreshColorAssignmentUi, refreshStickerAssignmentUi } from './editor-color-filter.js';
 import { stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
-import { getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
+import { updateOverlayColors, getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
 
 export function initMaweStickerPicker() {
 'use strict';
@@ -221,11 +221,18 @@ export function initMaweStickerPicker() {
   // === 标记颜色 ===
   // 数据结构与表情包同构：head 持完整 color，后续条持 color_ref（仅 name + headIdx）
   // 单选 → 设为 head；多选 → 第一条为 head，时间跨整个范围，后续为 ref
-  function assignColor(idxs, colorName) {
-    if (!idxs.length) return;
+  function assignColor(idxs, colorName, overlayIdxs = []) {
+    if (!idxs.length && !overlayIdxs.length) return;
     const def = MaweColors.COLOR_BY_NAME[colorName];
     if (!def) return;
     return MaweCommands.run('标记颜色', () => {
+      if (overlayIdxs.length) updateOverlayColors(overlayIdxs, colorName);
+      if (!idxs.length) {
+        refreshColorAssignmentUi();
+        MaweHint.flashHint(overlayIdxs.length === 1 ? `已将字幕设为「${def.label}色」`
+          : `已将 ${overlayIdxs.length} 条字幕设为「${def.label}色」`, 'success');
+        return;
+      }
       const sorted = [...idxs].sort((a, b) => a - b);
       if (sorted.length === 1) {
         const idx = sorted[0];
@@ -277,10 +284,11 @@ export function initMaweStickerPicker() {
 
 
 
-  function clearColorOnTargets(idxs) {
+  function clearColorOnTargets(idxs, overlayIdxs = []) {
     return MaweCommands.run('清除颜色', () => {
+      if (overlayIdxs.length) updateOverlayColors(overlayIdxs, null);
       // 一次性切除所有目标 idx，触发组拆分
-      splitGroupsAtCutPoints(new Set(idxs), 'color', 'color_ref');
+      if (idxs.length) splitGroupsAtCutPoints(new Set(idxs), 'color', 'color_ref');
       refreshColorAssignmentUi();
       MaweHint.flashHint('已清除颜色', 'success');
     });
