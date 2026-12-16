@@ -104,7 +104,7 @@ from maw.project_io import (  # noqa: E402
     enrich_project_media_metadata,
     selected_audio_track_from_metadata,
 )
-from maw.recent_projects import workbench_history_policy
+from maw.recent_projects import workbench_history_policy  # noqa: E402
 from maw.media import (  # noqa: E402
     MEDIA_EXTENSIONS,
     VIDEO_EXTENSIONS,

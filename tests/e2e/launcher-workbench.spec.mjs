@@ -7,6 +7,70 @@ import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
 test.use({ viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 });
 
+test('Workbench reveals the destination of dropped media and projects without submitting either', async ({ page }) => {
+  await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.onBackendEvent);
+  const workbench = page.locator('#navWorkbench');
+  await workbench.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropJson', path: 'D:/Demo/open.mosp' }));
+  await expect(page.locator('#navProjects')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#jsonPath')).toHaveValue('D:/Demo/open.mosp');
+  await expect(page.locator('#pageProjects')).toBeVisible();
+
+  await workbench.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:/Demo/take.wav' }));
+  await expect(page.locator('#navTranscribe')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#selectedMediaName')).toHaveText('take.wav');
+  await expect(page.locator('#recognitionExpand')).toBeVisible();
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('#transcriptionResult')).toBeHidden();
+
+  // Returning home must not enqueue a new file into an invisible batch.
+  await page.locator('#navBatch').click();
+  await workbench.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:/Demo/queued.wav' }));
+  await expect(page.locator('#navBatch')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.batch-row.queued')).toHaveCount(1);
+  await expect(page.locator('.batch-row.queued')).toContainText('queued.wav');
+  await expect(page.locator('#startBatch')).toBeEnabled();
+
+  await workbench.click();
+  await page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['{}'], 'from-browser.mosp'));
+    document.dispatchEvent(new DragEvent('drop', { dataTransfer, cancelable: true }));
+  });
+  await expect(page.locator('#navProjects')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#jsonPath')).toHaveValue('from-browser.mosp');
+  await expect(page.locator('.batch-row.queued')).toHaveCount(1);
+});
+
+test('Workbench shows multi-file drops and preserves the single input when a running batch owns the mode', async ({ page }) => {
+  await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.onBackendEvent);
+  const workbench = page.locator('#navWorkbench');
+  const single = await page.locator('#mediaPath').inputValue();
+  await workbench.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'dropMediaBatch', paths: ['D:/Demo/first.wav', 'D:/Demo/second.wav'],
+  }));
+  await expect(page.locator('#pageBatch')).toBeVisible();
+  await expect(page.locator('.batch-row.queued')).toHaveCount(2);
+  await expect(page.locator('#startBatch')).toBeEnabled();
+
+  // Only inject a host notification. No job or credentials needed.
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'batchStarted', total: 2 }));
+  await expect(page.locator('#stopBatch')).toBeVisible();
+  await workbench.click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:/Demo/late.wav' }));
+  await expect(page.locator('#mediaPath')).toHaveValue(single);
+  await expect(page.locator('#pageBatch')).toBeVisible();
+  await expect(page.locator('#stopBatch')).toBeVisible();
+  await expect(page.locator('.batch-row')).toHaveCount(2);
+});
+
 test('Workbench routes all intents without starting a cloud job', async ({ page }, info) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
