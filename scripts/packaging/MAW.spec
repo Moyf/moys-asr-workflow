@@ -401,5 +401,11 @@ if sys.platform == 'darwin':
         coll,
         name='MAW.app',
         icon=str(ROOT / 'assets' / 'maw.icns'),
-        bundle_identifier='com.moy.mawsasrworkflow',
+        bundle_identifier='com.moy.mawsasrworkflow.starlight',
+        info_plist={
+            'CFBundleName': 'MAW Starlight',
+            'CFBundleDisplayName': 'MAW Starlight',
+            'MAWReleaseChannel': 'starlight-preview',
+            'MAWAutoInstallUpdates': False,
+        },
     )

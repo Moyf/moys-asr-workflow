@@ -59,7 +59,7 @@ from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
-from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, EDITOR_SHUTDOWN_ROUTE, default_server_settings_path  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload, refresh_font_inventory  # noqa: E402
@@ -169,7 +169,6 @@ PRPROJ_CAPABILITY = {
 STICKER_IMAGE_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"})
 
 # 省略 --port 时从这里开始找空闲端口；连续这么多个都不可用属于异常环境，给出明确报错。
-DEFAULT_EDITOR_PORT = 8250
 EDITOR_PORT_ATTEMPTS = 64
 
 
@@ -261,14 +260,8 @@ def default_settings_path() -> Path:
 
 
 def load_default_server_settings() -> ServerSettings:
-    """Read the new settings path, falling back to the legacy path once."""
-    path = default_settings_path()
-    if path.is_file():
-        return read_server_settings(path)
-    legacy_path = legacy_server_settings_path()
-    if legacy_path != path and legacy_path.is_file():
-        return read_server_settings(legacy_path)
-    return ServerSettings()
+    """A fresh preview does not auto-open a 1.x project."""
+    return read_server_settings(default_settings_path())
 
 
 def read_server_settings(path: Path) -> ServerSettings:
@@ -2194,7 +2187,7 @@ class EditorServer(ThreadingHTTPServer):
         with self.startup_lock:
             return {
                 "ok": True,
-                "service": "maw-editor",
+                "service": EDITOR_SERVICE,
                 "status": self.startup_status,
                 "stage": self.startup_stage,
                 "progress": self.startup_progress,
@@ -3273,7 +3266,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path in ("/api/thumbnails/demand", "/api/thumbnails/release"):
             self.thumbnail_request(path, mutate=True)
-        elif path == "/api/shutdown":
+        elif path == EDITOR_SHUTDOWN_ROUTE:
             self.shutdown_server()
         elif path == "/api/project":
             self.save_project()
@@ -3445,7 +3438,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False}, close_connection=True)
             return
         try:
-            self.send_json(HTTPStatus.OK, {"ok": True, "service": "maw-editor"}, close_connection=True)
+            self.send_json(HTTPStatus.OK, {"ok": True, "service": EDITOR_SERVICE}, close_connection=True)
         finally:
             threading.Thread(target=self.editor_server.shutdown, daemon=True).start()
 

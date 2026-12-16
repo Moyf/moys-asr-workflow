@@ -13,6 +13,7 @@ from collections.abc import Callable, MutableMapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from maw.app_paths import EDITOR_SHUTDOWN_ROUTE
 from maw.native_burn_output import BurnDestination
 
 HOST_ENV = "_MAW_NATIVE_BURN_HOST"
@@ -181,7 +182,7 @@ class BurnHost:
             return False
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
         try:
-            connection.request("POST", "/api/shutdown")
+            connection.request("POST", EDITOR_SHUTDOWN_ROUTE)
             response = connection.getresponse()
             response.read(4096)
             return response.status == 200

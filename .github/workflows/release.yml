@@ -273,8 +273,12 @@ jobs:
           ) | Set-Content -LiteralPath 'dist\MAW\ffmpeg\SOURCE.txt' -Encoding utf8
 
           $Version = '${{ steps.version.outputs.version }}'
-          Compress-Archive -LiteralPath 'dist\MAW-lite' -DestinationPath "MAW-lite-Windows-x64-$Version.zip" -Force
-          Compress-Archive -LiteralPath 'dist\MAW' -DestinationPath "MAW-Windows-x64-$Version.zip" -Force
+          Rename-Item -LiteralPath 'dist\MAW-lite\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'
+          Rename-Item -LiteralPath 'dist\MAW\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'
+          Rename-Item -LiteralPath 'dist\MAW-lite' -NewName 'MAW-Starlight-Lite'
+          Rename-Item -LiteralPath 'dist\MAW' -NewName 'MAW-Starlight'
+          Compress-Archive -LiteralPath 'dist\MAW-Starlight-Lite' -DestinationPath "MAW-lite-Windows-x64-$Version.zip" -Force
+          Compress-Archive -LiteralPath 'dist\MAW-Starlight' -DestinationPath "MAW-Windows-x64-$Version.zip" -Force
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v6
@@ -481,47 +485,10 @@ jobs:
           codesign --force --deep --sign - dist/MAW.app
           codesign --verify --deep --strict --verbose=2 dist/MAW.app
 
-      - name: Create MAW-lite app bundle before bundling FFmpeg into MAW
+      - name: Create MAW-lite app bundle and verify full package subtitle rendering
         if: matrix.platform == 'macos'
         shell: bash
-        run: |
-          set -euo pipefail
-          test ! -e dist/MAW.app/Contents/MacOS/ffmpeg
-          cp -R dist/MAW.app dist/MAW-lite.app
-          cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg
-
-          codesign --force --deep --sign - dist/MAW.app
-          dist/MAW.app/Contents/MacOS/ffmpeg/bin/ffmpeg -version >/dev/null
-          dist/MAW.app/Contents/MacOS/ffmpeg/bin/ffprobe -version >/dev/null
-          dist/MAW.app/Contents/MacOS/MAW --smoke-import
-          dist/MAW.app/Contents/MacOS/MAW --help >/dev/null
-          codesign --verify --deep --strict --verbose=2 dist/MAW.app
-
-      - name: Smoke SRT burn with bundled macOS FFmpeg
-        if: matrix.platform == 'macos'
-        shell: bash
-        run: |
-          set -euo pipefail
-          Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"
-          mkdir -p build/macos-srt-smoke
-          cd build/macos-srt-smoke
-          printf '1\n00:00:00,000 --> 00:00:00,900\nMAW SRT smoke\n' > smoke.srt
-          "$Tools/ffmpeg" -hide_banner -loglevel error -y \
-            -f lavfi -i 'color=c=black:s=160x96:r=10:d=1' \
-            -vf 'subtitles=smoke.srt' -c:v libx264 -pix_fmt yuv420p burned.mp4
-          Stream=$("$Tools/ffprobe" -v error -select_streams v:0 \
-            -show_entries stream=codec_name,width,height -of csv=p=0 burned.mp4)
-          test "$Stream" = 'h264,160,96'
-          # Decode inside the cue from a plain black source. A valid but blank
-          # H.264 stream is not proof that libass found a font and rendered text.
-          "$Tools/ffmpeg" -hide_banner -loglevel error -y -i burned.mp4 -ss 0.4 \
-            -frames:v 1 -pix_fmt gray -f rawvideo cue.luma
-          python3 - <<'PYTHON'
-          from pathlib import Path
-          pixels = Path("cue.luma").read_bytes()
-          if len(pixels) != 160 * 96 or sum(level >= 96 for level in pixels) < 8:
-              raise SystemExit("Bundled FFmpeg did not render visible SRT glyphs")
-          PYTHON
+        run: bash scripts/packaging/starlight_macos.sh
 
       - name: Create release archives
         if: matrix.platform == 'macos'
@@ -534,17 +501,17 @@ jobs:
           StandardStage="build/release/standard"
           LiteStage="build/release/lite"
           mkdir -p "$StandardStage" "$LiteStage"
-          ditto dist/MAW.app "$StandardStage/MAW.app"
-          ditto dist/MAW-lite.app "$LiteStage/MAW-lite.app"
+          ditto dist/MAW.app "$StandardStage/MAW-Starlight.app"
+          ditto dist/MAW-lite.app "$LiteStage/MAW-Starlight-Lite.app"
           cp "docs/user/FAQ-常见问题.txt" "$StandardStage/FAQ-常见问题.txt"
           cp "docs/user/FAQ-常见问题.txt" "$LiteStage/FAQ-常见问题.txt"
           (
             cd "$StandardStage"
-            zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app FAQ-常见问题.txt
+            zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW-Starlight.app FAQ-常见问题.txt
           )
           (
             cd "$LiteStage"
-            zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app FAQ-常见问题.txt
+            zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-Starlight-Lite.app FAQ-常见问题.txt
           )
           # 不使用 unzip | grep：macOS 的 unzip 输出、grep 管道和 pipefail
           # 组合过于脆弱，归档有效时也可能把校验误判为失败。
@@ -555,8 +522,8 @@ jobs:
 
           faq_bytes = Path("docs/user/FAQ-常见问题.txt").read_bytes()
           checks = (
-              (sys.argv[1], "MAW.app/Contents/MacOS/MAW"),
-              (sys.argv[2], "MAW-lite.app/Contents/MacOS/MAW"),
+              (sys.argv[1], "MAW-Starlight.app/Contents/MacOS/MAW"),
+              (sys.argv[2], "MAW-Starlight-Lite.app/Contents/MacOS/MAW"),
           )
 
           for archive_name, required_entry in checks:

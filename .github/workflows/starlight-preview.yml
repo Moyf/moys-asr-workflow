@@ -1,0 +1,111 @@
+name: Starlight package isolation
+
+on:
+  pull_request:
+    branches: [2.0dev]
+    paths:
+      - '.github/workflows/starlight-preview.yml'
+      - 'maw/app_paths.py'
+      - 'maw/starlight.py'
+      - 'scripts/packaging/MAW.spec'
+      - 'scripts/packaging/starlight_*'
+      - 'scripts/packaging/smoke_starlight_*'
+      - 'scripts/prepare_macos_ffmpeg.sh'
+      - 'tests/test_starlight_*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: starlight-package-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  coexist:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Moyf/moys-asr-workflow'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: '0.13.4'
+          enable-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.28.4
+          run_install: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.23.4'
+          package-manager-cache: false
+      - name: Build from locked inputs
+        run: |
+          uv sync --group build --frozen
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm run build
+      - name: Check preview boundaries before packaging
+        run: uv run --no-sync python scripts/run_tests.py tests/test_starlight_coexist.py tests/test_starlight_packaging.py tests/test_packaging_contract.py
+
+      - name: Check out the exact 1.x installer fixture (test input only)
+        if: runner.os == 'Windows'
+        uses: actions/checkout@v5
+        with:
+          ref: eca8ac415eb9db84fab84dee91b58ef591e6c00c
+          path: .artifacts/lite-fixture
+          persist-credentials: false
+      - name: Build actual Windows Lite payload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path build -Force | Out-Null
+          curl.exe -fL --retry 3 --max-time 300 -o build/python-3.11.9-embed-amd64.zip https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded Python download failed' }
+          curl.exe -fL --retry 3 --max-time 120 -o build/get-pip.py https://bootstrap.pypa.io/get-pip.py
+          if ($LASTEXITCODE -ne 0) { throw 'Bootstrap download failed' }
+          .\scripts\build-windows.ps1 -SkipTests
+      - name: Install both, start both, check preservation in both removal orders and roll back
+        if: runner.os == 'Windows'
+        run: uv run --no-sync python scripts/packaging/smoke_starlight_windows.py
+
+      - name: Build and ad-hoc sign actual Apple Silicon app
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          bash scripts/prepare_macos_ffmpeg.sh build/macos-ffmpeg-downloads build/macos-ffmpeg-tools
+          uv run --no-sync python scripts/build_macos_icon.py --check
+          uv run --no-sync python -m maw.runtimes.freezer freeze --force
+          uv run --no-sync pyinstaller --noconfirm --clean scripts/packaging/MAW.spec
+          uv run --no-sync python scripts/verify_web_bundle_payload.py dist/MAW.app/Contents/Resources/web
+          codesign --force --deep --sign - dist/MAW.app
+          bash scripts/packaging/starlight_macos.sh
+      - name: Reopen full app from archive and verify both app and packaged tools
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/starlight"
+          mkdir -p "$stage/out"
+          ditto dist/MAW.app "$stage/MAW-Starlight.app"
+          cd "$stage"
+          zip -qry full.zip MAW-Starlight.app
+          ditto -x -k full.zip out
+          app="$PWD/out/MAW-Starlight.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/MAW" --smoke-import
+          "$app/Contents/MacOS/ffmpeg/bin/ffmpeg" -nostdin -v error -f lavfi -i color=s=160x96:r=10:d=1 -c:v libx264 -y out.mp4
+          "$app/Contents/MacOS/ffmpeg/bin/ffprobe" -v error -show_entries stream=codec_name -of csv=p=0 out.mp4 | grep -Fx h264

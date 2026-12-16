@@ -1,4 +1,39 @@
-# MOSE — Electron 桌面壳（发布路线决策）
+# MAW Starlight · 2.0dev 并装预览
+
+此分支的实际程序是现有 PyInstaller Launcher + 本地编辑器。下文 Electron 是其他分支的历史决策，**不是** 这里已有的安装程序。当前预览没有生产签名、自动下载、静默安装或自动升级服务；不改变 1.x 更新渠道。
+
+| 入口 | Starlight 预览版 | 与 1.x 的边界 |
+| --- | --- | --- |
+| Windows x64 Lite 安装预览 | %LOCALAPPDATA% 下的 Programs/MAW-Starlight/MAW-Starlight.exe，独立的开始菜单与应用 ID | 仅当前用户、全新安装。已有预览请先卸载；拒绝覆盖、重定向到其他目录或安装到已存在的链接。仍需 WebView2 和外部 FFmpeg。 |
+| Windows 便携版 | MAW-Starlight 或 MAW-Starlight-Lite 目录内的 MAW-Starlight-Portable.exe | 将旧命令中的程序名替换为新名称，避免 1.x 按进程名误关。 仍支持程序旁的 .env 及显式 MAW_APP_DATA_ROOT / MAW_ENV_FILE。单独解压，不要共享配置路径。 |
+| macOS Apple Silicon | MAW-Starlight.app / MAW-Starlight-Lite.app，独立于 1.x 的 bundle ID | 完整版内含校验后的 FFmpeg 与 FFprobe；Lite 不带。仅本地 ad-hoc 签名，不是公证发布。 |
+| 预览数据 | Windows: %LOCALAPPDATA%/MAW-Starlight；macOS: ~/Library/Application Support/MAW-Starlight；Linux: XDG 数据根/MAW-Starlight | 不回读 MAW 或更早的旧配置。不自动迁移模型、密钥、历史、工程或缓存。便携版和安装版均属于同一 **2.x 预览** 数据域。 |
+| 本机编辑器 | 默认 127.0.0.1:8350；预览使用独立服务标识与停止路由 | 指向 1.x 端口时不复用、也不按进程名称强制关闭。旧版仍可用 8250。 |
+
+### 是否导入由你决定
+
+默认从空白设置开始。若要沿用 **界面语言、明暗主题、是否显示少见语言**，请在首次保存预览设置前，关闭应用并在终端单独运行一次：
+
+- Windows（PowerShell）：`& "$env:LOCALAPPDATA\Programs\MAW-Starlight\MAW-Starlight.exe" --import-v1-appearance`
+- Mac（安装在「应用程序」时）：`/Applications/MAW-Starlight.app/Contents/MacOS/MAW --import-v1-appearance`
+
+只从系统默认的 1.x 用户配置读取三个白名单字段；不导入便携目录、模型路径或密钥。没有有效设置、源不可读或新配置已存在时不覆盖，返回非零。需要的密钥在预览版内重新配置；系统环境变量仍按供应商约定生效。
+
+### 文件关联与回退
+
+Windows 安装时可自行勾选「Open with」，默认关闭。仅登记独立候选项，不接管 .mosp 默认值。预览打开旧工程后仍按原有规则首次另存，不把新格式覆盖到原件。请保留旧工程，并用原件在 1.x 继续工作；不保障 1.x 能读取新格式。
+
+先关闭要移除的版本。Windows 在「已安装的应用」卸载 MAW Starlight Preview；Mac 只移走对应的 Starlight 应用。不会删除用户配置、模型、缓存或工程。无需卸载 1.x，直接从原快捷方式继续使用。
+
+### 维护者验证
+
+- 在干净工作树按 Windows 开发构建流程生成 Lite 的 dist/MAW 后，用 Inno Setup 6.7.4 编译：`python scripts/packaging/starlight_windows.py --iscc <ISCC.exe 路径> --output <空目录>`。只接受 2.x beta/rc，不将安装包上传到 Release。
+- [并装检查](../.github/workflows/starlight-preview.yml)仅在同库 2.0dev 相关 PR 的 GitHub 托管机运行。Windows 用固定 #585 安装器候选与已校验的 1.13.0 Lite 便携内容制成测试夹具，验证双启动、双向卸载与重装。不是已发布 1.x 安装器。Mac 用与发布相同的脚本检查包内工具、实际字幕像素和归档重开。
+- 运行成功仅证明托管机及该提交通过。用户实际桌面交互、双击、长期升级和正式签名分发需另行验收。
+
+---
+
+## 历史记录：MOSE — Electron 桌面壳（发布路线决策）
 
 MOSE（Moy's Open Subtitle Editor）是 MAW 的 Windows x64 独立编辑器。仓库已经确定
 **以 Electron 作为桌面壳的发布路线**：Electron 只负责窗口、单实例、文件关联、
