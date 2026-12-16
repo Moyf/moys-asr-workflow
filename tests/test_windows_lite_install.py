@@ -13,6 +13,18 @@ from maw import windows_lite_install as lite
 
 
 class InstalledLiteTests(unittest.TestCase):
+    def test_mutex_guard_is_an_exact_platform_skip_only(self):
+        from scripts import test_policy
+
+        test = ("tests.test_windows_lite_install.InstalledLiteTests."
+                "test_windows_presence_survives_until_each_process_exits_and_setup_blocks_new_launches")
+        with mock.patch.object(test_policy.os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(test, "Win32 named objects"))
+            self.assertFalse(test_policy.allowed_platform_skip(test, "missing dependency"))
+            self.assertFalse(test_policy.allowed_platform_skip(test + "other", "Win32 named objects"))
+        with mock.patch.object(test_policy.os, "name", "nt"):
+            self.assertFalse(test_policy.allowed_platform_skip(test, "Win32 named objects"))
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
