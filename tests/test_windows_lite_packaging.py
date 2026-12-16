@@ -9,9 +9,10 @@ from unittest.mock import patch
 
 from maw import windows_lite_install as runtime
 from scripts.packaging import windows_lite as build
+from tests.compact_assertions import CompactContainerAssertions
 
 
-class WindowsLitePackageTests(unittest.TestCase):
+class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.tmp = self.enterContext(tempfile.TemporaryDirectory())
         self.stage = Path(self.tmp) / "stage"
