@@ -236,6 +236,8 @@ interface Window {
 interface MaweHostApi {
   storage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   files: {
+    hasDirectoryPicker(): boolean;
+    pickDirectory(options: object): Promise<FileSystemDirectoryHandle>;
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
     writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;
