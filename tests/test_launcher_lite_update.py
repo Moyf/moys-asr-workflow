@@ -1,0 +1,352 @@
+"""No network, installation, trust-store changes, real publisher keys or MAW user data."""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import replace
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+from maw import launcher_lite_update as updates, launcher_update_bridge as bridge, windows_update_host as host
+from maw.gui_web import LauncherApi, LauncherPaths
+
+
+VERSION = "1.99.7"
+BODY = b"fixture only"
+DIGEST = hashlib.sha256(BODY).hexdigest()
+CERT = hashlib.sha256(bytes([1, 2, 3])).hexdigest()
+PACKAGE = updates.Package(VERSION, len(BODY), DIGEST)
+RELEASE = {
+    "tag_name": "v" + VERSION, "draft": False, "prerelease": False, "published_at": "2026-12-16T00:00:00Z",
+    "assets": [{"name": PACKAGE.filename, "browser_download_url": PACKAGE.url, "size": PACKAGE.size,
+                "state": "uploaded", "digest": "sha256:" + DIGEST}],
+}
+
+
+def response(body=BODY, status=200, **headers):
+    reply = mock.MagicMock(status_code=status, headers={"Content-Length": str(len(body)), **headers})
+    reply.__enter__.return_value = reply
+    reply.iter_content.return_value = [body]
+    return reply
+
+
+class DownloadTests(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.local = Path(tmp).resolve()
+        self.root = self.local / "Programs" / "MAW"
+        self.root.mkdir(parents=True)
+        self.real_active_root = updates.active_root
+        self.active = self.enterContext(mock.patch.object(updates, "active_root", return_value=self.root))
+        session = self.enterContext(mock.patch.object(updates.requests, "Session"))
+        self.transport = session.return_value.__enter__.return_value
+        self.cancel = threading.Event()
+
+    def test_only_newer_stable_1x_is_installable(self):
+        for current in ("1.14.0-beta.10", "1.14.0-beta.2", "1.13.9"):
+            self.assertTrue(updates.newer_stable("1.14.0", current))
+        for version in ("2.0.0", "1.14.0-beta.1", "1.13.9", "1.14.0", "../1.15.0", "1.15.0 /SILENT",
+                        "1.15.0\n", "1.15.0\\MAW.exe", "1.15.0+debug", "1.15.00", [], None):
+            self.assertFalse(updates.newer_stable(version, "1.14.0"))
+        for current in ("1.13.0-rc.1", "0.9.0", "2.0.0", "dev"):
+            self.assertFalse(updates.newer_stable("1.14.0", current))
+
+    def test_github_origin_and_digest_must_match_one_exact_asset(self):
+        self.assertEqual(updates._package(RELEASE, VERSION), PACKAGE)
+        for key, value in (("tag_name", "v2.0.0"), ("draft", True), ("prerelease", True),
+                           ("published_at", None), ("assets", RELEASE["assets"] * 2)):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                updates._package({**RELEASE, key: value}, VERSION)
+        for key, value in (("name", PACKAGE.filename.replace("-lite", "")),
+                           ("name", PACKAGE.filename.replace("x64", "arm64")), ("name", "../setup.exe"),
+                           ("browser_download_url", "https://example.invalid/setup.exe"), ("state", "new"),
+                           ("digest", "sha256:abc"), ("digest", None), ("size", True), ("size", 2**40)):
+            bad = copy.deepcopy(RELEASE)
+            bad["assets"][0][key] = value
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                updates._package(bad, VERSION)
+
+    def test_constrained_redirect_and_stage_recheck(self):
+        cdn = "https://release-assets.githubusercontent.com/github-production-release-asset/example"
+        self.transport.get.side_effect = [response(json.dumps(RELEASE).encode()), response(status=302, Location=cdn), response()]
+        staged = updates.stage(VERSION, self.cancel)
+        self.assertEqual(staged.path.read_bytes(), BODY)
+        self.assertTrue(staged.valid())
+        self.assertIs(self.transport.trust_env, False)
+        self.assertEqual([call.args[0] for call in self.transport.get.call_args_list], [updates._API, PACKAGE.url, cdn])
+        for call in self.transport.get.call_args_list:
+            self.assertIs(call.kwargs["allow_redirects"], False)
+            self.assertIs(call.kwargs["verify"], True)
+        self.assertFalse(replace(staged, expires=0).valid())
+        self.assertFalse(replace(staged, token="../other").valid())
+        self.active.return_value = None
+        self.assertFalse(staged.valid())
+        self.active.return_value = self.root
+        staged.path.write_bytes(b"X" * len(BODY))
+        self.assertFalse(staged.valid())
+        staged.discard()
+        self.assertFalse(staged.path.exists())
+
+    def test_no_partial_promotion_and_no_foreign_redirect(self):
+        for reply in (response(status=302, Location="https://github.com.evil.invalid/a"),
+                      response(status=307, Location="https://release-assets.githubusercontent.com@evil.invalid/a"),
+                      response(status=302, Location="file:///a"), response(status=302, Location="http://localhost/a"),
+                      response(status=206), response(BODY[:-1], **{"Content-Length": str(len(BODY))}),
+                      response(b"_" * len(BODY)), response(BODY + b"!", **{"Content-Length": str(len(BODY))})):
+            self.transport.get.reset_mock()
+            self.transport.get.side_effect = [response(json.dumps(RELEASE).encode()), reply]
+            with self.assertRaises(ValueError):
+                updates.stage(VERSION, self.cancel)
+            self.assertEqual(self.transport.get.call_count, 2)
+            self.assertEqual(list((self.local / updates._CACHE).iterdir()), [])
+        self.transport.get.reset_mock()
+        self.cancel.set()
+        with self.assertRaises(ValueError):
+            updates.stage(VERSION, self.cancel)
+        self.transport.get.assert_not_called()
+
+    def test_installer_eligibility_requires_current_version_and_hkcu_install_location(self):
+        registry = mock.MagicMock(REG_SZ=1)
+        with mock.patch.object(updates.lite, "installed_root", return_value=self.root), \
+             mock.patch.dict(sys.modules, {"winreg": registry}):
+            for directory, version, expected in ((self.root, updates.BUNDLED_APP_VERSION, self.root),
+                                                  (self.local, updates.BUNDLED_APP_VERSION, None),
+                                                  (self.root, "0.0.0", None)):
+                registry.QueryValueEx.side_effect = [(str(directory), 1), (version, 1)]
+                self.assertEqual(self.real_active_root(), expected)
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        paths = LauncherPaths(root=self.root, env_path=self.root / "absent.ini", launcher_html=self.root / "launcher.html")
+        with mock.patch.object(sys, "frozen", False, create=True), mock.patch("maw.gui_web._sync_local_runtime_root"):
+            self.api = LauncherApi(paths=paths, window_getter=lambda: None)
+        self.api._trusted_launcher_source = lambda: True
+        self.controller = bridge.UpdateBridge(self.api, CERT)
+        self.confirm = self.enterContext(mock.patch.object(bridge, "_confirm", return_value=True))
+        self.enterContext(mock.patch.object(bridge, "_notice"))
+        self.socket = self.enterContext(mock.patch.object(bridge.socket, "socket"))
+        self.staged = mock.Mock(package=PACKAGE)
+        self.staged.valid.return_value = True
+        self.stage = self.enterContext(mock.patch.object(updates, "stage", return_value=self.staged))
+        self.verify = self.enterContext(mock.patch.object(host, "verified", return_value=True))
+        self.commit = self.enterContext(mock.patch.object(host, "handoff", return_value=True))
+        self.cancel = self.enterContext(mock.patch.object(self.api, "cancel_transcription"))
+        self.stop = self.enterContext(mock.patch.object(self.api, "stop_server"))
+        self.request = {"action": "download", "version": VERSION}
+
+    def test_disabled_by_default_and_untrusted_cannot_stage(self):
+        with mock.patch.object(updates, "active_root", return_value=self.root):
+            self.assertIsNone(bridge.installed_bridge(self.api))
+        for data in ({**self.request, "url": PACKAGE.url}, {**self.request, "args": "/SILENT"},
+                     {**self.request, "path": "../other.exe"}, {"action": "install"}, None):
+            self.assertFalse(self.controller.release_installer(data)["ok"])
+        self.api._trusted_launcher_source = lambda: False
+        self.assertFalse(self.controller.release_installer(self.request)["ok"])
+        self.stage.assert_not_called()
+        self.confirm.assert_not_called()
+
+    def test_no_shutdown_until_idle_and_confirmed_no_handoff_until_window_closes(self):
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
+        self.assertFalse(self.controller.release_installer(self.request)["ok"])
+        self.assertEqual(self.stage.call_count, 1)
+        self.confirm.return_value = False
+        self.assertFalse(self.controller._on_closing())
+        self.confirm.return_value = True
+        with mock.patch.object(self.api, "_shutdown_for_install", return_value=False):
+            self.assertFalse(self.controller._on_closing())
+        self.commit.assert_not_called()
+        self.assertTrue(self.controller._on_closing())
+        self.commit.assert_not_called()
+        self.assertFalse(self.controller.start_server({})["ok"])
+        self.controller._after_webview(True)
+        self.controller._after_webview(True)
+        self.commit.assert_called_once_with(self.staged, CERT)
+        self.cancel.assert_not_called()
+        self.stop.assert_not_called()
+
+    def test_absent_closed_event_or_changed_trust_disarms_handoff(self):
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
+        self.api._trusted_launcher_source = lambda: False
+        self.assertFalse(self.controller._on_closing())
+        self.api._trusted_launcher_source = lambda: True
+        self.staged.valid.return_value = False
+        self.assertFalse(self.controller._on_closing())
+        self.staged.valid.return_value = True
+        self.assertTrue(self.controller._on_closing())
+        self.controller._after_webview(False)
+        self.commit.assert_not_called()
+
+    def test_preflight_editor_batch_saving_model_burn_and_postprocess_do_not_get_cancelled(self):
+        worker = mock.Mock()
+        worker.is_alive.return_value = True
+        child = mock.Mock()
+        child.poll.return_value = None
+        with mock.patch.object(self.api, "worker", worker):
+            self.assertEqual(self.controller.release_installer(self.request)["code"], "busy")
+        self.stage.assert_not_called()
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
+        for attr, value in (("worker", worker), ("batch_worker", worker), ("alignment_prepare_worker", worker),
+                            ("ocr_runtime_worker", worker), ("local_runtime_worker", worker),
+                            ("local_prepare_worker", worker), ("server_process", child), ("alignment_process", child),
+                            ("media_tool_process", child), ("media_tool_cancel_event", threading.Event()),
+                            ("_native_burn_host", object()), ("_postprocess_operations", {"test": object()}),
+                            ("_desktop_editor_busy", lambda: True)):
+            with self.subTest(attr=attr), mock.patch.object(self.api, attr, value, create=True):
+                self.assertFalse(self.controller._on_closing())
+        with self.api._asr_start_lock:
+            self.assertFalse(self.controller._on_closing())
+        self.socket.return_value.__enter__.return_value.bind.side_effect = OSError("external editor")
+        self.assertFalse(self.controller._on_closing())
+        self.cancel.assert_not_called()
+        self.stop.assert_not_called()
+        self.commit.assert_not_called()
+
+    def test_busy_transition_during_confirmation_and_cancelled_plan(self):
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
+
+        def task_raced(_):
+            self.api.media_tool_cancel_event = threading.Event()
+            return True
+
+        self.confirm.side_effect = task_raced
+        self.assertFalse(self.controller._on_closing())
+        self.assertTrue(self.controller.release_installer({"action": "cancel"})["ok"])
+        self.staged.discard.assert_called_once()
+        self.assertIsNone(self.controller._pending)
+        self.commit.assert_not_called()
+
+    def test_bad_signature_cancel_and_hidden_exceptions(self):
+        self.verify.return_value = False
+        self.assertFalse(self.controller.release_installer(self.request)["ok"])
+        self.staged.discard.assert_called_once()
+        self.verify.return_value = True
+
+        def cancel_during_verification(*_):
+            self.controller.release_installer({"action": "cancel"})
+            return True
+
+        self.verify.side_effect = cancel_during_verification
+        self.assertFalse(self.controller.release_installer(self.request)["ok"])
+        self.assertIsNone(self.controller._pending)
+        self.stage.side_effect = OSError("must not echo this")
+        self.assertEqual(self.controller.release_installer(self.request), {"ok": False})
+        self.commit.assert_not_called()
+
+    def test_a_call_in_preflight_blocks_close_before_it_has_a_worker(self):
+        admitted = threading.Event()
+        finish = threading.Event()
+
+        def save(payload):
+            admitted.set()
+            finish.wait(5)
+            return {"ok": True}
+
+        with mock.patch.object(self.api, "save_settings", save):
+            controller = bridge.UpdateBridge(self.api, CERT)
+            self.assertTrue(controller.release_installer(self.request)["ok"])
+            thread = threading.Thread(target=controller.save_settings, args=({},))
+            thread.start()
+            try:
+                self.assertTrue(admitted.wait(3))
+                self.assertFalse(controller._on_closing())
+                self.assertEqual(self.confirm.call_count, 1, "no confirmation while the save is pending")
+            finally:
+                finish.set()
+                thread.join(timeout=5)
+            self.assertFalse(thread.is_alive())
+            controller._on_navigation()
+            self.assertIsNone(controller._pending)
+            self.staged.discard.assert_called_once()
+            self.commit.assert_not_called()
+
+
+@unittest.skipUnless(sys.platform == "win32", "Windows inbox host")
+class WindowsHostTests(unittest.TestCase):
+    def setUp(self):
+        self.plan = {"token": "0" * 32, "pin": CERT, "hash": DIGEST, "version": VERSION, "parent": 0}
+
+    def command(self, probe):
+        # Definitions only; this harness does not pass Setup invocation code to PowerShell.
+        command = host._command()
+        command["args"][-1] = host._CHECK + "\n" + probe
+        command["stderr"] = subprocess.PIPE
+        return command
+
+    def test_certificate_and_signed_product_are_both_bound(self):
+        script = """
+$sig = [PSCustomObject]@{Status='Valid'; SignatureType='Authenticode'; SignerCertificate=@{RawData=[byte[]]@(1,2,3)}}
+$info = [PSCustomObject]@{CompanyName='Moyf'; ProductName='MAW Lite'; ProductVersion=$plan.version}
+Assert-Publisher $sig $info
+"""
+        for probe, pin, valid in ((script, CERT, True), (script, "0" * 64, False),
+                                  (script.replace("'Valid'", "'NotSigned'"), CERT, False),
+                                  (script.replace("'MAW Lite'", "'MAW'"), CERT, False)):
+            request = json.dumps({**self.plan, "pin": pin}) + "\n"
+            result = subprocess.run(**self.command(probe), input=request.encode("ascii"), timeout=15)
+            self.assertEqual(result.returncode == 0, valid, result.stderr[:160])
+
+    def test_host_script_parses_and_native_authenticode_rejects_an_unsigned_fixture(self):
+        options = host._command()
+        options["args"][-1] = "if ($false) {\n" + host._HOST + "\n}\n" + """
+$ErrorActionPreference = 'Stop'
+$localFile = [Console]::ReadLine()
+$status = (Get-AuthenticodeSignature -LiteralPath $localFile).Status
+if ($status -eq 'Valid') { exit 1 }
+[Console]::WriteLine('REJECTED')
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = Path(temp) / PACKAGE.filename
+            fixture.write_bytes(BODY)
+            # ASCII JSON avoids reliance on a Windows console's OEM code page.
+            options["args"][-1] = options["args"][-1].replace(
+                "$localFile = [Console]::ReadLine()", "$localFile = ([Console]::ReadLine() | ConvertFrom-Json).path")
+            raw = (json.dumps({"path": str(fixture)}) + "\n").encode("ascii")
+            result = subprocess.run(**options, input=raw, timeout=15)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout.strip(), b"REJECTED")
+
+    def test_host_does_not_inherit_private_runtime_environment(self):
+        with mock.patch.dict("os.environ", {"MAW_FAKE_CREDENTIAL": "not-forwarded", "MAW_ENV_FILE": "absent"}):
+            opts = host._command()
+        self.assertNotIn("MAW_FAKE_CREDENTIAL", opts["env"])
+        self.assertNotIn("MAW_ENV_FILE", opts["env"])
+        self.assertNotIn("shell", opts)
+        self.assertTrue(Path(opts["args"][0]).is_absolute())
+
+    def test_real_exit_codes_and_installed_version_are_required(self):
+        # A harmless local child, not Setup. The last probe simulates an
+        # apparently successful process that did not switch versions.
+        completion = """
+function Assert-Installed($version) { if ($version -cne $plan.observed) { throw 'unchanged' } }
+$child = [Diagnostics.Process]::GetProcessById($plan.parent)
+$null = $child.Handle
+[Console]::WriteLine('READY')
+Assert-Complete $child
+"""
+        for probe, code, observed in (("Wait-ForParent", 0, VERSION), ("Wait-ForParent", 9, VERSION),
+                                       (completion, 0, VERSION), (completion, 7, VERSION), (completion, 0, "1.0.0")):
+            with subprocess.Popen([sys.executable, "-c", f"input(); raise SystemExit({code})"],
+                                  stdin=subprocess.PIPE) as parent:
+                try:
+                    with subprocess.Popen(**self.command(probe), stdin=subprocess.PIPE) as broker:
+                        request = json.dumps({**self.plan, "parent": parent.pid, "observed": observed})
+                        broker.stdin.write((request + "\nCONFIRM\n").encode("ascii"))
+                        broker.stdin.flush()
+                        line = broker.stdout.readline().strip()
+                        self.assertEqual(line, b"READY")
+                        self.assertIsNone(broker.poll())
+                        parent.communicate(input=b"\n", timeout=10)
+                        _, error = broker.communicate(timeout=10)
+                        self.assertEqual(broker.returncode == 0, code == 0 and observed == VERSION, error[:160])
+                finally:
+                    if parent.poll() is None:
+                        parent.communicate(input=b"\n", timeout=10)

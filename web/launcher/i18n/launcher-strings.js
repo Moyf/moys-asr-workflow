@@ -1676,6 +1676,11 @@ Object.assign(STRINGS.zh, {
   release_badge: '新版本', release_title: '发现新版本', release_stable: '正式版', release_beta: '预览版（Beta）',
   release_current: '当前版本', release_new: '新版本', release_github: '在 GitHub 上查看',
   release_download: '前往下载', release_later: '稍后', release_loading: '正在读取更新日志…',
+  release_setup: '下载安装包', release_setup_cancel: '取消更新', release_setup_manual: '手动下载',
+  release_setup_downloading: '正在下载并验证 Windows Lite 安装包…',
+  release_setup_ready: '安装包已验证。退出 MAW 时会再次确认，随后打开安装程序。',
+  release_setup_busy: '请先完成当前任务，保存并关闭编辑器，再重试。',
+  release_setup_failed: '安装包不可用或未通过验证。可重试或前往发布页手动下载。',
   release_notes_failed: '暂时无法读取更新日志。可以在 GitHub 上查看。', release_notes_empty: '这个版本没有提供更新说明。',
 });
 Object.assign(STRINGS.en, {
@@ -1688,5 +1693,10 @@ Object.assign(STRINGS.en, {
   release_badge: 'New version', release_title: 'Update available', release_stable: 'Stable release', release_beta: 'Beta release',
   release_current: 'Current version', release_new: 'New version', release_github: 'View on GitHub',
   release_download: 'Go to download', release_later: 'Later', release_loading: 'Loading release notes…',
+  release_setup: 'Download installer', release_setup_cancel: 'Cancel update', release_setup_manual: 'Download manually',
+  release_setup_downloading: 'Downloading and verifying the Windows Lite installer…',
+  release_setup_ready: 'Installer verified. When you quit MAW, confirm to open the installer.',
+  release_setup_busy: 'Finish active tasks, save your work and close the editor before retrying.',
+  release_setup_failed: 'Installer unavailable or verification failed. Retry or download manually.',
   release_notes_failed: 'The release notes could not be loaded. You can view them on GitHub.', release_notes_empty: 'No release notes were provided.',
 });
