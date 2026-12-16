@@ -3892,7 +3892,46 @@ test('trimming a subtitle-segment overlap clears item timings that no longer fit
   assert.equal('items' in segments[0], false);
 });
 
+test('only small word overlaps that leave both words intact qualify for silent repair', () => {
+  for (const normalize of [helpers.normalizeItemTimingRanges, helpers.normalizeSegmentTimings]) {
+    for (const [start, end, micro, floor] of [
+      [99, 120, 1, false], [98, 120, 1, false], [97, 120, 0, false],
+      [99, 100, 0, true], [99, 99, 0, true], [99, 401, 0, false],
+    ]) {
+      const report = {};
+      const items = [{ text: 'A', start: 0, end: 100 }, { text: 'B', start, end }];
+      const fixed = normalize([{ start: 0, end: 400, items }], 100, report);
+      assert.ok(fixed > 0);
+      assert.equal(report.micro || 0, micro);
+      assert.equal(Boolean(report.usedFloor), floor);
+      assert.equal(items[1].start, 100);
+      assert.equal(items[1].end, floor ? 200 : end);
+    }
+  }
+});
+
+test('a fallback causing a second overlap never hides the second repair', () => {
+  const report = {};
+  const items = [{ text: 'A', start: 0, end: 0 }, { text: 'B', start: 99, end: 150 }];
+  assert.equal(helpers.normalizeItemTimingRanges([{ start: 0, end: 200, items }], 100, report), 2);
+  assert.deepEqual(report, { usedFloor: true });
+});
+
+test('segment overlaps and first-word overhangs are never silent', () => {
+  const segments = [{ start: 0, end: 100 }, { start: 99, end: 300,
+    items: [{ text: 'X', start: 98, end: 150 }] }];
+  const report = {};
+  assert.equal(helpers.normalizeItemTimingRanges(segments, 100, report), 1);
+  assert.equal(segments[1].start, 99);
+  assert.equal(helpers.normalizeSegmentTimings(segments, 100, report), 2);
+  assert.equal(segments[1].start, 100);
+  assert.deepEqual(report, {});
+});
+
 test('translates timing-repair flash hints to English', () => {
+  assert.equal(i18n.translateText('已自动修复 1 处异常时间码', 'en'), 'Auto-repaired 1 timing issue');
+  assert.equal(i18n.translateText('已自动修复 2 处异常时间码（保底 100ms）', 'en'),
+    'Auto-repaired 2 timing issues (100 ms fallback)');
   assert.equal(
     i18n.translateText('已自动修复 2 处 0 长时间码（保底 100ms）', 'en'),
     'Auto-repaired 2 zero-length timings (100 ms minimum)',
