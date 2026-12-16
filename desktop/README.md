@@ -28,7 +28,7 @@ Windows 安装时可自行勾选「Open with」，默认关闭。仅登记独立
 ### 维护者验证
 
 - 在干净工作树按 Windows 开发构建流程生成 Lite 的 dist/MAW 后，用 Inno Setup 6.7.4 编译：`python scripts/packaging/starlight_windows.py --iscc <ISCC.exe 路径> --output <空目录>`。只接受 2.x beta/rc，不将安装包上传到 Release。
-- [并装检查](../.github/workflows/starlight-preview.yml)仅在同库 2.0dev 相关 PR 的 GitHub 托管机运行。Windows 用固定 #585 安装器候选与已校验的 1.13.0 Lite 便携内容制成测试夹具，验证双启动、双向卸载与重装。不是已发布 1.x 安装器。Mac 用与发布相同的脚本检查包内工具、实际字幕像素和归档重开。
+- [并装检查](../.github/workflows/starlight-preview.yml)仅在同库 2.0dev 相关 PR 的 GitHub 托管机运行。Windows 并装使用专门的测试安装器封装已校验的 1.13.0 Lite 实际程序，沿用 #585 的安装身份、路径和选择器，验证双启动、双向卸载与重装。这不证明 #585 安装器能用。另一个独立托管 Windows 环境直接演练固定提交的原始 #585 安装器，仅报告其自身的结果。两者均不是已发布的 1.x 安装器。Mac 用与发布相同的脚本检查包内工具、实际字幕像素和归档重开。
 - 运行成功仅证明托管机及该提交通过。用户实际桌面交互、双击、长期升级和正式签名分发需另行验收。
 
 ---

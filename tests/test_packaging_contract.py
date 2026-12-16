@@ -750,8 +750,13 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         bundle = read_text("scripts/packaging/starlight_macos.sh")
         self.assertLess(
             bundle.index("cp -R dist/MAW.app dist/MAW-lite.app"),
-            bundle.index("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg"),
+            bundle.index('cp "build/macos-ffmpeg-tools/bin/$tool" dist/MAW.app/Contents/MacOS/ffmpeg/bin/'),
         )
+        self.assertIn('cp "build/macos-ffmpeg-tools/$notice" dist/MAW.app/Contents/Resources/ffmpeg/', bundle)
+        self.assertNotIn("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS", bundle)
+        hosted = read_text(".github/workflows/starlight-preview.yml")
+        self.assertIn('cmp "$GITHUB_WORKSPACE/build/macos-ffmpeg-tools/$notice" "$app/Contents/Resources/ffmpeg/$notice"', hosted)
+        self.assertLess(hosted.index("ditto -x -k full.zip out"), hosted.index('codesign --verify --deep --strict "$app"'))
         self.assertNotIn("curl ", bundle)
         self.assertIn("codesign --verify --deep --strict", bundle)
         self.assertIn("dist/MAW.app/Contents/MacOS/MAW --smoke-import", bundle)

@@ -13,3 +13,9 @@
 ## 放行边界
 
 Windows 安装程序仅供隔离预览，拒绝复用非空或既存目录，安装和卸载前检查路径。尚未固定所有祖先目录句柄，不能宣称抵御同账户恶意并发换链。预览不启用自动安装，不上传安装包。合并前须核对当前 SHA 的 Windows 两个真实程序启动、手动打开、双向卸载与回退，以及 Apple Silicon 完整包字幕烧录、签名校验和归档重开。静态测试不能代替托管任务。未动个人安装和工程。
+
+## 首轮托管演练
+
+- [并装与 macOS](https://github.com/Moyf/moys-asr-workflow/actions/runs/49811546508)：Windows 已编出两个安装器，但旧版第一次安装即返回 7，未进入并装。在[原版安装演练](https://github.com/Moyf/moys-asr-workflow/actions/runs/49809572858)也复现。将 1.x 实际程序、选择器、标识与目录交给专用测试夹具；另留独立托管机安装未经修改的 #585 固定版本，失败不忽略，每次只输出分类过的日志线索。
+- Apple Silicon 工具校验、签名和片段烧录通过。解压后严格签名报错定位在 FFmpeg 的 LICENSE.md。按 [Apple TN2206](https://developer.apple.com/library/archive/technotes/tn2206/_index.html) 将文本移到 Resources，MacOS 下只放两个可执行文件；在解压后逐字节核对五份声明及严格验签，禁止临时补签掩盖问题。
+- [额外测试](https://github.com/Moyf/moys-asr-workflow/actions/runs/49811546505)中旧版未标识编辑器仍预期媒体被占用。拆分为有标识的同版编辑器与无标识旧版两个回归，均不可复用其他工程。

@@ -12,6 +12,7 @@ on:
       - 'scripts/packaging/smoke_starlight_*'
       - 'scripts/prepare_macos_ffmpeg.sh'
       - 'tests/test_starlight_*'
+      - 'tests/fixtures/starlight_1x.iss'
 
 permissions:
   contents: read
@@ -58,11 +59,11 @@ jobs:
       - name: Check preview boundaries before packaging
         run: uv run --no-sync python scripts/run_tests.py tests/test_starlight_coexist.py tests/test_starlight_packaging.py tests/test_packaging_contract.py
 
-      - name: Check out the exact 1.x installer fixture (test input only)
+      - name: Check out the pinned 1.x payload tools (test input only)
         if: runner.os == 'Windows'
         uses: actions/checkout@v5
         with:
-          ref: eca8ac415eb9db84fab84dee91b58ef591e6c00c
+          ref: a6020108fd13c7742613cf696af4d4709a35047e
           path: .artifacts/lite-fixture
           persist-credentials: false
       - name: Build actual Windows Lite payload
@@ -76,7 +77,7 @@ jobs:
           curl.exe -fL --retry 3 --max-time 120 -o build/get-pip.py https://bootstrap.pypa.io/get-pip.py
           if ($LASTEXITCODE -ne 0) { throw 'Bootstrap download failed' }
           .\scripts\build-windows.ps1 -SkipTests
-      - name: Install both, start both, check preservation in both removal orders and roll back
+      - name: Check both removal orders and rollback with a minimal 1.x fixture and real apps
         if: runner.os == 'Windows'
         run: uv run --no-sync python scripts/packaging/smoke_starlight_windows.py
 
@@ -105,7 +106,33 @@ jobs:
           zip -qry full.zip MAW-Starlight.app
           ditto -x -k full.zip out
           app="$PWD/out/MAW-Starlight.app"
+          for notice in LICENSE.md COPYING.GPLv3 COPYING.LGPLv2.1 COPYING.LGPLv3 SOURCE.txt; do
+            cmp "$GITHUB_WORKSPACE/build/macos-ffmpeg-tools/$notice" "$app/Contents/Resources/ffmpeg/$notice"
+            test ! -e "$app/Contents/MacOS/ffmpeg/$notice"
+          done
           codesign --verify --deep --strict "$app"
           "$app/Contents/MacOS/MAW" --smoke-import
           "$app/Contents/MacOS/ffmpeg/bin/ffmpeg" -nostdin -v error -f lavfi -i color=s=160x96:r=10:d=1 -c:v libx264 -y out.mp4
           "$app/Contents/MacOS/ffmpeg/bin/ffprobe" -v error -show_entries stream=codec_name -of csv=p=0 out.mp4 | grep -Fx h264
+
+  legacy-installer:
+    name: Independent 1.x installer preflight (not a 2.x result)
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.repository == 'Moyf/moys-asr-workflow'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: a6020108fd13c7742613cf696af4d4709a35047e
+          path: .artifacts/lite-fixture
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Check original 1.x installer alone on a separate clean machine
+        run: python scripts/packaging/smoke_starlight_windows.py --check-1x

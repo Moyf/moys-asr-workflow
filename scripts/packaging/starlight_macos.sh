@@ -9,7 +9,16 @@ cp -R dist/MAW.app dist/MAW-lite.app
 test ! -e dist/MAW-lite.app/Contents/MacOS/ffmpeg
 codesign --verify --deep --strict dist/MAW-lite.app
 dist/MAW-lite.app/Contents/MacOS/MAW --smoke-import
-cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg
+# Non-Mach-O files under MacOS depend on extended attribute signatures, which
+# ZIP doesn't keep. Seal license/source records as Resources instead (TN2206).
+mkdir -p dist/MAW.app/Contents/MacOS/ffmpeg/bin dist/MAW.app/Contents/Resources/ffmpeg
+for tool in ffmpeg ffprobe; do
+  cp "build/macos-ffmpeg-tools/bin/$tool" dist/MAW.app/Contents/MacOS/ffmpeg/bin/
+done
+for notice in LICENSE.md COPYING.GPLv3 COPYING.LGPLv2.1 COPYING.LGPLv3 SOURCE.txt; do
+  test -s "build/macos-ffmpeg-tools/$notice"
+  cp "build/macos-ffmpeg-tools/$notice" dist/MAW.app/Contents/Resources/ffmpeg/
+done
 
 codesign --force --deep --sign - dist/MAW.app
 dist/MAW.app/Contents/MacOS/ffmpeg/bin/ffmpeg -version >/dev/null

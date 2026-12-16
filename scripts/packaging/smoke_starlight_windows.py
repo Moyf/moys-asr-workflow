@@ -17,7 +17,7 @@ from zipfile import ZipFile
 
 from starlight_windows import INSTALL_MARKER, PRODUCT_ID, PROGRAM, PROG_ID, ROOT, build
 
-FIXTURE = "eca8ac415eb9db84fab84dee91b58ef591e6c00c"
+FIXTURE = "a6020108fd13c7742613cf696af4d4709a35047e"
 CLASSES = r"Software\Classes"
 OPEN_WITH = CLASSES + r"\.mosp\OpenWithProgids"
 UNINSTALL = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{" + PRODUCT_ID + "}_is1"
@@ -90,6 +90,59 @@ def running(executable: Path, port: int, project: Path, environment: dict[str, s
             process.wait(timeout=10)
 
 
+def setup_diagnostic(path: Path) -> str:
+    """Expose only classified setup events. Logs may contain environment and local paths."""
+    if not path.is_file():
+        return "log missing"
+    data = path.read_bytes()
+    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    log = data.decode(encoding, errors="replace").casefold()
+    events = {
+        "folder guard": "cannot verify the installation folder",
+        "version guard": "a newer or equal version",
+        "in use": "is in use",
+        "payload verification": "could not verify the installer",
+        "preflight exception": "payload failed preflight",
+        "preview location guard": "requires its own empty location",
+        "preview in use": "close all maw starlight windows",
+        "not a clean fixture": "requires a clean 1.x fixture",
+        "missing file": "cannot find the file",
+        "access denied": "access is denied",
+        "preparation": "preparing to install",
+        "installation": "installation process starting",
+        "rollback": "rolling back changes",
+    }
+    seen = [name for name, phrase in events.items() if phrase in log]
+    return ", ".join(seen) or "no recognized event"
+
+
+def install_runner(legacy, work: Path):
+    step = 0
+
+    def run(exe: Path, *args: str, blocked: bool = False) -> None:
+        nonlocal step
+        step += 1
+        path = work / f"setup-{step:02}.log"
+        if path.exists():
+            raise RuntimeError("Refusing to overwrite a diagnostic log")
+        try:
+            legacy.run(exe, *args, f"/LOG={path}", blocked=blocked)
+        finally:
+            print(f"Setup {step}: {exe.name}; {setup_diagnostic(path)}", flush=True)
+
+    return run
+
+
+def build_fixture(iscc: Path, lite, portable: Path, stage: Path, version: str) -> Path:
+    """One known layout with real 1.x binaries. Not a test of the draft 1.x installer."""
+    lite.build_selector(stage)
+    script = ROOT / "tests/fixtures/starlight_1x.iss"
+    subprocess.run([str(iscc), "/Qp", f"/O{stage}", f"/DVersion={version}", f"/DBundle={portable}",
+                    f"/DStage={stage}", f"/DProductId={lite.APP_ID[1:-1]}", str(script)],
+                   timeout=360, check=True)
+    return stage / "MAW-1x-CI-fixture.exe"
+
+
 def main() -> None:
     if (not __debug__ or sys.platform != "win32" or os.getenv("GITHUB_ACTIONS") != "true"
             or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted" or os.getenv("GITHUB_BASE_REF") != "2.0dev"
@@ -116,8 +169,11 @@ def main() -> None:
         raise RuntimeError("Not a clean disposable profile")
     work = Path(os.environ["RUNNER_TEMP"]) / "starlight-coexist"
     work.mkdir()
+    if sys.argv[1:] not in ([], ["--check-1x"]):
+        raise SystemExit("Unknown test mode")
+    run_setup = install_runner(legacy, work)
     legacy.download(legacy.INNO, legacy.INNO_DIGEST, work / "inno.exe")
-    legacy.run(work / "inno.exe", "/PORTABLE=1", "/CURRENTUSER", "/NOICONS", "/TASKS=", f"/DIR={work / 'iscc'}")
+    run_setup(work / "inno.exe", "/PORTABLE=1", "/CURRENTUSER", "/NOICONS", "/TASKS=", f"/DIR={work / 'iscc'}")
     iscc = work / "iscc/ISCC.exe"
     legacy.download(legacy.OLD_ZIP, legacy.OLD_DIGEST, work / "1x.zip")
     with ZipFile(work / "1x.zip") as archive:
@@ -126,10 +182,22 @@ def main() -> None:
     stage = work / "1x"
     stage.mkdir()
     lite.prepare(portable, legacy.OLD, stage)
-    old = lite.compile_setup(iscc, portable, stage, work / "legacy", legacy.OLD)
+    old_uninstall = old_root / "unins000.exe"
+    if sys.argv[1:] == ["--check-1x"]:
+        print("Independent baseline: unmodified 1.x installer, no preview installed", flush=True)
+        old = lite.compile_setup(iscc, portable, stage, work / "legacy", legacy.OLD)
+        run_setup(old)
+        legacy.check_active(old_root, old_link, legacy.OLD)
+        run_setup(old_uninstall)
+        assert legacy.registry() is None and not old_link.exists()
+        print("PASS: unmodified 1.x fixture installed and removed")
+        return
+
+    print("Isolation: minimal test wrapper, actual 1.13.0 app and selector, not the #585 installer", flush=True)
+    old = build_fixture(iscc, lite, portable, stage, legacy.OLD)
     preview = build(iscc, work / "preview")
     old_exe, new_exe = old_root / legacy.OLD / "MAW.exe", new_root / "MAW-Starlight.exe"
-    old_uninstall, new_uninstall = old_root / "unins000.exe", new_root / "unins000.exe"
+    new_uninstall = new_root / "unins000.exe"
     old_data.mkdir()
     project = work / "两个入口.mosp"
     project.write_text('{"segments": []}\n', encoding="utf-8")
@@ -152,18 +220,18 @@ def main() -> None:
         assert registry(OPEN_WITH, "Other.Project") == ""
 
     # Exercise a foreign directory, an occupied root, and the default opt-out before coexistence.
-    legacy.run(old)
+    run_setup(old)
     legacy.check_active(old_root, old_link, legacy.OLD)
     old_identity = (fingerprint(old_exe), fingerprint(old_link))
-    legacy.run(preview, f"/DIR={old_root}", blocked=True)
+    run_setup(preview, f"/DIR={old_root}", blocked=True)
     new_root.mkdir()
     sentinel = new_root / "unowned"
     sentinel.write_bytes(b"keep")
-    legacy.run(preview, blocked=True)
+    run_setup(preview, blocked=True)
     assert sentinel.read_bytes() == b"keep"
     sentinel.unlink()
     new_root.rmdir()
-    legacy.run(preview)
+    run_setup(preview)
     assert new_link.is_file() and new_exe.is_file() and not (new_data / ".env").exists()
     assert registry(OPEN_WITH, PROG_ID) is None
     assert Path(registry(UNINSTALL, "InstallLocation")) == new_root
@@ -188,21 +256,21 @@ def main() -> None:
             for exe, port in ((new_exe, 8250), (old_exe, 8350)):
                 assert subprocess.run([str(exe), "--stop-server", str(port)], env=common, timeout=25).returncode != 0
             assert first.poll() is None and second.poll() is None
-            legacy.run(new_uninstall, blocked=True)
+            run_setup(new_uninstall, blocked=True)
             assert new_exe.is_file()
         with running(portable_exe, 8350, project, portable_env, starlight=True) as isolated:
             assert subprocess.run([str(old_exe), "--stop-server", "8350"], env=old_env, timeout=25).returncode != 0
             assert isolated.poll() is None and first.poll() is None
         assert (new_data / "server-editor-settings.json").is_file()
         assert not (new_data / ".env").exists()
-        legacy.run(new_uninstall)
+        run_setup(new_uninstall)
         assert not new_exe.exists() and not new_link.exists() and registry(UNINSTALL, "DisplayVersion") is None
         assert first.poll() is None
         assert old_identity == (fingerprint(old_exe), fingerprint(old_link))
         preserved()
     print("PASS: side by side; foreign stops blocked; removing preview leaves running 1.x intact")
 
-    legacy.run(preview, "/TASKS=openwith")
+    run_setup(preview, "/TASKS=openwith")
     assert registry(OPEN_WITH, PROG_ID) == ""
     opener = registry(CLASSES + "\\" + PROG_ID + r"\shell\open\command")
     assert opener == f'"{new_exe}" --serve --port 0 -- "%1"'
@@ -215,20 +283,20 @@ def main() -> None:
     assert (new_data / ".env").read_text("ascii") == "MAW_GUI_LANG=en\nMAW_GUI_THEME=dark\n"
     snapshots[new_data / ".env"] = fingerprint(new_data / ".env")
     with running(new_exe, 8350, project, common, starlight=True) as second:
-        legacy.run(old_uninstall)
+        run_setup(old_uninstall)
         assert not old_exe.exists() and not old_link.exists() and legacy.registry() is None
         assert new_exe.is_file() and new_link.is_file() and second.poll() is None
         assert registry(OPEN_WITH, PROG_ID) == ""
         preserved()
-    legacy.run(new_uninstall)
+    run_setup(new_uninstall)
     assert registry(OPEN_WITH, PROG_ID) is None
     assert not new_exe.exists() and not new_link.exists()
     preserved()
-    legacy.run(old)
+    run_setup(old)
     legacy.check_active(old_root, old_link, legacy.OLD)
     with running(old_exe, 8250, project, old_env, starlight=False):
         preserved()
-    legacy.run(old_uninstall)
+    run_setup(old_uninstall)
     preserved()
     print("PASS: optional Open With and appearance import; removing 1.x leaves 2.0 intact; rollback to 1.x")
 

@@ -79,6 +79,23 @@ class StarlightPackagingTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Refusing to install outside", result.stderr)
 
+    def test_legacy_setup_is_not_silently_substituted_by_the_coexistence_fixture(self) -> None:
+        workflow = (package.ROOT / ".github/workflows/starlight-preview.yml").read_text("utf-8")
+        harness = (package.ROOT / "scripts/packaging/smoke_starlight_windows.py").read_text("utf-8")
+        fixture = (package.ROOT / "tests/fixtures/starlight_1x.iss").read_text("utf-8")
+        self.assertEqual(workflow.count("a6020108fd13c7742613cf696af4d4709a35047e"), 2)
+        self.assertIn("legacy-installer:", workflow)
+        self.assertIn("smoke_starlight_windows.py --check-1x", workflow)
+        self.assertNotIn("continue-on-error", workflow)
+        self.assertIn("lite.compile_setup(iscc", harness)
+        self.assertIn("build_fixture(iscc, lite", harness)
+        self.assertIn('f"/LOG={path}"', harness)
+        self.assertIn("if path.exists():", harness)
+        self.assertIn("github-hosted", fixture)
+        self.assertIn("pull_request", fixture)
+        self.assertNotIn("[UninstallDelete]", fixture)
+        self.assertNotIn("[Run]", fixture)
+
     def test_hosted_checks_do_not_publish_or_sign_with_production_material(self) -> None:
         workflow = (package.ROOT / ".github/workflows/starlight-preview.yml").read_text("utf-8")
         for required in ("contents: read", "macos-15", "windows-2022", "branches: [2.0dev]",
