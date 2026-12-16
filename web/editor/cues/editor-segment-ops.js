@@ -374,6 +374,7 @@ export function initMaweSegmentOps() {
 
     let linkedChanged = false;
     let boundConflict = false;
+    let movedCount = plan.changes.length;
     const changedSegments = [];
     const followerMoves = new Map();
     const moveSegment = (segment, change) => {
@@ -431,6 +432,7 @@ export function initMaweSegmentOps() {
       });
       followerPlans.forEach((followerPlan, track) => {
         followerPlan.changes.forEach((change) => moveSegment(track.segments[change.index], change));
+        movedCount += followerPlan.changes.length;
         track._dirty = true;
         linkedChanged = true;
       });
@@ -438,21 +440,21 @@ export function initMaweSegmentOps() {
       if (linkedChanged) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
       MaweMultiSubtitleCore.syncBindingOffsets();
       syncTimelineGroupRanges();
-      command.commit({ cueList: true, preview: 'update' });
-      return true;
+      return command.commit({ cueList: true, preview: 'update' }, {
+        text: ui(
+          `已将 ${movedCount} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
+          `Shifted ${movedCount} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
+        ),
+        undo: movedCount > 1,
+      });
     }, { captureView: true });
 
     const dialog = document.getElementById('subtitle-time-offset-dialog');
     if (dialog?.open) dialog.close();
-    if (!applied || boundConflict) {
+    if (boundConflict) {
       MaweHint.flashHint(ui('无法调整：绑定的副字幕空间受阻，未更改任何字幕', 'Cannot adjust: bound subtitles have no free space; no cues were changed'), 'invalid');
-      return false;
     }
-    MaweHint.flashHint(ui(
-      `已将 ${plan.changes.length} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-      `Shifted ${plan.changes.length} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-    ), 'success');
-    return true;
+    return applied;
   }
 
 
@@ -752,7 +754,7 @@ export function initMaweSegmentOps() {
         });
       }
     }
-    const count = sorted.length + (extensionSelection === null ? 0 : extensionIndices.size);
+    const count = sorted.length + extensionIndices.size;
     return MaweCommands.run(`删除 ${count} 条字幕`, (command) => {
       // Hidden or unselected secondary cues stay in the project; only their orphaned bindings are removed.
       const removedBindings = removeDeletedCueBindings(multi, mainIds, extensionTrack, extensionIndices);
@@ -795,9 +797,8 @@ export function initMaweSegmentOps() {
       // 上面 shiftHeadIdx 已经覆盖（它扫所有 segments 的所有 ref）
       clearSelection({ silent: true });
       MawePlaybackLoop.lastActive = -1;
-      command.commit({ cueList: true });
-      MaweHint.flashHint(`已删除 ${count} 条`, 'success');
-    });
+      command.commit({ cueList: true }, { text: `已删除 ${count} 条`, undo: count > 1 });
+    }, { captureView: true });
   }
 
 
@@ -812,11 +813,13 @@ export function initMaweSegmentOps() {
       const removedBindings = removeDeletedCueBindings(MaweMultiSubtitleCore.getMultiSubtitleState(), new Set(), track, removeSet);
       spliceDeletedExtensionSegments(track, removeSet);
       clearSelection({ silent: true });
-      command.commit({ cueList: true });
       const message = `已删除 ${removeSet.size} 条副字幕`;
-      MaweHint.flashHint(removedBindings.length
-        ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message, 'success');
-    });
+      command.commit({ cueList: true }, {
+        text: removedBindings.length
+          ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message,
+        undo: removeSet.size > 1,
+      });
+    }, { captureView: true });
   }
 
   global.MaweSegmentOps = Object.freeze({

@@ -566,7 +566,7 @@
     '保留版本数': 'Versions to keep',
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
-    '撤销': 'Undo', '重做': 'Redo',
+    '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -1800,6 +1800,7 @@
     '按文字位置拆分': 'Split at text position', '跳转到字幕并播放': 'Seek to subtitle and play',
     '渐进拆分': 'Progressive split', '复制拆分': 'Duplicate split',
     '分配表情包…': 'Assign sticker…', '删除表情包': 'Remove sticker',
+    '已清除叠加字幕表情包': 'Removed overlay subtitle sticker',
     '标记颜色': 'Mark color', '清除颜色': 'Clear color',
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
@@ -2418,6 +2419,14 @@
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
     match = /^将影响 (\d+) 条字幕$/.exec(text);
     if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已移动 (\d+) 条字幕(?:，(.+))?$/.exec(text);
+    if (match) {
+      const [, count, details] = match;
+      const message = `Moved ${count} subtitle${count === '1' ? '' : 's'}`;
+      return details ? `${message}, ${details.split('，').map(detail => translateText(detail, EN)).join(', ')}` : message;
+    }
+    match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
+    if (match) return `Cleared color from ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
     if (match) {
       const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
