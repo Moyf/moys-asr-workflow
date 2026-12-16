@@ -128,6 +128,18 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     configure_utf8_stdio()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        from maw.windows_lite_install import allow_launch
+
+        if not allow_launch():
+            message = "无法确认 MAW 可安全启动。请等待安装或卸载结束后重试。"
+            if _is_gui_invocation(raw_argv):
+                import ctypes
+
+                ctypes.windll.user32.MessageBoxW(None, message, "MAW", 0x30)
+            elif sys.stderr is not None:
+                print(message, file=sys.stderr)
+            return 1
     if raw_argv and not _is_gui_debug_invocation(raw_argv) and raw_argv[0] not in _INTERNAL_FLAGS:
         from maw.cli import main as cli_main
 
