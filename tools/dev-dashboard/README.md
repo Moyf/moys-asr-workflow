@@ -19,6 +19,7 @@ node tools/dev-dashboard/serve.mjs [--port 8262] [--open]
 
 - **PR 看板**：6 列（未分配 / Backlog / Review / Fixing / Hold / Pass），卡片可拖拽分列，也可用卡片右下角下拉选择；每次刷新拉取最新数据，顶栏可开 60 秒自动刷新。首次读取、手动及自动刷新均显示原生不定进度条与加载状态（gh 没有真实百分比），期间禁用刷新按钮、阻止重复刷新，旧卡片保留可用；四路读取全部结束后统一更新，失败保留旧数据并显示错误。
 - **正文悬停预览**：悬停卡片约 300ms 显示正文浮层，鼠标移入浮层可滚动、选字；正文随 `gh pr list` 一次获取，悬停不另发请求。键盘聚焦 PR 标题也可打开，按 ↓ 进入正文阅读，Esc 关闭。支持标题、段落、列表、粗斜体、代码、引用、链接、GFM 表格和任务列表；原始 HTML 作为文本显示，不加载图片，仅显示图片说明。仅允许绝对 HTTP(S) 链接，新标签打开并隔离来源；不自动访问链接。空字符串 / 空白 / null 显示「暂无正文」，缺失或非法类型则提示重启看板服务，数据恢复后清除告警；点击标题仍在新标签打开 GitHub PR。
+- **卡片媒体预览**：完整显示下，卡片按正文顺序展示最多 4 项去重后的 GitHub 图片或视频。图片在滚到卡片时加载；视频点「播放视频」才加载播放，可用播放器拖动进度。支持 GitHub 上传的无后缀附件、旧版 GitHub 上传，以及 PR 所在仓库里的 Markdown 图片。私有、失效或浏览器不支持的附件可用「打开原附件」查看。精简显示不加媒体区，正文浮层仍只显示文字。
 - **自定义状态**：即上面的六列，数据存在 `.artifacts/dev-dashboard/status.json`（git 忽略，不入库、不上传）。要调整状态集，改 `app.js` 顶部的 `STATUSES` 数组即可，server 端不限定枚举。
 - **合并状态**：卡片左边框显示 GitHub 上的合并就绪情况，与手动分列或 milestone 无关。CI 已通过但有合并冲突时标黄（!）；CI 失败（即使同时有冲突）或其他合并阻塞标红（✕）。GitHub 确认可合并，且 CI 已通过或没有 CI 时标绿（✓）。只有等待 CI、草稿或状态未确定时不高亮。精简显示保留符号，完整显示可查看状态文字。
 - **milestone 视角**：卡片显示所属 milestone；`dueOn` 两周内或已逾期会高亮；工具栏可按「未挂 milestone」筛选。
@@ -33,6 +34,7 @@ node tools/dev-dashboard/serve.mjs [--port 8262] [--open]
 - 只绑定 `127.0.0.1`，并校验 `Host` 头（防 DNS rebinding）；
 - 静态资源只暴露面板自身文件、两个精确映射的共用主题资源与 `tools/changelog-editor/` 目录，禁止路径穿越；共用资源不放宽面板的 CSP；
 - 服务端不保存任何 GitHub 令牌，认证完全复用本机 `gh` CLI 的登录态；
+- 媒体预览仅使用当前开放 PR 正文中识别到的 GitHub 地址，页面走同源路径；不会把本机 `gh`、浏览器登录态或来源地址发给媒体服务器。只通过明确允许的 GitHub 附件重定向读取有体积上限的图片或视频，第三方图片、SVG、原始 HTML 和 iframe 不预加载；看板 CSP 保持原样。
 - 无认证机制，**不要**把端口转发到外网。
 - Markdown 使用本地固定版本 marked 15.0.12 的词法分析，节点通过白名单构造而非注入解析器生成的 HTML；不支持 GitHub 专属扩展或原始 HTML。解析器资源缺失时显示原文并提示重启旧服务。
 - 本地 `marked-15.0.12.min.js` 来自 npm `marked@15.0.12` 发布包（MIT，许可证见 `marked-LICENSE.md`）；包 SHA-512 / npm integrity 为 `sha512-8dD6FusOQSrpv9Z1rdNMdlSgQOIP880DHqnohobOmYLElGEqAL/JvxvuxZO16r4HtjTlfPRDC1hbvxC9dPN2nA==`。运行时不访问 CDN。
@@ -40,10 +42,10 @@ node tools/dev-dashboard/serve.mjs [--port 8262] [--open]
 ## 自测
 
 ```bash
-node --test tools/dev-dashboard/serve.test.mjs
+node --test tools/dev-dashboard/serve.test.mjs tools/dev-dashboard/pr-media.test.mjs
 ```
 
-覆盖正文随列表获取、front-matter 解析、清单分组、CI 结论汇总、状态与忽略表读写（含原子写与损坏 JSON）、写端点 CSRF / 参数校验、已有实例探测（`isDashboardServing`）。
+覆盖正文随列表获取、媒体提取和去重、同源限定、重定向与范围响应限制、清单分组、CI 结论汇总、本地状态和写端点校验、已有实例探测（`isDashboardServing`）。
 
 浏览器回归（需仓库开发依赖与 Playwright Chromium；不启动服务、不访问 GitHub）：
 
@@ -51,7 +53,7 @@ node --test tools/dev-dashboard/serve.test.mjs
 node --test tools/dev-dashboard/app.test.mjs
 ```
 
-覆盖 hover / 键盘预览、空正文与外部 HTML 安全、缺字段告警与恢复、浮层内滚动、刷新与拖拽清理、窄屏与视口边缘布局，以及慢加载进度、手动 / 自动刷新重入、早失败等待其余请求、原子更新与失败保留旧数据。
+覆盖卡片图片、点击播放、失败回退、精简与排版，正文 hover / 键盘预览、外部 HTML 安全、缺字段告警与恢复、浮层内滚动、刷新与拖拽清理、窄屏布局，以及加载进度、刷新重入、原子更新与失败保留旧数据。
 
 工具精简与主题对拍回归见 `tests/e2e/tool-compact.spec.mjs`，说明阅读器的共享模块见 [tools/shared/README.md](../shared/README.md)。本轮保留 PR 正文专用输出，不静默改动上游安全策略。
 

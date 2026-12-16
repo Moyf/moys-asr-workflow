@@ -487,6 +487,138 @@ function mergeStatusOf(pr, checks) {
   return ['pending', '合并状态待确认'];
 }
 
+// Detached and compact cards don't fetch attachment data. The browser only
+// receives same-origin media; direct links are deliberate user navigation.
+let mediaRequests = new AbortController();
+const mediaLoaders = new WeakMap();
+const mediaObserver = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !target.isConnected || document.documentElement.classList.contains('tool-compact')) continue;
+    mediaObserver.unobserve(target);
+    mediaLoaders.get(target)?.();
+    mediaLoaders.delete(target);
+  }
+});
+
+function pauseCardMedia(dispose = false) {
+  el.board.querySelectorAll('.card-media video').forEach(video => {
+    video.pause();
+    if (dispose) { video.removeAttribute('src'); video.load(); }
+  });
+}
+
+document.addEventListener('tool-density-change', () => {
+  if (document.documentElement.classList.contains('tool-compact')) pauseCardMedia();
+});
+
+function buildCardMedia(items) {
+  const attachments = (Array.isArray(items) ? items : []).filter(item =>
+    item && /^[\da-f]{64}$/.test(item.key) && /^https:\/\/[^\s\\]+$/i.test(item.url)
+    && ['image', 'video', 'attachment'].includes(item.kind),
+  );
+  if (!attachments.length) return null;
+  const section = document.createElement('section');
+  section.className = 'card-media';
+  section.setAttribute('aria-label', 'PR 媒体预览');
+  section.addEventListener('dragstart', event => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  const heading = document.createElement('h3');
+  heading.textContent = '媒体预览';
+  const strip = document.createElement('div');
+  strip.className = 'card-media-grid';
+  section.append(heading, strip);
+  const signal = mediaRequests.signal;
+  for (const { key, url, kind, label } of attachments.slice(0, 4)) {
+    const name = label || (kind === 'image' ? 'PR 图片' : 'PR 附件');
+    const src = '/api/pr-media/' + key;
+    const tile = document.createElement('figure');
+    tile.className = 'card-media-tile';
+    tile.dataset.kind = kind;
+    const frame = document.createElement('div');
+    frame.className = 'card-media-frame';
+    const caption = document.createElement('figcaption');
+    const original = document.createElement('a');
+    original.href = url;
+    original.target = '_blank';
+    original.rel = 'noopener noreferrer';
+    original.textContent = label || '打开原附件';
+    original.setAttribute('aria-label', name + '：打开原附件');
+    if (label) original.title = '打开原附件：' + label;
+    caption.append(original);
+    tile.append(frame, caption);
+    strip.append(tile);
+
+    function unavailable() {
+      frame.replaceChildren(Object.assign(document.createElement('span'), {
+        className: 'card-media-message', textContent: '无法预览',
+      }));
+      original.textContent = '打开原附件';
+    }
+
+    function show(kind) {
+      tile.dataset.kind = kind;
+      if (kind === 'image') {
+        const image = document.createElement('img');
+        image.alt = name;
+        image.decoding = 'async';
+        image.draggable = false;
+        image.addEventListener('error', unavailable, { once: true });
+        image.src = src;
+        frame.replaceChildren(image);
+        return;
+      }
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'card-media-play';
+      const icon = Object.assign(document.createElement('span'), { textContent: '▶' });
+      icon.setAttribute('aria-hidden', 'true');
+      play.append(icon, '播放视频');
+      play.addEventListener('click', () => {
+        hidePrPreview();
+        const video = document.createElement('video');
+        video.controls = true;
+        video.playsInline = true;
+        video.tabIndex = 0;
+        video.setAttribute('aria-label', 'PR 视频预览');
+        video.addEventListener('error', () => {
+          const focused = document.activeElement === video;
+          unavailable();
+          if (focused) original.focus({ preventScroll: true });
+        }, { once: true });
+        video.src = src;
+        frame.replaceChildren(video);
+        video.focus({ preventScroll: true });
+        video.play().catch(() => {}); // Native controls remain usable if playback is blocked.
+      }, { once: true });
+      frame.replaceChildren(play);
+    }
+
+    if (kind === 'video') {
+      show(kind);
+    } else {
+      frame.textContent = '等待加载';
+      mediaLoaders.set(tile, async () => {
+        if (kind === 'image') return show(kind);
+        try {
+          const result = await fetchJson(src + '/kind', { signal });
+          if (signal.aborted || !tile.isConnected) return;
+          if (!['image', 'video'].includes(result?.kind)) return unavailable();
+          if (document.documentElement.classList.contains('tool-compact')) {
+            mediaLoaders.set(tile, () => show(result.kind));
+            mediaObserver.observe(tile);
+          } else show(result.kind);
+        } catch {
+          if (!signal.aborted) unavailable();
+        }
+      });
+      mediaObserver.observe(tile);
+    }
+  }
+  return section;
+}
+
 function buildCard(pr) {
   const checks = summarizeChecksClient(pr.statusCheckRollup);
   const [mergeTone, mergeLabel] = mergeStatusOf(pr, checks);
@@ -566,6 +698,9 @@ function buildCard(pr) {
   meta.className = 'card-meta';
   meta.textContent = `更新于 ${timeAgo(pr.updatedAt)}`;
   card.append(meta);
+
+  const media = buildCardMedia(pr.media);
+  if (media) card.append(media);
 
   // 核对清单行
   const checkRow = document.createElement('div');
@@ -666,6 +801,10 @@ function generationPrompt(pr) {
 
 function render() {
   hidePrPreview();
+  pauseCardMedia(true);
+  mediaObserver.disconnect();
+  mediaRequests.abort();
+  mediaRequests = new AbortController();
   renderMilestoneOptions();
   renderAuthorOptions();
   renderStats();

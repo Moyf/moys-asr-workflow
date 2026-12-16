@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { scanPrMedia } from './pr-media.mjs';
 
 const ORIGIN = 'http://127.0.0.1:8262';
 const assets = new Map(await Promise.all([
@@ -42,7 +43,7 @@ function deferred() {
 
 async function openDashboard(t, {
   prs = [makePr(42)], statusMap = {}, viewport, colorScheme, pending = {}, failures = {},
-  waitForLoad = true, clock = false, missingParser = false,
+  waitForLoad = true, clock = false, missingParser = false, mediaFiles = {},
 } = {}) {
   const page = await browser.newPage({ viewport: viewport ?? { width: 1280, height: 800 }, colorScheme });
   t.after(() => page.close());
@@ -61,6 +62,7 @@ async function openDashboard(t, {
     if (missingParser && pathname === '/marked-15.0.12.min.js') return route.fulfill({ status: 404, body: 'Not Found' });
     if (pathname.startsWith('/api/')) {
       apiCalls.push(pathname);
+      if (pathname.startsWith('/api/pr-media/')) return route.fulfill(mediaFiles[pathname] ?? { status: 404 });
       await data.pending[pathname];
       if (data.failures[pathname]) return route.fulfill({ status: 500, json: { error: data.failures[pathname] } });
       const payload = {
@@ -657,3 +659,96 @@ for (const trigger of ['hover', 'focus']) {
     await expect(page.locator('#pr-preview')).toBeHidden();
   });
 }
+
+test('card evidence is ordered and local, plays only on request, and falls back without touching card state', async (t) => {
+  const github = 'https://github.com/user-attachments/assets/';
+  const first = github + '11111111-1111-1111-1111-111111111111';
+  const second = github + '22222222-2222-2222-2222-222222222222';
+  const clip = github + '33333333-3333-3333-3333-333333333333';
+  const rejected = github + '44444444-4444-4444-4444-444444444444';
+  const body = ['![操作前](' + first + ')', '![操作后](' + second + ')',
+    '![重复不显示](' + first + ')', clip, '![权限已变更](' + rejected + ')',
+    '![外部追踪图](https://tracker.invalid/test.png)', '<iframe src="https://tracker.invalid"></iframe>',
+  ].join('\n\n');
+  const evidence = makePr(42, body);
+  evidence.media = scanPrMedia(evidence);
+  const fixturePage = await browser.newPage();
+  t.after(() => fixturePage.close());
+  const [before, after, webm] = await fixturePage.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
+    const ctx = canvas.getContext('2d');
+    const draw = (word, color) => {
+      ctx.fillStyle = '#112134'; ctx.fillRect(0, 0, 320, 180);
+      ctx.fillStyle = color; ctx.fillRect(21, 30, 270, 120);
+      ctx.fillStyle = '#192536'; ctx.font = 'bold 30px sans-serif'; ctx.fillText(word, 45, 103);
+    };
+    draw('BEFORE', '#a1b6ca');
+    const first = canvas.toDataURL().split(',')[1];
+    draw('AFTER', '#9dd5ba');
+    const second = canvas.toDataURL().split(',')[1];
+    const stream = canvas.captureStream(20);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks = [];
+    recorder.ondataavailable = event => chunks.push(event.data);
+    const done = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 12; i++) {
+      draw('DEMO ' + i, '#99b9d9');
+      await new Promise(resolve => setTimeout(resolve, 65));
+    }
+    recorder.stop();
+    await done;
+    stream.getTracks().forEach(track => track.stop());
+    return [first, second, Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()))];
+  });
+  const [a, b, video, unavailable] = evidence.media.map(({ key }) => '/api/pr-media/' + key);
+  const normal = makePr(43, '只有正文，没有附件。');
+  const { page, apiCalls } = await openDashboard(t, {
+    prs: [evidence, normal], viewport: {width: 1280, height: 840}, statusMap: {42: 'review'},
+    mediaFiles: {
+      [a]: { body: Buffer.from(before, 'base64'), contentType: 'image/png' },
+      [b]: { body: Buffer.from(after, 'base64'), contentType: 'image/png' },
+      [video + '/kind']: { json: { kind: 'video' } },
+      [video]: { body: Buffer.from(webm), contentType: 'video/webm' },
+      [unavailable]: { status: 404 },
+    },
+  });
+  const card = page.locator('.card[data-pr="42"]');
+  const media = card.getByRole('region', { name: 'PR 媒体预览' });
+  const external = [];
+  page.on('request', request => { if (new URL(request.url()).origin !== ORIGIN) external.push(request.url()); });
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => media.locator('img').evaluateAll(images => images.filter(img => img.naturalWidth === 320).map(img => img.alt)))
+    .toEqual(['操作前', '操作后']);
+  await expect(media.getByText('无法预览')).toBeVisible();
+  await expect(media.getByRole('link', {name: '权限已变更：打开原附件'})).toHaveAttribute('href', rejected);
+  await expect(media.getByRole('link', {name: '操作前：打开原附件'})).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('.card[data-pr="43"] .card-media')).toHaveCount(0);
+  await expect(media.locator('video')).toHaveCount(0);
+  assert.ok(!apiCalls.includes(video), '不得在点击前下载或播放视频');
+  const compact = page.getByRole('switch', {name: '精简显示'});
+  await compact.press('Space');
+  await expect(media).toBeHidden();
+  await expect(card.getByRole('combobox')).toHaveValue('review');
+  await compact.press('Space');
+  await expect(media).toBeVisible();
+  const gaps = await card.evaluate(el => {
+    const rect = selector => el.querySelector(selector).getBoundingClientRect();
+    return [rect('.card-media').top - rect('.card-meta').bottom, rect('.card-check').top - rect('.card-media').bottom];
+  });
+  assert.ok(gaps.every(gap => gap >= 8), '证据与相邻内容留足 8px: ' + gaps);
+  if (process.env.MAW_DASHBOARD_SCREENSHOTS) {
+    await mkdir('.artifacts/dev-dashboard-preview', { recursive: true });
+    await card.screenshot({ path: '.artifacts/dev-dashboard-preview/media-card.png' });
+  }
+  await media.getByRole('button', { name: '播放视频' }).press('Enter');
+  await expect.poll(() => media.locator('video').evaluate(el => el.readyState >= 2 && el.currentTime > 0)).toBe(true);
+  await expect(media.locator('video')).not.toHaveAttribute('autoplay', '');
+  assert.ok(apiCalls.includes(video));
+  await compact.press('Space');
+  await expect(media).toBeHidden();
+  await expect.poll(() => card.locator('.card-media video').evaluate(el => el.paused)).toBe(true);
+  await expect(card.locator('.card-media [src^="https://"]')).toHaveCount(0);
+  await expect(card.getByRole('combobox')).toHaveValue('review');
+  assert.deepEqual(external, []);
+});
