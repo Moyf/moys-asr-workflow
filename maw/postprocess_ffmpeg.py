@@ -492,6 +492,7 @@ def run_burn_subtitles(
     cancel_event: Event | None = None,
     on_process: Callable[[subprocess.Popen[str]], None] | None = None,
     on_progress: Callable[[Mapping[str, str]], None] | None = None,
+    output_directory: Path | None = None,
 ) -> BurnSubtitleResult:
     """Render SRT/ASS subtitles or an .mosp/.json project into a new H.264 MP4.
 
@@ -519,6 +520,8 @@ def run_burn_subtitles(
     )
     output_source = subtitle if green_screen else media
     assert output_source is not None
+    if output_directory is not None:
+        output_source = output_directory / output_source.name
     output = _available_media_output(
         output_source,
         suffix="green-screen" if green_screen else "subtitled",

@@ -59,6 +59,7 @@ from maw.postprocess_ocr import OcrDedupArtifact, OcrDedupRequest, OcrRegion, ru
 from maw.postprocess_ffmpeg import BurnSubtitleRequest, MediaToolCancelled, normalize_video_encoder, run_burn_subtitles
 from maw.ocr_runtime import OCR_MODEL_ID, run_ocr_in_runtime
 from maw.project_preview import JsonValue
+from maw.task_publication import PublicationCancelled, file_digest
 from maw.text_conversion import TextConversion, normalize_text_conversion_mode
 
 
@@ -75,6 +76,7 @@ STEP_ORDER: Final[tuple[str, ...]] = (
     "burn",
 )
 TRANSLATION_TARGETS: Final[frozenset[str]] = frozenset({"zh", "en"})
+_BILLABLE_STEPS = {"cleanup", "proofread", "resegment", "translate"}
 SCRIPT_EXTENSIONS: Final[frozenset[str]] = frozenset({".txt", ".md", ".markdown"})
 # 断句符号的唯一真源：文稿匹配与转写共用。不再有隐式基础断句集，
 # 默认值即完整清单，用户删除某行 = 该符号不再断句、也不再从句尾剥除。
@@ -480,6 +482,7 @@ class PipelineResult:
     translated_srt_path: Path | None = None
     media_path: Path | None = None
     skipped_steps: tuple[str, ...] = ()
+    completion_manifest_path: Path | None = None
 
 
 class PostprocessCancelled(RuntimeError):
@@ -684,6 +687,7 @@ def run_postprocess_pipeline(
     resume_project_path: Path | None = None,
     resume_srt_path: Path | None = None,
     ui_language: str | None = None,
+    managed=None,
 ) -> PipelineResult:
     language = resolve_lang(ui_language)
     normalized, errors = validate_plan(plan, env_path=env_path, media_path=media_path, ffmpeg_path=ffmpeg_path, llm_settings=llm_settings)
@@ -692,7 +696,16 @@ def run_postprocess_pipeline(
     steps = enabled_steps(normalized)
     if not steps:
         raise ValueError("自动后处理没有选择任何步骤。")
-    run_directory = resume_directory.expanduser().resolve() if resume_directory is not None else _create_run_directory(media_path, lang=language)
+    if managed is not None:
+        run_directory = managed.work / "postprocess"
+        if resume_directory is None:
+            run_directory.mkdir(mode=0o700, exist_ok=True)
+            if run_directory.resolve(strict=True) != run_directory or any(run_directory.iterdir()):
+                raise ValueError("Post-processing workspace is not an empty task directory")
+        elif resume_directory != run_directory or run_directory.resolve(strict=True) != run_directory:
+            raise ValueError("Mismatch in managed post-processing workspace")
+    else:
+        run_directory = resume_directory.expanduser().resolve() if resume_directory is not None else _create_run_directory(media_path, lang=language)
     if resume_directory is not None and not run_directory.is_dir():
         raise ValueError(f"找不到可恢复的后处理目录：{run_directory}")
     source_stem = srt_path.stem or project_path.stem
@@ -725,6 +738,8 @@ def run_postprocess_pipeline(
     artifact_index = max(1, artifact_index)
     manifest["nextArtifactIndex"] = artifact_index
     _write_manifest(run_directory, manifest)
+    if managed is not None:
+        managed.task.update("postprocess", resumable=True, details={"runDirectory": str(run_directory)})
     _emit(on_event, {"stage": "start", "total": len(steps), "resumed": resume_directory is not None, "runDirectory": str(run_directory)})
     current_project = resume_project_path or project_path
     current_srt = resume_srt_path or srt_path
@@ -768,6 +783,11 @@ def run_postprocess_pipeline(
             manifest_steps = manifest["steps"]
             assert isinstance(manifest_steps, list)
             manifest_steps[index - 1]["status"] = "running"
+            if managed is not None:
+                # Commit intent before any paid call. A crash or timeout after
+                # this point is not sufficient proof the provider didn't bill.
+                managed.task.update("postprocess", billing_unknown=step_id in _BILLABLE_STEPS,
+                                    resumable=step_id not in _BILLABLE_STEPS)
             _write_manifest(run_directory, manifest)
             _emit(on_event, {"stage": "step_start", "index": index, "total": len(steps), "step": step_id})
             step_t0 = time.perf_counter()
@@ -787,6 +807,7 @@ def run_postprocess_pipeline(
                     cancel_event=cancel_event,
                     on_event=on_event,
                     llm_settings=llm_settings,
+                    **({"managed_output": True} if managed is not None else {}),
                 )
                 if step_id == "translate":
                     translation_target = str(step.get("target") or "zh")
@@ -905,7 +926,14 @@ def run_postprocess_pipeline(
                         "elapsedSeconds": round(time.perf_counter() - step_t0, 3),
                     })
                     manifest["nextArtifactIndex"] = artifact_index
+                    if managed is not None:
+                        manifest_steps[index - 1].update(projectSha256=file_digest(current_project),
+                                                         srtSha256=file_digest(current_srt))
                     _write_manifest(run_directory, manifest)
+                    if managed is not None:
+                        # Explicitly skipped means never rerun this item on a
+                        # later resume, even if its provider charged the call.
+                        managed.task.update("postprocess", billing_unknown=False, resumable=True)
                     _emit(on_event, {"stage": "step_skipped", "index": index, "total": len(steps), "step": step_id, "warning": warning})
                     continue
                 raise PostprocessPipelineError(
@@ -930,7 +958,10 @@ def run_postprocess_pipeline(
             completed.append(step_id)
             comparison_path = getattr(artifact, "comparison_path", None)
             if isinstance(comparison_path, Path):
-                destination = _available_output(project_path, f"{_pipeline_step_operation(step)}-comparison", ".html")
+                destination = _available_output(
+                    project_path, f"{_pipeline_step_operation(step)}-comparison", ".html",
+                    output_directory=run_directory if managed is not None else None,
+                )
                 _relocate_pipeline_artifact(comparison_path, destination)
                 warnings.append(f"处理前后对比：{destination}")
                 manifest_steps[index - 1]["comparisonPath"] = str(destination)
@@ -949,7 +980,15 @@ def run_postprocess_pipeline(
             if translation_intermediate_srt is not None:
                 manifest_steps[index - 1]["translationIntermediateSrtPath"] = str(translation_intermediate_srt)
             manifest["nextArtifactIndex"] = artifact_index
+            if managed is not None:
+                manifest_steps[index - 1].update(projectSha256=file_digest(current_project), srtSha256=file_digest(current_srt))
+                if current_media != media_path:
+                    manifest_steps[index - 1]["mediaSha256"] = file_digest(current_media)
+                if current_translated_srt is not None:
+                    manifest_steps[index - 1]["translatedSrtSha256"] = file_digest(current_translated_srt)
             _write_manifest(run_directory, manifest)
+            if managed is not None:
+                managed.task.update("postprocess", billing_unknown=False, resumable=True)
             print(f"处理步骤 {step_id} 耗时 {format_elapsed(step_elapsed)}")
             _emit(on_event, {
                 "stage": "step_done",
@@ -963,29 +1002,44 @@ def run_postprocess_pipeline(
                 "mediaName": current_media.name if current_media != media_path else "",
                 "warnings": list(artifact.warnings),
             })
-        final_project, final_srt, final_translated_srt = _publish_final(
-            project_path,
-            srt_path,
-            current_project,
-            current_srt,
-            translated_srt=current_translated_srt,
-            translation_target=translation_target,
-            bilingual=bilingual_output,
-            backfill=embed_output,
-            ui_language=language,
-        )
-        manifest["status"] = "done"
+        completion = None
+        delivered_comparisons = None
+        final_media = current_media if current_media != media_path else None
+        if managed is not None:
+            comparisons = [Path(item["comparisonPath"]) for item in manifest["steps"] if item.get("comparisonPath")]
+            delivered = managed.commit(current_project, current_srt, translated=current_translated_srt,
+                                       video=final_media, comparison=comparisons[-1] if comparisons else None,
+                                       partial=bool(skipped))
+            final_project = Path(delivered["jsonPath"]) if "jsonPath" in delivered else current_project
+            final_srt = Path(delivered["srtPath"])
+            final_translated_srt = Path(delivered["translatedSrtPath"]) if "translatedSrtPath" in delivered else None
+            final_media = Path(delivered["videoPath"]) if "videoPath" in delivered else None
+            delivered_comparisons = [delivered["comparisonPath"]] if "comparisonPath" in delivered else []
+            completion = Path(delivered["completionManifestPath"])
+            manifest["completionManifestPath"] = str(completion)
+        else:
+            final_project, final_srt, final_translated_srt = _publish_final(
+                project_path, srt_path, current_project, current_srt, translated_srt=current_translated_srt,
+                translation_target=translation_target, bilingual=bilingual_output,
+                backfill=embed_output, ui_language=language,
+            )
+        manifest["status"] = "partial" if managed is not None and skipped else "done"
         manifest["skippedSteps"] = skipped
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
         manifest["finalSrtPath"] = str(final_srt)
-        if current_media != media_path:
-            manifest["finalMediaPath"] = str(current_media)
+        if final_media is not None:
+            manifest["finalMediaPath"] = str(final_media)
         pipeline_elapsed = time.perf_counter() - pipeline_t0
         manifest["elapsedSeconds"] = round(pipeline_elapsed, 3)
         if final_translated_srt is not None:
             manifest["finalTranslatedSrtPath"] = str(final_translated_srt)
-        _write_manifest(run_directory, manifest)
+        if managed is not None:
+            # The completion receipt/ledger is now authoritative. Failure to
+            # refresh an intermediate report is not failure to publish.
+            _write_failure_manifest(run_directory, manifest)
+        else:
+            _write_manifest(run_directory, manifest)
         print(f"后处理总用时: {format_elapsed(pipeline_elapsed)}")
         _emit(on_event, {
             "stage": "done",
@@ -996,8 +1050,8 @@ def run_postprocess_pipeline(
             "projectName": final_project.name,
             "srtName": final_srt.name,
             "translatedSrtName": final_translated_srt.name if final_translated_srt is not None else "",
-            "mediaName": current_media.name if current_media != media_path else "",
-            "comparisonPaths": [
+            "mediaName": final_media.name if final_media is not None else "",
+            "comparisonPaths": delivered_comparisons if delivered_comparisons is not None else [
                 str(item["comparisonPath"])
                 for item in manifest["steps"]
                 if item.get("comparisonPath")
@@ -1011,10 +1065,11 @@ def run_postprocess_pipeline(
             tuple(completed),
             tuple(warnings),
             final_translated_srt,
-            current_media if current_media != media_path else None,
+            final_media,
             tuple(skipped),
+            completion,
         )
-        if not bool(normalized.get("retainIntermediate")) and not skipped:
+        if managed is None and not bool(normalized.get("retainIntermediate")) and not skipped:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。
@@ -1023,7 +1078,7 @@ def run_postprocess_pipeline(
             except OSError:
                 pass
         return result
-    except PostprocessCancelled:
+    except (PostprocessCancelled, PublicationCancelled):
         manifest["status"] = "cancelled"
         _write_failure_manifest(run_directory, manifest)
         _emit(on_event, {"stage": "cancelled", "completed": len(completed), "total": len(steps), "runDirectory": str(run_directory)})
@@ -1067,6 +1122,7 @@ def _run_step(
     cancel_event: Event,
     on_event: PipelineEvent | None,
     llm_settings: Mapping[str, Mapping[str, str]] | None,
+    managed_output: bool = False,
 ) -> SubtitleArtifact:
     step_id = str(step["id"])
     output_mode = OutputMode.BOTH
@@ -1173,6 +1229,7 @@ def _run_step(
                 ffmpeg_path=ffmpeg_path,
                 cancel_event=cancel_event,
                 on_progress=on_progress,
+                **({"output_directory": output_directory} if managed_output else {}),
             )
         except MediaToolCancelled as error:
             raise PostprocessCancelled(str(error)) from error
@@ -1543,6 +1600,8 @@ def _write_manifest(directory: Path, payload: Mapping[str, object]) -> None:
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(temporary_name, target)
     except (OSError, UnicodeError):
         try:
@@ -1568,6 +1627,51 @@ def _load_manifest(directory: Path) -> dict[str, object]:
     if not isinstance(raw, dict):
         raise ValueError(f"后处理恢复清单格式无效：{directory}")
     return raw
+
+
+def managed_resume_inputs(output, plan, project: Path, srt: Path) -> dict:
+    """Find the first unfinished step without replaying the completed prefix."""
+    directory = output.work / "postprocess"
+    if not directory.exists():
+        return {}
+    if directory.resolve(strict=True) != directory:
+        raise ValueError("Invalid post-processing checkpoint path")
+    target = directory / "manifest.json"
+    if not target.is_file():
+        # A crash before the first manifest commit did not start any step.
+        if any(directory.iterdir()):
+            raise ValueError("Missing post-processing checkpoint")
+        return {}
+    manifest = _load_manifest(directory)
+    steps = manifest.get("steps")
+    ids = [step["id"] for step in enabled_steps(normalize_plan(plan))]
+    if (str(project) != manifest.get("sourceProjectPath") or str(srt) != manifest.get("sourceSrtPath")
+            or not isinstance(steps, list) or [row.get("id") for row in steps] != ids):
+        raise ValueError("Post-processing checkpoint does not match the saved inputs")
+    count = 0
+    for row in steps:
+        if row.get("status") not in ("done", "skipped"):
+            # Legacy unknown metadata is never interpreted as permission to
+            # repeat a possibly accepted request. The ledger blocks this too.
+            if row.get("status") == "running" and row["id"] in _BILLABLE_STEPS:
+                raise ValueError("Cannot confirm the previous paid step; it will not be sent again")
+            break
+        for path_key, hash_key in (
+            ("projectPath", "projectSha256"), ("srtPath", "srtSha256"),
+            ("mediaPath", "mediaSha256"), ("translatedSrtPath", "translatedSrtSha256"),
+        ):
+            if not row.get(path_key) and path_key in ("mediaPath", "translatedSrtPath"):
+                continue
+            name = Path(str(row.get(path_key) or ""))
+            output._owned_file(name)
+            if file_digest(name) != row.get(hash_key):
+                raise ValueError("Post-processing checkpoint artifact changed")
+            if path_key == "projectPath":
+                project = name
+            elif path_key == "srtPath":
+                srt = name
+        count += 1
+    return dict(resume_directory=directory, resume_from=count, resume_project_path=project, resume_srt_path=srt)
 
 
 def _save_config(path: Path, payload: Mapping[str, object]) -> None:

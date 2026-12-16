@@ -88,7 +88,7 @@ function initializeLauncherWorkflow() {
     $("workflowReadiness").textContent = batchPage ? `${t("batch_queue")} · ${$("batchQueueCount").textContent}` : state.running ? t("running") : lastResult ? t("redesign_result_ready") : missing || t("redesign_ready");
     $("workflowStages").classList.toggle("hidden", batchPage || phase !== "running");
     $("transcriptionArtwork").dataset.state = phase;
-    const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", failed: "redesign_state_failed" }[phase];
+    const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", partial: "background_status_partial", failed: "redesign_state_failed" }[phase];
     $("transcriptionArtworkLabel").textContent = t(artworkKey);
     $("transcriptionArtwork").setAttribute("aria-label", t(artworkKey));
     $("transcriptionArtwork").classList.toggle("hidden", phase === "ready" || phase === "empty");
@@ -136,7 +136,7 @@ function initializeLauncherWorkflow() {
     if (event.type === "done") {
       const matches = taskMatchesSelection();
       lastResult = matches ? event.result || null : null;
-      phase = matches ? "done" : "ready";
+      phase = matches ? (event.taskState === "partial" ? "partial" : "done") : "ready";
       elapsed = startedAt ? performance.now() - startedAt : 0;
       refresh();
     } else if (event.type === "error" && phase === "running") {

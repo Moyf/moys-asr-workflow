@@ -517,6 +517,7 @@ def run_transcription(
     executable: Path | str | None = None,
     frozen: bool | None = None,
     on_process_start: ProcessStartCallback | None = None,
+    managed_workspace: Path | None = None,
 ) -> TranscriptionResult:
     if cancel_event and cancel_event.is_set():
         raise TranscriptionCancelledError
@@ -534,6 +535,11 @@ def run_transcription(
         generate_thumbnails=request.generate_thumbnails,
         test_run=request.test_run,
     )
+    env.pop("MAW_INTERNAL_RECOGNITION_STAGE", None)
+    if managed_workspace is not None:
+        if managed_workspace.resolve(strict=True) != paths.srt.parent:
+            raise ValueError("Invalid recognition workspace")
+        env["MAW_INTERNAL_RECOGNITION_STAGE"] = str(paths.srt.parent)
     if request.test_run and request.generate_keyframes and on_event is not None:
         # 快速测试的画面缓存与音频截断同范围，提前一句说明，避免用户把
         # 「画面带只有前几分钟的帧」当成缺陷。
@@ -604,6 +610,8 @@ def run_transcription(
         )
     )
     if raw_path is not None:
+        if managed_workspace is not None:
+            raw_path = paths.srt.parent / raw_path.name
         _require_output(raw_path, "debug response/artifact manifest")
     html_path = None
     if should_generate_standalone_editor(request.generate_html):

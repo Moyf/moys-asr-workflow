@@ -160,6 +160,11 @@ def debug_artifact_dir(
     媒体对应的 ``_maw``。
     """
     media = Path(media_path).expanduser().resolve(strict=False)
+    managed = os.environ.get("MAW_INTERNAL_RECOGNITION_STAGE", "")
+    if managed and explicit_output and output_path is not None:
+        stage = Path(managed)
+        if stage.is_absolute() and Path(output_path).expanduser().resolve().parent == stage.resolve():
+            return stage.resolve()
     output_subfolder, _ = subfolder_prefs()
     if output_subfolder:
         return maw_root(media) / DEBUG_DIR_NAMES[resolve_lang(lang)]

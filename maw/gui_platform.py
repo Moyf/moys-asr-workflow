@@ -70,6 +70,14 @@ def process_group_kwargs() -> dict[str, object]:
 
 def popen_process_tree(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
     """Start a child and remember only process groups created by this call."""
+    if os.name == "posix":
+        from maw.task_ledger import TASK
+
+        # A direct managed recognition/setup child keeps admission leased if
+        # its Launcher dies. Existing unmanaged/background children are not
+        # given any task fd; Windows uses the existing process Job below.
+        if (task := TASK.get()) is not None and task.lease is not None:
+            kwargs["pass_fds"] = tuple(kwargs.get("pass_fds", ())) + (task.lease.fileno(),)
     process = subprocess.Popen(*args, **kwargs)
     if sys.platform != "win32" and (
         kwargs.get("start_new_session") is True or kwargs.get("process_group") == 0

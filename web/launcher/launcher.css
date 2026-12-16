@@ -4073,3 +4073,9 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .mawe-tooltip .mawe-tooltip-arrow.above { clip-path: polygon(0px 7px, 14px 7px, 7px 14px); }
 .mawe-tooltip .mawe-tooltip-arrow.right { clip-path: polygon(7px 0px, 7px 14px, 0px 7px); }
 .mawe-tooltip .mawe-tooltip-arrow.left  { clip-path: polygon(7px 0px, 7px 14px, 14px 7px); }
+.task-history summary { cursor: pointer; font-weight: 600; }
+.task-history-actions, .task-history-list { margin: 10px 0 0; }
+.task-history-actions, .task-history-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.task-history-actions { justify-content: space-between; }
+.task-history-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.task-history-copy { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }

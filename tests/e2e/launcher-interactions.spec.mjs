@@ -48,6 +48,63 @@ test('punctuation settings start with question and exclamation marks preserved',
   await expect(preserve).toHaveValue(await split.inputValue());
 });
 
+test('Launcher background history resumes a saved task only after consent', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1093, height: 614 });
+  await gotoLauncher(page);
+  const initial = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    const tasks = [
+      { taskId: "a".repeat(32), kind: "transcription", state: "interrupted", mediaName: "first-coffee.wav", canResume: true, result: {} },
+      { taskId: "b".repeat(32), kind: "transcription", state: "needs_attention", mediaName: "prior-cloud.wav", billingUnknown: true, result: {} },
+      { taskId: "c".repeat(32), kind: "batch", state: "partial", result: { total: 2, done: 1 } },
+    ];
+    const calls = window.__taskCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === "then" ? undefined : async payload => {
+      if (method === "get_config") return config;
+      if (method === "get_background_tasks") return { ok: true, tasks };
+      if (method === "resume_background_task") {
+        calls.push([method, payload]);
+        tasks[0].state = "running";
+        tasks[0].canResume = false;
+        return { ok: true, taskId: tasks[0].taskId };
+      }
+      if (method === "cancel_transcription" || method === "cancel_background_task") {
+        calls.push([method, payload]);
+        return { ok: true, cancelling: true };
+      }
+      return { ok: true, running: false };
+    } }) };
+  }, initial);
+  await gotoLauncher(page, { reload: true });
+  const panel = page.locator("#backgroundTaskHistory");
+  await panel.locator("summary").click();
+  await expect(panel.locator("li")).toHaveCount(3);
+  await expect(panel.getByText(/prior-cloud.wav.*计费状态待核对/)).toBeVisible();
+  await expect(panel.getByText(/部分完成.*1\/2/)).toBeVisible();
+  const resume = panel.getByRole("button", { name: "继续未完成步骤" });
+  await expect(resume).toHaveCount(1);
+  const spacing = await panel.evaluate(node => {
+    const summary = node.querySelector("summary").getBoundingClientRect();
+    const toolbar = node.querySelector(".task-history-actions").getBoundingClientRect();
+    const list = node.querySelector("ul").getBoundingClientRect();
+    return Math.min(toolbar.top - summary.bottom, list.top - toolbar.bottom);
+  });
+  expect(spacing).toBeGreaterThanOrEqual(8);
+  await panel.screenshot({ path: testInfo.outputPath("background-task-history.png") });
+  await resume.click();
+  await expect(page.locator("#batchConfirmMessage")).toContainText("不会重新提交转写");
+  await page.locator("#batchConfirmNo").click();
+  expect(await page.evaluate(() => window.__taskCalls)).toEqual([]);
+  await resume.click();
+  await page.locator("#batchConfirmYes").click();
+  await expect(panel.getByText(/first-coffee.wav.*运行中/)).toBeVisible();
+  await panel.getByRole("button", { name: "取消任务" }).click();
+  expect(await page.evaluate(() => window.__taskCalls)).toEqual([
+    ["resume_background_task", { taskId: "a".repeat(32), confirmed: true }],
+    ["cancel_background_task", { taskId: "a".repeat(32) }],
+  ]);
+});
+
 async function runReplacement(page, { outputMode = 'both' } = {}) {
   const previousCount = await page.locator('.toolbox-chain-item').count();
   await page.locator('#toolboxReplaceTab').click();
