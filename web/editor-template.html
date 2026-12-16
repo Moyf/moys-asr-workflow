@@ -1856,9 +1856,12 @@ __WAVEFORM_CSS__
           </label>
         </div>
       </div>
-      <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
-        <input type="checkbox" id="merge-forge-effect" checked> 合并铸造特效
-      </label>
+      <div class="editor-settings-toggle-group">
+        <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
+          <input type="checkbox" id="merge-forge-effect" checked aria-describedby="merge-forge-hint"> 字幕铁匠
+        </label>
+        <small class="editor-settings-hint" id="merge-forge-hint">打开字幕铁匠模式，合并字幕时迸发出敲击的火花</small>
+      </div>
     </div>
   </div>
   </div>
@@ -2791,6 +2794,14 @@ __WAVEFORM_CSS__
   </form>
 </dialog>
 
+<dialog id="mp3-m4a-dialog" class="modal" aria-labelledby="mp3-m4a-title" aria-describedby="mp3-m4a-description">
+  <h3 id="mp3-m4a-title">将 MP3 转为 M4A</h3>
+  <div id="mp3-m4a-description">为避免跳转时声音错位，请选择工程所在的文件夹保存 M4A。原 MP3 会保留。</div>
+  <div class="actions">
+    <button type="button" class="cancel">取消导入</button>
+    <button type="button" class="primary">选择工程文件夹</button>
+  </div>
+</dialog>
 <dialog id="word-conversion-dialog" class="modal word-conversion-dialog" aria-labelledby="word-conversion-title" aria-describedby="word-conversion-description word-conversion-guidance word-conversion-undo">
   <h3 id="word-conversion-title">字词拆成字幕</h3>
   <p id="word-conversion-description" class="word-conversion-description">此操作会使用字词时间码来生成拆碎后的字幕块，将完整的句子变成一个一个单词逐个显示。</p>

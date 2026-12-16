@@ -177,6 +177,10 @@ declare const MaweExportTimeline: any;
 declare const MaweAppearance: any;
 declare const MaweTimeline: any;
 declare const MaweColors: any;
+declare const MaweStickerPicker: {
+  assignColor(indices: number[], colorName: string, overlayIndices?: number[]): void;
+  clearColorOnTargets(indices: number[], overlayIndices?: number[]): void;
+};
 declare const MaweDom: any;
 declare const MaweMultiSubtitleCore: any;
 declare const MaweSegmentOps: any;
@@ -235,6 +239,8 @@ interface Window {
 interface MaweHostApi {
   storage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   files: {
+    hasDirectoryPicker(): boolean;
+    pickDirectory(options: object): Promise<FileSystemDirectoryHandle>;
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
     writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;

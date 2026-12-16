@@ -115,6 +115,9 @@ from maw.media import (  # noqa: E402
     MediaResolutionError,
     MediaStatus,
     convert_media_for_browser,
+    project_mp3_m4a,
+    encode_mp3_m4a,
+    mp3_seek_risk,
     read_bwf_time_reference,
     resolve_project_media,
 )
@@ -193,6 +196,7 @@ class ServerProject:
     audio_track: int = 0
     default_audio_track: int = 0
     waveform_pending: bool = False
+    mp3_conversion: str = ""
 
 
 @dataclass(frozen=True)
@@ -1520,6 +1524,7 @@ def load_project(
     peaks_per_second: int,
     progress: ProjectLoadProgressCallback | None = None,
     remember_media: bool = False,
+    attach_expected: dict | None = None,
 ) -> ServerProject:
     def report(stage: str, progress_value: int) -> None:
         if progress is not None:
@@ -1536,6 +1541,8 @@ def load_project(
     if repaired_count:
         print(f"[project] 已兜底修复 {repaired_count} 处异常时间码（保底 100ms）")
     data = normalize_project(raw_data)
+    if attach_expected is not None and not _attach_segments_match(data, attach_expected):
+        raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
     payload_audio_track = audio_track_from_payloads(
         data.get("waveform"),
         data.get("spectral"),
@@ -1584,6 +1591,19 @@ def load_project(
     source_media_path = resolution.resolved_path
     media_path = source_media_path
     ffmpeg_path = editor_ffmpeg_binary()
+    mp3_conversion = ""
+    if source_media_path.suffix.lower() == ".mp3":
+        try:
+            media_path = project_mp3_m4a(source_media_path, json_path.parent, ffmpeg_path=ffmpeg_path)
+        except (OSError, MediaConversionError) as error:
+            mp3_conversion = "failed"
+            print(f"[media] MP3 转 M4A 失败，保留原音频：{error}")
+        if media_path != source_media_path:
+            mp3_conversion = "converted"
+            source_media_path = media_path
+            data = strip_inline_caches(data)
+            data.pop("media_metadata", None)
+            payload_audio_track = 0
     if resolution.status is MediaStatus.CONVERSION_NEEDED:
         print("[media] flv 无法预览，将会自动转换成 mp4 格式")
         try:
@@ -1597,7 +1617,7 @@ def load_project(
         media_value,
         source_media_path,
         resolution,
-        explicit_media,
+        str(media_path) if mp3_conversion == "converted" else explicit_media,
     )
     # 旧工程可能没有源音轨清单；在加载时补探测，确保 OTIO 导出不会只
     # 看见容器中的第一条音频流。探测失败时继续按旧工程兼容路径导出。
@@ -1609,7 +1629,7 @@ def load_project(
     # .ReaPeaks 是转写时对"工程 media 字段原始文件"生成的；转换场景下
     # resolved_path 可能已被 _paired_mp4 升级为配对的 mp4，必须用原始
     # 请求路径（requested_path）查找，否则会漏读源媒体旁的缓存。
-    reapeaks_base = resolution.requested_path or source_media_path
+    reapeaks_base = source_media_path if mp3_conversion == "converted" else resolution.requested_path or source_media_path
     if defer_waveform and not no_waveform:
         existing = data.get("waveform")
         if not waveform_matches_media(existing, source_media_path, audio_track=audio_track) or existing["peaks_per_second"] != peaks_per_second:
@@ -1703,6 +1723,7 @@ def load_project(
         reapeaks_path=reapeaks_base,
         audio_track=audio_track,
         default_audio_track=default_audio_track,
+        mp3_conversion=mp3_conversion,
         waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
     )
 
@@ -1881,6 +1902,7 @@ def build_server_page(
             "initialStickerCount": len(project.stickers),
             "canLottieExport": project.json_path is not None,
             "canOgrafExport": project.json_path is not None,
+            "mp3Conversion": project.mp3_conversion,
             "autoLoadedMediaName": (project.source_media_path or project.media_path).name if project.media_path else None,
             "autoLoadedMediaPath": str(project.source_media_path or project.media_path) if project.media_path else None,
             "recentProjectsUrl": "/api/recent-projects/open",
@@ -1967,6 +1989,8 @@ class EditorServer(ThreadingHTTPServer):
         self.no_waveform = no_waveform
         self.peaks_per_second = peaks_per_second
         self.request_token = secrets.token_urlsafe(32)
+        self.mp3_import_lock = threading.Lock()
+        self.mp3_imports: dict[str, tuple[Path, tuple[int, ...]]] = {}
         self.save_lock = threading.Lock()
         self.sticker_lock = threading.Lock()
         self.timeline_otioz_lock = threading.Lock()
@@ -2041,6 +2065,7 @@ class EditorServer(ThreadingHTTPServer):
         if self.native_burn is not None:
             self.native_burn.targets.clear()
         self.native_project_selections.clear()
+        self.mp3_imports.clear()
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
@@ -2527,11 +2552,12 @@ class EditorServer(ThreadingHTTPServer):
                 self.settings = replace(self.settings, preset_workspaces=workspaces)
             self.persist_settings()
 
-    def _load_switch_project(self, path: Path, explicit_media: str | None = None) -> ServerProject:
+    def _load_switch_project(self, path: Path, explicit_media: str | None = None, *, attach_expected: dict | None = None) -> ServerProject:
         project = load_project(
             path,
             explicit_media,
             self.stickers_dir,
+            attach_expected=attach_expected,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
             defer_waveform=self.defer_reapeaks,
@@ -2665,9 +2691,7 @@ class EditorServer(ThreadingHTTPServer):
             normalized_browser = normalize_project(browser_data)
         except ProjectValidationFailed as error:
             raise AttachProjectError(f"打开的工程内容无效：{error}") from error
-        project = self._load_switch_project(project_path)
-        if not _attach_segments_match(project.data, normalized_browser):
-            raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
+        project = self._load_switch_project(project_path, attach_expected=normalized_browser)
         with self.settings_lock:
             self._check_project_switch_locked(switch_intent)
             self._check_project_binding_locked(binding)
@@ -2690,7 +2714,8 @@ class EditorServer(ThreadingHTTPServer):
                 self._check_project_binding_locked(binding)
                 generation = self.binding_generation
                 try:
-                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit, backup_only=backup_only)
+                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit,
+                                                       backup_only=backup_only, binding_result=binding_result)
                     if binding_result is not None:
                         binding_result.update(self._project_binding_payload_locked())
                     return result
@@ -2701,7 +2726,8 @@ class EditorServer(ThreadingHTTPServer):
             if binding_changed:
                 self.start_deferred_reapeaks_load()
 
-    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
+    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None,
+                             backup_only: bool, binding_result: dict | None = None) -> tuple[Path, Path | None]:
         if not self.project.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
@@ -2720,25 +2746,58 @@ class EditorServer(ThreadingHTTPServer):
         target = self.project.json_path
         if filename is not None:
             target = safe_project_filename(target.parent, filename)
+        imported = self.mp3_imports.get(normalized_project.get("media", ""))
         normalized_project = rebase_project_media(
             normalized_project, target, source_project_path=self.project.json_path,
         )
         if backup_only:
             return target, write_backup(target, normalized_project, backup_limit)
+        # Only an output registered by the current binding may become /media.
+        # A project JSON string alone must never grant access to a local file.
+        if imported:
+            audio, revision = imported
+            if audio.is_symlink() or not audio.is_file() or _project_file_revision(audio) != revision:
+                raise SaveProjectError("转换的 M4A 已变更或丢失，请重新导入 MP3")
+            normalized_project = strip_inline_caches(normalized_project)
         backup = write_project_json(target, normalized_project)
-        if backup_limit is not None:
+        if backup_limit is not None and not imported:
             backup = write_backup(target, normalized_project, backup_limit)
         # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
         # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
         # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
         _restore_runtime_inline_caches(self.project.data, normalized_project)
-        saved_project = replace(self.project, data=normalized_project, json_path=target)
-        if target != self.project.json_path:
+        saved_project = replace(
+            self.project, data=normalized_project, json_path=target,
+            mp3_conversion="failed" if self.project.mp3_conversion == "failed" else "",
+        )
+        if imported:
+            saved_project = replace(
+                saved_project, media_path=audio, source_media_path=audio, reapeaks_path=audio,
+                audio_track=0, default_audio_track=0, waveform_pending=not self.no_waveform, mp3_conversion="",
+            )
+        if imported or target != self.project.json_path:
             self._bind_project_locked(saved_project)
         else:
             self.project = saved_project
         self.settings = remember_project(self.settings, target)
-        self.persist_settings()
+        # A committed rebind must reach the editor even if ancillary writes
+        # fail. Otherwise the old generation makes every subsequent save stale.
+        warnings = []
+        if imported and backup_limit is not None:
+            try:
+                backup = write_backup(target, normalized_project, backup_limit)
+            except (OSError, ValueError):
+                if binding_result is None:
+                    raise
+                warnings.append("备份写入失败")
+        try:
+            self.persist_settings()
+        except OSError:
+            if not imported or binding_result is None:
+                raise
+            warnings.append("最近工程设置写入失败")
+        if warnings:
+            binding_result["saveWarnings"] = warnings
         return target, backup
 
 
@@ -3292,6 +3351,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.thumbnail_request(path, mutate=True)
         elif path == "/api/shutdown":
             self.shutdown_server()
+        elif path == "/api/media/mp3-m4a":
+            self.import_mp3()
         elif path == "/api/project":
             self.save_project()
         elif path == "/api/project/backups/open":
@@ -3565,6 +3626,68 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         token = request.get("requestToken")
         if not isinstance(token, str) or not token.isascii() or not compare_digest(token, self.editor_server.request_token):
             raise PermissionError("请求令牌无效")
+
+    def import_mp3(self) -> None:
+        """Convert browser-selected bytes only. Neither path is supplied by the client."""
+        host = self.headers.get("Host", "")
+        port = self.editor_server.server_address[1]
+        try:
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+                raise PermissionError("无效的编辑器来源")
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            length = int(self.headers.get("Content-Length", "0"))
+            if self.headers.get("Transfer-Encoding") or not 0 < length <= 512 * 1024 * 1024:
+                raise ValueError("请选择不超过 512 MB 的 MP3")
+        except (PermissionError, ValueError) as error:
+            status = HTTPStatus.FORBIDDEN if isinstance(error, PermissionError) else HTTPStatus.BAD_REQUEST
+            self.send_json(status, {"error": str(error)}, close_connection=True)
+            return
+        lock = self.editor_server.mp3_import_lock
+        if not lock.acquire(blocking=False):
+            self.send_json(HTTPStatus.CONFLICT, {"error": "正在转换其他 MP3，请稍后再试"}, close_connection=True)
+            return
+        previous_timeout = self.connection.gettimeout()
+        try:
+            with tempfile.TemporaryDirectory(prefix="maw-import-") as work:
+                source = Path(work) / "input.mp3"
+                output = Path(work) / "audio.m4a"
+                self.connection.settimeout(30)
+                with source.open("wb") as stream:
+                    while length:
+                        chunk = self.rfile.read(min(length, 1024 * 1024))
+                        if not chunk:
+                            raise ValueError("MP3 文件未接收完整")
+                        stream.write(chunk)
+                        length -= len(chunk)
+                if not mp3_seek_risk(source):
+                    raise ValueError("未找到 MP3 变码率标记")
+                server = self.editor_server
+                generation = self.headers.get("X-MAW-Binding-Generation")
+                if generation is not None:
+                    binding = {"bindingGeneration": int(generation), "sourceMediaId": self.headers.get("X-MAW-Source-Id")}
+                    with server.settings_lock:
+                        server._check_project_binding_locked(binding)
+                        project_path = server.project.json_path
+                    if project_path is None:
+                        raise ValueError("未绑定工程")
+                    output = project_mp3_m4a(source, project_path.parent, ffmpeg_path=editor_ffmpeg_binary())
+                    with server.settings_lock:
+                        server._check_project_binding_locked(binding)
+                        server.mp3_imports[output.name] = (output, _project_file_revision(output))
+                else:
+                    encode_mp3_m4a(source, output, editor_ffmpeg_binary())
+                try:
+                    self.send_file(output, include_body=True, imported=generation is not None)
+                except OSError:
+                    self.close_connection = True
+        except ProjectBindingChangedError as error:
+            self.send_json(HTTPStatus.CONFLICT, {"error": str(error)}, close_connection=True)
+        except (ValueError, OSError) as error:
+            message = str(error) if isinstance(error, ValueError) else "无法转换 MP3，请检查磁盘空间和 FFmpeg"
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": message}, close_connection=True)
+        finally:
+            lock.release()
+            self.connection.settimeout(previous_timeout)
 
     def measure_audio_loudness(self) -> None:
         """Poll analysis of the current preview, never a client-supplied path."""
@@ -4829,7 +4952,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return None
         return candidate if candidate.is_file() else None
 
-    def send_file(self, path: Path, include_body: bool, *, private: bool = False) -> None:
+    def send_file(self, path: Path, include_body: bool, *, private: bool = False, imported: bool = False) -> None:
         try:
             size = path.stat().st_size
             selected_range = parse_byte_range(self.headers.get("Range"), size)
@@ -4846,6 +4969,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         length = end - start + 1
         self.send_response(HTTPStatus.PARTIAL_CONTENT if selected_range else HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        if imported:
+            self.send_header("X-MAW-Import-Name", quote(path.name))
+            self.send_header("X-MAW-Import-Path", quote(str(path)))
         self.send_header("Accept-Ranges", "bytes")
         if private:
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
