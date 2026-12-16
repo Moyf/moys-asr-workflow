@@ -98,10 +98,43 @@ test('same-number final release supersedes installed or available beta', async (
   assert.equal(release.prerelease, false);
 });
 
+test('a newer release from a complete channel survives a failed peer; partial results are identified', async () => {
+  const beta = '1.14.0-beta.1';
+  const wanted = { ...options, includeBeta: true };
+  const index = pages + 'index.json';
+  const apiDown = setup({ [index]: { data: stableIndex() }, [api + '1']: { status: 403 } });
+  const stable = await apiDown.check(wanted);
+  assert.equal(stable.version, version);
+  assert.equal(stable.unavailableChannel, 'beta');
+  assert.equal(stable.downloadUrl, assetUrl(version, 'MAW-lite-Windows-x64'));
+  const siteDown = setup({ [index]: { data: { latest_stable: [version] } }, [api + '1']: { data: [preview(beta)] } });
+  const experimental = await siteDown.check(wanted);
+  assert.equal(experimental.version, beta);
+  assert.equal(experimental.unavailableChannel, 'stable');
+  assert.equal(experimental.downloadUrl, assetUrl(beta, 'MAW-lite-Windows-x64'));
+  const pagination = setup({ [index]: { data: stableIndex() }, [api + '1']: { data: [preview(beta)], next: true },
+    [api + '2']: { status: 500 } });
+  assert.equal((await pagination.check(wanted)).version, version, 'never select from a truncated feed');
+});
+
+test('checking an unavailable channel alone or without a confirmed upgrade cannot claim “up to date”', async () => {
+  const index = pages + 'index.json';
+  const wanted = { ...options, includeBeta: true };
+  const down = setup({ [index]: { status: 503 }, [api + '1']: { status: 403 } });
+  await assert.rejects(down.check(options), /HTTP 503/);
+  assert.deepEqual(down.calls, [index], 'stable-only never contacts GitHub');
+  await assert.rejects(down.check(wanted), /HTTP 503/);
+  await assert.rejects(setup({ [index]: { status: 503 }, [api + '1']: { data: [] } }).check(wanted), /HTTP 503/);
+  await assert.rejects(setup({ [index]: { status: 503 }, [api + '1']: { data: [preview('1.12.0-beta.1')] } })
+    .check(wanted), /HTTP 503/);
+  assert.equal(await setup({ [index]: { data: stableIndex() }, [api + '1']: { data: [] } })
+    .check({ ...wanted, currentVersion: version }), null);
+});
+
 test('incomplete checks and mismatched notes are failures, not “up to date”; native transport can cancel', async () => {
   const feed = setup({ [pages + 'index.json']: { data: stableIndex() }, [api + '1']: { status: 403 },
     [pages + version + '/notes.json']: { data: { schema_version: 1, version: '0.0.1', body_markdown: 'wrong' } } });
-  await assert.rejects(feed.check({ ...options, includeBeta: true }), /HTTP 403/);
+  await assert.rejects(feed.check({ ...options, includeBeta: true, currentVersion: version }), /HTTP 403/);
   await assert.rejects(feed.loadNotes(await feed.check(options)), /Invalid release notes/);
   const native = { getJson: async () => ({ data: stableIndex(), next: false }) };
   assert.equal((await feed.check({ ...options, ...native })).version, version);
@@ -109,4 +142,10 @@ test('incomplete checks and mismatched notes are failures, not “up to date”;
   const blocked = feed.check({ ...options, signal: controller.signal, getJson: () => new Promise(() => {}) });
   controller.abort();
   await assert.rejects(blocked, /cancelled/);
+  const partial = new AbortController();
+  const interrupted = feed.check({ ...options, includeBeta: true, signal: partial.signal,
+    getJson: url => url.startsWith(pages) ? native.getJson() : new Promise(() => {}) });
+  await new Promise(resolve => setImmediate(resolve));
+  partial.abort();
+  await assert.rejects(interrupted, /cancelled/);
 });
