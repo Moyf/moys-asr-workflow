@@ -28,8 +28,9 @@ $ErrorActionPreference = 'Stop'
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $plan = [Console]::ReadLine() | ConvertFrom-Json
 if ($plan.version -cnotmatch '^1\.[0-9]{1,5}\.[0-9]{1,5}$' -or
-    $plan.token -cnotmatch '^[0-9a-f]{32}$' -or $plan.pin -cnotmatch '^[0-9a-f]{64}$' -or
-    $plan.hash -cnotmatch '^[0-9a-f]{64}$') { throw 'Invalid request' }
+    $plan.token -cnotmatch '^[0-9a-f]{32}$') { throw 'Invalid request' }
+if ($plan.action -cne 'discard' -and ($plan.pin -cnotmatch '^[0-9a-f]{64}$' -or
+    $plan.hash -cnotmatch '^[0-9a-f]{64}$')) { throw 'No trust data' }
 $local = [Environment]::GetFolderPath('LocalApplicationData')
 $root = Join-Path $local 'Programs\MAW'
 $cache = Join-Path $local 'MAW-Lite-Updates'
@@ -88,10 +89,71 @@ function Assert-Complete($setup) {
 }
 """
 
-_HOST = _CHECK + r"""
+# NTFS file IDs bind the confirmed download to every subsequent invocation.
+# Compile only these fixed declarations, never text supplied by the caller.
+# If local policy disables Add-Type, no installer can start.
+_LEASE = r"""
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class MawStage {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Info {
+        public uint Attributes, CreatedLow, CreatedHigh, AccessLow, AccessHigh, WriteLow, WriteHigh;
+        public uint Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
+    }
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFile(string name, uint access, uint share,
+        IntPtr security, uint mode, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle h, out Info info);
+    [DllImport("kernel32.dll")]
+    private static extern bool SetFileInformationByHandle(SafeFileHandle h, int kind, ref byte value, uint size);
+
+    public static SafeFileHandle Hold(string path, string identity, bool directory, bool remove) {
+        // READ_ATTRIBUTES, DELETE or GENERIC_READ. Deny sharing for write
+        // and delete. OPEN_EXISTING; no reparse traversal; directory access.
+        uint access = remove ? 0x10080u : directory ? 0x80u : 0x80000000u;
+        var h = CreateFile(path, access, 1, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+        Info info;
+        if (h.IsInvalid || !GetFileInformationByHandle(h, out info)
+            || (info.Attributes & 0x400) != 0 || ((info.Attributes & 0x10) != 0) != directory
+            || (!directory && info.Links != 1) || identity != String.Format("{0:x8}-{1:x8}{2:x8}",
+                info.Volume, info.IndexHigh, info.IndexLow)) {
+            h.Dispose();
+            throw new IOException("Staged path is not the original object");
+        }
+        return h;
+    }
+
+    public static void Remove(string path, string identity, bool directory) {
+        // Reopen with DELETE access and compare IDs again. Never delete a
+        // replacement at the same pathname, even between unlock and cleanup.
+        using (var h = Hold(path, identity, directory, true)) {
+            byte remove = 1;
+            if (!SetFileInformationByHandle(h, 4, ref remove, 1))
+                throw new IOException("Unable to dispose of staged file");
+        }
+    }
+}
+'@
+"""
+
+_HOST = _CHECK + _LEASE + r"""
 $committed = $false
-$stream = [IO.File]::Open($file, 'Open', 'Read', 'Read')
+$discard = $plan.action -ceq 'discard'
+$localLock = $cacheLock = $folderLock = $fileLock = $stream = $null
+if ($plan.directories.Count -ne 3) { throw 'Missing directory identities' }
 try {
+    $localLock = [MawStage]::Hold($local, $plan.directories[0], $true, $false)
+    $cacheLock = [MawStage]::Hold($cache, $plan.directories[1], $true, $false)
+    $folderLock = [MawStage]::Hold($folder, $plan.directories[2], $true, $false)
+    if ($discard) { return }
+    $fileLock = [MawStage]::Hold($file, $plan.identity, $false, $false)
+    $stream = [IO.FileStream]::new($fileLock, [IO.FileAccess]::Read)
     Assert-Setup
     if ($plan.action -ceq 'verify') { [Console]::WriteLine('VERIFIED'); exit 0 }
     if ($plan.action -cne 'handoff') { exit 1 }
@@ -111,12 +173,19 @@ try {
     }
     exit 1
 } finally {
-    $stream.Dispose()
-    if ($committed) {
-        Assert-Plain $cache
-        Assert-Plain $folder
-        [IO.File]::Delete($file)
-        [IO.Directory]::Delete($folder, $false)
+    try {
+        if ($stream) { $stream.Dispose() }
+        if ($fileLock) { $fileLock.Dispose() }
+        if (($committed -or $discard) -and $folderLock) {
+            if ($discard -and ![IO.File]::Exists($file)) { $file = [IO.Path]::ChangeExtension($file, '.part') }
+            if ([IO.File]::Exists($file)) { [MawStage]::Remove($file, $plan.identity, $false) }
+            $folderLock.Dispose()
+            [MawStage]::Remove($folder, $plan.directories[2], $true)
+        }
+    } finally {
+        if ($folderLock) { $folderLock.Dispose() }
+        if ($cacheLock) { $cacheLock.Dispose() }
+        if ($localLock) { $localLock.Dispose() }
     }
 }
 """
@@ -142,12 +211,25 @@ def _command() -> dict:
             "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL}
 
 
+def _lease(staged: Staged) -> dict:
+    return {"token": staged.token, "version": staged.package.version,
+            "directories": staged.directories, "identity": staged.identity}
+
+
+def discard(staged: Staged) -> None:
+    request = (json.dumps({**_lease(staged), "action": "discard"}) + "\n").encode("ascii")
+    try:
+        subprocess.run(**_command(), input=request, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        pass  # Leaving an inert cache is safer than deleting by name.
+
+
 def _request(staged: Staged, pin: str, action: str) -> bytes:
     if not re.fullmatch("[a-f0-9]{64}", pin) or not staged.valid():
         raise ValueError("Untrusted update")
     return (json.dumps({
-        "action": action, "parent": os.getpid(), "token": staged.token, "current": BUNDLED_APP_VERSION,
-        "version": staged.package.version, "size": staged.package.size, "hash": staged.package.sha256, "pin": pin,
+        **_lease(staged), "action": action, "parent": os.getpid(), "current": BUNDLED_APP_VERSION,
+        "size": staged.package.size, "hash": staged.package.sha256, "pin": pin,
     }) + "\n").encode("ascii")
 
 

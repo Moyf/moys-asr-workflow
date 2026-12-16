@@ -48,6 +48,19 @@ class DownloadTests(unittest.TestCase):
         session = self.enterContext(mock.patch.object(updates.requests, "Session"))
         self.transport = session.return_value.__enter__.return_value
         self.cancel = threading.Event()
+        if sys.platform == "win32":
+            # Exercise the actual cleanup host only against the disposable fixture.
+            command = host._command
+
+            def isolated_command():
+                options = command()
+                options["env"]["FIXTURE_ROOT"] = str(self.local)
+                options["args"][-1] = options["args"][-1].replace(
+                    "[Environment]::GetFolderPath('LocalApplicationData')", "$env:FIXTURE_ROOT")
+                options["stderr"] = subprocess.PIPE
+                return options
+
+            self.enterContext(mock.patch.object(host, "_command", isolated_command))
 
     def test_only_newer_stable_1x_is_installable(self):
         for current in ("1.14.0-beta.10", "1.14.0-beta.2", "1.13.9"):
@@ -57,6 +70,22 @@ class DownloadTests(unittest.TestCase):
             self.assertFalse(updates.newer_stable(version, "1.14.0"))
         for current in ("1.13.0-rc.1", "0.9.0", "2.0.0", "dev"):
             self.assertFalse(updates.newer_stable("1.14.0", current))
+
+    def test_native_platform_skips_are_exact_and_do_not_hide_missing_windows_capabilities(self):
+        from scripts import test_policy
+
+        guards = {test.id(): "Windows inbox host" for test in unittest.defaultTestLoader.loadTestsFromTestCase(
+            WindowsHostTests)}
+        guards[("tests.test_launcher_lite_update.DownloadTests."
+                "test_native_lease_blocks_file_and_parent_substitution_until_release")] = (
+            "Win32 file identity and deny-delete leases")
+        for name, reason in guards.items():
+            with mock.patch.object(test_policy.os, "name", "posix"):
+                self.assertTrue(test_policy.allowed_platform_skip(name, reason))
+                self.assertFalse(test_policy.allowed_platform_skip(name, "missing dependency"))
+                self.assertFalse(test_policy.allowed_platform_skip(name + "extra", reason))
+            with mock.patch.object(test_policy.os, "name", "nt"):
+                self.assertFalse(test_policy.allowed_platform_skip(name, reason))
 
     def test_github_origin_and_digest_must_match_one_exact_asset(self):
         self.assertEqual(updates._package(RELEASE, VERSION), PACKAGE)
@@ -94,6 +123,57 @@ class DownloadTests(unittest.TestCase):
         staged.discard()
         self.assertFalse(staged.path.exists())
         self.assertFalse(staged.valid())
+
+    def test_same_bytes_replaced_file_or_parent_is_never_launched_or_removed(self):
+        self.transport.get.side_effect = [response(json.dumps(RELEASE).encode()), response()] * 2
+        staged = updates.stage(VERSION, self.cancel)
+        staged.path.rename(self.local / "saved.bin")
+        staged.path.write_bytes(BODY)
+        self.assertFalse(staged.valid())
+        staged.discard()
+        self.assertEqual(staged.path.read_bytes(), BODY)
+        other = updates.stage(VERSION, self.cancel)
+        saved = self.local / "saved-dir"
+        other.path.parent.rename(saved)
+        other.path.parent.mkdir()
+        (saved / other.path.name).rename(other.path)
+        self.assertFalse(other.valid())
+        other.discard()
+        self.assertEqual(other.path.read_bytes(), BODY)
+
+    @unittest.skipUnless(sys.platform == "win32", "Win32 file identity and deny-delete leases")
+    def test_native_lease_blocks_file_and_parent_substitution_until_release(self):
+        self.transport.get.side_effect = [response(json.dumps(RELEASE).encode()), response()]
+        staged = updates.stage(VERSION, self.cancel)
+        command = host._command()
+        command["args"][-1] = command["args"][-1].replace(
+            "    Assert-Setup\n    if ($plan.action", """
+    if ((Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() -cne $plan.hash) {
+        throw 'Wrong locked stream'
+    }
+    [Console]::WriteLine('LOCKED')
+    [void][Console]::ReadLine()
+    return
+    if ($plan.action""", 1)
+        with subprocess.Popen(**command, stdin=subprocess.PIPE) as child:
+            try:
+                child.stdin.write(host._request(staged, CERT, "verify"))
+                child.stdin.flush()
+                response_line = child.stdout.readline().strip()
+                if response_line != b"LOCKED":
+                    self.fail(child.communicate(input=b"\n", timeout=10)[1][:400])
+                for path in (staged.path, staged.path.parent, staged.path.parent.parent):
+                    with self.assertRaises(OSError):
+                        path.rename(path.with_name("replaced"))
+                with self.assertRaises(OSError):
+                    staged.path.write_bytes(BODY)
+            finally:
+                if child.poll() is None:
+                    child.communicate(input=b"\n", timeout=10)
+        self.assertEqual(child.returncode, 0)
+        self.assertTrue(staged.valid())
+        staged.discard()
+        self.assertFalse(staged.path.parent.exists())
 
     def test_no_partial_promotion_and_no_foreign_redirect(self):
         for reply in (response(status=302, Location="https://github.com.evil.invalid/a"),
@@ -463,18 +543,23 @@ Assert-Complete $child
 """
         for probe, code, observed in (("Wait-ForParent", 0, VERSION), ("Wait-ForParent", 9, VERSION),
                                        (completion, 0, VERSION), (completion, 7, VERSION), (completion, 0, "1.0.0")):
-            with subprocess.Popen([sys.executable, "-c", f"input(); raise SystemExit({code})"],
+            with subprocess.Popen([sys.executable, "-I", "-S", "-c", f"input(); raise SystemExit({code})"],
                                   stdin=subprocess.PIPE) as parent:
                 try:
                     with subprocess.Popen(**self.command(probe), stdin=subprocess.PIPE) as broker:
                         request = json.dumps({**self.plan, "parent": parent.pid, "observed": observed})
-                        broker.stdin.write((request + "\nCONFIRM\n").encode("ascii"))
+                        broker.stdin.write((request + "\n").encode("ascii"))
                         broker.stdin.flush()
                         line = broker.stdout.readline().strip()
                         self.assertEqual(line, b"READY")
                         self.assertIsNone(broker.poll())
+                        if probe == "Wait-ForParent":
+                            broker.stdin.write(b"CONFIRM\n")
+                            broker.stdin.flush()
                         parent.communicate(input=b"\n", timeout=10)
-                        _, error = broker.communicate(timeout=10)
+                        # Let the broker's real 60s parent-exit deadline, not
+                        # a shorter fixture deadline, report an abnormal exit.
+                        _, error = broker.communicate(timeout=65)
                         self.assertEqual(broker.returncode == 0, code == 0 and observed == VERSION, error[:160])
                 finally:
                     if parent.poll() is None:
