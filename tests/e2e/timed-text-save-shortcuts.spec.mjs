@@ -1,3 +1,4 @@
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -53,7 +54,7 @@ async function routeSave(page, status = 200) {
   await page.route(url, async route => {
     payloads.push(route.request().postDataJSON().project);
     await route.fulfill({ status, contentType: 'application/json',
-      body: JSON.stringify(status === 200 ? { ok: true, filename: 'saved.mosp' } : { ok: false, error: 'Synthetic save failure' }) });
+      body: JSON.stringify(status === 200 ? saveReceipt(route.request().postDataJSON(), 'saved.mosp') : { ok: false, error: 'Synthetic save failure' }) });
   });
   return payloads;
 }
@@ -360,7 +361,7 @@ test('a real in-flight server save does not silently swallow a modal save reques
   await page.route(url, async route => {
     payloads.push(route.request().postDataJSON().project);
     if (payloads.length === 1) { notifyArrived(); await held; }
-    await route.fulfill({ json: { ok: true, filename: 'saved.mosp' } });
+    await route.fulfill({ json: saveReceipt(route.request().postDataJSON(), 'saved.mosp') });
   });
   await editDraft(page, { english: true });
   await page.evaluate(() => { window.__pendingServerSave = MaweProjectSave.saveCurrentProject(); });

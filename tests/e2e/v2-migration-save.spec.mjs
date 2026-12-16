@@ -72,8 +72,17 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
         window.migrationPickerCalls = [];
         window.migrationWrites = [];
         window.migrationPickerMode = 'cancel';
-        window.migrationHandle = { name: 'legacy_v2.mosp', getFile: async () => ({ size: window.migrationPickerMode === 'existing' ? 7 : 0 }),
-          createWritable: async () => ({ write: async blob => { window.migrationWrites.push(await blob.text()); }, close: async () => {} }) };
+        let stored = new Blob([]);
+        window.migrationHandle = { name: 'legacy_v2.mosp',
+          getFile: async () => window.migrationPickerMode === 'existing' ? new Blob(['already here']) : stored,
+          createWritable: async () => {
+            let staged;
+            return { write: async blob => { staged = blob; }, close: async () => {
+              if (window.migrationPickerMode === 'interrupted') throw new Error('interrupted');
+              stored = staged;
+              window.migrationWrites.push(await stored.text());
+            } };
+          } };
         window.showSaveFilePicker = async options => {
           window.migrationPickerCalls.push(options.suggestedName);
           if (window.migrationPickerMode === 'cancel') throw new DOMException('cancelled', 'AbortError');
@@ -97,11 +106,18 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
         .toEqual({ names: ['legacy_v2.mosp', 'legacy_v2.mosp'], writes: 0, pending: true, handle: null });
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
+      await page.evaluate(() => { migrationPickerMode = 'interrupted'; });
+      expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+      expect(await page.evaluate(() => ({ pending: MaweServerSave.requiresMigrationSaveAs,
+        handle: MaweServerSave.projectFileHandle, writes: migrationWrites.length })))
+        .toEqual({ pending: true, handle: null, writes: 0 });
+      expect(readFileSync(projectPath)).toEqual(sourceBytes);
+
       await page.evaluate(() => { migrationPickerMode = 'new'; });
       await page.evaluate(() => MaweProjectSave.saveCurrentProject());
       const saved = await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.map(JSON.parse),
         pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle === migrationHandle }));
-      expect(saved.names).toEqual(['legacy_v2.mosp', 'legacy_v2.mosp', 'legacy_v2.mosp']);
+      expect(saved.names).toEqual(Array(4).fill('legacy_v2.mosp'));
       expect(saved.writes).toHaveLength(1);
       expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
       expect(saved.writes[0].tracks.find(track => track.role === 'main').segments[0].text).toBe('原字幕');
@@ -116,7 +132,7 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
       });
       const final = await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.map(JSON.parse),
         pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle === migrationHandle }));
-      expect(final.names).toHaveLength(3);
+      expect(final.names).toHaveLength(4);
       expect(final.writes).toHaveLength(2);
       expect(final.writes[1].tracks.find(track => track.role === 'main').segments[0].text).toBe('后续编辑');
       expect(final.pending).toBe(false);

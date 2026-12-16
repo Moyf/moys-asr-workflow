@@ -1,3 +1,4 @@
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { disableOnboarding, cleanupTempDir, findFreePort, generateProjectJson, generateWav, makeTempDir, startServer } from './helpers.mjs';
@@ -875,7 +876,7 @@ for (const surface of ['inline', 'panel']) {
     const payloads = [];
     await page.route(url, async route => {
       payloads.push(route.request().postDataJSON().project);
-      await route.fulfill({ json: { ok: true, filename: 'test.mosp' } });
+      await route.fulfill({ json: saveReceipt(route.request().postDataJSON(), 'test.mosp') });
     });
     await page.keyboard.press('Control+e');
     await expect.poll(() => payloads.length).toBe(1);
@@ -913,7 +914,7 @@ test('remapped Mod+E does not save secondary subtitle inline editing', async ({ 
   const payloads = [];
   await page.route(url, async route => {
     payloads.push(route.request().postDataJSON().project);
-    await route.fulfill({ json: { ok: true, filename: 'test.mosp' } });
+    await route.fulfill({ json: saveReceipt(route.request().postDataJSON(), 'test.mosp') });
   });
   await page.evaluate(() => {
     MaweShortcuts.setBinding('save', 'Mod+e');

@@ -73,7 +73,8 @@ test('speaker core commands, save and reopen preserve identities and collapsed s
     const rejected = await page.evaluate(async project => {
       const config = MaweBoot.SERVER_CONFIG;
       const response = await fetch(config.saveUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project, bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }) });
+        body: JSON.stringify({ project, bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId,
+          contentRevision: config.contentRevision }) });
       return { ok: response.ok, result: await response.json() };
     }, downgraded);
     expect(rejected.ok).toBe(false);

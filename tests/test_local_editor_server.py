@@ -2411,7 +2411,10 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
     def test_mosp_save_backup_keeps_mosp_extension(self) -> None:
         target = self.root / "copy.mosp"
         target.write_text('{"segments": []}\n', encoding="utf-8")
-        backup = server_editor.write_project_json(target, {"segments": [{"start": 0, "end": 1, "text": "x"}]})
+        _, revision = server_editor.read_project_snapshot(target)
+        backup = server_editor.write_project_json(
+            target, {"segments": [{"start": 0, "end": 1, "text": "x"}]}, expected_revision=revision,
+        ).backup
 
         self.assertIsNotNone(backup)
         self.assertEqual(backup.name, "copy.mosp.bak")
@@ -2947,7 +2950,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     try:
                         with urllib.request.urlopen(request) as response:
                             result = json.loads(response.read())
-                            client_binding.update({key: result[key] for key in ("bindingGeneration", "sourceMediaId")})
+                            client_binding.update({key: result[key] for key in ("bindingGeneration", "sourceMediaId", "contentRevision")})
                             return response.status, result
                     except urllib.error.HTTPError as error:
                         return error.code, json.loads(error.read())

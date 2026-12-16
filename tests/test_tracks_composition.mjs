@@ -1,3 +1,4 @@
+import { saveReceipt } from './helpers/editor-save-receipt.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -17,7 +18,7 @@ function compositionFixture() {
     Blob, console,
     document: { getElementById: () => null, activeElement: null },
     AsrEditorUtils: { ...tracks, normalizeItemTimingRanges: () => 0 },
-    MaweBoot: { DATA: data, SERVER_CONFIG: { saveUrl: '/api/project' }, PROJECT_NAME: 'original', FILENAME_BASE: 'original' },
+    MaweBoot: { DATA: data, SERVER_CONFIG: { saveUrl: '/api/project', contentRevision: 'initial' }, PROJECT_NAME: 'original', FILENAME_BASE: 'original' },
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: { commitCuePanelEdit() {} },
     MaweCoreState: { player: null }, MaweHint: { flashHint() {} },
     MaweProjectLoad: { projectBindingEpoch: 0 },
@@ -82,7 +83,7 @@ test('canonical content checkpoints include audio processing and never acknowled
   assert.equal(sent.audio_processing.target_lufs, -16);
   assert.equal(Object.hasOwn(sent, 'segments'), false);
   c.MaweAudioProcessing.change({ gain_db: 6 }, { recordHistory: false });
-  acknowledge({ ok: true, json: async () => ({ ok: true, filename: 'saved.mosp' }) });
+  acknowledge({ ok: true, json: async () => saveReceipt(c.MaweBoot.SERVER_CONFIG, 'saved.mosp') });
   assert.equal(await saving, true);
   assert.equal(c.MaweAudioProcessing.settings().gain_db, 6);
   assert.equal(c.MaweState.hasProjectChanges(), true, 'ACK covers gain 3, not the gain 6 edit made during saving');
