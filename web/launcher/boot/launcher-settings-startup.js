@@ -54,6 +54,8 @@ function openSettings(sectionId = "", focusId = "") {
   $("outputSubfolder").checked = Boolean(state.config.outputSubfolder);
   $("perVideoSubfolder").checked = Boolean(state.config.perVideoSubfolder);
   $("attachModelName").checked = state.config.attachModelName !== false;
+  $("editorWindowSection").classList.toggle("hidden", state.config.platform !== "win32");
+  $("editorWindow").checked = state.config.editorWindow === true;
   $("notifyOnComplete").checked = state.config.notifyOnComplete === true;
   $("gapSplit").value = state.config.gapSplit || "";
   $("minLen").value = state.config.minLen || "";
@@ -132,7 +134,7 @@ async function openServerEditor() {
       return fail("jsonPath", errText(mediaState.code, mediaState.detail));
     }
     if (!$("serverMediaPath").value.trim() && state.serverRunning && projectPath === state.serverProjectPath) {
-      await openEditorInBrowser(currentUrl);
+      await openEditorTarget(currentUrl);
       return;
     }
     if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
@@ -159,7 +161,7 @@ async function openServerEditor() {
         } else {
           setServerStatus(result.url, false);
           startServerStatusMonitor();
-          await openEditorInBrowser(result.url);
+          await openEditorTarget(result.url);
         }
       } else setStatus(t("ready"));
     } else {
@@ -188,15 +190,21 @@ async function openSampleProject() {
     $("openMawe").classList.remove("attention");
     setServerStatus(result.url);
     startServerStatusMonitor();
-    await openEditorInBrowser(result.url);
+    await openEditorTarget(result.url);
   } finally {
     state.serverStarting = false;
     renderServerButton();
   }
 }
 
-async function openEditorInBrowser(url) {
-  const result = await bridge("open_url", { url, editor: true });
+async function openEditorTarget(url) {
+  const request = { url, editor: true };
+  if (state.config.platform === "win32" && state.config.editorWindow === true) request.editorWindow = true;
+  let result = await bridge("open_url", request);
+  if (result.code === "editor_window_failed" && result.fallbackPid) {
+    if (!await confirmAction(t("editor_window_fallback"))) return;
+    result = await bridge("open_url", { url, editor: true, fallbackPid: result.fallbackPid });
+  }
   if (!result.ok) applyErrorResult(result);
 }
 

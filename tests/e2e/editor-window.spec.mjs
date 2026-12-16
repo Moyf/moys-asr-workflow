@@ -1,0 +1,117 @@
+import { test, expect } from '@playwright/test';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import {
+  cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav,
+  makeTempDir, startServer, DURATION_MS,
+} from './helpers.mjs';
+
+test('Launcher window preference, recent project, explicit fallback and browser default', async ({ page }, info) => {
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
+  const originalConfig = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    window.calls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return {
+        ...config, platform: localStorage.platform || 'win32', editorWindow: localStorage.editorWindow === 'true',
+      };
+      if (method === 'save_prefs' && 'editorWindow' in payload) localStorage.editorWindow = payload.editorWindow;
+      if (method === 'recent_projects') return { ok: true, projects: [{ path: 'D:/Demo/current.mosp', name: 'Current' }] };
+      if (method === 'get_server_status') return { ok: true, running: false };
+      if (method === 'start_server') return { ok: true, url: 'http://127.0.0.1:8250/?lang=zh' };
+      if (method === 'open_url') {
+        window.calls.push(payload);
+        if (payload.editorWindow) return { ok: false, code: 'editor_window_failed', fallbackPid: 33 };
+      }
+      return { ok: true, hasMedia: true, mediaExists: true };
+    } }) };
+  }, originalConfig);
+  const settings = async () => {
+    await page.reload();
+    await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
+    await page.locator('#settingsButton').click();
+  };
+  await settings();
+  const option = page.locator('#editorWindow');
+  await expect(option).not.toBeChecked();
+  await option.check();
+  await expect(option).toBeEnabled();
+  await settings();
+  await expect(option).toBeChecked();
+  const section = page.locator('#editorWindowSection');
+  const gaps = await section.evaluate(el => {
+    const space = (a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().bottom;
+    return [space(el.previousElementSibling, el), space(el.children[0], el.children[1]),
+      space(el.children[1], el.children[2]), space(el, el.nextElementSibling)];
+  });
+  console.log('Editor settings gaps:', gaps);
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  await section.screenshot({ path: info.outputPath('settings.png') });
+  await page.locator('#settingsClose').click();
+  await page.locator('#recentProjectsList button').first().click();
+  await page.locator('#openMawe').click();
+  await expect(page.locator('#batchConfirmMessage')).toContainText('WebView2');
+  await page.locator('#batchConfirmNo').click();
+  const browser = { url: 'http://127.0.0.1:8250/?lang=zh', editor: true };
+  expect(await page.evaluate(() => window.calls)).toEqual([{ ...browser, editorWindow: true }]);
+  await page.locator('#openMawe').click();
+  await page.locator('#batchConfirmYes').click();
+  await expect.poll(() => page.evaluate(() => window.calls.at(-1))).toEqual({ ...browser, fallbackPid: 33 });
+  await settings();
+  await option.uncheck();
+  await expect(option).toBeEnabled();
+  await page.locator('#settingsClose').click();
+  await page.locator('#recentProjectsList button').first().click();
+  await page.locator('#openMawe').click();
+  await expect.poll(() => page.evaluate(() => window.calls)).toEqual([browser]);
+  await page.evaluate(() => { localStorage.platform = 'darwin'; });
+  await settings();
+  await expect(option).toBeHidden();
+});
+
+test('native close vetoes busy and failed saves; cancel keeps edits, save writes the bound project', async ({ page }, info) => {
+  const dir = makeTempDir('editor-window');
+  let server;
+  try {
+    const media = join(dir, 'synthetic.wav');
+    generateWav(media, DURATION_MS / 1000);
+    const project = generateProjectJson(join(dir, 'project.json'));
+    server = await startServer(project, media, await findFreePort());
+    await disableOnboarding(page, { skipNewFeatures: true });
+    await page.goto(server.url);
+    expect(await page.evaluate(() => typeof window.MAWE_EDITOR_BRIDGE.requestWindowClose)).toBe('undefined');
+    await page.goto(server.url + '?lang=zh&maw-window=1');
+    await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length && !window.MaweState.projectLoadPending);
+    await page.evaluate(() => {
+      MaweSettings.EDITOR_SETTINGS.autoSaveProject = false;
+      MaweMarkerEditing.addMarkerAt(500, { name: '窗口测试' });
+      MaweServerSave.projectSaveInFlight = true;
+    });
+    expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(false);
+    await page.evaluate(() => { MaweServerSave.projectSaveInFlight = false; });
+    const prompt = page.locator('#editor-window-close');
+    async function close(choice) {
+      await page.evaluate(() => { window.closeResult = MAWE_EDITOR_BRIDGE.requestWindowClose(); });
+      await expect(prompt).toBeVisible();
+      await expect(prompt.locator('.cancel')).toBeFocused();
+      if (choice === 'cancel') await prompt.screenshot({ path: info.outputPath('unsaved.png') });
+      await prompt.locator('.' + choice).click();
+      return page.evaluate(() => window.closeResult);
+    }
+    expect(await close('cancel')).toBe(false);
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    await page.route('**/api/project', route => route.fulfill({ status: 500, json: { error: 'Test failure' } }));
+    expect(await close('primary')).toBe(false);
+    expect(await page.evaluate(() => document.body.inert)).toBe(false);
+    await page.unroute('**/api/project');
+    expect(await close('primary')).toBe(true);
+    expect(readFileSync(project, 'utf8')).toContain('窗口测试');
+    await page.reload();
+    await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length && !window.MaweState.projectLoadPending);
+    expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(true);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(dir);
+  }
+});

@@ -34,6 +34,7 @@ MaweWorkspaces.configureWorkspaceTransfer();
 MaweDom.totalCountEl.textContent = MaweBoot.DATA.segments.length;
 // 新手引导通过这个窄桥接访问编辑器核心状态；引导本身在 editor-onboarding.js 中按需初始化。
 window.MAWE_EDITOR_BRIDGE = Object.freeze({
+  ...(new URLSearchParams(window.location.search).get('maw-window') === '1' ? { requestWindowClose } : {}),
   get data() { return MaweBoot.DATA; },
   get selectedIdxs() { return MaweSelection.selectedIdxs; },
   get currentCuePanelIdx() { return MaweCuePanelState.currentCuePanelIdx; },
@@ -102,6 +103,60 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
   if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateDisabledVisibility();
   MaweCueListAnchor.restoreCueListRenderAnchor(cueListAnchor);
 });
+
+// Native FormClosing does not reliably trigger beforeunload. This function
+// grants no native capability: only the window's own close request consumes it.
+async function requestWindowClose() {
+  const en = window.MAWE_I18N?.language === 'en';
+  const saving = () => MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight;
+  const busy = () => {
+    MaweHint.flashHint(en ? 'Wait for the save to finish, then close again.' : '请等保存完成后再关闭窗口。', 'warning');
+    return false;
+  };
+  if (saving()) return busy();
+  if (!await window.MaweAssStorageWiring.flushBeforeProjectSwitch()) {
+    MaweHint.flashHint(en ? 'Save or resolve changes to the style library first.' : '请先保存样式库或处理样式冲突。', 'warning');
+    return false;
+  }
+  if (MaweServerSave.hasUnsavedProjectChanges()) {
+    const dialog = document.createElement('dialog');
+    dialog.id = 'editor-window-close';
+    dialog.className = 'modal';
+    dialog.setAttribute('aria-labelledby', 'editor-window-close-title');
+    const title = document.createElement('h3');
+    title.id = 'editor-window-close-title';
+    title.textContent = en ? 'Save changes before closing?' : '关闭前保存工程修改？';
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    for (const [choice, label, style] of [
+      ['discard', en ? 'Discard' : '不保存', 'danger'],
+      ['cancel', en ? 'Cancel' : '取消', 'cancel'],
+      ['save', en ? 'Save and close' : '保存并关闭', 'primary'],
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.autofocus = choice === 'cancel';
+      button.className = style;
+      button.textContent = label;
+      button.addEventListener('click', () => dialog.close(choice));
+      actions.append(button);
+    }
+    dialog.append(title, actions);
+    document.body.append(dialog);
+    const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+    dialog.showModal();
+    await closed;
+    dialog.remove();
+    if (saving()) return busy();
+    if (dialog.returnValue === 'save') {
+      if (!await MaweProjectSave.saveCurrentProject() || MaweServerSave.hasUnsavedProjectChanges()) return false;
+    } else if (dialog.returnValue !== 'discard') return false;
+  }
+  if (saving()) return busy();
+  // Do not accept another keystroke between the decision and native teardown.
+  document.body.inert = true;
+  return true;
+}
 
 // 离开提示
 window.addEventListener('beforeunload', (e) => {

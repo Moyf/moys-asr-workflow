@@ -471,7 +471,9 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
         from maw.gui_web import LauncherApi
 
         api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.Lock()
+        api._stop_server_lock = threading.RLock()
+        api._desktop_window = None
+        api._editor_starting = False
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -504,7 +506,9 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
         from maw.gui_web import LauncherApi
 
         api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.Lock()
+        api._stop_server_lock = threading.RLock()
+        api._desktop_window = None
+        api._editor_starting = False
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -620,7 +624,11 @@ class NativeBurnHTTPTests(unittest.TestCase):
                     self.assertEqual(state["state"], "ready", state)
 
                 # Use the real Launcher method for the external browser handoff.
-                launcher = mock.Mock(server_process=process, _native_burn_host=host, _native_burn_port=port)
+                launcher = LauncherApi.__new__(LauncherApi)
+                launcher._stop_server_lock = threading.RLock()
+                launcher._editor_quitting = launcher._editor_starting = False
+                launcher._desktop_window = None
+                launcher.server_process, launcher._native_burn_host, launcher._native_burn_port = process, host, port
                 with mock.patch("maw.gui_web._open_external") as browser:
                     self.assertTrue(LauncherApi.open_url(launcher, {"url": origin + "/?lang=zh", "editor": True})["ok"])
                 url = browser.call_args.args[0]
@@ -794,7 +802,8 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 wait_ready(shutdown_url, session["nativeSession"])
                 owned = LauncherApi.__new__(LauncherApi)
                 owned.server_process, owned._native_burn_host, owned._native_burn_port = process, host, port
-                owned._stop_server_lock = threading.Lock()
+                owned._stop_server_lock = threading.RLock()
+                owned._desktop_window = None
                 owned.server_log_file = None
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     save = pool.submit(request, shutdown_url + "/native-save", session)
