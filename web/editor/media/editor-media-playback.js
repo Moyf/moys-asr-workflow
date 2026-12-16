@@ -1,3 +1,4 @@
+import { bindProjectPlaybackPosition, syncProjectPlaybackPrivacy } from './editor-project-playhead.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { MaweShortcuts } from '../cues/editor-shortcuts.js';
@@ -426,6 +427,18 @@ function bindPlayerEvents(mediaElement) {
   MaweAssFrame?.bindPlayer(mediaElement);
   observeAssSubtitlePreviewPlayer(mediaElement);
   observeSafeAreaGuidesPlayer(mediaElement);
+  const config = MaweBoot.SERVER_CONFIG;
+  const projectPath = config?.projectFilePath;
+  const mediaPath = config?.autoLoadedMediaPath;
+  // Uploads, preview-only files and browser project imports must not share a local project's position.
+  if (config) syncProjectPlaybackPrivacy(() => window.localStorage, config.workbenchHistoryEnabled, config.workbenchHistoryRevision);
+  if (config?.workbenchResumeKey && projectPath && mediaPath && mediaElement.querySelector('source')?.getAttribute('src') === '/media') {
+    bindProjectPlaybackPosition(mediaElement, config.workbenchResumeKey,
+      () => MaweCoreState.player === mediaElement && config.projectFilePath === projectPath
+        && config.autoLoadedMediaPath === mediaPath
+        && !MaweState.projectLoadPending && !mediaElement.hasAttribute('src'),
+      (seconds) => setPlayerCurrentTime(seconds), () => window.localStorage);
+  }
   mediaElement.addEventListener('timeupdate', MawePlaybackLoop.update);
   mediaElement.addEventListener('timeupdate', () => watchAuditionBoundary(mediaElement));
   mediaElement.addEventListener('seeking', () => {

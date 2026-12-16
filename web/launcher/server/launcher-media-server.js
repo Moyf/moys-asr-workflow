@@ -184,9 +184,13 @@ async function loadRecentProjects() {
   const requestId = ++recentProjectsRequest;
   try {
     const result = await bridge("recent_projects");
-    if (requestId === recentProjectsRequest && result?.ok && Array.isArray(result.projects)) renderRecentProjects(result.projects);
+    if (requestId === recentProjectsRequest && result?.ok && Array.isArray(result.projects)) {
+      renderRecentProjects(result.projects);
+      renderWorkbenchRecent(result.workbenchHistoryEnabled === false ? [] : result.projects);
+    } else if (requestId === recentProjectsRequest) renderWorkbenchRecent([]);
     return result;
   } catch (_error) {
+    if (requestId === recentProjectsRequest) renderWorkbenchRecent([]);
     return { ok: false };
   }
 }

@@ -78,6 +78,7 @@
   <main class="shell" inert aria-busy="true">
     <nav id="appNav" class="app-nav" aria-label="主导航" data-i18n-aria-label="nav_label">
       <img class="nav-logo" src="../../assets/show.webp" alt="" aria-hidden="true">
+      <button id="navWorkbench" class="nav-item" type="button" data-nav-page="workbench"><svg class="i" aria-hidden="true"><use href="#i-stack"></use></svg><span data-i18n="workbench_title">工作台</span></button>
       <button id="navTranscribe" class="nav-item active" type="button" data-nav-page="transcribe" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg><span data-i18n="nav_transcribe">转写</span></button>
       <button id="navBatch" class="nav-item" type="button" data-nav-page="batch"><svg class="i" aria-hidden="true"><use href="#i-stack"></use></svg><span data-i18n="nav_batch">批量</span><span id="navBatchCount" class="nav-badge hidden" aria-live="polite"></span></button>
       <button id="navToolbox" class="nav-item" type="button" data-nav-page="toolbox"><svg class="i" aria-hidden="true"><use href="#i-tool"></use></svg><span data-i18n="nav_toolbox">工具箱</span></button>
@@ -106,6 +107,45 @@
       <button id="supportLink" class="topbar-link" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
       <button id="themeToggle" class="topbar-icon" type="button" data-i18n-title="theme_toggle" data-i18n-aria-label="theme_toggle" title="切换主题" aria-label="切换主题"><svg class="i" aria-hidden="true"><use href="#i-sun"></use></svg></button>
     </header>
+    <section id="pageWorkbench" class="page hidden" data-page="workbench" aria-labelledby="workbenchTitle">
+      <div class="page-scroll workbench">
+        <header class="page-header">
+          <h2 id="workbenchTitle" class="page-title" tabindex="-1" data-i18n="workbench_heading">你手头有什么？</h2>
+          <p class="page-sub" data-i18n="workbench_intro">先选素材，再进入对应的工作流程。常用工具仍可从侧栏直达。</p>
+        </header>
+        <div class="workbench-grid">
+          <button type="button" class="card workbench-tile" data-intent="recording">
+            <svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg>
+            <span><strong data-i18n="workbench_recording">只有录音或视频</strong><small data-i18n="workbench_recording_desc">听写实际录音。适合即兴口播、访谈或直播。</small></span>
+          </button>
+          <button type="button" class="card workbench-tile" data-intent="script">
+            <svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg>
+            <span><strong data-i18n="workbench_script">顺序念完的文稿和录音</strong><small data-i18n="workbench_script_desc">以文稿为准，为每句定位。不挑重录，不改文稿。</small></span>
+          </button>
+          <button type="button" class="card workbench-tile" data-intent="retakes">
+            <svg class="i" aria-hidden="true"><use href="#i-play"></use></svg>
+            <span><strong data-i18n="workbench_retakes">有文稿，也有重读或漏读</strong><small data-i18n="workbench_retakes_desc">先听写实际录音，再试听、选择保留哪一遍。</small></span>
+          </button>
+          <button type="button" class="card workbench-tile" data-intent="project" aria-expanded="false" aria-controls="workbenchProjectOptions">
+            <svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg>
+            <span><strong data-i18n="workbench_project">已有字幕或工程</strong><small data-i18n="workbench_project_desc">直接在编辑器继续，不必再次转写。</small></span>
+          </button>
+        </div>
+        <div id="workbenchProjectOptions" class="card workbench-summary hidden">
+          <strong data-i18n="workbench_project_next">选择文件类型</strong>
+          <div class="workbench-actions"><button id="workbenchPickProject" type="button" class="primary" data-i18n="workbench_open_project">选择工程</button> <button id="workbenchImportCaptions" type="button" class="ghost" data-i18n="workbench_open_import">在编辑器导入字幕</button></div>
+        </div>
+        <div id="workbenchContinue" class="card workbench-summary hidden">
+          <div><strong data-i18n="workbench_resume">继续最近打开的工程</strong><p class="hint" id="workbenchProjectName"></p></div>
+          <button id="workbenchResumeButton" type="button" class="ghost" data-i18n="workbench_resume_button">继续编辑</button>
+        </div>
+        <div class="card workbench-summary">
+          <div><strong data-i18n="workbench_try">先用示例试一下</strong><p class="hint" data-i18n="workbench_try_desc">无需密钥或下载模型。每次打开一份新副本，可改字、撤销和导出。</p></div>
+          <button id="openSampleProject" type="button" class="ghost" data-i18n="workbench_sample">打开示例</button>
+        </div>
+        <p class="hint" id="workbenchStatus" role="status"></p>
+      </div>
+    </section>
     <section id="pageTranscribe" class="page" data-page="transcribe">
     <div class="shell-scroll">
 

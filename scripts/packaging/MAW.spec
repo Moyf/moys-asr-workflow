@@ -104,6 +104,8 @@ datas = [
     (str(ROOT / "assets" / "maw.ico"), "assets"),
     (str(ROOT / "assets" / "show.webp"), "assets"),
     (str(ROOT / "assets" / "support-qr.png"), "assets"),
+    (str(ROOT / "assets" / "sample-project" / "sample.mosp"), "assets/sample-project"),
+    (str(ROOT / "assets" / "sample-project" / "sample.mp4"), "assets/sample-project"),
     (str(ROOT / "maw" / "asr" / "__init__.py"), "local-runtime/maw/asr"),
     (str(ROOT / "maw" / "asr" / "common.py"), "local-runtime/maw/asr"),
     (str(ROOT / "maw" / "asr" / "segmentation.py"), "local-runtime/maw/asr"),

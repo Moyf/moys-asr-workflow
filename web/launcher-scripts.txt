@@ -25,6 +25,7 @@ launcher/boot/launcher-navigation.js
 launcher/boot/launcher-postprocess-ui.js
 launcher/boot/launcher-workflow-ui.js
 launcher/boot/launcher-projects-ui.js
+launcher/boot/launcher-workbench.js
 launcher/boot/launcher-settings-startup.js
 launcher/boot/launcher-notify-backend.js
 launcher/batch.js
