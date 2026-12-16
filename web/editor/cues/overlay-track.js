@@ -325,10 +325,10 @@ function deleteOverlayCues(indices) {
     MaweState.selection.clear('overlay');
     MaweState.selection.overlayAnchor = -1;
     overlay._dirty = true;
-    command.commit({ cueList: true, waveform: 'full' });
-
-    MaweHint.flashHint(`已删除 ${sorted.length} 条叠加字幕`, 'success');
-  });
+    command.commit({ cueList: true, waveform: 'full' }, {
+      text: `已删除 ${sorted.length} 条叠加字幕`, undo: sorted.length > 1,
+    });
+  }, { captureView: true });
 }
 
 // === 叠加轨的颜色标记 ===
@@ -408,14 +408,14 @@ function clearOverlaySticker(index) {
   const overlay = getOverlayTrack();
   const segment = overlay?.segments?.[index];
   if (!segment || (!segment.sticker && !segment.sticker_ref)) return;
-  segment.sticker = null;
-  segment.sticker_ref = null;
-  segment._dirty = true;
-  overlay._dirty = true;
-  MaweState.markProjectDirty();
-  MaweCuePanel.renderAll({ waveform: 'full' });
-  MaweViewUpdates.invalidate({ save: true });
-  MaweHint.flashHint('已删除', 'success');
+  return MaweCommands.run('清除叠加字幕表情包', (command) => {
+    MaweSegmentOps.splitGroupsAtCutPoints(new Set([index]), 'sticker', 'sticker_ref', overlay.segments);
+    segment._dirty = true;
+    overlay._dirty = true;
+    return command.commit({ cueList: true, waveform: 'full', preview: 'update' }, {
+      text: '已清除叠加字幕表情包', undo: true,
+    });
+  }, { captureView: true });
 }
 
 // === 叠加轨合并 ===
