@@ -6,7 +6,6 @@ import ctypes
 import re
 import socket
 from threading import Event, Lock
-from types import MethodType
 
 from maw import launcher_lite_update as updates, windows_update_host as host
 
@@ -15,6 +14,32 @@ from maw import launcher_lite_update as updates, windows_update_host as host
 # separate reviewed change must pin the actual publisher *after* signed N→N+1
 # installation, cancellation, rollback and data-retention tests on Windows.
 _REHEARSED_SIGNER_SHA256: str | None = None
+
+# Only endpoints used by the launcher UI. New public Python methods are not
+# automatically callable. In particular, neither the updater nor LauncherApi
+# is used as the webview object: hidden attributes are not a trust boundary.
+_UI_ENDPOINTS = """
+asr_preset_library asr_preset_migration_preview cancel_alignment_model cancel_batch_transcription
+cancel_local_model cancel_local_runtime cancel_media_tool cancel_ocr_runtime cancel_postprocess
+cancel_recording_review cancel_transcription check_ffmpeg check_script_alignment check_server_media
+choose_file choose_folder default_output generate_waveform_project get_alignment_models
+get_audio_tracks get_burn_subtitle_settings get_config get_local_models get_local_prepare_plan
+get_local_runtime get_local_runtime_inventory get_ocr_runtime get_postprocess_models
+get_postprocess_settings get_prepare_plan_busy get_server_status github_star github_star_status
+inspect_model_cache install_local_runtime install_ocr_runtime new_feature_preferences
+open_asr_preset_folder open_blank_html open_compare_tool open_containing_folder open_faq open_file
+open_html open_log_folder open_output_folder open_runtime_folder open_script_match_review
+open_sticker_folder open_url prepare_alignment_model prepare_local_model preview_script_match
+probe_audio_tracks read_hotword_file read_script_preview recent_projects recognition_presets
+recording_review_status release_update_json retry_postprocess run_ai_cleanup run_burn_subtitles
+run_extract_audio run_ffconcat_rebuild run_fixed_process run_llm_postprocess run_ocr_dedup
+run_script_match run_timestamp_alignment save_burn_subtitle_settings save_ffmpeg_path
+save_local_settings save_ocr_settings save_postprocess_plan save_postprocess_settings save_prefs
+save_settings save_sticker_dir send_notification set_asr_preset_root start_alignment_server
+start_batch_transcription start_recording_review start_sample_project start_server start_transcription
+stop_alignment_server stop_server test_and_save_asr_settings test_postprocess_connection
+""".split()
+_READ_ONLY = {"release_update_json", "get_server_status", "get_prepare_plan_busy", "github_star_status"}
 
 
 def installed_bridge(api):
@@ -35,6 +60,25 @@ def _confirm(message):
     return ctypes.windll.user32.MessageBoxW(None, message, "MAW Lite", 0x121) == 1
 
 
+def _editor_idle(api) -> bool:
+    # The desktop-editor launcher uses an RLock here. RLock has no locked()
+    # on Python 3.11, and waiting for editor startup on the UI thread can
+    # deadlock. The editor window process and its server are separate owners.
+    if not api._stop_server_lock.acquire(blocking=False):
+        return False
+    try:
+        if (getattr(api, "_editor_quitting", False) or getattr(api, "_editor_starting", False)
+                or getattr(api, "_desktop_editor_busy", lambda: False)()):
+            return False
+        window = getattr(api, "_desktop_window", None)
+        host = api._native_burn_host
+        return ((host is None or getattr(host, "_closed", False) is True)
+                and (window is None or window.poll() == 0)
+                and (api.server_process is None or api.server_process.poll() is not None))
+    finally:
+        api._stop_server_lock.release()
+
+
 def _idle(api) -> bool:
     # Completed jobs keep their last key/snapshot. Use live workers + admission
     # locks, not stale _model_start_key or _recording_preparation alone.
@@ -42,14 +86,13 @@ def _idle(api) -> bool:
             or (api.ocr_runtime_worker and api.ocr_runtime_worker.is_alive())
             or (api._recording_preparation and api._recording_preparation.thread.is_alive())
             or api.media_tool_cancel_event is not None
-            or api._postprocess_operations or api._native_burn_host is not None
-            or getattr(api, "_desktop_editor_busy", lambda: False)()):
+            or api._postprocess_operations or not _editor_idle(api)):
         return False
     if any(lock.locked() for lock in (api._asr_start_lock, api._ocr_start_lock, api._alignment_server_lock,
-            api._media_tool_lock, api._postprocess_operations_lock, api._stop_server_lock)):
+            api._media_tool_lock, api._postprocess_operations_lock)):
         return False
     if any(child is not None and child.poll() is None
-           for child in (api.server_process, api.alignment_process, api.media_tool_process)):
+           for child in (api.alignment_process, api.media_tool_process)):
         return False
     thumbnails = api.thumbnail_queue
     if thumbnails.lock.locked() or thumbnails.pending or thumbnails.active is not None:
@@ -67,7 +110,7 @@ def _idle(api) -> bool:
 
 
 class UpdateBridge:
-    """Track *all* in-flight bridge calls, including preflight, saves and jobs without an operationId."""
+    """Native controller. Only explicitly named, origin-checked callbacks go to the page."""
 
     def __init__(self, api, signer: str) -> None:
         self._api = api
@@ -78,43 +121,54 @@ class UpdateBridge:
         self._downloading: Event | None = None
         self._pending: updates.Staged | None = None
         self._approved: updates.Staged | None = None
-        # pywebview exposes bound public methods by inspection. Restrict this
-        # instance to the Launcher's existing payload endpoints; never expose
-        # shutdown, the native file-drop handler, or objects reached via fields.
-        for name, method in vars(type(api)).items():
-            if callable(method) and not name.startswith("_") and name not in {"shutdown", "handle_drop_paths"}:
-                setattr(self, name, self._forward(getattr(api, name)))
 
-    def _forward(self, method):
-        def forward(_bridge, payload=None):
+    def _expose(self, window):
+        def release_installer(payload):
+            return self.release_installer(payload)
+
+        window.expose(release_installer, *(self._forward(name) for name in _UI_ENDPOINTS))
+
+    def _forward(self, name):
+        def forward(payload=None):
+            if not self._api._is_trusted_launcher_source():
+                return {"ok": False}
             with self._lock:
                 if self._closing:
                     return {"ok": False}
-                self._calls += 1
+                if name not in _READ_ONLY:
+                    self._calls += 1
             try:
-                result = method(payload)
-                if method.__name__ == "get_config":
+                result = getattr(self._api, name)(payload)
+                if name == "get_config":
                     return {**result, "canInstallUpdate": True}
                 return result
             finally:
-                with self._lock:
-                    self._calls -= 1
+                if name not in _READ_ONLY:
+                    with self._lock:
+                        self._calls -= 1
 
-        return MethodType(forward, self)
+        forward.__name__ = name
+        return forward
 
     def release_installer(self, payload):
         if not self._api._is_trusted_launcher_source() or not isinstance(payload, dict):
             return {"ok": False}
         with self._lock:
-            if self._closing:
-                return {"ok": False}
             if payload == {"action": "cancel"}:
+                # A later native close handler might have vetoed the close.
+                # An explicit cancel must still disarm such an approval.
+                if self._closing and not self._approved:
+                    return {"ok": False}
+                self._approved = None
+                self._closing = False
                 if self._downloading:
                     self._downloading.set()
                 pending, self._pending = self._pending, None
                 if pending:
                     pending.discard()
                 return {"ok": True}
+            if self._closing:
+                return {"ok": False}
             version = payload.get("version")
             if payload != {"action": "download", "version": version} or not updates.newer_stable(version):
                 return {"ok": False}
@@ -132,10 +186,12 @@ class UpdateBridge:
             staged = updates.stage(version, cancel)
             if cancel.is_set() or not host.verified(staged, self._signer):
                 return {"ok": False}
-            if not self._api._is_trusted_launcher_source() or not _idle(self._api):
+            if not self._api._is_trusted_launcher_source():
                 return {"ok": False}
             with self._lock:
-                if cancel.is_set() or self._closing or self._calls:
+                # User work admitted during the download is allowed. It
+                # blocks closing later, not acceptance of a verified file.
+                if cancel.is_set() or self._closing:
                     return {"ok": False}
                 self._pending, staged = staged, None
                 return {"ok": True, "version": version}
@@ -155,13 +211,16 @@ class UpdateBridge:
             if self._downloading:
                 self._downloading.set()
             pending, self._pending, self._approved = self._pending, None, None
+            self._closing = False
         if pending:
             pending.discard()
 
     def _on_closing(self):
         with self._lock:
-            if self._closing:
+            if self._closing and self._approved is None:
                 return False
+            # Retrying after a later close veto always requires new consent.
+            self._approved = None
             if self._downloading:
                 self._downloading.set()
                 return False
@@ -175,17 +234,27 @@ class UpdateBridge:
             if self._calls or not _idle(self._api):
                 _notice("请先完成当前任务、保存并关闭编辑器，再退出安装。也可在版本更新中取消更新。")
                 return False
-            if not self._api._is_trusted_launcher_source() or not pending.valid():
-                _notice("安装包已失效。请在版本更新中取消更新，重新下载。")
+            if not self._api._is_trusted_launcher_source():
+                return False
+            if not pending.valid():
+                with self._lock:
+                    if self._pending is pending:
+                        self._pending = None
+                pending.discard()
+                self._api._emit({"type": "releaseInstallerInvalidated"})
+                _notice("安装包已失效，未启动安装。请在版本更新中重新下载。")
                 return False
             if not _confirm(f"退出 MAW 并打开 Lite {pending.package.version} 安装程序？取消将保留当前窗口。"):
                 return False
             if not self._api._is_trusted_launcher_source() or not _idle(self._api):
                 return False
-            if self._api._shutdown_for_install() is False:
-                return False
-            self._approved = pending
-            accepted = True
+            with self._lock:
+                if self._pending is not pending or not self._closing or self._calls:
+                    return False
+                # This is provisional: another native callback may veto. Do
+                # not stop delivery, close logs or touch jobs on a closing event.
+                self._approved = pending
+                accepted = True
             return True
         except Exception:
             # pywebview treats an exception from a closing callback as consent.
@@ -197,14 +266,18 @@ class UpdateBridge:
 
     def _after_webview(self, closed: bool) -> None:
         # Called only on normal return, never from atexit, finally or the JS API.
-        staged, self._approved = self._approved, None
+        with self._lock:
+            staged, self._approved = self._approved, None
+            if staged is not None:
+                self._pending = None
         if staged is None:
             return
         if not closed:
             staged.discard()
             return
         try:
-            if host.handoff(staged, self._signer):
+            if (not self._calls and _idle(self._api) and staged.valid()
+                    and self._api._shutdown_for_install() is not False and host.handoff(staged, self._signer)):
                 return
         except Exception:
             pass

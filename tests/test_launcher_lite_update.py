@@ -93,6 +93,7 @@ class DownloadTests(unittest.TestCase):
         self.assertFalse(staged.valid())
         staged.discard()
         self.assertFalse(staged.path.exists())
+        self.assertFalse(staged.valid())
 
     def test_no_partial_promotion_and_no_foreign_redirect(self):
         for reply in (response(status=302, Location="https://github.com.evil.invalid/a"),
@@ -116,6 +117,9 @@ class DownloadTests(unittest.TestCase):
         registry = mock.MagicMock(REG_SZ=1)
         with mock.patch.object(updates.lite, "installed_root", return_value=self.root), \
              mock.patch.dict(sys.modules, {"winreg": registry}):
+            self.assertIsNone(self.real_active_root(), "no stable shortcut selector")
+            registry.OpenKey.assert_not_called()
+            (self.root / "MAW-Lite.exe").write_bytes(BODY)
             for directory, version, expected in ((self.root, updates.BUNDLED_APP_VERSION, self.root),
                                                   (self.local, updates.BUNDLED_APP_VERSION, None),
                                                   (self.root, "0.0.0", None)):
@@ -132,7 +136,7 @@ class BridgeTests(unittest.TestCase):
         self.api._trusted_launcher_source = lambda: True
         self.controller = bridge.UpdateBridge(self.api, CERT)
         self.confirm = self.enterContext(mock.patch.object(bridge, "_confirm", return_value=True))
-        self.enterContext(mock.patch.object(bridge, "_notice"))
+        self.notice = self.enterContext(mock.patch.object(bridge, "_notice"))
         self.socket = self.enterContext(mock.patch.object(bridge.socket, "socket"))
         self.staged = mock.Mock(package=PACKAGE)
         self.staged.valid.return_value = True
@@ -142,6 +146,47 @@ class BridgeTests(unittest.TestCase):
         self.cancel = self.enterContext(mock.patch.object(self.api, "cancel_transcription"))
         self.stop = self.enterContext(mock.patch.object(self.api, "stop_server"))
         self.request = {"action": "download", "version": VERSION}
+        window = mock.Mock()
+        self.controller._expose(window)
+        self.ui = {fn.__name__: fn for fn in window.expose.call_args.args}
+
+    def test_exact_callbacks_not_a_navigable_controller_and_each_checks_origin(self):
+        self.assertEqual(set(self.ui), {"release_installer", *bridge._UI_ENDPOINTS})
+        self.assertIn("get_config", self.ui)
+        self.assertIn("start_transcription", self.ui)
+        self.assertTrue(all(hasattr(self.api, name) for name in bridge._UI_ENDPOINTS))
+        for name in ("shutdown", "_on_closing", "_after_webview", "_pending", "_api", "handle_drop_paths"):
+            self.assertNotIn(name, self.ui)
+        self.api._trusted_launcher_source = lambda: False
+        for callback in self.ui.values():
+            self.assertFalse(hasattr(callback, "__self__"))
+            self.assertEqual(callback({}), {"ok": False})
+
+    def test_read_only_release_request_does_not_block_download_or_discard_on_later_work(self):
+        def fetch(_):
+            self.assertTrue(self.ui["release_installer"](self.request)["ok"])
+            return {"ok": True}
+
+        def verify(*_):
+            self.api.media_tool_cancel_event = threading.Event()
+            return True
+
+        self.verify.side_effect = verify
+        with mock.patch.object(self.api, "release_update_json", fetch):
+            self.assertTrue(self.ui["release_update_json"]({})["ok"])
+        self.staged.discard.assert_not_called()
+        self.assertFalse(self.controller._on_closing())
+        self.api.media_tool_cancel_event = None
+        self.assertTrue(self.controller._on_closing())
+
+    def test_completed_host_does_not_block_forever_but_live_server_still_vetoes(self):
+        self.api._native_burn_host = mock.Mock(_closed=True)
+        self.api.server_process = mock.Mock()
+        self.api.server_process.poll.return_value = 0
+        self.assertTrue(self.ui["release_installer"](self.request)["ok"])
+        self.api.server_process.poll.return_value = None
+        self.assertFalse(self.controller._on_closing())
+        self.commit.assert_not_called()
 
     def test_disabled_by_default_and_untrusted_cannot_stage(self):
         with mock.patch.object(updates, "active_root", return_value=self.root):
@@ -161,17 +206,31 @@ class BridgeTests(unittest.TestCase):
         self.confirm.return_value = False
         self.assertFalse(self.controller._on_closing())
         self.confirm.return_value = True
-        with mock.patch.object(self.api, "_shutdown_for_install", return_value=False):
-            self.assertFalse(self.controller._on_closing())
-        self.commit.assert_not_called()
         self.assertTrue(self.controller._on_closing())
         self.commit.assert_not_called()
-        self.assertFalse(self.controller.start_server({})["ok"])
+        self.assertFalse(self.ui["start_server"]({})["ok"])
         self.controller._after_webview(True)
         self.controller._after_webview(True)
         self.commit.assert_called_once_with(self.staged, CERT)
         self.cancel.assert_not_called()
         self.stop.assert_not_called()
+
+    def test_later_veto_remains_reversible_and_uncommitted(self):
+        with mock.patch.object(self.api, "_shutdown_for_install", return_value=False) as finish:
+            self.assertTrue(self.ui["release_installer"](self.request)["ok"])
+            self.assertTrue(self.controller._on_closing())
+            finish.assert_not_called()
+            # Simulate a later native veto. The user cancels instead.
+            self.assertTrue(self.ui["release_installer"]({"action": "cancel"})["ok"])
+            self.assertIn("busy", self.ui["get_prepare_plan_busy"]({}))
+            self.controller._after_webview(True)
+            finish.assert_not_called()
+            self.commit.assert_not_called()
+            self.assertTrue(self.ui["release_installer"](self.request)["ok"])
+            self.assertTrue(self.controller._on_closing())
+            self.controller._after_webview(True)
+            finish.assert_called_once()
+            self.commit.assert_not_called()
 
     def test_absent_closed_event_or_changed_trust_disarms_handoff(self):
         self.assertTrue(self.controller.release_installer(self.request)["ok"])
@@ -179,8 +238,13 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(self.controller._on_closing())
         self.api._trusted_launcher_source = lambda: True
         self.staged.valid.return_value = False
-        self.assertFalse(self.controller._on_closing())
+        with mock.patch.object(self.api, "_emit") as emit:
+            self.assertFalse(self.controller._on_closing())
+            emit.assert_called_once_with({"type": "releaseInstallerInvalidated"})
+            self.notice.assert_called_once()
+            self.assertIsNone(self.controller._pending)
         self.staged.valid.return_value = True
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
         self.assertTrue(self.controller._on_closing())
         self.controller._after_webview(False)
         self.commit.assert_not_called()
@@ -209,6 +273,71 @@ class BridgeTests(unittest.TestCase):
         self.cancel.assert_not_called()
         self.stop.assert_not_called()
         self.commit.assert_not_called()
+
+    def test_desktop_close_veto_inflight_save_and_close_event_are_not_process_exit(self):
+        # A synthetic editor has no real projects, secrets or browser. Simulate
+        # the native close protocol without coupling the updater to WebView2.
+        self.api._stop_server_lock = threading.RLock()
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
+        child_script = """
+for state in ('dirty:close-vetoed', 'saving', 'closed-event'):
+    print(state, flush=True)
+    input()
+"""
+        with subprocess.Popen([sys.executable, "-I", "-c", child_script], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as editor:
+            try:
+                with mock.patch.object(self.api, "_desktop_window", editor, create=True), \
+                     mock.patch.object(self.api, "_shutdown_for_install") as shutdown:
+                    for state in ("dirty:close-vetoed", "saving", "closed-event"):
+                        self.assertEqual(editor.stdout.readline().strip(), state)
+                        self.assertIsNone(editor.poll())
+                        self.assertFalse(self.controller._on_closing())
+                        self.controller._after_webview(True)
+                        shutdown.assert_not_called()
+                        self.commit.assert_not_called()
+                        self.assertEqual(self.confirm.call_count, 1, "no exit prompt while editor is alive")
+                        editor.stdin.write("\n")
+                        editor.stdin.flush()
+                    self.assertEqual(editor.wait(timeout=5), 0)
+                    self.assertTrue(self.controller._on_closing())
+                    shutdown.assert_not_called()
+                    self.commit.assert_not_called()
+                    self.controller._after_webview(True)
+                    shutdown.assert_called_once()
+                    self.commit.assert_called_once()
+            finally:
+                if editor.poll() is None:
+                    editor.communicate(input="\n\n\n", timeout=5)
+        self.cancel.assert_not_called()
+        self.stop.assert_not_called()
+
+    def test_desktop_start_and_another_threads_reentrant_server_lock_veto_install(self):
+        self.api._stop_server_lock = threading.RLock()
+        self.assertTrue(self.controller.release_installer(self.request)["ok"])
+        for flag in ("_editor_starting", "_editor_quitting"):
+            with mock.patch.object(self.api, flag, True, create=True):
+                self.assertFalse(self.controller._on_closing())
+        admitted = threading.Event()
+        finish = threading.Event()
+
+        def start():
+            with self.api._stop_server_lock:
+                admitted.set()
+                finish.wait(5)
+
+        thread = threading.Thread(target=start)
+        thread.start()
+        try:
+            self.assertTrue(admitted.wait(3))
+            self.assertFalse(self.controller._on_closing())
+            self.commit.assert_not_called()
+            self.assertEqual(self.confirm.call_count, 1)
+        finally:
+            finish.set()
+            thread.join(timeout=5)
+        self.assertFalse(thread.is_alive())
+        self.assertTrue(self.controller._on_closing())
 
     def test_busy_transition_during_confirmation_and_cancelled_plan(self):
         self.assertTrue(self.controller.release_installer(self.request)["ok"])
@@ -251,9 +380,9 @@ class BridgeTests(unittest.TestCase):
             return {"ok": True}
 
         with mock.patch.object(self.api, "save_settings", save):
-            controller = bridge.UpdateBridge(self.api, CERT)
+            controller = self.controller
             self.assertTrue(controller.release_installer(self.request)["ok"])
-            thread = threading.Thread(target=controller.save_settings, args=({},))
+            thread = threading.Thread(target=self.ui["save_settings"], args=({},))
             thread.start()
             try:
                 self.assertTrue(admitted.wait(3))

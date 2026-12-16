@@ -158,6 +158,10 @@ window.addEventListener('mawlauncherready', () => {
     }
     render(); schedule();
   }
+  app.onInstallerInvalidated = () => {
+    installer = null; installMessage = 'release_setup_failed';
+    render(); schedule();
+  };
   auto.addEventListener('change', changePreference); beta.addEventListener('change', changePreference);
   manual.addEventListener('click', () => void check(true)); badge.addEventListener('click', () => openDialog(badge));
   $('launcherUpdateLater').addEventListener('click', () => dialog.close());

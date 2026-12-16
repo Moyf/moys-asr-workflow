@@ -44,7 +44,10 @@ function Assert-Installed($version) {
     $entry = Get-ItemProperty -LiteralPath $key
     $app = Join-Path $root $version
     $marker = Join-Path $app 'maw-install.json'
-    foreach ($path in @($local, (Join-Path $local 'Programs'), $root, $app, $marker, (Join-Path $app 'MAW.exe'))) {
+    $selector = Join-Path $root 'MAW-Lite.exe'
+    $exe = Join-Path $app 'MAW.exe'
+    if (![IO.File]::Exists($selector) -or ![IO.File]::Exists($exe)) { throw 'Incomplete installation' }
+    foreach ($path in @($local, (Join-Path $local 'Programs'), $root, $selector, $app, $marker, $exe)) {
         Assert-Plain $path
     }
     $record = [IO.File]::ReadAllText($marker) | ConvertFrom-Json

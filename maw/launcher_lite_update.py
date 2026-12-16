@@ -52,6 +52,9 @@ def active_root() -> Path | None:
     import winreg
 
     try:
+        selector = root / "MAW-Lite.exe"
+        if not selector.is_file() or not lite._plain_path(selector):
+            return None
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _UNINSTALL) as key:
             path, kind = winreg.QueryValueEx(key, "InstallLocation")
             version = winreg.QueryValueEx(key, "DisplayVersion")
@@ -149,6 +152,12 @@ class Staged:
         return self.root.parent.parent / _CACHE / self.token / self.package.filename
 
     def valid(self) -> bool:
+        try:
+            return self._matches()
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def _matches(self) -> bool:
         if (not re.fullmatch("[0-9a-f]{32}", self.token) or not newer_stable(self.package.version)
                 or time.monotonic() >= self.expires or active_root() != self.root):
             return False

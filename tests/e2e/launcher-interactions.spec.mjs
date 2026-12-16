@@ -223,10 +223,15 @@ test('Launcher installer uses explicit version-only gestures, keeps a manual fal
   await page.locator('#settingsClose').click();
   await page.locator('#launcherUpdateBadge').click();
   await expect(status).toContainText('退出 MAW 时会再次确认');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'releaseInstallerInvalidated' }));
+  await expect(status).toContainText('未通过验证');
+  await expect(install).toHaveText('下载安装包');
+  await install.click();
+  await expect(status).toContainText('退出 MAW 时会再次确认');
   await install.click();
   const request = { action: 'download', version: '1.13.0' };
   expect(await page.evaluate(() => window.testUpdateHost.setups)).toEqual([
-    request, request, request, { action: 'cancel' }, request, { action: 'cancel' },
+    request, request, request, { action: 'cancel' }, request, request, { action: 'cancel' },
   ]);
   await page.keyboard.press('Escape');
   await page.locator('#settingsButton').click();

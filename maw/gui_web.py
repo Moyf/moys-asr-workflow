@@ -4546,7 +4546,7 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
     window = webview.create_window(
         WINDOW_TITLE,
         url=launcher_url,
-        js_api=updater or api,
+        js_api=None if updater else api,
         width=900,
         height=880,
         min_size=(760, 640),
@@ -4575,6 +4575,8 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
             )
 
         api._trusted_launcher_source = _trusted_launcher_page
+        if updater:
+            updater._expose(window)
         window.events.loaded += _on_loaded
     icon = _launcher_icon_path()
     webview.start(
