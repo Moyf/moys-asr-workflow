@@ -1375,22 +1375,240 @@ test('Editor project attach reload does not replay a spent startup opportunity',
   }
 });
 
+const sceneAt = (stage, times, selectors) => stage.evaluate((node, { times, selectors }) => {
+  const animations = node.getAnimations({ subtree: true });
+  return times.map(time => {
+    for (const animation of animations) {
+      animation.pause();
+      animation.currentTime = time;
+    }
+    return selectors.map(selector => getComputedStyle(node.querySelector(selector)).visibility);
+  });
+}, { times, selectors });
+
+test('Editor motion: each drag commits one line on release and arms the next without editing a real queue', async ({ page }) => {
+  const root = makeTempDir('feature-timing');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto(server.url + '?lang=en');
+    await openEditorArchive(page, 'All new features');
+    await chooseEditorCard(page, 'text-timing');
+    const demo = dialog(page).locator('.maw-feature-timing-demo');
+    await expect(demo).toHaveAttribute('inert', '');
+    await expect(demo.locator('[id]')).toHaveCount(0);
+    await page.setViewportSize({ width: 600, height: 720 });
+    // Inspect actual painted states within a single frame. No wall-clock sleeps or
+    // mouse events on the real waveform; a second loop catches delayed cue leaks.
+    const shots = await demo.evaluate(node => {
+      const animations = node.getAnimations({ subtree: true });
+      const visible = selector => [...node.querySelectorAll(selector)].find(el =>
+        getComputedStyle(el).visibility === 'visible');
+      const cues = [...node.querySelectorAll('.maw-feature-mini-cue')];
+      const cursor = node.querySelector('.maw-feature-crosshair');
+      return [8, 21, 36, 49, 67, 90, 108].map(percent => {
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = percent * 70;
+        }
+        const stage = visible('.text-timing-stage');
+        const action = visible('button');
+        const held = getComputedStyle(cursor, '::before').opacity === '1';
+        const cueStyles = cues.map(cue => {
+          const style = getComputedStyle(cue);
+          return style.visibility === 'hidden' || style.opacity === '0' ? null : style.outlineStyle;
+        });
+        const active = cues[cueStyles.indexOf('dashed')];
+        return {
+          queue: stage.querySelector('.text-timing-stage-text').textContent,
+          status: stage.querySelector('.text-timing-status').textContent,
+          control: action.disabled ? 'done' : action.querySelector('.text-timing-toggle-label').textContent,
+          cueStyles, held,
+          preview: active && getComputedStyle(active, '::before').content,
+          aligned: active && Math.abs(active.getBoundingClientRect().right - cursor.getBoundingClientRect().right) < 1,
+        };
+      });
+    });
+    const ready = { queue: 'At dawn\nTrain arrives', status: 'Left 2 / 2', control: 'Start continuous input',
+      cueStyles: [null, null], held: false };
+    const first = { queue: 'At dawn', status: 'Left 2 / 2', control: 'Pause continuous input' };
+    const next = { queue: 'Train arrives', status: 'Left 1 / 2', control: 'Pause continuous input' };
+    expect(shots).toMatchObject([
+      ready, { ...first, cueStyles: [null, null], held: false },
+      { ...first, cueStyles: ['dashed', null], held: true, aligned: true, preview: '"00:00.240"' },
+      { ...next, cueStyles: ['solid', null], held: false },
+      { ...next, cueStyles: ['solid', 'dashed'], held: true, aligned: true, preview: '"00:03.000"' },
+      { control: 'done', status: '2 / 2', cueStyles: ['solid', 'solid'], held: false }, ready,
+    ]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(demo.locator('.text-timing-stage-label:visible')).toHaveText('All lines placed');
+    await expect(demo.locator('.maw-feature-mini-cue:visible')).toHaveText(['At dawn', 'Train arrives']);
+    await expect(demo.locator('.maw-feature-crosshair')).toBeHidden();
+    expect(await demo.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+    expect(await demo.evaluate(node => [node.closest('.maw-feature-layout'), ...node.querySelectorAll('.maw-feature-mini-cue, .maw-feature-subtitle-ticks span')]
+      .every(el => el.scrollWidth <= el.clientWidth + 1))).toBe(true);
+    await expect(page.locator('#text-timing-input')).toHaveValue('');
+    await expect(page.locator('#text-timing-panel')).toBeHidden();
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await dialog(page).getByRole('button', { name: 'All new features', exact: true }).click();
+    await chooseEditorCard(page, 'subtitle-only-timeline');
+    const track = dialog(page).locator('.maw-feature-subtitle-track');
+    await expect(track.locator('.maw-feature-waveform')).toHaveCount(0);
+    expect(await track.evaluate(node => [0, 4400, 8000].map(time => {
+      for (const animation of node.getAnimations({ subtree: true })) {
+        animation.pause();
+        animation.currentTime = time;
+      }
+      const bounds = node.getBoundingClientRect();
+      const end = node.querySelector('.maw-feature-mini-cue').getBoundingClientRect().right;
+      return Math.round((end - bounds.left) / bounds.width * 60) / 10;
+    }))).toEqual([2, 3, 2]);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher motion: opening the archive is illustrative and leaves auto-show unchanged', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  const intro = dialog(page).locator('.maw-feature-intro-demo');
+  await expect(intro).toHaveAttribute('inert', '');
+  const phases = ['.maw-feature-intro-overview', '.maw-feature-intro-page-1', '.maw-feature-intro-page-2'];
+  expect(await sceneAt(intro, [300, 2700, 5500], phases)).toEqual([
+    ['visible', 'hidden', 'hidden'], ['hidden', 'visible', 'hidden'], ['hidden', 'hidden', 'visible'],
+  ]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(intro.locator('.maw-feature-demo-pref')).toBeVisible();
+  await expect(autoShow(page)).toBeChecked();
+  await expect(rows(page)).toHaveCount(0);
+});
+
+test('Editor walkthroughs: preview, edit and feedback show their own outcomes in a narrow gallery', async ({ page }) => {
+  const root = makeTempDir('feature-walkthrough');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+    await page.goto(server.url + '?lang=en');
+    await openEditorArchive(page, 'All new features');
+    await chooseEditorCard(page, 'preview-audio-track');
+    await page.setViewportSize({ width: 568, height: 720 });
+    const stage = dialog(page).locator('.maw-feature-lesson');
+    const checkCard = async (id, result) => {
+      await expect(dialog(page)).toHaveAttribute('data-card', id);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(stage).toHaveAttribute('inert', '');
+      await expect(stage.locator('[id], [tabindex]')).toHaveCount(0);
+      await expect(stage.locator(result)).toBeVisible();
+      expect(await stage.evaluate(el => [
+        el.getAnimations({ subtree: true }).length, el.scrollWidth <= el.clientWidth + 1,
+      ])).toEqual([0, true]);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+    };
+    const next = async (id, result) => {
+      await page.keyboard.press('ArrowRight');
+      await checkCard(id, result);
+    };
+    const visible = 'visible', hidden = 'hidden';
+    await checkCard('preview-audio-track', '.maw-feature-audio-new');
+    expect(await sceneAt(stage, [500, 2400, 4100, 6200], [
+      '.maw-feature-audio-options', '.maw-feature-audio-loading', '.maw-feature-audio-waves svg:nth-child(2)',
+    ])).toEqual([[hidden, hidden, hidden], [visible, hidden, hidden], [hidden, visible, hidden], [hidden, hidden, visible]]);
+    await expect(stage.locator('small')).toContainText('1');
+
+    await next('cue-format-shortcuts', '.maw-feature-selection');
+    const selection = stage.locator('.maw-feature-selection');
+    await expect(selection).toHaveText('next');
+    for (const [time, wrapped] of [[500, false], [4200, true], [6400, false]]) {
+      await sceneAt(stage, [time], []);
+      expect(await selection.evaluate(word => ['::before', '::after'].every(side =>
+        getComputedStyle(word, side).content.includes('**')))).toBe(wrapped);
+    }
+
+    await next('overlay-cue-editing', '.maw-feature-layers');
+    const cues = stage.locator('.maw-feature-mini-cue');
+    const positions = [];
+    for (const time of [500, 2500, 6000]) {
+      await sceneAt(stage, [time], []);
+      positions.push(await cues.evaluateAll(nodes => nodes.map(cue => {
+        const { left, right } = cue.getBoundingClientRect();
+        return [left, right];
+      })));
+    }
+    const [initial, afterZ, afterX] = positions;
+    expect(afterZ[0][0]).toBeGreaterThan(initial[0][0]);
+    expect(afterZ[0][1]).toBe(initial[0][1]);
+    expect(afterX[0][0]).toBe(afterZ[0][0]);
+    expect(afterX[0][1]).toBeLessThan(afterZ[0][1]);
+    expect([afterZ[1], afterX[1]]).toEqual([initial[1], initial[1]]);
+
+    await next('marker-quick-edit', '.maw-feature-marker-saved');
+    expect(await sceneAt(stage, [2400, 4200, 6100], [
+      '.maw-feature-marker-add', '.maw-feature-marker-popup', '.maw-feature-marker-saved',
+    ])).toEqual([[visible, hidden, hidden], [hidden, visible, hidden], [hidden, hidden, visible]]);
+
+    await next('split-trim-preview', '.maw-feature-symbol-chip');
+    for (const [time, count] of [[500, 0], [2500, 1], [5300, 2]]) {
+      await sceneAt(stage, [time], []);
+      await expect(stage.locator('.maw-feature-sample-field span:visible')).toHaveCount(count);
+      await expect(stage.locator('.maw-feature-symbol-chip:visible')).toHaveCount(Math.min(count, 1));
+    }
+
+    await next('merge-forge', '.maw-feature-forge-merged');
+    expect(await sceneAt(stage, [2400, 5300], [
+      '.maw-feature-forge-pair', '.maw-feature-forge-merged',
+    ])).toEqual([[visible, hidden], [hidden, visible]]);
+    await expect(stage.locator('.maw-feature-forge-option i')).toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+
+    await next('notice-stack', '.maw-feature-paused');
+    await expect(stage.locator('.hint-card')).toHaveCount(3);
+    expect(await sceneAt(stage, [3200, 6400], [
+      '.maw-feature-paused', '.maw-feature-resumed',
+    ])).toEqual([[visible, hidden], [hidden, visible]]);
+    await expect(autoShow(page)).toBeChecked();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher walkthroughs: compare timestamps and verify weights without starting a real job', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(dialog(page)).toBeVisible();
+  const stage = dialog(page).locator('.maw-feature-lesson');
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog(page)).toHaveAttribute('data-card', 'transcript-comparison');
+  expect(await sceneAt(stage, [500, 5300], ['.maw-feature-compare-result'])).toEqual([['hidden'], ['visible']]);
+  await expect(stage.locator('.maw-feature-compare-result')).toContainText('+200 ms / +0 ms');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(stage.locator('.maw-feature-compare-result')).toBeVisible();
+  for (const id of ['sample-project', 'test-and-save-key', 'local-prepare-plan']) {
+    await page.keyboard.press('ArrowRight');
+    await expect(dialog(page)).toHaveAttribute('data-card', id);
+  }
+  await expect(stage.locator('.maw-feature-plan-result')).toBeVisible();
+  await expect(stage).toHaveAttribute('inert', '');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await sceneAt(stage, [500, 3200, 6100], [
+    '.maw-feature-plan-run', '.maw-feature-plan-working', '.maw-feature-plan-result',
+  ])).toEqual([['visible', 'hidden', 'hidden'], ['hidden', 'visible', 'hidden'], ['hidden', 'hidden', 'visible']]);
+  await expect(autoShow(page)).toBeChecked();
+});
+
 test('Editor demos illustrate navigation and command search without invoking real controls', async ({ page }) => {
   const root = makeTempDir('feature-demos');
   let server;
   await useCatalogVersion(page);
   await page.route('**/api/new-features', route => route.request().method() === 'GET'
     ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
-  const sceneAt = (stage, times, selectors) => stage.evaluate((node, { times, selectors }) => {
-    const animations = node.getAnimations({ subtree: true });
-    return times.map(time => {
-      for (const animation of animations) {
-        animation.pause();
-        animation.currentTime = time;
-      }
-      return selectors.map(selector => getComputedStyle(node.querySelector(selector)).visibility);
-    });
-  }, { times, selectors });
   const allCards = () => dialog(page).getByRole('button', { name: '全部新功能' }).click();
   const chooseCard = index => chooseEditorCard(page, editorCardIds[index]);
   const cardBounds = () => dialog(page).evaluate(node => {
@@ -1455,21 +1673,22 @@ test('Editor demos illustrate navigation and command search without invoking rea
     const safeToggle = page.locator('#safe-area-guides-toggle');
     const openSettings = dialog(page).getByRole('button', { name: '打开设置' });
     // Sample on coach attachment: browser round trips can outlast the 1.2 s ring.
-    const observeFlash = target => target.evaluateHandle(control => {
+    const observeFlash = (target, atStart = false) => target.evaluateHandle((control, atStart) => {
       const state = {};
       const observer = new MutationObserver(() => {
-        if (!control.matches('[aria-describedby~="maw-feature-coach-description"]')) return;
+        if (!control.matches(atStart ? '.settings-flash' : '[aria-describedby~="maw-feature-coach-description"]')) return;
         observer.disconnect();
-        const group = control.closest('.editor-settings-group');
+        const group = atStart ? control : control.closest('.editor-settings-group');
+        if (atStart) state.coachHidden = !document.querySelector('.maw-feature-coach')?.checkVisibility();
         const style = getComputedStyle(group);
         state.visible = group.checkVisibility() && group.classList.contains('settings-flash');
         state.animation = style.animationName;
         state.running = group.getAnimations().some(a => a.playState === 'running');
         state.outline = style.outlineStyle;
       });
-      observer.observe(control, { attributes: true, attributeFilter: ['aria-describedby'] });
+      observer.observe(control, { attributes: true, attributeFilter: [atStart ? 'class' : 'aria-describedby'] });
       return state;
-    });
+    }, atStart);
     const safeFlash = await observeFlash(safeToggle);
     await openSettings.press('Enter');
     await expect(dialog(page)).toBeHidden();
@@ -1501,6 +1720,14 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(diagnostics.locator('.maw-feature-demo-path')).toHaveText('全局设置 → 开发者');
     expect(await diagnostics.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
     expect(await cardBounds()).toEqual(introBounds);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    expect(await sceneAt(diagnostics, [200, 2600, 5600, 7700], [
+      '.maw-feature-diagnostics-check input:checked', '.maw-feature-diagnostics-record', '.maw-feature-diagnostics-copied',
+    ])).toEqual([
+      ['hidden', 'hidden', 'hidden'], ['visible', 'visible', 'hidden'],
+      ['visible', 'hidden', 'visible'], ['hidden', 'hidden', 'hidden'],
+    ]);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const diagnosticsFlash = await observeFlash(page.locator('#editor-performance-diagnostics'));
     await openSettings.click();
     await expect(dialog(page)).toBeHidden();
@@ -1531,11 +1758,13 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(command.locator('.maw-feature-demo-pointer')).toBeHidden();
     expect(await cardBounds()).toEqual(introBounds);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
+    // The coach waits 280 ms after the target flashes, less than a few
+    // browser round trips under load. Observe their ordering in the page.
+    const commandStart = await observeFlash(trigger, true);
     await dialog(page).getByRole('button', { name: '尝试一下' }).click();
     await expect(dialog(page)).toBeHidden();
     await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveClass(/settings-flash/);
-    await expect(coach(page)).toBeHidden();
+    expect(await commandStart.jsonValue()).toMatchObject({ visible: true, coachHidden: true });
     await expect(page.locator('#command-palette')).toBeHidden();
     await expect(page.locator('#editor-settings-panel')).toBeHidden();
     expect(await page.evaluate(() => document.getAnimations()

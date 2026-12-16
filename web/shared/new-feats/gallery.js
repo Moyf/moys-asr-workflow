@@ -385,7 +385,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       dialog.setAttribute('aria-describedby', description.id);
       const story = el('div', 'maw-feature-story', description);
       const layout = el('div', 'maw-feature-layout', story);
-      if (card.demo) layout.append(renderFeatureDemo(el, labels, card));
+      if (card.demo) layout.append(renderFeatureDemo(el, labels, card, modKeyLabel));
       main.append(layout);
       const actionsRow = el('div', 'maw-feature-actions');
       if (card.action) {

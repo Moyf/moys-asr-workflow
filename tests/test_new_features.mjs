@@ -112,7 +112,10 @@ test('latest playback uses numeric release order and keeps catalog ties', () => 
 
 test('newer cards have localized copy and only setting cards open settings', () => {
   const demos = { 'subtitle-boundary-keys': 'boundaryKeys', 'restore-part-of-gap': 'restoreGap', 'preview-safe-areas': 'safeAreas',
-    'multi-track-drag-preview': 'trackDrag', 'text-timing': 'textTiming', 'editor-performance-report': 'performanceReport' };
+    'multi-track-drag-preview': 'trackDrag', 'text-timing': 'textTiming', 'editor-performance-report': 'performanceReport',
+    'preview-audio-track': 'audioTrack', 'cue-format-shortcuts': 'format', 'overlay-cue-editing': 'overlay',
+    'marker-quick-edit': 'marker', 'split-trim-preview': 'symbols', 'merge-forge': 'forge',
+    'notice-stack': 'notices', 'transcript-comparison': 'compare', 'local-prepare-plan': 'prepare' };
   const actions = {
     'preview-safe-areas': 'safeAreaSettings', 'editor-performance-report': 'diagnosticsSettings',
     'text-timing': 'textTimingEntry', 'preview-audio-track': 'previewAudioEntry',
