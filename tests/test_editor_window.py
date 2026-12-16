@@ -155,6 +155,18 @@ class EditorWindowTests(unittest.TestCase):
             self.api.shutdown()
             stop.assert_not_called()
 
+    def test_frozen_server_uses_the_same_nondefault_port_as_the_editor(self):
+        import maw_gui
+        from maw.gui_workflow import build_serve_command
+
+        command = build_serve_command(Path("demo.mosp"), None, 49172, frozen=True)
+        with mock.patch.object(maw_gui, "_run_internal_serve", return_value=0) as serve:
+            self.assertEqual(maw_gui.main([*command[1:], "--no-open"]), 0)
+        args = serve.call_args.args[0]
+        self.assertIn("--no-open", args)
+        self.assertEqual(args.count("--port"), 1)
+        self.assertEqual(args[args.index("--port") + 1], "49172")
+
     def test_child_token_and_url_never_enter_argv_and_wait_for_readiness(self):
         line = f"8250 en {GRANT}\n"
         self.assertEqual(editor_window._editor_url(line), URL + "&maw-window=1#maw-burn-host=" + GRANT)

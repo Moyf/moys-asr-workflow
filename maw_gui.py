@@ -159,6 +159,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         return run_editor_window() if not rest else 1
     if args.serve:
+        # The frozen server shares this parser with the Launcher. Its --port
+        # must reach serve.py rather than silently binding the default port.
+        if args.debug_port is not None:
+            rest.extend(["--port", str(args.debug_port)])
         return _run_internal_serve(rest)
     if args.serve_alignment:
         return _run_internal_alignment_serve(rest)
