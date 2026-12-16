@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 
 const productionUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
 test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
@@ -109,7 +109,8 @@ test('configuration drawer moves the same form, traps focus and restores it on E
 });
 
 test('hiding an automatic step disables execution and survives reload', async ({ page }) => {
-  await open(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.rememberRecentProject);
   await toolbox(page, 'toolboxReplaceTab');
   await page.locator('#postprocessReplacements').fill('old => new');
   await page.locator('#navTranscribe').click();
@@ -119,7 +120,13 @@ test('hiding an automatic step disables execution and survives reload', async ({
   await page.locator('#toolboxAutoAvailable').uncheck();
   const plan = await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload());
   expect(plan.steps.find(step => step.id === 'replace').enabled).toBe(false);
+  const visibleSteps = () => page.evaluate(() => JSON.parse(localStorage.getItem('maw.launcher.postprocess.visible_steps')));
+  const saved = await visibleSteps();
+  expect(saved).toContain('translate');
+  expect(saved).not.toContain('replace');
   await page.reload();
+  expect(await visibleSteps()).toEqual(saved);
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   await page.locator('#autoPostprocessEnabled').check();
   await expect(page.locator('[data-auto-step-row="replace"]')).toBeHidden();

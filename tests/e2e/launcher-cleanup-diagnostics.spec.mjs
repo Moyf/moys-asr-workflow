@@ -1,5 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 const launcherUrl = launcherFixtureUrl();
@@ -32,8 +32,7 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
       return dispatch(event);
     };
   });
-  await page.goto(launcherUrl);
-  await completeStaticLauncherDiscovery(page);
+  await openLauncherStorageFixture(page, launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxCleanupTab').click();

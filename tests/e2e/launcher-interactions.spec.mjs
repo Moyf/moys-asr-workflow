@@ -1,5 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, openLauncherStorageFixture } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
@@ -20,7 +20,9 @@ async function gotoLauncher(page, { reload = false, realTimeStartup = false } = 
 }
 
 async function mockLauncherUpdateHost(page) {
-  await gotoLauncher(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript(initial => {
     const releases = 'https://moyf.github.io/moys-asr-workflow/releases/';
