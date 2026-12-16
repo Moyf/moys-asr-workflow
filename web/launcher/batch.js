@@ -414,6 +414,11 @@ export function initLauncherBatch(launcherRuntime) {
     };
     launcherRuntime.onBatchDrop = (path) => {
       if (state.mode !== "batch" || state.running || !path) return false;
+      if (launcherRuntime.getActivePage?.() === "workbench") {
+        // The static drop listener sees project files too; leave them to the project router.
+        if (!MEDIA_EXTENSIONS.has(extension(path))) return false;
+        launcherRuntime.showPage("batch");
+      }
       addPaths([path]);
       return true;
     };

@@ -104,6 +104,7 @@ from maw.project_io import (  # noqa: E402
     enrich_project_media_metadata,
     selected_audio_track_from_metadata,
 )
+from maw.recent_projects import workbench_history_policy  # noqa: E402
 from maw.media import (  # noqa: E402
     MEDIA_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -186,6 +187,7 @@ class ServerProject:
     sticker_root: Path | None
     stickers: list[dict]
     source_media_path: Path | None = None
+    workbench_resume_key: str = ""
     reapeaks_path: Path | None = None
     audio_track: int = 0
     default_audio_track: int = 0
@@ -1688,6 +1690,17 @@ def load_project(
     report("finalizing", 95)
     if remember_media and explicit_media is not None:
         remember_project_media(json_path, data["media"])
+    resume_key = ""
+    # No recall for basename fallbacks, inferred pairs, or ad hoc relinks.
+    if explicit_media is None and resolution.requested_path == resolution.resolved_path:
+        try:
+            from hashlib import sha256
+            st = source_media_path.stat()
+            identity = [str(json_path.resolve()), str(source_media_path.resolve()),
+                        st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]
+            resume_key = sha256(json.dumps(identity).encode("utf-8")).hexdigest()
+        except OSError:
+            pass
     return ServerProject(
         data,
         json_path,
@@ -1695,6 +1708,7 @@ def load_project(
         sticker_root,
         stickers,
         source_media_path=source_media_path,
+        workbench_resume_key=resume_key,
         reapeaks_path=reapeaks_base,
         audio_track=audio_track,
         default_audio_track=default_audio_track,
@@ -1754,6 +1768,7 @@ def build_server_page(
     # 即生效），缺失或过期时自动调用仓库内 esbuild 重建，无需手动跑构建。
     ensure_bundle(ROOT, "editor", allow_build=not getattr(sys, "frozen", False))
     settings = settings or ServerSettings()
+    workbench_history, workbench_history_revision = workbench_history_policy()
     startup_status = startup_status or {
         "status": "ready",
         "stage": "ready",
@@ -1885,6 +1900,9 @@ def build_server_page(
             "canOgrafExport": project.json_path is not None,
             "autoLoadedMediaName": (project.source_media_path or project.media_path).name if project.media_path else None,
             "autoLoadedMediaPath": str(project.source_media_path or project.media_path) if project.media_path else None,
+            "workbenchHistoryEnabled": workbench_history,
+            "workbenchHistoryRevision": workbench_history_revision,
+            "workbenchResumeKey": project.workbench_resume_key if workbench_history else "",
             "recentProjectsUrl": "/api/recent-projects/open",
             "attachUrl": "/api/project/attach",
             "settingsUrl": "/api/settings",

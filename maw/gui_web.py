@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -112,7 +113,7 @@ from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMo
 from maw.postprocess_io import PostprocessFileError, read_project, read_srt
 from maw.project_io import write_mosp
 from maw.project import ProjectValidationFailed, normalize_project
-from maw.recent_projects import load_recent_projects
+from maw.recent_projects import load_recent_projects, workbench_history_enabled
 from maw.postprocess_ai_cleanup import AiCleanupError, AiCleanupRequest, llm_complete, run_ai_cleanup as process_ai_cleanup
 from maw.postprocess_ffmpeg import (
     AUDIO_BITRATES,
@@ -533,6 +534,7 @@ class LauncherApi:
         self.ocr_runtime_worker: threading.Thread | None = None
         self.server_process: subprocess.Popen[str] | None = None
         self._stop_server_lock = Lock()
+        self._editor_launch_lock = Lock()
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._trusted_launcher_source: Callable[[], bool] | None = None
@@ -2280,7 +2282,46 @@ class LauncherApi:
             return {"ok": False, "error": f"File does not exist: {path}"}
         return _open_existing_path(path.resolve().parent)
 
+    def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
+        with self._editor_launch_lock:
+            # Opening practice media never stops someone's work.
+            if self.server_process is not None and self.server_process.poll() is None:
+                return _error_result("", "sample_project_editor_active")
+            source = self.paths.root / "assets" / "sample-project"
+            root = default_app_data_root() / "sample-projects"
+            copy_dir = None
+            try:
+                root.mkdir(parents=True, exist_ok=True)
+                copy_dir = Path(tempfile.mkdtemp(prefix="maw-sample-", dir=root))
+                for name in ("sample.mosp", "sample.mp4"):
+                    shutil.copyfile(source / name, copy_dir / name)
+                path = copy_dir / "sample.mosp"
+                result = self._start_server({"jsonPath": str(path), "port": _port(payload),
+                                             "guiLang": _gui_lang(payload)}, replace_running=False)
+                if result.get("ok"):
+                    return {**result, "projectPath": str(path)}
+            except OSError as error:
+                result = _error_result("", "sample_project_unavailable", str(error))
+            if copy_dir is not None:
+                # This is our fresh disposable copy, never an earlier user's sample.
+                shutil.rmtree(copy_dir, ignore_errors=True)
+            return result
+
+    def start_workbench_blank(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
+        # Do not use the requested project path; this route is for importing captions into a clean session.
+        with self._editor_launch_lock:
+            return self._start_server({"allowBlank": True, "port": _port(payload),
+                                       "guiLang": _gui_lang(payload)}, replace_running=False)
+
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._editor_launch_lock:
+            return self._start_server(payload)
+
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text and payload.get("allowBlank") is not True:
             return _error_result("jsonPath", "server_project_required")
@@ -2298,12 +2339,16 @@ class LauncherApi:
         ):
             if not _is_editor_listener(url, port):
                 return _error_result("port", "server_port_occupied", url)
+            if not replace_running:
+                return _error_result("", "sample_project_editor_active")
             if not json_text:
                 return {"ok": True, "url": launch_url, "serverAlreadyRunning": True}
             if not owned_server_running:
                 return _error_result("port", "server_media_busy", "")
         if not json_text:
             command = build_serve_command(None, None, port)
+            if not replace_running:
+                command.append("--blank")
         else:
             json_path = Path(json_text).expanduser()
             media_state = self.check_server_media({"jsonPath": str(json_path)})
@@ -2317,6 +2362,8 @@ class LauncherApi:
                 return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
             command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
         command.append("--no-open")
+        if not replace_running and self.server_process is not None and self.server_process.poll() is None:
+            return _error_result("", "sample_project_editor_active")
         if self._stop_owned_server() is None:
             return _error_result("port", "server_stop_pending")
         self.server_log_file = tempfile.TemporaryFile(mode="w+b")
@@ -2555,7 +2602,7 @@ class LauncherApi:
         legacy fallback the editor uses); a missing or malformed file simply
         yields an empty list so the card stays hidden.
         """
-        return {"ok": True, "projects": load_recent_projects()}
+        return {"ok": True, "projects": load_recent_projects(), "workbenchHistoryEnabled": workbench_history_enabled()}
 
     def check_server_media(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()

@@ -35,7 +35,11 @@ test('recent list refresh waits for project readiness, repeats after restart and
 test('older recent-list responses cannot overwrite a newer refresh; bridge failures are contained', async () => {
   const pending = [];
   const rendered = [];
-  const context = vm.createContext({bridge: () => new Promise((resolve, reject) => pending.push({resolve, reject}))});
+  const workbench = [];
+  const context = vm.createContext({
+    bridge: () => new Promise((resolve, reject) => pending.push({resolve, reject})),
+    renderWorkbenchRecent: projects => workbench.push(projects[0]?.name ?? null),
+  });
   vm.runInContext(source('server/launcher-media-server.js'), context);
   context.renderRecentProjects = projects => rendered.push(projects[0]?.name);
   const first = vm.runInContext('loadRecentProjects()', context);
@@ -45,7 +49,13 @@ test('older recent-list responses cannot overwrite a newer refresh; bridge failu
   pending[0].resolve({ok: true, projects: [{name: 'old'}]});
   await first;
   assert.deepEqual(rendered, ['new']);
+  assert.deepEqual(workbench, ['new']);
   const failed = vm.runInContext('loadRecentProjects()', context);
   pending[2].reject(new Error('bridge unavailable'));
   assert.equal((await failed).ok, false);
+  assert.deepEqual(workbench, ['new', null]);
+  const disabled = vm.runInContext('loadRecentProjects()', context);
+  pending[3].resolve({ok: true, workbenchHistoryEnabled: false, projects: [{name: 'private'}]});
+  assert.equal((await disabled).ok, true);
+  assert.deepEqual(workbench, ['new', null, null]);
 });
