@@ -43,10 +43,11 @@ function deferred() {
 
 async function openDashboard(t, {
   prs = [makePr(42)], statusMap = {}, viewport, colorScheme, pending = {}, failures = {},
-  waitForLoad = true, clock = false, missingParser = false, mediaFiles = {},
+  waitForLoad = true, clock = false, missingParser = false, mediaFiles = {}, compact = false,
 } = {}) {
   const page = await browser.newPage({ viewport: viewport ?? { width: 1280, height: 800 }, colorScheme });
   t.after(() => page.close());
+  if (compact) await page.addInitScript(() => localStorage.setItem('maw-tool:dev-dashboard:compact', '1'));
   if (clock) {
     const time = new Date('2026-11-10T00:00:00Z');
     await page.clock.install({ time });
@@ -62,7 +63,7 @@ async function openDashboard(t, {
     if (missingParser && pathname === '/marked-15.0.12.min.js') return route.fulfill({ status: 404, body: 'Not Found' });
     if (pathname.startsWith('/api/')) {
       apiCalls.push(pathname);
-      if (pathname.startsWith('/api/pr-media/')) return route.fulfill(mediaFiles[pathname] ?? { status: 404 });
+      if (pathname.startsWith('/api/pr-media/')) return route.fulfill(await mediaFiles[pathname] ?? { status: 404 });
       await data.pending[pathname];
       if (data.failures[pathname]) return route.fulfill({ status: 500, json: { error: data.failures[pathname] } });
       const payload = {
@@ -751,4 +752,95 @@ test('card evidence is ordered and local, plays only on request, and falls back 
   await expect(card.locator('.card-media [src^="https://"]')).toHaveCount(0);
   await expect(card.getByRole('combobox')).toHaveValue('review');
   assert.deepEqual(external, []);
+});
+
+test('正文图片在原段落铺开，保留原 alt、突破不了已批准的附件上限或 CSP', async (t) => {
+  const github = 'https://github.com/user-attachments/assets/';
+  const urls = [1, 2, 3, 4, 5].map(i => github + String(i).repeat(8) + '-1111-1111-1111-111111111111');
+  const raw = 'https://raw.githubusercontent.com/test/repo/main/docs/example.png';
+  const blob = 'https://github.com/test/repo/blob/main/docs/example.png?raw=true';
+  const body = [
+    '## 当时', '![变更 &amp; 前](' + urls[0] + '#focus)',
+    '## 现在', '[![变更后](' + blob + ')](https://github.com/test/repo/pull/42)',
+    '![同一图的另一处](' + raw + ')',
+    '[![失效图片](' + urls[2] + ')](https://github.com/test/repo/pull/42)',
+    '[![第四个可用媒体](' + urls[3] + ')](javascript:alert%281%29)',
+    '![超过预览上限](' + urls[4] + ')',
+    '![外部追踪图](https://tracker.invalid/file.png)',
+    '<img src="' + urls[0] + '" onerror="window.previewExecuted=true">',
+  ].join('\n\n');
+  const pr = makePr(42, body);
+  pr.media = scanPrMedia(pr);
+  assert.equal(pr.media.length, 4);
+  const [before, after, failed, extra] = pr.media.map(({key}) => '/api/pr-media/' + key);
+  const pixel = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9l8AAAAASUVORK5CYII=', 'base64');
+  const png = { body: pixel, contentType: 'image/png' };
+  const {page, apiCalls} = await openDashboard(t, {
+    prs: [pr], compact: true, viewport: {width: 375, height: 800},
+    mediaFiles: { [before]: png, [after]: png, [failed]: {status:404}, [extra]: png },
+  });
+  const foreign = [];
+  page.on('request', req => { if (new URL(req.url()).origin !== ORIGIN) foreign.push(req.url()); });
+  const card = page.locator('.card[data-pr="42"]');
+  const beforeBox = await card.boundingBox();
+  const title = card.locator('.card-title');
+  await title.press('ArrowDown');
+  const aside = page.locator('#pr-preview');
+  const preview = page.locator('#pr-preview-body');
+  await expect(preview).toBeFocused();
+  await expect(aside).toBeVisible();
+  await expect(preview.locator('h2 + p img').first()).toHaveAttribute('alt', '变更 & 前');
+  await expect(preview.locator('h2 + p img').nth(1)).toHaveAttribute('alt', '变更后');
+  await expect(preview.locator('a a')).toHaveCount(0);
+  await expect(preview.getByRole('link', {name:'打开原图：变更 & 前'})).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(await preview.locator('img[alt="变更后"]').evaluate(el => el.closest('a').href)).toBe('https://github.com/test/repo/pull/42');
+  await expect.poll(() => preview.locator('img[alt="变更 & 前"]').evaluate(el => el.naturalWidth)).toBe(1);
+  await expect(preview.getByText('失效图片：加载失败')).toBeVisible();
+  await expect(preview.getByRole('link', {name:'打开原图：失效图片'})).toHaveAttribute('href', urls[2]);
+  await expect(preview.locator('a a')).toHaveCount(0);
+  expect(await preview.locator('img[alt="第四个可用媒体"]').evaluate(el => el.closest('a').href)).toBe(urls[3]);
+  await expect(preview.getByText('超过预览上限（未内联预览）')).toBeVisible();
+  await expect(preview.getByText('外部追踪图（未内联预览）')).toBeVisible();
+  await expect(preview.locator('img, video')).toHaveCount(4); // 重复图也按正文位置显示。
+  assert.deepEqual(await preview.locator('img').evaluateAll(nodes => nodes.map(el=>el.getAttribute('src'))), [before,after,after,extra]);
+  assert.ok(apiCalls.includes(failed));
+  assert.deepEqual(foreign, []);
+  const bounds = await aside.boundingBox();
+  const cardBox = await card.boundingBox();
+  assert.equal(cardBox.height, beforeBox.height);
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375);
+  assert.ok(bounds.y >= cardBox.y + cardBox.height || bounds.y + bounds.height <= cardBox.y);
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 800);
+  await preview.press('PageDown');
+  await expect.poll(() => preview.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(aside).toBeHidden();
+  await expect(preview.locator('img')).toHaveCount(0);
+  await expect(title).toBeFocused();
+});
+
+test('关闭、换卡和刷新不会让延迟图片落到其他 PR 的正文', async t => {
+  const first = 'https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555';
+  const pr = makePr(42, '## 第一条\n\n![旧卡片图片](' + first + ')');
+  pr.media = scanPrMedia(pr);
+  const newer = makePr(43, '## 第二条\n\n本卡没有图片。');
+  const gate = deferred();
+  const key = '/api/pr-media/' + pr.media[0].key;
+  const {page, apiCalls} = await openDashboard(t, {
+    prs: [pr,newer], compact:true, mediaFiles: { [key]: gate.promise },
+  });
+  const body = page.locator('#pr-preview-body');
+  await page.locator('.card[data-pr="42"] .card-title').press('ArrowDown');
+  await expect(body.locator('img')).toHaveCount(1);
+  await expect.poll(() => apiCalls.includes(key)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(body.locator('img')).toHaveCount(0);
+  await page.locator('.card[data-pr="43"] .card-title').press('ArrowDown');
+  await expect(body.locator('h2')).toHaveText('第二条');
+  gate.resolve({status:404});
+  await expect(body.locator('img, .pr-preview-image-note')).toHaveCount(0);
+  await expect(body.locator('h2')).toHaveText('第二条');
+  await page.locator('#refresh-btn').click();
+  await expect(page.locator('#pr-preview')).toBeHidden();
+  await expect(body.locator('h2, img')).toHaveCount(0);
 });

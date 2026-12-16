@@ -383,6 +383,19 @@ button:hover { border-color: var(--accent); }
 #pr-preview-body .markdown-table { overflow-x: auto; }
 #pr-preview-body table { border-collapse: collapse; }
 #pr-preview-body th, #pr-preview-body td { border: 1px solid var(--accent); padding: 4px 8px; }
+#pr-preview-body .pr-preview-image { display: block; margin-block: 8px; }
+#pr-preview-body .pr-preview-image > a { display: block; }
+#pr-preview-body .pr-preview-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(340px, 50dvh);
+  object-fit: contain;
+  border: 1px solid var(--card-border);
+  border-radius: 6px;
+}
+#pr-preview-body .pr-preview-image-note { color: var(--muted); }
+#pr-preview-body .pr-preview-image a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 #toast {
   position: fixed;
