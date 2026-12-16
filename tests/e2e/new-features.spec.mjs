@@ -1515,8 +1515,27 @@ test('Editor walkthroughs: preview, edit and feedback show their own outcomes in
       await page.keyboard.press('ArrowRight');
       await checkCard(id, result);
     };
+    const expectClick = async (selector, time, center = false) => {
+      await sceneAt(stage, [time], []);
+      const point = await stage.evaluate((node, selector) => {
+        const target = node.querySelector(selector);
+        const box = target.getBoundingClientRect();
+        const pointer = target.querySelector('.maw-feature-demo-pointer') || target.parentElement.querySelector('.maw-feature-demo-pointer');
+        // Project the SVG tip (2, 2) through the actual press transform.
+        const tip = new DOMPoint(2, 2).matrixTransform(pointer.getScreenCTM());
+        return {
+          visible: getComputedStyle(pointer).visibility === 'visible' && getComputedStyle(pointer).opacity === '1',
+          dx: Math.abs(tip.x - (box.left + box.right) / 2), dy: Math.abs(tip.y - (box.top + box.bottom) / 2),
+          width: box.width,
+        };
+      }, selector);
+      expect(point.visible).toBe(true);
+      expect(point.dx).toBeLessThan(center ? 2 : point.width / 2);
+      expect(point.dy).toBeLessThan(2);
+    };
     const visible = 'visible', hidden = 'hidden';
     await checkCard('preview-audio-track', '.maw-feature-audio-new');
+    await expectClick('.maw-feature-option-active', 3500); // Track 2, just before the menu closes
     expect(await sceneAt(stage, [500, 2400, 4100, 6200], [
       '.maw-feature-audio-options', '.maw-feature-audio-loading', '.maw-feature-audio-waves svg:nth-child(2)',
     ])).toEqual([[hidden, hidden, hidden], [visible, hidden, hidden], [hidden, visible, hidden], [hidden, hidden, visible]]);
@@ -1561,16 +1580,7 @@ test('Editor walkthroughs: preview, edit and feedback show their own outcomes in
     }
 
     await next('merge-forge', '.maw-feature-forge-merged');
-    await sceneAt(stage, [1540], []); // 22%: pointer down on the switch, not the surrounding panel
-    expect(await stage.evaluate(node => {
-      const box = node.querySelector('.maw-feature-forge-option i').getBoundingClientRect();
-      const pointer = node.querySelector('.maw-feature-demo-pointer');
-      // Project the SVG tip (2, 2) through the actual press transform.
-      const tip = new DOMPoint(2, 2).matrixTransform(pointer.getScreenCTM());
-      return getComputedStyle(pointer).opacity === '1' &&
-        Math.abs(tip.x - (box.left + box.right) / 2) < 2 &&
-        Math.abs(tip.y - (box.top + box.bottom) / 2) < 2;
-    })).toBe(true);
+    await expectClick('.maw-feature-forge-option i', 1540, true);
     expect(await sceneAt(stage, [2400, 5300], [
       '.maw-feature-forge-pair', '.maw-feature-forge-merged',
     ])).toEqual([[visible, hidden], [hidden, visible]]);

@@ -1302,9 +1302,9 @@
 .maw-feature-audio-choice { display: flex; gap: 12px; align-items: center; margin-inline-start: auto; }
 .maw-feature-audio-choice .maw-feature-demo-pointer { inset-inline-start: calc(100% - 21px); }
 .maw-feature-audio-waves { height: 72px; }
-.maw-feature-audio-waves svg { top: 10px; height: 52px; }
-.maw-feature-audio-old, .maw-feature-audio-waves svg:first-child { visibility: var(--before-result, hidden); }
-.maw-feature-audio-new, .maw-feature-audio-waves svg:nth-child(2) { visibility: var(--final); }
+.maw-feature-audio-waves .maw-feature-waveform { top: 10px; height: 52px; }
+.maw-feature-audio-old, .maw-feature-audio-waves .maw-feature-waveform:first-child { visibility: var(--before-result, hidden); }
+.maw-feature-audio-new, .maw-feature-audio-waves .maw-feature-waveform:nth-child(2) { visibility: var(--final); }
 .maw-feature-audio-loading, .maw-feature-audio-options {
   position: absolute;
   inset: -7px 0 auto auto;
@@ -1329,7 +1329,7 @@
 .maw-feature-selection::before, .maw-feature-selection::after { content: var(--syntax, '**'); }
 .maw-feature-format-demo kbd, .maw-feature-forge-demo kbd { justify-self: center; }
 .maw-feature-layers { height: 108px; }
-.maw-feature-layers svg { top: 27px; height: 52px; }
+.maw-feature-layers .maw-feature-waveform { top: 27px; height: 52px; }
 .maw-feature-layers .maw-feature-mini-cue:first-of-type {
   inset: 11px 24% auto;
   outline-color: var(--selection-yellow-line);
