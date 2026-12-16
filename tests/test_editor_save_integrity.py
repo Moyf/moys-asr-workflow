@@ -167,6 +167,16 @@ class EditorSaveIntegrityTests(unittest.TestCase):
         self.assertEqual(result[0][0], 200)
         self.assert_conflict(self.save(other, other_page, "second"))
 
+    def test_metadata_touch_does_not_block_identical_bytes_on_the_same_local_file(self):
+        page = self.server.project_binding_payload()
+        previous = self.path.stat()
+        before = self.path.read_bytes()
+        os.utime(self.path, ns=(previous.st_atime_ns, previous.st_mtime_ns + 10_000_000_000))
+        self.assertNotEqual(previous.st_mtime_ns, self.path.stat().st_mtime_ns)
+        self.assertEqual(self.save(self.server, page, "next")[0], 200)
+        self.assertEqual(self.path.with_suffix(".mosp.bak").read_bytes(), before)
+        self.assert_conflict(self.save(self.server, page, "stale"))
+
     def test_external_write_same_size_and_timestamp_replacement_and_removal(self):
         for action in ("edit", "replace", "move"):
             with self.subTest(action=action):

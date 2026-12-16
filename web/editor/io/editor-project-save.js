@@ -462,11 +462,15 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
 
 
+  function projectCopyName() {
+    return `${MaweBoot.FILENAME_BASE}${MaweServerSave.requiresMigrationSaveAs ? '_v2' : saveBlocked() ? '_copy' : ''}.mosp`;
+  }
+
   async function exportProjectToFile() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
-    return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
+    return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), projectCopyName(), 'application/json', {
       desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-    }, { usePicker: !MaweServerSave.requiresMigrationSaveAs && !saveBlocked() });
+    }, { projectCopy: true });
   }
 
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
@@ -487,7 +491,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     // 波形快速编辑气泡的待提交文字先落盘提交（幂等）；原生保存路径的
     // 同样处理在 writeBlob 回调里的 flushInlineEditsForSave。
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
-    const suggested = `${MaweBoot.FILENAME_BASE}${MaweServerSave.requiresMigrationSaveAs ? '_v2' : saveBlocked() ? '_copy' : ''}.mosp`;
+    const suggested = projectCopyName();
     MaweServerSave.projectSaveInFlight = true;
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。

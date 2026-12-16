@@ -106,6 +106,13 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
         .toEqual({ names: ['legacy_v2.mosp', 'legacy_v2.mosp'], writes: 0, pending: true, handle: null });
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
+      // Export is not a back door for overwriting the selected legacy file.
+      expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+      expect(await page.evaluate(() => ({ picks: migrationPickerCalls.length, writes: migrationWrites.length,
+        pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle })))
+        .toEqual({ picks: 3, writes: 0, pending: true, handle: null });
+      expect(readFileSync(projectPath)).toEqual(sourceBytes);
+
       await page.evaluate(() => { migrationPickerMode = 'interrupted'; });
       expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
       expect(await page.evaluate(() => ({ pending: MaweServerSave.requiresMigrationSaveAs,
@@ -117,7 +124,7 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
       await page.evaluate(() => MaweProjectSave.saveCurrentProject());
       const saved = await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.map(JSON.parse),
         pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle === migrationHandle }));
-      expect(saved.names).toEqual(Array(4).fill('legacy_v2.mosp'));
+      expect(saved.names).toEqual(Array(5).fill('legacy_v2.mosp'));
       expect(saved.writes).toHaveLength(1);
       expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
       expect(saved.writes[0].tracks.find(track => track.role === 'main').segments[0].text).toBe('原字幕');
@@ -132,7 +139,7 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
       });
       const final = await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.map(JSON.parse),
         pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle === migrationHandle }));
-      expect(final.names).toHaveLength(4);
+      expect(final.names).toHaveLength(5);
       expect(final.writes).toHaveLength(2);
       expect(final.writes[1].tracks.find(track => track.role === 'main').segments[0].text).toBe('后续编辑');
       expect(final.pending).toBe(false);

@@ -28,6 +28,12 @@ def _identity(info: os.stat_result) -> tuple[int, int, int, int]:
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
 
 
+def _same_file(current: tuple[int, ...], opened: tuple[int, ...]) -> bool:
+    # A timestamp-only touch is not a new version when the file ID, size
+    # and digest still match. Without a file ID retain the stricter witness.
+    return current == opened or (bool(current[1]) and current[:3] == opened[:3])
+
+
 @dataclass(frozen=True)
 class DiskRevision:
     identity: tuple[int, int, int, int]
@@ -50,7 +56,7 @@ def read_project_snapshot(path: Path, expected: DiskRevision | None = None) -> t
             raise ProjectRevisionConflict()
         with path.open("rb") as stream:
             before = _identity(os.fstat(stream.fileno()))
-            if expected is not None and expected.identity != before:
+            if expected is not None and not _same_file(before, expected.identity):
                 raise ProjectRevisionConflict()
             data = stream.read()
             after = _identity(os.fstat(stream.fileno()))
@@ -61,7 +67,7 @@ def read_project_snapshot(path: Path, expected: DiskRevision | None = None) -> t
             raise
         raise ProjectRevisionConflict() from error
     actual = DiskRevision(after, sha256(data).digest())
-    if expected is not None and actual != expected:
+    if expected is not None and actual.digest != expected.digest:
         raise ProjectRevisionConflict()
     return data, actual
 

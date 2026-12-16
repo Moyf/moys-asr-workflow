@@ -172,6 +172,32 @@ test('lost backup is a warning, not a failed main save or dirty checkpoint', asy
   expect(persisted()).toBe('next save');
 });
 
+test('Export project keeps the picker and refuses an existing file without falling back to download', async ({ page }) => {
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  await edit(page, 'copy only');
+  const before = await revision(page);
+  const result = await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle('copy.mosp', { create: true });
+    let picks = 0;
+    window.showSaveFilePicker = async () => { picks++; return handle; };
+    const first = await MaweProjectSave.exportProjectToFile();
+    const bytes = await (await handle.getFile()).text();
+    const writer = await handle.createWritable();
+    await writer.write('unrelated');
+    await writer.close();
+    const next = await MaweProjectSave.exportProjectToFile();
+    return { first, next, picks, bytes, kept: await (await handle.getFile()).text() };
+  });
+  expect(result).toMatchObject({ first: true, next: false, picks: 2, kept: 'unrelated' });
+  expect(getMainTrack(JSON.parse(result.bytes)).segments[0].text).toBe('copy only');
+  await expect(page.locator('.hint-warning')).toContainText('Choose a new filename');
+  expect(await dirty(page)).toBe(true);
+  expect(await revision(page)).toBe(before);
+  expect(downloads).toBe(0);
+});
+
 test('Chromium file handle autosaves guard a real OPFS file, not just the picker', async ({ page }) => {
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();

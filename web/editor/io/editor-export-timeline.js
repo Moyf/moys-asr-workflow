@@ -826,7 +826,7 @@ export function initExportTimelineModule() {
 
 
 
-  async function downloadFile(content, filename, mime, accept, { usePicker = true, detailed = false, separateFrame = false } = {}) {
+  async function downloadFile(content, filename, mime, accept, { usePicker = true, detailed = false, separateFrame = false, projectCopy = false } = {}) {
     const isSrt = filename.toLowerCase().endsWith('.srt');
     const fileContent = isSrt
       ? new Uint8Array([0xEF, 0xBB, 0xBF, ...new TextEncoder().encode(String(content))])
@@ -838,12 +838,19 @@ export function initExportTimelineModule() {
           suggestedName: filename,
           types: accept ? [{ description: accept.desc, accept: accept.types }] : undefined,
         });
-        await MaweHost.files.writeBlob(handle, () => new Blob([fileContent], { type: mime + ';charset=utf-8' }));
+        await MaweHost.files.writeBlob(handle, () => new Blob([fileContent], { type: mime + ';charset=utf-8' }),
+          projectCopy ? { projectMode: 'new' } : undefined);
         return detailed ? { status: 'saved' } : true;
       } catch (e) {
         // 用户取消保存对话框 — 静默退出，不回退
         if (e && e.name === 'AbortError') return detailed ? { status: 'cancelled' } : false;
         if (detailed) return { status: 'failed' };
+        if (projectCopy) {
+          // Never turn an explicit file conflict into a different download.
+          const message = e?.message || '写入失败，工程未保存。';
+          MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+          return false;
+        }
         // 其他错误（如安全限制、unsupported 文件类型）：回退到 anchor 下载
       }
     }
