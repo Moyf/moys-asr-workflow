@@ -67,6 +67,7 @@ interface ProjectMediaMetadata {
 }
 
 interface ProjectWaveformInfo {
+  audio_track?: number;
   duration_ms?: number;
   [key: string]: unknown;
 }
@@ -95,6 +96,7 @@ interface ProjectData {
   timebase?: Record<string, unknown>;
   sticker_root?: string;
   waveform?: ProjectWaveformInfo;
+  waveform_reapeaks?: ProjectWaveformInfo;
   gap_remove?: unknown;
   script_alignment?: unknown;
   workspace?: unknown;
@@ -155,6 +157,7 @@ declare var MaweExportSrt: MaweExportSrtApi;
 interface Window {
   MaweBoot: MaweBootApi;
   MaweExportSrt: MaweExportSrtApi;
+  MawePreviewAudio?: { readonly active: boolean; readonly originalDurationMs: number; sync(): void };
 }
 
 // === 未标注门面/跨模块符号的占位（any） ===

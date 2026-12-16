@@ -289,6 +289,7 @@ export function initMediaPlaybackModule() {
 
   function syncMediaControls() {
   window.MaweAudioProcessing?.render();
+  window.MawePreviewAudio?.sync();
   const fullscreenPreview = Boolean(MaweDom.playerWrap && document.fullscreenElement === MaweDom.playerWrap);
   const wasFullscreenPreview = MaweDom.playerWrap?.classList.contains('fullscreen-preview') === true;
   MaweDom.playerWrap?.classList.toggle('fullscreen-preview', fullscreenPreview);
