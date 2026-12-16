@@ -69,6 +69,10 @@ from maw.ass_styles import AssStyleConflict, read_ass_style_backup, read_ass_sty
 from maw.text_processing_presets import ProcessingConflict, load_library as load_text_presets, save_library as save_text_presets  # noqa: E402
 from maw.ffmpeg import resolve_ffmpeg_tools  # noqa: E402
 from maw.github_star import check_maw_starred, star_maw  # noqa: E402
+from maw.preview_audio import (  # noqa: E402
+    PREVIEW_AUDIO_URL, PreviewAudioCapacity, PreviewAudioError, PreviewAudioManager,
+    PreviewAudioMissing, PreviewAudioSource, PreviewAudioStale,
+)
 from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
 from maw.media_jobs import (  # noqa: E402
@@ -100,7 +104,10 @@ from maw.project import (  # noqa: E402
 )
 from maw.project_tracks import get_main_track, make_project  # noqa: E402
 from maw.project_io import (  # noqa: E402
+    confirm_source,
+    isolate_source_caches,
     default_audio_track_from_metadata,
+    update_confirmed_media,
     enrich_project_media_metadata,
     selected_audio_track_from_metadata,
 )
@@ -108,13 +115,13 @@ from maw.media import (  # noqa: E402
     MEDIA_EXTENSIONS,
     VIDEO_EXTENSIONS,
     MediaConversionError,
-    MediaResolution,
     MediaResolutionError,
     MediaStatus,
     convert_media_for_browser,
     read_bwf_time_reference,
     resolve_project_media,
 )
+from maw.media_identity import FileRevision, file_revision, reliable_revision, source_fingerprint  # noqa: E402
 from maw.project_io import INLINE_CACHE_KEYS, rebase_project_media, strip_inline_caches  # noqa: E402
 from maw.waveform import (  # noqa: E402
     audio_track_from_payloads,
@@ -193,6 +200,42 @@ class ServerProject:
     source_schema: str = PROJECT_SCHEMA
     requires_identity_upgrade: bool = False
     waveform_pending: bool = False
+    # Runtime pins are independent of a save payload and change only on load.
+    media_revisions: tuple[tuple[Path, FileRevision], ...] = ()
+
+    def require_current_media(self) -> None:
+        # Never perform a multi-GB validation under the server's settings lock.
+        # A transport with no trustworthy change stamp must fail closed.
+        if any(not reliable_revision(stamp) for _, stamp in self.media_revisions):
+            raise ProjectBindingChangedError("当前磁盘无法核对文件变更，请复制原片到本地磁盘后重新关联")
+        try:
+            if all(file_revision(path) == stamp for path, stamp in self.media_revisions):
+                return
+        except OSError:
+            pass
+        raise ProjectBindingChangedError("原片或播放缓存已变化，请重新打开工程并确认媒体")
+
+    def retain_source_for_save(self, incoming: dict) -> bool:
+        """A browser-local replacement is not permission to serve a new path.
+
+        Keep the original evidence when an older client only updates words.
+        Even at the same basename, a different digest revokes the bound media.
+        """
+        if self.media_path is None:
+            return True
+        if self.data.get("media") != incoming.get("media"):
+            return False
+        previous_metadata = self.data.get("media_metadata") or {}
+        previous = previous_metadata.get("source_fingerprint")
+        metadata = incoming.get("media_metadata") or {}
+        if metadata.get("source_confirmation_required"):
+            return False
+        if previous_metadata.get("cache_policy") == "content-v1" and "cache_policy" not in metadata:
+            metadata = incoming["media_metadata"] = {**metadata, "cache_policy": "content-v1"}
+        if previous and "source_fingerprint" not in metadata:
+            incoming["media_metadata"] = {**metadata, "source_fingerprint": previous}
+            return True
+        return previous == metadata.get("source_fingerprint")
 
 
 ProjectLoadProgressCallback = Callable[[str, int], None]
@@ -396,26 +439,6 @@ def resolve_media_path(json_path: Path, data: dict, explicit_media: str | None) 
         raise MediaResolutionError(resolution)
     assert resolution.resolved_path is not None
     return resolution.resolved_path
-
-
-def _loaded_media_reference(
-    json_path: Path,
-    media_value: object,
-    source_media_path: Path,
-    resolution: MediaResolution,
-    explicit_media: str | None,
-) -> str:
-    """保留原媒体身份，以工程目录为基准生成可移动的引用。"""
-
-    if (
-        explicit_media is None
-        and isinstance(media_value, str)
-        and media_value.strip()
-        and resolution.requested_path is not None
-        and resolution.requested_path.is_file()
-    ):
-        source_media_path = resolution.requested_path
-    return rebase_project_media({}, json_path, media_path=source_media_path)["media"]
 
 
 class AssFrameError(ValueError):
@@ -1501,6 +1524,13 @@ def render_ass_frame_png(
         return result.stdout, warnings
 
 
+def _verified_cache_options(data: dict) -> dict[str, str]:
+    metadata = data.get("media_metadata") or {}
+    if metadata.get("cache_policy") == "content-v1":
+        return {"source_identity": metadata.get("source_fingerprint") or ""}
+    return {}
+
+
 def load_project(
     json_path: Path,
     explicit_media: str | None,
@@ -1572,28 +1602,42 @@ def load_project(
             requires_identity_upgrade=requires_identity_upgrade,
         )
 
-    resolution = resolve_project_media(json_path, data, explicit_media)
+    def verify(percent: int) -> None:
+        report("verifying_media", 35 + percent // 20)
+
+    resolution = resolve_project_media(json_path, data, explicit_media, progress=verify)
     if not resolution.loadable:
         raise MediaResolutionError(resolution)
     assert resolution.resolved_path is not None
     source_media_path = resolution.resolved_path
+    pins = [(source_media_path, file_revision(source_media_path))]
+    # The file could have been replaced between resolving a name and pinning
+    # its runtime revision. Re-check the proof once on the pinned source.
+    evidence = (data.get("media_metadata") or {}).get("source_fingerprint")
+    identity = source_fingerprint(source_media_path, progress=verify)
+    if not explicit_media and evidence and identity != evidence:
+        raise ValueError("原片已变化，请重新打开工程并确认媒体")
+    if explicit_media:
+        confirm_source(data, source_media_path, identity=identity)
+    if identity:
+        data["media_metadata"] = {**(data.get("media_metadata") or {}), "source_fingerprint": identity}
     media_path = source_media_path
     ffmpeg_path = editor_ffmpeg_binary()
     if resolution.status is MediaStatus.CONVERSION_NEEDED:
         print("[media] flv 无法预览，将会自动转换成 mp4 格式")
         try:
-            media_path = convert_media_for_browser(source_media_path, ffmpeg_path=ffmpeg_path)
+            media_path = convert_media_for_browser(source_media_path, ffmpeg_path=ffmpeg_path, progress=verify)
         except MediaConversionError as error:
             raise MediaConversionError(f"{error}（源文件：{source_media_path}）") from error
+        pins.append((media_path, file_revision(media_path)))
         print(f"[media] 已为浏览器准备播放缓存: {media_path}")
     # 运行态和落盘都以工程目录为媒体相对路径基准，显式 -m 也不例外。
-    data["media"] = _loaded_media_reference(
-        json_path,
-        media_value,
-        source_media_path,
-        resolution,
-        explicit_media,
-    )
+    data["media"] = rebase_project_media({}, json_path, media_path=source_media_path)["media"]
+    if (resolution.requested_path != source_media_path
+            or (explicit_media and data["media"] != media_value)
+            or _verified_cache_options(data)):
+        isolate_source_caches(data)
+    verified_cache = _verified_cache_options(data)
     # 旧工程可能没有源音轨清单；在加载时补探测，确保 OTIO 导出不会只
     # 看见容器中的第一条音频流。探测失败时继续按旧工程兼容路径导出。
     data = normalize_project(enrich_project_media_metadata(data, media_path=source_media_path))
@@ -1601,10 +1645,8 @@ def load_project(
     selected_audio_track = selected_audio_track_from_metadata(media_metadata)
     audio_track = payload_audio_track if selected_audio_track is None else selected_audio_track
     default_audio_track = default_audio_track_from_metadata(media_metadata)
-    # .ReaPeaks 是转写时对"工程 media 字段原始文件"生成的；转换场景下
-    # resolved_path 可能已被 _paired_mp4 升级为配对的 mp4，必须用原始
-    # 请求路径（requested_path）查找，否则会漏读源媒体旁的缓存。
-    reapeaks_base = resolution.requested_path or source_media_path
+    # Playback derivatives and rejected same-name candidates never own this cache.
+    reapeaks_base = source_media_path
     if defer_waveform and not no_waveform:
         existing = data.get("waveform")
         if not waveform_matches_media(existing, source_media_path, audio_track=audio_track) or existing["peaks_per_second"] != peaks_per_second:
@@ -1629,6 +1671,7 @@ def load_project(
                 audio_track=audio_track,
                 default_audio_track=default_audio_track,
                 on_progress=report_waveform_progress,
+                **verified_cache,
             )
             data["waveform"] = waveform
             state = "已提取" if extracted else "使用缓存"
@@ -1639,7 +1682,7 @@ def load_project(
             print(f"[waveform] 警告: {error}；编辑器仍可正常使用")
             report("waveform_unavailable", 60)
 
-        if load_reapeaks:
+        if load_reapeaks and not verified_cache:
             report("loading_spectral_cache", 70)
             # 频谱缓存：源媒体旁存在 .ReaPeaks 时读取并内联下发，供波形染色。
             # 缺失/损坏/无 spectral 层一律静默降级，不影响编辑器。
@@ -1686,8 +1729,12 @@ def load_project(
         report("waveform_skipped", 60)
 
     report("finalizing", 95)
+    if any(file_revision(path) != stamp for path, stamp in pins):
+        raise ValueError("加载期间原片或播放缓存已变化，请重新关联媒体")
     if remember_media and explicit_media is not None:
-        remember_project_media(json_path, data["media"])
+        if not identity:
+            raise ValueError("无法确认媒体内容，请重新选择完整文件")
+        remember_project_media(json_path, data["media"], expected_source=(pins[0][1], identity))
     return ServerProject(
         data,
         json_path,
@@ -1695,6 +1742,7 @@ def load_project(
         sticker_root,
         stickers,
         source_media_path=source_media_path,
+        media_revisions=tuple(pins),
         reapeaks_path=reapeaks_base,
         audio_track=audio_track,
         default_audio_track=default_audio_track,
@@ -1864,6 +1912,7 @@ def build_server_page(
             "lottieExportUrl": "/api/exports/lottie",
             "ografExportUrl": "/api/exports/ograf",
             "waveformUrl": "/api/waveform",
+            "previewAudioUrl": PREVIEW_AUDIO_URL,
             "thumbnailUrls": {"status": "/api/thumbnails", "demand": "/api/thumbnails/demand",
                               "asset": "/api/thumbnails/asset/", "release": "/api/thumbnails/release"},
             "startupStatusUrl": "/api/startup-status",
@@ -1989,6 +2038,8 @@ class EditorServer(ThreadingHTTPServer):
         self.project_switch_generations: dict[str, int] = {}
         self.binding_generation = 1
         self.source_media_id = secrets.token_urlsafe(24)
+        self.preview_audio = PreviewAudioManager()
+        self.preview_audio.bind((self.binding_generation, self.source_media_id))
         self.reapeaks_lock = threading.Lock()
         self.ass_frame_lock = threading.Lock()
         self.gap_removed_video_lock = threading.Lock()
@@ -2009,6 +2060,7 @@ class EditorServer(ThreadingHTTPServer):
         self.reapeaks_thread: threading.Thread | None = None
         self.waveform_process: subprocess.Popen[bytes] | None = None
         self.waveform_jobs_closed = False
+        self.media_cancelled = threading.Event()
         self.startup_lock = threading.Lock()
         self.project_loader = project_loader
         self.startup_thread: threading.Thread | None = None
@@ -2029,8 +2081,10 @@ class EditorServer(ThreadingHTTPServer):
             return self._ai_tasks
 
     def shutdown(self) -> None:
+        self.media_cancelled.set()
         try:
             self._close_waveform_jobs()
+            self.preview_audio.close()
             self.loudness_analyzer.close()
             self.media_jobs.close()
             self.thumbnail_jobs.close()
@@ -2038,8 +2092,10 @@ class EditorServer(ThreadingHTTPServer):
             super().shutdown()
 
     def server_close(self) -> None:
+        self.media_cancelled.set()
         try:
             self._close_waveform_jobs()
+            self.preview_audio.close()
             self.loudness_analyzer.close()
             self.media_jobs.close()
             self.thumbnail_jobs.close()
@@ -2061,6 +2117,7 @@ class EditorServer(ThreadingHTTPServer):
         self.project = project
         self.binding_generation += 1
         self.source_media_id = secrets.token_urlsafe(24)
+        self.preview_audio.bind((self.binding_generation, self.source_media_id))
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
                                  f"{self.binding_generation}:{self.source_media_id}")
 
@@ -2123,6 +2180,19 @@ class EditorServer(ThreadingHTTPServer):
                 or self.project_switch_generations.get(page_id) != generation):
             raise ProjectBindingChangedError("工程切换已过期，请重新打开工程")
 
+    def preview_audio_source(self, request: dict) -> tuple[tuple[int, str], PreviewAudioSource]:
+        with self.settings_lock:
+            self._check_project_binding_locked(request)
+            project = self.project
+            project.require_current_media()
+            source = project.source_media_path or project.media_path
+            if source is None or project.media_path is None or source.suffix.lower() not in MEDIA_EXTENSIONS:
+                raise PreviewAudioMissing("当前工程没有可预览的本地音视频。")
+            return (self.binding_generation, self.source_media_id), PreviewAudioSource(
+                source, project.media_path, project.media_path.suffix.lower() in VIDEO_EXTENSIONS,
+                project.default_audio_track, None if self.no_waveform else self.peaks_per_second,
+            )
+
     def gap_removed_video_source_snapshot(self, request: dict) -> Path:
         """Compatibility wrapper for callers which only need the source path."""
         return self.gap_removed_media_source_snapshot(request).path
@@ -2136,6 +2206,7 @@ class EditorServer(ThreadingHTTPServer):
                     or not isinstance(source_id, str) or source_id != self.source_media_id):
                 raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新打开工程后导出")
             project = self.project
+            project.require_current_media()
             source = project.source_media_path or project.media_path
             if project.json_path is None:
                 raise GapRemovedVideoExportError("当前服务器没有绑定工程文件")
@@ -2183,7 +2254,18 @@ class EditorServer(ThreadingHTTPServer):
 
         threading.Thread(target=persist, daemon=True, name="maw-save-settings").start()
 
+    def _switch_progress(self, binding: dict | None, switch_intent: dict | None) -> ProjectLoadProgressCallback:
+        def check_current(_stage: str, _percent: int) -> None:
+            if self.media_cancelled.is_set():
+                raise ProjectBindingChangedError("媒体核对已取消")
+            with self.settings_lock:
+                self._check_project_switch_locked(switch_intent)
+                self._check_project_binding_locked(binding)
+        return check_current
+
     def update_startup_progress(self, stage: str, progress: int) -> None:
+        if self.media_cancelled.is_set():
+            raise ProjectBindingChangedError("媒体核对已取消")
         with self.startup_lock:
             if self.startup_status != "loading":
                 return
@@ -2315,6 +2397,7 @@ class EditorServer(ThreadingHTTPServer):
 
         waveform = None
         source = project.source_media_path or project.media_path
+        verified_cache = _verified_cache_options(project.data)
         if project.waveform_pending and source is not None:
             try:
                 ffmpeg = editor_ffmpeg_binary()
@@ -2326,6 +2409,7 @@ class EditorServer(ThreadingHTTPServer):
                     audio_track=project.audio_track,
                     default_audio_track=project.default_audio_track,
                     on_process=track_process,
+                    **verified_cache,
                 )
                 state = "已提取" if extracted else "使用缓存"
                 print(f"[waveform] {state}: {waveform['peak_count']} peaks ({waveform['peaks_per_second']}/秒)")
@@ -2341,7 +2425,7 @@ class EditorServer(ThreadingHTTPServer):
         loudness = None
         try:
             reapeaks_base = project.reapeaks_path or project.source_media_path or project.media_path
-            if reapeaks_base is not None:
+            if reapeaks_base is not None and not verified_cache:
                 spectral = quapeaks.load_spectral_payload(
                     reapeaks_base, peaks_per_second=self.peaks_per_second,
                     audio_track=project.audio_track,
@@ -2381,6 +2465,11 @@ class EditorServer(ThreadingHTTPServer):
                 if binding_generation is not None and binding_generation != self.binding_generation:
                     return
                 current_project = self.project
+                try:
+                    current_project.require_current_media()
+                except ProjectBindingChangedError:
+                    self.reapeaks_status = "ready"
+                    return
                 data = dict(current_project.data)
                 if self._waveform_media_key(current_project) != self._waveform_media_key(project):
                     self.reapeaks_status = "ready"
@@ -2551,6 +2640,7 @@ class EditorServer(ThreadingHTTPServer):
             load_reapeaks=not self.defer_reapeaks,
             defer_waveform=self.defer_reapeaks,
             peaks_per_second=self.peaks_per_second,
+            progress=self._switch_progress(binding, switch_intent),
         )
         if self.defer_reapeaks:
             project = without_deferred_reapeaks(project)
@@ -2614,9 +2704,16 @@ class EditorServer(ThreadingHTTPServer):
             load_reapeaks=not self.defer_reapeaks,
             defer_waveform=self.defer_reapeaks,
             peaks_per_second=self.peaks_per_second,
+            progress=self._switch_progress(binding, switch_intent),
         )
         if self.defer_reapeaks:
             project = without_deferred_reapeaks(project)
+        browser_metadata = normalized_browser.get("media_metadata") or {}
+        server_metadata = project.data.get("media_metadata") or {}
+        if (browser_metadata.get("source_confirmation_required") or project.source_media_path != media_path
+                or any(key in browser_metadata and browser_metadata[key] != server_metadata.get(key)
+                       for key in ("source_fingerprint", "selected_audio_track"))):
+            raise AttachProjectError("同名工程的原片或处理音轨不同，未接管")
         if not _attach_segments_match(project.data, normalized_browser):
             raise AttachProjectError("媒体同目录的同名工程与打开的副本内容不一致，未接管")
         with self.settings_lock:
@@ -2679,6 +2776,7 @@ class EditorServer(ThreadingHTTPServer):
         normalized_project = rebase_project_media(
             normalized_project, target, source_project_path=self.project.json_path,
         )
+        keep_source = self.project.retain_source_for_save(normalized_project)
         if backup_only:
             return target, write_backup(target, normalized_project, backup_limit)
         try:
@@ -2693,7 +2791,10 @@ class EditorServer(ThreadingHTTPServer):
         _restore_runtime_inline_caches(self.project.data, normalized_project)
         saved_project = replace(self.project, data=normalized_project, json_path=target,
                                 import_changes=(), source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False)
-        if target != self.project.json_path:
+        if not keep_source:
+            saved_project = replace(saved_project, media_path=None, source_media_path=None, reapeaks_path=None,
+                                    media_revisions=(), waveform_pending=False)
+        if not keep_source or target != self.project.json_path:
             self._bind_project_locked(saved_project)
         else:
             self.project = saved_project
@@ -3151,22 +3252,38 @@ def export_ograf(project: ServerProject, graphic: dict) -> tuple[bytes, str]:
     return buffer.getvalue(), f"{project.json_path.stem}_dynamic-caption.ograf.zip"
 
 
-def remember_project_media(target: Path, media_reference: str) -> None:
+# A digest alone cannot tell that the user-selected object was swapped while
+# the project was loading. Keep its load-time revision until publication.
+SourceProof = tuple[FileRevision, str]
+
+
+def _check_confirmed_source(path: Path, expected: SourceProof) -> None:
+    stamp, identity = expected
+    if not reliable_revision(stamp):
+        raise ValueError("当前磁盘无法核对文件变更，请复制原片到本地磁盘后重新关联")
+    if file_revision(path) != stamp or source_fingerprint(path) != identity:
+        raise ValueError("原片已变化，请重新关联媒体")
+
+
+def remember_project_media(target: Path, media_reference: str, *,
+                           expected_source: SourceProof | None = None) -> None:
     """Persist only an explicitly confirmed association, preserving other fields."""
     try:
         original = json.loads(target.read_text(encoding="utf-8-sig"))
         if not isinstance(original, dict):
             raise ValueError("工程必须是 JSON 对象")
-        if original.get("media") == media_reference:
+        if expected_source is not None:
+            _check_confirmed_source(target.parent / media_reference, expected_source)
+        if not update_confirmed_media(original, target, media_reference,
+                                      identity=expected_source[1] if expected_source else None):
             return
-        original["media"] = media_reference
-        write_project_json(target, original, strip_caches=False, preserve_format=True)
+        write_project_json(target, original, strip_caches=False, preserve_format=True, expected_source=expected_source)
     except (OSError, ValueError) as error:
         raise ValueError(f"已找到媒体，但无法记住关联；原工程未更新，请检查写入权限后重试：{error}") from error
 
 
 def write_project_json(target: Path, project_data: dict, *, strip_caches: bool = True, preserve_format: bool = False,
-                       exclusive: bool = False) -> Path | None:
+                       exclusive: bool = False, expected_source: SourceProof | None = None) -> Path | None:
     """Atomically write LF JSON and retain the immediately previous file as .bak.
 
     落盘前剥掉内联波形缓存：磁盘工程的波形真源在媒体旁的 ``.quapeaks`` /
@@ -3184,6 +3301,8 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
     portable = rebase_project_media(project_data if preserve_format else validated, target)
     content = json.dumps(strip_inline_caches(portable) if strip_caches else portable, ensure_ascii=False, indent=2) + "\n"
     target.parent.mkdir(parents=True, exist_ok=True)
+    if expected_source is not None:
+        _check_confirmed_source(target.parent / portable["media"], expected_source)
     backup = target.with_suffix(f"{target.suffix}.bak") if not exclusive and target.exists() else None
     if backup:
         backup.write_bytes(target.read_bytes())
@@ -3191,6 +3310,8 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as output:
             output.write(content)
+        if expected_source is not None:
+            _check_confirmed_source(target.parent / portable["media"], expected_source)
         if exclusive:
             # Windows rename refuses an existing destination; POSIX rename
             # would replace it, so publish through an exclusive hard link.
@@ -3219,6 +3340,12 @@ def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> Non
     if not isinstance(previous, dict):
         return
     if str(previous.get("media") or "") != str(incoming.get("media") or ""):
+        return
+    if (incoming.get("media_metadata") or {}).get("source_confirmation_required"):
+        return
+    previous_id = (previous.get("media_metadata") or {}).get("source_fingerprint")
+    incoming_id = (incoming.get("media_metadata") or {}).get("source_fingerprint")
+    if incoming_id is not None and incoming_id != previous_id:
         return
     previous_track = selected_audio_track_from_metadata(previous.get("media_metadata"))
     if previous_track is None:
@@ -3309,6 +3436,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.update_text_processing_presets()
         elif path == "/api/ass-frame":
             self.render_ass_frame()
+        elif path == PREVIEW_AUDIO_URL:
+            self.preview_audio_request(path, mutate=True)
         elif path == "/api/audio/loudness":
             self.measure_audio_loudness()
         elif path == "/api/prproj":
@@ -3354,6 +3483,72 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.export_ograf()
         else:
             self.send_localized_error(HTTPStatus.NOT_FOUND, "未知 API")
+
+    def preview_audio_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
+        body_consumed = not mutate
+
+        def send(status, payload):
+            self.send_json(status, payload, include_body=include_body, close_connection=not body_consumed)
+
+        try:
+            port = self.editor_server.server_address[1]
+            hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            host = self.headers.get_all("Host", [])
+            origin = self.headers.get("Origin")
+            if (len(host) != 1 or host[0].lower() not in hosts
+                    or (origin and origin != f"http://{host[0]}")
+                    or self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}):
+                raise PermissionError("请求来源无效")
+            if path == "/media":
+                values = parse_qs(urlsplit(self.path).query, keep_blank_values=True).get("previewAudio") or []
+                if len(values) != 1:
+                    raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
+                with self.editor_server.preview_audio.media(values[0]) as asset:
+                    self.send_file(asset, include_body, private=True)
+                return
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            if path == PREVIEW_AUDIO_URL:
+                if mutate:
+                    request = self.read_json_request(max_bytes=1024)
+                    body_consumed = True
+                    if request.keys() != {"bindingGeneration", "sourceMediaId", "audioTrack"}:
+                        raise ValueError("音轨预览只接受当前工程绑定和音轨编号。")
+                else:
+                    query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                    if (query.keys() != {"bindingGeneration", "sourceMediaId"}
+                            or any(len(values) != 1 for values in query.values())):
+                        raise ValueError("音轨预览只接受当前工程绑定。")
+                    request = {"bindingGeneration": int(query["bindingGeneration"][0]),
+                               "sourceMediaId": query["sourceMediaId"][0]}
+                binding, source = self.editor_server.preview_audio_source(request)
+                tools = editor_ffmpeg_tools()
+                if tools.ffprobe is None or tools.ffmpeg is None:
+                    raise PreviewAudioError("切换预览音轨需要 FFmpeg 和 FFprobe。")
+                manager = self.editor_server.preview_audio
+                payload = (manager.start(binding, source, request["audioTrack"], tools.ffmpeg, tools.ffprobe)
+                           if mutate else manager.list_tracks(binding, source, tools.ffprobe))
+                send(HTTPStatus.OK, payload)
+                return
+            parts = path[len(PREVIEW_AUDIO_URL) + 1:].split("/")
+            if len(parts) == 1:
+                payload = self.editor_server.preview_audio.status(parts[0])
+            elif len(parts) == 2 and parts[1] == "waveform":
+                payload = self.editor_server.preview_audio.waveform(parts[0])
+            else:
+                raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
+            send(HTTPStatus.OK, payload)
+        except PermissionError as error:
+            send(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
+        except (ProjectBindingChangedError, PreviewAudioStale) as error:
+            send(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+        except PreviewAudioMissing as error:
+            send(HTTPStatus.NOT_FOUND, {"ok": False, "error": str(error)})
+        except PreviewAudioCapacity as error:
+            send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
+        except (ValueError, UnicodeError):
+            send(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "音轨预览请求无效。"})
+        except PreviewAudioError as error:
+            send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "error": str(error)})
 
     def github_star_request(self, *, write: bool) -> None:
         """Accept only a local authenticated request; repo and command are fixed server-side."""
@@ -3518,6 +3713,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 if (type(request.get("bindingGeneration")) is not int
                         or (request.get("bindingGeneration"), request.get("sourceMediaId")) != binding):
                     raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新测量")
+                server.project.require_current_media()
                 media = server.project.media_path
                 if media is None:
                     raise ValueError("当前工程没有可测量的预览媒体")
@@ -4336,7 +4532,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if (type(payload.get("bindingGeneration")) is not int
                     or (payload.get("bindingGeneration"), payload.get("sourceMediaId")) != binding):
                 raise ProjectBindingChangedError("工程或媒体绑定已变更，请重新执行时间码对齐")
-            media = server.project.media_path
+            server.project.require_current_media()
+            media = server.project.source_media_path or server.project.media_path
         if media is None:
             raise ValueError("当前工程没有可用于时间码对齐的媒体")
         tools = editor_ffmpeg_tools()
@@ -4589,7 +4786,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         return False
 
     def handle_request(self, *, include_body: bool) -> None:
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
+        if (path == PREVIEW_AUDIO_URL or path.startswith(PREVIEW_AUDIO_URL + "/")
+                or (path == "/media" and "previewAudio" in parse_qs(url.query, keep_blank_values=True))):
+            self.preview_audio_request(path, include_body=include_body)
+            return
         if path == "/api/new-features":
             self.new_features_request(include_body=include_body)
             return
@@ -4688,7 +4890,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 self.wfile.write(page)
             return
         if path == "/media":
-            media_path = self.editor_server.project.media_path
+            project = self.editor_server.project
+            try:
+                project.require_current_media()
+            except ProjectBindingChangedError as error:
+                self.send_localized_error(HTTPStatus.CONFLICT, str(error))
+                return
+            media_path = project.media_path
             if media_path:
                 self.send_file(media_path, include_body)
             else:
@@ -4813,7 +5021,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return None
         return candidate if candidate.is_file() else None
 
-    def send_file(self, path: Path, include_body: bool) -> None:
+    def send_file(self, path: Path, include_body: bool, *, private: bool = False) -> None:
         try:
             size = path.stat().st_size
             selected_range = parse_byte_range(self.headers.get("Range"), size)
@@ -4831,6 +5039,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         self.send_response(HTTPStatus.PARTIAL_CONTENT if selected_range else HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         self.send_header("Accept-Ranges", "bytes")
+        if private:
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(length))
         if selected_range:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
@@ -4870,6 +5081,12 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:
         message = format % args
+        path = urlsplit(getattr(self, "path", "") or "")
+        if path.path.startswith(PREVIEW_AUDIO_URL + "/") or (
+                path.path == "/media" and "previewAudio" in parse_qs(path.query, keep_blank_values=True)):
+            # The opaque URL is a read capability for a media element, not a
+            # token to be copied into local logs for every Range request.
+            message = message.replace(self.path, "/[preview-audio]")
         if self._is_quiet_poll_response(message):
             return
         print(f"[http] {self.address_string()} - {message}")

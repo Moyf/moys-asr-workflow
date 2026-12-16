@@ -426,15 +426,16 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('<option value="self">内置波形</option>', template)
         self.assertNotIn('<option value="self" selected>', template)
         self.assertIn(
-            "const useReapeaks = shapeSource === 'reapeaks' && this.reapeaksPayload && this.reapeaksPeaks;",
+            "const useReapeaks = reapeaks && reapeaksPeaks && (shapeSource === 'reapeaks' || !base || !peaks);",
             waveform,
         )
         # 选取只有一个入口：绘制与音量门限检测共用 activeWaveShape()，
         # 否则会出现"看着一条曲线、按另一条曲线判断"的错位。
         self.assertEqual(waveform.count("shapeSource === 'reapeaks'"), 1)
-        detection_start = waveform.index("getGapRemoveDetectionData()")
+        self.assertIn("const matching = payload => payload && (payload.audio_track ?? 0) === track", waveform)
+        detection_start = waveform.index("getGapRemoveDetectionData(project = null)")
         detection = waveform[detection_start:waveform.index("async processFile", detection_start)]
-        self.assertIn("this.activeWaveShape()", detection)
+        self.assertIn("this.activeWaveShape(project)", detection)
         self.assertIn("peaks: shape.peaks", detection)
         self.assertNotIn("peaks: this.peaks", detection)
 

@@ -4072,6 +4072,19 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["mediaExists"])
         self.assertEqual(Path(result["mediaPath"]).resolve(), media.resolve())
 
+    def test_check_server_media_leaves_large_sources_to_the_editor_worker(self) -> None:
+        media = self.root / "clip.mp4"
+        media.write_bytes(bytes(5 * 1024 * 1024))
+        project = self.root / "project.mosp"
+        project.write_text(json.dumps({"media": media.name, "segments": [],
+                           "media_metadata": {"source_fingerprint": "content-v1:" + "b" * 64}}), encoding="utf-8")
+        with mock.patch("maw.media.source_fingerprint", side_effect=AssertionError("UI must not hash a movie")):
+            result = self.api.check_server_media({"jsonPath": str(project)})
+        self.assertEqual(result["status"], "verification_needed")
+        self.assertTrue(result["hasMedia"])
+        self.assertFalse(result["mediaExists"])
+        self.assertFalse(result["ok"])
+
     def test_check_server_media_reports_missing_or_absent_media(self) -> None:
         """Given JSON lacks usable media, When checked, Then manual media is required."""
         project = self.root / "project.json"
