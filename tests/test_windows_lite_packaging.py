@@ -82,15 +82,30 @@ class WindowsLitePackageTests(unittest.TestCase):
             destination = Path(next(arg[2:] for arg in command if arg.startswith("/O")))
             (destination / f"MAW-lite-Windows-x64-v{version}-Setup.exe").write_bytes(b"not signed")
 
-        with patch.object(subprocess, "run", side_effect=mock_compiler_or_verifier), \
+        with patch.object(build, "build_selector", return_value="0" * 64), \
+             patch.object(subprocess, "run", side_effect=mock_compiler_or_verifier), \
              self.assertRaises(subprocess.CalledProcessError):
             build.compile_setup(Path("ISCC"), self.bundle, self.stage, output, version, sign=True)
         self.assertFalse(list(output.glob("*.exe")))
 
+    def test_activation_uses_one_selector_and_never_replaces_the_old_shortcut(self):
+        source = (build.ROOT / "scripts/packaging/WindowsLiteSelector.cs").read_text("utf-8")
+        setup = (build.ROOT / "scripts/packaging/windows_lite.iss").read_text("utf-8")
+        self.assertIn(runtime.APP_ID, source)
+        self.assertIn('key.GetValue("DisplayVersion")', source)
+        self.assertIn("UseShellExecute = false", source)
+        self.assertIn("not FileExists(LinkPath)", setup)
+        self.assertIn('Filename: "{app}\\MAW-Lite.exe"', setup)
+        activation = setup.split("function RegisterAndActivate", 1)[1].split("procedure CurStepChanged", 1)[0]
+        last = activation.index("RegWriteStringValue(HKCU, UninstallKey, 'DisplayVersion'")
+        for prerequisite in ("ValidShortcut", "ValidSelector", "MatchesManifest", "UninstallString"):
+            self.assertLess(activation.index(prerequisite), last)
+
     def test_preview_cannot_publish_or_force_close(self):
         setup = (build.ROOT / "scripts/packaging/windows_lite.iss").read_text("utf-8")
         for required in ("PrivilegesRequired=lowest", "CloseApplications=no", "RestartApplications=no",
-                         "CreateUninstallRegKey=PayloadReady", "Check: PayloadReady",
+                         "CreateUninstallRegKey=no", "Check: MissingShortcut", "function HoldVersion",
+                         "PlainAncestry(LinkPath)", "PlainAncestry(Root)", "PendingVersion",
                          runtime.SETUP_MUTEX, runtime.RUNNING_MUTEX, "#ifdef SignRelease\nSignTool=maw"):
             self.assertIn(required, setup)
         for forbidden in ("[InstallDelete]", "[UninstallDelete]", "[Run]", "restartreplace", "taskkill"):

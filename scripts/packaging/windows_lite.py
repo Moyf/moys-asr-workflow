@@ -95,6 +95,18 @@ def prepare(bundle: Path, version: str, stage: Path) -> None:
         (stage / filename).write_text("\n".join(lines) + "\n", encoding="utf-8-sig", newline="\n")
 
 
+def build_selector(stage: Path) -> str:
+    """Build the fixed, no-arguments Start Menu target using the Windows .NET compiler."""
+    compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    selector = stage / "MAW-Lite.exe"
+    subprocess.run([str(compiler), "/nologo", "/target:winexe", "/platform:x64", "/optimize+",
+                    f"/win32icon:{ROOT / 'assets/maw.ico'}", f"/out:{selector.resolve()}",
+                    str(Path(__file__).with_name("WindowsLiteSelector.cs").resolve())],
+                   timeout=60, check=True)
+    with selector.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def compile_setup(iscc: Path, bundle: Path, stage: Path, output: Path,
                   version: str, *, sign: bool = False) -> Path:
     """Signed builds require the external 'maw' SignTool; no fallback or credentials."""
@@ -107,7 +119,7 @@ def compile_setup(iscc: Path, bundle: Path, stage: Path, output: Path,
         candidate = Path(temp).resolve() / setup.name
         command = [str(iscc), "/Qp", f"/O{candidate.parent}", f"/DBundle={bundle.resolve()}",
                    f"/DStage={stage.resolve()}", f"/DVersion={version}", f"/DNumericVersion={number}",
-                   f"/DProductId={APP_ID[1:-1]}"]
+                   f"/DProductId={APP_ID[1:-1]}", f"/DSelectorHash={build_selector(stage)}"]
         if sign:
             command.append("/DSignRelease=1")
         subprocess.run([*command, str(Path(__file__).with_name("windows_lite.iss"))],

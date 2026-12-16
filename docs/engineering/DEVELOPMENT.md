@@ -132,13 +132,14 @@ Windows Preview 只在打包、启动、运行时等相关变化或手动请求�
 
 #### Windows Lite 安装版预演（仅 1.x）
 
-这是独立的安装测试，不是发布入口。沿用 `scripts/build-windows.ps1` 生成的干净 `dist/MAW`（尚未加入 FFmpeg），使用 Inno Setup 6.7.4 构建。例：`uv run --no-sync python scripts/packaging/windows_lite.py --iscc "<ISCC.exe 路径>"`。默认只在 `.artifacts/windows-lite-installer/` 生成未签名的本机测试包，不修改或替代 ZIP。可选 `--sign` 要求外部已配置 Inno 签名工具 `maw`，仓库不保存证书或密钥。
+这是独立的安装测试，不是发布入口。沿用 `scripts/build-windows.ps1` 生成的干净 `dist/MAW`（尚未加入 FFmpeg），使用 Inno Setup 6.7.4 和系统自带的 x64 .NET Framework C# 编译器构建。例：`uv run --no-sync python scripts/packaging/windows_lite.py --iscc "<ISCC.exe 路径>"`。默认只在 `.artifacts/windows-lite-installer/` 生成未签名的本机测试包，不修改或替代 ZIP。可选 `--sign` 要求外部已配置 Inno 签名工具 `maw`，仓库不保存证书或密钥。
 
 - 仅支持当前用户、Windows x64。安装到 `%LOCALAPPDATA%\Programs\MAW\<版本>\`，在开始菜单打开 MAW Lite。安装前提示 WebView2、FFmpeg/FFprobe 的检测结果；不擅自下载依赖、关闭进程或重启。自定义 FFmpeg 路径仍由启动器判断。
 - 设置、密钥、模型沿用原用户目录及既有路径覆盖，不扫描或导入便携目录。便携版旁的 `.env` 需自行设置 `MAW_ENV_FILE`；如使用相对路径，请先改为绝对路径，避免切换工作目录后指向其他文件。
+- 开始菜单只创建一次，固定指向根目录内的 `MAW-Lite.exe`。安装器验证新文件、快捷方式、启动入口和卸载记录后，才切换当前用户卸载项中的 `DisplayVersion`。复制后验证失败时继续使用旧版；重跑同一安装包可修复未激活的目录。
 - 新旧程序分目录保存，占用空间随版本增加。需要临时回退时，关闭当前版本后直接启动上一版目录中的 `MAW.exe`；这不会回滚数据或改变开始菜单。卸载移除安装清单中的各版文件，不清空用户数据。
 
-手动运行 **Windows release preview** 并勾选 `test_lite_installer` 才会在新的 GitHub 托管 Windows runner 上执行安装演练。使用校验过的历史 1.13.0 Lite 和本次预览 ZIP 分别制作安装包，检查占用保护、损坏包拒绝、升级、旧版回退和卸载。不要在个人电脑运行该演练。未签名演练不能代替可信签名、正式分发和退出更新链路验收；正式发布工作流保持不变。
+手动运行 **Windows release preview** 并勾选 `test_lite_installer` 才会在新的 GitHub 托管 Windows runner 上执行安装演练。使用校验过的历史 1.13.0 Lite 和本次预览 ZIP 分别制作安装包，检查占用保护、损坏包拒绝、复制后故障与重试、快捷方式实际解析、升级、旧版回退和卸载。不要在个人电脑运行该演练。正式发布工作流保持不变。未签名演练不能代替可信发布者锁定和真实签名升级验收。启用退出更新前，另需用两个签名版本验证独立 WebView2 编辑器的待保存与关闭取消能阻止交接，确认进程全部退出后才安装，并复核取消、回退与开始菜单指向。
 
 ### 浏览器回归
 

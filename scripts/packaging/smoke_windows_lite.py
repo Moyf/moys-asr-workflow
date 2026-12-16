@@ -61,10 +61,27 @@ def check_active(root: Path, shortcut: Path, version: str) -> None:
     assert registry() == (root, version), "Wrong active version or installation root"
     assert (root / version / MARKER).read_text("utf-8") == marker(version)
     assert shortcut.is_file()
-    target = subprocess.check_output(
-        ["pwsh", "-NoProfile", "-Command", "(New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK).TargetPath"],
-        env={**os.environ, "TEST_LINK": str(shortcut)}, timeout=20, text=True)
-    assert Path(target.strip()) == root / version / "MAW.exe", "Start shortcut was not switched atomically"
+    selector = root / "MAW-Lite.exe"
+    assert selector.is_file()
+    resolved = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         "$ErrorActionPreference='Stop';"
+         "$link=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK);"
+         "if ($link.TargetPath -ne $env:TEST_SELECTOR -or $link.Arguments) {throw 'Unexpected shortcut'};"
+         "$null=[Reflection.Assembly]::LoadFile($link.TargetPath); [MawLite]::Resolve()"],
+        env={**os.environ, "TEST_LINK": str(shortcut), "TEST_SELECTOR": str(selector)}, timeout=20, text=True)
+    assert Path(resolved.strip()) == root / version / "MAW.exe", "Shortcut selector and registration disagree"
+
+
+def incomplete_copy(stage: Path) -> None:
+    # Only the test wrapper skips a required runtime file at [Files] time.
+    # Inno ExtractTemporaryFiles ignores Check, so the preflight still passes.
+    listing = stage / "files.iss"
+    lines = listing.read_text("utf-8-sig").splitlines()
+    matches = [i for i, line in enumerate(lines) if r'\_internal\base_library.zip";' in line]
+    assert len(matches) == 1
+    lines[matches[0]] += "; Check: not IsWin64"
+    listing.write_text("\n".join(lines) + "\n", encoding="utf-8-sig", newline="\n")
 
 
 def main() -> None:
@@ -95,18 +112,21 @@ def main() -> None:
     old_exe, new_exe = root / OLD / "MAW.exe", root / current / "MAW.exe"
     uninstall = root / "unins000.exe"
 
-    def package(source: Path, version: str, name: str, corrupt: bool = False) -> Path:
+    def package(source: Path, version: str, name: str) -> Path:
         stage = work / name
         stage.mkdir()
         prepare(source, version, stage)
-        if corrupt:
+        if name == "incomplete":
+            incomplete_copy(stage)
+        if name == "corrupt":
             manifest = stage / "payload.sha256"
             lines = manifest.read_text("utf-8-sig")
             manifest.write_text("0" * 64 + lines[64:], encoding="utf-8-sig", newline="\n")
         return compile_setup(iscc, source, stage, stage / "out", version)
 
     first = package(portable, OLD, "old")
-    broken = package(bundle, current, "corrupt", corrupt=True)
+    broken = package(bundle, current, "corrupt")
+    partial = package(bundle, current, "incomplete")
     subprocess.run([sys.executable, str(Path(__file__).with_name("windows_lite.py")), "--iscc", str(iscc),
                     "--output", str(work / "new")], check=True, timeout=370)
     second = work / "new" / f"MAW-lite-Windows-x64-v{current}-Setup.exe"
@@ -124,26 +144,57 @@ def main() -> None:
         assert (portable / "MAW.exe").read_bytes() == original
         assert not (portable / MARKER).exists() and not (bundle / MARKER).exists()
 
+    run(first, "/NOICONS", blocked=True)
     run(first, f"/DIR={portable}", blocked=True)
     assert not root.exists() and registry() is None and not shortcut.exists()
     run(first)
     check_active(root, shortcut, OLD)
     preserved()
+    prior = (shortcut.read_bytes(), (root / "MAW-Lite.exe").read_bytes())
+
+    def check_stable() -> None:
+        assert prior == (shortcut.read_bytes(), (root / "MAW-Lite.exe").read_bytes())
+
     smoke(old_exe, work / "old-smoke", while_running=lambda: run(second, blocked=True))
     check_active(root, shortcut, OLD)
     run(broken, blocked=True)
     check_active(root, shortcut, OLD)
     assert not new_exe.parent.exists(), "Failed setup left a partial version behind"
     preserved()
-    print("PASS: clean install, /DIR refusal, live editor guard and failed-copy rollback")
+    check_stable()
+    print("PASS: clean install, /DIR and /NOICONS refusal, live editor guard and preflight rejection")
+
+    # Probe after setup has entered the copy phase, not merely before it.
+    # The pre-mutex 1.13 binary must remain closed to reads and execution.
+    process = subprocess.Popen([str(partial), *QUIET])
+    locked = False
+    deadline = time.monotonic() + 120
+    while process.poll() is None and time.monotonic() < deadline:
+        if new_exe.parent.exists():
+            try:
+                with old_exe.open("rb"):
+                    pass
+            except OSError as error:
+                locked = error.winerror == 32  # ERROR_SHARING_VIOLATION
+                break
+        time.sleep(0.02)
+    assert process.wait(timeout=30) == 12 and locked, "Expected a guarded, post-copy activation failure"
+    assert new_exe.is_file() and not (new_exe.parent / "_internal/base_library.zip").exists()
+    check_active(root, shortcut, OLD)
+    check_stable()
+    smoke(old_exe, work / "after-failure")
+    preserved()
+    print("PASS: rejected post-copy activation with prior shortcut and working editor intact")
 
     run(second)
     check_active(root, shortcut, current)
+    check_stable()
+    assert (new_exe.parent / "_internal/base_library.zip").is_file()
     run(first, blocked=True)
     check_active(root, shortcut, current)
     smoke(new_exe, work / "new-smoke", while_running=lambda: run(uninstall, blocked=True))
     check_active(root, shortcut, current)
-    smoke(old_exe, work / "rollback-smoke")
+    smoke(old_exe, work / "rollback-smoke", while_running=lambda: run(uninstall, blocked=True))
     check_active(root, shortcut, current)
     preserved()
     print("PASS: new MAW.exe, reject downgrade and uninstall while busy, launch retained prior version")
