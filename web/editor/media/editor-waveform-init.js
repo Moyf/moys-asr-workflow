@@ -65,8 +65,17 @@ export function initMaweWaveformInit() {
     multiSubtitleVisible: () => MaweMultiSubtitleCore.multiSubtitleVisible(),
     // 波形上已经选中的块不会再次调用 selectCue；单独提供激活回调，
     // 避免联动选中主副字幕后点击另一条字幕时编辑区不切换。
-    activateCue: (idx) => MaweCuePanel.setCurrentCuePanelIndex(idx),
+    isPassiveMain: (idx) => MaweState.selection.isPassiveMain(idx),
+    activateCue: (idx) => {
+      MaweState.selection.add('main', idx);
+      MaweCoreState.waveformEditor?.updateSelection();
+      MaweCuePanel.setCurrentCuePanelIndex(idx);
+    },
     activateExtensionCue: (idx) => {
+      if (MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair) {
+        MaweState.selection.markPassiveMain(MaweMultiSubtitleCore.mainIndexForExtensionIndex(idx));
+        MaweCoreState.waveformEditor?.updateSelection();
+      }
       MaweCuePanel.setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
     },
     selectOverlayCue: (idx) => {
@@ -304,9 +313,16 @@ export function initMaweWaveformInit() {
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
     showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
-    addCueRange: (startMs, endMs, x, y, track = 'main') => (
-      MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track)
-    ),
+    getTextTimingEntry: () => window.MaweTextTiming?.current(),
+    addCueRange: (startMs, endMs, x, y, track = 'main', textTiming = null) => {
+      if (textTiming) {
+        const current = window.MaweTextTiming?.current();
+        if (current?.session !== textTiming.session || current.index !== textTiming.index) return;
+      }
+      if (MaweAddCue.addCueRangeFromWaveform(startMs, endMs, x, y, track, textTiming) && textTiming) {
+        window.MaweTextTiming.consume(textTiming);
+      }
+    },
     // 叠加轨启用（勾选「叠加字幕」）时，主轨占用位置按 Ctrl(Cmd)+拖动可
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
     getOverlayCreateEnabled: () => getOverlayTrack()?.enabled === true,
@@ -487,15 +503,19 @@ export function initMaweWaveformInit() {
       if (!hasPayload) return;
       if (result.waveform) {
         MaweBoot.DATA.waveform = result.waveform;
-        MaweCoreState.waveformEditor.setPayload(result.waveform, { render: false, preservePosition: true });
+        if (!window.MawePreviewAudio?.active) {
+          MaweCoreState.waveformEditor.setPayload(result.waveform, { render: false, preservePosition: true });
+        }
       }
       if (manualReapeaksEpoch !== epoch) {
         MaweBoot.DATA.spectral = result.spectral || null;
         MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
         MaweBoot.DATA.loudness = result.loudness || null;
-        MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-        MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-        MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+        if (!window.MawePreviewAudio?.active) {
+          MaweCoreState.waveformEditor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+          MaweCoreState.waveformEditor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+          MaweCoreState.waveformEditor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+        }
       }
       MaweCoreState.waveformEditor.redrawWaveformCanvases();
     } catch (_error) {

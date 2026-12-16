@@ -334,26 +334,23 @@ function deleteOverlayCues(indices) {
 // === 叠加轨的颜色标记 ===
 // 叠加段的颜色组只引用叠加轨自身段；这里按「单段自持 head」分配，
 // 不产生跨轨引用，也不走主轨的组拆分逻辑。
-function assignOverlayColor(idxs, colorName) {
+// 混合选区由一条命令提交；仅调整叠加轨数据，保留主轨的颜色组规则。
+function updateOverlayColors(idxs, colorName) {
   const overlay = getOverlayTrack();
   const def = MaweColors.COLOR_BY_NAME[colorName];
-  if (!overlay || !def) return;
-  const targets = [...new Set(idxs)].filter((index) => Number.isInteger(index) && overlay.segments[index]);
-  if (!targets.length) return;
-  return MaweCommands.run('标记颜色', () => {
-    targets.forEach((index) => {
-      const segment = overlay.segments[index];
-      segment.color = { name: colorName, value: def.value, start: segment.start, end: segment.end };
-      segment.color_ref = null;
-      segment._dirty = true;
-    });
+  if (!overlay || (colorName && !def)) return;
+  for (const index of idxs) {
+    const segment = overlay.segments[index];
+    if (!segment) continue;
+    segment.color = def ? { name: colorName, value: def.value, start: segment.start, end: segment.end } : null;
+    segment.color_ref = null;
+    segment._dirty = true;
     overlay._dirty = true;
-    MaweColorFilter.refreshColorAssignmentUi();
+  }
+}
 
-    MaweHint.flashHint(targets.length === 1
-      ? `已将字幕设为「${def.label}色」`
-      : `已将 ${targets.length} 条字幕设为「${def.label}色」`, 'success');
-  });
+function assignOverlayColor(idxs, colorName) {
+  return MaweStickerPicker.assignColor([], colorName, idxs);
 }
 
 // === 主轨颜色组（右键「移出颜色组」的数据面） ===
@@ -404,23 +401,7 @@ function detachColorFromGroup(idx) {
 }
 
 function clearOverlayColorOnTargets(idxs) {
-  const overlay = getOverlayTrack();
-  if (!overlay) return;
-  const targets = [...new Set(idxs)].filter((index) => Number.isInteger(index) && overlay.segments[index]);
-  if (!targets.length) return;
-  return MaweCommands.run('清除颜色', () => {
-    targets.forEach((index) => {
-      const segment = overlay.segments[index];
-      if (!segment) return;
-      segment.color = null;
-      segment.color_ref = null;
-      segment._dirty = true;
-    });
-    overlay._dirty = true;
-    MaweColorFilter.refreshColorAssignmentUi();
-
-    MaweHint.flashHint('已清除颜色', 'success');
-  });
+  return MaweStickerPicker.clearColorOnTargets([], idxs);
 }
 
 function clearOverlaySticker(index) {
@@ -530,7 +511,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
   });
   showForgeSeam(forgeSeam);
-  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset);
+  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset, forgeSeam);
   return true;
 }
 
@@ -538,7 +519,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
 
 // 叠加轨创建入口：与主轨不同，允许与主字幕时间重叠（这正是叠加轨的用途）；
 // 只要求不与叠加轨自身已有段重叠，范围夹进相邻叠加段之间。
-function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY) {
+function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, textTiming = null) {
   const overlay = getOverlayTrack();
   if (!overlay || !Array.isArray(overlay.segments)) {
     MaweHint.flashHint('当前没有可用的叠加字幕轨', 'invalid');
@@ -571,7 +552,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
       id: window.AsrEditorUtils.uniqueStableSegmentId(overlay.segments, `overlay-${index + 1}`, 'overlay'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: textTiming?.text ?? '',
       items: [],
       _dirty: true,
     });
@@ -579,7 +560,8 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     window.AsrEditorUtils.shiftGroupReferenceIndices(overlay.segments, index, 1);
     overlay._dirty = true;
     MaweSelection.clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    const committed = command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) });
+    if (textTiming) return committed;
     window.MaweCuePanelWiring.selectOverlayCueRow(index);
     // 与主/副字幕一致：新建后在字幕块上方弹出快速编辑气泡直接输入；
     // 气泡打不开时回退聚焦下方字幕面板文本框。
@@ -592,7 +574,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
 
     MaweHint.flashHint(`已新增第 ${index + 1} 条叠加字幕`, 'success');
-  });
+  }, { textTiming });
 }
 
 // 右键菜单 / 后续菜单入口：在指针时间点创建一条默认时长的叠加字幕，
@@ -649,6 +631,7 @@ export {
   convertOverlayCueToMain,
   deleteOverlayCues,
   assignOverlayColor,
+  updateOverlayColors,
   colorGroupHeadIndex,
   detachColorFromGroup,
   clearOverlayColorOnTargets,
