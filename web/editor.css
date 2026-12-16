@@ -4494,49 +4494,71 @@
   .hint-transient[data-expanded="true"] > .hint-card[inert].hide { display: none; }
   @keyframes hint-back-fade-out { to { opacity: 0; } }
   .hint-card {
-    padding: 13px 18px;
+    box-sizing: border-box; min-width: 0; max-width: 100%;
+    position: relative; padding: 10px 14px;
     background: var(--bg-overlay); color: var(--text-primary);
-    font-size: 14px; line-height: 1.55; word-break: break-word;
-    border: 1px solid var(--border-strong);
+    font-size: 14px; line-height: 20px; overflow-wrap: anywhere;
+    border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    animation: hint-fade-in .18s ease-out;
+    animation: hint-fade-in .2s cubic-bezier(.2,.8,.2,1);
   }
-  .hint-dismissible { position: relative; padding-right: 48px; }
-  .hint-dismissible > .hint-close { position: absolute; right: 10px; top: 9px; }
+  /* Match the anchor without stretching short notices to the longest message.
+     Collapsed back cards keep their front card's full footprint. */
+  :is(#hint-stack, #hint-stack-bottom-right) > :is(.hint-card, .hint-transient),
+  .hint-transient[data-expanded="true"] > .hint-card {
+    align-self: var(--hint-align, center); max-width: 100%;
+  }
+  #hint-stack-bottom-right, html:is([data-toast-position="top-right"], [data-toast-position="bottom-right"]) #hint-stack {
+    --hint-align: flex-end;
+  }
+  .hint-dismissible { padding-right: 42px; }
+  .hint-dismissible > .hint-close { position: absolute; right: 8px; top: 8px; }
   .hint-burn-detail { margin-top: 8px; color: var(--text-muted); }
   .hint-burn-detail summary { cursor: pointer; }
   .hint-burn-report { margin: 8px 0 0; max-height: 35vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   .hint-burn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-  .hint-burn-actions button { color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 5px 9px; cursor: pointer; }
-  .hint-burn-actions button:hover { background: var(--hover-bg); }
+  .hint-burn-actions button {
+    max-width: 100%; min-width: 0; overflow-wrap: anywhere;
+    color: var(--bg-overlay); background: var(--text-primary);
+    border: 1px solid transparent; border-radius: 16px; padding: 4px 11px;
+    font-family: inherit; font-weight: 600; font-size: 12px; line-height: 18px; cursor: pointer;
+  }
+  .hint-burn-actions button:hover:not(:disabled) { background: color-mix(in srgb, var(--text-primary) 88%, var(--bg-overlay)); }
+  .hint-burn-actions button:disabled { opacity: .6; cursor: default; }
   .hint-burn-actions button:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
   .hint-card.hide { animation: hint-fade-out .2s ease-in forwards; }
   @media (prefers-reduced-motion: reduce) {
     .hint-card, .hint-card.hide, .hint-transient[data-expanded="false"] > .hint-card[inert].hide { animation: none; }
     .hint-card.hide { opacity: 0; }
   }
-  /* 类型化提示卡片：3px 语义左条 + 淡色底 + 匹配色边框。默认卡片维持中性。 */
+  /* Decorative line icons carry the accent; copy remains selectable text.
+     The project error's own heading and actions occupy its full grid. */
+  .hint-card:not(.hint-project-error):is(.hint-success, .hint-invalid, .hint-warning, .hint-info) {
+    padding-left: 38px;
+  }
+  .hint-card:not(.hint-project-error, [inert]):is(.hint-success, .hint-invalid, .hint-warning, .hint-info)::before {
+    content: ""; position: absolute; left: 12px; top: 12px; width: 16px; height: 16px;
+    background: color-mix(in srgb, var(--hint-tone) 80%, var(--text-primary));
+    mask: var(--hint-symbol) center / contain no-repeat;
+  }
+  @media (forced-colors: active) {
+    .hint-card::before { forced-color-adjust: none; background: CanvasText !important; }
+  }
   .hint-card.hint-success {
-    /* 使用不透明基底，避免提示下方的波形或字幕透出。 */
-    background: color-mix(in srgb, var(--green) 12%, var(--bg-overlay) 88%);
-    border-color: color-mix(in srgb, var(--green) 35%, var(--border-strong));
-    border-left: 3px solid var(--green);
+    --hint-tone: var(--green);
+    --hint-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M7.5 12l3 3 6-6'/%3E%3C/svg%3E");
   }
   .hint-card.hint-invalid {
-    background: color-mix(in srgb, var(--text-muted) 10%, var(--bg-overlay) 90%);
-    border-color: var(--border-strong);
-    border-left: 3px solid var(--text-muted);
+    --hint-tone: var(--text-muted);
+    --hint-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M5 5l14 14'/%3E%3C/svg%3E");
   }
   .hint-card.hint-warning {
-    background: color-mix(in srgb, var(--red) 12%, var(--bg-overlay) 88%);
-    border-color: color-mix(in srgb, var(--red) 35%, var(--border-strong));
-    border-left: 3px solid var(--red);
+    --hint-tone: var(--red);
+    --hint-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3ZM12 9v5m0 3v.1'/%3E%3C/svg%3E");
   }
-  /* 信息提示（如烧录开始前的说明）：蓝色语义，与警告红区分。 */
   .hint-card.hint-info {
-    background: color-mix(in srgb, var(--accent-blue) 12%, var(--bg-overlay) 88%);
-    border-color: color-mix(in srgb, var(--accent-blue) 35%, var(--border-strong));
-    border-left: 3px solid var(--accent-blue);
+    --hint-tone: var(--accent-blue);
+    --hint-symbol: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 11v5m0-9v.1'/%3E%3C/svg%3E");
   }
   .hint-card.hint-project-error {
     width: min(440px, calc(100vw - 32px));
@@ -4691,12 +4713,12 @@
     .cue.validation-target { animation: none; box-shadow: inset 0 0 0 2px var(--red-hover), 0 0 0 3px var(--red-soft); }
   }
   @keyframes hint-fade-in {
-    from { opacity: 0; transform: translateY(calc(-8px * var(--hint-direction, 1))); }
+    from { opacity: 0; transform: translateY(calc(-14px * var(--hint-direction, 1))); }
     to { opacity: 1; transform: translateY(0); }
   }
   @keyframes hint-fade-out {
     from { opacity: 1; transform: translateY(0); }
-    to { opacity: 0; transform: translateY(calc(-8px * var(--hint-direction, 1))); }
+    to { opacity: 0; transform: translateY(calc(-14px * var(--hint-direction, 1))); }
   }
 
   /* === Drag & Drop 遮罩 === */
