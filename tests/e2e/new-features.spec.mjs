@@ -1454,15 +1454,30 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(safe.locator('.safe-area-guides')).toHaveCSS('animation-name', 'feature-safe-enabled');
     const safeToggle = page.locator('#safe-area-guides-toggle');
     const openSettings = dialog(page).getByRole('button', { name: '打开设置' });
+    // Sample on coach attachment: browser round trips can outlast the 1.2 s ring.
+    const observeFlash = target => target.evaluateHandle(control => {
+      const state = {};
+      const observer = new MutationObserver(() => {
+        if (!control.matches('[aria-describedby~="maw-feature-coach-description"]')) return;
+        observer.disconnect();
+        const group = control.closest('.editor-settings-group');
+        const style = getComputedStyle(group);
+        state.visible = group.checkVisibility() && group.classList.contains('settings-flash');
+        state.animation = style.animationName;
+        state.running = group.getAnimations().some(a => a.playState === 'running');
+        state.outline = style.outlineStyle;
+      });
+      observer.observe(control, { attributes: true, attributeFilter: ['aria-describedby'] });
+      return state;
+    });
+    const safeFlash = await observeFlash(safeToggle);
     await openSettings.press('Enter');
     await expect(dialog(page)).toBeHidden();
     await expect(page.locator('#editor-settings-page-subtitle-preview')).toBeVisible();
     await expect(coach(page)).toContainText('5% 和 10%');
-    expect(await page.locator('.settings-flash').evaluate(el => el.getAnimations().some(a => a.playState === 'running'))).toBe(true);
+    expect(await safeFlash.jsonValue()).toMatchObject({ visible: true, animation: 'settings-flash-ring', running: true });
     await expect(safeToggle).toBeFocused();
-    await expect(safeToggle.locator('xpath=ancestor::*[contains(@class,"editor-settings-group")][1]')).toHaveClass(/settings-flash/);
     await expect(safeToggle).not.toBeChecked();
-    await expect(page.locator('.settings-flash')).toBeVisible();
     if (process.env.MAW_NEW_FEATURES_SCREENSHOTS) {
       await page.screenshot({ path: join(process.env.MAW_NEW_FEATURES_SCREENSHOTS, 'safe-settings-compact.png') });
     }
@@ -1486,14 +1501,15 @@ test('Editor demos illustrate navigation and command search without invoking rea
     await expect(diagnostics.locator('.maw-feature-demo-path')).toHaveText('全局设置 → 开发者');
     expect(await diagnostics.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
     expect(await cardBounds()).toEqual(introBounds);
+    const diagnosticsFlash = await observeFlash(page.locator('#editor-performance-diagnostics'));
     await openSettings.click();
     await expect(dialog(page)).toBeHidden();
     const developer = page.locator('#editor-settings-page-developer');
     const diagnosticsToggle = developer.getByRole('checkbox', { name: '编辑器性能诊断' });
     await expect(diagnosticsToggle).toBeFocused();
     await expect(diagnosticsToggle).not.toBeChecked();
-    await expect(developer.locator('.editor-settings-group')).toHaveClass(/settings-flash/);
     await expect(coach(page)).toContainText('复现卡顿');
+    expect(await diagnosticsFlash.jsonValue()).toEqual({ visible: true, animation: 'none', running: false, outline: 'solid' });
     await page.locator('#editor-settings-close').click();
     await openEditorArchive(page);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
