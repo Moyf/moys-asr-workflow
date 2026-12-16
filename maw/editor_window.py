@@ -11,8 +11,10 @@ import re
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
+from maw.app_paths import default_app_data_root
 from maw.gui_platform import creationflags
 
 
@@ -20,7 +22,9 @@ _START_TIMEOUT = 20
 _READY = b"ready\n"
 
 
-def launch_editor_window(root: Path, environment: dict[str, str], port: int, lang: str, grant: str):
+def launch_editor_window(
+    root: Path, environment: dict[str, str], port: int, lang: str, grant: str, still_owned: Callable[[], bool],
+):
     """Do not let a slow child appear *after* the browser fallback was offered."""
     command = [sys.executable]
     if not getattr(sys, "frozen", False):
@@ -46,7 +50,7 @@ def launch_editor_window(root: Path, environment: dict[str, str], port: int, lan
     try:
         child.stdin.write(f"{port} {lang} {grant}\n".encode("ascii"))
         child.stdin.flush()
-        if ready.wait(_START_TIMEOUT) and answer == _READY and child.poll() is None:
+        if ready.wait(_START_TIMEOUT) and answer == _READY and child.poll() is None and still_owned():
             child.stdin.write(b"show\n")
             child.stdin.flush()
             return child
@@ -138,7 +142,20 @@ def _run_window(webview, url: str) -> int:
         try:
             if not guarded.is_set() or str(window.get_current_url()) not in pages:
                 return
-            if window.evaluate_js("typeof window.MAWE_EDITOR_BRIDGE?.requestWindowClose === 'function'") is not True:
+            # Page load is not proof that the server accepted this launcher's
+            # one-use grant. Wait for redemption without exposing the session.
+            checked = threading.Event()
+            verified = False
+
+            def verify(result):
+                nonlocal verified
+                verified = result is True
+                checked.set()
+
+            window.evaluate_js(
+                "Promise.resolve().then(() => window.MAWE_EDITOR_BRIDGE?.windowReady?.())", callback=verify,
+            )
+            if not checked.wait(_START_TIMEOUT) or not verified or str(window.get_current_url()) not in pages:
                 return
             print("ready", flush=True)
             if sys.stdin.readline(16) != "show\n":
@@ -165,7 +182,11 @@ def _run_window(webview, url: str) -> int:
     watchdog.daemon = True
     watchdog.start()
     try:
-        webview.start(gui="edgechromium")
+        # Only this child owns this profile. Keep editor-local preferences
+        # across launches without sharing the Launcher or browser's storage.
+        profile = default_app_data_root() / "editor-webview2"
+        profile.mkdir(parents=True, exist_ok=True)
+        webview.start(gui="edgechromium", private_mode=False, storage_path=str(profile))
     finally:
         watchdog.cancel()
     return 0 if confirmed.is_set() else 1

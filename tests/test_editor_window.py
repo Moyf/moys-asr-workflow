@@ -101,7 +101,11 @@ class EditorWindowTests(unittest.TestCase):
                 mock.patch("maw.gui_web.terminate_process_tree") as kill:
             self.assertTrue(self.api.open_url(REQUEST)["ok"])
             self.assertTrue(self.api.open_url(REQUEST)["ok"])
-            self.launch.assert_called_once_with(self.root, {}, 8250, "en", GRANT)
+            self.launch.assert_called_once_with(self.root, {}, 8250, "en", GRANT, mock.ANY)
+            recheck = self.launch.call_args.args[-1]
+            self.assertTrue(recheck())
+            self.host.owns_editor.return_value = False
+            self.assertFalse(recheck())
             focus.assert_called_once_with(child)
             self.assertFalse(self.api.open_url({"url": URL, "editor": True})["ok"])
             self.browser.assert_not_called()
@@ -162,17 +166,52 @@ class EditorWindowTests(unittest.TestCase):
             child.poll.return_value = None
             with mock.patch.object(sys, "frozen", frozen, create=True), \
                     mock.patch.object(subprocess, "Popen", return_value=child) as start:
-                self.assertIs(editor_window.launch_editor_window(self.root, {}, 8250, "en", GRANT), child)
+                self.assertIs(editor_window.launch_editor_window(self.root, {}, 8250, "en", GRANT, lambda: True), child)
                 argv = start.call_args.args[0]
                 self.assertEqual(argv[-1], "--editor-window")
                 self.assertNotIn(GRANT, str(start.call_args))
                 self.assertEqual(len(argv), 2 if frozen else 3)
                 self.assertEqual(child.stdin.getvalue(), (line + "show\n").encode("ascii"))
 
+    def test_ready_child_never_shown_after_server_ownership_changes(self):
+        child = mock.Mock(stdin=mock.Mock(), stdout=io.BytesIO(b"ready\n"))
+        child.poll.return_value = None
+        with mock.patch.object(subprocess, "Popen", return_value=child):
+            self.assertIsNone(editor_window.launch_editor_window(self.root, {}, 8250, "en", GRANT, lambda: False))
+        child.stdin.write.assert_called_once()
+        child.stdin.close.assert_called_once()
+        child.kill.assert_not_called()
+
+    def test_external_stop_cannot_race_new_editor_admission(self):
+        self.api.server_process = self.api._native_burn_host = None
+        probe, release = threading.Event(), threading.Event()
+
+        def checking(*_, **__):
+            probe.set()
+            release.wait(timeout=3)
+            return True
+
+        with mock.patch("maw.gui_web._wait_for_server", side_effect=checking), \
+                mock.patch("maw.gui_web._stop_external_maw_server", return_value=True) as stop:
+            worker = threading.Thread(target=self.api.stop_server, args=({"port": 8250},))
+            worker.start()
+            try:
+                self.assertTrue(probe.wait(timeout=2))
+                acquired = self.api._stop_server_lock.acquire(blocking=False)
+                if acquired:
+                    self.api._stop_server_lock.release()
+                self.assertFalse(acquired)
+                self.assertIs(self.api.shutdown(), False)
+                stop.assert_not_called()
+            finally:
+                release.set()
+                worker.join(timeout=3)
+            stop.assert_called_once_with(8250)
+
     def test_missing_webview_and_unready_child_never_receive_show_command(self):
         child = mock.Mock(stdin=mock.Mock(), stdout=io.BytesIO())
         with mock.patch.object(subprocess, "Popen", return_value=child):
-            self.assertIsNone(editor_window.launch_editor_window(self.root, {}, 8250, "en", GRANT))
+            self.assertIsNone(editor_window.launch_editor_window(self.root, {}, 8250, "en", GRANT, lambda: True))
         child.stdin.write.assert_called_once()
         child.stdin.close.assert_called_once()
         child.kill.assert_not_called()

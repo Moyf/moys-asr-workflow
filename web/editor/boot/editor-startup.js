@@ -34,7 +34,10 @@ MaweWorkspaces.configureWorkspaceTransfer();
 MaweDom.totalCountEl.textContent = MaweBoot.DATA.segments.length;
 // 新手引导通过这个窄桥接访问编辑器核心状态；引导本身在 editor-onboarding.js 中按需初始化。
 window.MAWE_EDITOR_BRIDGE = Object.freeze({
-  ...(new URLSearchParams(window.location.search).get('maw-window') === '1' ? { requestWindowClose } : {}),
+  ...(new URLSearchParams(window.location.search).get('maw-window') === '1' ? {
+    requestWindowClose,
+    async windowReady() { return Boolean(await launcherSessionConnection); },
+  } : {}),
   get data() { return MaweBoot.DATA; },
   get selectedIdxs() { return MaweSelection.selectedIdxs; },
   get currentCuePanelIdx() { return MaweCuePanelState.currentCuePanelIdx; },
@@ -108,12 +111,28 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
 // grants no native capability: only the window's own close request consumes it.
 async function requestWindowClose() {
   const en = window.MAWE_I18N?.language === 'en';
-  const saving = () => MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight;
+  const saving = () => MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
+    || MaweProjectSave.saveAsInFlight || MaweState.projectLoadPending
+    || MaweCoreState.waveformEditor?.drag || window.MaweAssCuePosition?.dragging;
   const busy = () => {
-    MaweHint.flashHint(en ? 'Wait for the save to finish, then close again.' : '请等保存完成后再关闭窗口。', 'warning');
+    MaweHint.flashHint(en ? 'Finish the current operation before closing.' : '请等当前操作结束后再关闭窗口。', 'warning');
     return false;
   };
-  if (saving()) return busy();
+  if (saving() || MaweServerSave.windowClosePending) return busy();
+  // showModal() blurs the edited cue. Suspend its pending debounce, interval
+  // and scheduled backups *before* any blur or await, not just after the click.
+  MaweServerSave.windowClosePending = true;
+  let confirmed = false;
+  try {
+    MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
+    confirmed = await confirmWindowClose(en, saving, busy);
+    return confirmed;
+  } finally {
+    if (!confirmed) MaweServerSave.windowClosePending = false;
+  }
+}
+
+async function confirmWindowClose(en, saving, busy) {
   if (!await window.MaweAssStorageWiring.flushBeforeProjectSwitch()) {
     MaweHint.flashHint(en ? 'Save or resolve changes to the style library first.' : '请先保存样式库或处理样式冲突。', 'warning');
     return false;
@@ -149,7 +168,7 @@ async function requestWindowClose() {
     dialog.remove();
     if (saving()) return busy();
     if (dialog.returnValue === 'save') {
-      if (!await MaweProjectSave.saveCurrentProject() || MaweServerSave.hasUnsavedProjectChanges()) return false;
+      if (!await MaweProjectSave.saveCurrentProject({ closing: true }) || MaweServerSave.hasUnsavedProjectChanges()) return false;
     } else if (dialog.returnValue !== 'discard') return false;
   }
   if (saving()) return busy();

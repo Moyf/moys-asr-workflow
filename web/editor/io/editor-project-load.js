@@ -181,7 +181,7 @@ function applyCanonicalProject(data, filename, { loadGeneration = null } = {}) {
   // 新建工程：浏览器原生保存对话框选择位置，页面持有句柄持续写回。
   // 不再经过服务器 helper；服务器绑定的旧工程在创建成功后解除保存，避免串写。
   async function createProjectCheckpoint(project, suggestedName) {
-    if (MaweServerSave.projectCheckpointInFlight || MaweServerSave.projectSaveInFlight) {
+    if (MaweServerSave.windowClosePending || MaweServerSave.projectCheckpointInFlight || MaweServerSave.projectSaveInFlight) {
       MaweHint.flashHint('工程正在保存，请稍候再试', 'warning');
       return false;
     }

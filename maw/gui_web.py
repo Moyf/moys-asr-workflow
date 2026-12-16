@@ -2330,7 +2330,10 @@ class LauncherApi:
     def _watch_editor_window(self, window: subprocess.Popen) -> None:
         code = window.wait()
         if window.stdin:
-            window.stdin.close()
+            try:
+                window.stdin.close()
+            except OSError:
+                pass
         with self._stop_server_lock:
             if self._desktop_window is not window:
                 return
@@ -2381,14 +2384,17 @@ class LauncherApi:
                             lang = "en" if parts.query == "lang=en" else "zh"
                             window = launch_editor_window(
                                 self.paths.root, _independent_app_child_environment(), port, lang, grant,
+                                lambda: (process is self.server_process and process.poll() is None
+                                         and host is self._native_burn_host and host.owns_editor(port)),
                             )
+                            if window is not None:
+                                self._desktop_window = window
                         except OSError:
                             window = None
                         finally:
                             self._editor_starting = False
                         if window is None:
                             return {**_error_result("port", "editor_window_failed"), "fallbackPid": process.pid}
-                        self._desktop_window = window
                         threading.Thread(target=self._watch_editor_window, args=(window,),
                                          name="maw-editor-watch", daemon=True).start()
                         return {"ok": True}
@@ -2907,6 +2913,12 @@ class LauncherApi:
                 pass
 
     def stop_server(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        # The entire decision (including an external-port lookup) must be
+        # serialized: a new, owned editor could otherwise claim that port.
+        with self._stop_server_lock:
+            return self._stop_server_locked(payload)
+
+    def _stop_server_locked(self, payload: Mapping[str, object] | None) -> dict[str, object]:
         if self._desktop_editor_busy():
             return _error_result("port", "editor_window_active")
         stopped = self._stop_owned_server()

@@ -70,6 +70,75 @@ test('Launcher window preference, recent project, explicit fallback and browser 
   await expect(option).toBeHidden();
 });
 
+test('native close suspends real debounce, periodic saves and backups until the user decides', async ({ page }) => {
+  const dir = makeTempDir('editor-window-autosave');
+  let server;
+  try {
+    const media = join(dir, 'synthetic.wav');
+    generateWav(media, DURATION_MS / 1000);
+    const project = generateProjectJson(join(dir, 'project.json'));
+    server = await startServer(project, media, await findFreePort());
+    await disableOnboarding(page, { skipNewFeatures: true });
+    await page.goto(server.url + '?lang=en&maw-window=1');
+    await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length && !window.MaweState.projectLoadPending);
+    // A loopback page alone is not enough to qualify as an admitted desktop session.
+    expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.windowReady())).toBe(false);
+    await page.evaluate(() => {
+      window.showSaveFilePicker = () => new Promise((_, reject) => {
+        window.cancelPicker = () => reject(new DOMException('cancel', 'AbortError'));
+      });
+      window.asResult = MaweProjectSave.saveProjectAsToFile();
+    });
+    expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(false);
+    await page.evaluate(() => { window.cancelPicker(); return window.asResult; });
+    expect(await page.evaluate(() => MaweProjectSave.saveAsInFlight)).toBe(false);
+    let writes = 0;
+    page.on('request', req => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/project') writes++;
+    });
+    const prompt = page.locator('#editor-window-close');
+    async function editAndPause(name) {
+      await page.evaluate(name => {
+        Object.assign(MaweSettings.EDITOR_SETTINGS, {
+          autoSaveProject: true, autoSaveIntervalSeconds: 0.15,
+          projectBackupEnabled: true, projectBackupMinutes: 0.003,
+        });
+        MaweServerSave.scheduleAutoSave();
+        MaweExportContext.syncProjectBackupControls();
+        MaweMarkerEditing.addMarkerAt(500, { name });
+        MaweServerSave.scheduleAutoSaveFlush();
+        window.closeResult = MAWE_EDITOR_BRIDGE.requestWindowClose();
+      }, name);
+      await expect(prompt).toBeVisible();
+      await page.keyboard.press('Control+s');
+      // Deliberately outwait the 400 ms debounce plus multiple interval and backup ticks.
+      await page.waitForTimeout(650);
+      expect(readFileSync(project, 'utf8')).not.toContain(name);
+      expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    }
+    await editAndPause('保留修改');
+    expect(writes).toBe(0);
+    await prompt.locator('.cancel').click();
+    expect(await page.evaluate(() => window.closeResult)).toBe(false);
+    await expect.poll(() => readFileSync(project, 'utf8')).toContain('保留修改');
+    await page.evaluate(() => {
+      MaweSettings.EDITOR_SETTINGS.projectBackupEnabled = false;
+      MaweExportContext.syncProjectBackupControls();
+    });
+    await page.waitForFunction(() => !MaweServerSave.projectSaveInFlight);
+    const before = writes;
+    await editAndPause('不写入');
+    await prompt.locator('.danger').click();
+    expect(await page.evaluate(() => window.closeResult)).toBe(true);
+    await page.waitForTimeout(480);
+    expect(writes).toBe(before);
+    expect(readFileSync(project, 'utf8')).not.toContain('不写入');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(dir);
+  }
+});
+
 test('native close vetoes busy and failed saves; cancel keeps edits, save writes the bound project', async ({ page }, info) => {
   const dir = makeTempDir('editor-window');
   let server;
@@ -103,7 +172,7 @@ test('native close vetoes busy and failed saves; cancel keeps edits, save writes
     expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
     await page.route('**/api/project', route => route.fulfill({ status: 500, json: { error: 'Test failure' } }));
     expect(await close('primary')).toBe(false);
-    expect(await page.evaluate(() => document.body.inert)).toBe(false);
+    expect(await page.evaluate(() => document.body.inert || MaweServerSave.windowClosePending)).toBe(false);
     await page.unroute('**/api/project');
     expect(await close('primary')).toBe(true);
     expect(readFileSync(project, 'utf8')).toContain('窗口测试');
