@@ -1,4 +1,5 @@
 import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
+import { commitMergeAndCapture, showMergeSeparatorNotice } from './editor-merge-separator.js';
 // 叠加轨（overlay track）领域模块：轨道查询、主轨 ↔ 叠加轨迁移与叠加轨
 // 编辑动作。ESM 纯模块，不进 editor-scripts.txt 清单：模块求值只有函数与
 // 状态定义、零副作用，共享状态（MaweBoot.DATA、MaweSelection 等）经 window
@@ -459,11 +460,12 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
   // 组未被整组继承时按切点拆组（合并前下标），避免 head 被并走后留下悬空引用；
   // 拆组是对 track.segments 的变更，必须放在 MaweCommands.run 内保证可撤销。
   const mergeSet = new Set(sorted);
-  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(
-    segments,
-    MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') })),
-    MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+  const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(
+    MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') }),
   );
+  const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
+  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
+  const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, overlayJoin);
   const merged = {
     id: window.AsrEditorUtils.uniqueStableSegmentId(
       track.segments,
@@ -488,7 +490,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
   if (segments[0].assStyle) merged.assStyle = JSON.parse(JSON.stringify(segments[0].assStyle));
   if (Array.isArray(merged.items) && merged.items.length === 0) merged.items = null;
   MaweSelection.clearSelection();
-  MaweCommands.run('合并叠加字幕', (command) => {
+  const record = MaweCommands.run('合并叠加字幕', (command) => {
     const originalLength = track.segments.length;
     if (stickerGroup.headIdx === null) {
       MaweSegmentOps.splitGroupsAtCutPoints(mergeSet, 'sticker', 'sticker_ref', track.segments);
@@ -500,7 +502,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     // 叠加轨组引用是数组下标，不随 splice 自动更新：合并后统一平移/改指。
     window.AsrEditorUtils.remapGroupRefsAfterMergeSplice(track.segments, sorted, undefined, originalLength);
     track._dirty = true;
-    command.commit({ cueList: true });
+    const published = commitMergeAndCapture(command, { cueList: true });
     MaweState.selection.clear('overlay');
     MaweState.selection.add('overlay', sorted[0]);
     MaweState.selection.overlayAnchor = sorted[0];
@@ -509,9 +511,11 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     const el = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
+    return published;
   });
   showForgeSeam(forgeSeam);
   MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset, forgeSeam);
+  showMergeSeparatorNotice(record, correction, 'overlay', merged);
   return true;
 }
 

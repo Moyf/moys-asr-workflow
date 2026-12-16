@@ -168,6 +168,25 @@ test('toast undo is single-use, even if another invocation occurs during applica
   assert.equal(disabled, 1);
 });
 
+test('merge separator correction uses the same single-use scope without popping the merge entry', () => {
+  const { records, state, gate } = undoNoticeFixture();
+  let corrections = 0;
+  const apply = (record) => {
+    assert.equal(record, records[0]);
+    corrections++;
+    return true;
+  };
+  const stale = gate.issue(records[0], apply);
+  state.binding++;
+  assert.equal(stale.execute(), false);
+  const action = gate.issue(records[0], apply);
+  assert.equal(action.execute(), true);
+  assert.equal(action.execute(), false);
+  assert.equal(corrections, 1);
+  assert.deepEqual(state.applied, []);
+  assert.equal(state.top, records[0]);
+});
+
 test('a new command, project switch, unrecorded text edit, or active gesture prevents toast undo', () => {
   for (const change of [
     ({ records, state }) => { state.top = records[1]; state.version++; },

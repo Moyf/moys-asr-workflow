@@ -497,7 +497,10 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
-    createToastUndo: undoNotice.issue,
+    createToastUndo: (record) => undoNotice.issue(record),
+    createMergeSeparatorUndo: (record, apply) => (
+      record?.kind === 'segments' && typeof apply === 'function' ? undoNotice.issue(record, apply) : null
+    ),
     historyGuarded,
     undoBtn,
     redoBtn,
