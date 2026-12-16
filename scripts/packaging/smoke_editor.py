@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,8 @@ from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 
-def smoke(executable: Path, output: Path, timeout: int = 60) -> None:
+def smoke(executable: Path, output: Path, timeout: int = 60, *,
+          while_running: Callable[[], None] | None = None) -> None:
     executable = executable.resolve(strict=True)
     output.mkdir(parents=True, exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="run-", dir=output.resolve()))
@@ -59,6 +61,8 @@ def smoke(executable: Path, output: Path, timeout: int = 60) -> None:
                 with opener.open(url + asset, timeout=5) as response:
                     if response.status != 200 or not response.read(1):
                         raise RuntimeError("Packaged editor script is missing or empty")
+            if while_running is not None:
+                while_running()
             stopped = subprocess.run(
                 [str(executable), "--stop-server", str(port)], cwd=run, env=env,
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, timeout=15, **options)
