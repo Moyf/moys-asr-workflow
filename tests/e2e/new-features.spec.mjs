@@ -1561,6 +1561,16 @@ test('Editor walkthroughs: preview, edit and feedback show their own outcomes in
     }
 
     await next('merge-forge', '.maw-feature-forge-merged');
+    await sceneAt(stage, [1540], []); // 22%: pointer down on the switch, not the surrounding panel
+    expect(await stage.evaluate(node => {
+      const box = node.querySelector('.maw-feature-forge-option i').getBoundingClientRect();
+      const pointer = node.querySelector('.maw-feature-demo-pointer');
+      // Project the SVG tip (2, 2) through the actual press transform.
+      const tip = new DOMPoint(2, 2).matrixTransform(pointer.getScreenCTM());
+      return getComputedStyle(pointer).opacity === '1' &&
+        Math.abs(tip.x - (box.left + box.right) / 2) < 2 &&
+        Math.abs(tip.y - (box.top + box.bottom) / 2) < 2;
+    })).toBe(true);
     expect(await sceneAt(stage, [2400, 5300], [
       '.maw-feature-forge-pair', '.maw-feature-forge-merged',
     ])).toEqual([[visible, hidden], [hidden, visible]]);
@@ -2095,11 +2105,12 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(detailBadge).toHaveAttribute('data-current-series', '');
   await expect(detailBadge).toHaveCSS('border-top-color', badgeColor);
   await expect(dialog(page).locator('.maw-feature-description strong')).toHaveText(['转写对比', '时间码对比']);
-  await expect(dialog(page).locator('.maw-feature-demo')).toHaveCount(0);
+  await expect(dialog(page).locator('.maw-feature-compare-demo')).toHaveAttribute('inert', '');
   await expect(dialog(page).getByRole('button', { name: '查看入口' })).toBeVisible();
   for (const id of launcherCardIds.slice(2)) {
     await page.keyboard.press('ArrowRight');
     await expect(dialog(page)).toHaveAttribute('data-card', id);
+    await expect(dialog(page).locator('.maw-feature-demo')).toHaveCount(id === 'local-prepare-plan' ? 1 : 0);
   }
   await expect(dialog(page).getByRole('button', { name: '下一张' })).toBeDisabled();
   for (let i = 1; i < launcherCardIds.length; i++) await page.keyboard.press('ArrowLeft');
