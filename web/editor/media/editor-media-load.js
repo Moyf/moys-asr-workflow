@@ -12,6 +12,7 @@ import { MaweBurnVideoExport } from '../io/editor-wiring-burn-video.js';
 import { MaweGapRemovedMediaExport } from '../io/editor-wiring-export-actions.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweState } from '../state/editor-state.js';
+import { htmlSubtitleEnabled, refreshHtmlSubtitlePreview } from '../styles/editor-html-subtitles.js';
 import { MaweGapRemoveUi } from '../ui/editor-gap-remove-ui.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweJklPlayback } from './editor-jkl.js';
@@ -163,6 +164,11 @@ async function loadMediaFile(file) {
 
   MawePlaybackLoop.lastActive = -1;
   if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
+  else if (htmlSubtitleEnabled()) {
+    // Metadata was loaded before binding player events, and a paused new
+    // source may not emit a playback update after it is committed.
+    refreshHtmlSubtitlePreview(MaweMediaPlayback.timelineTimeMs());
+  }
   MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
   const editor = MaweCoreState.waveformEditor;
   if (editor && !preserveProjectWaveform && !editor.hasPayloadForFile(file)) {

@@ -29,6 +29,7 @@ function fixture() {
       ? allElements(body).filter(element => element.className === 'hint-burn-open') : [] };
   const window = { document, performance: { now: () => now }, addEventListener() {}, removeEventListener() {} };
   const context = vm.createContext({ window, document, performance: window.performance, console, Number, String,
+    htmlSubtitleEnabled: () => false,
     createConsoleMirrorModule: () => ({mirrorFeedback() {}}),
     setTimeout(fn, ms) { const id = ++next; timers.set(id, { fn, at: now + ms }); return id; },
     clearTimeout(id) { timers.delete(id); },

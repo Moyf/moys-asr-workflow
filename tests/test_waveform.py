@@ -660,7 +660,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             + page.count('class="editor-settings-group subtitle-preview-style-group"')
             + page.count('class="editor-settings-group subtitle-color-settings-group"')
             + page.count('class="editor-settings-group subtitle-speaker-settings-group"'),
-            38,  # 2.0 的既有分组及「关于」临时性能诊断。
+            39,  # 2.0 的既有分组、「关于」临时性能诊断及 HTML 字幕设置。
         )
         self.assertEqual(page.count('aria-labelledby="export-green-screen-title"'), 1)
         self.assertIn('<span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>', page)
@@ -780,6 +780,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             'class="editor-settings-group subtitle-preview-style-group" role="group" aria-labelledby="subtitle-preview-style-title"',
             video_preview_page,
         )
+        self.assertIn('class="editor-settings-group" id="html-subtitle-style"', subtitle_style_page)
+        self.assertIn('<input type="checkbox" id="html-subtitle-enabled"> HTML 字幕模式', subtitle_style_page)
         self.assertIn(
             'class="editor-settings-group subtitle-preview-style-group" id="main-subtitle-preview-settings" role="group" aria-labelledby="subtitle-preview-style-title"',
             subtitle_style_page,

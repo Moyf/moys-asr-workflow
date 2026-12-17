@@ -54,6 +54,8 @@ def smoke(executable: Path, output: Path, timeout: int = 60) -> None:
                     time.sleep(0.2)
             if 'id="fcp7-export-format"' not in page or project.name not in page:
                 raise RuntimeError("Packaged response is not our PNG-capable editor project")
+            if 'id="html-subtitle-enabled"' not in page:
+                raise RuntimeError("Packaged editor is missing HTML subtitle controls")
             assets = re.findall(r'<script\b[^>]*\bsrc="(/assets/[^"#]+)"', page)
             inline = re.findall(r"<script\b[^>]*>([\s\S]*?)</script>", page)
             if not assets and not any(is_inline_editor_bundle(script) for script in inline):

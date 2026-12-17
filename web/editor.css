@@ -699,6 +699,25 @@
     position: relative; flex: 1 1 auto; min-height: 0; width: 100%;
   }
   .player-stage video { display: block; cursor: pointer; }
+  #html-subtitle-layer {
+    position: absolute; pointer-events: none; z-index: 10;
+  }
+  .player-stage.html-subtitle-mode #overlay,
+  .player-stage.html-subtitle-mode #ass-stage-frame,
+  .player-stage.html-subtitle-mode #ass-stage-status { display: none; }
+  #html-subtitle-style fieldset {
+    min-inline-size: 0; margin: 8px 0 0; padding: 10px; border: 1px solid var(--border);
+  }
+  .html-subtitle-style-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr)); gap: 8px;
+  }
+  .html-subtitle-style-grid label:not(.toggle), .html-subtitle-image {
+    display: grid; gap: 4px; min-inline-size: 0;
+  }
+  .html-subtitle-style-grid input, .html-subtitle-style-grid select { min-inline-size: 0; }
+  .html-subtitle-image, .html-subtitle-actions, #html-subtitle-style output:not(:empty) { margin-top: 8px; }
+  #html-subtitle-style output:not(:empty) { display: block; overflow-wrap: anywhere; }
+  .html-subtitle-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .ass-stage-frame {
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: contain; pointer-events: none;
@@ -948,6 +967,11 @@
     display: flex; flex-direction: column; gap: 6px;
     align-items: center; justify-content: center;
     pointer-events: none;
+  }
+  /* HTML 字幕盖在贴纸图像上；贴纸的编辑手柄仍独立绘制在字幕之上。 */
+  .html-subtitle-mode #sticker-overlay-layer { z-index: auto; }
+  .html-subtitle-mode #sticker-overlay-layer .sticker-overlay-content {
+    position: relative; z-index: 9;
   }
   /* 显示叠加轨表情包时内容区临时加高到 200%：叠加与主轨表情包共用一个
      预览层，加高给垂直堆叠留出空间；关闭/切走叠加表情包后恢复 100%。 */
