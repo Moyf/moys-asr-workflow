@@ -18,6 +18,15 @@ window.addEventListener('mawlauncherready', () => {
   }
   let release = null, checking = null, loading = null, timer, lastCheck = 0, status = '', notesStatus = '';
   let previousFocus, saving = false;
+  const install = $('launcherInstallUpdate'), installStatus = $('launcherInstallStatus');
+  const download = $('launcherUpdateDownload');
+  let installer = null, installMessage = '';
+  function canInstall() {
+    const target = config.releaseTarget;
+    return native && config.canInstallUpdate === true
+      && target?.platform === 'windows' && target.arch === 'x64' && target.variant === 'lite'
+      && !release?.unavailableChannel && release?.prerelease === false && /^1\.\d+\.\d+$/.test(release.version);
+  }
 
   // Native WebViews can disallow fetch(file:// -> https). The bridge only accepts the
   // release index, its versioned notes, and the repository's public Release API.
@@ -32,23 +41,36 @@ window.addEventListener('mawlauncherready', () => {
   function render() {
     auto.checked = preferences.autoCheckUpdates;
     beta.checked = preferences.includeBetaUpdates;
-    manual.disabled = Boolean(checking) || saving;
-    auto.disabled = beta.disabled = saving;
+    manual.disabled = Boolean(checking || installer) || saving;
+    auto.disabled = saving;
+    beta.disabled = saving || Boolean(installer);
     badge.hidden = !release;
     badge.textContent = release ? t('release_badge') + ' v' + release.version : '';
     $('launcherUpdateStatus').textContent = status ? t(status) : '';
     if (dialog.open && release) {
+      const eligible = canInstall();
+      install.hidden = !eligible;
+      install.disabled = Boolean(installer?.cancelling || checking);
+      install.textContent = t(installer ? 'release_setup_cancel' : 'release_setup');
+      installStatus.hidden = !eligible || !installMessage;
+      installStatus.textContent = installMessage ? t(installMessage) : '';
+      // In installed mode the manual route is the release page, not a ZIP.
+      $('launcherUpdateGithub').hidden = eligible;
+      download.classList.toggle('primary', !eligible);
+      download.classList.toggle('ghost', eligible);
+      download.textContent = t(eligible ? 'release_setup_manual' : 'release_download');
       $('launcherUpdateCurrent').textContent = 'v' + currentVersion;
       $('launcherUpdateNew').textContent = 'v' + release.version;
       const date = new Date(release.publishedAt);
       $('launcherUpdateMeta').textContent = [t(release.prerelease ? 'release_beta' : 'release_stable'),
-        release.publishedAt && Number.isFinite(+date) ? date.toLocaleDateString(document.documentElement.lang) : ''].filter(Boolean).join(' · ');
+        release.publishedAt && Number.isFinite(+date) ? date.toLocaleDateString(document.documentElement.lang) : '',
+        release.unavailableChannel && t('release_unavailable_' + release.unavailableChannel)].filter(Boolean).join(' · ');
       if (notesStatus) notes.textContent = t(notesStatus);
     }
   }
   function schedule() {
     clearTimeout(timer);
-    if (native && preferences.autoCheckUpdates) {
+    if (native && !installer && preferences.autoCheckUpdates) {
       timer = setTimeout(() => void check(false), Math.max(startupDelay, lastCheck + day - Date.now()));
     }
   }
@@ -71,7 +93,7 @@ window.addEventListener('mawlauncherready', () => {
     });
   }
   async function check(userRequested) {
-    if (checking || (!userRequested && !preferences.autoCheckUpdates)) return;
+    if (checking || installer || (!userRequested && !preferences.autoCheckUpdates)) return;
     clearTimeout(timer);
     const controller = new AbortController(); checking = controller;
     lastCheck = Date.now();
@@ -83,6 +105,7 @@ window.addEventListener('mawlauncherready', () => {
       // Don't replace an open dialog's candidate if a background refresh happens.
       if (dialog.open) return;
       release = candidate;
+      installMessage = '';
       status = userRequested && !candidate ? 'release_current_ok' : '';
       if (candidate && userRequested && !$('settingsModal').classList.contains('hidden')
           && !$('settingsGeneralPanel').classList.contains('hidden') && !document.querySelector('dialog[open]')) openDialog(manual);
@@ -110,11 +133,41 @@ window.addEventListener('mawlauncherready', () => {
     } catch { preferences = before; status = 'release_pref_failed'; }
     finally { saving = false; render(); schedule(); }
   }
+  async function toggleInstaller() {
+    if (!dialog.open || !canInstall() || installer?.cancelling || checking) return;
+    if (installer) {
+      const pending = installer;
+      pending.cancelling = true; render();
+      const result = await app.callBackend('release_installer', { action: 'cancel' });
+      if (result?.ok) { installer = null; installMessage = ''; }
+      else { pending.cancelling = false; installMessage = 'release_setup_failed'; }
+    } else {
+      const pending = { version: release.version, cancelling: false };
+      installer = pending; installMessage = 'release_setup_downloading';
+      clearTimeout(timer); render();
+      // Only identify the release. Native code selects and authenticates the
+      // artifact independently; the webview cannot provide a path or command.
+      const result = await app.callBackend('release_installer', { action: 'download', version: pending.version });
+      if (installer !== pending || pending.cancelling) return;
+      if (result?.ok && result.version === pending.version) installMessage = 'release_setup_ready';
+      else {
+        installer = null;
+        installMessage = result?.code === 'busy' ? 'release_setup_busy'
+          : result?.code === 'cancelled' ? '' : 'release_setup_failed';
+      }
+    }
+    render(); schedule();
+  }
+  app.onInstallerInvalidated = () => {
+    installer = null; installMessage = 'release_setup_failed';
+    render(); schedule();
+  };
   auto.addEventListener('change', changePreference); beta.addEventListener('change', changePreference);
   manual.addEventListener('click', () => void check(true)); badge.addEventListener('click', () => openDialog(badge));
   $('launcherUpdateLater').addEventListener('click', () => dialog.close());
   $('launcherUpdateGithub').addEventListener('click', () => openLink(release?.githubUrl));
-  $('launcherUpdateDownload').addEventListener('click', () => openLink(release?.downloadUrl || release?.pageUrl));
+  download.addEventListener('click', () => openLink(canInstall() ? release.githubUrl : release?.downloadUrl || release?.pageUrl));
+  install.addEventListener('click', () => void toggleInstaller());
   // Keep the underlying settings panel open on Escape.
   dialog.addEventListener('keydown', event => { if (event.key === 'Escape') event.stopPropagation(); });
   dialog.addEventListener('close', () => {

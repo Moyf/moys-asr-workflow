@@ -15,13 +15,13 @@ async function gotoLauncher(page, { reload = false, realTimeStartup = false } = 
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 }
 
-async function mockLauncherUpdateHost(page) {
+async function mockLauncherUpdateHost(page, { installed = false } = {}) {
   await gotoLauncher(page);
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript(initial => {
     const releases = 'https://moyf.github.io/moys-asr-workflow/releases/';
     const github = 'https://github.com/Moyf/moys-asr-workflow/releases/';
-    const state = window.testUpdateHost = { requests: [], opened: [], offline: false, latest: '1.13.0' };
+    const state = window.testUpdateHost = { requests: [], opened: [], setups: [], offline: false, latest: '1.13.0' };
     window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return { ...initial, ...JSON.parse(localStorage.getItem('testUpdatePrefs') || '{}') };
       if (method === 'save_prefs') {
@@ -34,23 +34,36 @@ async function mockLauncherUpdateHost(page) {
         state.opened.push(payload.url);
         return { ok: true };
       }
+      if (method === 'release_installer') {
+        state.setups.push(payload);
+        if (payload.action === 'cancel') return { ok: true };
+        if (state.setupBlocked) return new Promise(resolve => {
+          state.finishSetup = () => resolve({ ok: true, version: payload.version });
+        });
+        return state.setupError ? { ok: false, code: state.setupError } : { ok: true, version: payload.version };
+      }
       if (method !== 'release_update_json') return { ok: true };
       state.requests.push(payload.url);
       if (state.offline) return { ok: false };
+      if (payload.url.includes('api.github.com') && state.betaBlocked)
+        return new Promise(resolve => { state.resumeBeta = () => resolve({ ok: true, data: [] }); });
+      if (payload.url === releases + 'index.json' && state.stableOffline) return { ok: false };
       if (payload.url === releases + 'index.json') return { ok: true, data: {
         schema_version: 1, latest_stable: state.latest, releases: [{ version: state.latest, date: '2026-11-25', downloads: [
           { platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 100, url: github + `download/v${state.latest}/MAW-lite-Windows-x64-v${state.latest}.zip` },
         ] }],
       } };
       if (payload.url === releases + '1.13.0/notes.json') return { ok: true, data: {
-        schema_version: 1, version: '1.13.0', body_markdown: '## 正式版更新\n\n- 手动字幕编辑\n\n<script>window.updateNoteCodeRan = true</script>',
+        schema_version: 1, version: '1.13.0', body_markdown: initial.canInstallUpdate
+          ? '## 正式版更新\n\n- 支持手动调整字幕时间。\n- 支持多选并批量修改字幕。'
+          : '## 正式版更新\n\n- 手动字幕编辑\n\n<script>window.updateNoteCodeRan = true</script>',
       } };
       if (payload.url.startsWith('https://api.github.com/repos/Moyf/moys-asr-workflow/releases?')) return { ok: true, data: [{
         tag_name: 'v1.14.0-beta.1', draft: false, prerelease: true, published_at: '2026-12-05T12:00:00Z', body: '## Beta 更新\n\n- 预览版说明', assets: [],
       }] };
       return { ok: false };
     } }) };
-  }, { ...config, appVersion: '1.12.1', autoCheckUpdates: true, includeBetaUpdates: false,
+  }, { ...config, appVersion: '1.12.1', autoCheckUpdates: true, includeBetaUpdates: false, canInstallUpdate: installed,
     releaseTarget: { platform: 'windows', arch: 'x64', variant: 'lite' } });
   await gotoLauncher(page, { reload: true });
 }
@@ -87,6 +100,7 @@ test('Launcher automatically checks quietly, then previews and opens the matchin
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('1.12.1');
   await expect(dialog).toContainText('1.13.0');
+  await expect(page.locator('#launcherInstallUpdate')).toBeHidden();
   await expect(page.locator('#launcherUpdateNotes')).toContainText('手动字幕编辑');
   expect(await page.evaluate(() => window.updateNoteCodeRan)).toBeUndefined();
   await expect(page.locator('#launcherUpdateNotes script')).toHaveCount(0);
@@ -126,6 +140,107 @@ test('Launcher persists update settings, checks Beta only after opt-in, and hand
   await page.locator('#launcherIncludeBeta').uncheck();
   await page.locator('#launcherCheckUpdates').click();
   await expect(badge).toContainText('1.13.0');
+});
+
+test('Launcher keeps a known upgrade on channel timeout, ignores late results and reports incomplete checks', async ({ page }) => {
+  await page.clock.install();
+  await mockLauncherUpdateHost(page, { installed: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#launcherIncludeBeta').check();
+  await page.evaluate(() => { window.testUpdateHost.betaBlocked = true; });
+  const check = page.locator('#launcherCheckUpdates');
+  const dialog = page.locator('#launcherUpdateDialog');
+  await check.click();
+  await expect.poll(() => page.evaluate(() => typeof window.testUpdateHost.resumeBeta)).toBe('function');
+  await page.clock.fastForward(15_100);
+  await expect(dialog).toContainText('1.13.0');
+  await expect(dialog).toContainText('未能检查 Beta 版');
+  await expect(page.locator('#launcherInstallUpdate')).toBeHidden();
+  await page.locator('#launcherUpdateLater').click();
+  await page.evaluate(() => {
+    window.testUpdateHost.betaBlocked = false;
+    window.testUpdateHost.stableOffline = true;
+  });
+  await check.click();
+  await expect(dialog).toContainText('未能检查正式版');
+  await expect(page.locator('#launcherInstallUpdate')).toBeHidden();
+  await page.evaluate(() => window.testUpdateHost.resumeBeta());
+  await expect(dialog).toContainText('1.14.0-beta.1');
+  await page.locator('#launcherUpdateLater').click();
+  await page.locator('#launcherIncludeBeta').uncheck();
+  await check.click();
+  await expect(page.locator('#launcherUpdateStatus')).toContainText('无法检查更新');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('#launcherUpdateBadge')).toBeHidden();
+});
+
+test('Launcher installer uses explicit version-only gestures, keeps a manual fallback and cancels pending work', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 760, height: 640 });
+  await mockLauncherUpdateHost(page, { installed: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#launcherCheckUpdates').click();
+  const install = page.locator('#launcherInstallUpdate');
+  const status = page.locator('#launcherInstallStatus');
+  const manual = page.locator('#launcherUpdateDownload');
+  const dialog = page.locator('#launcherUpdateDialog');
+  await expect(install).toHaveText('下载安装包');
+  await expect(manual).toHaveText('手动下载');
+  await expect(page.locator('#launcherUpdateGithub')).toBeHidden();
+  await expect(page.locator('#launcherUpdateNotes')).toContainText('手动调整字幕时间');
+  await dialog.screenshot({ path: testInfo.outputPath('launcher-installer-before.png') });
+  expect(await page.evaluate(() => window.testUpdateHost.setups)).toEqual([]);
+  await manual.click();
+  expect(await page.evaluate(() => window.testUpdateHost.opened)).toEqual([
+    'https://github.com/Moyf/moys-asr-workflow/releases/tag/v1.13.0',
+  ]);
+  await page.evaluate(() => { window.testUpdateHost.setupError = 'busy'; });
+  await install.click();
+  await expect(status).toContainText('关闭编辑器');
+  await page.evaluate(() => { window.testUpdateHost.setupError = 'bad_signature'; });
+  await install.click();
+  await expect(status).toContainText('未通过验证');
+  await expect(manual).toBeEnabled();
+  await page.evaluate(() => { window.testUpdateHost.setupError = ''; window.testUpdateHost.setupBlocked = true; });
+  await install.click();
+  await expect(status).toContainText('正在下载');
+  await install.click();
+  await page.evaluate(() => { window.testUpdateHost.finishSetup(); window.testUpdateHost.setupBlocked = false; });
+  await expect(status).toBeHidden();
+  await install.click();
+  await expect(install).toHaveText('取消更新');
+  await expect(status).toContainText('退出 MAW 时会再次确认');
+  const spacing = await install.evaluate(button => {
+    const bounds = button.getBoundingClientRect();
+    const note = document.getElementById('launcherInstallStatus').getBoundingClientRect();
+    return { above: bounds.top - note.bottom, width: button.closest('dialog').scrollWidth };
+  });
+  expect(spacing.above).toBeGreaterThanOrEqual(8);
+  expect(spacing.width).toBeLessThanOrEqual(650);
+  await testInfo.attach('installer-spacing', { body: JSON.stringify(spacing), contentType: 'application/json' });
+  await dialog.screenshot({ path: testInfo.outputPath('launcher-installer.png') });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#launcherIncludeBeta')).toBeDisabled();
+  await page.locator('#settingsClose').click();
+  await page.locator('#launcherUpdateBadge').click();
+  await expect(status).toContainText('退出 MAW 时会再次确认');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'releaseInstallerInvalidated' }));
+  await expect(status).toContainText('未通过验证');
+  await expect(install).toHaveText('下载安装包');
+  await install.click();
+  await expect(status).toContainText('退出 MAW 时会再次确认');
+  await install.click();
+  const request = { action: 'download', version: '1.13.0' };
+  expect(await page.evaluate(() => window.testUpdateHost.setups)).toEqual([
+    request, request, request, { action: 'cancel' }, request, request, { action: 'cancel' },
+  ]);
+  await page.keyboard.press('Escape');
+  await page.locator('#settingsButton').click();
+  await page.locator('#launcherIncludeBeta').check();
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(dialog).toContainText('1.14.0-beta.1');
+  await expect(install).toBeHidden();
+  await expect(manual).toHaveText('前往下载');
+  await expect(page.locator('#launcherUpdateGithub')).toBeVisible();
 });
 
 async function openLauncher(page, options) {

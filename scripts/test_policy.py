@@ -80,6 +80,16 @@ def allowed_platform_skip(test_id: str, reason: str) -> bool:
     if (identity == "test_windows_lite_install.InstalledLiteTests."
             "test_windows_presence_survives_until_each_process_exits_and_setup_blocks_new_launches"):
         return reason == "Win32 named objects"
+    if (identity == "test_launcher_lite_update.DownloadTests."
+            "test_native_lease_blocks_file_and_parent_substitution_until_release"):
+        return reason == "Win32 file identity and deny-delete leases"
+    if identity in {
+        "test_launcher_lite_update.WindowsHostTests.test_certificate_and_signed_product_are_both_bound",
+        "test_launcher_lite_update.WindowsHostTests.test_host_script_parses_and_native_authenticode_rejects_an_unsigned_fixture",
+        "test_launcher_lite_update.WindowsHostTests.test_host_does_not_inherit_private_runtime_environment",
+        "test_launcher_lite_update.WindowsHostTests.test_real_exit_codes_and_installed_version_are_required",
+    }:
+        return reason == "Windows inbox host"
     return (identity in {name.removeprefix("tests.") for name in WINDOWS_FFMPEG_TESTS} and reason == "Windows PATHEXT resolution"
             or identity == "test_gui_web.GuiWebBridgeTests.test_open_output_folder_uses_startfile_on_windows"
             and reason == "os.startfile 仅 Windows 可用；os.name 补丁会让 pathlib 选择 WindowsPath"

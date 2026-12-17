@@ -3668,6 +3668,16 @@ class LauncherApi:
         if not native_editor:
             _ = self.stop_server()
         _ = self.stop_alignment_server()
+        self._close_log_sink()
+
+    def _shutdown_for_install(self) -> None:
+        # The installed bridge has blocked new admissions and checked idle.
+        # In particular, do not cancel workers or stop an external editor.
+        self.pump.shutdown()
+        self.thumbnail_queue.close()
+        self._close_log_sink()
+
+    def _close_log_sink(self) -> None:
         if self._log_sink is not None:
             for stream in (sys.stdout, sys.stderr):
                 if isinstance(stream, TeeWriter) and stream._sink is self._log_sink:
@@ -4511,6 +4521,7 @@ def _launcher_url_matches(current: str | None, expected: str | None) -> bool:
 
 def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | None = None) -> None:
     import webview
+    from maw.launcher_update_bridge import installed_bridge
 
     # pywebview opens DevTools automatically in debug mode when this setting is
     # enabled. Keep debug mode and automatic DevTools opening independently
@@ -4529,12 +4540,13 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
             log_sink.write_text(str(error), label="session")
             raise SystemExit(f"MAW Launcher 无法启动：{error}") from error
     api = LauncherApi(paths=paths, default_server_port=server_port, log_sink=log_sink)
+    updater = None if debug or devtools else installed_bridge(api)
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
     window = webview.create_window(
         WINDOW_TITLE,
         url=launcher_url,
-        js_api=api,
+        js_api=None if updater else api,
         width=900,
         height=880,
         min_size=(760, 640),
@@ -4546,7 +4558,9 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         api._native_project_picker = partial(_pick_editor_project, window)
         api._native_media_picker = partial(_pick_editor_media, window)
         api._native_sticker_picker = partial(_pick_editor_path, window, FOLDER_DIALOG)
-        window.events.closing += lambda: api.shutdown()
+        if updater:
+            window.events.before_load += updater._on_navigation
+        window.events.closing += lambda: updater._on_closing() if updater else api.shutdown()
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
         window.events.shown += lambda: apply_dark_title_bar(WINDOW_TITLE)
 
@@ -4561,6 +4575,8 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
             )
 
         api._trusted_launcher_source = _trusted_launcher_page
+        if updater:
+            updater._expose(window)
         window.events.loaded += _on_loaded
     icon = _launcher_icon_path()
     webview.start(
@@ -4568,6 +4584,8 @@ def run_app(*, debug: bool = False, devtools: bool = False, server_port: int | N
         debug=debug or devtools,
         icon=str(icon) if icon.exists() else None,
     )
+    if updater and window is not None:
+        updater._after_webview(window.events.closed.is_set())
 
 
 def bind_launcher_drop(window: object | None, api: LauncherApi) -> None:

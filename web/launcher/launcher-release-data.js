@@ -91,7 +91,8 @@
 
   async function stableRelease(options, signal) {
     const { data } = await (options.getJson || fetchJson)(pages + 'index.json', { signal });
-    if (data?.schema_version !== 1 || !stable.test(data.latest_stable) || !Array.isArray(data.releases))
+    if (data?.schema_version !== 1 || typeof data.latest_stable !== 'string'
+        || !stable.test(data.latest_stable) || !Array.isArray(data.releases))
       throw new Error('Invalid stable release index');
     const item = data.releases.find(r => r?.version === data.latest_stable);
     if (!item) throw new Error('Missing latest stable release');
@@ -107,7 +108,7 @@
       const { data, next } = await (options.getJson || fetchJson)(api + '?per_page=100&page=' + page, { signal });
       if (!Array.isArray(data)) throw new Error('Invalid GitHub release list');
       for (const item of data) {
-        if (item?.draft !== false || item.prerelease !== true || !item.published_at) continue;
+        if (item?.draft !== false || item.prerelease !== true || !item.published_at || typeof item.tag_name !== 'string') continue;
         const version = beta.exec(item.tag_name)?.[1];
         if (!version || (best && compareVersions(version, best.version) <= 0)) continue;
         best = release(version, true, item.published_at);
@@ -124,12 +125,21 @@
 
   async function check(options) {
     versionParts(options.currentVersion);
-    return withTimeout(options.signal, async signal => {
-      const [official, preview] = await Promise.all([stableRelease(options, signal),
-        options.includeBeta === true ? latestBeta(options, signal) : null]);
-      const newest = preview && compareVersions(preview.version, official.version) > 0 ? preview : official;
-      return compareVersions(newest.version, options.currentVersion) > 0 ? newest : null;
-    });
+    // A slow channel must not time out a successful check of the other one.
+    const feeds = [withTimeout(options.signal, signal => stableRelease(options, signal))];
+    if (options.includeBeta === true) feeds.push(withTimeout(options.signal, signal => latestBeta(options, signal)));
+    const results = await Promise.allSettled(feeds);
+    if (options.signal?.aborted) throw new Error('Update check cancelled');
+    let newest = null;
+    for (const result of results) {
+      if (result.status !== 'fulfilled' || !result.value) continue;
+      if (compareVersions(result.value.version, newest?.version || options.currentVersion) > 0) newest = result.value;
+    }
+    const failed = results.find(result => result.status === 'rejected');
+    // Only a complete check can conclude that the installed version is current.
+    if (failed && !newest) throw failed.reason;
+    if (failed) newest.unavailableChannel = results[0] === failed ? 'stable' : 'beta';
+    return newest;
   }
 
   async function loadNotes(item, { signal, getJson = fetchJson } = {}) {
