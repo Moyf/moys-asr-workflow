@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import http.client
 import importlib.util
 import json
 import os
@@ -226,17 +227,33 @@ class ThumbnailServerTests(unittest.TestCase):
 
     def test_token_host_origin_paths_and_bounds(self):
         body={'binding':self.binding,'client_id':'test','requestToken':self.server.request_token}
-        for change,headers,expected in (({'requestToken':'bad'},None,403),
-            ({},{'Host':'evil.example'},403),({},{'Origin':'https://evil.example'},403),
-            ({'path':str(self.media)},None,400),({'lease':{}},None,400),
-            ({'playing':'false'},None,400),({'view':True},None,400),
-            ({'interval_ms':250,'ranges':[{'start_ms':0,'end_ms':7200000}]},None,400)):
-            status,_,_ = self.request('/api/thumbnails/demand',{**body,**change},headers=headers)
+        # Header checks must reject before reading a body. Adding one to these
+        # probes can race the server's early close and reset the socket on Windows.
+        for headers, status, error in (
+            ({'Host': 'evil.example'}, 403, 'invalid thumbnail host'),
+            ({'Origin': 'https://evil.example'}, 403, 'invalid thumbnail origin'),
+            ({'Content-Length': '65537'}, 400, 'thumbnail request too large'),
+        ):
+            with self.subTest(headers=headers):
+                host, port = self.server.server_address
+                connection = http.client.HTTPConnection(host, port, timeout=5)
+                with contextlib.closing(connection):
+                    connection.putrequest('POST', '/api/thumbnails/demand', skip_host='Host' in headers)
+                    connection.putheader('Content-Type', 'application/json')
+                    for key, value in headers.items():
+                        connection.putheader(key, value)
+                    connection.endheaders()
+                    with connection.getresponse() as response:
+                        self.assertEqual(response.status, status)
+                        self.assertEqual(response.getheader('Connection'), 'close')
+                        self.assertEqual(json.load(response), {'error': error})
+        for change, expected in (({'requestToken':'bad'},403),({'path':str(self.media)},400),
+            ({'lease':{}},400),({'playing':'false'},400),({'view':True},400),
+            ({'interval_ms':250,'ranges':[{'start_ms':0,'end_ms':7200000}]},400)):
+            status,_,_ = self.request('/api/thumbnails/demand',{**body,**change})
             self.assertEqual(status,expected)
         status,_,_ = self.request('/api/thumbnails/demand',{'requestToken':self.server.request_token,'binding':'old'})
         self.assertEqual(status,409)
-        status,_,_ = self.request('/api/thumbnails/demand',body,headers={'Content-Length':'65537'})
-        self.assertEqual(status,400)
 
     def test_head_revision_and_rebinding_are_isolated(self):
         result = self.ready()

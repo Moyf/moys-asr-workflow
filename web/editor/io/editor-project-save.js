@@ -77,6 +77,11 @@ MaweState.noteSavedSegments(contentFingerprint);
 if (unchanged) {
 MaweState.markSaved();
 MaweCoreState.container.querySelectorAll('.dirty').forEach(element => element.classList.remove('dirty'));
+} else if (contentFingerprint != null && contentFingerprint !== MaweState.segmentsFingerprint()) {
+  // Undo may have returned to the *previous* saved state while this write was
+  // pending. The successful write changes that baseline; retain all other dirty
+  // flags and mark just the subtitles that now differ from what was written.
+  MaweState.changes.projectImportDirty = true;
 }
 MaweBoot.PROJECT_NAME = filename.replace(/\.(json|mosp)$/i, '');
 MaweBoot.FILENAME_BASE = MaweBoot.PROJECT_NAME;

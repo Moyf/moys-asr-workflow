@@ -285,13 +285,22 @@ export function initMaweStickerPicker() {
 
 
   function clearColorOnTargets(idxs, overlayIdxs = []) {
-    return MaweCommands.run('清除颜色', () => {
-      if (overlayIdxs.length) updateOverlayColors(overlayIdxs, null);
-      // 一次性切除所有目标 idx，触发组拆分
-      if (idxs.length) splitGroupsAtCutPoints(new Set(idxs), 'color', 'color_ref');
+    const colored = (indices, segments) => [...new Set(indices)].filter(index =>
+      Number.isInteger(index) && Boolean(segments[index]?.color || segments[index]?.color_ref));
+    const mainTargets = colored(idxs, MaweBoot.DATA.segments);
+    const overlay = getOverlayTrack();
+    const overlayTargets = colored(overlayIdxs, overlay?.segments || []);
+    const count = mainTargets.length + overlayTargets.length;
+    if (!count) return false;
+    return MaweCommands.run('清除颜色', (command) => {
+      if (overlayTargets.length) {
+        splitGroupsAtCutPoints(new Set(overlayTargets), 'color', 'color_ref', overlay.segments);
+        overlay._dirty = true;
+      }
+      if (mainTargets.length) splitGroupsAtCutPoints(new Set(mainTargets), 'color', 'color_ref');
       refreshColorAssignmentUi();
-      MaweHint.flashHint('已清除颜色', 'success');
-    });
+      return command.commit({}, { text: `已清除 ${count} 条字幕的颜色`, undo: true });
+    }, { captureView: true });
   }
 
 
