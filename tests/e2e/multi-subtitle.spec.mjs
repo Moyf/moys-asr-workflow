@@ -3184,6 +3184,31 @@ test.describe('alignment scope', () => {
     await expect(page.locator('#sel-count')).toHaveText('4');
   }
 
+  for (const source of ['keyboard', 'menu', 'right-click linked row', 'linked only']) {
+    test(source + ' respects explicit secondary selection when the editor tracks linked rows', async ({ page }) => {
+      await setup(page, false);
+      await page.locator('.multi-cue-column.main').filter({ hasText: 'main0' }).click();
+      if (source !== 'linked only') await cue(page, 2).click({ modifiers: ['ControlOrMeta'] });
+      const tracksLinked = await page.evaluate(() => typeof MaweState.selection.isPassiveExtension === 'function');
+      const before = await ranges(page);
+      if (source === 'keyboard' || source === 'linked only') await page.keyboard.press('h');
+      else {
+        await cue(page, source === 'menu' ? 2 : 0).click({ button: 'right' });
+        if (tracksLinked) await expect(menu(page)).not.toContainText('选中');
+        await menu(page).click();
+      }
+      // Older editors expose only the highlit set. With source tracking, a linked row is never
+      // silently added to the batch, but directly targeting it from its own menu stays available.
+      const after = before.slice();
+      if (!tracksLinked || source === 'right-click linked row') after[0] = ['sub0', 1000, 2500];
+      if (source !== 'linked only' && (!tracksLinked || source !== 'right-click linked row')) {
+        after[2] = ['sub2', 5000, 6500];
+      }
+      expect(await ranges(page)).toEqual(after);
+      if (tracksLinked && source === 'linked only') expect((await state(page)).undo).toBe(false);
+    });
+  }
+
   test('batch menu matches H and does not prompt on touching edges', async ({ page }) => {
     await setup(page, false);
     const dialogs = [];

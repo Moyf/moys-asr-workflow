@@ -562,12 +562,13 @@ export function initMaweContextMenus() {
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
     appendSubtitleRoleActions(MaweSelection.selectedExtensionIdxs.has(index) ? MaweSelection.activeMainIndices() : [],
       deleteIndices, track, 'extension', addSep);
-    if (deleteIndices.some(i => MaweMultiSubtitleCore.bindingForExtensionIndex(i, track))) {
-      const batch = deleteIndices.length > 1;
+    const alignIndices = MaweBindingAlign.alignmentIndices(index);
+    if (alignIndices.some(i => MaweMultiSubtitleCore.bindingForExtensionIndex(i, track))) {
+      const batch = alignIndices.length > 1;
       const alignLabel = window.MAWE_I18N.language === 'en'
         ? (batch ? 'Align selected secondary subtitles to primary' : 'Align to primary subtitle')
         : (batch ? '将选中的副字幕对齐到主字幕' : '对齐主字幕时间范围');
-      addItem(alignLabel, MaweBindingAlign.menuAlignmentAction(deleteIndices, track), false, false, 'H');
+      addItem(alignLabel, MaweBindingAlign.menuAlignmentAction(alignIndices, track), false, false, 'H');
     }
     if (binding) addItem('解绑', () => {
       MaweSelection.selectOnlyExtension(index);

@@ -189,15 +189,25 @@ export function initMaweBindingAlign() {
 
 
 
+  // 旧版没有区分主动与联选的副字幕，保留原有 H 行为；新版只对齐主动选中的行。
+  // 如果明确右键了一条联选行或选区外的行，目标就是点击的那一条。
+  function alignmentIndices(clicked = null) {
+    const active = [...MaweSelection.selectedExtensionIdxs]
+      .filter(index => !MaweState.selection.isPassiveExtension?.(index));
+    return clicked !== null && !active.includes(clicked) ? [clicked] : active;
+  }
+
   function alignmentScope(track, indices) {
     const project = MaweBoot.DATA;
     const selected = [...MaweSelection.selectedExtensionIdxs];
+    const active = new Set(alignmentIndices());
     const cues = indices.map(index => track.segments[index]);
     return () => project === MaweBoot.DATA && MaweMultiSubtitleCore.multiSubtitleVisible()
       && track === MaweMultiSubtitleCore.getActiveExtensionTrack()
       && selected.length === MaweSelection.selectedExtensionIdxs.size
-      && selected.every(index => MaweSelection.selectedExtensionIdxs.has(index))
-      && indices.every((index, i) => track.segments[index] === cues[i]);
+      && selected.every(index => MaweSelection.selectedExtensionIdxs.has(index)
+        && active.has(index) === !MaweState.selection.isPassiveExtension?.(index))
+      && indices.every((index, i) => track.segments[index] === cues[i] && !MaweSelection.isHiddenDisabled(index, track));
   }
 
   function staleAlignment() {
@@ -342,7 +352,7 @@ export function initMaweBindingAlign() {
   function alignSelectedExtensionSubtitleRanges() {
     if (!MaweMultiSubtitleCore.multiSubtitleVisible()) return false;
     const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    const indices = [...MaweSelection.selectedExtensionIdxs];
+    const indices = alignmentIndices();
     if (!indices.length) {
       MaweHint.flashHint('请先选中至少一条副字幕', 'invalid');
       return false;
@@ -360,6 +370,7 @@ export function initMaweBindingAlign() {
     bindSelectedSubtitlePair,
     unbindSelectedSubtitlePair,
     alignExtensionToMainTimeRanges,
+    alignmentIndices,
     menuAlignmentAction,
     alignExtensionToMainTimeRange,
     alignSelectedExtensionSubtitleRanges
