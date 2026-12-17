@@ -1793,20 +1793,30 @@ export function initMaweSplitCore() {
     return true;
   }
 
-  function commitSplitThenMerge(state) {
+  function splitMergeLiveTarget(state) {
     const kind = state.kind;
     const track = kind === 'extension' ? MaweMultiSubtitleCore.getExtensionTrack(state.trackId)
       : kind === 'overlay' ? MaweBoot.DATA.overlay_track : null;
     const segments = kind === 'main' ? MaweBoot.DATA.segments : track?.segments;
     const index = segments?.indexOf(state.splitMerge.cue) ?? -1;
-    const { direction } = state.splitMerge;
-    const target = splitMergeTarget(kind, segments, index, direction, track);
+    // The preview reads mainIndex. Reject moved/replaced cues before updating
+    // it, so a cached index can never supply another cue's cut position.
+    if (index < 0 || (kind === 'main' && index !== state.mainIndex)) {
+      MaweHint.flashHint('字幕已变更，请重新选择拆分点', 'warning');
+      return null;
+    }
+    const target = splitMergeTarget(kind, segments, index, state.splitMerge.direction, track);
     if (target.reason || target.neighbor !== state.splitMerge.neighbor
         || JSON.stringify([target.cue, target.neighbor]) !== state.splitMerge.fingerprint) {
       MaweHint.flashHint(target.reason || '字幕已变更，请重新选择拆分点', 'warning');
-      return false;
+      return null;
     }
-    const { cue, neighbor, neighborIndex } = target;
+    return { ...target, track, segments, index };
+  }
+
+  function commitSplitThenMerge(state, { cue, neighbor, neighborIndex, track, segments, index }) {
+    const kind = state.kind;
+    const { direction } = state.splitMerge;
     const main = kind === 'main';
     const mode = main ? state.mainMode : state.extensionMode;
     const pair = buildSplitPair(cue, main ? state.mainOffset : state.offset,
@@ -1840,7 +1850,10 @@ export function initMaweSplitCore() {
     const after = neighborIndex < index ? nextCue : nextNeighbor;
     for (const updated of [nextCue, nextNeighbor]) {
       // Clone timing items: timebase projection must not mutate the undo baseline.
-      if (updated.items) updated.items = updated.items.map(item => ({ ...item }));
+      // The project serializer omits an empty item list; use the same shape
+      // before and after replay, including subtitle and overlay tracks.
+      if (updated.items?.length) updated.items = updated.items.map(item => ({ ...item }));
+      else delete updated.items;
       syncSegmentTimebase(updated, projectTimebase());
     }
     const crossesOtherCue = segments.some((item, i) => (
@@ -2061,11 +2074,12 @@ export function initMaweSplitCore() {
   if (!state) return;
   const previewLane = state.kind === 'main' ? 'main' : 'extension';
   const previewOffset = state.kind === 'main' ? state.mainOffset : state.offset;
-  const previewValid = updateLinkedSplitPreview(previewOffset, previewLane);
   if (state.splitMerge) {
-    if (previewValid && !duplicateText) commitSplitThenMerge(state);
+    const target = !duplicateText && splitMergeLiveTarget(state);
+    if (target && updateLinkedSplitPreview(previewOffset, previewLane)) commitSplitThenMerge(state, target);
     return;
   }
+  const previewValid = updateLinkedSplitPreview(previewOffset, previewLane);
   let force = false;
   if (duplicateText && !state.duplicateTimingValid) {
     MaweHint.flashHint('当前切点会产生不足 100ms 的一侧，无法拆分', 'warning');

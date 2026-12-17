@@ -15,26 +15,28 @@ const tracks = [
 ];
 let server, fixture, project;
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
   fixture = makeTempDir('merge-layout-compound');
   const media = generateWav(join(fixture, 'sample.wav'), 8);
   project = join(fixture, 'sample.mosp');
+  const englishTracks = testInfo.title.includes('secondary and overlay');
   writeFileSync(project, JSON.stringify({
     media: '', segments: tracks, waveform: generateWaveformPayload(8000),
+    ...(testInfo.title.includes('frame-based') ? { timebase: { unit: 'frames', fps: 25 } } : {}),
     multi_subtitle: {
       schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
       active_track_id: 'translation', tracks: [{id:'translation', name:'Translation', language:'zh',
         segments: [
-          cue('ext-a', 600, 1300, '清晨'),
-          cue('ext-b', 1600, 2400, '城市刚醒'),
-          cue('ext-c', 2600, 3400, '出发'),
+          cue('ext-a', 600, 1300, englishTracks ? 'Morning' : '清晨'),
+          cue('ext-b', 1600, 2400, englishTracks ? 'City wakes' : '城市刚醒'),
+          cue('ext-c', 2600, 3400, englishTracks ? 'Time to go' : '出发'),
         ],
       }], bindings: [],
     },
     overlay_track: { enabled: true, segments: [
-      cue('overlay-a', 900, 1650, '晴'),
-      cue('overlay-b', 1800, 3400, '上午散步'),
-      cue('overlay-c', 3600, 4500, '微风'),
+      cue('overlay-a', 900, 1650, englishTracks ? 'Clear' : '晴'),
+      cue('overlay-b', 1800, 3400, englishTracks ? 'Morning walk' : '上午散步'),
+      cue('overlay-c', 3600, 4500, englishTracks ? 'Soft breeze' : '微风'),
     ]},
   }));
   server = await startServer(project, media, await findFreePort());
@@ -207,4 +209,106 @@ test('restoring a legacy or all-hidden workspace keeps the view recoverable', as
   await expect(page.locator('[data-layout-visible]:checked')).toHaveCount(4);
   await page.keyboard.press('Escape');
   await expect(page.locator('#layout-visible-control')).not.toHaveAttribute('open');
+});
+
+
+test('same-track compound edits on secondary and overlay keep cue IDs and survive saving/Undo', async ({ page }) => {
+  const read = () => page.evaluate(() => JSON.parse(MaweState.segmentsFingerprint()));
+  for (const [selector, track] of [
+    ['.multi-dual-cue[data-ext-idx="1"] .multi-cue-column.extension .text', 'extension'],
+    ['.overlay-track-cue[data-overlay-idx="1"]', 'overlay'],
+  ]) {
+    const before = await read();
+    await page.locator(selector).click({ button: 'right' });
+    await menu(page).getByRole('button', { name: '拆分后合并', exact: true }).hover();
+    await menu(page).getByRole('button', { name: '右半句合并至下一条' }).click();
+    await expect(splitDialog(page)).toBeVisible();
+    await page.locator('#multi-subtitle-split-confirm').click();
+    await expect(splitDialog(page)).toBeHidden();
+    const after = await read();
+    const get = s => track === 'overlay' ? s.overlay_track.segments : s.multi_subtitle.tracks[0].segments;
+    expect(get(after).map(v => v.id)).toEqual(get(before).map(v => v.id));
+    expect(get(after)[1].text).not.toBe(get(before)[1].text);
+    expect(get(after)[1].text + ' ' + get(after)[2].text).toBe(get(before)[1].text + ' ' + get(before)[2].text);
+    expect(after.segments).toEqual(before.segments);
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => get(JSON.parse(readFileSync(project, 'utf8'))).map(v => v.text))
+      .toEqual(get(after).map(v => v.text));
+    await page.keyboard.press('Control+z');
+    await expect.poll(read).toEqual(before);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(read).toEqual(after);
+  }
+  // Project hydration materializes null color/sticker fields and empty
+  // word lists even on untouched cues. Compare the persisted semantics.
+  const comparable = project => {
+    for (const cues of [
+      project.segments, project.overlay_track.segments, project.multi_subtitle.tracks[0].segments,
+    ]) {
+      for (const cue of cues) {
+        for (const key of ['color', 'color_ref', 'sticker', 'sticker_ref']) {
+          if (cue[key] == null) delete cue[key];
+        }
+        if (!cue.items?.length) delete cue.items;
+      }
+    }
+    return project;
+  };
+  const saved = comparable(await read());
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect.poll(() => read().then(comparable)).toEqual(saved);
+});
+
+test('frame-based split and merge preserves original frame endpoints and one-step Undo', async ({ page }) => {
+  const read = () => page.evaluate(() => ({
+    timebase: MaweTimeline.projectTimebase(),
+    cues: MaweBoot.DATA.segments.map(({id,start,end,start_frame,end_frame,text}) =>
+      ({id,start,end,start_frame,end_frame,text})),
+  }));
+  const before = await read();
+  expect(before.timebase.unit).toBe('frames');
+  expect(before.timebase.fps).toBe(25);
+  await (await openCompound(page, 'previous')).click();
+  await page.locator('#multi-subtitle-split-confirm').click();
+  await expect(splitDialog(page)).toBeHidden();
+  const after = await read();
+  expect(after.cues.map(c => c.id)).toEqual(before.cues.map(c => c.id));
+  expect(after.cues[1].start_frame).toBe(before.cues[1].start_frame);
+  expect(after.cues[1].end_frame).toBe(after.cues[2].start_frame);
+  expect(after.cues[2].end_frame).toBe(before.cues[2].end_frame);
+  expect(after.cues[1].end).toBe(after.cues[1].end_frame * 40);
+  await page.keyboard.press('Control+z');
+  await expect.poll(read).toEqual(before);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(read).toEqual(after);
+});
+
+test('direct secondary merge with dedup off keeps the legacy word-item behavior', async ({ page }) => {
+  const read = () => page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments);
+  const original = await page.evaluate(() => {
+    const segments = MaweMultiSubtitleCore.getActiveExtensionTrack().segments;
+    segments[1].text = segments[0].text;
+    for (const cue of segments.slice(0, 2)) cue.items = [{ start: cue.start, end: cue.end, text: cue.text }];
+    MaweSettings.updateEditorSettings({ mergeIdenticalCaptions: false, mergeJoinTextWord: ' / ', mergeJoinTextContinuous: ' / ' });
+    return segments[0].text;
+  });
+  const row = i => page.locator('.multi-dual-cue[data-ext-idx="' + i + '"] .multi-cue-column.extension .text');
+  await row(0).click();
+  await row(1).click({ modifiers:['ControlOrMeta'] });
+  await row(0).click({ button:'right' });
+  await menu(page).getByText('合并副字幕块', { exact:true }).click();
+  await expect.poll(() => read().then(v => v[0].text)).toBe(original + ' / ' + original);
+  expect((await read())[0].items).toBeUndefined();
+});
+
+
+test('a moved source cue is rejected before a stale preview index can attach the wrong split', async ({ page }) => {
+  await (await openCompound(page, 'previous')).click();
+  await expect(splitDialog(page)).toBeVisible();
+  await page.evaluate(() => MaweBoot.DATA.segments.unshift({ id:'new-leading', start:200, end:400, text:'前言' }));
+  const shifted = await snapshot(page);
+  await page.locator('#multi-subtitle-split-confirm').click();
+  await expect(page.getByText('字幕已变更，请重新选择拆分点', {exact:true}).last()).toBeVisible();
+  expect(await snapshot(page)).toEqual(shifted);
+  await expect(splitDialog(page)).toBeVisible();
 });

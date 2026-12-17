@@ -274,7 +274,7 @@ export function initMaweSegmentOps() {
       start: segments[0].start,
       end: segments[segments.length - 1].end,
       text: extensionJoin.text,
-      ...(segments.some(segment => Array.isArray(segment.items)) ? { items: extensionJoin.items } : {}),
+      ...(extensionJoin.deduplicated && extensionJoin.items.length ? { items: extensionJoin.items } : {}),
       ...(segments[0].assOverride ? { assOverride: window.AsrEditorUtils.normalizeAssOverride(segments[0].assOverride) } : {}),
       color: colorGroup.head,
       color_ref: colorGroup.ref,
