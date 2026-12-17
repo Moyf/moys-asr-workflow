@@ -2083,7 +2083,11 @@ test('auto-binds the earliest unbound main cue when an extension overlaps severa
   await replaceExtension.click({ button: 'right' });
   await page.locator('#ctxmenu .item').filter({ hasText: '绑定到主字幕' }).click();
   await expect(page.locator('#hint-stack')).toContainText('已有绑定');
+  let warning = '';
+  page.once('dialog', async d => { warning = d.message(); await d.accept(); });
   await mainOne.click();
+  expect(warning).toContain('替换已有绑定 1 组');
+  expect(warning).not.toMatch(/同步时长|其它轨道/);
   await expect(replaceExtension).not.toHaveClass(/unbound/);
   await expect(page.locator('.multi-cue-column.extension').filter({ hasText: 'Already bound' }))
     .toHaveClass(/unbound/);
@@ -3172,7 +3176,7 @@ test.describe('binding sync conflict', () => {
     };
   });
 
-  async function setup(page, { sync = true, conflict = true, bound = true } = {}) {
+  async function setup(page, { sync = true, conflict = true, bound = true, idleLink = false } = {}) {
     await prepareAlignmentPage(page);
     await page.goto(server.url);
     const main = [
@@ -3196,6 +3200,17 @@ test.describe('binding sync conflict', () => {
         }] : [],
       },
     };
+    if (idleLink) {
+      project.multi_subtitle.active_track_id = 'sub';
+      project.multi_subtitle.tracks.push({
+        id: 'idle', role: 'extension', name: '备用',
+        segments: [{ id: 'sub4', start: 4000, end: 4550, text: 'sub4' }],
+      });
+      project.multi_subtitle.bindings.push({
+        id: 'displaced', track_id: 'idle', main_segment_ids: ['primary0'], extension_segment_ids: ['sub4'],
+        start_offset_ms: 3000, end_offset_ms: 2050,
+      });
+    }
     await dropFiles(page, [{
       name: 'sync.json', type: 'application/json', base64: Buffer.from(JSON.stringify(project)).toString('base64'),
     }]);
@@ -3284,6 +3299,87 @@ test.describe('binding sync conflict', () => {
     expect(warning).toContain('删除 1 条');
     expect((await results(page)).links).toEqual([['primary0', 'sub1']]);
     expect(await state(page)).toEqual(before);
+  });
+
+  test('G counts a displaced pair once when the previous partner is also deleted', async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+      MaweBoot.DATA.multi_subtitle.bindings[0].main_segment_ids = ['primary0'];
+      MaweMultiSubtitleCore.syncBindingOffsets();
+    });
+    const before = await state(page);
+    let warning = '';
+    page.once('dialog', async d => { warning = d.message(); await d.accept(); });
+    await page.keyboard.press('g');
+    expect(warning).toContain('删除 1 条');
+    expect(warning).toContain('替换已有绑定 1 组');
+    expect(warning).not.toContain('解除 1 组绑定');
+    expect((await results(page)).links).toEqual([['primary0', 'sub0']]);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect((await state(page)).cues).toBe(before.cues);
+  });
+
+  for (const [sync, conflict] of [[true, true], [true, false], [false, false]]) {
+    test('G discloses displaced inactive pairing, sync=' + sync + ' conflict=' + conflict, async ({ page }) => {
+      await setup(page, { sync, conflict, idleLink: true });
+      const before = await state(page);
+      const original = await results(page);
+      expect(original.links).toContainEqual(['primary0', 'sub4']);
+      const idle = () => page.evaluate(() => MaweBoot.DATA.multi_subtitle.tracks[1].segments[0].text);
+      const warnings = [];
+      page.on('dialog', async d => {
+        warnings.push(d.message());
+        await (warnings.length === 1 ? d.dismiss() : d.accept());
+      });
+      await page.keyboard.press('g');
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain('替换已有绑定 1 组（其它轨道 1 组）');
+      if (conflict) {
+        expect(warnings[0]).toContain('删除 1 条');
+        expect(warnings[0]).toContain('因删除解除 1 组绑定');
+      } else {
+        expect(warnings[0]).not.toMatch(/删除|裁短|解除 1 组绑定/);
+      }
+      if (!sync) expect(warnings[0]).not.toContain('同步时长');
+      expect(await state(page)).toEqual(before);
+      await page.keyboard.press('g');
+      expect(warnings).toEqual([warnings[0], warnings[0]]);
+      const after = await results(page);
+      expect(after.links).toEqual(conflict ? [['primary0', 'sub0']] : [['primary1', 'sub1'], ['primary0', 'sub0']]);
+      expect(await idle()).toBe('sub4');
+      if (!sync) expect(after.cues).toEqual(original.cues);
+      const notice = page.locator('.hint-card').filter({ hasText: '替换已有绑定 1 组' });
+      if (conflict) await expect(notice).toContainText('因删除解除 1 组绑定');
+      if (!sync) await expect(notice).not.toContainText('同步时长');
+      await notice.locator('.hint-undo').click();
+      expect((await state(page)).cues).toBe(before.cues);
+    });
+  }
+
+  test('changing sync settings invalidates the explicit rebind before any writes', async ({ page }) => {
+    await setup(page, { sync: false, idleLink: true, conflict: false });
+    const before = await state(page);
+    await page.evaluate(() => {
+      window.MAWE_I18N.applyLanguage('en');
+      window.confirm = text => {
+        document.body.dataset.warning = text;
+        MaweSettings.updateEditorSettings({ multiSubtitleAutoSyncDuration: true });
+        return true;
+      };
+    });
+    await page.keyboard.press('g');
+    await expect(page.locator('body')).toHaveAttribute('data-warning', /Replace existing bindings: 1/);
+    expect(await state(page)).toEqual(before);
+  });
+
+  test('the same one-to-one pairing does not prompt about displacement', async ({ page }) => {
+    await setup(page, { conflict: false, bound: false });
+    await page.keyboard.press('g');
+    const warnings = [];
+    page.on('dialog', async d => { warnings.push(d.message()); await d.dismiss(); });
+    await page.evaluate(() => MaweBindingAlign.bindSelectedSubtitlePair());
+    expect(warnings).toEqual([]);
+    expect((await results(page)).links).toEqual([['primary0', 'sub0']]);
   });
 
   test('changing selection during confirmation cannot create a stale binding', async ({ page }) => {

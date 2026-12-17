@@ -142,17 +142,19 @@ export function initMaweBindingAlign() {
   const autoSync = MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration;
   const target = autoSync ? alignmentTarget(main, extension, track) : null;
   const sync = Boolean(target && !target.invalid);
-  const confirmation = sync ? confirmAlignmentImpact(track, [extensionIndex], [target], true) : null;
+  const confirmation = confirmAlignmentImpact(track, [extensionIndex], sync ? [target] : [], { main, extension });
   if (confirmation === false) return;
   return MaweCommands.run('绑定双语字幕', (command) => {
     if (confirmation && (!confirmation.current() || MaweBoot.DATA.segments[mainIndex] !== main
-        || !MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration)) return staleAlignment();
+        || autoSync !== MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration)) return staleAlignment();
     MaweMultiSubtitleCore.addSubtitleBinding(main, extension, track);
     if (sync) applyAlignment(track, [target]);
     MaweMultiSubtitleCore.markMainSegmentsDirty([main]);
     if (!sync) MaweMultiSubtitleCore.markMultiSubtitleDirty();
     const notice = confirmation ? {
-      text: (window.MAWE_I18N.language === 'en' ? 'Bound and aligned: ' : '已绑定并同步时长，') + confirmation.detail,
+      text: (window.MAWE_I18N.language === 'en'
+        ? (sync ? 'Bound and aligned: ' : 'Bound: ')
+        : (sync ? '已绑定并同步时长，' : '已绑定，')) + confirmation.detail,
       type: 'warning', undo: true,
     } : null;
     command.commit({ cueList: true, waveform: 'overlay', ...(sync ? { preview: 'update' } : {}) }, notice);
@@ -244,14 +246,20 @@ export function initMaweBindingAlign() {
   }
 
   // G 与 H 共用冲突计算、确认范围和最终写入。无冲突时不弹窗，返回 false 表示不能继续。
-  function confirmAlignmentImpact(track, indices, targets, binding = false) {
-    const { trim, remove, unbind } = MaweMultiSubtitleCore.previewExtensionAlignment(track, targets);
-    if (!trim && !remove) return null;
+  function confirmAlignmentImpact(track, indices, targets, binding = null) {
+    const { trim, remove, unbind, replace, otherTracks } =
+      MaweMultiSubtitleCore.previewExtensionAlignment(track, targets, binding);
+    if (!trim && !remove && !replace) return null;
     const english = window.MAWE_I18N.language === 'en';
     const details = [];
     if (trim) details.push(english ? 'Trim: ' + trim : '裁短 ' + trim + ' 条');
     if (remove) details.push(english ? 'Delete: ' + remove : '删除 ' + remove + ' 条');
-    if (unbind) details.push(english ? 'Unlink: ' + unbind : '解除 ' + unbind + ' 组绑定');
+    if (replace) {
+      const extra = otherTracks
+        ? (english ? ' (other tracks: ' + otherTracks + ')' : '（其它轨道 ' + otherTracks + ' 组）') : '';
+      details.push((english ? 'Replace existing bindings: ' + replace : '替换已有绑定 ' + replace + ' 组') + extra);
+    }
+    if (unbind) details.push(english ? 'Unlink: ' + unbind : (replace ? '因删除解除 ' : '解除 ') + unbind + ' 组绑定');
     const detail = details.join(english ? ' · ' : '，');
     const checkScope = alignmentScope(track, indices);
     const before = MaweState.segmentsFingerprint();
@@ -260,13 +268,17 @@ export function initMaweBindingAlign() {
     const current = () => checkScope() && before === MaweState.segmentsFingerprint()
       && view === JSON.stringify(MaweHistory.snapshotEditorSelection())
       && limit === MaweCoreState.waveformEditor?.cueEditLimitMs();
-    const warning = english
-      ? (binding ? 'Binding will auto-align this subtitle and affect overlapping subtitles.\n'
-                 : 'Some overlapping subtitles may be outside your selection.\n')
-        + detail + (binding ? '\nContinue binding?' : '\nContinue?')
-      : (binding ? '绑定时将自动同步时长，还会影响未选中的副字幕。\n'
-                 : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n')
-        + detail + (binding ? '。\n继续绑定？' : '。\n继续对齐？');
+    let warning;
+    if (binding) {
+      warning = english
+        ? (trim || remove ? 'Auto-alignment will affect overlapping subtitles.'
+                          : 'This will change existing subtitle pairs.')
+        : (trim || remove ? '绑定时将自动同步时长，还会影响未选中的副字幕。' : '绑定将改变原有的配对关系。');
+      warning += '\n' + detail + (english ? '\nContinue binding?' : '。\n继续绑定？');
+    } else {
+      warning = english ? 'Some overlapping subtitles may be outside your selection.\n' + detail + '\nContinue?'
+                        : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n' + detail + '。\n继续对齐？';
+    }
     if (!window.confirm(warning)) return false;
     if (!current()) return staleAlignment();
     return { current, detail };
