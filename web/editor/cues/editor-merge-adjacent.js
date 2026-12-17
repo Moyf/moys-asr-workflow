@@ -1,11 +1,30 @@
 import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweCoreState } from '../state/editor-core-state.js';
+import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSelection } from './editor-selection.js';
 import { mergeExtensionSegments, mergeSegments } from './editor-segment-ops.js';
 import { getCurrentCuePanelTarget } from './editor-cue-panel.js';
-import { getOverlayTrack, mergeOverlaySegments } from './overlay-track.js';
+import { getOverlayTrack, mergeOverlayCues, mergeOverlaySegments } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+
+// UI callers opt in to quick edit. Batch and AI operations keep using the merge primitives.
+export function mergeSubtitlesFromUser(indices, { kind = 'main', track = null, detachPanel = false } = {}) {
+  const waveform = MaweSettings.EDITOR_SETTINGS.quickEditAfterMerge ? MaweCoreState.waveformEditor : null;
+  // Close any older popup before replacing its cue, whose ID the merge can reuse.
+  if (waveform?.cueQuickEdit) waveform.closeCueQuickEdit();
+  const onMerged = waveform && ((index, segment, caretOffset) => {
+    if (waveform !== MaweCoreState.waveformEditor || waveform.options.getSegments(kind)?.[index] !== segment) return;
+    if (!waveform.firstVisibleCueBlock(kind, index)) waveform.revealTime(segment.start, true, { behavior: 'auto' });
+    waveform.openCueQuickEditAtIndex(kind, index, null, caretOffset);
+  });
+  if (kind === 'extension') return mergeExtensionSegments(indices, track, onMerged);
+  if (kind === 'overlay') {
+    return detachPanel ? mergeOverlayCues(indices, onMerged) : mergeOverlaySegments(indices, { onMerged });
+  }
+  return mergeSegments(indices, onMerged);
+}
 
 // 相邻字幕合并。
 export function mergeAdjacentSubtitle(direction, target = getCurrentCuePanelTarget(), finishEdit = null) {
@@ -30,8 +49,5 @@ export function mergeAdjacentSubtitle(direction, target = getCurrentCuePanelTarg
   }
   const indices = direction < 0 ? [neighbor, index] : [index, neighbor];
   finishEdit?.();
-  if (extension) return mergeExtensionSegments(indices, track);
-  if (overlay) return mergeOverlaySegments(indices);
-  mergeSegments(indices);
-  return true;
+  return mergeSubtitlesFromUser(indices, { kind: target?.kind, track }) !== false;
 }

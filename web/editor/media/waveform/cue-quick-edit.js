@@ -90,8 +90,8 @@ export function createWaveformModule(dependencies) {
   class WaveformMethods {
 
     // 通用弹窗壳。caret: 'click' = 光标定位到 event 命中的字符（解析
-    // 失败放末尾）；'end' = 句尾/词尾；'select' = 全选。commit(state) 在
-    // 关闭 / 失焦时调用（幂等由实现方保证），navigate(state, ±1) 响应
+    // 失败放末尾）；'end' = 句尾/词尾；'select' = 全选；数字 = 合并接缝。
+    // commit(state) 在关闭 / 失焦时调用（幂等由实现方保证），navigate(state, ±1) 响应
     // Tab / Shift+Tab。返回内部状态对象。
     /** @this {import('./waveform-types.js').WaveformInstance} */
     _openQuickEditPopup({
@@ -131,6 +131,10 @@ export function createWaveformModule(dependencies) {
       textarea.spellcheck = false;
       textarea.value = value;
       textarea.setAttribute('aria-label', ariaLabel);
+      const fromMerge = typeof caret === 'number';
+      let edited = false;
+      let deletionKey = null;
+      if (fromMerge) textarea.addEventListener('input', () => { edited = true; });
 
       popup.append(header, textarea);
 
@@ -175,6 +179,22 @@ export function createWaveformModule(dependencies) {
         // Esc 是取消组词：跳过气泡快捷键，交给输入法原生处理，避免确认
         // 候选词误关气泡或打断组词。
         if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
+        // A held merge key can repeat into the new textarea. Only repeat
+        // deletions whose initial keydown happened in this popup.
+        if (fromMerge && (keyEvent.key === 'Backspace' || keyEvent.key === 'Delete')) {
+          if (!keyEvent.repeat) deletionKey = keyEvent.key;
+          else if (keyEvent.key !== deletionKey) {
+            keyEvent.preventDefault();
+            keyEvent.stopPropagation();
+            return;
+          }
+        }
+        // An untouched merge popup has no text history. Let the editor undo the merge.
+        if (fromMerge && !edited && (keyEvent.ctrlKey || keyEvent.metaKey)
+          && !keyEvent.altKey && !keyEvent.shiftKey && keyEvent.key.toLowerCase() === 'z') {
+          this.discardCueQuickEdit();
+          return;
+        }
         const edges = cueEditCaretEdges(textarea);
         const direction = merge && cueEditMergeDirection(keyEvent, edges);
         if (direction) {
@@ -254,7 +274,7 @@ export function createWaveformModule(dependencies) {
         return state;
       }
       const text = textarea.value;
-      const caretOffset = !caretCollapsed
+      const caretOffset = fromMerge ? value.slice(0, caret).replace(/\r\n?/g, '\n').length : !caretCollapsed
         ? text.length
         : caretCollapsed.collapsed === text
           ? caretCollapsed.offset
@@ -270,7 +290,7 @@ export function createWaveformModule(dependencies) {
     // 锚定与编辑光标定位；caretAtEnd 跳过光标定位、直接放在句尾
     //（创建/导航入口使用）。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openCueQuickEdit(track, index, anchorElement, event, { caretAtEnd = false } = {}) {
+    openCueQuickEdit(track, index, anchorElement, event, { caretAtEnd = false, caretOffset = null } = {}) {
       const original = this.options.getSegments(track)?.[index];
       if (!original || !anchorElement?.isConnected) return;
       const projectSession = this.options.getProjectSession?.();
@@ -289,7 +309,7 @@ export function createWaveformModule(dependencies) {
             || projectSession !== this.options.getProjectSession?.()) return;
           const current = this.options.getSegments(track) || [];
           const nextIndex = segment.id ? current.findIndex(cue => cue?.id === segment.id) : actualIndex;
-          if (nextIndex >= 0) this.openCueQuickEditAtIndex(track, nextIndex);
+          if (nextIndex >= 0) this.openCueQuickEditAtIndex(track, nextIndex, null, caretOffset);
         });
         return;
       }
@@ -302,12 +322,12 @@ export function createWaveformModule(dependencies) {
         ariaLabel: localizedWaveformMessage('字幕文本', 'Cue text'),
         anchorElement,
         event,
-        caret: caretAtEnd ? 'end' : 'click',
+        caret: caretOffset ?? (caretAtEnd ? 'end' : 'click'),
         commit: (state) => this._commitCueQuickEditState({ ...state, track, index: actualIndex, segmentId: segment.id || null }),
         hasUncommittedText: (state) => {
           const current = this.options.getSegments(track) || [];
           const target = segment.id ? current.find(candidate => candidate?.id === segment.id) : current[actualIndex];
-          return Boolean(target && state.textarea.value.replace(/\r\n?/g, '\n') !== String(target.text ?? ''));
+          return Boolean(target && state.textarea.value !== String(target.text ?? '').replace(/\r\n?/g, '\n'));
         },
         navigate: (state, direction) => this.navigateCueQuickEdit({ ...state, track, index: actualIndex, segmentId: segment.id || null }, direction),
         split: (state, offset) => this.options.onCueQuickEditSplit?.(track, actualIndex, offset, state),
@@ -389,10 +409,11 @@ export function createWaveformModule(dependencies) {
     // 重试期间若打开了其他气泡或字幕已被撤销删除则静默放弃，彻底找不到
     // 时调用 onGiveUp（调用方回退到旧版聚焦字幕面板文本框）。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    openCueQuickEditAtIndex(track, index, onGiveUp = null) {
+    openCueQuickEditAtIndex(track, index, onGiveUp = null, caretOffset = null) {
       const projectSession = this.options.getProjectSession?.();
       const generation = this._cueQuickEditRequestGeneration = (this._cueQuickEditRequestGeneration || 0) + 1;
       const original = this.options.getSegments(track)?.[index];
+      const focusAtRequest = document.activeElement;
       const maxAttempts = 30;
       let attempts = 0;
       const attempt = () => {
@@ -407,13 +428,29 @@ export function createWaveformModule(dependencies) {
         const current = this.options.getSegments(track) || [];
         const targetIndex = original.id ? current.findIndex(segment => segment?.id === original.id) : index;
         if (targetIndex < 0 || !current[targetIndex]) return;
-        const block = this.firstVisibleCueBlock(track, targetIndex);
-        if (block) {
-          const rect = block.getBoundingClientRect();
-          this.openCueQuickEdit(track, targetIndex, block, {
-            clientX: rect.left + rect.width / 2,
+        // Undo can restore a cue with the same ID; a newer input can take focus
+        // while waiting for the waveform row. Neither should receive this caret.
+        if (caretOffset != null && (current[targetIndex] !== original || document.activeElement !== focusAtRequest)) return;
+        let anchor = this.firstVisibleCueBlock(track, targetIndex);
+        let horizontalRatio = 0.5;
+        // A list merge can keep the first cue disabled. Anchor to the visible
+        // waveform row when the display setting intentionally hides its block.
+        if (!anchor && caretOffset != null && this.isSegmentHiddenForDisplay(original)) {
+          anchor = this.firstVisibleBlock('.waveform-row', row =>
+            Number(row.dataset.startMs) < original.end && Number(row.dataset.endMs) > original.start);
+          if (anchor) {
+            const rowStart = Number(anchor.dataset.startMs);
+            const rowEnd = Number(anchor.dataset.endMs);
+            const cueCenter = (Math.max(rowStart, original.start) + Math.min(rowEnd, original.end)) / 2;
+            horizontalRatio = (cueCenter - rowStart) / (rowEnd - rowStart);
+          }
+        }
+        if (anchor) {
+          const rect = anchor.getBoundingClientRect();
+          this.openCueQuickEdit(track, targetIndex, anchor, {
+            clientX: rect.left + rect.width * horizontalRatio,
             clientY: rect.top + rect.height / 2,
-          }, { caretAtEnd: true });
+          }, { caretAtEnd: true, caretOffset });
           return;
         }
         attempts += 1;
@@ -469,9 +506,9 @@ export function createWaveformModule(dependencies) {
     // 片段）。只渲染在视口外的缓冲行不算就绪：气泡锚在视口外的话用户
     // 看不到，宁可等 revealTime 把它滚进来。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    firstVisibleBlock(selector) {
+    firstVisibleBlock(selector, matches = null) {
       const blocks = [...(/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(selector)))]
-        .filter((block) => block.isConnected && !block.hidden);
+        .filter((block) => block.isConnected && !block.hidden && (!matches || matches(block)));
       if (!blocks.length) return null;
       const viewport = this.scroll.getBoundingClientRect();
       return blocks.find((block) => {
@@ -698,8 +735,8 @@ export function createWaveformModule(dependencies) {
         : state.index;
       const segment = index >= 0 ? segments[index] : null;
       if (!segment) return false;
-      const text = state.textarea.value.replace(/\r\n?/g, '\n');
-      if (text === String(segment.text ?? '')) return false;
+      const text = state.textarea.value;
+      if (text === String(segment.text ?? '').replace(/\r\n?/g, '\n')) return false;
       this.options.onCueQuickEditText?.(state.track, index, text);
       return true;
     }
