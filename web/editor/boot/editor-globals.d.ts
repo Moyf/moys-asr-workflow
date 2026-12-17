@@ -169,7 +169,7 @@ interface MaweHostApi {
   files: {
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
-    writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;
+    writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob, options?: { projectMode: 'new' | 'bound' }): Promise<void>;
     downloadBlob(blob: Blob, filename: string): void;
   };
   server: { fetch(url: string | URL, options?: RequestInit): Promise<Response> };

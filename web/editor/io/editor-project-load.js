@@ -229,7 +229,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       await MaweHost.files.writeBlob(handle, () => {
         if (!current()) throw new DOMException('工程已切换', 'AbortError');
         return new Blob([JSON.stringify(project, null, 2)], { type: 'application/json;charset=utf-8' });
-      });
+      }, { projectMode: 'new' });
       if (!current()) return false;
       applyCanonicalProject(project, handle.name, { loadGeneration: generation });
       MaweServerSave.projectFileHandle = handle;
@@ -293,6 +293,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
       MaweBoot.SERVER_CONFIG.canGapRemovedVideoExport = false;
       MaweBoot.SERVER_CONFIG.gapRemovedVideoSourceName = null;
       MaweBoot.SERVER_CONFIG.sourceMediaId = null;
+      MaweBoot.SERVER_CONFIG.contentRevision = null;
     }
     MaweProjectSave.updateProjectDirtyIndicator();
     MaweBurnVideoExport?.invalidateBinding();
