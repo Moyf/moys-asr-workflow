@@ -3449,7 +3449,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 if len(values) != 1:
                     raise PreviewAudioMissing("音轨预览已失效，请重新选择。")
                 with self.editor_server.preview_audio.media(values[0]) as asset:
-                    self.send_file(asset, include_body, private=True)
+                    # Generated audio-only previews use an MP4 container, not LATM as some OS MIME tables report.
+                    content_type = "audio/mp4" if asset.suffix == ".m4a" else None
+                    self.send_file(asset, include_body, private=True, content_type=content_type)
                 return
             self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
             if path == PREVIEW_AUDIO_URL:
@@ -4952,7 +4954,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             return None
         return candidate if candidate.is_file() else None
 
-    def send_file(self, path: Path, include_body: bool, *, private: bool = False, imported: bool = False) -> None:
+    def send_file(
+        self, path: Path, include_body: bool, *, private: bool = False, imported: bool = False,
+        content_type: str | None = None,
+    ) -> None:
         try:
             size = path.stat().st_size
             selected_range = parse_byte_range(self.headers.get("Range"), size)
@@ -4968,7 +4973,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         start, end = selected_range if selected_range else (0, size - 1)
         length = end - start + 1
         self.send_response(HTTPStatus.PARTIAL_CONTENT if selected_range else HTTPStatus.OK)
-        self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+        self.send_header("Content-Type", content_type or mimetypes.guess_type(path.name)[0] or "application/octet-stream")
         if imported:
             self.send_header("X-MAW-Import-Name", quote(path.name))
             self.send_header("X-MAW-Import-Path", quote(str(path)))

@@ -647,12 +647,14 @@ export function initMaweTextProcess() {
         if (trackId) extensionChanged = true;
       }
       if (extensionChanged) MaweMultiSubtitleCore.markMultiSubtitleDirty();
-      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' });
-      MaweHistory.updateUndoRedoButtons();
-      MaweHint.flashHint(affected
-        ? '已应用文本处理：' + changes.length + ' 条字幕，' + affected + ' 条字词时间码未能完整保留'
-        : '已应用文本处理：' + changes.length + ' 条字幕', affected ? 'warning' : 'success');
-    });
+      command.commit({ cueList: true, waveform: 'overlay', preview: 'update' }, {
+        text: affected
+          ? '已应用文本处理：' + changes.length + ' 条字幕，' + affected + ' 条字词时间码未能完整保留'
+          : '已应用文本处理：' + changes.length + ' 条字幕',
+        type: affected ? 'warning' : 'success',
+        undo: changes.length > 1,
+      });
+    }, { captureView: true });
   }
 
   $('text-process-btn').addEventListener('click', () => openTextProcessModal());
