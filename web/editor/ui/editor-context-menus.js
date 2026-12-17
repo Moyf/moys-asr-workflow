@@ -539,7 +539,8 @@ export function initMaweContextMenus() {
 
   function showExtensionContextMenu(x, y, index, timeMs = null, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
     const segment = track?.segments?.[index];
-    if (!segment) return;
+    if (!segment || MaweSelection.isHiddenDisabled(index, track)) return;
+    if (MaweState.selection.isPassiveExtension(index)) MaweSelection.selectOnlyExtension(index, track, false);
     MaweDom.ctxmenu.innerHTML = '';
     const addItem = (label, fn, danger = false, disabled = false, kbd = '', reason = '请先解绑当前副字幕') => {
       const item = document.createElement('div');
@@ -561,7 +562,6 @@ export function initMaweContextMenus() {
       });
       MaweDom.ctxmenu.appendChild(item);
     };
-    if (MaweState.selection.isPassiveExtension(index)) MaweSelection.selectOnlyExtension(index, track, false);
     const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
     addItem('在鼠标位置拆分', () => MaweSplitCore.openExtensionSplitModal(index, timeMs, track), false, false, 'B');
     // 被动联选只提示绑定关系。明确右键该行时，只处理点中的一条。
@@ -569,17 +569,18 @@ export function initMaweContextMenus() {
     const deleteIndices = active.includes(index) ? active.sort((a, b) => a - b) : [index];
     const scope = trackMenuScope('extension', track, deleteIndices);
     const contiguous = scope.batch && deleteIndices.every((value, i) => value === deleteIndices[0] + i);
-    addItem(
+    const addScopedItem = (label, fn, ...options) => addItem(label, scope.guard(fn), ...options);
+    addScopedItem(
       '合并副字幕块',
-      scope.guard(() => MaweSegmentOps.mergeExtensionSegments(deleteIndices, track)),
+      () => MaweSegmentOps.mergeExtensionSegments(deleteIndices, track),
       false,
       !contiguous,
       'C',
       scope.batch ? '选中的副字幕必须连续' : '请选择至少两个副字幕块',
     );
     addItem(scope.statusLabel, scope.toggle, false, false, scope.batch ? '' : altClickHint());
-    addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
-      scope.guard(() => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track)), true, false, 'Delete');
+    addScopedItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
+      () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
     if (binding) addItem('对齐主字幕时间范围', () => MaweBindingAlign.alignExtensionToMainTimeRange(index, track), false, false, 'H');
     if (binding) addItem('解绑', () => {
       MaweSelection.selectOnlyExtension(index);
