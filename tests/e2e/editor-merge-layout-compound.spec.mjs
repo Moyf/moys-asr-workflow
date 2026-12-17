@@ -1,0 +1,210 @@
+import { expect, test } from '@playwright/test';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload,
+  generateWav, makeTempDir, startServer,
+} from './helpers.mjs';
+
+const cue = (id, start, end, text) => ({ id, start, end, text });
+const tracks = [
+  cue('first', 600, 1400, '暮色'),
+  cue('second', 1600, 2400, '暮色'),
+  cue('center', 2600, 4600, '灯光照亮雨夜'),
+  cue('next', 4700, 5400, '回家'),
+];
+let server, fixture, project;
+
+test.beforeEach(async ({ page }) => {
+  fixture = makeTempDir('merge-layout-compound');
+  const media = generateWav(join(fixture, 'sample.wav'), 8);
+  project = join(fixture, 'sample.mosp');
+  writeFileSync(project, JSON.stringify({
+    media: '', segments: tracks, waveform: generateWaveformPayload(8000),
+    multi_subtitle: {
+      schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+      active_track_id: 'translation', tracks: [{id:'translation', name:'Translation', language:'zh',
+        segments: [
+          cue('ext-a', 600, 1300, '清晨'),
+          cue('ext-b', 1600, 2400, '城市刚醒'),
+          cue('ext-c', 2600, 3400, '出发'),
+        ],
+      }], bindings: [],
+    },
+    overlay_track: { enabled: true, segments: [
+      cue('overlay-a', 900, 1650, '晴'),
+      cue('overlay-b', 1800, 3400, '上午散步'),
+      cue('overlay-c', 3600, 4500, '微风'),
+    ]},
+  }));
+  server = await startServer(project, media, await findFreePort());
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.addInitScript(() => {
+    const key = 'moy.asr.editor.settings.v1';
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({
+      autoSaveProject: false, showQuickEditAfterMerge: false, theme: 'dark',
+    }));
+  });
+  await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => window.MAWE_I18N.applyLanguage('zh'));
+  await expect(page.locator('.cue[data-idx="2"] .text').first()).toHaveText('灯光照亮雨夜');
+});
+test.afterEach(async () => {
+  await server?.stop();
+  if (fixture) cleanupTempDir(fixture);
+});
+
+const snapshot = page => page.evaluate(() => MaweBoot.DATA.segments.map(({id, start, end, text}) => ({ id, start, end, text })));
+const workspaces = page => page.locator('#workspace-preset');
+const menu = page => page.locator('#ctxmenu');
+const splitDialog = page => page.locator('#multi-subtitle-split-modal');
+const photo = async (page, name) => {
+  const dir = process.env.MAW_THREE_SCREENSHOTS;
+  if (dir) {
+    mkdirSync(dir, { recursive: true });
+    await page.screenshot({ path: join(dir, name + '.png'), animations: 'disabled' });
+  }
+};
+async function mergeIdentical(page) {
+  await page.locator('.cue[data-idx="0"] .text').first().click();
+  await page.locator('.cue[data-idx="1"] .text').first().click({ modifiers: ['Shift'] });
+  await page.locator('.cue[data-idx="0"] .text').first().click({ button: 'right' });
+  await menu(page).getByText('合并 2 条字幕', { exact: true }).click();
+}
+test('default dedup preserves the combined range, setting off persists and old join returns', async ({ page }) => {
+  const original = await snapshot(page);
+  await mergeIdentical(page);
+  await expect.poll(() => snapshot(page).then(v => v[0].text)).toBe('暮色');
+  const merged = (await snapshot(page))[0];
+  expect([merged.start, merged.end]).toEqual([original[0].start, original[1].end]);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => snapshot(page)).toEqual(original);
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-split-merge').click();
+  await expect(page.locator('#merge-identical-captions')).toBeChecked();
+  await page.locator('#merge-identical-captions').uncheck();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await mergeIdentical(page);
+  await expect.poll(() => snapshot(page).then(v => v[0].text)).toBe('暮色暮色');
+});
+
+test('hide three modules, retain one, and restore from saved workspace after switching and reload', async ({ page }) => {
+  await photo(page, 'before-layout');
+  await page.locator('#layout-visible-control summary').click();
+  for (const id of ['player', 'panel', 'wave']) {
+    await page.locator('[data-layout-visible="' + id + '"]').uncheck();
+    await expect(page.locator('[data-dock-module="' + id + '"]')).toBeHidden();
+  }
+  await expect(page.locator('[data-layout-visible="cues"]')).toBeDisabled();
+  await expect(page.locator('[data-dock-module="cues"]')).toBeVisible();
+  await photo(page, 'after-layout');
+  await page.locator('#layout-visible-control summary').click();
+  if (!(await page.locator('#workspace-save-as').isVisible())) await page.locator('#layout-edit-toggle').click();
+  page.once('dialog', dialog => dialog.accept('字幕专注'));
+  await page.locator('#workspace-save-as').click();
+  await expect(workspaces(page)).toHaveValue('saved:字幕专注');
+  await workspaces(page).selectOption('classic');
+  await expect(page.locator('[data-dock-module="wave"]')).toBeVisible();
+  await workspaces(page).selectOption('saved:字幕专注');
+  await expect(page.locator('[data-dock-module="wave"]')).toBeHidden();
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect(workspaces(page)).toHaveValue('saved:字幕专注');
+  await expect(page.locator('[data-dock-module="wave"]')).toBeHidden();
+  await expect(page.locator('[data-dock-module="cues"]')).toBeVisible();
+});
+
+async function openCompound(page, direction, index = 2) {
+  await page.locator('.cue[data-idx="' + index + '"] .text').first().click({ button: 'right' });
+  const head = menu(page).getByRole('button', { name: '拆分后合并', exact: true });
+  await head.focus();
+  await page.keyboard.press('ArrowRight');
+  const action = menu(page).getByRole('button', { name: direction === 'previous'
+    ? '左半句合并至上一条' : '右半句合并至下一条' });
+  return action;
+}
+
+test('split then merge each direction with a single undo; no mutation until confirmation', async ({ page }) => {
+  const original = await snapshot(page);
+  for (const direction of ['previous', 'next']) {
+    const option = await openCompound(page, direction);
+    await photo(page, 'compound-menu-' + direction);
+    await option.click();
+    await expect(splitDialog(page)).toBeVisible();
+    await expect(page.locator('#multi-subtitle-split-duplicate')).toBeHidden();
+    expect(await snapshot(page)).toEqual(original);
+    await page.locator('#multi-subtitle-split-confirm').click();
+    await expect(splitDialog(page)).toBeHidden();
+    const changed = await snapshot(page);
+    expect(changed.map(v => v.id)).toEqual(original.map(v => v.id));
+    expect(changed[0]).toEqual(original[0]);
+    if (direction === 'previous') {
+      expect(changed[1].text + changed[2].text).toBe(original[1].text + original[2].text);
+      expect(changed[1].end).toBeGreaterThan(original[2].start);
+    } else {
+      expect(changed[2].text + changed[3].text).toBe(original[2].text + original[3].text);
+      expect(changed[3].start).toBeLessThan(original[2].end);
+    }
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => snapshot(page)).toEqual(original);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => snapshot(page)).toEqual(changed);
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => snapshot(page)).toEqual(original);
+  }
+  const unavailable = await openCompound(page, 'previous', 0);
+  await expect(unavailable).toHaveAttribute('aria-disabled', 'true');
+});
+
+
+test('compound merge preserves split word timing and saved cue IDs; unavailable when bound or styled differently', async ({ page }) => {
+  await page.evaluate(() => {
+    const center = MaweBoot.DATA.segments[2];
+    center.items = [...center.text].map((text, i) => ({ start: 2600 + i * 300, end: 2860 + i * 300, text }));
+    MaweBoot.DATA.segments[3].assOverride = { scale: 1.35 };
+  });
+  let action = await openCompound(page, 'next');
+  await expect(action).toHaveAttribute('aria-disabled', 'true');
+  await expect(action).toHaveAttribute('data-title', '相邻字幕样式或标记不同，无法安全合并');
+  await page.mouse.click(100, 40);
+  await page.evaluate(() => {
+    delete MaweBoot.DATA.segments[3].assOverride;
+    const multi = MaweMultiSubtitleCore.getMultiSubtitleState();
+    multi.bindings.push({ id:'binding-fixture', track_id:'translation',
+      main_segment_ids:['center'], extension_segment_ids:['ext-c'] });
+  });
+  action = await openCompound(page, 'next');
+  await expect(action).toHaveAttribute('aria-disabled', 'true');
+  await expect(action).toHaveAttribute('data-title', '请先解除相邻字幕的主副绑定');
+  await page.mouse.click(100, 40);
+  await page.evaluate(() => { MaweMultiSubtitleCore.getMultiSubtitleState().bindings = []; });
+
+  const items = () => page.evaluate(() => MaweBoot.DATA.segments.flatMap(cue =>
+    (cue.items ?? []).map(({start,end,text}) => ({start,end,text})),
+  ));
+  const before = await items();
+  await (await openCompound(page, 'next')).click();
+  await page.locator('#multi-subtitle-split-confirm').click();
+  await expect(splitDialog(page)).toBeHidden();
+  expect(await items()).toEqual(before);
+  const edited = await snapshot(page);
+  await page.keyboard.press('Control+s');
+  await expect.poll(() => JSON.parse(readFileSync(project,'utf8')).segments.map(v => v.text))
+    .toEqual(edited.map(v => v.text));
+  await page.reload({waitUntil:'domcontentloaded'});
+  await expect.poll(() => snapshot(page)).toEqual(edited);
+  expect(await items()).toEqual(before);
+});
+
+test('restoring a legacy or all-hidden workspace keeps the view recoverable', async ({ page }) => {
+  await page.evaluate(() => {
+    const editor = MaweCoreState.waveformEditor;
+    editor.setLayoutData({ ...editor.getLayoutData(), hiddenModules: ['player','panel','wave','cues','unknown'] });
+  });
+  for (const id of ['player', 'panel', 'wave', 'cues']) {
+    await expect(page.locator('[data-dock-module="' + id + '"]')).toBeVisible();
+  }
+  await page.locator('#layout-visible-control summary').click();
+  await expect(page.locator('[data-layout-visible]:checked')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#layout-visible-control')).not.toHaveAttribute('open');
+});

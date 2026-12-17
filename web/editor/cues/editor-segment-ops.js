@@ -77,10 +77,12 @@ export function initMaweSegmentOps() {
       MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') }),
     );
     const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
-    const mainJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segs, separator, assRule);
+    const mainJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segs, separator, assRule, {
+      deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false,
+    });
     // The linked secondary merge has its own language and separator. This
     // correction concerns only the main cue the person explicitly merged.
-    const correction = manual
+    const correction = manual && !mainJoin.deduplicated
       ? window.AsrEditorUtils.planInsertedMergeSeparator(segs, separator, assRule, mainJoin)
       : null;
     const merged = {
@@ -111,6 +113,7 @@ export function initMaweSegmentOps() {
           text: extensionMergeSegments.map((s) => s.text || '').join('\n'),
         })),
         MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+        { deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false },
       );
       mergedExtension = {
         id: window.AsrEditorUtils.uniqueStableSegmentId(
@@ -254,8 +257,11 @@ export function initMaweSegmentOps() {
       MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, { text: segments.map((s) => s.text || '').join('\n') }),
     );
     const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
-    const extensionJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
-    const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, extensionJoin);
+    const extensionJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule, {
+      deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false,
+    });
+    const correction = extensionJoin.deduplicated ? null
+      : window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, extensionJoin);
     // 副轨段可带颜色组（JSON_SCHEMA §1.6）：颜色按有效颜色名继承（同组沿用组
     // 引用、跨组同色物化自持 head）；未继承时 splice 前按切点拆组。
     const colorGroup = window.AsrEditorUtils.resolveMergedColorInheritance(track.segments, sorted);
@@ -268,6 +274,7 @@ export function initMaweSegmentOps() {
       start: segments[0].start,
       end: segments[segments.length - 1].end,
       text: extensionJoin.text,
+      ...(segments.some(segment => Array.isArray(segment.items)) ? { items: extensionJoin.items } : {}),
       ...(segments[0].assOverride ? { assOverride: window.AsrEditorUtils.normalizeAssOverride(segments[0].assOverride) } : {}),
       color: colorGroup.head,
       color_ref: colorGroup.ref,

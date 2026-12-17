@@ -146,6 +146,7 @@ export function createWaveformModule(dependencies) {
       if (this.settings.layoutEditing) this.workspace.classList.add('layout-editing');
       this.applyLayoutVariables();
       this.applyCustomLayoutTree();
+      this.syncLayoutVisibilityControls();
       (/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-waveform-mode]'))).forEach((button) => {
         button.classList.toggle('active', button.dataset.waveformMode === this.settings.mode);
       });
@@ -236,6 +237,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutColumnPercent = normalized.columnPercent;
       this.settings.layoutRows = normalized.rows;
       this.settings.layoutTree = normalized.tree;
+      this.settings.hiddenModules = normalized.hiddenModules;
       this.settings.layoutEditing = false;
       saveSettings(this.settings);
       this.applyLayout();
@@ -388,8 +390,42 @@ export function createWaveformModule(dependencies) {
         });
       });
       this.bindWorkspaceDockTarget();
+      const controls = document.getElementById('layout-visible-control');
+      controls?.addEventListener('change', (event) => {
+        const box = /** @type {HTMLInputElement} */ (event.target);
+        const id = box?.dataset.layoutVisible;
+        if (!id || !Object.hasOwn(MODULE_LABELS, id)) return;
+        const hidden = this.settings.hiddenModules.filter(value => value !== id);
+        if (!box.checked) hidden.push(id);
+        if (hidden.length === Object.keys(MODULE_LABELS).length) {
+          this.syncLayoutVisibilityControls();
+          return;
+        }
+        this.recordLayoutUndo('调整分区显示');
+        this.settings.layout = 'custom';
+        this.settings.hiddenModules = hidden;
+        this.applyLayout();
+        this.render();
+        saveSettings(this.settings);
+      });
+      controls?.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        controls.removeAttribute('open');
+        /** @type {HTMLElement|null} */ (controls.querySelector('summary'))?.focus();
+      });
     }
 
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    syncLayoutVisibilityControls() {
+      const hidden = this.settings.hiddenModules;
+      for (const box of /** @type {NodeListOf<HTMLInputElement>} */ (
+        document.querySelectorAll('[data-layout-visible]')
+      )) {
+        box.checked = !hidden.includes(box.dataset.layoutVisible);
+        box.disabled = box.checked && hidden.length === Object.keys(MODULE_LABELS).length - 1;
+      }
+    }
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     bindWorkspaceDockTarget() {
@@ -525,6 +561,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     createCustomLayoutNode(node) {
+      if (!node) return null;
       const elements = {
         player: this.playerWrap,
         panel: this.panel,
@@ -532,12 +569,16 @@ export function createWaveformModule(dependencies) {
         wave: this.pane,
       };
       if (node.type === 'module') {
+        if (this.settings.hiddenModules.includes(node.id)) return null;
         const slot = document.createElement('div');
         slot.className = 'layout-child layout-module-slot';
         slot.dataset.layoutModule = node.id;
         if (elements[node.id]) slot.appendChild(elements[node.id]);
         return slot;
       }
+      const childA = this.createCustomLayoutNode(node.children[0]);
+      const childB = this.createCustomLayoutNode(node.children[1]);
+      if (!childA || !childB) return childA || childB;
       const split = document.createElement('div');
       split.className = `layout-split layout-split-${node.direction}`;
       split.dataset.layoutDirection = node.direction;
@@ -548,8 +589,8 @@ export function createWaveformModule(dependencies) {
       const divider = document.createElement('div');
       divider.className = `layout-split-divider layout-split-divider-${node.direction}`;
       divider.title = node.direction === 'row' ? '拖动调整左右区域比例' : '拖动调整上下区域比例';
-      first.appendChild(this.createCustomLayoutNode(node.children[0]));
-      second.appendChild(this.createCustomLayoutNode(node.children[1]));
+      first.appendChild(childA);
+      second.appendChild(childB);
       split.append(first, divider, second);
       this.applyCustomSplitRatio(first, node.ratio);
       this.bindCustomLayoutDivider(divider, split, first, node);
@@ -611,9 +652,20 @@ export function createWaveformModule(dependencies) {
         ? this.settings.layoutTree
         : cloneLayoutTree(DEFAULT_RIGHT_LAYOUT_TREE);
       this.settings.layoutTree = tree;
-      if (this.renderedCustomLayoutTree === tree && root.childElementCount) return;
-      root.replaceChildren();
-      root.appendChild(this.createCustomLayoutNode(tree));
+      const visibilityKey = this.settings.hiddenModules.slice().sort().join(',');
+      if (this.renderedCustomLayoutTree === tree && root.dataset.visibility === visibilityKey
+          && root.childElementCount) return;
+      // Park hidden modules in the document (and out of the tab order) so
+      // media/list state and listeners survive restoring the panel later.
+      const parking = document.createElement('div');
+      parking.hidden = true;
+      const modules = { player: this.playerWrap, panel: this.panel, cues: this.cues, wave: this.pane };
+      for (const id of this.settings.hiddenModules) {
+        if (modules[id]) parking.appendChild(modules[id]);
+      }
+      const visible = this.createCustomLayoutNode(tree);
+      root.replaceChildren(...(visible ? [visible, parking] : [parking]));
+      root.dataset.visibility = visibilityKey;
       this.renderedCustomLayoutTree = tree;
     }
 
@@ -639,6 +691,7 @@ export function createWaveformModule(dependencies) {
         columnPercent: this.settings.layoutColumnPercent,
         rows: [...this.settings.layoutRows],
         tree: cloneLayoutTree(this.settings.layoutTree),
+        hiddenModules: [...this.settings.hiddenModules],
       };
     }
 
@@ -671,6 +724,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutColumnPercent = layout.columnPercent;
       this.settings.layoutRows = layout.rows;
       this.settings.layoutTree = layout.tree;
+      this.settings.hiddenModules = layout.hiddenModules;
       this.settings.layoutEditing = layout.preset === 'custom' && !!snapshot.layoutEditing;
       saveSettings(this.settings);
       this.applyLayout();
@@ -699,6 +753,7 @@ export function createWaveformModule(dependencies) {
       this.settings.layoutColumnPercent = layout.columnPercent;
       this.settings.layoutRows = layout.rows;
       this.settings.layoutTree = layout.tree;
+      this.settings.hiddenModules = layout.hiddenModules;
       this.settings.layoutEditing = false;
       saveSettings(this.settings);
       this.applyLayout();
