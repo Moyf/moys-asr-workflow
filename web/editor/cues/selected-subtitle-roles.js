@@ -92,32 +92,39 @@ function groupSources(segments, field) {
   return segments.map((cue) => [cue, cue[field] || segments[cue[field + '_ref']?.headIdx]?.[field]]);
 }
 
-function planRoles(main, track, bindings, pairs, promote) {
-  const toMain = new Set(promote || pairs.map(({ secondary }) => secondary));
-  const toSecondary = new Set(promote ? [] : pairs.map(({ primary }) => primary));
+function planRoles(main, track, bindings, pairs, kind, cues) {
+  const toMain = new Set(kind === 'promote' ? cues : kind === 'swap' ? pairs.map(({ secondary }) => secondary) : []);
+  const toSecondary = new Set(kind === 'demote' ? cues : kind === 'swap' ? pairs.map(({ primary }) => primary) : []);
   const remainingMain = main.filter((cue) => !toSecondary.has(cue));
   const remainingSecondary = track.segments.filter((cue) => !toMain.has(cue));
-  const hits = collisions(remainingMain, toMain);
-  if (!hits || (!promote && (hits.size || collisions(remainingSecondary, toSecondary)?.size !== 0))) return null;
+  const mainHits = collisions(remainingMain, toMain);
+  const secondaryHits = collisions(remainingSecondary, toSecondary);
+  if (!mainHits || !secondaryHits || (kind === 'swap' && (mainHits.size || secondaryHits.size))) return null;
   const colors = new Map([...groupSources(main, 'color'), ...groupSources(track.segments, 'color')]);
   const stickers = new Map(groupSources(main, 'sticker'));
-  const slots = new Map(promote ? [] : pairs.map(({ primary, secondary }) => [secondary, primary]));
-  const nextMain = movedTrack(remainingMain.filter((cue) => !hits.has(cue)), toMain, colors, stickers, slots);
-  const nextSecondary = movedTrack(remainingSecondary, toSecondary, colors, stickers);
+  const slots = new Map(kind === 'swap' ? pairs.map(({ primary, secondary }) => [secondary, primary]) : []);
+  const nextMain = movedTrack(remainingMain.filter((cue) => !mainHits.has(cue)), toMain, colors, stickers, slots);
+  const nextSecondary = movedTrack(remainingSecondary.filter((cue) => !secondaryHits.has(cue)), toSecondary, colors, stickers);
   const swapped = new Map();
-  if (!promote) {
+  if (kind === 'swap') {
     for (const { binding, primary, secondary } of pairs) {
       swapped.set(binding, { ...binding, main_segment_ids: [nextMain.moved.get(secondary)],
         extension_segment_ids: [nextSecondary.moved.get(primary)] });
     }
   }
-  const removedIds = new Set([...hits].map((cue) => cue.id));
-  const promotedIds = new Set(promote?.map((cue) => cue.id));
+  const removedMain = new Set([...mainHits, ...(kind === 'demote' ? cues : [])].map((cue) => cue.id));
+  const removedSecondary = new Set([...secondaryHits, ...(kind === 'promote' ? cues : [])].map((cue) => cue.id));
   const nextBindings = bindings.filter((binding) =>
-    !binding.main_segment_ids.some((id) => removedIds.has(id))
-    && !binding.extension_segment_ids.some((id) => promotedIds.has(id))
+    !binding.main_segment_ids.some((id) => removedMain.has(id))
+    && !binding.extension_segment_ids.some((id) => removedSecondary.has(id))
   ).map((binding) => swapped.get(binding) || binding);
-  return { main: nextMain.segments, secondary: nextSecondary.segments, bindings: nextBindings, overwritten: hits.size };
+  return {
+    main: nextMain.segments, secondary: nextSecondary.segments, bindings: nextBindings,
+    overwritten: mainHits.size + secondaryHits.size,
+    detached: bindings.length - nextBindings.length,
+    droppedStickers: kind === 'demote' ? cues.filter((cue) => cue.sticker || cue.sticker_ref).length : 0,
+    inactiveScale: kind === 'demote' ? cues.filter((cue) => Number.isFinite(cue.assOverride?.scale) && cue.assOverride.scale !== 1).length : 0,
+  };
 }
 
 // Keep word times only when the combined ledger can exactly represent the new cue.
@@ -193,7 +200,7 @@ function selectionKey() {
   return JSON.stringify([[...MaweSelection.selectedIdxs], [...MaweSelection.selectedExtensionIdxs]]);
 }
 
-export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, allowPromotion) {
+export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, source, addSep) {
   if (!track || !MaweMultiSubtitleCore.multiSubtitleVisible()) return;
   const project = MaweBoot.DATA;
   const multi = project.multi_subtitle;
@@ -208,7 +215,7 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
     && epoch === MaweState.getProjectDirtyEpoch() && selected === selectionKey();
   const stale = () => MaweHint.flashHint(local('字幕或选区已变化，请重新选择', 'Subtitles or selection changed. Select again.'), 'warning');
 
-  function addAction(label, kind, promote = null) {
+  function addAction(label, kind, cues = null) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'item';
@@ -221,7 +228,7 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
       if (!current()) return stale();
       const plan = kind === 'merge'
         ? planPairMerge(main, track, multi.bindings, pairs)
-        : planRoles(main, track, multi.bindings, pairs, promote);
+        : planRoles(main, track, multi.bindings, pairs, kind, cues);
       if (!plan) return MaweHint.flashHint(local('换轨后字幕会重叠，请先调整时间范围',
         'The move would overlap other cues. Adjust timing first.'), 'warning');
       if (plan.reason) return MaweHint.flashHint(plan.reason === 'visibility'
@@ -236,10 +243,27 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
         ) + timing)) return;
       }
       const n = plan.overwritten;
-      if (n && !window.confirm(local(
-        '转为主字幕将整条覆盖 ' + n + ' 条重叠的主字幕（包括仅部分重叠的字幕），并解除相关绑定。确定继续？',
-        'This will replace ' + n + ' entire primary cue(s), even for partial overlaps, and remove affected links. Continue?'
-      ))) return;
+      if (kind === 'promote' || kind === 'demote') {
+        const warning = [];
+        const isMain = kind === 'promote';
+        if (n) warning.push(local(
+          '将整条覆盖 ' + n + ' 条重叠的' + (isMain ? '主字幕' : '副字幕') + '（包括仅部分重叠的字幕）。',
+          'This will replace ' + n + ' entire ' + (isMain ? 'primary' : 'secondary') + ' cue(s), even for partial overlaps.'
+        ));
+        if (plan.detached) warning.push(local('将解除 ' + plan.detached + ' 对主副字幕绑定。', 'This will remove ' + plan.detached + ' subtitle link(s).'));
+        if (plan.droppedStickers) warning.push(local(
+          '副字幕不支持表情包，' + plan.droppedStickers + ' 条字幕上的表情包将移除。',
+          'Secondary cues do not support stickers. Stickers on ' + plan.droppedStickers + ' cue(s) will be removed.'
+        ));
+        if (plan.inactiveScale) warning.push(local(
+          '副字幕上的独立缩放不会生效；以后转回主字幕会恢复。',
+          'Per-cue scaling will not apply on the secondary track, but will be restored if the cues return to the primary track.'
+        ));
+        // Along with overlaps, confirm any deactivation/loss of primary-only metadata.
+        // A simple bound move still detaches its old relation without treating it as a replacement.
+        if ((n || plan.droppedStickers || plan.inactiveScale)
+            && !window.confirm(warning.join(window.MAWE_I18N.language === 'en' ? ' ' : '') + local('确定继续？', ' Continue?'))) return;
+      }
       if (!current()) return stale();
       MaweCommands.run(label, (command) => {
         if (!current()) return stale();
@@ -255,9 +279,11 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
         MaweCuePanelState.currentCuePanelKind = 'main';
         MaweCuePanelState.currentCuePanelTrackId = null;
         MawePlaybackLoop.lastActive = -1;
-        const text = promote
-          ? local('已将 ' + promote.length + ' 条副字幕转为主字幕', 'Promoted secondary cues: ' + promote.length)
-          : kind === 'merge'
+        const text = kind === 'promote'
+          ? local('已将 ' + cues.length + ' 条副字幕转为主字幕', 'Promoted secondary cues: ' + cues.length)
+          : kind === 'demote'
+            ? local('已将 ' + cues.length + ' 条主字幕转为副字幕', 'Moved primary cues to secondary: ' + cues.length)
+            : kind === 'merge'
             ? local('已合并 ' + pairs.length + ' 对主副字幕', 'Merged linked pairs: ' + pairs.length)
             : local('已互换 ' + pairs.length + ' 对主副字幕', 'Swapped linked pairs: ' + pairs.length);
         command.commit({ cueList: true, waveform: 'full', preview: 'update' }, { text, undo: true });
@@ -266,12 +292,17 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
     MaweDom.ctxmenu.appendChild(button);
   }
 
-  if (allowPromotion) {
-    const cues = secondaryIndices.map((i) => secondary[i]);
-    addAction(local('转为主字幕（' + cues.length + ' 条）', 'Promote to primary (' + cues.length + ')'), 'promote', cues);
+  const promoting = source === 'extension';
+  const cues = (promoting ? secondaryIndices.map((i) => secondary[i]) : mainIndices.map((i) => main[i])).filter(Boolean);
+  if (!cues.length && !pairs.length) return;
+  addSep();
+  if (cues.length) {
+    if (promoting) addAction(local('转为主字幕', 'Convert to primary subtitle'), 'promote', cues);
+    else addAction(local('转为副字幕', 'Convert to secondary subtitle'), 'demote', cues);
   }
   if (pairs.length) {
-    addAction(local('互换已绑定主副字幕（' + pairs.length + ' 对）', 'Swap linked pairs (' + pairs.length + ')'), 'swap');
-    addAction(local('合并主副字幕（' + pairs.length + ' 对）', 'Merge linked pairs (' + pairs.length + ')'), 'merge');
+    addAction(local('交换主副字幕', 'Swap primary and secondary subtitles'), 'swap');
+    addAction(local('合并主副字幕', 'Merge primary and secondary subtitles'), 'merge');
   }
+  addSep();
 }

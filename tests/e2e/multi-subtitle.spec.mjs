@@ -5197,13 +5197,13 @@ test.describe('selected subtitle roles', () => {
     links: MaweBoot.DATA.multi_subtitle.bindings.length,
   }));
 
-  async function reopen(page) {
+  async function reopen(page, ready = '.multi-dual-cue') {
     await page.locator('#download-json').click();
     await expect.poll(() => page.evaluate(() => !!window.__roleSave)).toBe(true);
     const json = await page.evaluate(() => window.__roleSave);
     await page.reload();
     await dropFiles(page, [{ name: 'role.json', type: 'application/json', base64: Buffer.from(json).toString('base64') }]);
-    await expect(page.locator('.multi-dual-cue').first()).toBeVisible();
+    await expect(page.locator(ready).first()).toBeVisible();
   }
 
   test('promotes unbound secondary at a touching edge, with one-step undo and redo', async ({ page }) => {
@@ -5214,7 +5214,7 @@ test.describe('selected subtitle roles', () => {
     const before = await read(page);
     await cue(page, 'unmatched').click({ button: 'right' });
     await expect(action(page, 'swap')).toHaveCount(0);
-    await expect(action(page, 'promote')).toHaveText('Promote to primary (1)');
+    await expect(action(page, 'promote')).toHaveText('Convert to primary subtitle');
     await action(page, 'promote').focus();
     await page.keyboard.press('Enter');
     const after = { main: [...before.main, 'unmatched'], secondary: before.secondary.slice(0, 2), links: 2 };
@@ -5263,8 +5263,8 @@ test.describe('selected subtitle roles', () => {
     await cue(page, '你好，世界。').click();
     await cue(page, 'unmatched').click({ modifiers: ['ControlOrMeta'] });
     await cue(page, '你好，世界。').click({ button: 'right' });
-    await expect(action(page, 'swap')).toContainText('1 对');
-    await expect(action(page, 'promote')).toContainText('2 条');
+    await expect(action(page, 'swap')).toHaveText('交换主副字幕');
+    await expect(action(page, 'promote')).toHaveText('转为主字幕');
     await action(page, 'swap').click();
     expect(await read(page)).toEqual({ main: ['你好，世界。', 'Second line.'], secondary: ['Hello world.', '第二句。', 'unmatched'], links: 2 });
     const data = await page.evaluate(() => {
@@ -5281,8 +5281,9 @@ test.describe('selected subtitle roles', () => {
     await cue(page, 'Hello world.', 'main').click();
     await cue(page, 'Second line.', 'main').click({ modifiers: ['ControlOrMeta'] });
     await cue(page, 'Second line.', 'main').click({ button: 'right' });
-    await expect(action(page, 'swap')).toContainText('2 对');
+    await expect(action(page, 'swap')).toHaveText('交换主副字幕');
     await action(page, 'swap').click();
+    await expect(page.locator('#hint-stack')).toContainText('已互换 2 对主副字幕');
     expect((await read(page)).main).toEqual(before.secondary.slice(0, 2));
   });
 
@@ -5336,8 +5337,9 @@ test.describe('selected subtitle roles', () => {
     await expect(page.locator('#sel-count')).toHaveText('4');
     await cue(page, 'Hello world.', 'main').click({ button: 'right' });
     await expect(page.locator('#sel-count')).toHaveText('1');
-    await expect(action(page, 'swap')).toContainText('1 对');
+    await expect(action(page, 'swap')).toHaveText('交换主副字幕');
     await action(page, 'swap').click();
+    await expect(page.locator('#hint-stack')).toContainText('已互换 1 对主副字幕');
     expect((await read(page)).main).toEqual(['你好，世界。', 'Second line.']);
   });
 
@@ -5371,7 +5373,7 @@ test.describe('selected subtitle roles', () => {
     await cue(page, '你好，世界。').click();
     await cue(page, 'unmatched').click({ modifiers: ['ControlOrMeta'] });
     await cue(page, '你好，世界。').click({ button: 'right' });
-    await expect(action(page, 'merge')).toContainText('1 对');
+    await expect(action(page, 'merge')).toHaveText('合并主副字幕');
     page.once('dialog', async dialog => {
       expect(dialog.message()).not.toContain('逐字时间');
       await dialog.accept();
@@ -5441,5 +5443,98 @@ test.describe('selected subtitle roles', () => {
     await expect(page.locator('#ctxmenu [data-subtitle-role]')).toHaveCount(0);
     await expect(page.locator('#ctxmenu .item').filter({ hasText: '解绑' })).toHaveCount(0);
     await expect(page.locator('#ctxmenu .item').filter({ hasText: '删除字幕' })).toBeVisible();
+  });
+
+  test('moves primary cues into an empty secondary track without warning; even the last cue survives reopen', async ({ page }) => {
+    await page.evaluate(() => {
+      const m = MaweBoot.DATA.multi_subtitle;
+      m.tracks[0].segments.length = 0;
+      m.bindings.length = 0;
+    });
+    const first = cue(page, 'Hello world.', 'main');
+    await first.click();
+    await cue(page, 'Second line.', 'main').click({ modifiers: ['ControlOrMeta'] });
+    await first.click({ button: 'right' });
+    const dialogs = [];
+    const collectDialog = async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); };
+    page.on('dialog', collectDialog);
+    await action(page, 'demote').click();
+    page.off('dialog', collectDialog);
+    expect(dialogs).toEqual([]);
+    const allSecondary = { main: [], secondary: ['Hello world.', 'Second line.'], links: 0 };
+    expect(await read(page)).toEqual(allSecondary);
+    await expect(page.locator('#hint-stack')).toContainText('已将 2 条主字幕转为副字幕');
+    await page.keyboard.press('ControlOrMeta+z');
+    expect((await read(page)).main).toEqual(allSecondary.secondary);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await read(page)).toEqual(allSecondary);
+    await reopen(page, '#cues-container .multi-cue-column.extension');
+    expect(await read(page)).toEqual(allSecondary);
+  });
+
+  test('demotion counts entire overlapping secondary cues and confirms loss of primary-only presentation', async ({ page }) => {
+    await page.evaluate(() => {
+      const [main, retained] = MaweBoot.DATA.segments;
+      const m = MaweBoot.DATA.multi_subtitle;
+      m.tracks[0].segments[1].start = 1999;
+      main.assOverride = { scale: 1.25, pos: { x: 250, y: 240 } };
+      main.sticker = { filename: 'sample.png', start: 0, end: 5000 };
+      retained.sticker_ref = { headIdx: 0 };
+      MaweMultiSubtitleCore.syncBindingOffsets();
+    });
+    const before = await read(page);
+    const messages = [];
+    page.on('dialog', async d => { messages.push(d.message()); await (messages.length === 1 ? d.dismiss() : d.accept()); });
+    for (const confirm of [false, true]) {
+      await cue(page, 'Hello world.', 'main').click({ button: 'right' });
+      await action(page, 'demote').click();
+      expect(messages.at(-1)).toContain('整条覆盖 2 条重叠的副字幕');
+      expect(messages.at(-1)).toContain('解除 2 对主副字幕绑定');
+      expect(messages.at(-1)).toContain('1 条字幕上的表情包将移除');
+      expect(messages.at(-1)).toContain('独立缩放不会生效');
+      if (!confirm) expect(await read(page)).toEqual(before);
+    }
+    const after = { main: ['Second line.'], secondary: ['Hello world.', 'unmatched'], links: 0 };
+    expect(await read(page)).toEqual(after);
+    await expect(page.locator('#hint-stack')).toContainText('已将 1 条主字幕转为副字幕');
+    const inspect = () => page.evaluate(() => {
+      const first = MaweBoot.DATA.multi_subtitle.tracks[0].segments[0];
+      return { override: first.assOverride, sticker: first.sticker ?? null, sourceSticker: MaweBoot.DATA.segments[0].sticker };
+    });
+    const demoted = await inspect();
+    expect(demoted).toMatchObject({ override: { scale: 1.25, pos: { x: 250, y: 240 } }, sticker: null,
+      sourceSticker: { filename: 'sample.png', start: 3000, end: 5000 } });
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await read(page)).toEqual(before);
+    expect((await inspect()).sourceSticker.start).toBe(0);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await read(page)).toEqual(after);
+    await reopen(page);
+    expect(await read(page)).toEqual(after);
+    expect((await inspect()).override).toEqual(demoted.override);
+    await cue(page, 'Hello world.').click({ button: 'right' });
+    await action(page, 'promote').click();
+    expect(await page.evaluate(() => MaweBoot.DATA.segments[0].assOverride)).toEqual(demoted.override);
+  });
+
+  test('role menu has exact local labels without counts and one divider on either side', async ({ page }) => {
+    for (const [lang, side, direction, expected] of [
+      ['zh', 'main', 'demote', ['转为副字幕', '交换主副字幕', '合并主副字幕']],
+      ['zh', 'extension', 'promote', ['转为主字幕', '交换主副字幕', '合并主副字幕']],
+      ['en', 'main', 'demote', ['Convert to secondary subtitle', 'Swap primary and secondary subtitles', 'Merge primary and secondary subtitles']],
+      ['en', 'extension', 'promote', ['Convert to primary subtitle', 'Swap primary and secondary subtitles', 'Merge primary and secondary subtitles']],
+    ]) {
+      await page.evaluate(value => window.MAWE_I18N.applyLanguage(value), lang);
+      await cue(page, side === 'main' ? 'Hello world.' : '你好，世界。', side).click({ button: 'right' });
+      for (const [i, kind] of [direction, 'swap', 'merge'].entries()) {
+        await expect(action(page, kind)).toHaveText(expected[i]);
+        await expect(action(page, kind)).toHaveAccessibleName(expected[i]);
+      }
+      expect(await action(page, direction).evaluate(el => [
+        el.previousElementSibling.className, el.nextElementSibling.dataset.subtitleRole,
+        el.nextElementSibling.nextElementSibling.dataset.subtitleRole, el.nextElementSibling.nextElementSibling.nextElementSibling.className,
+      ])).toEqual(['sep', 'swap', 'merge', 'sep']);
+      await page.keyboard.press('Escape');
+    }
   });
 });

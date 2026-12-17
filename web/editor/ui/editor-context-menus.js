@@ -493,7 +493,7 @@ export function initMaweContextMenus() {
   }
 
   appendSubtitleRoleActions(targetIdxs, [...MaweSelection.selectedExtensionIdxs],
-    MaweMultiSubtitleCore.getActiveExtensionTrack(), false);
+    MaweMultiSubtitleCore.getActiveExtensionTrack(), 'main', addSep);
   if (MaweWordTiming.enabled) advancedList.appendChild(convertWords);
   // 「左右添加字符」与「高级操作」同组不加分隔线（账本 #31）；组前的
   // 分隔线已由上方各分支在 addWrapCharsSubmenu 之前画好。
@@ -534,6 +534,11 @@ export function initMaweContextMenus() {
       });
       MaweDom.ctxmenu.appendChild(item);
     };
+    const addSep = () => {
+      const separator = document.createElement('div');
+      separator.className = 'sep';
+      MaweDom.ctxmenu.appendChild(separator);
+    };
     const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
     addItem('在鼠标位置拆分', () => MaweSplitCore.openExtensionSplitModal(index, timeMs, track), false, false, 'B');
     const extensionSelectionOnly = MaweSelection.selectedExtensionIdxs.size > 1
@@ -556,7 +561,7 @@ export function initMaweContextMenus() {
     addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
     appendSubtitleRoleActions(MaweSelection.selectedExtensionIdxs.has(index) ? MaweSelection.activeMainIndices() : [],
-      deleteIndices, track, true);
+      deleteIndices, track, 'extension', addSep);
     if (binding) addItem('对齐主字幕时间范围', () => MaweBindingAlign.alignExtensionToMainTimeRange(index, track), false, false, 'H');
     if (binding) addItem('解绑', () => {
       MaweSelection.selectOnlyExtension(index);
