@@ -291,8 +291,12 @@ export function initMaweBindingAlign() {
       if (confirmed && !confirmed()) return staleAlignment();
       // 先写入全部目标范围，再统一处理其它副字幕的冲突；主字幕范围不会被改写。
       targets.forEach(({ extension, start, end }) => MaweMultiSubtitleCore.setExtensionSegmentRange(extension, start, end));
-      const resolved = MaweMultiSubtitleCore.reconcileExtensionTrack(track, targets.map(({ extension }) => extension));
-      MaweMultiSubtitleCore.markMultiSubtitleDirty();
+      const resolved = MaweMultiSubtitleCore.reconcileExtensionTrack(
+        track, targets.map(({ extension }) => extension), { overlapsOnly: pushHistory },
+      );
+      // setExtensionSegmentRange 已精准标记写入的行，不把无关行也标成已修改。
+      if (pushHistory) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+      else MaweMultiSubtitleCore.markMultiSubtitleDirty();
       MaweMultiSubtitleCore.syncBindingOffsets();
       const view = { cueList: true, preview: 'update' };
       const details = [];

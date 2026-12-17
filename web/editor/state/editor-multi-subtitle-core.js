@@ -436,7 +436,7 @@ export function initMaweMultiSubtitleCore() {
 
   // 预检与实际写入共用同一次序、最短时长和最长剩余片段规则。
   // adjust 必须同步更新传入段的起止位置；预检传入的是只含时间的副本。
-  function resolveExtensionCollisions(track, preferredSegments, adjust) {
+  function resolveExtensionCollisions(track, preferredSegments, adjust, { overlapsOnly = false } = {}) {
     const preferred = preferredSegments.filter((segment) => track.segments.includes(segment));
     const preferredSet = new Set(preferred);
     const removed = new Set();
@@ -484,6 +484,9 @@ export function initMaweMultiSubtitleCore() {
         if (rangeStart > cursor) pieces.push([cursor, Math.min(rangeStart, candidateEnd)]);
         cursor = Math.max(cursor, rangeEnd);
       });
+      // H 只处理确实发生交叠的字幕。外部导入的短字幕可以小于新增字幕的
+      // 最短时长；没有任何保护区间推进游标时，不做时长校验或数据重写。
+      if (overlapsOnly && cursor === candidateStart) return;
       if (cursor < candidateEnd) pieces.push([cursor, candidateEnd]);
       const viable = pieces.filter(([start, end]) => end - start >= SUBTITLE_MIN_DURATION_MS);
       if (!viable.length) {
@@ -512,21 +515,23 @@ export function initMaweMultiSubtitleCore() {
     const { removed } = resolveExtensionCollisions({ segments: [...copies.values()] }, preferred, (cue, start, end) => {
       clampExtensionRange(cue, start, end);
       trimmed.add(cue);
-    });
+    }, { overlapsOnly: true });
     const removedIds = new Set([...removed].map(cue => cue.id).filter(Boolean));
     const unboundCount = (getMultiSubtitleState().bindings || []).filter(binding =>
       binding.extension_segment_ids?.some(id => removedIds.has(id))).length;
     return { trim: trimmed.size, remove: removed.size, unbind: unboundCount };
   }
 
-  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true, onImpact = null } = {}) {
+  function reconcileExtensionTrack(
+    track, preferredSegments = [], { sortSegments = true, onImpact = null, overlapsOnly = false } = {},
+  ) {
     const result = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
     if (!track?.segments?.length) return result;
     const snapshot = extensionTrackSelectionSnapshot(track);
     const { removed, squeezedCount } = resolveExtensionCollisions(track, preferredSegments, (segment, start, end) => {
       onImpact?.(segment, 'shorten', track.id);
       if (setExtensionSegmentRange(segment, start, end).changed) result.changed = true;
-    });
+    }, { overlapsOnly });
     result.squeezedCount = squeezedCount;
     if (removed.size) {
       const removedIds = new Set([...removed].map((segment) => segment.id).filter(Boolean));

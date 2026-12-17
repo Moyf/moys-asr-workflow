@@ -3151,7 +3151,7 @@ test.describe('alignment scope', () => {
   const ranges = page => page.evaluate(() => MaweBoot.DATA.multi_subtitle.tracks[0].segments
     .map(s => [s.text, s.start, s.end]));
 
-  async function setup(page, conflict) {
+  async function setup(page, conflict, shortCue = null) {
     await prepareAlignmentPage(page);
     await page.goto(server.url);
     const cues = (prefix, rows) => rows.map(([start, end], i) => ({
@@ -3161,6 +3161,7 @@ test.describe('alignment scope', () => {
     const secondary = cues('sub', [
       [1150, 1700], conflict ? [2000, 2200] : [3000, 4500],
       [5150, 6100], conflict ? [6200, 7100] : [6500, 7100],
+      ...(shortCue ? [shortCue] : []),
     ]);
     const project = {
       segments: main, waveform: generateWaveformPayload(12000),
@@ -3203,6 +3204,26 @@ test.describe('alignment scope', () => {
     expect(await ranges(page)).toEqual(after);
     expect(dialogs).toEqual([]);
   });
+
+  for (const conflict of [false, true]) {
+    test('keeps an unrelated 50 ms subtitle intact ' + (conflict ? 'after confirmation' : 'without prompting'), async ({ page }) => {
+      await setup(page, conflict, [8000, 8050]);
+      const shortCue = () => page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack()
+        .segments.find(cue => cue.id === 'sub4'));
+      const original = await shortCue();
+      expect(original).toMatchObject({ start: 8000, end: 8050 });
+      const warnings = [];
+      page.on('dialog', async dialog => { warnings.push(dialog.message()); await dialog.accept(); });
+      await page.keyboard.press('h');
+      expect(warnings).toEqual(conflict ? [expect.stringContaining('删除 1 条')] : []);
+      expect((await ranges(page))[0]).toEqual(['sub0', 1000, 2500]);
+      expect(await shortCue()).toEqual(original);
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await shortCue()).toEqual(original);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await shortCue()).toEqual(original);
+    });
+  }
 
   for (const source of ['menu', 'keyboard']) {
     test(source + ' reports both collision counts, cancels cleanly, and restores bindings in one undo', async ({ page }) => {
