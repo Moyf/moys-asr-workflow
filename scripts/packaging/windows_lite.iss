@@ -330,11 +330,24 @@ var
   FileName: String;
 begin
   Result := False;
-  if GetArrayLength(Manifest) = 0 then Exit;
+  if GetArrayLength(Manifest) = 0 then begin
+    Log('MAW-LITE-CHECK: empty');
+    Exit;
+  end;
   for I := 0 to GetArrayLength(Manifest) - 1 do begin
     FileName := Directory + '\' + Copy(Manifest[I], 66, Length(Manifest[I]));
-    if not FileExists(FileName) or IsLink(FileName)
-      or (CompareText(GetSHA256OfFile(FileName), Copy(Manifest[I], 1, 64)) <> 0) then Exit;
+    if not FileExists(FileName) then begin
+      Log('MAW-LITE-CHECK: missing ' + IntToStr(I + 1));
+      Exit;
+    end;
+    if IsLink(FileName) then begin
+      Log('MAW-LITE-CHECK: link ' + IntToStr(I + 1));
+      Exit;
+    end;
+    if CompareText(GetSHA256OfFile(FileName), Copy(Manifest[I], 1, 64)) <> 0 then begin
+      Log('MAW-LITE-CHECK: digest ' + IntToStr(I + 1));
+      Exit;
+    end;
   end;
   Result := True;
 end;
@@ -342,6 +355,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Prefix: String;
+  Extracted: Integer;
 begin
   ReleaseVersions(False);
   Result := ValidateTarget(False, False);
@@ -350,13 +364,22 @@ begin
   Result := 'MAW Lite could not verify the installer. Download it again and retry.';
   try
     ExtractTemporaryFile('payload.sha256');
-    if not LoadStringsFromFile(ExpandConstant('{tmp}\payload.sha256'), Manifest) then Exit;
+    if not LoadStringsFromFile(ExpandConstant('{tmp}\payload.sha256'), Manifest) then begin
+      Log('MAW-LITE-CHECK: unreadable');
+      Exit;
+    end;
     Prefix := '{app}\{#Version}';
-    if ExtractTemporaryFiles(Prefix + '\*') <> GetArrayLength(Manifest) then Exit;
+    Extracted := ExtractTemporaryFiles(Prefix + '\*');
+    if Extracted <> GetArrayLength(Manifest) then begin
+      Log('MAW-LITE-CHECK: count ' + IntToStr(Extracted) + '/' + IntToStr(GetArrayLength(Manifest)));
+      Exit;
+    end;
     if not MatchesManifest(ExpandConstant('{tmp}\') + Prefix) then Exit;
+    Log('MAW-LITE-CHECK: ok ' + IntToStr(Extracted));
     Result := ValidateTarget(False, True);
     if Result <> '' then ReleaseVersions(False);
   except
+    Log('MAW-LITE-CHECK: exception');
     Log('The Lite payload failed preflight; nothing was activated.');
   end;
 end;

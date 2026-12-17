@@ -5,8 +5,10 @@ import ctypes
 import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.request import urlopen
 from zipfile import ZipFile
@@ -34,10 +36,35 @@ def download(url: str, sha256: str, path: Path) -> None:
             raise RuntimeError("Fixture checksum mismatch")
 
 
-def run(exe: Path, *args: str, blocked: bool = False) -> None:
-    result = subprocess.run([str(exe), *QUIET, *args], timeout=150)
-    if (result.returncode != 0) != blocked:
-        raise RuntimeError(f"{exe.name}: unexpected exit {result.returncode}, expected blocked={blocked}")
+def payload_check(path: Path) -> str:
+    """Expose only fixed categories and counts, never paths, hashes or raw Inno log lines."""
+    if not path.is_file():
+        return "no log"
+    data = path.read_bytes()
+    encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+    pattern = re.compile(r"MAW-LITE-CHECK: (empty|unreadable|exception|(?:ok|missing|link|digest) [0-9]{1,8}"
+                         r"|count [0-9]{1,8}/[0-9]{1,8})$")
+    for line in reversed(data.decode(encoding, errors="replace").splitlines()):
+        if match := pattern.search(line):
+            return match[1]
+    return "no marker"
+
+
+def run(exe: Path, *args: str, blocked: bool = False, corrupt: bool = False) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        log = next((Path(a[5:]) for a in args if a.upper().startswith("/LOG=")), None)
+        if log is None:
+            log = Path(tmp) / "setup.log"
+            if exe.name.endswith("-Setup.exe"):
+                args = (*args, f"/LOG={log}")
+        result = subprocess.run([str(exe), *QUIET, *args], timeout=150)
+        check = payload_check(log)
+        if check not in {"no marker", "no log"}:
+            print(f"Lite payload: {check}", flush=True)
+        if (result.returncode != 0) != blocked:
+            raise RuntimeError(f"{exe.name}: unexpected exit {result.returncode}, expected blocked={blocked}; {check}")
+        if corrupt and (result.returncode != 7 or check != "digest 1"):
+            raise RuntimeError(f"Expected first digest rejection, got exit {result.returncode}; {check}")
 
 
 def registry() -> tuple[Path, str] | None:
@@ -157,7 +184,7 @@ def main() -> None:
 
     smoke(old_exe, work / "old-smoke", while_running=lambda: run(second, blocked=True))
     check_active(root, shortcut, OLD)
-    run(broken, blocked=True)
+    run(broken, blocked=True, corrupt=True)
     check_active(root, shortcut, OLD)
     assert not new_exe.parent.exists(), "Failed setup left a partial version behind"
     preserved()
