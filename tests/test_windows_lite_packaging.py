@@ -53,6 +53,25 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     smoke["run"](Path("test-Setup.exe"), blocked=True, corrupt=True)
 
+    def test_smoke_keeps_user_log_flags_and_does_not_expose_unreadable_paths(self):
+        with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
+            smoke = runpy.run_path(str(build.ROOT / "scripts/packaging/smoke_windows_lite.py"))
+        with patch.object(Path, "read_bytes", side_effect=PermissionError("private path")) as read_log, \
+             patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as setup, \
+             patch("builtins.print") as output:
+            smoke["run"](Path("test-Setup.exe"), "/log")
+            flags = setup.call_args.args[0][1:]
+            self.assertEqual([flag for flag in flags if flag.upper().startswith("/LOG")], ["/log"])
+            read_log.assert_not_called()
+            output.assert_not_called()
+
+            path = self.stage / "secret.log"
+            setup.return_value = subprocess.CompletedProcess([], 7)
+            with self.assertRaisesRegex(RuntimeError, r"unexpected exit 7.*; log unavailable$"):
+                smoke["run"](Path("test-Setup.exe"), f"/LOG={path}")
+            read_log.assert_called_once()
+            output.assert_called_once_with("Lite payload: log unavailable", flush=True)
+
     def test_supported_versions_are_safe_paths_and_compare_numerically(self):
         versions = ("1.13.99", "1.14.0-beta.2", "1.14.0-beta.10", "1.14.0-rc.1", "1.14.0", "1.14.1")
         numbers = [tuple(map(int, build.windows_version(v).split("."))) for v in versions]

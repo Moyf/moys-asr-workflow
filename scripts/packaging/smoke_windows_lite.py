@@ -36,11 +36,16 @@ def download(url: str, sha256: str, path: Path) -> None:
             raise RuntimeError("Fixture checksum mismatch")
 
 
-def payload_check(path: Path) -> str:
+def payload_check(path: Path | None) -> str:
     """Expose only fixed categories and counts, never paths, hashes or raw Inno log lines."""
-    if not path.is_file():
+    if path is None:
         return "no log"
-    data = path.read_bytes()
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return "no log"
+    except OSError:
+        return "log unavailable"
     encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
     pattern = re.compile(r"MAW-LITE-CHECK: (empty|unreadable|exception|(?:ok|missing|link|digest) [0-9]{1,8}"
                          r"|count [0-9]{1,8}/[0-9]{1,8})$")
@@ -53,10 +58,9 @@ def payload_check(path: Path) -> str:
 def run(exe: Path, *args: str, blocked: bool = False, corrupt: bool = False) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         log = next((Path(a[5:]) for a in args if a.upper().startswith("/LOG=")), None)
-        if log is None:
+        if log is None and exe.name.endswith("-Setup.exe") and not any(a.upper() == "/LOG" for a in args):
             log = Path(tmp) / "setup.log"
-            if exe.name.endswith("-Setup.exe"):
-                args = (*args, f"/LOG={log}")
+            args = (*args, f"/LOG={log}")
         result = subprocess.run([str(exe), *QUIET, *args], timeout=150)
         check = payload_check(log)
         if check not in {"no marker", "no log"}:
