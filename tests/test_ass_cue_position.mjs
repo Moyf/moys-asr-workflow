@@ -356,15 +356,17 @@ test('real overlay merge retains only leftmost override as an independent copy',
 
 test('overlay scale field resets when selecting an unscaled cue or clearing scale', () => {
   const source = fs.readFileSync(new URL('../web/editor/styles/editor-wiring-ass-cue-position.js', import.meta.url), 'utf8');
-  const start = source.indexOf('  function sync() {');
+  const start = source.indexOf('  function syncValues(');
   const end = source.indexOf('  for (const [input, axis]', start);
   let current = { kind: 'overlay', segment: { assOverride: { scale: 1.5 } } };
-  const scaleInput = { value: '' }, element = { setAttribute() {} };
+  const input = () => ({ value: '', setCustomValidity() {} });
+  const scaleInput = input(), element = { setAttribute() {} };
   const context = { target: () => current, enabled: () => true, scaleWheel: null, drag: null, scaleDrag: null,
-    panel: element, positionControls: {}, scaleControls: {}, scaleInput, xInput: {}, yInput: {},
+    panel: element, positionControls: {}, scaleControls: {}, scaleInput, xInput: input(), yInput: input(), roundPosition: Math.round,
     anchorFor: () => ({ x: 0, y: 0 }), currentScale: segment => segment.assOverride?.scale || 1,
     translated: text => text, trackLabel: () => 'overlay', boxes: new Map(), handles: new Map(),
-    global: { MaweAssCanvas: {}, MaweDom: { overlayToggle: { checked: false } } },
+    global: { MaweCuePanel: { assCueScope: () => ({ segments: [current.segment], batch: false }) },
+      MaweAssCanvas: {}, MaweDom: { overlayToggle: { checked: false } } },
     document: { activeElement: null, getElementById: () => element } };
   vm.runInNewContext(source.slice(start, end), context);
   context.sync(); assert.equal(scaleInput.value, '1.50');
