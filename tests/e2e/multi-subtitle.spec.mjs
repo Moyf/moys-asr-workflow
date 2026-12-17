@@ -5173,3 +5173,171 @@ test('Z/X distinguish passive main selection across overlay clicks from explicit
   await page.keyboard.press('ControlOrMeta+Shift+z');
   expect((await readRanges()).main[0][0]).toBe(2800);
 });
+
+test.describe('selected subtitle roles', () => {
+  test.beforeEach(async ({ page }) => {
+    await disableOnboarding(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
+      window.showSaveFilePicker = async (options) => ({
+        name: options.suggestedName,
+        async createWritable() { return { async write(blob) { window.__roleSave = await blob.text(); }, async close() {} }; },
+      });
+    });
+    await importPair(page);
+    await page.locator('#multi-subtitle-import-extension').click();
+    await page.locator('#multi-subtitle-import-result-confirm').click();
+  });
+
+  const cue = (page, text, side = 'extension') => page.locator('.multi-cue-column.' + side).filter({ hasText: text });
+  const action = (page, kind) => page.locator('#ctxmenu [data-subtitle-role="' + kind + '"]');
+  const read = (page) => page.evaluate(() => ({
+    main: MaweBoot.DATA.segments.map(s => s.text),
+    secondary: MaweBoot.DATA.multi_subtitle.tracks[0].segments.map(s => s.text),
+    links: MaweBoot.DATA.multi_subtitle.bindings.length,
+  }));
+
+  async function reopen(page) {
+    await page.locator('#download-json').click();
+    await expect.poll(() => page.evaluate(() => !!window.__roleSave)).toBe(true);
+    const json = await page.evaluate(() => window.__roleSave);
+    await page.reload();
+    await dropFiles(page, [{ name: 'role.json', type: 'application/json', base64: Buffer.from(json).toString('base64') }]);
+    await expect(page.locator('.multi-dual-cue').first()).toBeVisible();
+  }
+
+  test('promotes unbound secondary at a touching edge, with one-step undo and redo', async ({ page }) => {
+    await page.evaluate(() => {
+      MaweBoot.DATA.multi_subtitle.tracks[0].segments[2].start = 5000;
+      window.MAWE_I18N.applyLanguage('en');
+    });
+    const before = await read(page);
+    await cue(page, 'unmatched').click({ button: 'right' });
+    await expect(action(page, 'swap')).toHaveCount(0);
+    await expect(action(page, 'promote')).toHaveText('Promote to primary (1)');
+    await action(page, 'promote').focus();
+    await page.keyboard.press('Enter');
+    const after = { main: [...before.main, 'unmatched'], secondary: before.secondary.slice(0, 2), links: 2 };
+    expect(await read(page)).toEqual(after);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await read(page)).toEqual(before);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await read(page)).toEqual(after);
+  });
+
+  test('confirms entire overlapping primaries once; leaves unrelated secondary unbound through save and reopen', async ({ page }) => {
+    // The selected secondary overlaps both primaries but not the second secondary.
+    await page.evaluate(() => {
+      MaweBoot.DATA.multi_subtitle.tracks[0].segments[0].end = 3020;
+      MaweMultiSubtitleCore.syncBindingOffsets();
+    });
+    const before = await read(page);
+    const prompts = [];
+    page.on('dialog', async dialog => {
+      prompts.push(dialog.message());
+      if (prompts.length === 1) await dialog.dismiss();
+      else await dialog.accept();
+    });
+    for (const commit of [false, true]) {
+      await cue(page, '你好，世界。').click({ button: 'right' });
+      await action(page, 'promote').click();
+      expect(prompts.at(-1)).toContain('整条覆盖 2 条');
+      if (!commit) expect(await read(page)).toEqual(before);
+    }
+    const after = { main: ['你好，世界。'], secondary: ['第二句。', 'unmatched'], links: 0 };
+    expect(prompts).toHaveLength(2);
+    expect(await read(page)).toEqual(after);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await read(page)).toEqual(before);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await read(page)).toEqual(after);
+    await reopen(page);
+    expect(await read(page)).toEqual(after);
+  });
+
+  test('swaps only selected explicit pairs, including primary-only stickers and reversed offsets', async ({ page }) => {
+    await page.evaluate(() => {
+      MaweBoot.DATA.segments[0].sticker = { name: 'sample', start: 0, end: 2000 };
+    });
+    const before = await read(page);
+    await cue(page, '你好，世界。').click();
+    await cue(page, 'unmatched').click({ modifiers: ['ControlOrMeta'] });
+    await cue(page, '你好，世界。').click({ button: 'right' });
+    await expect(action(page, 'swap')).toContainText('1 对');
+    await expect(action(page, 'promote')).toContainText('2 条');
+    await action(page, 'swap').click();
+    expect(await read(page)).toEqual({ main: ['你好，世界。', 'Second line.'], secondary: ['Hello world.', '第二句。', 'unmatched'], links: 2 });
+    const data = await page.evaluate(() => {
+      const primary = MaweBoot.DATA.segments[0];
+      const { bindings, tracks } = MaweBoot.DATA.multi_subtitle;
+      const secondary = tracks[0].segments[0];
+      return { sticker: primary.sticker, secondarySticker: secondary.sticker, id: primary.id, sid: secondary.id, binding: bindings[0] };
+    });
+    expect(data.sticker).toMatchObject({ name: 'sample', start: 50, end: 1950 });
+    expect(data.secondarySticker).toBeFalsy();
+    expect(data.binding).toMatchObject({ main_segment_ids: [data.id], extension_segment_ids: [data.sid], start_offset_ms: -50, end_offset_ms: 50 });
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await read(page)).toEqual(before);
+    await cue(page, 'Hello world.', 'main').click();
+    await cue(page, 'Second line.', 'main').click({ modifiers: ['ControlOrMeta'] });
+    await cue(page, 'Second line.', 'main').click({ button: 'right' });
+    await expect(action(page, 'swap')).toContainText('2 对');
+    await action(page, 'swap').click();
+    expect((await read(page)).main).toEqual(before.secondary.slice(0, 2));
+  });
+
+  test('disjoint promotions keep the primary between them and remap color group heads', async ({ page }) => {
+    page.on('dialog', dialog => dialog.accept());
+    await page.evaluate(() => {
+      const [first, second] = MaweBoot.DATA.segments;
+      first.color = { name: 'yellow', value: '#c4a019', start: first.start, end: second.end };
+      second.color_ref = { name: 'yellow', headIdx: 0 };
+      const track = MaweBoot.DATA.multi_subtitle.tracks[0];
+      track.segments[2].id = second.id;
+    });
+    await cue(page, '你好，世界。').click();
+    await cue(page, 'unmatched').click({ modifiers: ['ControlOrMeta'] });
+    await cue(page, 'unmatched').click({ button: 'right' });
+    await action(page, 'promote').click();
+    expect(await read(page)).toEqual({ main: ['你好，世界。', 'Second line.', 'unmatched'], secondary: ['第二句。'], links: 1 });
+    const result = await page.evaluate(() => {
+      const segments = MaweBoot.DATA.segments;
+      return {
+        ids: segments.map(s => s.id), binding: MaweBoot.DATA.multi_subtitle.bindings[0].main_segment_ids,
+        color: segments[1].color, ref: segments[1].color_ref,
+      };
+    });
+    expect(new Set(result.ids).size).toBe(3);
+    expect(result.binding).toEqual([result.ids[1]]);
+    expect(result.color).toEqual({ name: 'yellow', value: '#c4a019', start: 3000, end: 5000 });
+    expect(result.ref).toBeFalsy();
+  });
+
+  test('does not replay a stale action or force a swap across an unselected neighbor', async ({ page }) => {
+    const before = await read(page);
+    await cue(page, 'unmatched').click({ button: 'right' });
+    await page.evaluate(() => MaweSelection.selectOnlyExtension(0));
+    await action(page, 'promote').click();
+    expect(await read(page)).toEqual(before);
+    await page.evaluate(() => {
+      MaweSelection.clearSelection();
+      MaweBoot.DATA.multi_subtitle.tracks[0].segments[0].end = 3020;
+      MaweMultiSubtitleCore.syncBindingOffsets();
+    });
+    await cue(page, '你好，世界。').click({ button: 'right' });
+    await action(page, 'swap').click();
+    await expect(page.locator('#hint-stack')).toContainText('调整时间范围');
+    expect(await read(page)).toEqual(before);
+  });
+
+  test('right-clicking a passive primary narrows the swap to the visible selection', async ({ page }) => {
+    await cue(page, '你好，世界。').click();
+    await cue(page, '第二句。').click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.locator('#sel-count')).toHaveText('4');
+    await cue(page, 'Hello world.', 'main').click({ button: 'right' });
+    await expect(page.locator('#sel-count')).toHaveText('1');
+    await expect(action(page, 'swap')).toContainText('1 对');
+    await action(page, 'swap').click();
+    expect((await read(page)).main).toEqual(['你好，世界。', 'Second line.']);
+  });
+});

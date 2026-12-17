@@ -2,6 +2,7 @@
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
 // window.MaweContextMenus 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
 // 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
+import { appendSubtitleRoleActions } from '../cues/selected-subtitle-roles.js';
 import {
   getOverlayTrack,
   addOverlayAtWaveformTime,
@@ -491,6 +492,8 @@ export function initMaweContextMenus() {
     addAdvancedOverlayConvert(targetIdxs);
   }
 
+  appendSubtitleRoleActions(targetIdxs, [...MaweSelection.selectedExtensionIdxs],
+    MaweMultiSubtitleCore.getActiveExtensionTrack(), false);
   if (MaweWordTiming.enabled) advancedList.appendChild(convertWords);
   // 「左右添加字符」与「高级操作」同组不加分隔线（账本 #31）；组前的
   // 分隔线已由上方各分支在 addWrapCharsSubmenu 之前画好。
@@ -551,6 +554,8 @@ export function initMaweContextMenus() {
     const deleteIndices = extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index];
     addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
+    appendSubtitleRoleActions(MaweSelection.selectedExtensionIdxs.has(index) ? MaweSelection.activeMainIndices() : [],
+      deleteIndices, track, true);
     if (binding) addItem('对齐主字幕时间范围', () => MaweBindingAlign.alignExtensionToMainTimeRange(index, track), false, false, 'H');
     if (binding) addItem('解绑', () => {
       MaweSelection.selectOnlyExtension(index);
