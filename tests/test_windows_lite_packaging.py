@@ -1,6 +1,7 @@
 """Portable-safe packaging invariants; real setup tests use a fresh hosted Windows profile."""
 import hashlib
 import json
+import runpy
 import subprocess
 from pathlib import Path
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from maw import windows_lite_install as runtime
-from scripts.packaging import windows_lite as build
+from scripts.packaging import smoke_editor, windows_lite as build
 from tests.compact_assertions import CompactContainerAssertions
 
 
@@ -22,6 +23,54 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
             path = self.bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(name.encode("utf-8"))
+
+    def test_smoke_reports_only_safe_payload_diagnostics_and_checks_the_block_reason(self):
+        with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
+            smoke = runpy.run_path(str(build.ROOT / "scripts/packaging/smoke_windows_lite.py"))
+        log = self.stage / "fixture.log"
+        for encoding in ("utf-8-sig", "utf-16"):
+            for event in ("ok 653", "digest 1", "missing 17", "link 3", "count 7/8", "exception", "unreadable", "empty"):
+                log.write_text(f"private path\n12:00   MAW-LITE-CHECK: {event}\n", encoding=encoding)
+                self.assertEqual(smoke["payload_check"](log), event)
+        log.write_text("MAW-LITE-CHECK: digest 1 private path\nMAW-LITE-CHECK: secret", encoding="utf-8")
+        self.assertEqual(smoke["payload_check"](log), "no marker")
+
+        def setup(command, **kwargs):
+            target = Path(next(a[5:] for a in command if a.startswith("/LOG=")))
+            target.write_text(f"private path\nMAW-LITE-CHECK: {reason}\n", encoding="utf-8")
+            return subprocess.CompletedProcess(command, code)
+
+        with patch.object(subprocess, "run", side_effect=setup), patch("builtins.print") as output:
+            code, reason = 0, "ok 653"
+            smoke["run"](Path("test-Setup.exe"))
+            output.assert_called_with("Lite payload: ok 653", flush=True)
+            code, reason = 7, "digest 1"
+            smoke["run"](Path("test-Setup.exe"), f"/LOG={log}", blocked=True, corrupt=True)
+            output.assert_called_with("Lite payload: digest 1", flush=True)
+            with self.assertRaisesRegex(RuntimeError, "unexpected exit 7"):
+                smoke["run"](Path("test-Setup.exe"))
+            for code, reason in ((7, "missing 1"), (7, "digest 2"), (1, "digest 1"), (0, "ok 653")):
+                with self.assertRaises(RuntimeError):
+                    smoke["run"](Path("test-Setup.exe"), blocked=True, corrupt=True)
+
+    def test_smoke_keeps_user_log_flags_and_does_not_expose_unreadable_paths(self):
+        with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
+            smoke = runpy.run_path(str(build.ROOT / "scripts/packaging/smoke_windows_lite.py"))
+        with patch.object(Path, "read_bytes", side_effect=PermissionError("private path")) as read_log, \
+             patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as setup, \
+             patch("builtins.print") as output:
+            smoke["run"](Path("test-Setup.exe"), "/log")
+            flags = setup.call_args.args[0][1:]
+            self.assertEqual([flag for flag in flags if flag.upper().startswith("/LOG")], ["/log"])
+            read_log.assert_not_called()
+            output.assert_not_called()
+
+            path = self.stage / "secret.log"
+            setup.return_value = subprocess.CompletedProcess([], 7)
+            with self.assertRaisesRegex(RuntimeError, r"unexpected exit 7.*; log unavailable$"):
+                smoke["run"](Path("test-Setup.exe"), f"/LOG={path}")
+            read_log.assert_called_once()
+            output.assert_called_once_with("Lite payload: log unavailable", flush=True)
 
     def test_supported_versions_are_safe_paths_and_compare_numerically(self):
         versions = ("1.13.99", "1.14.0-beta.2", "1.14.0-beta.10", "1.14.0-rc.1", "1.14.0", "1.14.1")
