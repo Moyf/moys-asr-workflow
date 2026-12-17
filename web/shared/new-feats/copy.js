@@ -3,6 +3,7 @@ import { cardContent } from './card-content.js';
 const strings = {
   zh: {
     ...cardContent.zh,
+    timingLines: ['清晨', '列车进站'], timingHint: '第一次拖动放入「清晨」，再拖一次放入「列车进站」。',
     title: '新功能', all: '全部新功能', close: '关闭',
     pages: '选择卡片', page: (index, title) => `第 ${index} 张：${title}`,
     position: (index, total) => `第 ${index} / ${total} 张`,
@@ -55,6 +56,7 @@ const strings = {
   },
   en: {
     ...cardContent.en,
+    timingLines: ['At dawn', 'The train arrives'], timingHint: 'The first drag adds “At dawn”; the next adds “The train arrives”.',
     title: 'What’s New', all: 'All new features', close: 'Close',
     pages: 'Choose a card', page: (index, title) => `Card ${index}: ${title}`,
     position: (index, total) => `Card ${index} of ${total}`,

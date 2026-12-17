@@ -54,6 +54,15 @@ function subtitleOnlyDemo(el, copy) {
   copy.subtitleOnlyDemoHint);
 }
 
+function textTimingDemo(el, copy) {
+  const lines = copy.timingLines.map((line, index) => el('div', 'maw-feature-demo-item', `${index + 1}　${line}`));
+  return inertDemo(el, el('div', 'maw-feature-demo-paper',
+    ...lines,
+    el('div', 'maw-feature-subtitle-ticks', ...['00:00', '00:02', '00:04', '00:06'].map(time => el('span', '', time))),
+    el('div', 'maw-feature-subtitle-track', ...copy.timingLines.map(line => el('span', '', line)))),
+  copy.timingHint);
+}
+
 function commandPaletteDemo(el, copy) {
   const icon = document.querySelector('#command-palette-open svg')?.cloneNode(true);
   const trigger = el('span', 'maw-feature-command-trigger', ...(icon ? [icon] : []), demoPointer());
@@ -173,7 +182,7 @@ export function renderFeatureDemo(el, copy, card) {
   const demos = {
     hub: hubDemo, editorHub: editorHubDemo, subtitleOnly: subtitleOnlyDemo, commandPalette: commandPaletteDemo,
     gaps: gapsDemo, boundaryKeys: boundaryKeysDemo, restoreGap: restoreGapDemo, safeAreas: safeAreasDemo, trackDrag: trackDragDemo,
-    performanceReport: performanceDemo,
+    textTiming: textTimingDemo, performanceReport: performanceDemo,
   };
   const content = demos[card.demo](el, copy, card);
   const panel = el('div', 'maw-feature-demo', ...content);

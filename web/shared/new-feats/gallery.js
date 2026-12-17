@@ -273,27 +273,29 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     returnFocus = null;
   }
 
-  function open(card = null, { keepFocus = false, dotShift = 0 } = {}) {
+  function open(card = null, { keepFocus = false, dotShift = 0, anchorIndex } = {}) {
     dismissCoachMark();
     if (!dialog.open) returnFocus = document.activeElement;
     current = card;
     if (issue === 'unavailable' || issue === 'restartEmpty') issue = '';
-    render({ keepFocus, dotShift });
+    render({ keepFocus, dotShift, anchorIndex });
     if (!dialog.open) {
       dialog.showModal();
-      if (!card) fitArchive();
+      if (!card) fitArchive(anchorIndex);
     }
     if (!keepFocus) focusTitle();
   }
 
   function showArchive() {
-    if (archivePage !== null && current) {
-      const index = archiveCards().indexOf(current);
-      if (index >= 0) archivePage = Math.floor(index / pageSize);
-    }
+    // A reader may page through details before ever opening the archive.
+    // Refit from six rows even if the window grew while the list was closed.
+    const index = current ? archiveCards().indexOf(current) : -1;
+    const anchorIndex = index >= 0 ? index : (archivePage ?? 0) * pageSize;
+    pageSize = ARCHIVE_PAGE_SIZE;
+    archivePage = Math.floor(anchorIndex / pageSize);
     remember(true);
     playback = [];
-    open();
+    open(null, { anchorIndex });
   }
 
   function startPlayback(cards, first = cards[0]) {
