@@ -14,6 +14,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
+  // Shortcut edits must not autosave deletions into the next case's shared
+  // project. Explicit save shortcuts still go through the real save command.
+  await page.addInitScript(() => {
+    const key = 'moy.asr.editor.settings.v1';
+    const settings = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...settings, autoSaveProject: false }));
+  });
   await page.goto(server.url);
   await page.locator('#editor-settings-toggle').click();
   await page.locator('#editor-settings-tab-shortcuts').click();

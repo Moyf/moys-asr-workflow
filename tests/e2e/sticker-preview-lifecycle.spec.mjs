@@ -4,6 +4,7 @@ import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, closeSettingsPanels, disableOnboarding, findFreePort,
   generateWaveformPayload, makeTempDir, openSettingsPage, startServer } from './helpers.mjs';
+import { waitForAssFonts } from './ass-font-readiness.mjs';
 
 let directory, media, project, roots, server;
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -52,6 +53,7 @@ async function seek(page, seconds) {
 async function openFrame(page) {
   await openSettingsPage(page, 'subtitle-style');
   await page.locator('#ass-mode-toggle').check();
+  await waitForAssFonts(page);
   await closeSettingsPanels(page);
   await seek(page, 0.5);
   await page.locator('#ass-frame-quick-open').click();
