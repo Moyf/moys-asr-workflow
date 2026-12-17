@@ -523,6 +523,9 @@ export function initMaweSelection() {
     activeMainIndices() {
       return [...selectedIdxs].filter(index => !MaweState.selection.isPassiveMain(index));
     },
+    activeExtensionIndices() {
+      return [...selectedExtensionIdxs].filter(index => !MaweState.selection.isPassiveExtension(index));
+    },
     get lastClickedIdx() { return MaweState.selection.mainAnchor; },
     set lastClickedIdx(v) { MaweState.selection.mainAnchor = v; },
     get lastClickedExtensionIdx() { return MaweState.selection.extensionAnchor; },

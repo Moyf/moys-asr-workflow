@@ -18,6 +18,7 @@ function showOverlayContextMenu(x, y, index) {
   const inside = selected.has(index);
   const overlayIndices = inside ? [...selected] : [index];
   const mainIndices = inside ? MaweSelection.activeMainIndices() : [];
+  const scope = MaweContextMenus.trackMenuScope('overlay', overlay, overlayIndices);
   // 主轨同时间段已有字幕时，转回去会产生主轨重叠，置灰禁用；
   // 只把该条叠加段的时间范围与主轨比对，相邻贴合（端点相接）不算占用。
   const mainOccupied = MaweBoot.DATA.segments.some((main) =>
@@ -40,7 +41,7 @@ function showOverlayContextMenu(x, y, index) {
     sep.className = 'sep';
     MaweDom.ctxmenu.appendChild(sep);
   };
-  addItem('编辑文本', () => {
+  addItem(scope.batch ? '编辑此条文本' : '编辑文本', () => {
     MaweCuePanel.setCuePanelTarget('overlay', index);
     // 与波形双击一致：弹出快速编辑气泡（从字幕列表菜单打开时先滚动定位）；
     // 气泡无法锚定时回退聚焦字幕面板文本框。
@@ -61,14 +62,18 @@ function showOverlayContextMenu(x, y, index) {
   // 试听：只播放该叠加字幕自身的时间范围，到终点自动暂停。
   addItem('试听', () => MaweMediaPlayback.auditionRange(segment.start, segment.end));
   addItem('拆分此叠加字幕', () => window.MaweOverlaySplitMerge.openOverlaySplitModal(index, null));
-  addItem('转为主字幕', () => convertOverlayCueToMain(index), { disabled: mainOccupied });
+  addItem(scope.batch ? '仅将此条转为主字幕' : '转为主字幕', () => convertOverlayCueToMain(index), { disabled: mainOccupied });
   addSep();
   // 组 2：外观（表情包与颜色），交互与主字幕菜单对齐（1~5 快捷键同源）。
   // 表情包功能总开关关闭时隐藏分配入口，工程数据保留。
   const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
-  if (stickersEnabled) addItem('分配表情包…', () => MaweStickerPicker.openStickerPicker([index], false, { overlay: true }));
-  if (stickersEnabled && (segment.sticker || segment.sticker_ref)) {
-    addItem('删除表情包', () => clearOverlaySticker(index));
+  if (stickersEnabled) {
+    const groupHead = segment.sticker && overlay.segments.some(cue => cue.sticker_ref?.headIdx === index);
+    const pickerLabel = groupHead ? '更换此组表情包…' : (scope.batch ? '仅为此条分配表情包…' : '分配表情包…');
+    addItem(pickerLabel, () => MaweStickerPicker.openStickerPicker([index], false, { overlay: true }));
+    if (segment.sticker || segment.sticker_ref) {
+      addItem(scope.batch ? '仅删除此条表情包' : '删除表情包', () => clearOverlaySticker(index));
+    }
   }
   const colorRow = document.createElement('div');
   colorRow.className = 'item';
@@ -107,14 +112,12 @@ function showOverlayContextMenu(x, y, index) {
   }
   addSep();
   // 组 3：状态与删除（Alt+点击波形块亦可切换，此处为菜单入口）
-  addItem(
-    segment.disabled ? '启用此条' : '禁用此条',
-    () => MaweStickerPicker.toggleDisabled([index], 'overlay'),
-  );
+  addItem(scope.statusLabel, scope.toggle);
   addSep();
   MaweContextMenus.addWrapCharsSubmenu({ kind: 'overlay', segment });
   addSep();
-  addItem('删除此叠加字幕', () => deleteOverlayCues([index]), { danger: true });
+  addItem(scope.batch ? '删除选中的叠加字幕' : '删除此叠加字幕',
+    scope.guard(() => deleteOverlayCues(overlayIndices)), { danger: true });
   MaweDom.ctxmenu.classList.add('show');
   const rect = MaweDom.ctxmenu.getBoundingClientRect();
   let nx = x, ny = y;

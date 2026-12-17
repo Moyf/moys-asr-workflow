@@ -358,9 +358,13 @@ export function prepareOverlayDeletion(indices) {
 function deleteOverlayCues(indices) {
   const removal = prepareOverlayDeletion(indices);
   if (!removal) return;
-  detachCuePanelFromTrackEdits();
+  MaweCuePanel.commitCuePanelEdit();
   return MaweCommands.run(`删除 ${removal.count} 条叠加字幕`, (command) => {
+    // 右键删除选区外的一条时，保留其余选区的身份和编辑焦点，而不是沿用旧下标。
+    const selection = MaweHistory.snapshotEditorSelection();
     removal.apply();
+    MaweHistory.restoreEditorSelection(selection);
+    MaweSelection.retargetAfterDeselect('overlay');
     command.commit({ cueList: true, waveform: 'full' }, {
       text: `已删除 ${removal.count} 条叠加字幕`, undo: removal.count > 1,
     });
