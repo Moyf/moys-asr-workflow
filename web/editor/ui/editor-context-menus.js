@@ -560,8 +560,11 @@ export function initMaweContextMenus() {
     const deleteIndices = extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index];
     addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
-    appendSubtitleRoleActions(MaweSelection.selectedExtensionIdxs.has(index) ? MaweSelection.activeMainIndices() : [],
-      deleteIndices, track, 'extension', addSep);
+    // 被动联选只提示绑定关系。右键该行时，换轨和配对操作只处理点中的副字幕。
+    const isPassive = (idx) => MaweState.selection.isPassiveExtension?.(idx) === true;
+    const roleBatch = MaweSelection.selectedExtensionIdxs.has(index) && !isPassive(index);
+    appendSubtitleRoleActions(roleBatch ? MaweSelection.activeMainIndices() : [],
+      roleBatch ? deleteIndices.filter((idx) => !isPassive(idx)) : [index], track, 'extension', addSep);
     const alignIndices = MaweBindingAlign.alignmentIndices(index);
     if (alignIndices.some(i => MaweMultiSubtitleCore.bindingForExtensionIndex(i, track))) {
       const batch = alignIndices.length > 1;
