@@ -18,19 +18,14 @@ $("start").addEventListener("click", async () => {
   latest.textContent = "";
   latest.classList.add("hidden");
   const payload = formPayload();
-  setRunning(true, payload.mediaPath);
-  const result = await bridge("start_transcription", payload);
-  if (!result.ok) {
-    setRunning(false);
-    applyErrorResult(result, false);
-    launcherWorkflow?.onEvent({ type: "error" });
-  } else if (result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
+  const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload));
+  if (result.ok && state.running && result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
     $("srtPath").value = result.outputPath;
     if (result.outputRenamed) setOutputNotice(t("output_collision"));
   }
 });
-$("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription"); if (!result.ok) { $("stop").disabled = false; setStatus(result.detail || result.error || t("failed")); } });
-$("retryPostprocess").addEventListener("click", async () => { hideErrorNotice(); $("retryPostprocess").classList.add("hidden"); setRunning(true); const result = await bridge("retry_postprocess"); if (!result.ok) { setRunning(false); applyErrorResult(result, false); launcherWorkflow?.onEvent({ type: "error" }); } });
+$("stop").addEventListener("click", async () => { if (!state.running) return; $("stop").disabled = true; setStatus(t("batch_stopping")); const result = await bridge("cancel_transcription", taskPayload("transcription")); if (!result.ok) { $("stop").disabled = !state.running; setStatus(result.detail || result.error || errText(result.code)); } });
+$("retryPostprocess").addEventListener("click", () => void resumeLauncherTask(launcherResumeTask));
 $("openMawe").addEventListener("click", openServerEditor); $("stopServer").addEventListener("click", stopEditorServer); $("openFolder").addEventListener("click", () => bridge("open_output_folder")); $("openLogFolder").addEventListener("click", () => bridge("open_log_folder"));
 $("openMenu").addEventListener("click", () => $("htmlMenu").classList.toggle("hidden")); $("openHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_html"); }); $("openBlankHtml").addEventListener("click", () => { $("htmlMenu").classList.add("hidden"); bridge("open_blank_html"); }); document.addEventListener("click", (event) => { if (!event.target.closest(".split-wrap")) $("htmlMenu").classList.add("hidden"); });
 $("mediaCard").addEventListener("dragenter", onDragEnter); $("mediaCard").addEventListener("dragleave", onDragLeave);

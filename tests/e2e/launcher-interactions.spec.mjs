@@ -48,6 +48,63 @@ test('punctuation settings start with question and exclamation marks preserved',
   await expect(preserve).toHaveValue(await split.inputValue());
 });
 
+test('Launcher background history resumes a saved task only after consent', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1093, height: 614 });
+  await gotoLauncher(page);
+  const initial = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    const tasks = [
+      { taskId: "a".repeat(32), kind: "transcription", state: "interrupted", mediaName: "first-coffee.wav", canResume: true, result: {} },
+      { taskId: "b".repeat(32), kind: "transcription", state: "needs_attention", mediaName: "prior-cloud.wav", billingUnknown: true, result: {} },
+      { taskId: "c".repeat(32), kind: "batch", state: "partial", result: { total: 2, done: 1 } },
+    ];
+    const calls = window.__taskCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === "then" ? undefined : async payload => {
+      if (method === "get_config") return config;
+      if (method === "get_background_tasks") return { ok: true, tasks };
+      if (method === "resume_background_task") {
+        calls.push([method, payload]);
+        tasks[0].state = "running";
+        tasks[0].canResume = false;
+        return { ok: true, taskId: tasks[0].taskId };
+      }
+      if (method === "cancel_transcription" || method === "cancel_background_task") {
+        calls.push([method, payload]);
+        return { ok: true, cancelling: true };
+      }
+      return { ok: true, running: false };
+    } }) };
+  }, initial);
+  await gotoLauncher(page, { reload: true });
+  const panel = page.locator("#backgroundTaskHistory");
+  await panel.locator("summary").click();
+  await expect(panel.locator("li")).toHaveCount(3);
+  await expect(panel.getByText(/prior-cloud.wav.*计费状态待核对/)).toBeVisible();
+  await expect(panel.getByText(/部分完成.*1\/2/)).toBeVisible();
+  const resume = panel.getByRole("button", { name: "继续未完成步骤" });
+  await expect(resume).toHaveCount(1);
+  const spacing = await panel.evaluate(node => {
+    const summary = node.querySelector("summary").getBoundingClientRect();
+    const toolbar = node.querySelector(".task-history-actions").getBoundingClientRect();
+    const list = node.querySelector("ul").getBoundingClientRect();
+    return Math.min(toolbar.top - summary.bottom, list.top - toolbar.bottom);
+  });
+  expect(spacing).toBeGreaterThanOrEqual(8);
+  await panel.screenshot({ path: testInfo.outputPath("background-task-history.png") });
+  await resume.click();
+  await expect(page.locator("#batchConfirmMessage")).toContainText("不会重新提交转写");
+  await page.locator("#batchConfirmNo").click();
+  expect(await page.evaluate(() => window.__taskCalls)).toEqual([]);
+  await resume.click();
+  await page.locator("#batchConfirmYes").click();
+  await expect(panel.getByText(/first-coffee.wav.*运行中/)).toBeVisible();
+  await panel.getByRole("button", { name: "取消任务" }).click();
+  expect(await page.evaluate(() => window.__taskCalls)).toEqual([
+    ["resume_background_task", { taskId: "a".repeat(32), confirmed: true }],
+    ["cancel_background_task", { taskId: "a".repeat(32) }],
+  ]);
+});
+
 async function runReplacement(page, { outputMode = 'both' } = {}) {
   const previousCount = await page.locator('.toolbox-chain-item').count();
   await page.locator('#toolboxReplaceTab').click();
@@ -1074,6 +1131,159 @@ test('batch failure notifications summarize outcomes', async ({ page }) => {
   await expect.poll(() => page.evaluate(() => window.__mockNotifications || [])).toEqual([
     { title: '批量转写失败', message: '成功 1 个，失败 1 个。' },
   ]);
+});
+
+async function openManagedTranscription(page) {
+  await gotoLauncher(page);
+  const initial = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    window.__stopped = [];
+    let starts = 0;
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return config;
+      if (method === 'get_server_status' && window.__holdStatus) {
+        window.__holdStatus = false;
+        await new Promise(resolve => { window.__releaseStatus = resolve; });
+        return { ok: true, running: false };
+      }
+      if (method === 'start_transcription') {
+        const taskId = (starts++ ? 'e' : 'f').repeat(32);
+        if (window.__refuseStart) {
+          window.MAWLauncher.onBackendEvent({
+            type: 'done', taskId: 'f'.repeat(32), result: { srtPath: 'D:\\Other\\denied.srt' },
+          });
+          return { ok: false, code: 'background_task_busy' };
+        }
+        if (window.__earlyCompletion) {
+          window.MAWLauncher.onBackendEvent({
+            type: 'done', taskId, result: { jsonPath: 'D:\\Demo\\final.mosp', srtPath: 'D:\\Demo\\final.srt' },
+          });
+          window.MAWLauncher.onBackendEvent({ type: 'error', taskId: 'f'.repeat(32), code: 'postprocess_failed' });
+          return { ok: true, taskId, outputPath: 'D:\\Demo\\predicted.srt' };
+        }
+        return { ok: true, taskId };
+      }
+      if (method === 'cancel_transcription') window.__stopped.push(payload);
+      if (method === 'get_background_tasks') return { ok: true, tasks: [
+        { taskId: 'b'.repeat(32), kind: 'transcription', state: 'interrupted', mediaName: 'one.wav', canResume: true },
+        { taskId: 'c'.repeat(32), kind: 'batch', state: 'partial', canResume: true },
+      ] };
+      if (method === 'resume_background_task') return { ok: true, taskId: payload.taskId };
+      return { ok: true, running: false };
+    } }) };
+  }, initial);
+  await gotoLauncher(page, { reload: true });
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
+  await page.locator('#srtPath').fill('D:\\Demo\\one.srt');
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#apiKey').fill('sk-mock-key');
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#start').click();
+}
+
+test('Launcher targets the admitted transcription ID and distinguishes partial delivery', async ({ page }, testInfo) => {
+  await openManagedTranscription(page);
+  await page.locator('#stop').click();
+  expect(await page.evaluate(() => window.__stopped)).toEqual([{ taskId: 'f'.repeat(32) }]);
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'error', code: 'transcription_cancelled', taskId: 'f'.repeat(32),
+  }));
+  await page.locator('#start').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskState: 'partial', taskId: 'e'.repeat(32),
+    result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+  }));
+  await expect(page.locator('#status')).toHaveText(/^部分完成(?:，|$)/u);
+  await page.locator('#mediaCard').screenshot({ path: testInfo.outputPath('partial-result.png') });
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'partial');
+  await expect(page.getByRole('img', { name: '部分完成' })).toBeVisible();
+  await expect(page.locator('#workflowReadiness')).toHaveText('部分完成');
+});
+
+test('the accepted task owns its terminal event even when the bridge responds last', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => {
+    for (const type of ['done', 'error', 'background_task_finished']) {
+      window.MAWLauncher.onBackendEvent({
+        type, taskId: 'a'.repeat(32), taskState: 'partial', result: { srtPath: 'D:\\Other\\stale.srt' },
+      });
+    }
+  });
+  await expect(page.locator('#stop')).toBeVisible();
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one.srt');
+  await page.locator('#stop').click();
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'transcription_cancelled', taskId: 'f'.repeat(32) });
+    window.__earlyCompletion = true;
+  });
+  await page.locator('#start').click();
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\final.srt');
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'done');
+  await expect(page.locator('#stop')).toBeHidden();
+});
+
+test('a late server check from a partial result cannot replace the next running status', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => {
+    window.__holdStatus = true;
+    window.MAWLauncher.onBackendEvent({
+      type: 'done', taskState: 'partial', taskId: 'f'.repeat(32),
+      result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+    });
+  });
+  await page.waitForFunction(() => typeof window.__releaseStatus === 'function');
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeEnabled();
+  const running = await page.locator('#status').innerText();
+  await page.evaluate(async () => {
+    window.__releaseStatus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(page.locator('#status')).toHaveText(running);
+  await expect(page.locator('#stop')).toBeVisible();
+});
+
+test('a rejected admission cannot replay a previous worker result', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'transcription_cancelled', taskId: 'f'.repeat(32) });
+    window.__refuseStart = true;
+  });
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeHidden();
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one.srt');
+  await expect(page.locator('#transcriptionResult')).toBeHidden();
+  await expect(page.locator('#errorNotice')).toBeVisible();
+});
+
+test('resuming a different task with the same filename leaves the selected media outputs alone', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskState: 'succeeded', taskId: 'f'.repeat(32),
+    result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+  }));
+  const history = page.locator('#backgroundTaskHistory');
+  await history.locator('summary').click();
+  const resume = history.getByRole('button', { name: '继续未完成步骤' });
+  await resume.first().click();
+  await page.locator('#batchConfirmYes').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskState: 'succeeded', taskId: 'b'.repeat(32),
+    result: { jsonPath: 'D:\\Other\\one.mosp', srtPath: 'D:\\Other\\one.srt' },
+  }));
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one.srt');
+  await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\one.mosp');
+  await expect(page.locator('#transcriptionResult')).toBeHidden();
+  await expect(page.locator('#openFolder')).toBeHidden();
+
+  await resume.last().click();
+  await page.locator('#batchConfirmYes').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'background_task_finished', taskId: 'c'.repeat(32), taskState: 'partial',
+  }));
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('#workflowStages')).toBeHidden();
+  await expect(page.locator('#status')).toHaveText('部分完成');
 });
 
 test('cancelling a transcription stays quiet', async ({ page }) => {
@@ -2341,10 +2551,12 @@ test('batch start delegates output allocation and batchDone reconciles every ter
     window.__batchCalls = [];
     // mock 环境没有 API Key：#208 起 startBatch 会先做 Key 校验，桩掉它以免静默早退。
     window.MAWLauncher.validateApiKey = () => true;
-    window.MAWLauncher.callBackend = async (method, payload) => {
+    const spy = async (method, payload) => {
       window.__batchCalls.push({ method, payload });
-      return { ok: true };
+      return { ok: true, taskId: 'd'.repeat(32) };
     };
+    window.MAWLauncher.startBackgroundTask = spy;
+    window.MAWLauncher.callBackend = spy;
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', {
       value: { files: [{ path: 'D:\\Demo\\first.mp3' }, { path: 'D:\\Demo\\second.mp3' }, { path: 'D:\\Demo\\third.mp3' }] },
@@ -2352,8 +2564,9 @@ test('batch start delegates output allocation and batchDone reconciles every ter
     document.getElementById('mediaCard').dispatchEvent(drop);
   });
 
-  // When: the run starts and the backend reports one completed and one cancelled item.
+  // When: stop targets the admitted batch, then the backend reports one completed and one cancelled item.
   await page.locator('#startBatch').click();
+  await page.locator('#stopBatch').click();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({
     type: 'batch_done',
     status: 'cancelled',
@@ -2365,7 +2578,8 @@ test('batch start delegates output allocation and batchDone reconciles every ter
 
   // Then: no preallocation call occurred and the single-file paths stay out of the shared settings.
   const calls = await page.evaluate(() => window.__batchCalls);
-  expect(calls.map(({ method }) => method)).toEqual(['start_batch_transcription']);
+  expect(calls.map(({ method }) => method)).toEqual(['start_batch_transcription', 'cancel_batch_transcription']);
+  expect(calls[1].payload).toEqual({ taskId: 'd'.repeat(32) });
   expect(calls[0].payload.items).toEqual([
     { id: 'batch-1', mediaPath: 'D:\\Demo\\first.mp3' },
     { id: 'batch-2', mediaPath: 'D:\\Demo\\second.mp3' },
@@ -2394,7 +2608,7 @@ test('batchDone fails rows that never reported when the batch was not cancelled'
   await page.evaluate(() => {
     // mock 环境没有 API Key：#208 起 startBatch 会先做 Key 校验，桩掉它以免静默早退。
     window.MAWLauncher.validateApiKey = () => true;
-    window.MAWLauncher.callBackend = async () => ({ ok: true });
+    window.MAWLauncher.startBackgroundTask = async () => ({ ok: true, taskId: 'e'.repeat(32) });
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', {
       value: { files: [{ path: 'D:\\Demo\\first.mp3' }, { path: 'D:\\Demo\\second.mp3' }] },

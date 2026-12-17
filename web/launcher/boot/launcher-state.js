@@ -11,6 +11,12 @@ const PROJECT_EXTS = new Set([".mosp", ".json"]);
 const SCRIPT_EXTS = new Set([".txt", ".md", ".markdown"]);
 const ERROR_TEXT = {
   zh: {
+    background_task_busy: "有后台任务正在运行。请先完成或取消它。",
+    background_task_unavailable: "无法访问该后台任务，或该步骤无法安全继续。",
+    background_checkpoint_unavailable: "无法继续。请检查原媒体、已保存文件和原来的后处理方案；未重新提交转写。",
+    background_billing_unknown: "上次云端请求可能已被受理或计费。未自动重发，请先核对供应商账单。",
+    background_output_exists: "目标已经存在，未覆盖。",
+    background_batch_manifest_failed: "条目结果已保留，但未能交付批量报告。请在后台任务中继续交付报告。",
     json_not_found: "工程文件不存在，请检查路径。",
     media_not_found: "媒体文件不存在，请重新选择。",
     server_project_required: "请先选择或拖入工程文件，再打开编辑器。",
@@ -111,6 +117,12 @@ const ERROR_TEXT = {
     invalid_reasoning_mode: (detail) => `推理模式设置无效：${detail || "请检查后处理配置。"}`,
   },
   en: {
+    background_task_busy: "A background task is active. Finish or cancel it first.",
+    background_task_unavailable: "This task is unavailable or cannot safely resume.",
+    background_checkpoint_unavailable: "Couldn't resume. Check the original media, saved files, and original post-processing plan. Recognition was not resubmitted.",
+    background_billing_unknown: "The provider may already have accepted or billed the request. It was not resubmitted. Check your provider's bill.",
+    background_output_exists: "The destination already exists. Nothing was overwritten.",
+    background_batch_manifest_failed: "Item results were kept, but the batch report wasn't published. Retry publishing it from Background tasks.",
     json_not_found: "Project file does not exist. Check the path.",
     media_not_found: "Media file does not exist. Choose it again.",
     server_project_required: "Choose or drop a project file before opening the editor.",

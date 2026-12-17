@@ -73,7 +73,7 @@ function initializeLauncherWorkflow() {
     const current = provider();
     const media = selectedMedia();
     if (lastResult && !taskMatchesSelection()) { lastResult = null; phase = media ? "ready" : "empty"; }
-    if (!["running", "done", "failed"].includes(phase)) phase = media ? "ready" : "empty";
+    if (!["running", "done", "partial", "failed"].includes(phase)) phase = media ? "ready" : "empty";
     const keyRequired = current.requiresApiKey !== false && !isLocalProvider();
     const keyReady = !keyRequired || Boolean($("apiKey").value.trim() || current.apiKey || current.maskedApiKey);
     let missing = !media ? t("redesign_need_media") : !keyReady ? t("redesign_need_key") : "";
@@ -85,10 +85,11 @@ function initializeLauncherWorkflow() {
     if (isDeepSeekProvider()) missing = t("redesign_choose_asr_provider");
     $("start").disabled = state.running || Boolean(missing);
     const batchPage = launcherRuntime.getActivePage() === "batch";
-    $("workflowReadiness").textContent = batchPage ? `${t("batch_queue")} · ${$("batchQueueCount").textContent}` : state.running ? t("running") : lastResult ? t("redesign_result_ready") : missing || t("redesign_ready");
+    const resultLabel = phase === "partial" ? "background_status_partial" : "redesign_result_ready";
+    $("workflowReadiness").textContent = batchPage ? `${t("batch_queue")} · ${$("batchQueueCount").textContent}` : state.running ? t("running") : lastResult ? t(resultLabel) : missing || t("redesign_ready");
     $("workflowStages").classList.toggle("hidden", batchPage || phase !== "running");
     $("transcriptionArtwork").dataset.state = phase;
-    const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", failed: "redesign_state_failed" }[phase];
+    const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", partial: "background_status_partial", failed: "redesign_state_failed" }[phase];
     $("transcriptionArtworkLabel").textContent = t(artworkKey);
     $("transcriptionArtwork").setAttribute("aria-label", t(artworkKey));
     $("transcriptionArtwork").classList.toggle("hidden", phase === "ready" || phase === "empty");
@@ -136,9 +137,12 @@ function initializeLauncherWorkflow() {
     if (event.type === "done") {
       const matches = taskMatchesSelection();
       lastResult = matches ? event.result || null : null;
-      phase = matches ? "done" : "ready";
+      phase = matches ? (event.taskState === "partial" ? "partial" : "done") : "ready";
       elapsed = startedAt ? performance.now() - startedAt : 0;
       refresh();
+    } else if (event.type === "background_task_finished") {
+      // A resumed batch report has no single-media artifact to display.
+      phase = "ready"; refresh();
     } else if (event.type === "error" && phase === "running") {
       phase = "failed"; refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
@@ -183,7 +187,7 @@ function initializeLauncherWorkflow() {
     revealMediaFields() { $("mediaCard").classList.add("media-fields-visible"); $("singleMediaFields").classList.remove("hidden"); },
     taskMatchesSelection,
     setRunning(running, mediaPath) {
-      // Retry has no new input: the backend resumes the original failed run.
+      // undefined preserves an exact retry; null detaches an unrelated history item.
       if (mediaPath !== undefined) taskMedia = mediaPath;
       if (running) { startedAt = performance.now(); phase = "running"; lastResult = null; artifacts.length = 0; $("workflowStages").textContent = t("redesign_stage_recognition"); }
       refresh();

@@ -72,6 +72,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let modelChoicesOpen = false;
   let llmPrompts = {};
   let activeLlmOperation = "";
+  let recordingTaskId = "";
   let llmProviderByTask = {};
   let activeToolId = "";
   let runningToolId = "";
@@ -1421,8 +1422,9 @@ export function initLauncherPostprocess(launcherRuntime) {
           transcription.audioTrack = launcherRuntime.getAudioTrackForMedia(paths.mediaPath);
         }
         const scriptSource = paths.scriptText === undefined ? { scriptPath: paths.scriptPath } : { scriptText: paths.scriptText };
-        const started = await bridge("start_recording_review", { ...scriptSource, transcription });
+        const started = await (launcherRuntime.startBackgroundTask || bridge)("start_recording_review", { ...scriptSource, transcription });
         if (!started.ok) { setResult(started.error || postprocessErrorText(started), "error"); return; }
+        recordingTaskId = started.taskId || "";
         $("cancelRecordingPreparation").classList.remove("hidden");
         let prepared;
         try {
@@ -1431,7 +1433,7 @@ export function initLauncherPostprocess(launcherRuntime) {
             prepared = await bridge("recording_review_status");
             setResult(prepared.message || "", "info");
           } while (prepared.status === "running");
-        } finally { $("cancelRecordingPreparation").classList.add("hidden"); }
+        } finally { $("cancelRecordingPreparation").classList.add("hidden"); recordingTaskId = ""; }
         if (prepared.status !== "ready") { setResult(prepared.message || "ASR 准备失败", "error"); return; }
         inputs = {projectPath:prepared.projectPath, ...(scriptSource.scriptText !== undefined ? scriptSource : { scriptPath:prepared.scriptPath }), mediaPath:prepared.mediaPath};
         $("toolboxAlignmentProjectPath").value = prepared.projectPath;
@@ -3064,7 +3066,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("toolboxRecordingInputMode").addEventListener("change", () => {
     $("toolboxAlignmentProjectDropZone").classList.toggle("hidden", $("toolboxRecordingInputMode").value === "recording");
   });
-  $("cancelRecordingPreparation").addEventListener("click", () => { void bridge("cancel_recording_review"); });
+  $("cancelRecordingPreparation").addEventListener("click", () => { void bridge("cancel_recording_review", { taskId: recordingTaskId }); });
   $("runToolboxAlignment").addEventListener("click", () => { void runToolboxAlignment(); });
   $("stopToolboxAlignment").addEventListener("click", () => { void stopToolboxAlignment(); });
   $("runTimestampAlignment").addEventListener("click", () => { void runTimestampAlignment(); });
