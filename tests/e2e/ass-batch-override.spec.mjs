@@ -192,3 +192,33 @@ test('nudging one axis preserves distinct fractional coordinates on the other', 
     [null, null],
   ]);
 });
+
+test('batch ASS labels and placeholders follow the editor language toggle', async ({ page }) => {
+  const toggle = page.locator('#language-toggle');
+  const panel = field(page, 'position');
+  const placeholder = (name, value) => expect(field(page, name)).toHaveAttribute('placeholder', value);
+  await expect(panel).toHaveAttribute('aria-label', '主字幕 ASS 定位');
+  await expect(style(page)).toHaveAccessibleName('ASS 样式 · 2 条');
+  await placeholder('x', '自动');
+  await page.locator('#editor-settings-toggle').click();
+  await toggle.click();
+  await expect(panel).toHaveAttribute('aria-label', 'Main ASS cue positioning');
+  await expect(style(page)).toHaveAccessibleName('ASS style · 2 cues');
+  await placeholder('x', 'Auto');
+  await page.evaluate(() => {
+    MaweSelection.selectOnlyExtension(0);
+    MaweSelection.selectExtensionRange(0, 1);
+  });
+  await expect(panel).toHaveAttribute('aria-label', 'Secondary ASS cue positioning');
+  await expect(field(page, 'scale')).toBeDisabled();
+  await placeholder('scale', 'N/A');
+  await toggle.click();
+  await expect(panel).toHaveAttribute('aria-label', '副字幕 ASS 定位');
+  await placeholder('scale', '不支持');
+  await placeholder('x', '自动');
+  await toggle.click();
+  await page.evaluate(() => MaweCuePanelWiring.selectOverlayRange(0, 1));
+  await expect(panel).toHaveAttribute('aria-label', 'Overlay ASS cue positioning');
+  await expect(field(page, 'scale')).toBeEnabled();
+  await expect(field(page, 'scale')).toHaveValue('1.00');
+});

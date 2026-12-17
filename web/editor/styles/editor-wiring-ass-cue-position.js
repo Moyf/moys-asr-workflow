@@ -470,6 +470,7 @@ export function initWiringAssCuePositionModule() {
   global.addEventListener('blur', () => {
     finish(true); finishScaleDrag(true); finishScaleWheel();
   });
+  document.addEventListener('mawe:languagechange', () => sync());
   global.MaweCommands.onBeforeBegin(() => {
     if (scaleWheel) finishScaleWheel();
   });
