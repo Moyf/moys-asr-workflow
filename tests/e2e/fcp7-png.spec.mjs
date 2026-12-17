@@ -16,7 +16,9 @@ test.beforeAll(async () => {
     gap_remove: { detector: 'audio_gate', gaps: [{ start: 1000, end: 1400, removed: true }] },
     segments: [{ start: 200, end: 2400, text: '>>PNG TEST<<', items: [{ start: 200, end: 2400, text: '>>PNG TEST<<' }] }],
     waveform: generateWaveformPayload(3000) }));
-  server = await startServer(project, media, await findFreePort());
+  // Open the authored project, not an explicit relink: the synthetic WAV
+  // carries no video dimensions from which to rebuild the 640×360 layout.
+  server = await startServer(project, null, await findFreePort());
 });
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 test.beforeEach(async ({ page }) => { await stubAssFontCoverage(page); });

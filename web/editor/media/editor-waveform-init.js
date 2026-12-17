@@ -1,3 +1,4 @@
+import { MawePreviewAudio } from './editor-preview-audio.js';
 import { AsrWaveform } from './waveform.js';
 import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
@@ -538,15 +539,19 @@ async function loadDeferredReapeaks() {
     if (result.status !== 'ready' || !(result.waveform || result.spectral || result.waveform_reapeaks || result.loudness)) return;
     if (result.waveform) {
       MaweBoot.DATA.waveform = result.waveform;
-      editor.setPayload(result.waveform, { render: false, preservePosition: true });
+      if (!MawePreviewAudio?.active) {
+        editor.setPayload(result.waveform, { render: false, preservePosition: true });
+      }
     }
     if (manualReapeaksEpoch !== epoch) {
       MaweBoot.DATA.spectral = result.spectral || null;
       MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
       MaweBoot.DATA.loudness = result.loudness || null;
-      editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-      editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-      editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      if (!MawePreviewAudio?.active) {
+        editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+        editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+        editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      }
     }
     editor.redrawWaveformCanvases();
   } catch (_error) {

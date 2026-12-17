@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -17,6 +18,7 @@ from typing import Any, Final
 
 from maw.ffmpeg import resolve_ffmpeg_tool
 from maw.gui_platform import creationflags, startupinfo
+from maw.media_identity import BLOCK_SIZE, Progress, is_content_id, proxy_directory, source_fingerprint, verified_proxy
 from maw.output_naming import MEDIA_SUFFIX_NAMES, OPERATION_NAMES, TRANSLATION_MARKER_NAMES, TRANSLATION_TARGET_NAMES, maw_root
 
 
@@ -26,6 +28,7 @@ class MediaStatus(str, Enum):
     UNSUPPORTED = "unsupported"
     CONVERSION_NEEDED = "conversion_needed"
     CONFLICT = "conflict"
+    VERIFICATION_NEEDED = "verification_needed"
 
 
 VIDEO_EXTENSIONS = frozenset({
@@ -347,84 +350,29 @@ def find_ffmpeg(configured_path: str | os.PathLike[str] | None = None) -> Path |
     return resolve_ffmpeg_tool("ffmpeg", configured_path)
 
 
-def _conversion_output_path(source: Path, cache_dir: Path | None = None) -> Path:
-    """Return the persistent playback file for a source.
-
-    By default the conversion cache lives in the source's ``_maw`` directory
-    (per-video naming when that preference is on), so ``clip.flv`` converts to
-    ``<媒体目录>/_maw/clip.mp4`` and reopening a project reuses the result.
-    ``cache_dir`` remains available for isolated tests and callers that
-    explicitly want a separate cache root.
-    """
-
-    if cache_dir is None:
-        cache_dir = maw_root(source)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    return cache_dir / f"{source.stem}.mp4"
-
-
-def _conversion_temp_path(output: Path, attempt: int) -> Path:
-    return output.with_name(f"{output.stem}.part-{attempt}{output.suffix}")
-
-
-def _is_conversion_temp_file(path: Path, output: Path) -> bool:
-    if path.suffix.lower() != output.suffix.lower():
-        return False
-    if path.name in {_conversion_temp_path(output, 0).name, _conversion_temp_path(output, 1).name}:
-        return True
-    legacy = re.fullmatch(rf"{re.escape(output.stem)}\.part-\d+-\d+-\d+{re.escape(output.suffix)}", path.name, re.IGNORECASE)
-    return legacy is not None
-
-
-def _cleanup_conversion_temp_files(output: Path) -> None:
-    try:
-        entries = tuple(output.parent.iterdir())
-    except OSError:
-        return
-    for path in entries:
-        if path.is_file() and _is_conversion_temp_file(path, output):
-            try:
-                path.unlink()
-            except OSError:
-                pass
-
-
-def _valid_media_file(path: Path) -> bool:
-    try:
-        return path.is_file() and path.stat().st_size > 0
-    except OSError:
-        return False
-
-
-def _paired_mp4(path: Path) -> Path | None:
-    if path.suffix.lower() != ".flv":
-        return None
-    candidate = path.with_suffix(".mp4")
-    return candidate.resolve() if _valid_media_file(candidate) else None
-
-
 def convert_media_for_browser(
     source: Path,
     *,
     ffmpeg_path: str | os.PathLike[str] | None = None,
     cache_dir: Path | None = None,
+    progress: Progress | None = None,
 ) -> Path:
     """Remux/transcode a browser-incompatible source into a cached MP4."""
 
     source = source.expanduser().resolve()
     if source.suffix.lower() not in CONVERSION_EXTENSIONS:
         return source
-    if cache_dir is None:
-        # 旧版把转换缓存写在媒体旁（clip.flv -> clip.mp4）：存在且有效时直接
-        # 复用，不复制也不迁移，让老工程在升级后仍命中既有缓存。
-        legacy = source.with_suffix(".mp4")
-        _cleanup_conversion_temp_files(legacy)
-        if _valid_media_file(legacy):
-            return legacy
-    output = _conversion_output_path(source, cache_dir)
-    _cleanup_conversion_temp_files(output)
-    if _valid_media_file(output):
-        return output
+    source_id = source_fingerprint(source, progress=progress)
+    if source_id is None:
+        raise MediaConversionError("不能确认 FLV 原片，请检查文件是否完整。")
+    directory = proxy_directory(source_id, cache_dir or maw_root(source))
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        cached = verified_proxy(directory, source_id, progress=progress)
+        if cached is not None:
+            return cached
+    except OSError as error:
+        raise MediaConversionError(f"无法读取播放缓存：{error}") from error
 
     executable = find_ffmpeg(ffmpeg_path)
     if executable is None:
@@ -436,48 +384,45 @@ def convert_media_for_browser(
         [
             str(executable), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
             "-i", str(source), "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
-            "-movflags", "+faststart", str(output),
+            "-movflags", "+faststart",
         ],
         [
             str(executable), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
             "-i", str(source), "-map", "0:v:0?", "-map", "0:a:0?", "-c:v", "libx264",
-            "-preset", "ultrafast", "-c:a", "aac", "-movflags", "+faststart", str(output),
+            "-preset", "ultrafast", "-c:a", "aac", "-movflags", "+faststart",
         ],
     )
     errors: list[str] = []
-    for attempt, command in enumerate(commands):
-        temporary = _conversion_temp_path(output, attempt)
-        command = [*command[:-1], str(temporary)]
+    for command in commands:
+        # Each conversion owns its private output. A second instance never
+        # removes another worker's file; the small binding is published last.
+        try:
+            fd, name = tempfile.mkstemp(dir=directory, suffix=".mp4")
+            os.close(fd)
+            output = Path(name)
+        except OSError as error:
+            raise MediaConversionError(f"无法创建播放缓存：{error}") from error
+        published = False
         try:
             result = subprocess.run(
-                command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                [*command, str(output)], capture_output=True, text=True, encoding="utf-8", errors="replace",
                 startupinfo=startupinfo(), creationflags=creationflags(),
             )
-        except OSError as error:
-            temporary.unlink(missing_ok=True)
-            raise MediaConversionError(f"启动 FFmpeg 失败：{error}") from error
-
-        if _valid_media_file(output):
-            temporary.unlink(missing_ok=True)
-            return output
-
-        if result.returncode == 0 and _valid_media_file(temporary):
-            # os.replace is atomic on the same volume and also tolerates a
-            # same-name result created by a concurrent conversion.
-            try:
-                os.replace(temporary, output)
+            preview_id = source_fingerprint(output, progress=progress) if result.returncode == 0 else None
+            if preview_id is not None:
+                if source_fingerprint(source, progress=progress) != source_id:
+                    raise MediaConversionError("转换期间原片已更改，请重新打开工程。")
+                with output.with_suffix(".binding").open("x", encoding="ascii", newline="\n") as marker:
+                    marker.write(f"{source_id}\n{preview_id}\n")
+                published = True
                 return output
-            except OSError as error:
-                if _valid_media_file(output):
-                    temporary.unlink(missing_ok=True)
-                    return output
-                temporary.unlink(missing_ok=True)
-                errors.append(f"替换转换缓存失败：{error}")
-                continue
-
-        temporary.unlink(missing_ok=True)
-        detail = (result.stderr or result.stdout or "FFmpeg 未生成可播放文件").strip()
-        errors.append(f"FFmpeg 退出码 {result.returncode}：{detail[-1000:]}")
+            detail = (result.stderr or result.stdout or "FFmpeg 未生成可播放文件").strip()
+            errors.append(f"FFmpeg 退出码 {result.returncode}：{detail[-1000:]}")
+        except OSError as error:
+            raise MediaConversionError(f"创建 FFmpeg 播放缓存失败：{error}") from error
+        finally:
+            if not published:
+                output.unlink(missing_ok=True)
     raise MediaConversionError(
         f"FFmpeg 无法将 {source.name} 转换为浏览器可播放的 MP4：{errors[-1]}"
     )
@@ -596,98 +541,87 @@ def _same_name_candidates(project_path: Path, expected_stem: str) -> tuple[Path,
     candidates = [
         path.resolve()
         for path in entries
-        if path.is_file()
-        and path.suffix.lower() in MEDIA_EXTENSIONS
+        if path.suffix.lower() in MEDIA_EXTENSIONS
         and _media_stem(path.name) == expected_stem
+        and path.is_file()
     ]
     return tuple(sorted(candidates, key=lambda path: path.name.casefold()))
-
-
-def _classify_candidates(
-    project_path: Path,
-    candidates: tuple[Path, ...],
-    requested: Path | None,
-) -> MediaResolution | None:
-    if not candidates:
-        return None
-    if requested and requested.suffix.lower() == ".flv":
-        mp4_candidates = tuple(path for path in candidates if path.suffix.lower() == ".mp4")
-        if len(mp4_candidates) == 1:
-            return _classify_existing(project_path, mp4_candidates[0], requested_path=requested)
-    if any(path.suffix.lower() == ".flv" for path in candidates):
-        mp4_candidates = tuple(path for path in candidates if path.suffix.lower() == ".mp4")
-        if len(mp4_candidates) == 1:
-            return _classify_existing(project_path, mp4_candidates[0], requested_path=requested)
-    if len(candidates) == 1:
-        return _classify_existing(project_path, candidates[0], requested_path=requested)
-    return MediaResolution(
-        MediaStatus.CONFLICT,
-        project_path,
-        requested_path=requested,
-        candidates=candidates,
-        message="工程目录存在多个同名媒体文件，请手动指定一个",
-    )
 
 
 def resolve_project_media(
     project_path: Path,
     data: dict[str, Any],
     explicit_media: str | None = None,
+    *,
+    progress: Progress | None = None,
+    preflight: bool = False,
 ) -> MediaResolution:
-    """Resolve explicit/project media, then one exact same-stem local fallback."""
-
+    """Resolve a *source*, never a playback proxy. A name alone cannot relink."""
     project_path = project_path.expanduser().resolve()
     base_dir = project_path.parent
-
     if explicit_media:
         requested = _path_from_value(explicit_media, base_dir, cwd_relative=True)
         if not requested.is_file():
             return MediaResolution(
-                MediaStatus.MISSING,
-                project_path,
-                requested_path=requested,
+                MediaStatus.MISSING, project_path, requested_path=requested,
                 message=f"找不到指定媒体文件：{requested}",
             )
-        paired = _paired_mp4(requested)
-        return _classify_existing(project_path, paired or requested, requested_path=requested)
+        return _classify_existing(project_path, requested)
 
     raw_media = data.get("media")
-    requested: Path | None = None
-    if isinstance(raw_media, str) and raw_media.strip():
-        requested = _path_from_value(raw_media.strip(), base_dir)
+    if not isinstance(raw_media, str) or not raw_media.strip():
+        return MediaResolution(MediaStatus.MISSING, project_path, message="工程没有关联媒体，请手动指定媒体")
+
+    # Interpret portable separators, but never turn another OS's absolute
+    # path into a relative path under the project or the process CWD.
+    portable = raw_media.strip().replace("\\", "/")
+    requested = Path(portable).expanduser()
+    foreign = not requested.is_absolute() and (portable.startswith("/") or portable[1:3] == ":/")
+    metadata = data.get("media_metadata")
+    metadata = metadata if isinstance(metadata, Mapping) else {}
+    recorded = metadata.get("source_fingerprint")
+    needs_confirmation = bool(metadata.get("source_confirmation_required"))
+    can_verify = not needs_confirmation and is_content_id(recorded)
+    candidates: list[Path] = []
+
+    def defer(candidate: Path) -> bool:
+        if not preflight:
+            return False
+        try:
+            return candidate.stat().st_size > BLOCK_SIZE
+        except OSError:
+            return True
+
+    if not foreign:
+        requested = _path_from_value(portable, base_dir)
         if requested.is_file():
-            paired = _paired_mp4(requested)
-            return _classify_existing(project_path, paired or requested, requested_path=requested)
+            if (not needs_confirmation and "source_fingerprint" not in metadata) or (
+                    can_verify and not defer(requested) and source_fingerprint(requested, progress=progress) == recorded):
+                return _classify_existing(project_path, requested)
+            candidates.append(requested)
 
-    candidate_stems: list[str] = []
-    if isinstance(raw_media, str) and raw_media.strip():
-        referenced_stem = _media_stem(_portable_path_name(raw_media.strip()))
-        if referenced_stem:
-            candidate_stems.append(referenced_stem)
-    project_stem = _media_stem(project_path.name)
-    if project_stem and project_stem not in candidate_stems:
-        candidate_stems.append(project_stem)
-
-    for expected_stem in candidate_stems:
-        resolution = _classify_candidates(
-            project_path,
-            _same_name_candidates(project_path, expected_stem),
-            requested,
-        )
-        if resolution is not None:
-            return resolution
-    # Legacy generators wrote only the basename even when output lived in a
-    # MAW subfolder. Recover only that exact reference one level up; never scan
-    # arbitrary ancestors or guess another extension there.
-    if base_dir.name.casefold().endswith("_maw") and isinstance(raw_media, str) and raw_media.strip():
-        name = _portable_path_name(raw_media.strip())
-        candidate = base_dir.parent / name
-        if Path(name).suffix.lower() in MEDIA_EXTENSIONS and candidate.is_file():
-            paired = _paired_mp4(candidate)
-            return _classify_existing(project_path, paired or candidate, requested_path=requested)
+    name = _portable_path_name(portable)
+    for stem in dict.fromkeys((_media_stem(name), _media_stem(project_path.name))):
+        candidates.extend(_same_name_candidates(project_path, stem))
+    # Old generators wrote bare names in _maw. Offer the exact parent file
+    # for confirmation, but do not scan ancestors or change extensions.
+    if base_dir.name.casefold().endswith("_maw") and Path(name).suffix.lower() in MEDIA_EXTENSIONS:
+        parent = base_dir.parent / name
+        if parent.is_file():
+            candidates.append(parent.resolve())
+    options = tuple(dict.fromkeys(candidates))
+    if can_verify:
+        for candidate in options:
+            # The launch form only does a bounded preflight. It cannot grant
+            # access; the Editor validates all bytes in its startup worker.
+            if candidate.suffix.lower() == Path(name).suffix.lower() and defer(candidate):
+                return MediaResolution(MediaStatus.VERIFICATION_NEEDED, project_path,
+                                       requested_path=requested, candidates=options)
+            if (candidate != requested and candidate.suffix.lower() == Path(name).suffix.lower()
+                    and source_fingerprint(candidate, progress=progress) == recorded):
+                return _classify_existing(project_path, candidate, requested_path=requested)
     return MediaResolution(
-        MediaStatus.MISSING,
-        project_path,
-        requested_path=requested,
-        message="找不到工程关联媒体文件，请手动指定媒体",
+        MediaStatus.CONFLICT if options else MediaStatus.MISSING,
+        project_path, requested_path=requested, candidates=options,
+        message="无法确认同名文件是原片，请手动重新关联媒体" if options else "找不到工程关联媒体文件，请手动指定媒体",
     )

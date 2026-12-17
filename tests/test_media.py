@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import struct
 import subprocess
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -19,12 +22,12 @@ from maw.media import (
     read_bwf_time_reference,
     resolve_project_media,
 )
+from maw.media_identity import BLOCK_SIZE, file_revision, source_fingerprint
 
 
 def _patch_shared_maw() -> mock.patch:
     """固定输出目录开关，避免默认转换路径依赖开发者机器的 .env。"""
     return mock.patch.object(output_naming, "subfolder_prefs", return_value=(False, False))
-
 
 
 def _write_bwf_wav(path: Path, sample_rate: int, time_reference_samples: int) -> None:
@@ -49,6 +52,107 @@ class MediaResolutionTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
 
+    def test_equal_sample_and_restored_mtime_never_authorize_other_bytes(self) -> None:
+        path = self.root / "same.mp4"
+        content = bytearray(BLOCK_SIZE * 2 + 463)
+        path.write_bytes(content)
+        original = path.stat()
+        first = source_fingerprint(path)
+
+        def sample():
+            digest = hashlib.sha256(len(content).to_bytes(8, "big"))
+            for offset in (0, (len(content) - 65536) // 2, len(content) - 65536):
+                digest.update(content[offset:offset + 65536])
+            return "sample-v1:" + digest.hexdigest()
+
+        weak = sample()
+        project = {"media": path.name, "media_metadata": {"source_fingerprint": weak}}
+        self.assertFalse(resolve_project_media(self.project, project).loadable)
+        # Same inode + basename + length + timestamps + three former sample
+        # slices. Only a non-sampled region of the first block is different.
+        content[172923] = 65
+        path.write_bytes(content)
+        os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+        self.assertEqual(sample(), weak)
+        self.assertNotEqual(source_fingerprint(path), first)
+        for reference in (path.name, "other/" + path.name, "C:/foreign/" + path.name):
+            for evidence in (weak, first):
+                project = {"media": reference, "media_metadata": {"source_fingerprint": evidence}}
+                result = resolve_project_media(self.project, project)
+                self.assertFalse(result.loadable)
+                self.assertIn(path, result.candidates)
+                self.assertEqual(resolve_project_media(self.project, project, str(path)).resolved_path, path)
+
+    def test_full_verification_is_bounded_cancellable_and_never_caches_partial_blocks(self) -> None:
+        path = self.root / "same.mp4"
+        content = bytes(2 * BLOCK_SIZE + 117)
+        path.write_bytes(content)
+        digest = hashlib.sha256(len(content).to_bytes(8, "big"))
+        for i in range(0, len(content), BLOCK_SIZE):
+            digest.update(hashlib.sha256(content[i:i + BLOCK_SIZE]).digest())
+        expected = "content-v1:" + digest.hexdigest()
+        project = {"media": path.name, "media_metadata": {"source_fingerprint": expected}}
+        with mock.patch("maw.media.source_fingerprint", side_effect=AssertionError("Launcher did heavy I/O")):
+            preflight = resolve_project_media(self.project, project, preflight=True)
+        self.assertEqual(preflight.status, MediaStatus.VERIFICATION_NEEDED)
+        self.assertFalse(preflight.loadable)
+
+        def cancel(percent):
+            if percent > 0:
+                raise RuntimeError("cancel")
+
+        with self.assertRaisesRegex(RuntimeError, "cancel"):
+            resolve_project_media(self.project, project, progress=cancel)
+        events = []
+        self.assertEqual(source_fingerprint(path, progress=events.append), expected)
+        self.assertEqual(len(events), 4)
+        self.assertEqual((events[0], events[-1]), (0, 100))
+        self.assertEqual(events, sorted(events))
+        events.clear()
+        self.assertTrue(resolve_project_media(self.project, project, progress=events.append).loadable)
+        stamp = file_revision(path)
+        if stamp[0] and stamp[1] and stamp[-1] and not path.drive.startswith("\\\\"):
+            self.assertEqual(events, [])
+        with mock.patch("maw.media_identity._change_time", return_value=0):
+            events.clear()
+            self.assertEqual(source_fingerprint(path, progress=events.append), expected)
+            self.assertEqual(len(events), 4)
+
+    def test_digest_checks_middle_and_tail_and_survives_file_copy(self) -> None:
+        clip = self.root / "clip.mp4"
+        clip.write_bytes(b"0" * (1024 * 1024))
+        identity = source_fingerprint(clip)
+        self.assertRegex(identity, r"^content-v1:[0-9a-f]{64}$")
+        moved = self.root / "移动后.mp4"
+        moved.write_bytes(clip.read_bytes())
+        self.assertEqual(source_fingerprint(moved), identity)
+        with moved.open("r+b") as handle:
+            for offset in (0, 512 * 1024, 1024 * 1024 - 1):
+                handle.seek(offset)
+                handle.write(b"1")
+                handle.flush()
+                self.assertNotEqual(source_fingerprint(moved), identity)
+                handle.seek(offset)
+                handle.write(b"0")
+        self.assertEqual(source_fingerprint(moved), identity)
+
+    def test_same_filename_size_and_duration_do_not_identify_an_unrelated_take(self) -> None:
+        path = self.root / "同名录音.wav"
+
+        def write_recording(level: int) -> int:
+            with wave.open(str(path), "wb") as writer:
+                writer.setparams((1, 2, 48000, 0, "NONE", "not compressed"))
+                writer.writeframes(struct.pack("<h", level) * 48000)
+            return path.stat().st_size
+
+        original_size = write_recording(46)
+        evidence = source_fingerprint(path)
+        self.assertIsNotNone(evidence)
+        data = {"media": path.name, "media_metadata": {"source_fingerprint": evidence}}
+        self.assertEqual(resolve_project_media(self.project, data).resolved_path, path)
+        self.assertEqual(write_recording(72), original_size)
+        self.assertIsNone(resolve_project_media(self.project, data).resolved_path)
+
     def test_project_media_field_has_priority(self) -> None:
         media = self.root / "elsewhere.mp4"
         media.write_bytes(b"media")
@@ -70,15 +174,17 @@ class MediaResolutionTests(unittest.TestCase):
         self.assertEqual(result.status, MediaStatus.SUCCESS)
         self.assertEqual(result.resolved_path, moved / media.name)
 
-    def test_renamed_project_and_media_use_project_name_as_last_fallback(self) -> None:
+    def test_renamed_project_and_media_require_source_evidence(self) -> None:
         project = self.root / "新名字.mosp"
         media = self.root / "新名字.mp4"
         media.write_bytes(b"media")
 
-        result = resolve_project_media(project, {"media": r"D:\old\旧名字.mp4"})
-
-        self.assertEqual(result.status, MediaStatus.SUCCESS)
-        self.assertEqual(result.resolved_path, media)
+        data = {"media": r"D:\old\旧名字.mp4"}
+        unresolved = resolve_project_media(project, data)
+        self.assertEqual(unresolved.status, MediaStatus.CONFLICT)
+        self.assertEqual(unresolved.candidates, (media,))
+        data["media_metadata"] = {"source_fingerprint": source_fingerprint(media)}
+        self.assertEqual(resolve_project_media(project, data).resolved_path, media)
 
     def test_reads_bwf_time_reference_from_wav(self) -> None:
         media = self.root / 'recording.wav'
@@ -275,24 +381,26 @@ class MediaResolutionTests(unittest.TestCase):
                         self.assertIsNone(probe(media))
                     process.assert_called_once()
 
-    def test_missing_project_media_falls_back_to_one_same_name_candidate(self) -> None:
+    def test_missing_source_must_not_bind_single_same_name_candidate(self) -> None:
         media = self.root / "take.flv"
         media.write_bytes(b"media")
         result = resolve_project_media(self.project, {"media": r"D:\old\take.mp4"})
-        self.assertEqual(result.status, MediaStatus.CONVERSION_NEEDED)
-        self.assertEqual(result.resolved_path, media)
+        self.assertEqual(result.status, MediaStatus.CONFLICT)
+        self.assertIsNone(result.resolved_path)
+        self.assertEqual(result.candidates, (media,))
 
-    def test_flv_prefers_adjacent_mp4(self) -> None:
+    def test_flv_rejects_unverified_adjacent_mp4(self) -> None:
         flv = self.root / "take.flv"
         mp4 = self.root / "take.mp4"
         flv.write_bytes(b"flv")
         mp4.write_bytes(b"mp4")
 
-        result = resolve_project_media(self.project, {"media": str(flv)})
-
-        self.assertEqual(result.status, MediaStatus.SUCCESS)
-        self.assertEqual(result.requested_path, flv)
-        self.assertEqual(result.resolved_path, mp4)
+        for explicit in (None, str(flv)):
+            result = resolve_project_media(self.project, {"media": str(flv)}, explicit)
+            self.assertEqual(result.status, MediaStatus.CONVERSION_NEEDED)
+            self.assertEqual(result.requested_path, flv)
+            self.assertEqual(result.resolved_path, flv)
+        self.assertEqual(resolve_project_media(self.project, {"media": str(flv)}, str(mp4)).resolved_path, mp4)
 
     def test_multiple_same_name_candidates_report_conflict(self) -> None:
         (self.root / "take.mp4").write_bytes(b"mp4")
@@ -378,7 +486,9 @@ class MediaResolutionTests(unittest.TestCase):
         """OCR 去重产物 clip.OCR去重.mp4 应能被同主名查找命中为 clip。"""
         media = self.root / "clip.OCR去重.mp4"
         media.write_bytes(b"media")
-        result = resolve_project_media(self.project, {"media": "D:/old/clip.mp4"})
+        result = resolve_project_media(self.project, {
+            "media": "D:/old/clip.mp4", "media_metadata": {"source_fingerprint": source_fingerprint(media)},
+        })
         self.assertEqual(result.status, MediaStatus.SUCCESS)
         self.assertEqual(result.resolved_path, media)
 
@@ -408,7 +518,7 @@ class MediaResolutionTests(unittest.TestCase):
         source.write_bytes(b"flv")
         ffmpeg = self.root / "ffmpeg.exe"
         ffmpeg.write_bytes(b"exe")
-        expected = self.root / "_maw" / "take.mp4"
+        expected = self.root / "_maw" / ".maw-proxy-v1"
 
         def run(command, **kwargs):
             output = Path(command[-1])
@@ -419,47 +529,57 @@ class MediaResolutionTests(unittest.TestCase):
             with mock.patch("maw.media.subprocess.run", side_effect=run) as process:
                 result = convert_media_for_browser(source, ffmpeg_path=ffmpeg)
 
-        self.assertEqual(result, expected)
+        self.assertTrue(result.is_relative_to(expected))
         self.assertTrue(result.is_file())
         self.assertFalse(list(self.root.glob("take.part-*.mp4")))
         self.assertFalse(list((self.root / "_maw").glob("take.part-*.mp4")))
-        self.assertEqual(Path(process.call_args.args[0][-1]).name, "take.part-0.mp4")
+        self.assertEqual(Path(process.call_args.args[0][-1]), result)
         process.assert_called_once()
 
-    def test_flv_conversion_reuses_legacy_media_adjacent_cache(self) -> None:
-        """旧位置媒体旁缓存兼容读取：存在有效 clip.mp4 时直接复用，不再转码。"""
+    def test_proxy_binding_checks_both_files_and_never_touches_legacy_names(self) -> None:
         source = self.root / "take.flv"
-        source.write_bytes(b"flv")
-        legacy = self.root / "take.mp4"
-        legacy.write_bytes(b"mp4")
+        source.write_bytes(b"flv1")
         ffmpeg = self.root / "ffmpeg.exe"
         ffmpeg.write_bytes(b"exe")
+        (self.root / "_maw").mkdir()
+        untouched = [self.root / name for name in ("take.mp4", "take.part-0.mp4", "_maw/take.mp4")]
+        for path in untouched:
+            path.write_bytes(b"legacy")
 
-        with _patch_shared_maw():
-            with mock.patch("maw.media.subprocess.run") as process:
-                result = convert_media_for_browser(source, ffmpeg_path=ffmpeg)
+        def run(command, **kwargs):
+            Path(command[-1]).write_bytes(b"proxy" + source.read_bytes())
+            return subprocess.CompletedProcess(command, 0)
 
-        self.assertEqual(result, legacy)
-        process.assert_not_called()
-        # 不迁移：_maw 里不复制新副本
-        self.assertFalse((self.root / "_maw" / "take.mp4").exists())
+        with _patch_shared_maw(), mock.patch("maw.media.subprocess.run", side_effect=run) as process:
+            original = convert_media_for_browser(source, ffmpeg_path=ffmpeg)
+            self.assertEqual(original.read_bytes(), b"proxyflv1")
+            self.assertEqual(convert_media_for_browser(source, ffmpeg_path=ffmpeg), original)
+            original.write_bytes(b"wrongflv1")
+            restored = convert_media_for_browser(source, ffmpeg_path=ffmpeg)
+            self.assertEqual(restored.read_bytes(), b"proxyflv1")
+            self.assertNotEqual(original, restored)
+            source.write_bytes(b"flv2")
+            replacement = convert_media_for_browser(source, ffmpeg_path=ffmpeg)
+            self.assertEqual(replacement.read_bytes(), b"proxyflv2")
+            self.assertEqual(process.call_count, 3)
+        self.assertEqual(original.read_bytes(), b"wrongflv1")
+        self.assertTrue(all(path.read_bytes() == b"legacy" for path in untouched))
 
-    def test_flv_conversion_cleans_stale_part_files_when_adjacent_mp4_is_reusable(self) -> None:
+    def test_source_replaced_during_conversion_does_not_publish(self) -> None:
         source = self.root / "take.flv"
-        source.write_bytes(b"flv")
-        output = self.root / "take.mp4"
-        output.write_bytes(b"mp4")
-        (self.root / "take.part-0.mp4").write_bytes(b"partial")
-        (self.root / "take.part-123-456789-0.mp4").write_bytes(b"legacy")
-        ffmpeg = self.root / "ffmpeg.exe"
-        ffmpeg.write_bytes(b"exe")
+        source.write_bytes(b"first")
+        cache = self.root / "cache"
 
-        with mock.patch("maw.media.subprocess.run") as process:
-            result = convert_media_for_browser(source, ffmpeg_path=ffmpeg)
+        def run(command, **kwargs):
+            Path(command[-1]).write_bytes(b"partial")
+            source.write_bytes(b"other")
+            return subprocess.CompletedProcess(command, 0)
 
-        self.assertEqual(result, output)
-        process.assert_not_called()
-        self.assertFalse(list(self.root.glob("take.part-*.mp4")))
+        with mock.patch("maw.media.find_ffmpeg", return_value="ffmpeg"), mock.patch(
+                "maw.media.subprocess.run", side_effect=run):
+            with self.assertRaisesRegex(MediaConversionError, "原片已更改"):
+                convert_media_for_browser(source, cache_dir=cache)
+        self.assertFalse(any(path.is_file() for path in cache.rglob("*")))
 
     def test_flv_conversion_rejects_nonzero_ffmpeg_output_and_cleans_temp(self) -> None:
         source = self.root / "take.flv"
@@ -480,6 +600,7 @@ class MediaResolutionTests(unittest.TestCase):
         self.assertFalse((self.root / "_maw" / "take.mp4").exists())
         self.assertFalse(list(self.root.glob("take.part-*.mp4")))
         self.assertFalse(list((self.root / "_maw").glob("take.part-*.mp4")))
+        self.assertFalse(list((self.root / "_maw").rglob("*.mp4")))
         self.assertEqual(process.call_count, 2)
 
     def test_flv_conversion_reports_missing_ffmpeg(self) -> None:

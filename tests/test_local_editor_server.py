@@ -26,6 +26,7 @@ from functools import cache
 from pathlib import Path
 from unittest import mock
 
+from maw.media_identity import source_fingerprint
 from maw.project import normalize_project
 from maw.project_tracks import get_main_track, make_project
 import edit
@@ -944,6 +945,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 ("reading_project", 5),
                 ("validating_project", 20),
                 ("preparing_media", 35),
+                ("verifying_media", 35),
+                ("verifying_media", 40),
                 ("loading_waveform_cache", 40),
                 ("generating_waveform", 50),
                 ("waveform_ready", 60),
@@ -1232,7 +1235,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(project.media_path, media.resolve())
         self.assertEqual(project.data["media"], media.name)
 
-    def test_local_name_fallback_repairs_a_stale_relative_reference(self) -> None:
+    def test_local_name_fallback_needs_explicit_relink_for_legacy_source(self) -> None:
         media = self.root / "新名字.mp4"
         media.write_bytes(b"media")
         project_path = self.root / "新名字.mosp"
@@ -1241,14 +1244,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             encoding="utf-8",
         )
 
+        original = project_path.read_bytes()
+        with self.assertRaises(server_editor.MediaResolutionError):
+            server_editor.load_project(project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100)
         project = server_editor.load_project(
-            project_path,
-            None,
-            str(self.stickers),
-            no_waveform=True,
-            peaks_per_second=100,
+            project_path, str(media), str(self.stickers), no_waveform=True, peaks_per_second=100,
         )
-
+        self.assertEqual(project_path.read_bytes(), original)
         self.assertEqual(project.media_path, media.resolve())
         self.assertEqual(project.data["media"], media.name)
 
@@ -2366,7 +2368,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
             )
 
-        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY)
+        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY, progress=mock.ANY)
+        self.assertTrue(callable(convert.call_args.kwargs["progress"]))
         self.assertEqual(project.media_path, converted)
         self.assertEqual(project.source_media_path, source.resolve())
         self.assertEqual(project.data["media"], source.name)
@@ -2390,8 +2393,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNotNone(project.data.get("spectral"))
         self.assertIsNotNone(project.data.get("waveform_reapeaks"))
 
-    def test_flv_paired_mp4_still_loads_source_reapeaks(self) -> None:
-        """flv 旁已有配对 mp4（resolve 会把 resolved_path 升级为 mp4）：仍按原始 flv 找 .ReaPeaks。"""
+    def test_flv_with_unrelated_mp4_uses_verified_proxy_and_source_reapeaks(self) -> None:
         source = self.root / "clip.flv"
         source.write_bytes(b"flv-content")
         _write_reapeaks_for(source)
@@ -2400,11 +2402,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         project_path = self.root / "flv.json"
         project_path.write_text(json.dumps({"media": str(source), "segments": []}), encoding="utf-8")
 
-        project = server_editor.load_project(
-            project_path, None, str(self.stickers), no_waveform=False, peaks_per_second=100,
-        )
-
-        self.assertEqual(project.media_path, paired.resolve())
+        proxy = self.root / "verified.mp4"
+        proxy.write_bytes(b"verified")
+        with mock.patch.object(server_editor, "convert_media_for_browser", return_value=proxy) as convert:
+            project = server_editor.load_project(
+                project_path, None, str(self.stickers), no_waveform=False, peaks_per_second=100,
+            )
+        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY, progress=mock.ANY)
+        self.assertTrue(callable(convert.call_args.kwargs["progress"]))
+        self.assertEqual(project.media_path, proxy)
+        self.assertEqual(project.source_media_path, source.resolve())
+        self.assertEqual(project.data["media"], source.name)
+        self.assertEqual(paired.read_bytes(), b"mp4-adjacent")
         self.assertIsNotNone(project.data.get("spectral"))
         self.assertIsNotNone(project.data.get("waveform_reapeaks"))
 
@@ -2964,7 +2973,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 normalized_saved_project = make_project(
                     [{"id": "main-cue-1", "start": 0, "end": 1000, "text": "保存后的字幕"}],
                     main_fields={"preview_visible": True, "variant": "plain", "export": {"enabled": True}},
-                    project_fields={"media": self.media.name},
+                    project_fields={"media": self.media.name,
+                                    "media_metadata": {"source_fingerprint": source_fingerprint(self.media)}},
                 )
                 status, result = post({"project": saved_project, "filename": None})
                 self.assertEqual(status, 200)
@@ -3288,7 +3298,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     make_project(
                         [{"id": "main-cue-1", "start": 0, "end": 1000, "text": "接管后保存"}],
                         main_fields={"preview_visible": True, "variant": "plain", "export": {"enabled": True}},
-                        project_fields={"media": self.media.name},
+                        project_fields={"media": self.media.name,
+                                        "media_metadata": {"source_fingerprint": source_fingerprint(self.media)}},
                     ),
                 )
             finally:
