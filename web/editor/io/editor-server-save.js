@@ -749,15 +749,16 @@ export function initMaweServerSave() {
     scheduleAutoSave,
     configureServerAutoSave,
     hasUnsavedProjectChanges,
-    acceptSavedMediaBinding(previous, result, updateConfig) {
-      if (serverBinding.bindingGeneration !== previous.bindingGeneration || serverBinding.sourceMediaId !== previous.sourceMediaId
-          || !Number.isInteger(result.bindingGeneration) || typeof result.sourceMediaId !== 'string') return;
+    get currentServerBinding() { return { ...serverBinding }; },
+    acceptSavedBinding(result, { detached = false } = {}) {
+      if (!Number.isInteger(result.bindingGeneration) || !result.sourceMediaId
+          || result.bindingGeneration <= serverBinding.bindingGeneration) return;
       serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
-      if (updateConfig && MaweBoot.SERVER_CONFIG?.bindingGeneration === previous.bindingGeneration) {
-        Object.assign(MaweBoot.SERVER_CONFIG, serverBinding, { autoLoadedMediaPath: null, autoLoadedMediaName: null });
+      Object.assign(MaweBoot.SERVER_CONFIG, serverBinding);
+      if (detached) {
+        Object.assign(MaweBoot.SERVER_CONFIG, { autoLoadedMediaPath: null, autoLoadedMediaName: null, importedMediaUrl: null });
       }
     },
-    get currentServerBinding() { return { ...serverBinding }; },
     get nativeProjectReload() { return nativeProjectReload; },
     openNativeProject,
     scheduleAutoSaveFlush,

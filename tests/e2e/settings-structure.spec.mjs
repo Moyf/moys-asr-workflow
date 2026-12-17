@@ -128,6 +128,7 @@ for (const tool of ['select', 'razor']) {
 }
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/new-features', route => route.fulfill({json: {enabled: false, seen: [], recent: ''}}));
   await disableOnboarding(page);
   await page.addInitScript(() => {
     if (!localStorage.getItem('moy.asr.editor.settings.v1')) localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));
@@ -389,6 +390,74 @@ for (const language of ['zh', 'en']) for (const origin of ['global', 'project'])
   });
 }
 
+test('Toast shadows follow the combined silhouette on desktop and narrow screens', async ({page}, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const theme of ['dark', 'light']) {
+    for (const width of [960, 360]) {
+      await page.setViewportSize({width, height: 720});
+      await page.evaluate(theme => {
+        document.documentElement.dataset.theme = theme;
+        document.getElementById('hint-stack')?.remove();
+        MaweHint.flashHint('已定位字幕终点', undefined, {durationMs: 12000});
+      }, theme);
+      const stack = page.locator('#hint-stack');
+      await expect(stack).toHaveCSS('filter', /drop-shadow/);
+      for (const count of [1, 3]) {
+        if (count === 3) await page.evaluate(() => {
+          for (const text of ['已定位字幕起点', '已定位字幕终点']) MaweHint.flashHint(text, undefined, {durationMs: 12000});
+        });
+        await expect(stack.locator('.hint-card')).toHaveCount(count);
+        const box = await stack.boundingBox();
+        expect(box.y).toBeCloseTo(16);
+        expect(box.x).toBeGreaterThanOrEqual(16);
+        await page.screenshot({path: testInfo.outputPath(`hint-${theme}-${width}-${count}.png`),
+          clip: {x: width / 2 - 160, y: 0, width: 320, height: 130}});
+      }
+    }
+  }
+});
+
+test('Toast notices fit their copy and keep the close target reachable', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [theme, width] of [['light', 360], ['dark', 960]]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.evaluate(theme => {
+      document.documentElement.dataset.theme = theme;
+      document.getElementById('hint-stack')?.remove();
+      MaweHint.flashHint('工程已保存', 'success', { durationMs: 0 });
+      MaweHint.flashHint('无法读取文件：' + 'long-file-name-'.repeat(4), 'warning',
+        { durationMs: 0, dismissible: true });
+      MaweHint.flashHint('已定位字幕终点', 'info', { durationMs: 0 });
+    }, theme);
+    const stack = page.locator('#hint-stack');
+    const cards = stack.locator('.hint-card');
+    const boxes = await cards.evaluateAll(items => items.map(item => {
+      const box = item.getBoundingClientRect();
+      return { width: box.width, height: box.height, center: box.x + box.width / 2,
+        top: box.top, bottom: box.bottom, overflow: item.scrollWidth > item.clientWidth,
+        icon: getComputedStyle(item, '::before').maskImage,
+        motion: getComputedStyle(item).animationName };
+    }));
+    expect(boxes).toHaveLength(3);
+    expect(new Set(boxes.map(box => box.icon)).size).toBe(3);
+    for (const [i, box] of boxes.entries()) {
+      expect(box.icon).not.toBe('none');
+      expect(box.motion).toBe('none');
+      expect(box.overflow).toBe(false);
+      expect(box.center).toBeCloseTo(width / 2, 0);
+      if (i) expect(box.top - boxes[i - 1].bottom).toBeGreaterThanOrEqual(8);
+    }
+    expect(boxes[0].height).toBeLessThanOrEqual(44);
+    expect(boxes[0].width).toBeLessThan(boxes[1].width);
+    await page.screenshot({ path: testInfo.outputPath('notice-' + theme + '.png'),
+      clip: { x: Math.max(0, width / 2 - 225), y: 0, width: Math.min(width, 450), height: 260 } });
+    const close = stack.getByRole('button', { name: '关闭' });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(cards).toHaveCount(2);
+  }
+});
+
 test('Toast position changes immediately, stays in the viewport and persists as a personal preference', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await settings(page, 'interface');
@@ -470,6 +539,25 @@ test('Toast position changes immediately, stays in the viewport and persists as 
     const back = await lane.locator('[data-depth="1"]').boundingBox();
     expect(back.y - front.y).toBe(offset);
   }
+});
+
+test('hover keeps only the newest three ordinary Toasts while more arrive', async ({page}, testInfo) => {
+  const send = (start, count) => page.evaluate(([start, count]) => {
+    for (let i = start; i < start + count; i++) MaweHint.flashHint('撤销 ' + i, 'default', {durationMs: 2500});
+  }, [start, count]);
+  await send(1, 8);
+  const lane = page.locator('#hint-stack .hint-transient');
+  const cards = lane.locator('.hint-card');
+  await lane.locator('[data-depth="0"]').hover();
+  await expect(lane).toHaveAttribute('data-expanded', 'true');
+  await expect(cards).toHaveText(['撤销 6', '撤销 7', '撤销 8']);
+  await send(9, 3);
+  await expect(cards).toHaveText(['撤销 9', '撤销 10', '撤销 11']);
+  await expect(lane).toHaveAttribute('data-expanded', 'true');
+  await lane.evaluate(el => Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => {}))));
+  await page.screenshot({path: testInfo.outputPath('hover.png'), clip: {x: 450, y: 0, width: 380, height: 240}});
+  await page.mouse.move(1, 1);
+  await expect(cards).toHaveCount(0, {timeout: 6000});
 });
 
 test('ordinary Toasts fade independently behind the front card and pause together on hover', async ({ page }, testInfo) => {

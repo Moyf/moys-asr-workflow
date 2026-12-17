@@ -9,6 +9,7 @@ import os
 import re
 import struct
 import subprocess
+import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -404,6 +405,90 @@ def _paired_mp4(path: Path) -> Path | None:
     return candidate.resolve() if _valid_media_file(candidate) else None
 
 
+def _media_digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()[:16]
+
+
+# Keep in sync with needsMp3Conversion in web/editor/media/mp3-m4a.js.
+def mp3_seek_risk(source: Path) -> bool:
+    """Only trust a VBR marker in the first Layer III frame, never ID3 text or CBR Info."""
+    if source.suffix.lower() != ".mp3":
+        return False
+    with source.open("rb") as stream:
+        tag = stream.read(10)
+        if len(tag) == 10 and tag.startswith(b"ID3"):
+            size = 0
+            for byte in tag[6:10]:
+                size = (size << 7) | (byte & 127)
+            stream.seek(10 + size)
+        else:
+            stream.seek(0)
+        frame = stream.read(40)
+    if len(frame) < 40 or frame[0] != 255 or frame[1] & 0xE6 != 0xE2:
+        return False
+    mono = frame[3] >> 6 == 3
+    side = (17 if mono else 32) if frame[1] & 0x18 == 0x18 else (9 if mono else 17)
+    return frame[4 + side:8 + side] == b"Xing" or frame[36:40] == b"VBRI"
+
+
+M4A_AUDIO_ARGS = ("-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart")
+
+
+def encode_mp3_m4a(source: Path, output: Path, ffmpeg_path: Path | None) -> None:
+    executable = find_ffmpeg(ffmpeg_path)
+    if not executable:
+        raise MediaConversionError("找不到 FFmpeg")
+    try:
+        result = subprocess.run(
+            [str(executable), "-nostdin", "-v", "error", "-xerror", "-f", "mp3",
+             "-i", str(source), "-map", "0:a:0", "-map_metadata", "-1", "-profile:a", "aac_low",
+             *M4A_AUDIO_ARGS, str(output)],
+            capture_output=True, startupinfo=startupinfo(), creationflags=creationflags(), timeout=900,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise MediaConversionError("MP3 转 M4A 超时") from error
+    if result.returncode or not _looks_like_m4a(output):
+        raise MediaConversionError("无法完整转换 MP3，请检查源文件和磁盘空间")
+
+
+def _looks_like_m4a(path: Path) -> bool:
+    if path.is_symlink() or not path.is_file() or path.stat().st_size < 512:
+        return False
+    with path.open("rb") as stream:
+        return stream.read(8)[4:] == b"ftyp"
+
+
+def project_mp3_m4a(source: Path, directory: Path, *, ffmpeg_path: Path | None = None) -> Path:
+    """Keep the project audio beside the MOSP, independent of disposable caches."""
+    if not mp3_seek_risk(source):
+        return source
+    # Browser uploads have a server-generated temporary name. Match by content
+    # so re-selecting the native source does not trigger a second encode.
+    marker = f".mp3-{_media_digest(source)}-"
+    prefix = f"{source.stem[:40]}{marker}"
+    for path in directory.iterdir():
+        if (path.suffix == ".m4a" and path.stem[:-16].endswith(marker)
+                and _looks_like_m4a(path) and path.stem[-16:] == _media_digest(path)):
+            return path
+
+    with tempfile.TemporaryDirectory(dir=directory, prefix=".maw-mp3-") as work:
+        temp = Path(work) / "audio.m4a"
+        encode_mp3_m4a(source, temp, ffmpeg_path)
+        digest = _media_digest(temp)
+        output = directory / f"{prefix}{digest}.m4a"
+        try:
+            # Windows rename and POSIX link both publish without overwriting.
+            if os.name == "nt":
+                temp.rename(output)
+            else:
+                os.link(temp, output)
+        except FileExistsError:
+            if not _looks_like_m4a(output) or _media_digest(output) != digest:
+                raise MediaConversionError("目标 M4A 已存在且内容不同，未覆盖") from None
+        return output
+
+
 def convert_media_for_browser(
     source: Path,
     *,
@@ -630,19 +715,18 @@ def _classify_candidates(
     )
 
 
-def browser_reference_matches(candidate: Path, record: object) -> bool:
-    """Fail closed for an ambiguous browser filename. Read at most 64 KiB."""
-    if not isinstance(record, dict):
-        return False
-    if candidate.name != record.get("name") or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
-        return False
+def browser_media_sample(candidate: Path, *, expected: dict | None = None) -> dict | None:
+    """Bounded evidence for a source change, never proof that two files are identical."""
     try:
         stat = candidate.stat()
         block = 32 * 1024
-        if not candidate.is_file() or stat.st_size != record.get("size"):
-            return False
-        if stat.st_size > 2 * block and stat.st_mtime_ns // 1_000_000 != record.get("modified_ms"):
-            return False
+        if not candidate.is_file():
+            return None
+        if expected is not None and (
+            stat.st_size != expected.get("size")
+            or stat.st_size > 2 * block and stat.st_mtime_ns // 1_000_000 != expected.get("modified_ms")
+        ):
+            return None
         with candidate.open("rb") as stream:
             if stat.st_size <= 2 * block:
                 sample = stream.read(2 * block)
@@ -650,9 +734,23 @@ def browser_reference_matches(candidate: Path, record: object) -> bool:
                 sample = stream.read(block)
                 stream.seek(-block, 2)
                 sample += stream.read(block)
-        return hashlib.sha256(sample).hexdigest() == record.get("sample_sha256")
+            after = os.fstat(stream.fileno())
+            if (len(sample) != min(stat.st_size, 2 * block) or not os.path.samestat(after, stat)
+                    or stat.st_size != after.st_size or stat.st_mtime_ns != after.st_mtime_ns):
+                return None
+        return {"size": stat.st_size, "sample_sha256": hashlib.sha256(sample).hexdigest()}
     except (OSError, ValueError):
+        return None
+
+
+def browser_reference_matches(candidate: Path, record: object) -> bool:
+    """Fail closed for an ambiguous browser filename. Read at most 64 KiB."""
+    if not isinstance(record, dict):
         return False
+    if candidate.name != record.get("name") or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
+        return False
+    sample = browser_media_sample(candidate, expected=record)
+    return sample is not None and sample["sample_sha256"] == record.get("sample_sha256")
 
 
 def resolve_project_media(

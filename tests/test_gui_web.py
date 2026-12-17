@@ -1911,6 +1911,25 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             default_audio_track=1,
         )
 
+    def test_generate_waveform_project_binds_converted_audio_before_collecting_peaks(self) -> None:
+        source = self.root / "recording.mp3"
+        source.write_bytes(b"original")
+        converted = self.root / "recording.m4a"
+        converted.write_bytes(b"converted")
+        embedded = {"segments": [], "media": str(converted), "waveform": {
+            "schema": "moy.asr.waveform.v1", "encoding": "i8-minmax-base64",
+            "peak_count": 1, "peaks_per_second": 1, "duration_ms": 1000, "data": "AQI=",
+        }}
+        with (mock.patch("maw.gui_web.project_mp3_m4a", return_value=converted),
+              mock.patch("maw.gui_web.embed_media_caches", return_value=SimpleNamespace(
+                  project=embedded, waveform_error=None, reapeaks_path=None)) as embed):
+            result = self.api.generate_waveform_project({"mediaPath": str(source)})
+        self.assertTrue(result["ok"])
+        self.assertEqual(embed.call_args.kwargs["source_media_path"], converted)
+        self.assertIn("MP3 已转为 M4A", result["warnings"][0])
+        self.assertEqual(json.loads(Path(result["projectPath"]).read_text(encoding="utf-8"))["media"], converted.name)
+        self.assertEqual(source.read_bytes(), b"original")
+
     def test_generate_waveform_project_rejects_invalid_embedded_waveform(self) -> None:
         """Given unusable cache output, When generating waveform, Then no project is published."""
         media = self.root / "clip.wav"
@@ -5667,6 +5686,54 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.api.pump.flush()
         self.assertIn('"canRetry": false', self.window.scripts[-1])
 
+    def test_saved_retry_obeys_install_and_model_admission_without_losing_the_checkpoint(self) -> None:
+        result = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        media = self.root / "clip.wav"
+        for path in (result.srt_path, result.json_path, media):
+            path.touch()
+        self.api.result = result
+        request = TranscriptionRequest(media, result.srt_path, engine="moss", alignment_model="aligner")
+        for alignment in (request, None):
+            context = None if alignment else {"failedIndex": 1}
+            self.api.alignment_retry_request = alignment
+            self.api.postprocess_retry_context = context
+            with mock.patch("maw.gui_web.threading.Thread") as thread, mock.patch.object(self.api.pump, "start"):
+                for worker in ("local_runtime_worker", "local_prepare_worker", "alignment_prepare_worker"):
+                    with self.subTest(worker=worker, alignment=alignment is not None), mock.patch.object(self.api, worker) as busy:
+                        busy.is_alive.return_value = True
+                        self.assertFalse(self.api.retry_postprocess()["ok"])
+                        thread.assert_not_called()
+                        self.assertIs(self.api.result, result)
+                        self.assertIs(self.api.alignment_retry_request, alignment)
+                        self.assertIs(self.api.postprocess_retry_context, context)
+                self.assertTrue(self.api.retry_postprocess()["ok"])
+                target = self.api._finish_saved_transcription if alignment else self.api._retry_postprocess_main
+                self.assertEqual(thread.call_args.kwargs["target"], target)
+                thread.return_value.start.assert_called_once()
+                self.api.worker = None
+
+    def test_saved_retry_cannot_launch_if_a_worker_or_new_result_appears_during_file_checks(self) -> None:
+        old = TranscriptionResult(self.root / "old.srt", self.root / "old.mosp", None)
+        new = TranscriptionResult(self.root / "new.srt", self.root / "new.mosp", None)
+        self.api.alignment_retry_request = TranscriptionRequest(self.root / "a.wav", old.srt_path, engine="moss")
+        for install in (True, False):
+            self.api.result = old
+
+            def preflight():
+                if install:
+                    self.api.local_runtime_worker = mock.Mock()
+                    self.api.local_runtime_worker.is_alive.return_value = True
+                else:
+                    self.api.result = new
+                return True
+
+            with (self.subTest(install=install), mock.patch.object(self.api, "local_runtime_worker", None),
+                  mock.patch.object(Path, "is_file", side_effect=preflight) as checked,
+                  mock.patch("maw.gui_web.threading.Thread") as thread):
+                self.assertFalse(self.api.retry_postprocess()["ok"])
+                self.assertTrue(checked.called)
+                thread.assert_not_called()
+
     def test_resume_alignment_uses_saved_asr_then_continues_the_original_plan(self) -> None:
         original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
         aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
@@ -7025,13 +7092,15 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("北京地域选填（推荐），新加坡地域必填。", page)
         self.assertIn('id="dashscopeRegionHint"', page)
         self.assertIn('id="openDashscopeRegionSettings"', page)
-        self.assertIn('data-i18n="dashscope_region_hint_prefix">如果你不是中国大陆地区的用户，请前往 </span>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → 运行环境</button>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置阿里云百炼地域。</span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span>', page)
+        self.assertIn('<details id="dashscopeRegionOptions" class="field">', page)
+        self.assertIn('data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>', page)
         self.assertNotIn('data-i18n="dashscope_region_hint_advanced"', page)
         self.assertIn('$("dashscopeRegionPanel").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("dashscopeRegionHint").classList.toggle("hidden", current.id !== "qwen");', script)
-        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));', script)
+        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });', script)
         self.assertRegex(script, r'\$\("saveDashscopeRegionSettings"\)\.addEventListener\("click", async \(\) => \{\s*const payload = \{ \.\.\.formPayload\(\), apiKey: provider\(\)\.apiKey \|\| "" \};\s*await saveKeySettings\(payload,')
         self.assertNotIn("SHOW_REGIONAL_FIELDS", script)
         self.assertNotIn("syncWorkspace", script)
@@ -7127,8 +7196,22 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('error_open_faq: "View FAQ"', script)
         self.assertIn('error_open_issue: "Open project homepage"', script)
         self.assertIn(".error-notice {\n  position: relative;\n  display: flex;\n  flex-direction: column;", stylesheet)
-        self.assertIn(".error-notice-actions {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  flex-wrap: wrap;", stylesheet)
-        self.assertIn(".error-notice-actions .small {\n  width: auto;\n  min-height: 30px;\n  white-space: nowrap;", stylesheet)
+        footer = page.split('<div class="error-notice-footer">', 1)[1].split("</div>", 1)[0]
+        self.assertLess(footer.index('id="errorNoticeContext"'), footer.index('id="errorNoticeActions"'))
+        for selector, expected in {
+            ".error-notice-footer": {"display: flex", "align-items: center", "flex-wrap: wrap"},
+            ".error-notice-actions": {
+                "display: flex", "align-items: center", "justify-content: flex-end",
+                "flex-wrap: wrap", "margin-inline-start: auto",
+            },
+            ".error-notice-actions .small": {
+                "width: auto", "min-height: 30px", "max-width: 100%", "white-space: normal", "overflow-wrap: anywhere",
+            },
+        }.items():
+            with self.subTest(selector=selector):
+                rule = stylesheet.split(selector + " {", 1)[1].split("}", 1)[0]
+                declarations = {value.strip() for value in rule.split(";")}
+                self.assertFalse(expected - declarations, expected - declarations)
         self.assertIn(".error-notice-close {\n  position: absolute;\n  top: 13px;\n  right: 14px;", stylesheet)
         self.assertNotIn("grid-template-columns: minmax(0, 1fr) minmax(0, 250px) 26px;", stylesheet)
         self.assertNotIn(".error-notice-actions {\n  display: grid;", stylesheet)

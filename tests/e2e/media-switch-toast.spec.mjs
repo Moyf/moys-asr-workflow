@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
   replacement = readFileSync(generateWav(join(dir, 'replacement.wav'), 2)).toString('base64');
   server = await startServer(project, media, await findFreePort());
   await disableOnboarding(page);
-  // These tests cover media/export, not the separate startup tour.
+  // The first-run gallery would intercept Import before the file chooser opens.
   await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
   await page.addInitScript(selector => {
     window.mediaSuccessHistory = [];
@@ -246,9 +246,10 @@ test('a different dropped MP4 with the same name cannot reactivate stale server 
   expect(persisted.browser_media_reference.needs_relink).toBe(true);
   expect(persisted.browser_media_reference.sample_sha256).toBe(createHash('sha256').update(readFileSync(external)).digest('hex'));
   await server.stop();
-  server = await startServer(project, null, await findFreePort(), { waitForStartup: false });
-  await expect.poll(async () => (await (await page.request.get(new URL('/api/startup-status', server.url).href)).json()).error)
-    .toContain('请手动定位');
+  // Probe /api/startup-status, not the entire Editor shell on a 1 s HTTP budget.
+  // startServer stops an errored project; also clean up if it unexpectedly loads.
+  const restart = startServer(project, null, await findFreePort()).then(started => started.stop());
+  await expect(restart).rejects.toThrow(/Server project startup failed: .*请手动定位/);
 });
 
 test('downloading a browser project copy after switching does not claim write-back or keep the previous media', async ({ page }) => {

@@ -67,6 +67,7 @@ interface ProjectMediaMetadata {
 }
 
 interface ProjectWaveformInfo {
+  audio_track?: number;
   duration_ms?: number;
   [key: string]: unknown;
 }
@@ -95,6 +96,7 @@ interface ProjectData {
   timebase?: Record<string, unknown>;
   sticker_root?: string;
   waveform?: ProjectWaveformInfo;
+  waveform_reapeaks?: ProjectWaveformInfo;
   gap_remove?: unknown;
   script_alignment?: unknown;
   workspace?: unknown;
@@ -156,6 +158,7 @@ declare var MaweExportSrt: MaweExportSrtApi;
 interface Window {
   MaweBoot: MaweBootApi;
   MaweExportSrt: MaweExportSrtApi;
+  MawePreviewAudio?: { readonly active: boolean; readonly originalDurationMs: number; sync(): void };
 }
 
 // === 未标注门面/跨模块符号的占位（any） ===
@@ -175,6 +178,10 @@ declare const MaweExportTimeline: any;
 declare const MaweAppearance: any;
 declare const MaweTimeline: any;
 declare const MaweColors: any;
+declare const MaweStickerPicker: {
+  assignColor(indices: number[], colorName: string, overlayIndices?: number[]): void;
+  clearColorOnTargets(indices: number[], overlayIndices?: number[]): void;
+};
 declare const MaweDom: any;
 declare const MaweMultiSubtitleCore: any;
 declare const MaweSegmentOps: any;
@@ -233,6 +240,8 @@ interface Window {
 interface MaweHostApi {
   storage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   files: {
+    hasDirectoryPicker(): boolean;
+    pickDirectory(options: object): Promise<FileSystemDirectoryHandle>;
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
     writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;
@@ -296,14 +305,19 @@ interface ViewInvalidation {
   preview?: false | 'update' | 'refresh'; save?: boolean;
 }
 interface EditorTransaction {
-  commit(invalidation?: ViewInvalidation): boolean;
+  commit(invalidation?: ViewInvalidation, notice?: EditorCommandNotice | ((record: any) => EditorCommandNotice | null)): boolean;
   cancel(): boolean;
   discard(): void;
+}
+interface EditorCommandNotice {
+  text: string;
+  type?: 'default' | 'success' | 'info' | 'invalid' | 'warning';
+  undo?: boolean;
 }
 interface MaweCommandsApi {
   begin(label: string, options?: { captureView?: boolean }): EditorTransaction;
   run<T>(label: string, mutate: (command: EditorTransaction) => T,
-    options?: { captureView?: boolean; invalidate?: ViewInvalidation }): T;
+    options?: { captureView?: boolean; invalidate?: ViewInvalidation; textTiming?: { session: number; index: number; text: string } | null }): T;
   onBeforeBegin(listener: (label: string, options: { captureView?: boolean }) => void): () => boolean;
 }
 declare var MaweCommands: MaweCommandsApi;

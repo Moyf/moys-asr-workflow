@@ -12,9 +12,9 @@ export function initMaweProjectSave() {
 
 
   function projectSaveFingerprint() {
-    return JSON.stringify([MaweBoot.DATA.segments, MaweBoot.DATA.multi_subtitle, MaweBoot.DATA.overlay_track, MaweBoot.DATA.gap_remove,
+    return JSON.stringify([MaweBoot.DATA.media, MaweBoot.DATA.segments, MaweBoot.DATA.multi_subtitle, MaweBoot.DATA.overlay_track, MaweBoot.DATA.gap_remove,
       MaweBoot.DATA.markers, MaweBoot.DATA.timed_text_edit_view === 'single' ? 'single' : 'rows',
-      MaweBoot.DATA.media, MaweBoot.DATA.browser_media_reference, MaweBoot.DATA.preview, MaweBoot.DATA.processing_overrides, MaweBoot.DATA.media_metadata, MaweBoot.DATA.audio_processing, MaweHistory.gapRemoveDirty, MaweAppearance.previewGeometryDirty, MaweServerSave.projectImportDirty]);
+      MaweBoot.DATA.browser_media_reference, MaweBoot.DATA.preview, MaweBoot.DATA.processing_overrides, MaweBoot.DATA.media_metadata, MaweBoot.DATA.audio_processing, MaweHistory.gapRemoveDirty, MaweAppearance.previewGeometryDirty, MaweServerSave.projectImportDirty]);
   }
 
 function inlineEditHasUncommittedText() {
@@ -85,6 +85,11 @@ if (inputs?.currentMediaBlobUrl && inputs.nativeMediaReference) {
     epoch: MaweProjectLoad.projectBindingEpoch, handle: MaweServerSave.projectFileHandle };
 }
 MaweCoreState.container.querySelectorAll('.dirty').forEach(element => element.classList.remove('dirty'));
+} else if (contentFingerprint != null && contentFingerprint !== MaweState.segmentsFingerprint()) {
+  // Undo may have returned to the *previous* saved state while this write was
+  // pending. The successful write changes that baseline; retain all other dirty
+  // flags and mark just the subtitles that now differ from what was written.
+  MaweState.changes.projectImportDirty = true;
 }
 MaweBoot.PROJECT_NAME = filename.replace(/\.(json|mosp)$/i, '');
 MaweBoot.FILENAME_BASE = MaweBoot.PROJECT_NAME;
@@ -170,8 +175,10 @@ const contentFingerprint = MaweState.segmentsFingerprint();
 MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
-const sentBinding = { bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration, sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId };
-const browserLocalMedia = Boolean(global.MaweProjectMediaInputs?.currentMediaBlobUrl);
+      const sentBinding = { bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration, sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId };
+      // A server-converted M4A plays from a blob too, but already has a native path.
+      const mediaUrl = global.MaweProjectMediaInputs?.currentMediaBlobUrl;
+      const browserLocalMedia = Boolean(mediaUrl && mediaUrl !== MaweBoot.SERVER_CONFIG.importedMediaUrl);
       const response = await MaweHost.server.fetch(saveUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -187,11 +194,16 @@ const browserLocalMedia = Boolean(global.MaweProjectMediaInputs?.currentMediaBlo
       if (!response.ok || !result.ok) {
         throw new Error(result.error || `服务器返回 ${response.status}`);
       }
-      if (!backupOnly && browserLocalMedia) {
-        MaweServerSave.acceptSavedMediaBinding?.(sentBinding, result, current());
+      // Even an invalid open increments projectLoadGeneration. Keep the new
+      // credentials if the original binding survived, without clearing edits.
+      if (epoch === MaweProjectLoad.projectBindingEpoch
+          && sentBinding.bindingGeneration === MaweBoot.SERVER_CONFIG.bindingGeneration
+          && sentBinding.sourceMediaId === MaweBoot.SERVER_CONFIG.sourceMediaId) {
+        MaweServerSave.acceptSavedBinding(result, { detached: !backupOnly && browserLocalMedia });
       }
-      if (!current()) return false;
+      if (!current() || MaweServerSave.projectFileHandle) return false;
       if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, fingerprint, contentFingerprint });
+      for (const warning of result.saveWarnings || []) MaweHint.flashHint(translatedEditorText(warning), 'warning');
       return true;
     } catch (error) {
       if (!current()) return false;

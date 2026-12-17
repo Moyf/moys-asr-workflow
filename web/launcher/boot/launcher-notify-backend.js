@@ -509,14 +509,13 @@ for (const [buttonId, modelId] of [
   $(buttonId).addEventListener("click", () => {
     const selectedId = $(modelId).value;
     if (state.config.alignmentModels?.some((model) => model.id === selectedId)) {
-      state.alignmentModelManagementId = selectedId;
+      selectAlignmentModelForManagement(selectedId);
     }
     renderLocalAlignmentModel();
     openSettings("alignmentModelSettingsSection", "prepareAlignmentModel");
-    void refreshAlignmentModels();
   });
 }
-$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));
+$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });
 $("openLanguageSettings").addEventListener("click", () => openSettings("settingsLanguageSection"));
 $("saveDashscopeRegionSettings").addEventListener("click", async () => {
   const payload = { ...formPayload(), apiKey: provider().apiKey || "" };
@@ -578,6 +577,8 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
     await stopDownload("alignment", "cancel_alignment_model", renderLocalAlignmentModel);
     return;
   }
+  const selected = state.config.alignmentModels?.find(item => item.id === modelId);
+  if (savingModelCache || !alignmentModelMissing(selected)) return;
   startDownload("alignment");
   state.alignmentPreparing = modelId;
   state.alignmentProgressMessage = t("alignment_model_downloading");
@@ -590,6 +591,7 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
     state.alignmentProgressMessage = "";
     applyErrorResult(result);
     renderLocalAlignmentModel();
+    await refreshAlignmentModels();
   } else if (result.alreadyInstalled) {
     finishDownload("alignment");
     state.alignmentPreparing = "";

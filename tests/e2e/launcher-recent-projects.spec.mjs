@@ -204,3 +204,15 @@ test('empty recent history hides the whole field', async ({page}) => {
   await expect(page.locator('#recentProjectsField')).toBeHidden();
   await expect(page.locator('#recentProjectsList button')).toHaveCount(0);
 });
+
+test('only the built-in sample gets a localized badge', async ({page}, testInfo) => {
+  const sample = {path: 'D:/Demo/sample-projects/maw-sample-demo/sample.mosp', name: 'sample.mosp', isSample: true};
+  await openLauncher(page, [projects[0], {path: 'D:/Demo/sample.mosp', name: sample.name}, sample]);
+  const badge = page.locator('.recent-project-badge');
+  await expect(badge).toHaveText('示例');
+  await page.locator('#serverCard').screenshot({path: testInfo.outputPath('sample.png')});
+  await badge.click();
+  await expect(page.locator('#jsonPath')).toHaveValue(sample.path);
+  await page.evaluate(() => document.getElementById('langEn').click());
+  await expect(badge).toHaveText('Sample');
+});

@@ -21,7 +21,7 @@ export function initMaweProjectMediaInputs() {
   const loadLrcFileInput = document.getElementById('load-lrc-file');
 
 
-  let currentMediaBlobUrl = null;
+  let currentMediaBlobUrl = null, localMediaSample = null;
   let localMediaName = '', localMediaSize = 0, nativeMediaReference = '';
 
 
@@ -49,8 +49,9 @@ export function initMaweProjectMediaInputs() {
     loadSrtFileInput,
     loadLrcFileInput,
     get currentMediaBlobUrl() { return currentMediaBlobUrl; },
-    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; nativeMediaReference = ''; localMediaName = ''; localMediaSize = 0; },
-    recordLocalFile(file) { localMediaName = file.name; localMediaSize = file.size; },
+    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; localMediaSample = null; nativeMediaReference = ''; localMediaName = ''; localMediaSize = 0; },
+    recordLocalFile(file, sample) { localMediaName = file.name; localMediaSize = file.size; localMediaSample = sample; },
+    get localMediaSample() { return localMediaSample; },
     get localMediaName() { return localMediaName; },
     get localMediaSize() { return localMediaSize; },
     get nativeMediaReference() { return nativeMediaReference; },

@@ -64,6 +64,33 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
     def load(self, name):
         return server_editor.load_project(self.paths[name], None, str(self.root), no_waveform=True, peaks_per_second=100)
 
+    def test_browser_drop_does_not_claim_a_pending_same_name_m4a_and_receives_detached_binding(self):
+        self.start_http()
+        old = self.server.project_binding_payload()
+        converted = self.root / "matching.m4a"
+        converted.write_bytes(b"server conversion")
+        self.server.mp3_imports[converted.name] = (converted, server_editor._project_file_revision(converted))
+        project = {**self.server.project.data, "media": converted.name,
+                   "browser_media_reference": {"name": converted.name, "needs_relink": True}}
+        payload = {**old, "project": project, "browserLocalMedia": True, "backupLimit": 2}
+        status, _ = self.post("/api/project", {**payload, "backupOnly": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.server.binding_generation, old["bindingGeneration"])
+        self.assertEqual(self.server.project.media_path, self.root / "a.wav")
+        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError),
+              mock.patch.object(self.server, "persist_settings", side_effect=OSError)):
+            status, reply = self.post("/api/project", payload)
+        self.assertEqual(status, 200)
+        self.assertEqual(len(reply["saveWarnings"]), 2)
+        self.assertGreater(reply["bindingGeneration"], old["bindingGeneration"])
+        self.assertNotEqual(reply["sourceMediaId"], old["sourceMediaId"])
+        self.assertIsNone(self.server.project.media_path)
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertIsNone(self.server.project.reapeaks_path)
+        self.assertFalse(self.server.mp3_imports)
+        self.assertEqual(self.post("/api/project", payload)[0], 409)
+        self.assertEqual(self.post("/api/project", {**payload, **self.server.project_binding_payload()})[0], 200)
+
     def test_stale_or_missing_http_binding_cannot_save_or_create_backup(self):
         binding = self.server.project_binding_payload()
         with self.server.settings_lock:

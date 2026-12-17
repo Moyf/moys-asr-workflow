@@ -1,3 +1,5 @@
+import { needsMp3Conversion, persistMp3 } from './mp3-m4a.js';
+
 export function initMediaLoadModule() {
 // 媒体加载：媒体与 reapeaks 文件加载、元数据等待。
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
@@ -60,6 +62,16 @@ export function initMediaLoadModule() {
     } catch { return { ...record, needs_relink: true }; }
   }
 
+  function sourceChanged(next) {
+    // A name, path or timestamp change alone must not discard a relocated source's selected stream.
+    const config = MaweBoot.SERVER_CONFIG;
+    const previous = MaweProjectMediaInputs.currentMediaBlobUrl ? MaweProjectMediaInputs.localMediaSample
+      : config?.autoLoadedMediaPath ? config.autoLoadedMediaSample : MaweBoot.DATA.browser_media_reference;
+    return Boolean(next && previous && Number.isSafeInteger(previous.size) && previous.size >= 0
+      && (previous.size !== next.size || (next.sample_sha256 && /^[a-f0-9]{64}$/.test(previous.sample_sha256)
+        && previous.sample_sha256 !== next.sample_sha256)));
+  }
+
   async function loadMediaFile(file) {
     if (!file || MaweState.projectLoadPending) return false;
     const generation = ++mediaLoadGeneration;
@@ -70,7 +82,9 @@ export function initMediaLoadModule() {
     const isCurrent = () => !request.signal.aborted && generation === mediaLoadGeneration && epoch === MaweProjectLoad.projectBindingEpoch
       && projectLoad === MaweState.projectLoadGeneration;
     const finishLoading = MaweLoadingProgress.beginEditorLoading(`正在导入媒体 ${file.name}…`, 5);
-    const url = URL.createObjectURL(file);
+    let mp3 = false;
+    let importedPath;
+    let url = URL.createObjectURL(file);
     let committed = false;
     let candidatePlayer;
     try {
@@ -98,9 +112,31 @@ export function initMediaLoadModule() {
     try {
       MaweLoadingProgress.updateEditorLoading(45, `正在读取媒体信息 ${file.name}…`);
       await waitForMediaMetadata(candidatePlayer, file, request.signal);
+      mp3 = await needsMp3Conversion(file);
+      if (mp3 && isCurrent()) {
+        const sourceId = MaweBoot.SERVER_CONFIG?.sourceMediaId;
+        const handle = MaweServerSave.projectFileHandle;
+        const checkTarget = () => {
+          if (MaweServerSave.projectSaveInFlight || sourceId !== MaweBoot.SERVER_CONFIG?.sourceMediaId
+              || handle !== MaweServerSave.projectFileHandle) {
+            throw new Error(MaweProjectSave.translatedEditorText('工程正在保存或已切换，请在保存完成后重新导入。'));
+          }
+        };
+        checkTarget();
+        MaweLoadingProgress.updateEditorLoading(55, MaweProjectSave.translatedEditorText('正在将 MP3 转为 M4A…'));
+        ({ file, path: importedPath } = await persistMp3(file, request.signal));
+        if (!isCurrent()) return false;
+        URL.revokeObjectURL(url);
+        url = URL.createObjectURL(file);
+        source.src = url;
+        candidatePlayer.load();
+        await waitForMediaMetadata(candidatePlayer, file, request.signal);
+        checkTarget();
+      }
     } catch (error) {
       if (!isCurrent()) return false;
-      MaweHint.flashHint(error.message || `媒体加载失败：${file.name}`, 'warning', { error });
+      if (mp3 && error.name === 'AbortError') return false;
+      MaweHint.flashHint(mp3 ? `${MaweProjectSave.translatedEditorText('MP3 导入失败')}：${error.message || error}` : error.message || String(error), 'warning', { error });
       return false;
     }
 
@@ -114,8 +150,9 @@ export function initMediaLoadModule() {
     }
 
     if (!isCurrent()) return false;
-    const browserReference = await browserFileReference(file, MaweBoot.DATA.media);
+    const browserReference = importedPath ? null : await browserFileReference(file, MaweBoot.DATA.media);
     if (!isCurrent()) return false;
+    const resetSourceMetadata = mp3 || sourceChanged(browserReference);
     // A candidate only supersedes the previous source when it can take over playback.
     const waveformGeneration = ++waveformLoadGeneration;
     reapeaksRequest?.cancel();
@@ -135,8 +172,6 @@ export function initMediaLoadModule() {
     MaweNavPreview.pendingMediaSeekTimeSec = null;
     // Deferred server peaks still belong to the server's old media binding.
     MaweWaveformInit.deferredReapeaksEpoch += 1;
-    if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
-    else MaweTimeline.clearProjectVideoDimensions();
 
     if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.thumbnailBinding = '';
     MaweCoreState.waveformEditor?.setThumbnailBinding('');
@@ -163,14 +198,25 @@ export function initMediaLoadModule() {
     // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
     if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
     MaweProjectMediaInputs.currentMediaBlobUrl = url;
-    MaweProjectMediaInputs.recordLocalFile(file);
+    MaweProjectMediaInputs.recordLocalFile(file, browserReference);
+    // Save As can run before autosave returns. Associate the native path
+    // with this candidate only after it becomes the active media.
+    if (importedPath) {
+      MaweProjectMediaInputs.nativeMediaReference = importedPath;
+      MaweBoot.SERVER_CONFIG.importedMediaUrl = url;
+      MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = importedPath;
+    }
     committed = true;
 
     // 更新标题区媒体名 + FILENAME_BASE（用文件名去扩展名作为导出基名）
     const stem = file.name.replace(/\.[^.]+$/, '');
     MaweBoot.FILENAME_BASE = stem;
     MaweBoot.DATA.media = file.name;
-    MaweBoot.DATA.browser_media_reference = browserReference;
+    if (resetSourceMetadata) MaweBoot.DATA.media_metadata = null;
+    if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
+    else MaweTimeline.clearProjectVideoDimensions();
+    if (browserReference) MaweBoot.DATA.browser_media_reference = browserReference;
+    else delete MaweBoot.DATA.browser_media_reference;
     window.MaweBurnVideoExport?.invalidateBinding();
     window.MaweGapRemovedMediaExport?.updateButton();
     MaweBoot.DATA.media_time_reference = mediaTimeReference;
@@ -187,7 +233,8 @@ export function initMediaLoadModule() {
 
     MawePlaybackLoop.lastActive = -1;
     if (subtitleCursorMs !== null) MawePlaybackLoop.updateWithoutCueListAutoScroll();
-    MaweHint.flashMediaSuccessHint(MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
+    MaweHint.flashMediaSuccessHint(mp3 ? MaweProjectSave.translatedEditorText('MP3 已转为 M4A 并保存。')
+      : MaweProjectSave.translatedEditorText(`已导入媒体：${file.name}`));
     // The waveform status handles optional decoding progress once playback is ready.
     finishLoading();
     if (MaweCoreState.waveformEditor && !MaweCoreState.waveformEditor.hasPayloadForFile(file)) {
@@ -236,9 +283,11 @@ export function initMediaLoadModule() {
       MaweBoot.DATA.waveform_reapeaks = parsed.waveform;
       MaweBoot.DATA.spectral = parsed.spectral;
       MaweBoot.DATA.loudness = null;
-      MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
-      MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
-      MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
+      if (!window.MawePreviewAudio?.active) {
+        MaweCoreState.waveformEditor.setSpectralPayload(parsed.spectral, { render: false });
+        MaweCoreState.waveformEditor.setLoudnessStats(null, { render: false });
+        MaweCoreState.waveformEditor.setReapeaksWaveform(parsed.waveform);
+      }
       MaweGapRemoveUi.updateGapRemoveUi();
       MaweHint.flashHint(`已加载 reapeaks 缓存：${file.name}`, 'success');
       return true;
