@@ -189,6 +189,31 @@ export function initMaweBindingAlign() {
 
 
 
+  function alignmentScope(track, indices) {
+    const project = MaweBoot.DATA;
+    const selected = [...MaweSelection.selectedExtensionIdxs];
+    const cues = indices.map(index => track.segments[index]);
+    return () => project === MaweBoot.DATA && MaweMultiSubtitleCore.multiSubtitleVisible()
+      && track === MaweMultiSubtitleCore.getActiveExtensionTrack()
+      && selected.length === MaweSelection.selectedExtensionIdxs.size
+      && selected.every(index => MaweSelection.selectedExtensionIdxs.has(index))
+      && indices.every((index, i) => track.segments[index] === cues[i]);
+  }
+
+  function staleAlignment() {
+    MaweHint.flashHint(window.MAWE_I18N.language === 'en'
+      ? 'Project or selection changed. Align again.' : '工程或选区已变更，请重新对齐', 'warning');
+    return false;
+  }
+
+  function menuAlignmentAction(indices, track) {
+    const current = alignmentScope(track, indices);
+    return () => {
+      if (!current()) return staleAlignment();
+      return alignExtensionToMainTimeRanges(indices, track, { batch: indices.length > 1 });
+    };
+  }
+
   function alignExtensionToMainTimeRanges(
     indices,
     track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
@@ -234,14 +259,42 @@ export function initMaweBindingAlign() {
       return false;
     }
 
+    // 绑定命令内部的联动不是独立的 H 操作。这里只预检用户发起的时间对齐，
+    // 取消或确认内容失效均不发布命令，不写字幕、脏标记或撤销历史。
+    let confirmed;
+    if (pushHistory) {
+      const { trim, remove, unbind } = MaweMultiSubtitleCore.previewExtensionAlignment(track, targets);
+      if (trim || remove) {
+        const english = window.MAWE_I18N.language === 'en';
+        const details = [];
+        if (trim) details.push(english ? 'Trim: ' + trim : '裁短 ' + trim + ' 条');
+        if (remove) details.push(english ? 'Delete: ' + remove : '删除 ' + remove + ' 条');
+        if (unbind) details.push(english ? 'Unlink: ' + unbind : '解除 ' + unbind + ' 组绑定');
+        const current = alignmentScope(track, uniqueIndices);
+        const before = MaweState.segmentsFingerprint();
+        const view = JSON.stringify(MaweHistory.snapshotEditorSelection());
+        const limit = MaweCoreState.waveformEditor?.cueEditLimitMs();
+        confirmed = () => current() && before === MaweState.segmentsFingerprint()
+          && view === JSON.stringify(MaweHistory.snapshotEditorSelection())
+          && limit === MaweCoreState.waveformEditor?.cueEditLimitMs();
+        const warning = english
+          ? 'Some overlapping subtitles may be outside your selection.\n'
+            + details.join(' · ') + '\nContinue?'
+          : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n'
+            + details.join('，') + '。\n继续对齐？';
+        if (!window.confirm(warning)) return false;
+        if (!confirmed()) return staleAlignment();
+      }
+    }
+
     const mutate = (command) => {
+      if (confirmed && !confirmed()) return staleAlignment();
       // 先写入全部目标范围，再统一处理其它副字幕的冲突；主字幕范围不会被改写。
       targets.forEach(({ extension, start, end }) => MaweMultiSubtitleCore.setExtensionSegmentRange(extension, start, end));
       const resolved = MaweMultiSubtitleCore.reconcileExtensionTrack(track, targets.map(({ extension }) => extension));
       MaweMultiSubtitleCore.markMultiSubtitleDirty();
       MaweMultiSubtitleCore.syncBindingOffsets();
-      command.commit({ cueList: true, preview: 'update' });
-
+      const view = { cueList: true, preview: 'update' };
       const details = [];
       if (resolved.squeezedCount) details.push(`挤压 ${resolved.squeezedCount} 条副字幕`);
       if (resolved.removedCount) details.push(`删除 ${resolved.removedCount} 条副字幕`);
@@ -252,11 +305,22 @@ export function initMaweBindingAlign() {
         const suffix = details.length
           ? `，${details.join('，')}${resolved.unboundCount ? '并解除绑定' : ''}`
           : skippedUnbound ? `，跳过 ${skippedUnbound} 条未绑定副字幕` : '';
-        MaweHint.flashHint(`${prefix}${suffix}`, details.length ? 'warning' : 'success');
-      }
+        let text = prefix + suffix;
+        if (window.MAWE_I18N.language === 'en') {
+          const message = ['Aligned: ' + targets.length];
+          if (resolved.squeezedCount) message.push('Trimmed: ' + resolved.squeezedCount);
+          if (resolved.removedCount) message.push('Deleted: ' + resolved.removedCount);
+          if (resolved.unboundCount) message.push('Unlinked: ' + resolved.unboundCount);
+          if (!details.length && skippedUnbound) message.push('Skipped unbound: ' + skippedUnbound);
+          text = message.join(' · ');
+        }
+        command.commit(view, { text, type: details.length ? 'warning' : 'success', undo: Boolean(confirmed) });
+      } else command.commit(view);
       return true;
     };
-    return pushHistory ? MaweCommands.run(batch || targets.length > 1 ? '批量对齐副字幕' : '对齐副字幕时间范围', mutate) : mutate({ commit: options => MaweViewUpdates.invalidate(options) });
+    return pushHistory
+      ? MaweCommands.run(batch || targets.length > 1 ? '批量对齐副字幕' : '对齐副字幕时间范围', mutate, { captureView: true })
+      : mutate({ commit: options => MaweViewUpdates.invalidate(options) });
   }
 
 
@@ -292,6 +356,7 @@ export function initMaweBindingAlign() {
     bindSelectedSubtitlePair,
     unbindSelectedSubtitlePair,
     alignExtensionToMainTimeRanges,
+    menuAlignmentAction,
     alignExtensionToMainTimeRange,
     alignSelectedExtensionSubtitleRanges
   });
