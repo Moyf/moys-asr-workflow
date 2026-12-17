@@ -22,15 +22,16 @@ export function initMaweContextMenus() {
   // 右键菜单不是模态框。执行前确认目标仍是原轨原行，避免把旧下标用到新选区。
   function trackMenuScope(kind, track, indices) {
     const overlay = kind === 'overlay';
-    const active = () => overlay ? [...MaweState.selection.indices(kind)] : MaweSelection.activeExtensionIndices();
-    const selected = new Set(active());
+    const selected = [...MaweState.selection.indices(kind)];
+    const linked = new Set(overlay ? [] : selected.filter(i => MaweState.selection.isPassiveExtension(i)));
     const cues = indices.map(i => track.segments[i]);
     const disabled = cues.map(cue => Boolean(cue.disabled));
     const guard = fn => () => {
       const currentTrack = overlay ? getOverlayTrack() : MaweMultiSubtitleCore.getActiveExtensionTrack();
-      const current = active();
+      const current = MaweState.selection.indices(kind);
       if (track !== currentTrack || !(overlay ? track.enabled : MaweMultiSubtitleCore.multiSubtitleVisible())
-          || current.length !== selected.size || !current.every(i => selected.has(i))
+          || current.size !== selected.length || selected.some(i => !current.has(i)
+            || (!overlay && linked.has(i) !== MaweState.selection.isPassiveExtension(i)))
           || indices.some((i, k) => track.segments[i] !== cues[k] || MaweSelection.isHiddenDisabled(i, track)
             || Boolean(cues[k].disabled) !== disabled[k])) {
         MaweHint.flashHint('字幕或选区已变更，请重新打开菜单', 'warning');
@@ -540,7 +541,6 @@ export function initMaweContextMenus() {
   function showExtensionContextMenu(x, y, index, timeMs = null, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
     const segment = track?.segments?.[index];
     if (!segment || MaweSelection.isHiddenDisabled(index, track)) return;
-    if (MaweState.selection.isPassiveExtension(index)) MaweSelection.selectOnlyExtension(index, track, false);
     MaweDom.ctxmenu.innerHTML = '';
     const addItem = (label, fn, danger = false, disabled = false, kbd = '', reason = '请先解绑当前副字幕') => {
       const item = document.createElement('div');
@@ -555,7 +555,7 @@ export function initMaweContextMenus() {
       if (disabled) {
         item.setAttribute('aria-disabled', 'true');
         item.title = reason;
-        item.setAttribute('aria-description', reason);
+        item.setAttribute('aria-description', window.MAWE_I18N?.translateText?.(reason) || reason);
       } else item.addEventListener('click', () => {
         MaweDom.ctxmenu.classList.remove('show');
         fn();

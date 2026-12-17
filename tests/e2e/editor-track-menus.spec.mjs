@@ -153,6 +153,11 @@ test('new menu labels and the actual change count are translated', async ({ page
   await expect(menu(page, 'Delete selected overlay subtitles')).toHaveCount(1, { timeout: 1200 });
   await menu(page, 'Disable selected overlay subtitles').click();
   await expect(page.locator('#hint-stack')).toContainText('Disabled 2 subtitles');
+  await editor.row('extension', 0).click();
+  await editor.row('extension', 2).click(add);
+  await editor.row('extension', 2).click({ button: 'right' });
+  await expect(page.locator('#ctxmenu .item[aria-description="Select consecutive secondary subtitles"]'))
+    .toHaveAttribute('aria-disabled', 'true');
 });
 
 test('batch secondary status ignores linked highlights and explicit right click can target that row alone', async ({ page, editor }) => {
@@ -163,10 +168,14 @@ test('batch secondary status ignores linked highlights and explicit right click 
   await row('extension', 1).click({ button: 'right' });
   await menu(page, '禁用选中的副字幕').click();
   expect(await disabled(page)).toEqual([[], ['sub1', 'sub2'], []]);
+  const selected = () => page.evaluate(() => MaweHistory.snapshotEditorSelection());
+  const before = await selected();
   await row('extension', 0).click({ button: 'right' });
   await expect(menu(page, '禁用选中的副字幕')).toHaveCount(0);
-  await expect(page.locator('#sel-count')).toHaveText('1');
-  await expect(editor.panel).toHaveValue('sub0');
+  expect(await selected()).toEqual(before);
+  await page.keyboard.press('Escape');
+  expect(await selected()).toEqual(before);
+  await row('extension', 0).click({ button: 'right' });
   await menu(page, '禁用副字幕').click();
   expect(await disabled(page)).toEqual([[], ['sub0', 'sub1', 'sub2'], []]);
   await page.keyboard.press('ControlOrMeta+z');
