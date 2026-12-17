@@ -504,24 +504,35 @@ Assert-Publisher $sig $info
             self.assertEqual(result.returncode == 0, valid, result.stderr[:160])
 
     def test_host_script_parses_and_native_authenticode_rejects_an_unsigned_fixture(self):
-        options = host._command()
-        options["args"][-1] = "if ($false) {\n" + host._HOST + "\n}\n" + """
-$ErrorActionPreference = 'Stop'
-$localFile = [Console]::ReadLine()
-$status = (Get-AuthenticodeSignature -LiteralPath $localFile).Status
-if ($status -eq 'Valid') { exit 1 }
-[Console]::WriteLine('REJECTED')
+        # Parse the complete broker, but execute only its definitions and this probe.
+        # A text file named .exe can produce UnknownError, not NotSigned. Build
+        # a real unsigned PE with the broker's own Add-Type prerequisite; never run it.
+        probe = """
+[Console]::Error.WriteLine('Compiling unsigned fixture')
+Add-Type -TypeDefinition 'public static class Empty { public static void Main() {} }' -OutputType ConsoleApplication -OutputAssembly $plan.path
+[Console]::Error.WriteLine('Checking Authenticode')
+$sig = Get-AuthenticodeSignature -LiteralPath $plan.path
+if ($sig.Status -ne 'NotSigned') { throw "Unexpected signature status: $($sig.Status)" }
+try { Assert-Publisher $sig $null } catch {
+    if ($_.Exception.Message -cne 'Bad signature') { throw }
+    [Console]::WriteLine('REJECTED')
+}
 """
+        options = self.command("if ($false) {\n" + host._HOST.removeprefix(host._CHECK) + "\n}\n" + probe)
         with tempfile.TemporaryDirectory() as temp:
+            options["env"].update(TEMP=temp, TMP=temp)
             fixture = Path(temp) / PACKAGE.filename
-            fixture.write_bytes(BODY)
             # ASCII JSON avoids reliance on a Windows console's OEM code page.
-            options["args"][-1] = options["args"][-1].replace(
-                "$localFile = [Console]::ReadLine()", "$localFile = ([Console]::ReadLine() | ConvertFrom-Json).path")
-            raw = (json.dumps({"path": str(fixture)}) + "\n").encode("ascii")
-            result = subprocess.run(**options, input=raw, timeout=15)
-        self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.strip(), b"REJECTED")
+            raw = (json.dumps({**self.plan, "path": str(fixture)}) + "\n").encode("ascii")
+            try:
+                # Match verified()'s bounded budget for PowerShell startup, Add-Type and native trust checks.
+                result = subprocess.run(**options, input=raw, timeout=45)
+            except subprocess.TimeoutExpired as exc:
+                raise self.failureException(
+                    f"Windows trust probe exceeded {exc.timeout}s; last stage: {(exc.stderr or b'not started')[:300]!r}"
+                ) from None
+        self.assertEqual(result.returncode, 0, result.stderr[:300])
+        self.assertEqual(result.stdout.strip(), b"REJECTED", result.stderr[:300])
 
     def test_host_does_not_inherit_private_runtime_environment(self):
         with mock.patch.dict("os.environ", {"MAW_FAKE_CREDENTIAL": "not-forwarded", "MAW_ENV_FILE": "absent"}):
