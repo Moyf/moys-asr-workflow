@@ -4809,6 +4809,22 @@
   }
   .hint-dismissible { padding-right: 42px; }
   .hint-dismissible > .hint-close { position: absolute; right: 8px; top: 8px; }
+  .hint-with-undo {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+    gap: 8px; padding-block: 7px; padding-right: 9px;
+  }
+  .hint-with-undo .hint-message { min-width: 0; }
+  .hint-with-undo > .hint-undo {
+    color: #20242a; background: #edf0f3; border: 1px solid #87919b;
+    border-radius: 999px; padding: 3px 11px; min-height: 28px;
+    font-family: inherit; font-size: 12px;
+    font-weight: 600; line-height: 18px; white-space: nowrap; cursor: pointer;
+  }
+  .hint-with-undo > .hint-undo:hover:not(:disabled) { background: #fff; }
+  .hint-with-undo > .hint-undo:disabled { opacity: .55; cursor: default; }
+  .hint-with-undo > :is(.hint-undo, .hint-close):focus-visible {
+    outline: 2px solid var(--accent-line); outline-offset: 2px;
+  }
   .hint-burn-detail { margin-top: 8px; color: var(--text-muted); }
   .hint-burn-detail summary { cursor: pointer; }
   .hint-burn-report { margin: 8px 0 0; max-height: 35vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
