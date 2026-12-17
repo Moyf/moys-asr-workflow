@@ -5340,4 +5340,15 @@ test.describe('selected subtitle roles', () => {
     await action(page, 'swap').click();
     expect((await read(page)).main).toEqual(['你好，世界。', 'Second line.']);
   });
+
+  test('right-click keeps the secondary target after a pending sidebar edit redraws the row', async ({ page }) => {
+    await cue(page, '你好，世界。').click();
+    await page.locator('#cue-panel-text').fill('已编辑');
+    await cue(page, '已编辑').click({ button: 'right' });
+    page.once('dialog', dialog => dialog.accept());
+    await action(page, 'promote').click();
+    expect(await read(page)).toEqual({ main: ['已编辑', 'Second line.'], secondary: ['第二句。', 'unmatched'], links: 1 });
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await read(page)).toEqual({ main: ['Hello world.', 'Second line.'], secondary: ['已编辑', '第二句。', 'unmatched'], links: 2 });
+  });
 });
