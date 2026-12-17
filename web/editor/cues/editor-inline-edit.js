@@ -209,6 +209,7 @@ export function initMaweInlineEdit() {
   el.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     startExtensionEdit(el, index, track, event.clientX, event.clientY, { deferCaret: true });
   });
   el.addEventListener('contextmenu', (event) => {

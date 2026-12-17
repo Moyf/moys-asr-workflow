@@ -270,8 +270,8 @@ function toggleOverlaySelection(index) {
     row?.classList.add('selected');
   }
   MaweState.selection.overlayAnchor = index;
-  // 与副字幕 Ctrl 多选一致：面板跟随被切换的字幕，便于继续编辑。
-  MaweCuePanel.setCuePanelTarget('overlay', index);
+  if (MaweState.selection.indices('overlay').has(index)) MaweCuePanel.setCuePanelTarget('overlay', index);
+  else MaweSelection.retargetAfterDeselect('overlay');
   updateSelectionCountText();
   MaweCoreState.waveformEditor?.updateSelection();
 }
@@ -319,6 +319,7 @@ function buildOverlayCueEl(seg, index) {
   el.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     selectOverlayCueRow(index, { focusEditor: true });
   });
   el.addEventListener('contextmenu', (event) => {

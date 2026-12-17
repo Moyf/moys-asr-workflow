@@ -74,6 +74,7 @@ export function initMaweWaveformInit() {
       MaweCuePanel.setCurrentCuePanelIndex(idx);
     },
     activateExtensionCue: (idx) => {
+      MaweState.selection.add('extension', idx);
       if (MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair) {
         MaweState.selection.markPassiveMain(MaweMultiSubtitleCore.mainIndexForExtensionIndex(idx));
         MaweCoreState.waveformEditor?.updateSelection();
