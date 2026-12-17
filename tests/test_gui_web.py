@@ -5818,7 +5818,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(worker.call_count, 3 if managed else 0)
                 self.assertEqual(emit.call_args.args[0]["type"], "done")
                 result = self.api.result
-                self.assertEqual(set(folder.iterdir()) - set(existing), {result.srt_path, result.json_path})
+                # Windows TEMP can use an 8.3 alias while the reported paths are resolved.
+                created = set(folder.iterdir()) - set(existing)
+                self.assertEqual(len(created), 2)
+                self.assertEqual({p.name for p in created}, {result.srt_path.name, result.json_path.name})
+                self.assertEqual((result.srt_path.suffix, result.json_path.suffix), (".srt", ".mosp"))
+                self.assertFalse(result.srt_path.samefile(result.json_path))
+                for output in (result.srt_path, result.json_path):
+                    self.assertTrue((folder / output.name).samefile(output))
                 self.assertEqual([i["text"] for i in read_project(result.json_path)["segments"][0]["items"]], ["你", "好"])
                 for path, content in existing.items():
                     self.assertEqual(path.read_bytes(), content)
