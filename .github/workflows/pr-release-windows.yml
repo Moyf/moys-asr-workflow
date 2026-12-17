@@ -121,7 +121,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $Archive = "MAW-lite-Windows-x64-pr-$env:PREVIEW_PR-$env:PREVIEW_SHA.zip"
-          Compress-Archive -LiteralPath 'dist\MAW' -DestinationPath $Archive -Force
+          Rename-Item -LiteralPath 'dist\MAW\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'
+          Rename-Item -LiteralPath 'dist\MAW' -NewName 'MAW-Starlight-Lite'
+          Compress-Archive -LiteralPath 'dist\MAW-Starlight-Lite' -DestinationPath $Archive -Force
       - name: Upload MAW-lite release preview
         uses: actions/upload-artifact@v6
         with:

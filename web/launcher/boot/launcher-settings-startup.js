@@ -113,7 +113,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
     }
     return;
   }
-  const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+  const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.lang}`;
   if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
   // All entry points share this guard, including result cards and batch outputs.
   if (state.detectedServerUrl && projectPath) {

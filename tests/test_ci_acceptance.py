@@ -340,4 +340,4 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # would be absent from a shallow CI checkout. Intentional release changes
         # must review/update this boundary explicitly.
         self.assertEqual(hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest(),
-                         'b9551149dc8caf87f3f465a76b712ae174f55b56aadb093eae104bcba4894512')
+                         '405a451765977f277feeb249cf115dcba6e646563f4582d32dc812073e74a9c7')

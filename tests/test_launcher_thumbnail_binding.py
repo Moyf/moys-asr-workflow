@@ -13,11 +13,16 @@ from maw.gui_web import LauncherApi, LauncherPaths
 
 class LauncherThumbnailBindingTests(unittest.TestCase):
     def test_explicit_project_never_silently_reuses_another_editors_media(self):
+        self._assert_refused({"service": "maw-starlight-editor"}, "server_media_busy")
+
+    def test_untagged_older_editor_is_an_unrelated_listener(self):
+        self._assert_refused({}, "server_port_occupied")
+
+    def _assert_refused(self, identity, expected_code):
         class ExistingEditor(BaseHTTPRequestHandler):
             def do_GET(self):
-                # Existing editors from before the service tag publish the full startup payload.
                 body = json.dumps({"ok": True, "status": "ready", "stage": "ready",
-                                   "progress": 100, "error": ""}).encode()
+                                   "progress": 100, "error": "", **identity}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -38,7 +43,7 @@ class LauncherThumbnailBindingTests(unittest.TestCase):
                 with mock.patch("maw.gui_web.popen_process_tree") as spawn:
                     result = api.start_server({"jsonPath": str(root / "new-project.mosp"), "port": port})
                     self.assertFalse(result["ok"])
-                    self.assertEqual(result["code"], "server_media_busy")
+                    self.assertEqual(result["code"], expected_code)
                     self.assertNotIn("url", result)
                     spawn.assert_not_called()
                     # Without a selected project, the launcher must not reuse that server either.

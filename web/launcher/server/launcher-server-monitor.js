@@ -13,7 +13,7 @@ function setServerStatus(url, alreadyRunning = false, prefix = "") {
   link.addEventListener("click", (event) => { event.preventDefault(); void openEditorInBrowser(url); });
   status.append(link);
 }
-function currentServerPort() { return $("port").value || "8250"; }
+function currentServerPort() { return $("port").value || "8350"; }
 function stopServerStatusMonitor() {
   serverStatusMonitorEnabled = false;
   serverStatusMonitorState = "idle";

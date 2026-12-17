@@ -107,7 +107,7 @@ class GuiConfigTests(unittest.TestCase):
                 ):
                     self.assertEqual(
                         gui_config.default_env_path(),
-                        (local_app_data / "MAW" / ".env").resolve(),
+                        (local_app_data / "MAW-Starlight" / ".env").resolve(),
                     )
 
     def test_default_env_path_keeps_windows_at_repo_root(self) -> None:
