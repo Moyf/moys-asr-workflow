@@ -44,7 +44,7 @@ export function initMaweContextMenus() {
   MaweDom.ctxmenu.innerHTML = '';
   // 空白波形按鼠标实际落入的 lane 决定创建轨道；但拆分动作按时间点上
   // 实际存在的两条轨道分别展示，避免用户为了拆副字幕必须先点到副轨空白。
-  const effectiveTrack = track === 'extension' ? 'extension' : 'main';
+  const effectiveTrack = track === 'extension' && MaweMultiSubtitleCore.multiSubtitleVisible() ? 'extension' : 'main';
   function addItem(label, kbd, fn, disabled = false) {
     const it = document.createElement('div');
     it.className = `item${disabled ? ' disabled' : ''}`;
@@ -448,7 +448,7 @@ export function initMaweContextMenus() {
     addItem('删除字幕', 'Delete', () => {
       MaweSegmentOps.deleteSegments([idx]);
     }, { danger: true });
-    if (MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
+    if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
       addItem('解绑', 'Shift+G', () => {
         MaweSelection.selectOnly(idx);
         MaweBindingAlign.unbindSelectedSubtitlePair();
@@ -511,6 +511,7 @@ export function initMaweContextMenus() {
 
 
   function showExtensionContextMenu(x, y, index, timeMs = null, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+    if (!MaweMultiSubtitleCore.multiSubtitleVisible()) return;
     const segment = track?.segments?.[index];
     if (!segment) return;
     MaweDom.ctxmenu.innerHTML = '';

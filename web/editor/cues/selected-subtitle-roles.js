@@ -120,6 +120,73 @@ function planRoles(main, track, bindings, pairs, promote) {
   return { main: nextMain.segments, secondary: nextSecondary.segments, bindings: nextBindings, overwritten: hits.size };
 }
 
+// Keep word times only when the combined ledger can exactly represent the new cue.
+function mergeWordItems(primary, secondary, left, right) {
+  if (!left || !right) {
+    const cue = left ? primary : secondary;
+    if (cue === primary) return primary.items;
+  }
+  const items = [];
+  let end = primary.start;
+  for (const [cue, text] of [[primary, left], [secondary, right]]) {
+    if (!text) continue;
+    if (!Array.isArray(cue.items) || !cue.items.length || cue.items.map((item) => item?.text ?? '').join('') !== text) return null;
+    for (const [i, item] of cue.items.entries()) {
+      if (!Number.isInteger(item?.start) || !Number.isInteger(item?.end)
+          || item.start < end || item.end <= item.start || item.end > primary.end) return null;
+      items.push(i === 0 && cue === secondary && left ? { ...item, text: '\n' + item.text } : item);
+      end = item.end;
+    }
+  }
+  return items.length ? items : null;
+}
+
+function canJoinLiteralLines(left, right, joined) {
+  if (!left || !right) return true;
+  const utils = window.AsrEditorUtils;
+  const shift = left.length + 1;
+  for (const rule of ['double', 'both']) {
+    const expected = [...utils.massMarkedRanges(left, rule), ...utils.massMarkedRanges(right, rule)
+      .map((range) => ({ ...range, start: range.start + shift, end: range.end + shift }))];
+    const actual = utils.massMarkedRanges(joined, rule);
+    if (JSON.stringify(actual) !== JSON.stringify(expected)) return false;
+    // Per-cue fade/pop/shake cannot be transferred to only one of the two lines.
+    for (const text of [left, right, joined]) {
+      if (utils.parseSentenceFadeMarkers(text, rule).text !== text
+          || utils.parseSentencePopMarkers(text, rule).text !== text
+          || utils.parseSentenceShakeMarkers(text).text !== text) return false;
+    }
+  }
+  return true;
+}
+
+function planPairMerge(main, track, bindings, pairs) {
+  const secondaries = new Map(pairs.map(({ primary, secondary }) => [primary, secondary]));
+  const removedCues = new Set(secondaries.values());
+  const removedBindings = new Set(pairs.map(({ binding }) => binding));
+  const replacements = new Map();
+  let lostWordTiming = 0;
+  for (const [primary, secondary] of secondaries) {
+    if (Boolean(primary.disabled) !== Boolean(secondary.disabled)) return { reason: 'visibility' };
+    const left = typeof primary.text === 'string' ? primary.text : '';
+    const right = typeof secondary.text === 'string' ? secondary.text : '';
+    const text = [left, right].filter(Boolean).join('\n');
+    if (!canJoinLiteralLines(left, right, text)) return { reason: 'format' };
+    const items = mergeWordItems(primary, secondary, left, right);
+    if (items?.length !== (primary.items?.length || 0) + (secondary.items?.length || 0)
+        && (primary.items?.length || secondary.items?.length)) lostWordTiming++;
+    replacements.set(primary, { ...primary, text, items });
+  }
+  return {
+    main: main.map((cue) => replacements.get(cue) || cue),
+    lostWordTiming,
+    secondary: movedTrack(track.segments.filter((cue) => !removedCues.has(cue)), new Set(),
+      new Map(groupSources(track.segments, 'color')), new Map()).segments,
+    bindings: bindings.filter((binding) => !removedBindings.has(binding)),
+    overwritten: 0,
+  };
+}
+
 const local = (zh, en) => window.MAWE_I18N.language === 'en' ? en : zh;
 
 function selectionKey() {
@@ -141,20 +208,33 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
     && epoch === MaweState.getProjectDirtyEpoch() && selected === selectionKey();
   const stale = () => MaweHint.flashHint(local('字幕或选区已变化，请重新选择', 'Subtitles or selection changed. Select again.'), 'warning');
 
-  function addAction(label, promote) {
+  function addAction(label, kind, promote = null) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'item';
-    button.dataset.subtitleRole = promote ? 'promote' : 'swap';
+    button.dataset.subtitleRole = kind;
     button.textContent = label;
     button.addEventListener('click', () => {
       MaweDom.ctxmenu.classList.remove('show');
       if (!current()) return stale();
       MaweCuePanel.commitCuePanelEdit();
       if (!current()) return stale();
-      const plan = planRoles(main, track, multi.bindings, pairs, promote);
+      const plan = kind === 'merge'
+        ? planPairMerge(main, track, multi.bindings, pairs)
+        : planRoles(main, track, multi.bindings, pairs, promote);
       if (!plan) return MaweHint.flashHint(local('换轨后字幕会重叠，请先调整时间范围',
         'The move would overlap other cues. Adjust timing first.'), 'warning');
+      if (plan.reason) return MaweHint.flashHint(plan.reason === 'visibility'
+        ? local('主副字幕的启用状态不同，请先统一后再合并', 'Turn both cues on or both off before merging.')
+        : local('合并会改变行内特效或整句动效，请先调整样式标记', 'Merging would change inline effects or cue animation. Adjust the style markers first.'), 'warning');
+      if (kind === 'merge') {
+        const n = plan.lostWordTiming;
+        const timing = n ? local('有 ' + n + ' 对无法保留原逐字时间，合并时会清除。', ' Word timing cannot be retained in ' + n + ' pair(s) and will be cleared.') : '';
+        if (!window.confirm(local(
+          '将 ' + pairs.length + ' 对主副字幕合为主字幕，副字幕文字另起一行。保留主字幕的时间和样式；对应副字幕会移除，其独立时间和样式不再保留。',
+          'Merge ' + pairs.length + ' linked pair(s)? Secondary text goes on a new line. Primary timing and style stay. The separate secondary cues and their timing and style are removed.'
+        ) + timing)) return;
+      }
       const n = plan.overwritten;
       if (n && !window.confirm(local(
         '转为主字幕将整条覆盖 ' + n + ' 条重叠的主字幕（包括仅部分重叠的字幕），并解除相关绑定。确定继续？',
@@ -177,7 +257,9 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
         MawePlaybackLoop.lastActive = -1;
         const text = promote
           ? local('已将 ' + promote.length + ' 条副字幕转为主字幕', 'Promoted secondary cues: ' + promote.length)
-          : local('已互换 ' + pairs.length + ' 对主副字幕', 'Swapped linked pairs: ' + pairs.length);
+          : kind === 'merge'
+            ? local('已合并 ' + pairs.length + ' 对主副字幕', 'Merged linked pairs: ' + pairs.length)
+            : local('已互换 ' + pairs.length + ' 对主副字幕', 'Swapped linked pairs: ' + pairs.length);
         command.commit({ cueList: true, waveform: 'full', preview: 'update' }, { text, undo: true });
       }, { captureView: true });
     });
@@ -186,8 +268,10 @@ export function appendSubtitleRoleActions(mainIndices, secondaryIndices, track, 
 
   if (allowPromotion) {
     const cues = secondaryIndices.map((i) => secondary[i]);
-    addAction(local('转为主字幕（' + cues.length + ' 条）', 'Promote to primary (' + cues.length + ')'), cues);
+    addAction(local('转为主字幕（' + cues.length + ' 条）', 'Promote to primary (' + cues.length + ')'), 'promote', cues);
   }
-  if (pairs.length) addAction(local('互换已绑定主副字幕（' + pairs.length + ' 对）',
-    'Swap linked pairs (' + pairs.length + ')'), null);
+  if (pairs.length) {
+    addAction(local('互换已绑定主副字幕（' + pairs.length + ' 对）', 'Swap linked pairs (' + pairs.length + ')'), 'swap');
+    addAction(local('合并主副字幕（' + pairs.length + ' 对）', 'Merge linked pairs (' + pairs.length + ')'), 'merge');
+  }
 }

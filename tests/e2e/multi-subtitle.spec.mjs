@@ -5351,4 +5351,95 @@ test.describe('selected subtitle roles', () => {
     await page.keyboard.press('ControlOrMeta+z');
     expect(await read(page)).toEqual({ main: ['Hello world.', 'Second line.'], secondary: ['已编辑', '第二句。', 'unmatched'], links: 2 });
   });
+
+  test('combines only bound pairs, keeping styles, distinct Undo and compatible timed words through reopen', async ({ page }) => {
+    const data = () => page.evaluate(() => {
+      const [primary, second] = MaweBoot.DATA.segments;
+      const [sub, other] = MaweBoot.DATA.multi_subtitle.tracks[0].segments;
+      return JSON.parse(JSON.stringify({ primary, second, sub, other }, (key, value) => ['_dirty', 'start_frame', 'end_frame'].includes(key) ? undefined : value));
+    });
+    await page.evaluate(() => {
+      const [p, next] = MaweBoot.DATA.segments;
+      const [s] = MaweBoot.DATA.multi_subtitle.tracks[0].segments;
+      p.items = [{ text: p.text, start: 55, end: 900 }];
+      s.items = [{ text: s.text, start: 1000, end: 1500 }];
+      p.assOverride = { scale: 1.22, pos: { x: 320, y: 240 } };
+      p.color = { name: 'yellow', value: '#c4a019', start: p.start, end: p.end };
+      next.items = [{ text: next.text, start: 3250, end: 4750 }];
+    });
+    const before = await data();
+    await cue(page, '你好，世界。').click();
+    await cue(page, 'unmatched').click({ modifiers: ['ControlOrMeta'] });
+    await cue(page, '你好，世界。').click({ button: 'right' });
+    await expect(action(page, 'merge')).toContainText('1 对');
+    page.once('dialog', async dialog => {
+      expect(dialog.message()).not.toContain('逐字时间');
+      await dialog.accept();
+    });
+    await action(page, 'merge').click();
+    const merged = await data();
+    expect(merged.primary).toMatchObject({ id: before.primary.id, start: 0, end: 2000,
+      text: 'Hello world.\n你好，世界。', color: before.primary.color, assOverride: before.primary.assOverride,
+      items: [before.primary.items[0], { ...before.sub.items[0], text: '\n你好，世界。' }] });
+    expect(merged.second).toEqual(before.second);
+    expect(merged.sub).toEqual(before.other);
+    expect((await read(page)).links).toBe(1);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await data()).toEqual(before);
+    expect((await read(page)).links).toBe(2);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    expect(await data()).toEqual(merged);
+    await reopen(page);
+    const after = await data();
+    expect(after.primary).toMatchObject({ id: merged.primary.id, text: merged.primary.text, items: merged.primary.items });
+    expect((await read(page)).links).toBe(1);
+  });
+
+  test('warns before discarding overlapping word timing and restores it on Undo', async ({ page }) => {
+    const timing = await page.evaluate(() => {
+      const [a] = MaweBoot.DATA.segments;
+      const [b] = MaweBoot.DATA.multi_subtitle.tracks[0].segments;
+      a.items = [{ text: a.text, start: 0, end: 1500 }];
+      b.items = [{ text: b.text, start: 1000, end: 1950 }];
+      return [a.items, b.items];
+    });
+    const items = () => page.evaluate(() => [MaweBoot.DATA.segments[0].items, MaweBoot.DATA.multi_subtitle.tracks[0].segments[0].items]
+      .map(value => value?.map(({ text, start, end }) => ({ text, start, end })) ?? null));
+    for (const accept of [false, true]) {
+      await cue(page, 'Hello world.', 'main').click({ button: 'right' });
+      page.once('dialog', async dialog => {
+        expect(dialog.message()).toContain('1 对无法保留原逐字时间');
+        await (accept ? dialog.accept() : dialog.dismiss());
+      });
+      await action(page, 'merge').click();
+      if (!accept) expect(await items()).toEqual(timing);
+    }
+    expect((await items())[0]).toBeNull();
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await items()).toEqual(timing);
+  });
+
+  test('guards mixed visibility and ASS seams, and hides actions when bilingual subtitles are off', async ({ page }) => {
+    await page.evaluate(() => { MaweBoot.DATA.multi_subtitle.tracks[0].segments[0].disabled = true; });
+    await cue(page, 'Hello world.', 'main').click({ button: 'right' });
+    await action(page, 'merge').click();
+    await expect(page.locator('#hint-stack')).toContainText('启用状态不同');
+    await page.evaluate(() => {
+      MaweSelection.clearSelection();
+      const [p] = MaweBoot.DATA.segments;
+      const [s] = MaweBoot.DATA.multi_subtitle.tracks[0].segments;
+      p.text = 'main*';
+      s.text = 'sub*';
+      s.disabled = false;
+    });
+    await cue(page, 'Hello world.', 'main').click({ button: 'right' });
+    await action(page, 'merge').click();
+    await expect(page.locator('#hint-stack')).toContainText('合并会改变行内特效');
+    await setProjectTrackEnabled(page, 'multi-subtitle-toggle', false);
+    const plain = page.locator('#cues-container > .cue').first();
+    await plain.click({ button: 'right' });
+    await expect(page.locator('#ctxmenu [data-subtitle-role]')).toHaveCount(0);
+    await expect(page.locator('#ctxmenu .item').filter({ hasText: '解绑' })).toHaveCount(0);
+    await expect(page.locator('#ctxmenu .item').filter({ hasText: '删除字幕' })).toBeVisible();
+  });
 });
