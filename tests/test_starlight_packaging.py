@@ -11,9 +11,10 @@ import tempfile
 import unittest
 
 from scripts.packaging import starlight_windows as package
+from tests.compact_assertions import CompactContainerAssertions
 
 
-class StarlightPackagingTests(unittest.TestCase):
+class StarlightPackagingTests(CompactContainerAssertions, unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.stage = self.root / "stage"
