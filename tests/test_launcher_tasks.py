@@ -4,23 +4,27 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import wave
 from unittest import mock
 
+from maw import gui_platform
 from maw import postprocess_pipeline as pipeline
 from maw import task_publication as publication
 from maw.gui_web import LauncherApi, LauncherPaths
-from maw.gui_workflow import TranscriptionRequest, TranscriptionResult
+from maw.gui_workflow import TranscriptionCancelledError, TranscriptionRequest, TranscriptionResult
 from maw.launcher_batch import BatchItem, run_batch
 from maw.launcher_task_workflow import ManagedOutput, may_bill
 from maw import task_batch_receipt
 from maw.project_io import rebase_project_media
 from maw.task_ledger import TaskBusy, TaskLedger, TaskReviewBilling, TaskUnavailable
+from tests.compact_assertions import CompactContainerAssertions
 
 
 SRT = "1\n00:00:00,000 --> 00:00:01,000\nsample subtitle\n"
@@ -35,7 +39,7 @@ def emit_result(srt: Path, media: Path) -> TranscriptionResult:
     return TranscriptionResult(srt, project, None)
 
 
-class TaskAcceptance(unittest.TestCase):
+class TaskAcceptance(CompactContainerAssertions, unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.ledger = TaskLedger(self.root / "ledger")
@@ -166,6 +170,156 @@ os._exit(9)
         task.close()
         other.repair_when_idle(repair)
         repair.assert_called_once_with()
+
+    def _launcher(self):
+        paths = LauncherPaths(self.root, self.root / "fixture-prefs.txt", self.root / "launcher.html")
+        with mock.patch("maw.gui_web._sync_local_runtime_root"):
+            api = LauncherApi(paths=paths, task_ledger=TaskLedger(self.ledger.directory))
+        api._trusted_launcher_source = lambda: True
+        api.pump = mock.Mock()
+        return api
+
+    def _write_pcm(self, sample):
+        with wave.open(str(self.media), "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            wav.writeframes(sample * 8000)
+
+    def _saved_source(self):
+        self._write_pcm(b"\x10\x00")
+        plan = {"enabled": True, "steps": [{"id": "replace", "enabled": True, "conversion": "simplified"}]}
+        request = TranscriptionRequest(self.media, self.request.srt_path, provider="local", engine="moss",
+                                       alignment_model="fixture", postprocess_plan=plan)
+        task = self.claim()
+        ManagedOutput.create(task, request).recognize(request, self.transcribe)
+        task.close()  # interrupted just before alignment
+        return task, plan
+
+    def _replace_pcm(self):
+        before = self.media.stat()
+        self._write_pcm(b"\x20\x00")
+        os.utime(self.media, ns=(before.st_atime_ns, before.st_mtime_ns))
+        after = self.media.stat()
+        self.assertEqual((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
+
+    def _resume_in_launcher(self, task, plan):
+        api = self._launcher()
+        finished = threading.Event()
+        worker = api._background_worker
+
+        def run(*args):
+            try:
+                worker(*args)
+            finally:
+                finished.set()
+
+        with (mock.patch.object(api, "_background_worker", side_effect=run),
+              mock.patch.object(api, "_transcribe_with_background_thumbnails") as resend,
+              mock.patch.object(api, "_ocr_runtime_status"),
+              mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=None),
+              mock.patch("maw.gui_web.load_postprocess_plan", return_value=plan)):
+            response = api.resume_background_task({"taskId": task.id, "confirmed": True})
+            self.assertTrue(response["ok"])
+            self.assertTrue(finished.wait(10))
+            resend.assert_not_called()
+            self.assertEqual(self.transcribe.call_count, 1)
+            return api, self.ledger.snapshot(task.id)
+
+    def _resume_source(self, task, plan, *, expect_forward, replace_during_alignment=False):
+        def align_source(request, result, cancel):
+            if replace_during_alignment:
+                self._replace_pcm()
+            return result
+
+        def deliver(_plan, *, managed, media_path, project_path, srt_path, **kwargs):
+            managed.commit(project_path, srt_path)
+
+        with (mock.patch.object(LauncherApi, "_align_transcription_result", side_effect=align_source) as align,
+              mock.patch("maw.gui_web.run_postprocess_pipeline", side_effect=deliver) as process):
+            api, state = self._resume_in_launcher(task, plan)
+            if expect_forward:
+                align.assert_called_once()
+                process.assert_called_once()
+                self.assertEqual(process.call_args.kwargs["media_path"], self.media)
+                self.assertEqual(state["state"], "succeeded")
+                self.assertEqual(Path(state["result"]["srtPath"]).read_text(encoding="utf-8"), SRT)
+            else:
+                self.assertEqual(align.call_count, int(replace_during_alignment))
+                process.assert_not_called()
+                self.assertEqual(state["state"], "failed")
+                self.assertEqual(state["result"], {})
+                self.assertEqual(api.pump.enqueue.call_args.args[0]["code"], "background_checkpoint_unavailable")
+
+    def test_resume_rejects_replaced_pcm_even_when_size_and_mtime_match(self):
+        task, plan = self._saved_source()
+        self._replace_pcm()
+        self._resume_source(task, plan, expect_forward=False)
+
+    def test_changed_media_during_alignment_never_becomes_the_next_checkpoint(self):
+        task, plan = self._saved_source()
+        self._resume_source(task, plan, expect_forward=False, replace_during_alignment=True)
+        retry = self.claim(resume_id=task.id)
+        self.assertTrue(retry.checkpoint()[1]["pendingAlignment"])
+
+    def test_cancelled_fingerprinting_never_admits_a_paid_step(self):
+        task = self.claim()
+        task.cancel.set()
+        with self.assertRaises(TranscriptionCancelledError):
+            ManagedOutput.create(task, self.request)
+        self.assertFalse(self.ledger.snapshot(task.id)["billingUnknown"])
+
+    def test_resume_accepts_unchanged_pcm_without_repeating_recognition(self):
+        task, plan = self._saved_source()
+        self._resume_source(task, plan, expect_forward=True)
+
+    def _remove_media_digest(self, task):
+        _, details = task.checkpoint()
+        details.pop("mediaDigest", None)
+        with self.ledger._db() as db:
+            db.execute("UPDATE tasks SET details=? WHERE id=?", (json.dumps(details), task.id))
+
+    def test_legacy_checkpoint_without_media_digest_cannot_resume_processing(self):
+        task, _ = self._saved_source()
+        self._remove_media_digest(task)
+        self.ledger.recover()
+        self.assertFalse(self.ledger.snapshot(task.id)["canResume"])
+        with self.assertRaises(TaskUnavailable):
+            self.ledger.claim("transcription", resume_id=task.id)
+        self.assertEqual(self.transcribe.call_count, 1)
+
+    def test_legacy_publication_can_still_deliver_verified_artifacts(self):
+        task = self.claim()
+        output, result = ManagedOutput.create(task, self.request).recognize(self.request, self.transcribe)
+        with mock.patch.object(publication, "_rename_no_replace", side_effect=PermissionError("interrupted")):
+            with self.assertRaises(PermissionError):
+                output.commit(result.json_path, result.srt_path)
+        task.close()
+        self._remove_media_digest(task)
+        self.ledger.recover()
+        self.assertTrue(self.ledger.snapshot(task.id)["canResume"])
+        recovered, stage, saved = ManagedOutput.reopen(self.claim(resume_id=task.id))
+        self.assertEqual(stage, "publish")
+        with mock.patch("maw.launcher_task_workflow._media_digest") as read_media:
+            delivered = recovered.resume_publication(saved)
+        read_media.assert_not_called()
+        self.assertEqual(Path(delivered["srtPath"]).read_text(encoding="utf-8"), SRT)
+        self.assertEqual(self.transcribe.call_count, 1)
+
+    def test_only_managed_posix_children_inherit_the_task_lease(self):
+        api = self._launcher()
+        task = self.claim("runtime")
+        fd = task.lease.fileno()
+
+        def spawn():
+            gui_platform.popen_process_tree(["synthetic"], pass_fds=(99,))
+
+        with (mock.patch.object(gui_platform, "os", new=mock.Mock()),
+              mock.patch.object(gui_platform.subprocess, "Popen") as popen,
+              mock.patch.object(gui_platform, "_register_process_job")):
+            gui_platform.os.name = "posix"
+            spawn()
+            api._background_worker(task, spawn, (), "install")
+            spawn()
+        self.assertEqual([call.kwargs["pass_fds"] for call in popen.call_args_list], [(99,), (99, fd), (99,)])
 
     def test_second_output_failure_hides_the_entire_group_and_resume_publishes_without_recognition(self):
         task = self.claim()
@@ -363,6 +517,57 @@ os._exit(9)
         for secret in (b"sk-private", b"user script", b"provider error"):
             self.assertNotIn(secret, raw)
         self.assertIn("mediaName", self.ledger.snapshot(task.id))
+
+    def test_old_manifest_cannot_replay_a_completed_paid_step(self):
+        self._check_paid_step_rollback(skip=False)
+
+    def test_old_manifest_cannot_replay_a_skipped_paid_step(self):
+        self._check_paid_step_rollback(skip=True)
+
+    def _check_paid_step_rollback(self, *, skip):
+        task = self.claim()
+        plan = {"enabled": True, "steps": [{"id": "cleanup", "enabled": True},
+                                           {"id": "replace", "enabled": True, "conversion": "simplified"}]}
+        request = TranscriptionRequest(self.media, self.request.srt_path, provider="local", postprocess_plan=plan)
+        output, base = ManagedOutput.create(task, request).recognize(request, self.transcribe)
+        target = output.work / "postprocess" / "manifest.json"
+        write = pipeline._write_manifest
+        first = []
+        calls = []
+
+        def capture(directory, manifest):
+            write(directory, manifest)
+            if not first:
+                first.append(target.read_bytes())
+
+        def step(row, **kwargs):
+            calls.append(row["id"])
+            if row["id"] == "cleanup" and skip:
+                raise ValueError("synthetic paid step was skipped")
+            if calls == ["cleanup", "replace"]:
+                raise OSError("synthetic local interruption")
+            result = emit_result(kwargs["output_directory"] / f"step-{len(calls)}.srt", self.media)
+            return pipeline.SubtitleArtifact(kwargs["project_path"], kwargs["srt_path"], result.json_path, result.srt_path)
+
+        with (mock.patch.object(pipeline, "_llm_provider_error", return_value=None),
+              mock.patch.object(pipeline, "_run_step", side_effect=step),
+              mock.patch.object(pipeline, "_write_manifest", side_effect=capture)):
+            with self.assertRaises(pipeline.PostprocessPipelineError):
+                pipeline.run_postprocess_pipeline(plan, media_path=self.media, project_path=base.json_path,
+                    srt_path=base.srt_path, env_path=self.root / "fixture-prefs.txt", ffmpeg_path=None,
+                    cancel_event=task.cancel, managed=output)
+            task.finish_if_active("failed")
+            task.close()
+            current = target.read_bytes()
+            target.write_bytes(first[0])  # genuine earlier version of this very same task
+            api, rejected = self._resume_in_launcher(task, plan)
+            self.assertEqual(calls, ["cleanup", "replace"])
+            self.assertEqual(rejected["state"], "failed")
+            self.assertEqual(api.pump.enqueue.call_args.args[0]["code"], "background_checkpoint_unavailable")
+            target.write_bytes(current)
+            _, recovered = self._resume_in_launcher(task, plan)
+            self.assertEqual(calls, ["cleanup", "replace", "replace"])
+            self.assertEqual(recovered["state"], "partial" if skip else "succeeded")
 
     def test_pipeline_resume_replays_local_failed_step_only(self):
         task = self.claim()

@@ -109,6 +109,7 @@ function handleBackendEvents(events) {
 }
 
 function handleBackendEvent(event) {
+  if (deferOrIgnoreTaskTerminal(event)) return;
   if (event.type === "dropMediaBatch") {
     if (!state.dropTarget || state.dropTarget === "media") {
       clearDropState(); launcherRuntime.addBatchPaths?.(event.paths || []);

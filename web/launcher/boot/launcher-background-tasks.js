@@ -20,13 +20,33 @@ async function startBackgroundTask(method, payload) {
   return bridge(method, { ...payload, confirmNewRecognition: true });
 }
 
-async function resumeLauncherTask(taskId) {
-  if (!taskId || state.running || !await confirmAction(t("background_confirm_resume"))) return;
-  hideErrorNotice();
-  $("retryPostprocess").classList.add("hidden");
-  setRunning(true);
+// A fast worker may finish before the bridge returns its admitted id.
+let pendingTaskTerminals = null;
+
+function deferOrIgnoreTaskTerminal(event) {
+  if (!event.taskId || !["done", "error", "background_task_finished"].includes(event.type)) return false;
+  if (event.taskKind && !["transcription", "batch-item", "batch", "recording"].includes(event.taskKind)) return false;
+  if (pendingTaskTerminals) {
+    pendingTaskTerminals.set(event.taskId, event);
+    return true;
+  }
+  return !state.running || event.taskId !== launcherTaskIds.get("transcription");
+}
+
+async function submitLauncherTask(mediaPath, submit) {
+  // Ignore any pending editor-status probe from the previous result.
+  serverStatusRequest += 1;
+  launcherTaskIds.delete("transcription");
+  setRunning(true, mediaPath);
   $("stop").disabled = true;
-  const result = await bridge("resume_background_task", { taskId, confirmed: true });
+  const pending = new Map();
+  pendingTaskTerminals = pending;
+  let result;
+  try {
+    result = await submit();
+  } finally {
+    pendingTaskTerminals = null;
+  }
   if (!result.ok) {
     setRunning(false);
     applyErrorResult(result, false);
@@ -34,7 +54,22 @@ async function resumeLauncherTask(taskId) {
   } else {
     rememberTask("transcription", result);
     $("stop").disabled = !state.running;
+    if (pending.has(result.taskId)) handleBackendEvent(pending.get(result.taskId));
   }
+  return result;
+}
+
+async function resumeLauncherTask(taskId) {
+  if (!taskId || state.running) return;
+  if (!await confirmAction(t("background_confirm_resume")) || state.running) return;
+  hideErrorNotice();
+  $("retryPostprocess").classList.add("hidden");
+  // History only exposes the basename. Never infer a match from it or from
+  // the last selection; preserve the association only for this exact retry.
+  const sameTask = taskId === launcherTaskIds.get("transcription");
+  if (!sameTask) $("openFolder").classList.add("hidden");
+  await submitLauncherTask(sameTask ? undefined : null,
+    () => bridge("resume_background_task", { taskId, confirmed: true }));
   void refreshLauncherTasks();
 }
 

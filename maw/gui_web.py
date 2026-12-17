@@ -72,7 +72,7 @@ from maw.gui_config import (
     provider_for_model,
     save_env,
 )
-from maw.gui_platform import apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
+from maw.gui_platform import SUBPROCESS_LEASE, apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
 from maw.launcher_task_workflow import ManagedOutput, may_bill, plan_digest
@@ -2763,6 +2763,7 @@ class LauncherApi:
 
     def _background_worker(self, task, target, args, stage):
         token = TASK.set(task)
+        lease_token = SUBPROCESS_LEASE.set(task.lease)
         try:
             if stage is not None:
                 task.update(stage)
@@ -2781,8 +2782,10 @@ class LauncherApi:
                 task.finish_if_active("cancelled" if task.cancel.is_set() else "failed")
             except (OSError, ValueError, sqlite3.Error, TaskUnavailable):
                 pass
-            self.pump.enqueue({"type": "error", "code": "background_task_unavailable", "taskId": task.id})
+            self.pump.enqueue({"type": "error", "code": "background_task_unavailable",
+                               "taskId": task.id, "taskKind": task.kind})
         finally:
+            SUBPROCESS_LEASE.reset(lease_token)
             TASK.reset(token)
             task.close()
             self.pump.flush()
@@ -3531,6 +3534,8 @@ class LauncherApi:
                                              device=str(saved.get("device") or "auto")),
                         TranscriptionResult(srt, project, None, output.raw), cancel_event,
                     )
+                    # Never promote a result computed while the source was replaced.
+                    output.check_media(saved)
                     output.save_recognition(result, aligned=True)
                     project, srt = result.json_path, result.srt_path
                 if saved.get("planDigest"):
@@ -3543,12 +3548,17 @@ class LauncherApi:
                     if checkpoint is not None and (checkpoint != output.work / "postprocess"
                                                    or not (checkpoint / "manifest.json").is_file()):
                         raise TaskUnavailable("The post-processing checkpoint is missing.")
+                    resume = managed_resume_inputs(output, plan, project, srt)
+                    # A restored older manifest can still have valid files and hashes.
+                    # Never let it replay a completed or explicitly skipped paid step.
+                    if resume.get("resume_from", 0) < saved.get("nextStage", 0):
+                        raise TaskUnavailable("Post-processing checkpoint is older than the task record.")
                     run_postprocess_pipeline(
                         plan, media_path=media, project_path=project, srt_path=srt,
                         env_path=self.paths.env_path, ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path),
                         ocr_runtime_root=self._ocr_runtime_status().path, cancel_event=cancel_event,
                         on_event=self._handle_postprocess_pipeline_event, managed=output,
-                        **managed_resume_inputs(output, plan, project, srt),
+                        **resume,
                     )
                     committed = task.ledger.snapshot(task.id)["result"]
                 else:

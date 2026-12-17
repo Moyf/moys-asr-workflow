@@ -18,16 +18,8 @@ $("start").addEventListener("click", async () => {
   latest.textContent = "";
   latest.classList.add("hidden");
   const payload = formPayload();
-  setRunning(true, payload.mediaPath);
-  $("stop").disabled = true;
-  const result = await startBackgroundTask("start_transcription", payload);
-  rememberTask("transcription", result);
-  $("stop").disabled = !state.running;
-  if (!result.ok) {
-    setRunning(false);
-    applyErrorResult(result, false);
-    launcherWorkflow?.onEvent({ type: "error" });
-  } else if (result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
+  const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload));
+  if (result.ok && state.running && result.outputPath && $("mediaPath").value.trim() === payload.mediaPath) {
     $("srtPath").value = result.outputPath;
     if (result.outputRenamed) setOutputNotice(t("output_collision"));
   }

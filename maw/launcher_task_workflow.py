@@ -9,10 +9,31 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 
 from maw.gui_workflow import TranscriptionCancelledError, TranscriptionRequest, TranscriptionResult
 from maw.task_ledger import TaskRun, TaskUnavailable
-from maw.task_publication import Artifact, artifact_stem, directory_identity, file_digest, publish, result_directory
+from maw.task_publication import Artifact, _same_file, artifact_stem, directory_identity, file_digest, publish, result_directory
+
+
+def _media_digest(media: Path, info: os.stat_result, cancel) -> str:
+    """Stream the original bytes on the worker, not the Launcher UI thread."""
+    if not stat.S_ISREG(info.st_mode):
+        raise TaskUnavailable("The original media must be a regular file.")
+    digest = hashlib.sha256()
+    with media.open("rb") as source:
+        if not _same_file(info, os.fstat(source.fileno())):
+            raise TaskUnavailable("The original media changed before fingerprinting.")
+        while True:
+            if cancel.is_set():
+                raise TranscriptionCancelledError
+            block = source.read(1024 * 1024)
+            if not block:
+                break
+            digest.update(block)
+        if not _same_file(info, os.fstat(source.fileno())) or not _same_file(info, media.stat()):
+            raise TaskUnavailable("The original media changed during fingerprinting.")
+    return digest.hexdigest()
 
 
 def may_bill(request: TranscriptionRequest) -> bool:
@@ -51,6 +72,7 @@ class ManagedOutput:
         media = request.media_path.resolve(strict=True)
         info = media.stat()
         details = {"mediaPath": str(media), "mediaSize": info.st_size, "mediaMtime": info.st_mtime_ns,
+                   "mediaDigest": _media_digest(media, info, task.cancel),
                    "workDirectory": str(work), "outputPath": str(target), "srtOnly": request.srt_only,
                    "publishPath": str(output.base), "batchItem": task.kind == "batch-item",
                    "workIdentity": f"{identity[0]}:{identity[1]}"}
@@ -110,11 +132,20 @@ class ManagedOutput:
         raw = Path(data["rawPath"]) if data.get("rawPath") else None
         return cls(task, requested, bool(data.get("srtOnly")), work, destination, identity, raw), stage, data
 
-    def read_recognition(self, data: Mapping[str, object]) -> tuple[Path, Path, Path]:
+    def check_media(self, data: Mapping[str, object]) -> Path:
         media = Path(str(data["mediaPath"]))
-        info = media.stat()
-        if info.st_size != data["mediaSize"] or info.st_mtime_ns != data["mediaMtime"]:
-            raise TaskUnavailable("The original media changed; this checkpoint is not safe to resume.")
+        try:
+            info = media.stat()
+            if (not data.get("mediaDigest") or info.st_size != data["mediaSize"]
+                    or info.st_mtime_ns != data["mediaMtime"]
+                    or _media_digest(media, info, self.task.cancel) != data["mediaDigest"]):
+                raise TaskUnavailable("The original media changed; this checkpoint is not safe to resume.")
+        except OSError as error:
+            raise TaskUnavailable("The original media is no longer available.") from error
+        return media
+
+    def read_recognition(self, data: Mapping[str, object]) -> tuple[Path, Path, Path]:
+        media = self.check_media(data)
         project, srt = Path(str(data["sourceProjectPath"])), Path(str(data["sourceSrtPath"]))
         for path, key in ((project, "sourceProjectDigest"), (srt, "sourceSrtDigest")):
             self._owned_file(path)

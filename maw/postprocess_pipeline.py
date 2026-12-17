@@ -933,7 +933,8 @@ def run_postprocess_pipeline(
                     if managed is not None:
                         # Explicitly skipped means never rerun this item on a
                         # later resume, even if its provider charged the call.
-                        managed.task.update("postprocess", billing_unknown=False, resumable=True)
+                        managed.task.update("postprocess", billing_unknown=False, resumable=True,
+                                            details={"nextStage": index})
                     _emit(on_event, {"stage": "step_skipped", "index": index, "total": len(steps), "step": step_id, "warning": warning})
                     continue
                 raise PostprocessPipelineError(
@@ -988,7 +989,8 @@ def run_postprocess_pipeline(
                     manifest_steps[index - 1]["translatedSrtSha256"] = file_digest(current_translated_srt)
             _write_manifest(run_directory, manifest)
             if managed is not None:
-                managed.task.update("postprocess", billing_unknown=False, resumable=True)
+                managed.task.update("postprocess", billing_unknown=False, resumable=True,
+                                    details={"nextStage": index})
             print(f"处理步骤 {step_id} 耗时 {format_elapsed(step_elapsed)}")
             _emit(on_event, {
                 "stage": "step_done",

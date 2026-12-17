@@ -7,8 +7,14 @@ import signal
 import subprocess
 import sys
 import time
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
+
+
+# Bound only by the Launcher worker. Standalone runtime copies must not import
+# the Launcher journal, its publication logic or the batch report verifier.
+SUBPROCESS_LEASE: ContextVar[BinaryIO | None] = ContextVar("maw_subprocess_lease", default=None)
 
 
 def asset_path(relative: str) -> Path:
@@ -70,14 +76,10 @@ def process_group_kwargs() -> dict[str, object]:
 
 def popen_process_tree(*args: Any, **kwargs: Any) -> subprocess.Popen[Any]:
     """Start a child and remember only process groups created by this call."""
-    if os.name == "posix":
-        from maw.task_ledger import TASK
-
-        # A direct managed recognition/setup child keeps admission leased if
-        # its Launcher dies. Existing unmanaged/background children are not
-        # given any task fd; Windows uses the existing process Job below.
-        if (task := TASK.get()) is not None and task.lease is not None:
-            kwargs["pass_fds"] = tuple(kwargs.get("pass_fds", ())) + (task.lease.fileno(),)
+    if os.name == "posix" and (lease := SUBPROCESS_LEASE.get()) is not None:
+        # A managed child keeps admission leased if its Launcher dies.
+        # Windows uses the existing process Job below.
+        kwargs["pass_fds"] = tuple(kwargs.get("pass_fds", ())) + (lease.fileno(),)
     process = subprocess.Popen(*args, **kwargs)
     if sys.platform != "win32" and (
         kwargs.get("start_new_session") is True or kwargs.get("process_group") == 0

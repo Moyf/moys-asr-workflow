@@ -35,7 +35,7 @@ _PATHS = {"mediaPath", "jsonPath", "srtPath", "videoPath", "translatedSrtPath", 
           "manifestPath", "completionManifestPath", "runDirectory", "sourceProjectPath",
           "sourceSrtPath", "outputPath", "publishPath", "workDirectory", "alignmentModelPath", "batchTarget"}
 _NUMBERS = {"index", "total", "done", "failed", "cancelled", "partial", "mediaSize", "mediaMtime", "nextStage"}
-_HASHES = {"planDigest", "sourceProjectDigest", "sourceSrtDigest", "receiptDigest"}
+_HASHES = {"mediaDigest", "planDigest", "sourceProjectDigest", "sourceSrtDigest", "receiptDigest"}
 _FLAGS = {"srtOnly", "partialResult", "batchItem", "pendingAlignment"}
 
 
@@ -72,6 +72,15 @@ def _metadata(data: Mapping[str, object] | None) -> dict[str, object]:
         elif field == "batchFinishState" and value in ("succeeded", "partial", "failed", "cancelled"):
             safe[field] = value
     return safe
+
+
+def _can_resume(row, details) -> bool:
+    # Legacy checkpoints lack a source digest. They may finish delivery of
+    # already hashed artifacts or a batch report, never process media again.
+    return bool(row["resume"] and not row["billing_unknown"]
+                and (row["stage"] in ("publish", "batch-publish") or details.get("mediaDigest"))
+                and (row["state"] in ("interrupted", "cancelled", "failed")
+                     or (row["state"] == "partial" and row["stage"] == "batch-publish")))
 
 
 def _take_lease(path: Path):
@@ -199,9 +208,7 @@ class TaskLedger:
                     if not isinstance(task_id, str) or not ID.fullmatch(task_id):
                         raise TaskUnavailable("Unknown task identifier.")
                     row = db.execute("SELECT * FROM tasks WHERE id=? AND kind=?", (task_id, kind)).fetchone()
-                    if (row is None or row["billing_unknown"] or not row["resume"]
-                            or (row["state"] not in ("interrupted", "cancelled", "failed")
-                                and not (row["state"] == "partial" and row["stage"] == "batch-publish"))):
+                    if row is None or not _can_resume(row, _metadata(json.loads(row["details"]))):
                         raise TaskUnavailable("This step cannot be resumed safely.")
                     db.execute(
                         "UPDATE tasks SET owner=?, state='queued', cancel=0, updated=? WHERE id=?",
@@ -248,9 +255,7 @@ class TaskLedger:
         return dict(taskId=row["id"], kind=row["kind"], parentTaskId=row["parent"], state=row["state"],
                     stage=row["stage"], updatedAt=row["updated"], billingUnknown=bool(row["billing_unknown"]),
                     mediaName=Path(str(details["mediaPath"])).name if "mediaPath" in details else "",
-                    canResume=bool(row["resume"] and not row["billing_unknown"] and
-                                   (row["state"] in ("interrupted", "cancelled", "failed")
-                                    or (row["state"] == "partial" and row["stage"] == "batch-publish"))), result=result)
+                    canResume=_can_resume(row, details), result=result)
 
     def cancel(self, task_id: str, *, kind: str | None = None) -> bool:
         if not isinstance(task_id, str) or not ID.fullmatch(task_id) or not self.database.is_file():
