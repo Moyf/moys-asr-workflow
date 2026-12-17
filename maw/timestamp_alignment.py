@@ -109,6 +109,7 @@ class TimestampAlignmentRequest:
     model_cache_root: Path | None = None
     device: str = "auto"
     output_directory: Path | None = None
+    skip_output_on_total_failure: bool = False
 
 
 class AlignmentBackend(Protocol):
@@ -563,6 +564,10 @@ def run_timestamp_alignment(
     warnings = report.warnings
     if report.failed_segments:
         warnings = (*warnings, f"共有 {report.failed_segments} 段未能生成字词时间码，原字幕时间范围已保留。")
+    if request.skip_output_on_total_failure and report.failed_segments and not report.aligned_segments:
+        # A saved MOSS result can be retried. Report the failure to the Launcher
+        # without publishing unchanged subtitles or consuming an output name.
+        return SubtitleArtifact(source_project, source_srt, None, None, warnings=warnings), report
     artifact = write_artifacts(
         project,
         source_project_path=source_project,

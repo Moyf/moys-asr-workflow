@@ -52,6 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
     timestamp_align.add_argument("--model-id", required=True)
     timestamp_align.add_argument("--output-mode", default="both")
     timestamp_align.add_argument("--alignment-mode", default="fill")
+    timestamp_align.add_argument("--skip-output-on-total-failure", action="store_true")
     timestamp_align.add_argument("--model-path", default="")
     timestamp_align.add_argument("--output-directory", default="")
     timestamp_align.add_argument("--device", default="auto")
@@ -174,6 +175,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 model_id=args.model_id,
                 output_mode=args.output_mode,
                 mode=args.alignment_mode,
+                skip_output_on_total_failure=args.skip_output_on_total_failure,
                 model_path=Path(args.model_path) if args.model_path else None,
                 model_cache_root=resolve_model_cache_root(),
                 device=args.device,

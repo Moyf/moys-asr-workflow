@@ -182,6 +182,32 @@ class TimestampAlignmentTests(unittest.TestCase):
             self.assertEqual([item["text"] for item in project["segments"][0]["items"]], ["你", "好"])
             self.assertIn("00:00:00,000 --> 00:00:01,000", Path(artifact.srt_path).read_text(encoding="utf-8-sig"))
 
+    def test_alignment_publishes_partial_results_and_preserves_toolbox_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            media = root / "clip.wav"
+            media.write_bytes(b"audio")
+            srt = root / "clip.srt"
+            srt.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n\n2\n00:00:01,000 --> 00:00:02,000\n世界\n", encoding="utf-8")
+            with (
+                mock.patch("maw.timestamp_alignment.create_alignment_backend") as backend,
+                mock.patch("maw.timestamp_alignment._extract_audio_span"),
+            ):
+                backend.return_value.align.side_effect = [[], [], [TimedToken("你", 0, 500), TimedToken("好", 500, 1000)], []]
+                fallback, failed = run_timestamp_alignment(
+                    TimestampAlignmentRequest(None, srt, media, "qwen3-forced-aligner-0.6b")
+                )
+                partial, mixed = run_timestamp_alignment(
+                    TimestampAlignmentRequest(None, srt, media, "qwen3-forced-aligner-0.6b", skip_output_on_total_failure=True)
+                )
+
+            self.assertEqual((failed.aligned_segments, failed.failed_segments), (0, 2))
+            self.assertEqual((mixed.aligned_segments, mixed.failed_segments), (1, 1))
+            for artifact in (fallback, partial):
+                self.assertTrue(artifact.project_path and artifact.project_path.is_file())
+                self.assertTrue(artifact.srt_path and artifact.srt_path.is_file())
+                self.assertTrue(artifact.warnings)
+
     def test_timestamp_alignment_does_not_write_when_stopped_during_last_segment(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
