@@ -242,6 +242,8 @@ export function initMaweHistory() {
     MaweCuePanelState.currentCuePanelKind = 'main';
     MaweCuePanelState.currentCuePanelTrackId = null;
   }
+  // 隐藏禁用项是视图设置，不随项目内容撤销，不能带回已隐藏的目标。
+  MaweSelection.pruneHiddenSelections();
   MaweDom.selCountEl.textContent = String(
     MaweSelection.selectedIdxs.size + MaweSelection.selectedExtensionIdxs.size + MaweState.selection.indices('overlay').size,
   );
