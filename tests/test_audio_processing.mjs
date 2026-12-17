@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import { createUtilsModule } from '../web/shared/utils/history.js';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import { initModuleSource, invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
 const source = readFileSync(new URL('../web/editor/media/editor-audio-processing.js', import.meta.url), 'utf8');
@@ -68,6 +69,7 @@ function fixture(transport = async () => response(result())) {
   context.MaweWordTiming = { clearSelection() {} };
   context.MaweHint = { flashHint() {} };
   context.MaweInlineEdit = {};
+  context.createScopedUndoNotice = createScopedUndoNotice;
   vm.runInContext(invokedInitModuleSource('editor/state/editor-history.js', 'initMaweHistory'), context);
   vm.runInContext(source, context);
   context.MaweAudioProcessing.init();
