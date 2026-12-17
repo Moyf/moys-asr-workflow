@@ -1692,6 +1692,8 @@
     '删除预设': 'Delete preset', '导出库': 'Export library', '导入库': 'Import library',
     '替换规则（按顺序执行，之后执行下方操作）': 'Replacement rules (run in order before the operations below)',
     '添加规则': 'Add rule', '启用': 'Enabled', '正则': 'Regex', '上移': 'Move up', '下移': 'Move down',
+    '多种样式': 'Mixed styles', '不支持': 'N/A',
+    '部分字幕无法定位，请检查 ASS 预览后重试': 'Could not position all cues. Check ASS preview and retry.',
     '单句 ASS 样式': 'Cue ASS style', '继承默认样式': 'Inherit default style',
     '（工程内保存）': ' (saved in project)',
     '工程内句子的样式与样式库不一致': 'Cue styles in the project differ from the style library',
@@ -2426,6 +2428,13 @@
       const [, count, details] = match;
       const message = `Moved ${count} subtitle${count === '1' ? '' : 's'}`;
       return details ? `${message}, ${details.split('，').map(detail => translateText(detail, EN)).join(', ')}` : message;
+    }
+    match = /^ASS 样式 · (\d+) 条(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) return `ASS style · ${match[1]} cues` + (match[2] ? `, ${match[2]} skipped` : '');
+    match = /^已修改 (\d+) 条字幕的 ASS (样式|位置|大小)(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) {
+      const field = { 样式: 'style', 位置: 'position', 大小: 'scale' }[match[2]];
+      return `Updated ASS ${field} for ${match[1]} cue${match[1] === '1' ? '' : 's'}` + (match[3] ? `, ${match[3]} skipped` : '');
     }
     match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
     if (match) return `Cleared color from ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;

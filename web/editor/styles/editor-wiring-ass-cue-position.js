@@ -47,20 +47,38 @@ export function initWiringAssCuePositionModule() {
   function recordFor(segment, kind = target()?.kind) {
     return global.MaweAssCanvas.lastRender?.tracks.find(item => item.role === kind && item.cueId === segment.id && !item.skipped);
   }
-  function anchorFor(segment) {
+  function anchorFor(segment, batch = null) {
     if (segment.assOverride?.pos) return { ...segment.assOverride.pos };
     const record = recordFor(segment);
     if (record) return { ...(record.positionAnchor || record.anchor) };
     // A selected cue need not be on screen. Obtain its automatic anchor from
     // the same export plan, without changing the playback cursor or data.
-    let plan = global.MaweAssPreview.stackPlan;
+    let plan = batch?.plan || global.MaweAssPreview.stackPlan;
     const cached = idleAnchors.get(segment);
     if (plan && cached?.plan === plan) return { ...cached.anchor };
-    if (!plan) global.MaweExportSrt.buildAss({ preview: true, allowAssPlanDiagnostics: true, onAssPlan: value => { plan = value; } });
-    const matches = item => item.role === target()?.kind && item.segment.id === segment.id;
-    const slice = plan?.slices.find(slice => slice.items.some(matches));
+    if (!plan) {
+      try {
+        global.MaweExportSrt.buildAss({ preview: true, allowAssPlanDiagnostics: true, onAssPlan: value => { plan = value; } });
+      } catch (error) {
+        if (!batch) throw error;
+        return null;
+      }
+    }
+    const role = batch?.kind || target()?.kind;
+    const matches = item => item.role === role && item.segment.id === segment.id;
+    // Resolve all automatic anchors against the same *pre-edit* layout.
+    // Don't rebuild/search the complete export plan once per offscreen cue.
+    if (batch && !batch.slices) {
+      batch.plan = plan;
+      batch.slices = new Map();
+      for (const slice of plan?.slices || []) for (const item of slice.items) {
+        if (item.role === batch.kind && !batch.slices.has(item.segment.id)) batch.slices.set(item.segment.id, slice);
+      }
+    }
+    const slice = batch ? batch.slices.get(segment.id) : plan?.slices.find(slice => slice.items.some(matches));
     const item = slice && global.AsrEditorUtils.assStackFrame(plan, slice.start + Math.min(10, (slice.end - slice.start) / 2)).items
       .find(matches);
+    if (batch && !item) return null;
     const resolution = global.MaweExportSrt.currentAssVideoResolution() || { width: 1920, height: 1080 };
     const style = item?.style || global.AsrEditorUtils.ASS_DEFAULT_ASS_STYLE;
     const anchor = item?.anchor || global.AsrEditorUtils.assCanvasAnchorPoint({
@@ -97,23 +115,48 @@ export function initWiringAssCuePositionModule() {
     global.MawePlaybackLoop.refreshSubtitlePreview();
     sync();
   }
-  function edit(label, mutate) {
+  function edit(label, property, nextOverride, needsAnchor = false) {
     const current = target();
-    if (!enabled() || !current || drag || scaleDrag) return;
+    if (!enabled() || !current || drag || scaleDrag || (property === '大小' && current.kind === 'extension')) return;
     if (scaleWheel) finishScaleWheel();
     global.MaweCuePanel.commitCuePanelEdit();
-    global.MaweCommands.run(label, () => mutate(current.segment), { invalidate: { preview: 'refresh' } });
+    const scope = global.MaweCuePanel.assCueScope();
+    const anchors = new Map();
+    if (needsAnchor && scope.batch) {
+      const layout = { kind: current.kind };
+      for (const segment of scope.segments) {
+        const anchor = anchorFor(segment, layout);
+        if (!anchor) {
+          global.MaweHint.flashHint('部分字幕无法定位，请检查 ASS 预览后重试', 'warning');
+          sync();
+          return;
+        }
+        anchors.set(segment, anchor);
+      }
+    }
+    global.MaweCuePanel.editAssCues(label, property, segment => {
+      const previous = segment.assOverride || {};
+      const next = global.AsrEditorUtils.normalizeAssOverride(nextOverride(previous, segment, anchors.get(segment))) || {};
+      if (previous.scale === next.scale && previous.pos?.x === next.pos?.x && previous.pos?.y === next.pos?.y) return false;
+      write(segment, next);
+      return true;
+    }, { preview: 'refresh' }, scope);
     sync();
   }
+  function editPosition(label, position) {
+    edit(label, '位置', (previous, segment, anchor) => ({
+      ...previous, pos: position(anchor || anchorFor(segment)),
+    }), true);
+  }
   function nudge(dx, dy, element) {
-    edit('微调 ASS 字幕位置', segment => {
-      const anchor = anchorFor(segment);
-      if (element === xInput && Number.isFinite(xInput.valueAsNumber)) anchor.x = roundPosition(xInput.valueAsNumber);
-      if (element === yInput && Number.isFinite(yInput.valueAsNumber)) anchor.y = roundPosition(yInput.valueAsNumber);
-      const pos = { x: roundPosition(anchor.x + dx), y: roundPosition(anchor.y + dy) };
-      write(segment, { ...segment.assOverride, pos });
-      xInput.value = String(pos.x); yInput.value = String(pos.y);
+    const batch = global.MaweCuePanel.assCueScope().batch;
+    if (batch && element.classList.contains('ass-cue-drag-target')) return;
+    editPosition('微调 ASS 字幕位置', anchor => {
+      if ((!batch || dx) && element === xInput && Number.isFinite(xInput.valueAsNumber)) anchor.x = roundPosition(xInput.valueAsNumber);
+      if ((!batch || dy) && element === yInput && Number.isFinite(yInput.valueAsNumber)) anchor.y = roundPosition(yInput.valueAsNumber);
+      return { x: dx ? roundPosition(anchor.x + dx) : anchor.x, y: dy ? roundPosition(anchor.y + dy) : anchor.y };
     });
+    syncValues(global.MaweCuePanel.assCueScope().segments, true);
   }
   function point(event, rect = null) {
     const bounds = rect || drag?.rect || scaleDrag?.rect || global.MaweDom.overlayEl.getBoundingClientRect();
@@ -255,32 +298,50 @@ export function initWiringAssCuePositionModule() {
     global.clearTimeout(scaleWheel.timer);
     scaleWheel.timer = global.setTimeout(() => finishScaleWheel(), 240);
   }
-  function sync() {
+  function syncValues(segments, force = false) {
+    const set = (input, read, fallback, display = String) => {
+      if (!force && document.activeElement === input) return;
+      const value = segments.length ? read(segments[0]) : null;
+      const mixed = segments.some(segment => read(segment) !== value);
+      input.value = mixed || value == null ? '' : String(display(value));
+      input.placeholder = mixed ? '—' : fallback;
+      input.disabled = !segments.length;
+      input.setCustomValidity('');
+    };
+    const coordinate = axis => segment => segment.assOverride?.pos?.[axis] ?? null;
+    set(xInput, coordinate('x'), translated('自动'), roundPosition);
+    set(yInput, coordinate('y'), translated('自动'), roundPosition);
+    set(scaleInput, segment => currentScale(segment).toFixed(2), '');
+    document.getElementById('ass-cue-reset').disabled = !segments.some(segment => segment.assOverride?.pos);
+    document.getElementById('ass-cue-scale-reset').disabled = !segments.some(segment => segment.assOverride?.scale);
+  }
+  function syncInspector(current) {
+    const override = current?.segment.assOverride;
+    const { segments, batch } = global.MaweCuePanel.assCueScope();
+    const showScale = current?.kind === 'overlay' || (current?.kind === 'main' && (batch || Boolean(override?.scale)));
+    panel.hidden = !batch && !override?.pos && !showScale;
+    panel.setAttribute('aria-label', translated(`${trackLabel(current.kind)} ASS 定位`));
+    positionControls.hidden = !batch && !override?.pos;
+    scaleControls.hidden = !showScale && !batch;
+    if (!panel.hidden) {
+      syncValues(segments);
+      if (!showScale) {
+        scaleInput.disabled = true;
+        scaleInput.value = '';
+        scaleInput.placeholder = translated('不支持');
+        document.getElementById('ass-cue-scale-reset').disabled = true;
+      }
+    }
+  }
+  function sync({ frameOnly = false } = {}) {
     const current = target();
     if (scaleWheel && (!enabled() || scaleWheel.segment !== current?.segment)) finishScaleWheel();
     if (drag && (!enabled() || !trackSegments(drag.kind).includes(drag.segment))) finish(true);
     if (scaleDrag && (!enabled() || !trackSegments(scaleDrag.kind).includes(scaleDrag.segment))) finishScaleDrag(true);
-    const override = current?.segment.assOverride;
-    // 叠加字幕行常驻倍率入口：ASS 模式选中叠加 cue 即可输入缩放，无需先在
-    // 画布上改出覆盖；主字幕保持「有覆盖才显示」的既有行为，不增加编辑区高度。
-    const overlayTarget = current?.kind === 'overlay';
-    const showScale = overlayTarget || (current?.kind === 'main' && Boolean(override?.scale));
-    panel.hidden = !enabled() || !current || (!override?.pos && !showScale);
-    if (current) {
-      panel.setAttribute('aria-label', translated(`${trackLabel(current.kind)} ASS 定位`));
-    }
-    positionControls.hidden = !override?.pos;
-    scaleControls.hidden = !showScale;
-    if (!panel.hidden) {
-      const anchor = anchorFor(current.segment);
-      if (override?.pos) {
-        if (document.activeElement !== xInput) xInput.value = String(roundPosition(anchor.x));
-        if (document.activeElement !== yInput) yInput.value = String(roundPosition(anchor.y));
-      }
-      if (document.activeElement !== scaleInput) scaleInput.value = currentScale(current.segment).toFixed(2);
-      document.getElementById('ass-cue-reset').disabled = !override?.pos;
-      document.getElementById('ass-cue-scale-reset').disabled = !override?.scale;
-    }
+    // A playback frame changes the boxes, not the selected set. Don't scan
+    // a large multi-selection on each frame. Edits and panel renders sync both.
+    if (!enabled() || !current) panel.hidden = true;
+    else if (!frameOnly || panel.hidden || drag || scaleDrag || scaleWheel) syncInspector(current);
     const frame = global.MaweAssCanvas.lastRender;
     const visible = new Set();
     if (enabled() && global.MaweDom.overlayToggle.checked) for (const record of frame?.tracks || []) {
@@ -351,7 +412,7 @@ export function initWiringAssCuePositionModule() {
     input.setCustomValidity('');
     const value = roundPosition(rawValue);
     input.value = String(value);
-    edit('设置 ASS 字幕位置', segment => write(segment, { ...segment.assOverride, pos: { ...anchorFor(segment), [axis]: value } }));
+    editPosition('设置 ASS 字幕位置', anchor => ({ ...anchor, [axis]: value }));
   });
   scaleInput.addEventListener('change', () => {
     const value = scaleInput.valueAsNumber;
@@ -361,14 +422,12 @@ export function initWiringAssCuePositionModule() {
     scaleInput.setCustomValidity('');
     const rounded = roundScale(value);
     scaleInput.value = rounded.toFixed(2);
-    edit('设置 ASS 字幕大小', segment => writeScale(segment, rounded));
+    edit('设置 ASS 字幕大小', '大小', previous => ({ ...previous, scale: rounded }));
   });
-  document.getElementById('ass-cue-reset').addEventListener('click', () => edit('重置 ASS 字幕定位', segment => {
-    const override = { ...segment.assOverride }; delete override.pos; write(segment, override);
-  }));
-  document.getElementById('ass-cue-scale-reset').addEventListener('click', () => edit('重置 ASS 字幕大小', segment => {
-    const override = { ...segment.assOverride }; delete override.scale; write(segment, override);
-  }));
+  document.getElementById('ass-cue-reset').addEventListener('click', () =>
+    edit('重置 ASS 字幕定位', '位置', ({ pos, ...other }) => other));
+  document.getElementById('ass-cue-scale-reset').addEventListener('click', () =>
+    edit('重置 ASS 字幕大小', '大小', ({ scale, ...other }) => other));
   document.addEventListener('wheel', wheelScale, { capture: true, passive: false });
   // One pointer gesture owns one snapshot. Keyboard navigation cannot publish
   // a second edit while the pointer is held; Escape and focus loss cancel it.
@@ -404,7 +463,7 @@ export function initWiringAssCuePositionModule() {
       const index = trackSegments(kind).findIndex(segment => segment?.id === id);
       if (index >= 0 && !targetMatches(kind, id)) selectCue(kind, index);
     }
-    if (!target()?.segment.assOverride?.pos) return;
+    if (!target()?.segment.assOverride?.pos && !global.MaweCuePanel.assCueScope().batch) return;
     const step = event.shiftKey ? 10 : 1;
     nudge(delta[0] * step, delta[1] * step, element);
   }, true);
