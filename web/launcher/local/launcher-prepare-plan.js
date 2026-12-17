@@ -1,6 +1,7 @@
 // The checklist does not run downloads on selection, startup or reopen. Every
 // plan step calls the same host entry point used by the individual controls.
 let planJob = null;
+let displayedPlanRoot = "";
 let planRefreshId = 0;
 let planRefreshTimer;
 const preparePlanSteps = {
@@ -14,9 +15,18 @@ function preparePlanSelection() {
     fireredPunc: $("fireRedPunc").value, device: $("localDevice").value };
 }
 function planSameSelection(job) {
-  return isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection());
+  return job.root === displayedPlanRoot && isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection());
+}
+function invalidatePreparePlanCache() {
+  // A pending reply (including the first one after Run) belongs to the old preview.
+  displayedPlanRoot = "";
+  $("localPlanRows").replaceChildren();
+  $("localPlanStatus").textContent = t("plan_changed");
+  if (!planJob?.stage) $("localPlanRun").disabled = true;
+  queuePreparePlanRefresh();
 }
 function drawPreparePlan(result) {
+  displayedPlanRoot = result.cacheRoot || "";
   $("localPlanRows").replaceChildren(...(result.rows || []).map(row => {
     const li = document.createElement("li");
     const source = ["current", "custom"].includes(row.source) ? t("plan_" + row.source) : row.source;
@@ -25,7 +35,7 @@ function drawPreparePlan(result) {
     return li;
   }));
   const button = $("localPlanRun");
-  button.disabled = Boolean(planJob?.cancelled || (!planJob && (!result.ok || result.blocked || result.busy)));
+  button.disabled = Boolean(planJob?.cancelled || (!planJob && (!displayedPlanRoot || !result.ok || result.blocked || result.busy)));
   button.textContent = t(planJob ? (planJob.cancelled ? "plan_stop" : "plan_cancel") : (result.ready ? "plan_verify" : "plan_run"));
   $("localPlanStatus").textContent = result.blocked || (!result.ok ? (result.detail || result.error || t("plan_unavailable")) :
     (result.ready ? t("plan_ready") : result.busy && !planJob ? t("plan_busy") : (result.recovery?.mode ? t("plan_recovery_" + result.recovery.mode) : "")));
@@ -81,9 +91,9 @@ async function cancelPreparePlan(job) {
 }
 async function runPreparePlan() {
   if (planJob) return cancelPreparePlan(planJob);
-  if (!isLocalProvider()) return;
+  if (!isLocalProvider() || !displayedPlanRoot) return;
   ++planRefreshId;
-  const job = { selection: preparePlanSelection(), root: "", cancelled: false, stage: null };
+  const job = { selection: preparePlanSelection(), root: displayedPlanRoot, cancelled: false, stage: null };
   planJob = job;
   const attempted = new Set();
   let final = "", last;
@@ -92,10 +102,10 @@ async function runPreparePlan() {
       last = await bridge("get_local_prepare_plan", job.selection);
       if (job.cancelled || !planSameSelection(job)) break;
       // Plan replies use the resolved cache root; UI refreshes may carry its configured spelling.
-      if (job.root && last.cacheRoot && last.cacheRoot !== job.root) { final = t("plan_changed"); break; }
-      job.root = last.cacheRoot || job.root;
+      if (!last.ok) break;
+      if (last.cacheRoot !== job.root) { final = t("plan_changed"); break; }
       drawPreparePlan(last);
-      if (!last.ok || last.blocked || last.ready) break;
+      if (last.blocked || last.ready) break;
       if (last.busy) { final = t("plan_busy"); break; }
       const {action, target} = last.nextStep || {};
       const key = JSON.stringify([action, target, last.nextStep?.modelPath || ""]);
@@ -105,9 +115,11 @@ async function runPreparePlan() {
       $("localPlanStatus").textContent = t("plan_working") + ": " + (target || t("plan_runtime"));
       planActivity(action, target, true);
       const args = action === "model" ? {...job.selection, prepareVad: true, verifyComponents: true} : {modelId: target};
+      args.expectedCacheRoot = job.root;
       if (action === "runtime" && last.nextStep.repair) args.repair = true;
       if (action === "alignment" && last.nextStep.modelPath) args.modelPath = last.nextStep.modelPath;
       const reply = await bridge(preparePlanSteps[action][0], args);
+      if (reply.code === "plan_changed") { invalidatePreparePlanCache(); break; }
       if (!reply.ok) { final = reply.detail || reply.error || t("plan_incomplete"); break; }
       job.stage.accepted = true;
       if (job.cancelled && !reply.alreadyInstalled) await cancelPreparePlan(job);
@@ -133,14 +145,19 @@ async function runPreparePlan() {
   } finally {
     if (job.stage) planActivity(job.stage.action, job.stage.target, false);
     planJob = null;
-    if (!planSameSelection(job)) { queuePreparePlanRefresh(); return; }
+    if (!planSameSelection(job)) {
+      $("localPlanRun").disabled = true;
+      queuePreparePlanRefresh();
+      return;
+    }
     drawPreparePlan(last || {ok: false});
     if (job.cancelled || final) {
       $("localPlanStatus").textContent = job.cancelled ? t("plan_stopped") : final;
-      $("localPlanRun").disabled = false;
+      if (last?.cacheRoot === job.root) $("localPlanRun").disabled = false;
     }
   }
 }
+$("localPlanRun").disabled = true;
 $("localPlanRun").addEventListener("click", () => void runPreparePlan());
 $("localPreparePlan").addEventListener("toggle", queuePreparePlanRefresh);
 ["fireRedPunc", "recognitionAlignmentModel", "localDevice", "provider", "model"].forEach(id => $(id).addEventListener("change", queuePreparePlanRefresh));

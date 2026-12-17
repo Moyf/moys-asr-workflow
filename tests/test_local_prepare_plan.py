@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -27,7 +28,8 @@ class PreparePlanTests(unittest.TestCase):
         env = patch.dict(os.environ, {
             "HOME": home, "USERPROFILE": home, "LOCALAPPDATA": str(self.root / "appdata"),
             "HF_HOME": "", "HF_HUB_CACHE": "", "HUGGINGFACE_HUB_CACHE": "",
-            "MODELSCOPE_CACHE": "", "MODELSCOPE_HOME": "",
+            "MODELSCOPE_CACHE": "", "MODELSCOPE_HOME": "", "MAW_MODEL_CACHE_ROOT": "",
+            "MAW_APP_DATA_ROOT": str(self.root / "appdata"),
         })
         env.start()
         self.addCleanup(env.stop)
@@ -136,6 +138,45 @@ class PreparePlanTests(unittest.TestCase):
             mark_pending(attempt_marker(alignment_model_by_id(FIRERED_ASR2_CTC_MODEL_ID), self.cache, custom))
             needs_both = api.get_local_prepare_plan(options)
             self.assertEqual(needs_both["nextStep"], needs_managed["nextStep"] | {"modelPath":custom})
+
+    def test_start_entries_reject_stale_plans_and_use_the_revalidated_root(self):
+        api = LauncherApi(paths=LauncherPaths(root=self.root, env_path=self.root / "settings.env", launcher_html=self.root / "ui"),
+                          window_getter=lambda: None)
+        options = {"modelId": "qwen3-asr-local"}
+        def save(root):
+            self.assertTrue(api.save_settings({"providerId": "local", "modelCacheRoot": root})["ok"])
+            return api.get_local_prepare_plan(options)["cacheRoot"]
+
+        self.enterContext(patch.object(api, "_local_runtime_status", side_effect=self.runtime))
+        self.enterContext(patch("maw.local_models._missing_runtime_packages", return_value=("test_missing",)))
+        old = save(self.cache)
+        for root in (str(self.root / "new"), ""):
+            current = save(root)
+            self.assertNotEqual(old, current)
+            with patch.object(api.pump, "start"), patch("maw.gui_web.threading.Thread") as thread, \
+                 patch.object(api, "_launch_model_prepare", return_value={"ok": True}) as launch, \
+                 patch("maw.gui_web.inspect_local_model", return_value=SimpleNamespace(status="missing")), \
+                 patch("maw.gui_web.inspect_alignment_model", return_value=SimpleNamespace(status="missing", runtime_available=True)):
+                thread.return_value.is_alive.return_value = False
+                for start, model_id in ((api.install_local_runtime, options["modelId"]),
+                                        (api.prepare_local_model, options["modelId"]),
+                                        (api.prepare_alignment_model, FIRERED_ASR2_CTC_MODEL_ID)):
+                    with self.subTest(root=root, method=start.__name__):
+                        for invalid in (old, "", None):
+                            result = start({"modelId": model_id, "expectedCacheRoot": invalid})
+                            self.assertFalse(result["ok"])
+                            self.assertEqual(result["code"], "plan_changed")
+                        thread.assert_not_called()
+                        launch.assert_not_called()
+                        self.assertTrue(start({"modelId": model_id, "expectedCacheRoot": current})["ok"])
+                        if start == api.install_local_runtime:
+                            self.assertEqual(thread.call_args.kwargs["args"][1], current)
+                            thread.return_value.start.assert_called_once()
+                            thread.reset_mock()
+                        else:
+                            self.assertEqual(launch.call_args.args[2], current)
+                            launch.reset_mock()
+            old = current
 
     def test_bridge_does_not_fallback_on_unknown_id(self):
         api = LauncherApi(paths=LauncherPaths(root=self.root, env_path=self.root / ".env", launcher_html=self.root / "ui"),

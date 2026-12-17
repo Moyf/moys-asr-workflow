@@ -9,12 +9,17 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
   const config = await page.evaluate(() => window.MAWLauncher.config);
   await page.addInitScript(({config, mode, configuredRoot, rootAfterRuntime}) => {
     localStorage.setItem('maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: [] }));
-    const cache = '/tmp/maw-test-models';
+    let cache = '/tmp/maw-test-models';
     config.modelCacheRoot = configuredRoot ?? cache;
     const done = new Set(), calls = window.planCalls = [];
+    window.planStarts = [];
     const local = config.providers.find(p => p.id === 'local');
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
+      if (method === 'save_settings' && 'modelCacheRoot' in payload) {
+        cache = payload.modelCacheRoot || '/tmp/maw-default-root';
+        return {ok:true,modelCacheRoot:payload.modelCacheRoot};
+      }
       if (method === 'get_local_models') return {ok:true, models:local.models, runtime:{modelCachePath:cache}};
       if (method === 'get_local_runtime') return {ok:true,status: done.has('runtime') ? 'ready':'missing', ready:done.has('runtime'),modelCachePath:cache};
       if (method === 'get_alignment_models') {
@@ -33,12 +38,21 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
       }
       if (method === 'get_local_prepare_plan') {
         const root = done.has('runtime') && rootAfterRuntime ? rootAfterRuntime : cache;
+        if (window.delayPlan) {
+          window.delayPlan = false;
+          await new Promise(resolve => { window.releasePlan = resolve; });
+        }
         const rows = ['runtime', 'model'].map(a => ({kind:a === 'model' ? 'weights':a, label:a, ready:done.has(a),
           source:'ModelScope', path:root}));
         const action = ['runtime','model'].find(a => !done.has(a));
         return {ok:true,cacheRoot:root,modelId:payload.modelId, rows, ready:!action, nextStep: action && {action,target:payload.modelId}};
       }
-      if (method === 'install_local_runtime' || method === 'prepare_local_model') {
+      if (['install_local_runtime', 'prepare_local_model', 'prepare_alignment_model'].includes(method)) {
+        window.planStarts.push({method, cache, expected:payload.expectedCacheRoot});
+        if (mode === 'changed-at-start') {
+          cache = '/tmp/maw-other-root';
+          return {ok:false, code:'plan_changed'};
+        }
         const step = method === 'install_local_runtime' ? 'runtime':'model';
         calls.push(step);
         if (step === 'runtime' && mode.startsWith('probe-')) return {ok:true};
@@ -64,6 +78,50 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
   await page.locator('#localPreparePlan summary').click();
   await expect(page.locator('#localPlanRows')).toContainText('ModelScope');
   await expect.poll(() => page.evaluate(() => window.planCalls)).toEqual([]);
+}
+test('a different root on the first recheck needs a new confirmation', async ({page}) => {
+  await openPlan(page, 'success');
+  const run = page.locator('#localPlanRun');
+  await run.evaluate(button => button.addEventListener('click', () => {
+    void window.pywebview.api.save_settings({modelCacheRoot:'/tmp/maw-other-root'});
+  }, {capture:true, once:true}));
+  await run.click();
+  await expect(page.locator('#localPlanStatus')).toContainText('不再启动下一步');
+  await expect(page.locator('#localPlanRows')).toContainText('/tmp/maw-other-root');
+  expect(await page.evaluate(() => window.planStarts)).toEqual([]);
+});
+test('a host root mismatch at dispatch refreshes the preview without retrying', async ({page}) => {
+  await openPlan(page, 'changed-at-start');
+  await page.locator('#localPlanRun').click();
+  await expect(page.locator('#localPlanRows')).toContainText('/tmp/maw-other-root');
+  await expect(page.locator('#localPlanRun')).toBeEnabled();
+  expect(await page.evaluate(() => window.planStarts)).toEqual([
+    {method:'install_local_runtime',cache:'/tmp/maw-test-models',expected:'/tmp/maw-test-models'},
+  ]);
+});
+for (const path of ['/tmp/maw-new-root', '']) {
+  test(`saving ${path || 'the default cache'} discards a delayed checklist before any start`, async ({page}) => {
+    await openPlan(page, 'success');
+    const run = page.locator('#localPlanRun');
+    await run.evaluate(button => button.addEventListener('click', () => { window.delayPlan = true; }, {capture:true, once:true}));
+    await run.click();
+    await page.waitForFunction(() => Boolean(window.releasePlan));
+    const input = page.locator('#localModelCachePath');
+    await input.fill(path);
+    await input.blur();
+    const root = path || '/tmp/maw-default-root';
+    await page.waitForFunction(root => window.MAWLauncher.config.modelCacheRoot === root, root);
+    await page.evaluate(() => window.releasePlan());
+    await page.waitForFunction(root => window.planStarts.length || document.querySelector('#localPlanRows').textContent.includes(root), root);
+    expect(await page.evaluate(() => window.planStarts)).toEqual([]);
+    await expect(page.locator('#localPlanRows')).toContainText(root);
+    await run.click();
+    await expect(page.locator('#localPlanStatus')).toContainText('可转写');
+    expect(await page.evaluate(() => window.planStarts)).toEqual([
+      {method:'install_local_runtime',cache:root,expected:root},
+      {method:'prepare_local_model',cache:root,expected:root},
+    ]);
+  });
 }
 test('checklist prepares runtime then model when the configured cache path resolves to the same directory', async ({page}) => {
   await openPlan(page, 'success', {configuredRoot: './maw-test-models'});

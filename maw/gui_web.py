@@ -3178,6 +3178,14 @@ class LauncherApi:
         return {"ok": True, "busy": any(worker and worker.is_alive() for worker in (
             self.worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
 
+    def _prepare_cache_root(self, payload: Mapping[str, object]) -> str | None:
+        configured = effective_config(self.paths.env_path).model_cache_root
+        if "expectedCacheRoot" not in payload:
+            return configured  # Individual controls do not run from a checklist.
+        # Only the host chooses the directory. Pass this same snapshot to the worker.
+        actual = str(resolve_model_cache_root(configured))
+        return actual if payload["expectedCacheRoot"] == actual else None
+
     def get_local_models(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3308,7 +3316,9 @@ class LauncherApi:
             model = alignment_model_by_id(model_id)
         except ValueError as error:
             return _error_result("alignmentModel", "alignment_model_missing", str(error))
-        model_cache_root = effective_config(self.paths.env_path).model_cache_root
+        model_cache_root = self._prepare_cache_root(payload)
+        if model_cache_root is None:
+            return _error_result("localModelCachePath", "plan_changed")
         runtime = self._local_runtime_status(model_cache_root)
         model_path = str(payload.get("modelPath") or "").strip()
         key = ("alignment", model.id, str(model_cache_root), model_path)
@@ -3421,7 +3431,9 @@ class LauncherApi:
         if getattr(self, "local_runtime_worker", None) and self.local_runtime_worker.is_alive():
             return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
         repair = bool((payload or {}).get("repair"))
-        model_cache_root = effective_config(self.paths.env_path).model_cache_root
+        model_cache_root = self._prepare_cache_root(payload or {})
+        if model_cache_root is None:
+            return _error_result("localModelCachePath", "plan_changed")
         requested_model = str((payload or {}).get("modelId") or "")
         model = next((item for item in provider_by_id("local").models if item.id == requested_model), None)
         engine = model.engine if model else ""
@@ -3485,7 +3497,9 @@ class LauncherApi:
         if self.local_runtime_worker and self.local_runtime_worker.is_alive():
             return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
         provider = provider_by_id("local")
-        model_cache_root = effective_config(self.paths.env_path).model_cache_root
+        model_cache_root = self._prepare_cache_root(payload)
+        if model_cache_root is None:
+            return _error_result("localModelCachePath", "plan_changed")
         requested_model = str(payload.get("modelId") or "")
         model = next((item for item in provider.models if requested_model in (item.id, item.label)), provider.models[0])
         model_path = str(payload.get("modelPath") or "").strip()

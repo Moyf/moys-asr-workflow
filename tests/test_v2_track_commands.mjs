@@ -13,7 +13,7 @@ test('Z/X dispatches to current cue track and empty selection uses main', () => 
   const calls = [];
   const modal = { classList: { contains: () => false } };
   const context = {
-    window: {}, document: { activeElement: null },
+    window: {}, document: { activeElement: null, getElementById: () => null },
     MaweState: { selection: {
       getSelectedCueRefs: () => refs,
       getCurrentCueRef: () => current,

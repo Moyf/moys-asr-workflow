@@ -26,3 +26,16 @@
 ## 增量复核
 
 12 月 14 日，`775cf33f` 到 `0c5a2c15` 的五项修复通过独立静态复核。保留一项低风险：`web/launcher/boot/launcher-notify-backend.js:479–496` 的「清除自定义目录」按钮等待偏好保存再刷新。保存较慢时，先前扫描可能在此期间短暂显示旧路径；刷新完成后按当前选择更新。清单只读，不删除缓存。可用慢保存、旧扫描先返回的顺序人工核查清除后的最终显示。
+
+## 12 月 17 日补充审查
+
+[评论原文](https://github.com/Moyf/moys-asr-workflow/pull/577#issuecomment-7791532969)。目标 `2.0dev@9f334e6c0499c3286b1dc5312670d7faa02f128e`，修前 `396ccc17bf110f0b318aa17d2612f69b94727e58`。本节为开发侧复现和修后定向验证。
+
+- Major，`web/launcher/local/launcher-prepare-plan.js:86–110`、`maw/gui_web.py:3170–3172,3423–3436`（修前）：点击「准备并验证」后暂扣 A 的首次复查响应，通过模型文件夹输入框保存 B 或清空。确认保存完成再放行 A，两例都观察到一次 `install_local_runtime`，目录分别为 B 和默认目录。现在运行绑定预览中已解析的根目录，保存成功即作废预览和在途响应。三类任务均带 `expectedCacheRoot`；后端根据生效配置解析目录，不符时返回 `plan_changed`，匹配时将同一快照传给任务。单独操作仍可省略该字段。
+- Minor，`tests/test_v2_track_commands.mjs:16`：修前 `node --test tests/test_v2_track_commands.mjs` 仅过 1/2，首次 Z 查询弹窗时抛 `document.getElementById is not a function`。模拟文档对关闭的弹窗返回空值，原四次路由断言和剩余调用数断言均执行，修后 2/2。
+
+通过 `scripts/run_check.py` 限时执行，未启动真实下载：
+
+- Chromium `launcher-prepare-plan.spec.mjs` 和 `launcher-model-cache.spec.mjs` 共 12/12，零重试，仅失败保留 trace。切换和清空两例均断言旧清单零调用，重新点击后按新目录依次启动运行环境和权重。另两例用修前源码回放，首次复查换根、启动时后端拒绝均未正确停止或刷新；修后均通过。保留同目录不同配置拼写、步骤间换根、取消和探活验证。
+- Python `test_local_prepare_plan`、`test_prepare_recovery`、`test_model_cache_inventory` 共 19/19，`test_gui_web` 缓存设置、请求和入口定向 5/5。修前两个目录场景下，运行环境、权重和对齐器共六个子用例都错误放行过期目录。修后拒绝过期、空串和空值，断言未创建线程或调用准备入口；当前目录均可启动。
+- Node `test_v2_track_commands.mjs` 和 `test_launcher_local_model_paths.mjs` 共 8/8。Launcher 构建与新鲜度、前端类型检查、Ruff 均通过。

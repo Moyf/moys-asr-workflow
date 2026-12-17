@@ -980,6 +980,7 @@ async function saveLocalModelCache(path) {
     return result;
   }
   state.config.modelCacheRoot = result.modelCacheRoot || value;
+  invalidatePreparePlanCache();
   await refreshLocalModels();
   await refreshAlignmentModels();
   setError("localModelCachePath", "");
