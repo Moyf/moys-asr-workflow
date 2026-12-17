@@ -68,10 +68,11 @@ const extensionSrt = [
   '',
 ].join('\n');
 
-async function importPair(page) {
+async function importPair(page, { fixedTail = false } = {}) {
   await page.goto(server.url);
-  await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
-  await expect(page.locator('#cues-container > .cue')).toHaveCount(2);
+  const srt = fixedTail ? mainSrt + '\n3\n00:00:10,000 --> 00:00:11,000\nTail anchor.\n' : mainSrt;
+  await dropFiles(page, [srtSpec('main.srt', srt)]);
+  await expect(page.locator('#cues-container > .cue')).toHaveCount(fixedTail ? 3 : 2);
   await dropFiles(page, [srtSpec('translation.srt', extensionSrt)]);
   await expect(page.locator('#multi-subtitle-import-modal')).toHaveClass(/show/);
   return page;
@@ -1167,6 +1168,7 @@ test('Ctrl-clicking an extension waveform cue keeps the extension as the active 
 });
 
 test('undoing an auto-synced binding restores the extension timing as well as the binding', async ({ page }) => {
+  await prepareAlignmentPage(page);
   const project = {
     segments: [{ id: 'main-bind-001', start: 1000, end: 3000, text: 'main cue' }],
     waveform: generateWaveformPayload(5000),
@@ -2018,6 +2020,7 @@ test('uses the maximum waveform row height while multiple subtitles are enabled 
 });
 
 test('auto-binds the earliest unbound main cue when an extension overlaps several cues', async ({ page }) => {
+  await prepareAlignmentPage(page);
   const projectPath = join(tempDir, 'binding-overlap-project.json');
   const project = {
     media: '', language: 'English', model: '',
@@ -2360,7 +2363,10 @@ test('keeps the subtitle-list caret position as the linked main split point', as
 });
 
 test('binds an unbound extension cue directly from its context menu', async ({ page }) => {
-  await importPair(page);
+  await prepareAlignmentPage(page);
+  // Keep the project length fixed. Moving an 8–9 s cue to 0–2 s otherwise shortens
+  // the entire timeline, which correctly requires painting the resized waveform.
+  await importPair(page, { fixedTail: true });
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
 
@@ -2383,7 +2389,10 @@ test('binds an unbound extension cue directly from its context menu', async ({ p
   });
   await unboundExtension.click({ button: 'right' });
   await expect(page.locator('#sel-count')).toHaveText('2');
+  let warning = '';
+  page.once('dialog', async d => { warning = d.message(); await d.accept(); });
   await page.locator('#ctxmenu .item').filter({ hasText: '与选中的主字幕绑定' }).click();
+  expect(warning).toContain('删除 1 条');
 
   await expect(unboundExtension).not.toHaveClass(/unbound/);
   expect(await page.evaluate(() => window.__mawWaveformDraws)).toBe(0);
@@ -2395,6 +2404,7 @@ test('binds an unbound extension cue directly from its context menu', async ({ p
 });
 
 test('uses G to bind a single extension cue and labels extension context shortcuts', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2413,7 +2423,10 @@ test('uses G to bind a single extension cue and labels extension context shortcu
   await closeSettingsPanels(page);
   await mainCue.click();
   await unboundExtension.click({ modifiers: ['ControlOrMeta'] });
+  let warning = '';
+  page.once('dialog', async d => { warning = d.message(); await d.accept(); });
   await page.keyboard.press('g');
+  expect(warning).toContain('删除 1 条');
   await expect(unboundExtension).not.toHaveClass(/unbound/);
 
   await unboundExtension.click({ button: 'right' });
@@ -2469,6 +2482,7 @@ test('normal extension clicks replace stale main selection with the clicked bind
 });
 
 test('waits for a main cue when binding starts without a selected main cue', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -2484,7 +2498,10 @@ test('waits for a main cue when binding starts without a selected main cue', asy
 
   await unboundExtension.click({ button: 'right' });
   await page.locator('#ctxmenu .item').filter({ hasText: '绑定到主字幕' }).click();
+  let warning = '';
+  page.once('dialog', async d => { warning = d.message(); await d.accept(); });
   await mainCue.click();
+  expect(warning).toContain('删除 1 条');
   await expect(unboundExtension).not.toHaveClass(/unbound/);
 });
 
@@ -3139,6 +3156,152 @@ async function prepareAlignmentPage(page) {
   await disableOnboarding(page);
   await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
 }
+
+test.describe('binding sync conflict', () => {
+  const row = (page, kind, text) => page.locator('.multi-cue-column.' + kind).filter({ hasText: text });
+  const state = page => page.evaluate(() => ({
+    cues: MaweState.segmentsFingerprint(),
+    undo: MaweHistory.editorHistory.canUndo(), redo: MaweHistory.editorHistory.canRedo(),
+    dirty: MaweServerSave.hasUnsavedProjectChanges(),
+  }));
+  const results = page => page.evaluate(() => {
+    const multi = MaweBoot.DATA.multi_subtitle;
+    return {
+      cues: multi.tracks[0].segments.map(cue => [cue.id, cue.start, cue.end]),
+      links: multi.bindings.map(b => [b.main_segment_ids[0], b.extension_segment_ids[0]]),
+    };
+  });
+
+  async function setup(page, { sync = true, conflict = true, bound = true } = {}) {
+    await prepareAlignmentPage(page);
+    await page.goto(server.url);
+    const main = [
+      { id: 'primary0', start: 1000, end: 2500, text: 'primary0' },
+      { id: 'primary1', start: 3000, end: 4500, text: 'primary1' },
+    ];
+    const secondary = [
+      { id: 'sub0', start: 1150, end: 1800, text: 'sub0' },
+      { id: 'sub1', start: conflict ? 2000 : 2500, end: conflict ? 2200 : 2700, text: 'sub1' },
+      { id: 'sub2', start: conflict ? 2300 : 2800, end: 3200, text: 'sub2' },
+      { id: 'sub3', start: 8000, end: 8050, text: 'sub3' },
+    ];
+    const project = {
+      segments: main, waveform: generateWaveformPayload(12000),
+      multi_subtitle: {
+        schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+        tracks: [{ id: 'sub', role: 'extension', name: '译文', segments: secondary }],
+        bindings: bound ? [{
+          id: 'old', track_id: 'sub', main_segment_ids: ['primary1'], extension_segment_ids: ['sub1'],
+          start_offset_ms: secondary[1].start - main[1].start, end_offset_ms: secondary[1].end - main[1].end,
+        }] : [],
+      },
+    };
+    await dropFiles(page, [{
+      name: 'sync.json', type: 'application/json', base64: Buffer.from(JSON.stringify(project)).toString('base64'),
+    }]);
+    await page.evaluate(sync => MaweSettings.updateEditorSettings({
+      selectBoundSubtitlePair: false, multiSubtitleAutoSyncDuration: sync, autoSaveProject: false,
+    }), sync);
+    await row(page, 'main', 'primary0').click();
+    await row(page, 'extension', 'sub0').click({ modifiers: ['ControlOrMeta'] });
+  }
+
+  for (const entry of ['keyboard', 'context menu']) {
+    test(entry + ' confirms before writing, cancel is inert and one Undo restores links and times', async ({ page }) => {
+      await setup(page);
+      const before = await state(page);
+      const invoke = async () => {
+        if (entry === 'keyboard') return page.keyboard.press('g');
+        await row(page, 'extension', 'sub0').click({ button: 'right' });
+        await page.locator('#ctxmenu .item').filter({ hasText: '与选中的主字幕绑定' }).click();
+      };
+      let warning = '';
+      page.once('dialog', async d => { warning = d.message(); await d.dismiss(); });
+      await invoke();
+      expect(warning).toContain('绑定');
+      expect(warning).toContain('删除 1 条');
+      expect(warning).toContain('裁短 1 条');
+      expect(warning).toContain('解除 1 组绑定');
+      expect(await state(page)).toEqual(before);
+      page.once('dialog', async d => { await d.accept(); });
+      await invoke();
+      const expected = {
+        cues: [['sub0', 1000, 2500], ['sub2', 2500, 3200], ['sub3', 8000, 8050]],
+        links: [['primary0', 'sub0']],
+      };
+      expect(await results(page)).toEqual(expected);
+      const notice = page.locator('.hint-card').filter({ hasText: '删除 1 条' });
+      await expect(notice).toContainText('裁短 1 条');
+      if (entry === 'keyboard') await page.keyboard.press('ControlOrMeta+z');
+      else await notice.locator('.hint-undo').click();
+      expect((await state(page)).cues).toBe(before.cues);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await results(page)).toEqual(expected);
+    });
+  }
+
+  for (const sync of [false, true]) {
+    test(sync ? 'a non-overlap sync is silent and preserves short cues' : 'switching off automatic sync binds only', async ({ page }) => {
+      await setup(page, { sync, conflict: !sync, bound: false });
+      const before = await results(page);
+      const warnings = [];
+      page.on('dialog', async d => { warnings.push(d.message()); await d.dismiss(); });
+      await page.keyboard.press('g');
+      const expected = [...before.cues];
+      if (sync) expected[0] = ['sub0', 1000, 2500];
+      expect(await results(page)).toEqual({ cues: expected, links: [['primary0', 'sub0']] });
+      expect(warnings).toEqual([]);
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await results(page)).toEqual(before);
+    });
+  }
+
+  test('the automatic context-menu match cannot remove a neighbour without consent', async ({ page }) => {
+    await setup(page, { bound: false });
+    const before = await state(page);
+    await row(page, 'extension', 'sub0').click();
+    await row(page, 'extension', 'sub0').click({ button: 'right' });
+    let warning = '';
+    page.once('dialog', async d => { warning = d.message(); await d.dismiss(); });
+    await page.locator('#ctxmenu .item').filter({ hasText: '绑定到主字幕' }).click();
+    expect(warning).toContain('删除 1 条');
+    expect(warning).not.toContain('解除');
+    expect(await state(page)).toEqual(before);
+  });
+
+  test('a cancelled replacement keeps the previous pairing and its offsets', async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+      const link = MaweBoot.DATA.multi_subtitle.bindings[0];
+      link.main_segment_ids = ['primary0'];
+      MaweMultiSubtitleCore.syncBindingOffsets();
+      MaweCuePanel.renderAll();
+    });
+    const before = await state(page);
+    let warning = '';
+    page.once('dialog', async d => { warning = d.message(); await d.dismiss(); });
+    await page.keyboard.press('g');
+    expect(warning).toContain('删除 1 条');
+    expect((await results(page)).links).toEqual([['primary0', 'sub1']]);
+    expect(await state(page)).toEqual(before);
+  });
+
+  test('changing selection during confirmation cannot create a stale binding', async ({ page }) => {
+    await setup(page);
+    const before = await state(page);
+    await page.evaluate(() => {
+      window.MAWE_I18N.applyLanguage('en');
+      window.confirm = text => {
+        document.body.dataset.warning = text;
+        MaweSelection.selectOnly(1);
+        return true;
+      };
+    });
+    await page.keyboard.press('g');
+    await expect(page.locator('body')).toHaveAttribute('data-warning', /Trim: 1.*Delete: 1.*Unlink: 1/);
+    expect(await state(page)).toEqual(before);
+  });
+});
 
 test.describe('alignment scope', () => {
   const cue = (page, index) => page.locator('.multi-cue-column.extension').filter({ hasText: 'sub' + index });

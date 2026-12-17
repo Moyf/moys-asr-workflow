@@ -138,22 +138,32 @@ export function initMaweBindingAlign() {
   const extension = track?.segments?.[extensionIndex];
   if (!main || !extension) return;
   const replacedBinding = MaweMultiSubtitleCore.bindingForMainIndex(mainIndex);
+  // 用候选主字幕预演，不要先建立（或替换）绑定再询问。取消时连历史也不创建。
+  const autoSync = MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration;
+  const target = autoSync ? alignmentTarget(main, extension, track) : null;
+  const sync = Boolean(target && !target.invalid);
+  const confirmation = sync ? confirmAlignmentImpact(track, [extensionIndex], [target], true) : null;
+  if (confirmation === false) return;
   return MaweCommands.run('绑定双语字幕', (command) => {
+    if (confirmation && (!confirmation.current() || MaweBoot.DATA.segments[mainIndex] !== main
+        || !MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration)) return staleAlignment();
     MaweMultiSubtitleCore.addSubtitleBinding(main, extension, track);
-    const autoSynced = MaweSettings.EDITOR_SETTINGS.multiSubtitleAutoSyncDuration
-      && alignExtensionToMainTimeRange(extensionIndex, track, { pushHistory: false, showHint: false });
+    if (sync) applyAlignment(track, [target]);
     MaweMultiSubtitleCore.markMainSegmentsDirty([main]);
-    MaweMultiSubtitleCore.markMultiSubtitleDirty();
-    // 绑定会更新波形上的绑定标记；自动同步时也会改变副字幕范围，
-    // 因此列表与波形都需要同步刷新。
-    command.commit({ cueList: true, waveform: 'overlay' });
+    if (!sync) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    const notice = confirmation ? {
+      text: (window.MAWE_I18N.language === 'en' ? 'Bound and aligned: ' : '已绑定并同步时长，') + confirmation.detail,
+      type: 'warning', undo: true,
+    } : null;
+    command.commit({ cueList: true, waveform: 'overlay', ...(sync ? { preview: 'update' } : {}) }, notice);
     MaweCoreState.waveformEditor?.updateSelection();
+    if (confirmation) return;
     const bindingMessage = successMessage
       || (replacedBinding
         ? `已替换主字幕 ${mainIndex + 1} 的绑定，改为副字幕 ${extensionIndex + 1}`
         : `已绑定主字幕 ${mainIndex + 1} 与副字幕 ${extensionIndex + 1}`);
-    MaweHint.flashHint(`${bindingMessage}${autoSynced ? '，并同步时长' : ''}`, 'success');
-  });
+    MaweHint.flashHint(`${bindingMessage}${sync ? '，并同步时长' : ''}`, 'success');
+  }, { captureView: Boolean(confirmation) });
 }
 
 
@@ -224,6 +234,55 @@ export function initMaweBindingAlign() {
     };
   }
 
+  function alignmentTarget(main, extension, track) {
+    const start = Math.round(Number(main.start));
+    const end = Math.round(Number(main.end));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return { invalid: true };
+    const aligned = Number(extension.start) === start && Number(extension.end) === end;
+    if (aligned && !MaweMultiSubtitleCore.extensionRangeOverlapsNeighbors(extension, start, end, track)) return null;
+    return { extension, start, end };
+  }
+
+  // G 与 H 共用冲突计算、确认范围和最终写入。无冲突时不弹窗，返回 false 表示不能继续。
+  function confirmAlignmentImpact(track, indices, targets, binding = false) {
+    const { trim, remove, unbind } = MaweMultiSubtitleCore.previewExtensionAlignment(track, targets);
+    if (!trim && !remove) return null;
+    const english = window.MAWE_I18N.language === 'en';
+    const details = [];
+    if (trim) details.push(english ? 'Trim: ' + trim : '裁短 ' + trim + ' 条');
+    if (remove) details.push(english ? 'Delete: ' + remove : '删除 ' + remove + ' 条');
+    if (unbind) details.push(english ? 'Unlink: ' + unbind : '解除 ' + unbind + ' 组绑定');
+    const detail = details.join(english ? ' · ' : '，');
+    const checkScope = alignmentScope(track, indices);
+    const before = MaweState.segmentsFingerprint();
+    const view = JSON.stringify(MaweHistory.snapshotEditorSelection());
+    const limit = MaweCoreState.waveformEditor?.cueEditLimitMs();
+    const current = () => checkScope() && before === MaweState.segmentsFingerprint()
+      && view === JSON.stringify(MaweHistory.snapshotEditorSelection())
+      && limit === MaweCoreState.waveformEditor?.cueEditLimitMs();
+    const warning = english
+      ? (binding ? 'Binding will auto-align this subtitle and affect overlapping subtitles.\n'
+                 : 'Some overlapping subtitles may be outside your selection.\n')
+        + detail + (binding ? '\nContinue binding?' : '\nContinue?')
+      : (binding ? '绑定时将自动同步时长，还会影响未选中的副字幕。\n'
+                 : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n')
+        + detail + (binding ? '。\n继续绑定？' : '。\n继续对齐？');
+    if (!window.confirm(warning)) return false;
+    if (!current()) return staleAlignment();
+    return { current, detail };
+  }
+
+  function applyAlignment(track, targets, overlapsOnly = true) {
+    targets.forEach(({ extension, start, end }) => MaweMultiSubtitleCore.setExtensionSegmentRange(extension, start, end));
+    const result = MaweMultiSubtitleCore.reconcileExtensionTrack(
+      track, targets.map(({ extension }) => extension), { overlapsOnly },
+    );
+    if (overlapsOnly) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+    else MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    MaweMultiSubtitleCore.syncBindingOffsets();
+    return result;
+  }
+
   function alignExtensionToMainTimeRanges(
     indices,
     track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
@@ -242,15 +301,9 @@ export function initMaweBindingAlign() {
         skippedUnbound += 1;
         return;
       }
-      const start = Math.round(Number(main.start));
-      const end = Math.round(Number(main.end));
-      if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-        skippedInvalid += 1;
-        return;
-      }
-      const alreadyAligned = Number(extension.start) === start && Number(extension.end) === end;
-      const hasOverlap = MaweMultiSubtitleCore.extensionRangeOverlapsNeighbors(extension, start, end, track);
-      if (!alreadyAligned || hasOverlap) targets.push({ extension, start, end });
+      const target = alignmentTarget(main, extension, track);
+      if (target?.invalid) skippedInvalid += 1;
+      else if (target) targets.push(target);
     });
 
     if (!targets.length) {
@@ -269,45 +322,11 @@ export function initMaweBindingAlign() {
       return false;
     }
 
-    // 绑定命令内部的联动不是独立的 H 操作。这里只预检用户发起的时间对齐，
-    // 取消或确认内容失效均不发布命令，不写字幕、脏标记或撤销历史。
-    let confirmed;
-    if (pushHistory) {
-      const { trim, remove, unbind } = MaweMultiSubtitleCore.previewExtensionAlignment(track, targets);
-      if (trim || remove) {
-        const english = window.MAWE_I18N.language === 'en';
-        const details = [];
-        if (trim) details.push(english ? 'Trim: ' + trim : '裁短 ' + trim + ' 条');
-        if (remove) details.push(english ? 'Delete: ' + remove : '删除 ' + remove + ' 条');
-        if (unbind) details.push(english ? 'Unlink: ' + unbind : '解除 ' + unbind + ' 组绑定');
-        const current = alignmentScope(track, uniqueIndices);
-        const before = MaweState.segmentsFingerprint();
-        const view = JSON.stringify(MaweHistory.snapshotEditorSelection());
-        const limit = MaweCoreState.waveformEditor?.cueEditLimitMs();
-        confirmed = () => current() && before === MaweState.segmentsFingerprint()
-          && view === JSON.stringify(MaweHistory.snapshotEditorSelection())
-          && limit === MaweCoreState.waveformEditor?.cueEditLimitMs();
-        const warning = english
-          ? 'Some overlapping subtitles may be outside your selection.\n'
-            + details.join(' · ') + '\nContinue?'
-          : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n'
-            + details.join('，') + '。\n继续对齐？';
-        if (!window.confirm(warning)) return false;
-        if (!confirmed()) return staleAlignment();
-      }
-    }
-
+    const confirmed = pushHistory ? confirmAlignmentImpact(track, uniqueIndices, targets) : null;
+    if (confirmed === false) return false;
     const mutate = (command) => {
-      if (confirmed && !confirmed()) return staleAlignment();
-      // 先写入全部目标范围，再统一处理其它副字幕的冲突；主字幕范围不会被改写。
-      targets.forEach(({ extension, start, end }) => MaweMultiSubtitleCore.setExtensionSegmentRange(extension, start, end));
-      const resolved = MaweMultiSubtitleCore.reconcileExtensionTrack(
-        track, targets.map(({ extension }) => extension), { overlapsOnly: pushHistory },
-      );
-      // setExtensionSegmentRange 已精准标记写入的行，不把无关行也标成已修改。
-      if (pushHistory) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
-      else MaweMultiSubtitleCore.markMultiSubtitleDirty();
-      MaweMultiSubtitleCore.syncBindingOffsets();
+      if (confirmed && !confirmed.current()) return staleAlignment();
+      const resolved = applyAlignment(track, targets, pushHistory);
       const view = { cueList: true, preview: 'update' };
       const details = [];
       if (resolved.squeezedCount) details.push(`挤压 ${resolved.squeezedCount} 条副字幕`);
