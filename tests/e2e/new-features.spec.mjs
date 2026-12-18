@@ -2247,6 +2247,68 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
   }
 });
 
+test('Editor archives historical series and keeps the filter only until close', async ({ page }, testInfo) => {
+  const root = makeTempDir('feature-archive-series');
+  const server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+  try {
+    await disableOnboarding(page);
+    await useCatalogVersion(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(dialog(page)).toHaveAttribute('data-card', 'new-feats-hub');
+    const all = dialog(page).getByRole('button', { name: '全部新功能', exact: true });
+    await all.click();
+    const filter = dialog(page).getByRole('combobox', { name: '筛选' });
+    await expect(filter).toHaveValue('all');
+    await expect(filter.locator('optgroup')).toHaveAttribute('label', '版本系列');
+    await expect(filter.locator('optgroup option')).toHaveText(['1.14', '1.13']);
+    await expect(rows(page)).toHaveCount(6);
+    await dialog(page).screenshot({ path: testInfo.outputPath('editor-all.png') });
+    await filter.focus();
+    await filter.press('ArrowDown');
+    await expect(filter).toHaveValue('series:1.14');
+    await expect(filter).toBeFocused();
+    await expect(rows(page).locator('.maw-feature-version-badge')).toHaveText(Array(6).fill('1.14.0'));
+    await archivePager(page).getByRole('button', { name: '下一页' }).click();
+    await filter.selectOption('series:1.13');
+    await expect(archivePager(page)).toHaveCount(0);
+    expect(await rowIds(page)).toEqual(['export-without-gaps']);
+    await dialog(page).screenshot({ path: testInfo.outputPath('editor-1.13.png') });
+    await gapRow(page).click();
+    await expect(dialog(page)).toHaveAttribute('data-card', 'export-without-gaps');
+    await expect(archivePager(page)).toHaveCount(0);
+    await all.click();
+    await expect(filter).toHaveValue('series:1.13');
+    expect(await rowIds(page)).toEqual(['export-without-gaps']);
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    await expect(filter).toHaveValue('all');
+    await expect(rows(page)).toHaveCount(6);
+  } finally {
+    await server.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher archive lists only version series available on the Launcher', async ({ page }, testInfo) => {
+  await useCatalogVersion(page);
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(dialog(page)).toHaveAttribute('data-card', 'launcher-new-feats-hub');
+  const all = dialog(page).getByRole('button', { name: '全部新功能', exact: true });
+  await all.click();
+  const filter = dialog(page).getByRole('combobox', { name: '筛选' });
+  await expect(filter).toHaveValue('all');
+  await expect(filter.locator('optgroup option')).toHaveText(['1.14']);
+  await filter.selectOption('series:1.14');
+  expect(await rowIds(page)).toEqual(launcherCardIds);
+  await page.setViewportSize({ width: 420, height: 660 });
+  await dialog(page).screenshot({ path: testInfo.outputPath('launcher-1.14.png') });
+  await rows(page).last().click();
+  await expect(dialog(page)).toHaveAttribute('data-card', 'launcher-updates');
+  await all.click();
+  await expect(filter).toHaveValue('series:1.14');
+});
+
 test('Editor does not open What’s New over a command palette opened during a preference read', async ({ page }) => {
   await useCatalogVersion(page, '1.13.0');
   const root = makeTempDir('feature-delayed-read');
