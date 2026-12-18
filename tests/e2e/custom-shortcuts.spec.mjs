@@ -35,21 +35,36 @@ async function closeSettings(page) {
 const storedShortcuts = page => page.evaluate(() =>
   JSON.parse(localStorage.getItem('moy.asr.editor.shortcuts.v1') ?? '{}'));
 
-test('palette chord transfer names the occupant, cancels safely, and dispatches once after acceptance and reload', async ({ page }) => {
+test('palette chord transfer names the occupant, cancels safely, and dispatches once after acceptance and reload', async ({ page }, testInfo) => {
   const palette = page.locator('#command-palette');
   const toolbar = page.locator('#command-palette-open');
+  const navRow = page.locator('.shortcut-settings-row').filter({ has: keyButton(page, 'nav-d') });
+  const prompt = navRow.locator('.shortcut-settings-transfer');
   const reassign = async accept => {
-    let prompt;
-    page.once('dialog', async dialog => {
-      prompt = { type: dialog.type(), message: dialog.message() };
-      await (accept ? dialog.accept() : dialog.dismiss());
-    });
     await record(page, 'nav-d', accept ? 'Meta+k' : 'Control+k');
-    expect(prompt.type).toBe('confirm');
-    expect(prompt.message).toContain('搜索命令');
+    await expect(prompt).toContainText(/「(Ctrl|Cmd)\+K」.*搜索命令.*改派给「[^」]+」/);
+    expect(await storedShortcuts(page)).toEqual({});
+    const cancel = prompt.getByRole('button', { name: '取消', exact: true });
+    await expect(cancel).toBeFocused();
+    const assign = prompt.getByRole('button', { name: '解除并分配' });
+    await expect.poll(async () => {
+      const [a, c] = await Promise.all([assign.boundingBox(), cancel.boundingBox()]);
+      return c.x - a.x - a.width;
+    }).toBeGreaterThanOrEqual(8);
+    const fill = item => item.evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(await fill(assign)).not.toBe(await fill(cancel));
+    if (!accept) await navRow.screenshot({ path: testInfo.outputPath('inline-transfer-dark.png') });
+    if (accept) {
+      await page.keyboard.press('Shift+Tab');
+      await expect(assign).toBeFocused();
+      await page.keyboard.press('Enter');
+    } else {
+      await page.keyboard.press('Escape');
+    }
+    await expect(prompt).toHaveCount(0);
+    await expect(keyButton(page, 'nav-d')).toBeFocused();
   };
   await reassign(false);
-  await expect(page.locator('#shortcuts-status')).toContainText('快捷键冲突：搜索命令');
   await expect(keyButton(page, 'nav-d')).toHaveText('D');
   await expect(keyButton(page, 'command-palette')).toHaveText(/^(Ctrl|Cmd)\+K$/);
   expect(await storedShortcuts(page)).toEqual({});
@@ -75,6 +90,77 @@ test('palette chord transfer names the occupant, cancels safely, and dispatches 
   await expect(toolbar.locator('kbd')).toBeHidden();
   await toolbar.click();
   await expect(palette).toBeVisible();
+});
+
+test('inline transfer preserves another binding and rejects stale approval', async ({ page }) => {
+  const command = 'command-palette';
+  await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1',
+    '{"command-palette":["Mod+k","F9"]}'));
+  await page.reload();
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  const prompt = page.locator('.shortcut-settings-transfer');
+  await record(page, 'nav-d', 'Control+k');
+  await prompt.getByRole('button', { name: '取消', exact: true }).click();
+  expect(await storedShortcuts(page)).toEqual({ [command]: ['Mod+k', 'F9'] });
+
+  await record(page, 'nav-d', 'Control+k');
+  await record(page, 'nav-d', 'F8');
+  await expect(prompt).toHaveCount(0);
+  expect(await storedShortcuts(page)).toEqual({ [command]: ['Mod+k', 'F9'], 'nav-d': ['F8'] });
+
+  await record(page, 'nav-d', 'Control+k');
+  await prompt.getByRole('button', { name: '解除并分配' }).click();
+  expect(await storedShortcuts(page)).toEqual({ [command]: ['F9'], 'nav-d': ['Mod+k'] });
+
+  await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1',
+    '{"command-palette":["Mod+k","F9"],"nav-d":["F8"]}'));
+  await page.reload();
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  await record(page, 'nav-d', 'Control+k');
+  await page.evaluate(() => localStorage.setItem('moy.asr.editor.shortcuts.v1',
+    '{"command-palette":["F9"],"nav-d":["F8"],"preview":["Mod+k","F7"]}'));
+  const updated = { [command]: ['F9'], 'nav-d': ['F8'], preview: ['Mod+k', 'F7'] };
+  await prompt.getByRole('button', { name: '解除并分配' }).click();
+  expect(await storedShortcuts(page)).toEqual(updated);
+  await expect(page.locator('#shortcuts-status')).toContainText('快捷键设置已在其他地方变更');
+  await record(page, 'nav-d', 'Control+k');
+  await expect(prompt).toHaveCount(0);
+  await expect(page.locator('#shortcuts-status')).toContainText('快捷键设置已在其他地方变更');
+  expect(await storedShortcuts(page)).toEqual(updated);
+  await record(page, 'nav-d', 'F7');
+  await expect(prompt).toHaveCount(0);
+  await expect(page.locator('#shortcuts-status')).toContainText('快捷键设置已在其他地方变更');
+  expect(await storedShortcuts(page)).toEqual(updated);
+
+  await page.reload();
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  await record(page, 'nav-d', 'Control+k');
+  await prompt.getByRole('button', { name: '解除并分配' }).click();
+  expect(await storedShortcuts(page)).toEqual({ [command]: ['F9'], 'nav-d': ['Mod+k'], preview: ['F7'] });
+});
+
+test('inline transfer is localized and clears when changing settings tab', async ({ page }, testInfo) => {
+  await page.evaluate(() => localStorage.setItem('mawe.language', 'en'));
+  await page.reload();
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  await page.locator('#editor-settings-toggle').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  const navRow = page.locator('.shortcut-settings-row').filter({ has: keyButton(page, 'nav-d') });
+  const prompt = navRow.locator('.shortcut-settings-transfer');
+  await record(page, 'nav-d', 'Control+k');
+  await expect(prompt).toContainText(/(Ctrl|Cmd)\+K is assigned to/);
+  const assign = prompt.getByRole('button', { name: 'Unbind and assign' });
+  const cancel = prompt.getByRole('button', { name: 'Cancel', exact: true });
+  const fill = item => item.evaluate(el => getComputedStyle(el).backgroundColor);
+  expect(await fill(assign)).not.toBe(await fill(cancel));
+  await navRow.screenshot({ path: testInfo.outputPath('inline-transfer-light-en.png') });
+  await page.locator('#editor-settings-tab-interface').click();
+  await page.locator('#editor-settings-tab-shortcuts').click();
+  await expect(prompt).toHaveCount(0);
+  expect(await storedShortcuts(page)).toEqual({});
 });
 
 test('palette can be explicitly unbound, and an unmodified remap does not intercept typing', async ({ page }) => {
@@ -123,6 +209,7 @@ test('bare Enter cannot be transferred to Delete and still activates the focused
   });
   await record(page, 'delete', 'Enter');
   expect.soft(transferPrompts).toBe(0);
+  await expect(page.locator('.shortcut-settings-transfer')).toHaveCount(0);
   await expect.soft(page.locator('#shortcuts-status')).toContainText('激活字幕编辑区', { timeout: 1500 });
   expect.soft(await storedShortcuts(page)).toEqual({});
   if (await keyButton(page, 'delete').getAttribute('aria-pressed') === 'true') {
@@ -202,8 +289,8 @@ test('legacy bare Enter conflicts reset independently and keep modified Enter bi
 test('palette remapped to Space leaves native keyboard activation and palette input intact', async ({ page }) => {
   const palette = page.locator('#command-palette');
   const settings = page.locator('#editor-settings-toggle');
-  page.once('dialog', dialog => dialog.accept());
   await record(page, 'command-palette', 'Space');
+  await page.getByRole('button', { name: '解除并分配' }).click();
   await expect(keyButton(page, 'command-palette')).toHaveText('Space');
   await page.keyboard.press('Escape');
   await expect(settings).toHaveAttribute('aria-expanded', 'false');
@@ -977,15 +1064,19 @@ test('shifted playback and delete follow their remapped keys with collision prot
 });
 
 
-test('shifted playback and delete derived keys reject collisions', async ({ page }) => {
+test('shifted playback and delete conflicts show and transfer only the actual owner binding', async ({ page }) => {
   await record(page, 'reverse', 'F2');
   await record(page, 'delete', 'F6');
+  const prompt = page.locator('.shortcut-settings-transfer');
   await record(page, 'preview', 'Shift+F2');
-  await expect(page.locator('#shortcuts-status')).toContainText('快捷键冲突');
+  await expect(prompt).toContainText(/Shift\+F2.*将实际解除：[^。]+：F2。/);
+  await prompt.getByRole('button', { name: '取消', exact: true }).click();
+  expect(await storedShortcuts(page)).toEqual({ reverse: ['F2'], delete: ['F6'] });
   await record(page, 'preview', 'Shift+F6');
-  await expect(page.locator('#shortcuts-status')).toContainText('快捷键冲突');
+  await expect(prompt).toContainText(/Shift\+F6.*将实际解除：[^。]+：F6。/);
+  await prompt.getByRole('button', { name: '解除并分配' }).click();
+  expect(await storedShortcuts(page)).toEqual({ reverse: ['F2'], delete: [], preview: ['Shift+F6'] });
 });
-
 
 test('shifted space and delete follow their remapped keys', async ({ page }) => {
   await closeSettings(page);
@@ -1068,7 +1159,7 @@ for (const [key, display, reloadRisk] of [
 }
 
 
-test('English system-key warning persists for refresh bindings and internal conflicts still reject', async ({ page }, testInfo) => {
+test('English system-key warning persists for refresh bindings and cancelled inline transfer keeps the original', async ({ page }, testInfo) => {
   await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
   await record(page, 'nav-d', 'F5');
   await expect(page.locator('#shortcuts-status')).toContainText('system or browser may intercept');
@@ -1081,8 +1172,10 @@ test('English system-key warning persists for refresh bindings and internal conf
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
   await page.screenshot({ path: testInfo.outputPath('system-shortcut-warning-en.png') });
   await record(page, 'merge', 'F5');
-  await expect(page.locator('#shortcuts-status')).toContainText('Shortcut conflict');
+  await expect(page.locator('.shortcut-settings-transfer')).toContainText('F5 is assigned to');
   await page.keyboard.press('Escape');
+  await expect(page.locator('.shortcut-settings-transfer')).toHaveCount(0);
+  expect(await storedShortcuts(page)).toEqual({ 'nav-d': ['F5'] });
   await expect(keyButton(page, 'merge')).toHaveText('C');
   await expect(keyButton(page, 'nav-d')).toHaveText('F5');
 });
