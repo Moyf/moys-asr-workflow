@@ -1584,9 +1584,32 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(page.locator('#ninja-mode')).toBeChecked();
   await expect(page.locator('#merge-forge-effect')).toBeChecked();
   const cues = page.locator('#cues-container .cue[data-idx]');
-  const sfx = await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href);
-  expect(sfx.ok()).toBe(true);
-  expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
+  for (const suffix of ['01', '02', '03']) {
+    const sfx = await page.request.get(new URL(`/sfx/sfx_merge_forge_${suffix}.opus`, server.url).href);
+    expect(sfx.ok()).toBe(true);
+    expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
+  }
+  expect((await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href)).status()).toBe(404);
+  const durations = await page.evaluate(async () => {
+    const context = new AudioContext();
+    try {
+      const results = [];
+      for (const suffix of ['01', '02', '03']) {
+        const response = await fetch(`/sfx/sfx_merge_forge_${suffix}.opus`);
+        results.push((await context.decodeAudioData(await response.arrayBuffer())).duration);
+      }
+      return results;
+    } finally { await context.close(); }
+  });
+  expect(durations.every(duration => duration > 0)).toBe(true);
+  await page.evaluate(() => {
+    window.__forgePlays = [];
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (src.includes('sfx_merge_forge_')) window.__forgePlays.push(src);
+      return Promise.resolve();
+    };
+  });
   for (const [last, both] of [[0, true], [1, true], [0, false], [1, false]]) {
     // Fit the two distinct, non-touching edges in the first visible waveform row.
     await page.evaluate(() => {
@@ -1618,6 +1641,9 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
     await page.keyboard.press('ControlOrMeta+z');
     await expect(cues).toHaveCount(2);
   }
+  const played = await page.evaluate(() => window.__forgePlays);
+  expect(new Set(played.slice(0, 3)).size).toBe(3);
+  expect(played).toHaveLength(4);
   await page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-easter-eggs'));
   await page.locator('#merge-forge-effect').uncheck();
   await page.locator('#ninja-mode').uncheck();
@@ -1625,12 +1651,21 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(page.locator('#merge-forge-effect')).not.toBeChecked();
   await expect(page.locator('#ninja-mode')).not.toBeChecked();
   const sounds = [];
+  await page.evaluate(() => {
+    window.__forgePlays = [];
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (src.includes('sfx_merge_forge_')) window.__forgePlays.push(src);
+      return Promise.resolve();
+    };
+  });
   page.on('request', request => { if (request.url().includes('sfx_merge_forge')) sounds.push(request.url()); });
   await cues.first().click();
   await page.keyboard.press('ControlOrMeta+Shift+d');
   await expect(cues).toHaveCount(1);
   await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
   expect(sounds).toEqual([]);
+  expect(await page.evaluate(() => window.__forgePlays)).toEqual([]);
 });
 
 test('跨行合并定位在第二句起点，关闭铁匠特效仍可定位', async ({ page }) => {

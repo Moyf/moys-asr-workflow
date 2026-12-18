@@ -17,7 +17,9 @@ export function captureForgeSeam(track, sorted, segments, sourceIndex = null) {
 
 let pendingFrame = 0;
 let burst = null;
-let sound = null;
+const forgeSounds = ['sfx_merge_forge_01.opus', 'sfx_merge_forge_02.opus', 'sfx_merge_forge_03.opus'];
+const players = new Map();
+const recentSounds = [];
 
 // Only successful manual merges call this. At most one queued frame, burst and voice;
 // no recurring animation loop or pointer/playback listeners.
@@ -55,11 +57,19 @@ export function showForgeSeam(seam) {
       }, { once: true });
       document.body.appendChild(current);
     }
-    // Temporary stand-in for the future forge recording. Lazy-load only on a visible merge.
+    // Match split feedback: avoid the two most recently played variants.
     try {
-      sound ||= createEditorSfxPlayer('sfx_merge_forge.opus');
+      const candidates = forgeSounds.map((_, index) => index).filter(index => !recentSounds.includes(index));
+      const index = candidates[Math.floor(Math.random() * candidates.length)];
+      recentSounds.push(index);
+      if (recentSounds.length > 2) recentSounds.shift();
+      let sound = players.get(index);
+      if (!sound) {
+        sound = createEditorSfxPlayer(forgeSounds[index]);
+        if (sound) players.set(index, sound);
+      }
       if (sound) {
-        sound.currentTime = 0;
+        try { sound.currentTime = 0; } catch (_) { /* The first decode may still be pending. */ }
         sound.play()?.catch(() => {});
       }
     } catch (_) { /* Audio restrictions must never break an edit. */ }
