@@ -5,6 +5,11 @@ const saveOutputPref = async (key) => { const on = $(key).checked; const previou
 $("outputSubfolder").addEventListener("change", async () => { await saveOutputPref("outputSubfolder"); syncDefaultOutputPreview(); });
 $("perVideoSubfolder").addEventListener("change", async () => { await saveOutputPref("perVideoSubfolder"); syncDefaultOutputPreview(); });
 $("attachModelName").addEventListener("change", async () => { await saveOutputPref("attachModelName"); syncDefaultOutputPreview(); });
+$("editorWindow").addEventListener("change", async () => {
+  $("editorWindow").disabled = true;
+  try { await saveOutputPref("editorWindow"); }
+  finally { $("editorWindow").disabled = false; }
+});
 $("notifyOnComplete").addEventListener("change", async () => { const wasEnabled = completionNotificationsEnabled(); const result = await saveOutputPref("notifyOnComplete"); if (result.ok && !wasEnabled && completionNotificationsEnabled()) sendSystemNotification(t("notify_enabled_title"), t("notify_enabled_body")); });
 $("languageReset").addEventListener("click", () => { const el = $("language"); Array.from(el.options).forEach((o) => { o.selected = false; }); savePrefsDebounced({ language: "" }); });
 $("saveSettings").addEventListener("click", async () => {

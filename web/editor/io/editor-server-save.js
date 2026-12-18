@@ -321,6 +321,16 @@ export function initMaweServerSave() {
 
 
   let projectSaveInFlight = false;
+  let windowClosePending = false;
+  let deferredAutoSave = false;
+
+  function autoSaveCurrentProject() {
+    if (windowClosePending) {
+      deferredAutoSave = true;
+      return;
+    }
+    void MaweProjectSave.saveCurrentProject({ silent: true });
+  }
 
 
   const EDIT_SAVE_DEBOUNCE_MS = 400;
@@ -335,7 +345,7 @@ export function initMaweServerSave() {
     if ((MaweBoot.SERVER_CONFIG?.sampleSession && !projectFileHandle) || !projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveTimer = window.setInterval(() => {
       if (hasUnsavedProjectChanges() && !projectSaveInFlight && !projectCheckpointInFlight) {
-        void MaweProjectSave.saveCurrentProject({ silent: true });
+        autoSaveCurrentProject();
       }
     }, MaweSettings.EDITOR_SETTINGS.autoSaveIntervalSeconds * 1000);
   }
@@ -396,7 +406,7 @@ export function initMaweServerSave() {
         return;
       }
       if (hasUnsavedProjectChanges() && !projectSaveInFlight) {
-        void MaweProjectSave.saveCurrentProject({ silent: true });
+        autoSaveCurrentProject();
       }
     }, EDIT_SAVE_DEBOUNCE_MS);
   }
@@ -743,6 +753,14 @@ export function initMaweServerSave() {
     set autoSaveTimer(v) { autoSaveTimer = v; },
     get autoSaveFlushTimer() { return autoSaveFlushTimer; },
     set autoSaveFlushTimer(v) { autoSaveFlushTimer = v; },
+    get windowClosePending() { return windowClosePending; },
+    set windowClosePending(value) {
+      windowClosePending = value;
+      if (!value && deferredAutoSave) {
+        deferredAutoSave = false;
+        scheduleAutoSaveFlush();
+      }
+    },
     get projectSaveInFlight() { return projectSaveInFlight; },
     set projectSaveInFlight(v) { projectSaveInFlight = v; },
     EDIT_SAVE_DEBOUNCE_MS,

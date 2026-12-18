@@ -138,7 +138,8 @@ jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
     return true;
   }
 
-  async function saveProjectToServer({ silent = false, backupOnly = false } = {}) {
+  async function saveProjectToServer({ silent = false, backupOnly = false, closing = false } = {}) {
+    if (MaweServerSave.windowClosePending && !closing) return false;
     if (MaweBoot.SERVER_CONFIG?.sampleSession) {
       if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
       return false;
@@ -210,7 +211,8 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
 
 
   // 把当前工程写回页面持有的浏览器文件句柄（新建工程 / 另存为选定的目标）。
-  async function saveProjectToHandle({ silent = false } = {}) {
+  async function saveProjectToHandle({ silent = false, closing = false } = {}) {
+    if (MaweServerSave.windowClosePending && !closing) return false;
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
     const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
@@ -241,7 +243,8 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
 
   // 统一保存入口：句柄目标优先（最近一次新建/另存为选定的文件），否则写回服务器绑定工程。
-  async function saveCurrentProject({ silent = false } = {}) {
+  async function saveCurrentProject({ silent = false, closing = false } = {}) {
+    if (MaweServerSave.windowClosePending && !closing) return false;
     if (MaweState.projectLoadPending) return false;
     // A pointer preview is not committed subtitle truth. Timed autosave waits;
     // an explicit save first finishes this one history transaction.
@@ -249,8 +252,9 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       if (silent) return false;
       global.MaweAssCuePosition.commitDrag();
     }
-    if (MaweServerSave.projectFileHandle) return saveProjectToHandle({ silent });
-    return saveProjectToServer({ silent });
+    if (MaweServerSave.projectFileHandle) return saveProjectToHandle({ silent, closing });
+    if (closing && MaweBoot.SERVER_CONFIG?.sampleSession) return saveProjectAsToFile({ closing });
+    return saveProjectToServer({ silent, closing });
   }
 
 
@@ -332,7 +336,10 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
   // 与「导出工程」的区别：保存成功后当前工程名跟随新文件（标题、导出默认名随之更新），
   // 且后续 Ctrl(Cmd)+S / 自动保存都写回这个新选定的文件。
-  async function saveProjectAsToFile() {
+  let saveAsCount = 0;
+  async function saveProjectAsToFile({ closing = false } = {}) {
+    if (MaweServerSave.windowClosePending && !closing) return false;
+    if (closing && !MaweHost.files.hasSavePicker()) return false;
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
     const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
@@ -345,6 +352,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     // 同样处理在 writeBlob 回调里的 flushInlineEditsForSave。
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
     const suggested = `${MaweBoot.FILENAME_BASE}.mosp`;
+    saveAsCount++;
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
       if (!MaweHost.files.hasSavePicker()) {
@@ -382,6 +390,8 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       if (error && error.name === 'AbortError') return false;  // 用户取消保存对话框
       MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
       return false;
+    } finally {
+      saveAsCount--;
     }
   }
 
@@ -464,6 +474,7 @@ saveProjectToServer,
 saveProjectToHandle,
 saveCurrentProject,
 saveProjectAsToFile,
+get saveAsInFlight() { return saveAsCount > 0; },
 exportProjectToFile,
 inlineEditHasUncommittedText,
  updateProjectDirtyIndicator,

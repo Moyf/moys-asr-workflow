@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, BinaryIO, Final, final
 from send2trash import send2trash
 
 from maw.app_paths import application_directory, default_app_data_root
+from maw.editor_window import focus_editor_window, launch_editor_window
 from maw.web_build import BundlePreflightError, ensure_bundle
 from maw.asr_presets import (
     MAX_NAME_LENGTH,
@@ -238,6 +239,10 @@ ERROR_MESSAGES: Final[dict[str, str]] = {
     "server_stop_not_maw": "The process using this port is not a MAW editor server.",
     "server_stop_failed": "Unable to stop the MAW editor server.",
     "server_stop_pending": "The editor has not finished shutting down. Wait a moment and retry.",
+    "editor_window_active": "Save and close the separate editor window first.",
+    "editor_window_browser": "Save and close the browser editor and stop its server first.",
+    "editor_window_failed": "Could not start the editor window. Check WebView2 or use the browser.",
+    "editor_window_not_owned": "The editor window requires a server owned by this Launcher.",
     "sticker_dir_invalid": "Sticker directory does not exist.",
     "config_save_failed": "Local configuration could not be saved.",
     "burn_settings_invalid": "压制参数无效：CRF 需为 0–51 整数，预设与音频码率需从列表中选择。",
@@ -555,8 +560,11 @@ class LauncherApi:
         self.ocr_runtime_cancel_event: Event | None = None
         self.ocr_runtime_worker: threading.Thread | None = None
         self.server_process: subprocess.Popen[str] | None = None
-        self._stop_server_lock = Lock()
-        self._server_start_lock = Lock()
+        self._stop_server_lock = threading.RLock()
+        self._desktop_window: subprocess.Popen | None = None
+        self._browser_editor_owner: subprocess.Popen[str] | None = None
+        self._editor_starting = False
+        self._editor_quitting = False
         self._sample_session_dir: tempfile.TemporaryDirectory[str] | None = None
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
@@ -795,6 +803,7 @@ class LauncherApi:
             "lastLanguage": config.last_language,
             "theme": config.theme,
             "notifyOnComplete": config.notify_on_complete,
+            "editorWindow": sys.platform == "win32" and config.editor_window,
             "localRuntime": local_runtime,
             "ocrRuntime": ocr_runtime,
             "ocrModels": ocr_models,
@@ -967,6 +976,7 @@ class LauncherApi:
             if payload_key in payload:
                 updates[env_key] = "true" if payload.get(payload_key) else "false"
         for payload_key, env_key in (
+            ("editorWindow", "MAW_GUI_EDITOR_WINDOW"),
             ("autoCheckUpdates", "MAW_GUI_AUTO_CHECK_UPDATES"),
             ("includeBetaUpdates", "MAW_GUI_INCLUDE_BETA_UPDATES"),
         ):
@@ -2313,23 +2323,86 @@ class LauncherApi:
         starred = payload == {} and self._is_trusted_launcher_source() and star_maw()
         return {"starred": True if starred else None}
 
+    def _desktop_editor_busy(self) -> bool:
+        """Also used by the exit-update gate. The server and window are distinct."""
+        window = self._desktop_window
+        return self._editor_starting or (window is not None and window.poll() is None)
+
+    def _watch_editor_window(self, window: subprocess.Popen) -> None:
+        code = window.wait()
+        if window.stdin:
+            try:
+                window.stdin.close()
+            except OSError:
+                pass
+        with self._stop_server_lock:
+            if self._desktop_window is not window:
+                return
+            self._desktop_window = None
+            if code and not self._editor_quitting:
+                self._emit({"type": "editorWindowExited"})
+
     def open_url(self, payload: Mapping[str, object]) -> dict[str, object]:
         url = str(payload.get("url") or "").strip()
         if not url.startswith(("https://", "http://")):
             return {"ok": False, "error": "Invalid URL."}
-        host, port, process = self._native_burn_host, self._native_burn_port, self.server_process
-        if payload.get("editor") is True and host and port and process and process.poll() is None:
-            parts = urlsplit(url)
-            if (parts.scheme, parts.netloc, parts.path, parts.fragment) == ("http", f"127.0.0.1:{port}", "/", ""):
-                if not host.owns_editor(port):
-                    return _error_result("port", "server_no_response", url)
-                try:
-                    grant = host.launch_grant()
-                except PermissionError:
-                    return _error_result("port", "server_stop_pending")
-                url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
-        _open_external(url)
-        return {"ok": True}
+        if payload.get("editor") is not True:
+            _open_external(url)
+            return {"ok": True}
+        desktop = payload.get("editorWindow") is True
+        fallback = payload.get("fallbackPid")
+        if (desktop or fallback is not None) and (sys.platform != "win32" or not self._is_trusted_launcher_source()):
+            return _error_result("port", "editor_window_not_owned")
+        with self._stop_server_lock:
+            if self._editor_quitting:
+                return _error_result("port", "server_stop_pending")
+            host, port, process = self._native_burn_host, self._native_burn_port, self.server_process
+            base = f"http://127.0.0.1:{port}/"
+            if self._desktop_editor_busy():
+                if desktop and self._desktop_window and url in (base, base + "?lang=zh", base + "?lang=en"):
+                    focus_editor_window(self._desktop_window)
+                    return {"ok": True}
+                return _error_result("port", "editor_window_active")
+            if desktop or fallback is not None:
+                if (not host or not port or not process or process.poll() is not None
+                        or url not in (base, base + "?lang=zh", base + "?lang=en")
+                        or (fallback is not None and fallback != process.pid)):
+                    return _error_result("port", "editor_window_not_owned")
+                if desktop and self._browser_editor_owner is process:
+                    return _error_result("port", "editor_window_browser")
+            if host and port and process and process.poll() is None:
+                parts = urlsplit(url)
+                if (parts.scheme, parts.netloc, parts.path, parts.fragment) == ("http", f"127.0.0.1:{port}", "/", ""):
+                    if not host.owns_editor(port):
+                        return _error_result("port", "server_no_response", url)
+                    try:
+                        grant = host.launch_grant()
+                    except PermissionError:
+                        return _error_result("port", "server_stop_pending")
+                    if desktop:
+                        self._editor_starting = True
+                        try:
+                            lang = "en" if parts.query == "lang=en" else "zh"
+                            window = launch_editor_window(
+                                self.paths.root, _independent_app_child_environment(), port, lang, grant,
+                                lambda: (process is self.server_process and process.poll() is None
+                                         and host is self._native_burn_host and host.owns_editor(port)),
+                            )
+                            if window is not None:
+                                self._desktop_window = window
+                        except OSError:
+                            window = None
+                        finally:
+                            self._editor_starting = False
+                        if window is None:
+                            return {**_error_result("port", "editor_window_failed"), "fallbackPid": process.pid}
+                        threading.Thread(target=self._watch_editor_window, args=(window,),
+                                         name="maw-editor-watch", daemon=True).start()
+                        return {"ok": True}
+                    url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
+                    self._browser_editor_owner = process
+            _open_external(url)
+            return {"ok": True}
 
     def open_file(self, payload: Mapping[str, object]) -> dict[str, object]:
         path = Path(str(payload.get("path") or "").strip()).expanduser()
@@ -2344,7 +2417,7 @@ class LauncherApi:
         return _open_existing_path(path.resolve().parent)
 
     def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
-        with self._server_start_lock:
+        with self._stop_server_lock:
             return self._start_sample_project_locked(payload)
 
     def _start_sample_project_locked(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2380,10 +2453,24 @@ class LauncherApi:
         return {**result, "projectPath": str(project_path)}
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
-        with self._server_start_lock:
-            return self._start_server(payload)
+        return self._start_server(payload)
 
     def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, sample_session: bool = False) -> dict[str, object]:
+        with self._stop_server_lock:
+            if self._editor_quitting:
+                return _error_result("port", "server_stop_pending")
+            if self._desktop_editor_busy():
+                return _error_result("port", "editor_window_active")
+            if (payload.get("editorWindow") is True and self.server_process is not None
+                    and self._browser_editor_owner is self.server_process and self.server_process.poll() is None):
+                return _error_result("port", "editor_window_browser")
+            self._editor_starting = True
+            try:
+                return self._start_owned_server(payload, replace_running=replace_running, sample_session=sample_session)
+            finally:
+                self._editor_starting = False
+
+    def _start_owned_server(self, payload: Mapping[str, object], *, replace_running: bool, sample_session: bool) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text:
             return _error_result("jsonPath", "server_project_required")
@@ -2707,6 +2794,8 @@ class LauncherApi:
     def _stop_owned_server(self, *, close_log: bool = True) -> bool | None:
         """Stop an owned editor, or return None while native cleanup may still be running."""
         with self._stop_server_lock:
+            if self._desktop_window is not None and self._desktop_window.poll() is None:
+                return None
             process, host, port = self.server_process, self._native_burn_host, self._native_burn_port
             stopped = process is not None and process.poll() is None
             stopped_gracefully = False
@@ -2723,6 +2812,7 @@ class LauncherApi:
                     else:
                         stopped_gracefully = True
             self.server_process = None
+            self._browser_editor_owner = None
             self._native_burn_host = None
             self._native_burn_port = None
             try:
@@ -2834,8 +2924,15 @@ class LauncherApi:
                 pass
 
     def stop_server(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        with self._server_start_lock:
-            stopped = self._stop_owned_server()
+        # The entire decision (including an external-port lookup) must be
+        # serialized: a new, owned editor could otherwise claim that port.
+        with self._stop_server_lock:
+            return self._stop_server_locked(payload)
+
+    def _stop_server_locked(self, payload: Mapping[str, object] | None) -> dict[str, object]:
+        if self._desktop_editor_busy():
+            return _error_result("port", "editor_window_active")
+        stopped = self._stop_owned_server()
         if stopped is None:
             return _error_result("port", "server_stop_pending")
         if stopped:
@@ -3689,18 +3786,30 @@ class LauncherApi:
         return _open_existing_path(directory.resolve())
 
     def shutdown(self) -> bool | None:
-        native_editor = self._native_burn_host is not None
-        if native_editor and self._stop_owned_server() is None:
-            # pywebview treats False as a veto. Exiting now would close the
-            # Windows Job handle and kill the editor before its save unwinds.
-            self._emit({"type": "editorShutdownPending"})
+        # Never wait for WebView2 on its UI thread, or close a window behind
+        # the user's back. Only the editor itself can approve a native close.
+        if not self._stop_server_lock.acquire(blocking=False):
+            self._emit({"type": "editorWindowActive" if self._editor_starting else "editorShutdownPending"})
             return False
-        if not native_editor and self._sample_session_dir is not None and self.server_process is not None and self.server_process.poll() is None:
-            # A separately running editor can outlive the Launcher. Do not let
-            # TemporaryDirectory's interpreter-exit finalizer remove its media.
-            # The OS temporary directory may retain this session after exit.
-            self._sample_session_dir._finalizer.detach()
-            self._sample_session_dir = None
+        try:
+            if self._desktop_editor_busy():
+                self._emit({"type": "editorWindowActive"})
+                return False
+            # Never use stop_server() here: its explicit, user-requested Stop
+            # action can target a different Launcher's server on the same port.
+            native_editor = self._native_burn_host is not None
+            if (not native_editor and self._sample_session_dir is not None
+                    and self.server_process is not None and self.server_process.poll() is None):
+                # Keep main's fallback protection for detached sample media when
+                # there is no native host to acknowledge editor shutdown.
+                self._sample_session_dir._finalizer.detach()
+                self._sample_session_dir = None
+            if self._stop_owned_server() is None:
+                self._emit({"type": "editorShutdownPending"})
+                return False
+            self._editor_quitting = True
+        finally:
+            self._stop_server_lock.release()
         # closing runs on the GUI thread. Stop UI delivery before cancellation
         # wakes workers. Joining a worker here could block the GUI thread.
         self.pump.shutdown()
@@ -3717,8 +3826,6 @@ class LauncherApi:
             self.local_runtime_cancel_event.set()
         if self.ocr_runtime_cancel_event:
             self.ocr_runtime_cancel_event.set()
-        if not native_editor:
-            _ = self.stop_server()
         _ = self.stop_alignment_server()
         if self._log_sink is not None:
             for stream in (sys.stdout, sys.stderr):

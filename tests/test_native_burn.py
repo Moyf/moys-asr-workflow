@@ -475,6 +475,24 @@ def initialized_launcher_for_stop_tests():
 
 
 class NativeBurnLauncherStopTests(unittest.TestCase):
+    def test_shutdown_without_native_host_stops_only_owned_server_and_preserves_sample_media(self):
+        api = initialized_launcher_for_stop_tests()
+        process = mock.Mock()
+        process.poll.return_value = None
+        api.server_process = process
+        sample = api._sample_session_dir = mock.Mock()
+
+        with (
+            mock.patch.object(api, "stop_server") as stop_external,
+            mock.patch.object(api, "_stop_owned_server", return_value=True) as stop_owned,
+        ):
+            self.assertIsNone(api.shutdown())
+
+        stop_external.assert_not_called()
+        stop_owned.assert_called_once_with()
+        sample._finalizer.detach.assert_called_once_with()
+        self.assertIsNone(api._sample_session_dir)
+
     def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
         api = initialized_launcher_for_stop_tests()
         api._native_burn_host = host = mock.Mock()
@@ -622,7 +640,11 @@ class NativeBurnHTTPTests(unittest.TestCase):
                     self.assertEqual(state["state"], "ready", state)
 
                 # Use the real Launcher method for the external browser handoff.
-                launcher = mock.Mock(server_process=process, _native_burn_host=host, _native_burn_port=port)
+                launcher = LauncherApi.__new__(LauncherApi)
+                launcher._stop_server_lock = threading.RLock()
+                launcher._editor_quitting = launcher._editor_starting = False
+                launcher._desktop_window = None
+                launcher.server_process, launcher._native_burn_host, launcher._native_burn_port = process, host, port
                 with mock.patch("maw.gui_web._open_external") as browser:
                     self.assertTrue(LauncherApi.open_url(launcher, {"url": origin + "/?lang=zh", "editor": True})["ok"])
                 url = browser.call_args.args[0]
