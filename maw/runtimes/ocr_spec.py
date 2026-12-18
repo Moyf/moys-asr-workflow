@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from maw.runtimes.base import ManagedRuntimeError, RuntimeCancelled, RuntimeSpec
 
-# 版本 5：worker 新增 scan 子命令（整段视频 raw-blocks 扫描，术语提取用）；
-# 依赖清单不变，旧运行环境需升级以获得新 worker。
+# 版本 5：worker 新增 scan 子命令（整段视频 raw-blocks 扫描，术语提取用）。
+# 其后新增的 check 子命令（OCR 核对）不 bump：worker 代码随应用包分发
+# （base.bundle_path），runtime 根目录只放 Python + site-packages，且 check
+# 依赖与去重完全一致，已安装的 v5 环境无需重装即可使用。
 OCR_RUNTIME_VERSION = "5"
 OCR_PYTHON_VERSION = "3.11"
 OCR_MODEL_ID = "pp-ocrv6-tiny"
