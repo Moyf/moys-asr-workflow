@@ -40,8 +40,6 @@ export const features = [
     action: 'comparisonEntry', copy: 'transcriptComparison', demo: 'compare' },
   { id: 'sample-project', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     copy: 'sampleProject', action: 'sampleEntry' },
-  { id: 'test-and-save-key', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
-    copy: 'testAndSaveKey', action: 'keyEntry' },
   { id: 'local-prepare-plan', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     copy: 'localPreparePlan', demo: 'prepare', action: 'localPlanEntry' },
   { id: 'launcher-updates', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,

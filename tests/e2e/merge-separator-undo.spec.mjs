@@ -159,7 +159,7 @@ test('直接合并副轨和叠加轨时，撤销只清除当前轨的自动字�
 test('不插字符或合并三条时只显示合并结果，不显示分隔操作', async ({page}) => {
   await page.evaluate(()=>MaweSettings.updateEditorSettings({mergeJoinTextWord:'',mergeJoinTextContinuous:''}));
   await mergeMain(page);
-  await expect(toast(page,'已合并 2 条')).toBeVisible();
+  await expect(toast(page,'已合并两条字幕')).toBeVisible();
   await expect(page.locator('.hint-undo')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
@@ -250,7 +250,7 @@ test('真实 ASS 会误把接缝星号解释为加粗时，不提供删除分隔
     MaweCuePanel.renderAll();
   });
   await mergeMain(page);
-  await expect(toast(page,'已合并 2 条')).toBeVisible();
+  await expect(toast(page,'已合并两条字幕')).toBeVisible();
   await expect(page.locator('.hint-undo')).toHaveCount(0);
   expect((await justMain(page))[0]).toBe('Intro* *worth**');
   const styles=await page.evaluate(()=>{

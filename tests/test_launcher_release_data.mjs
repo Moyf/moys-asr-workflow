@@ -98,6 +98,73 @@ test('same-number final release supersedes installed or available beta', async (
   assert.equal(release.prerelease, false);
 });
 
+test('complete Pages beta channel avoids GitHub, including known empty beta', async () => {
+  const index = stableIndex();
+  const betaVersion = '1.14.0-beta.3';
+  index.beta_channel = { latest: { version: betaVersion, published_at: published, body: '## Beta',
+    downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
+      url: assetUrl(betaVersion, 'MAW-lite-Windows-x64') }] } };
+  const feed = setup({ [pages + 'index.json']: { data: index } });
+  const result = await feed.check({ ...options, includeBeta: true });
+  assert.equal(result.version, betaVersion);
+  assert.equal(result.downloadUrl, assetUrl(betaVersion, 'MAW-lite-Windows-x64'));
+  assert.equal(await feed.loadNotes(result), '## Beta');
+  assert.deepEqual(feed.calls, [pages + 'index.json']);
+  index.beta_channel.latest = null;
+  assert.equal((await feed.check({ ...options, includeBeta: true })).version, version);
+});
+
+test('unavailable Pages falls back to published GitHub releases and their notes', async () => {
+  const stable = preview(version, { prerelease: false, body: 'Stable notes' });
+  const feed = setup({ [pages + 'index.json']: { status: 503 }, [api + '1']: { data: [stable] } });
+  const result = await feed.check(options);
+  assert.equal(result.version, version);
+  assert.equal(result.pageUrl, result.githubUrl);
+  assert.equal(await feed.loadNotes(result), 'Stable notes');
+});
+
+test('Pages failure shares one complete GitHub pagination for both channels', async () => {
+  const feed = setup({});
+  const calls = [];
+  const stable = preview(version, { prerelease: false, body: 'Stable notes' });
+  const getJson = async url => {
+    calls.push(url);
+    if (url === pages + 'index.json') throw new Error('offline');
+    if (url === api + '1' && calls.filter(call => call === url).length === 1)
+      return { data: [stable], next: true };
+    if (url === api + '2') return { data: [preview('1.14.0-beta.2')], next: false };
+    throw new Error('rate limited');
+  };
+  const result = await feed.check({ ...options, includeBeta: true, getJson });
+  assert.equal(result.version, '1.14.0-beta.2');
+  assert.deepEqual(calls, [pages + 'index.json', api + '1', api + '2']);
+});
+
+test('Pages failure succeeds with one GitHub request even if another would be rate limited', async () => {
+  const feed = setup({});
+  let requests = 0;
+  const getJson = async url => {
+    if (url === pages + 'index.json') throw new Error('offline');
+    if (++requests > 1) throw new Error('rate limited');
+    return { data: [preview(version, { prerelease: false }), preview('1.14.0-beta.1')], next: false };
+  };
+  assert.equal((await feed.check({ ...options, includeBeta: true, getJson })).version, '1.14.0-beta.1');
+  assert.equal(requests, 1);
+});
+
+test('failed GitHub request can retry in a later check', async () => {
+  const feed = setup({});
+  let attempts = 0;
+  const getJson = async url => {
+    if (url === pages + 'index.json') throw new Error('offline');
+    if (++attempts === 1) throw new Error('rate limited');
+    return { data: [preview(version, { prerelease: false }), preview('1.14.0-beta.1')], next: false };
+  };
+  await assert.rejects(feed.check({ ...options, includeBeta: true, getJson }), /rate limited/);
+  assert.equal((await feed.check({ ...options, includeBeta: true, getJson })).version, '1.14.0-beta.1');
+  assert.equal(attempts, 2);
+});
+
 test('incomplete checks and mismatched notes are failures, not “up to date”; native transport can cancel', async () => {
   const feed = setup({ [pages + 'index.json']: { data: stableIndex() }, [api + '1']: { status: 403 },
     [pages + version + '/notes.json']: { data: { schema_version: 1, version: '0.0.1', body_markdown: 'wrong' } } });

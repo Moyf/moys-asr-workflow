@@ -1,5 +1,12 @@
 # Keep a notice in view
 
-When notices stack up, hover over the stack to expand up to three recent notices and pause their timers.
+There are **new and improved notices**!
 
-Move the pointer away to collapse the stack and resume the countdown.
+Multiple messages stack automatically.
+Hover over the stack to **expand** it
+and **keep the notices visible**.
+
+Move the pointer away when you're done.
+After a short while, ordinary timed notices disappear.
+
+> Configure notice placement under Interface → Notifications in Global settings.

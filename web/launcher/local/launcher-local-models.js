@@ -208,14 +208,19 @@ function renderLocalRuntimeInventory() {
   button.textContent = t(open ? "local_runtime_inventory_hide" : "local_runtime_inventory");
   container.classList.toggle("hidden", !open);
   if (!open) return;
+  const signature = JSON.stringify([state.lang, state.localRuntimeInventory, state.localRuntimeInventoryError, state.config?.localRuntime]);
+  if (container.dataset.renderSignature === signature) return;
+  container.dataset.renderSignature = signature;
   container.replaceChildren();
   if (state.localRuntimeInventoryError) {
-    container.textContent = state.localRuntimeInventoryError;
-    return;
+    const error = document.createElement("p");
+    error.className = "field-error visible";
+    error.textContent = state.localRuntimeInventoryError;
+    container.append(error);
   }
   const inventory = state.localRuntimeInventory;
   if (!inventory) {
-    container.textContent = t("local_runtime_inventory_loading");
+    if (!state.localRuntimeInventoryError) container.textContent = t("local_runtime_inventory_loading");
     return;
   }
   const meta = document.createElement("dl");
@@ -329,15 +334,18 @@ async function refreshLocalRuntimeInventory() {
   const button = $("toggleLocalRuntimeInventory");
   const requestId = (state.localRuntimeInventoryRequest || 0) + 1;
   state.localRuntimeInventoryRequest = requestId;
-  state.localRuntimeInventory = null;
-  state.localRuntimeInventoryError = "";
-  renderLocalRuntimeInventory();
+  if (!state.localRuntimeInventory) {
+    state.localRuntimeInventoryError = "";
+    renderLocalRuntimeInventory();
+  }
   button.disabled = true;
   const result = await bridge("get_local_runtime_inventory");
   if (requestId !== state.localRuntimeInventoryRequest) return result;
   if (!result.ok) state.localRuntimeInventoryError = result.detail || result.error || t("failed");
-  else state.localRuntimeInventory = result.inventory || null;
-  if (state.localRuntimeInventoryOpen) renderLocalRuntimeInventory();
+  else {
+    state.localRuntimeInventoryError = "";
+    state.localRuntimeInventory = result.inventory || null;
+  }
   button.disabled = false;
   renderLocalRuntime();
   if (Array.isArray(state.config?.alignmentModels)) renderLocalAlignmentModel();
