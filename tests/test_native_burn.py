@@ -466,12 +466,17 @@ class NativeBurnSystemOpenTests(unittest.TestCase):
         startfile.assert_called_once_with(str(path), "open")
 
 
+def initialized_launcher_for_stop_tests():
+    """Exercise lifecycle methods with the same initialized state as production."""
+    from maw.gui_web import LauncherApi
+
+    with mock.patch("maw.gui_web._sync_local_runtime_root"):
+        return LauncherApi()
+
+
 class NativeBurnLauncherStopTests(unittest.TestCase):
     def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
-        from maw.gui_web import LauncherApi
-
-        api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.Lock()
+        api = initialized_launcher_for_stop_tests()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -501,10 +506,7 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
             release.assert_called_once_with(process)
 
     def test_failed_start_without_any_native_grant_can_still_stop(self):
-        from maw.gui_web import LauncherApi
-
-        api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.Lock()
+        api = initialized_launcher_for_stop_tests()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -792,9 +794,8 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 self.assertEqual(status, 202, job)
                 shutdown_url = "/" + job["jobId"]
                 wait_ready(shutdown_url, session["nativeSession"])
-                owned = LauncherApi.__new__(LauncherApi)
+                owned = initialized_launcher_for_stop_tests()
                 owned.server_process, owned._native_burn_host, owned._native_burn_port = process, host, port
-                owned._stop_server_lock = threading.Lock()
                 owned.server_log_file = None
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     save = pool.submit(request, shutdown_url + "/native-save", session)

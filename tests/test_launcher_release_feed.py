@@ -48,4 +48,12 @@ class LauncherReleaseFeedTests(unittest.TestCase):
                     response.read.return_value = body
                     self.assertEqual(feed.fetch_release_json(url), {"ok": False})
             open_request.side_effect = HTTPError(url, 302, "Found", None, None)
-            self.assertEqual(feed.fetch_release_json(url), {"ok": False})
+            self.assertEqual(feed.fetch_release_json(url), {"ok": False, "code": "pages_unavailable"})
+
+    def test_github_rate_limit_requires_explicit_header(self) -> None:
+        url = feed._GITHUB_LIST + "1"
+        with mock.patch.object(feed, "build_opener") as opener:
+            for headers, code in (({"X-RateLimit-Remaining": "0"}, "github_rate_limit"),
+                                  ({"X-RateLimit-Remaining": "2"}, "github_unavailable")):
+                opener.return_value.open.side_effect = HTTPError(url, 403, "Forbidden", headers, None)
+                self.assertEqual(feed.fetch_release_json(url), {"ok": False, "code": code})

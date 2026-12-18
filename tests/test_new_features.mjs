@@ -20,7 +20,7 @@ const editorUpdates = [
   'split-trim-preview', 'merge-forge', 'notice-stack', 'editor-performance-report',
 ];
 const launcherUpdates = [
-  'transcript-comparison', 'sample-project', 'test-and-save-key',
+  'transcript-comparison', 'sample-project',
   'local-prepare-plan', 'launcher-updates',
 ];
 const prefs = { enabled: true, seen: [], recent: '' };
@@ -35,11 +35,11 @@ test('registry has stable unique IDs and disjoint surfaces', () => {
 
 test('first public version and current capabilities independently gate the archive', () => {
   for (const version of ['v1.9.10', '1.12.100']) {
-    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub']);
+    assert.deepEqual(ids(listFeatures({ ...editor, version })), []);
   }
   for (const version of ['v1.13.0-rc.1', 'v1.13.0', 'v1.13.1']) {
-    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub', 'export-without-gaps']);
-    assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), ['launcher-new-feats-hub']);
+    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['export-without-gaps']);
+    assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), []);
   }
   assert.deepEqual(ids(listFeatures({ ...editor, version: 'dev', available: card => card.action !== 'addGap' })),
     ['new-feats-hub', ...editorUpdates]);
@@ -122,7 +122,7 @@ test('newer cards have localized copy and only setting cards open settings', () 
     'split-trim-preview': 'splitTrimSettings', 'merge-forge': 'mergeForgeSettings',
     'marker-quick-edit': 'markerEntry', 'overlay-cue-editing': 'overlayEntry',
     'transcript-comparison': 'comparisonEntry', 'sample-project': 'sampleEntry',
-    'test-and-save-key': 'keyEntry', 'local-prepare-plan': 'localPlanEntry', 'launcher-updates': 'updateSettings',
+    'local-prepare-plan': 'localPlanEntry', 'launcher-updates': 'updateSettings',
   };
   for (const id of [...editorUpdates.slice(2), ...launcherUpdates]) {
     const card = features.find(item => item.id === id);

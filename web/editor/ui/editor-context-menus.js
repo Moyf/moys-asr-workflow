@@ -428,10 +428,10 @@ export function initMaweContextMenus() {
     const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
     if (stickersEnabled) addItem('分配表情包…', 'T', () => MaweStickerPicker.openStickerPicker([idx], false));
     if (stickersEnabled && (MaweBoot.DATA.segments[idx].sticker || MaweBoot.DATA.segments[idx].sticker_ref)) {
-      addItem('删除表情包', '', () => {
+      addItem('移除表情包', '', () => {
         MaweStickerPicker.removeStickerCascade(idx);
         MaweCuePanel.renderAll();
-        MaweHint.flashHint('已删除', 'success');
+        MaweHint.flashHint('已移除表情包', 'success');
       }, { danger: true });
     }
     addColorSubmenu(targetIdxs);

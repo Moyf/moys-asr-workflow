@@ -10,9 +10,10 @@ import secrets
 import threading
 import time
 from collections.abc import Callable, MutableMapping
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+from maw.local_http import LocalHTTPServer
 from maw.native_burn_output import BurnDestination
 
 HOST_ENV = "_MAW_NATIVE_BURN_HOST"
@@ -153,7 +154,7 @@ class BurnHost:
                 except OSError:
                     pass  # The editor can exit while the user has the dialog open.
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server = LocalHTTPServer(("127.0.0.1", 0), Handler)
         self._close_lock = threading.Lock()
         self._closed = False
         self._grant_lock = threading.Lock()
