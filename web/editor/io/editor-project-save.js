@@ -293,10 +293,19 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       const generation = MaweState.projectLoadGeneration;
       const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
       try {
-        const handle = MaweHost.files.hasSavePicker() ? await MaweHost.files.pickSaveFile({
-          suggestedName: `${MaweBoot.FILENAME_BASE}.mosp`,
-          types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
-        }) : null;
+        let handle = null;
+        if (MaweHost.files.hasSavePicker()) {
+          try {
+            handle = await MaweHost.files.pickSaveFile({
+              suggestedName: `${MaweBoot.FILENAME_BASE}.mosp`,
+              types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
+            });
+          } catch (error) {
+            if (error?.name === 'AbortError') return false;
+            // Only picker failures fall back. Once writing starts its outcome
+            // may be ambiguous, so never dispatch a second copy on write error.
+          }
+        }
         if (!current()) return false;
         await prepareSampleMedia(current);
         const json = MaweJsonRepair.buildJson({ forFileExport: true });
@@ -309,7 +318,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
         }
         return await MaweExportTimeline.downloadFile(json, `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-        });
+        }, { usePicker: false });
       } catch (error) {
         if (current() && error?.name !== 'AbortError') MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
         return false;

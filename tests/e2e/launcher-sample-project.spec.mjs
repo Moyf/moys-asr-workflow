@@ -228,3 +228,57 @@ test('sample export and save-as download fallback use persistent media', async (
     cleanupTempDir(root);
   }
 });
+
+test('sample export falls back only on picker failure, never on cancel or uncertain writes', async ({ page }) => {
+  const root = makeTempDir('sample-export-picker');
+  const project = join(root, 'sample.mosp');
+  const media = join(root, 'sample.mp4');
+  copyFileSync(new URL('../../assets/sample-project/sample.mosp', import.meta.url), project);
+  copyFileSync(new URL('../../assets/sample-project/sample.mp4', import.meta.url), media);
+  let server;
+  try {
+    await page.addInitScript(() => {
+      window.pickerMode = 'failure';
+      window.showSaveFilePicker = async () => {
+        if (window.pickerMode === 'cancel') throw new DOMException('cancel', 'AbortError');
+        if (window.pickerMode === 'failure') throw new DOMException('picker unavailable', 'SecurityError');
+        return { name: 'export.mosp', createWritable: async () => ({
+          write: async () => { window.written = true; },
+          close: async () => { throw new Error('close failed'); },
+          abort: async () => {},
+        }) };
+      };
+    });
+    server = await startServer(project, media, await findFreePort(), {
+      sampleSession: true, sampleExportMedia: media, env: { MAW_APP_DATA_ROOT: join(root, 'userdata') },
+    });
+    await page.goto(server.url);
+    await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
+    let downloads = 0;
+    page.on('download', () => { downloads += 1; });
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 10000 }),
+      page.locator('#download-json').click(),
+    ]);
+    const content = JSON.parse(readFileSync(await download.path(), 'utf8'));
+    expect(content.media).toContain('sample-media');
+    expect(readFileSync(content.media)).toEqual(readFileSync(media));
+    expect(downloads).toBe(1);
+    expect(await page.evaluate(() => MaweServerSave.projectFileHandle)).toBeNull();
+    await page.evaluate(() => { window.pickerMode = 'cancel'; });
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(downloads).toBe(1);
+    await page.evaluate(() => { window.pickerMode = 'write'; });
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(await page.evaluate(() => window.written)).toBe(true);
+    expect(downloads).toBe(1);
+    await page.route('**/api/project/sample-media', route => route.fulfill({ status: 500, json: { ok: false, error: 'media failed' } }));
+    await page.evaluate(() => { window.pickerMode = 'failure'; });
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(downloads).toBe(1);
+    await expect(page.locator('#hint-stack')).toContainText('media failed');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
