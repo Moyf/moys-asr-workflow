@@ -152,6 +152,7 @@ export interface WaveformOptions {
   getCrossTrackSnapTargets?(track?: string, excludedSegments?: Set<Cue>): number[];
   getWaveShapeSource?(): string;
   getAutoSnapAdjacentCues?(): boolean;
+  getAllowCueDragOverlap?(): boolean;
   getAdjacentBoundaryMode?(): string;
   getGapOperationMode?(): string;
   getClickBehavior?(): string;

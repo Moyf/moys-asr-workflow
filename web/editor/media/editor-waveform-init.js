@@ -344,6 +344,7 @@ export function initMaweWaveformInit() {
     getClickBehavior: () => MaweSettings.EDITOR_SETTINGS.clickBehavior,
     getClickTarget: () => MaweSettings.EDITOR_SETTINGS.clickTarget,
     getAutoSnapAdjacentCues: () => MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues,
+    getAllowCueDragOverlap: () => MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap,
     getAdjacentBoundaryMode: () => MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode,
     getCueTiming: () => MaweTimeline.timelineTimingAdapter(),
     getSnapToFrame: () => MaweTimeline.timelineIsFrameMode() && MaweSettings.EDITOR_SETTINGS.timelineSnapToFrame,
