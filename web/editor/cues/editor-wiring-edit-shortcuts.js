@@ -262,7 +262,7 @@ document.addEventListener('keydown', (e) => {
   MaweSelection.clearSelection();
 });
 
-// T：给选中字幕分配表情包。单选直接分配本条，多选统一分配（与右键菜单一致）。
+// T：按原有优先级给主动选中的叠加或主字幕分配表情包。右键叠加轨可单独指定一条。
 document.addEventListener('keydown', (e) => {
   if (e.key !== 't' && e.key !== 'T') return;
   if (MaweInlineEdit.editingState || e.repeat) return;
@@ -279,15 +279,15 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
-  if (MaweSelection.selectedIdxs.size === 0 && MaweState.selection.indices('overlay').size === 0) return;
-  e.preventDefault();
-  if (MaweState.selection.indices('overlay').size > 0) {
-    const overlayIdxs = [...MaweState.selection.indices('overlay')].sort((x, y) => x - y);
-    MaweStickerPicker.openStickerPicker(overlayIdxs, overlayIdxs.length > 1, { overlay: true });
+  if (MaweSettings.EDITOR_SETTINGS.stickersEnabled === false) return;
+  const overlay = MaweState.selection.indices('overlay').size > 0;
+  const idxs = overlay ? [...MaweState.selection.indices('overlay')] : MaweSelection.activeMainIndices();
+  if (!idxs.length) {
+    if (MaweSelection.selectedExtensionIdxs.size) MaweHint.flashHint('请直接选中主字幕或叠加字幕，再分配表情包', 'warning');
     return;
   }
-  const idxs = [...MaweSelection.selectedIdxs].sort((x, y) => x - y);
-  MaweStickerPicker.openStickerPicker(idxs, idxs.length > 1);
+  e.preventDefault();
+  MaweStickerPicker.openStickerPicker(idxs.sort((a, b) => a - b), idxs.length > 1, { overlay });
 });
 
 // 数字键 1~5：给选中字幕标记对应颜色（红黄蓝绿紫）；0：清除颜色。
@@ -390,12 +390,12 @@ document.addEventListener('keydown', (e) => {
     && (currentTarget?.kind === 'extension' || MaweSelection.selectedIdxs.size === 0)
   ) {
     MaweSegmentOps.mergeExtensionSegments(
-      [...MaweSelection.selectedExtensionIdxs],
+      MaweSelection.activeExtensionIndices(),
       currentTarget?.kind === 'extension' ? currentTarget.track : MaweMultiSubtitleCore.getActiveExtensionTrack(),
     );
     return;
   }
-  MaweSegmentOps.mergeSegments([...MaweSelection.selectedIdxs]);
+  MaweSegmentOps.mergeSegments(MaweSelection.activeMainIndices());
 });
 
 

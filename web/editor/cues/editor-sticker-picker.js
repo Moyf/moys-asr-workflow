@@ -347,7 +347,9 @@ export function initMaweStickerPicker() {
         if (targets.size) boundExtensionTargets.set(boundTrack, targets);
       });
     }
-    if (isExtension || boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isExtension) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+    else if (boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isOverlay) overlayTrackObj._dirty = true;
     command.commit({ cueList: true });
     if (MaweDom.hideDisabled && nextDisabled) pruneHiddenSelections();
     const action = allDisabled ? '启用' : '禁用';
@@ -361,7 +363,7 @@ export function initMaweStickerPicker() {
     MaweHint.flashHint(`已${action} ${detail}`, 'success');
     // 禁用状态同时决定当前时间的预览可见性；列表重绘不会自动触发播放头刷新。
     MaweViewUpdates.invalidate({ preview: 'update' });
-  });
+  }, { captureView: isExtension || isOverlay });
 }
 
   global.MaweStickerPicker = Object.freeze({
