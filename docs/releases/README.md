@@ -41,6 +41,7 @@ CHANGELOG.md → docs/releases/<正式版本>.md → GitHub Release / 官网 / �
 ## beta 与正式版
 
 - beta 正文只在 CL 维护，首个 beta 可汇总上一正式版后的变化；后续 beta 通常记录增量。旧 beta 文档移至 `docs/archived/release-notes/` 保留追溯，不进入 `--check-all`、官网和更新索引。
+- 补发旧维护线 beta 时，构建仍须确认该 tag 对应已发布的非草稿 prerelease；更新索引继续展示版本号最高的 beta，部署后核验该最高版本，避免旧线发布造成更新降级。
 - 正式版在 CL 中写一份完整、精简的版本总结，覆盖本轮全部 beta 能力，再生成正式版文档。合并重复项、清除过时描述和内部修复细节需要人工判断，脚本不拼接 beta 历史。
 - 发布后保留正式版归档。后续开发只修改未发布条目；历史正文确需勘误时，改 CL、重生成，并单独核对已发布的 GitHub Release。tag 不移动；涉及新图片时须有可读取的固定 tag / commit 引用。
 

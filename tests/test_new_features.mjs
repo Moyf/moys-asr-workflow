@@ -15,7 +15,13 @@ const loadCard = (id, language) => {
 const editor = { surface: 'editor', version: 'v1.14.0', available: () => true };
 const editorUpdates = [
   'subtitle-only-timeline', 'command-palette', 'subtitle-boundary-keys', 'restore-part-of-gap',
-  'preview-safe-areas', 'multi-track-drag-preview', 'editor-performance-report',
+  'preview-safe-areas', 'multi-track-drag-preview', 'text-timing', 'preview-audio-track',
+  'cue-format-shortcuts', 'overlay-cue-editing', 'marker-quick-edit',
+  'split-trim-preview', 'merge-forge', 'notice-stack', 'editor-performance-report',
+];
+const launcherUpdates = [
+  'transcript-comparison', 'sample-project',
+  'local-prepare-plan', 'launcher-updates',
 ];
 const prefs = { enabled: true, seen: [], recent: '' };
 const ids = cards => cards.map(card => card.id);
@@ -23,7 +29,7 @@ const ids = cards => cards.map(card => card.id);
 test('registry has stable unique IDs and disjoint surfaces', () => {
   assert.equal(new Set(ids(features)).size, features.length);
   assert.deepEqual(ids(listFeatures(editor)), ['new-feats-hub', 'export-without-gaps', ...editorUpdates]);
-  assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher' })), ['launcher-new-feats-hub', 'transcript-comparison']);
+  assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher' })), ['launcher-new-feats-hub', ...launcherUpdates]);
   assert.deepEqual(listFeatures({ ...editor, available: () => false }), []);
 });
 
@@ -106,9 +112,19 @@ test('latest playback uses numeric release order and keeps catalog ties', () => 
 
 test('newer cards have localized copy and only setting cards open settings', () => {
   const demos = { 'subtitle-boundary-keys': 'boundaryKeys', 'restore-part-of-gap': 'restoreGap', 'preview-safe-areas': 'safeAreas',
-    'multi-track-drag-preview': 'trackDrag', 'editor-performance-report': 'performanceReport' };
-  const actions = { 'transcript-comparison': 'comparisonEntry', 'preview-safe-areas': 'safeAreaSettings', 'editor-performance-report': 'diagnosticsSettings' };
-  for (const id of [...editorUpdates.slice(2), 'transcript-comparison']) {
+    'multi-track-drag-preview': 'trackDrag', 'text-timing': 'textTiming', 'editor-performance-report': 'performanceReport',
+    'preview-audio-track': 'audioTrack', 'cue-format-shortcuts': 'format', 'overlay-cue-editing': 'overlay',
+    'marker-quick-edit': 'marker', 'split-trim-preview': 'symbols', 'merge-forge': 'forge',
+    'notice-stack': 'notices', 'transcript-comparison': 'compare', 'local-prepare-plan': 'prepare' };
+  const actions = {
+    'preview-safe-areas': 'safeAreaSettings', 'editor-performance-report': 'diagnosticsSettings',
+    'text-timing': 'textTimingEntry', 'preview-audio-track': 'previewAudioEntry',
+    'split-trim-preview': 'splitTrimSettings', 'merge-forge': 'mergeForgeSettings',
+    'marker-quick-edit': 'markerEntry', 'overlay-cue-editing': 'overlayEntry',
+    'transcript-comparison': 'comparisonEntry', 'sample-project': 'sampleEntry',
+    'local-prepare-plan': 'localPlanEntry', 'launcher-updates': 'updateSettings',
+  };
+  for (const id of [...editorUpdates.slice(2), ...launcherUpdates]) {
     const card = features.find(item => item.id === id);
     assert.equal(card.sinceVersion, '1.14.0', id);
     assert.equal(card.action, actions[id], id);
@@ -118,8 +134,8 @@ test('newer cards have localized copy and only setting cards open settings', () 
       const [title, paragraphs, actionLabel] = loadCard(id, language);
       assert.ok(title.trim(), id);
       assert.ok(paragraphs.length >= 2, id);
-      const expectedLabel = card.action === 'comparisonEntry' ? (language === 'zh-CN' ? '查看入口' : 'Show entry')
-        : card.action ? (language === 'zh-CN' ? '打开设置' : 'Open settings') : undefined;
+      const expectedLabel = !card.action ? undefined : card.action.endsWith('Settings')
+        ? (language === 'zh-CN' ? '打开设置' : 'Open settings') : (language === 'zh-CN' ? '查看入口' : 'Show entry');
       assert.equal(actionLabel, expectedLabel, id);
     }
   }

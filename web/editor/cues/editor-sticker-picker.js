@@ -121,19 +121,26 @@ export function initMaweStickerPicker() {
       MaweDisplaySettings.applyCueEditorDisplaySettings();
     }
     refreshStickerAssignmentUi();
-    MaweHint.flashHint(`已分配「${sticker.name}」`, 'success');
+    MaweHint.flashHint(`已分配表情包「${sticker.name}」`, 'success');
   });
 }
 
 
 
   function clearStickerOnTargets() {
-    return MaweCommands.run('清除表情包', () => {
+    const overlay = overlaySticker.stickerTargetTrack === 'overlay' ? getOverlayTrack() : null;
+    const segments = overlaySticker.stickerTargetTrack === 'overlay' ? overlay?.segments : MaweBoot.DATA.segments;
+    if (!Array.isArray(segments)) return;
+    return MaweCommands.run('移除表情包', () => {
       // 一次性切除所有目标 idx，触发组拆分
-      splitGroupsAtCutPoints(new Set(stickerTargetIdxs), 'sticker', 'sticker_ref');
+      splitGroupsAtCutPoints(new Set(stickerTargetIdxs), 'sticker', 'sticker_ref', segments);
+      if (overlay) {
+        overlay._dirty = true;
+        segments.forEach(segment => { segment._dirty = true; });
+      }
       MaweDom.stickerModal.classList.remove('show');
       refreshStickerAssignmentUi();
-      MaweHint.flashHint('已清除', 'success');
+      MaweHint.flashHint('已移除表情包', 'success');
     });
   }
 
@@ -160,7 +167,7 @@ export function initMaweStickerPicker() {
   // - 如果 idx 是 head，清掉所有 headIdx===idx 的 sticker_ref
   // - 如果 idx 是 ref，仅清自己（不影响 head）
   function removeStickerCascade(idx, { overlay = false } = {}) {
-  return MaweCommands.run('删除表情包', () => {
+  return MaweCommands.run('移除表情包', () => {
     // 走组拆分：被切除的 idx 后面的同 group ref 自动晋升新 head
     splitGroupsAtCutPoints(
       new Set([idx]), 'sticker', 'sticker_ref',
@@ -285,13 +292,22 @@ export function initMaweStickerPicker() {
 
 
   function clearColorOnTargets(idxs, overlayIdxs = []) {
-    return MaweCommands.run('清除颜色', () => {
-      if (overlayIdxs.length) updateOverlayColors(overlayIdxs, null);
-      // 一次性切除所有目标 idx，触发组拆分
-      if (idxs.length) splitGroupsAtCutPoints(new Set(idxs), 'color', 'color_ref');
+    const colored = (indices, segments) => [...new Set(indices)].filter(index =>
+      Number.isInteger(index) && Boolean(segments[index]?.color || segments[index]?.color_ref));
+    const mainTargets = colored(idxs, MaweBoot.DATA.segments);
+    const overlay = getOverlayTrack();
+    const overlayTargets = colored(overlayIdxs, overlay?.segments || []);
+    const count = mainTargets.length + overlayTargets.length;
+    if (!count) return false;
+    return MaweCommands.run('清除颜色', (command) => {
+      if (overlayTargets.length) {
+        splitGroupsAtCutPoints(new Set(overlayTargets), 'color', 'color_ref', overlay.segments);
+        overlay._dirty = true;
+      }
+      if (mainTargets.length) splitGroupsAtCutPoints(new Set(mainTargets), 'color', 'color_ref');
       refreshColorAssignmentUi();
-      MaweHint.flashHint('已清除颜色', 'success');
-    });
+      return command.commit({}, { text: `已清除 ${count} 条字幕的颜色`, undo: true });
+    }, { captureView: true });
   }
 
 

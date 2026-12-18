@@ -51,6 +51,8 @@ test.afterAll(async () => {
 
 test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
+  // 本组只检查波形编辑，避免闲置时自动打开的新功能介绍抢走焦点。
+  await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [] } }));
   // 用例各自从磁盘夹具冷加载，已完成编辑不得写回磁盘影响下一条用例。
   await page.addInitScript(() => {
     sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
@@ -64,6 +66,432 @@ async function openEditor(page) {
   await page.goto(server.url);
   await page.waitForFunction(() => document.querySelectorAll('.waveform-cue-block[data-track="main"]').length > 0);
 }
+
+async function moveToWaveformTime(page, row, time, lane = 'main') {
+  const { x, y } = await row.evaluate((element, { time, lane }) => {
+    const bounds = element.getBoundingClientRect();
+    const start = Number(element.dataset.startMs);
+    const end = Number(element.dataset.endMs);
+    const block = element.querySelector(`.waveform-cue-block[data-track="${lane}"]`);
+    const laneBounds = block?.getBoundingClientRect();
+    return {
+      x: bounds.left + element.clientLeft + element.clientWidth * (time - start) / (end - start),
+      y: laneBounds ? laneBounds.top + laneBounds.height / 2 : bounds.bottom - 14,
+    };
+  }, { time, lane });
+  await page.mouse.move(x, y);
+}
+
+async function dragWaveformRange(page, row, from, to, lane) {
+  await moveToWaveformTime(page, row, from, lane);
+  await page.mouse.down();
+  await moveToWaveformTime(page, row, to, lane);
+  await page.mouse.up();
+}
+
+test('text timing consumes one line per successful drag and tracks the last three through undo and redo', async ({ page }, testInfo) => {
+  await openEditor(page);
+  await page.locator('#text-timing-manage').click();
+  const header = page.locator('#text-timing-header');
+  const headerBox = await header.boundingBox();
+  await page.mouse.move(headerBox.x + 24, headerBox.y + headerBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(headerBox.x + 24, headerBox.y + headerBox.height / 2 + 30);
+  await page.mouse.up();
+  expect((await header.boundingBox()).y - headerBox.y).toBeCloseTo(30);
+  const input = page.locator('#text-timing-input');
+  const history = page.locator('#text-timing-history li');
+  const toggle = page.locator('#text-timing-toggle');
+  await input.fill('第一句来自预先粘贴的长文稿\n\n第二句\n第三句\n第四句');
+  await toggle.click();
+  const panel = page.locator('#text-timing-panel');
+  await expect(panel).toHaveAttribute('data-state', 'armed');
+  await expect(header).toHaveCSS('box-shadow', 'none');
+  const stage = panel.locator('.text-timing-stage');
+  expect(await stage.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none');
+  await expect(stage).toHaveCSS('border-left-width', '1px');
+  await expect(panel.locator('.text-timing-progress-track')).toBeVisible();
+  await panel.screenshot({ path: '.artifacts/qa33-text-timing.png' });
+  const row = page.locator('.waveform-row[data-start-ms="0"]').first();
+  const move = time => moveToWaveformTime(page, row, time);
+  const drag = (from, to) => dragWaveformRange(page, row, from, to);
+  await move(5400);
+  await expect(page.locator('#text-timing-pointer')).toHaveText('第一句来自预先粘贴的长文…');
+  await drag(5400, 5400);
+  await expect(history).toHaveCount(0);
+  await expect(input).toHaveValue(/^第一句/);
+  await drag(5400, 6100);
+  await expect(input).toHaveValue('第二句\n第三句\n第四句');
+  await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+  await expect(page.locator('#text-timing-pointer')).toHaveText('第二句');
+  await move(6400);
+  await page.mouse.down();
+  await move(7000);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('#text-timing-panel')).toBeHidden();
+  await page.locator('#text-timing-manage').click();
+  await expect(input).toHaveValue('第二句\n第三句\n第四句');
+  await expect(history).toHaveText(['第一句来自预先粘贴的长文稿']);
+  await toggle.click();
+  await drag(6400, 7000);
+  await drag(7400, 8000);
+  const nextRow = page.locator('.waveform-row[data-start-ms="10000"]');
+  await move(8400);
+  await page.mouse.down();
+  await moveToWaveformTime(page, nextRow, 19000);
+  await expect(row.locator('.waveform-create-preview')).toHaveClass(/continues-to-next-row/);
+  await expect(nextRow.locator('.waveform-create-preview')).toHaveClass(/continues-from-previous-row/);
+  await page.screenshot({ path: testInfo.outputPath('text-timing-cross-row.png') });
+  await page.mouse.up();
+  await expect(input).toHaveValue('');
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(history).toHaveText(['第四句', '第三句', '第二句']);
+  await expect.poll(() => page.evaluate(() => window.MaweBoot.DATA.segments.slice(1, 5).map(segment => segment.text)))
+    .toEqual(['第一句来自预先粘贴的长文稿', '第二句', '第三句', '第四句']);
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[4].end)).toBeCloseTo(19000, -2);
+  await expect(nextRow.getByText('第四句')).toBeVisible();
+  // 显式聚焦空队列时，浏览器的无效文本撤销不能切断这一轮的字幕历史。
+  await input.evaluate(element => element.addEventListener('input', event => {
+    if (event.inputType === 'historyUndo') element.dataset.sawNativeUndo = 'true';
+  }));
+  await input.press('ControlOrMeta+z');
+  await expect(input).toHaveAttribute('data-saw-native-undo', 'true');
+  await expect(input).toHaveValue('');
+  const manage = page.locator('#text-timing-manage');
+  await manage.click();
+  await manage.click();
+  await expect(page.locator('#waveform-pane')).toBeFocused();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(input).toHaveValue('第四句');
+  await expect(history).toHaveText(['第三句', '第二句', '第一句来自预先粘贴的长文稿']);
+  await expect(row.getByText('第四句')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(input).toHaveValue('');
+  await expect(history).toHaveText(['第四句', '第三句', '第二句']);
+  await expect(row.getByText('第四句')).toHaveCount(1);
+  await drag(8100, 8350);
+  await expect(row.locator('.waveform-cue-block[data-track="main"]')).toHaveCount(5);
+  const gaps = await page.locator('.text-timing-body').evaluate(body => [...body.children].slice(1).map((element) =>
+    element.getBoundingClientRect().top - element.previousElementSibling.getBoundingClientRect().bottom));
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  testInfo.annotations.push({ type: 'text-timing-gaps', description: `${gaps.join(', ')} CSS px` });
+  await page.screenshot({ path: testInfo.outputPath('text-timing.png') });
+});
+
+test('text timing at a shared seam protects the existing cues and can create an overlay', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments.splice(1, 0, { start: 5000, end: 6500, text: '相接字幕' });
+    MaweCuePanel.renderAll({ waveform: 'full' });
+  });
+  const times = () => page.evaluate(() => MaweBoot.DATA.segments.slice(0, 2).map(({ start, end }) => [start, end]));
+  const originals = [[1000, 5000], [5000, 6500]];
+  const seam = page.locator('.waveform-row[data-start-ms="0"] .waveform-cue-boundary').first();
+  const dragSeam = async () => {
+    const box = await seam.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 45, y, { steps: 5 });
+    await page.mouse.up();
+  };
+  const input = page.locator('#text-timing-input');
+  await page.locator('#text-timing-manage').click();
+  await input.fill('叠加打轴');
+  await page.locator('#text-timing-toggle').click();
+  await dragSeam();
+  expect(await times()).toEqual(originals);
+  await expect(input).toHaveValue('叠加打轴');
+  await expect(page.locator('.waveform-create-preview')).toHaveCount(0);
+
+  await page.evaluate(() => {
+    MaweBoot.DATA.overlay_track = { enabled: true, segments: [] };
+    MaweCuePanel.renderAll({ waveform: 'full' });
+  });
+  await dragSeam();
+  expect(await times()).toEqual(originals);
+  await expect(page.locator('.waveform-cue-block[data-track="overlay"]')).toHaveText('叠加打轴');
+  await expect(input).toHaveValue('');
+});
+
+test('Ctrl/Cmd creation keeps the origin row when the pointer crosses to the next row', async ({ page }) => {
+  await openEditor(page);
+  const row = page.locator('.waveform-row[data-start-ms="0"]');
+  const nextRow = page.locator('.waveform-row[data-start-ms="10000"]');
+  await page.keyboard.down('ControlOrMeta');
+  await moveToWaveformTime(page, row, 8200);
+  await page.mouse.down();
+  await moveToWaveformTime(page, nextRow, 19000);
+  await expect(row.locator('.waveform-create-preview')).toBeVisible();
+  await expect(nextRow.locator('.waveform-create-preview')).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up('ControlOrMeta');
+  await expect(page.locator('.waveform-cue-quick-edit textarea')).toHaveValue('');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[1].end)).toBeCloseTo(9000, -2);
+});
+
+for (const mode of ['Ctrl/Cmd creation', 'text timing']) {
+  test(`${mode} extends into the next row when dragged horizontally past the row edge`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openEditor(page);
+    await page.locator('#waveform-scroll').evaluate(scroll => {
+      scroll.style.right = 'auto';
+      scroll.style.width = '700px';
+    });
+    const row = page.locator('.waveform-row[data-start-ms="0"]');
+    const nextRow = page.locator('.waveform-row[data-start-ms="10000"]');
+    const input = page.locator('#text-timing-input');
+    const continuous = mode === 'text timing';
+    if (continuous) {
+      await page.locator('#text-timing-manage').click();
+      await input.fill('横向跨行\n余稿');
+      await page.locator('#text-timing-toggle').click();
+    } else {
+      await page.keyboard.down('ControlOrMeta');
+    }
+
+    await moveToWaveformTime(page, row, 9200);
+    await page.mouse.down();
+    try {
+      // 固定在起点行的高度，横向拖到波形右边，但仍在浏览器视口内。
+      await moveToWaveformTime(page, row, 12500);
+      await expect(row.locator('.waveform-create-preview')).toHaveClass(/continues-to-next-row/);
+      await expect(nextRow.locator('.waveform-create-preview')).toHaveClass(/continues-from-previous-row/);
+    } finally {
+      await page.mouse.up();
+      if (!continuous) await page.keyboard.up('ControlOrMeta');
+    }
+    if (continuous) {
+      await expect(input).toHaveValue('余稿');
+    } else {
+      await expect(page.locator('.waveform-cue-quick-edit textarea')).toHaveValue('');
+    }
+    const range = await page.evaluate(() => MaweBoot.DATA.segments[1]);
+    expect(range.start).toBeCloseTo(9200, -2);
+    expect(range.end).toBeCloseTo(12500, -2);
+    if (continuous) {
+      const thirdRow = page.locator('.waveform-row[data-start-ms="20000"]');
+      await dragWaveformRange(page, thirdRow, 23100, 18800);
+      await expect(nextRow.getByText('余稿')).toBeVisible();
+      const backward = await page.evaluate(() => MaweBoot.DATA.segments[2]);
+      expect(backward.start).toBeCloseTo(18800, -2);
+      expect(backward.end).toBeCloseTo(23100, -2);
+      await expect(input).toHaveValue('');
+    }
+  });
+}
+
+test('text timing reaches the full-width row when starting from a short final row', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('#open-project-file').setInputFiles({
+    name: 'short-tail.mosp',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      segments: [{ start: 1000, end: 5000, text: '测试工程' }],
+      waveform: generateWaveformPayload(23000),
+    })),
+  });
+  const tail = page.locator('.waveform-row[data-start-ms="20000"][data-end-ms="23000"]');
+  const previous = page.locator('.waveform-row[data-start-ms="10000"]');
+  await expect(tail).toBeVisible();
+  await page.locator('#text-timing-manage').click();
+  await page.locator('#text-timing-input').fill('从短行往回拖');
+  await page.locator('#text-timing-toggle').click();
+  await moveToWaveformTime(page, tail, 21500);
+  await page.mouse.down();
+  await moveToWaveformTime(page, previous, 19000);
+  await page.mouse.up();
+  const range = await page.evaluate(() => MaweBoot.DATA.segments.find(cue => cue.text === '从短行往回拖'));
+  expect(range.start).toBeCloseTo(19000, -2);
+  expect(range.end).toBeCloseTo(21500, -2);
+});
+
+test('text timing labels the undo shortcut as Cmd on Mac in both languages', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
+  await openEditor(page);
+  await page.locator('#text-timing-manage').click();
+  await page.locator('#text-timing-input').fill('只打一条');
+  await page.locator('#text-timing-toggle').click();
+  await dragWaveformRange(page, page.locator('.waveform-row[data-start-ms="0"]'), 5500, 6200);
+  const hint = page.locator('#text-timing-toggle-hint');
+  const footer = page.locator('.text-timing-footer');
+  await expect(hint).toHaveText('可按 Cmd+Z 撤销最后一句或粘贴新文稿');
+  await expect(footer).toContainText('Cmd+Z 撤销');
+  await page.evaluate(() => window.MAWE_I18N.applyLanguage('en'));
+  await expect(hint).toContainText('Cmd+Z');
+  await expect(footer).toContainText('Cmd+Z undo');
+});
+
+test('text timing keeps version and number separators with the default punctuation', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('#text-timing-manage').click();
+  const input = page.locator('#text-timing-input');
+  const original = '版本 1.14.0，比例 1,000.50；然后,继续.最后？';
+  await input.fill(original);
+  await expect(input).toHaveValue(original);
+  await page.locator('#text-timing-split').click();
+  await expect(input).toHaveValue('版本 1.14.0\n比例 1,000.50\n然后\n继续\n最后？');
+});
+
+test('text timing splits the draft at configured punctuation and stops backward cross-row drags at an occupied cue', async ({ page }) => {
+  // Main has defaults now; explicitly opt out to exercise the no-symbol warning.
+  await page.addInitScript(() => {
+    const key = 'moy.asr.editor.settings.v1';
+    const settings = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...settings, splitTrimSymbols: [] }));
+  });
+  await openEditor(page);
+  const input = page.locator('#text-timing-input');
+  const split = page.locator('#text-timing-split');
+  const original = '保留问号？这里换行，接着..结束\n已有换行';
+  const lines = '保留问号？这里换行\n接着\n结束\n已有换行';
+  await page.locator('#text-timing-manage').click();
+  await input.fill(original);
+  await split.click();
+  await expect(input).toHaveValue(original);
+  await expect(page.locator('#hint-stack')).toContainText('配置要移除的标点符号');
+
+  await openSettingsPage(page, 'split-merge');
+  await page.locator('#split-trim-symbol-grid').getByText('，', { exact: true }).click();
+  const extras = page.locator('#split-trim-extra-symbols');
+  await extras.fill('.');
+  await extras.press('Tab');
+  await page.locator('#editor-settings-close').click();
+  await split.click();
+  await expect(input).toHaveValue(lines);
+  await page.locator('#text-timing-toggle').click();
+  await expect(split).toBeDisabled();
+
+  const row = page.locator('.waveform-row[data-start-ms="0"]');
+  const nextRow = page.locator('.waveform-row[data-start-ms="10000"]');
+  await moveToWaveformTime(page, nextRow, 12500);
+  await page.mouse.down();
+  await moveToWaveformTime(page, row, 4500);
+  await expect(row.locator('.waveform-create-preview')).toBeVisible();
+  await page.mouse.up();
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[1].start)).toBe(5000);
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[1].end)).toBeCloseTo(12500, -2);
+  await expect(input).toHaveValue('接着\n结束\n已有换行');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(input).toHaveValue(lines);
+});
+
+test('text timing cancels in-flight gestures and keeps a replacement draft through history', async ({ page }) => {
+  await openEditor(page);
+  const manage = page.locator('#text-timing-manage');
+  const panel = page.locator('#text-timing-panel');
+  const input = page.locator('#text-timing-input');
+  const toggle = page.locator('#text-timing-toggle');
+  const history = page.locator('#text-timing-history li');
+  const row = page.locator('.waveform-row[data-start-ms="0"]').first();
+  const move = time => moveToWaveformTime(page, row, time);
+  await manage.click();
+  await input.fill('已打轴\n余稿');
+  await toggle.click();
+
+  // 主轨占用处起拖不能创建；从空白拖入已有字幕则停在其边界。
+  await dragWaveformRange(page, row, 4700, 5900);
+  await expect(input).toHaveValue('已打轴\n余稿');
+  await dragWaveformRange(page, row, 6000, 4500);
+  await expect(row.getByText('已打轴')).toBeVisible();
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[1].start)).toBe(5000);
+  await expect(input).toHaveValue('余稿');
+
+  // 尚未跨过拖动阈值的占用起点，也要先取消手势、保留上一次历史。
+  await move(4700);
+  await page.mouse.down();
+  await page.keyboard.press('ControlOrMeta+z');
+  await move(6800);
+  await page.mouse.up();
+  await expect(history).toHaveText(['已打轴']);
+
+  for (const cancel of [
+    () => page.keyboard.press('ControlOrMeta+z'),
+    () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
+    () => page.evaluate(() => {
+      const row = document.querySelector('.waveform-row[data-start-ms="0"]');
+      row.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 1 }));
+    }),
+  ]) {
+    await move(6500);
+    await page.mouse.down();
+    await move(7200);
+    await expect(row.locator('.waveform-create-preview')).toBeVisible();
+    await cancel();
+    await page.mouse.up();
+    await expect(row.locator('.waveform-create-preview')).toHaveCount(0);
+    await expect(input).toHaveValue('余稿');
+    await expect(history).toHaveText(['已打轴']);
+  }
+
+  await toggle.click();
+  await input.fill('替换后的文稿\n下一行');
+  await page.locator('#undo-btn').click();
+  await expect(history).toHaveCount(0);
+  await expect(input).toHaveValue('替换后的文稿\n下一行');
+  await page.locator('#redo-btn').click();
+  await expect(history).toHaveText(['已打轴']);
+  await expect(input).toHaveValue('替换后的文稿\n下一行');
+  await toggle.click();
+  await dragWaveformRange(page, row, 6500, 7200);
+  await expect(input).toHaveValue('下一行');
+  await page.keyboard.down('ControlOrMeta');
+  await dragWaveformRange(page, row, 7700, 8600);
+  await page.keyboard.up('ControlOrMeta');
+  const quickEdit = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(quickEdit).toHaveValue('');
+  await expect(input).toHaveValue('下一行');
+  await quickEdit.press('Escape');
+
+  await page.locator('#open-project-file').setInputFiles({
+    name: 'other.mosp',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ segments: [{ start: 0, end: 1000, text: '另一工程' }] })),
+  });
+  await expect(page.locator('.cue').first()).toContainText('另一工程');
+  await expect(panel).toBeHidden();
+  await manage.click();
+  await expect(input).toHaveValue('');
+  await expect(history).toHaveCount(0);
+  await expect(toggle).toBeDisabled();
+  await input.fill('刷新前的临时文稿');
+  await page.reload();
+  await expect(panel).toBeHidden();
+  await manage.click();
+  await expect(input).toHaveValue('');
+});
+
+test('text timing routes single-row drags to extension and overlay', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    const fixture = { id: 'fixture-cue', start: 1000, end: 2000, text: '副轨已有字幕' };
+    MaweBoot.DATA.multi_subtitle = { schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+      tracks: [{ id: 'ext-1', role: 'extension', split_mode: 'continuous', segments: [fixture] }], bindings: [] };
+    MaweBoot.DATA.overlay_track = { enabled: true, segments: [] };
+    MaweCuePanel.renderAll({ waveform: 'full' });
+  });
+  await page.locator('[data-waveform-mode="basic"]').click();
+  await page.locator('#text-timing-manage').click();
+  const input = page.locator('#text-timing-input');
+  await input.fill('叠加句\n副轨句\n仍待打轴');
+  await page.locator('#text-timing-toggle').click();
+  const row = page.locator('.waveform-row[data-start-ms="0"]').first();
+  await dragWaveformRange(page, row, 3000, 4400);
+  await expect(row.locator('.waveform-cue-block[data-track="overlay"]')).toHaveText('叠加句');
+  await expect(input).toHaveValue('副轨句\n仍待打轴');
+  await dragWaveformRange(page, row, 1300, 2700, 'extension');
+  await expect(input).toHaveValue('副轨句\n仍待打轴');
+  await dragWaveformRange(page, row, 2200, 3900, 'extension');
+  await expect(row.locator('.waveform-cue-block[data-track="extension"]')).toHaveText(['副轨已有字幕', '副轨句']);
+  await expect(input).toHaveValue('仍待打轴');
+  await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(input).toHaveValue('副轨句\n仍待打轴');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(input).toHaveValue('仍待打轴');
+});
 
 test('快捷编辑按设置拆分并继续编辑后半句', async ({ page }) => {
   await openEditor(page);
@@ -797,6 +1225,8 @@ test('字词码模式：双击字词块弹出字词气泡，等长改字同步�
   await expect(textarea).toHaveValue('第A');
 
   // 字词码模式下整句块双击不再被拦截：弹出字幕气泡（句文本）。
+  await textarea.press('Escape');
+  await expect(popup).toHaveCount(0);
   const cueBlock = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first();
   await expect(cueBlock).toBeVisible();
   const cueBox = await cueBlock.boundingBox();
@@ -805,6 +1235,107 @@ test('字词码模式：双击字词块弹出字词气泡，等长改字同步�
   await expect(textarea).toHaveValue('第A句原文');
   await textarea.press('Escape');
   await expect(popup).toHaveCount(0);
+});
+
+test('formatted sentence mapping depends on matching audible word text', async ({ page }) => {
+  await openEditor(page);
+  const result = await page.evaluate(() => {
+    const text = '这里是示例工程按空格！播放或暂停 123 123 双击字幕试着**改几个字**';
+    const aligned = [{ text: '这里是示例工程按空格播放或暂停123123双击字幕试着' }, { text: '改几个字' }];
+    const mismatched = [{ text: '这里是示例工程按空格播放或暂停123123双击字幕试着' }, { text: '其他文字' }];
+    return {
+      aligned: window.AsrEditorUtils.wordCharRanges(text, aligned),
+      mismatched: window.AsrEditorUtils.wordCharRanges(text, mismatched),
+    };
+  });
+  expect(result.aligned).toHaveLength(2);
+  expect(result.aligned.every(Boolean)).toBe(true);
+  expect(result.mismatched).toBeNull();
+});
+
+test('word mode sentence editing preserves timings and warns on an existing mismatch', async ({ page }) => {
+  await openEditor(page);
+  await page.evaluate(() => {
+    MaweWordTiming.setEnabled(true);
+    MaweCoreState.waveformEditor.scroll.scrollTop = 0;
+  });
+  const block = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first();
+  await expect(block).toBeVisible();
+  const before = await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]));
+  await block.dblclick();
+  let input = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(input).toHaveValue('第一句原文');
+  await input.fill('第新一句原文');
+  await input.press('Escape'); // Existing quick-edit semantics commit on Escape.
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第新一句原文');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(item => item.text))).toEqual(['第新一', '句原文']);
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]))).toEqual(before);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第一句原文');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第新一句原文');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.evaluate(() => { MaweBoot.DATA.segments[0].items[0].text = '错位'; });
+  const stale = await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items));
+  await block.dblclick();
+  input = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(input).toBeVisible();
+  await input.fill('改过的句子');
+  await input.press('Escape');
+  await expect(page.locator('.hint-card').last()).toContainText('句文本与字词无法对应，已保留原字词时间码');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items))).toBe(stale);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第一句原文');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items))).toBe(stale);
+  await page.evaluate(() => { MaweBoot.DATA.segments[0].items[0].text = '第一'; });
+  const aligned = await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items));
+  await block.dblclick();
+  input = page.locator('.waveform-cue-quick-edit textarea');
+  await input.fill('全新字幕');
+  await input.press('Escape');
+  await expect(page.locator('.hint-card').last()).toContainText('字词无法可靠对应改动');
+  expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].items))).toBe(aligned);
+});
+
+test('word mode sentence edit persists without changing word timing after reopen', async ({ page }) => {
+  const root = makeTempDir('word-sentence-save');
+  const project = join(root, 'project.json');
+  const source = JSON.parse(readFileSync(projectPath, 'utf8'));
+  source.segments[0].id = 'qa-main';
+  source.segments[0].color = { name: 'red', value: '#df5d67', start: 1000, end: 5000 };
+  source.multi_subtitle = { schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+    active_track_id: 'qa-secondary', tracks: [{ id: 'qa-secondary', name: 'Fixture',
+      segments: [{ id: 'qa-sub', start: 1000, end: 5000, text: 'fixture subtitle' }] }],
+    bindings: [{ id: 'qa-binding', track_id: 'qa-secondary', main_segment_ids: ['qa-main'], extension_segment_ids: ['qa-sub'] }] };
+  writeFileSync(project, JSON.stringify(source));
+  let ownServer;
+  try {
+    ownServer = await startServer(project, join(tempDir, 'synthetic.wav'), await findFreePort());
+    await page.goto(ownServer.url);
+    await page.waitForFunction(() => document.querySelector('.waveform-cue-block[data-track="main"]'));
+    await page.evaluate(() => {
+      MaweWordTiming.setEnabled(true);
+      MaweCoreState.waveformEditor.scroll.scrollTop = 0;
+    });
+    const initial = await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]));
+    const appearance = await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].color));
+    const bindings = await page.evaluate(() => JSON.stringify(MaweMultiSubtitleCore.getMultiSubtitleState().bindings));
+    await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().dblclick({ position: { x: 12, y: 4 } });
+    const input = page.locator('.waveform-cue-quick-edit textarea');
+    await expect(input).toBeVisible();
+    await input.fill('第新一句原文');
+    await input.press('Escape');
+    await page.keyboard.press('ControlOrMeta+s');
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).segments[0].text).toBe('第新一句原文');
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('第新一句原文');
+    expect(await page.evaluate(() => MaweBoot.DATA.segments[0].items.map(({start,end}) => [start,end]))).toEqual(initial);
+    expect(await page.evaluate(() => JSON.stringify(MaweBoot.DATA.segments[0].color))).toBe(appearance);
+    expect(await page.evaluate(() => JSON.stringify(MaweMultiSubtitleCore.getMultiSubtitleState().bindings))).toBe(bindings);
+  } finally {
+    await ownServer?.stop();
+    cleanupTempDir(root);
+  }
 });
 
 test('word-playback: 双击字词编辑不切换播放，随后双击空白波形仍切换播放', async ({ page }) => {
@@ -1053,10 +1584,45 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(page.locator('#ninja-mode')).toBeChecked();
   await expect(page.locator('#merge-forge-effect')).toBeChecked();
   const cues = page.locator('#cues-container .cue[data-idx]');
-  const sfx = await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href);
-  expect(sfx.ok()).toBe(true);
-  expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
-  for (const [last, both] of [[0, true], [1, true], [0, false], [1, false]]) {
+  for (const suffix of ['01', '02', '03']) {
+    const sfx = await page.request.get(new URL(`/sfx/sfx_merge_forge_${suffix}.opus`, server.url).href);
+    expect(sfx.ok()).toBe(true);
+    expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
+  }
+  expect((await page.request.get(new URL('/sfx/sfx_merge_forge.opus', server.url).href)).status()).toBe(404);
+  const durations = await page.evaluate(async () => {
+    const context = new AudioContext();
+    try {
+      const results = [];
+      for (const suffix of ['01', '02', '03']) {
+        const response = await fetch(`/sfx/sfx_merge_forge_${suffix}.opus`);
+        results.push((await context.decodeAudioData(await response.arrayBuffer())).duration);
+      }
+      return results;
+    } finally { await context.close(); }
+  });
+  expect(durations.every(duration => duration > 0)).toBe(true);
+  await page.evaluate(() => {
+    window.__forgePlays = [];
+    window.__forgeActive = new Set();
+    window.__forgeMaxActive = 0;
+    const originalPlay = HTMLMediaElement.prototype.play;
+    const originalPause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (!src.includes('sfx_merge_forge_')) return originalPlay.call(this);
+      window.__forgePlays.push(src);
+      window.__forgeActive.add(this);
+      window.__forgeMaxActive = Math.max(window.__forgeMaxActive, window.__forgeActive.size);
+      return Promise.resolve();
+    };
+    HTMLMediaElement.prototype.pause = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (!src.includes('sfx_merge_forge_')) return originalPause.call(this);
+      window.__forgeActive.delete(this);
+    };
+  });
+  for (const [last, both, random] of [[0, true, 0], [1, true, 0], [0, false, 0], [1, false, 0.99]]) {
     // Fit the two distinct, non-touching edges in the first visible waveform row.
     await page.evaluate(() => {
       Object.assign(MaweBoot.DATA.segments[1], { start: 6800, end: 8600 });
@@ -1076,6 +1642,7 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
       observer.observe(document.body, { childList: true });
       return [point.clientX, point.clientY];
     }, last);
+    await page.evaluate(value => { Math.random = () => value; }, random);
     await page.keyboard.press(both ? 'c' : last ? 'ControlOrMeta+Shift+a' : 'ControlOrMeta+Shift+d');
     await expect(cues).toHaveCount(1);
     await expect.poll(() => page.evaluate(() => window.__forgePoint)).not.toBeNull();
@@ -1087,6 +1654,10 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
     await page.keyboard.press('ControlOrMeta+z');
     await expect(cues).toHaveCount(2);
   }
+  const played = await page.evaluate(() => window.__forgePlays);
+  expect(played).toHaveLength(4);
+  expect(played.map(src => src.match(/_(\d\d)\.opus$/)[1])).toEqual(['01', '02', '01', '03']);
+  expect(await page.evaluate(() => window.__forgeMaxActive)).toBe(1);
   await page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-easter-eggs'));
   await page.locator('#merge-forge-effect').uncheck();
   await page.locator('#ninja-mode').uncheck();
@@ -1094,12 +1665,21 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   await expect(page.locator('#merge-forge-effect')).not.toBeChecked();
   await expect(page.locator('#ninja-mode')).not.toBeChecked();
   const sounds = [];
+  await page.evaluate(() => {
+    window.__forgePlays = [];
+    HTMLMediaElement.prototype.play = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (src.includes('sfx_merge_forge_')) window.__forgePlays.push(src);
+      return Promise.resolve();
+    };
+  });
   page.on('request', request => { if (request.url().includes('sfx_merge_forge')) sounds.push(request.url()); });
   await cues.first().click();
   await page.keyboard.press('ControlOrMeta+Shift+d');
   await expect(cues).toHaveCount(1);
   await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
   expect(sounds).toEqual([]);
+  expect(await page.evaluate(() => window.__forgePlays)).toEqual([]);
 });
 
 test('跨行合并定位在第二句起点，关闭铁匠特效仍可定位', async ({ page }) => {

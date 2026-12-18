@@ -1,4 +1,5 @@
 import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
+import { commitMergeAndCapture, showMergeSeparatorNotice } from './editor-merge-separator.js';
 // 叠加轨（overlay track）领域模块：轨道查询、主轨 ↔ 叠加轨迁移与叠加轨
 // 编辑动作。ESM 纯模块，不进 editor-scripts.txt 清单：模块求值只有函数与
 // 状态定义、零副作用，共享状态（MaweBoot.DATA、MaweSelection 等）经 window
@@ -325,10 +326,10 @@ function deleteOverlayCues(indices) {
     MaweState.selection.clear('overlay');
     MaweState.selection.overlayAnchor = -1;
     overlay._dirty = true;
-    command.commit({ cueList: true, waveform: 'full' });
-
-    MaweHint.flashHint(`已删除 ${sorted.length} 条叠加字幕`, 'success');
-  });
+    command.commit({ cueList: true, waveform: 'full' }, {
+      text: `已删除 ${sorted.length} 条叠加字幕`, undo: sorted.length > 1,
+    });
+  }, { captureView: true });
 }
 
 // === 叠加轨的颜色标记 ===
@@ -408,14 +409,14 @@ function clearOverlaySticker(index) {
   const overlay = getOverlayTrack();
   const segment = overlay?.segments?.[index];
   if (!segment || (!segment.sticker && !segment.sticker_ref)) return;
-  segment.sticker = null;
-  segment.sticker_ref = null;
-  segment._dirty = true;
-  overlay._dirty = true;
-  MaweState.markProjectDirty();
-  MaweCuePanel.renderAll({ waveform: 'full' });
-  MaweViewUpdates.invalidate({ save: true });
-  MaweHint.flashHint('已删除', 'success');
+  return MaweCommands.run('清除叠加字幕表情包', (command) => {
+    MaweSegmentOps.splitGroupsAtCutPoints(new Set([index]), 'sticker', 'sticker_ref', overlay.segments);
+    segment._dirty = true;
+    overlay._dirty = true;
+    return command.commit({ cueList: true, waveform: 'full', preview: 'update' }, {
+      text: '已清除叠加字幕表情包', undo: true,
+    });
+  }, { captureView: true });
 }
 
 // === 叠加轨合并 ===
@@ -459,11 +460,12 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
   // 组未被整组继承时按切点拆组（合并前下标），避免 head 被并走后留下悬空引用；
   // 拆组是对 track.segments 的变更，必须放在 MaweCommands.run 内保证可撤销。
   const mergeSet = new Set(sorted);
-  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(
-    segments,
-    MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') })),
-    MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+  const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(
+    MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') }),
   );
+  const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
+  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
+  const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, overlayJoin);
   const merged = {
     id: window.AsrEditorUtils.uniqueStableSegmentId(
       track.segments,
@@ -488,7 +490,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
   if (segments[0].assStyle) merged.assStyle = JSON.parse(JSON.stringify(segments[0].assStyle));
   if (Array.isArray(merged.items) && merged.items.length === 0) merged.items = null;
   MaweSelection.clearSelection();
-  MaweCommands.run('合并叠加字幕', (command) => {
+  const record = MaweCommands.run('合并叠加字幕', (command) => {
     const originalLength = track.segments.length;
     if (stickerGroup.headIdx === null) {
       MaweSegmentOps.splitGroupsAtCutPoints(mergeSet, 'sticker', 'sticker_ref', track.segments);
@@ -500,7 +502,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     // 叠加轨组引用是数组下标，不随 splice 自动更新：合并后统一平移/改指。
     window.AsrEditorUtils.remapGroupRefsAfterMergeSplice(track.segments, sorted, undefined, originalLength);
     track._dirty = true;
-    command.commit({ cueList: true });
+    const published = commitMergeAndCapture(command, { cueList: true });
     MaweState.selection.clear('overlay');
     MaweState.selection.add('overlay', sorted[0]);
     MaweState.selection.overlayAnchor = sorted[0];
@@ -509,9 +511,11 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     const el = MaweCoreState.container.querySelector(`.overlay-track-cue[data-overlay-idx="${sorted[0]}"]`);
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
+    return published;
   });
   showForgeSeam(forgeSeam);
   MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('overlay', sorted[0], merged, overlayJoin.firstJoinOffset, forgeSeam);
+  showMergeSeparatorNotice(record, correction, 'overlay', merged);
   return true;
 }
 
@@ -519,7 +523,7 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
 
 // 叠加轨创建入口：与主轨不同，允许与主字幕时间重叠（这正是叠加轨的用途）；
 // 只要求不与叠加轨自身已有段重叠，范围夹进相邻叠加段之间。
-function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY) {
+function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, textTiming = null) {
   const overlay = getOverlayTrack();
   if (!overlay || !Array.isArray(overlay.segments)) {
     MaweHint.flashHint('当前没有可用的叠加字幕轨', 'invalid');
@@ -552,7 +556,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
       id: window.AsrEditorUtils.uniqueStableSegmentId(overlay.segments, `overlay-${index + 1}`, 'overlay'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: textTiming?.text ?? '',
       items: [],
       _dirty: true,
     });
@@ -560,7 +564,8 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     window.AsrEditorUtils.shiftGroupReferenceIndices(overlay.segments, index, 1);
     overlay._dirty = true;
     MaweSelection.clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    const committed = command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) });
+    if (textTiming) return committed;
     window.MaweCuePanelWiring.selectOverlayCueRow(index);
     // 与主/副字幕一致：新建后在字幕块上方弹出快速编辑气泡直接输入；
     // 气泡打不开时回退聚焦下方字幕面板文本框。
@@ -573,7 +578,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
 
     MaweHint.flashHint(`已新增第 ${index + 1} 条叠加字幕`, 'success');
-  });
+  }, { textTiming });
 }
 
 // 右键菜单 / 后续菜单入口：在指针时间点创建一条默认时长的叠加字幕，
