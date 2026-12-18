@@ -111,12 +111,33 @@ async function captureToast(page, toast, filename) {
   }, animations:'disabled'});
 }
 
+test('单条和两条删除提示带字幕单位，两条可撤销', async ({page}) => {
+  await page.locator('.cue[data-idx="2"] .text').first().click({button:'right'});
+  await menu(page).getByText('删除字幕', {exact:true}).click();
+  await expect(notice(page,'已删除 1 条字幕')).toHaveText('已删除 1 条字幕');
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => amounts(page)).toMatchObject({main:3});
+  await selectMain(page,[1,2]);
+  await page.locator('.cue[data-idx="1"] .text').first().click({button:'right'});
+  await menu(page).getByText('删除 2 条字幕', {exact:true}).click();
+  const toast = notice(page,'已删除 2 条字幕');
+  await expect(toast.locator('.hint-message')).toHaveText('已删除 2 条字幕');
+  await exactUndo(toast).click();
+  await expect.poll(() => amounts(page)).toMatchObject({main:3});
+  await page.evaluate(() => window.MAWE_I18N.applyLanguage('en'));
+  await selectMain(page,[2]);
+  await page.locator('.cue[data-idx="2"] .text').first().click({button:'right'});
+  await menu(page).getByText('Delete subtitle', {exact:true}).click();
+  await expect(notice(page,'Deleted 1 subtitle')).toHaveText('Deleted 1 subtitle');
+});
+
 test('批量删除：聚合实际删除数，Undo 一次恢复副轨、绑定、字词和选区', async ({page}) => {
   const before=await projectTruth(page);
   await bulkDelete(page);
   const baseline = process.env.MAW_TOAST_BASELINE === '1';
-  const toast=notice(page,baseline?'已删除 2 条':'已删除 3 条');
+  const toast=notice(page,baseline?'已删除 2 条字幕':'已删除 3 条字幕');
   await expect(toast).toBeVisible();
+  if (!baseline) await expect(toast.locator('.hint-message')).toHaveText('已删除 3 条字幕');
   await captureToast(page,toast,baseline?'toast-before.png':'toast-after-dark.png');
   if (baseline) { await expect(exactUndo(toast)).toHaveCount(0); return; }
   await expect.poll(() => amounts(page)).toEqual({ main:1, secondary:2, bindings:0 });
@@ -209,7 +230,7 @@ test('批量覆盖：还原原文与原字词，随后改字不会被旧提示�
 test('清除叠加轨表情包与清色：保存组关系，Undo 和普通 Ctrl+Z 各复原原数据', async ({page}) => {
   const before=await projectTruth(page);
   await page.locator('.cue[data-overlay-idx="0"]').click({button:'right'});
-  await menu(page).getByText('删除表情包',{exact:true}).click();
+  await menu(page).getByText('移除表情包',{exact:true}).click();
   const stickerToast=notice(page,'已清除叠加字幕表情包');
   await expect(exactUndo(stickerToast)).toBeEnabled();
   await stickerToast.hover({position:{x:13,y:17}});
@@ -292,7 +313,7 @@ test('服务器已写入旧版本、响应尚未到：Undo 前后都留脏，下
   test.setTimeout(120_000);
   const before=await projectTruth(page);
   await bulkDelete(page);
-  const undo=exactUndo(notice(page,'已删除 3 条'));
+  const undo=exactUndo(notice(page,'已删除 3 条字幕'));
   await undo.focus();
   let letReply, recordDiskWrite;
   const held=new Promise(resolve=>{letReply=resolve;});
@@ -335,7 +356,7 @@ test('保存失败仍可撤销当前内存操作，切换项目不会撤掉另�
   test.setTimeout(120_000);
   const before=await projectTruth(page);
   await bulkDelete(page);
-  const undo=exactUndo(notice(page,'已删除 3 条'));
+  const undo=exactUndo(notice(page,'已删除 3 条字幕'));
   await undo.focus();
   const save=page.waitForResponse(res=>res.url().endsWith('/api/project') && res.request().method()==='POST' && res.status()===503);
   await page.route('**/api/project',route=>route.request().method()==='POST'
@@ -351,7 +372,7 @@ test('保存失败仍可撤销当前内存操作，切换项目不会撤掉另�
   await reopenSavedProject(page);
 
   await bulkDelete(page);
-  const stale=await exactUndo(notice(page,'已删除 3 条')).elementHandle();
+  const stale=await exactUndo(notice(page,'已删除 3 条字幕')).elementHandle();
   page.on('dialog',dialog=>dialog.accept());
   await page.locator('#open-project-file').setInputFiles({
     name:'synthetic-next.mosp', mimeType:'application/json',
