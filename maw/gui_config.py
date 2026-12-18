@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -901,7 +902,17 @@ def _env_bool(value: str, default: bool = False) -> bool:
     return default
 
 
+# Native WebView bridge methods run on separate threads. Keep each read/merge/write
+# together, not the remote credential checks which can take seconds.
+_ENV_WRITE_LOCK = threading.Lock()
+
+
 def save_env(path: Path, updates: Mapping[str, str]) -> None:
+    with _ENV_WRITE_LOCK:
+        _merge_env(path, updates)
+
+
+def _merge_env(path: Path, updates: Mapping[str, str]) -> None:
     for key, value in updates.items():
         if "\x00" in value or (value and value.splitlines() != [value]):
             raise ValueError(f"{key}: value must not contain control characters")

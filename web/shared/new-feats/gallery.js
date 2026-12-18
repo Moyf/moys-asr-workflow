@@ -44,9 +44,10 @@ export function initMawNewFeatures() {
   window.MawNewFeatures = { mount: mountGallery, browserStorage: featureBrowserStorage, visible: featureControlVisible, showCoachMark, dismissCoachMark };
 }
 
-export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel }) {
+export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, onFirstClose, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel }) {
   if (!entry) return;
   const isEditor = surface === 'editor';
+  let contentObserver;
   const copy = () => newFeatureStrings(language());
   const available = card => !card.action || actions[card.action]?.available();
   const list = () => listFeatures({ surface, version, available });
@@ -108,6 +109,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   let current = null;
   let playback = [];
   let archivePage = null;
+  let pageSize = ARCHIVE_PAGE_SIZE;
+  let firstClosePending = false;
   let archiveFilter = 'all';
   let returnFocus = null;
   let issue = '';
@@ -117,11 +120,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   let restarting = false;
   let deferred = false;
   let shown = false;
+  let backdropPress = null;
+  let backdropRelease = null;
+  const startup = window.MawFeatureStartup;
   let timer = 0;
-  let lastActivity = performance.now();
   let announcementTimer;
-  const pointers = new Set();
-  const activityEvents = ['keydown', 'input', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'dragover', 'drop', 'wheel', 'focusin', 'visibilitychange'];
 
   const read = Promise.resolve().then(() => storage.read()).then(prefs => {
     if (!prefs || typeof prefs.enabled !== 'boolean' || !Array.isArray(prefs.seen)
@@ -129,9 +132,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
         || (prefs.reviewed !== undefined && (!Array.isArray(prefs.reviewed)
           || !prefs.reviewed.every(id => typeof id === 'string')))) throw new Error();
     preferences = prefs;
+    firstClosePending = isEditor && !prefs.seen.length && !prefs.reviewed?.length;
   }).catch(() => { issue = 'readError'; deferred = true; }).finally(() => {
     pendingRead = false;
     refreshDialogState();
+    checkStartupWindow();
   });
 
   function announce(key) {
@@ -170,6 +175,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     if (restart) restart.disabled = !preferences || restarting;
     if (restart) {
       dialog.querySelector('.maw-feature-content').inert = restarting;
+      dialog.querySelector('.maw-feature-filter').inert = restarting;
       const pager = dialog.querySelector('.maw-feature-archive-pager');
       if (pager) pager.inert = restarting;
     }
@@ -248,11 +254,19 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   }
 
   function close({ focus = true, review = false } = {}) {
+    backdropPress = null;
+    backdropRelease = null;
     remember(review);
     playback = [];
     archivePage = null;
     archiveFilter = 'all';
     dialog.close();
+    if (focus && firstClosePending) {
+      firstClosePending = false;
+      requestAnimationFrame(() => {
+        if (!dialog.open && !document.querySelector('dialog[open]')) onFirstClose?.();
+      });
+    }
     if (focus) {
       const target = returnFocus === shortcut && !featureControlVisible(shortcut) ? fallbackFocus : returnFocus;
       if (featureControlVisible(target)) target.focus();
@@ -260,24 +274,29 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     returnFocus = null;
   }
 
-  function open(card = null, { keepFocus = false, dotShift = 0 } = {}) {
+  function open(card = null, { keepFocus = false, dotShift = 0, anchorIndex } = {}) {
     dismissCoachMark();
     if (!dialog.open) returnFocus = document.activeElement;
     current = card;
     if (issue === 'unavailable' || issue === 'restartEmpty') issue = '';
-    render({ keepFocus, dotShift });
-    if (!dialog.open) dialog.showModal();
+    render({ keepFocus, dotShift, anchorIndex });
+    if (!dialog.open) {
+      dialog.showModal();
+      if (!card) fitArchive(anchorIndex);
+    }
     if (!keepFocus) focusTitle();
   }
 
   function showArchive() {
-    if (archivePage !== null && current) {
-      const index = archiveCards().indexOf(current);
-      if (index >= 0) archivePage = Math.floor(index / ARCHIVE_PAGE_SIZE);
-    }
+    // A reader may page through details before ever opening the archive.
+    // Refit from six rows even if the window grew while the list was closed.
+    const index = current ? archiveCards().indexOf(current) : -1;
+    const anchorIndex = index >= 0 ? index : (archivePage ?? 0) * pageSize;
+    pageSize = ARCHIVE_PAGE_SIZE;
+    archivePage = Math.floor(anchorIndex / pageSize);
     remember(true);
     playback = [];
-    open();
+    open(null, { anchorIndex });
   }
 
   function startPlayback(cards, first = cards[0]) {
@@ -331,11 +350,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     render({ keepFocus: true });
   }
 
-  function render({ keepFocus = false, dotShift = 0 } = {}) {
+  function render({ keepFocus = false, dotShift = 0, anchorIndex, focusSource } = {}) {
     const labels = copy();
     const card = current;
     dialog.dataset.card = card?.id ?? '';
-    const previousFocus = keepFocus ? document.activeElement : null;
+    const previousFocus = keepFocus ? (focusSource ?? document.activeElement) : null;
     const title = el('h2', '', card ? labels[card.copy][0] : labels.all);
     title.id = 'maw-feature-title';
     title.tabIndex = -1;
@@ -349,6 +368,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     const controls = el('div', 'maw-feature-footer-controls');
     const archivePreferences = card ? null : el('div', 'maw-feature-archive-preferences');
     let pagedArchive = false;
+    let filterLabel;
     const releaseVersion = (item, detail = false) => {
       if (!item?.sinceVersion) return '';
       const label = labels.releaseVersion;
@@ -366,7 +386,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       dialog.setAttribute('aria-describedby', description.id);
       const story = el('div', 'maw-feature-story', description);
       const layout = el('div', 'maw-feature-layout', story);
-      if (card.demo) layout.append(renderFeatureDemo(el, labels, card));
+      if (card.demo) layout.append(renderFeatureDemo(el, labels, card, modKeyLabel));
       main.append(layout);
       const actionsRow = el('div', 'maw-feature-actions');
       if (card.action) {
@@ -376,7 +396,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
       const all = button(labels.all, showArchive);
       all.dataset.featureControl = 'archive';
-      actionsRow.append(all);
+      const allHint = el('span', 'maw-feature-all-tooltip', labels.allHint);
+      allHint.id = 'maw-feature-all-tooltip';
+      allHint.setAttribute('role', 'tooltip');
+      all.setAttribute('aria-describedby', allHint.id);
+      actionsRow.append(el('div', 'maw-feature-all-control', all, allHint));
       controls.append(actionsRow);
       const index = playback.indexOf(card);
       if (playback.length > 1 && index >= 0) {
@@ -411,9 +435,9 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       const availableCards = list();
       const cards = archiveCards(availableCards);
       pagedArchive = availableCards.length > ARCHIVE_PAGE_SIZE;
-      const pageCount = Math.ceil(cards.length / ARCHIVE_PAGE_SIZE);
+      const pageCount = Math.ceil(cards.length / pageSize);
       archivePage = Math.max(0, Math.min(archivePage ?? 0, pageCount - 1));
-      const start = archivePage * ARCHIVE_PAGE_SIZE;
+      const start = archivePage * pageSize;
       const filter = el('select', '');
       filter.dataset.featureControl = 'filter';
       for (const [value, label] of [['all', labels.archiveAll], ['unread', labels.archiveUnread],
@@ -429,7 +453,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
         archivePage = 0;
         render({ keepFocus: true });
       });
-      const rows = cards.slice(start, start + ARCHIVE_PAGE_SIZE).map(item => {
+      const rows = cards.slice(start, start + pageSize).map(item => {
         const row = button('', () => {
           const eligible = archiveCards();
           if (eligible.includes(item)) startPlayback(eligible, item);
@@ -442,8 +466,8 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
         row.lastElementChild.setAttribute('aria-hidden', 'true');
         return el('li', '', row);
       });
+      filterLabel = el('label', 'maw-feature-filter', el('span', '', labels.archiveFilter), filter);
       main.append(el('p', 'maw-feature-description', labels.archiveHint),
-        el('label', 'maw-feature-filter', el('span', '', labels.archiveFilter), filter),
         cards.length ? el('ul', 'maw-feature-list', ...rows)
           : el('p', 'maw-feature-empty', availableCards.length ? labels.archiveNoMatches : labels.empty));
       if (pageCount > 1) {
@@ -478,13 +502,32 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     );
     footer.append(controls);
     main.append(status);
+    const contentSlot = card && !isEditor ? el('div', 'maw-feature-scroll-frame', main) : main;
     const frame = el('div', pagedArchive ? 'maw-feature-frame maw-feature-paged-archive' : 'maw-feature-frame',
       el('header', 'maw-feature-header',
         el('div', '', el('p', 'maw-feature-kicker', `${labels.title} / ${labels[surface]}`),
            el('div', 'maw-feature-title-row', title, releaseVersion(card, true))), closeButton),
-      main, footer);
+      contentSlot, footer);
+    if (filterLabel) {
+      if (isEditor) closeButton.before(filterLabel);
+      else main.firstElementChild.after(filterLabel);
+    }
+    contentObserver?.disconnect();
     dialog.replaceChildren(...(card && mascot ? [mascot, frame] : [frame]));
+    if (card && !isEditor) {
+      const updateFade = () => {
+        main.toggleAttribute('data-fade-top', main.scrollTop > 1);
+        main.toggleAttribute('data-fade-bottom', main.scrollTop + main.clientHeight < main.scrollHeight - 1);
+        contentSlot.toggleAttribute('data-fade-top', main.hasAttribute('data-fade-top'));
+        contentSlot.toggleAttribute('data-fade-bottom', main.hasAttribute('data-fade-bottom'));
+      };
+      main.addEventListener('scroll', updateFade, { passive: true });
+      requestAnimationFrame(updateFade);
+      contentObserver = new ResizeObserver(updateFade);
+      contentObserver.observe(main);
+    }
     refreshDialogState();
+    if (!card && dialog.open && fitArchive(anchorIndex, previousFocus)) return;
     if (keepFocus) {
       const nextFocus = [...dialog.querySelectorAll('[data-feature-control]')]
         .find(node => node.dataset.featureControl === previousFocus?.dataset.featureControl);
@@ -496,6 +539,26 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
     }
   }
+
+  // Measure the available space after layout, including wrapped header and footer.
+  function fitArchive(anchorIndex = archivePage * pageSize, focusSource = document.activeElement) {
+    const content = dialog.querySelector('.maw-feature-paged-archive .maw-feature-content');
+    const list = content?.querySelector('.maw-feature-list');
+    if (!list || pageSize <= 1 || content.scrollHeight <= content.clientHeight + 1) return false;
+    pageSize--;
+    archivePage = Math.floor(anchorIndex / pageSize);
+    render({ keepFocus: true, anchorIndex, focusSource });
+    return true;
+  }
+  window.addEventListener('resize', () => {
+    if (!dialog.open || current || !isEditor) return;
+    const focusedId = document.activeElement?.dataset.featureRow;
+    const index = focusedId ? archiveCards().findIndex(card => card.id === focusedId) : -1;
+    const anchorIndex = index >= 0 ? index : archivePage * pageSize;
+    pageSize = ARCHIVE_PAGE_SIZE;
+    archivePage = Math.floor(anchorIndex / pageSize);
+    render({ keepFocus: true, anchorIndex });
+  });
 
   async function openFromEntry(event) {
     const trigger = event.currentTarget;
@@ -526,6 +589,36 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     event.preventDefault();
     close();
   });
+  // A click retargets to the common ancestor when a drag starts inside and
+  // ends outside (or vice versa). Require both real pointer endpoints to be
+  // on the backdrop, outside the dialog's own bounds.
+  const onBackdrop = event => {
+    const box = dialog.getBoundingClientRect();
+    return event.target === dialog && (event.clientX < box.left || event.clientX >= box.right
+      || event.clientY < box.top || event.clientY >= box.bottom);
+  };
+  window.addEventListener('pointerdown', event => {
+    backdropPress = null;
+    backdropRelease = null;
+    if (dialog.open && event.isTrusted && event.isPrimary && event.button === 0 && onBackdrop(event)) {
+      backdropPress = event.pointerId;
+    }
+  }, true);
+  window.addEventListener('pointerup', event => {
+    backdropRelease = dialog.open && event.isTrusted && event.isPrimary && event.button === 0
+      && backdropPress === event.pointerId && onBackdrop(event) ? event.pointerId : null;
+    backdropPress = null;
+  }, true);
+  window.addEventListener('pointercancel', () => { backdropPress = null; backdropRelease = null; }, true);
+  window.addEventListener('blur', () => { backdropPress = null; backdropRelease = null; });
+  dialog.addEventListener('click', event => {
+    const closeBackdrop = dialog.open && event.target === dialog && event.isTrusted && event.button === 0
+      && event.detail > 0 && backdropRelease !== null && onBackdrop(event)
+      && (event.pointerId === undefined || event.pointerId === backdropRelease);
+    backdropRelease = null;
+    if (dialog.open && event.target === dialog) event.stopPropagation();
+    if (closeBackdrop) close();
+  });
   // Intercept before host-level shortcut handlers (some run on document capture).
   window.addEventListener('keydown', event => {
     if (!dialog.open) return;
@@ -552,39 +645,27 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     }
   }, true);
 
-  function noteActivity(event) {
-    lastActivity = performance.now();
-    if (event.type === 'pointerdown') pointers.add(event.pointerId);
-    if (event.type === 'pointerup' || event.type === 'pointercancel') pointers.delete(event.pointerId);
-  }
-  const resetPointers = () => { pointers.clear(); lastActivity = performance.now(); };
-  for (const type of activityEvents) window.addEventListener(type, noteActivity, { capture: true, passive: true });
-  window.addEventListener('blur', resetPointers);
-  window.addEventListener('focus', resetPointers);
-  function checkIdle() {
-    if (deferred || shown || !preferences?.enabled
+  function checkStartupWindow() {
+    if (!startup?.active()) { clearInterval(timer); return; }
+    if (pendingRead) return;
+    if (deferred || !preferences || !preferences.enabled
         || !features.some(card => card.surface === surface && card.promoted && isUnread(card.id)
           && !preferences.seen.includes(card.id))) {
+      startup.finish();
       clearInterval(timer);
-      for (const type of activityEvents) window.removeEventListener(type, noteActivity, true);
-      window.removeEventListener('blur', resetPointers);
-      window.removeEventListener('focus', resetPointers);
       return;
     }
-    const active = document.activeElement;
-    if (dialog.open || document.hidden || !document.hasFocus() || pointers.size || active?.isContentEditable
-        || active?.matches('textarea, select, input:not([type="checkbox"]):not([type="radio"])')
-        || performance.now() - lastActivity < 1500
+    if (!document.hasFocus() || dialog.open
         || document.querySelector('.mawe-tooltip[aria-hidden="false"]') || !readyAndIdle()) return;
     const unread = list().filter(card => isUnread(card.id));
     const candidate = recommendFeature(unread, preferences, shown, used);
     if (candidate) {
       shown = true;
+      startup.finish();
+      clearInterval(timer);
       startPlayback(unread, candidate);
     }
   }
-  void read.then(() => {
-    timer = window.setInterval(checkIdle, 500);
-  });
+  if (startup?.active()) timer = window.setInterval(checkStartupWindow, 250);
   return refreshDialogState;
 }

@@ -6,6 +6,9 @@ import { cleanupTempDir, disableOnboarding, findFreePort,
 
 let tempDir;
 let server;
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+});
 test.beforeAll(async () => {
   tempDir = makeTempDir('marker-editing-gate');
   server = await startBlankServer(await findFreePort(), join(tempDir, '.settings'));
@@ -270,4 +273,24 @@ test('turning marker editing off during a drag cancels the pending region', asyn
   const click = await point(page, 2600);
   await page.mouse.dblclick(click.x, click.y);
   await expect.poll(() => page.evaluate(() => MaweBoot.DATA.markers.length)).toBe(2);
+});
+
+test('marker preview follows the actual double-click time and avoids the right edge', async ({page}, testInfo) => {
+  await page.route('**/api/new-features', route => route.fulfill({json: {enabled: false, seen: [], recent: ''}}));
+  await seed(page);
+  await page.locator('#markers-quick-toggle').click();
+  const track = page.locator('.waveform-marker-track').first();
+  const box = await track.boundingBox();
+  const pos = {x: Math.floor(box.width - 30), y: 8};
+  await track.hover({position: pos});
+  const preview = track.locator('.marker-add-preview');
+  await expect(preview).toHaveText('双击添加');
+  const x = (await preview.boundingBox()).x;
+  await expect(preview.locator('.before-point')).toBeVisible();
+  await page.locator('#waveform-pane').screenshot({path: testInfo.outputPath('marker.png')});
+  await track.dblclick({position: pos});
+  await expect(preview).toHaveCount(0);
+  const marker = track.locator('[data-marker-id]:not([data-marker-id="original"])').first();
+  await expect(marker).toBeVisible();
+  expect(Math.abs((await marker.boundingBox()).x - x)).toBeLessThan(1);
 });

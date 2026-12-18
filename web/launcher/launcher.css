@@ -533,8 +533,25 @@ body:not(.launcher-ready) .shell {
   margin-top: 0;
 }
 
+.server-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.card .server-card-heading h2 {
+  margin: 0;
+}
+
 /* 最近工程：serverCard 工程文件输入框下方的紧凑列表；空列表时整块隐藏。
    顶部间距由 .field 的 margin-top 提供（.field 只有上边距，见 UI 间距约定）。 */
+#dashscopeRegionOptions > summary { cursor: pointer; }
+#dashscopeRegionOptions > .hint,
+#dashscopeRegionOptions > button { margin-top: 10px; }
+
 .recent-projects-field {
   gap: 8px;
 }
@@ -613,6 +630,11 @@ body:not(.launcher-ready) .shell {
   background: color-mix(in srgb, var(--amber) 16%, transparent);
   color: var(--amber-hover);
   font-size: 12px;
+}
+
+.recent-project-item:not(.is-missing) .recent-project-badge {
+  background: var(--accent-tint);
+  color: var(--accent);
 }
 
 label {
@@ -1399,7 +1421,15 @@ label {
 }
 
 .key-row {
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.path-row.llm-key-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.llm-key-row .settings-actions {
+  flex-wrap: nowrap;
 }
 
 .llm-model-picker {
@@ -1986,7 +2016,15 @@ textarea::placeholder {
   overflow-wrap: anywhere;
 }
 
+.error-notice-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
 .error-notice-context {
+  min-width: 0;
   margin: 0;
   white-space: pre-line;
   color: var(--text-muted);
@@ -2015,6 +2053,7 @@ textarea::placeholder {
 }
 
 .error-notice-actions {
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2027,7 +2066,9 @@ textarea::placeholder {
 .error-notice-actions .small {
   width: auto;
   min-height: 30px;
-  white-space: nowrap;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .error-notice-close {
@@ -3821,3 +3862,25 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #launcherUpdateGithub { margin-inline-end: auto; }
 #launcherUpdateSettings .check-field + .hint { margin: 8px 0 12px; }
 #launcherUpdateStatus { margin-inline-start: 8px; }
+
+/* Keep long cache paths inside the settings sheet and actions distinct. */
+#localPreparePlan { margin-block: 12px; }
+#localPreparePlan > summary { cursor: pointer; }
+#localPlanRows { margin: 8px 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+#localPlanRows > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+#localPlanRows > li + li { margin-top: 8px; }
+#localPlanRows code { overflow-wrap: anywhere; }
+#localPlanRows .plan-badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; white-space: nowrap; font-size: 12px; }
+#localPlanRows .plan-badge.ready { border-color: var(--green); color: var(--green); }
+#localPlanRows .plan-badge.missing { border-color: var(--accent); color: var(--accent); }
+#localPlanRows .plan-path-wrap { position: relative; }
+#localPlanRows .plan-path-tooltip {
+  position: absolute; z-index: 5; inset-inline-start: 0; inset-block-end: 100%;
+  width: max-content; max-width: min(24rem, 70vw); padding: 6px 10px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-panel); color: var(--text-primary, var(--text));
+  font-size: 12px; overflow-wrap: anywhere; visibility: hidden;
+}
+#localPlanRows .plan-path:is(:hover, :focus) + .plan-path-tooltip,
+#localPlanRows .plan-path-tooltip:hover { visibility: visible; }
+#localPreparePlan > .field { margin-top: 0; padding-top: 12px; }

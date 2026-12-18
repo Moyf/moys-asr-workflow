@@ -4,14 +4,15 @@ action: Show entry
 
 # Compare text and timing before and after processing
 
-In Toolbox, find Comparison tools below Results.
-Both shortcuts try to load the original input and the latest subtitle output.
+After processing in Toolbox,
+find Comparison tools below Results.
 
-**Transcript compare**: Compare subtitle text side by side from SRT files or MAW projects (.mosp / .json).
-Load up to 10 files. Hide or restore files individually to exclude or include them.
-Use MAW --compare with file paths to open Transcript compare directly.
+**Transcript compare**:
+Open the transcript comparison
+to see changes side by side.
 
-**Timestamp compare**: Compare subtitle start and end times in up to two files, and inspect word or character timings in projects.
-The shortcut only preloads MAW projects. Once open, you can add an SRT to check its cue timings.
+**Timestamp compare**:
+Focus on timing differences between two projects,
+including detailed word and character timings.
 
-> Neither comparison changes your input files.
+> A handy little tool that has been hidden away for a long time!

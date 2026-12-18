@@ -279,12 +279,12 @@ jobs:
         shell: pwsh
         run: .\scripts\build-windows.ps1 -SkipTests
 
-      - name: Verify bundled FAQ
+      - name: Verify bundled user documentation
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          if (-not (Test-Path -LiteralPath 'dist\MAW\FAQ-常见问题.txt' -PathType Leaf)) {
-            throw 'Missing dist\MAW\FAQ-常见问题.txt after build.'
+          foreach ($Doc in @('FAQ-常见问题.txt', 'user/CLI.md', 'skills/maw-subtitle-pipeline/SKILL.md')) {
+            $Path = Join-Path 'dist/MAW/docs' $Doc
+            if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Missing $Path after build." }
           }
 
       - name: Verify runtime requirements bundled

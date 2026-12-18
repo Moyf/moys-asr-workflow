@@ -223,7 +223,12 @@ export async function makeFirstCueWordSplittable(page) {
 // arrow-key behavior and leaves no Shift-selection anchor for tests that are
 // exercising the editor itself.  Onboarding has its own dedicated spec, so
 // only callers that opt into this helper skip it.
-export async function disableOnboarding(page) {
+export async function disableOnboarding(page, { skipNewFeatures = false } = {}) {
+  if (skipNewFeatures) {
+    await page.route('**/api/new-features', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+      : route.fallback());
+  }
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed');
 
@@ -455,7 +460,7 @@ async function launchServerProcess(pythonArgs, port, env, { waitForStartup = fal
 
 export async function startServer(projectJsonPath, mediaPath, port, {
   readinessTimeoutMs = 30_000, extractWaveform = false, waitForStartup = true,
-  entrypoint = 'server-editor/serve.py', env = {},
+  entrypoint = 'server-editor/serve.py', env = {}, sampleSession = false, sampleExportMedia = null,
 } = {}) {
   const settingsRoot = join(dirname(projectJsonPath), '.settings');
   mkdirSync(settingsRoot, { recursive: true });
@@ -464,6 +469,8 @@ export async function startServer(projectJsonPath, mediaPath, port, {
     projectJsonPath,
     ...(mediaPath ? ['-m', mediaPath] : []),
     ...(extractWaveform ? [] : ['--no-waveform']),
+    ...(sampleSession ? ['--sample-session'] : []),
+    ...(sampleExportMedia ? ['--sample-export-media', sampleExportMedia] : []),
     '--port', String(port),
     '--no-open',
   ];

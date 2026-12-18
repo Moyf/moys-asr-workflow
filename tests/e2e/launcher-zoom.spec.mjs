@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 const launcherPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/launcher/index.html');
 
 test('Launcher theme choice remains selected after reload', async ({ page }) => {
+  // The theme persistence journey does not exercise the startup tip.
+  await page.addInitScript(() => localStorage.setItem(
+    'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await page.goto(`file://${launcherPath}`);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);

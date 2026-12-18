@@ -209,113 +209,30 @@ export function initMaweContextMenus() {
   }
 
 
-  function showContextMenu(x, y, idx, waveformTimeMs = null, { splitTextMode = null } = {}) {
-  ctxLastClickX = x; ctxLastClickY = y;
-  MaweDom.ctxmenu.innerHTML = '';
-  // 当前条不在选中里 → 立刻选中（但不改变多选）
-  const isMulti = MaweSelection.selectedIdxs.size > 1 && MaweSelection.selectedIdxs.has(idx);
-  if (!isMulti && (!MaweSelection.selectedIdxs.has(idx) || MaweSelection.selectedIdxs.size !== 1)) {
-    MaweSelection.selectOnly(idx);
-    MaweSelection.lastClickedIdx = idx;
-  }
-  const targetIdxs = isMulti ? [...MaweSelection.selectedIdxs] : [idx];
-  const { wrapper: advanced, list: advancedList } = createContextSubmenu('高级操作', 'word-timing-advanced');
-  advancedList.classList.add('word-timing-advanced-list');
-  const convertWords = document.createElement('button');
-  convertWords.type = 'button';
-  convertWords.className = 'item danger';
-  convertWords.textContent = '字词拆成字幕…';
-  convertWords.addEventListener('click', () => {
-    MaweDom.ctxmenu.classList.remove('show');
-    MaweWordTiming.openConversion(targetIdxs);
-  });
-  const addAdvancedOverlayConvert = (ids) => {
-    const convertOverlay = document.createElement('button');
-    convertOverlay.type = 'button';
-    convertOverlay.className = 'item';
-    convertOverlay.textContent = ids.length > 1 ? `转为叠加字幕 ${ids.length} 条` : '转为叠加字幕';
-    convertOverlay.addEventListener('click', () => {
-      MaweDom.ctxmenu.classList.remove('show');
-      convertMainCuesToOverlay(ids);
-    });
-    advancedList.appendChild(convertOverlay);
-  };
-
-  const adjustTime = document.createElement('button');
-  adjustTime.type = 'button';
-  adjustTime.className = 'item';
-  adjustTime.textContent = '调整时间…';
-  adjustTime.addEventListener('click', () => {
-    MaweDom.ctxmenu.classList.remove('show');
-    MaweSegmentOps.openSubtitleTimeOffsetModal(targetIdxs);
-  });
-  advancedList.appendChild(adjustTime);
-
-  function addItem(label, kbd, fn, opts = {}) {
-    const it = document.createElement('div');
-    it.className = 'item' + (opts.danger ? ' danger' : '') + (opts.disabled ? ' disabled' : '');
-    const lbl = document.createElement('span'); lbl.textContent = label;
-    const kb = document.createElement('kbd'); kb.textContent = kbd || '';
-    if (!kbd) kb.style.visibility = 'hidden';
-    it.appendChild(lbl); it.appendChild(kb);
-    if (!opts.disabled) it.addEventListener('click', () => { MaweDom.ctxmenu.classList.remove('show'); fn(); });
-    MaweDom.ctxmenu.appendChild(it);
-  }
-  function addSep() {
-    const s = document.createElement('div'); s.className = 'sep'; MaweDom.ctxmenu.appendChild(s);
-  }
-
-  // 颜色子菜单：首行「标记颜色 + 1~5 键位提示」，下方一排加大号色块（好辨认也好点击）
-  function addColorSubmenu(targets) {
-    const row = document.createElement('div');
-    row.className = 'item';
-    row.style.cssText = 'cursor:default;display:block;';
-    row.addEventListener('click', e => e.stopPropagation());
-    const head = document.createElement('div');
-    head.style.cssText = 'display:flex;align-items:center;';
-    const lbl = document.createElement('span');
-    lbl.textContent = '标记颜色';
-    head.appendChild(lbl);
-    const rangeHint = document.createElement('kbd');
-    rangeHint.textContent = '1~5';
-    rangeHint.style.marginLeft = 'auto';
-    head.appendChild(rangeHint);
-    row.appendChild(head);
-    const swatches = document.createElement('div');
-    swatches.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
-    MaweColors.COLOR_PALETTE.forEach((c, colorIndex) => {
-      const sw = document.createElement('span');
-      sw.title = `${c.label}（按 ${colorIndex + 1}）`;
-      sw.style.cssText = `width:22px;height:22px;border-radius:50%;background:${c.value};border:1px solid rgba(255,255,255,.25);cursor:pointer;display:inline-block;box-sizing:border-box;flex:0 0 auto;`;
-      sw.addEventListener('mouseenter', () => sw.style.transform = 'scale(1.15)');
-      sw.addEventListener('mouseleave', () => sw.style.transform = '');
-      sw.addEventListener('click', (e) => {
-        e.stopPropagation();
-        MaweDom.ctxmenu.classList.remove('show');
-        MaweStickerPicker.assignColor(targets, c.name);
-      });
-      swatches.appendChild(sw);
-    });
-    row.appendChild(swatches);
-    MaweDom.ctxmenu.appendChild(row);
-    // 「清除颜色」项：仅当选中范围内有颜色时显示
-    const hasColorInRange = targets.some(i =>
-      MaweBoot.DATA.segments[i].color || MaweBoot.DATA.segments[i].color_ref);
-    if (hasColorInRange) {
-      addItem('清除颜色', '0', () => MaweStickerPicker.clearColorOnTargets(targets), { danger: true });
-    }
-  }
-
   // 「左右添加字符」子菜单：数据驱动预设 + 自定义输入。插入一律双符号形式；
   // 「单双符号」设置只影响识别/解析，不影响这里插入的内容。
   // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
   // 分组：行内 MASS ／ 分隔线 ／ 句级效果（标签缀「整句」胶囊）／ 分隔线 ／ 常驻 +
   // 自定义；组序与组内排序都跟随 WRAP_CHAR_PRESETS 数组序。
+  // targets 是主字幕下标数组，或叠加字幕目标 { kind: 'overlay', segment }。
   function visibleWrapCharPresets() {
     const assMode = MaweSettings.EDITOR_SETTINGS.assMode === true;
     return (window.AsrEditorUtils.WRAP_CHAR_PRESETS || []).filter(preset => !preset.ass || assMode);
   }
   function addWrapCharsSubmenu(targets, container = MaweDom.ctxmenu) {
+    // 快照对象身份，避免自定义弹窗打开后换轨或替换工程时误改同下标字幕。
+    const overlay = MaweBoot.DATA.overlay_track?.segments || [];
+    const selected = MaweState.selection.indices('overlay');
+    const fromOverlay = targets?.kind === 'overlay';
+    const inside = !fromOverlay || selected.has(overlay.indexOf(targets.segment));
+    const mainIndices = fromOverlay ? MaweSelection.activeMainIndices() : targets;
+    if (inside && selected.size) {
+      targets = {
+        kind: 'selection',
+        main: mainIndices.map(i => MaweBoot.DATA.segments[i]),
+        overlay: [...selected].map(i => overlay[i]),
+      };
+    }
     const wrapPresets = visibleWrapCharPresets();
     const { wrapper: row, list } = createContextSubmenu('左右添加字符');
     const addListSep = () => {
@@ -371,6 +288,109 @@ export function initMaweContextMenus() {
     container.appendChild(row);
   }
 
+
+  function showContextMenu(x, y, idx, waveformTimeMs = null, { splitTextMode = null } = {}) {
+  ctxLastClickX = x; ctxLastClickY = y;
+  MaweDom.ctxmenu.innerHTML = '';
+  // 右键明确指向被动联选的主字幕时，先把它设为唯一操作目标。
+  const passive = MaweState.selection.isPassiveMain(idx);
+  if (passive || !MaweSelection.selectedIdxs.has(idx)) {
+    MaweSelection.selectOnly(idx, !passive);
+    MaweSelection.lastClickedIdx = idx;
+  }
+  const targetIdxs = MaweSelection.activeMainIndices();
+  const isMulti = targetIdxs.length > 1;
+  const { wrapper: advanced, list: advancedList } = createContextSubmenu('高级操作', 'word-timing-advanced');
+  advancedList.classList.add('word-timing-advanced-list');
+  const convertWords = document.createElement('button');
+  convertWords.type = 'button';
+  convertWords.className = 'item danger';
+  convertWords.textContent = '字词拆成字幕…';
+  convertWords.addEventListener('click', () => {
+    MaweDom.ctxmenu.classList.remove('show');
+    MaweWordTiming.openConversion(targetIdxs);
+  });
+  const addAdvancedOverlayConvert = (ids) => {
+    const convertOverlay = document.createElement('button');
+    convertOverlay.type = 'button';
+    convertOverlay.className = 'item';
+    convertOverlay.textContent = ids.length > 1 ? `转为叠加字幕 ${ids.length} 条` : '转为叠加字幕';
+    convertOverlay.addEventListener('click', () => {
+      MaweDom.ctxmenu.classList.remove('show');
+      convertMainCuesToOverlay(ids);
+    });
+    advancedList.appendChild(convertOverlay);
+  };
+
+  const adjustTime = document.createElement('button');
+  adjustTime.type = 'button';
+  adjustTime.className = 'item';
+  adjustTime.textContent = '调整时间…';
+  adjustTime.addEventListener('click', () => {
+    MaweDom.ctxmenu.classList.remove('show');
+    MaweSegmentOps.openSubtitleTimeOffsetModal(targetIdxs);
+  });
+  advancedList.appendChild(adjustTime);
+
+  function addItem(label, kbd, fn, opts = {}) {
+    const it = document.createElement('div');
+    it.className = 'item' + (opts.danger ? ' danger' : '') + (opts.disabled ? ' disabled' : '');
+    const lbl = document.createElement('span'); lbl.textContent = label;
+    const kb = document.createElement('kbd'); kb.textContent = kbd || '';
+    if (!kbd) kb.style.visibility = 'hidden';
+    it.appendChild(lbl); it.appendChild(kb);
+    if (!opts.disabled) it.addEventListener('click', () => { MaweDom.ctxmenu.classList.remove('show'); fn(); });
+    MaweDom.ctxmenu.appendChild(it);
+  }
+  function addSep() {
+    const s = document.createElement('div'); s.className = 'sep'; MaweDom.ctxmenu.appendChild(s);
+  }
+
+  // 颜色子菜单：首行「标记颜色 + 1~5 键位提示」，下方一排加大号色块（好辨认也好点击）
+  function addColorSubmenu(targets) {
+    const overlay = [...MaweState.selection.indices('overlay')];
+    const row = document.createElement('div');
+    row.className = 'item';
+    row.style.cssText = 'cursor:default;display:block;';
+    row.addEventListener('click', e => e.stopPropagation());
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;align-items:center;';
+    const lbl = document.createElement('span');
+    lbl.textContent = '标记颜色';
+    head.appendChild(lbl);
+    const rangeHint = document.createElement('kbd');
+    rangeHint.textContent = '1~5';
+    rangeHint.style.marginLeft = 'auto';
+    head.appendChild(rangeHint);
+    row.appendChild(head);
+    const swatches = document.createElement('div');
+    swatches.style.cssText = 'display:flex;gap:8px;margin-top:8px;';
+    MaweColors.COLOR_PALETTE.forEach((c, colorIndex) => {
+      const sw = document.createElement('span');
+      sw.title = `${c.label}（按 ${colorIndex + 1}）`;
+      sw.style.cssText = `width:22px;height:22px;border-radius:50%;background:${c.value};border:1px solid rgba(255,255,255,.25);cursor:pointer;display:inline-block;box-sizing:border-box;flex:0 0 auto;`;
+      sw.addEventListener('mouseenter', () => sw.style.transform = 'scale(1.15)');
+      sw.addEventListener('mouseleave', () => sw.style.transform = '');
+      sw.addEventListener('click', (e) => {
+        e.stopPropagation();
+        MaweDom.ctxmenu.classList.remove('show');
+        MaweStickerPicker.assignColor(targets, c.name, overlay);
+      });
+      swatches.appendChild(sw);
+    });
+    row.appendChild(swatches);
+    MaweDom.ctxmenu.appendChild(row);
+    // 「清除颜色」项：仅当选中范围内有颜色时显示
+    const hasColorInRange = targets.some(i =>
+      MaweBoot.DATA.segments[i].color || MaweBoot.DATA.segments[i].color_ref);
+    if (hasColorInRange || overlay.some(i => {
+      const cue = MaweBoot.DATA.overlay_track?.segments[i];
+      return cue?.color || cue?.color_ref;
+    })) {
+      addItem('清除颜色', '0', () => MaweStickerPicker.clearColorOnTargets(targets, overlay), { danger: true });
+    }
+  }
+
   if (!isMulti) {
     // 组 1：拆分与跳转。拆分是字幕行右键菜单的首要动作；按住 Shift 时
     // 换成「渐进拆分」（后半句保留整句原文），再按住 Ctrl/Cmd 换成「复制拆分」。
@@ -407,10 +427,10 @@ export function initMaweContextMenus() {
     const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
     if (stickersEnabled) addItem('分配表情包…', 'T', () => MaweStickerPicker.openStickerPicker([idx], false));
     if (stickersEnabled && (MaweBoot.DATA.segments[idx].sticker || MaweBoot.DATA.segments[idx].sticker_ref)) {
-      addItem('删除表情包', '', () => {
+      addItem('移除表情包', '', () => {
         MaweStickerPicker.removeStickerCascade(idx);
         MaweCuePanel.renderAll();
-        MaweHint.flashHint('已删除', 'success');
+        MaweHint.flashHint('已移除表情包', 'success');
       }, { danger: true });
     }
     addColorSubmenu(targetIdxs);
@@ -605,6 +625,7 @@ export function initMaweContextMenus() {
     showContextMenu,
     showExtensionContextMenu,
     showGapContextMenu,
+    addWrapCharsSubmenu,
     closeContextMenuOnOutsidePointerDown
   });
 }

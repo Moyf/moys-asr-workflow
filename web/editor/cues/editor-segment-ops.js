@@ -1,6 +1,8 @@
+import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { captureVisibleCueListVisualAnchor } from './editor-cue-list-anchor.js';
 import { commitCuePanelEdit } from './editor-cue-panel.js';
 import { finishEdit } from './editor-inline-edit.js';
+import { commitMergeAndCapture, showMergeSeparatorNotice } from './editor-merge-separator.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
 import { projectTimebase, syncSegmentTimebase, timelineTimingAdapter, timelineUiText } from './editor-timeline.js';
@@ -25,7 +27,7 @@ export function initMaweSegmentOps() {
   // === 合并 ===
   // 把 DATA.segments 中连续下标 sorted 合并为一条，并维护 group 引用与组时间范围。
   // 不做参数校验、撤销与渲染，由调用方负责（mergeSegments / autoMergeSegments 共用）。
-  function mergeContiguousIndices(sorted) {
+  function mergeContiguousIndices(sorted, { manual = false } = {}) {
     const segs = sorted.map(i => MaweBoot.DATA.segments[i]);
     const mergeStart = segs[0]?.start;
     const mergeEnd = segs[segs.length - 1]?.end;
@@ -71,11 +73,16 @@ export function initMaweSegmentOps() {
       : null;
     // 拼接后折叠相邻「闭符号+开符号」的同符号对（防止拼出 ** 被误解析为强调），
     // items 层同步裁掉被折叠的符号，保持 items 拼接 == 合并文本。
-    const mainJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(
-      segs,
-      MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') })),
-      MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+    const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(
+      MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segs.map((s) => s.text || '').join('\n') }),
     );
+    const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
+    const mainJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segs, separator, assRule);
+    // The linked secondary merge has its own language and separator. This
+    // correction concerns only the main cue the person explicitly merged.
+    const correction = manual
+      ? window.AsrEditorUtils.planInsertedMergeSeparator(segs, separator, assRule, mainJoin)
+      : null;
     const merged = {
       id: window.AsrEditorUtils.uniqueStableSegmentId(
         MaweBoot.DATA.segments, `${segs[0].id || 'main'}-merged`, 'main',
@@ -183,12 +190,12 @@ export function initMaweSegmentOps() {
       remapRef(segment.color_ref);
     });
     syncTimelineGroupRanges();
-    return { merged, firstJoinOffset: mainJoin.firstJoinOffset };
+    return { merged, firstJoinOffset: mainJoin.firstJoinOffset, correction };
   }
 
 
 
-  function mergeSegments(idxs) {
+  function mergeSegments(idxs, sourceIndex = null) {
   if (idxs.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
   if (sorted.length < 2) { MaweHint.flashHint('请选择至少两个同轨道字幕块！', 'invalid'); return; }
@@ -199,20 +206,23 @@ export function initMaweSegmentOps() {
       return;
     }
   }
+  const forgeSeam = captureForgeSeam('main', sorted, MaweBoot.DATA.segments, sourceIndex);
   const sourceEl = MaweCoreState.container.querySelector(`.cue[data-idx="${sorted[0]}"]`);
   const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
   commitCuePanelEdit();
-  const { merged, firstJoinOffset } = MaweCommands.run('合并字幕', (command) => {
+  const { merged, firstJoinOffset, correction, record } = MaweCommands.run('合并字幕', (command) => {
     clearSelection({ silent: true });
-    const result = mergeContiguousIndices(sorted);
-    command.commit({ cueList: true, cueListAnchor });
+    const result = mergeContiguousIndices(sorted, { manual: true });
+    const record = commitMergeAndCapture(command, { cueList: true, cueListAnchor });
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
     selectOnly(sorted[0]);
     MaweViewUpdates.invalidate({ preview: 'update' });
-    MaweHint.flashHint(`已合并 ${sorted.length} 条`, 'success');
-    return result;
+    MaweHint.flashHint(sorted.length === 2 ? '已合并两条字幕' : `已合并 ${sorted.length} 条`, 'success');
+    return { ...result, record };
   }, { captureView: true });
-  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('main', sorted[0], merged, firstJoinOffset);
+  showForgeSeam(forgeSeam);
+  MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('main', sorted[0], merged, firstJoinOffset, forgeSeam);
+  showMergeSeparatorNotice(record, correction, 'main', merged);
 }
 
 
@@ -220,7 +230,7 @@ export function initMaweSegmentOps() {
   // 只合并副轨连续字幕，并按所在副轨维护颜色组；主轨文本与时间不变。
   // 如果被合并段存在一对一绑定，
   // 合并后无法同时指向多个主字幕，旧绑定会被移除并提示用户重新绑定。
-  function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+  function mergeExtensionSegments(idxs, track = MaweMultiSubtitleCore.getActiveExtensionTrack(), sourceIndex = null) {
     if (!track || !idxs?.length) return false;
     const sorted = [...new Set(idxs)].sort((a, b) => a - b);
     if (sorted.length < 2) {
@@ -235,17 +245,17 @@ export function initMaweSegmentOps() {
     }
     const segments = sorted.map((index) => track.segments[index]).filter(Boolean);
     if (segments.length !== sorted.length) return false;
+    const forgeSeam = captureForgeSeam('extension', sorted, track.segments, sourceIndex);
     const sourceEl = MaweCoreState.container.querySelector(`.cue[data-ext-idx="${sorted[0]}"]`);
     const cueListAnchor = captureVisibleCueListVisualAnchor(sourceEl);
 
     const oldIds = segments.map((segment) => segment.id).filter(Boolean);
-    const extensionJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(
-      segments,
-      MaweMultiSubtitleCore.mergeJoinSeparatorForMode(MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, {
-        text: segments.map((s) => s.text || '').join('\n'),
-      })),
-      MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
+    const separator = MaweMultiSubtitleCore.mergeJoinSeparatorForMode(
+      MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(track, { text: segments.map((s) => s.text || '').join('\n') }),
     );
+    const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
+    const extensionJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
+    const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, extensionJoin);
     // 副轨段可带颜色组（JSON_SCHEMA §1.6）：颜色按有效颜色名继承（同组沿用组
     // 引用、跨组同色物化自持 head）；未继承时 splice 前按切点拆组。
     const colorGroup = window.AsrEditorUtils.resolveMergedColorInheritance(track.segments, sorted);
@@ -267,7 +277,7 @@ export function initMaweSegmentOps() {
       MaweMultiSubtitleCore.getMultiSubtitleState(), id, 'extension', track.id,
     ));
 
-    MaweCommands.run('合并副字幕', (command) => {
+    const record = MaweCommands.run('合并副字幕', (command) => {
       clearSelection();
       MaweMultiSubtitleCore.removeBindingsForSegmentIds([], oldIds);
       const originalLength = track.segments.length;
@@ -278,7 +288,7 @@ export function initMaweSegmentOps() {
       // 副轨 color_ref 是数组下标引用，不随 splice 自动更新：合并后统一平移/改指。
       window.AsrEditorUtils.remapGroupRefsAfterMergeSplice(track.segments, sorted, ['color_ref'], originalLength);
       MaweMultiSubtitleCore.markMultiSubtitleDirty();
-      command.commit({ cueList: true, cueListAnchor });
+      const published = commitMergeAndCapture(command, { cueList: true, cueListAnchor });
       selectOnlyExtension(sorted[0]);
       MaweSelection.lastClickedExtensionIdx = sorted[0];
       MaweViewUpdates.invalidate({ preview: 'update' });
@@ -288,8 +298,11 @@ export function initMaweSegmentOps() {
           : `已合并 ${sorted.length} 条副字幕`,
         'success',
       );
+      return published;
     }, { captureView: true });
-    MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('extension', sorted[0], merged, extensionJoin.firstJoinOffset);
+    showForgeSeam(forgeSeam);
+    MaweCoreState.waveformEditor?.openMergedCueQuickEdit?.('extension', sorted[0], merged, extensionJoin.firstJoinOffset, forgeSeam);
+    showMergeSeparatorNotice(record, correction, 'extension', merged, track.id);
     return true;
   }
 
@@ -369,6 +382,7 @@ export function initMaweSegmentOps() {
 
     let linkedChanged = false;
     let boundConflict = false;
+    let movedCount = plan.changes.length;
     const changedSegments = [];
     const followerMoves = new Map();
     const moveSegment = (segment, change) => {
@@ -426,6 +440,7 @@ export function initMaweSegmentOps() {
       });
       followerPlans.forEach((followerPlan, track) => {
         followerPlan.changes.forEach((change) => moveSegment(track.segments[change.index], change));
+        movedCount += followerPlan.changes.length;
         track._dirty = true;
         linkedChanged = true;
       });
@@ -433,21 +448,21 @@ export function initMaweSegmentOps() {
       if (linkedChanged) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
       MaweMultiSubtitleCore.syncBindingOffsets();
       syncTimelineGroupRanges();
-      command.commit({ cueList: true, preview: 'update' });
-      return true;
+      return command.commit({ cueList: true, preview: 'update' }, {
+        text: ui(
+          `已将 ${movedCount} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
+          `Shifted ${movedCount} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
+        ),
+        undo: movedCount > 1,
+      });
     }, { captureView: true });
 
     const dialog = document.getElementById('subtitle-time-offset-dialog');
     if (dialog?.open) dialog.close();
-    if (!applied || boundConflict) {
+    if (boundConflict) {
       MaweHint.flashHint(ui('无法调整：绑定的副字幕空间受阻，未更改任何字幕', 'Cannot adjust: bound subtitles have no free space; no cues were changed'), 'invalid');
-      return false;
     }
-    MaweHint.flashHint(ui(
-      `已将 ${plan.changes.length} 条字幕平移 ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-      `Shifted ${plan.changes.length} cue(s) by ${offsetMs > 0 ? '+' : ''}${offsetMs} ms`,
-    ), 'success');
-    return true;
+    return applied;
   }
 
 
@@ -747,7 +762,7 @@ export function initMaweSegmentOps() {
         });
       }
     }
-    const count = sorted.length + (extensionSelection === null ? 0 : extensionIndices.size);
+    const count = sorted.length + extensionIndices.size;
     return MaweCommands.run(`删除 ${count} 条字幕`, (command) => {
       // Hidden or unselected secondary cues stay in the project; only their orphaned bindings are removed.
       const removedBindings = removeDeletedCueBindings(multi, mainIds, extensionTrack, extensionIndices);
@@ -790,9 +805,8 @@ export function initMaweSegmentOps() {
       // 上面 shiftHeadIdx 已经覆盖（它扫所有 segments 的所有 ref）
       clearSelection({ silent: true });
       MawePlaybackLoop.lastActive = -1;
-      command.commit({ cueList: true });
-      MaweHint.flashHint(`已删除 ${count} 条`, 'success');
-    });
+      command.commit({ cueList: true }, { text: `已删除 ${count} 条字幕`, undo: count > 1 });
+    }, { captureView: true });
   }
 
 
@@ -807,11 +821,13 @@ export function initMaweSegmentOps() {
       const removedBindings = removeDeletedCueBindings(MaweMultiSubtitleCore.getMultiSubtitleState(), new Set(), track, removeSet);
       spliceDeletedExtensionSegments(track, removeSet);
       clearSelection({ silent: true });
-      command.commit({ cueList: true });
       const message = `已删除 ${removeSet.size} 条副字幕`;
-      MaweHint.flashHint(removedBindings.length
-        ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message, 'success');
-    });
+      command.commit({ cueList: true }, {
+        text: removedBindings.length
+          ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message,
+        undo: removeSet.size > 1,
+      });
+    }, { captureView: true });
   }
 
   global.MaweSegmentOps = Object.freeze({

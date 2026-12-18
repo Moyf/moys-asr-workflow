@@ -59,6 +59,9 @@ async function realMatchBridge(page) {
 
 for (const group of ['plain', 'timed']) {
   test(`ordinary ${group} matching stops real computation without outputs and restarts`, async ({ page }) => {
+    // Keep the startup tip out of the real cancellation journey.
+    await page.addInitScript(() => localStorage.setItem(
+      'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
     await page.goto(`file://${path.join(root, 'web/launcher/index.html')}`);
     await completeStaticLauncherDiscovery(page);
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);

@@ -171,6 +171,9 @@ MaweDom.adjacentBoundaryModeSelect?.addEventListener('change', () => {
 MaweDom.cueEditorCancelOnEscapeToggle?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ cueEditorCancelOnEscape: MaweDom.cueEditorCancelOnEscapeToggle.checked });
 });
+MaweDom.mergeForgeToggle?.addEventListener('change', () => {
+  MaweSettings.updateEditorSettings({ mergeForgeEffect: MaweDom.mergeForgeToggle.checked });
+});
 MaweDom.ninjaModeToggle?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ ninjaMode: MaweDom.ninjaModeToggle.checked });
   MaweNinja.applyNinjaSettings();

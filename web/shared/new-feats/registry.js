@@ -16,12 +16,34 @@ export const features = [
     copy: 'previewSafeAreas', demo: 'safeAreas', action: 'safeAreaSettings' },
   { id: 'multi-track-drag-preview', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
     copy: 'multiTrackDragPreview', demo: 'trackDrag' },
+  { id: 'text-timing', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'textTiming', demo: 'textTiming', action: 'textTimingEntry' },
+  { id: 'preview-audio-track', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'previewAudioTrack', demo: 'audioTrack', action: 'previewAudioEntry' },
+  { id: 'cue-format-shortcuts', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'cueFormatShortcuts', demo: 'format' },
+  { id: 'overlay-cue-editing', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'overlayCueEditing', demo: 'overlay', action: 'overlayEntry' },
+  { id: 'marker-quick-edit', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'markerQuickEdit', demo: 'marker', action: 'markerEntry' },
+  { id: 'split-trim-preview', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'splitTrimPreview', demo: 'symbols', action: 'splitTrimSettings' },
+  { id: 'merge-forge', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'mergeForge', demo: 'forge', action: 'mergeForgeSettings' },
+  { id: 'notice-stack', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
+    copy: 'noticeStack', demo: 'notices' },
   { id: 'editor-performance-report', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
     copy: 'editorPerformanceReport', demo: 'performanceReport', action: 'diagnosticsSettings' },
   { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: null, promoted: true,
     copy: 'launcherHub', demo: 'hub', action: 'browse' },
   { id: 'transcript-comparison', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
-    action: 'comparisonEntry', copy: 'transcriptComparison' },
+    action: 'comparisonEntry', copy: 'transcriptComparison', demo: 'compare' },
+  { id: 'sample-project', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
+    copy: 'sampleProject', action: 'sampleEntry' },
+  { id: 'local-prepare-plan', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
+    copy: 'localPreparePlan', demo: 'prepare', action: 'localPlanEntry' },
+  { id: 'launcher-updates', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
+    copy: 'launcherUpdates', action: 'updateSettings' },
 ];
 
 function parseVersion(version) {
@@ -56,9 +78,19 @@ export function compareVersions(left, right) {
   return cmp(x.length, y.length);
 }
 
+function availableInVersion(version, sinceVersion) {
+  if (compareVersions(version, sinceVersion) !== -1) return true;
+  const running = parseVersion(version);
+  const introduced = parseVersion(sinceVersion);
+  // Prereleases may preview the final release's cards, but not later patches
+  // or newer prerelease stages. Keep SemVer comparison and sorting unchanged.
+  return Boolean(running && introduced && running[4] && !introduced[4]
+    && running[1] === introduced[1] && running[2] === introduced[2] && running[3] === introduced[3]);
+}
+
 export function listFeatures({ surface, version, available }, registry = features) {
   return registry.filter(card => card.surface === surface
-    && (!card.sinceVersion || compareVersions(version, card.sinceVersion) !== -1)
+    && (!card.sinceVersion || availableInVersion(version, card.sinceVersion))
     && available(card));
 }
 

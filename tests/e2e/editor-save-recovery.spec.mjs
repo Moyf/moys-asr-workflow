@@ -19,6 +19,9 @@ test.beforeEach(async ({ page }) => {
   generateWav(mediaPath, DURATION_MS / 1000);
   server = await startServer(projectPath, mediaPath, await findFreePort());
   await disableOnboarding(page);
+  // This suite exercises autosave and recovery, not startup feature tips.
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
   await page.goto(server.url);
 });
 

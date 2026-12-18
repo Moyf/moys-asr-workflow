@@ -161,9 +161,9 @@ export function initMaweSelection() {
 
 
 
-  function addMainIndexToSelection(index) {
+  function addMainIndexToSelection(index, passive = false) {
     if (!Number.isInteger(index) || !MaweBoot.DATA.segments[index] || isHiddenDisabled(index)) return;
-    MaweState.selection.add('main', index);
+    MaweState.selection.add('main', index, passive);
     const el = MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`);
     if (el) el.classList.add('selected');
   }
@@ -195,7 +195,7 @@ export function initMaweSelection() {
     if (!binding) return;
     (binding.main_segment_ids || []).forEach((id) => {
       const mainIndex = MaweBoot.DATA.segments.findIndex((segment) => segment?.id === id);
-      if (mainIndex >= 0) addMainIndexToSelection(mainIndex);
+      if (mainIndex >= 0) addMainIndexToSelection(mainIndex, true);
     });
   }
 
@@ -299,11 +299,12 @@ export function initMaweSelection() {
   hideCueSplitPreview();
   releaseTemporaryVisibleSplitCuesUnless('main', b);
   const lo = Math.min(a, b), hi = Math.max(a, b);
+  // 屏外行仍在 DOM 中（content-visibility 只跳过渲染），按过滤后的行选择。
+  const visibleIndices = new Set([...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+    .map(el => Number(el.dataset.mainIdx ?? el.dataset.idx)));
   for (let i = lo; i <= hi; i++) {
-    if (isHiddenDisabled(i)) continue;  // 跳过隐藏禁用项
-    if (!selectedIdxs.has(i)) {
-      MaweState.selection.add('main', i);
-    }
+    if (!visibleIndices.has(i) || isHiddenDisabled(i)) continue;
+    MaweState.selection.add('main', i);
     syncBoundSelection('main', i);
   }
   applyMainSelectionClasses((el) => el.classList.add('selected'));
@@ -450,6 +451,9 @@ export function initMaweSelection() {
     stickerAbsPath,
     selectedIdxs,
     selectedExtensionIdxs,
+    activeMainIndices() {
+      return [...selectedIdxs].filter(index => !MaweState.selection.isPassiveMain(index));
+    },
     get lastClickedIdx() { return MaweState.selection.mainAnchor; },
     set lastClickedIdx(v) { MaweState.selection.mainAnchor = v; },
     get lastClickedExtensionIdx() { return MaweState.selection.extensionAnchor; },
@@ -479,6 +483,7 @@ export function initMaweSelection() {
 })(typeof window !== 'undefined' ? window : globalThis);
 }
 
+export function activeMainIndices() { return window.MaweSelection.activeMainIndices(); }
 export function stickerUrl(...args) { return window.MaweSelection.stickerUrl(...args); }
 export function stickerAbsPath(...args) { return window.MaweSelection.stickerAbsPath(...args); }
 export function selectedIdxs(...args) { return window.MaweSelection.selectedIdxs(...args); }

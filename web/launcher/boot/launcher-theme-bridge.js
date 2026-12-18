@@ -21,6 +21,10 @@ async function bridge(method, payload = {}) {
   try {
     return await api[method](payload);
   } catch (error) {
+    // A native exception could echo a caller’s API key, URL or request headers.
+    if (method === "test_postprocess_connection") {
+      return { ok: false, code: "postprocess_connection_failed", connectionHint: "bridge" };
+    }
     const message = `${method}: ${error && error.message ? error.message : error}`;
     appendLog(`[bridge] ${message}`);
     setStatus(message);

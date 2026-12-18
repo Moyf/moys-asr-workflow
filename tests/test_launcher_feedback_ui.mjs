@@ -829,7 +829,7 @@ test("out-of-order refreshes from different steps share the newest provider stat
   assert.equal(gate.ready(), true);
 });
 
-test("mock providers preserve saved readiness and independently named custom slots after refresh", async () => {
+test("demo test and save does not change settings; ordinary save retains custom names", async () => {
   const mockSource = readFileSync(new URL("boot/launcher-mock-api.js", launcherDir), "utf8");
   const context = vm.createContext({
     URL, navigator: { platform: "Win32" }, localStorage: { getItem: () => null },
@@ -840,25 +840,35 @@ test("mock providers preserve saved readiness and independently named custom slo
   vm.runInContext(mockSource, context);
   const api = context.mockApi();
   const local = { providerId: "custom", baseUrl: "http://127.0.0.1:1234/v1", model: "local-model", apiKey: "", displayName: "Local", save: true };
-  await api.test_postprocess_connection(local);
-  await api.test_postprocess_connection({ providerId: "deepseek", apiKey: "demo-key", baseUrl: "https://api.deepseek.com", model: "deepseek-chat", save: true });
+  const before = JSON.stringify((await api.get_config()).postprocessProviders);
+  const result = await api.test_postprocess_connection(local);
+  assert.equal(result.ok, false);
+  assert.equal(result.connectionHint, "demo");
+  assert.equal(JSON.stringify((await api.get_config()).postprocessProviders), before);
+  await api.save_postprocess_settings(local);
   await api.save_postprocess_settings({ providerId: "custom2", displayName: "Second", baseUrl: "https://example.test/v1", model: "second-model", apiKey: "second-key" });
-  const config = await api.get_config();
-  const providers = config.postprocessProviders;
+  const providers = (await api.get_config()).postprocessProviders;
   const first = providers.find((item) => item.id === "custom");
   assert.equal(first.label, "Local");
   assert.equal(first.baseUrl, local.baseUrl);
   assert.equal(first.model, local.model);
-  assert.equal(first.verified, true);
-  assert.equal(first.apiKeyRequired, false);
-  assert.equal(first.hasApiKey, false);
-  assert.equal(first.hasBaseUrl && first.hasModel, true);
+  assert.equal(first.verified, false);
   assert.equal(providers.find((item) => item.id === "custom2").label, "Second");
-  assert.equal(providers.find((item) => item.id === "deepseek").hasApiKey, true);
-  const gate = providerGateHarness({ providers, storedTaskMemory: { cleanup: "custom" }, backendProviders: providers });
+});
+
+test("native bridge verified provider refreshes readiness and invalidates changed settings", async () => {
+  const verified = providerStub({ id: "custom", label: "Local", baseUrl: "http://127.0.0.1:1234/v1",
+    model: "local-model", verified: true, apiKeyRequired: false, hasBaseUrl: true, hasModel: true });
+  const backend = [verified];
+  const gate = providerGateHarness({ providers: [providerStub({ ...verified, verified: false })],
+    storedTaskMemory: { cleanup: "custom" }, backendProviders: backend });
   await gate.context.confirmAutoStepCheck("proofread", { checked: true });
-  assert.equal(gate.ready(), true, "refreshing another step must preserve the verified local provider");
-  assert.equal((await api.save_postprocess_settings(local)).verified, true);
-  assert.equal((await api.save_postprocess_settings({ ...local, displayName: "Renamed", reasoningMode: "on" })).verified, true);
-  assert.equal((await api.save_postprocess_settings({ ...local, model: "changed" })).verified, false);
+  assert.equal(gate.ready(), true);
+  gate.fields.llmProvider.value = "custom";
+  gate.fields.llmBaseUrl.value = verified.baseUrl;
+  gate.fields.llmModel.value = "changed";
+  gate.fields.llmApiKey.value = "";
+  gate.context.bridge = async () => ({ ok: true, verified: false, baseUrl: verified.baseUrl, model: "changed", apiKeyRequired: false });
+  await gate.context.saveSettings();
+  assert.equal(gate.ready(), false);
 });

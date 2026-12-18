@@ -47,6 +47,7 @@ class LlmClientError(RuntimeError):
     status_code: int | None = None
     diagnostic: str = ""
     operation: str = ""
+    connection_hint: str = ""
 
     def __post_init__(self) -> None:
         # LLM errors cross the GUI bridge and may be copied into logs or an
@@ -828,9 +829,67 @@ def _response_protocol_error(parsed: object) -> str | None:
     return None
 
 
+def connection_service(base_url: str) -> str:
+    """Identify built-in guidance from the actual endpoint (including custom slots)."""
+    try:
+        hostname = urlparse(base_url).hostname
+    except ValueError:
+        return ""
+    return {
+        "api.deepseek.com": "deepseek",
+        "open.bigmodel.cn": "zhipu",
+        "dashscope.aliyuncs.com": "qwen",
+        "dashscope-intl.aliyuncs.com": "qwen",
+        "dashscope-us.aliyuncs.com": "qwen",
+        "api.openai.com": "openai",
+        "openrouter.ai": "openrouter",
+    }.get(hostname or "", "")
+
+
+def _connection_failure_hint(service: str, status: int, data: object) -> str:
+    # Never expose an arbitrary code, message, URL or request body from the peer.
+    body = data if isinstance(data, dict) else {}
+    err = body.get("error")
+    err = err if isinstance(err, dict) else body
+    code = str(err.get("code") or err.get("type") or "").lower()
+    if service == "zhipu":
+        hint = {
+            "1113": "balance", "1211": "model", "1220": "permission",
+            "1302": "throttle", "1305": "busy", "1308": "plan_limit",
+            "1309": "plan_expired", "1310": "plan_limit", "1311": "permission",
+            "1314": "plan_expired", "1315": "key_type",
+        }.get(code)
+        if hint:
+            return hint
+    if service == "qwen":
+        hint = {
+            "arrearage": "balance", "allocationquota.freetieronly": "free_tier",
+            "invalidapikey": "key_region", "invalid_api_key": "key_region",
+            "modelnotfound": "model", "model_not_found": "model",
+            "model.accessdenied": "permission", "accessdenied.unpurchased": "permission",
+            "throttling.ratequota": "throttle",
+        }.get(code)
+        if hint:
+            return hint
+    if service == "openai" and code == "insufficient_quota":
+        return "quota"
+    if status == 402:
+        return "balance"
+    if status in (400, 422):
+        return "parameters"
+    if status >= 500:
+        return "busy"
+    if status in (401, 403, 404, 429):
+        return ""  # Reuse the localized status-specific guidance.
+    return "response"
+
+
 def test_llm_connection(settings: LlmSettings) -> None:
-    """Send a minimal chat request to verify the current LLM settings."""
-    endpoint = _chat_endpoint(settings.base_url)
+    """Verify a minimal non-streaming chat response, not merely an HTTP 200."""
+    try:
+        endpoint = _chat_endpoint(settings.base_url)
+    except (LlmClientError, ValueError) as error:
+        raise LlmClientError("Invalid LLM endpoint.", connection_hint="endpoint") from error
     payload = {
         "model": settings.model,
         "messages": [{"role": "user", "content": "Reply with OK."}],
@@ -844,21 +903,29 @@ def test_llm_connection(settings: LlmSettings) -> None:
                 headers=_request_headers(settings, streaming=False),
                 json=payload,
                 timeout=(10, 30),
+                allow_redirects=False,
             )
+            status = response.status_code
             try:
-                response.raise_for_status()
-            except HTTPError as error:
-                raise _provider_response_error(
-                    response, settings=settings, operation="connection test"
-                ) from error
-    except LlmClientError:
-        raise
+                parsed = response.json()
+            except ValueError:
+                parsed = None
+            if not 200 <= status < 300 or (isinstance(parsed, dict) and parsed.get("error")):
+                raise LlmClientError(
+                    f"LLM connection test failed (HTTP {status}).",
+                    category="provider_response", status_code=status, operation="connection test",
+                    connection_hint=_connection_failure_hint(connection_service(endpoint), status, parsed),
+                )
+            choices = parsed.get("choices") if isinstance(parsed, dict) else None
+            first = choices[0] if isinstance(choices, list) and choices else None
+            msg = first.get("message") if isinstance(first, dict) else None
+            # Reasoning-only responses and truncated one-token replies are valid.
+            if not isinstance(msg, dict) or not ("content" in msg or "reasoning_content" in msg):
+                raise LlmClientError("Not a chat completion.", connection_hint="response")
     except RequestException as error:
-        detail = _bound_diagnostic(str(error), settings=settings)
         raise LlmClientError(
-            f"LLM network connection test failed: {detail or 'request failed'}",
-            category="network",
-            operation="connection test",
+            "Could not reach the LLM endpoint.", category="network",
+            operation="connection test", connection_hint="network",
         ) from error
 
 

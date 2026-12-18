@@ -4,13 +4,15 @@ MaweTextProcess.wrapCharsModal?.addEventListener('click', (event) => {
   if (event.target === MaweTextProcess.wrapCharsModal) MaweTextProcess.closeWrapCharsModal();
 });
 document.getElementById('wrap-chars-confirm')?.addEventListener('click', () => {
+  const scope = MaweTextProcess.wrapCharsScope;
+  if (!scope || !MaweTextProcess.wrapCharsModal?.classList.contains('show')) return;
   const left = MaweTextProcess.wrapCharsLeftInput?.value || '';
   const right = MaweTextProcess.wrapCharsRightInput?.value || '';
   if (!left && !right) {
     MaweHint.flashHint('请至少输入一侧字符', 'invalid');
     return;
   }
-  MaweTextProcess.applyWrapChars([...MaweTextProcess.wrapCharsScope], left, right, '左右添加字符');
+  MaweTextProcess.applyWrapChars(scope, left, right, '左右添加字符');
   MaweTextProcess.closeWrapCharsModal();
 });
 // 输入框回车插入，输入法确认时不提交；Esc 关闭且不清空字幕选择。

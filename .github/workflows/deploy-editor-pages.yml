@@ -135,7 +135,11 @@ jobs:
         id: verify_site
         env:
           EXPECTED_TAG: ${{ inputs.expected_tag || '' }}
-        run: python scripts/run_check.py --timeout 360 -- python scripts/verify_release_site.py --base-url "${SITE_URL}${BASE_PATH}" --expected-tag "$EXPECTED_TAG" --timeout 300 --retry-interval 10
+        run: |
+          if [[ "$EXPECTED_TAG" == *-beta.* ]]; then
+            EXPECTED_TAG="$(python -c "import json; print('v' + json.load(open('website/public/releases/index.json', encoding='utf-8'))['beta_channel']['latest']['version'])")"
+          fi
+          python scripts/run_check.py --timeout 360 -- python scripts/verify_release_site.py --base-url "${SITE_URL}${BASE_PATH}" --expected-tag "$EXPECTED_TAG" --timeout 300 --retry-interval 10
 
       - name: Report website synchronization failure and recovery
         if: failure() && steps.verify_site.outcome == 'failure'

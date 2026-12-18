@@ -22,8 +22,26 @@ export function initMaweHint() {
   const HINT_DURATION_MS = 4000;
   const HINT_FADE_OUT_MS = 200;
   const hintTimers = new WeakMap();
+  const hintUndoActions = new WeakMap();
   const hintStacks = new WeakMap();
   const transientStates = new WeakMap();
+  const shifts = new WeakMap();
+  function capturePositions(lane) {
+    if (!lane || !lane.children.length || !window.matchMedia ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+    const positions = liveHints(lane).map(card => [card, card.getBoundingClientRect().top]);
+    return () => {
+      for (const [card, top] of positions) {
+        if (!card.isConnected || !card.animate || card.dataset.dismissed) continue;
+        shifts.get(card)?.cancel();
+        const distance = top - card.getBoundingClientRect().top;
+        if (Math.abs(distance) < 1) continue;
+        shifts.set(card, card.animate([
+          { transform: `translateY(${distance}px)` }, { transform: 'translateY(0)' },
+        ], { duration: 160, easing: 'ease-out' }));
+      }
+    };
+  }
   const stackIds = ['hint-stack', 'hint-stack-bottom-right'];
 
   function applyHintPosition(position) {
@@ -37,6 +55,8 @@ export function initMaweHint() {
     const timer = hintTimers.get(card);
     if (timer?.id !== undefined) clearTimeout(timer.id);
     hintTimers.delete(card);
+    hintUndoActions.get(card)?.release();
+    hintUndoActions.delete(card);
     const lane = transientStates.has(card.parentElement) ? card.parentElement : null;
     card.dataset.dismissed = '1';
     // Covered cards can fade in place; a departing front card must free its slot.
@@ -97,14 +117,9 @@ export function initMaweHint() {
     stack.appendChild(lane);
 
     function update() {
-      // Let messages that arrive while reading remain visible until reading ends.
-      if (!state.hovering && !state.focused) {
-        const cards = liveHints(lane);
-        for (const card of cards.slice(0, Math.max(0, cards.length - HINT_MAX_VISIBLE))) {
-          dismissHintCard(card, { animate: false });
-        }
-      }
+      const animate = capturePositions(lane);
       refreshTransientLane(lane);
+      animate();
     }
     lane.addEventListener('mouseenter', () => { state.hovering = true; update(); });
     lane.addEventListener('mouseleave', () => { state.hovering = false; update(); });
@@ -227,12 +242,29 @@ export function initMaweHint() {
       : type === 'invalid' ? 'hint-invalid'
       : type === 'warning' ? 'hint-warning' : '';
     card.className = typeClass ? `hint-card ${typeClass}` : 'hint-card';
+    const undoAction = typeof options.contentBuilder !== 'function' ? options.undoAction : null;
     if (typeof options.contentBuilder === 'function') options.contentBuilder(card);
-    else card.textContent = msg;
+    else if (undoAction) {
+      card.classList.add('hint-with-undo');
+      const message = document.createElement('span');
+      message.className = 'hint-message';
+      message.textContent = msg;
+      const undo = document.createElement('button');
+      undo.type = 'button';
+      undo.className = 'hint-undo';
+      undo.textContent = global.MAWE_I18N?.translateText?.('撤销') || '撤销';
+      undoAction.subscribe(() => { undo.disabled = true; });
+      hintUndoActions.set(card, undoAction);
+      undo.addEventListener('click', () => {
+        if (!card.isConnected || card.dataset.dismissed || card.inert || undo.disabled) return;
+        if (undoAction.execute()) dismissHintCard(card);
+      });
+      card.append(message, undo);
+    } else card.textContent = msg;
     const durationMs = Number.isFinite(options.durationMs) ? options.durationMs : HINT_DURATION_MS;
     if (durationMs <= 0) card.dataset.persistent = '1';
-    if (options.dismissible) {
-      card.classList.add('hint-dismissible');
+    if (options.dismissible || undoAction) {
+      if (!undoAction) card.classList.add('hint-dismissible');
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'hint-close';
@@ -245,20 +277,20 @@ export function initMaweHint() {
     // 回退用卡片文本兜底，保证保存失败这类富卡片报错不漏镜像。
     consoleMirror.mirrorFeedback(String(msg || card.textContent || ''), type, options);
     const lane = durationMs > 0 && !options.dismissible && !options.contentBuilder ? getTransientLane(stack) : null;
+    const animate = capturePositions(lane);
     if (lane) {
       for (const child of Array.from(lane.children)) {
         if (child.dataset.dismissed && !child.inert) child.remove();
       }
-      if (lane.dataset.expanded !== 'true') {
-        const oldest = liveHints(lane);
-        while (oldest.length >= HINT_MAX_VISIBLE) dismissHintCard(oldest.shift(), { animate: false });
-      }
+      const oldest = liveHints(lane);
+      while (oldest.length >= HINT_MAX_VISIBLE) dismissHintCard(oldest.shift(), { animate: false });
     }
     (lane || stack).appendChild(card);
     if (durationMs > 0) {
       hintTimers.set(card, { remaining: durationMs });
       if (lane) {
         refreshTransientLane(lane);
+        animate();
         return card;
       }
       let hovering = false;

@@ -104,7 +104,9 @@ test('OCR review evidence, batch adoption, editing, ignore, and explicit loss ov
 test('Launcher shares video, region and model settings with the explicit OCR review action', async () => {
   const browser = await chromium.launch({ executablePath: process.env.MAW_E2E_CHROMIUM_PATH || undefined });
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, locale: 'zh-CN' });
+    await page.addInitScript(() => localStorage.setItem(
+      'maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' })));
     await page.goto(new URL('../web/launcher/index.html', import.meta.url).href);
     await completeStaticLauncherDiscovery(page);
     await page.waitForFunction(() => Boolean(window.MAWLauncher?.config));

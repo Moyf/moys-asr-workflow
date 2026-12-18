@@ -21,6 +21,7 @@ test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 test.beforeEach(async ({ page }) => {
   await disableOnboarding(page);
   await page.addInitScript(() => {
+    sessionStorage.setItem('maw.new-features.editor.session.v1', 'done');
     localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false, autoSnapAdjacentCues: false }));
   });
   await page.goto(server.url);

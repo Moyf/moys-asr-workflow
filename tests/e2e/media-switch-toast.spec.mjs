@@ -22,6 +22,8 @@ test.beforeEach(async ({ page }) => {
   replacement = readFileSync(generateWav(join(dir, 'replacement.wav'), 2)).toString('base64');
   server = await startServer(project, media, await findFreePort());
   await disableOnboarding(page);
+  // The first-run gallery would intercept Import before the file chooser opens.
+  await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
   await page.addInitScript(selector => {
     window.mediaSuccessHistory = [];
     new MutationObserver(records => {
