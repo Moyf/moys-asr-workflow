@@ -208,7 +208,8 @@ export interface WaveformOptions {
   copyGap?(...args: unknown[]): void;
   moveGap?(...args: unknown[]): void;
   applyGapRange?(...args: unknown[]): void;
-  addCueRange?(...args: unknown[]): void;
+  addCueRange?(startMs: number, endMs: number, x: number, y: number, track?: string,
+    options?: { initialText?: string | null }): { track_id: string, segment_id: string } | undefined;
   onPlayheadDragStateChange?(...args: unknown[]): void;
   onMarkerQuickEditFields?(...args: unknown[]): void;
   onMarkerQuickEditDelete?(...args: unknown[]): void;

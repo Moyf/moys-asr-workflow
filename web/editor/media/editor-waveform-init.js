@@ -341,8 +341,8 @@ function initWaveformEditor() {
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
     showBlankWaveformMenu: (timeMs, x, y, track) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track),
-    addCueRange: (startMs, endMs, x, y, track = 'main') => (
-      addCueRangeFromWaveform(startMs, endMs, x, y, track)
+    addCueRange: (startMs, endMs, x, y, track = 'main', options) => (
+      addCueRangeFromWaveform(startMs, endMs, x, y, track, options)
     ),
     // 叠加轨启用（勾选「叠加字幕」）时，主轨占用位置按 Ctrl(Cmd)+拖动可
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
