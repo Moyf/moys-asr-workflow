@@ -377,3 +377,58 @@ test('overlay scale field resets when selecting an unscaled cue or clearing scal
   delete current.segment.assOverride;
   context.sync(); assert.equal(scaleInput.value, '1.00');
 });
+
+test('batch ASS geometry skips only blank cues without explicit positions', () => {
+  const source = fs.readFileSync(new URL('../web/editor/styles/editor-wiring-ass-cue-position.js', import.meta.url), 'utf8');
+  const blank = { text: '  ' };
+  const explicitBlank = { text: '', assOverride: { pos: { x: 120, y: 145 } } };
+  const visible = { text: 'Show this cue' };
+  const missingAnchor = { text: 'This cue should render' };
+  let segments = [blank, explicitBlank, visible];
+  const calls = [], warnings = [], anchorCalls = [];
+  const context = {
+    target: () => ({ kind: 'main' }),
+    enabled: () => true, scaleWheel: null, drag: null, scaleDrag: null,
+    anchorFor: segment => {
+      anchorCalls.push(segment);
+      return segment.assOverride?.pos || (segment === visible ? { x: 100, y: 200 } : null);
+    },
+    write: (segment, value) => { segment.assOverride = value; },
+    sync() {}, syncValues() {},
+    global: {
+      MaweHint: { flashHint: message => warnings.push(message) },
+      AsrEditorUtils: h,
+      MaweCuePanel: {
+        commitCuePanelEdit() {},
+        assCueScope: () => ({ batch: true, segments, skipped: 1 }),
+        editAssCues: (_label, property, edit, _invalidate, scope) => {
+          calls.push([property, scope.segments.filter(edit).length, scope.skipped]);
+        },
+      },
+    },
+  };
+  vm.runInNewContext(source.slice(source.indexOf('  function edit('), source.indexOf('  function nudge(')), context);
+  context.edit('Scale', '大小', previous => ({ ...previous, scale: 1.25 }));
+  assert.deepEqual(anchorCalls, [], 'scale does not require a position');
+  assert.deepEqual(calls[0], ['大小', 3, 1]);
+
+  context.editPosition('Position', anchor => ({ ...anchor, x: 320 }));
+  assert.deepEqual(anchorCalls, [explicitBlank, visible]);
+  assert.deepEqual(calls[1], ['位置', 2, 2]);
+  assert.deepEqual(plain(blank.assOverride), { scale: 1.25 });
+  assert.deepEqual(plain(explicitBlank.assOverride), { scale: 1.25, pos: { x: 320, y: 145 } });
+  assert.deepEqual(plain(visible.assOverride), { scale: 1.25, pos: { x: 320, y: 200 } });
+  assert.deepEqual(warnings, []);
+
+  segments = [blank];
+  context.editPosition('Position', anchor => ({ ...anchor, x: 500 }));
+  assert.equal(calls.length, 2, 'a wholly blank scope creates no operation');
+  assert.equal(warnings.length, 1);
+
+  segments = [visible, missingAnchor];
+  context.editPosition('Position', anchor => ({ ...anchor, x: 500 }));
+  assert.equal(calls.length, 2, 'a genuinely unresolved visible cue must not partially apply the operation');
+  assert.equal(warnings.length, 2);
+  assert.equal(visible.assOverride.pos.x, 320);
+  assert.equal(missingAnchor.assOverride, undefined);
+});

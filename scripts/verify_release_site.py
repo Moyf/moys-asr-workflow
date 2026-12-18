@@ -2,18 +2,20 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 from http.client import HTTPException
 import json
 import math
+import re
 import sys
 import time
 from urllib.request import Request, urlopen
 import uuid
 
 try:
-    from .build_release_site import stable_key
+    from .build_release_site import REPO, stable_key
 except ImportError:
-    from build_release_site import stable_key
+    from build_release_site import REPO, stable_key
 
 
 class SiteNotReadyError(OSError):
@@ -22,6 +24,31 @@ class SiteNotReadyError(OSError):
 
 class StaleCatalogError(SiteNotReadyError, ValueError):
     """Keep the single-round verifier's historical ValueError compatibility."""
+
+
+def _valid_beta(item):
+    if not isinstance(item, dict) or not isinstance(item.get('published_at'), str):
+        return False
+    try:
+        timestamp = datetime.fromisoformat(item['published_at'].replace('Z', '+00:00'))
+        if timestamp.tzinfo is None:
+            return False
+    except ValueError:
+        return False
+    version = item.get('version')
+    downloads = item.get('downloads')
+    if not isinstance(version, str) or not isinstance(item.get('body'), str) or not item['body'].strip():
+        return False
+    if not isinstance(downloads, list) or not downloads:
+        return False
+    arches = {'windows': 'x64', 'macos': 'arm64', 'linux': 'x64'}
+    prefix = f'https://github.com/{REPO}/releases/download/v{version}/'
+    return all(isinstance(asset, dict) and asset.get('platform') in arches
+               and asset.get('arch') == arches[asset['platform']]
+               and asset.get('variant') in ('full', 'lite')
+               and type(asset.get('size_bytes')) is int and asset['size_bytes'] > 0
+               and isinstance(asset.get('url'), str) and asset['url'].startswith(prefix)
+               and len(asset['url']) > len(prefix) for asset in downloads)
 
 
 def _remaining(deadline: float | None) -> float:
@@ -64,6 +91,12 @@ def _target(index, expected_tag: str, observation: dict, source: str):
         raise ValueError('update feed is not in unique stable version order')
     if 'latest_stable' not in index or index['latest_stable'] != (versions[0] if versions else None):
         raise ValueError('latest_stable does not match catalog')
+    if '-beta.' in expected_tag:
+        beta = index.get('beta_channel')
+        item = beta.get('latest') if isinstance(beta, dict) else None
+        if not _valid_beta(item) or item.get('version') != expected_tag[1:]:
+            raise StaleCatalogError(f'deployed beta catalog has not caught up to {expected_tag}')
+        return item['version']
     target = expected_tag.removeprefix('v') if expected_tag else index['latest_stable']
     if target is not None and target not in versions:
         raise StaleCatalogError(f'deployed catalog has not caught up to {expected_tag}')
@@ -73,16 +106,20 @@ def _target(index, expected_tag: str, observation: dict, source: str):
 def _verify(base_url: str, expected_tag: str, deadline: float | None, observation: dict):
     base = base_url.rstrip('/')
     nonce = uuid.uuid4().hex
-    target = _target(_fetch(base + '/releases/index.json', nonce, deadline),
-                     expected_tag, observation, 'probe')
+    probe = _fetch(base + '/releases/index.json', nonce, deadline)
+    target = _target(probe, expected_tag, observation, 'probe')
     # Cache-busted probes alone do not prove that the real user entry is ready.
     # Require the canonical index to advertise the same target as the probe.
-    canonical_target = _target(_fetch(base + '/releases/index.json', None, deadline),
-                               expected_tag, observation, 'canonical')
+    canonical = _fetch(base + '/releases/index.json', None, deadline)
+    canonical_target = _target(canonical, expected_tag, observation, 'canonical')
     if canonical_target != target:
         raise SiteNotReadyError('probe and canonical latest_stable have not converged')
     if target is None:
         return None
+    if '-beta.' in target:
+        if probe['beta_channel']['latest'] != canonical['beta_channel']['latest']:
+            raise SiteNotReadyError('probe and canonical beta data have not converged')
+        return target
     for query in (nonce, None):
         notes = _fetch(f'{base}/releases/{target}/notes.json', query, deadline)
         if (not isinstance(notes, dict) or type(notes.get('schema_version')) is not int
@@ -112,7 +149,8 @@ def _validate_expected_tag(expected_tag: str) -> None:
     try:
         if not isinstance(expected_tag, str) or not expected_tag.startswith('v'):
             raise ValueError('missing v prefix')
-        stable_key(expected_tag[1:])
+        if re.fullmatch(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta\.(?:0|[1-9]\d*)', expected_tag) is None:
+            stable_key(expected_tag[1:])
     except ValueError as error:
         raise ValueError('expected_tag must be empty or a stable release tag vX.Y.Z') from error
 

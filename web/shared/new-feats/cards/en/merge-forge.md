@@ -2,8 +2,11 @@
 action: Open settings
 ---
 
-# Turn off sparks when merging cues
+# Add sparks when merging subtitles!
 
-Merging cues manually adds a burst of sparks and a sound effect at the join.
+Like the blade effect when splitting?
+Now merging subtitles can be **even more spectacular**!
 
-For a quieter edit, turn off **Subtitle Blacksmith** in **Global settings → Easter eggs**. Your merged subtitles stay the same.
+Bring your editing to life with a satisfying clang!
+
+> Turn them off in the Easter eggs tab of Global settings.

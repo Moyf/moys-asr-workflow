@@ -222,3 +222,40 @@ test('batch ASS labels and placeholders follow the editor language toggle', asyn
   await expect(field(page, 'scale')).toBeEnabled();
   await expect(field(page, 'scale')).toHaveValue('1.00');
 });
+
+test('a blank automatic cue does not block independent ASS edits', async ({ page }) => {
+  await page.evaluate(() => {
+    MaweSelection.addManyToSelection([2]);
+    const [, blank, explicitlyPositionedBlank] = MaweBoot.DATA.segments;
+    blank.text = '   ';
+    explicitlyPositionedBlank.text = '';
+    explicitlyPositionedBlank.assOverride = { pos: { x: 110, y: 165 } };
+    MaweCuePanel.renderCurrentCuePanel();
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+  });
+  const original = await main(page);
+  await style(page).selectOption('ass');
+  const styled = original.map(([, override]) => ['ass', override]);
+  expect(await main(page)).toEqual(styled);
+  await expect(undo(page, '已修改 3 条字幕的 ASS 样式')).toBeVisible();
+
+  await enter(page, 'scale', 1.25);
+  const scaled = styled.map(([id, override]) => [id, { ...override, scale: 1.25 }]);
+  expect(await main(page)).toEqual(scaled);
+  await expect(undo(page, '已修改 3 条字幕的 ASS 大小')).toBeVisible();
+
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.slice(1).map(s => s.text))).toEqual(['   ', '']);
+  await enter(page, 'x', 320);
+  const positioned = await main(page);
+  expect(positioned[0][1]).toMatchObject({ scale: 1.25, pos: { x: 320, y: expect.any(Number) } });
+  expect(positioned[1]).toEqual(scaled[1]);
+  expect(positioned[2]).toEqual(['ass', { scale: 1.25, pos: { x: 320, y: 165 } }]);
+  const exported = await page.evaluate(() => MaweExportSrt.buildAss().split('\n')
+    .find(line => line.startsWith('Dialogue:') && line.includes('main沿着海岸线')));
+  expect(exported).toContain('\\pos(320,');
+
+  await undo(page, '已修改 2 条字幕的 ASS 位置，跳过 1 条').click();
+  expect(await main(page)).toEqual(scaled);
+  await page.keyboard.press('Control+Shift+z');
+  expect(await main(page)).toEqual(positioned);
+});
