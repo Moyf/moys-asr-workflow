@@ -15,6 +15,7 @@ import json
 import math
 import mimetypes
 import os
+import hashlib
 import secrets
 import shutil
 import socket
@@ -58,7 +59,7 @@ from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
-from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw.app_paths import default_app_data_root, default_server_settings_path, legacy_server_settings_path  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload  # noqa: E402
@@ -3328,6 +3329,36 @@ def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> Non
             incoming[key] = value
 
 
+def persist_sample_media(source: Path) -> Path:
+    """Publish a content-addressed copy without overwriting existing files."""
+    directory = default_app_data_root() / "sample-media"
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        digest = hashlib.sha256()
+        with source.open("rb") as stream, tempfile.NamedTemporaryFile(dir=directory, prefix=".sample-", delete=False) as output:
+            temporary = Path(output.name)
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        target = directory / (digest.hexdigest() + ".mp4")
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file():
+                raise OSError("示例媒体目标不是普通文件")
+            with target.open("rb") as existing:
+                actual = hashlib.file_digest(existing, "sha256").hexdigest()
+            if actual != digest.hexdigest():
+                raise OSError("示例媒体库存在内容不匹配的文件")
+        return target.resolve()
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 class EditorRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -3365,6 +3396,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.import_mp3()
         elif path == "/api/project":
             self.save_project()
+        elif path == "/api/project/sample-media":
+            self.prepare_sample_media()
         elif path == "/api/project/backups/open":
             self.open_backup_directory()
         elif path == "/api/project/binding":
@@ -3600,6 +3633,28 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {"ok": True, "service": "maw-editor"}, close_connection=True)
         finally:
             threading.Thread(target=self.editor_server.shutdown, daemon=True).start()
+
+    def prepare_sample_media(self) -> None:
+        try:
+            host = self.headers.get("Host", "")
+            port = self.editor_server.server_address[1]
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+                raise PermissionError("无效的编辑器来源")
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            request = self.read_json_request(max_bytes=4096)
+            if not isinstance(request, dict) or set(request) != {"bindingGeneration", "sourceMediaId"}:
+                raise ValueError("请求格式错误")
+            with self.editor_server.settings_lock:
+                self.editor_server._check_project_binding_locked(request)
+                project = self.editor_server.project
+                if (self.editor_server.sample_path is None or project.json_path is None
+                        or project.json_path.resolve() != self.editor_server.sample_path
+                        or not self.editor_server.sample_export_media):
+                    raise PermissionError("当前不是示例工程")
+                target = persist_sample_media(Path(self.editor_server.sample_export_media))
+            self.send_json(HTTPStatus.OK, {"ok": True, "mediaPath": str(target)})
+        except (ValueError, PermissionError, OSError, ProjectBindingChangedError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
 
     def save_project(self) -> None:
         try:

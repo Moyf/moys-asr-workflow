@@ -346,10 +346,23 @@ class VerifyReleaseSiteTests(CompactContainerAssertions, unittest.TestCase):
         data = index()
         data['beta_channel'] = {'latest': {'version': '2.1.0-beta.1',
                                          'published_at': '2026-11-11T00:00:00Z',
-                                         'body': 'Beta notes', 'downloads': []}}
+                                         'body': 'Beta notes', 'downloads': [
+                                             dict(platform='windows', arch='x64', variant='full',
+                                                  size_bytes=10, url=f'https://github.com/{verifier.REPO}/releases/download/v2.1.0-beta.1/a.zip')]}}
         self.assertEqual(verifier._target(data, 'v2.1.0-beta.1', {}, 'probe'), '2.1.0-beta.1')
         with self.assertRaises(verifier.StaleCatalogError):
             verifier._target(data, 'v2.1.0-beta.2', {}, 'probe')
+        for key, value in (('published_at', 'not-a-date'), ('body', '  '), ('downloads', [])):
+            with self.subTest(key=key):
+                invalid = json.loads(json.dumps(data))
+                invalid['beta_channel']['latest'][key] = value
+                with self.assertRaises(verifier.StaleCatalogError):
+                    verifier._target(invalid, 'v2.1.0-beta.1', {}, 'probe')
+        stale = json.loads(json.dumps(data))
+        stale['beta_channel']['latest']['body'] = 'Old notes'
+        with patch.object(verifier, 'urlopen', side_effect=[Response(data), Response(stale)]):
+            with self.assertRaises(verifier.SiteNotReadyError):
+                verifier.verify('https://example.test/project', 'v2.1.0-beta.1')
 
     def test_cli_invalid_expected_tag_is_nonzero_without_network_or_wait(self):
         for tag in ('v2.0.1-beta.01', 'v2.0.1-rc.1', '2.0.1', 'garbage'):

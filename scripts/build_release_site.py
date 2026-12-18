@@ -229,7 +229,7 @@ def build(root: Path, facts: list[dict] | None, site_url: str, base: str,
                                  body_markdown=localized.replace(base + 'release-assets/', origin + base + 'release-assets/'))
     beta_latest = max(betas, default=(None, None), key=lambda item: item[0])[1]
     if expected_tag and (not expected_tag.startswith('v') or (
-            expected_tag[1:] not in selected and (not beta_latest or beta_latest['version'] != expected_tag[1:]))):
+            expected_tag[1:] not in selected and not any(item['version'] == expected_tag[1:] for _, item in betas))):
         raise ValueError(f'expected published version missing from catalog: {expected_tag}')
     catalog = dict(schema_version=1, mode='preview' if preview else 'published',
                    generated_at=datetime.now(timezone.utc).isoformat(),

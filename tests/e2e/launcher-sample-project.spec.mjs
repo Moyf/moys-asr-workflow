@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { copyFileSync, readFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, renameSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanupTempDir, findFreePort, makeTempDir, startServer } from './helpers.mjs';
@@ -70,11 +71,14 @@ test('sample edits are temporary until explicitly saved as a normal project', as
   copyFileSync(sample, project);
   const temporaryMedia = join(root, 'sample.mp4');
   copyFileSync(media, temporaryMedia);
+  const installedMedia = join(root, 'installed.mp4');
+  copyFileSync(media, installedMedia);
   const original = readFileSync(project, 'utf8');
   let server;
   try {
     await page.addInitScript(() => {
       window.sampleSaved = '';
+      window.cancelSamplePicker = false;
       window.showSaveFilePicker = async () => ({
         name: 'kept.mosp',
         createWritable: async () => ({
@@ -84,7 +88,7 @@ test('sample edits are temporary until explicitly saved as a normal project', as
       });
     });
     server = await startServer(project, temporaryMedia, await findFreePort(), {
-      sampleSession: true, sampleExportMedia: fileURLToPath(media),
+      sampleSession: true, sampleExportMedia: installedMedia, env: { MAW_APP_DATA_ROOT: join(root, 'userdata') },
     });
     await page.goto(server.url);
     await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
@@ -109,13 +113,44 @@ test('sample edits are temporary until explicitly saved as a normal project', as
     });
     expect(rejected.status).toBeGreaterThanOrEqual(400);
     expect(rejected.body.error).toContain('另存为');
+    await page.evaluate(() => { window.originalPicker = window.showSaveFilePicker; window.showSaveFilePicker = async () => { throw new DOMException('cancel', 'AbortError'); }; });
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile())).toBe(false);
+    expect(existsSync(join(root, 'userdata', 'sample-media'))).toBe(false);
+    await page.evaluate(() => { window.showSaveFilePicker = window.originalPicker; });
+    renameSync(installedMedia, `${installedMedia}.missing`);
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile())).toBe(false);
+    expect(await page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('Temporary edit');
+    renameSync(`${installedMedia}.missing`, installedMedia);
+    const library = join(root, 'userdata', 'sample-media');
+    mkdirSync(library, { recursive: true });
+    const collision = join(library, createHash('sha256').update(readFileSync(installedMedia)).digest('hex') + '.mp4');
+    writeFileSync(collision, 'existing user data');
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile())).toBe(false);
+    expect(readFileSync(collision, 'utf8')).toBe('existing user data');
+    renameSync(collision, collision + '.kept');
     expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile())).toBe(true);
     expect(JSON.parse(await page.evaluate(() => window.sampleSaved)).segments[0].text).toBe('Temporary edit');
-    expect(JSON.parse(await page.evaluate(() => window.sampleSaved)).media).toBe(fileURLToPath(media));
+    const savedMedia = JSON.parse(await page.evaluate(() => window.sampleSaved)).media;
+    expect(savedMedia).toContain('sample-media');
+    expect(readFileSync(savedMedia)).toEqual(readFileSync(media));
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile())).toBe(true);
+    expect(JSON.parse(await page.evaluate(() => window.sampleSaved)).media).toBe(savedMedia);
     expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
-    await page.reload();
-    await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
-    expect(await page.evaluate(() => MaweBoot.DATA.segments[0].text)).not.toBe('Temporary edit');
+    const savedProject = join(root, 'kept.mosp');
+    writeFileSync(savedProject, await page.evaluate(() => window.sampleSaved));
+    renameSync(installedMedia, `${installedMedia}.missing`);
+    renameSync(temporaryMedia, `${temporaryMedia}.missing`);
+    const reopened = await startServer(savedProject, savedMedia, await findFreePort(), { env: { MAW_APP_DATA_ROOT: join(root, 'userdata') } });
+    try {
+      await page.goto(reopened.url);
+      await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('Temporary edit');
+      await expect.poll(() => page.evaluate(() => MaweCoreState.player.readyState)).toBeGreaterThan(0);
+      await page.evaluate(() => MaweCoreState.player.play());
+      await expect.poll(() => page.evaluate(() => MaweCoreState.player.currentTime)).toBeGreaterThan(0);
+    } finally {
+      await reopened.stop();
+    }
+    renameSync(temporaryMedia + '.missing', temporaryMedia);
     expect(readFileSync(project, 'utf8')).toBe(original);
   } finally {
     await server?.stop();
