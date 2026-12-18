@@ -50,10 +50,18 @@ function parseVersion(version) {
   return typeof version === 'string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version.trim());
 }
 
+export function releaseSeries(version) {
+  const parsed = parseVersion(version);
+  return parsed ? `${parsed[1]}.${parsed[2]}` : null;
+}
 export function sameReleaseSeries(left, right) {
-  const a = parseVersion(left);
-  const b = parseVersion(right);
-  return Boolean(a && b && a[1] === b[1] && a[2] === b[2]);
+  const series = releaseSeries(left);
+  return series !== null && series === releaseSeries(right);
+}
+
+export function featureReleaseSeries(cards) {
+  const series = cards.map(card => releaseSeries(card.sinceVersion)).filter(value => value !== null);
+  return [...new Set(series)].sort((a, b) => compareVersions(`${b}.0`, `${a}.0`));
 }
 
 export function compareVersions(left, right) {
