@@ -1,0 +1,261 @@
+import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload, makeTempDir, startServer } from './helpers.mjs';
+
+let dir, server, media, project;
+const style = page => page.locator('#cue-ass-style');
+const field = (page, name) => page.locator('#ass-cue-' + name);
+const undo = (page, text) => page.locator('.hint-card').filter({ hasText: text }).locator('.hint-undo');
+const main = page => page.evaluate(() => MaweBoot.DATA.segments.map(s => [s.assStyle?.id ?? null, s.assOverride ?? null]));
+async function enter(page, name, value) {
+  await field(page, name).fill(String(value));
+  await field(page, name).press('Tab');
+}
+
+test.beforeAll(() => {
+  dir = makeTempDir('batch-cue-ass');
+  media = join(dir, 'coast.mp4');
+  execFileSync(process.env.FFMPEG_PATH || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+    '-i', 'color=black:s=640x360:r=25:d=6', '-c:v', 'libx264', '-y', media]);
+});
+test.afterAll(() => { if (dir) cleanupTempDir(dir); });
+test.afterEach(async () => { await server?.stop(); server = null; });
+
+test.beforeEach(async ({ page }, info) => {
+  project = join(dir, 'demo-' + info.testId + '.mosp');
+  const cues = id => ['沿着海岸线', '风吹向远方', '回到港口'].map((text, i) => ({
+    id: id + i, start: 2000 * i, end: 2000 * i + 1800, text: id + text,
+  }));
+  writeFileSync(project, JSON.stringify({
+    media: 'coast.mp4', waveform: generateWaveformPayload(6000), segments: cues('main'),
+    multi_subtitle: { enabled: true, display_mode: 'both', active_track_id: 'second',
+      tracks: [{ id: 'second', name: '副字幕', segments: cues('sub') }],
+      bindings: [{ id: 'pair', track_id: 'second', main_segment_ids: ['main0'], extension_segment_ids: ['sub0'] }] },
+    overlay_track: { enabled: true, segments: cues('note') },
+  }));
+  server = await startServer(project, media, await findFreePort());
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1',
+    JSON.stringify({ autoSaveProject: false, projectBackupEnabled: false, assMode: true, assFrameAutoRender: false })));
+  await page.goto(server.url);
+  await page.waitForFunction(() => window.MaweCoreState?.player?.videoWidth > 0 && window.MaweAssCuePosition);
+  await page.evaluate(async () => {
+    await window.MaweAssFontAliases?.ensureCoverage?.();
+    await window.MaweAssFontAliases?.whenReady?.();
+    await loadAssStyleLibrary({ force: true });
+    ASS_STYLE_LIBRARY = AsrEditorUtils.defaultAssStyleLibrary();
+    Object.assign(MaweSettings.EDITOR_SETTINGS, { assMode: true, selectBoundSubtitlePair: true });
+    MaweDom.overlayToggle.checked = true;
+    MaweCoreState.player.currentTime = 1;
+    MaweSelection.selectOnly(0);
+    MaweSelection.addManyToSelection([1]);
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+  });
+});
+
+test('mixed styles change as one reversible command, without geometry or linked-track changes', async ({ page }) => {
+  await page.evaluate(() => {
+    const [first, second] = MaweBoot.DATA.segments;
+    first.assStyle = { ...MaweAssStorageWiring.styles().find(s => s.id === 'ass'), fontSize: 73 };
+    first.assOverride = { pos: { x: 100, y: 200 }, scale: 1.1 };
+    second.assOverride = { pos: { x: 150, y: 200 }, scale: 1.2 };
+    MaweCuePanel.renderCurrentCuePanel();
+  });
+  const original = await main(page);
+  await expect(style(page)).toHaveValue('__mixed');
+  await expect(field(page, 'x')).toHaveValue('');
+  await expect(field(page, 'y')).toHaveValue('200');
+  await expect(field(page, 'scale')).toHaveValue('');
+  await style(page).selectOption('ass');
+  const applied = original.map((item, i) => i < 2 ? ['ass', item[1]] : item);
+  expect(await main(page)).toEqual(applied);
+  expect(await page.evaluate(() => {
+    const [first, second] = MaweBoot.DATA.segments;
+    return first.assStyle !== second.assStyle && first.assStyle.fontSize === second.assStyle.fontSize &&
+      !MaweMultiSubtitleCore.getActiveExtensionTrack().segments[0].assStyle && !MaweBoot.DATA.overlay_track.segments[0].assStyle;
+  })).toBe(true);
+  await undo(page, '已修改 2 条字幕的 ASS 样式').click();
+  expect(await main(page)).toEqual(original);
+  expect(await page.evaluate(() => MaweBoot.DATA.segments[0].assStyle.fontSize)).toBe(73);
+  await page.keyboard.press('Control+Shift+z');
+  expect(await main(page)).toEqual(applied);
+  await style(page).selectOption('');
+  expect((await main(page)).map(item => item[0])).toEqual([null, null, null]);
+  await style(page).blur();
+  await page.keyboard.press('Control+z');
+  expect(await main(page)).toEqual(applied);
+});
+
+test('numeric edits keep other axes and distinct styles; preview, export and re-open agree', async ({ page }) => {
+  await page.evaluate(() => {
+    const [first, second] = MaweBoot.DATA.segments;
+    first.assOverride = { pos: { x: 111, y: 155 } };
+    second.assOverride = { pos: { x: 222, y: 165 } };
+    second.assStyle = structuredClone(MaweAssStorageWiring.styles().find(s => s.id === 'ass-extension'));
+    MaweCuePanel.renderCurrentCuePanel();
+  });
+  await enter(page, 'x', 320);
+  const previous = await main(page);
+  expect(previous).toEqual([[null, { pos: { x: 320, y: 155 } }], ['ass-extension', { pos: { x: 320, y: 165 } }], [null, null]]);
+  await enter(page, 'scale', 1.25);
+  const changed = await main(page);
+  expect(changed).toEqual([[null, { pos: { x: 320, y: 155 }, scale: 1.25 }],
+    ['ass-extension', { pos: { x: 320, y: 165 }, scale: 1.25 }], [null, null]]);
+  const rendered = await page.evaluate(() => {
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+    return {
+      anchor: MaweAssCanvas.lastRender.tracks.find(t => t.role === 'main').anchor,
+      lines: MaweExportSrt.buildAss().split('\n').filter(line => line.startsWith('Dialogue:') && line.includes('main')),
+    };
+  });
+  expect(rendered.anchor).toEqual({ x: 320, y: 155 });
+  expect(rendered.lines[0]).toContain('\\pos(320,155)');
+  expect(rendered.lines[1]).toContain('\\pos(320,165)');
+  await field(page, 'scale-reset').click();
+  expect(await main(page)).toEqual(previous);
+  await undo(page, '已修改 2 条字幕的 ASS 大小').last().click();
+  expect(await main(page)).toEqual(changed);
+  await field(page, 'reset').click();
+  expect((await main(page))[0][1]).toEqual({ scale: 1.25 });
+  await page.locator('#undo-btn').click();
+  expect(await main(page)).toEqual(changed);
+  await page.evaluate(() => MaweProjectSave.saveProjectToServer({ silent: true }));
+  await server.stop();
+  server = await startServer(project, media, await findFreePort());
+  await page.goto(server.url);
+  await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length === 3);
+  expect(await main(page)).toEqual(changed);
+});
+
+test('automatic anchors, skipped disabled cues, stale toast and no-op reset', async ({ page }) => {
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments[2].disabled = true;
+    MaweState.selection.add('main', 2);
+    MaweCuePanel.renderCurrentCuePanel();
+  });
+  await expect(page.locator('#cue-ass-style-label')).toContainText('跳过 1 条');
+  await expect(field(page, 'reset')).toBeDisabled();
+  await expect(field(page, 'scale-reset')).toBeDisabled();
+  await style(page).selectOption('ass');
+  const stale = undo(page, '已修改 2 条字幕的 ASS 样式');
+  await expect(stale).toBeVisible();
+  await stale.evaluate(button => { window.previousAssUndo = button; });
+  await enter(page, 'x', 280);
+  const result = await main(page);
+  expect(result.slice(0, 2).map(item => item[1].pos.x)).toEqual([280, 280]);
+  expect(result[2]).toEqual([null, null]);
+  expect(await page.evaluate(() => previousAssUndo.disabled || !previousAssUndo.isConnected)).toBe(true);
+  await page.locator('#undo-btn').click();
+  expect(await main(page)).toEqual([['ass', null], ['ass', null], [null, null]]);
+  await style(page).selectOption('ass');
+  await page.locator('#undo-btn').click();
+  expect(await main(page)).toEqual([[null, null], [null, null], [null, null]]);
+});
+
+test('secondary allows position but not scale; overlay supports both', async ({ page }) => {
+  await page.evaluate(() => {
+    MaweSelection.selectOnlyExtension(0);
+    MaweSelection.selectExtensionRange(0, 1);
+    MAWE_I18N.applyLanguage('en');
+  });
+  await expect(field(page, 'scale')).toBeDisabled();
+  await expect(style(page)).toHaveAccessibleName('ASS style · 2 cues');
+  await style(page).selectOption('ass');
+  await enter(page, 'y', 125);
+  const secondary = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).multi_subtitle.tracks[0].segments);
+  expect(secondary.map(s => s.assStyle?.id ?? null)).toEqual(['ass', 'ass', null]);
+  expect(secondary.map(s => s.assOverride?.pos.y ?? null)).toEqual([125, 125, null]);
+  await page.evaluate(() => MaweCuePanelWiring.selectOverlayRange(0, 1));
+  await style(page).selectOption('ass-extension');
+  await enter(page, 'scale', 1.5);
+  await enter(page, 'x', 200);
+  const overlays = await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).overlay_track.segments);
+  expect(overlays.map(s => s.assStyle?.id ?? null)).toEqual(['ass-extension', 'ass-extension', null]);
+  expect(overlays.map(s => s.assOverride ?? null)).toMatchObject([{ scale: 1.5, pos: { x: 200 } }, { scale: 1.5, pos: { x: 200 } }, null]);
+  expect(await main(page)).toEqual([[null, null], [null, null], [null, null]]);
+});
+
+test('nudging one axis preserves distinct fractional coordinates on the other', async ({ page }) => {
+  await page.evaluate(() => {
+    const [first, second] = MaweBoot.DATA.segments;
+    first.assOverride = { pos: { x: 212.25, y: 140 } };
+    second.assOverride = { pos: { x: 212.35, y: 155 } };
+    MaweCuePanel.renderCurrentCuePanel();
+  });
+  await expect(field(page, 'x')).toHaveValue('');
+  await field(page, 'x').press('ArrowUp');
+  expect(await main(page)).toEqual([
+    [null, { pos: { x: 212.25, y: 139 } }],
+    [null, { pos: { x: 212.35, y: 154 } }],
+    [null, null],
+  ]);
+});
+
+test('batch ASS labels and placeholders follow the editor language toggle', async ({ page }) => {
+  const toggle = page.locator('#language-toggle');
+  const panel = field(page, 'position');
+  const placeholder = (name, value) => expect(field(page, name)).toHaveAttribute('placeholder', value);
+  await expect(panel).toHaveAttribute('aria-label', '主字幕 ASS 定位');
+  await expect(style(page)).toHaveAccessibleName('ASS 样式 · 2 条');
+  await placeholder('x', '自动');
+  await page.locator('#editor-settings-toggle').click();
+  await toggle.click();
+  await expect(panel).toHaveAttribute('aria-label', 'Main ASS cue positioning');
+  await expect(style(page)).toHaveAccessibleName('ASS style · 2 cues');
+  await placeholder('x', 'Auto');
+  await page.evaluate(() => {
+    MaweSelection.selectOnlyExtension(0);
+    MaweSelection.selectExtensionRange(0, 1);
+  });
+  await expect(panel).toHaveAttribute('aria-label', 'Secondary ASS cue positioning');
+  await expect(field(page, 'scale')).toBeDisabled();
+  await placeholder('scale', 'N/A');
+  await toggle.click();
+  await expect(panel).toHaveAttribute('aria-label', '副字幕 ASS 定位');
+  await placeholder('scale', '不支持');
+  await placeholder('x', '自动');
+  await toggle.click();
+  await page.evaluate(() => MaweCuePanelWiring.selectOverlayRange(0, 1));
+  await expect(panel).toHaveAttribute('aria-label', 'Overlay ASS cue positioning');
+  await expect(field(page, 'scale')).toBeEnabled();
+  await expect(field(page, 'scale')).toHaveValue('1.00');
+});
+
+test('a blank automatic cue does not block independent ASS edits', async ({ page }) => {
+  await page.evaluate(() => {
+    MaweSelection.addManyToSelection([2]);
+    const [, blank, explicitlyPositionedBlank] = MaweBoot.DATA.segments;
+    blank.text = '   ';
+    explicitlyPositionedBlank.text = '';
+    explicitlyPositionedBlank.assOverride = { pos: { x: 110, y: 165 } };
+    MaweCuePanel.renderCurrentCuePanel();
+    MawePlaybackLoop.refreshSubtitlePreview(1000, 0);
+  });
+  const original = await main(page);
+  await style(page).selectOption('ass');
+  const styled = original.map(([, override]) => ['ass', override]);
+  expect(await main(page)).toEqual(styled);
+  await expect(undo(page, '已修改 3 条字幕的 ASS 样式')).toBeVisible();
+
+  await enter(page, 'scale', 1.25);
+  const scaled = styled.map(([id, override]) => [id, { ...override, scale: 1.25 }]);
+  expect(await main(page)).toEqual(scaled);
+  await expect(undo(page, '已修改 3 条字幕的 ASS 大小')).toBeVisible();
+
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.slice(1).map(s => s.text))).toEqual(['   ', '']);
+  await enter(page, 'x', 320);
+  const positioned = await main(page);
+  expect(positioned[0][1]).toMatchObject({ scale: 1.25, pos: { x: 320, y: expect.any(Number) } });
+  expect(positioned[1]).toEqual(scaled[1]);
+  expect(positioned[2]).toEqual(['ass', { scale: 1.25, pos: { x: 320, y: 165 } }]);
+  const exported = await page.evaluate(() => MaweExportSrt.buildAss().split('\n')
+    .find(line => line.startsWith('Dialogue:') && line.includes('main沿着海岸线')));
+  expect(exported).toContain('\\pos(320,');
+
+  await undo(page, '已修改 2 条字幕的 ASS 位置，跳过 1 条').click();
+  expect(await main(page)).toEqual(scaled);
+  await page.keyboard.press('Control+Shift+z');
+  expect(await main(page)).toEqual(positioned);
+});
