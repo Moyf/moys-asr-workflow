@@ -4,8 +4,9 @@ action: Show entry
 
 # Mark a moment on the waveform
 
-Press `M` to enable marker editing. Hover over an empty spot in the marker lane to preview the position, then double-click to add a marker.
+Press `M` or enable the **Markers** track in the waveform toolbar.
+Move to an empty spot at the top of a waveform row and **double-click** to add a marker.
 
 Type a name and press `Enter` to save it and close the quick editor.
 
-> To mark a region instead, drag across an empty part of the marker lane.
+> To mark a whole region, drag across an empty part of the marker lane.

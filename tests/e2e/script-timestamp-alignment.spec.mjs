@@ -3,6 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const launcherPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/launcher/index.html');
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
+});
 
 async function openScriptMode(page) {
   await page.goto(`file://${launcherPath}`);
@@ -173,7 +176,7 @@ test('input check needs no model, keeps current project and invalidates on input
   await page.locator('#toolboxUtilityMediaPath').fill('/tmp/audio.wav');
   await page.locator('#toolboxTimestampScriptPath').fill('/tmp/script.txt');
   await page.locator('#checkScriptAlignment').click();
-  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('未加载模型、未生成字幕');
+  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('输入与分块检查通过，请继续生成并听审。');
   await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('整段对齐 · 2 行 · 1 个块');
   await expect(page.locator('#jsonPath')).toHaveValue('/tmp/existing.mosp');
   expect(await page.evaluate(() => window.scriptCheckPayload.projectPath)).toBeUndefined();

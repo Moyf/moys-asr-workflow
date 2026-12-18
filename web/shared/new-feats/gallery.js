@@ -47,6 +47,7 @@ export function initMawNewFeatures() {
 export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, onFirstClose, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel }) {
   if (!entry) return;
   const isEditor = surface === 'editor';
+  let contentObserver;
   const copy = () => newFeatureStrings(language());
   const available = card => !card.action || actions[card.action]?.available();
   const list = () => listFeatures({ surface, version, available });
@@ -395,7 +396,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
       const all = button(labels.all, showArchive);
       all.dataset.featureControl = 'archive';
-      actionsRow.append(all);
+      const allHint = el('span', 'maw-feature-all-tooltip', labels.allHint);
+      allHint.id = 'maw-feature-all-tooltip';
+      allHint.setAttribute('role', 'tooltip');
+      all.setAttribute('aria-describedby', allHint.id);
+      actionsRow.append(el('div', 'maw-feature-all-control', all, allHint));
       controls.append(actionsRow);
       const index = playback.indexOf(card);
       if (playback.length > 1 && index >= 0) {
@@ -497,16 +502,30 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     );
     footer.append(controls);
     main.append(status);
+    const contentSlot = card && !isEditor ? el('div', 'maw-feature-scroll-frame', main) : main;
     const frame = el('div', pagedArchive ? 'maw-feature-frame maw-feature-paged-archive' : 'maw-feature-frame',
       el('header', 'maw-feature-header',
         el('div', '', el('p', 'maw-feature-kicker', `${labels.title} / ${labels[surface]}`),
            el('div', 'maw-feature-title-row', title, releaseVersion(card, true))), closeButton),
-      main, footer);
+      contentSlot, footer);
     if (filterLabel) {
       if (isEditor) closeButton.before(filterLabel);
       else main.firstElementChild.after(filterLabel);
     }
+    contentObserver?.disconnect();
     dialog.replaceChildren(...(card && mascot ? [mascot, frame] : [frame]));
+    if (card && !isEditor) {
+      const updateFade = () => {
+        main.toggleAttribute('data-fade-top', main.scrollTop > 1);
+        main.toggleAttribute('data-fade-bottom', main.scrollTop + main.clientHeight < main.scrollHeight - 1);
+        contentSlot.toggleAttribute('data-fade-top', main.hasAttribute('data-fade-top'));
+        contentSlot.toggleAttribute('data-fade-bottom', main.hasAttribute('data-fade-bottom'));
+      };
+      main.addEventListener('scroll', updateFade, { passive: true });
+      requestAnimationFrame(updateFade);
+      contentObserver = new ResizeObserver(updateFade);
+      contentObserver.observe(main);
+    }
     refreshDialogState();
     if (!card && dialog.open && fitArchive(anchorIndex, previousFocus)) return;
     if (keepFocus) {
