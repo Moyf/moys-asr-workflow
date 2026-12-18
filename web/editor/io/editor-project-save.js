@@ -139,6 +139,10 @@ jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
   }
 
   async function saveProjectToServer({ silent = false, backupOnly = false } = {}) {
+    if (MaweBoot.SERVER_CONFIG?.sampleSession) {
+      if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
+      return false;
+    }
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
     const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;

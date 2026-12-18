@@ -5,6 +5,7 @@ import argparse
 from http.client import HTTPException
 import json
 import math
+import re
 import sys
 import time
 from urllib.request import Request, urlopen
@@ -64,6 +65,12 @@ def _target(index, expected_tag: str, observation: dict, source: str):
         raise ValueError('update feed is not in unique stable version order')
     if 'latest_stable' not in index or index['latest_stable'] != (versions[0] if versions else None):
         raise ValueError('latest_stable does not match catalog')
+    if '-beta.' in expected_tag:
+        beta = index.get('beta_channel')
+        item = beta.get('latest') if isinstance(beta, dict) else None
+        if not isinstance(item, dict) or item.get('version') != expected_tag[1:] or not item.get('published_at') or not isinstance(item.get('body'), str) or not isinstance(item.get('downloads'), list):
+            raise StaleCatalogError(f'deployed beta catalog has not caught up to {expected_tag}')
+        return item['version']
     target = expected_tag.removeprefix('v') if expected_tag else index['latest_stable']
     if target is not None and target not in versions:
         raise StaleCatalogError(f'deployed catalog has not caught up to {expected_tag}')
@@ -83,6 +90,8 @@ def _verify(base_url: str, expected_tag: str, deadline: float | None, observatio
         raise SiteNotReadyError('probe and canonical latest_stable have not converged')
     if target is None:
         return None
+    if '-beta.' in target:
+        return target
     for query in (nonce, None):
         notes = _fetch(f'{base}/releases/{target}/notes.json', query, deadline)
         if (not isinstance(notes, dict) or type(notes.get('schema_version')) is not int
@@ -112,7 +121,8 @@ def _validate_expected_tag(expected_tag: str) -> None:
     try:
         if not isinstance(expected_tag, str) or not expected_tag.startswith('v'):
             raise ValueError('missing v prefix')
-        stable_key(expected_tag[1:])
+        if re.fullmatch(r'v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-beta\.(?:0|[1-9]\d*)', expected_tag) is None:
+            stable_key(expected_tag[1:])
     except ValueError as error:
         raise ValueError('expected_tag must be empty or a stable release tag vX.Y.Z') from error
 

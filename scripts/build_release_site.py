@@ -164,7 +164,7 @@ def build(root: Path, facts: list[dict] | None, site_url: str, base: str,
     base = '/' + base.strip('/') + '/' if base.strip('/') else '/'
     archives = load_archives(root)
     preview = facts is None
-    selected, notices = {}, []
+    selected, notices, betas = {}, [], []
     if preview:
         selected = {version: None for version in archives}
     else:
@@ -172,6 +172,14 @@ def build(root: Path, facts: list[dict] | None, site_url: str, base: str,
             raise ValueError('publication facts must be a complete GitHub releases list')
         for fact in facts:
             tag = fact.get('tag_name', '')
+            match = re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)', tag)
+            if match and fact.get('draft') is False and fact.get('prerelease') is True and fact.get('published_at'):
+                downloads = downloads_for(fact, tag)
+                betas.append((tuple(map(int, match.groups())), {
+                    'version': tag[1:], 'published_at': fact['published_at'],
+                    'body': fact.get('body') if isinstance(fact.get('body'), str) else '',
+                    'downloads': downloads,
+                }))
             if fact.get('draft') is not False or fact.get('prerelease') is not False:
                 continue
             try:
@@ -219,12 +227,15 @@ def build(root: Path, facts: list[dict] | None, site_url: str, base: str,
         if not preview:
             notes[version] = dict(schema_version=1, version=version, base=series_base,
                                  body_markdown=localized.replace(base + 'release-assets/', origin + base + 'release-assets/'))
-    if expected_tag and (not expected_tag.startswith('v') or expected_tag[1:] not in selected):
+    beta_latest = max(betas, default=(None, None), key=lambda item: item[0])[1]
+    if expected_tag and (not expected_tag.startswith('v') or (
+            expected_tag[1:] not in selected and (not beta_latest or beta_latest['version'] != expected_tag[1:]))):
         raise ValueError(f'expected published version missing from catalog: {expected_tag}')
     catalog = dict(schema_version=1, mode='preview' if preview else 'published',
                    generated_at=datetime.now(timezone.utc).isoformat(),
                    latest_stable=entries[0]['version'] if entries and not preview else None,
-                   releases=entries, notices=notices)
+                   releases=entries, notices=notices,
+                   beta_channel={'latest': beta_latest})
     return catalog, pages, assets, notes
 
 
@@ -248,6 +259,8 @@ def write_outputs(root: Path, catalog: dict, pages: dict, assets: dict, notes: d
         return json.dumps(value, ensure_ascii=False, indent=2) + '\n'
     write('src/generated/releases.json', encoded(catalog))
     public = {key: catalog[key] for key in ('schema_version', 'generated_at', 'latest_stable', 'releases')}
+    if catalog['mode'] != 'preview':
+        public['beta_channel'] = catalog['beta_channel']
     if catalog['mode'] == 'preview':
         public['releases'] = []  # Candidate previews never advertise software updates.
     write('public/releases/index.json', encoded(public))

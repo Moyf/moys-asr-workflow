@@ -98,6 +98,31 @@ test('same-number final release supersedes installed or available beta', async (
   assert.equal(release.prerelease, false);
 });
 
+test('complete Pages beta channel avoids GitHub, including known empty beta', async () => {
+  const index = stableIndex();
+  const betaVersion = '1.14.0-beta.3';
+  index.beta_channel = { latest: { version: betaVersion, published_at: published, body: '## Beta',
+    downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
+      url: assetUrl(betaVersion, 'MAW-lite-Windows-x64') }] } };
+  const feed = setup({ [pages + 'index.json']: { data: index } });
+  const result = await feed.check({ ...options, includeBeta: true });
+  assert.equal(result.version, betaVersion);
+  assert.equal(result.downloadUrl, assetUrl(betaVersion, 'MAW-lite-Windows-x64'));
+  assert.equal(await feed.loadNotes(result), '## Beta');
+  assert.deepEqual(feed.calls, [pages + 'index.json']);
+  index.beta_channel.latest = null;
+  assert.equal((await feed.check({ ...options, includeBeta: true })).version, version);
+});
+
+test('unavailable Pages falls back to published GitHub releases and their notes', async () => {
+  const stable = preview(version, { prerelease: false, body: 'Stable notes' });
+  const feed = setup({ [pages + 'index.json']: { status: 503 }, [api + '1']: { data: [stable] } });
+  const result = await feed.check(options);
+  assert.equal(result.version, version);
+  assert.equal(result.pageUrl, result.githubUrl);
+  assert.equal(await feed.loadNotes(result), 'Stable notes');
+});
+
 test('incomplete checks and mismatched notes are failures, not “up to date”; native transport can cancel', async () => {
   const feed = setup({ [pages + 'index.json']: { data: stableIndex() }, [api + '1']: { status: 403 },
     [pages + version + '/notes.json']: { data: { schema_version: 1, version: '0.0.1', body_markdown: 'wrong' } } });

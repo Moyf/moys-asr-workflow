@@ -1765,6 +1765,8 @@ def build_server_page(
     defer_reapeaks: bool = True,
     project_binding: dict[str, object] | None = None,
     native_burn: bool = False,
+    sample_session: bool = False,
+    sample_export_media: str | None = None,
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -1895,6 +1897,8 @@ def build_server_page(
             "startupProgress": startup_status.get("progress", 100),
             "startupError": startup_status.get("error", ""),
             "canSave": project.json_path is not None,
+            "sampleSession": sample_session,
+            "sampleExportMedia": sample_export_media if sample_session else None,
             "projectFilePath": str(project.json_path) if project.json_path is not None else None,
             "canPortableStickerExport": project.json_path is not None,
             "canOtozStickerExport": project.json_path is not None,
@@ -1978,11 +1982,15 @@ class EditorServer(ThreadingHTTPServer):
         defer_reapeaks: bool = True,
         peaks_per_second: int = edit.DEFAULT_PEAKS_PER_SECOND,
         project_loader: ProjectLoader | None = None,
+        sample_path: Path | None = None,
+        sample_export_media: str | None = None,
     ):
         self.defer_reapeaks = defer_reapeaks and not no_waveform
         if self.defer_reapeaks:
             project = without_deferred_reapeaks(project)
         self.project = project
+        self.sample_path = sample_path.resolve() if sample_path is not None else None
+        self.sample_export_media = sample_export_media
         self.settings = settings or ServerSettings()
         self.settings_path = settings_path
         self.stickers_dir = stickers_dir
@@ -2244,7 +2252,7 @@ class EditorServer(ThreadingHTTPServer):
                 project = without_deferred_reapeaks(project)
             with self.settings_lock:
                 self._bind_project_locked(project)
-            if project.json_path is not None:
+            if project.json_path is not None and project.json_path.resolve() != self.sample_path:
                 try:
                     self.remember_project(project.json_path)
                 except OSError as error:
@@ -2728,6 +2736,8 @@ class EditorServer(ThreadingHTTPServer):
 
     def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None,
                              backup_only: bool, binding_result: dict | None = None) -> tuple[Path, Path | None]:
+        if self.sample_path is not None and self.project.json_path is not None and self.project.json_path.resolve() == self.sample_path:
+            raise SaveProjectError("示例工程不会保存，请使用另存为保留修改")
         if not self.project.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
@@ -4822,6 +4832,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 defer_reapeaks=self.editor_server.defer_reapeaks,
                 project_binding=project_binding,
                 native_burn=self.editor_server.native_burn is not None,
+                sample_session=bool(project.json_path is not None and self.editor_server.sample_path is not None
+                                    and project.json_path.resolve() == self.editor_server.sample_path),
+                sample_export_media=self.editor_server.sample_export_media,
             )
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -5056,6 +5069,8 @@ def open_editor_server(
     defer_reapeaks: bool = True,
     peaks_per_second: int = edit.DEFAULT_PEAKS_PER_SECOND,
     project_loader: ProjectLoader | None = None,
+    sample_path: Path | None = None,
+    sample_export_media: str | None = None,
 ) -> tuple[EditorServer, bool]:
     """Bind the editor server and report whether the port had to be advanced.
 
@@ -5088,6 +5103,8 @@ def open_editor_server(
                     defer_reapeaks=defer_reapeaks,
                     peaks_per_second=peaks_per_second,
                     project_loader=project_loader,
+                    sample_path=sample_path,
+                    sample_export_media=sample_export_media,
                 ),
                 offset > 0,
             )
@@ -5117,6 +5134,8 @@ def main() -> int:
     )
     parser.add_argument("--no-open", action="store_true", help="只启动服务，不自动打开浏览器")
     parser.add_argument("--no-waveform", action="store_true", help="跳过 ffmpeg 波形预计算")
+    parser.add_argument("--sample-session", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--sample-export-media", help=argparse.SUPPRESS)
     parser.add_argument(
         "--waveform-peaks-per-second", type=int, default=edit.DEFAULT_PEAKS_PER_SECOND,
         help=f"波形峰值密度（默认: {edit.DEFAULT_PEAKS_PER_SECOND}/秒）",
@@ -5124,6 +5143,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.blank and args.json_path:
         parser.error("--blank 不能与 json_path 同时使用")
+    if args.sample_session and not args.json_path:
+        parser.error("--sample-session 需要工程路径")
     if args.remember_media and (not args.json_path or not args.media):
         parser.error("--remember-media 需要 json_path 与 --media")
 
@@ -5185,6 +5206,8 @@ def main() -> int:
             defer_reapeaks=defer_reapeaks,
             peaks_per_second=args.waveform_peaks_per_second,
             project_loader=project_loader,
+            sample_path=Path(args.json_path) if args.sample_session else None,
+            sample_export_media=args.sample_export_media if args.sample_session else None,
         )
     except OSError as error:
         if args.port is None:

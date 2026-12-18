@@ -1,8 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { copyFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cleanupTempDir, findFreePort, makeTempDir, startServer } from './helpers.mjs';
 
 const launcher = new URL('../../web/launcher/index.html', import.meta.url).href;
 
-test('opens and registers a sample through the Launcher editor card', async ({ page }, testInfo) => {
+test('opens a temporary sample without replacing the chosen project', async ({ page }, testInfo) => {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto(launcher);
   await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length);
@@ -43,7 +47,7 @@ test('opens and registers a sample through the Launcher editor card', async ({ p
 
   await page.evaluate(() => { window.sampleFailure = false; });
   await button.click();
-  await expect(field).toHaveValue('D:/Demo/sample.mosp');
+  await expect(field).toHaveValue('D:/Demo/my-existing-project.mosp');
   await expect(page.locator('#stopServer')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.sampleCalls.at(-1))).toEqual([
     'open_url', { url: 'http://127.0.0.1:8250/?lang=zh', editor: true },
@@ -56,4 +60,65 @@ test('opens and registers a sample through the Launcher editor card', async ({ p
   await page.locator('#serverCard').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
   await page.evaluate(() => document.getElementById('langEn').click());
   await expect(page.getByRole('button', { name: 'Open sample project' })).toBeVisible();
+});
+
+test('sample edits are temporary until explicitly saved as a normal project', async ({ page }) => {
+  const root = makeTempDir('sample-session');
+  const project = join(root, 'sample.mosp');
+  const sample = new URL('../../assets/sample-project/sample.mosp', import.meta.url);
+  const media = new URL('../../assets/sample-project/sample.mp4', import.meta.url);
+  copyFileSync(sample, project);
+  const temporaryMedia = join(root, 'sample.mp4');
+  copyFileSync(media, temporaryMedia);
+  const original = readFileSync(project, 'utf8');
+  let server;
+  try {
+    await page.addInitScript(() => {
+      window.sampleSaved = '';
+      window.showSaveFilePicker = async () => ({
+        name: 'kept.mosp',
+        createWritable: async () => ({
+          write: async blob => { window.sampleSaved = await blob.text(); },
+          close: async () => {},
+        }),
+      });
+    });
+    server = await startServer(project, temporaryMedia, await findFreePort(), {
+      sampleSession: true, sampleExportMedia: fileURLToPath(media),
+    });
+    await page.goto(server.url);
+    await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.MaweBoot?.DATA?.segments?.length)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => window.MaweBoot.SERVER_CONFIG.recentProjects)).toEqual([]);
+    await page.locator('.cue').first().click();
+    await page.locator('#cue-panel-text').fill('Temporary edit');
+    await page.locator('#cue-panel-target').click();
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.segments[0].text)).toBe('Temporary edit');
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+    await expect(page.locator('#hint-stack')).toContainText('示例工程不会保存，请使用另存为保留修改');
+    expect(readFileSync(project, 'utf8')).toBe(original);
+    const rejected = await page.evaluate(async () => {
+      const config = MaweBoot.SERVER_CONFIG;
+      const response = await MaweHost.server.fetch(config.saveUrl, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project: MaweBoot.DATA, bindingGeneration: config.bindingGeneration,
+          sourceMediaId: config.sourceMediaId }),
+      });
+      return { status: response.status, body: await response.json() };
+    });
+    expect(rejected.status).toBeGreaterThanOrEqual(400);
+    expect(rejected.body.error).toContain('另存为');
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile())).toBe(true);
+    expect(JSON.parse(await page.evaluate(() => window.sampleSaved)).segments[0].text).toBe('Temporary edit');
+    expect(JSON.parse(await page.evaluate(() => window.sampleSaved)).media).toBe(fileURLToPath(media));
+    expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+    await page.reload();
+    await expect.poll(() => page.evaluate(() => window.MaweBoot?.SERVER_CONFIG?.sampleSession)).toBe(true);
+    expect(await page.evaluate(() => MaweBoot.DATA.segments[0].text)).not.toBe('Temporary edit');
+    expect(readFileSync(project, 'utf8')).toBe(original);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
 });
