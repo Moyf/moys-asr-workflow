@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import NamedTuple
 from hmac import compare_digest
@@ -76,6 +76,7 @@ from maw.preview_audio import (  # noqa: E402
 )
 from maw.burn_diagnostics import burn_error_kind, ffmpeg_diagnostic, ffmpeg_failure_kind, ffmpeg_version  # noqa: E402
 from maw.diagnostics import app_version  # noqa: E402
+from maw.local_http import LocalHTTPServer  # noqa: E402
 from maw.media_jobs import (  # noqa: E402
     MEDIA_JOB_ADMISSION_TTL, MEDIA_JOB_DOWNLOAD_WRITE_TIMEOUT_S, MediaJob, MediaJobBusy, MediaJobCancelled,
     MediaJobManager, MediaJobUnavailable,
@@ -1968,7 +1969,7 @@ def _attach_segments_match(server_project: dict, browser_project: dict) -> bool:
     return server_segments == browser_segments
 
 
-class EditorServer(ThreadingHTTPServer):
+class EditorServer(LocalHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
