@@ -22,6 +22,7 @@ export function initMaweHint() {
   const HINT_DURATION_MS = 4000;
   const HINT_FADE_OUT_MS = 200;
   const hintTimers = new WeakMap();
+  const hintUndoActions = new WeakMap();
   const hintStacks = new WeakMap();
   const transientStates = new WeakMap();
   const stackIds = ['hint-stack', 'hint-stack-bottom-right'];
@@ -37,6 +38,8 @@ export function initMaweHint() {
     const timer = hintTimers.get(card);
     if (timer?.id !== undefined) clearTimeout(timer.id);
     hintTimers.delete(card);
+    hintUndoActions.get(card)?.release();
+    hintUndoActions.delete(card);
     const lane = transientStates.has(card.parentElement) ? card.parentElement : null;
     card.dataset.dismissed = '1';
     // Covered cards can fade in place; a departing front card must free its slot.
@@ -228,12 +231,29 @@ export function initMaweHint() {
       : type === 'warning' ? 'hint-warning' : '';
     card.className = typeClass ? `hint-card ${typeClass}` : 'hint-card';
     if (options.passive) card.classList.add('hint-passive');
+    const undoAction = typeof options.contentBuilder !== 'function' ? options.undoAction : null;
     if (typeof options.contentBuilder === 'function') options.contentBuilder(card);
-    else card.textContent = msg;
+    else if (undoAction) {
+      card.classList.add('hint-with-undo');
+      const message = document.createElement('span');
+      message.className = 'hint-message';
+      message.textContent = msg;
+      const undo = document.createElement('button');
+      undo.type = 'button';
+      undo.className = 'hint-undo';
+      undo.textContent = MAWE_I18N?.translateText?.('撤销') || '撤销';
+      undoAction.subscribe(() => { undo.disabled = true; });
+      hintUndoActions.set(card, undoAction);
+      undo.addEventListener('click', () => {
+        if (!card.isConnected || card.dataset.dismissed || card.inert || undo.disabled) return;
+        if (undoAction.execute()) dismissHintCard(card);
+      });
+      card.append(message, undo);
+    } else card.textContent = msg;
     const durationMs = Number.isFinite(options.durationMs) ? options.durationMs : HINT_DURATION_MS;
     if (durationMs <= 0) card.dataset.persistent = '1';
-    if (options.dismissible) {
-      card.classList.add('hint-dismissible');
+    if (options.dismissible || undoAction) {
+      if (!undoAction) card.classList.add('hint-dismissible');
       const close = document.createElement('button');
       close.type = 'button';
       close.className = 'hint-close';

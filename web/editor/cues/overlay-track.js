@@ -2,6 +2,7 @@ import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MaweCommands } from '../state/editor-commands.js';
+import { MaweHistory } from '../state/editor-history.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweCuePanelState } from '../state/editor-cue-panel-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
@@ -286,9 +287,9 @@ function deleteOverlayCues(indices) {
     MaweState.selection.clear('overlay');
     MaweState.selection.overlayAnchor = -1;
     overlay._dirty = true;
-    command.commit({ cueList: true, waveform: 'full' });
-
-    MaweHint.flashHint(`已删除 ${sorted.length} 条叠加字幕`, 'success');
+    if (command.commit({ cueList: true, waveform: 'full' })) {
+      MaweHistory.notifyDeleted(command.record, sorted.length, `已删除 ${sorted.length} 条叠加字幕`);
+    }
   });
 }
 
