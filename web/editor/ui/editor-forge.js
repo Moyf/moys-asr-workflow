@@ -19,7 +19,8 @@ let pendingFrame = 0;
 let burst = null;
 const forgeSounds = ['sfx_merge_forge_01.opus', 'sfx_merge_forge_02.opus', 'sfx_merge_forge_03.opus'];
 const players = new Map();
-const recentSounds = [];
+let lastSoundIndex = -1;
+let activeSound = null;
 
 // Only successful manual merges call this. At most one queued frame, burst and voice;
 // no recurring animation loop or pointer/playback listeners.
@@ -57,18 +58,19 @@ export function showForgeSeam(seam) {
       }, { once: true });
       document.body.appendChild(current);
     }
-    // Match split feedback: avoid the two most recently played variants.
+    // Avoid only the previous variant, so three samples do not form a fixed cycle.
     try {
-      const candidates = forgeSounds.map((_, index) => index).filter(index => !recentSounds.includes(index));
+      const candidates = forgeSounds.map((_, index) => index).filter(index => index !== lastSoundIndex);
       const index = candidates[Math.floor(Math.random() * candidates.length)];
-      recentSounds.push(index);
-      if (recentSounds.length > 2) recentSounds.shift();
       let sound = players.get(index);
       if (!sound) {
         sound = createEditorSfxPlayer(forgeSounds[index]);
         if (sound) players.set(index, sound);
       }
       if (sound) {
+        activeSound?.pause();
+        activeSound = sound;
+        lastSoundIndex = index;
         try { sound.currentTime = 0; } catch (_) { /* The first decode may still be pending. */ }
         sound.play()?.catch(() => {});
       }

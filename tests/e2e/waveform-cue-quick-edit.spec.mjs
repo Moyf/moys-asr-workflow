@@ -1604,13 +1604,25 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
   expect(durations.every(duration => duration > 0)).toBe(true);
   await page.evaluate(() => {
     window.__forgePlays = [];
+    window.__forgeActive = new Set();
+    window.__forgeMaxActive = 0;
+    const originalPlay = HTMLMediaElement.prototype.play;
+    const originalPause = HTMLMediaElement.prototype.pause;
     HTMLMediaElement.prototype.play = function () {
       const src = this.querySelector('source')?.src || this.src;
-      if (src.includes('sfx_merge_forge_')) window.__forgePlays.push(src);
+      if (!src.includes('sfx_merge_forge_')) return originalPlay.call(this);
+      window.__forgePlays.push(src);
+      window.__forgeActive.add(this);
+      window.__forgeMaxActive = Math.max(window.__forgeMaxActive, window.__forgeActive.size);
       return Promise.resolve();
     };
+    HTMLMediaElement.prototype.pause = function () {
+      const src = this.querySelector('source')?.src || this.src;
+      if (!src.includes('sfx_merge_forge_')) return originalPause.call(this);
+      window.__forgeActive.delete(this);
+    };
   });
-  for (const [last, both] of [[0, true], [1, true], [0, false], [1, false]]) {
+  for (const [last, both, random] of [[0, true, 0], [1, true, 0], [0, false, 0], [1, false, 0.99]]) {
     // Fit the two distinct, non-touching edges in the first visible waveform row.
     await page.evaluate(() => {
       Object.assign(MaweBoot.DATA.segments[1], { start: 6800, end: 8600 });
@@ -1630,6 +1642,7 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
       observer.observe(document.body, { childList: true });
       return [point.clientX, point.clientY];
     }, last);
+    await page.evaluate(value => { Math.random = () => value; }, random);
     await page.keyboard.press(both ? 'c' : last ? 'ControlOrMeta+Shift+a' : 'ControlOrMeta+Shift+d');
     await expect(cues).toHaveCount(1);
     await expect.poll(() => page.evaluate(() => window.__forgePoint)).not.toBeNull();
@@ -1642,8 +1655,9 @@ test('merge forge sparks follow the last selected edge across a gap, and setting
     await expect(cues).toHaveCount(2);
   }
   const played = await page.evaluate(() => window.__forgePlays);
-  expect(new Set(played.slice(0, 3)).size).toBe(3);
   expect(played).toHaveLength(4);
+  expect(played.map(src => src.match(/_(\d\d)\.opus$/)[1])).toEqual(['01', '02', '01', '03']);
+  expect(await page.evaluate(() => window.__forgeMaxActive)).toBe(1);
   await page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-easter-eggs'));
   await page.locator('#merge-forge-effect').uncheck();
   await page.locator('#ninja-mode').uncheck();
