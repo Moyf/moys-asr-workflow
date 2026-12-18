@@ -103,7 +103,7 @@ export interface CueDragState {
 export interface CueCreateState {
   pointerId: number; row: HTMLElement; geometry: RowGeometry; startMs: number;
   currentMs: number; startClientX: number; startClientY: number;
-  lastEvent: PointerEvent; preview: HTMLElement | null; frame: number;
+  lastEvent: PointerEvent; previews: Map<WaveformRow, HTMLDivElement>; frame: number;
   finish: ((cancelled?: boolean) => void) | null;
 }
 export interface MarkerDragState {
