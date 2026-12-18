@@ -1,10 +1,11 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 const launcherUrl = launcherFixtureUrl();
 
 test('boundary retry shows logical batch with retry number and keeps actionable failure detail', async ({ page }, testInfo) => {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);

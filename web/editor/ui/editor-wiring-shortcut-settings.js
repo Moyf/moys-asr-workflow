@@ -102,7 +102,7 @@ export function initMaweShortcutSettingsWiring() {
             ? translate(duplicatePrefix) + messageText.slice(duplicatePrefix.length)
           : messageText.startsWith(altDuplicatePrefix)
             ? translate(altDuplicatePrefix) + messageText.slice(altDuplicatePrefix.length)
-          : translate(['该按键不可用', '裸 Enter 固定用于激活字幕编辑区'].includes(messageText)
+          : translate(['该按键不可用', '裸 Enter 固定用于激活字幕编辑区', '文字格式快捷键必须包含 Ctrl/Cmd'].includes(messageText)
             ? messageText : '无法保存快捷键，请检查浏览器存储权限'), true);
     }
   }

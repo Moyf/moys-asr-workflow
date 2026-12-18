@@ -1,8 +1,9 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 
 async function openLauncher(page) {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
@@ -10,6 +11,24 @@ async function openLauncher(page) {
   await page.locator('#toolboxCleanupTab').click();
   await page.locator('#toolboxAutoAvailable').check();
   await page.locator('#navTranscribe').click();
+  // Simulate a successful desktop probe for the gated-step scenarios. A real
+  // browser-only demo must never tell users their credentials are verified.
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    const verified = new Set();
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'test_postprocess_connection') {
+        const saved = await original('save_postprocess_settings', payload);
+        verified.add(payload.providerId);
+        return { ...saved, verified: true, saved: true };
+      }
+      const result = await original(method, payload);
+      if (method === 'get_config') {
+        for (const provider of result.postprocessProviders) provider.verified = verified.has(provider.id);
+      }
+      return result;
+    };
+  });
   await page.locator('#autoPostprocessEnabled').check();
 }
 

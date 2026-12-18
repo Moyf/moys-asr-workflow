@@ -182,7 +182,8 @@ export function initEditorI18n() {
     '显示与选择': 'Display and selection',
     '编辑字词': 'Edit words',
     '快捷编辑拆分后自动聚焦后半句': 'Focus the second subtitle after splitting in quick edit',
-    '合并后显示快捷弹窗': 'Show quick edit after merging subtitles',
+    '合并后自动打开快捷编辑': 'Automatically open quick edit after merging subtitles',
+    '关闭后，合并不会弹窗；仍可双击波形上的字幕块进行快捷编辑。': 'When off, merging does not open a popup. Double-click a subtitle block on the waveform to open quick edit manually.',
     '在': 'In',
     '工程设置 → 字幕样式': 'Project settings → Subtitle style',
     '开启 ASS 字幕模式，点击「管理 ASS 样式」。': 'enable ASS subtitle mode, then open Manage ASS styles.',
@@ -433,6 +434,7 @@ export function initEditorI18n() {
     'OTIO 导出': 'OTIO Export',
     '更多导出': 'More exports',
     '关于': 'About',
+    '开发者': 'Developer',
     '调整时间…': 'Adjust timing…',
     '调整字幕时间': 'Adjust subtitle timing',
     '对选中的字幕整体平移时间范围；正数后移，负数前移。越出媒体范围或挤占其它字幕时会整批拒绝。': 'Shift the selected cues together. Positive values move them later; negative values move them earlier. The whole operation is rejected if cues would leave the media or overlap other subtitles.',
@@ -442,9 +444,11 @@ export function initEditorI18n() {
     '开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。': 'Enable this, reproduce the slowdown, then return to copy diagnostics. Timings are kept in this page, cleared when disabled, and never uploaded.',
     '性能诊断报告': 'Performance diagnostic report',
     '发布与文档': 'Releases and documentation',
-    '新功能': 'What’s new',
-    '浏览卡片': 'Browse cards',
+    '新功能': 'What’s New',
     '更新日志': 'Release notes',
+    '官网': 'Website',
+    '临时通知': 'Temporary notifications',
+    '打开官网 ↗': 'Open website ↗',
     '文档': 'Documentation',
     '打开发布页 ↗': 'Open release page ↗',
     '打开文档 ↗': 'Open documentation ↗',
@@ -513,6 +517,10 @@ export function initEditorI18n() {
     '显示字词时间码': 'Show word timings', '显示标记轨道': 'Show marker track',
     '预设符号': 'Preset symbols',
     '搜索命令': 'Search commands', '搜索命令…': 'Search commands…',
+    '选中文字切换强调': 'Toggle emphasis on selected text',
+    '选中文字切换斜体': 'Toggle italics on selected text',
+    '选中文字切换弱化': 'Toggle muted style on selected text',
+    '文字格式快捷键必须包含 Ctrl/Cmd': 'Formatting shortcuts must include Ctrl/Cmd',
     '命令面板': 'Command palette', '可用命令': 'Available commands',
     '未找到匹配的命令': 'No matching commands', '最近使用': 'Recent',
     '无法执行命令': 'Unable to run command',
@@ -1086,6 +1094,14 @@ export function initEditorI18n() {
     '正在生成表情包 OTIOZ 打包工程…': 'Generating sticker OTIOZ bundle…',
     'OTIOZ 已生成，图片已打包进 zip': 'OTIOZ generated; images are packed into the zip',
     '没有已移除的静音空隙；请先在「静音空隙」中扫描': 'No silent gaps removed yet; open "Silent gaps" and scan first',
+    '操作提示：波形区内': 'Waveform controls:',
+    '{alt}+左键拖动': '{alt}+left-drag',
+    '{alt}+点击': '{alt}+click',
+    '增加/恢复空隙，': 'to add or restore gaps;',
+    '切换状态。': 'to toggle a gap.',
+    '也可以直接拖动空隙来移动，': 'Drag a gap to move it, or',
+    '{mod}+拖动': '{mod}+drag',
+    '复制空隙。': 'to copy it.',
     '字幕': 'Subtitles', '字幕预览': 'Subtitle preview', '字幕样式': 'Subtitle style', '字幕颜色': 'Subtitle colors', '界面': 'Interface', '表情包预览': 'Sticker preview', '字幕列表和编辑区': 'Subtitle list & editor', '字幕编辑区': 'Subtitle editor',
     '双语字幕': 'Bilingual subtitles', '双语字幕设置': 'Bilingual-subtitle settings', '主轨': 'Main track', '副轨': 'Secondary track', '双列': 'Two columns', '绑定字幕后自动把副字幕的起止时间同步到主字幕，相当于随后按一次 H': 'After binding, sync the secondary subtitle start and end to the main subtitle, equivalent to pressing H', '交换主字幕和副字幕的文本、时间与绑定关系': 'Swap the text, timing, and bindings between the main and secondary subtitles',
     '拆分合并': 'Split & merge', '拆分与合并配置': 'Split and merge settings', '波形来源': 'Waveform source', '内置波形': 'Built-in waveform', 'REAPER 波形': 'REAPER waveform', '被禁用字幕的波形显示方式': 'How disabled subtitles appear on the waveform',
@@ -1443,6 +1459,9 @@ export function initEditorI18n() {
     '未导入媒体': 'No media loaded', '需重新扫描': 'Rescan needed', '人工修正': 'manually adjusted',
     '上次打开': 'Last opened', '已失效': 'Missing',
     '全部清理': 'Clear all', '字幕列表显示': 'Subtitle list',
+    '清理恢复空隙': 'Clear restored gaps', '已清理恢复空隙': 'Restored gaps cleared',
+    '将已恢复的空隙移除，还原成无空隙的区域': 'Clear the restored gap records so these regions are kept without gap markings',
+    '将所有的空隙（包括恢复的）全部移除，完全清空': 'Clear all gap records, including restored gaps',
     '序号': 'Index', '时间码': 'Timecode', '表情包': 'Stickers', '字数': 'Characters',
     '点击字幕列表时自动滚动': 'Auto-scroll when clicking the subtitle list',
     '仅影响“仅看超长”筛选和字幕字数标记': 'Only affects the “Long only” filter and subtitle character markers',
@@ -1450,6 +1469,7 @@ export function initEditorI18n() {
     '关闭后，通过字幕列表点击字幕时不会自动滚动列表': 'When disabled, clicking a subtitle in the list will not scroll the list',
     '字幕编辑显示': 'Subtitle editor', '编辑': 'Edit', '编辑设置': 'Editor settings', '跳转按钮': 'Navigation buttons', '前后跳转': 'Navigation buttons', '时间操作': 'Time actions',
     '编辑操作': 'Editing actions', '按键调整字幕': 'Keyboard subtitle adjustment', '单击行为': 'Click behavior', '点击字幕': 'When a subtitle is clicked', '仅选中': 'Select only', '选中并播放': 'Select and play', 'JKL 播放模式': 'JKL playback mode', '播放模式': 'Playback mode', '慢速和倍速': 'Slower and faster', '倒放和正放': 'Reverse and forward', '倒放/停止/正放': 'Reverse/stop/forward', '倒放/停止/1×播放': 'Reverse/stop/1× play', '选择 J/K/L 的播放控制方式': 'Choose how J/K/L control playback', 'J 倒放，K 停止（重置播放速度），K 播放。多次按 J/K 可以倍增速度。': 'J reverses; K stops (resetting playback speed), and K plays. Press J/K repeatedly to multiply the speed.',
+    '合并铸造特效': 'Merge forge effect', '手动合并字幕时，在波形接缝处显示火花并播放音效': 'Show sparks and play a sound at the waveform seam when manually merging subtitles',
     '字幕忍者': 'Subtitle Ninja', '开启后，分割工具改用 🔪 图标，并可启用拆分音效与刀光特效': 'When enabled, the Razor tool uses a 🔪 icon, and split sounds and slash effects become available', '播放音效': 'Play sound', '开启后，成功拆分时播放随机刀光音效': 'When enabled, successful splits play a random slash sound', '刀光特效': 'Slash effect', '开启后，成功拆分时在屏幕上显示一道白色刀光': 'Show a white slash across the screen after a successful split', '刀光长度': 'Slash length', '刀光长度，按视口高度的百分比计算': 'Slash length as a percentage of the viewport height', '随机角度': 'Random rotation', '0 度为完全垂直；30 度表示在左右各 30 度范围内随机倾斜': '0° is fully vertical; 30° tilts randomly within ±30°', '打开字幕忍者模式，让拆分字幕变得更加有趣': 'Open Subtitle Ninja mode to make splitting subtitles more fun',
     '副字幕总时长不足 200ms，无法联动拆分': 'The secondary subtitle is shorter than 200ms, so a linked split is impossible', '主字幕总时长不足 200ms，无法联动拆分': 'The main subtitle is shorter than 200ms, so a linked split is impossible', '主副字幕时间重叠不足，无法找到共同切点': 'The main and secondary subtitles overlap too little to share a split point', '副字幕总时长不足 200ms，无法拆分': 'The secondary subtitle is shorter than 200ms, so it cannot be split', '当前切点无法同时拆分主副字幕，请调整断点位置': 'This cut point cannot split both subtitles; adjust the break position', '当前断点无法把主副字幕文本各拆成两段': 'This break position cannot split both subtitle texts into two parts',
     '选中并跳转': 'Select and seek', '跳转目标': 'Seek target', '字幕开头': 'Subtitle start', '鼠标位置': 'Pointer position',
@@ -1589,6 +1609,9 @@ export function initEditorI18n() {
     '按键微调字幕': 'Fine-tuning subtitles with keys', '选中字幕': 'With a subtitle selected',
     '微调移动字幕': 'Fine-tune subtitle movement', '将字幕起点/终点贴到前一条结尾/后一条开头': 'Snap the subtitle start/end to the previous end/next start',
     '将字幕起点/终点定位到鼠标位置': 'place the subtitle start/end at the pointer',
+    '已定位字幕起点': 'Subtitle start positioned', '已定位字幕终点': 'Subtitle end positioned',
+    '已定位副字幕起点': 'Secondary subtitle start positioned', '已定位副字幕终点': 'Secondary subtitle end positioned',
+    '已定位叠加字幕起点': 'Overlay subtitle start positioned', '已定位叠加字幕终点': 'Overlay subtitle end positioned',
     '无选中时作用于鼠标所在字幕；主字幕会联动绑定副字幕，副字幕只调整自身；多选不生效': 'With no selection, operate on the subtitle under the pointer; main subtitles move their bound secondary subtitle, while secondary subtitles move alone; no effect on multi-selection',
     '微调字幕左边界（起点）': 'Fine-tune the subtitle left edge (start)',
     '微调字幕右边界（终点）': 'Fine-tune the subtitle right edge (end)',
@@ -1630,6 +1653,7 @@ export function initEditorI18n() {
     'Ctrl+拖拽已有字幕': 'Ctrl+drag an existing subtitle', '启用「叠加字幕」后在叠加轨创建': 'Create on the overlay track when “Overlay subtitles” is enabled',
     '创建字幕': 'Create subtitle', '新增字幕': 'Create subtitle',
     '创建叠加字幕': 'Create overlay subtitle', '新增叠加字幕': 'Create overlay subtitle',
+    '此处切换格式会改变字幕正文或特效，已保留原文': 'Changing formatting here would alter the subtitle text or effects. The original was kept.',
     '该空白区域不足 100ms，无法新增字幕': 'The blank range is shorter than 100 ms; cannot create a subtitle',
     '该空白区域不足 100ms，无法新增叠加字幕': 'The blank range is shorter than 100 ms; cannot create an overlay subtitle',
     '这里没有足够的空白区域': 'There is not enough blank space here',
@@ -1657,6 +1681,12 @@ export function initEditorI18n() {
     '增加静音区段': 'Add silent region',
     '恢复声音': 'Restore audio',
     '已人工恢复所选范围': 'Restored audio in the selected range',
+    '已人工移除所选范围': 'Removed audio in the selected range',
+    '所选范围已经处于移除状态': 'The selected range is already removed',
+    '添加空隙': 'Add gap',
+    '铺满空隙': 'Fill entire media with a gap',
+    '填满空隙': 'Fill entire media with a gap',
+    '媒体时长尚不可用；请先导入媒体再铺满空隙': 'Media duration is unavailable; import media before filling the entire timeline',
     '填充区间空隙': 'Fill range into one gap',
     '当前没有已激活的空隙，无法填充区间空隙': 'No active gaps available; nothing to fill',
     '媒体时长尚不可用；请先导入媒体再填充区间空隙': 'Media duration is unavailable; import media before filling the gap range',
@@ -2040,7 +2070,7 @@ export function initEditorI18n() {
     '只影响导出的 SRT，不改动工程或 OTIO 的时间轴': 'Only affects exported SRT; project and OTIO timelines are unchanged',
     '只把第一条导出字幕的起点拉到 00:00，保留其结束时间和后续字幕时间码；不改动工程或 OTIO 的时间轴': 'Move only the first exported subtitle start to 00:00; keep its end time and later subtitle timecodes; project and OTIO timelines are unchanged',
     '操作帮助': 'Controls help', '帮助': 'Help',
-    '快速上手': 'Quick start', '重新查看快速上手': 'Replay quick start', '跳过': 'Skip', '跳过 (ESC)': 'Skip (ESC)',
+    '快速上手': 'Quick start', '重新查看快速上手': 'Replay quick start', '快速上手尚未完成': 'Quick start not yet completed', '跳过': 'Skip', '跳过 (ESC)': 'Skip (ESC)',
     '帮助分类': 'Help categories',
     '打开工程后开始快速上手': 'Open a project to start the quick start guide',
     '先打开一个包含字幕的工程；编辑器会用 3 个短练习带你熟悉最常用的操作。': 'Open a project with subtitles first; the editor will use 3 short practices to teach the most common operations.',
@@ -2309,16 +2339,6 @@ export function initEditorI18n() {
     if (boundaryStatus) {
       return `${lang === EN ? 'Shared boundary' : '共享边界'} ${boundaryStatus[1]} · ${translateText(boundaryStatus[2], lang)}`;
     }
-    // 空隙摘要（工具窗完整版）
-    const gapSummary = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)；左键定位，\{alt\}\+点击切换，空白处 \{alt\}\+左键拖动增加，已移除空隙内 \{alt\}\+左键拖动恢复拖过的范围，空隙块左键拖动偏移，\{mod\}\+拖动复制。$/.exec(text);
-    if (gapSummary) {
-      const [, removed, total, duration] = gapSummary;
-      return formatModifierLabels(lang === EN
-        ? `${removed}/${total} gaps removed, ${translateText(duration, EN)} total. `
-          + 'Left-click to seek; {alt}+click toggles a gap. {alt}+drag adds a gap on empty space or restores audio inside removed gaps. '
-          + 'Left-drag to move a gap; {mod}+drag to copy it.'
-        : text);
-    }
     if (lang !== EN) return text;
     const trackWarning = /^不支持的叠加轨类型：([\s\S]*)。数据已保留。$/.exec(text);
     if (trackWarning) return `Unsupported overlay track type: ${trackWarning[1]}. Data has been preserved.`;
@@ -2490,6 +2510,9 @@ export function initEditorI18n() {
     if (match) return `${match[1]}s`;
     match = /^(\d+)\s*分\s*(\d+(?:\.\d+)?)\s*秒$/.exec(text);
     if (match) return `${match[1]}m ${match[2]}s`;
+    // 空隙统计：工具窗显示「共」，工具栏使用中点分隔并可带人工修正标签。
+    match = /^已移除\s+(\d+)\/(\d+)\s+段，共\s+(.+)$/.exec(text);
+    if (match) return `${match[1]}/${match[2]} gaps removed, ${translateText(match[3], EN)} total`;
     // 空隙摘要（工具栏紧凑版）：已移除 4/4 段 · 6秒（占比 2.1%）[ · 人工修正]
     // 先剥离可选的「· 人工修正」尾巴，再整体翻译中间的时长片段。
     {
