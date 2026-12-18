@@ -27,7 +27,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
         with:
-          ref: 520a623ba416a998985c5488f26969e6867ff1af
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -131,7 +131,8 @@ jobs:
 
       - name: Verify sample launch with the runner's default DNS
         run: |
-          test "$(git rev-parse HEAD)" = 520a623ba416a998985c5488f26969e6867ff1af
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --exit-code 520a623ba416a998985c5488f26969e6867ff1af HEAD -- . ':!.github/workflows/mac114.yml'
           git diff --exit-code
           uv run --no-sync python scripts/run_check.py --timeout 100 -- uv run --no-sync python scripts/run_tests.py tests/test_launcher_sample_project.py
 
