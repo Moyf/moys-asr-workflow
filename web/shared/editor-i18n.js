@@ -378,6 +378,7 @@
     '消息提示': 'Notifications',
     '消息提示显示位置': 'Notification display position',
     '上方': 'Top center',
+    '正上方': 'Top center',
     '右上方': 'Top right',
     '右下方': 'Bottom right',
     '消息提示位置已更新': 'Notification position updated',
@@ -566,7 +567,9 @@
     '保留版本数': 'Versions to keep',
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
-    '撤销': 'Undo', '重做': 'Redo',
+    '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
+    '已添加中间空格': 'Inserted a space at the join', '已添加中间字符': 'Inserted a separator at the join',
+    '移除合并分隔': 'Remove merge separator',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -902,6 +905,11 @@
     '查看诊断详情': 'View diagnostic details',
     '复制诊断': 'Copy diagnostics',
     '已复制': 'Copied',
+    '已复制诊断报告': 'Diagnostic report copied',
+    '已停止播放': 'Playback stopped',
+    '已移除表情包': 'Sticker removed',
+    '移除表情包': 'Remove sticker',
+    '移除': 'Remove',
     '复制失败，请手动选中诊断文字': 'Could not copy diagnostics. Select and copy the text manually',
     '当前环境无法直接打开已保存的文件或文件夹，请在保存位置手动打开。': 'This environment cannot open the saved file or folder directly. Open it manually from the save location.',
     '打开文件': 'Open file',
@@ -1800,6 +1808,7 @@
     '按文字位置拆分': 'Split at text position', '跳转到字幕并播放': 'Seek to subtitle and play',
     '渐进拆分': 'Progressive split', '复制拆分': 'Duplicate split',
     '分配表情包…': 'Assign sticker…', '删除表情包': 'Remove sticker',
+    '已清除叠加字幕表情包': 'Removed overlay subtitle sticker',
     '标记颜色': 'Mark color', '清除颜色': 'Clear color',
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
@@ -1956,7 +1965,7 @@
     '拆分已完成。需要回退时按': 'The split is complete. To roll it back, press',
     '完成！': 'Done!', '已掌握基础操作。': 'You have learned the basics.',
     '打开完整帮助': 'Open full help', '结束引导': 'Finish guide',
-    '连续字幕已合并': 'Adjacent subtitles merged', '第一条字幕': 'First subtitle', '第二条字幕': 'Second subtitle', '第三条字幕': 'Third subtitle',
+    '连续字幕已合并': 'Adjacent subtitles merged', '已合并两条字幕': 'Merged two subtitles', '示例工程不会保存，请使用另存为保留修改': 'The sample project is temporary. Use Save as to keep your changes.', '第一条字幕': 'First subtitle', '第二条字幕': 'Second subtitle', '第三条字幕': 'Third subtitle',
     '拆分完成': 'Split complete',
     '高亮字幕': 'Highlighted subtitle', '真实拆分': 'Real split', '以后想回退？': 'Need to go back later?',
     '今天的天气很好': 'The weather is nice today', '我们去散步吧': 'Let’s go for a walk',
@@ -2377,6 +2386,8 @@
     if (match) return `Media loaded: ${match[1]}`;
     match = /^已复制：(.+)$/.exec(text);
     if (match) return `Copied: ${match[1]}`;
+    match = /^已分配表情包「(.+)」$/.exec(text);
+    if (match) return `Sticker assigned: ${match[1]}`;
     match = /^已复制媒体名：(.+)$/.exec(text);
     if (match) return `Media name copied: ${match[1]}`;
     match = /^已应用纯文本编辑：(\d+) 条字幕(?:，移除 (\d+) 条空字幕行)?(?:，(\d+) 条字词时间码已清除)?$/.exec(text);
@@ -2418,6 +2429,14 @@
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
     match = /^将影响 (\d+) 条字幕$/.exec(text);
     if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已移动 (\d+) 条字幕(?:，(.+))?$/.exec(text);
+    if (match) {
+      const [, count, details] = match;
+      const message = `Moved ${count} subtitle${count === '1' ? '' : 's'}`;
+      return details ? `${message}, ${details.split('，').map(detail => translateText(detail, EN)).join(', ')}` : message;
+    }
+    match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
+    if (match) return `Cleared color from ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
     if (match) {
       const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
@@ -2471,6 +2490,8 @@
     if (match) return `Created overlay subtitle ${match[1]}`;
     match = /^删除\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return `Delete ${match[1]} subtitles`;
+    match = /^已删除\s+(\d+)\s+条字幕$/.exec(text);
+    if (match) return `Deleted ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已将关联字幕统一设为「(.+)」$/.exec(text);
     if (match) return `All linked subtitles set to ${translateText(match[1])}`;
     match = /^已将字幕设为「(.+)」$/.exec(text);

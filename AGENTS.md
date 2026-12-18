@@ -158,6 +158,7 @@ uv run python edit.py --blank
 ## PR 描述：先让 reviewer 看懂
 
 正文写整体改动，不复述 commit 流水账。
+涉及可见改动时，把实际前后对比或演示放在 PR 正文，见[视觉证据约定](docs/engineering/DEVELOPMENT.md#pr-视觉证据)。
 
 提 PR 前确认目标分支（base branch），fetch 最新目标分支并检查冲突；需要时解决冲突，不得固定使用 main 或擅自更改 PR 目标。在 PR 正文或紧接着的评论中报告检查的目标分支、是否有冲突及其处理结果；无法检查时说明原因。无需为每次本地提交同步或合并目标分支。
 

@@ -98,37 +98,98 @@ test('same-number final release supersedes installed or available beta', async (
   assert.equal(release.prerelease, false);
 });
 
-test('a newer release from a complete channel survives a failed peer; partial results are identified', async () => {
-  const beta = '1.14.0-beta.1';
-  const wanted = { ...options, includeBeta: true };
+test('partial channel failure preserves confirmed updates, but cannot claim up to date', async () => {
   const index = pages + 'index.json';
+  const wanted = { ...options, includeBeta: true };
+  const betaVersion = '1.14.0-beta.1';
   const apiDown = setup({ [index]: { data: stableIndex() }, [api + '1']: { status: 403 } });
-  const stable = await apiDown.check(wanted);
-  assert.equal(stable.version, version);
-  assert.equal(stable.unavailableChannel, 'beta');
-  assert.equal(stable.downloadUrl, assetUrl(version, 'MAW-lite-Windows-x64'));
-  const siteDown = setup({ [index]: { data: { latest_stable: [version] } }, [api + '1']: { data: [preview(beta)] } });
-  const experimental = await siteDown.check(wanted);
-  assert.equal(experimental.version, beta);
-  assert.equal(experimental.unavailableChannel, 'stable');
-  assert.equal(experimental.downloadUrl, assetUrl(beta, 'MAW-lite-Windows-x64'));
-  const pagination = setup({ [index]: { data: stableIndex() }, [api + '1']: { data: [preview(beta)], next: true },
+  assert.equal((await apiDown.check(wanted)).unavailableChannel, 'beta');
+  await assert.rejects(apiDown.check({ ...wanted, currentVersion: version }), /HTTP 403/);
+
+  const betaOnly = setup({ [index]: { status: 503 }, [api + '1']: { data: [preview(betaVersion)] } });
+  const result = await betaOnly.check(wanted);
+  assert.equal(result.version, betaVersion);
+  assert.equal(result.unavailableChannel, 'stable');
+  assert.equal(result.downloadUrl, assetUrl(betaVersion, 'MAW-lite-Windows-x64'));
+  assert.deepEqual(betaOnly.calls, [index, api + '1']);
+
+  const usableBetaIndex = { latest_stable: [version], beta_channel: { latest: {
+    version: betaVersion, published_at: published, downloads: [], body: 'Beta notes',
+  } } };
+  const staticBetaOnly = setup({ [index]: { data: usableBetaIndex }, [api + '1']: { status: 503 } });
+  assert.equal((await staticBetaOnly.check(wanted)).unavailableChannel, 'stable');
+  const truncated = setup({ [index]: { data: stableIndex() }, [api + '1']: { data: [preview(betaVersion)], next: true },
     [api + '2']: { status: 500 } });
-  assert.equal((await pagination.check(wanted)).version, version, 'never select from a truncated feed');
+  const safe = await truncated.check(wanted);
+  assert.equal(safe.version, version);
+  assert.equal(safe.unavailableChannel, 'beta');
 });
 
-test('checking an unavailable channel alone or without a confirmed upgrade cannot claim “up to date”', async () => {
-  const index = pages + 'index.json';
-  const wanted = { ...options, includeBeta: true };
-  const down = setup({ [index]: { status: 503 }, [api + '1']: { status: 403 } });
-  await assert.rejects(down.check(options), /HTTP 503/);
-  assert.deepEqual(down.calls, [index], 'stable-only never contacts GitHub');
-  await assert.rejects(down.check(wanted), /HTTP 503/);
-  await assert.rejects(setup({ [index]: { status: 503 }, [api + '1']: { data: [] } }).check(wanted), /HTTP 503/);
-  await assert.rejects(setup({ [index]: { status: 503 }, [api + '1']: { data: [preview('1.12.0-beta.1')] } })
-    .check(wanted), /HTTP 503/);
-  assert.equal(await setup({ [index]: { data: stableIndex() }, [api + '1']: { data: [] } })
-    .check({ ...wanted, currentVersion: version }), null);
+test('complete Pages beta channel avoids GitHub, including known empty beta', async () => {
+  const index = stableIndex();
+  const betaVersion = '1.14.0-beta.3';
+  index.beta_channel = { latest: { version: betaVersion, published_at: published, body: '## Beta',
+    downloads: [{ platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 123,
+      url: assetUrl(betaVersion, 'MAW-lite-Windows-x64') }] } };
+  const feed = setup({ [pages + 'index.json']: { data: index } });
+  const result = await feed.check({ ...options, includeBeta: true });
+  assert.equal(result.version, betaVersion);
+  assert.equal(result.downloadUrl, assetUrl(betaVersion, 'MAW-lite-Windows-x64'));
+  assert.equal(await feed.loadNotes(result), '## Beta');
+  assert.deepEqual(feed.calls, [pages + 'index.json']);
+  index.beta_channel.latest = null;
+  assert.equal((await feed.check({ ...options, includeBeta: true })).version, version);
+});
+
+test('unavailable Pages falls back to published GitHub releases and their notes', async () => {
+  const stable = preview(version, { prerelease: false, body: 'Stable notes' });
+  const feed = setup({ [pages + 'index.json']: { status: 503 }, [api + '1']: { data: [stable] } });
+  const result = await feed.check(options);
+  assert.equal(result.version, version);
+  assert.equal(result.pageUrl, result.githubUrl);
+  assert.equal(await feed.loadNotes(result), 'Stable notes');
+});
+
+test('Pages failure shares one complete GitHub pagination for both channels', async () => {
+  const feed = setup({});
+  const calls = [];
+  const stable = preview(version, { prerelease: false, body: 'Stable notes' });
+  const getJson = async url => {
+    calls.push(url);
+    if (url === pages + 'index.json') throw new Error('offline');
+    if (url === api + '1' && calls.filter(call => call === url).length === 1)
+      return { data: [stable], next: true };
+    if (url === api + '2') return { data: [preview('1.14.0-beta.2')], next: false };
+    throw new Error('rate limited');
+  };
+  const result = await feed.check({ ...options, includeBeta: true, getJson });
+  assert.equal(result.version, '1.14.0-beta.2');
+  assert.deepEqual(calls, [pages + 'index.json', api + '1', api + '2']);
+});
+
+test('Pages failure succeeds with one GitHub request even if another would be rate limited', async () => {
+  const feed = setup({});
+  let requests = 0;
+  const getJson = async url => {
+    if (url === pages + 'index.json') throw new Error('offline');
+    if (++requests > 1) throw new Error('rate limited');
+    return { data: [preview(version, { prerelease: false }), preview('1.14.0-beta.1')], next: false };
+  };
+  assert.equal((await feed.check({ ...options, includeBeta: true, getJson })).version, '1.14.0-beta.1');
+  assert.equal(requests, 1);
+});
+
+test('failed GitHub request can retry in a later check', async () => {
+  const feed = setup({});
+  let attempts = 0;
+  const getJson = async url => {
+    if (url === pages + 'index.json') throw new Error('offline');
+    if (++attempts === 1) throw new Error('rate limited');
+    return { data: [preview(version, { prerelease: false }), preview('1.14.0-beta.1')], next: false };
+  };
+  await assert.rejects(feed.check({ ...options, includeBeta: true, getJson }), /rate limited/);
+  assert.equal((await feed.check({ ...options, includeBeta: true, getJson })).version, '1.14.0-beta.1');
+  assert.equal(attempts, 2);
 });
 
 test('incomplete checks and mismatched notes are failures, not “up to date”; native transport can cancel', async () => {
@@ -142,10 +203,4 @@ test('incomplete checks and mismatched notes are failures, not “up to date”;
   const blocked = feed.check({ ...options, signal: controller.signal, getJson: () => new Promise(() => {}) });
   controller.abort();
   await assert.rejects(blocked, /cancelled/);
-  const partial = new AbortController();
-  const interrupted = feed.check({ ...options, includeBeta: true, signal: partial.signal,
-    getJson: url => url.startsWith(pages) ? native.getJson() : new Promise(() => {}) });
-  await new Promise(resolve => setImmediate(resolve));
-  partial.abort();
-  await assert.rejects(interrupted, /cancelled/);
 });

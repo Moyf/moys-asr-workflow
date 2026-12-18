@@ -54,7 +54,8 @@ export function initMaweJsonRepair() {
   if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
       || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
-    out.media = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
+    out.media = MaweBoot.SERVER_CONFIG.sampleSession && MaweBoot.SERVER_CONFIG.sampleExportMedia
+      ? MaweBoot.SERVER_CONFIG.sampleExportMedia : MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
   }
   if (MaweBoot.DATA.processing_overrides) out.processing_overrides = MaweBoot.DATA.processing_overrides;
   if (typeof MaweBoot.DATA.language_source === 'string') out.language_source = MaweBoot.DATA.language_source;

@@ -25,7 +25,11 @@ window.addEventListener('mawlauncherready', () => {
     signal?.throwIfAborted?.();
     const result = await app.callBackend('release_update_json', { url });
     signal?.throwIfAborted?.();
-    if (result?.ok !== true) throw new Error('Release information unavailable');
+    if (result?.ok !== true) {
+      const error = new Error('Release information unavailable');
+      error.code = result?.code || (url.startsWith('https://api.github.com/') ? 'github_unavailable' : 'pages_unavailable');
+      throw error;
+    }
     return result;
   } } : {};
   const openLink = url => { if (url) void app.callBackend('open_url', { url }); };
@@ -87,8 +91,10 @@ window.addEventListener('mawlauncherready', () => {
       status = userRequested && !candidate ? 'release_current_ok' : '';
       if (candidate && userRequested && !$('settingsModal').classList.contains('hidden')
           && !$('settingsGeneralPanel').classList.contains('hidden') && !document.querySelector('dialog[open]')) openDialog(manual);
-    } catch {
-      if (!controller.signal.aborted && userRequested) status = 'release_failed';
+    } catch (error) {
+      if (!controller.signal.aborted && userRequested) status = error?.code === 'github_rate_limit'
+        ? 'release_github_rate_limit' : error?.code === 'github_unavailable'
+          ? 'release_github_failed' : error?.code === 'pages_unavailable' ? 'release_pages_failed' : 'release_failed';
     } finally {
       if (checking === controller) { checking = null; render(); schedule(); }
     }
