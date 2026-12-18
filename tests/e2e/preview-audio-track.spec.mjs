@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
 
 const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
 let dir, server, project;
@@ -257,5 +257,66 @@ test('the original audition remains selectable when the project waveform and con
     expect(await page.evaluate(() => MawePreviewAudio.active)).toBe(false);
   } finally {
     await otherServer.stop();
+  }
+});
+
+test('a relocated dual-track source keeps its track; a different WAV drops the old track and FPS on save and reopen', async ({ page }) => {
+  // Three real server loads plus the decoder's bounded damaged-input check.
+  test.setTimeout(90_000);
+  const saved = join(dir, 'replace-dual.mosp');
+  const source = JSON.parse(readFileSync(project, 'utf8'));
+  source.media_metadata = { selected_audio_track: 1 };
+  source.timebase = { unit: 'milliseconds', fps: 30 };
+  writeFileSync(saved, JSON.stringify(source));
+  const load = () => JSON.parse(readFileSync(saved, 'utf8'));
+  const bytes = readFileSync(source.media);
+  const moved = join(dir, 'relocated.mp4');
+  writeFileSync(moved, bytes);
+  utimesSync(moved, 1700000000, 1700000000);
+  const wav = join(dir, 'single.wav');
+  // Equal length forces the bounded-sample comparison rather than a size shortcut.
+  const padded = Buffer.alloc(bytes.length);
+  const audio = readFileSync(generateWav(wav, 1));
+  expect(audio.length).toBeLessThan(padded.length);
+  audio.copy(padded);
+  writeFileSync(wav, padded);
+  utimesSync(wav, 1700000000, 1700000000);
+  let instance = await startServer(saved, source.media, await findFreePort());
+  try {
+    await disableOnboarding(page);
+    await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
+    const input = page.locator('#load-media-file');
+    await page.goto(instance.url);
+    await expect(page.locator('#media-name')).toHaveText('dual-track.mp4');
+    const initial = await page.evaluate(() => MaweBoot.DATA.media_metadata);
+    expect(initial.audio_tracks).toHaveLength(2);
+    expect(initial.selected_audio_track).toBe(1);
+    await input.setInputFiles({ name: 'damaged.wav', mimeType: 'audio/wav', buffer: Buffer.from('not audio') });
+    await expect(page.locator('#hint-stack .hint-warning').filter({ hasText: /damaged\.wav/ })).toBeVisible({ timeout: 12_000 });
+    expect(await page.evaluate(() => MaweBoot.DATA.media_metadata)).toEqual(initial);
+    await input.setInputFiles(moved);
+    await expect.poll(() => load().media).toBe('relocated.mp4');
+    expect(load().media_metadata).toMatchObject({ audio_tracks: initial.audio_tracks, selected_audio_track: 1, video_fps: 25 });
+    await instance.stop();
+    instance = await startServer(saved, null, await findFreePort());
+    await page.goto(instance.url);
+    await expect(page.locator('#media-name')).toHaveText('relocated.mp4');
+    expect(await page.evaluate(() => MaweBoot.DATA.media_metadata.selected_audio_track)).toBe(1);
+    await input.setInputFiles(wav);
+    await expect.poll(() => load().media).toBe('single.wav');
+    expect(load().media_metadata).toBeUndefined();
+    expect(load().timebase).toMatchObject(source.timebase);
+    await instance.stop();
+    instance = await startServer(saved, null, await findFreePort());
+    await page.goto(instance.url);
+    await expect(page.locator('#media-name')).toHaveText('single.wav');
+    const fresh = await page.evaluate(() => MaweBoot.DATA.media_metadata);
+    expect(fresh.audio_tracks).toHaveLength(1);
+    expect(fresh.audio_tracks[0].codec).toMatch(/^pcm/);
+    expect(fresh.selected_audio_track ?? 0).toBe(0);
+    expect(fresh.video_fps).toBeUndefined();
+    expect(await page.evaluate(() => MaweBoot.DATA.timebase)).toMatchObject(source.timebase);
+  } finally {
+    await instance.stop();
   }
 });

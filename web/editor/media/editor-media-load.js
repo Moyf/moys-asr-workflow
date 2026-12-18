@@ -46,6 +46,32 @@ export function initMediaLoadModule() {
     if (isCurrent()) MaweGapRemoveUi.updateGapRemoveUi();
   }
 
+  // Bounded identity check for a filename-only browser drop. No directory access,
+  // modelled disk scan, or whole-file read; a failed check requires explicit relinking.
+  async function browserFileReference(file, previous) {
+    const name = file.name;
+    const record = { name, size: file.size, modified_ms: file.lastModified };
+    if (previous && previous.replaceAll('\\', '/').split('/').pop()?.toLowerCase() === name.toLowerCase()) {
+      record.needs_relink = true; // Never auto-bind a same-name replacement, even with a fingerprint.
+    }
+    try {
+      const block = 32 * 1024;
+      const sample = file.size <= 2 * block ? file : new Blob([file.slice(0, block), file.slice(-block)]);
+      const digest = await crypto.subtle.digest('SHA-256', await sample.arrayBuffer());
+      return { ...record, sample_sha256: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
+    } catch { return { ...record, needs_relink: true }; }
+  }
+
+  function sourceChanged(next) {
+    // A name, path or timestamp change alone must not discard a relocated source's selected stream.
+    const config = MaweBoot.SERVER_CONFIG;
+    const previous = MaweProjectMediaInputs.currentMediaBlobUrl ? MaweProjectMediaInputs.localMediaSample
+      : config?.autoLoadedMediaPath ? config.autoLoadedMediaSample : MaweBoot.DATA.browser_media_reference;
+    return Boolean(next && previous && Number.isSafeInteger(previous.size) && previous.size >= 0
+      && (previous.size !== next.size || (next.sample_sha256 && /^[a-f0-9]{64}$/.test(previous.sample_sha256)
+        && previous.sample_sha256 !== next.sample_sha256)));
+  }
+
   async function loadMediaFile(file) {
     if (!file || MaweState.projectLoadPending) return false;
     const generation = ++mediaLoadGeneration;
@@ -124,6 +150,9 @@ export function initMediaLoadModule() {
     }
 
     if (!isCurrent()) return false;
+    const browserReference = importedPath ? null : await browserFileReference(file, MaweBoot.DATA.media);
+    if (!isCurrent()) return false;
+    const resetSourceMetadata = mp3 || sourceChanged(browserReference);
     // A candidate only supersedes the previous source when it can take over playback.
     const waveformGeneration = ++waveformLoadGeneration;
     reapeaksRequest?.cancel();
@@ -143,8 +172,6 @@ export function initMediaLoadModule() {
     MaweNavPreview.pendingMediaSeekTimeSec = null;
     // Deferred server peaks still belong to the server's old media binding.
     MaweWaveformInit.deferredReapeaksEpoch += 1;
-    if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
-    else MaweTimeline.clearProjectVideoDimensions();
 
     if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.thumbnailBinding = '';
     MaweCoreState.waveformEditor?.setThumbnailBinding('');
@@ -171,9 +198,11 @@ export function initMediaLoadModule() {
     // 释放旧 blob URL（不会影响 file:// 加载的原始媒体——那不是 blob URL）
     if (MaweProjectMediaInputs.currentMediaBlobUrl) URL.revokeObjectURL(MaweProjectMediaInputs.currentMediaBlobUrl);
     MaweProjectMediaInputs.currentMediaBlobUrl = url;
+    MaweProjectMediaInputs.recordLocalFile(file, browserReference);
     // Save As can run before autosave returns. Associate the native path
     // with this candidate only after it becomes the active media.
     if (importedPath) {
+      MaweProjectMediaInputs.nativeMediaReference = importedPath;
       MaweBoot.SERVER_CONFIG.importedMediaUrl = url;
       MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = importedPath;
     }
@@ -183,7 +212,11 @@ export function initMediaLoadModule() {
     const stem = file.name.replace(/\.[^.]+$/, '');
     MaweBoot.FILENAME_BASE = stem;
     MaweBoot.DATA.media = file.name;
-    if (mp3) MaweBoot.DATA.media_metadata = null;
+    if (resetSourceMetadata) MaweBoot.DATA.media_metadata = null;
+    if (isVideo) MaweTimeline.captureProjectVideoDimensions(candidatePlayer);
+    else MaweTimeline.clearProjectVideoDimensions();
+    if (browserReference) MaweBoot.DATA.browser_media_reference = browserReference;
+    else delete MaweBoot.DATA.browser_media_reference;
     window.MaweBurnVideoExport?.invalidateBinding();
     window.MaweGapRemovedMediaExport?.updateButton();
     MaweBoot.DATA.media_time_reference = mediaTimeReference;

@@ -21,7 +21,9 @@ export function initMaweProjectMediaInputs() {
   const loadLrcFileInput = document.getElementById('load-lrc-file');
 
 
-  let currentMediaBlobUrl = null;
+  let currentMediaBlobUrl = null, localMediaSample = null, localMediaFile = null;
+  let localMediaName = '', localMediaSize = 0, nativeMediaReference = '';
+
 
     // 跟踪 blob URL，便于切换时 revoke 防泄漏
   let pendingProjectMediaSelection = null;
@@ -47,7 +49,14 @@ export function initMaweProjectMediaInputs() {
     loadSrtFileInput,
     loadLrcFileInput,
     get currentMediaBlobUrl() { return currentMediaBlobUrl; },
-    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; },
+    set currentMediaBlobUrl(v) { currentMediaBlobUrl = v; localMediaSample = null; localMediaFile = null; nativeMediaReference = ''; localMediaName = ''; localMediaSize = 0; },
+    recordLocalFile(file, sample) { localMediaName = file.name; localMediaSize = file.size; localMediaSample = sample; localMediaFile = file; },
+    get localMediaSample() { return localMediaSample; },
+    get localMediaFile() { return localMediaFile; },
+    get localMediaName() { return localMediaName; },
+    get localMediaSize() { return localMediaSize; },
+    get nativeMediaReference() { return nativeMediaReference; },
+    set nativeMediaReference(v) { nativeMediaReference = v; },
     get pendingProjectMediaSelection() { return pendingProjectMediaSelection; },
     set pendingProjectMediaSelection(v) { pendingProjectMediaSelection = v; },
     closeProjectMediaModal,

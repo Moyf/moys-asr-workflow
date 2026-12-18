@@ -294,6 +294,12 @@ function showBurnVideoSuccess(message, name, open = null, syncWarning = false) {
   });
 }
 
+// Use the same portable suggestion in the summary and either save picker.
+function safeBurnSuggestedName(suggestedName) {
+  const basename = suggestedName.slice(0, -4).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 220);
+  return `${basename || 'export'}.mp4`;
+}
+
 function openBurnEncodingDialog(options) {
   if (window.__maweBurnVideoTask || nativeBurnPicking || document.getElementById('burn-video-encoding')) return;
   const tr = burnVideoText;
@@ -316,6 +322,7 @@ function openBurnEncodingDialog(options) {
   dialog.setAttribute('aria-labelledby', 'burn-video-encoding-title');
   dialog.innerHTML = `<h3 id="burn-video-encoding-title"></h3>
     <form>
+      <dl class="burn-video-summary"></dl>
       <div class="burn-video-encoding-fields">
         <div><label for="burn-video-crf"></label>
           <input id="burn-video-crf" type="number" required min="0" max="51" step="1" aria-describedby="burn-video-crf-help">
@@ -348,6 +355,25 @@ function openBurnEncodingDialog(options) {
     '[type="submit"]': '选择保存位置…',
   };
   for (const [selector, text] of Object.entries(labels)) find(selector).textContent = tr(text);
+  const summary = find('.burn-video-summary');
+  const row = (label, value) => {
+    const key = document.createElement('dt');
+    key.textContent = tr(label);
+    const detail = document.createElement('dd');
+    detail.textContent = value;
+    summary.append(key, detail);
+  };
+  const ass = MaweSettings.EDITOR_SETTINGS.assMode === true;
+  const { overlay, secondaryAvailable } = MaweExportSrt.burnTrackSelection();
+  const tracks = [tr('主字幕')];
+  if (ass && secondaryAvailable) tracks.push(tr('副字幕'));
+  if (overlay) tracks.push(tr('叠加字幕'));
+  row('字幕来源', `${ass ? 'ASS' : 'SRT'} · ${tracks.join(' + ')}`
+    + (!ass && secondaryAvailable ? ` · ${tr('启用 ASS 才会烧录副字幕')}` : ''));
+  row('输出音轨', tr('保留源视频的所有音轨（如有）'));
+  row('空隙处理', tr(options.gapRemoved ? '移除已标记的空隙' : '保留完整时间线'));
+  row('建议文件名', options.suggestedName);
+  row('保存位置', tr('下一步选择文件夹和文件名'));
   const crf = find('#burn-video-crf');
   crf.value = Number.isInteger(defaults?.crf) && defaults.crf >= 0 && defaults.crf <= 51 ? defaults.crf : 21;
   const preset = find('#burn-video-preset');
@@ -460,9 +486,8 @@ async function runBurnVideoJob({
     if (nativeSession) {
       nativeBurnPicking = true;
       pickerHint = MaweHint.flashHint(tr('请稍等片刻，在 Launcher 的文件选择器中选择保存路径。'), 'info', { durationMs: 0 });
-      const basename = suggestedName.slice(0, -4).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 220);
       handle = await nativeBurnPost(`${jobsUrl}/native-target`, requestToken, {
-        nativeSession, admissionToken, bindingGeneration, sourceMediaId, suggestedName: `${basename || 'export'}.mp4`,
+        nativeSession, admissionToken, bindingGeneration, sourceMediaId, suggestedName: safeBurnSuggestedName(suggestedName),
         language: window.MAWE_I18N?.language === 'en' ? 'en' : 'zh',
       });
       if (handle.cancelled) return;
@@ -843,7 +868,7 @@ document.getElementById('burn-video-export-btn')?.addEventListener('click', () =
     startHint: gapRemoved ? '按保留区域重新编码并烧录当前字幕；切点帧级精确。'
       : 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
     successText: gapRemoved ? '重组后烧录视频已保存' : '烧录视频已保存',
-    suggestedName: `${MaweBoot.FILENAME_BASE}_${gapTag}${window.MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`,
+    suggestedName: safeBurnSuggestedName(`${MaweBoot.FILENAME_BASE}_${gapTag}${window.MAWE_I18N?.exportTag?.('subtitled') || 'subtitled'}.mp4`),
     buildRequest: () => {
       if (!gapRemoved) return buildBurnVideoSubtitles();
       const context = MaweExportSrt.gapRemovedExportContext();
@@ -886,11 +911,63 @@ document.getElementById('download-green-screen-video')?.addEventListener('click'
 // 绿幕适用于音视频工程，不要求打开 ASS 预览模式。
 // 服务端视频工程可烧录：ASS 使用当前方案，SRT 由服务端应用样式库默认槽位。
 // ASS 模式切换由 editor-wiring-ass-manager.js 的 syncAssModeControl 调用 syncButton 同步。
+const burnSourceHelp = document.getElementById('burn-source-help');
+const burnSourceInfo = document.getElementById('burn-source-info');
+const burnSourcePanel = document.getElementById('burn-source-panel');
+const burnSourceLocate = document.getElementById('burn-source-locate');
+function setBurnSourceHelpOpen(open) {
+  if (burnSourcePanel) burnSourcePanel.hidden = !open;
+  burnSourceInfo?.setAttribute('aria-expanded', String(open));
+}
+function syncBurnSourceHelp(available) {
+  if (!burnSourceHelp) return;
+  burnSourceHelp.hidden = available;
+  if (available) { setBurnSourceHelpOpen(false); return; }
+  const config = MaweBoot.SERVER_CONFIG;
+  const inputs = window.MaweProjectMediaInputs;
+  const local = Boolean(inputs?.currentMediaBlobUrl);
+  const located = local && Boolean(inputs?.nativeMediaReference);
+  const player = window.MaweCoreState?.player;
+  const missing = !local && Boolean(MaweBoot.DATA.media) && document.getElementById('media-name')?.classList.contains('empty');
+  const audio = (local && player?.tagName === 'AUDIO') || config?.gapRemovedMediaKind === 'audio'
+    || (missing && /\.(wav|mp3|m4a|aac|flac|ogg|opus|wma|aiff?|ape)$/i.test(MaweBoot.DATA.media))
+    || (!missing && !local && config?.autoLoadedMediaPath && player?.tagName === 'AUDIO');
+  const locator = document.getElementById('media-link-action');
+  const canLocate = !audio && !located && (local || missing) && locator && !locator.hidden
+    && window.MaweProjectSave?.canLocateBurnSource && window.MaweServerSave?.serverProjectSavingEnabled();
+  const reason = audio ? '当前是纯音频；烧录字幕需要视频源。'
+    : located ? '视频路径已定位。请保存工程，再从 Launcher 重新打开后烧录。'
+    : canLocate ? (local ? '当前视频仅在浏览器中预览。请定位同一份原视频以记录路径。' : '工程找不到原视频。请重新选择原视频，再绑定文件路径。')
+    : local ? '当前视频仅在浏览器中预览。请从 Launcher 打开工程并关联原视频。'
+    : missing ? '工程找不到原视频。请从 Launcher 重新关联原视频。'
+    : !config?.autoLoadedMediaPath ? '烧录需要本机视频。请从 Launcher 打开工程并关联原视频。'
+    : '当前工程的视频烧录不可用。请在 Launcher 检查视频和 FFmpeg 环境。';
+  document.getElementById('burn-source-reason').textContent = burnVideoText(reason);
+  if (burnSourceLocate) burnSourceLocate.hidden = !canLocate;
+}
+burnSourceInfo?.addEventListener('click', () => {
+  syncBurnSourceHelp(burnVideoMediaCurrent(MaweBoot.SERVER_CONFIG));
+  if (!burnSourceHelp.hidden) setBurnSourceHelpOpen(burnSourcePanel.hidden);
+});
+burnSourceLocate?.addEventListener('click', () => {
+  syncBurnSourceHelp(burnVideoMediaCurrent(MaweBoot.SERVER_CONFIG));
+  if (!burnSourceHelp.hidden && !burnSourceLocate.hidden) document.getElementById('media-link-action')?.click();
+});
+burnSourceHelp?.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || burnSourcePanel.hidden) return;
+  event.preventDefault(); event.stopPropagation(); setBurnSourceHelpOpen(false); burnSourceInfo.focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (burnSourcePanel && !burnSourcePanel.hidden && !burnSourceHelp.contains(event.target)) setBurnSourceHelpOpen(false);
+});
+document.addEventListener('mawe:languagechange', () => syncBurnSourceHelp(burnVideoMediaCurrent(MaweBoot.SERVER_CONFIG)));
+
 function updateBurnVideoButton() {
   const config = MaweBoot.SERVER_CONFIG;
   const visible = burnVideoMediaCurrent(config);
   const button = document.getElementById('burn-video-export-btn');
   if (button) button.hidden = !visible;
+  syncBurnSourceHelp(visible);
   const greenVisible = burnVideoMediaCurrent(config, true);
   const greenButton = document.getElementById('download-green-screen-video');
   if (greenButton) {

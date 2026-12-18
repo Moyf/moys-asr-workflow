@@ -107,6 +107,7 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media, { timeout: 15000 }).toMatch(/\.m4a$/);
     const saved = JSON.parse(readFileSync(project, 'utf8'));
     expect(saved.segments[0]).toMatchObject({ start: 80, end: 500, text: 'sample' });
+    expect(saved.browser_media_reference).toBeUndefined();
     expect(readFileSync(join(other, 'sample.mosp'), 'utf8')).toBe(original);
     expect(readdirSync(other).filter(name => name.endsWith('.m4a'))).toEqual([]);
     const bytes = readFileSync(join(dir, saved.media));
@@ -114,6 +115,17 @@ test('server rebind saves beside the actual project and refresh uses the new aud
     expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson({ forFileExport: true })).media))
       .toBe(join(dir, saved.media));
     expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(true);
+    await expect(page.locator('#media-link-state')).toHaveText('媒体路径已写入工程');
+    // Both sources use a blob URL. Only the native conversion may retain the server path.
+    await page.setInputFiles('#load-media-file', old);
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).browser_media_reference?.name).toBe('old.wav');
+    await page.waitForFunction(() => !MaweServerSave.projectSaveInFlight && !MaweBoot.SERVER_CONFIG.autoLoadedMediaPath);
+    await expect(page.locator('#media-link-state')).toHaveText('媒体仅本次预览');
+    expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson({ forFileExport: true })).media)).toBe('old.wav');
+    await page.setInputFiles('#load-media-file', vbr);
+    await expect.poll(() => JSON.parse(readFileSync(project, 'utf8')).media).toBe(saved.media);
+    await expect(page.locator('#media-link-state')).toHaveText('媒体路径已写入工程');
+    expect(JSON.parse(readFileSync(project, 'utf8')).browser_media_reference).toBeUndefined();
     await page.reload();
     await page.waitForFunction(() => MaweCoreState.player.readyState >= 1);
     expect(await page.evaluate(() => MaweCoreState.player.duration)).toBeCloseTo(2, 1);

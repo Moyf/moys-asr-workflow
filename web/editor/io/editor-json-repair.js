@@ -51,8 +51,11 @@ export function initMaweJsonRepair() {
   // File pickers hide the destination directory. A server-known native source
   // is safer than copying a relative reference whose base directory has changed.
   // Browser-local replacements have no native path: never reuse the old one.
-  if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
-      || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
+  if (MaweBoot.DATA.browser_media_reference) out.browser_media_reference = MaweBoot.DATA.browser_media_reference;
+  else delete out.browser_media_reference;
+  if (forFileExport && !MaweBoot.DATA.browser_media_reference
+      && (!MaweProjectMediaInputs.currentMediaBlobUrl
+          || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
     out.media = MaweBoot.SERVER_CONFIG.sampleSession && MaweBoot.SERVER_CONFIG.sampleExportMedia
       ? MaweBoot.SERVER_CONFIG.sampleExportMedia : MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;

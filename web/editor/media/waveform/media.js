@@ -202,7 +202,8 @@ export function createWaveformModule(dependencies) {
         throw new Error(message);
       }
 
-      this.setStatus(`正在分析波形：${file.name}`, 'busy');
+      const analyzing = localizedWaveformMessage('可以编辑字幕，正在分析波形', 'You can edit subtitles while the waveform is prepared');
+      this.setStatus(`${analyzing} · ${file.name}`, 'busy');
       let context = null;
       try {
         context = new AudioContextClass();
@@ -236,7 +237,7 @@ export function createWaveformModule(dependencies) {
           encoded[peakIndex * 2] = lowSigned & 0xFF;
           encoded[peakIndex * 2 + 1] = highSigned & 0xFF;
           if (peakIndex > 0 && peakIndex % 20000 === 0) {
-            this.setStatus(`正在分析波形：${Math.round((peakIndex / peakCount) * 100)}%`, 'busy');
+            this.setStatus(`${analyzing} · ${Math.round((peakIndex / peakCount) * 100)}%`, 'busy');
             await new Promise((resolve) => requestAnimationFrame(resolve));
             if (!isCurrent()) return null;
           }

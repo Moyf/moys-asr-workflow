@@ -534,8 +534,9 @@ def align_local_transcription(
 
 
 def run_timestamp_alignment(
-    request: TimestampAlignmentRequest, *, ffmpeg_path: str | Path | None = None,
+    request: TimestampAlignmentRequest, *, ffmpeg_path: str | Path | None = None, cancel_event: Any = None,
 ) -> tuple[SubtitleArtifact, TimestampAlignmentReport]:
+    _check_cancel(cancel_event)
     project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
     media = request.media_path
     if media is None:
@@ -556,7 +557,9 @@ def run_timestamp_alignment(
         model_cache_root=request.model_cache_root,
         device=request.device,
         ffmpeg_path=ffmpeg_path,
+        cancel_event=cancel_event,
     )
+    _check_cancel(cancel_event)
     warnings = report.warnings
     if report.failed_segments:
         warnings = (*warnings, f"共有 {report.failed_segments} 段未能生成字词时间码，原字幕时间范围已保留。")

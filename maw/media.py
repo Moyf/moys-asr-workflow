@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import stat
 import re
 import struct
 import subprocess
@@ -715,6 +716,75 @@ def _classify_candidates(
     )
 
 
+def browser_media_sample(candidate: Path, *, expected: dict | None = None) -> dict | None:
+    """Bounded evidence for a source change, never proof that two files are identical."""
+    try:
+        stat = candidate.stat()
+        block = 32 * 1024
+        if not candidate.is_file():
+            return None
+        if expected is not None and (
+            stat.st_size != expected.get("size")
+            or stat.st_size > 2 * block and stat.st_mtime_ns // 1_000_000 != expected.get("modified_ms")
+        ):
+            return None
+        with candidate.open("rb") as stream:
+            if stat.st_size <= 2 * block:
+                sample = stream.read(2 * block)
+            else:
+                sample = stream.read(block)
+                stream.seek(-block, 2)
+                sample += stream.read(block)
+            after = os.fstat(stream.fileno())
+            if (len(sample) != min(stat.st_size, 2 * block) or not os.path.samestat(after, stat)
+                    or stat.st_size != after.st_size or stat.st_mtime_ns != after.st_mtime_ns):
+                return None
+        return {"size": stat.st_size, "sample_sha256": hashlib.sha256(sample).hexdigest()}
+    except (OSError, ValueError):
+        return None
+
+
+def native_media_content_matches(candidate: Path, name: str, size: int, proof: str) -> bool:
+    """Check every byte for an explicit picker only; automatic relink stays bounded."""
+    if candidate.name != name or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
+        return False
+    try:
+        with candidate.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            if before.st_size != size or not stat.S_ISREG(before.st_mode):
+                return False
+            # Wire protocol shared with mediaContentProof. Fixed-size blocks and a
+            # rolling SHA-256 keep both processes' memory independent of file size.
+            block_size = 4 * 1024 * 1024
+            digest = bytes(hashlib.sha256().digest_size)
+            remaining = size
+            while remaining:
+                length = min(block_size, remaining)
+                data = stream.read(length)
+                if len(data) != length:
+                    return False
+                digest = hashlib.sha256(digest + data).digest()
+                remaining -= length
+            after = os.fstat(stream.fileno())
+            current = candidate.stat()
+            return (digest.hex() == proof and os.path.samestat(before, current)
+                    and before.st_size == after.st_size == current.st_size
+                    and before.st_mtime_ns == after.st_mtime_ns == current.st_mtime_ns
+                    and before.st_ctime_ns == after.st_ctime_ns == current.st_ctime_ns)
+    except (OSError, ValueError):
+        return False
+
+
+def browser_reference_matches(candidate: Path, record: object) -> bool:
+    """Fail closed for an ambiguous browser filename. Read at most 64 KiB."""
+    if not isinstance(record, dict):
+        return False
+    if candidate.name != record.get("name") or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
+        return False
+    sample = browser_media_sample(candidate, expected=record)
+    return sample is not None and sample["sample_sha256"] == record.get("sample_sha256")
+
+
 def resolve_project_media(
     project_path: Path,
     data: dict[str, Any],
@@ -738,6 +808,16 @@ def resolve_project_media(
         return _classify_existing(project_path, paired or requested, requested_path=requested)
 
     raw_media = data.get("media")
+    if "browser_media_reference" in data:
+        # A dropped File gives no native directory. Never select a lookalike
+        # via the legacy project-stem, parent-folder or paired-MP4 guesses.
+        record = data.get("browser_media_reference")
+        if (isinstance(raw_media, str) and raw_media and "/" not in raw_media and "\\" not in raw_media
+                and isinstance(record, dict) and record.get("needs_relink") is not True
+                and Path(raw_media).name == raw_media and browser_reference_matches(base_dir / raw_media, record)):
+            return _classify_existing(project_path, base_dir / raw_media)
+        return MediaResolution(MediaStatus.MISSING, project_path,
+                               message="浏览器未提供原媒体位置，请手动定位导入的原始音视频文件")
     requested: Path | None = None
     if isinstance(raw_media, str) and raw_media.strip():
         requested = _path_from_value(raw_media.strip(), base_dir)

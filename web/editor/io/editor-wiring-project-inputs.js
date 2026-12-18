@@ -15,6 +15,8 @@ MaweDom.projectMediaLaterButton.addEventListener('click', () => {
   MaweHint.flashHint('可稍后点击“导入媒体”选择关联媒体', 'invalid');
 });
 
+launcherSessionConnection?.then(session => MaweProjectSave.connectMediaPicker(session));
+
 MaweDom.projectMediaModal.addEventListener('click', (event) => {
   if (event.target === MaweDom.projectMediaModal) MaweDom.projectMediaLaterButton.click();
 });
