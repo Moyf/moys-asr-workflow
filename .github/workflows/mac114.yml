@@ -134,10 +134,20 @@ jobs:
       - name: Diagnose sample launch on the release checkout
         run: |
           set -eu
+          mkdir -p "$RUNNER_TEMP/probe"
+          cat > "$RUNNER_TEMP/probe/sitecustomize.py" <<'PY'
+          import sys, os, faulthandler
+          if '--sample-session' in sys.argv:
+              f=open(os.environ['RUNNER_TEMP']+'/probe/stacks','a')
+              print(sys.argv, file=f, flush=True)
+              faulthandler.dump_traceback_later(6, repeat=True, file=f)
+          PY
+          export PYTHONPATH="$RUNNER_TEMP/probe"
           (
             for i in {1..20}; do
               sleep 1
-              pid=$(pgrep -f '^.*[p]ython[^ ]* .*/server-editor/serve.py .*--sample-session' | head -1) || true
+              if [[ "$i" == 8 ]]; then ps -axo pid,ppid,stat,command | grep -Ei 'python|[s]erve.py' | cut -c1-260; fi
+              pid=$(pgrep -if '[s]erve.py' | head -1) || true
               if [[ -n "$pid" ]]; then
                 ps -p "$pid" -o pid,stat,etime,comm
                 lsof -nP -a -p "$pid" -iTCP || true
@@ -149,7 +159,7 @@ jobs:
             done
           ) &
           monitor=$!
-          trap 'kill "$monitor" || true' EXIT
+          trap 'kill "$monitor" || true; cat "$RUNNER_TEMP/probe/stacks" || true' EXIT
           uv run --no-sync python scripts/run_check.py --timeout 100 -- uv run --no-sync python scripts/run_tests.py tests/test_launcher_sample_project.py
 
       - name: Run Python tests
