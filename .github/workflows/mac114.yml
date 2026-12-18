@@ -1,0 +1,435 @@
+name: Verify and package macOS 1.14.0
+on:
+  push:
+    branches: [fix/macos-114-sample]
+permissions:
+  contents: read
+jobs:
+  build-aux:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            platform: macos
+            os: macos-15
+            arch: arm64
+            asset: MAW-macOS-arm64
+            paths: |
+              MAW-macOS-arm64-*.zip
+              MAW-lite-macOS-arm64-*.zip
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+      PYTHONUNBUFFERED: '1'
+      NO_PROXY: '127.0.0.1,localhost,::1'
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          ref: b124e8cac0dcd20d6ad37be82340e35d9831ed97
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.arch }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.4"
+          enable-cache: true
+
+      - name: Compute version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "version=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          else
+            # dispatch 触发时 ref_name 是分支名；上传 artifact 禁止 / \ * ? " < > | 等字符，统一清洗
+            CleanName="${GITHUB_REF_NAME//[^a-zA-Z0-9._-]/-}"
+            echo "version=v1.14.0" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify tag matches pyproject version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          Version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
+          if [ "${{ github.ref_name }}" != "v${Version}" ]; then
+            echo "Tag ${{ github.ref_name }} does not match pyproject version v${Version}."
+            exit 1
+          fi
+
+      - name: Sync Launcher version from project metadata
+        run: python scripts/sync_launcher_version.py --write
+
+      - name: Verify Launcher version
+        run: python scripts/sync_launcher_version.py --check
+
+      - name: Install locked dependencies
+        run: uv sync --group build --frozen --group dev --group test
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.28.4
+          run_install: false
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22.23.4'
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Build web bundles
+        # bundle 是构建产物（不入库）：Python 全量测试与打包都会读取，在测试前
+        # 显式构建（pnpm install 的 postinstall 也会构建，这里保持显式不依赖钩子）。
+        run: pnpm install --frozen-lockfile && pnpm run build
+
+      - name: Run packaging contract tests
+        run: uv run python -m unittest tests/test_packaging_contract.py
+
+      - name: Install FFmpeg for macOS media tests
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_macos_ffmpeg.sh build/macos-ffmpeg-downloads build/macos-ffmpeg-tools
+          echo "$PWD/build/macos-ffmpeg-tools/bin" >> "$GITHUB_PATH"
+
+      - name: Install Linux CJK test font
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          # ffmpeg：生成 AppImage 图标；squashfs-tools：appimagetool 需要
+          # libnss3 等：PyInstaller 收集 QtWebEngine 的运行时依赖
+          sudo apt-get install -y \
+            ffmpeg squashfs-tools \
+            libnss3 libasound2 libxcomposite1 libxdamage1 libxrandr2 \
+            libxtst6 libxkbcommon0 libxkbcommon-x11-0 libpci3 libgl1 libegl1 \
+            libopengl0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-xkb1 \
+            xvfb
+          sudo apt-get clean
+
+      - name: Install pinned FFmpeg for Linux media tests
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/prepare_linux_ffmpeg.sh build/linux-ffmpeg-cache build/linux-ffmpeg-tools
+          echo "$PWD/build/linux-ffmpeg-tools/bin" >> "$GITHUB_PATH"
+
+      - name: Diagnose sample launch on the release checkout
+        run: |
+          set -eu
+          (
+            for i in {1..20}; do
+              sleep 1
+              pid=$(pgrep -f '^.*[p]ython[^ ]* .*/server-editor/serve.py .*--sample-session' | head -1) || true
+              if [[ -n "$pid" ]]; then
+                ps -p "$pid" -o pid,stat,etime,comm
+                lsof -nP -a -p "$pid" -iTCP || true
+                if [[ "$i" == 10 ]]; then
+                  sample "$pid" 1 -file "$RUNNER_TEMP/server.txt" || true
+                  head -65 "$RUNNER_TEMP/server.txt" || true
+                fi
+              fi
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" || true' EXIT
+          uv run --no-sync python scripts/run_check.py --timeout 100 -- uv run --no-sync python scripts/run_tests.py tests/test_launcher_sample_project.py
+
+      - name: Run Python tests
+        run: uv run --no-sync python scripts/run_check.py --timeout 600 -- uv run --no-sync python scripts/run_tests.py --report .artifacts/release-python.json --github-summary
+
+      - name: Preserve complete Python report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-python-${{ runner.os }}
+          path: |
+            .artifacts/release-python.json
+            .artifacts/release-python.log
+            .artifacts/checks/
+          include-hidden-files: true
+          retention-days: 7
+
+      # ---------- macOS 专属 ----------
+
+      - name: Verify macOS app icon asset
+        if: matrix.platform == 'macos'
+        run: uv run python scripts/build_macos_icon.py --check
+
+      - name: Build MAW GUI bundle
+        if: matrix.platform == 'macos'
+        run: |
+          # 主清单与 CPU 变体统一由 freezer 模块生成（与 build-windows.ps1 /
+          # build-appimage.sh / 源码模式自动补齐完全同源）。
+          mkdir -p build
+          uv run python -m maw.runtimes.freezer freeze --force
+          uv run --group build pyinstaller --noconfirm --clean scripts/packaging/MAW.spec
+
+      - name: Verify packaged ESM bundles and source hashes
+        if: matrix.platform == 'macos'
+        run: uv run python scripts/verify_web_bundle_payload.py dist/MAW.app/Contents/Resources/web
+
+      - name: Verify bundled FAQ
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          FaqPath="$(find dist/MAW.app -type f -name 'FAQ-常见问题.txt' -print -quit)"
+          test -n "$FaqPath"
+
+      - name: Verify runtime requirements bundled
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for Req in requirements-local.txt requirements-ocr.txt requirements-moss.txt; do
+            Found="$(find dist/MAW.app -type f -name "$Req" -print -quit)"
+            if [ -z "$Found" ]; then
+              echo "Missing $Req in macOS bundle"
+              exit 1
+            fi
+          done
+          OcrConversion="$(find dist/MAW.app -type f -path '*/ocr-runtime/maw/text_conversion.py' -print -quit)"
+          if [ -z "$OcrConversion" ] || [ ! -f "$OcrConversion" ]; then
+            echo "Missing OCR runtime text conversion module in macOS bundle"
+            exit 1
+          fi
+          echo "OK: runtime requirements txt 随包分发"
+
+      - name: Smoke MAW executable
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          AppExe="dist/MAW.app/Contents/MacOS/MAW"
+          if [ ! -f "$AppExe" ]; then
+            echo "Missing $AppExe after build."
+            exit 1
+          fi
+          "$AppExe" --smoke-import
+          "$AppExe" --help >/dev/null
+
+      - name: Ad-hoc codesign the app bundle
+        if: matrix.platform == 'macos'
+        run: |
+          codesign --force --deep --sign - dist/MAW.app
+          codesign --verify --deep --strict --verbose=2 dist/MAW.app
+
+      - name: Create MAW-lite app bundle before bundling FFmpeg into MAW
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e dist/MAW.app/Contents/MacOS/ffmpeg
+          cp -R dist/MAW.app dist/MAW-lite.app
+          cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg
+
+          codesign --force --deep --sign - dist/MAW.app
+          dist/MAW.app/Contents/MacOS/ffmpeg/bin/ffmpeg -version >/dev/null
+          dist/MAW.app/Contents/MacOS/ffmpeg/bin/ffprobe -version >/dev/null
+          dist/MAW.app/Contents/MacOS/MAW --smoke-import
+          dist/MAW.app/Contents/MacOS/MAW --help >/dev/null
+          codesign --verify --deep --strict --verbose=2 dist/MAW.app
+
+      - name: Smoke SRT burn with bundled macOS FFmpeg
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"
+          mkdir -p build/macos-srt-smoke
+          cd build/macos-srt-smoke
+          printf '1\n00:00:00,000 --> 00:00:00,900\nMAW SRT smoke\n' > smoke.srt
+          "$Tools/ffmpeg" -hide_banner -loglevel error -y \
+            -f lavfi -i 'color=c=black:s=160x96:r=10:d=1' \
+            -vf 'subtitles=smoke.srt' -c:v libx264 -pix_fmt yuv420p burned.mp4
+          Stream=$("$Tools/ffprobe" -v error -select_streams v:0 \
+            -show_entries stream=codec_name,width,height -of csv=p=0 burned.mp4)
+          test "$Stream" = 'h264,160,96'
+
+      - name: Create release archives
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          Version="${{ steps.version.outputs.version }}"
+          StandardArchive="MAW-macOS-arm64-${Version}.zip"
+          LiteArchive="MAW-lite-macOS-arm64-${Version}.zip"
+          StandardStage="build/release/standard"
+          LiteStage="build/release/lite"
+          mkdir -p "$StandardStage" "$LiteStage"
+          ditto dist/MAW.app "$StandardStage/MAW.app"
+          ditto dist/MAW-lite.app "$LiteStage/MAW-lite.app"
+          python3 scripts/packaging/stage_docs.py "$StandardStage"
+          python3 scripts/packaging/stage_docs.py "$LiteStage"
+          (
+            cd "$StandardStage"
+            zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app docs
+          )
+          (
+            cd "$LiteStage"
+            zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app docs
+          )
+          # 不使用 unzip | grep：macOS 的 unzip 输出、grep 管道和 pipefail
+          # 组合过于脆弱，归档有效时也可能把校验误判为失败。
+          python3 - "$StandardArchive" "$LiteArchive" <<'PY'
+          import sys
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          faq_bytes = Path("docs/user/FAQ-常见问题.txt").read_bytes()
+          checks = (
+              (sys.argv[1], "MAW.app/Contents/MacOS/MAW"),
+              (sys.argv[2], "MAW-lite.app/Contents/MacOS/MAW"),
+          )
+
+          for archive_name, required_entry in checks:
+              with ZipFile(archive_name) as archive:
+                  names = archive.namelist()
+                  if not any(required_entry in name for name in names):
+                      raise SystemExit(
+                          f"{archive_name} 缺少归档内容：{required_entry}"
+                      )
+                  for entry in ("docs/user/CLI.md", "docs/skills/maw-subtitle-pipeline/SKILL.md"):
+                      if entry not in names:
+                          raise SystemExit(f"{archive_name} 缺少 {entry}")
+                  faq_entries = [
+                      name
+                      for name in names
+                      if name.startswith("docs/FAQ-") and name.endswith(".txt")
+                  ]
+                  if not faq_entries:
+                      raise SystemExit(f"{archive_name} 缺少 FAQ 文本文件")
+                  if not any(archive.read(name) == faq_bytes for name in faq_entries):
+                      raise SystemExit(f"{archive_name} 中的 FAQ 内容不匹配")
+          PY
+
+      # ---------- Linux 专属 ----------
+
+      - name: Build AppImage
+        if: matrix.platform == 'linux'
+        run: bash scripts/build-appimage.sh
+
+      - name: Verify AppImage output
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          AppImage="build-appimage/MAW-Linux-x86_64.AppImage"
+          test -f "$AppImage"
+          test -x "$AppImage"
+          file "$AppImage" | grep -q 'ELF 64-bit'
+
+      - name: Verify no bundled C++ runtime in AppImage
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          cd build-appimage
+          ./MAW-Linux-x86_64.AppImage --appimage-extract >/dev/null 2>&1
+          if [ -e squashfs-root/_internal/libstdc++.so.6 ] || [ -e squashfs-root/_internal/libgcc_s.so.1 ] || [ -e squashfs-root/_internal/libgbm.so.1 ] || ls squashfs-root/_internal/libreadline.so.* >/dev/null 2>&1; then
+            echo "FAIL: AppImage 内置了 libstdc++/libgcc_s/libgbm/libreadline，会污染系统 Mesa 驱动加载"
+            exit 1
+          fi
+          test -f squashfs-root/docs/FAQ-常见问题.txt
+          test -f squashfs-root/docs/user/CLI.md
+          test -f squashfs-root/docs/skills/maw-subtitle-pipeline/SKILL.md
+          echo "OK: 未内置 libstdc++/libgcc_s/libgbm/libreadline"
+          test -f squashfs-root/_internal/local-runtime/requirements-local.txt
+          test -f squashfs-root/_internal/ocr-runtime/requirements-ocr.txt
+          test -f squashfs-root/_internal/ocr-runtime/maw/text_conversion.py
+          test -f squashfs-root/_internal/moss-runtime/requirements-moss.txt
+          echo "OK: runtime requirements txt 随包分发"
+          python3 ../scripts/verify_web_bundle_payload.py squashfs-root/_internal/web
+          rm -r squashfs-root
+
+      - name: Diagnose AppImage libraries
+        if: ${{ always() && matrix.platform == 'linux' }}
+        run: |
+          if [ ! -f build-appimage/MAW-Linux-x86_64.AppImage ]; then
+            echo "跳过 AppImage 诊断：构建产物不存在，前置步骤已失败。"
+            exit 0
+          fi
+          cd build-appimage
+          ./MAW-Linux-x86_64.AppImage --appimage-extract >/dev/null 2>&1 || true
+          echo "=== Qt6/lib 里 xcb-cursor 相关:"
+          ls squashfs-root/_internal/PyQt6/Qt6/lib/ 2>/dev/null | grep -i xcb || echo "(无)"
+          echo "=== libqxcb.so 缺失依赖:"
+          ldd squashfs-root/_internal/PyQt6/Qt6/plugins/platforms/libqxcb.so 2>&1 | grep "not found" || echo "(依赖完整)"
+          rm -r squashfs-root
+
+      - name: Verify bundled FFmpeg under PyInstaller library paths
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          cd build-appimage
+          ./MAW-Linux-x86_64.AppImage --appimage-extract >/dev/null 2>&1
+          BIN="$PWD/squashfs-root/ffmpeg/bin"
+          test -s squashfs-root/ffmpeg/GPLv3.txt
+          test -s squashfs-root/ffmpeg/SOURCE.txt
+          export LD_LIBRARY_PATH="$PWD/squashfs-root/_internal"
+          for tool in ffmpeg ffprobe; do
+            "$BIN/$tool" -version >/dev/null
+            ldd "$BIN/$tool" > "$RUNNER_TEMP/maw-$tool.ldd"
+            CodecPath="$(awk '$1 ~ /^libavcodec\.so\./ && $2 == "=>" { print $3 }' "$RUNNER_TEMP/maw-$tool.ldd")"
+            [[ "$(realpath -e "$CodecPath")" == "$PWD/squashfs-root/ffmpeg/lib/"* ]]
+          done
+          printf '1\n00:00:00,000 --> 00:00:01,000\nMAW release check\n' > "$RUNNER_TEMP/maw-ffmpeg.srt"
+          (
+            cd "$RUNNER_TEMP"
+            "$BIN/ffmpeg" -nostdin -v error -f lavfi -i color=s=640x240:r=5 -t 1 \
+              -vf subtitles=filename=maw-ffmpeg.srt -c:v libx264 -pix_fmt yuv420p -y maw-ffmpeg.mp4
+            "$BIN/ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name \
+              -of csv=p=0 maw-ffmpeg.mp4 | grep -Fx h264
+            "$BIN/ffmpeg" -nostdin -v error -f lavfi -i color=s=640x240:r=5 -frames:v 1 -f framemd5 -y plain.txt
+            "$BIN/ffmpeg" -nostdin -v error -f lavfi -i color=s=640x240:r=5 \
+              -vf subtitles=filename=maw-ffmpeg.srt -frames:v 1 -f framemd5 -y burned.txt
+            test "$(tail -n 1 plain.txt)" != "$(tail -n 1 burned.txt)"
+          )
+          rm -r squashfs-root
+
+      - name: Smoke AppImage (headless)
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          AppImage="build-appimage/MAW-Linux-x86_64.AppImage"
+          # 无 FUSE 环境用解压运行模式；timeout 命中（124）说明 GUI 事件循环在正常存活。
+          # 20 秒足以确认 Launcher 正常起屏（正常启动只需数秒），到期被杀即视为通过。
+          set +e
+          timeout 20 xvfb-run -a env APPIMAGE_EXTRACT_AND_RUN=1 "$AppImage" > /tmp/maw-smoke.log 2>&1
+          status=$?
+          set -e
+          if [ "$status" -ne 124 ]; then
+            echo "AppImage did not stay running (status $status). See log:"
+            tail -50 /tmp/maw-smoke.log
+            exit 1
+          fi
+
+      - name: Rename AppImage with version
+        if: ${{ matrix.platform == 'linux' && startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -euo pipefail
+          mv "build-appimage/MAW-Linux-x86_64.AppImage" "build-appimage/MAW-Linux-x86_64-${{ github.ref_name }}.AppImage"
+          test -f "build-appimage/MAW-Linux-x86_64-${{ github.ref_name }}.AppImage"
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.asset }}-${{ steps.version.outputs.version }}
+          path: ${{ matrix.paths }}
+          if-no-files-found: error
