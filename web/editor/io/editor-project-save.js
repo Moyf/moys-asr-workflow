@@ -157,6 +157,10 @@ jsonEl.title = window.MAWE_I18N?.translateText?.(text) || text;
   }
 
   async function saveProjectToServer({ silent = false, backupOnly = false } = {}) {
+    if (MaweBoot.SERVER_CONFIG?.sampleSession) {
+      if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
+      return false;
+    }
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
     const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
@@ -273,7 +277,74 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
 
 
+  async function prepareSampleMedia(current) {
+    const config = MaweBoot.SERVER_CONFIG;
+    if (!config?.sampleSession || (MaweProjectMediaInputs.currentMediaBlobUrl
+        && MaweProjectMediaInputs.currentMediaBlobUrl !== config.importedMediaUrl)) return;
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('准备示例媒体超时，请重试'));
+        controller.abort();
+      }, 15000);
+    });
+    try {
+      const operation = (async () => {
+        const response = await MaweHost.server.fetch('/api/project/sample-media', {
+          method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', 'X-MAW-Request-Token': config.requestToken },
+          body: JSON.stringify({ bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok || typeof result.mediaPath !== 'string') throw new Error(result.error || '示例媒体保存失败');
+        return result.mediaPath;
+      })();
+      const path = await Promise.race([operation, timeout]);
+      if (!current() || controller.signal.aborted) throw new DOMException('工程已切换', 'AbortError');
+      config.sampleExportMedia = path;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function downloadProjectCopy() {
+    if (MaweBoot.SERVER_CONFIG?.sampleSession) {
+      const epoch = MaweProjectLoad.projectBindingEpoch;
+      const generation = MaweState.projectLoadGeneration;
+      const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
+      try {
+        let handle = null;
+        if (MaweHost.files.hasSavePicker()) {
+          try {
+            handle = await MaweHost.files.pickSaveFile({
+              suggestedName: `${MaweBoot.FILENAME_BASE}.mosp`,
+              types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
+            });
+          } catch (error) {
+            if (error?.name === 'AbortError') return false;
+            // Only picker failures fall back. Once writing starts its outcome
+            // may be ambiguous, so never dispatch a second copy on write error.
+          }
+        }
+        if (!current()) return false;
+        await prepareSampleMedia(current);
+        const json = MaweJsonRepair.buildJson({ forFileExport: true });
+        if (handle) {
+          await MaweHost.files.writeBlob(handle, () => {
+            if (!current()) throw new DOMException('工程已切换', 'AbortError');
+            return new Blob([json], { type: 'application/json;charset=utf-8' });
+          });
+          return current();
+        }
+        return await MaweExportTimeline.downloadFile(json, `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
+          desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
+        }, { usePicker: false });
+      } catch (error) {
+        if (current() && error?.name !== 'AbortError') MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
+        return false;
+      }
+    }
     const epoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
     const result = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
@@ -316,6 +387,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
         types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
       });
       if (!current()) return false;
+      await prepareSampleMedia(current);
       let fingerprint, contentFingerprint;
       await MaweHost.files.writeBlob(handle, () => {
         if (!current()) throw new DOMException('工程已切换', 'AbortError');
@@ -390,6 +462,22 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     window.MaweBurnVideoExport?.syncButton?.();
   }
 
+  // Explicit relink only: verify every byte without loading the whole media into RAM.
+  // Protocol: SHA-256(previous 32-byte digest || each successive 4 MiB block).
+  async function mediaContentProof(file, current) {
+    const blockSize = 4 * 1024 * 1024;
+    const input = new Uint8Array(32 + blockSize);
+    let digest = new Uint8Array(32);
+    for (let offset = 0; offset < file.size; offset += blockSize) {
+      if (!current()) throw new DOMException('工程已切换', 'AbortError');
+      const block = new Uint8Array(await file.slice(offset, offset + blockSize).arrayBuffer());
+      input.set(digest);
+      input.set(block, 32);
+      digest = new Uint8Array(await crypto.subtle.digest('SHA-256', input.subarray(0, 32 + block.length)));
+    }
+    return Array.from(digest, byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+
   document.getElementById('media-link-action')?.addEventListener('click', async () => {
     const inputs = window.MaweProjectMediaInputs;
     if (!inputs?.currentMediaBlobUrl) { inputs?.loadMediaFileInput?.click(); return; }
@@ -412,14 +500,18 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
       if (MaweServerSave.serverProjectSavingEnabled() && MaweBoot.SERVER_CONFIG.autoLoadedMediaPath) {
         if (!await saveCurrentProject({ silent: true }) || !current()) return;
       }
+      const reference = MaweBoot.DATA.browser_media_reference;
+      const file = inputs.localMediaFile;
+      const contentProof = file?.size > 64 * 1024 && reference?.sample_sha256 ? await mediaContentProof(file, current) : undefined;
+      if (!current()) return;
       const result = await MaweHint.withLauncherPickerHint('请在 Launcher 中选择刚导入的同一份音视频文件。', async () => {
         const response = await MaweHost.server.fetch('/api/project/native-media-reference', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ requestToken: MaweBoot.SERVER_CONFIG.requestToken, nativeSession: nativeMediaSession,
             ...MaweServerSave.currentServerBinding, language: window.MAWE_I18N?.language === 'en' ? 'en' : 'zh',
             name: inputs.localMediaName, size: inputs.localMediaSize,
-            modified_ms: MaweBoot.DATA.browser_media_reference?.modified_ms,
-            sample_sha256: MaweBoot.DATA.browser_media_reference?.sample_sha256 }),
+            modified_ms: reference?.modified_ms,
+            sample_sha256: reference?.sample_sha256, content_blocks_sha256: contentProof }),
         });
         const data = await response.json();
         if (!response.ok || !data.ok) throw new Error(data.error || `HTTP ${response.status}`);

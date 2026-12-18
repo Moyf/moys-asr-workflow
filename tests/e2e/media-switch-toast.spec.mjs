@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startServer } from './helpers.mjs';
 
@@ -165,7 +165,10 @@ test('locating a replacement writes the selected path relative to the MOSP and r
   const project = join(dir, 'startup.mosp');
   mkdirSync(join(dir, 'footage'));
   const located = join(dir, 'footage', 'replacement.wav');
-  renameSync(join(dir, 'replacement.wav'), located);
+  generateWav(located, 5);
+  const mediaBytes = readFileSync(located);
+  expect(mediaBytes.length).toBeGreaterThan(64 * 1024);
+  const contentProof = createHash('sha256').update(Buffer.alloc(32)).update(mediaBytes).digest('hex');
   await page.goto(server.url);
   let resumeSave, saveEntered, savedBinding;
   const release = new Promise(resolve => { resumeSave = resolve; });
@@ -177,7 +180,7 @@ test('locating a replacement writes the selected path relative to the MOSP and r
     await release;
     await route.fulfill({ response });
   }, { times: 1 });
-  await dropWav(page);
+  await dropWav(page, 'replacement.wav', mediaBytes.toString('base64'));
   await saving;
   // Stub the native picker response; the drop, disk save and reopen are real.
   // test_native_project_open exercises the real picker endpoint against wrong and correct files.
@@ -186,7 +189,8 @@ test('locating a replacement writes the selected path relative to the MOSP and r
   await page.route('**/api/project/native-media-reference', async route => {
     expect(route.request().postDataJSON()).toMatchObject({
       name: 'replacement.wav', sample_sha256: JSON.parse(readFileSync(project, 'utf8')).browser_media_reference.sample_sha256,
-      modified_ms: expect.any(Number), bindingGeneration: savedBinding.bindingGeneration, sourceMediaId: savedBinding.sourceMediaId,
+      modified_ms: expect.any(Number), content_blocks_sha256: contentProof,
+      bindingGeneration: savedBinding.bindingGeneration, sourceMediaId: savedBinding.sourceMediaId,
     });
     if (rejectWrongPick) {
       rejectWrongPick = false;

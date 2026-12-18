@@ -59,6 +59,23 @@ class ReleaseSiteTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNone(result['latest_stable'])
         self.assertTrue(result['notices'])
 
+    def test_beta_channel_keeps_stable_index_compatible_and_uses_published_latest(self):
+        self.archive('2.0.0')
+        facts = [self.fact('2.0.0'), dict(self.fact('2.1.0-beta.2'), prerelease=True, body='## Beta 2'),
+                 dict(self.fact('2.1.0-beta.10'), prerelease=True, body='## Beta 10'),
+                 dict(self.fact('3.0.0-beta.1'), prerelease=True, draft=True)]
+        result = build(self.root, facts, 'https://example.test', '/', 'v2.1.0-beta.10')
+        write_outputs(self.root, *result)
+        public = json.loads((self.root / 'website/public/releases/index.json').read_text(encoding='utf-8'))
+        self.assertEqual(public['latest_stable'], '2.0.0')
+        self.assertEqual([item['version'] for item in public['releases']], ['2.0.0'])
+        self.assertEqual(public['beta_channel']['latest']['version'], '2.1.0-beta.10')
+        self.assertEqual(public['beta_channel']['latest']['body'], '## Beta 10')
+        older, *_ = build(self.root, facts, 'https://example.test', '/', 'v2.1.0-beta.2')
+        self.assertEqual(older['beta_channel']['latest']['version'], '2.1.0-beta.10')
+        with self.assertRaisesRegex(ValueError, 'expected published'):
+            build(self.root, facts, 'https://example.test', '/', 'v3.0.0-beta.1')
+
     def test_unuploaded_and_external_attachments_are_rejected(self):
         fact = self.fact('2.0.0')
         fact['assets'][0]['state'] = 'new'

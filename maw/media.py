@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import stat
 import re
 import struct
 import subprocess
@@ -741,6 +742,37 @@ def browser_media_sample(candidate: Path, *, expected: dict | None = None) -> di
         return {"size": stat.st_size, "sample_sha256": hashlib.sha256(sample).hexdigest()}
     except (OSError, ValueError):
         return None
+
+
+def native_media_content_matches(candidate: Path, name: str, size: int, proof: str) -> bool:
+    """Check every byte for an explicit picker only; automatic relink stays bounded."""
+    if candidate.name != name or candidate.suffix.lower() not in MEDIA_EXTENSIONS:
+        return False
+    try:
+        with candidate.open("rb") as stream:
+            before = os.fstat(stream.fileno())
+            if before.st_size != size or not stat.S_ISREG(before.st_mode):
+                return False
+            # Wire protocol shared with mediaContentProof. Fixed-size blocks and a
+            # rolling SHA-256 keep both processes' memory independent of file size.
+            block_size = 4 * 1024 * 1024
+            digest = bytes(hashlib.sha256().digest_size)
+            remaining = size
+            while remaining:
+                length = min(block_size, remaining)
+                data = stream.read(length)
+                if len(data) != length:
+                    return False
+                digest = hashlib.sha256(digest + data).digest()
+                remaining -= length
+            after = os.fstat(stream.fileno())
+            current = candidate.stat()
+            return (digest.hex() == proof and os.path.samestat(before, current)
+                    and before.st_size == after.st_size == current.st_size
+                    and before.st_mtime_ns == after.st_mtime_ns == current.st_mtime_ns
+                    and before.st_ctime_ns == after.st_ctime_ns == current.st_ctime_ns)
+    except (OSError, ValueError):
+        return False
 
 
 def browser_reference_matches(candidate: Path, record: object) -> bool:

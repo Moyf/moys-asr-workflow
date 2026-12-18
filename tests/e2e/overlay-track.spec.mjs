@@ -814,6 +814,38 @@ test('raises the sticker overlay content while an overlay sticker is displayed',
   expect(pageErrors, `Page errors: ${pageErrors.join(' | ')}`).toEqual([]);
 });
 
+for (const track of ['main', 'overlay']) for (const indices of [[1], [0, 2]]) {
+  test(`sticker picker removes only ${track} targets ${indices.join(',')} with undo and redo`, async ({ page }) => {
+    const group = name => Array.from({ length: 3 }, (_, i) => ({
+      id: `${name}-${i}`, start: i * 1000, end: (i + 1) * 1000, text: `${name}${i}`,
+      ...(i === 0 ? { sticker: { name, filename: `${name}.png`, start: 0, end: 3000 } }
+        : { sticker_ref: { name, headIdx: 0 } }),
+    }));
+    await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+    await page.goto(server.url);
+    await dropProject(page, { segments: group('main'), overlay_track: { enabled: true, segments: group('overlay') }, waveform: generateWaveformPayload(4000) });
+    await expect(page.locator('.cue[data-idx="2"]')).toHaveCount(1);
+    await page.evaluate(() => { MaweBoot.STICKERS.push({ name: 'fixture', filename: 'fixture.png' }); });
+    const snapshot = () => page.evaluate(() => JSON.stringify({
+      main: MaweBoot.DATA.segments.map(({sticker, sticker_ref}) => ({sticker, sticker_ref})),
+      overlay: MaweBoot.DATA.overlay_track.segments.map(({sticker, sticker_ref}) => ({sticker, sticker_ref})),
+      assets: MaweBoot.STICKERS,
+    }));
+    const before = JSON.parse(await snapshot());
+    await page.evaluate(({ indices, track }) => MaweStickerPicker.openStickerPicker(indices, indices.length > 1, { overlay: track === 'overlay' }), { indices, track });
+    await page.locator('#sticker-clear').click();
+    const after = JSON.parse(await snapshot());
+    expect(after[track === 'main' ? 'overlay' : 'main']).toEqual(before[track === 'main' ? 'overlay' : 'main']);
+    expect(after.assets).toEqual(before.assets);
+    for (const i of indices) expect(after[track][i].sticker || after[track][i].sticker_ref).toBeFalsy();
+    for (const i of [0, 1, 2].filter(i => !indices.includes(i))) expect(after[track][i].sticker || after[track][i].sticker_ref).toBeTruthy();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(snapshot).toBe(JSON.stringify(before));
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect.poll(snapshot).toBe(JSON.stringify(after));
+  });
+}
+
 test('multi-sentence sticker binding covers every bound cue without a drag', async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(String(error?.stack || error)));
