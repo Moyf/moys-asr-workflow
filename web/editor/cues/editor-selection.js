@@ -561,6 +561,7 @@ export function selectedIdxs(...args) { return window.MaweSelection.selectedIdxs
 export function selectedExtensionIdxs(...args) { return window.MaweSelection.selectedExtensionIdxs(...args); }
 export function temporaryVisibleSplitCueKeys(...args) { return window.MaweSelection.temporaryVisibleSplitCueKeys(...args); }
 export function isHiddenDisabled(...args) { return window.MaweSelection.isHiddenDisabled(...args); }
+export function pruneHiddenSelections() { return window.MaweSelection.pruneHiddenSelections(); }
 export function cancelPendingExtensionBinding(...args) { return window.MaweSelection.cancelPendingExtensionBinding(...args); }
 export function clearSelection(...args) { return window.MaweSelection.clearSelection(...args); }
 export function updateMultiSelectionClasses(...args) { return window.MaweSelection.updateMultiSelectionClasses(...args); }

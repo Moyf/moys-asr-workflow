@@ -1,6 +1,6 @@
 import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
 import { refreshColorAssignmentUi, refreshStickerAssignmentUi } from './editor-color-filter.js';
-import { stickerUrl } from './editor-selection.js';
+import { pruneHiddenSelections, stickerUrl } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
 import { updateOverlayColors, getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
 
@@ -349,7 +349,7 @@ export function initMaweStickerPicker() {
     }
     if (isExtension || boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
     command.commit({ cueList: true });
-    if (MaweDom.hideDisabled && nextDisabled) MaweSelection.pruneHiddenSelections();
+    if (MaweDom.hideDisabled && nextDisabled) pruneHiddenSelections();
     const action = allDisabled ? '启用' : '禁用';
     const extensionCount = [...boundExtensionTargets.values()]
       .reduce((total, indexes) => total + indexes.size, 0);
