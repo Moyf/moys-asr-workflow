@@ -148,16 +148,28 @@ def _moss_runtime():
     return moss_runtime
 
 
+def _isolated_runtime(engine: str):
+    if _is_moss_engine(engine):
+        return _moss_runtime()
+    if engine.strip().casefold() == "cohere-transcribe-nano":
+        from maw import cohere_platform, cohere_runtime
+
+        selected = cohere_platform.backend()
+        # The existing adapter reports an unsupported status with no download.
+        return cohere_platform.adapter(selected) if selected else cohere_runtime
+    return None
+
+
 def default_runtime_root(engine: str = "") -> Path:
     """兼容入口：runtime 根目录（「MAW_LOCAL_RUNTIME_ROOT」/ 默认 app-data；MOSS 走独立目录）。"""
-    if _is_moss_engine(engine):
-        return _moss_runtime().default_runtime_root()
+    if runtime := _isolated_runtime(engine):
+        return runtime.default_runtime_root()
     return LOCAL.resolve_root()
 
 
 def runtime_python_path(root: Path | None = None, *, engine: str = "") -> Path:
-    if _is_moss_engine(engine):
-        return _moss_runtime().runtime_python_path(root)
+    if runtime := _isolated_runtime(engine):
+        return runtime.runtime_python_path(root)
     target = root or default_runtime_root()
     return LOCAL.python_path(target)
 
@@ -168,8 +180,8 @@ def managed_runtime_status(
     engine: str = "",
 ) -> LocalRuntimeStatus:
     """委托 ``maw.runtimes`` 对应实例的 status 并转换为旧契约状态类型。"""
-    if _is_moss_engine(engine):
-        return _moss_runtime().managed_runtime_status(model_cache_root)
+    if runtime := _isolated_runtime(engine):
+        return runtime.managed_runtime_status(model_cache_root)
     return _from_runtime_status(LOCAL.status(model_cache_root=model_cache_root))
 
 
@@ -187,8 +199,8 @@ def install_local_runtime(
     engine: str = "",
 ) -> LocalRuntimeStatus:
     """委托 ``maw.runtimes`` 对应实例的 install（完整生命周期在 base）。"""
-    if _is_moss_engine(engine):
-        return _moss_runtime().install_local_runtime(
+    if runtime := _isolated_runtime(engine):
+        return runtime.install_local_runtime(
             on_event=on_event,
             cancel_event=cancel_event,
             repair=repair,
@@ -212,8 +224,8 @@ def recover_local_runtime_install(engine: str = "") -> bool:
     UI 既不能取消也不能重装。与 ``maw.ocr_runtime.recover_ocr_runtime_install``
     同职责，按 engine 路由到对应托管 Runtime。
     """
-    if _is_moss_engine(engine):
-        return _moss_runtime().recover_local_runtime_install()
+    if runtime := _isolated_runtime(engine):
+        return runtime.recover_local_runtime_install()
     return LOCAL.mark_install_aborted()
 
 

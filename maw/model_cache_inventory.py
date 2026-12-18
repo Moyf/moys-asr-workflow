@@ -5,6 +5,7 @@ import re
 import stat
 from pathlib import Path
 
+from maw import cohere_platform
 from maw.alignment_models import FIRERED_ASR2_CTC_MODEL_ID, find_alignment_model_path
 from maw.gui_config import ModelConfig
 from maw.hub_download import modelscope_repo_id
@@ -80,6 +81,24 @@ def cache_entries(model: ModelConfig, root, saved: dict) -> list[dict]:
         if p:
             add(p, "FireRed", ref=model.model_ref)
     refs = [model.model_ref, *model.cache_refs, *model.required_model_refs]
+    if model.engine == cohere_platform.ENGINE:
+        selected = cohere_platform.backend()
+        refs = list(model.required_model_refs) if selected == "cuda" else []
+        if selected == "gguf":
+            # The pinned GGUF cache is a single file, not a directory snapshot.
+            # Reject links (including parent reparse points) before reading its header.
+            from maw import cohere_gguf_runtime as gguf
+            target = gguf.model_cache_file(root)
+            if _clean_route(target) and target.is_file() and gguf.is_nano_model(target):
+                rows.append(dict(source="Hugging Face", ref=cohere_platform.profile(selected)[0],
+                                 version=gguf.MODEL_REVISION, path=str(target), sizeBytes=target.lstat().st_size))
+        elif selected:
+            path = cohere_platform.adapter(selected).cached_nano_model(model_cache_root=root)
+            if path:
+                directory = Path(path)
+                repo = directory.parent.parent if directory.parent.name == "snapshots" else directory
+                version = directory.name if _SHA.fullmatch(directory.name) else ""
+                add(directory, "Hugging Face", repo=repo, ref=cohere_platform.profile(selected)[0], version=version)
     if model.engine == "firered":
         refs.append(CT_PUNC_MODEL_REF)
     for ref in dict.fromkeys(refs):

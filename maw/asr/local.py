@@ -54,7 +54,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("input", help="输入视频或音频文件路径")
     parser.add_argument(
-        "--engine", choices=("qwen-asr", "funasr", "moss", "firered", "whisper"), default="qwen-asr",
+        "--engine", choices=("qwen-asr", "funasr", "moss", "firered", "whisper", "cohere-transcribe-nano"), default="qwen-asr",
         help="本地推理引擎（默认: qwen-asr；firered 走 sherpa-onnx CPU 运行时）",
     )
     parser.add_argument(
@@ -150,6 +150,7 @@ def default_output_path(
         "qwen-asr": "qwen-asr-local",
         "funasr": "funasr-local",
         "moss": "moss-local",
+        "cohere-transcribe-nano": "cohere-nano-local",
         "whisper": "whisper-local",
         "firered": "firered-local",
     }.get(engine, "local")
@@ -213,6 +214,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     batch_size_s = args.batch_size_s
     if batch_size_s is None:
         batch_size_s = QWEN_DEFAULT_CHUNK_SECONDS if args.engine == "qwen-asr" else 300
+
+    if args.engine == "cohere-transcribe-nano" and args.alignment_model:
+        print("错误: Cohere Nano 已使用共享 Qwen Forced Aligner；请勿叠加另一时间码模型。")
+        return 2
 
     output_arg = Path(args.output).expanduser().resolve() if args.output else None
     output_srt = output_arg or default_output_path(
