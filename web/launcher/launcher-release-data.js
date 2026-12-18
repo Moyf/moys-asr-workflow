@@ -96,7 +96,7 @@
   }
 
   function stableRelease(data, options) {
-    if (data?.schema_version !== 1 || !stable.test(data.latest_stable) || !Array.isArray(data.releases))
+    if (data?.schema_version !== 1 || typeof data.latest_stable !== 'string' || !stable.test(data.latest_stable) || !Array.isArray(data.releases))
       throw new Error('Invalid stable release index');
     const item = data.releases.find(r => r?.version === data.latest_stable);
     if (!item) throw new Error('Missing latest stable release');
@@ -151,7 +151,7 @@
   function latestBeta(releases, options) {
     let best = null;
     for (const item of releases) {
-      if (item?.draft !== false || item.prerelease !== true || !item.published_at) continue;
+      if (item?.draft !== false || item.prerelease !== true || !item.published_at || typeof item.tag_name !== 'string') continue;
       const version = beta.exec(item.tag_name)?.[1];
       if (!version || (best && compareVersions(version, best.version) <= 0)) continue;
       best = release(version, true, item.published_at);
@@ -166,24 +166,30 @@
 
   async function check(options) {
     versionParts(options.currentVersion);
-    return withTimeout(options.signal, async signal => {
-      let official, preview = null, data;
-      let githubPromise;
-      const getGithub = () => githubPromise ||= githubReleases(options, signal);
-      try {
-        ({ data } = await (options.getJson || fetchJson)(pages + 'index.json', { signal }));
-        official = stableRelease(data, options);
-      } catch {
-        data = undefined;
-        official = latestStableGithub(await getGithub(), options);
-      }
-      if (options.includeBeta === true) {
-        try { preview = staticBeta(data, options); }
-        catch { preview = latestBeta(await getGithub(), options); }
-      }
-      const newest = preview && compareVersions(preview.version, official.version) > 0 ? preview : official;
-      return compareVersions(newest.version, options.currentVersion) > 0 ? newest : null;
-    });
+    // Prefer both static channels. Missing channels independently fall back to
+    // one shared, fully paginated GitHub request.
+    const pagesIndex = withTimeout(options.signal, async signal =>
+      (await (options.getJson || fetchJson)(pages + 'index.json', { signal })).data);
+    let githubPromise;
+    const getGithub = () => githubPromise ||= withTimeout(options.signal, signal => githubReleases(options, signal));
+    const official = pagesIndex.then(data => stableRelease(data, options))
+      .catch(async () => latestStableGithub(await getGithub(), options));
+    const feeds = [official];
+    if (options.includeBeta === true) {
+      feeds.push(pagesIndex.then(data => staticBeta(data, options))
+        .catch(async () => latestBeta(await getGithub(), options)));
+    }
+    const results = await Promise.allSettled(feeds);
+    if (options.signal?.aborted) throw new Error('Update check cancelled');
+    let newest = null;
+    for (const result of results) {
+      if (result.status !== 'fulfilled' || !result.value) continue;
+      if (compareVersions(result.value.version, newest?.version || options.currentVersion) > 0) newest = result.value;
+    }
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed && !newest) throw failed.reason;
+    if (failed) newest.unavailableChannel = results[0] === failed ? 'stable' : 'beta';
+    return newest;
   }
 
   async function loadNotes(item, { signal, getJson = fetchJson } = {}) {

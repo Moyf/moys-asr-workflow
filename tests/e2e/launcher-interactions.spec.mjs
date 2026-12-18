@@ -40,6 +40,9 @@ async function mockLauncherUpdateHost(page) {
        if (payload.url.startsWith('https://api.github.com/') && state.rateLimit) return { ok: false, code: 'github_rate_limit' };
        if (payload.url.startsWith('https://api.github.com/') && state.forbidden) return { ok: false, code: 'github_unavailable' };
       if (state.offline) return { ok: false };
+      if (payload.url.includes('api.github.com') && state.betaBlocked)
+        return new Promise(resolve => { state.resumeBeta = () => resolve({ ok: true, data: [] }); });
+      if (payload.url === releases + 'index.json' && state.stableOffline) return { ok: false };
       if (payload.url === releases + 'index.json') return { ok: true, data: {
         schema_version: 1, latest_stable: state.latest, releases: [{ version: state.latest, date: '2026-11-25', downloads: [
           { platform: 'windows', arch: 'x64', variant: 'lite', size_bytes: 100, url: github + `download/v${state.latest}/MAW-lite-Windows-x64-v${state.latest}.zip` },
@@ -126,17 +129,47 @@ test('Launcher persists update settings, checks Beta only after opt-in, and hand
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toContainText(/失败|无法|重试/);
   await page.evaluate(() => { window.testUpdateHost.offline = false; });
-  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; });
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; window.testUpdateHost.latest = '1.12.1'; });
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toHaveText('GitHub 请求次数已达上限，请稍后重试。');
   await page.evaluate(() => { window.testUpdateHost.rateLimit = false; });
   await page.evaluate(() => { window.testUpdateHost.forbidden = true; });
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toHaveText('无法读取 GitHub 发布信息，请稍后重试。');
-  await page.evaluate(() => { window.testUpdateHost.forbidden = false; });
+  await page.evaluate(() => { window.testUpdateHost.forbidden = false; window.testUpdateHost.latest = '1.13.0'; });
   await page.locator('#launcherIncludeBeta').uncheck();
   await page.locator('#launcherCheckUpdates').click();
   await expect(badge).toContainText('1.13.0');
+});
+
+test('Launcher keeps a known upgrade on channel timeout, ignores late results and reports incomplete checks', async ({ page }) => {
+  await page.clock.install();
+  await mockLauncherUpdateHost(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#launcherIncludeBeta').check();
+  await page.evaluate(() => { window.testUpdateHost.betaBlocked = true; });
+  const check = page.locator('#launcherCheckUpdates');
+  const dialog = page.locator('#launcherUpdateDialog');
+  await check.click();
+  await expect.poll(() => page.evaluate(() => typeof window.testUpdateHost.resumeBeta)).toBe('function');
+  await page.clock.fastForward(15_100);
+  await expect(dialog).toContainText('1.13.0');
+  await expect(dialog).toContainText('未能检查 Beta 版');
+  await page.locator('#launcherUpdateLater').click();
+  await page.evaluate(() => {
+    window.testUpdateHost.betaBlocked = false;
+    window.testUpdateHost.stableOffline = true;
+  });
+  await check.click();
+  await expect(dialog).toContainText('未能检查正式版');
+  await page.evaluate(() => window.testUpdateHost.resumeBeta());
+  await expect(dialog).toContainText('1.14.0-beta.1');
+  await page.locator('#launcherUpdateLater').click();
+  await page.locator('#launcherIncludeBeta').uncheck();
+  await check.click();
+  await expect(page.locator('#launcherUpdateStatus')).toContainText('无法检查更新');
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('#launcherUpdateBadge')).toBeHidden();
 });
 
 async function openLauncher(page, options) {
