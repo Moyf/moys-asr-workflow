@@ -72,6 +72,7 @@ getMaweDomPanels().overlayTrackToggle?.addEventListener('change', () => {
   const overlay = getOverlayTrack();
   if (!overlay) return;
   overlay.enabled = getMaweDomPanels().overlayTrackToggle.checked;
+  if (!overlay.enabled) MaweSelection.pruneHiddenSelections();
   overlay._dirty = true;
   MaweState.markProjectDirty();
   MaweViewUpdates.invalidate({ save: true });
@@ -206,6 +207,7 @@ MaweDom.multiSubtitleToggle?.addEventListener('change', () => {
   return MaweCommands.run(next ? '开启双语字幕' : '关闭双语字幕', (command) => {
     multi.enabled = next;
     if (next) MaweMultiSubtitleCore.ensureEmptyExtensionTrack(multi);
+    else MaweSelection.pruneHiddenSelections();
     multi._dirty = true;
     // 开关会改变波形是否需要副字幕 lane，因此这里才执行完整波形重建。
     command.commit({ cueList: true, waveform: 'full', preview: 'refresh' });

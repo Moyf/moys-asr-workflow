@@ -257,7 +257,7 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.stickerPreviewModal.classList.contains('show')) return;
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
-  if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size === 0) return;
+  if (!MaweSelection.selectedIdxs.size && !MaweSelection.selectedExtensionIdxs.size && !MaweState.selection.indices('overlay').size) return;
   e.preventDefault();
   MaweSelection.clearSelection();
 });
@@ -427,22 +427,16 @@ document.addEventListener('keydown', (e) => {
   if (MaweDom.projectMediaModal.classList.contains('show')) return;
   if (MaweDom.ctxmenu.classList.contains('show')) return;
   if (e.ctrlKey || e.altKey || e.metaKey) return;
-  if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size > 0) {
-    e.preventDefault();
-    e.stopPropagation();
-    MaweSegmentOps.deleteExtensionSegments([...MaweSelection.selectedExtensionIdxs]);
-    return;
-  }
-  if (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size === 0 && MaweState.selection.indices('overlay').size > 0) {
-    e.preventDefault();
-    e.stopPropagation();
-    deleteOverlayCues([...MaweState.selection.indices('overlay')]);
-    return;
-  }
-  if (MaweSelection.selectedIdxs.size === 0) return;
+  MaweSelection.pruneHiddenSelections();
+  const main = [...MaweSelection.selectedIdxs];
+  const extension = [...MaweSelection.selectedExtensionIdxs];
+  const overlay = [...MaweState.selection.indices('overlay')];
+  if (!main.length && !extension.length && !overlay.length) return;
   e.preventDefault();
   e.stopPropagation();
-  MaweSegmentOps.deleteSegments([...MaweSelection.selectedIdxs], [...MaweSelection.selectedExtensionIdxs]);
+  if (main.length) MaweSegmentOps.deleteSegments(main, extension, overlay);
+  else if (extension.length) MaweSegmentOps.deleteExtensionSegments(extension, undefined, overlay);
+  else deleteOverlayCues(overlay);
 });
 
 // 波形工具切换：V=选择（默认），R=剃刀，Esc=切回选择。与 J/K/L 一样只在

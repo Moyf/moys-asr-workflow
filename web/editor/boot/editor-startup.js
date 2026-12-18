@@ -82,23 +82,7 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
   MaweDom.hideDisabled = MaweDom.hideDisabledToggle.checked;
   MaweSettings.updateEditorSettings({ cueListHideDisabled: MaweDom.hideDisabled });
   MaweCoreState.container.classList.toggle('hide-disabled', MaweDom.hideDisabled);
-  if (MaweDom.hideDisabled) {
-    // 清理选中集中的禁用项（隐藏了但还留在选中集会造成状态不一致）
-    [...MaweSelection.selectedIdxs].forEach(i => {
-      if (MaweBoot.DATA.segments[i]?.disabled) {
-        MaweState.selection.remove('main', i);
-        const el = MaweCoreState.container.querySelector(`.cue[data-idx="${i}"]`);
-        if (el) el.classList.remove('selected');
-      }
-    });
-    const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    [...MaweSelection.selectedExtensionIdxs].forEach((index) => {
-      if (extensionTrack?.segments[index]?.disabled) MaweState.selection.remove('extension', index);
-    });
-    MaweSelection.updateMultiSelectionClasses();
-    window.MaweCuePanelWiring.updateSelectionCountText();
-    if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateSelection();
-  }
+  if (MaweDom.hideDisabled) MaweSelection.pruneHiddenSelections();
   if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateDisabledVisibility();
   MaweCueListAnchor.restoreCueListRenderAnchor(cueListAnchor);
 });

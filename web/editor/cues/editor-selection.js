@@ -1,7 +1,7 @@
 import { releaseTemporaryVisibleSplitCuesUnless } from './editor-cue-elements.js';
 import { hideCueSplitPreview } from './editor-nav-preview.js';
 import { commitCuePanelEdit, getCurrentCuePanelTarget, renderCurrentCuePanel, setCuePanelTarget, setCurrentCuePanelExtensionIndex, setCurrentCuePanelIndex } from './editor-cue-panel.js';
-import { getOverlayTrack } from './overlay-track.js';
+import { getOverlayTrack, overlayTrackVisible } from './overlay-track.js';
 
 export function initMaweSelection() {
 'use strict';
@@ -456,52 +456,64 @@ export function initMaweSelection() {
 }
 
 
-  // 选中全部字幕（跳过「隐藏禁用项」开启时的禁用条目，与其它选择逻辑一致）。
+  // 单列显示只改变字幕列表，另一条波形仍能操作；仅排除真正关闭的轨道和隐藏的禁用项。
+  function selectableTracks() {
+    return {
+      main: MaweBoot.DATA,
+      extension: MaweMultiSubtitleCore.multiSubtitleVisible() ? MaweMultiSubtitleCore.getActiveExtensionTrack() : null,
+      overlay: overlayTrackVisible() ? getOverlayTrack() : null,
+    };
+  }
+
+  function pruneHiddenSelections() {
+    const removed = new Set();
+    for (const [kind, track] of Object.entries(selectableTracks())) {
+      const available = index => track?.segments[index] && !isHiddenDisabled(index, track);
+      for (const index of MaweState.selection.indices(kind)) {
+        if (available(index)) continue;
+        MaweState.selection.remove(kind, index);
+        removed.add(kind);
+      }
+      const anchor = `${kind}Anchor`;
+      if (!available(MaweState.selection[anchor])) MaweState.selection[anchor] = -1;
+    }
+    if (!removed.size) return;
+    if (removed.has('main')) releaseLinkedCues('main');
+    if (removed.has('extension')) releaseLinkedCues('extension');
+    MaweCoreState.container.querySelectorAll(':scope > .cue[data-idx].selected').forEach(el => {
+      if (!selectedIdxs.has(Number(el.dataset.idx))) el.classList.remove('selected');
+    });
+    updateMultiSelectionClasses();
+    window.MaweCuePanelWiring.syncOverlaySelectionClasses();
+    MaweCoreState.waveformEditor?.updateSelection();
+    retargetAfterDeselect(MaweCuePanelState.currentCuePanelKind);
+  }
+
   function selectAll() {
-  commitCuePanelEdit();
-  clearSelection({ silent: true });
-  MaweBoot.DATA.segments.forEach((_, idx) => {
-    if (isHiddenDisabled(idx)) return;
-    MaweState.selection.add('main', idx);
-    syncBoundSelection('main', idx);
-  });
-  applyMainSelectionClasses((el) => el.classList.add('selected'));
-  const extensionTrack = MaweMultiSubtitleCore.getActiveExtensionTrack();
-  extensionTrack?.segments.forEach((_, idx) => {
-    if (isHiddenDisabled(idx, extensionTrack)) return;
-    MaweState.selection.add('extension', idx);
-    syncBoundSelection('extension', idx, extensionTrack);
-  });
-  (getOverlayTrack()?.segments || []).forEach((_, idx) => {
-    if (isHiddenDisabled(idx, getOverlayTrack())) return;
-    MaweState.selection.add('overlay', idx);
-  });
-  window.MaweCuePanelWiring.syncOverlaySelectionClasses();
-  updateMultiSelectionClasses();
-  window.MaweCuePanelWiring.updateSelectionCountText();
-  if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateSelection();
-  const last = MaweBoot.DATA.segments.length - 1;
-  if (last >= 0 && selectedIdxs.has(last)) {
-    setCurrentCuePanelIndex(last);
-    return;
-  }
-  const firstMain = selectedIdxs.values().next().value;
-  if (firstMain !== undefined) {
-    setCurrentCuePanelIndex(firstMain);
-    return;
-  }
-  if (!extensionTrack) {
+    commitCuePanelEdit();
+    clearSelection({ silent: true });
+    const tracks = Object.entries(selectableTracks());
+    // 每个可选项都属于主动选择，不需要为每一条再次查找绑定、扫描 DOM。
+    for (const [kind, track] of tracks) {
+      track?.segments.forEach((segment, index) => {
+        if (segment && !isHiddenDisabled(index, track)) MaweState.selection.add(kind, index);
+      });
+    }
+    applyMainSelectionClasses(el => el.classList.add('selected'));
+    window.MaweCuePanelWiring.syncOverlaySelectionClasses();
+    updateMultiSelectionClasses();
+    MaweCoreState.waveformEditor?.updateSelection();
+    for (const [kind, track] of tracks) {
+      if (!track) continue;
+      const indices = MaweState.selection.indices(kind);
+      const last = track.segments.length - 1;
+      const target = indices.has(last) ? last : indices.values().next().value;
+      if (target === undefined) continue;
+      setCuePanelTarget(kind, target, kind === 'extension' ? track.id : null);
+      return;
+    }
     setCurrentCuePanelIndex(-1);
-    return;
   }
-  const lastExtension = extensionTrack.segments.length - 1;
-  if (lastExtension >= 0 && selectedExtensionIdxs.has(lastExtension)) {
-    setCurrentCuePanelExtensionIndex(lastExtension, extensionTrack);
-    return;
-  }
-  const firstExtension = selectedExtensionIdxs.values().next().value;
-  setCurrentCuePanelExtensionIndex(firstExtension ?? -1, extensionTrack);
-}
 
   global.MaweSelection = Object.freeze({
     stickerUrl,
@@ -526,6 +538,7 @@ export function initMaweSelection() {
     addExtensionIndexToSelection,
     syncBoundSelection,
     retargetAfterDeselect,
+    pruneHiddenSelections,
     selectOnlyExtension,
     toggleExtensionSelection,
     selectExtensionRange,
@@ -548,6 +561,7 @@ export function selectedIdxs(...args) { return window.MaweSelection.selectedIdxs
 export function selectedExtensionIdxs(...args) { return window.MaweSelection.selectedExtensionIdxs(...args); }
 export function temporaryVisibleSplitCueKeys(...args) { return window.MaweSelection.temporaryVisibleSplitCueKeys(...args); }
 export function isHiddenDisabled(...args) { return window.MaweSelection.isHiddenDisabled(...args); }
+export function pruneHiddenSelections() { return window.MaweSelection.pruneHiddenSelections(); }
 export function cancelPendingExtensionBinding(...args) { return window.MaweSelection.cancelPendingExtensionBinding(...args); }
 export function clearSelection(...args) { return window.MaweSelection.clearSelection(...args); }
 export function updateMultiSelectionClasses(...args) { return window.MaweSelection.updateMultiSelectionClasses(...args); }
