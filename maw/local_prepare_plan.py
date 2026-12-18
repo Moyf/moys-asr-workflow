@@ -77,7 +77,7 @@ def model_prepare_plan(
     runtime_current = status.runtime_source == "current"
     row("runtime", profile or ("MOSS" if model.engine == "moss" else "ASR"), runtime.ready if nano else status.runtime_available,
         "GitHub Releases" if backend == "gguf" else ("current" if runtime_current else "pip / uv"),
-        sys.executable if runtime_current else runtime.path,
+        str(Path(sys.executable).parent) if runtime_current else runtime.path,
         "runtime", model.id)
     invalid = files.status in {"path_invalid", "path_mismatch"}
     main_ready = files.installed or (files.status == "partial" and bool(files.path))

@@ -88,7 +88,16 @@ export function initMaweWordTiming() {
   function syncTextChange(segment, previousText, { quietMismatch = false } = {}) {
     if (!segment || typeof segment.text !== 'string') return;
     const result = global.AsrEditorUtils.planWordTimingTextSync(segment, previousText);
-    if (!result) return;
+    if (!result) {
+      if (!quietMismatch && previousText !== segment.text && Array.isArray(segment.items) && segment.items.length
+          && !global.AsrEditorUtils.wordCharRanges(segment.text, segment.items)) {
+        MaweHint.flashHint(ui(
+          '句文本与字词无法对应，已保留原字词时间码；请在字幕列表核对。',
+          'The sentence and timed words do not match. Original word timings were kept; review the subtitle in the list.',
+        ), 'warning');
+      }
+      return;
+    }
     if (result.items) {
       segment.items = result.items;
       if (selection?.segment === segment) selection.items = result.items;
@@ -103,8 +112,8 @@ export function initMaweWordTiming() {
       ), 'success');
     } else if (result.warn && !quietMismatch) {
       MaweHint.flashHint(ui(
-        `字词时间码未同步：[${result.before} -> ${result.after}] 不是等长替换`,
-        `Timed text not synced: [${result.before} -> ${result.after}] is not an equal-length replacement`,
+        `字词无法可靠对应改动 [${result.before} -> ${result.after}]，已保留原字词时间码；请在字幕列表核对。`,
+        `Timed words cannot be reliably mapped to [${result.before} -> ${result.after}]. Original timings were kept; review the subtitle in the list.`,
       ), 'warning');
     }
   }

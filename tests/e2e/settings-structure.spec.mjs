@@ -417,11 +417,53 @@ test('Toast shadows follow the combined silhouette on desktop and narrow screens
   }
 });
 
+test('Toast notices fit their copy and keep the close target reachable', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [theme, width] of [['light', 360], ['dark', 960]]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.evaluate(theme => {
+      document.documentElement.dataset.theme = theme;
+      document.getElementById('hint-stack')?.remove();
+      MaweHint.flashHint('工程已保存', 'success', { durationMs: 0 });
+      MaweHint.flashHint('无法读取文件：' + 'long-file-name-'.repeat(4), 'warning',
+        { durationMs: 0, dismissible: true });
+      MaweHint.flashHint('已定位字幕终点', 'info', { durationMs: 0 });
+    }, theme);
+    const stack = page.locator('#hint-stack');
+    const cards = stack.locator('.hint-card');
+    const boxes = await cards.evaluateAll(items => items.map(item => {
+      const box = item.getBoundingClientRect();
+      return { width: box.width, height: box.height, center: box.x + box.width / 2,
+        top: box.top, bottom: box.bottom, overflow: item.scrollWidth > item.clientWidth,
+        icon: getComputedStyle(item, '::before').maskImage,
+        motion: getComputedStyle(item).animationName };
+    }));
+    expect(boxes).toHaveLength(3);
+    expect(new Set(boxes.map(box => box.icon)).size).toBe(3);
+    for (const [i, box] of boxes.entries()) {
+      expect(box.icon).not.toBe('none');
+      expect(box.motion).toBe('none');
+      expect(box.overflow).toBe(false);
+      expect(box.center).toBeCloseTo(width / 2, 0);
+      if (i) expect(box.top - boxes[i - 1].bottom).toBeGreaterThanOrEqual(8);
+    }
+    expect(boxes[0].height).toBeLessThanOrEqual(44);
+    expect(boxes[0].width).toBeLessThan(boxes[1].width);
+    await page.screenshot({ path: testInfo.outputPath('notice-' + theme + '.png'),
+      clip: { x: Math.max(0, width / 2 - 225), y: 0, width: Math.min(width, 450), height: 260 } });
+    const close = stack.getByRole('button', { name: '关闭' });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(cards).toHaveCount(2);
+  }
+});
+
 test('Toast position changes immediately, stays in the viewport and persists as a personal preference', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await settings(page, 'interface');
   const select = page.locator('#editor-toast-position');
   await expect(select).toHaveValue('top-center');
+  await expect(select.locator('option[value="top-center"]')).toHaveText('正上方');
   for (const position of ['top-center', 'top-right', 'bottom-right']) {
     await select.selectOption(position);
     await page.evaluate(() => {
@@ -461,13 +503,26 @@ test('Toast position changes immediately, stays in the viewport and persists as 
     await page.screenshot({ path: testInfo.outputPath('toast-' + position + '.png') });
     await newest.hover();
     await expect(lane).toHaveAttribute('data-expanded', 'true');
+    await expect(page.locator('#hint-stack')).toHaveCSS('scrollbar-width', 'auto');
     const [openFront, openBack] = await boxes();
     const gap = position === 'bottom-right'
       ? openFront.y - openBack.y - openBack.height : openBack.y - openFront.y - openFront.height;
     expect(gap).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: testInfo.outputPath('toast-expanded-' + position + '.png') });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.mouse.move(1, 1);
     await expect(lane).toHaveAttribute('data-expanded', 'false');
+    const frames = await page.evaluate(async () => {
+      const stack = document.getElementById('hint-stack');
+      const widths = [];
+      for (let i = 0; i < 16; i++) {
+        await new Promise(requestAnimationFrame);
+        widths.push(getComputedStyle(stack).scrollbarWidth);
+      }
+      return widths;
+    });
+    expect(frames.every(width => width === 'none')).toBe(true);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     const saved = await page.evaluate(() => ({
       personal: JSON.parse(localStorage.getItem(MaweSettings.EDITOR_SETTINGS_KEY)),
       project: JSON.parse(MaweJsonRepair.buildJson()),

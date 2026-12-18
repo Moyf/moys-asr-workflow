@@ -102,7 +102,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   fixture = generateColoredProject(projectPath, testInfo.title.includes('same-color cross-group'));
   pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
-  await disableOnboarding(page);
+  await disableOnboarding(page, { skipNewFeatures: true });
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
   server = await startServer(projectPath, mediaPath, await findFreePort());
   await page.goto(server.url);

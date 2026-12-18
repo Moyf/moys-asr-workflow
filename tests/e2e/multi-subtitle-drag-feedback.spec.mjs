@@ -40,7 +40,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => { await server?.stop(); cleanupTempDir(directory); });
 
 async function load(page, { crossTrackSnap = false, language = 'zh', url = server.url, selectBoundPair = false } = {}) {
-  await disableOnboarding(page);
+  await disableOnboarding(page, { skipNewFeatures: true });
   // Most tests share one project fixture; only the dedicated autosave case writes it.
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
   await page.goto(url);
