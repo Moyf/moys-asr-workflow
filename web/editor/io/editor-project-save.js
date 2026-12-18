@@ -255,8 +255,66 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
 
 
 
+  async function prepareSampleMedia(current) {
+    const config = MaweBoot.SERVER_CONFIG;
+    if (!config?.sampleSession || (MaweProjectMediaInputs.currentMediaBlobUrl
+        && MaweProjectMediaInputs.currentMediaBlobUrl !== config.importedMediaUrl)) return;
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('准备示例媒体超时，请重试'));
+        controller.abort();
+      }, 15000);
+    });
+    try {
+      const operation = (async () => {
+        const response = await MaweHost.server.fetch('/api/project/sample-media', {
+          method: 'POST', signal: controller.signal,
+          headers: { 'Content-Type': 'application/json', 'X-MAW-Request-Token': config.requestToken },
+          body: JSON.stringify({ bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok || typeof result.mediaPath !== 'string') throw new Error(result.error || '示例媒体保存失败');
+        return result.mediaPath;
+      })();
+      const path = await Promise.race([operation, timeout]);
+      if (!current() || controller.signal.aborted) throw new DOMException('工程已切换', 'AbortError');
+      config.sampleExportMedia = path;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function exportProjectToFile() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
+    if (MaweBoot.SERVER_CONFIG?.sampleSession) {
+      const epoch = MaweProjectLoad.projectBindingEpoch;
+      const generation = MaweState.projectLoadGeneration;
+      const current = () => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration;
+      try {
+        const handle = MaweHost.files.hasSavePicker() ? await MaweHost.files.pickSaveFile({
+          suggestedName: `${MaweBoot.FILENAME_BASE}.mosp`,
+          types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
+        }) : null;
+        if (!current()) return false;
+        await prepareSampleMedia(current);
+        const json = MaweJsonRepair.buildJson({ forFileExport: true });
+        if (handle) {
+          await MaweHost.files.writeBlob(handle, () => {
+            if (!current()) throw new DOMException('工程已切换', 'AbortError');
+            return new Blob([json], { type: 'application/json;charset=utf-8' });
+          });
+          return current();
+        }
+        return await MaweExportTimeline.downloadFile(json, `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
+          desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
+        });
+      } catch (error) {
+        if (current() && error?.name !== 'AbortError') MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
+        return false;
+      }
+    }
     return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
       desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
     });
@@ -278,24 +336,10 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
     // 同样处理在 writeBlob 回调里的 flushInlineEditsForSave。
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
     const suggested = `${MaweBoot.FILENAME_BASE}.mosp`;
-    const prepareSampleMedia = async () => {
-      const config = MaweBoot.SERVER_CONFIG;
-      if (!config?.sampleSession || (MaweProjectMediaInputs.currentMediaBlobUrl
-          && MaweProjectMediaInputs.currentMediaBlobUrl !== config.importedMediaUrl)) return;
-      const response = await MaweHost.server.fetch('/api/project/sample-media', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-MAW-Request-Token': config.requestToken },
-        body: JSON.stringify({ bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId }),
-      });
-      const result = await response.json();
-      if (!response.ok || !result.ok || typeof result.mediaPath !== 'string') throw new Error(result.error || '示例媒体保存失败');
-      if (!current()) throw new DOMException('工程已切换', 'AbortError');
-      config.sampleExportMedia = result.mediaPath;
-    };
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
       if (!MaweHost.files.hasSavePicker()) {
-        await prepareSampleMedia();
+        await prepareSampleMedia(current);
         const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
         return await MaweExportTimeline.downloadFile(projectJson, suggested, 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
@@ -306,7 +350,7 @@ markProjectSaved(handle.name, null, { silent, fingerprint, contentFingerprint })
         types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
       });
       if (!current()) return false;
-      await prepareSampleMedia();
+      await prepareSampleMedia(current);
       let fingerprint, contentFingerprint;
       await MaweHost.files.writeBlob(handle, () => {
         if (!current()) throw new DOMException('工程已切换', 'AbortError');

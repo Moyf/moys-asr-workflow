@@ -16,6 +16,7 @@ import math
 import mimetypes
 import os
 import hashlib
+import errno
 import secrets
 import shutil
 import socket
@@ -3353,6 +3354,43 @@ def persist_sample_media(source: Path) -> Path:
                 actual = hashlib.file_digest(existing, "sha256").hexdigest()
             if actual != digest.hexdigest():
                 raise OSError("示例媒体库存在内容不匹配的文件")
+        except OSError as error:
+            if error.errno not in {errno.EPERM, errno.EACCES, errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP, errno.EXDEV}:
+                raise
+            if target.exists() or target.is_symlink():
+                if target.is_symlink() or not target.is_file():
+                    raise OSError("示例媒体目标不是普通文件")
+                with target.open("rb") as existing:
+                    if hashlib.file_digest(existing, "sha256").hexdigest() != digest.hexdigest():
+                        raise OSError("示例媒体库存在内容不匹配的文件")
+                return target.resolve()
+            # The filesystem cannot publish hard links. A unique O_EXCL file
+            # remains private until complete; never overwrite a shared target.
+            prefix = digest.hexdigest() + "-"
+            for existing in directory.glob(prefix + "*.mp4"):
+                marker = existing.with_suffix(".ready")
+                if existing.is_symlink() or not existing.is_file() or marker.is_symlink() or not marker.is_file():
+                    continue
+                with existing.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() == digest.hexdigest():
+                        return existing.resolve()
+            fallback = None
+            marker = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=directory, prefix=prefix, suffix=".mp4", delete=False) as output:
+                    fallback = Path(output.name)
+                    with temporary.open("rb") as stream:
+                        shutil.copyfileobj(stream, output)
+                    output.flush()
+                    os.fsync(output.fileno())
+                marker = fallback.with_suffix(".ready")
+                with marker.open("xb"):
+                    pass
+                target = fallback
+            except BaseException:
+                if fallback is not None:
+                    fallback.unlink(missing_ok=True)
+                raise
         return target.resolve()
     finally:
         if temporary is not None:
@@ -3651,7 +3689,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         or project.json_path.resolve() != self.editor_server.sample_path
                         or not self.editor_server.sample_export_media):
                     raise PermissionError("当前不是示例工程")
-                target = persist_sample_media(Path(self.editor_server.sample_export_media))
+                source = Path(self.editor_server.sample_export_media)
+            target = persist_sample_media(source)
+            with self.editor_server.settings_lock:
+                self.editor_server._check_project_binding_locked(request)
             self.send_json(HTTPStatus.OK, {"ok": True, "mediaPath": str(target)})
         except (ValueError, PermissionError, OSError, ProjectBindingChangedError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
