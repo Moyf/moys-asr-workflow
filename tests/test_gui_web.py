@@ -5686,6 +5686,177 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.api.pump.flush()
         self.assertIn('"canRetry": false', self.window.scripts[-1])
 
+    def test_resume_alignment_uses_saved_asr_then_continues_the_original_plan(self) -> None:
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
+        media = self.root / "clip.wav"
+        for path in (original.srt_path, original.json_path, aligned.srt_path, aligned.json_path, media):
+            path.write_bytes(b"unchanged")
+        request = TranscriptionRequest(media, original.srt_path, engine="moss", alignment_model="aligner",
+                                       postprocess_plan={"enabled": True})
+        output = SimpleNamespace(srt_path=aligned.srt_path, project_path=aligned.json_path, run_directory=self.root,
+                                 translated_srt_path=None, media_path=None)
+        with (
+            mock.patch.object(self.api, "_transcribe_with_background_thumbnails", return_value=original) as asr,
+            mock.patch.object(self.api, "_align_transcription_result", side_effect=[LocalRuntimeError("offline"), aligned]) as align,
+            mock.patch("maw.gui_web.run_postprocess_pipeline", return_value=output) as postprocess,
+            mock.patch.object(self.api.pump, "start"), mock.patch.object(self.api.pump, "flush"),
+            mock.patch.object(self.api, "_emit") as emit,
+        ):
+            self.api._worker_main(request, threading.Event())
+            self.assertIs(self.api.result, original)
+            failure = next(call.args[0] for call in emit.call_args_list if call.args[0]["type"] == "error")
+            self.assertEqual((failure["failedStep"], failure["canRetry"]), ("alignment", True))
+            self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+            postprocess.assert_not_called()
+            original.srt_path.rename(self.root / "moved.srt")
+            self.assertFalse(self.api.retry_postprocess()["ok"])
+            (self.root / "moved.srt").rename(original.srt_path)
+            with mock.patch.object(self.api, "local_runtime_worker") as busy, mock.patch("maw.gui_web.threading.Thread") as blocked:
+                busy.is_alive.return_value = True
+                self.assertFalse(self.api.retry_postprocess()["ok"])
+                blocked.assert_not_called()
+                self.assertIs(self.api.result, original)
+                self.assertIsNotNone(self.api.alignment_retry_request)
+            with mock.patch("maw.gui_web.threading.Thread") as thread:
+                self.assertTrue(self.api.retry_postprocess()["ok"])
+                target = thread.call_args.kwargs
+                target["target"](*target["args"])
+            asr.assert_called_once()
+            self.assertEqual(align.call_count, 2)
+            self.assertIs(align.call_args.args[1], original)
+            self.assertEqual(postprocess.call_args.kwargs["project_path"], aligned.json_path)
+            self.assertEqual(postprocess.call_args.kwargs["srt_path"], aligned.srt_path)
+            self.assertEqual(original.srt_path.read_bytes(), b"unchanged")
+            self.assertEqual(original.json_path.read_bytes(), b"unchanged")
+            self.assertTrue(any(call.args[0]["type"] == "done" for call in emit.call_args_list))
+            self.assertIsNone(self.api.alignment_retry_request)
+
+    def test_stopping_after_alignment_returns_success_does_not_publish_or_continue(self) -> None:
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
+        for plan in (None, {"enabled": True}):
+            with self.subTest(plan=plan):
+                request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss",
+                                               alignment_model="aligner", postprocess_plan=plan)
+                cancel = threading.Event()
+
+                def stop_during_alignment(*_args):
+                    cancel.set()
+                    return aligned
+
+                with (
+                    mock.patch.object(self.api, "_align_transcription_result", side_effect=stop_during_alignment),
+                    mock.patch("maw.gui_web.run_postprocess_pipeline") as postprocess,
+                    mock.patch.object(self.api, "_emit") as emit,
+                ):
+                    self.api._finish_saved_transcription(request, original, cancel)
+                postprocess.assert_not_called()
+                self.assertIs(self.api.result, original)
+                events = [call.args[0] for call in emit.call_args_list]
+                self.assertEqual([event["type"] for event in events], ["transcriptionStage", "error"])
+                self.assertEqual(events[-1]["code"], "transcription_cancelled")
+                self.assertEqual(events[-1]["originalProjectPath"], str(original.json_path))
+                self.assertEqual(events[-1]["originalSrtPath"], str(original.srt_path))
+
+    def test_retried_moss_alignment_writes_only_the_successful_pair(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from maw import local_runtime_worker
+        from maw.output_naming import operation_suffix
+        from maw.timestamp_alignment import TimedToken
+
+        def run_worker(command, *, on_line, **_kwargs):
+            # Exercise the real command/argument/report boundary, without loading a model.
+            with redirect_stdout(StringIO()) as stdout, mock.patch.object(local_runtime_worker, "configure_utf8_stdio"):
+                self.assertEqual(local_runtime_worker.main(command[2:]), 0)
+            for line in stdout.getvalue().splitlines():
+                on_line(line)
+
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                folder = self.root / ("managed" if managed else "in-process")
+                folder.mkdir()
+                media = folder / "clip.wav"
+                media.write_bytes(b"audio")
+                original = TranscriptionResult(folder / "raw.srt", folder / "raw.mosp", None)
+                original.srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\n你好\n", encoding="utf-8")
+                original.json_path.write_text('{"segments":[{"start":0,"end":1000,"text":"你好"}]}', encoding="utf-8")
+                if managed:
+                    for suffix in (".srt", ".mosp"):
+                        (folder / f"raw{operation_suffix('timestamps')}{suffix}").write_bytes(b"prior result")
+                existing = {p: p.read_bytes() for p in folder.iterdir()}
+                request = TranscriptionRequest(media, original.srt_path, engine="moss",
+                                               alignment_model="qwen3-forced-aligner-0.6b")
+                status = SimpleNamespace(ready=managed, python_path=sys.executable)
+                with (
+                    mock.patch.object(self.api, "_local_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime.managed_runtime_status", return_value=status),
+                    mock.patch("maw.local_runtime._run_process", side_effect=run_worker) as worker,
+                    mock.patch("maw.timestamp_alignment.create_alignment_backend") as backend,
+                    mock.patch("maw.timestamp_alignment._extract_audio_span"),
+                    mock.patch.object(self.api.pump, "start"), mock.patch.object(self.api.pump, "flush"),
+                    mock.patch.object(self.api, "_emit") as emit,
+                    mock.patch("maw.gui_web.threading.Thread") as thread,
+                ):
+                    thread.return_value.is_alive.return_value = False
+                    backend.return_value.align.side_effect = [
+                        [], [TimedToken("你", 0, 500)], [TimedToken("你", 0, 500), TimedToken("好", 500, 1000)],
+                    ]
+                    self.api._finish_saved_transcription(request, original, threading.Event())
+                    for _ in range(2):
+                        failure = emit.call_args.args[0]
+                        self.assertEqual(failure["code"], "alignment_failed")
+                        self.assertTrue(failure["canRetry"])
+                        self.assertIs(self.api.result, original)
+                        self.assertEqual(set(folder.iterdir()), set(existing))
+                        self.assertTrue(self.api.retry_postprocess()["ok"])
+                        target = thread.call_args.kwargs
+                        target["target"](*target["args"])
+
+                self.assertEqual(worker.call_count, 3 if managed else 0)
+                self.assertEqual(emit.call_args.args[0]["type"], "done")
+                result = self.api.result
+                # Windows TEMP can use an 8.3 alias while the reported paths are resolved.
+                created = set(folder.iterdir()) - set(existing)
+                self.assertEqual(len(created), 2)
+                self.assertEqual({p.name for p in created}, {result.srt_path.name, result.json_path.name})
+                self.assertEqual((result.srt_path.suffix, result.json_path.suffix), (".srt", ".mosp"))
+                self.assertFalse(result.srt_path.samefile(result.json_path))
+                for output in (result.srt_path, result.json_path):
+                    self.assertTrue((folder / output.name).samefile(output))
+                self.assertEqual([i["text"] for i in read_project(result.json_path)["segments"][0]["items"]], ["你", "好"])
+                for path, content in existing.items():
+                    self.assertEqual(path.read_bytes(), content)
+
+    def test_worker_keeps_asr_when_alignment_artifacts_contain_only_failed_segments(self) -> None:
+        original = TranscriptionResult(self.root / "raw.srt", self.root / "raw.mosp", None)
+        aligned = TranscriptionResult(self.root / "aligned.srt", self.root / "aligned.mosp", None)
+        for path in (original.srt_path, original.json_path, aligned.srt_path, aligned.json_path):
+            path.write_bytes(b"original" if path in (original.srt_path, original.json_path) else b"aligned")
+        request = TranscriptionRequest(self.root / "clip.wav", original.srt_path, engine="moss",
+                                       alignment_model="aligner", postprocess_plan={"enabled": True})
+        report = {"artifact": {"projectPath": str(aligned.json_path), "srtPath": str(aligned.srt_path)},
+                  "report": {"alignedSegments": 0, "skippedSegments": 0, "failedSegments": 3}}
+        with (
+            mock.patch.object(self.api, "_local_runtime_status", return_value=SimpleNamespace(ready=True)),
+            mock.patch("maw.gui_web.run_timestamp_alignment_in_runtime", return_value=report),
+            mock.patch("maw.gui_web.run_postprocess_pipeline") as postprocess,
+            mock.patch.object(self.api, "_emit") as emit,
+        ):
+            self.api._finish_saved_transcription(request, original, threading.Event())
+        postprocess.assert_not_called()
+        self.assertIs(self.api.result, original)
+        events = [call.args[0] for call in emit.call_args_list]
+        self.assertFalse(any(event["type"] == "done" for event in events))
+        failure = events[-1]
+        self.assertEqual(failure["code"], "alignment_failed")
+        self.assertEqual(failure["failedStep"], "alignment")
+        self.assertTrue(failure["canRetry"])
+        self.assertEqual(failure["originalProjectPath"], str(original.json_path))
+        self.assertEqual(original.json_path.read_bytes(), b"original")
+
     def test_worker_exposes_retry_and_original_transcription_for_provider_failure(self) -> None:
         request = TranscriptionRequest(
             media_path=self.root / "clip.wav",
