@@ -1,4 +1,4 @@
-import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection } from '../../cues/editor-cue-edit-keys.js';
+import { cueEditCaretEdges, cueEditEnterAction, cueEditMergeDirection, handleCueFormatShortcut } from '../../cues/editor-cue-edit-keys.js';
 
 // cue-quick-edit: 波形字幕块 / 字词块双击弹出的原位快速编辑气泡。
 // 结构与 waveform-markers 的 quick edit 浮层同款：浮层挂载在滚动内容层
@@ -96,7 +96,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     _openQuickEditPopup({
       caption, value, rows = 2, ariaLabel,
-      anchorElement, event, caret = 'click', commit, hasUncommittedText = null, navigate = null, split = null, merge = null,
+      anchorElement, event, caret = 'click', commit, hasUncommittedText = null, navigate = null, split = null, merge = null, formatCueText = false,
     }) {
       const projectSession = this.options.getProjectSession?.();
       const generation = this._cueQuickEditGeneration || 0;
@@ -189,6 +189,7 @@ export function createWaveformModule(dependencies) {
             return;
           }
         }
+        if (formatCueText && handleCueFormatShortcut(keyEvent, textarea)) return;
         // An untouched merge popup has no text history. Let the editor undo the merge.
         if (fromMerge && !edited && (keyEvent.ctrlKey || keyEvent.metaKey)
           && !keyEvent.altKey && !keyEvent.shiftKey && keyEvent.key.toLowerCase() === 'z') {
@@ -323,6 +324,7 @@ export function createWaveformModule(dependencies) {
         anchorElement,
         event,
         caret: caretOffset ?? (caretAtEnd ? 'end' : 'click'),
+        formatCueText: true,
         commit: (state) => this._commitCueQuickEditState({ ...state, track, index: actualIndex, segmentId: segment.id || null }),
         hasUncommittedText: (state) => {
           const current = this.options.getSegments(track) || [];

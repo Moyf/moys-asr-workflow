@@ -13,62 +13,34 @@ import {
 let tempDir;
 let server;
 
-test.beforeAll(async () => {
+test.beforeEach(async ({ page }) => {
   tempDir = makeTempDir('onboarding');
   const mediaPath = join(tempDir, 'synthetic.wav');
   const projectPath = join(tempDir, 'project.json');
   generateWav(mediaPath, DURATION_MS / 1000);
   generateProjectJson(projectPath);
   server = await startServer(projectPath, mediaPath, await findFreePort());
-});
-
-test.afterAll(async () => {
-  await server?.stop();
-  cleanupTempDir(tempDir);
-});
-
-test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const settingsKey = 'moy.asr.editor.settings.v1';
     const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}');
     saved.autoSaveProject = false;
     localStorage.setItem(settingsKey, JSON.stringify(saved));
-    localStorage.removeItem('moy.asr.editor.onboarding.v1');
-
-    // server-editor persists onboarding outside localStorage. Reset the
-    // injected config before its first animation frame so each test starts
-    // with the same first-open state without weakening production behavior.
-    const resetServerOnboarding = () => {
-      try {
-        if (typeof MaweBoot.SERVER_CONFIG !== 'undefined' && MaweBoot.SERVER_CONFIG) {
-          MaweBoot.SERVER_CONFIG.onboardingStatus = '';
-        }
-      } catch (_) {
-        // SERVER_CONFIG is declared by editor.js after this init script.
-      }
-    };
-    const nativeRequestAnimationFrame = window.requestAnimationFrame;
-    if (typeof nativeRequestAnimationFrame === 'function') {
-      window.requestAnimationFrame = (callback) => nativeRequestAnimationFrame.call(
-        window,
-        (timestamp) => {
-          resetServerOnboarding();
-          callback(timestamp);
-        },
-      );
-    }
-    window.addEventListener('DOMContentLoaded', resetServerOnboarding, { once: true });
-    window.setTimeout(resetServerOnboarding, 0);
   });
 });
 
-test('quick start teaches WASD, real merge with undo, then real split', async ({ page }) => {
+test.afterEach(async () => {
+  await server?.stop();
+  cleanupTempDir(tempDir);
+});
+
+test('quick start teaches WASD, real merge with undo, then real split', async ({ page, context }) => {
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.shortcuts.v1', JSON.stringify({ split: ['e'] }));
   });
   await page.goto(server.url);
   const layer = page.locator('#onboarding-layer');
   await expect(layer).toBeVisible();
+  await expect(page.locator('#help-onboarding')).toHaveAttribute('data-unread', '');
   await expect(page.locator('#onboarding-title')).toHaveText('使用 WASD 选择前后字幕——就像游戏一样！');
 
   await page.keyboard.press('d');
@@ -109,9 +81,16 @@ test('quick start teaches WASD, real merge with undo, then real split', async ({
     const selection = window.getSelection();
     return Boolean(selection?.isCollapsed && selection.anchorOffset > 0 && selection.anchorOffset < 5);
   });
+  const completionSave = page.waitForResponse(response => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings'
+      && request.postDataJSON()?.onboardingStatus === 'completed';
+  });
   await page.keyboard.press('Enter');
   await expect.poll(() => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length)).toBe(7);
   await expect(page.locator('#onboarding-title')).toHaveText('完成！');
+  await expect(page.locator('#help-onboarding')).not.toHaveAttribute('data-unread');
+  await expect(page.locator('#editor-new-features')).toHaveAttribute('data-unread', '');
   await expect(page.locator('#onboarding-description')).toHaveText('已掌握基础操作。可以在右上角的【帮助】中随时查看。');
   await expect(page.locator('#onboarding-extra-tips')).toContainText('你也可以右键点击字幕后选择拆分');
   await expect(page.locator('#onboarding-extra-tips')).toContainText('鼠标在波形区时，可以右键拆分，也可以按 E 在鼠标位置拆分');
@@ -120,6 +99,18 @@ test('quick start teaches WASD, real merge with undo, then real split', async ({
   await expect(page.locator('#editor-settings-panel')).toBeVisible();
   await expect(layer).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('moy.asr.editor.onboarding.v1'))).toBe('completed');
+  expect((await completionSave).ok()).toBe(true);
+
+  const reopened = await context.newPage();
+  try {
+    await reopened.goto(server.url);
+    expect(await reopened.evaluate(() => MaweBoot.SERVER_CONFIG.onboardingStatus)).toBe('completed');
+    await expect(reopened.locator('#onboarding-layer')).toBeHidden();
+    await expect(reopened.locator('#help-onboarding')).not.toHaveAttribute('data-unread');
+    await expect(reopened.locator('#editor-new-features')).toHaveAttribute('data-unread', '');
+  } finally {
+    await reopened.close();
+  }
 });
 
 test('quick start can be skipped and replayed from Help', async ({ page }) => {
@@ -128,9 +119,17 @@ test('quick start can be skipped and replayed from Help', async ({ page }) => {
   await expect(page.locator('#help-panel')).toHaveClass(/show/);
   await page.locator('#help-onboarding').click();
   await expect(page.locator('#onboarding-layer')).toBeVisible();
+  const skipSave = page.waitForResponse(response => {
+    const request = response.request();
+    return request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings'
+      && request.postDataJSON()?.onboardingStatus === 'skipped';
+  });
   await page.keyboard.press('Escape');
   await expect(page.locator('#onboarding-layer')).toBeHidden();
+  await expect(page.locator('#help-onboarding')).toHaveAttribute('data-unread', '');
   expect(await page.evaluate(() => localStorage.getItem('moy.asr.editor.onboarding.v1'))).toBe('skipped');
+  expect((await skipSave).ok()).toBe(true);
+  expect(await (await page.request.get(server.url)).text()).toMatch(/"onboardingStatus"\s*:\s*"skipped"/);
 
   await page.locator('#help-toggle').click();
   await expect(page.locator('#help-panel')).toHaveClass(/show/);

@@ -1,3 +1,4 @@
+import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MaweCommands } from '../state/editor-commands.js';
@@ -396,13 +397,13 @@ function clearOverlaySticker(index) {
 // 「下标连续」校验与颜色/表情包组继承语义。旧实现只延长首段自带的标记、
 // 且仅按时间连续校验：混合组会丢标记，跳过中间段的合并会留下被新段覆盖
 // 的旧段，保存后违反相邻段 end <= next.start 的契约导致工程无法再打开。
-function mergeOverlayCues(idxs, onMerged = null) {
-  if (!mergeOverlaySegments(idxs, { detachPanel: true, onMerged })) return;
+function mergeOverlayCues(idxs, onMerged = null, sourceIndex = null) {
+  if (!mergeOverlaySegments(idxs, { detachPanel: true, onMerged, sourceIndex })) return;
   MaweViewUpdates.invalidate({ save: true });
 }
 
 // 只合并叠加轨连续字幕。颜色同组继承、跨组同色新建组；表情包仅同组继承。
-function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null } = {}) {
+function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sourceIndex = null } = {}) {
   const track = getOverlayTrack();
   if (!track || !idxs?.length) return false;
   const sorted = [...new Set(idxs)].sort((a, b) => a - b);
@@ -418,6 +419,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null } = {
   }
   const segments = sorted.map((index) => track.segments[index]).filter(Boolean);
   if (segments.length !== sorted.length) return false;
+  const forgeSeam = captureForgeSeam('overlay', sorted, track.segments, sourceIndex);
   if (!AsrEditorUtils.canMergeSpeakerSegments(segments)) {
     MaweHint.flashHint('不同说话人的字幕不能合并，请先统一归属', 'invalid');
     return false;
@@ -485,6 +487,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null } = {
     if (cueListAnchor) MaweCueListAnchor.restoreCueListVisualAnchor(el, cueListAnchor);
     MaweHint.flashHint(`已合并 ${sorted.length} 条叠加字幕`, 'success');
     if (committed) onMerged?.(sorted[0], merged, overlayJoin.firstJunctionOffset);
+    if (committed) showForgeSeam(forgeSeam);
     return true;
   });
 }

@@ -16,6 +16,8 @@ import {
 let tempDir;
 let server;
 
+test.beforeEach(async ({ page }) => disableOnboarding(page));
+
 test.beforeAll(async () => {
   tempDir = makeTempDir('multi-subtitle');
   const blankPath = buildBrowserEditorFixture(join(tempDir, 'blank-editor.html'));
@@ -81,7 +83,6 @@ async function importPair(page) {
 
 for (const language of ['zh', 'en']) {
   test(`bilingual inline typing preserves caret and project text in ${language}`, async ({ page }) => {
-    await disableOnboarding(page);
     await importPair(page);
     await page.locator('#multi-subtitle-import-extension').click();
     await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -168,7 +169,6 @@ test('explains where to configure automatic timecode splitting', async ({ page }
 });
 
 test('creates an empty secondary track on enable and imports subtitles optionally', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
   const displayStates = [];
@@ -260,7 +260,6 @@ test('creates an empty secondary track on enable and imports subtitles optionall
 });
 
 test('keeps the quick-import prompt when enabling an empty secondary track', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   await dropFiles(page, [srtSpec('main.srt', mainSrt)]);
   let prompt = '';
@@ -288,7 +287,6 @@ test('keeps the quick-import prompt when enabling an empty secondary track', asy
 });
 
 test('saves an empty secondary track and supports manual creation, edits, undo and reopen', async ({ page }) => {
-  await disableOnboarding(page);
   await page.addInitScript(() => {
     window.showSaveFilePicker = async (options) => ({
       name: options.suggestedName,
@@ -355,7 +353,6 @@ test('saves an empty secondary track and supports manual creation, edits, undo a
 });
 
 test('keeps selected waveform outlines visible through hover and dragging in both themes', async ({ page }) => {
-  await disableOnboarding(page);
   await page.goto(server.url);
   const project = { segments: [{ id: 'main-outline', start: 1000, end: 3000, text: 'main outline' }],
     waveform: generateWaveformPayload(7000), multi_subtitle: { enabled: true,
@@ -1273,7 +1270,6 @@ test('shows and edits the last clicked main or extension cue in the current subt
 });
 
 test('extension cue editor saves at either edge but opens the split dialog inside the cue', async ({ page }) => {
-  await disableOnboarding(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
   const extension = page.locator('.multi-dual-cue .multi-cue-column.extension .text').first();
@@ -2655,7 +2651,6 @@ async function extensionColorRefState(page) {
 }
 
 test('merging bound main cues keeps extension color group refs valid', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
 
   await page.locator('.multi-cue-column.main').filter({ hasText: 'First main.' }).click();
@@ -2679,7 +2674,6 @@ test('merging bound main cues keeps extension color group refs valid', async ({ 
 });
 
 test('merging and deleting extension cues directly keeps color group refs valid', async ({ page }) => {
-  await disableOnboarding(page);
   await importColoredPair(page);
 
   await page.locator('.multi-cue-column.extension').filter({ hasText: '第二句。' }).click();

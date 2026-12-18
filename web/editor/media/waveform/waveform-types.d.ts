@@ -120,6 +120,7 @@ export interface GapDragState {
   changed?: boolean; targetGap?: Gap; deltaMs?: number; startPointerMs?: number;
   edge?: string; mode?: string; valueMs?: number; removed?: boolean; previews?: HTMLElement[];
   clipToRemoved?: boolean;
+  linkedMove?: { offset: number; firstIndex: number; lastIndex: number; preview: Gap[] } | null;
 }
 export interface NavigationSnapshot {
   cueListScrollTop?: number; waveformTopEdgeMs?: number;
@@ -214,7 +215,7 @@ export interface WaveformOptions {
   onMarkerQuickEditFields?(...args: unknown[]): void;
   onMarkerQuickEditDelete?(...args: unknown[]): void;
   onMarkerCreateRegion?(...args: unknown[]): void;
-  onMarkerAdd?(...args: unknown[]): void;
+  onMarkerAdd?(startMs: number): Marker | null;
   onMarkerMove?(...args: unknown[]): void;
   onMarkerResize?(...args: unknown[]): void;
   onPayload?(...args: unknown[]): void;

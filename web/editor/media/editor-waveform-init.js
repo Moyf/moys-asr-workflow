@@ -324,7 +324,7 @@ function initWaveformEditor() {
     toggleGapRemoved: MaweGapRemoveUi.toggleGapRemoved,
     applyGapRange: MaweGapRemoveUi.applyManualGapRange,
     resizeGapBoundary: MaweGapRemoveUi.resizeManualGapBoundary,
-    moveGap: (index, deltaMs) => MaweGapRemoveUi.translateManualGap(index, deltaMs, 'move'),
+    moveGap: (index, deltaMs, linkedSnapshot) => MaweGapRemoveUi.translateManualGap(index, deltaMs, 'move', linkedSnapshot),
     copyGap: (index, deltaMs) => MaweGapRemoveUi.translateManualGap(index, deltaMs, 'copy'),
     // 通用 Marker / Region：数据读取与全部变更都收敛在 MaweMarkerEditing，
     // 波形模块只负责手势与预览。
@@ -340,7 +340,7 @@ function initWaveformEditor() {
     showGapContextMenu: (x, y, index) => MaweContextMenus.showGapContextMenu(x, y, index),
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
-    showBlankWaveformMenu: (timeMs, x, y, track) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track),
+    showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
     addCueRange: (startMs, endMs, x, y, track = 'main', options) => (
       addCueRangeFromWaveform(startMs, endMs, x, y, track, options)
     ),
@@ -472,7 +472,7 @@ function initWaveformEditor() {
             ? `已移动 ${idxs.length} 条叠加字幕`
             : `已${independent ? '独立' : '联动'}移动 ${idxs.length} 条字幕`
         : kind === 'resize-boundary-pointer'
-          ? `已将${track === 'extension' ? '副字幕' : track === 'overlay' ? '叠加字幕' : '字幕'}${details?.edge === 'start' ? '起点' : '终点'}定位到鼠标位置`
+          ? `已定位${track === 'extension' ? '副字幕' : track === 'overlay' ? '叠加字幕' : '字幕'}${details?.edge === 'start' ? '起点' : '终点'}`
         : kind === 'resize-boundary'
           ? `已${independent ? '独立' : '联动'}调整第 ${idxs[0] + 1} / ${idxs[1] + 1} 条边界`
           : kind === 'resize-boundary-independent'
