@@ -3135,7 +3135,216 @@ test('localizes approved scanned font labels in both selectors', async ({ page }
 
 
 
+async function prepareAlignmentPage(page) {
+  await disableOnboarding(page);
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+}
+
+test.describe('alignment scope', () => {
+  const cue = (page, index) => page.locator('.multi-cue-column.extension').filter({ hasText: 'sub' + index });
+  const menu = page => page.locator('#ctxmenu .item').filter({ hasText: /对齐|Align/ });
+  const state = page => page.evaluate(() => ({
+    project: MaweState.segmentsFingerprint(),
+    undo: MaweHistory.editorHistory.canUndo(), redo: MaweHistory.editorHistory.canRedo(),
+    dirty: MaweServerSave.hasUnsavedProjectChanges(),
+  }));
+  const ranges = page => page.evaluate(() => MaweBoot.DATA.multi_subtitle.tracks[0].segments
+    .map(s => [s.text, s.start, s.end]));
+
+  async function setup(page, conflict, shortCue = null) {
+    await prepareAlignmentPage(page);
+    await page.goto(server.url);
+    const cues = (prefix, rows) => rows.map(([start, end], i) => ({
+      id: prefix + i, text: prefix + i, start, end, items: [],
+    }));
+    const main = cues('main', [[1000, 2500], [3000, 4500], [5000, 6500], [7000, 8500]]);
+    const secondary = cues('sub', [
+      [1150, 1700], conflict ? [2000, 2200] : [3000, 4500],
+      [5150, 6100], conflict ? [6200, 7100] : [6500, 7100],
+      ...(shortCue ? [shortCue] : []),
+    ]);
+    const project = {
+      segments: main, waveform: generateWaveformPayload(12000),
+      multi_subtitle: {
+        schema: 'moy.asr.multi_subtitle.v1', enabled: true, display_mode: 'both',
+        tracks: [{ id: 'sub', role: 'extension', name: '译文', segments: secondary }],
+        bindings: [0, 1, 2].map(i => ({
+          id: 'link' + i, track_id: 'sub', main_segment_ids: [main[i].id],
+          extension_segment_ids: [secondary[i].id],
+          start_offset_ms: secondary[i].start - main[i].start,
+          end_offset_ms: secondary[i].end - main[i].end,
+        })),
+      },
+    };
+    await dropFiles(page, [{
+      name: 'alignment.json', type: 'application/json', base64: Buffer.from(JSON.stringify(project)).toString('base64'),
+    }]);
+    await cue(page, 0).click();
+    await cue(page, 2).click({ modifiers: ['ControlOrMeta'] });
+    await expect(page.locator('#sel-count')).toHaveText('4');
+  }
+
+  for (const source of ['keyboard', 'menu', 'right-click linked row', 'linked only']) {
+    test(source + ' respects explicit secondary selection when the editor tracks linked rows', async ({ page }) => {
+      await setup(page, false);
+      await page.locator('.multi-cue-column.main').filter({ hasText: 'main0' }).click();
+      if (source !== 'linked only') await cue(page, 2).click({ modifiers: ['ControlOrMeta'] });
+      const tracksLinked = await page.evaluate(() => typeof MaweState.selection.isPassiveExtension === 'function');
+      const before = await ranges(page);
+      if (source === 'keyboard' || source === 'linked only') await page.keyboard.press('h');
+      else {
+        await cue(page, source === 'menu' ? 2 : 0).click({ button: 'right' });
+        if (tracksLinked) await expect(menu(page)).not.toContainText('选中');
+        await menu(page).click();
+      }
+      // Older editors expose only the highlit set. With source tracking, a linked row is never
+      // silently added to the batch, but directly targeting it from its own menu stays available.
+      const after = before.slice();
+      if (!tracksLinked || source === 'right-click linked row') after[0] = ['sub0', 1000, 2500];
+      if (source !== 'linked only' && (!tracksLinked || source !== 'right-click linked row')) {
+        after[2] = ['sub2', 5000, 6500];
+      }
+      expect(await ranges(page)).toEqual(after);
+      if (tracksLinked && source === 'linked only') expect((await state(page)).undo).toBe(false);
+    });
+  }
+
+  test('batch menu matches H and does not prompt on touching edges', async ({ page }) => {
+    await setup(page, false);
+    const dialogs = [];
+    page.on('dialog', async dialog => { dialogs.push(dialog.message()); await dialog.dismiss(); });
+    const before = await ranges(page);
+    await cue(page, 2).click({ button: 'right' });
+    await expect(menu(page)).toContainText('选中');
+    await menu(page).click();
+    await expect(page.locator('#hint-stack')).toContainText('已批量对齐 2 条副字幕');
+    const after = [['sub0', 1000, 2500], before[1], ['sub2', 5000, 6500], before[3]];
+    expect(await ranges(page)).toEqual(after);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await ranges(page)).toEqual(before);
+    // Undo may restore the selection, but the following clicks make the two targets explicit.
+    await cue(page, 0).click();
+    await cue(page, 2).click({ modifiers: ['ControlOrMeta'] });
+    await page.keyboard.press('h');
+    expect(await ranges(page)).toEqual(after);
+    expect(dialogs).toEqual([]);
+  });
+
+  for (const conflict of [false, true]) {
+    test('keeps an unrelated 50 ms subtitle intact ' + (conflict ? 'after confirmation' : 'without prompting'), async ({ page }) => {
+      await setup(page, conflict, [8000, 8050]);
+      const shortCue = () => page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack()
+        .segments.find(cue => cue.id === 'sub4'));
+      const original = await shortCue();
+      expect(original).toMatchObject({ start: 8000, end: 8050 });
+      const warnings = [];
+      page.on('dialog', async dialog => { warnings.push(dialog.message()); await dialog.accept(); });
+      await page.keyboard.press('h');
+      expect(warnings).toEqual(conflict ? [expect.stringContaining('删除 1 条')] : []);
+      expect((await ranges(page))[0]).toEqual(['sub0', 1000, 2500]);
+      expect(await shortCue()).toEqual(original);
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await shortCue()).toEqual(original);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect(await shortCue()).toEqual(original);
+    });
+  }
+
+  for (const source of ['menu', 'keyboard']) {
+    test(source + ' reports both collision counts, cancels cleanly, and restores bindings in one undo', async ({ page }) => {
+      await setup(page, true);
+      const before = await state(page);
+      const originalRanges = await ranges(page);
+      const invoke = async () => {
+        if (source === 'keyboard') return page.keyboard.press('h');
+        await cue(page, 2).click({ button: 'right' });
+        await menu(page).click();
+      };
+      let warning;
+      page.once('dialog', async dialog => { warning = dialog.message(); await dialog.dismiss(); });
+      await invoke();
+      expect(warning).toContain('裁短 1 条');
+      expect(warning).toContain('删除 1 条');
+      expect(warning).toContain('解除 1 组绑定');
+      expect(await state(page)).toEqual(before);
+      await expect(page.locator('#sel-count')).toHaveText('4');
+      await page.evaluate(() => window.MAWE_I18N.applyLanguage('en'));
+      page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
+      await invoke();
+      expect(warning).toContain('Trim: 1');
+      expect(warning).toContain('Delete: 1');
+      expect(await ranges(page)).toEqual([['sub0', 1000, 2500], ['sub2', 5000, 6500], ['sub3', 6500, 7100]]);
+      expect(await page.evaluate(() => MaweBoot.DATA.multi_subtitle.bindings.length)).toBe(2);
+      await page.keyboard.press('ControlOrMeta+z');
+      expect(await ranges(page)).toEqual(originalRanges);
+      expect((await state(page)).project).toEqual(before.project);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      expect((await ranges(page)).length).toBe(3);
+    });
+  }
+
+  test('mixed binding selection aligns only bound cues even when opening the menu on the unbound member', async ({ page }) => {
+    await setup(page, false);
+    await cue(page, 3).click({ modifiers: ['ControlOrMeta'] });
+    const before = await ranges(page);
+    await cue(page, 3).click({ button: 'right' });
+    await menu(page).click();
+    await expect(page.locator('#hint-stack')).toContainText('跳过 1 条未绑定副字幕');
+    expect(await ranges(page)).toEqual([['sub0', 1000, 2500], before[1], ['sub2', 5000, 6500], before[3]]);
+  });
+
+  test('right click outside the selection aligns only the clicked cue; a stale menu is inert', async ({ page }) => {
+    await setup(page, false);
+    await page.evaluate(() => {
+      MaweMultiSubtitleCore.getActiveExtensionTrack().segments[1].start = 3100;
+      MaweCuePanel.renderAll();
+    });
+    const before = await ranges(page);
+    await cue(page, 1).click({ button: 'right' });
+    await expect(menu(page)).not.toContainText('选中');
+    await menu(page).click();
+    expect(await ranges(page)).toEqual([before[0], ['sub1', 3000, 4500], before[2], before[3]]);
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await ranges(page)).toEqual(before);
+    await cue(page, 2).click({ button: 'right' });
+    await page.evaluate(() => MaweSelection.selectOnlyExtension(1));
+    await menu(page).click();
+    await expect(page.locator('#hint-stack')).toContainText('请重新对齐');
+    expect(await ranges(page)).toEqual(before);
+  });
+
+  test('confirming an overlap can be undone with one click on the matching notice', async ({ page }) => {
+    await setup(page, true);
+    const before = await state(page);
+    page.once('dialog', async dialog => { await dialog.accept(); });
+    await page.keyboard.press('h');
+    await page.locator('.hint-card').filter({ hasText: '删除 1 条副字幕' }).locator('.hint-undo').click();
+    expect((await state(page)).project).toEqual(before.project);
+  });
+
+  for (const kind of ['selection', 'content', 'project']) {
+    test('discards a stale confirmation after a change in ' + kind, async ({ page }) => {
+      await setup(page, true);
+      const before = await state(page);
+      const originalRanges = await ranges(page);
+      await page.evaluate(kind => {
+        window.confirm = () => {
+          if (kind === 'selection') MaweSelection.selectOnlyExtension(1);
+          if (kind === 'content') MaweBoot.DATA.segments[0].text = 'changed externally';
+          if (kind === 'project') MaweBoot.DATA.multi_subtitle = structuredClone(MaweBoot.DATA.multi_subtitle);
+          return true;
+        };
+      }, kind);
+      await page.keyboard.press('h');
+      await expect(page.locator('#hint-stack')).toContainText('请重新对齐');
+      expect(await ranges(page)).toEqual(originalRanges);
+      expect((await state(page)).undo).toBe(before.undo);
+    });
+  }
+});
+
 test('aligns a bound extension cue to the main subtitle range from its context menu', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-extension').click();
   await page.locator('#multi-subtitle-import-result-confirm').click();
@@ -3152,6 +3361,7 @@ test('aligns a bound extension cue to the main subtitle range from its context m
 });
 
 test('aligns multiple selected extension cues with H and undoes the batch once', async ({ page }) => {
+  await prepareAlignmentPage(page);
   await importPair(page);
   await page.locator('#multi-subtitle-import-result-confirm').click();
 
@@ -3172,6 +3382,8 @@ test('aligns multiple selected extension cues with H and undoes the batch once',
 });
 
 test('keeps the main range fixed and removes a fully covered extension cue on H alignment', async ({ page }) => {
+  await prepareAlignmentPage(page);
+  page.once('dialog', async dialog => { await dialog.accept(); });
   const project = {
     segments: [
       { id: 'main-001', start: 1000, end: 4000, text: '主字幕', items: [] },
@@ -3219,6 +3431,8 @@ test('keeps the main range fixed and removes a fully covered extension cue on H 
 });
 
 test('keeps the longer remaining side and restores extension time order after H alignment', async ({ page }) => {
+  await prepareAlignmentPage(page);
+  page.once('dialog', async dialog => { await dialog.accept(); });
   const project = {
     segments: [{ id: 'main-001', start: 2000, end: 3000, text: '主字幕', items: [] }],
     waveform: generateWaveformPayload(6000),
