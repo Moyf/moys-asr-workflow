@@ -1,6 +1,6 @@
 // Order determines both archive paging and recommendation priority.
 export const features = [
-  { id: 'new-feats-hub', surface: 'editor', sinceVersion: null, promoted: true,
+  { id: 'new-feats-hub', surface: 'editor', sinceVersion: '1.14.0', promoted: true,
     copy: 'editorHub', demo: 'editorHub', action: 'helpEntry' },
   { id: 'export-without-gaps', surface: 'editor', sinceVersion: '1.13.0', promoted: true,
     copy: 'gaps', demo: 'gaps', action: 'addGap' },
@@ -34,7 +34,7 @@ export const features = [
     copy: 'noticeStack', demo: 'notices' },
   { id: 'editor-performance-report', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
     copy: 'editorPerformanceReport', demo: 'performanceReport', action: 'diagnosticsSettings' },
-  { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: null, promoted: true,
+  { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: '1.14.0', promoted: true,
     copy: 'launcherHub', demo: 'hub', action: 'browse' },
   { id: 'transcript-comparison', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     action: 'comparisonEntry', copy: 'transcriptComparison', demo: 'compare' },

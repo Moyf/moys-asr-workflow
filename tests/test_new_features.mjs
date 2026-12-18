@@ -35,11 +35,11 @@ test('registry has stable unique IDs and disjoint surfaces', () => {
 
 test('first public version and current capabilities independently gate the archive', () => {
   for (const version of ['v1.9.10', '1.12.100']) {
-    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub']);
+    assert.deepEqual(ids(listFeatures({ ...editor, version })), []);
   }
   for (const version of ['v1.13.0-rc.1', 'v1.13.0', 'v1.13.1']) {
-    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub', 'export-without-gaps']);
-    assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), ['launcher-new-feats-hub']);
+    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['export-without-gaps']);
+    assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), []);
   }
   assert.deepEqual(ids(listFeatures({ ...editor, version: 'dev', available: card => card.action !== 'addGap' })),
     ['new-feats-hub', ...editorUpdates]);
