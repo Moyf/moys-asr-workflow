@@ -219,7 +219,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
     def test_pages_builds_repository_bundles_before_portable_editor(self) -> None:
         workflow = read_text(".github/workflows/deploy-editor-pages.yml")
         build_step = workflow.index("- name: Build web bundles")
-        portable_step = workflow.index("- name: Add portable editor page")
+        portable_step = workflow.index("uv run --no-sync python edit.py --blank -o website/dist/editor/index.html")
         self.assertLess(build_step, portable_step)
         root_build = workflow[build_step:workflow.index("- name: Install website dependencies")]
         self.assertIn("pnpm install --frozen-lockfile && pnpm run build", root_build)

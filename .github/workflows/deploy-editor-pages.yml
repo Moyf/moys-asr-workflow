@@ -107,7 +107,10 @@ jobs:
         working-directory: website
         run: python ../scripts/run_check.py --timeout 180 -- pnpm run build
 
-      - name: Add portable editor page
+      - name: Install FFmpeg for the website sample
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Add portable editor and website trial
         shell: bash
         run: |
           set -euo pipefail
@@ -115,6 +118,7 @@ jobs:
           # Deployment-only artifact build; local development does not refresh
           # the repository-root blank-editor.html by default.
           uv run --no-sync python edit.py --blank -o website/dist/editor/index.html
+          uv run --no-sync python website/scripts/build_editor_trial.py website/dist/demo/assets
           touch website/dist/.nojekyll
 
       - name: Setup Pages
