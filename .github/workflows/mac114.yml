@@ -22,14 +22,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       PYTHONUTF8: '1'
-      PYTHONUNBUFFERED: '1'
-      NO_PROXY: '127.0.0.1,localhost,::1'
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
         with:
-          ref: b124e8cac0dcd20d6ad37be82340e35d9831ed97
+          ref: 520a623ba416a998985c5488f26969e6867ff1af
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -131,15 +129,10 @@ jobs:
           bash scripts/prepare_linux_ffmpeg.sh build/linux-ffmpeg-cache build/linux-ffmpeg-tools
           echo "$PWD/build/linux-ffmpeg-tools/bin" >> "$GITHUB_PATH"
 
-      - name: Restore runner loopback name resolution before testing
+      - name: Verify sample launch with the runner's default DNS
         run: |
-          grep -E '127\.0\.0\.1|localhost' /etc/hosts || true
-          if ! grep -Eq '^127\.0\.0\.1[[:space:]]+localhost([[:space:]]|$)' /etc/hosts; then
-            echo '127.0.0.1 localhost' | sudo tee -a /etc/hosts
-          fi
-          sudo dscacheutil -flushcache
-          sudo killall -HUP mDNSResponder
-          time python -c 'import socket; print(socket.getfqdn("127.0.0.1"))'
+          test "$(git rev-parse HEAD)" = 520a623ba416a998985c5488f26969e6867ff1af
+          git diff --exit-code
           uv run --no-sync python scripts/run_check.py --timeout 100 -- uv run --no-sync python scripts/run_tests.py tests/test_launcher_sample_project.py
 
       - name: Run Python tests
