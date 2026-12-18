@@ -464,8 +464,11 @@ function mergeOverlaySegments(idxs, sourceIndex = null) {
     MaweMultiSubtitleCore.getMainSubtitleSplitMode({ text: segments.map((s) => s.text || '').join('\n') }),
   );
   const assRule = MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule;
-  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule);
-  const correction = window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, overlayJoin);
+  const overlayJoin = window.AsrEditorUtils.joinSegmentTextsMassFold(segments, separator, assRule, {
+      deduplicate: MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false,
+    });
+  const correction = overlayJoin.deduplicated ? null
+      : window.AsrEditorUtils.planInsertedMergeSeparator(segments, separator, assRule, overlayJoin);
   const merged = {
     id: window.AsrEditorUtils.uniqueStableSegmentId(
       track.segments,

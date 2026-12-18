@@ -124,6 +124,7 @@ export function createWaveformModule(dependencies) {
     layoutRows: [...DEFAULT_LAYOUT_ROWS],
     layoutTree: DEFAULT_RIGHT_LAYOUT_TREE,
     layoutEditing: false,
+    hiddenModules: [],
     waveformScale: 1,
     // 振幅是否仍由响度自动决定。跟着工程走，不进 localStorage：
     // waveformScale 的活跃值存在浏览器全局偏好里，用「等于默认值」或 -1 哨兵
@@ -426,13 +427,17 @@ export function createWaveformModule(dependencies) {
         ? { showGroupBadges: rawWaveformSettings.showGroupBadges } : {}),
       dragPlayhead: true,
     } : null;
+    const hidden = Array.isArray(source.hiddenModules)
+      ? MODULE_IDS.filter(id => source.hiddenModules.includes(id)) : [];
+    const hiddenModules = hidden.length < MODULE_IDS.length ? hidden : [];
     const candidateTree = normalizeLayoutTree(source.tree);
     const tree = isCompleteLayoutTree(candidateTree)
       ? candidateTree
       : cloneLayoutTree(preset === 'classic' ? CLASSIC_LAYOUT_EDIT_TREE : DEFAULT_RIGHT_LAYOUT_TREE);
     return {
       schema: WORKSPACE_SCHEMA,
-      preset,
+      preset: hiddenModules.length ? 'custom' : preset,
+      hiddenModules,
       waveformMode,
       waveformSettings,
       splitPercent,
