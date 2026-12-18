@@ -8,7 +8,7 @@ export function createUtilsModule(dependencies) {
   // 任何 0 长（或倒挂）的段 / item 至少保留 minMs，且保持单调不重叠、item 不越出
   // 所属段。只修改非法值，本已合法的短时长时间码（如真实的 60ms 词）保持不动。
   // 返回修复的边界数量。
-  function normalizeSegmentTimings(segments, minMs = 100) {
+  function normalizeSegmentTimings(segments, minMs = 100, report) {
     const floor = Math.max(1, Math.round(Number(minMs) || 100));
     const source = Array.isArray(segments) ? segments : [];
     let fixed = 0;
@@ -22,24 +22,16 @@ export function createUtilsModule(dependencies) {
       if (start < previousSegmentEnd) { start = previousSegmentEnd; fixed++; }
       fixed += normalizeTimedTextNeutralItems(segment);
       const items = Array.isArray(segment.items) ? segment.items : null;
-      let previousItemEnd = start;
       if (items) {
-        items.forEach((item) => {
-          if (!item || typeof item !== 'object') return;
-          let itemStart = Math.round(Number(item.start));
-          let itemEnd = Math.round(Number(item.end));
-          if (!Number.isFinite(itemStart)) itemStart = previousItemEnd;
-          if (!Number.isFinite(itemEnd)) itemEnd = itemStart;
-          if (itemStart < previousItemEnd) { itemStart = previousItemEnd; fixed++; }
-          if (itemEnd <= itemStart) { itemEnd = itemStart + floor; fixed++; }
-          item.start = itemStart;
-          item.end = itemEnd;
-          previousItemEnd = itemEnd;
-        });
+        fixed += normalizeItems(items, start, end, floor, report);
         const lastEnd = items.length ? items[items.length - 1].end : null;
         if (Number.isFinite(lastEnd) && end < lastEnd) { end = lastEnd; fixed++; }
       }
-      if (end <= start) { end = start + floor; fixed++; }
+      if (end <= start) {
+        end = start + floor;
+        if (report) report.usedFloor = true;
+        fixed++;
+      }
       segment.start = start;
       segment.end = end;
       previousSegmentEnd = end;
@@ -51,7 +43,7 @@ export function createUtilsModule(dependencies) {
   // 保存前只修复段内 item 的顺序和零时长，不改动字幕段本身的范围。
   // 这样可以自动处理波形取整造成的 1ms 字/词时间码重叠，同时把真正的
   // 字幕段重叠交给服务端严格校验。
-  function normalizeItemTimingRanges(segments, minMs = 100) {
+  function normalizeItemTimingRanges(segments, minMs = 100, report) {
     const floor = Math.max(1, Math.round(Number(minMs) || 100));
     const source = Array.isArray(segments) ? segments : [];
     let fixed = 0;
@@ -60,20 +52,45 @@ export function createUtilsModule(dependencies) {
       fixed += normalizeTimedTextNeutralItems(segment);
       let previousItemEnd = Math.round(Number(segment.start));
       if (!Number.isFinite(previousItemEnd)) previousItemEnd = 0;
-      const items = Array.isArray(segment.items) ? segment.items : null;
-      if (!items) return;
-      items.forEach((item) => {
-        if (!item || typeof item !== 'object') return;
-        let itemStart = Math.round(Number(item.start));
-        let itemEnd = Math.round(Number(item.end));
-        if (!Number.isFinite(itemStart)) { itemStart = previousItemEnd; fixed++; }
-        if (!Number.isFinite(itemEnd)) { itemEnd = itemStart; fixed++; }
-        if (itemStart < previousItemEnd) { itemStart = previousItemEnd; fixed++; }
-        if (itemEnd <= itemStart) { itemEnd = itemStart + floor; fixed++; }
-        item.start = itemStart;
-        item.end = itemEnd;
-        previousItemEnd = itemEnd;
-      });
+      if (Array.isArray(segment.items)) {
+        fixed += normalizeItems(segment.items, previousItemEnd, segment.end, floor, report);
+      }
+    });
+    return fixed;
+  }
+
+
+  function normalizeItems(items, start, end, floor, report) {
+    let fixed = 0;
+    let previousItemEnd = start;
+    let previousEndUnchanged = false;
+    items.forEach((item, index) => {
+      if (!item || typeof item !== 'object') return;
+      let itemStart = Math.round(Number(item.start));
+      let itemEnd = Math.round(Number(item.end));
+      if (!Number.isFinite(itemStart)) { itemStart = previousItemEnd; fixed++; }
+      if (!Number.isFinite(itemEnd)) { itemEnd = itemStart; fixed++; }
+      if (itemStart < previousItemEnd) {
+        // 仅相邻字词间的微小重叠可静默。越过段界、吞掉整个词或倒序仍须提示。
+        const previous = items[index - 1];
+        if (report && previousEndUnchanged && previous?.end === previousItemEnd
+            && previous.start <= itemStart && item.start === itemStart && item.end === itemEnd
+            && itemStart >= start && itemEnd <= end && itemEnd > previousItemEnd
+            && previousItemEnd - itemStart <= 2) {
+          report.micro = (report.micro || 0) + 1;
+        }
+        itemStart = previousItemEnd;
+        fixed++;
+      }
+      if (itemEnd <= itemStart) {
+        itemEnd = itemStart + floor;
+        if (report) report.usedFloor = true;
+        fixed++;
+      }
+      previousEndUnchanged = item.end === itemEnd;
+      item.start = itemStart;
+      item.end = itemEnd;
+      previousItemEnd = itemEnd;
     });
     return fixed;
   }

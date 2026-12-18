@@ -1911,6 +1911,25 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             default_audio_track=1,
         )
 
+    def test_generate_waveform_project_binds_converted_audio_before_collecting_peaks(self) -> None:
+        source = self.root / "recording.mp3"
+        source.write_bytes(b"original")
+        converted = self.root / "recording.m4a"
+        converted.write_bytes(b"converted")
+        embedded = {"segments": [], "media": str(converted), "waveform": {
+            "schema": "moy.asr.waveform.v1", "encoding": "i8-minmax-base64",
+            "peak_count": 1, "peaks_per_second": 1, "duration_ms": 1000, "data": "AQI=",
+        }}
+        with (mock.patch("maw.gui_web.project_mp3_m4a", return_value=converted),
+              mock.patch("maw.gui_web.embed_media_caches", return_value=SimpleNamespace(
+                  project=embedded, waveform_error=None, reapeaks_path=None)) as embed):
+            result = self.api.generate_waveform_project({"mediaPath": str(source)})
+        self.assertTrue(result["ok"])
+        self.assertEqual(embed.call_args.kwargs["source_media_path"], converted)
+        self.assertIn("MP3 已转为 M4A", result["warnings"][0])
+        self.assertEqual(json.loads(Path(result["projectPath"]).read_text(encoding="utf-8"))["media"], converted.name)
+        self.assertEqual(source.read_bytes(), b"original")
+
     def test_generate_waveform_project_rejects_invalid_embedded_waveform(self) -> None:
         """Given unusable cache output, When generating waveform, Then no project is published."""
         media = self.root / "clip.wav"

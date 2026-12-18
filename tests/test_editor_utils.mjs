@@ -888,6 +888,65 @@ test('falls back to default split trim symbols and keeps single characters from 
   );
 });
 
+test('only removes the exact inserted merge separator and preserves authored whitespace and word times', () => {
+  const parts = [
+    { text: 'City lights ', items: [{ text: 'City lights ', start: 650, end: 1150, speaker: 1 }] },
+    { text: ' after rain', items: [{ text: ' after rain', start: 1900, end: 2600, speaker: 1 }] },
+  ];
+  for (const separator of [' ', ' / ', '🌙']) {
+    const joined = helpers.joinSegmentTextsMassFold(parts, separator, 'double');
+    const correction = helpers.planInsertedMergeSeparator(parts, separator, 'double', joined);
+    assert.equal(correction.separator, separator);
+    assert.equal(correction.originalText, 'City lights ' + separator + ' after rain');
+    assert.equal(correction.text, 'City lights  after rain');
+    assert.deepEqual(JSON.parse(JSON.stringify(correction.items)), parts.flatMap(part => part.items));
+  }
+});
+
+test('merge separator correction follows empty-join style folding and excludes ambiguous and non-pair joins', () => {
+  const rule = 'double';
+  const parts = [
+    { text: '**City**', items: [{ text: '**City**', start: 650, end: 1150 }] },
+    { text: '**lights**', items: [{ text: '**lights**', start: 1900, end: 2600 }] },
+  ];
+  const joined = helpers.joinSegmentTextsMassFold(parts, ' ', rule);
+  const empty = helpers.joinSegmentTextsMassFold(parts, '', rule);
+  const correction = helpers.planInsertedMergeSeparator(parts, ' ', rule, joined);
+  assert.equal(joined.text, '**City lights**');
+  assert.equal(correction.text, empty.text);
+  assert.equal(correction.text, '**Citylights**');
+  assert.deepEqual(correction.items, empty.items);
+  assert.equal(helpers.planInsertedMergeSeparator(parts, '', rule, empty), null);
+  const three = parts.concat({ text: 'later' });
+  assert.equal(helpers.planInsertedMergeSeparator(three, ' ', rule, helpers.joinSegmentTextsMassFold(three, ' ', rule)), null);
+  const inexact = { ...joined, text: joined.text.replace('City', 'Night') };
+  assert.equal(helpers.planInsertedMergeSeparator(parts, ' ', rule, inexact), null);
+  const edge = [parts[0], { text: '' }];
+  assert.equal(helpers.planInsertedMergeSeparator(edge, ' ', rule, helpers.joinSegmentTextsMassFold(edge, ' ', rule)), null);
+});
+
+test('literal merge seams cannot turn into real ASS styles when a separator is removed', () => {
+  const bold = text => helpers.assInlineStyleRuns(text, 'double', {assSpecialSymbolRule:'double'}).some(run=>run.emphasized);
+  const underline = text => helpers.assInlineStyleRuns(text, 'both', {assSpecialSymbolRule:'both'}).some(run=>run.underlined);
+  const cases = [
+    ['Intro*', '*worth**', bold, false, true],
+    ['>', '>Intro', text=>helpers.parseSentenceFadeMarkers(text,'double').fadeIn, false, true],
+    ['{', '{Intro}}', text=>helpers.parseSentencePopMarkers(text,'double').pop, false, true],
+    ['!', '!Intro!!', text=>helpers.parseSentenceShakeMarkers(text).shake, false, true],
+    ['word', '_fancy_', underline, true, false],
+  ];
+  for (const [left,right,styled,oldStyle,newStyle] of cases) {
+    const sources=[{text:left},{text:right}];
+    for (const rule of ['none','double','both']) {
+      const withSpace=helpers.joinSegmentTextsMassFold(sources,' ',rule);
+      const withoutSpace=helpers.joinSegmentTextsMassFold(sources,'',rule);
+      assert.equal(styled(withSpace.text),oldStyle,'Style with the actual system separator');
+      assert.equal(styled(withoutSpace.text),newStyle,'Style if the raw separator were removed');
+      assert.equal(helpers.planInsertedMergeSeparator(sources,' ',rule,withSpace),null);
+    }
+  }
+});
+
 test('splits merge join separator settings per subtitle type with legacy fallback', () => {
   const fresh = helpers.normalizeEditorSettings({});
   // 连续型默认直接拼接，单词型默认一个空格。
@@ -3907,7 +3966,46 @@ test('trimming a subtitle-segment overlap clears item timings that no longer fit
   assert.equal('items' in segments[0], false);
 });
 
+test('only small word overlaps that leave both words intact qualify for silent repair', () => {
+  for (const normalize of [helpers.normalizeItemTimingRanges, helpers.normalizeSegmentTimings]) {
+    for (const [start, end, micro, floor] of [
+      [99, 120, 1, false], [98, 120, 1, false], [97, 120, 0, false],
+      [99, 100, 0, true], [99, 99, 0, true], [99, 401, 0, false],
+    ]) {
+      const report = {};
+      const items = [{ text: 'A', start: 0, end: 100 }, { text: 'B', start, end }];
+      const fixed = normalize([{ start: 0, end: 400, items }], 100, report);
+      assert.ok(fixed > 0);
+      assert.equal(report.micro || 0, micro);
+      assert.equal(Boolean(report.usedFloor), floor);
+      assert.equal(items[1].start, 100);
+      assert.equal(items[1].end, floor ? 200 : end);
+    }
+  }
+});
+
+test('a fallback causing a second overlap never hides the second repair', () => {
+  const report = {};
+  const items = [{ text: 'A', start: 0, end: 0 }, { text: 'B', start: 99, end: 150 }];
+  assert.equal(helpers.normalizeItemTimingRanges([{ start: 0, end: 200, items }], 100, report), 2);
+  assert.deepEqual(report, { usedFloor: true });
+});
+
+test('segment overlaps and first-word overhangs are never silent', () => {
+  const segments = [{ start: 0, end: 100 }, { start: 99, end: 300,
+    items: [{ text: 'X', start: 98, end: 150 }] }];
+  const report = {};
+  assert.equal(helpers.normalizeItemTimingRanges(segments, 100, report), 1);
+  assert.equal(segments[1].start, 99);
+  assert.equal(helpers.normalizeSegmentTimings(segments, 100, report), 2);
+  assert.equal(segments[1].start, 100);
+  assert.deepEqual(report, {});
+});
+
 test('translates timing-repair flash hints to English', () => {
+  assert.equal(i18n.translateText('已自动修复 1 处异常时间码', 'en'), 'Auto-repaired 1 timing issue');
+  assert.equal(i18n.translateText('已自动修复 2 处异常时间码（保底 100ms）', 'en'),
+    'Auto-repaired 2 timing issues (100 ms fallback)');
   assert.equal(
     i18n.translateText('已自动修复 2 处 0 长时间码（保底 100ms）', 'en'),
     'Auto-repaired 2 zero-length timings (100 ms minimum)',

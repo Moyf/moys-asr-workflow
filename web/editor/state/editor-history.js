@@ -1,5 +1,6 @@
 import { getMaweDomPanels } from '../ui/editor-dom-panels.js';
 import { getOverlayTrack } from '../cues/overlay-track.js';
+import { createScopedUndoNotice } from './editor-scoped-undo.js';
 
 export function initMaweHistory() {
 'use strict';
@@ -74,7 +75,7 @@ export function initMaweHistory() {
 }
 
 
-  function captureSegmentsRecord(label, { captureView = false } = {}) {
+  function captureSegmentsRecord(label, { captureView = false, textTiming = null } = {}) {
     // snapshotSegments() 已是深克隆；让 buildHistoryRecord 跳过二次克隆，
     // 长工程下省掉一遍 O(工程体积) 的 JSON 序列化。
     const record = window.AsrEditorUtils.buildHistoryRecord(
@@ -82,6 +83,7 @@ export function initMaweHistory() {
       { clone: false },
     );
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
+    if (textTiming) record.textTiming = textTiming;
     return record;
   }
 
@@ -178,7 +180,7 @@ export function initMaweHistory() {
     if (kind === 'preview') {
       return window.AsrEditorUtils.buildHistoryRecord('preview', label, snapshotPreviewState());
     }
-    return captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view) });
+    return captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view), textTiming: sourceRecord?.textTiming });
   }
 
 
@@ -337,6 +339,74 @@ export function initMaweHistory() {
   }
 
 
+  function toastUndoBlocked() {
+    const waveform = MaweCoreState.waveformEditor;
+    return historyGuarded() || global.MaweAssCuePosition?.dragging
+      || Boolean(waveform?.drag || waveform?.wordDrag || waveform?.markerDrag
+        || waveform?.createCueDrag || waveform?.markerCreateDrag
+        || waveform?.cueQuickEdit)
+      || Boolean(MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState
+        || MaweCuePanelState.cuePanelUndoRecord || MaweCuePanelState.cuePanelUndoPushed);
+  }
+
+  function applyToastUndo(record) {
+    if (record.kind !== 'segments' || editorHistory.peekUndo() !== record || toastUndoBlocked()) return false;
+    const current = snapshotCurrentForKind(record.kind, record.label, record);
+    const version = editorHistory.version();
+    try {
+      // Restore as a single three-track snapshot before moving the stack pointer.
+      // A failed restore must not consume this or a newer history entry.
+      if (!applyHistoryRecord(record) || editorHistory.version() !== version) {
+        throw new Error('Undo snapshot did not restore against its original history');
+      }
+      global.MaweTextTiming?.restore(record.textTiming, 'undo');
+    } catch (error) {
+      if (editorHistory.version() === version) {
+        try { applyHistoryRecord(current); } catch (rollbackError) { console.error('Undo rollback failed', rollbackError); }
+      }
+      updateUndoRedoButtons();
+      MaweHint.flashHint('撤销失败', 'warning', { error });
+      return false;
+    }
+    editorHistory.popUndo(current);
+    // The old saved baseline may already have been overwritten on disk while
+    // its response is pending. Warn on close until that write is reconciled.
+    if (MaweServerSave.projectSaveInFlight) MaweState.changes.projectImportDirty = true;
+    MaweState.markProjectDirty();
+    MaweViewUpdates.invalidate({ save: true });
+    MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success');
+    updateUndoRedoButtons();
+    return true;
+  }
+
+  const undoNotice = createScopedUndoNotice({
+    top: editorHistory.peekUndo,
+    revision: editorHistory.version,
+    scope: () => MaweState.projectLoadPending ? null : [
+      MaweState.project,
+      MaweState.projectLoadGeneration,
+      global.MaweProjectLoad?.projectBindingEpoch,
+      MaweBoot.SERVER_CONFIG?.bindingGeneration,
+      MaweBoot.SERVER_CONFIG?.sourceMediaId,
+      MaweBoot.SERVER_CONFIG?.requestToken,
+      global.MaweServerSave?.projectFileHandle,
+    ],
+    fingerprint: MaweState.segmentsFingerprint,
+    blocked: toastUndoBlocked,
+    apply: applyToastUndo,
+  });
+
+  let noticeRefreshQueued = false;
+  MaweState.onProjectDirtyChange(() => {
+    if (noticeRefreshQueued) return;
+    noticeRefreshQueued = true;
+    queueMicrotask(() => {
+      noticeRefreshQueued = false;
+      undoNotice.refresh(true);
+    });
+  });
+  MaweState.observeProjectLoad(() => undoNotice.refresh());
+
   function performUndo() {
     if (cancelActiveTimelineGesture()) { updateUndoRedoButtons(); return; }
     const top = editorHistory.peekUndo();
@@ -350,6 +420,7 @@ export function initMaweHistory() {
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    global.MaweTextTiming?.restore(record.textTiming, 'undo');
     // 撤销可能变脏也可能变清洁，两种方向都立即刷新指示器（事件回调整体重算）。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success');
@@ -370,6 +441,7 @@ export function initMaweHistory() {
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    global.MaweTextTiming?.restore(record.textTiming, 'redo');
     // 与撤销一致：重做两个方向都立即刷新指示器。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已重做：${record.label}（剩 ${editorHistory.redoLength()} 步）`, 'success');
@@ -400,6 +472,7 @@ export function initMaweHistory() {
 
 
   function updateUndoRedoButtons() {
+    undoNotice.refresh();
     if (undoBtn) undoBtn.disabled = !editorHistory.canUndo();
     if (redoBtn) redoBtn.disabled = !editorHistory.canRedo();
   }
@@ -424,6 +497,10 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
+    createToastUndo: (record) => undoNotice.issue(record),
+    createMergeSeparatorUndo: (record, apply) => (
+      record?.kind === 'segments' && typeof apply === 'function' ? undoNotice.issue(record, apply) : null
+    ),
     historyGuarded,
     undoBtn,
     redoBtn,

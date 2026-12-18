@@ -18,7 +18,11 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     MaweCoreState: {container: {querySelectorAll: () => []}},
     MaweState: {segmentsFingerprint: () => 'segments', noteSavedSegments() {}, markSaved() {calls.saved += 1;}},
     MaweProjectLoad: {projectBindingEpoch: 0},
-    MaweServerSave: {serverProjectSavingEnabled: () => true, showProjectSaveError(error) {calls.errors.push(error);}},
+    MaweServerSave: {
+      serverProjectSavingEnabled: () => true,
+      acceptSavedBinding(result) { calls.binding = result; },
+      showProjectSaveError(error) { calls.errors.push(error); },
+    },
     MaweJsonRepair: {buildJson(options) {
       calls.build.push(options?.forFileExport === true);
       const media = options?.forFileExport && !replacement ? 'D:/demo/clip.mp4' : data.media;
@@ -27,7 +31,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     MaweHost: {server: {fetch: async (_url, request) => {
       calls.posted.push(JSON.parse(request.body));
       if (failure) throw failure;
-      return {ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})};
+      return {ok: true, json: async () => ({ok: true, filename: 'captions.mosp', bindingGeneration: 2, sourceMediaId: 'new'})};
     }}},
     MaweExportTimeline: {downloadFile: async (body, filename) => {
       calls.downloaded.push({project: JSON.parse(body), filename});
@@ -79,6 +83,8 @@ test('declining recovery leaves the project unsaved and does not build an export
 test('successful server saves keep their project-relative reference', async () => {
   const {calls, save} = fixture({failure: null});
   assert.equal(await save(), true);
+  assert.equal(calls.binding.bindingGeneration, 2);
+  assert.equal(calls.binding.sourceMediaId, 'new');
   assert.equal(calls.posted[0].project.media, '../clip.mp4');
   assert.equal(calls.downloaded.length, 0);
   assert.equal(calls.saved, 1);
