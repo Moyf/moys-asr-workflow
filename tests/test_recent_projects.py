@@ -246,6 +246,17 @@ class RecentProjectsBridgeTests(unittest.TestCase):
         self.assertEqual([item["name"] for item in result["projects"]], ["clip.mosp", "gone.json"])
         self.assertIs(result["projects"][1]["exists"], False)
 
+    def test_sample_badge_requires_launcher_copy_location(self) -> None:
+        folder = self.app_root / "sample-projects" / "maw-sample-demo"
+        paths = [folder / "sample.mosp", self.root / "sample.mosp",
+                 self.root / "maw-sample-demo" / "sample.mosp", folder / "other.mosp"]
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.write_settings({"recent_projects": [{"path": str(path)} for path in paths]})
+        projects = self.api.recent_projects({})["projects"]
+        self.assertEqual([p.get("isSample", False) for p in projects], [True, False, False, False])
+
     def test_bridge_returns_empty_list_without_settings_file(self) -> None:
         self.assertEqual(self.api.recent_projects({}), {"ok": True, "projects": []})
 

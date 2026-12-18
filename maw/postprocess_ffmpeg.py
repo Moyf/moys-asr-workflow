@@ -22,7 +22,7 @@ from maw.burn_diagnostics import burn_error_kind, ffmpeg_failure_kind
 from maw.output_naming import media_suffix
 from maw.ass_styles import DEFAULT_SRT_STYLE, ass_style_force_style, ass_style_line, find_ass_style, load_ass_style_library
 from maw.ffmpeg import resolve_ffmpeg_tool
-from maw.media import probe_video_fps
+from maw.media import M4A_AUDIO_ARGS, probe_video_fps
 from maw.project_ass_export import (
     PROJECT_SUBTITLE_EXTENSIONS,
     ProjectSubtitleError,
@@ -697,12 +697,7 @@ def run_extract_audio(
         "-vn",
         "-map_metadata",
         "0",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-movflags",
-        "+faststart",
+        *M4A_AUDIO_ARGS,
         str(temporary),
     ]
     try:

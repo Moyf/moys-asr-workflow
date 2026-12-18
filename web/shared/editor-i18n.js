@@ -20,6 +20,7 @@
     '显示与选择': 'Display and selection',
     '编辑字词': 'Edit words',
     '快捷编辑拆分后自动聚焦后半句': 'Focus the second subtitle after splitting in quick edit',
+    '双击添加': 'Double-click to add',
     '合并后自动打开快捷编辑': 'Automatically open quick edit after merging subtitles',
     '关闭后，合并不会弹窗；仍可双击波形上的字幕块进行快捷编辑。': 'When off, merging does not open a popup. Double-click a subtitle block on the waveform to open quick edit manually.',
     '在': 'In',
@@ -121,6 +122,11 @@
     '测量响度': 'Measure loudness',
     '重新测量': 'Measure again',
     '监听音量': 'Listening volume',
+    '音轨': 'Track',
+    '预览音轨': 'Preview audio track',
+    '原始试听': 'Original audio',
+    '正在准备预览音轨…': 'Preparing preview audio…',
+    '无法切换预览音轨，已保留当前音轨': 'Could not switch preview audio. Kept the current track.',
     '响度匹配受峰值等参数影响，可能无法完全一致。': 'Peak levels and other limits may prevent an exact loudness match.',
     '仅调整固定增益，不压缩动态。调后响度为估计值。': 'Fixed gain only, without dynamic compression. Adjusted loudness is estimated.',
     '响度测量需要从启动器打开关联媒体的工程': 'Open a media-bound project through the launcher to measure loudness',
@@ -372,6 +378,7 @@
     '消息提示': 'Notifications',
     '消息提示显示位置': 'Notification display position',
     '上方': 'Top center',
+    '正上方': 'Top center',
     '右上方': 'Top right',
     '右下方': 'Bottom right',
     '消息提示位置已更新': 'Notification position updated',
@@ -560,7 +567,9 @@
     '保留版本数': 'Versions to keep',
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
-    '撤销': 'Undo', '重做': 'Redo',
+    '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
+    '已添加中间空格': 'Inserted a space at the join', '已添加中间字符': 'Inserted a separator at the join',
+    '移除合并分隔': 'Remove merge separator',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -896,6 +905,11 @@
     '查看诊断详情': 'View diagnostic details',
     '复制诊断': 'Copy diagnostics',
     '已复制': 'Copied',
+    '已复制诊断报告': 'Diagnostic report copied',
+    '已停止播放': 'Playback stopped',
+    '已移除表情包': 'Sticker removed',
+    '移除表情包': 'Remove sticker',
+    '移除': 'Remove',
     '复制失败，请手动选中诊断文字': 'Could not copy diagnostics. Select and copy the text manually',
     '当前环境无法直接打开已保存的文件或文件夹，请在保存位置手动打开。': 'This environment cannot open the saved file or folder directly. Open it manually from the save location.',
     '打开文件': 'Open file',
@@ -920,6 +934,18 @@
     '无法打开启动器媒体选择对话框': 'Could not open the Launcher media picker',
     '无法打开启动器文件夹选择对话框': 'Could not open the Launcher folder picker',
     '选择文件夹': 'Choose folder',
+    '将 MP3 转为 M4A': 'Convert MP3 to M4A',
+    '为避免跳转时声音错位，请选择工程所在的文件夹保存 M4A。原 MP3 会保留。': 'To keep audio in sync when seeking, choose the project folder to save the M4A. The original MP3 will be kept.',
+    '取消导入': 'Cancel import',
+    '选择工程文件夹': 'Choose project folder',
+    '正在将 MP3 转为 M4A…': 'Converting MP3 to M4A…',
+    'MP3 已转为 M4A 并保存。': 'MP3 converted and saved as M4A.',
+    'MP3 已转为 M4A，保存工程后将使用 M4A。': 'MP3 converted to M4A. Save the project to keep using the M4A.',
+    'MP3 转 M4A 失败，仍使用原音频，跳转可能不准。请检查 FFmpeg 和磁盘空间。': 'Could not convert MP3 to M4A. Seeking may be inaccurate with the original audio. Check FFmpeg and free disk space.',
+    'MP3 导入失败': 'MP3 import failed',
+    '工程正在保存或已切换，请在保存完成后重新导入。': 'The project is saving or has changed. Import again after saving finishes.',
+    '备份写入失败': 'Could not save the backup',
+    '最近工程设置写入失败': 'Could not save recent project settings',
     '所选表情包目录不存在或无法访问': 'The selected sticker folder is missing or inaccessible.',
     '请选择工程对应的原始音视频文件。': 'Choose the original audio or video for this project.',
     '当前有未保存的改动，是否确定打开新工程？将丢失未保存内容。': 'Open another project and discard your unsaved changes?',
@@ -1251,6 +1277,40 @@
     '合并短句': 'Merge short cues',
     '过短字幕与相邻字幕间隔在阈值内时吸收，间隔为 0ms 也会生效；关闭后只吸附间隔': 'Absorb short subtitles when the adjacent gap is within the threshold; 0 ms gaps also apply; when off, only snap gaps',
     '延长字幕': 'Extend subtitles', '延长参数': 'Extension parameters',
+    '文本打轴': 'Text timing',
+    '波形打轴': 'Waveform timing',
+    '关闭文本打轴工具窗': 'Close the text timing panel',
+    '当前待上屏字幕': 'Current cue ready to place',
+    '待粘贴': 'Waiting',
+    '就绪': 'Ready',
+    '打轴中': 'Live',
+    '已完成': 'Done',
+    '准备文稿': 'Prepare script',
+    '下一句': 'Next line',
+    '即将上屏': 'Up next',
+    '在下方粘贴多行文稿，开启后拖动波形即可依次上屏': 'Paste a multi-line script below, then drag on the waveform to place each line.',
+    '当前队列已全部上屏，可撤销调整或粘贴新文稿': 'All queued lines are placed. Undo to adjust or paste a new script.',
+    '待打轴队列': 'Script queue',
+    '空行自动跳过': 'Blank lines skipped',
+    '队列锁定 · 暂停可编辑': 'Locked · pause to edit',
+    '粘贴多行文稿，每行一条字幕…': 'Paste a multi-line script, one subtitle per line…',
+    '待打轴文本': 'Text to time',
+    '标点换行': 'Split at punctuation',
+    '使用「拆分时移除的标点符号」设置转换待打轴文本': 'Split the draft using the punctuation configured for trimming at splits',
+    '请先在全局设置的「拆分合并」中配置要移除的标点符号': 'Choose punctuation to trim in Editor Settings → Split & Merge first',
+    '开始连续输入': 'Start continuous input',
+    '暂停连续输入': 'Pause continuous input',
+    '在波形上左键拖动划出时间': 'Drag on the waveform to time each line',
+    '点击暂停后可继续编辑文稿': 'Pause to edit the remaining script',
+    '可按 {mod}+Z 撤销最后一句或粘贴新文稿': 'Press {mod}+Z to undo or paste a new script',
+    '剩余': 'Left',
+    '0 行': '0 lines',
+    '全部打轴完成': 'All lines placed',
+    '请先打开可用的时间轴': 'Open a timeline first',
+    '最近上屏': 'Recently placed',
+    '最多 3 句': 'Last 3',
+    '拖动波形上屏后，最近 3 句会显示在这里': 'The last 3 placed lines will appear here',
+    '左键拖动划出时间 · {mod}+Z 撤销 · Esc 关闭': 'Drag to place · {mod}+Z undo · Esc close',
     '直接修改字幕时间轴，整个操作一次撤销': 'Edits the subtitle timeline directly; the whole run is one undo step',
     '先向前、再向后；整个操作一次撤销': 'Extends earlier first, then later; the whole run is one undo step',
     '向前延长': 'Extend earlier', '向后延长': 'Extend later', '执行': 'Run',
@@ -1341,7 +1401,9 @@
     '关闭后，通过字幕列表点击字幕时不会自动滚动列表': 'When disabled, clicking a subtitle in the list will not scroll the list',
     '字幕编辑显示': 'Subtitle editor', '编辑': 'Edit', '编辑设置': 'Editor settings', '跳转按钮': 'Navigation buttons', '前后跳转': 'Navigation buttons', '时间操作': 'Time actions',
     '操作': 'Behavior', '编辑操作': 'General', '按键调整字幕': 'Keyboard subtitle adjustment', '单击行为': 'Click behavior', '点击字幕': 'When a subtitle is clicked', '仅选中': 'Select only', '选中并播放': 'Select and play', 'JKL 播放模式': 'JKL playback mode', '播放模式': 'Playback mode', '慢速和倍速': 'Slower and faster', '倒放和正放': 'Reverse and forward', '倒放/停止/正放': 'Reverse/stop/forward', '倒放/停止/1×播放': 'Reverse/stop/1× play', '选择 J/K/L 的播放控制方式': 'Choose how J/K/L control playback', 'J 倒放，K 停止（重置播放速度），K 播放。多次按 J/K 可以倍增速度。': 'J reverses; K stops (resetting playback speed), and K plays. Press J/K repeatedly to multiply the speed.',
-    '合并铸造特效': 'Merge forge effect', '手动合并字幕时，在波形接缝处显示火花并播放音效': 'Show sparks and play a sound at the waveform seam when manually merging subtitles',
+    '字幕铁匠': 'Subtitle Blacksmith',
+    '打开字幕铁匠模式，合并字幕时迸发出敲击的火花': 'Turn on Subtitle Blacksmith to send sparks flying when you merge subtitles.',
+    '手动合并字幕时，在波形接缝处显示火花并播放音效': 'Show sparks and play a sound at the waveform seam when manually merging subtitles',
     '字幕忍者': 'Subtitle Ninja', '开启后，分割工具改用 🔪 图标，并可启用拆分音效与刀光特效': 'When enabled, the Razor tool uses a 🔪 icon, and split sounds and slash effects become available', '播放音效': 'Play sound', '开启后，成功拆分时播放随机刀光音效': 'When enabled, successful splits play a random slash sound', '刀光特效': 'Slash effect', '开启后，成功拆分时在屏幕上显示一道白色刀光': 'Show a white slash across the screen after a successful split', '刀光长度': 'Slash length', '刀光长度，按视口高度的百分比计算': 'Slash length as a percentage of the viewport height', '随机角度': 'Random rotation', '0 度为完全垂直；30 度表示在左右各 30 度范围内随机倾斜': '0° is fully vertical; 30° tilts randomly within ±30°', '打开字幕忍者模式，让拆分字幕变得更加有趣': 'Open Subtitle Ninja mode to make splitting subtitles more fun',
     '副字幕总时长不足 200ms，无法联动拆分': 'The secondary subtitle is shorter than 200ms, so a linked split is impossible', '主字幕总时长不足 200ms，无法联动拆分': 'The main subtitle is shorter than 200ms, so a linked split is impossible', '主副字幕时间重叠不足，无法找到共同切点': 'The main and secondary subtitles overlap too little to share a split point', '副字幕总时长不足 200ms，无法拆分': 'The secondary subtitle is shorter than 200ms, so it cannot be split', '当前切点无法同时拆分主副字幕，请调整断点位置': 'This cut point cannot split both subtitles; adjust the break position', '当前断点无法把主副字幕文本各拆成两段': 'This break position cannot split both subtitle texts into two parts',
     '选中并跳转': 'Select and seek', '跳转目标': 'Seek target', '字幕开头': 'Subtitle start', '鼠标位置': 'Pointer position',
@@ -1526,6 +1588,7 @@
     'Ctrl+拖拽已有字幕': 'Ctrl+drag an existing subtitle', '启用「叠加字幕」后在叠加轨创建': 'Create on the overlay track when “Overlay subtitles” is enabled',
     '创建字幕': 'Create subtitle', '新增字幕': 'Create subtitle',
     '创建叠加字幕': 'Create overlay subtitle', '新增叠加字幕': 'Create overlay subtitle',
+    '此处切换格式会改变字幕正文或特效，已保留原文': 'Changing formatting here would alter the subtitle text or effects. The original was kept.',
     '该空白区域不足 100ms，无法新增字幕': 'The blank range is shorter than 100 ms; cannot create a subtitle',
     '该空白区域不足 100ms，无法新增叠加字幕': 'The blank range is shorter than 100 ms; cannot create an overlay subtitle',
     '这里没有足够的空白区域': 'There is not enough blank space here',
@@ -1745,6 +1808,7 @@
     '按文字位置拆分': 'Split at text position', '跳转到字幕并播放': 'Seek to subtitle and play',
     '渐进拆分': 'Progressive split', '复制拆分': 'Duplicate split',
     '分配表情包…': 'Assign sticker…', '删除表情包': 'Remove sticker',
+    '已清除叠加字幕表情包': 'Removed overlay subtitle sticker',
     '标记颜色': 'Mark color', '清除颜色': 'Clear color',
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
@@ -1901,7 +1965,7 @@
     '拆分已完成。需要回退时按': 'The split is complete. To roll it back, press',
     '完成！': 'Done!', '已掌握基础操作。': 'You have learned the basics.',
     '打开完整帮助': 'Open full help', '结束引导': 'Finish guide',
-    '连续字幕已合并': 'Adjacent subtitles merged', '第一条字幕': 'First subtitle', '第二条字幕': 'Second subtitle', '第三条字幕': 'Third subtitle',
+    '连续字幕已合并': 'Adjacent subtitles merged', '已合并两条字幕': 'Merged two subtitles', '示例工程不会保存，请使用另存为保留修改': 'The sample project is temporary. Use Save as to keep your changes.', '第一条字幕': 'First subtitle', '第二条字幕': 'Second subtitle', '第三条字幕': 'Third subtitle',
     '拆分完成': 'Split complete',
     '高亮字幕': 'Highlighted subtitle', '真实拆分': 'Real split', '以后想回退？': 'Need to go back later?',
     '今天的天气很好': 'The weather is nice today', '我们去散步吧': 'Let’s go for a walk',
@@ -2014,6 +2078,7 @@
     '.multi-subtitle-split-char',
     '.multi-subtitle-split-preview-left', '.multi-subtitle-split-preview-right', '.waveform-drag-feedback-text',
     '.cue .sticker-slot .sname', '.cue .sticker-slot img', '#sticker-preview-name',
+    '#text-timing-pointer', '#text-timing-history', '#text-timing-next-text',
   ].join(',');
   const SKIP_SELECTOR = [
     // Reference text includes the project name, but its title is a UI hint.
@@ -2321,6 +2386,8 @@
     if (match) return `Media loaded: ${match[1]}`;
     match = /^已复制：(.+)$/.exec(text);
     if (match) return `Copied: ${match[1]}`;
+    match = /^已分配表情包「(.+)」$/.exec(text);
+    if (match) return `Sticker assigned: ${match[1]}`;
     match = /^已复制媒体名：(.+)$/.exec(text);
     if (match) return `Media name copied: ${match[1]}`;
     match = /^已应用纯文本编辑：(\d+) 条字幕(?:，移除 (\d+) 条空字幕行)?(?:，(\d+) 条字词时间码已清除)?$/.exec(text);
@@ -2362,6 +2429,14 @@
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
     match = /^将影响 (\d+) 条字幕$/.exec(text);
     if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已移动 (\d+) 条字幕(?:，(.+))?$/.exec(text);
+    if (match) {
+      const [, count, details] = match;
+      const message = `Moved ${count} subtitle${count === '1' ? '' : 's'}`;
+      return details ? `${message}, ${details.split('，').map(detail => translateText(detail, EN)).join(', ')}` : message;
+    }
+    match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
+    if (match) return `Cleared color from ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
     if (match) {
       const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
@@ -2404,6 +2479,8 @@
       });
       return `${'Join / merge subtitles'}: ${parts.join(', ')}`;
     }
+    match = /^已自动修复\s*(\d+)\s*处异常时间码(（保底 100ms）)?$/.exec(text);
+    if (match) return `Auto-repaired ${match[1]} timing ${match[1] === '1' ? 'issue' : 'issues'}${match[2] ? ' (100 ms fallback)' : ''}`;
     // flashHint：已自动修复 2 处 0 长时间码（保底 100ms）
     match = /^已自动修复\s*(\d+)\s*处\s*0\s*长时间码（保底\s*100ms）$/.exec(text);
     if (match) return `Auto-repaired ${match[1]} zero-length timings (100 ms minimum)`;
@@ -2413,6 +2490,8 @@
     if (match) return `Created overlay subtitle ${match[1]}`;
     match = /^删除\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return `Delete ${match[1]} subtitles`;
+    match = /^已删除\s+(\d+)\s+条字幕$/.exec(text);
+    if (match) return `Deleted ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已将关联字幕统一设为「(.+)」$/.exec(text);
     if (match) return `All linked subtitles set to ${translateText(match[1])}`;
     match = /^已将字幕设为「(.+)」$/.exec(text);

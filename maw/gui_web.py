@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import platform
@@ -45,7 +46,9 @@ from maw.asr_errors import api_key_error_code, asr_error_code, redact_asr_text
 from maw.ass_styles import find_ass_style, load_ass_style_library
 from maw.ffmpeg import MACOS_FFMPEG_CANDIDATE_DIRECTORIES, FfmpegTools, bundled_ffmpeg_directory, ffmpeg_search_path, media_duration_seconds, resolve_ffmpeg_tools
 from maw.github_star import check_maw_starred, star_maw
+from maw.model_cache_inventory import cache_entries
 from maw.media_cache import embed_media_caches
+from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, try_prepare_lease
 from maw.gui_config import (
     DEFAULT_ENV_PATH,
     DEFAULT_MODEL_ID,
@@ -100,9 +103,11 @@ from maw.local_models import (
     firered_components_ready,
     inspect_local_model,
     local_model_payload,
+    model_worker_progress,
     prepare_local_model as prepare_model,
 )
-from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, resolve_project_media
+from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
+from maw.media import MEDIA_EXTENSIONS, probe_audio_tracks, project_mp3_m4a, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
@@ -535,6 +540,11 @@ class LauncherApi:
         self.worker: threading.Thread | None = None
         self.batch_worker: threading.Thread | None = None
         self.batch_cancel_event: Event | None = None
+        # pywebview can dispatch multiple bridge calls on different threads. Share
+        # admission across every writer of the ASR/preparation worker slots.
+        self._asr_start_lock = Lock()
+        self._ocr_start_lock = Lock()
+        self._model_start_key: tuple | None = None
         self.local_prepare_cancel_event: Event | None = None
         self.local_prepare_worker: threading.Thread | None = None
         self.alignment_prepare_cancel_event: Event | None = None
@@ -546,6 +556,8 @@ class LauncherApi:
         self.ocr_runtime_worker: threading.Thread | None = None
         self.server_process: subprocess.Popen[str] | None = None
         self._stop_server_lock = Lock()
+        self._server_start_lock = Lock()
+        self._sample_session_dir: tempfile.TemporaryDirectory[str] | None = None
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._native_project_picker: Callable[[], Path | None] | None = None
@@ -2332,6 +2344,10 @@ class LauncherApi:
         return _open_existing_path(path.resolve().parent)
 
     def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._server_start_lock:
+            return self._start_sample_project_locked(payload)
+
+    def _start_sample_project_locked(self, payload: Mapping[str, object]) -> dict[str, object]:
         if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
             return _error_result("", "sample_project_unavailable")
         process = self.server_process
@@ -2339,33 +2355,35 @@ class LauncherApi:
             return _error_result("", "sample_project_editor_active")
 
         template = self.paths.root / "assets" / "sample-project"
-        root = default_app_data_root() / "sample-projects"
-        copy_dir: Path | None = None
+        temporary: tempfile.TemporaryDirectory[str] | None = None
         try:
-            root.mkdir(parents=True, exist_ok=True)
-            copy_dir = Path(tempfile.mkdtemp(prefix="maw-sample-", dir=root))
-            # Copy contents, not permissions: packaged resources may be read-only.
-            for name in ("sample.mosp", "sample.mp4"):
-                shutil.copyfile(template / name, copy_dir / name)
+            temporary = tempfile.TemporaryDirectory(prefix="maw-sample-")
+            copy_dir = Path(temporary.name)
+            shutil.copyfile(template / "sample.mosp", copy_dir / "sample.mosp")
+            shutil.copyfile(template / "sample.mp4", copy_dir / "sample.mp4")
         except OSError as error:
-            if copy_dir is not None:
-                shutil.rmtree(copy_dir, ignore_errors=True)
+            if temporary is not None:
+                temporary.cleanup()
             return _error_result("", "sample_project_unavailable", str(error))
 
         project_path = copy_dir / "sample.mosp"
         result = self._start_server(
-            {"jsonPath": str(project_path), "port": _port(payload), "guiLang": _gui_lang(payload)},
+            {"jsonPath": str(project_path), "mediaPath": str(copy_dir / "sample.mp4"),
+             "port": _port(payload), "guiLang": _gui_lang(payload)},
             replace_running=False,
+            sample_session=True,
         )
         if not result.get("ok"):
-            shutil.rmtree(copy_dir, ignore_errors=True)
+            temporary.cleanup()
             return result
+        self._sample_session_dir = temporary
         return {**result, "projectPath": str(project_path)}
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
-        return self._start_server(payload)
+        with self._server_start_lock:
+            return self._start_server(payload)
 
-    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, sample_session: bool = False) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text:
             return _error_result("jsonPath", "server_project_required")
@@ -2392,6 +2410,8 @@ class LauncherApi:
         if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
             return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
         command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
+        if sample_session:
+            command.extend(["--sample-session", "--sample-export-media", str(self.paths.root / "assets" / "sample-project" / "sample.mp4")])
         command.append("--no-open")
         if replace_running:
             if self._stop_owned_server() is None:
@@ -2649,7 +2669,13 @@ class LauncherApi:
         legacy fallback the editor uses); a missing or malformed file simply
         yields an empty list so the card stays hidden.
         """
-        return {"ok": True, "projects": load_recent_projects()}
+        projects = load_recent_projects()
+        sample_root = (default_app_data_root() / "sample-projects").resolve()
+        for project in projects:
+            path = Path(str(project["path"]))
+            if path.parent.parent == sample_root and path.match("maw-sample-?*/sample.mosp"):
+                project["isSample"] = True
+        return {"ok": True, "projects": projects}
 
     def check_server_media(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
@@ -2710,6 +2736,9 @@ class LauncherApi:
                     host.close()
                 if close_log:
                     self._close_server_log()
+                temporary, self._sample_session_dir = self._sample_session_dir, None
+                if temporary is not None:
+                    temporary.cleanup()
 
     def _read_server_log(self) -> str:
         log_file = self.server_log_file
@@ -2805,7 +2834,8 @@ class LauncherApi:
                 pass
 
     def stop_server(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        stopped = self._stop_owned_server()
+        with self._server_start_lock:
+            stopped = self._stop_owned_server()
         if stopped is None:
             return _error_result("port", "server_stop_pending")
         if stopped:
@@ -2829,10 +2859,32 @@ class LauncherApi:
         with self._alignment_server_lock:
             return {"ok": True, "stopped": self._stop_owned_alignment_server()}
 
+    def _asr_start_conflict(self, *, check_prepare: bool = True) -> dict[str, object] | None:
+        """Caller must recheck under _asr_start_lock before publishing a worker.
+
+        Model requests resolve duplicate prepares themselves using their exact key.
+        Cancellation and status reads never wait for a preflight or a download.
+        """
+        worker, batch = self.worker, self.batch_worker
+        if worker and worker.is_alive():
+            return {"ok": False, "error": "Transcription is already running."}
+        if batch and batch.is_alive():
+            return {"ok": False, "error": "A batch transcription is already running."}
+        runtime = self.local_runtime_worker
+        if runtime and runtime.is_alive():
+            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if check_prepare:
+            local, alignment = self.local_prepare_worker, self.alignment_prepare_worker
+            if local and local.is_alive():
+                return _error_result("model", "local_prepare_running")
+            if alignment and alignment.is_alive():
+                return _error_result("alignmentModel", "alignment_prepare_running")
+        return None
+
     def start_recording_review(self, payload: Mapping[str, object]) -> dict[str, object]:
         from maw.recording_preparation import RecordingPreparation
-        if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
-            return {"ok": False, "error": "已有转写正在运行，请先完成或停止。"}
+        if conflict := self._asr_start_conflict():
+            return conflict
         try:
             script, _ = _validate_recording_manuscript(_optional_path(payload.get("scriptPath")), _inline_manuscript(payload))
             config = payload.get("transcription")
@@ -2849,9 +2901,12 @@ class LauncherApi:
             return error.as_result()
         except (OSError, ValueError) as error:
             return {"ok": False, "error": str(error)}
-        self._recording_preparation = job
-        self.worker = job.thread
-        job.thread.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self._recording_preparation = job
+            self.worker = job.thread
+            job.thread.start()
         return {"ok": True, **job.snapshot()}
 
     def recording_review_status(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -2871,14 +2926,8 @@ class LauncherApi:
         return {"ok": True}
 
     def start_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.batch_worker and self.batch_worker.is_alive():
-            return {"ok": False, "error": "A batch transcription is already running."}
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
-        if self.local_runtime_worker and self.local_runtime_worker.is_alive():
-            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if conflict := self._asr_start_conflict():
+            return conflict
         try:
             request = _request_from_payload(payload, self.paths.env_path)
         except PreflightError as error:
@@ -2890,15 +2939,18 @@ class LauncherApi:
         output_renamed = selected_output != request.srt_path
         if output_renamed:
             request = replace(request, srt_path=selected_output)
-        self.result = None
-        self.cancel_event = Event()
-        self.postprocess_workspace_directory = None
-        self.postprocess_translation_srt_path = None
-        self.postprocess_media_path = None
-        self._last_postprocess_progress_at = 0.0
-        self.pump.start()
-        self.worker = threading.Thread(target=self._worker_main, args=(request, self.cancel_event), daemon=True)
-        self.worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self.result = None
+            self.cancel_event = Event()
+            self.postprocess_workspace_directory = None
+            self.postprocess_translation_srt_path = None
+            self.postprocess_media_path = None
+            self._last_postprocess_progress_at = 0.0
+            self.pump.start()
+            self.worker = threading.Thread(target=self._worker_main, args=(request, self.cancel_event), daemon=True)
+            self.worker.start()
         return {
             "ok": True,
             "outputPath": str(request.srt_path),
@@ -2921,8 +2973,8 @@ class LauncherApi:
         }
 
     def start_batch_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.worker and self.worker.is_alive() or self.batch_worker and self.batch_worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
+        if conflict := self._asr_start_conflict():
+            return conflict
         raw_items = payload.get("items")
         if not isinstance(raw_items, Sequence) or isinstance(raw_items, (str, bytes)) or not raw_items:
             return {"ok": False, "field": "items", "code": "batch_items_required", "error": "Batch items are required."}
@@ -3022,21 +3074,22 @@ class LauncherApi:
             manifest_root = maw_root(first_request.media_path)
             manifest_root.mkdir(parents=True, exist_ok=True)
             manifest_path = _unique_batch_manifest_path(manifest_root)
-        self.batch_cancel_event = Event()
-        self.pump.start()
-        self.batch_worker = threading.Thread(
-            target=self._batch_main,
-            args=(tuple(items), settings, manifest_path, self.batch_cancel_event),
-            daemon=True,
-        )
-        self.batch_worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self.batch_cancel_event = Event()
+            self.pump.start()
+            self.batch_worker = threading.Thread(
+                target=self._batch_main,
+                args=(tuple(items), settings, manifest_path, self.batch_cancel_event),
+                daemon=True,
+            )
+            self.batch_worker.start()
         return {"ok": True, "manifestPath": str(manifest_path), "itemCount": len(items)}
 
     def cancel_batch_transcription(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if self.batch_cancel_event:
             self.batch_cancel_event.set()
-        if self.cancel_event:
-            self.cancel_event.set()
         return {"ok": True}
 
     def _batch_main(self, items: Sequence[BatchItem], settings: Mapping[str, object], manifest_path: Path, cancel_event: Event) -> None:
@@ -3092,10 +3145,12 @@ class LauncherApi:
 
         output_seed = unique_output_path(media_path.with_suffix(".waveform.srt"))
         project_path = output_seed.with_suffix(".mosp")
-        project: dict[str, object] = {"media": str(media_path), "segments": []}
+        original_media = media_path
         try:
             ffmpeg_tools = _postprocess_ffmpeg_tools(self.paths.env_path)
             ffmpeg_path = ffmpeg_tools.ffmpeg
+            media_path = project_mp3_m4a(media_path, project_path.parent, ffmpeg_path=ffmpeg_path)
+            project: dict[str, object] = {"media": str(media_path), "segments": []}
             cached = embed_media_caches(
                 project,
                 media_path,
@@ -3125,6 +3180,8 @@ class LauncherApi:
             return _error_result("mediaPath", "waveform_generation_failed", str(error))
 
         warnings: list[str] = []
+        if media_path != original_media:
+            warnings.append(f"MP3 已转为 M4A：{media_path.name}")
         if cached.reapeaks_path is None:
             warnings.append("reapeaks cache was not generated.")
         return {
@@ -3134,6 +3191,54 @@ class LauncherApi:
             "warnings": warnings,
             "reapeaksPath": str(cached.reapeaks_path) if cached.reapeaks_path else "",
         }
+
+    def get_local_prepare_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
+        model = next((item for item in provider_by_id("local").models
+                      if item.id == payload.get("modelId") and not item.hidden), None)
+        if model is None:
+            return _error_result("model", "local_model_missing")
+        root = effective_config(self.paths.env_path).model_cache_root
+        try:
+            plan = model_prepare_plan(model, payload, root, self._local_runtime_status)
+        except (ValueError, OSError) as error:
+            return _error_result("model", "local_prepare_failed", str(error))
+        return plan | self.get_prepare_plan_busy()
+
+    def get_prepare_plan_busy(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        return {"ok": True, "busy": any(worker and worker.is_alive() for worker in (
+            self.worker, self.batch_worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
+
+    def open_local_prepare_resource(self, payload: Mapping[str, object]) -> dict[str, object]:
+        """Resolve a visible plan row from trusted configuration, never a supplied path."""
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False, "error": "Resource unavailable"}
+        model_id = payload.get("modelId")
+        model = next((item for item in provider_by_id("local").models
+                      if item.id == model_id and not item.hidden), None)
+        index = payload.get("resourceIndex")
+        if model is None or type(index) is not int or index < 0:
+            return {"ok": False, "error": "Resource unavailable"}
+        values = {key: payload.get(key) for key in ("alignmentModel", "fireredPunc", "device")}
+        values["modelPath"] = _local_model_paths_config(self.paths.env_path).get(model.id, "")
+        if str(payload.get("modelPath") or "").strip() != values["modelPath"]:
+            return {"ok": False, "error": "Resource selection changed"}
+        try:
+            root = effective_config(self.paths.env_path).model_cache_root
+            plan = model_prepare_plan(model, values, root, self._local_runtime_status)
+            rows = plan["rows"]
+            if index >= len(rows):
+                return {"ok": False, "error": "Resource unavailable"}
+            row = rows[index]
+            if row["kind"] != payload.get("kind") or row["label"] != payload.get("label") or not row["ready"] or not row["path"]:
+                return {"ok": False, "error": "Resource unavailable"}
+            directory = Path(str(row["path"]))
+            if row["kind"] == "runtime" and directory.is_file():
+                directory = directory.parent
+            if not directory.is_dir():
+                return {"ok": False, "error": "Resource folder is unavailable"}
+            return _open_existing_path(directory.resolve())
+        except (ValueError, OSError, KeyError, TypeError):
+            return {"ok": False, "error": "Resource unavailable"}
 
     def get_local_models(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         provider = provider_by_id("local")
@@ -3169,6 +3274,19 @@ class LauncherApi:
             ],
         }
 
+    def inspect_model_cache(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False}
+        model = next((m for m in provider_by_id("local").models if m.id == payload.get("modelId")), None)
+        if model is None:
+            return {"ok": False, "error": "unknown-model"}
+        root = effective_config(self.paths.env_path).model_cache_root
+        saved = _local_model_paths_config(self.paths.env_path)
+        try:
+            return {"ok": True, "rows": cache_entries(model, root, saved)}
+        except (OSError, ValueError, RuntimeError):
+            return {"ok": False, "error": "cache-unavailable"}
+
     def get_alignment_models(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
@@ -3187,6 +3305,46 @@ class LauncherApi:
             ),
         }
 
+    def _model_prepare_inflight(self, key: tuple, field: str, code: str) -> dict[str, object] | None:
+        for worker, event in ((self.local_prepare_worker, self.local_prepare_cancel_event),
+                              (self.alignment_prepare_worker, self.alignment_prepare_cancel_event)):
+            if worker and worker.is_alive():
+                if self._model_start_key == key and event and not event.is_set():
+                    return {"ok": True, "preparing": True, "alreadyPreparing": True, "modelId": key[1]}
+                return _error_result(field, code)
+        return None
+
+    def _launch_model_prepare(self, key, model, cache_root, model_path, field, entry, *args):
+        kind = key[0]
+        try:
+            lease = try_prepare_lease(cache_root)
+            if lease is None:
+                return _error_result(field, f"{kind}_prepare_running")
+            try:
+                mark_pending(attempt_marker(model, cache_root, model_path))
+                event = Event()
+
+                def run() -> None:
+                    try:
+                        entry(*args, event)
+                    finally:
+                        lease.close()
+
+                worker = threading.Thread(target=run, daemon=True, name=f"maw-{kind}-prepare")
+                if kind == "local":
+                    self.local_prepare_cancel_event, self.local_prepare_worker = event, worker
+                else:
+                    self.alignment_prepare_cancel_event, self.alignment_prepare_worker = event, worker
+                self._model_start_key = key
+                self.pump.start()
+                worker.start()
+            except BaseException:
+                lease.close()
+                raise
+        except OSError as error:
+            return _error_result(field, f"{kind}_prepare_failed", str(error))
+        return {"ok": True, "preparing": True, "modelId": model.id}
+
     def cancel_alignment_model(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         event = self.alignment_prepare_cancel_event
         worker = self.alignment_prepare_worker
@@ -3196,12 +3354,12 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("alignmentModel", "alignment_prepare_running")
-        if self.alignment_prepare_worker and self.alignment_prepare_worker.is_alive():
-            return _error_result("alignmentModel", "alignment_prepare_running")
+        with self._asr_start_lock:
+            return self._start_alignment_model(payload)
+
+    def _start_alignment_model(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if conflict := self._asr_start_conflict(check_prepare=False):
+            return conflict
         requested = str(payload.get("modelId") or "").strip()
         try:
             model_id = normalize_alignment_model_id(requested)
@@ -3210,6 +3368,11 @@ class LauncherApi:
             return _error_result("alignmentModel", "alignment_model_missing", str(error))
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
+        model_path = str(payload.get("modelPath") or "").strip()
+        key = ("alignment", model.id, str(model_cache_root), model_path)
+        busy = self._model_prepare_inflight(key, "alignmentModel", "alignment_prepare_running")
+        if busy is not None:
+            return busy
         status = inspect_alignment_model(
             model.id,
             str(payload.get("modelPath") or "").strip(),
@@ -3218,28 +3381,16 @@ class LauncherApi:
             runtime_source="managed" if runtime.ready else "current",
             runtime_python=runtime.python_path if runtime.ready else "",
         )
-        if status.status == "installed":
+        if status.status == "installed" and not recovery_info(model, model_cache_root, model_path):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id, "status": status.to_payload()}
         if not status.runtime_available:
             return _error_result("alignmentModel", "local_runtime_missing", status.detail)
         if status.status == "path_invalid":
             return _error_result("alignmentModelPath", "alignment_model_path_invalid", status.detail)
-        self.alignment_prepare_cancel_event = Event()
-        self.pump.start()
-        self.alignment_prepare_worker = threading.Thread(
-            target=self._alignment_prepare_main,
-            args=(
-                model.id,
-                str(payload.get("modelPath") or "").strip(),
-                model_cache_root,
-                runtime.ready,
-                self.alignment_prepare_cancel_event,
-            ),
-            daemon=True,
-            name="maw-alignment-model-prepare",
+        return self._launch_model_prepare(
+            key, model, model_cache_root, model_path, "alignmentModel", self._alignment_prepare_main,
+            model.id, model_path, model_cache_root, runtime.ready,
         )
-        self.alignment_prepare_worker.start()
-        return {"ok": True, "preparing": True, "modelId": model.id}
 
     def get_local_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3300,18 +3451,19 @@ class LauncherApi:
         return {"ok": True, "runtimePath": status.path, "runtime": status.to_payload()}
 
     def install_ocr_runtime(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        if self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive():
-            return _error_result("ocrModel", "ocr_runtime_install_failed", "OCR 运行环境正在安装中。")
         repair = bool((payload or {}).get("repair"))
         runtime_root = effective_config_value(self.paths.env_path, "MAW_OCR_RUNTIME_ROOT")
-        self.ocr_runtime_cancel_event = Event()
-        self.pump.start()
-        self.ocr_runtime_worker = threading.Thread(
-            target=self._ocr_runtime_main,
-            args=(repair, runtime_root, self.ocr_runtime_cancel_event),
-            daemon=True,
-        )
-        self.ocr_runtime_worker.start()
+        with self._ocr_start_lock:
+            if self.ocr_runtime_worker and self.ocr_runtime_worker.is_alive():
+                return _error_result("ocrModel", "ocr_runtime_install_failed", "OCR 运行环境正在安装中。")
+            self.ocr_runtime_cancel_event = Event()
+            self.pump.start()
+            self.ocr_runtime_worker = threading.Thread(
+                target=self._ocr_runtime_main,
+                args=(repair, runtime_root, self.ocr_runtime_cancel_event),
+                daemon=True,
+            )
+            self.ocr_runtime_worker.start()
         return {"ok": True, "installing": True, "repair": repair}
 
     def cancel_ocr_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -3321,26 +3473,25 @@ class LauncherApi:
         return {"ok": True}
 
     def install_local_runtime(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
-        if getattr(self, "local_runtime_worker", None) and self.local_runtime_worker.is_alive():
-            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
+        if conflict := self._asr_start_conflict():
+            return conflict
         repair = bool((payload or {}).get("repair"))
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         requested_model = str((payload or {}).get("modelId") or "")
         model = next((item for item in provider_by_id("local").models if item.id == requested_model), None)
         engine = model.engine if model else ""
-        self.local_runtime_cancel_event = Event()
-        self.local_runtime_worker_engine = engine
-        self.pump.start()
-        self.local_runtime_worker = threading.Thread(
-            target=self._local_runtime_main,
-            args=(repair, model_cache_root, engine, self.local_runtime_cancel_event),
-            daemon=True,
-        )
-        self.local_runtime_worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            self.local_runtime_cancel_event = Event()
+            self.local_runtime_worker_engine = engine
+            self.pump.start()
+            self.local_runtime_worker = threading.Thread(
+                target=self._local_runtime_main,
+                args=(repair, model_cache_root, engine, self.local_runtime_cancel_event),
+                daemon=True,
+            )
+            self.local_runtime_worker.start()
         return {"ok": True, "installing": True, "repair": repair}
 
     def cancel_local_runtime(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -3383,17 +3534,22 @@ class LauncherApi:
         return {"ok": True, "cancelling": active}
 
     def prepare_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "Transcription is already running."}
-        if self.local_runtime_worker and self.local_runtime_worker.is_alive():
-            return _error_result("model", "local_runtime_install_failed", "本地运行环境正在安装中。")
-        if self.local_prepare_worker and self.local_prepare_worker.is_alive():
-            return _error_result("model", "local_prepare_running")
+        with self._asr_start_lock:
+            return self._start_local_model(payload)
+
+    def _start_local_model(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if conflict := self._asr_start_conflict(check_prepare=False):
+            return conflict
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         requested_model = str(payload.get("modelId") or "")
         model = next((item for item in provider.models if requested_model in (item.id, item.label)), provider.models[0])
         model_path = str(payload.get("modelPath") or "").strip()
+        key = ("local", model.id, str(model_cache_root), model_path, str(payload.get("device") or "auto"),
+               str(payload.get("forcedAligner") or "").strip(), str(payload.get("fireredPunc") or ""))
+        busy = self._model_prepare_inflight(key, "model", "local_prepare_running")
+        if busy is not None:
+            return busy
         status = inspect_local_model(model, model_path, model_cache_root=model_cache_root)
         if status.status == "runtime_missing":
             return _error_result("model", "local_runtime_missing", status.detail)
@@ -3406,24 +3562,21 @@ class LauncherApi:
             model_path,
             model_cache_root=model_cache_root,
         )
-        if status.status == "installed" and not (model.engine == "firered" and ctc_ready and not punc_ready):
+        # A valid ASR snapshot is not proof that its SDK-managed VAD exists.
+        missing_planned_vad = (payload.get("prepareVad") is True and model.engine == "funasr"
+                               and vad_path(model_cache_root) is None)
+        incomplete_cached_main = (payload.get("verifyComponents") is True and not model_path
+                                  and model.engine != "firered" and status.installed
+                                  and not usable_cached_main(model.engine, status.path))
+        if (status.status == "installed" and not missing_planned_vad and not incomplete_cached_main
+                and not recovery_info(model, model_cache_root, model_path)
+                and not (model.engine == "firered" and ctc_ready and not punc_ready)):
             return {"ok": True, "alreadyInstalled": True, "modelId": model.id}
-        self.local_prepare_cancel_event = Event()
-        self.pump.start()
-        self.local_prepare_worker = threading.Thread(
-            target=self._local_prepare_main,
-            args=(
-                model,
-                model_path,
-                str(payload.get("device") or "auto"),
-                str(payload.get("forcedAligner") or "").strip(),
-                model_cache_root,
-                self.local_prepare_cancel_event,
-            ),
-            daemon=True,
+        return self._launch_model_prepare(
+            key, model, model_cache_root, model_path, "model", self._local_prepare_main,
+            model, model_path, str(payload.get("device") or "auto"),
+            str(payload.get("forcedAligner") or "").strip(), model_cache_root,
         )
-        self.local_prepare_worker.start()
-        return {"ok": True, "preparing": True, "modelId": model.id}
 
     def cancel_transcription(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         if self.cancel_event:
@@ -3431,20 +3584,21 @@ class LauncherApi:
         return {"ok": True}
 
     def retry_postprocess(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
-        context = self.postprocess_retry_context
-        if not context:
-            return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
-        if self.worker and self.worker.is_alive():
-            return {"ok": False, "error": "任务仍在运行中。"}
-        self.cancel_event = Event()
-        self._last_postprocess_progress_at = 0.0
-        self.pump.start()
-        self.worker = threading.Thread(
-            target=self._retry_postprocess_main,
-            args=(context, self.cancel_event),
-            daemon=True,
-        )
-        self.worker.start()
+        with self._asr_start_lock:
+            if conflict := self._asr_start_conflict():
+                return conflict
+            context = self.postprocess_retry_context
+            if not context:
+                return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
+            self.cancel_event = Event()
+            self._last_postprocess_progress_at = 0.0
+            self.pump.start()
+            self.worker = threading.Thread(
+                target=self._retry_postprocess_main,
+                args=(context, self.cancel_event),
+                daemon=True,
+            )
+            self.worker.start()
         return {"ok": True, "retrying": True}
 
     def open_output_folder(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -3541,6 +3695,12 @@ class LauncherApi:
             # Windows Job handle and kill the editor before its save unwinds.
             self._emit({"type": "editorShutdownPending"})
             return False
+        if not native_editor and self._sample_session_dir is not None and self.server_process is not None and self.server_process.poll() is None:
+            # A separately running editor can outlive the Launcher. Do not let
+            # TemporaryDirectory's interpreter-exit finalizer remove its media.
+            # The OS temporary directory may retain this session after exit.
+            self._sample_session_dir._finalizer.detach()
+            self._sample_session_dir = None
         # closing runs on the GUI thread. Stop UI delivery before cancellation
         # wakes workers. Joining a worker here could block the GUI thread.
         self.pump.shutdown()
@@ -4013,7 +4173,7 @@ class LauncherApi:
         engine: str,
         cancel_event: Event,
     ) -> None:
-        def on_progress(message: str, percent: int, stage: str) -> None:
+        def on_progress(message: str, percent: int | None, stage: str) -> None:
             if cancel_event.is_set():
                 return
             self._emit({
@@ -4033,6 +4193,7 @@ class LauncherApi:
                 engine=engine,
             )
             if cancel_event.is_set():
+                self._emit({"type": "localRuntimeCancelled"})
                 return
             self._emit({"type": "localRuntimeReady", "runtime": status.to_payload()})
         except LocalRuntimeCancelled as error:
@@ -4043,8 +4204,10 @@ class LauncherApi:
                 self._emit({"type": "error", "code": "local_runtime_cancelled", "field": "model", "detail": str(error)})
         except (LocalRuntimeError, OSError) as error:
             recover_local_runtime_install(engine)
-            if not cancel_event.is_set():
-                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error)})
+            if cancel_event.is_set():
+                self._emit({"type": "localRuntimeCancelled"})
+            else:
+                self._emit({"type": "error", "code": "local_runtime_install_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4054,7 +4217,7 @@ class LauncherApi:
         runtime_root: str,
         cancel_event: Event,
     ) -> None:
-        def on_progress(message: str, percent: int, stage: str) -> None:
+        def on_progress(message: str, percent: int | None, stage: str) -> None:
             if cancel_event.is_set():
                 return
             self._emit({
@@ -4073,6 +4236,7 @@ class LauncherApi:
                 runtime_root=runtime_root,
             )
             if cancel_event.is_set():
+                self._emit({"type": "ocrRuntimeCancelled"})
                 return
             self._emit({
                 "type": "ocrRuntimeReady",
@@ -4087,8 +4251,10 @@ class LauncherApi:
                 self._emit({"type": "error", "code": "ocr_runtime_cancelled", "field": "ocrModel", "detail": str(error)})
         except (OcrRuntimeError, OSError) as error:
             recover_ocr_runtime_install(runtime_root)
-            if not cancel_event.is_set():
-                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error)})
+            if cancel_event.is_set():
+                self._emit({"type": "ocrRuntimeCancelled"})
+            else:
+                self._emit({"type": "error", "code": "ocr_runtime_install_failed", "field": "ocrModel", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4103,8 +4269,10 @@ class LauncherApi:
     ) -> None:
         def on_event(message: str) -> None:
             if not cancel_event.is_set():
-                self._emit({"type": "log", "message": message})
-                self._emit({"type": "modelProgress", "message": message})
+                progress = model_worker_progress(message)
+                self._emit({"type": "log", "message": progress["message"] if progress else message})
+                if progress or message.startswith(("[local]", "[hub]", "[aligner]")):
+                    self._emit({"type": "modelProgress", **(progress or {"message": message})})
 
         def on_progress(progress: Mapping[str, object]) -> None:
             if cancel_event.is_set():
@@ -4128,6 +4296,8 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
                 return
+            if status.installed:
+                attempt_marker(model, model_cache_root, model_path).unlink(missing_ok=True)
             self._emit({
                 "type": "modelPrepared",
                 "modelId": model.id,
@@ -4138,7 +4308,7 @@ class LauncherApi:
             if cancel_event.is_set():
                 self._emit({"type": "localPrepareCancelled", "modelId": model.id})
             else:
-                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error)})
+                self._emit({"type": "error", "code": "local_prepare_failed", "field": "model", "detail": str(error), "downloadHint": _download_error_hint(error)})
         finally:
             self.pump.flush()
 
@@ -4152,8 +4322,10 @@ class LauncherApi:
     ) -> None:
         def on_event(message: str) -> None:
             if not cancel_event.is_set():
-                self._emit({"type": "log", "message": message})
-                self._emit({"type": "alignmentModelProgress", "message": message})
+                progress = model_worker_progress(message)
+                self._emit({"type": "log", "message": progress["message"] if progress else message})
+                if progress or message.startswith(("[local]", "[hub]", "[aligner]")):
+                    self._emit({"type": "alignmentModelProgress", **(progress or {"message": message})})
 
         try:
             if use_managed_runtime:
@@ -4184,6 +4356,8 @@ class LauncherApi:
                 runtime_source="managed" if use_managed_runtime else "current",
                 runtime_python=runtime.python_path if use_managed_runtime else "",
             )
+            if status.installed:
+                attempt_marker(alignment_model_by_id(model_id), model_cache_root, model_path).unlink(missing_ok=True)
             self._emit({
                 "type": "alignmentModelPrepared",
                 "modelId": model_id,
@@ -4196,6 +4370,7 @@ class LauncherApi:
                 self._emit({
                     "type": "error",
                     "code": "alignment_prepare_failed",
+                    "downloadHint": _download_error_hint(error),
                     "field": "alignmentModel",
                     "detail": str(error),
                 })
@@ -4221,6 +4396,28 @@ class LauncherApi:
                 self._emit({**_route_dropped_path(path), "targetId": target_id,
                             "fileCount": file_count if file_count is not None else len(paths)})
                 self.pump.flush()
+
+
+def _download_error_hint(error: BaseException) -> dict[str, str]:
+    """Diagnose only recognizable failures; pip temp/cache and target can be on different disks."""
+    cause: BaseException | None = error
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, OSError) and (cause.errno == errno.ENOSPC or getattr(cause, "winerror", None) in {39, 112}):
+            hint = {"reason": "disk"}
+            if isinstance(cause.filename, str) and os.path.isabs(cause.filename):
+                hint["path"] = cause.filename
+            return hint
+        cause = cause.__cause__ or cause.__context__
+    detail = str(error)
+    if re.search(r"no space left on device|not enough space on the disk|\bENOSPC\b|\[(?:Errno 28|WinError (?:39|112))\]|磁盘空间不足", detail, re.I):
+        return {"reason": "disk"}
+    if isinstance(error, (TimeoutError, ConnectionError)) or re.search(
+        r"timed?\s*out|connection (?:reset|refused|aborted)|network is unreachable|连接超时|连接被重置", detail, re.I
+    ):
+        return {"reason": "network"}
+    return {}
 
 
 def _open_script_match_review(root: Path, review: ScriptMatchReview) -> None:

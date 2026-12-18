@@ -120,7 +120,7 @@ class RecordingReviewTests(unittest.TestCase):
             path, script = root / "raw.mosp", root / "script.txt"
             path.write_text(json.dumps(raw, ensure_ascii=False), encoding="utf-8")
             script.write_text("你好，世界。", encoding="utf-8")
-            alignment = align_project_to_script(raw, script.read_text())
+            alignment = align_project_to_script(raw, script.read_text(encoding="utf-8"))
             request = request_for(alignment)
             request["inputSignature"] = input_signature(path, script, media)
             request.update(requestToken="transport-only", outputDirectory="untrusted-output", unknown="ignored")
@@ -142,7 +142,7 @@ class RecordingReviewTests(unittest.TestCase):
             self.assertTrue(any(c["text"] == "补充说明" and not c.get("disabled") for c in final["segments"]))
             self.assertTrue(final["gap_remove"])
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), raw)
-            report = json.loads(Path(result["reportPath"]).read_text())
+            report = json.loads(Path(result["reportPath"]).read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "complete")
             self.assertNotIn("transport-only", json.dumps(report))
             self.assertNotIn("outputDirectory", report["request"])
@@ -256,7 +256,7 @@ class RecordingReviewTests(unittest.TestCase):
             self.assertTrue(output["segments"][0]["items"])
             self.assertEqual(output["media"], "../audio.wav")
             self.assertEqual(load_recording_inputs(Path(result["projectPath"]),script)[2],media.resolve())
-            self.assertEqual(json.loads(Path(result["reportPath"]).read_text())["operation"],"source-items")
+            self.assertEqual(json.loads(Path(result["reportPath"]).read_text(encoding="utf-8"))["operation"],"source-items")
             published=list(root.glob("*.asr-items-reviewed-*"))
             backend.align.side_effect=RuntimeError("model failed")
             with mock.patch("maw.timestamp_alignment.create_alignment_backend",return_value=backend):

@@ -19,6 +19,9 @@
 }
 .maw-feature-dialog[open] { display: block; }
 .maw-feature-dialog[data-surface="launcher"] { inline-size: min(32rem, calc(100% - 24px)); }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) {
+  block-size: min(32.5rem, calc(100% - 24px));
+}
 .maw-feature-dialog[data-surface="editor"]:has(.maw-feature-layout) {
   inline-size: min(56rem, calc(100% - 24px));
   block-size: min(34rem, calc(100% - 24px));
@@ -72,6 +75,10 @@
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) h2 { font-size: 1.65rem; }
+@container (max-width: 27rem) {
+  .maw-feature-dialog[data-surface="launcher"] .maw-feature-title-row h2 { font-size: clamp(1.15rem, 4.2cqi, 1.65rem); }
+}
 .maw-feature-dialog :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -83,12 +90,17 @@
   block-size: 100%;
   grid-template-rows: auto minmax(2rem, 1fr) auto;
 }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) .maw-feature-frame {
+  box-sizing: border-box;
+  block-size: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
 .maw-feature-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .maw-feature-header > div { display: grid; gap: 6px; min-inline-size: 0; }
 .maw-feature-title-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
 .maw-feature-title-row h2 { min-inline-size: 0; }
 .maw-feature-kicker { font-size: 12px; font-weight: 650; color: var(--feature-muted); }
-.maw-feature-dialog button:not(:where(.editor-settings-about-entry)) {
+.maw-feature-dialog button:not(:where(.editor-settings-about-entry, .text-timing-toggle)) {
   min-block-size: 34px;
   max-inline-size: 100%;
   padding: 5px 11px;
@@ -113,13 +125,44 @@
 .maw-feature-content, .maw-feature-story { display: grid; align-content: start; gap: 12px; min-inline-size: 0; }
 .maw-feature-dialog[data-surface="editor"] .maw-feature-content:has(.maw-feature-layout) {
   overflow: auto;
-  scrollbar-gutter: stable;
+  min-block-size: 0;
 }
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-content:has(.maw-feature-layout) {
+  overflow: auto;
+  min-block-size: 0;
+  block-size: 100%;
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)), transparent 100%);
+}
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-content[data-fade-top] { --fade-top: 16px; }
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-content[data-fade-bottom] { --fade-bottom: 16px; }
+.maw-feature-scroll-frame { position: relative; min-block-size: 0; }
+.maw-feature-scroll-frame::before, .maw-feature-scroll-frame::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  block-size: 16px;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+  visibility: hidden;
+}
+.maw-feature-scroll-frame::before {
+  inset-block-start: 0;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+.maw-feature-scroll-frame::after {
+  inset-block-end: 0;
+  mask-image: linear-gradient(to top, black, transparent);
+}
+.maw-feature-scroll-frame[data-fade-top]::before,
+.maw-feature-scroll-frame[data-fade-bottom]::after { visibility: visible; }
 .maw-feature-layout { display: grid; gap: 16px; align-items: start; }
 .maw-feature-layout:not(:has(.maw-feature-demo)) { max-inline-size: 38rem; }
 .maw-feature-description { color: var(--feature-text); overflow-wrap: anywhere; }
 .maw-feature-paragraphs { display: grid; gap: 8px; }
-.maw-feature-dialog[data-surface="editor"] .maw-feature-story {
+.maw-feature-dialog[data-surface="editor"] .maw-feature-story,
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-story {
   padding-block-start: 12px;
   font-size: 16px;
   line-height: 1.7;
@@ -132,15 +175,16 @@
   justify-self: end;
   align-self: end;
 }
-.maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs,
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
 .maw-feature-description strong { margin-inline: .14em; }
-.maw-feature-dialog[data-surface="editor"] .maw-feature-description strong { color: var(--accent); }
-.maw-feature-dialog .maw-feature-description .maw-feature-quote strong { color: inherit; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-description strong,
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-description strong { color: var(--accent); }
 .maw-feature-quote {
   display: grid;
   gap: 8px;
   margin: 0;
-  font-size: calc(1em - 2px);
+  font-size: inherit;
   color: var(--feature-muted);
 }
 .maw-feature-description kbd, .maw-feature-command-result kbd {
@@ -172,7 +216,6 @@
   color: var(--feature-text);
   background: var(--green-soft, color-mix(in srgb, var(--green) 14%, transparent));
   border-color: var(--green);
-  box-shadow: inset 3px 0 var(--green);
 }
 .maw-feature-dialog .maw-feature-restart {
   font-size: 12px;
@@ -188,6 +231,8 @@
   margin-inline-start: auto;
 }
 .maw-feature-archive-preferences .maw-feature-preference { margin-inline-start: 0; }
+.maw-feature-all-control { position: relative; }
+.maw-feature-all-tooltip,
 .maw-feature-restart-tooltip {
   position: absolute;
   z-index: 1;
@@ -203,9 +248,20 @@
   font-size: 12px;
   visibility: hidden;
 }
+.maw-feature-all-tooltip { inset-inline: 0 auto; }
+.maw-feature-all-control button:is(:hover, :focus-visible) + .maw-feature-all-tooltip,
+.maw-feature-all-tooltip:hover,
 .maw-feature-restart:is(:hover, :focus-visible) + .maw-feature-restart-tooltip,
 .maw-feature-restart-tooltip:hover { visibility: visible; }
 
+.maw-feature-header:has(.maw-feature-filter) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.maw-feature-header:has(.maw-feature-filter) > div { flex: 1 1 10rem; }
+@container (max-width: 27rem) {
+  .maw-feature-header .maw-feature-filter { order: 1; flex-basis: 100%; justify-content: end; }
+}
 .maw-feature-filter {
   display: flex;
   flex-wrap: wrap;
@@ -303,6 +359,28 @@
 .maw-feature-footer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .maw-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .maw-feature-footer-controls:has(.maw-feature-detail-pager) { display: grid; }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) .maw-feature-footer-controls {
+  display: flex;
+  gap: 8px;
+}
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-detail-pager {
+  order: -1; flex-basis: 100%; display: flex; justify-content: center;
+}
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) .maw-feature-footer-controls > .maw-feature-preference {
+  margin-inline-start: auto;
+}
+.maw-feature-paged-archive .maw-feature-row > span:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.maw-feature-paged-archive .maw-feature-row .maw-feature-version { margin: 0; }
+@media (max-height: 540px) {
+  .maw-feature-paged-archive { gap: 8px; padding: 10px 14px; }
+  .maw-feature-paged-archive .maw-feature-footer { padding-block-start: 8px; }
+  .maw-feature-paged-archive .maw-feature-description { display: none; }
+}
 .maw-feature-paged-archive {
   /* Keep the six-row overview and its final partial page the same size. */
   box-sizing: border-box;
@@ -383,6 +461,8 @@
   filter: brightness(.92);
 }
 .maw-feature-demo {
+  pointer-events: none;
+  min-width: 0;
   display: grid;
   gap: 8px;
   border: 1px solid var(--border-subtle);
@@ -455,6 +535,7 @@
 .maw-feature-restore-right { inset-inline: 68% 0; }
 .maw-feature-restore-menu {
   position: absolute;
+  z-index: 2;
   inset-block-start: 50%;
   inset-inline-start: 50%;
   transform: translate(-50%, -50%);
@@ -530,6 +611,32 @@
   0%, 42% { inset-inline-start: 32%; }
   67%, 100% { inset-inline-start: 68%; }
 }
+.maw-feature-safe-toggle {
+  display: grid;
+  position: relative;
+}
+.maw-feature-safe-toggle label { grid-area: 1 / 1; margin: 0; }
+.maw-feature-safe-toggle label:first-child { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] .maw-feature-safe-toggle .maw-feature-demo-pointer {
+    display: block;
+    left: 8px;
+    animation: feature-safe-press 6s ease-in-out infinite;
+  }
+  .maw-feature-safe-toggle label:first-child { visibility: visible; }
+  .maw-feature-safe-toggle label:nth-child(2),
+  .maw-feature-safe-demo .safe-area-guides { animation: feature-safe-enabled 6s step-end infinite; }
+}
+@keyframes feature-safe-press {
+  0%, 8% { opacity: 0; transform: translate(68px, 36px); }
+  24%, 32% { opacity: 1; transform: translate(0, 0); }
+  29% { transform: scale(.78); }
+  47%, 100% { opacity: 0; transform: translate(24px, 22px); }
+}
+@keyframes feature-safe-enabled {
+  0%, 94% { opacity: 0; }
+  30% { opacity: 1; }
+}
 .maw-feature-safety-stage {
   position: relative;
   isolation: isolate;
@@ -551,7 +658,7 @@
 }
 .maw-feature-demo-lane {
   display: grid;
-  grid-template-columns: minmax(0, 4em) minmax(0, 1fr);
+  grid-template-columns: 3em minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   color: var(--feature-muted);
@@ -563,28 +670,36 @@
   border-radius: var(--radius-sm);
   background: var(--bg-wave-row);
 }
-.maw-feature-drag-demo { --demo-period: 8s; }
+.maw-feature-drag-demo { --demo-period: 8s; gap: 6px; }
+.maw-feature-drag-demo .maw-feature-demo-track { min-block-size: 38px; }
 .maw-feature-drag-moving, .maw-feature-drag-neighbor {
   position: absolute;
   display: grid;
   place-items: center;
   inset-block: 3px;
-  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-raised);
   color: var(--feature-text);
+  white-space: nowrap;
 }
-.maw-feature-drag-moving { inset-inline-start: 32%; inline-size: 44%; border-color: var(--selection-yellow-line); }
-.maw-feature-drag-neighbor { inset-inline: 76% 4%; white-space: nowrap; }
+.maw-feature-drag-moving {
+  inset-inline-start: 23%;
+  inline-size: 40%;
+  border-color: var(--selection-yellow-line);
+  background: var(--accent-tint-strong);
+}
+/* Keep both labels clear of the region about to be trimmed. */
+.maw-feature-drag-sub .maw-feature-drag-moving { grid-template-columns: 65% auto; }
+.maw-feature-drag-neighbor { inset-inline: 63% 1%; }
 .maw-feature-drag-demo .maw-feature-drag-impact {
-  inset: 3px 24% 3px 55%;
+  inset: 3px 37% 3px 49%;
+  background: repeating-linear-gradient(-45deg, transparent 0 4px, var(--accent-tint-strong) 4px 7px);
   height: auto;
   visibility: hidden;
 }
 .maw-feature-drag-status { grid-auto-flow: row; }
 .maw-feature-drag-before, .maw-feature-drag-preview, .maw-feature-drag-pointer { visibility: hidden; }
-.maw-feature-drag-pointer { inset: 28% auto auto 17%; }
 .maw-feature-diagnostics-demo .editor-settings-about-entry { min-inline-size: 7em; }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -592,7 +707,7 @@
   .maw-feature-dialog[open] .maw-feature-merge-end { animation: maw-feature-merge-end var(--demo-period) linear infinite; }
   .maw-feature-dialog[open] .maw-feature-merge-result { animation: maw-feature-merge-result var(--demo-period) linear infinite; }
   .maw-feature-dialog[open] .maw-feature-drag-moving { animation: maw-feature-drag-move var(--demo-period) ease-in-out infinite; }
-  .maw-feature-dialog[open] .maw-feature-drag-neighbor { animation: maw-feature-drag-trim var(--demo-period) linear infinite; }
+  .maw-feature-dialog[open] .maw-feature-drag-neighbor { animation: maw-feature-drag-trim var(--demo-period) ease-in-out infinite; }
   .maw-feature-dialog[open] .maw-feature-drag-before { animation: maw-feature-drag-before var(--demo-period) linear infinite; }
   .maw-feature-dialog[open] :is(.maw-feature-drag-preview, .maw-feature-drag-impact) {
     animation: maw-feature-drag-preview var(--demo-period) linear infinite;
@@ -601,7 +716,7 @@
   .maw-feature-dialog[open] .maw-feature-drag-pointer {
     display: block;
     visibility: visible;
-    inset-block-start: 28%;
+    inset-block-start: 59%;
     animation: maw-feature-drag-pointer var(--demo-period) ease-in-out infinite;
   }
 }
@@ -618,12 +733,12 @@
   23%, 49.99%, 72%, 99.99% { visibility: visible; }
 }
 @keyframes maw-feature-drag-move {
-  0%, 22%, 100% { inset-inline-start: 5%; }
-  43%, 96% { inset-inline-start: 32%; }
+  0%, 22%, 100% { inset-inline-start: 9%; box-shadow: none; }
+  43%, 96% { inset-inline-start: 23%; box-shadow: inset 0 0 0 1px var(--amber); }
 }
 @keyframes maw-feature-drag-trim {
-  0%, 42.99%, 97%, 100% { inset-inline-start: 55%; }
-  43%, 96.99% { inset-inline-start: 76%; }
+  0%, 22%, 100% { inset-inline-start: 49%; }
+  43%, 96% { inset-inline-start: 63%; }
 }
 @keyframes maw-feature-drag-before {
   0%, 42.99%, 97%, 100% { visibility: visible; }
@@ -638,10 +753,10 @@
   67%, 96.99% { visibility: visible; }
 }
 @keyframes maw-feature-drag-pointer {
-  0%, 15% { opacity: 0; inset-inline-start: 17%; }
-  22% { opacity: 1; inset-inline-start: 17%; }
-  43%, 66% { opacity: 1; inset-inline-start: 44%; }
-  73%, 100% { opacity: 0; inset-inline-start: 44%; }
+  0%, 15% { opacity: 0; inset-inline-start: 11%; }
+  22% { opacity: 1; inset-inline-start: 11%; }
+  43%, 66% { opacity: 1; inset-inline-start: 25%; }
+  73%, 100% { opacity: 0; inset-inline-start: 25%; }
 }
 .maw-feature-demo-paper {
   display: grid;
@@ -695,7 +810,7 @@
 .maw-feature-gap-row > span { grid-area: 1 / 1; }
 .maw-feature-gap-full { visibility: var(--gap-demo-full); }
 .maw-feature-gap-trimmed { visibility: var(--gap-demo-trimmed); }
-.maw-feature-demo-note { color: var(--feature-muted); font-size: 12px; }
+.maw-feature-demo-note { color: var(--feature-muted); font-size: 12px; line-height: 1.55; }
 .maw-feature-demo-pointer {
   display: none;
   position: absolute;
@@ -730,6 +845,17 @@
 .maw-feature-intro-page-1 { visibility: var(--intro-first); }
 .maw-feature-intro-page-2 { visibility: var(--intro-second); }
 .maw-feature-intro-first, .maw-feature-intro-next { position: relative; }
+.maw-feature-intro-first .maw-feature-demo-pointer { left: auto; right: 6px; }
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-intro-demo .maw-feature-demo-item {
+  font-size: 13px;
+  justify-self: start;
+  line-height: 1.5;
+}
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-intro-demo .maw-feature-demo-pointer {
+  left: auto;
+  right: -9px;
+}
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-intro-demo { --intro-overview: hidden; --intro-second: visible; }
 .maw-feature-intro-controls, .maw-feature-intro-dots, .maw-feature-command-toolbar {
   display: flex;
   align-items: center;
@@ -742,22 +868,280 @@
 .maw-feature-intro-dots .active { background: var(--accent); }
 .maw-feature-intro-next { padding-inline: 4px; font-size: 17px; }
 .maw-feature-intro-page-2 .maw-feature-intro-next { opacity: .45; }
-.maw-feature-subtitle-ticks { display: flex; justify-content: space-between; color: var(--feature-muted); font-size: 11px; }
-.maw-feature-subtitle-track {
+/* The media-free example edits an existing edge; continuous input creates
+   two cues from an empty lane. Percentages keep the gestures on the ruler. */
+.maw-feature-subtitle-demo, .maw-feature-timing-demo { display: grid; gap: 12px; min-inline-size: 0; }
+.maw-feature-timeline-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.maw-feature-timeline-header small { color: var(--feature-muted); }
+.maw-feature-mini-timeline {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  padding: 8px;
+  background: var(--bg-wave-row);
+}
+.maw-feature-subtitle-ticks {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  padding-block: 6px;
-  border-block: 1px solid var(--border);
-  background: var(--bg-raised);
+  grid-template-columns: repeat(3, 1fr) 0;
+  padding-block-end: 9px;
+  color: var(--feature-muted);
+  font: 11px var(--font-mono);
 }
-.maw-feature-subtitle-track span {
-  padding: 4px 6px;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm, 6px);
-  background: var(--accent-tint);
+.maw-feature-subtitle-ticks span { justify-self: start; white-space: nowrap; }
+.maw-feature-subtitle-ticks span:is(:nth-child(2), :nth-child(3)) { transform: translateX(-50%); }
+.maw-feature-subtitle-ticks span:last-child { justify-self: end; }
+.maw-feature-subtitle-ticks::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  background: repeating-linear-gradient(to right, var(--border) 0 1px, transparent 1px calc(100% / 12));
+  border-inline-end: 1px solid var(--border);
 }
-.maw-feature-subtitle-track span:first-child { grid-column: 2 / 6; }
-.maw-feature-subtitle-track span:last-child { grid-column: 7 / 12; }
+.maw-feature-subtitle-track {
+  position: relative;
+  height: 48px;
+  border-block-start: 1px solid var(--border);
+}
+.maw-feature-mini-cue {
+  --cue-color: #4f8fc9;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset-block-end: 6px;
+  height: 30px;
+  border-radius: 4px;
+  outline: 1px solid color-mix(in srgb, var(--cue-color) 80%, white);
+  background: color-mix(in srgb, var(--cue-color) 42%, var(--wave-cue-mix));
+  color: var(--wave-cue-text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.maw-feature-subtitle-demo .maw-feature-mini-cue:first-of-type {
+  left: 4%;
+  width: 46%;
+  outline-color: var(--selection-yellow-line);
+}
+.maw-feature-subtitle-demo .maw-feature-mini-cue:last-of-type { inset-inline: 56% 4%; }
+.maw-feature-trim-handle, .maw-feature-crosshair {
+  display: none;
+  position: absolute;
+  color: var(--feature-text);
+  filter: drop-shadow(0 1px 1px var(--bg-panel));
+}
+.maw-feature-trim-handle {
+  bottom: 1px;
+  height: 41px;
+  border-left: 2px solid var(--selection-yellow-line);
+}
+.maw-feature-trim-handle::before {
+  content: '';
+  position: absolute;
+  width: 24px;
+  height: 12px;
+  inset: 14px auto auto -13px;
+  background: currentColor;
+  clip-path: polygon(0 50%, 22% 4%, 22% 42%, 78% 42%, 78% 4%, 100% 50%, 78% 96%, 78% 58%, 22% 58%, 22% 96%);
+}
+.maw-feature-timing-demo { --demo-period: 7s; gap: 8px; }
+.maw-feature-timing-queue, .maw-feature-timing-controls { position: relative; display: grid; }
+.maw-feature-timing-ready { visibility: var(--timing-ready, hidden); }
+.maw-feature-timing-ready .text-timing-stage-text { white-space: pre-line; }
+.maw-feature-timing-live { visibility: var(--timing-live, hidden); }
+.maw-feature-timing-controls .text-timing-toggle {
+  grid-area: 1 / 1;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 8px;
+  gap: 7px;
+}
+.maw-feature-timing-controls .text-timing-toggle-icon { width: 19px; height: 19px; }
+.maw-feature-timing-controls .maw-feature-demo-pointer { left: min(74%, calc(100% - 62px)); }
+.maw-feature-timing-controls .text-timing-toggle-label { font-size: 12px; }
+.maw-feature-timing-queue .text-timing-stage {
+  grid-area: 1 / 1;
+  gap: 3px;
+  padding-block: 7px 9px;
+}
+.maw-feature-timing-queue .text-timing-stage-text { font-size: 13px; line-height: 1.4; }
+.maw-feature-timing-queue .text-timing-stage::before { background: var(--accent); }
+.maw-feature-timing-first { visibility: var(--timing-first, hidden); }
+.maw-feature-timing-second { visibility: var(--timing-second, hidden); }
+.maw-feature-timing-done { visibility: var(--timing-done, visible); }
+.maw-feature-timing-queue :is(.maw-feature-timing-first, .maw-feature-timing-second) {
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-panel));
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
+}
+.maw-feature-timing-queue :is(.maw-feature-timing-first, .maw-feature-timing-second) .text-timing-stage-label { color: var(--accent); }
+.maw-feature-timing-done .text-timing-stage-label { color: var(--green); }
+.maw-feature-timing-queue .maw-feature-timing-done::before { background: var(--green); }
+.maw-feature-timing-queue .text-timing-progress-fill {
+  width: var(--timing-progress, 100%);
+  background: var(--timing-color, var(--green));
+  transition: none;
+}
+.maw-feature-timing-demo .maw-feature-subtitle-track { height: 86px; }
+.maw-feature-waveform {
+  position: absolute;
+  inset: 8px 0 auto;
+  width: 100%;
+  height: 32px;
+  stroke: var(--wave-peak);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+}
+/* Drag previews show the start time (4% and 50% of the six-second lane),
+   not the queued words. The words stay on the cursor until pointer-up. */
+.maw-feature-timing-demo .maw-feature-mini-cue {
+  width: var(--cue-length);
+  color: var(--cue-ink, var(--wave-cue-text));
+}
+.maw-feature-timing-demo .maw-feature-mini-cue:first-of-type { --cue-start: '00:00.240'; --cue-length: 36%; left: 4%; }
+.maw-feature-timing-demo .maw-feature-mini-cue:last-of-type { --cue-start: '00:03.000'; --cue-length: 46%; left: 50%; }
+.maw-feature-timing-demo .maw-feature-mini-cue::before {
+  content: var(--preview-time, none);
+  position: absolute;
+  inset-inline: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--wave-cue-text);
+  font: 11px var(--font-mono);
+}
+.maw-feature-crosshair {
+  inset: 3px auto 1px 0;
+  border-right: 1px solid var(--amber);
+  align-items: start;
+}
+.maw-feature-crosshair .text-timing-pointer {
+  position: absolute;
+  inset: -14px auto auto calc(100% + 10px);
+  font: 600 11px/1.3 var(--font-sans);
+  padding: 3px 8px 3px 20px;
+  box-shadow: var(--shadow-2);
+}
+/* As the second line takes over, let its bubble flip to the left
+   without spilling past the start of a narrow waveform. */
+.maw-feature-crosshair .maw-feature-timing-second {
+  position: relative;
+  inset-inline: auto;
+  margin-inline: auto 10px;
+  flex: none;
+}
+.maw-feature-timing-demo .maw-feature-mini-timeline { overflow: clip; }
+.maw-feature-crosshair::before {
+  content: '';
+  position: absolute;
+  inset: 9px -12px auto auto;
+  width: 21px;
+  height: 21px;
+  border: 1px solid var(--amber);
+  border-radius: 50%;
+  background: var(--accent-tint-strong);
+}
+.maw-feature-crosshair::after {
+  content: '';
+  position: absolute;
+  inset: 13px -8px auto auto;
+  width: 15px;
+  height: 15px;
+  background: linear-gradient(currentColor 0 0) center / 2px 100% no-repeat,
+              linear-gradient(currentColor 0 0) center / 100% 2px no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] .maw-feature-subtitle-demo .maw-feature-mini-cue:first-of-type {
+    animation: maw-feature-trim 8s ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-trim-handle {
+    display: block;
+    animation: maw-feature-trim-grip 8s ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-timing-demo {
+    animation: maw-feature-timing-queue var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-timing-controls .maw-feature-demo-pointer {
+    display: block;
+    animation: maw-feature-demo-click var(--demo-period) -.35s ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-crosshair::before {
+    animation: maw-feature-held var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-timing-demo .maw-feature-mini-cue {
+    animation: maw-feature-place-cue var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-timing-demo .maw-feature-mini-cue:last-of-type {
+    animation-delay: calc(var(--demo-period) * .31);
+    visibility: var(--timing-trailing, visible);
+  }
+  .maw-feature-dialog[open] .maw-feature-crosshair {
+    display: flex;
+    animation: maw-feature-crosshair var(--demo-period) ease-in-out infinite;
+  }
+}
+@keyframes maw-feature-trim {
+  0%, 24% { width: calc(100% / 3 - 4%); }
+  56%, 100% { width: 46%; }
+}
+@keyframes maw-feature-trim-grip {
+  0%, 10% { left: calc(100% / 3); opacity: 0; }
+  20%, 24% { left: calc(100% / 3); opacity: 1; }
+  56%, 61% { left: 50%; opacity: 1; }
+  69%, 100% { left: 50%; opacity: 0; }
+}
+/* The start click arms continuous input at 17%. The two gestures are
+   31% of the loop apart. Only release (44/75%) advances the queue. */
+@keyframes maw-feature-timing-queue {
+  0% {
+    --timing-ready: visible; --timing-live: hidden;
+    --timing-first: hidden; --timing-second: hidden; --timing-done: hidden;
+    --timing-trailing: hidden; --timing-progress: 0%; --timing-color: var(--accent);
+  }
+  17% {
+    --timing-ready: hidden; --timing-live: visible;
+    --timing-first: visible; --timing-second: hidden; --timing-done: hidden;
+    --timing-trailing: hidden; --timing-progress: 0%; --timing-color: var(--accent);
+  }
+  44% {
+    --timing-live: visible;
+    --timing-first: hidden; --timing-second: visible; --timing-done: hidden;
+    --timing-trailing: visible; --timing-progress: 50%; --timing-color: var(--accent);
+  }
+  75%, 100% {
+    --timing-live: hidden;
+    --timing-first: hidden; --timing-second: hidden; --timing-done: visible;
+    --timing-trailing: visible; --timing-progress: 100%; --timing-color: var(--green);
+  }
+}
+@keyframes maw-feature-place-cue {
+  0%, 26% { max-width: 0; opacity: 0; }
+  26.01%, 42%, 43.99% {
+    --preview-time: var(--cue-start);
+    --cue-ink: transparent;
+    opacity: .78;
+    outline-style: dashed;
+  }
+  26.01% { max-width: 0; }
+  42%, 100% { max-width: var(--cue-length); }
+  44%, 100% { --preview-time: none; --cue-ink: var(--wave-cue-text); opacity: 1; outline-style: solid; }
+}
+@keyframes maw-feature-crosshair {
+  0%, 22% { width: 4%; opacity: 0; }
+  26% { width: 4%; opacity: 1; }
+  42%, 44% { width: 40%; opacity: 1; }
+  57% { width: 50%; opacity: 1; }
+  73%, 75% { width: 96%; opacity: 1; }
+  80%, 100% { width: 96%; opacity: 0; }
+}
+@keyframes maw-feature-held {
+  0%, 44%, 75%, 100% { opacity: 0; }
+  26%, 57% { opacity: 1; }
+}
 .maw-feature-command-trigger {
   position: relative;
   display: grid;
@@ -864,6 +1248,393 @@
   17%, 69% { opacity: 1; transform: translate(15px, 10px); }
   20%, 24%, 72%, 76% { opacity: 1; transform: translate(0, 0); }
   22%, 74% { opacity: 1; transform: scale(.78); }
+}
+.maw-feature-diagnostics-check { display: grid; position: relative; flex: none; }
+.maw-feature-diagnostics-check input { grid-area: 1 / 1; }
+.maw-feature-diagnostics-check input:first-child { visibility: var(--diag-off, hidden); }
+.maw-feature-diagnostics-check input:nth-child(2) { visibility: var(--diag-on, visible); }
+.maw-feature-diagnostics-action {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+.maw-feature-diagnostics-action button { position: relative; opacity: var(--diag-enable, 1); }
+.maw-feature-diagnostics-action > span { grid-area: 1 / 2; font-size: 12px; }
+.maw-feature-diagnostics-record { visibility: var(--diag-record, hidden); color: var(--feature-muted); }
+.maw-feature-diagnostics-copied { visibility: var(--diag-copied, visible); color: var(--green); }
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] .maw-feature-diagnostics-demo {
+    animation: maw-feature-diagnostics 8s step-end infinite;
+  }
+  .maw-feature-dialog[open] :is(.maw-feature-diagnostics-demo, .maw-feature-restore-menu) .maw-feature-demo-pointer {
+    display: block;
+    opacity: 0;
+    animation: maw-feature-demo-click 8s ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-diagnostics-demo button .maw-feature-demo-pointer { animation-delay: 3.2s; }
+  .maw-feature-dialog[open] .maw-feature-diagnostics-check .maw-feature-demo-pointer {
+    animation-name: maw-feature-diagnostics-toggle;
+  }
+  :is(.maw-feature-intro-first, .maw-feature-browse, .maw-feature-command-trigger,
+      .maw-feature-merge-start kbd, .maw-feature-gap-toggle input) {
+    animation: feature-press 8s ease-in-out infinite;
+  }
+  :is(.maw-feature-merge-end kbd, .maw-feature-gap-checked input) { animation: feature-press 8s 4s ease-in-out infinite; }
+  :is(.maw-feature-intro-next, .maw-feature-command-result kbd, .maw-feature-diagnostics-demo button) {
+    animation: feature-press 8s 3.2s ease-in-out infinite;
+  }
+  .maw-feature-restore-menu { animation: feature-press var(--restore-duration) -.15s ease-in-out infinite; }
+  .maw-feature-dialog[open] .maw-feature-restore-menu .maw-feature-demo-pointer { animation-delay: -.15s; }
+}
+@keyframes feature-press {
+  0%, 17%, 31%, 100% { box-shadow: none; }
+  21%, 24% { box-shadow: 0 0 0 2px var(--amber); }
+}
+@keyframes maw-feature-diagnostics {
+  0%, 91%, 100% { --diag-off: visible; --diag-on: hidden; --diag-enable: .5; --diag-record: hidden; --diag-copied: hidden; }
+  22% { --diag-off: hidden; --diag-on: visible; --diag-enable: 1; --diag-record: visible; --diag-copied: hidden; }
+  58% { --diag-off: hidden; --diag-on: visible; --diag-record: hidden; --diag-copied: hidden; }
+  62% { --diag-off: hidden; --diag-on: visible; --diag-record: hidden; --diag-copied: visible; }
+}
+@keyframes maw-feature-diagnostics-toggle {
+  0%, 8%, 32%, 78%, 100% { opacity: 0; transform: translate(36px, 12px); }
+  20%, 24%, 89%, 93% { opacity: 1; transform: translate(0, 0); }
+  22%, 91% { opacity: 1; transform: scale(.78); }
+}
+/* Small, inert walkthroughs. No motion means the settled result.
+   The shared 22% / 52% / 72% beats only switch labels; each gesture
+   follows the control it teaches, on the same clock as the result. */
+.maw-feature-lesson {
+  --demo-period: 7s;
+  --start: hidden;
+  --working: hidden;
+  --changed: visible;
+  --final: visible;
+  --active: var(--accent-tint, var(--bg-raised));
+  /* Keep the pointer's entrance outside the controls but inside the panel. */
+  overflow: clip;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+.maw-feature-swap { display: grid; align-items: center; }
+.maw-feature-swap > * { grid-area: 1 / 1; }
+.maw-feature-line, .maw-feature-forge-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.maw-feature-lesson kbd, .maw-feature-mode,
+.maw-feature-audio-choice, .maw-feature-plan-run, .maw-feature-plan-result {
+  position: relative;
+  justify-self: start;
+  border-radius: var(--radius-sm, 5px);
+  background: var(--bg-raised);
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  line-height: 1.3;
+}
+.maw-feature-lesson kbd { display: inline-block; font-size: 12px; }
+.maw-feature-lesson small { font-size: 12px; color: var(--feature-muted); }
+.maw-feature-mode, .maw-feature-symbol-chip, .maw-feature-option-active {
+  background: var(--active);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.maw-feature-sample-field {
+  padding: 8px;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.maw-feature-layers, .maw-feature-audio-waves, .maw-feature-marker-lane {
+  position: relative;
+  border-radius: var(--radius-sm);
+  background: var(--bg-wave-row);
+}
+.maw-feature-audio-choice { display: flex; gap: 12px; align-items: center; margin-inline-start: auto; }
+.maw-feature-audio-choice .maw-feature-demo-pointer { inset-inline-start: calc(100% - 21px); }
+.maw-feature-audio-waves { height: 72px; }
+.maw-feature-audio-waves .maw-feature-waveform { top: 10px; height: 52px; }
+.maw-feature-audio-old, .maw-feature-audio-waves .maw-feature-waveform:first-child { visibility: var(--before-result, hidden); }
+.maw-feature-audio-new, .maw-feature-audio-waves .maw-feature-waveform:nth-child(2) { visibility: var(--final); }
+.maw-feature-audio-loading, .maw-feature-audio-options {
+  position: absolute;
+  inset: -7px 0 auto auto;
+  display: grid;
+  align-content: center;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-2);
+  visibility: var(--working);
+}
+.maw-feature-audio-options > * { position: relative; padding: 3px 27px 3px 8px; }
+.maw-feature-audio-options .maw-feature-demo-pointer { left: auto; right: 4px; }
+.maw-feature-audio-loading { inset: 0; text-align: center; visibility: var(--waiting, hidden); }
+.maw-feature-format-demo .maw-feature-sample-field { font-size: clamp(13px, 2cqi, 16px); }
+.maw-feature-selection {
+  position: relative;
+  white-space: nowrap;
+  background: var(--accent-tint-strong);
+}
+.maw-feature-selection::before, .maw-feature-selection::after { content: var(--syntax, '**'); }
+.maw-feature-format-demo kbd, .maw-feature-forge-demo kbd { justify-self: center; }
+.maw-feature-layers { height: 108px; }
+.maw-feature-layers .maw-feature-waveform { top: 27px; height: 52px; }
+.maw-feature-layers .maw-feature-mini-cue:first-of-type {
+  inset: 11px 24% auto;
+  outline-color: var(--selection-yellow-line);
+}
+.maw-feature-layers .maw-feature-mini-cue:last-of-type { inset-inline: 7% 22%; }
+.maw-feature-layers .maw-feature-demo-pointer { inset: 32% auto auto; }
+.maw-feature-marker-lane { height: 110px; }
+.maw-feature-marker-lane .maw-feature-waveform { top: 28px; height: 70px; }
+.maw-feature-marker-point { position: absolute; inset: 0 auto auto 13%; height: 16px; }
+.maw-feature-marker-point i { width: 8px; }
+.maw-feature-marker-point .maw-feature-swap {
+  margin-inline-start: 12px;
+  max-width: 130px;
+  color: var(--feature-text);
+  font: 12px/16px var(--font-sans);
+}
+.maw-feature-marker-add { visibility: var(--working); }
+.maw-feature-marker-saved { visibility: var(--final); }
+.maw-feature-marker-lane .maw-feature-demo-pointer { inset: 5px auto auto 13%; }
+.maw-feature-marker-popup {
+  position: absolute;
+  inset: 23px auto auto 0;
+  inline-size: min(100%, 230px);
+  visibility: var(--waiting, hidden);
+  padding: 7px;
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-2);
+  background: var(--bg-overlay);
+}
+.maw-feature-marker-popup .maw-feature-sample-field { flex: 1; padding: 4px; }
+.maw-feature-marker-popup .maw-feature-sample-field span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  width: max-content;
+  border-inline-end: 1px solid var(--accent);
+}
+.maw-feature-symbols-demo .maw-feature-sample-field { font-size: 18px; line-height: 1.2; white-space: pre; }
+.maw-feature-symbols-demo .maw-feature-sample-field::after { content: ''; border-inline-end: 1px solid var(--accent); }
+.maw-feature-symbols-demo .maw-feature-sample-field span:first-child { display: var(--symbol-a, inline); }
+.maw-feature-symbols-demo .maw-feature-sample-field span:last-child { display: var(--symbol-b, inline); }
+.maw-feature-symbol-chip {
+  justify-self: start;
+  padding: 2px 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+.maw-feature-forge-option { position: relative; justify-content: start; flex-wrap: nowrap; }
+.maw-feature-forge-option i {
+  position: relative;
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: transparent;
+  font-style: normal;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+}
+/* Place the 2px pointer tip at the checkbox centre, even if the label wraps. */
+.maw-feature-forge-option > svg { inset: calc(50% - 2px) auto auto 5.5px; }
+.maw-feature-forge-pair { display: flex; gap: 4px; visibility: var(--pair, hidden); }
+.maw-feature-forge-pair span, .maw-feature-forge-merged {
+  flex: 1;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+.maw-feature-forge-pair span:last-child { border-color: var(--accent); }
+.maw-feature-forge-pair span:last-child::before { content: ''; border-inline-start: 1px solid var(--accent); }
+.maw-feature-forge-merged { visibility: var(--changed); }
+.maw-feature-notices {
+  position: relative;
+  display: grid;
+  gap: 7px;
+}
+.maw-feature-notices .hint-card {
+  height: 38px;
+  padding-block: 8px;
+  font-size: 12px;
+  animation: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.maw-feature-notices .hint-card:first-child { --depth: 2; }
+.maw-feature-notices .hint-card:nth-child(2) { --depth: 1; }
+.maw-feature-notices .maw-feature-demo-pointer { inset: auto 12px 1px auto; }
+.maw-feature-notices-demo .maw-feature-swap { text-align: center; }
+.maw-feature-notices-demo .maw-feature-paused { visibility: var(--paused, visible); color: var(--accent); }
+.maw-feature-resumed { visibility: var(--resumed, hidden); }
+.maw-feature-compare-demo .maw-feature-demo-item { position: relative; }
+.maw-feature-compare-result { display: grid; gap: 6px; visibility: var(--compared, visible); }
+.maw-feature-compare-result code { font-size: 12px; }
+.maw-feature-compare-result > strong { color: var(--accent); justify-self: end; }
+.maw-feature-prepare-demo .maw-feature-needed { color: var(--accent); visibility: var(--before-result, hidden); }
+.maw-feature-prepare-demo .maw-feature-swap .maw-feature-ready,
+.maw-feature-plan-result { visibility: var(--final); }
+.maw-feature-plan-run { visibility: var(--start); }
+.maw-feature-plan-working { visibility: var(--plan-checking, hidden); }
+@media (prefers-reduced-motion: no-preference) {
+  .maw-feature-dialog[open] .maw-feature-lesson {
+    animation: maw-feature-lesson var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-lesson .maw-feature-demo-pointer {
+    display: block;
+    opacity: 0;
+    animation: maw-feature-lesson-click var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-audio-options .maw-feature-demo-pointer { animation-delay: 2.1s; }
+  .maw-feature-dialog[open] .maw-feature-selection {
+    background: linear-gradient(var(--accent-tint-strong) 0 0) no-repeat;
+    animation: maw-feature-select var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-format-demo kbd {
+    animation: maw-feature-toggle-key var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-layers .maw-feature-mini-cue:first-of-type {
+    animation: maw-feature-edges var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-layers .maw-feature-demo-pointer {
+    animation: maw-feature-aim var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] :is(.maw-feature-overlay-demo, .maw-feature-marker-demo, .maw-feature-forge-demo) kbd {
+    animation: maw-feature-key var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-overlay-demo .maw-feature-line > span:last-child kbd { animation-delay: 2.1s; }
+  .maw-feature-dialog[open] .maw-feature-marker-demo .maw-feature-mode {
+    animation: maw-feature-marker-mode var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-marker-point {
+    animation: maw-feature-point var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-marker-lane .maw-feature-demo-pointer {
+    animation: maw-feature-double-click var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-marker-popup .maw-feature-sample-field span {
+    animation: maw-feature-name var(--demo-period) steps(5) infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-marker-popup kbd { animation-delay: 3.37s; }
+  .maw-feature-dialog[open] .maw-feature-symbols-demo .maw-feature-symbol-chip {
+    animation: maw-feature-symbol var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-forge-option i {
+    animation: maw-feature-forge var(--demo-period) step-end infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-forge-demo kbd { animation-delay: 2.1s; }
+  .maw-feature-dialog[open] .maw-feature-notices .hint-card:not(:nth-child(3)) {
+    animation: maw-feature-stack var(--demo-period) ease-in-out infinite;
+  }
+  .maw-feature-dialog[open] .maw-feature-notices .maw-feature-demo-pointer {
+    animation: maw-feature-hover var(--demo-period) ease-in-out infinite;
+  }
+}
+@keyframes maw-feature-lesson-click {
+  0%, 8%, 32%, 100% { opacity: 0; transform: translate(-14px, 26px); }
+  19%, 24% { opacity: 1; transform: none; }
+  22% { opacity: 1; transform: scale(.72); }
+}
+@keyframes maw-feature-lesson {
+  0%, 100% {
+    --start: visible; --working: hidden; --changed: hidden; --final: hidden;
+    --waiting: hidden; --before-result: visible; --syntax: ''; --pair: visible;
+    --symbol-a: none; --symbol-b: none;
+    --paused: hidden; --resumed: hidden; --compared: hidden;
+    --plan-checking: hidden;
+  }
+  22% {
+    --start: hidden; --working: visible; --symbol-a: inline;
+    --paused: visible; --compared: visible; --plan-checking: visible;
+  }
+  52% {
+    --working: hidden; --waiting: visible; --changed: visible; --pair: hidden; --syntax: '**'; --symbol-b: inline;
+  }
+  72% {
+    --waiting: hidden; --final: visible; --before-result: hidden;
+    --plan-checking: hidden;
+  }
+  76% { --paused: hidden; --resumed: visible; }
+  85% { --syntax: ''; }
+}
+@keyframes maw-feature-select {
+  0%, 12% { background-size: 0 100%; box-shadow: inset 1px 0 var(--accent); }
+  34%, 100% { background-size: 100% 100%; box-shadow: inset -1px 0 var(--accent); }
+}
+@keyframes maw-feature-key {
+  0%, 15%, 29%, 100% { box-shadow: none; transform: none; }
+  20%, 24% { box-shadow: 0 0 0 2px var(--accent); transform: translateY(2px); }
+}
+@keyframes maw-feature-toggle-key {
+  0%, 45%, 59%, 78%, 92%, 100% { box-shadow: none; transform: none; }
+  50%, 54%, 83%, 87% { box-shadow: 0 0 0 2px var(--accent); transform: translateY(2px); }
+}
+@keyframes maw-feature-edges {
+  0%, 100% { inset-inline: 5%; }
+  22% { inset-inline: 24% 5%; }
+  52% { inset-inline: 24%; }
+}
+@keyframes maw-feature-aim {
+  0% { left: 7%; opacity: 0; }
+  17%, 29% { left: 24%; opacity: 1; }
+  47%, 61% { left: 76%; opacity: 1; }
+  69%, 100% { left: 76%; opacity: 0; }
+}
+@keyframes maw-feature-marker-mode {
+  0%, 100% { color: var(--feature-muted); background: var(--bg-raised); border-color: var(--border); }
+  22% { color: var(--accent); background: var(--active); border-color: var(--accent); }
+}
+@keyframes maw-feature-point {
+  0%, 100% { opacity: 0; }
+  31% { opacity: .8; }
+  52% { opacity: 1; }
+}
+@keyframes maw-feature-double-click {
+  0%, 22% { transform: translate(32px, 36px); opacity: 0; }
+  31%, 43%, 49%, 54% { transform: none; opacity: 1; }
+  46%, 52% { transform: scale(.66); opacity: 1; }
+  61%, 100% { opacity: 0; }
+}
+@keyframes maw-feature-name {
+  0%, 55% { max-width: 0; }
+  65%, 100% { max-width: 4em; }
+}
+@keyframes maw-feature-symbol {
+  0%, 100% { visibility: hidden; }
+  22% { visibility: visible; }
+}
+@keyframes maw-feature-forge {
+  0%, 100% { color: var(--accent-active-fg); background: var(--accent); }
+  22% { color: transparent; background: transparent; }
+}
+/* 38 px notice + 7 px gap, minus the real stack's 8 px peek. */
+@keyframes maw-feature-stack {
+  0%, 22%, 84%, 100% {
+    transform: translateY(calc(37px * var(--depth))) scaleX(calc(1 - .055 * var(--depth)));
+    color: transparent;
+    background: var(--bg-raised);
+  }
+  30%, 76% { transform: none; color: var(--feature-text); background: var(--bg-overlay); }
+}
+@keyframes maw-feature-hover {
+  0%, 10%, 82%, 100% { opacity: 0; transform: translate(12px, 20px); }
+  22%, 75% { opacity: 1; transform: translate(0, -9px); }
 }
 .maw-feature-announcement {
   position: fixed;

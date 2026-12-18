@@ -14,10 +14,8 @@ export function initMaweJsonRepair() {
 
   function buildJson({ forFileExport = false } = {}) {
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
-  const repairedTimingCount = repairCurrentProjectTimings();
-  if (repairedTimingCount > 0) {
-    MaweHint.flashHint(`已自动修复 ${repairedTimingCount} 处异常时间码（保底 100ms）`, 'warning');
-  }
+  const report = {};
+  showTimingRepairs(repairCurrentProjectTimings(report), report);
   MaweTimeline.syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
   const out = {
     schema: window.AsrEditorUtils.PROJECT_SCHEMA,
@@ -53,9 +51,11 @@ export function initMaweJsonRepair() {
   // File pickers hide the destination directory. A server-known native source
   // is safer than copying a relative reference whose base directory has changed.
   // Browser-local replacements have no native path: never reuse the old one.
-  if (forFileExport && !MaweProjectMediaInputs.currentMediaBlobUrl
+  if (forFileExport && (!MaweProjectMediaInputs.currentMediaBlobUrl
+      || MaweProjectMediaInputs.currentMediaBlobUrl === MaweBoot.SERVER_CONFIG?.importedMediaUrl)
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
-    out.media = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
+    out.media = MaweBoot.SERVER_CONFIG.sampleSession && MaweBoot.SERVER_CONFIG.sampleExportMedia
+      ? MaweBoot.SERVER_CONFIG.sampleExportMedia : MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
   }
   if (MaweBoot.DATA.processing_overrides) out.processing_overrides = MaweBoot.DATA.processing_overrides;
   if (typeof MaweBoot.DATA.language_source === 'string') out.language_source = MaweBoot.DATA.language_source;
@@ -301,24 +301,30 @@ export function initMaweJsonRepair() {
     return restoredAnchors;
   }
 
-  // 保存/导出前的最后一道时间码兜底。波形拖动会把词时间码按像素取整，
-  // 极短词可能因此出现 1ms 的前后重叠；打开工程时的修复不足以覆盖这种
-  // “打开后编辑、随后保存”的路径。主轨和所有副字幕轨统一使用同一规则。
-  function normalizeProjectTimings(project, { repairSegmentRanges = true } = {}) {
+  function showTimingRepairs(fixed, { micro = 0, usedFloor = false }) {
+    if (micro) console.debug('[MAW] 已校正字词间 1–2ms 微重叠', micro);
+    const visible = fixed - micro;
+    if (visible <= 0) return false;
+    const suffix = usedFloor ? '（保底 100ms）' : '';
+    MaweHint.flashHint(`已自动修复 ${visible} 处异常时间码${suffix}`, 'warning');
+    return true;
+  }
+
+  function normalizeProjectTimings(project, { repairSegmentRanges = true, report } = {}) {
   if (!project || typeof project !== 'object') return 0;
   const normalize = repairSegmentRanges
     ? window.AsrEditorUtils.normalizeSegmentTimings
     : window.AsrEditorUtils.normalizeItemTimingRanges;
   const cleanup = captureCleanupNormalization(project.segments, project);
-  let fixed = normalize(project.segments);
+  let fixed = normalize(project.segments, 100, report);
   fixed = Math.max(0, fixed - migrateCleanupNormalization(cleanup));
   const tracks = project.multi_subtitle?.tracks;
   if (Array.isArray(tracks)) {
     tracks.forEach((track) => {
-      fixed += normalize(track?.segments);
+      fixed += normalize(track?.segments, 100, report);
     });
   }
-  fixed += normalize(project.overlay_track?.segments);
+  fixed += normalize(project.overlay_track?.segments, 100, report);
   return fixed;
 }
 
@@ -336,11 +342,11 @@ export function initMaweJsonRepair() {
 
 
 
-  function repairTimingGroup(segments) {
+  function repairTimingGroup(segments, report) {
     const source = Array.isArray(segments) ? segments : [];
     const before = source.map((segment) => timingRepairSignature(segment));
     const cleanup = captureCleanupNormalization(source, source === MaweBoot.DATA.segments ? MaweBoot.DATA : null);
-    const fixed = Math.max(0, window.AsrEditorUtils.normalizeItemTimingRanges(source)
+    const fixed = Math.max(0, window.AsrEditorUtils.normalizeItemTimingRanges(source, 100, report)
       - migrateCleanupNormalization(cleanup));
     const changed = source.filter((segment, index) => (
       timingRepairSignature(segment) !== before[index]
@@ -350,15 +356,15 @@ export function initMaweJsonRepair() {
 
 
 
-  function repairCurrentProjectTimings() {
-  const main = repairTimingGroup(MaweBoot.DATA.segments);
+  function repairCurrentProjectTimings(report) {
+  const main = repairTimingGroup(MaweBoot.DATA.segments, report);
   const extension = (MaweMultiSubtitleCore.getMultiSubtitleState().tracks || []).reduce((result, track) => {
-    const repaired = repairTimingGroup(track?.segments);
+    const repaired = repairTimingGroup(track?.segments, report);
     result.fixed += repaired.fixed;
     result.changed.push(...repaired.changed);
     return result;
   }, { fixed: 0, changed: [] });
-  const overlay = repairTimingGroup(getOverlayTrack()?.segments);
+  const overlay = repairTimingGroup(getOverlayTrack()?.segments, report);
   const fixed = main.fixed + extension.fixed + overlay.fixed;
   if (fixed > 0) {
     MaweMultiSubtitleCore.markMainSegmentsDirty(main.changed);
@@ -376,6 +382,7 @@ export function initMaweJsonRepair() {
 
   global.MaweJsonRepair = Object.freeze({
     buildJson,
+    showTimingRepairs,
     normalizeProjectTimings,
     timingRepairSignature,
     repairTimingGroup,

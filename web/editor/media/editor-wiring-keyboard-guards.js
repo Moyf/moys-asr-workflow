@@ -10,6 +10,7 @@ document.addEventListener('keydown', (event) => {
   const extension = MaweInlineEdit.extensionEditingState;
   const state = main?.textEl === event.target ? main : extension?.textEl === event.target ? extension : null;
   if (!state || event.isComposing || event.keyCode === 229) return;
+  if (MaweCueEvents.handleCueFormatShortcut(event, state.textEl)) return;
   const finishEdit = state === main ? MaweInlineEdit.finishEdit : MaweInlineEdit.finishExtensionEdit;
   if (event.key === 'Escape') {
     event.preventDefault();
