@@ -220,7 +220,7 @@ export function initMaweSegmentOps() {
     // 合并完成后选中合并结果，方便继续对这句新字幕操作
     selectOnly(sorted[0]);
     MaweViewUpdates.invalidate({ preview: 'update' });
-    MaweHint.flashHint(`已合并 ${sorted.length} 条`, 'success');
+    MaweHint.flashHint(sorted.length === 2 ? '已合并两条字幕' : `已合并 ${sorted.length} 条`, 'success');
     return { ...result, record };
   }, { captureView: true });
   showForgeSeam(forgeSeam);
@@ -812,7 +812,7 @@ export function initMaweSegmentOps() {
       // 上面 shiftHeadIdx 已经覆盖（它扫所有 segments 的所有 ref）
       clearSelection({ silent: true });
       MawePlaybackLoop.lastActive = -1;
-      command.commit({ cueList: true }, { text: `已删除 ${count} 条`, undo: count > 1 });
+      command.commit({ cueList: true }, { text: `已删除 ${count} 条字幕`, undo: count > 1 });
     }, { captureView: true });
   }
 

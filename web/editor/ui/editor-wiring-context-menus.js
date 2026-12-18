@@ -69,7 +69,7 @@ function showOverlayContextMenu(x, y, index) {
   const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
   if (stickersEnabled) addItem('分配表情包…', () => MaweStickerPicker.openStickerPicker([index], false, { overlay: true }));
   if (stickersEnabled && (segment.sticker || segment.sticker_ref)) {
-    addItem('删除表情包', () => clearOverlaySticker(index));
+    addItem('移除表情包', () => clearOverlaySticker(index));
   }
   const colorRow = document.createElement('div');
   colorRow.className = 'item';

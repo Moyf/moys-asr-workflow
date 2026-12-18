@@ -1,8 +1,9 @@
 import { fmtShort, rememberTemporaryVisibleSplitCues } from './editor-cue-elements.js';
 import { captureCueListVisualAnchor } from './editor-cue-list-anchor.js';
-import { commitCuePanelEdit } from './editor-cue-panel.js';
+import { commitCuePanelEdit, setCuePanelTarget } from './editor-cue-panel.js';
 import { caretCharFromPoint, finishEdit } from './editor-inline-edit.js';
 import { projectTimebase, syncSegmentTimebase } from './editor-timeline.js';
+import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 
 // 拆分核心：拆分点计算、字词时间码回退与拆分会话状态。
@@ -1871,7 +1872,7 @@ export function initMaweSplitCore() {
       if (main) MaweMultiSubtitleCore.markMainSegmentsDirty([nextCue, nextNeighbor]);
       else if (kind === 'extension') MaweMultiSubtitleCore.markMultiSubtitleDirty();
       else track._dirty = true;
-      MaweTextCleanup.syncTimelineGroupRanges();
+      syncTimelineGroupRanges();
       closeLinkedSplitModal();
       command.commit({ cueList: true });
       if (main) selectOnly(index);
@@ -1879,7 +1880,7 @@ export function initMaweSplitCore() {
       else {
         MaweState.selection.add('overlay', index);
         MaweState.selection.overlayAnchor = index;
-        MaweCuePanel.setCuePanelTarget('overlay', index);
+        setCuePanelTarget('overlay', index);
       }
       MaweViewUpdates.invalidate({ preview: 'update' });
       MaweHint.flashHint(previous ? '已将左半句合并至上一条' : '已将右半句合并至下一条', 'success');

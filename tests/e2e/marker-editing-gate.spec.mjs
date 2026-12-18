@@ -6,6 +6,9 @@ import { cleanupTempDir, disableOnboarding, findFreePort,
 
 let tempDir;
 let server;
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.editor.session.v1', 'done'));
+});
 test.beforeAll(async () => {
   tempDir = makeTempDir('marker-editing-gate');
   server = await startBlankServer(await findFreePort(), join(tempDir, '.settings'));

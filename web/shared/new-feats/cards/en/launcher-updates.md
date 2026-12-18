@@ -4,8 +4,13 @@ action: Open settings
 
 # See what changed before updating
 
-Go to **Settings → General** and choose **Check for updates**. By default, only stable releases are checked. You can opt in to beta releases.
+In **Settings → General → Updates**,
+choose **Check for updates** to see what's new.
 
-When a new version appears at the top right, select it to read the release notes before deciding whether to download.
+Only stable releases are checked by default;
+enable **Include beta releases** to try a beta.
+
+When **New version** appears at the top right,
+open it to read the notes before deciding whether to download.
 
 > The Launcher won’t download or install an update automatically.

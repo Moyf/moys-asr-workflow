@@ -20,7 +20,7 @@ const editorUpdates = [
   'split-trim-preview', 'merge-forge', 'notice-stack', 'editor-performance-report',
 ];
 const launcherUpdates = [
-  'transcript-comparison', 'sample-project', 'test-and-save-key',
+  'transcript-comparison', 'sample-project',
   'local-prepare-plan', 'launcher-updates',
 ];
 const prefs = { enabled: true, seen: [], recent: '' };
@@ -122,7 +122,7 @@ test('newer cards have localized copy and only setting cards open settings', () 
     'split-trim-preview': 'splitTrimSettings', 'merge-forge': 'mergeForgeSettings',
     'marker-quick-edit': 'markerEntry', 'overlay-cue-editing': 'overlayEntry',
     'transcript-comparison': 'comparisonEntry', 'sample-project': 'sampleEntry',
-    'test-and-save-key': 'keyEntry', 'local-prepare-plan': 'localPlanEntry', 'launcher-updates': 'updateSettings',
+    'local-prepare-plan': 'localPlanEntry', 'launcher-updates': 'updateSettings',
   };
   for (const id of [...editorUpdates.slice(2), ...launcherUpdates]) {
     const card = features.find(item => item.id === id);
