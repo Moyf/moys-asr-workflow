@@ -466,14 +466,35 @@ class NativeBurnSystemOpenTests(unittest.TestCase):
         startfile.assert_called_once_with(str(path), "open")
 
 
-class NativeBurnLauncherStopTests(unittest.TestCase):
-    def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
-        from maw.gui_web import LauncherApi
+def initialized_launcher_for_stop_tests():
+    """Exercise lifecycle methods with the same initialized state as production."""
+    from maw.gui_web import LauncherApi
 
-        api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.RLock()
-        api._desktop_window = None
-        api._editor_starting = False
+    with mock.patch("maw.gui_web._sync_local_runtime_root"):
+        return LauncherApi()
+
+
+class NativeBurnLauncherStopTests(unittest.TestCase):
+    def test_shutdown_without_native_host_stops_only_owned_server_and_preserves_sample_media(self):
+        api = initialized_launcher_for_stop_tests()
+        process = mock.Mock()
+        process.poll.return_value = None
+        api.server_process = process
+        sample = api._sample_session_dir = mock.Mock()
+
+        with (
+            mock.patch.object(api, "stop_server") as stop_external,
+            mock.patch.object(api, "_stop_owned_server", return_value=True) as stop_owned,
+        ):
+            self.assertIsNone(api.shutdown())
+
+        stop_external.assert_not_called()
+        stop_owned.assert_called_once_with()
+        sample._finalizer.detach.assert_called_once_with()
+        self.assertIsNone(api._sample_session_dir)
+
+    def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
+        api = initialized_launcher_for_stop_tests()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -503,12 +524,7 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
             release.assert_called_once_with(process)
 
     def test_failed_start_without_any_native_grant_can_still_stop(self):
-        from maw.gui_web import LauncherApi
-
-        api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.RLock()
-        api._desktop_window = None
-        api._editor_starting = False
+        api = initialized_launcher_for_stop_tests()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -800,10 +816,8 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 self.assertEqual(status, 202, job)
                 shutdown_url = "/" + job["jobId"]
                 wait_ready(shutdown_url, session["nativeSession"])
-                owned = LauncherApi.__new__(LauncherApi)
+                owned = initialized_launcher_for_stop_tests()
                 owned.server_process, owned._native_burn_host, owned._native_burn_port = process, host, port
-                owned._stop_server_lock = threading.RLock()
-                owned._desktop_window = None
                 owned.server_log_file = None
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     save = pool.submit(request, shutdown_url + "/native-save", session)

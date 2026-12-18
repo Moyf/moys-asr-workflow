@@ -186,7 +186,6 @@ async function openSampleProject() {
     state.serverRunning = true;
     state.serverProjectPath = result.projectPath;
     state.detectedServerUrl = "";
-    setJsonPath(result.projectPath);
     $("openMawe").classList.remove("attention");
     setServerStatus(result.url);
     startServerStatusMonitor();

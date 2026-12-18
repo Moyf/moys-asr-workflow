@@ -69,7 +69,7 @@ def model_prepare_plan(
     model_source = {"firered": "FireRed", "funasr": "ModelScope"}.get(model.engine, "Hugging Face / ModelScope")
     runtime_current = status.runtime_source == "current"
     row("runtime", "MOSS" if model.engine == "moss" else "ASR", status.runtime_available,
-        "current" if runtime_current else "pip / uv", sys.executable if runtime_current else runtime.path,
+        "current" if runtime_current else "pip / uv", str(Path(sys.executable).parent) if runtime_current else runtime.path,
         "runtime", model.id)
     invalid = files.status in {"path_invalid", "path_mismatch"}
     main_ready = files.installed or (files.status == "partial" and bool(files.path))

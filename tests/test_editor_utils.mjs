@@ -888,6 +888,65 @@ test('falls back to default split trim symbols and keeps single characters from 
   );
 });
 
+test('only removes the exact inserted merge separator and preserves authored whitespace and word times', () => {
+  const parts = [
+    { text: 'City lights ', items: [{ text: 'City lights ', start: 650, end: 1150, speaker: 1 }] },
+    { text: ' after rain', items: [{ text: ' after rain', start: 1900, end: 2600, speaker: 1 }] },
+  ];
+  for (const separator of [' ', ' / ', '🌙']) {
+    const joined = helpers.joinSegmentTextsMassFold(parts, separator, 'double');
+    const correction = helpers.planInsertedMergeSeparator(parts, separator, 'double', joined);
+    assert.equal(correction.separator, separator);
+    assert.equal(correction.originalText, 'City lights ' + separator + ' after rain');
+    assert.equal(correction.text, 'City lights  after rain');
+    assert.deepEqual(JSON.parse(JSON.stringify(correction.items)), parts.flatMap(part => part.items));
+  }
+});
+
+test('merge separator correction follows empty-join style folding and excludes ambiguous and non-pair joins', () => {
+  const rule = 'double';
+  const parts = [
+    { text: '**City**', items: [{ text: '**City**', start: 650, end: 1150 }] },
+    { text: '**lights**', items: [{ text: '**lights**', start: 1900, end: 2600 }] },
+  ];
+  const joined = helpers.joinSegmentTextsMassFold(parts, ' ', rule);
+  const empty = helpers.joinSegmentTextsMassFold(parts, '', rule);
+  const correction = helpers.planInsertedMergeSeparator(parts, ' ', rule, joined);
+  assert.equal(joined.text, '**City lights**');
+  assert.equal(correction.text, empty.text);
+  assert.equal(correction.text, '**Citylights**');
+  assert.deepEqual(correction.items, empty.items);
+  assert.equal(helpers.planInsertedMergeSeparator(parts, '', rule, empty), null);
+  const three = parts.concat({ text: 'later' });
+  assert.equal(helpers.planInsertedMergeSeparator(three, ' ', rule, helpers.joinSegmentTextsMassFold(three, ' ', rule)), null);
+  const inexact = { ...joined, text: joined.text.replace('City', 'Night') };
+  assert.equal(helpers.planInsertedMergeSeparator(parts, ' ', rule, inexact), null);
+  const edge = [parts[0], { text: '' }];
+  assert.equal(helpers.planInsertedMergeSeparator(edge, ' ', rule, helpers.joinSegmentTextsMassFold(edge, ' ', rule)), null);
+});
+
+test('literal merge seams cannot turn into real ASS styles when a separator is removed', () => {
+  const bold = text => helpers.assInlineStyleRuns(text, 'double', {assSpecialSymbolRule:'double'}).some(run=>run.emphasized);
+  const underline = text => helpers.assInlineStyleRuns(text, 'both', {assSpecialSymbolRule:'both'}).some(run=>run.underlined);
+  const cases = [
+    ['Intro*', '*worth**', bold, false, true],
+    ['>', '>Intro', text=>helpers.parseSentenceFadeMarkers(text,'double').fadeIn, false, true],
+    ['{', '{Intro}}', text=>helpers.parseSentencePopMarkers(text,'double').pop, false, true],
+    ['!', '!Intro!!', text=>helpers.parseSentenceShakeMarkers(text).shake, false, true],
+    ['word', '_fancy_', underline, true, false],
+  ];
+  for (const [left,right,styled,oldStyle,newStyle] of cases) {
+    const sources=[{text:left},{text:right}];
+    for (const rule of ['none','double','both']) {
+      const withSpace=helpers.joinSegmentTextsMassFold(sources,' ',rule);
+      const withoutSpace=helpers.joinSegmentTextsMassFold(sources,'',rule);
+      assert.equal(styled(withSpace.text),oldStyle,'Style with the actual system separator');
+      assert.equal(styled(withoutSpace.text),newStyle,'Style if the raw separator were removed');
+      assert.equal(helpers.planInsertedMergeSeparator(sources,' ',rule,withSpace),null);
+    }
+  }
+});
+
 test('splits merge join separator settings per subtitle type with legacy fallback', () => {
   const fresh = helpers.normalizeEditorSettings({});
   // 连续型默认直接拼接，单词型默认一个空格。

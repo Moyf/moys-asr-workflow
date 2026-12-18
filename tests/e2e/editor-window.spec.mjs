@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import {
   cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav,
   makeTempDir, startServer, DURATION_MS,
@@ -179,6 +179,53 @@ test('native close vetoes busy and failed saves; cancel keeps edits, save writes
     await page.reload();
     await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length && !window.MaweState.projectLoadPending);
     expect(await page.evaluate(() => MAWE_EDITOR_BRIDGE.requestWindowClose())).toBe(true);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(dir);
+  }
+});
+
+test('save and close for a sample uses Save As without overwriting its temporary copy', async ({ page }) => {
+  const dir = makeTempDir('editor-window-sample');
+  let server;
+  try {
+    const sample = new URL('../../assets/sample-project/sample.mosp', import.meta.url);
+    const sampleMedia = new URL('../../assets/sample-project/sample.mp4', import.meta.url);
+    const original = readFileSync(sample, 'utf8');
+    const project = join(dir, 'sample.mosp');
+    const media = join(dir, 'sample.mp4');
+    const sourceMedia = join(dir, 'installed.mp4');
+    writeFileSync(project, original);
+    writeFileSync(media, readFileSync(sampleMedia));
+    writeFileSync(sourceMedia, readFileSync(sampleMedia));
+    server = await startServer(project, media, await findFreePort(), {
+      sampleSession: true, sampleExportMedia: sourceMedia, env: { MAW_APP_DATA_ROOT: join(dir, 'userdata') },
+    });
+    await disableOnboarding(page, { skipNewFeatures: true });
+    await page.goto(server.url + '?lang=en&maw-window=1');
+    await page.waitForFunction(() => window.MaweBoot?.DATA?.segments?.length && !window.MaweState.projectLoadPending);
+    await page.evaluate(() => {
+      MaweMarkerEditing.addMarkerAt(500, { name: 'Keep standalone sample edit' });
+      window.showSaveFilePicker = async () => {
+        if (!window.acceptSamplePicker) throw new DOMException('cancel', 'AbortError');
+        return { name: 'kept.mosp', createWritable: async () => ({
+          write: async blob => { window.savedSample = await blob.text(); }, close: async () => {},
+        }) };
+      };
+    });
+    async function closeWithSave() {
+      await page.evaluate(() => { window.closeResult = MAWE_EDITOR_BRIDGE.requestWindowClose(); });
+      const prompt = page.locator('#editor-window-close');
+      await expect(prompt).toBeVisible();
+      await prompt.locator('.primary').click();
+      return page.evaluate(() => window.closeResult);
+    }
+    expect(await closeWithSave()).toBe(false);
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    await page.evaluate(() => { window.acceptSamplePicker = true; });
+    expect(await closeWithSave()).toBe(true);
+    expect(await page.evaluate(() => window.savedSample)).toContain('Keep standalone sample edit');
+    expect(readFileSync(project, 'utf8')).toBe(original);
   } finally {
     await server?.stop();
     cleanupTempDir(dir);

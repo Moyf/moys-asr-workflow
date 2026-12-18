@@ -565,6 +565,7 @@ class LauncherApi:
         self._browser_editor_owner: subprocess.Popen[str] | None = None
         self._editor_starting = False
         self._editor_quitting = False
+        self._sample_session_dir: tempfile.TemporaryDirectory[str] | None = None
         self.server_log_file: BinaryIO | None = None
         self._native_burn_picker: Callable[[str, Path, str], BurnDestination | None] | None = None
         self._native_project_picker: Callable[[], Path | None] | None = None
@@ -2416,6 +2417,10 @@ class LauncherApi:
         return _open_existing_path(path.resolve().parent)
 
     def start_sample_project(self, payload: Mapping[str, object]) -> dict[str, object]:
+        with self._stop_server_lock:
+            return self._start_sample_project_locked(payload)
+
+    def _start_sample_project_locked(self, payload: Mapping[str, object]) -> dict[str, object]:
         if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
             return _error_result("", "sample_project_unavailable")
         process = self.server_process
@@ -2423,33 +2428,34 @@ class LauncherApi:
             return _error_result("", "sample_project_editor_active")
 
         template = self.paths.root / "assets" / "sample-project"
-        root = default_app_data_root() / "sample-projects"
-        copy_dir: Path | None = None
+        temporary: tempfile.TemporaryDirectory[str] | None = None
         try:
-            root.mkdir(parents=True, exist_ok=True)
-            copy_dir = Path(tempfile.mkdtemp(prefix="maw-sample-", dir=root))
-            # Copy contents, not permissions: packaged resources may be read-only.
-            for name in ("sample.mosp", "sample.mp4"):
-                shutil.copyfile(template / name, copy_dir / name)
+            temporary = tempfile.TemporaryDirectory(prefix="maw-sample-")
+            copy_dir = Path(temporary.name)
+            shutil.copyfile(template / "sample.mosp", copy_dir / "sample.mosp")
+            shutil.copyfile(template / "sample.mp4", copy_dir / "sample.mp4")
         except OSError as error:
-            if copy_dir is not None:
-                shutil.rmtree(copy_dir, ignore_errors=True)
+            if temporary is not None:
+                temporary.cleanup()
             return _error_result("", "sample_project_unavailable", str(error))
 
         project_path = copy_dir / "sample.mosp"
         result = self._start_server(
-            {"jsonPath": str(project_path), "port": _port(payload), "guiLang": _gui_lang(payload)},
+            {"jsonPath": str(project_path), "mediaPath": str(copy_dir / "sample.mp4"),
+             "port": _port(payload), "guiLang": _gui_lang(payload)},
             replace_running=False,
+            sample_session=True,
         )
         if not result.get("ok"):
-            shutil.rmtree(copy_dir, ignore_errors=True)
+            temporary.cleanup()
             return result
+        self._sample_session_dir = temporary
         return {**result, "projectPath": str(project_path)}
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         return self._start_server(payload)
 
-    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True) -> dict[str, object]:
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, sample_session: bool = False) -> dict[str, object]:
         with self._stop_server_lock:
             if self._editor_quitting:
                 return _error_result("port", "server_stop_pending")
@@ -2460,11 +2466,11 @@ class LauncherApi:
                 return _error_result("port", "editor_window_browser")
             self._editor_starting = True
             try:
-                return self._start_owned_server(payload, replace_running=replace_running)
+                return self._start_owned_server(payload, replace_running=replace_running, sample_session=sample_session)
             finally:
                 self._editor_starting = False
 
-    def _start_owned_server(self, payload: Mapping[str, object], *, replace_running: bool) -> dict[str, object]:
+    def _start_owned_server(self, payload: Mapping[str, object], *, replace_running: bool, sample_session: bool) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text:
             return _error_result("jsonPath", "server_project_required")
@@ -2491,6 +2497,8 @@ class LauncherApi:
         if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
             return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
         command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
+        if sample_session:
+            command.extend(["--sample-session", "--sample-export-media", str(self.paths.root / "assets" / "sample-project" / "sample.mp4")])
         command.append("--no-open")
         if replace_running:
             if self._stop_owned_server() is None:
@@ -2818,6 +2826,9 @@ class LauncherApi:
                     host.close()
                 if close_log:
                     self._close_server_log()
+                temporary, self._sample_session_dir = self._sample_session_dir, None
+                if temporary is not None:
+                    temporary.cleanup()
 
     def _read_server_log(self) -> str:
         log_file = self.server_log_file
@@ -3294,6 +3305,38 @@ class LauncherApi:
         return {"ok": True, "busy": any(worker and worker.is_alive() for worker in (
             self.worker, self.batch_worker, self.local_runtime_worker, self.local_prepare_worker, self.alignment_prepare_worker))}
 
+    def open_local_prepare_resource(self, payload: Mapping[str, object]) -> dict[str, object]:
+        """Resolve a visible plan row from trusted configuration, never a supplied path."""
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False, "error": "Resource unavailable"}
+        model_id = payload.get("modelId")
+        model = next((item for item in provider_by_id("local").models
+                      if item.id == model_id and not item.hidden), None)
+        index = payload.get("resourceIndex")
+        if model is None or type(index) is not int or index < 0:
+            return {"ok": False, "error": "Resource unavailable"}
+        values = {key: payload.get(key) for key in ("alignmentModel", "fireredPunc", "device")}
+        values["modelPath"] = _local_model_paths_config(self.paths.env_path).get(model.id, "")
+        if str(payload.get("modelPath") or "").strip() != values["modelPath"]:
+            return {"ok": False, "error": "Resource selection changed"}
+        try:
+            root = effective_config(self.paths.env_path).model_cache_root
+            plan = model_prepare_plan(model, values, root, self._local_runtime_status)
+            rows = plan["rows"]
+            if index >= len(rows):
+                return {"ok": False, "error": "Resource unavailable"}
+            row = rows[index]
+            if row["kind"] != payload.get("kind") or row["label"] != payload.get("label") or not row["ready"] or not row["path"]:
+                return {"ok": False, "error": "Resource unavailable"}
+            directory = Path(str(row["path"]))
+            if row["kind"] == "runtime" and directory.is_file():
+                directory = directory.parent
+            if not directory.is_dir():
+                return {"ok": False, "error": "Resource folder is unavailable"}
+            return _open_existing_path(directory.resolve())
+        except (ValueError, OSError, KeyError, TypeError):
+            return {"ok": False, "error": "Resource unavailable"}
+
     def get_local_models(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         provider = provider_by_id("local")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
@@ -3754,6 +3797,13 @@ class LauncherApi:
                 return False
             # Never use stop_server() here: its explicit, user-requested Stop
             # action can target a different Launcher's server on the same port.
+            native_editor = self._native_burn_host is not None
+            if (not native_editor and self._sample_session_dir is not None
+                    and self.server_process is not None and self.server_process.poll() is None):
+                # Keep main's fallback protection for detached sample media when
+                # there is no native host to acknowledge editor shutdown.
+                self._sample_session_dir._finalizer.detach()
+                self._sample_session_dir = None
             if self._stop_owned_server() is None:
                 self._emit({"type": "editorShutdownPending"})
                 return False
