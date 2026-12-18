@@ -5059,6 +5059,7 @@
   .modal .preview,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview),
   .settings-panel,
+  .font-combobox-options,
   .editor-settings-pages,
   .editor-settings-nav,
   .multi-subtitle-import-preview,
@@ -5081,6 +5082,7 @@
   .modal .preview::-webkit-scrollbar,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar,
   .settings-panel::-webkit-scrollbar,
+  .font-combobox-options::-webkit-scrollbar,
   .multi-subtitle-import-preview::-webkit-scrollbar,
   .gap-remove-list::-webkit-scrollbar,
   .gap-remove-panel-body::-webkit-scrollbar,
@@ -5098,6 +5100,7 @@
   .modal .preview::-webkit-scrollbar-track,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-track,
   .settings-panel::-webkit-scrollbar-track,
+  .font-combobox-options::-webkit-scrollbar-track,
   .multi-subtitle-import-preview::-webkit-scrollbar-track,
   .gap-remove-list::-webkit-scrollbar-track,
   .gap-remove-panel-body::-webkit-scrollbar-track,
@@ -5115,6 +5118,7 @@
   .modal .preview::-webkit-scrollbar-thumb,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb,
   .settings-panel::-webkit-scrollbar-thumb,
+  .font-combobox-options::-webkit-scrollbar-thumb,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb,
   .gap-remove-list::-webkit-scrollbar-thumb,
   .gap-remove-panel-body::-webkit-scrollbar-thumb,
@@ -5135,6 +5139,7 @@
   .modal .preview::-webkit-scrollbar-thumb:hover,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb:hover,
   .settings-panel::-webkit-scrollbar-thumb:hover,
+  .font-combobox-options::-webkit-scrollbar-thumb:hover,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb:hover,
   .gap-remove-list::-webkit-scrollbar-thumb:hover,
   .gap-remove-panel-body::-webkit-scrollbar-thumb:hover,
@@ -5146,6 +5151,7 @@
   .ass-frame-window-body::-webkit-scrollbar-thumb:hover,
   .ass-frame-image-wrap.ass-frame-native::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
+  .font-combobox-options::-webkit-scrollbar-button,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-button { display: none; }
 
 /* === 标记与区段管理窗 —— 复用 .gap-remove-panel 家族样式，只补充自有差异 ===
