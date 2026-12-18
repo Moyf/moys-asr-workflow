@@ -1586,6 +1586,12 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="waveform-drag-playhead" checked> 允许拖动指针
     </label>
 <div class="editor-settings-field">
+    <label class="toggle editor-settings-item">
+      <input type="checkbox" id="allow-cue-drag-overlap" aria-describedby="allow-cue-drag-overlap-hint"> 允许拖动字幕覆盖
+    </label>
+    <small class="editor-settings-hint" id="allow-cue-drag-overlap-hint">开启后，直接拖动字幕块可越过同轨相邻字幕的边界，并缩短被覆盖的部分；不改变手柄或 Shift 换轨。</small>
+    </div>
+<div class="editor-settings-field">
     <label class="editor-settings-item" title="设置相接字幕边界的拖动方式：新模式拖动贴合中缝时两侧联动，传统模式沿用自动吸附开关">      边界拖动
       <select id="adjacent-boundary-mode">
         <option value="dual" selected>中缝联动</option>
