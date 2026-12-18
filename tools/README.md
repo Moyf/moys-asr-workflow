@@ -15,7 +15,7 @@
 | [时间码对比](timestamp-compare.html) | 本地打开，最多载入两个文件；也可从 Launcher 结果链「时间码对比」预载打开 | 按重叠的时间区间归组，拆句和合句可并排查看，缺段不顺延配对；精简仅隐藏辅助时间条，明细仍可展开 |
 | [人工核对清单](verification-checklist/README.md) | Markdown / JSON 生成 | 默认生成 Pro 分类核验页，支持图文指引、问题分级和备份恢复。加 `--classic` 可生成经典勾选页 |
 | [文案重写／文案评审](copy-review/README.md) | 已过期，不再维护 | 保留历史页面与数据用于追溯，不再作为当前文案工作入口 |
-| [开发看板](dev-dashboard/README.md) | 受限 localhost 服务 | 保留任务列、拖拽与状态选择；共用资源走精确路由，CSP 不放宽 |
+| [开发看板](dev-dashboard/README.md) | 受限 localhost 服务 | 任务列、拖拽、状态选择和卡片媒体预览；共用资源走精确路由，CSP 不放宽 |
 | [CHANGELOG 编辑器](changelog-editor/README.md) | 本地 / 看板入口 | 保留编辑预览与文件授权；窄屏上下分屏，不改变写盘与冲突流程；「未发布」带图完成时弹版本号就地升格 |
 | [波形实验台](waveform-compare/README.md) | 暂停维护 | 保留现有实验实现，不继续更新或列为本轮人工验收目标 |
 | [OCR 确认页](term-extract/README.md) | 视频术语候选审阅 | 本次视觉/交互参考；尚未接入 Launcher 工具箱 |

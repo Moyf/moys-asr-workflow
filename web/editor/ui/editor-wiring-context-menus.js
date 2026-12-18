@@ -1,4 +1,4 @@
-import { getOverlayTrack, convertOverlayCueToMain, deleteOverlayCues, assignOverlayColor, clearOverlayColorOnTargets, clearOverlaySticker } from '../cues/overlay-track.js';
+import { getOverlayTrack, convertOverlayCueToMain, deleteOverlayCues, clearOverlaySticker } from '../cues/overlay-track.js';
 
 export function initMaweContextMenusWiring() {
 'use strict';
@@ -14,6 +14,10 @@ function showOverlayContextMenu(x, y, index) {
   const overlay = getOverlayTrack();
   const segment = overlay?.segments?.[index];
   if (!segment) return;
+  const selected = MaweState.selection.indices('overlay');
+  const inside = selected.has(index);
+  const overlayIndices = inside ? [...selected] : [index];
+  const mainIndices = inside ? MaweSelection.activeMainIndices() : [];
   // 主轨同时间段已有字幕时，转回去会产生主轨重叠，置灰禁用；
   // 只把该条叠加段的时间范围与主轨比对，相邻贴合（端点相接）不算占用。
   const mainOccupied = MaweBoot.DATA.segments.some((main) =>
@@ -91,14 +95,15 @@ function showOverlayContextMenu(x, y, index) {
     swatch.addEventListener('click', (e) => {
       e.stopPropagation();
       MaweDom.ctxmenu.classList.remove('show');
-      assignOverlayColor([index], c.name);
+      MaweStickerPicker.assignColor(mainIndices, c.name, overlayIndices);
     });
     swatches.appendChild(swatch);
   });
   colorRow.appendChild(swatches);
   MaweDom.ctxmenu.appendChild(colorRow);
-  if (segment.color || segment.color_ref) {
-    addItem('清除颜色', () => clearOverlayColorOnTargets([index]), { danger: true });
+  if ([...overlayIndices.map(i => overlay.segments[i]), ...mainIndices.map(i => MaweBoot.DATA.segments[i])]
+    .some(cue => cue?.color || cue?.color_ref)) {
+    addItem('清除颜色', () => MaweStickerPicker.clearColorOnTargets(mainIndices, overlayIndices), { danger: true });
   }
   addSep();
   // 组 3：状态与删除（Alt+点击波形块亦可切换，此处为菜单入口）

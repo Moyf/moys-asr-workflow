@@ -1911,6 +1911,25 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             default_audio_track=1,
         )
 
+    def test_generate_waveform_project_binds_converted_audio_before_collecting_peaks(self) -> None:
+        source = self.root / "recording.mp3"
+        source.write_bytes(b"original")
+        converted = self.root / "recording.m4a"
+        converted.write_bytes(b"converted")
+        embedded = {"segments": [], "media": str(converted), "waveform": {
+            "schema": "moy.asr.waveform.v1", "encoding": "i8-minmax-base64",
+            "peak_count": 1, "peaks_per_second": 1, "duration_ms": 1000, "data": "AQI=",
+        }}
+        with (mock.patch("maw.gui_web.project_mp3_m4a", return_value=converted),
+              mock.patch("maw.gui_web.embed_media_caches", return_value=SimpleNamespace(
+                  project=embedded, waveform_error=None, reapeaks_path=None)) as embed):
+            result = self.api.generate_waveform_project({"mediaPath": str(source)})
+        self.assertTrue(result["ok"])
+        self.assertEqual(embed.call_args.kwargs["source_media_path"], converted)
+        self.assertIn("MP3 已转为 M4A", result["warnings"][0])
+        self.assertEqual(json.loads(Path(result["projectPath"]).read_text(encoding="utf-8"))["media"], converted.name)
+        self.assertEqual(source.read_bytes(), b"original")
+
     def test_generate_waveform_project_rejects_invalid_embedded_waveform(self) -> None:
         """Given unusable cache output, When generating waveform, Then no project is published."""
         media = self.root / "clip.wav"
@@ -6931,13 +6950,15 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("北京地域选填（推荐），新加坡地域必填。", page)
         self.assertIn('id="dashscopeRegionHint"', page)
         self.assertIn('id="openDashscopeRegionSettings"', page)
-        self.assertIn('data-i18n="dashscope_region_hint_prefix">如果你不是中国大陆地区的用户，请前往 </span>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → 运行环境</button>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置阿里云百炼地域。</span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span>', page)
+        self.assertIn('<details id="dashscopeRegionOptions" class="field">', page)
+        self.assertIn('data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>', page)
         self.assertNotIn('data-i18n="dashscope_region_hint_advanced"', page)
         self.assertIn('$("dashscopeRegionPanel").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("dashscopeRegionHint").classList.toggle("hidden", current.id !== "qwen");', script)
-        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));', script)
+        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });', script)
         self.assertRegex(script, r'\$\("saveDashscopeRegionSettings"\)\.addEventListener\("click", async \(\) => \{\s*const payload = \{ \.\.\.formPayload\(\), apiKey: provider\(\)\.apiKey \|\| "" \};\s*await saveKeySettings\(payload,')
         self.assertNotIn("SHOW_REGIONAL_FIELDS", script)
         self.assertNotIn("syncWorkspace", script)
@@ -7033,8 +7054,22 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('error_open_faq: "View FAQ"', script)
         self.assertIn('error_open_issue: "Open project homepage"', script)
         self.assertIn(".error-notice {\n  position: relative;\n  display: flex;\n  flex-direction: column;", stylesheet)
-        self.assertIn(".error-notice-actions {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  flex-wrap: wrap;", stylesheet)
-        self.assertIn(".error-notice-actions .small {\n  width: auto;\n  min-height: 30px;\n  white-space: nowrap;", stylesheet)
+        footer = page.split('<div class="error-notice-footer">', 1)[1].split("</div>", 1)[0]
+        self.assertLess(footer.index('id="errorNoticeContext"'), footer.index('id="errorNoticeActions"'))
+        for selector, expected in {
+            ".error-notice-footer": {"display: flex", "align-items: center", "flex-wrap: wrap"},
+            ".error-notice-actions": {
+                "display: flex", "align-items: center", "justify-content: flex-end",
+                "flex-wrap: wrap", "margin-inline-start: auto",
+            },
+            ".error-notice-actions .small": {
+                "width: auto", "min-height: 30px", "max-width: 100%", "white-space: normal", "overflow-wrap: anywhere",
+            },
+        }.items():
+            with self.subTest(selector=selector):
+                rule = stylesheet.split(selector + " {", 1)[1].split("}", 1)[0]
+                declarations = {value.strip() for value in rule.split(";")}
+                self.assertFalse(expected - declarations, expected - declarations)
         self.assertIn(".error-notice-close {\n  position: absolute;\n  top: 13px;\n  right: 14px;", stylesheet)
         self.assertNotIn("grid-template-columns: minmax(0, 1fr) minmax(0, 250px) 26px;", stylesheet)
         self.assertNotIn(".error-notice-actions {\n  display: grid;", stylesheet)

@@ -7,6 +7,15 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
+    rowAtPointerY(clientY) {
+      return this.renderedRows.find(row => {
+        const rect = (row._thumbnailShell || row).getBoundingClientRect();
+        return clientY >= rect.top && clientY <= rect.bottom;
+      });
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
     seekFromPointer(
       event,
       row,
@@ -15,11 +24,7 @@ export function createWaveformModule(dependencies) {
       allowCrossRow = false,
       dragPreview = false,
     ) {
-      const targetRow = allowCrossRow && this.isMultiMode()
-        ? this.renderedRows.find(candidate => {
-          const rect = (candidate._thumbnailShell || candidate).getBoundingClientRect();
-          return event.clientY >= rect.top && event.clientY <= rect.bottom;
-        }) : null;
+      const targetRow = allowCrossRow && this.isMultiMode() ? this.rowAtPointerY(event.clientY) : null;
       const requestedMs = targetRow && targetRow !== row
         ? this.pointerTimeMs(event, targetRow)
         : this.pointerTimeMs(event, row, geometry, allowCrossRow);
@@ -47,16 +52,15 @@ export function createWaveformModule(dependencies) {
     }
 
 
-    // Ctrl(Cmd)+左键拖动空白波形：显示字幕块虚影，松开后交给编辑器
-    // 创建字幕。时间映射固定使用按下时的行几何，避免虚拟行重建或拖出行边界
-    // 后把终点错误地映射到另一行。
+    // 起点和轨道在按下时固定。多行模式与字幕边界拖动一样，横向越界后时间继续延伸。
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    beginCreateCueDrag(event, row, track = 'main') {
-      if (event.button !== 0) return;
+    beginCreateCueDrag(event, row, track = 'main', textTiming = null) {
+      if (event.button !== 0 || event.isPrimary === false || this.createCueDrag) return;
       event.preventDefault();
       event.stopPropagation();
       this.focusWaveform();
       const geometry = this.captureRowGeometry(row);
+      const multi = this.isMultiMode();
       const timing = this.cueTiming();
       const snapToTimeline = (valueMs) => timing.toMs(timing.fromMs(valueMs));
       const startMs = snapToTimeline(this.timeFromPointer(event, row, geometry));
@@ -65,15 +69,14 @@ export function createWaveformModule(dependencies) {
         return;
       }
       const drag = {
+        textTiming,
         pointerId: event.pointerId,
-        row,
         geometry,
         startMs,
         currentMs: startMs,
         startClientX: event.clientX,
         startClientY: event.clientY,
-        lastEvent: event,
-        preview: null,
+        previews: new Map(),
         frame: 0,
         finish: null,
       };
@@ -81,8 +84,17 @@ export function createWaveformModule(dependencies) {
 
       const updatePosition = (nextEvent) => {
         if (!nextEvent) return;
-        drag.lastEvent = nextEvent;
-        const requestedMs = this.timeFromPointer(nextEvent, row, geometry);
+        // 文本打轴也可用指针直接定位另一行；横向越界或经过行间空隙时沿用上一行。
+        const targetRow = textTiming && multi ? this.rowAtPointerY(nextEvent.clientY) : null;
+        if (targetRow) {
+          const targetGeometry = this.captureRowGeometry(targetRow);
+          if (nextEvent.clientX >= targetGeometry.left && nextEvent.clientX <= targetGeometry.left + targetGeometry.width) {
+            drag.geometry = targetGeometry;
+          }
+        }
+        const requestedMs = multi
+          ? clamp(this.timeFromPointerUnbounded(nextEvent, row, drag.geometry), 0, this.durationMs)
+          : this.timeFromPointer(nextEvent, row, drag.geometry);
         // 起点在空白时，拖入已有字幕只把终点挡在字幕边界，
         // 保留之前的“边界阻挡后仍可创建”行为。
         drag.currentMs = this.clampCreateCueTime(
@@ -91,49 +103,63 @@ export function createWaveformModule(dependencies) {
           track,
         );
       };
+      const createPreview = (previewRow) => {
+        const preview = document.createElement('div');
+        preview.className = 'waveform-cue-block waveform-create-preview';
+        preview.dataset.track = track;
+        if (track === 'extension') preview.style.setProperty('--cue-color', '#7a9fc5');
+        if (track === 'overlay') {
+          preview.classList.add('waveform-overlay-block');
+          const rowHeightPx = Number.parseFloat(previewRow.style.height) || 0;
+          preview.classList.toggle('overlay-cover-mode', rowHeightPx > 0 && rowHeightPx < 84);
+        }
+        const label = document.createElement('span');
+        label.className = 'waveform-cue-label';
+        preview.appendChild(label);
+        previewRow.appendChild(preview);
+        drag.previews.set(previewRow, preview);
+        return preview;
+      };
       const updatePreview = () => {
         drag.frame = 0;
         if (this.createCueDrag !== drag) return;
         const start = Math.min(drag.startMs, drag.currentMs);
         const end = Math.max(drag.startMs, drag.currentMs);
-        if (!drag.preview) {
-          drag.preview = document.createElement('div');
-          drag.preview.className = 'waveform-cue-block waveform-create-preview';
-          drag.preview.dataset.track = track;
-          if (track === 'extension') drag.preview.style.setProperty('--cue-color', '#7a9fc5');
-          if (track === 'overlay') {
-            // 叠加字幕创建虚影落在叠加轨 lane（上半区），与正式叠加块同位；
-            // 行高不足 84px 时同样切 cover 模式，直接盖在主字幕块上方。
-            drag.preview.classList.add('waveform-overlay-block');
-            const rowHeightPx = Number.parseFloat(row.style.height) || 0;
-            if (rowHeightPx > 0 && rowHeightPx < 84) {
-              drag.preview.classList.add('overlay-cover-mode');
-            }
-          }
-          const label = document.createElement('span');
-          label.className = 'waveform-cue-label';
-          drag.preview.appendChild(label);
-          row.appendChild(drag.preview);
-        }
-        const duration = Math.max(1, geometry.endMs - geometry.startMs);
-        drag.preview.style.left = `${clamp(((start - geometry.startMs) / duration) * 100, 0, 100)}%`;
-        drag.preview.style.width = `${Math.max(0.25, clamp(((end - start) / duration) * 100, 0, 100))}%`;
         const startTime = timing.fromMs(roundMs(start));
         const endTime = timing.fromMs(roundMs(end));
         const durationTime = timing.fromMs(roundMs(end - start));
-        drag.preview.firstElementChild.textContent = `${timing.format(startTime)} → ${timing.format(endTime)} · ${timing.format(durationTime)}`;
+        const label = `${timing.format(startTime)} → ${timing.format(endTime)} · ${timing.format(durationTime)}`;
+        const activeRows = new Set();
+        for (const previewRow of this.renderedRows) {
+          const rowStart = Number(previewRow.dataset.startMs);
+          const rowEnd = Number(previewRow.dataset.endMs);
+          if (start >= rowEnd || end <= rowStart || start === end) continue;
+          activeRows.add(previewRow);
+          const preview = drag.previews.get(previewRow) || createPreview(previewRow);
+          this.layoutBlock(preview, { start, end }, rowStart, rowEnd, previewRow);
+          preview.firstElementChild.textContent = label;
+        }
+        for (const [previewRow, preview] of drag.previews) {
+          if (activeRows.has(previewRow)) continue;
+          preview.remove();
+          drag.previews.delete(previewRow);
+        }
       };
       const cleanup = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
+        if (textTiming) {
+          window.removeEventListener('blur', onBlur);
+          row.removeEventListener('lostpointercapture', onLostCapture);
+        }
         if (drag.frame) {
           cancelAnimationFrame(drag.frame);
           drag.frame = 0;
         }
         try { row.releasePointerCapture?.(drag.pointerId); } catch (_) {}
-        drag.preview?.remove();
-        drag.preview = null;
+        for (const preview of drag.previews.values()) preview.remove();
+        drag.previews.clear();
       };
       const finish = (commit, finalEvent = null) => {
         if (this.createCueDrag !== drag) return;
@@ -147,25 +173,31 @@ export function createWaveformModule(dependencies) {
           this.options.onCueCreateRejected?.('too-short', start, end);
           return;
         }
-        this.options.addCueRange?.(start, end, drag.startClientX, drag.startClientY, track);
+        this.options.addCueRange?.(start, end, drag.startClientX, drag.startClientY, track, textTiming);
       };
       drag.finish = finish;
       try { row.setPointerCapture?.(drag.pointerId); } catch (_) {}
 
       const onMove = (moveEvent) => {
-        if (this.createCueDrag !== drag) return;
+        if (this.createCueDrag !== drag || moveEvent.pointerId !== drag.pointerId) return;
         if (!(moveEvent.buttons & 1)) {
-          finish(true, moveEvent);
+          finish(!textTiming, moveEvent);
           return;
         }
         updatePosition(moveEvent);
         if (!drag.frame) drag.frame = requestAnimationFrame(updatePreview);
       };
-      const onUp = (upEvent) => finish(true, upEvent);
-      const onCancel = () => finish(false);
+      const onUp = (upEvent) => { if (upEvent.pointerId === drag.pointerId) finish(true, upEvent); };
+      const onCancel = (cancelEvent) => { if (cancelEvent.pointerId === drag.pointerId) finish(false); };
+      const onLostCapture = (event) => { if (event.target === row) onCancel(event); };
+      const onBlur = () => finish(false);
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onCancel);
+      if (textTiming) {
+        window.addEventListener('blur', onBlur);
+        row.addEventListener('lostpointercapture', onLostCapture);
+      }
     }
 
 
@@ -262,11 +294,13 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    beginBlockedCueCreateDrag(event, index, track = 'main', row = null) {
+    beginBlockedCueCreateDrag(event, index, track = 'main', row = null, textTiming = null) {
+      if (event.isPrimary === false || this.createCueDrag) return;
       const target = event.currentTarget;
       const pointerId = event.pointerId;
       const startX = event.clientX;
       const startY = event.clientY;
+      const pending = { textTiming, finish: () => cleanup() };
       let finished = false;
       let moved = false;
       const cleanup = () => {
@@ -275,10 +309,19 @@ export function createWaveformModule(dependencies) {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onCancel);
+        if (textTiming) {
+          window.removeEventListener('blur', cleanup);
+          target.removeEventListener('lostpointercapture', onCancel);
+          if (this.createCueDrag === pending) this.createCueDrag = null;
+        }
         try { target.releasePointerCapture?.(pointerId); } catch (_) {}
       };
       const onMove = (moveEvent) => {
         if (finished || moveEvent.pointerId !== pointerId) return;
+        if (textTiming && !(moveEvent.buttons & 1)) {
+          cleanup();
+          return;
+        }
         const dx = moveEvent.clientX - startX;
         const dy = moveEvent.clientY - startY;
         if (dx * dx + dy * dy < 16) return;
@@ -287,13 +330,13 @@ export function createWaveformModule(dependencies) {
         // 叠加轨启用时，在主轨字幕上按住拖动 = 从按下位置在叠加轨创建字幕：
         // 复用空白处的创建拖动（锚点为按下时间），叠加轨同轨占用仍拒绝。
         if (track === 'main' && row && this.options.getOverlayCreateEnabled?.() === true) {
-          this.beginCreateCueDrag(event, row, 'overlay');
+          this.beginCreateCueDrag(event, row, 'overlay', textTiming);
           return;
         }
         this.options.onCueCreateRejected?.('occupied');
       };
-      const onUp = () => {
-        if (finished) return;
+      const onUp = (upEvent) => {
+        if (finished || upEvent.pointerId !== pointerId) return;
         cleanup();
         if (!moved) {
           if (track === 'extension') this.options.toggleExtensionSelection?.(index);
@@ -301,10 +344,16 @@ export function createWaveformModule(dependencies) {
           else this.options.toggleCueSelection?.(index);
         }
       };
-      const onCancel = () => cleanup();
+      const onCancel = (cancelEvent) => { if (cancelEvent.pointerId === pointerId) cleanup(); };
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onCancel);
+      // 文本打轴从已有字幕上按下时，跨过拖动阈值之前也必须能撤销/取消。
+      if (textTiming) {
+        this.createCueDrag = pending;
+        window.addEventListener('blur', cleanup);
+        target.addEventListener('lostpointercapture', onCancel);
+      }
       try { target.setPointerCapture?.(pointerId); } catch (_) {}
     }
 

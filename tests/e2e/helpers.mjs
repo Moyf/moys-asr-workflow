@@ -223,7 +223,12 @@ export async function makeFirstCueWordSplittable(page) {
 // arrow-key behavior and leaves no Shift-selection anchor for tests that are
 // exercising the editor itself.  Onboarding has its own dedicated spec, so
 // only callers that opt into this helper skip it.
-export async function disableOnboarding(page) {
+export async function disableOnboarding(page, { skipNewFeatures = false } = {}) {
+  if (skipNewFeatures) {
+    await page.route('**/api/new-features', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } })
+      : route.fallback());
+  }
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed');
 
