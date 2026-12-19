@@ -5,7 +5,7 @@ import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweContextMenus } from '../ui/editor-context-menus.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
-import { timelineFrameAlignedMilliseconds } from './editor-timeline.js';
+import { timelineFrameAlignedMilliseconds, waveformCreationRange } from './editor-timeline.js';
 import { commitCuePanelEdit, focusCuePanelText, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 import { getOverlayTrack, addOverlayRangeFromWaveform } from './overlay-track.js';
@@ -29,7 +29,7 @@ export function addExtensionRangeFromWaveform(
   clickX,
   clickY,
   track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
-  { initialText = null } = {},
+  { initialText = null, textTiming = null } = {},
 ) {
   if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
@@ -48,8 +48,7 @@ export function addExtensionRangeFromWaveform(
   const index = insertAt < 0 ? track.segments.length : insertAt;
   const previousEnd = index > 0 ? Number(track.segments[index - 1].end) : 0;
   const nextStart = index < track.segments.length ? Number(track.segments[index].start) : duration;
-  const safeStart = Math.max(previousEnd, Math.min(duration, Math.round(start / 10) * 10));
-  const safeEnd = Math.min(nextStart, Math.max(safeStart, Math.round(end / 10) * 10));
+  const { safeStart, safeEnd } = waveformCreationRange(start, end, previousEnd, nextStart, duration);
   if (safeEnd - safeStart < MaweMultiSubtitleCore.SUBTITLE_MIN_DURATION_MS) {
     MaweHint.flashHint('该空白区域不足 100ms，无法新增副字幕', 'warning');
     return;
@@ -70,7 +69,8 @@ export function addExtensionRangeFromWaveform(
     AsrEditorUtils.shiftGroupReferenceIndices(track.segments, index, 1);
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
     clearSelection({ silent: true });
-    if (!command.commit({ cueList: true, preserveCueListScroll: false })) return;
+    if (!command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) })) return;
+    if (textTiming) return { track_id: track.id, segment_id: segment.id };
     selectOnlyExtension(index, track);
     const extensionText = MaweCoreState.container.querySelector(
       `.multi-extension-cue[data-ext-idx="${index}"] .multi-cue-column.extension, `
@@ -88,14 +88,14 @@ export function addExtensionRangeFromWaveform(
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
     MaweHint.flashHint(`已新增第 ${index + 1} 条副字幕`, 'success');
     return { track_id: track.id, segment_id: segment.id };
-  });
+  }, { textTiming });
 }
 
 
 
 // 批准提交后返回工程内稳定 CueRef；传入文稿时在同一条命令内写入，不再弹空白编辑框。
 export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, track = 'main', options = {}) {
-  const { initialText = null } = options;
+  const { initialText = null, textTiming = null } = options;
   if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   if (track === 'extension') {
     return addExtensionRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, undefined, options);
@@ -120,8 +120,7 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
   const index = insertAt < 0 ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length : insertAt;
   const previousEnd = index > 0 ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index - 1].end : 0;
   const nextStart = index < AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[index].start : duration;
-  const safeStart = Math.max(previousEnd, Math.min(duration, Math.round(start / 10) * 10));
-  const safeEnd = Math.min(nextStart, Math.max(safeStart, Math.round(end / 10) * 10));
+  const { safeStart, safeEnd } = waveformCreationRange(start, end, previousEnd, nextStart, duration);
   if (safeEnd - safeStart < 100) {
     MaweHint.flashHint('该空白区域不足 100ms，无法新增字幕', 'warning');
     return;
@@ -141,7 +140,8 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
     main.segments.splice(index, 0, segment);
     AsrEditorUtils.shiftGroupReferenceIndices(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, index, 1);
     clearSelection({ silent: true });
-    if (!command.commit({ cueList: true, preserveCueListScroll: false })) return;
+    if (!command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) })) return;
+    if (textTiming) return { track_id: main.id, segment_id: segment.id };
     selectOnly(index);
     const cue = MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`);
     if (cue) {
@@ -152,7 +152,7 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
     MaweHint.flashHint(`已新增第 ${index + 1} 条字幕`, 'success');
     return { track_id: main.id, segment_id: segment.id };
-  });
+  }, { textTiming });
 }
 
 
