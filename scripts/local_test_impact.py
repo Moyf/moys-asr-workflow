@@ -266,7 +266,7 @@ def select_packs(paths: list[str], *, release: bool = False, base_ref: str | Non
     if any(not (ROOT / p).is_file() for p in domains):
         fallback = True
         reasons.append('deleted or unavailable input: finite admission and manual risk review')
-    for path in specs:
+    for path in specs | node:
         try:
             source = (ROOT / path).read_text(encoding='utf-8')
         except (OSError, UnicodeError):
