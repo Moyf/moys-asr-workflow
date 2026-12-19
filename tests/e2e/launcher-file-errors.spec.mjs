@@ -1,9 +1,10 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 for (const language of ['zh', 'en']) {
   test(`file failures show actionable guidance and preserve raw report (${language})`, async ({ page }, testInfo) => {

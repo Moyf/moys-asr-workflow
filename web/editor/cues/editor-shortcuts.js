@@ -107,8 +107,11 @@ export function initMaweShortcuts() {
   // 2.0dev supports five or nine active colour slots; all nine remain
   // remappable, while inactive slots safely no-op in the domain handler.
   for (let i = 0; i <= 9; i++) command('color-' + i, i ? '分配颜色 ' + i : '清除颜色', String(i));
-  // Keep this last: older saved overrides take precedence over the new default.
+  // Older saved overrides take precedence over these new defaults.
   command('command-palette', '搜索命令', 'Mod+k');
+  command('format-emphasis', '选中文字切换强调', 'Mod+b');
+  command('format-italic', '选中文字切换斜体', 'Mod+i');
+  command('format-muted', '选中文字切换弱化', 'Mod+/');
   Object.freeze(commands);
 
   function chord(event) {
@@ -123,7 +126,7 @@ export function initMaweShortcuts() {
 
   function validChord(value) {
     return typeof value === 'string'
-      && /^(Mod\+)?(Alt\+)?(Shift\+)?([a-z0-9]|Space|Enter|Delete|Backspace|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown|F[1-9]|F1[0-2])$/.test(value);
+      && /^(Mod\+)?(Alt\+)?(Shift\+)?([a-z0-9/]|Space|Enter|Delete|Backspace|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown|F[1-9]|F1[0-2])$/.test(value);
   }
 
   function addModifiers(value, additions) {
@@ -147,6 +150,9 @@ export function initMaweShortcuts() {
   }
   function effectiveBindings(entry, source = overrides) {
     const active = bindings(entry, source);
+    if (entry.id.startsWith('format-') && active.some(value => !value.startsWith('Mod+'))) {
+      throw new Error('文字格式快捷键必须包含 Ctrl/Cmd');
+    }
     if (entry.id !== 'edit' && active.includes('Enter')) throw new Error(enterReservation);
     if (entry.id !== 'split') {
       const preserveAltSemantics = /^(?:nav|extend)-[adws]$/.test(entry.id)
@@ -380,10 +386,10 @@ export function initMaweShortcuts() {
           break;
         } catch (error) {
           const conflict = error.shortcutConflict;
-          if (conflict?.currentId === 'command-palette'
-              && !Object.hasOwn(candidate, 'command-palette')
+          if ((conflict?.currentId === 'command-palette' || conflict?.currentId?.startsWith('format-'))
+              && !Object.hasOwn(candidate, conflict.currentId)
               && Object.hasOwn(candidate, conflict.previousId)) {
-            candidate['command-palette'] = [];
+            candidate[conflict.currentId] = [];
             continue;
           }
           const overridden = conflict
@@ -526,7 +532,7 @@ export function initMaweShortcuts() {
         // Other text inputs retain their existing modifier-based save behavior.
         else if (!textEditing || (event.ctrlKey || event.metaKey) && (entry?.id === 'save' || entry?.id === 'save-as'
             || commands.some(item => ['save', 'save-as'].includes(item.id) && item.defaults.includes(physical)))) {
-          if (entry) result = projectedEvent(event, entry.id === 'command-palette' ? 'Unidentified' : match.target);
+          if (entry) result = projectedEvent(event, entry.id === 'command-palette' || entry.id.startsWith('format-') ? 'Unidentified' : match.target);
           else if (overridden) result = projectedEvent(event, 'Unidentified');
         }
       }

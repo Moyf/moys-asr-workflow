@@ -1,0 +1,95 @@
+{
+  "schema": "moy.asr.project.v2",
+  "media": "sample.mp4",
+  "media_metadata": {
+    "video_fps": 24,
+    "video_fps_ratio": "24/1",
+    "video_width": 640,
+    "video_height": 360,
+    "selected_audio_track": 0
+  },
+  "tracks": [
+    {
+      "id": "main",
+      "role": "main",
+      "name": "主字幕",
+      "enabled": true,
+      "segments": [
+        {
+          "start": 150,
+          "end": 1900,
+          "text": "这里是示例工程",
+          "items": [
+            {
+              "start": 150,
+              "end": 760,
+              "text": "这里是"
+            },
+            {
+              "start": 760,
+              "end": 1900,
+              "text": "示例工程"
+            }
+          ],
+          "id": "main-cue-1"
+        },
+        {
+          "start": 2150,
+          "end": 3900,
+          "text": "按空格播放或暂停",
+          "items": [
+            {
+              "start": 2150,
+              "end": 2940,
+              "text": "按空格"
+            },
+            {
+              "start": 2940,
+              "end": 3900,
+              "text": "播放或暂停"
+            }
+          ],
+          "id": "main-cue-2"
+        },
+        {
+          "start": 4150,
+          "end": 5950,
+          "text": "双击字幕试着改几个字",
+          "items": [
+            {
+              "start": 4150,
+              "end": 4880,
+              "text": "双击字幕"
+            },
+            {
+              "start": 4880,
+              "end": 5950,
+              "text": "试着改几个字"
+            }
+          ],
+          "id": "main-cue-3"
+        }
+      ],
+      "language": "zh",
+      "timestamp_granularity": "word",
+      "preview_visible": true,
+      "variant": "plain",
+      "export": {
+        "enabled": true
+      }
+    }
+  ],
+  "bilingual": {
+    "display_mode": "both"
+  },
+  "bindings": [],
+  "subtitle_groups": {
+    "next_id": 1,
+    "color": [],
+    "sticker": []
+  },
+  "palette_size": 5,
+  "annotation_mode": "color",
+  "speakers": [],
+  "speaker_shortcuts": {}
+}
