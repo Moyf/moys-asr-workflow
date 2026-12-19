@@ -289,6 +289,8 @@ async function mockLocalRuntimeBackend(page) {
       value: { writeText: async (text) => window.__runtimeReports.push(text) },
     });
     window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async (payload) => {
+      if (method === 'send_notification') (window.__taskNotifications ??= []).push(payload);
+      if (method === 'cancel_transcription') window.__cancelledTranscription = true;
       if (method === 'get_config') return initialConfig;
       if (method === 'get_local_runtime') {
         window.__runtimeRequests.push(payload);
@@ -306,6 +308,30 @@ async function mockLocalRuntimeBackend(page) {
 async function openRuntimeSettings(page) {
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
+}
+
+for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
+  test('concurrent OCR event leaves transcription active and cancellable: ' + code, async ({ page }) => {
+    await mockLocalRuntimeBackend(page);
+    await page.evaluate(() => { window.MAWLauncher.config.notifyOnComplete = true; });
+    await page.locator('#mediaPath').fill('D:\\Demo\\clip.mp4');
+    await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+    await page.locator('#apiKey').fill('sk-mock-key');
+    await page.locator('#start').click();
+    await expect(page.locator('#stop')).toBeEnabled();
+    await openRuntimeSettings(page);
+    const install = page.locator('#installOcrRuntime');
+    await install.click();
+    await expect(install).toHaveText('取消安装');
+    await page.evaluate(code => window.MAWLauncher.onBackendEvent({ type: 'error', code, detail: 'OCR only' }), code);
+    await expect(install).not.toHaveText('取消安装');
+    if (code.endsWith('_failed')) await expect(page.locator('#errorNotice')).toBeVisible();
+    await page.locator('#settingsClose').click();
+    await expect(page.locator('#stop')).toBeVisible();
+    expect(await page.evaluate(() => window.__taskNotifications || [])).toEqual([]);
+    await page.locator('#stop').click();
+    await expect.poll(() => page.evaluate(() => window.__cancelledTranscription)).toBe(true);
+  });
 }
 
 test('a stalled download reports silence, retries the same target and allows an acknowledged cancel', async ({ page }) => {
@@ -1669,6 +1695,33 @@ test('keeps local runtime events working after the page learns that installation
 
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeReady' }));
   await expect(page.locator('#status')).toHaveText('本地模型支持已安装完成');
+});
+
+test('alignment refresh preserves the independently installed local MOSS runtime', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    const runtime = { ok: true, ready: true, status: 'ready', path: 'moss-runtime' };
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return { ...initial, localRuntime: runtime };
+      if (method === 'get_local_runtime') return runtime;
+      if (method === 'get_local_models') return { ok: true, runtime, models: [] };
+      if (method === 'get_alignment_models') return { ok: true,
+        models: initial.alignmentModels.map(model => ({ ...model, runtimeAvailable: false, status: 'missing' })),
+        runtime: { ready: false, path: 'default-runtime' }, modelCacheRoot: '/alignment-scanned' };
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#provider').selectOption('local');
+  await page.locator('#model').selectOption('moss-transcribe-diarize-local');
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.localRuntime.path)).toBe('moss-runtime');
+  await page.evaluate(() => {
+    window.MAWLauncher.config.modelCacheRoot = '/before-refresh';
+    window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+  });
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('/alignment-scanned');
+  expect(await page.evaluate(() => window.MAWLauncher.config.localRuntime)).toMatchObject({ ready: true, path: 'moss-runtime' });
 });
 
 test('runtime rescan retains inventory during delayed success and failure', async ({ page }) => {
