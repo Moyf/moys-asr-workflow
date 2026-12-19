@@ -3675,11 +3675,17 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
 
     def prepare_sample_media(self) -> None:
         try:
-            host = self.headers.get("Host", "")
             port = self.editor_server.server_address[1]
-            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+            allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            if port == 80:
+                allowed.update(("127.0.0.1", "localhost"))
+            hosts = self.headers.get_all("Host", [])
+            tokens = self.headers.get_all("X-MAW-Request-Token", [])
+            if (len(hosts) != 1 or hosts[0].lower() not in allowed
+                    or self.headers.get_all("Origin", []) != [f"http://{hosts[0].lower()}"]
+                    or len(tokens) != 1):
                 raise PermissionError("无效的编辑器来源")
-            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            self._check_request_token({"requestToken": tokens[0]})
             request = self.read_json_request(max_bytes=4096)
             if not isinstance(request, dict) or set(request) != {"bindingGeneration", "sourceMediaId"}:
                 raise ValueError("请求格式错误")
