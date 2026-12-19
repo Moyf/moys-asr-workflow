@@ -7113,8 +7113,19 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('error_open_faq: "View FAQ"', script)
         self.assertIn('error_open_issue: "Open project homepage"', script)
         self.assertIn(".error-notice {\n  position: relative;\n  display: flex;\n  flex-direction: column;", stylesheet)
-        self.assertIn(".error-notice-actions {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  flex-wrap: wrap;", stylesheet)
-        self.assertIn(".error-notice-actions .small {\n  width: auto;\n  min-height: 30px;\n  white-space: nowrap;", stylesheet)
+        # Check the responsive footer's declarations, not their order in the stylesheet.
+        footer_rules = {
+            ".error-notice-footer": ("display: flex", "align-items: center", "flex-wrap: wrap"),
+            ".error-notice-actions": ("display: flex", "align-items: center", "justify-content: flex-end", "flex-wrap: wrap", "margin-inline-start: auto"),
+            ".error-notice-actions .small": ("width: auto", "min-height: 30px", "max-width: 100%", "white-space: normal", "overflow-wrap: anywhere"),
+        }
+        for selector, expected in footer_rules.items():
+            with self.subTest(selector=selector):
+                blocks = re.findall(rf"^{re.escape(selector)}\s*\{{([^{{}}]*)\}}", stylesheet, re.MULTILINE)
+                self.assertEqual(len(blocks), 1)
+                declarations = {part.strip() for part in blocks[0].split(";")}
+                for declaration in expected:
+                    self.assertIn(declaration, declarations)
         self.assertIn(".error-notice-close {\n  position: absolute;\n  top: 13px;\n  right: 14px;", stylesheet)
         self.assertNotIn("grid-template-columns: minmax(0, 1fr) minmax(0, 250px) 26px;", stylesheet)
         self.assertNotIn(".error-notice-actions {\n  display: grid;", stylesheet)
