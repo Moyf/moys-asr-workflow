@@ -497,7 +497,8 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
 
 // 叠加轨创建入口：与主轨不同，允许与主字幕时间重叠（这正是叠加轨的用途）；
 // 只要求不与叠加轨自身已有段重叠，范围夹进相邻叠加段之间。
-function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY) {
+function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, { initialText = null } = {}) {
+  if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   let overlay = getOverlayTrack() || { segments: [] };
   if (!Array.isArray(overlay.segments)) {
     MaweHint.flashHint('当前没有可用的叠加字幕轨', 'invalid');
@@ -528,32 +529,36 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
   return MaweCommands.run('新增叠加字幕', (command) => {
     overlay = AsrEditorUtils.ensureOverlayTrack(MaweBoot.DATA);
     MaweAssManagerWiring?.initializeProjectStyles?.();
-    overlay.segments.splice(index, 0, {
+    const segment = {
       id: AsrEditorUtils.uniqueStableSegmentId(
         AsrEditorUtils.subtitleGroupTracks(MaweBoot.DATA).flatMap(t => t.segments), `overlay-${index + 1}`, 'overlay'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: initialText ?? '',
       items: [],
       _dirty: true,
-    });
+    };
+    overlay.segments.splice(index, 0, segment);
     // 叠加轨组引用是数组下标：插入点及其后的 head 右移一位。
     AsrEditorUtils.shiftGroupReferenceIndices(overlay.segments, index, 1);
     overlay._dirty = true;
     MaweSelection.clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    if (!command.commit({ cueList: true, preserveCueListScroll: false })) return;
     selectOverlayCueRow(index);
     // 与主/副字幕一致：新建后在字幕块上方弹出快速编辑气泡直接输入；
     // 气泡打不开时回退聚焦下方字幕面板文本框。
-    if (MaweCoreState.waveformEditor?.openCueQuickEditAtIndex) {
-      MaweCoreState.waveformEditor.openCueQuickEditAtIndex(
-        'overlay', index, () => focusCuePanelText(index, 'overlay'));
-    } else {
-      focusCuePanelText(index, 'overlay');
+    if (initialText === null) {
+      if (MaweCoreState.waveformEditor?.openCueQuickEditAtIndex) {
+        MaweCoreState.waveformEditor.openCueQuickEditAtIndex(
+          'overlay', index, () => focusCuePanelText(index, 'overlay'));
+      } else {
+        focusCuePanelText(index, 'overlay');
+      }
     }
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
 
     MaweHint.flashHint(`已新增第 ${index + 1} 条叠加字幕`, 'success');
+    return { track_id: overlay.id, segment_id: segment.id };
   });
 }
 
