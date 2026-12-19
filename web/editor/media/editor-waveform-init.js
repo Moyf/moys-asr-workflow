@@ -14,6 +14,23 @@ export function initMaweWaveformInit() {
 
 
 
+  const CUE_DRAG_OVERLAP_HINT_SEEN = 'maw.editor.cue-drag-overlap-hint-seen.v1';
+  let cueDragOverlapHintShown = false;
+
+  function showCueDragOverlapHint() {
+    if (cueDragOverlapHintShown) return;
+    cueDragOverlapHintShown = true;
+    try {
+      if (global.localStorage.getItem(CUE_DRAG_OVERLAP_HINT_SEEN)) return;
+      global.localStorage.setItem(CUE_DRAG_OVERLAP_HINT_SEEN, '1');
+    } catch (_) {
+      // If persistent storage is unavailable, still show only once per page.
+    }
+    const message = '已停在相邻字幕边界。按住 {alt} 拖动可覆盖。';
+    MaweHint.flashHint(global.MAWE_I18N?.translateText?.(message)
+      || message.replace('{alt}', global.AsrEditorUtils.altKeyLabel()), 'info', { dismissible: true });
+  }
+
   function initWaveformEditor() {
   let timingCommand = null;
   if (!window.AsrWaveform) {
@@ -345,6 +362,7 @@ export function initMaweWaveformInit() {
     getClickTarget: () => MaweSettings.EDITOR_SETTINGS.clickTarget,
     getAutoSnapAdjacentCues: () => MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues,
     getAllowCueDragOverlap: () => MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap,
+    onCueDragOverlapBlocked: showCueDragOverlapHint,
     getAdjacentBoundaryMode: () => MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode,
     getCueTiming: () => MaweTimeline.timelineTimingAdapter(),
     getSnapToFrame: () => MaweTimeline.timelineIsFrameMode() && MaweSettings.EDITOR_SETTINGS.timelineSnapToFrame,
