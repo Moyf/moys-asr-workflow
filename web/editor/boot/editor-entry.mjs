@@ -112,6 +112,7 @@ import { initMaweStickerPreviewWiring } from '../media/editor-wiring-sticker-pre
 import { initMaweExportActionsWiring } from '../io/editor-wiring-export-actions.js';
 import { initMaweBurnVideoWiring } from '../io/editor-wiring-burn-video.js';
 import { initMaweToolbarMenusWiring } from '../ui/editor-wiring-toolbar-menus.js';
+import { initExportWorkbench } from '../ui/editor-export-workbench.js';
 import { initMaweProjectInputsWiring } from '../io/editor-wiring-project-inputs.js';
 import { initMaweMediaInputsWiring } from '../media/editor-wiring-media-inputs.js';
 import { initMaweStickerRootWiring } from '../io/editor-wiring-sticker-root.js';
@@ -250,6 +251,7 @@ function bindEditorEvents() {
   initMaweExportActionsWiring();
   initMaweBurnVideoWiring();
   initMaweToolbarMenusWiring();
+  initExportWorkbench();
   const projectFileActions = initMaweProjectInputsWiring();
   const { pickExtensionSubtitle, ...mediaFileActions } = initMaweMediaInputsWiring();
   initMaweStickerRootWiring();
