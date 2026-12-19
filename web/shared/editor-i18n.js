@@ -699,7 +699,7 @@ export function initEditorI18n() {
     '保留版本数': 'Versions to keep',
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
-    '撤销': 'Undo', '重做': 'Redo',
+    '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -2331,6 +2331,16 @@ export function initEditorI18n() {
       : AsrEditorUtils.altKeyLabel());
   }
 
+  function translateSecondaryDeletion(part) {
+    const deletion = /^删除\s*(\d+)\s*条副字幕(并解除相关绑定)?$/.exec(part);
+    if (!deletion) return null;
+    return `deleted ${deletion[1]} secondary subtitle${deletion[1] === '1' ? '' : 's'}${deletion[2] ? ' and removed related bindings' : ''}`;
+  }
+
+  function translateMergeImpact(part) {
+    return translateSecondaryDeletion(part) ?? translateText(part, EN);
+  }
+
   function translateText(value, lang = language) {
     const text = String(value ?? '');
     if (text === '旧工程需要另存为 v2，原文件将保留（{mod}+S）') {
@@ -2599,11 +2609,21 @@ export function initEditorI18n() {
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return `Merged ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? '; previous bindings were removed' : ''}`;
     match = /^已合并\s+(\d+)\s+条(?:，(.+))?$/.exec(text);
-    if (match) return `Merged ${match[1]} subtitles${match[2] ? `; ${match[2].split('，').map(part => translateText(part, EN)).join('; ')}` : ''}`;
+    if (match) {
+      const impacts = match[2]?.split('，').map(translateMergeImpact);
+      return `Merged ${match[1]} subtitles${impacts ? '; ' + impacts.join('; ') : ''}`;
+    }
     match = /^裁剪\s*(\d+)\s*条其他副字幕(并解除相关绑定)?$/.exec(text);
     if (match) return `trimmed ${match[1]} other secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? ' and removed related bindings' : ''}`;
-    match = /^删除\s*(\d+)\s*条副字幕(并解除相关绑定)?$/.exec(text);
-    if (match) return `deleted ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? ' and removed related bindings' : ''}`;
+    match = /^(已)?删除\s+(\d+)\s+条(副|叠加)?字幕$/.exec(text);
+    if (match) {
+      const role = match[3] === '副' ? 'secondary ' : match[3] === '叠加' ? 'overlay ' : '';
+      return `${match[1] ? 'Deleted' : 'Delete'} ${match[2]} ${role}subtitle${match[2] === '1' ? '' : 's'}`;
+    }
+    const deletionImpact = translateSecondaryDeletion(text);
+    if (deletionImpact) return deletionImpact;
+    match = /^已删除 (\d+) 条副字幕，已解除 (\d+) 组绑定，主字幕已保留$/.exec(text);
+    if (match) return `Deleted ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'} and removed ${match[2]} binding${match[2] === '1' ? '' : 's'}. Main subtitles were kept.`;
     match = /^已绑定主字幕\s+(\d+)\s+与副字幕\s+(\d+)$/.exec(text);
     if (match) return `Bound main subtitle ${match[1]} to secondary subtitle ${match[2]}`;
     match = /^已替换主字幕\s+(\d+)\s+的绑定，改为副字幕\s+(\d+)$/.exec(text);
@@ -2652,7 +2672,7 @@ export function initEditorI18n() {
         if (inner) return `snapped ${inner[2]} intervals`;
         inner = /^吸收\s*(\d+)\s*条短字幕$/.exec(part);
         if (inner) return `absorbed ${inner[1]} short subtitles`;
-        return translateText(part, EN);
+        return translateMergeImpact(part);
       });
       return `${'Join / merge subtitles'}: ${parts.join(', ')}`;
     }
@@ -2665,8 +2685,6 @@ export function initEditorI18n() {
     if (match) return `Created subtitle ${match[1]}`;
     match = /^已新增第\s*(\d+)\s*条叠加字幕$/.exec(text);
     if (match) return `Created overlay subtitle ${match[1]}`;
-    match = /^删除\s+(\d+)\s+条字幕$/.exec(text);
-    if (match) return `Delete ${match[1]} subtitles`;
     match = /^已将关联字幕统一设为「(.+)」$/.exec(text);
     if (match) return `All linked subtitles set to ${translateText(match[1])}`;
     match = /^已将字幕设为「(.+)」$/.exec(text);
