@@ -54,6 +54,8 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
             "  MAW.exe --inspect-subtitles \"clip.srt\"\n"
             "  MAW.exe --shift-subtitles \"clip.srt\" --offset-ms -250 -o \"shifted.srt\"\n"
             "  MAW.exe --upgrade-project \"old.mosp\" -o \"converted.mosp\"\n"
+            "  MAW.exe --list-cues \"clip.mosp\" --from-ms 1800 --to-ms 3500\n"
+            "  MAW.exe --edit-cue \"clip.mosp\" --cue-id ID --revision REV --new-text \"已校对\" --dry-run\n"
             "  MAW.exe --server 8250\n"
             "  MAW.exe --stop-server 8250\n"
             "\n"
@@ -91,8 +93,19 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     server_group.add_argument("--inspect-subtitles", metavar="FILE", help="验证 SRT 或 MOSP/JSON，输出只读 JSON 摘要")
     server_group.add_argument("--shift-subtitles", metavar="FILE", help="整份 SRT 或 v2 MOSP 字幕平移；保留原文件")
     server_group.add_argument("--upgrade-project", metavar="FILE", help="将旧 MOSP/JSON 显式转换为 v2；保留原文件")
+    server_group.add_argument("--list-cues", metavar="FILE", help="查询 v2 工程时间范围内有限条字幕")
+    server_group.add_argument("--edit-cue", metavar="FILE", help="按字幕 ID 修改一条正文，另存新工程")
+    parser.add_argument("--from-ms", type=int, help="查询起点（含），源媒体毫秒")
+    parser.add_argument("--to-ms", type=int, help="查询终点（不含），源媒体毫秒")
+    parser.add_argument("--limit", type=int, help="查询最多返回 1 到 30 条字幕（默认 10）")
+    parser.add_argument("--track-id", help="查询时只看指定轨道 ID")
+    parser.add_argument("--cue-id", help="要修改的工程内唯一字幕 ID")
+    parser.add_argument("--revision", help="字幕查询返回的完整工程版本标记")
+    parser.add_argument("--new-text", help="一条字幕的新正文")
+    parser.add_argument("--new-text-file", help="从 UTF-8 文本文件读取一条字幕的新正文")
+    parser.add_argument("--drop-word-timing", action="store_true", help="改字无法保留字词码时，明确允许该句回退为句级时间码")
     parser.add_argument("--offset-ms", type=int, help="仅用于字幕平移，有符号整数毫秒（正数变晚）")
-    parser.add_argument("--dry-run", action="store_true", help="用于字幕平移或工程转换；验证结果，不写文件，不使用 -o")
+    parser.add_argument("--dry-run", action="store_true", help="用于字幕平移、工程转换或逐条字幕编辑；验证结果，不写文件，不使用 -o")
     parser.add_argument(
         "--encoder",
         choices=("auto", "cpu", "nvenc", "amf", "qsv"),
@@ -187,10 +200,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("[deprecated] " + RETIREMENT_MESSAGE, file=sys.stderr)
     if args.alignment_check and not args.align_script:
         parser.error("--alignment-check 需要 --align-script")
+    if args.list_cues is not None or args.edit_cue is not None:
+        return _run_cue_file(parser, args)
+    if any(getattr(args, name) != parser.get_default(name) for name in _CUE_ONLY_ARGS):
+        parser.error("逐条字幕参数仅用于 --list-cues 或 --edit-cue")
     if args.inspect_subtitles or args.shift_subtitles or args.upgrade_project:
         return _run_subtitle_file(parser, args)
     if args.offset_ms is not None or args.dry_run:
-        parser.error("--dry-run 仅用于字幕平移或工程转换；--offset-ms 仅用于字幕平移")
+        parser.error("--dry-run 仅用于字幕平移、工程转换或逐条字幕编辑；--offset-ms 仅用于字幕平移")
     if args.compare:
         return _run_compare(parser, args)
     if args.burn:
@@ -202,6 +219,55 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.stop_server is not None:
         return _run_stop_server(parser, args)
     return _run_transcription(parser, args)
+
+
+_CUE_LIST_ARGS = {"from_ms", "to_ms", "limit", "track_id"}
+_CUE_EDIT_ARGS = {"cue_id", "revision", "new_text", "new_text_file", "drop_word_timing"}
+_CUE_ONLY_ARGS = _CUE_LIST_ARGS | _CUE_EDIT_ARGS
+
+
+def _run_cue_file(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    from maw.cli_cues import DEFAULT_CUE_LIMIT, MAX_CUE_LIMIT, edit_cue, list_cues
+    from maw.cli_subtitles import MAX_TIME
+
+    reading = args.list_cues is not None
+    allowed = {"list_cues", *_CUE_LIST_ARGS} if reading else {"edit_cue", "outputs", "dry_run", *_CUE_EDIT_ARGS}
+    if any(name not in allowed and value != parser.get_default(name) for name, value in vars(args).items()):
+        parser.error("逐条字幕命令不能与其他操作参数混用")
+    if reading:
+        if args.from_ms is None or args.to_ms is None or not 0 <= args.from_ms < args.to_ms <= MAX_TIME:
+            parser.error("--list-cues 需要 0 <= --from-ms < --to-ms 的安全整数毫秒范围")
+        limit = args.limit if args.limit is not None else DEFAULT_CUE_LIMIT
+        if not 1 <= limit <= MAX_CUE_LIMIT:
+            parser.error(f"--limit 必须在 1 到 {MAX_CUE_LIMIT} 之间")
+    else:
+        if (
+            not args.cue_id or not args.revision or args.new_text_file == ""
+            or (args.new_text is None) == (args.new_text_file is None)
+        ):
+            parser.error("--edit-cue 需要 --cue-id、--revision，以及 --new-text 或 --new-text-file（二选一）")
+        if args.dry_run and args.outputs:
+            parser.error("--dry-run 不支持 -o")
+        if not args.dry_run and (not args.outputs or len(args.outputs) != 1):
+            parser.error("需要一个 -o 输出文件，或使用 --dry-run")
+    try:
+        if reading:
+            result = list_cues(Path(args.list_cues), args.from_ms, args.to_ms, limit, args.track_id)
+        else:
+            result = edit_cue(
+                Path(args.edit_cue), cue_id=args.cue_id, revision=args.revision, text=args.new_text,
+                text_file=Path(args.new_text_file) if args.new_text_file else None,
+                output=Path(args.outputs[0]) if args.outputs else None, drop_word_timing=args.drop_word_timing,
+            )
+        encoded = json.dumps(result, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    except OverflowError:
+        print("处理逐条字幕失败：输入有超出可表示范围的数字", file=sys.stderr)
+        return 1
+    except (ValueError, OSError, RecursionError) as error:
+        print(f"处理逐条字幕失败：{error}", file=sys.stderr)
+        return 1
+    print(encoded.decode("utf-8"))
+    return 0
 
 
 def _run_subtitle_file(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:

@@ -120,9 +120,9 @@ def _finite_float(value: str) -> float:
     return number
 
 
-def _read_project(source: Path) -> dict[str, Any]:
+def _decode_project(data: bytes) -> dict[str, Any]:
     project = json.loads(
-        source.read_text(encoding="utf-8-sig"),
+        data.decode("utf-8-sig"),
         object_pairs_hook=_unique_properties,
         parse_constant=_invalid_number,
         parse_float=_finite_float,
@@ -130,6 +130,10 @@ def _read_project(source: Path) -> dict[str, Any]:
     if not isinstance(project, dict) or ("schema" in project and not isinstance(project["schema"], str)):
         raise ValueError("工程 JSON 必须是对象，schema 若存在必须是字符串")
     return project
+
+
+def _read_project(source: Path) -> dict[str, Any]:
+    return _decode_project(source.read_bytes())
 
 
 def _project_report(project: dict[str, Any], schema: str | None) -> dict[str, Any]:
