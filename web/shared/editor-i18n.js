@@ -2328,6 +2328,16 @@ export function initEditorI18n() {
       : AsrEditorUtils.altKeyLabel());
   }
 
+  function translateSecondaryDeletion(part) {
+    const deletion = /^删除\s*(\d+)\s*条副字幕(并解除相关绑定)?$/.exec(part);
+    if (!deletion) return null;
+    return `deleted ${deletion[1]} secondary subtitle${deletion[1] === '1' ? '' : 's'}${deletion[2] ? ' and removed related bindings' : ''}`;
+  }
+
+  function translateMergeImpact(part) {
+    return translateSecondaryDeletion(part) ?? translateText(part, EN);
+  }
+
   function translateText(value, lang = language) {
     const text = String(value ?? '');
     if (text === '旧工程需要另存为 v2，原文件将保留（{mod}+S）') {
@@ -2596,7 +2606,10 @@ export function initEditorI18n() {
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return `Merged ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? '; previous bindings were removed' : ''}`;
     match = /^已合并\s+(\d+)\s+条(?:，(.+))?$/.exec(text);
-    if (match) return `Merged ${match[1]} subtitles${match[2] ? `; ${match[2].split('，').map(part => translateText(part, EN)).join('; ')}` : ''}`;
+    if (match) {
+      const impacts = match[2]?.split('，').map(translateMergeImpact);
+      return `Merged ${match[1]} subtitles${impacts ? '; ' + impacts.join('; ') : ''}`;
+    }
     match = /^裁剪\s*(\d+)\s*条其他副字幕(并解除相关绑定)?$/.exec(text);
     if (match) return `trimmed ${match[1]} other secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? ' and removed related bindings' : ''}`;
     match = /^(已)?删除\s+(\d+)\s+条(副|叠加)?字幕$/.exec(text);
@@ -2604,10 +2617,10 @@ export function initEditorI18n() {
       const role = match[3] === '副' ? 'secondary ' : match[3] === '叠加' ? 'overlay ' : '';
       return `${match[1] ? 'Deleted' : 'Delete'} ${match[2]} ${role}subtitle${match[2] === '1' ? '' : 's'}`;
     }
+    const deletionImpact = translateSecondaryDeletion(text);
+    if (deletionImpact) return deletionImpact;
     match = /^已删除 (\d+) 条副字幕，已解除 (\d+) 组绑定，主字幕已保留$/.exec(text);
     if (match) return `Deleted ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'} and removed ${match[2]} binding${match[2] === '1' ? '' : 's'}. Main subtitles were kept.`;
-    match = /^删除\s*(\d+)\s*条副字幕(并解除相关绑定)?$/.exec(text);
-    if (match) return `deleted ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? ' and removed related bindings' : ''}`;
     match = /^已绑定主字幕\s+(\d+)\s+与副字幕\s+(\d+)$/.exec(text);
     if (match) return `Bound main subtitle ${match[1]} to secondary subtitle ${match[2]}`;
     match = /^已替换主字幕\s+(\d+)\s+的绑定，改为副字幕\s+(\d+)$/.exec(text);
@@ -2656,7 +2669,7 @@ export function initEditorI18n() {
         if (inner) return `snapped ${inner[2]} intervals`;
         inner = /^吸收\s*(\d+)\s*条短字幕$/.exec(part);
         if (inner) return `absorbed ${inner[1]} short subtitles`;
-        return translateText(part, EN);
+        return translateMergeImpact(part);
       });
       return `${'Join / merge subtitles'}: ${parts.join(', ')}`;
     }
