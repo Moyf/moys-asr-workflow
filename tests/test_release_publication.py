@@ -78,7 +78,11 @@ class ReleasePublicationTests(CompactContainerAssertions, unittest.TestCase):
         release = (root / '.github/workflows/release.yml').read_text(encoding='utf-8')
         pages = (root / '.github/workflows/deploy-editor-pages.yml').read_text(encoding='utf-8')
         self.assertIn('uses: ./.github/workflows/deploy-editor-pages.yml', release)
-        self.assertIn('needs: publish', release)
+        refresh = release.split('  refresh-website:', 1)[1]
+        self.assertIn('needs: publish', refresh)
+        self.assertIn("!cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')", refresh)
+        self.assertIn("(!contains(github.ref_name, '-') || contains(github.ref_name, '-beta.'))", refresh)
+        self.assertIn('expected_tag: ${{ github.ref_name }}', refresh)
         self.assertIn('workflow_call:', pages)
         self.assertIn('cancel-in-progress: false', pages)
         self.assertIn('ref: main', pages)
