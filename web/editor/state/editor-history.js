@@ -1,5 +1,8 @@
 import { MaweTextTiming } from '../media/editor-text-timing.js';
 import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweProjectLoad } from '../io/editor-project-load.js';
+import { MaweServerSave } from '../io/editor-server-save.js';
+import { createScopedUndoNotice } from './editor-scoped-undo.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { renderCurrentCuePanel, renderAll } from '../cues/editor-cue-panel.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
@@ -288,6 +291,66 @@ export function initMaweHistory() {
   }
 
 
+  function toastUndoBlocked() {
+    const waveform = MaweCoreState.waveformEditor;
+    return historyGuarded() || MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
+      || MaweAssCuePosition?.dragging || Boolean(waveform?.drag || waveform?.wordDrag || waveform?.markerDrag
+        || waveform?.createCueDrag || waveform?.markerCreateDrag || waveform?.cueQuickEdit)
+      || Boolean(MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState
+        || MaweCuePanelState.cuePanelUndoRecord || MaweCuePanelState.cuePanelUndoPushed);
+  }
+
+  function applyToastUndo(record) {
+    const current = snapshotCurrentForKind(record.kind, record.label, record);
+    const version = editorHistory.version();
+    try {
+      if (!applyHistoryRecord(record) || editorHistory.version() !== version) {
+        throw new Error('Undo snapshot did not restore against its original history');
+      }
+    } catch (error) {
+      if (editorHistory.version() === version) {
+        try { applyHistoryRecord(current); } catch (rollbackError) { console.error('Undo rollback failed', rollbackError); }
+      }
+      updateUndoRedoButtons();
+      MaweHint.flashHint('撤销失败', 'warning', { error });
+      return false;
+    }
+    editorHistory.popUndo(current);
+    MaweState.markProjectDirty();
+    MaweViewUpdates.invalidate({ save: true });
+    MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success', { passive: true });
+    updateUndoRedoButtons();
+    return true;
+  }
+
+  const undoNotice = createScopedUndoNotice({
+    top: editorHistory.peekUndo,
+    revision: editorHistory.version,
+    scope: () => MaweState.projectLoadPending ? null : [
+      MaweState.projectEpoch, MaweState.projectLoadGeneration, MaweProjectLoad.projectBindingEpoch,
+      MaweBoot.SERVER_CONFIG?.bindingGeneration, MaweBoot.SERVER_CONFIG?.sourceMediaId,
+      MaweServerSave.projectFileHandle,
+    ],
+    fingerprint: MaweState.projectFingerprint,
+    blocked: toastUndoBlocked,
+    apply: applyToastUndo,
+  });
+  let noticeRefreshQueued = false;
+  MaweState.onProjectDirtyChange(() => {
+    if (noticeRefreshQueued) return;
+    noticeRefreshQueued = true;
+    queueMicrotask(() => {
+      noticeRefreshQueued = false;
+      undoNotice.refresh(true);
+    });
+  });
+  MaweState.observeProjectLoad(() => undoNotice.refresh());
+
+  function notifyDeleted(record, count, message) {
+    const undoAction = count > 1 && record?.kind === 'segments' ? undoNotice.issue(record) : null;
+    MaweHint.flashHint(message, 'success', undoAction ? { undoAction } : {});
+  }
+
   function performUndo() {
     if (cancelActiveTimelineGesture()) { updateUndoRedoButtons(); return; }
     const top = editorHistory.peekUndo();
@@ -353,6 +416,7 @@ export function initMaweHistory() {
 
 
   function updateUndoRedoButtons() {
+    undoNotice.refresh();
     if (undoBtn) undoBtn.disabled = !editorHistory.canUndo();
     if (redoBtn) redoBtn.disabled = !editorHistory.canRedo();
   }
@@ -377,6 +441,7 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
+    notifyDeleted,
     historyGuarded,
     undoBtn,
     redoBtn,

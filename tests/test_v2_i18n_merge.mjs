@@ -12,6 +12,10 @@ test('merged translations cover 2.0 track controls and main quick-edit/image exp
     ['字幕轨道状态', 'Subtitle track status'],
     ['主字幕轨始终启用', 'The main subtitle track is always enabled'],
     ['快捷编辑', 'Quick edit'],
+    ['删除 1 条副字幕', 'Delete 1 secondary subtitle'],
+    ['删除 2 条副字幕并解除相关绑定', 'deleted 2 secondary subtitles and removed related bindings'],
+    ['已删除 2 条副字幕', 'Deleted 2 secondary subtitles'],
+    ['已删除 2 条叠加字幕', 'Deleted 2 overlay subtitles'],
     ['图片字幕 XML 已保存', 'Image subtitle XML saved'],
   ]) {
     assert.equal(i18n.translateText(zh, 'en'), en);

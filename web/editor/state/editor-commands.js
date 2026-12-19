@@ -19,8 +19,10 @@ export function createEditorCommands(dependencies) {
     const snapshot = capture(label, options);
     let finished = false;
     let committed = false;
+    let record = null;
     return Object.freeze({
       get committed() { return committed; },
+      get record() { return record; },
       commit(invalidation = {}) {
         if (finished) return false;
         if (!hasChanges(snapshot)) {
@@ -28,7 +30,7 @@ export function createEditorCommands(dependencies) {
           finished = true;
           return false;
         }
-        publish(snapshot);
+        record = publish(snapshot) ?? null;
         finished = true;
         committed = true;
         refresh(invalidation);
@@ -94,8 +96,9 @@ export function initMaweCommands() {
     },
     publish(snapshot) {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
-      MaweHistory.commitRecord(snapshot.record);
+      const record = MaweHistory.commitRecord(snapshot.record);
       MaweState.changes.projectImportDirty = true;
+      return record;
     },
     restore(snapshot, { dirtyOnly }) {
       if (dirtyOnly) restoreDirtyFlags(projectSegments(), snapshot.record.segs);
