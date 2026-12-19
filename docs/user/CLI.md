@@ -15,6 +15,10 @@
 | `--burn SUBTITLE -i MEDIA` | 把字幕烧录进视频，输出 `<原名>.压字幕.mp4`；跳过 ASR。 |
 | `--align-script SCRIPT -i MEDIA` | 文稿与录音直接生成 SRT 与字词时间码工程，跳过 ASR；详见[使用指南](SCRIPT_DRIVEN_ALIGNMENT.md)。 |
 | `--align-script SCRIPT -i MEDIA --alignment-check` | 无需模型，先检查输入 / 音轨与分块；输出 JSON，不生成字幕。 |
+| `--compare FILE [FILE ...]` | 在同一个转写对比窗口预载最多 10 份本地字幕或工程。 |
+| `--inspect-subtitles FILE` | 检查 SRT / MOSP / JSON，输出结构摘要，不打开界面或写文件（2.0）。 |
+| `--shift-subtitles FILE --offset-ms MS` | 整份 SRT / v2 MOSP 字幕平移；预检或另存新文件（2.0）。 |
+| `--upgrade-project FILE` | 显式转换 v1 / v1.5 MOSP 为 v2；预检或另存新文件（2.0）。 |
 | `--server` / `--stop-server` | 启动或停止本机编辑器。 |
 
 公开 CLI 只选择云端供应商和实验性必剪；本地 ASR 使用独立模块命令，见 [LOCAL_ASR](LOCAL_ASR.md)。`--transcribe*`、`--serve` 是内部兼容入口，不用于新自动化。
@@ -31,6 +35,57 @@
 - 默认不生成 HTML；1.x 的 `--html` 可额外生成 `.edit.html`，2.0（含预发布版）起该参数在转写前报退役错误，改用 `--server`；`--json` 是历史兼容参数，公开 CLI 已默认生成工程。
 
 `-ll 2m` 只处理前两分钟；完整转写时移除该参数。不要默默截断用户要求的完整媒体。
+
+## 直接打开转写对比
+
+```powershell
+.\MAW.exe --compare "before.mosp" "after.srt"
+```
+
+按参数顺序载入最多 10 份 `.mosp`、`.srt` 或字幕工程 `.json`，不修改输入或调用转写服务。关闭对比窗口后，命令退出；这不是双文件「时间码对比」或机器可读差异接口。
+
+## 本地字幕检查与批量时间平移
+
+以下本地字幕文件命令面向 2.0。每次处理一个文件；批量平移指该文件里的所有字幕，不是一次传多份文件。不用模型或 API Key。
+
+```powershell
+.\MAW.exe --inspect-subtitles "cut.mosp"
+.\MAW.exe --shift-subtitles "cut.mosp" --offset-ms -250 --dry-run
+.\MAW.exe --shift-subtitles "cut.mosp" --offset-ms -250 -o "cut.earlier.mosp"
+.\MAW.exe --shift-subtitles "captions.srt" --offset-ms 500 -o "captions.later.srt"
+```
+
+- 毫秒偏移是整数。正值让字幕变晚，负值提前。不剪掉超界字幕，不改写原文件。除预检外，只接受一个新输出路径，目录须已存在；不覆盖其他文件。
+- UTF-8 SRT 保留正文、序号、行尾、BOM（若有）和时间行后面的定位参数。检测到疑似缺少分隔空行导致的歧义时间行时会报错，不会只平移部分字幕。
+- MOSP 移动所有主、副、叠加字幕及字词码，保持绑定的相对偏移；标记和空隙决定仍在原来的源媒体时间。另存到其他目录时会为适用的相对媒体引用保留关联。不会读取媒体探测时长，仅当工程已有正整数 `media_metadata.duration_ms` 时使用该值检查结束时间；没有这个字段的常见工程不检查媒体尾部。
+- 检查命令能读取可验证的旧工程；平移只支持原生 v2 毫秒模式工程。旧工程请先转换，帧模式请在编辑器处理。负时间、超出已知媒体时长和不合法工程均失败，不发布部分结果。
+- 成功时 stdout 是一个 JSON 对象，含 `operation`（`inspect` / `shift`）、`format`（`srt` / `mosp`）、`written` 和 `tracks`。轨道条目含 `role`、`enabled`、`cues`、`cues_with_timed_items`、`first_start_ms`、`last_end_ms`；空轨的时间范围为 `null`。工程额外有 `schema` 与轨道 `id`；平移另有 `offset_ms`，范围表示平移后的结果。不输出字幕原文。错误在 stderr：1 表示数据或文件失败，2 表示用法错误。
+
+## 将旧 MOSP 显式转换到 v2
+
+```powershell
+.\MAW.exe --upgrade-project "old.mosp" --dry-run
+.\MAW.exe --upgrade-project "old.mosp" -o "converted.mosp"
+```
+
+- 接受 v1、v1.5 以及未标注 schema 的旧 MOSP/JSON；拒绝已是 v2 或未知格式。在 2.0 CLI 中运行，不是 1.x 更新，也不会在检查工程时自动写回。
+- 使用与编辑器相同的 v2 迁移规则，转换旧轨道、绑定和分组，补齐缺少的身份或设置。默认不修补时间码；无法无歧义地保持正文、句界、字词码和绑定时拒绝转换，并保留输入。
+- 预检不写文件，判断输入可否转换；不预检目标目录。两种模式的成功 JSON 均含 `operation: "upgrade"`、`source_schema`、目标 `schema`、轨道摘要、`warnings` 和仅列出字段路径与变更类型的 `changes`。`repairs` 为空；无原文或字段值。写到从未存在的新路径后才报告 `written: true`，输出通过严格 v2 检查。
+
+## Agent 快速选择
+
+| 要做什么 | 用哪个入口 | 如何核对 |
+| --- | --- | --- |
+| 从音视频识别文字和时间 | `-i MEDIA -o NEW.srt NEW.mosp` | 确认供应商和费用预期，再检查两个输出。 |
+| 已有准确文稿，给它生成时间码 | `--align-script SCRIPT -i MEDIA` | 先用 `--alignment-check` 检查分块；MOSP 有字词码，SRT 只有句级，仍需听审。 |
+| 保留已有 MOSP 的原句界并补字词码 | Launcher「口播对齐」中的「补充 ASR 字词码」 | 暂无等价公开 CLI。不要把纯文稿重建当作原工程补码。 |
+| 查轨道、范围或判断是否有字词码 | `--inspect-subtitles FILE` | 解析单个 JSON 摘要；不会打开界面或调用模型。 |
+| 全部字幕统一提前或推迟 | `--shift-subtitles FILE --offset-ms MS --dry-run` | 检查预计范围，再用 `-o` 另存。 |
+| 将 1.x 工程另存为 2.0 | `--upgrade-project FILE --dry-run` | 先看变更与警告，再用 `-o` 另存；保留 1.x 原件。 |
+| 用界面对比或编辑 | `--compare` 或 `--server` | 前者是窗口，后者是常驻本机服务，不是一次性 JSON 命令。 |
+| 把字幕烧录进视频 | `--burn SUBTITLE -i MEDIA` | 检查成片，不会重跑 ASR。 |
+
+自动化先用目标版本的 `--help` 做能力确认，不要把设置、密钥或字幕上传给无关服务，也不要把安装包内部参数当成公开接口。
 
 ## 公开转写参数
 
