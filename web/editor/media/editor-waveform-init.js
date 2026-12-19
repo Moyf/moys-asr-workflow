@@ -240,6 +240,7 @@ export function initMaweWaveformInit() {
       return mainIndex;
     },
     showOverlayContextMenu: (x, y, idx) => window.MaweContextMenusWiring.showOverlayContextMenu(x, y, idx),
+    captureBoundSelectionHint: (track, idx, event) => MaweSelection.captureBoundSelectionHint(track, idx, event),
     selectCue: (idx) => {
       MaweBindingAlign.selectCueByClick(idx);
       MaweSelection.lastClickedIdx = idx;
