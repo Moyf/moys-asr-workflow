@@ -12,7 +12,7 @@ The spectral payload is a *cache* derived from the media's .ReaPeaks file, so
 looking it up must never block the editor: any missing / unreadable /
 non-spectral file degrades to ``None``.
 
-Decoding is pure Python; only *generation* needs the Rust ``quapeaks``
+Decoding optionally uses batch readers; only *generation* needs the Rust ``quapeaks``
 extension, and it is imported lazily at the call site.  Managed ASR runtimes
 are separate environments that may not ship the extension, and a cache
 generator must never take down transcription at import time.
@@ -42,7 +42,7 @@ from maw.output_naming import (
 def _load_rust_kernel():
     """按调用点延迟导入 Rust 生成内核，缺失时返回 None。
 
-    解析（读）路径是纯 Python 的，只有生成（写）才需要内核。托管 Runtime 是独立
+    读取支持 Python 回退，只有生成（写）才需要内核。托管 Runtime 是独立
     环境（如 MOSS 的 ``local-runtime-moss``），未必装了 ``quapeaks``；放在模块顶层
     导入会让任何 `from maw import quapeaks` 的入口在加载模型之前就崩掉。生成是
     可重建缓存的兜底路径，必须按既有语义打日志说明原因后跳过，而不是拖垮转写。
@@ -137,6 +137,8 @@ class MipMap:
     loudness: list[list[tuple[float, float]]] = field(default_factory=list)
     # 仅 kind == 'self_wave' 时有值
     self_layer: SelfWaveLayer | None = None
+    # 只为按需读取的 QPK1 / RPKN 波峰、响度层记录位置。
+    sample_offset: int | None = None
 
 
 def _kind_for(div: int) -> str:
@@ -167,7 +169,7 @@ class ReapeaksFile:
     pairs, v1.2 stores float-range pairs, v1.0 stores mirrored min == -max.
     """
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, *, defer_samples: bool = False) -> None:
         self.path = path
         with open(path, "rb") as f:
             self.data = f.read()
@@ -199,7 +201,7 @@ class ReapeaksFile:
         )
         self.mipmaps: list[MipMap] = []
         self._parse_headers()
-        self._parse_data()
+        self._parse_data(defer_samples and (self.is_quapeaks or self.magic == MAGIC_V11))
 
     # ------------- headers -------------
     def _parse_headers(self) -> None:
@@ -214,10 +216,16 @@ class ReapeaksFile:
             off += 8
 
     # ------------- data -------------
-    def _parse_data(self) -> None:
+    def _parse_data(self, defer_samples: bool) -> None:
         off = 18 + 8 * self.mipmap_count
         for mip in self.mipmaps:
-            if mip.kind == "wave":
+            if defer_samples and mip.kind in ("wave", "loudness"):
+                # 两种层都是每桶每声道 4 字节。即便跳过解码也校验全部层的长度。
+                mip.sample_offset = off
+                off += 4 * self.channels * mip.peak_count
+                if off > len(self.data):
+                    raise struct.error(f"{self.path}: {mip.kind} 层被截断")
+            elif mip.kind == "wave":
                 off = self._read_wave(mip, off)
             elif mip.kind == "spectral":
                 off = self._read_spectral(mip, off)
@@ -228,6 +236,37 @@ class ReapeaksFile:
             elif mip.kind == "self_wave":
                 off = self._read_self_wave(mip, off)
         self.data_end = off
+
+    def _batch_samples(self, mip: MipMap):
+        """尝试新版扩展。缺包、缺符号或调用失败时仅展开选中的层。"""
+        off = mip.sample_offset
+        if off is None:
+            return None
+        wave = mip.kind == "wave"
+        try:
+            import quapeaks
+
+            reader = getattr(quapeaks, "wave_peak_bytes" if wave else "loudness_stats")
+            end = off + 4 * self.channels * mip.peak_count
+            result = reader(self.data[off:end], self.channels)
+            if wave:
+                if isinstance(result, bytes) and len(result) == 2 * mip.peak_count:
+                    return result
+            elif result is None:  # 没有任何有限值
+                return None
+            else:
+                count, peak, mean, rms, p95 = result
+                if (isinstance(count, int) and 0 < count <= mip.peak_count
+                        and all(math.isfinite(x) for x in (peak, mean, rms, p95))):
+                    return count, peak, mean, rms, p95
+        except Exception:
+            # 托管环境可能没有扩展，读取失败也不能影响打开工程。
+            pass
+        if wave:
+            self._read_wave(mip, off)
+        else:
+            self._read_loudness(mip, off)
+        return None
 
     def _read_wave(self, mip: MipMap, off: int) -> int:
         for _ in range(mip.peak_count):
@@ -524,7 +563,7 @@ def find_self_wave_container(
         return None
     container = hit.path
     try:
-        ra = ReapeaksFile(str(container))
+        ra = ReapeaksFile(str(container), defer_samples=True)
     except (OSError, ValueError, IndexError, struct.error):
         return None
     if not ra.self_wave_mipmaps():
@@ -556,7 +595,7 @@ def load_self_wave_payload(
         return None
     container = hit.path
     try:
-        parsed = ReapeaksFile(str(container))
+        parsed = ReapeaksFile(str(container), defer_samples=True)
         if not _reapeaks_matches_media(container, media_path):
             return None
         layers = parsed.self_wave_mipmaps()
@@ -622,7 +661,7 @@ def extract_spectral_payload(
     payload size stays comparable to the waveform cache. Channel 0 is used for
     display; the source signature is that of the media itself.
     """
-    ra = ReapeaksFile(str(reapeaks_path))
+    ra = ReapeaksFile(str(reapeaks_path), defer_samples=True)
     pairs = _paired_spectral_rates(ra)
     if not pairs:
         return None
@@ -689,26 +728,34 @@ def extract_loudness_stats(
     正弦约 ×0.71、语音约 ×0.2~0.3），所以按它定标尺会让最响的瞬态画出画框 ——
     这正是本功能的取舍：要大部分时间不削波，而不是全程不削波。
     """
-    ra = ReapeaksFile(str(reapeaks_path))
+    ra = ReapeaksFile(str(reapeaks_path), defer_samples=True)
     layers = ra.loudness_mipmaps()
     if not layers:
         return None
     finest = max(layers, key=lambda mip: mip.peak_count)
-    values = _loudness_bin_values(finest)
-    if not values:
-        return None
-    total = len(values)
-    ordered = sorted(values)
-    rank = min(total, max(1, math.ceil(0.95 * total)))
+    stats = ra._batch_samples(finest)
+    if stats is None:
+        values = _loudness_bin_values(finest)
+        if not values:
+            return None
+        total = len(values)
+        ordered = sorted(values)
+        rank = min(total, max(1, math.ceil(0.95 * total)))
+        peak = ordered[-1]
+        mean = sum(values) / total
+        rms = math.sqrt(sum(value * value for value in values) / total)
+        p95 = ordered[rank - 1]
+    else:
+        total, peak, mean, rms, p95 = stats
     return {
         "schema": LOUDNESS_SCHEMA,
         "bin_count": total,
         "channels": ra.channels,
         "audio_track": audio_track,
-        "max": ordered[-1],
-        "mean": sum(values) / total,
-        "rms": math.sqrt(sum(value * value for value in values) / total),
-        "p95": ordered[rank - 1],
+        "max": peak,
+        "mean": mean,
+        "rms": rms,
+        "p95": p95,
         "source": waveform_module.media_signature(media_path),
     }
 
@@ -755,24 +802,26 @@ def extract_waveform_payload(
     division is exact) so that consumers which have not migrated still draw
     correctly.
     """
-    ra = ReapeaksFile(str(reapeaks_path))
+    ra = ReapeaksFile(str(reapeaks_path), defer_samples=True)
     wave_mips = ra.wave_mipmaps()
     if not wave_mips:
         return None
     finest = wave_mips[0]
     div = abs(finest.division_factor)
-    if div <= 0 or not finest.wave:
+    if div <= 0 or not finest.peak_count:
         return None
-    buffer = bytearray()
-    for peak_row in finest.wave:
-        low = 127
-        high = -127
-        for peak in peak_row:
-            low = min(low, _wave_to_int8(peak.min))
-            high = max(high, _wave_to_int8(peak.max))
-        if not peak_row:  # 声道数为 0 的损坏文件：留一条中线而不是画反的包络
-            low = high = 0
-        buffer += bytes((low & 0xFF, high & 0xFF))
+    buffer = ra._batch_samples(finest)
+    if buffer is None:
+        buffer = bytearray()
+        for peak_row in finest.wave:
+            low = 127
+            high = -127
+            for peak in peak_row:
+                low = min(low, _wave_to_int8(peak.min))
+                high = max(high, _wave_to_int8(peak.max))
+            if not peak_row:  # 声道数为 0 的损坏文件：留一条中线而不是画反的包络
+                low = high = 0
+            buffer += bytes((low & 0xFF, high & 0xFF))
     exact_rate = ra.sample_rate / div
     return {
         "schema": waveform_module.WAVEFORM_SCHEMA,
@@ -782,8 +831,8 @@ def extract_waveform_payload(
         ),
         "sample_rate": ra.sample_rate,
         "division": div,
-        "peak_count": len(finest.wave),
-        "duration_ms": round(len(finest.wave) * div / ra.sample_rate * 1000),
+        "peak_count": finest.peak_count,
+        "duration_ms": round(finest.peak_count * div / ra.sample_rate * 1000),
         "audio_track": audio_track,
         "source": waveform_module.media_signature(media_path),
         "data": base64.b64encode(bytes(buffer)).decode("ascii"),
@@ -809,7 +858,7 @@ def _reapeaks_matches_media(reapeaks_path: Path | str, media_path: Path | str) -
     跨盘拷贝导致的秒级 / 恰好一小时的 mtime 漂移不应误杀缓存。
     """
     try:
-        ra = ReapeaksFile(str(reapeaks_path))
+        ra = ReapeaksFile(str(reapeaks_path), defer_samples=True)
     except (OSError, struct.error, ValueError, IndexError):
         return False
     if ra.src_timestamp == 0 and ra.src_filesize == 0:
@@ -845,7 +894,7 @@ UINT32_MASK = _UINT32_MASK
 def _reapeaks_contains_spectral(reapeaks_path: Path | str) -> bool:
     """Return whether a readable cache contains at least one spectral mipmap."""
     try:
-        return bool(ReapeaksFile(str(reapeaks_path)).spectral_mipmaps())
+        return bool(ReapeaksFile(str(reapeaks_path), defer_samples=True).spectral_mipmaps())
     except (OSError, struct.error, ValueError, IndexError):
         return False
 
