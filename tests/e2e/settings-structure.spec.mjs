@@ -351,6 +351,49 @@ for (const language of ['zh', 'en']) for (const origin of ['global', 'project'])
   });
 }
 
+test('Toast notices fit their copy and keep the close target reachable', async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const [theme, width] of [['light', 360], ['dark', 960]]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.evaluate(theme => {
+      document.documentElement.dataset.theme = theme;
+      document.getElementById('hint-stack')?.remove();
+      MaweHint.flashHint('工程已保存', 'success', { durationMs: 0 });
+      MaweHint.flashHint('无法读取文件：' + 'long-file-name-'.repeat(4), 'warning',
+        { durationMs: 0, dismissible: true });
+      MaweHint.flashHint('已定位字幕终点', 'info', { durationMs: 0, passive: true });
+    }, theme);
+    const stack = page.locator('#hint-stack');
+    const cards = stack.locator('.hint-card');
+    const boxes = await cards.evaluateAll(items => items.map(item => {
+      const box = item.getBoundingClientRect();
+      return { width: box.width, height: box.height, center: box.x + box.width / 2,
+        top: box.top, bottom: box.bottom, overflow: item.scrollWidth > item.clientWidth,
+        icon: getComputedStyle(item, '::before').maskImage,
+        motion: getComputedStyle(item).animationName };
+    }));
+    expect(boxes).toHaveLength(3);
+    await expect(cards.nth(2)).toHaveCSS('pointer-events', 'none');
+    await expect(stack).toHaveCSS('pointer-events', 'none');
+    expect(new Set(boxes.map(box => box.icon)).size).toBe(3);
+    for (const [i, box] of boxes.entries()) {
+      expect(box.icon).not.toBe('none');
+      expect(box.motion).toBe('none');
+      expect(box.overflow).toBe(false);
+      expect(box.center).toBeCloseTo(width / 2, 0);
+      if (i) expect(box.top - boxes[i - 1].bottom).toBeGreaterThanOrEqual(8);
+    }
+    expect(boxes[0].height).toBeLessThanOrEqual(44);
+    expect(boxes[0].width).toBeLessThan(boxes[1].width);
+    await page.screenshot({ path: testInfo.outputPath('notice-' + theme + '.png'),
+      clip: { x: Math.max(0, width / 2 - 225), y: 0, width: Math.min(width, 450), height: 260 } });
+    const close = stack.getByRole('button', { name: '关闭' });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(cards).toHaveCount(2);
+  }
+});
+
 test('Toast position changes immediately, stays in the viewport and persists as a personal preference', async ({ page }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await settings(page, 'interface');
