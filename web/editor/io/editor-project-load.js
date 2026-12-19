@@ -138,7 +138,11 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   MaweGapRemoveUi.resetGapExport();
   MaweAudioProcessing?.loadProject(data.audio_processing);
   // A browser-imported project is not the server's native media binding.
-  if (MaweBoot.SERVER_CONFIG) MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
+  if (MaweBoot.SERVER_CONFIG) {
+    MaweBoot.SERVER_CONFIG.autoLoadedMediaPath = null;
+    MaweBoot.SERVER_CONFIG.sampleSession = false;
+    MaweBoot.SERVER_CONFIG.sampleExportMedia = null;
+  }
   MaweTimeline.timelineFpsManuallySet = MaweTimeline.hasExplicitTimelineFps(data.timebase);
   MaweJsonRepair.setMarkerContainer(data.markers);
   MaweState.changes.processingOverridesDirty = false;

@@ -15,6 +15,8 @@ import json
 import math
 import mimetypes
 import os
+import hashlib
+import errno
 import secrets
 import shutil
 import socket
@@ -59,7 +61,7 @@ from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup  # noqa: E402
-from maw.app_paths import default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw.app_paths import default_app_data_root, default_server_settings_path, legacy_server_settings_path  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload, refresh_font_inventory  # noqa: E402
@@ -1742,6 +1744,8 @@ def build_server_page(
     defer_reapeaks: bool = True,
     project_binding: dict[str, object] | None = None,
     native_burn: bool = False,
+    sample_session: bool = False,
+    sample_export_media: str | None = None,
 ) -> bytes:
     """Render with current web/ assets on every page request to prevent UI drift.
 
@@ -1872,6 +1876,8 @@ def build_server_page(
             "startupProgress": startup_status.get("progress", 100),
             "startupError": startup_status.get("error", ""),
             "canSave": project.json_path is not None,
+            "sampleSession": sample_session,
+            "sampleExportMedia": sample_export_media if sample_session else None,
             # 只随受信任 localhost 首页的启动配置下发；前端据此在仍绑定
             # 本地工程时复制完整路径。其他接口不回传该本机路径。
             "projectFilePath": str(project.json_path) if project.json_path is not None else None,
@@ -1964,11 +1970,15 @@ class EditorServer(ThreadingHTTPServer):
         defer_reapeaks: bool = True,
         peaks_per_second: int = edit.DEFAULT_PEAKS_PER_SECOND,
         project_loader: ProjectLoader | None = None,
+        sample_path: Path | None = None,
+        sample_export_media: str | None = None,
     ):
         self.defer_reapeaks = defer_reapeaks and not no_waveform
         if self.defer_reapeaks:
             project = without_deferred_reapeaks(project)
         self.project = project
+        self.sample_path = sample_path.resolve() if sample_path is not None else None
+        self.sample_export_media = sample_export_media
         self.settings = settings or ServerSettings()
         self.settings_path = settings_path
         self.stickers_dir = stickers_dir
@@ -2221,7 +2231,7 @@ class EditorServer(ThreadingHTTPServer):
                 project = without_deferred_reapeaks(project)
             with self.settings_lock:
                 self._bind_project_locked(project)
-            if project.json_path is not None:
+            if project.json_path is not None and project.json_path.resolve() != self.sample_path:
                 try:
                     self.remember_project(project.json_path)
                 except OSError as error:
@@ -2651,6 +2661,8 @@ class EditorServer(ThreadingHTTPServer):
                 self.start_deferred_reapeaks_load()
 
     def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
+        if self.sample_path is not None and self.project.json_path is not None and self.project.json_path.resolve() == self.sample_path:
+            raise SaveProjectError("示例工程不会保存，请使用另存为保留修改")
         if not self.project.json_path:
             raise SaveProjectError("当前服务器没有绑定工程文件；请先导出 .mosp 工程，再重新打开该文件")
         if backup_limit is not None and (type(backup_limit) is not int or not 1 <= backup_limit <= 1000):
@@ -3234,6 +3246,73 @@ def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> Non
             incoming[key] = value
 
 
+def persist_sample_media(source: Path) -> Path:
+    """Publish a content-addressed copy without overwriting existing files."""
+    directory = default_app_data_root() / "sample-media"
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        digest = hashlib.sha256()
+        with source.open("rb") as stream, tempfile.NamedTemporaryFile(dir=directory, prefix=".sample-", delete=False) as output:
+            temporary = Path(output.name)
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+                output.write(chunk)
+            output.flush()
+            os.fsync(output.fileno())
+        target = directory / (digest.hexdigest() + ".mp4")
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            if target.is_symlink() or not target.is_file():
+                raise OSError("示例媒体目标不是普通文件")
+            with target.open("rb") as existing:
+                actual = hashlib.file_digest(existing, "sha256").hexdigest()
+            if actual != digest.hexdigest():
+                raise OSError("示例媒体库存在内容不匹配的文件")
+        except OSError as error:
+            if error.errno not in {errno.EPERM, errno.EACCES, errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP, errno.EXDEV}:
+                raise
+            if target.exists() or target.is_symlink():
+                if target.is_symlink() or not target.is_file():
+                    raise OSError("示例媒体目标不是普通文件")
+                with target.open("rb") as existing:
+                    if hashlib.file_digest(existing, "sha256").hexdigest() != digest.hexdigest():
+                        raise OSError("示例媒体库存在内容不匹配的文件")
+                return target.resolve()
+            # The filesystem cannot publish hard links. A unique O_EXCL file
+            # remains private until complete; never overwrite a shared target.
+            prefix = digest.hexdigest() + "-"
+            for existing in directory.glob(prefix + "*.mp4"):
+                marker = existing.with_suffix(".ready")
+                if existing.is_symlink() or not existing.is_file() or marker.is_symlink() or not marker.is_file():
+                    continue
+                with existing.open("rb") as stream:
+                    if hashlib.file_digest(stream, "sha256").hexdigest() == digest.hexdigest():
+                        return existing.resolve()
+            fallback = None
+            marker = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=directory, prefix=prefix, suffix=".mp4", delete=False) as output:
+                    fallback = Path(output.name)
+                    with temporary.open("rb") as stream:
+                        shutil.copyfileobj(stream, output)
+                    output.flush()
+                    os.fsync(output.fileno())
+                marker = fallback.with_suffix(".ready")
+                with marker.open("xb"):
+                    pass
+                target = fallback
+            except BaseException:
+                if fallback is not None:
+                    fallback.unlink(missing_ok=True)
+                raise
+        return target.resolve()
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 class EditorRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -3275,6 +3354,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.shutdown_server()
         elif path == "/api/project":
             self.save_project()
+        elif path == "/api/project/sample-media":
+            self.prepare_sample_media()
         elif path == "/api/project/backups/open":
             self.open_backup_directory()
         elif path == "/api/project/binding":
@@ -3446,6 +3527,37 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {"ok": True, "service": "maw-editor"}, close_connection=True)
         finally:
             threading.Thread(target=self.editor_server.shutdown, daemon=True).start()
+
+    def prepare_sample_media(self) -> None:
+        try:
+            port = self.editor_server.server_address[1]
+            allowed = {f"127.0.0.1:{port}", f"localhost:{port}"}
+            if port == 80:
+                allowed.update(("127.0.0.1", "localhost"))
+            hosts = self.headers.get_all("Host", [])
+            tokens = self.headers.get_all("X-MAW-Request-Token", [])
+            if (len(hosts) != 1 or hosts[0].lower() not in allowed
+                    or self.headers.get_all("Origin", []) != [f"http://{hosts[0].lower()}"]
+                    or len(tokens) != 1):
+                raise PermissionError("无效的编辑器来源")
+            self._check_request_token({"requestToken": tokens[0]})
+            request = self.read_json_request(max_bytes=4096)
+            if not isinstance(request, dict) or set(request) != {"bindingGeneration", "sourceMediaId"}:
+                raise ValueError("请求格式错误")
+            with self.editor_server.settings_lock:
+                self.editor_server._check_project_binding_locked(request)
+                project = self.editor_server.project
+                if (self.editor_server.sample_path is None or project.json_path is None
+                        or project.json_path.resolve() != self.editor_server.sample_path
+                        or not self.editor_server.sample_export_media):
+                    raise PermissionError("当前不是示例工程")
+                source = Path(self.editor_server.sample_export_media)
+            target = persist_sample_media(source)
+            with self.editor_server.settings_lock:
+                self.editor_server._check_project_binding_locked(request)
+            self.send_json(HTTPStatus.OK, {"ok": True, "mediaPath": str(target)})
+        except (ValueError, PermissionError, OSError, ProjectBindingChangedError) as error:
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
 
     def save_project(self) -> None:
         try:
@@ -4676,6 +4788,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 defer_reapeaks=self.editor_server.defer_reapeaks,
                 project_binding=project_binding,
                 native_burn=self.editor_server.native_burn is not None,
+                sample_session=bool(project.json_path is not None and self.editor_server.sample_path is not None
+                                    and project.json_path.resolve() == self.editor_server.sample_path),
+                sample_export_media=self.editor_server.sample_export_media,
             )
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -4898,6 +5013,8 @@ def open_editor_server(
     defer_reapeaks: bool = True,
     peaks_per_second: int = edit.DEFAULT_PEAKS_PER_SECOND,
     project_loader: ProjectLoader | None = None,
+    sample_path: Path | None = None,
+    sample_export_media: str | None = None,
 ) -> tuple[EditorServer, bool]:
     """Bind the editor server and report whether the port had to be advanced.
 
@@ -4930,6 +5047,8 @@ def open_editor_server(
                     defer_reapeaks=defer_reapeaks,
                     peaks_per_second=peaks_per_second,
                     project_loader=project_loader,
+                    sample_path=sample_path,
+                    sample_export_media=sample_export_media,
                 ),
                 offset > 0,
             )
@@ -4959,6 +5078,8 @@ def main() -> int:
     )
     parser.add_argument("--no-open", action="store_true", help="只启动服务，不自动打开浏览器")
     parser.add_argument("--no-waveform", action="store_true", help="跳过 ffmpeg 波形预计算")
+    parser.add_argument("--sample-session", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--sample-export-media", help=argparse.SUPPRESS)
     parser.add_argument(
         "--waveform-peaks-per-second", type=int, default=edit.DEFAULT_PEAKS_PER_SECOND,
         help=f"波形峰值密度（默认: {edit.DEFAULT_PEAKS_PER_SECOND}/秒）",
@@ -4966,6 +5087,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.blank and args.json_path:
         parser.error("--blank 不能与 json_path 同时使用")
+    if args.sample_session and not args.json_path:
+        parser.error("--sample-session 需要工程路径")
     if args.remember_media and (not args.json_path or not args.media):
         parser.error("--remember-media 需要 json_path 与 --media")
 
@@ -5027,6 +5150,8 @@ def main() -> int:
             defer_reapeaks=defer_reapeaks,
             peaks_per_second=args.waveform_peaks_per_second,
             project_loader=project_loader,
+            sample_path=Path(args.json_path) if args.sample_session else None,
+            sample_export_media=args.sample_export_media if args.sample_session else None,
         )
     except OSError as error:
         if args.port is None:

@@ -83,6 +83,12 @@ class ReleasePublicationTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('cancel-in-progress: false', pages)
         self.assertIn('ref: main', pages)
         self.assertIn('--expected-tag "$EXPECTED_TAG"', pages)
+        # A retry of a superseded beta verifies the latest complete build in the deployed artifact.
+        verify = pages.split("id: verify_site", 1)[1].split("python scripts/run_check.py", 1)[0]
+        self.assertIn('if [[ "$EXPECTED_TAG" == *-beta.* ]]', verify)
+        self.assertIn("website/public/releases/index.json", verify)
+        self.assertIn("['beta_channel']['latest']['version']", verify)
+        self.assertNotIn("replace vVERSION with the published stable tag", pages)
 
     def test_deployed_verifier_has_bounded_wait_and_recovery_evidence(self):
         root = Path(__file__).resolve().parents[1]
