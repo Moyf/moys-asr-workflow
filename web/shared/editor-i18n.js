@@ -2653,6 +2653,8 @@ export function initEditorI18n() {
       });
       return `${'Join / merge subtitles'}: ${parts.join(', ')}`;
     }
+    match = /^已自动修复\s*(\d+)\s*处异常时间码(（保底 100ms）)?$/.exec(text);
+    if (match) return `Auto-repaired ${match[1]} timing ${match[1] === '1' ? 'issue' : 'issues'}${match[2] ? ' (100 ms fallback)' : ''}`;
     // flashHint：已自动修复 2 处 0 长时间码（保底 100ms）
     match = /^已自动修复\s*(\d+)\s*处\s*0\s*长时间码（保底\s*100ms）$/.exec(text);
     if (match) return `Auto-repaired ${match[1]} zero-length timings (100 ms minimum)`;
