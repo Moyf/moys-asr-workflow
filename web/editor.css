@@ -4481,6 +4481,16 @@
     pointer-events: auto;
   }
   .hint-card.hint-passive { pointer-events: none; }
+  .hint-card.hint-with-undo { display: flex; align-items: center; gap: 8px; }
+  .hint-message { min-width: 0; }
+  .hint-undo {
+    flex: 0 0 auto; border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--bg-input); color: var(--text-primary); padding: 3px 9px;
+    font: inherit; cursor: pointer;
+  }
+  .hint-undo:hover:not(:disabled) { background: var(--hover-bg); }
+  .hint-undo:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
+  .hint-undo:disabled { color: var(--text-muted); cursor: default; }
   /* Match the anchor without stretching short notices to the longest message.
      Collapsed back cards keep their front card's full footprint. */
   :is(#hint-stack, #hint-stack-bottom-right) > :is(.hint-card, .hint-transient),
