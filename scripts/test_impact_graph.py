@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import ast
-from collections import defaultdict, deque
+from collections import ChainMap, defaultdict, deque
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 import posixpath
@@ -13,6 +13,10 @@ import sys
 # alone does not establish that every shell test exercises each imported feature.
 PYTHON_SHELLS = {'edit.py', 'maw_gui.py', 'maw/cli.py', 'maw/gui_web.py',
                  'maw/gui_workflow.py', 'server-editor/serve.py'}
+ASS_PIXEL_ORACLE = 'tests/helpers/ass-stacking-pixel-oracle.py'
+EDITOR_RENDERER = 'tests/helpers/render-editor-fixture.py'
+RENDER_CALL = ('tests/e2e/helpers.mjs', 'buildBrowserEditorFixture')
+FIXTURE_DIRS = ('tests/helpers/', 'tests/fixtures/', 'tests/e2e/fixtures/')
 READ = re.compile(r'\b(?:read_text|read_bytes|readFileSync|readFile|loadEditorModule|(?:invokedInit|init|plain)ModuleSource|import|require)\b')
 
 
@@ -296,17 +300,26 @@ def _python_file_reads(name: str, source: str) -> frozenset[str]:
 
 
 def file_consumers(root: Path, changed: list[str]) -> dict[str, set[str]]:
-    """Trace paths through literal repository reads and local test imports."""
+    """Trace repository reads, local imports and Python fixture launches."""
     tests = root / 'tests'
     paths = list(tests.rglob('*.mjs')) + list(tests.rglob('*.py')) if tests.is_dir() else []
     texts = _texts(root, paths)
+    fixture_change = any(p.startswith(FIXTURE_DIRS) and p.endswith('.py') for p in changed)
     reverse = defaultdict(set)
     for name, source in texts.items():
         if name.endswith('.py'):
+            # The Python unit loads the hyphenated script via spec_from_file_location.
+            if name == 'tests/test_ass_stacking_pixel_oracle.py':
+                reverse[ASS_PIXEL_ORACLE].add(name)
             if 'read_text' in source or 'read_bytes' in source:
                 for target in _python_file_reads(name, source):
                     reverse[target].add(name)
             continue
+        # A script launched by a shared helper is not a dependency of every
+        # importer of that helper. Trace the renderer's actual callers below.
+        if fixture_change and (name.startswith('tests/test_') or name.endswith('.spec.mjs')):
+            for script in _js_python_fixtures(source, name):
+                reverse[script].add(name)
         # Node test fixtures also have established loader helpers that accept
         # paths relative to web/, such as loadEditorModule().
         for line in source.splitlines():
@@ -317,6 +330,12 @@ def file_consumers(root: Path, changed: list[str]) -> dict[str, set[str]]:
                         reverse[target].add(name)
         for reference in re.findall(r'''(?:from\s*|import\s*\(|require\s*\()\s*["'](\.{1,2}/[^"']+)["']''', source):
             reverse[_relative_import(name, reference)].add(name)
+
+    if EDITOR_RENDERER in changed:
+        indexes = {}
+        for name in texts:
+            if name.endswith('.spec.mjs') and _calls_fixture(root, {name}, {RENDER_CALL}, indexes, texts):
+                reverse[EDITOR_RENDERER].add(name)
 
     selected = {}
     for path in changed:
@@ -462,6 +481,8 @@ def bundles_consumed(root: Path, tests: set[str]) -> set[str]:
                     needed.add(component)
             if _js_opens_launcher(name, source):
                 needed.add('launcher')
+            if 'tests/e2e/fixtures/launcher-thumbnail-server.py' in _js_python_fixtures(source):
+                needed.add('editor')
     return needed
 
 
@@ -563,8 +584,85 @@ def _js_ffmpeg_executable(argument: list[str]) -> bool:
 
 
 @lru_cache(maxsize=128)
+def _js_python_fixtures(source: str, name: str = '') -> frozenset[str]:
+    """Read script arguments and test servers copied from module-relative URLs."""
+    if '.py' not in source or ('tests/' not in source and 'copyFileSync' not in source):
+        return frozenset()
+    tokens = _js_tokens(source)
+    bindings = ChainMap()
+    scripts = set()
+
+    def record(token, *, relative=False):
+        path = _js_string(token)
+        if relative and path and path.startswith(('./', '../')):
+            path = _relative_import(name, path)
+        if path and path.startswith(FIXTURE_DIRS) and path.endswith('.py'):
+            scripts.add(path)
+
+    for i, token in enumerate(tokens[:-1]):
+        # Separate test callbacks often reuse the same local name for argv.
+        if token == '{':
+            bindings = bindings.new_child()
+        elif token == '}' and len(bindings.maps) > 1:
+            bindings = bindings.parents
+        elif token == 'const' and tokens[i + 2:i + 3] == ['=']:
+            bindings[tokens[i + 1]] = _js_expression(tokens, i + 3, {';', ','})
+        if tokens[i + 1] != '(':
+            continue
+        if token == 'copyFileSync' and name:
+            # The lifecycle driver runs a temporary copy as server-editor/serve.py.
+            src = _js_expression(tokens, i + 2, {',', ')'})
+            if len(src) == 1:
+                src = bindings.get(src[0], src)
+            if (src[:5] == ['fileURLToPath', '(', 'new', 'URL', '(']
+                    and src[6:] == [',', 'import', '.', 'meta', '.', 'url', ')', ')']):
+                record(src[5], relative=True)
+            continue
+        if token == 'startServer':
+            args = tokens[i + 2:_js_end(tokens, i + 1)]
+            for j in range(len(args) - 2):
+                if args[j:j + 2] == ['entrypoint', ':']:
+                    record(args[j + 2])
+            continue
+        if token not in JS_PROCESS_CALLS and token != 'spawnServerProcess':
+            continue
+        executable = _js_expression(tokens, i + 2, {',', ')'})
+        if len(executable) == 1:
+            program = bindings.get(executable[0], executable)
+        else:
+            program = executable
+        if not program or (program != ['python'] and _js_string(program[-1]) not in {'python', 'uv'}):
+            continue
+        args = _js_expression(tokens, i + 3 + len(executable), {',', ')'})
+        # python ? args : ['run', '--no-sync', 'python', ...args]
+        if args[:2] == ['python', '?']:
+            args = args[2:3]
+        if len(args) == 1:
+            args = bindings.get(args[0], args)
+        if args[:1] != ['[']:
+            continue
+        pos = 1
+        while pos < len(args) - 1:
+            item = _js_expression(args, pos, {',', ']'})
+            if item[:3] == ['.', '.', '.'] or (len(item) == 1 and _js_string(item[0]) == '-u'):
+                pos += len(item) + 1
+                continue
+            if len(item) == 1:
+                item = bindings.get(item[0], item)
+            if len(item) == 1:
+                record(item[0])
+            elif ((len(item) == 4 and item[:2] == ['resolve', '('])
+                  or (len(item) == 6 and item[:4] == ['path', '.', 'resolve', '('])):
+                record(item[-2])
+            break
+    return frozenset(scripts)
+
+
+@lru_cache(maxsize=128)
 def browser_ffmpeg_consumed(source: str) -> bool:
-    """Find FFmpeg or FFprobe used as the executable in a subprocess call."""
+    """Find direct media commands and the Python helper that renders with libass."""
+    if ASS_PIXEL_ORACLE in _js_python_fixtures(source):
+        return True
     if not any(name in source for name in ('ffmpeg', 'ffprobe', 'FFMPEG_PATH')):
         return False
     tokens = _js_tokens(source)
@@ -674,22 +772,22 @@ def _js_fixture_calls(name: str, source: str):
 
 def browser_application_consumed(root: Path, specs: set[str]) -> bool:
     """Follow invoked fixture functions to application process/render entry points."""
+    return _calls_fixture(root, specs, {('tests/e2e/server-process.mjs', 'spawnServerProcess'), RENDER_CALL}, {})
+
+
+def _calls_fixture(root, specs, targets, indexes, texts=None):
     pending = [(name, None) for name in specs]
     seen = set()
-    indexes = {}
     while pending:
         name, function = pending.pop()
         if (name, function) in seen:
             continue
         seen.add((name, function))
-        if (name, function) in {
-            ('tests/e2e/server-process.mjs', 'spawnServerProcess'),
-            ('tests/e2e/helpers.mjs', 'buildBrowserEditorFixture'),
-        }:
+        if (name, function) in targets:
             return True
         if name not in indexes:
-            texts = _texts(root, [root / name])
-            indexes[name] = _js_fixture_calls(name, texts[name]) if name in texts else ({}, {}, ())
+            sources = texts if texts is not None else _texts(root, [root / name])
+            indexes[name] = _js_fixture_calls(name, sources[name]) if name in sources else ({}, {}, ())
         imports, functions, all_calls = indexes[name]
         for call in functions.get(function, ()) if function else all_calls:
             if call in imports:
@@ -702,15 +800,19 @@ def browser_application_consumed(root: Path, specs: set[str]) -> bool:
 def node_python_dependencies(root: Path, tests: set[str]) -> bool:
     """Follow Python modules explicitly invoked by Node cross-language tests."""
     modules = set()
+    fixtures = set()
     for name in tests:
         try:
             source = (root / name).read_text(encoding='utf-8')
         except (OSError, UnicodeError):
             continue
+        fixtures.update(_js_python_fixtures(source, name))
         for script in _node_python_scripts(source):
             for module, lazy, _ in _imports(name, script) or ():
                 if not lazy:
                     modules.add(module)
+    if fixtures and python_test_dependencies(root, fixtures):
+        return True
     seen = set()
     while modules:
         module = modules.pop()
