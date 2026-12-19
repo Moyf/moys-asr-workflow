@@ -64,7 +64,7 @@ async function bulkDelete(page) {
 test('batch delete restores the v2 project, groups, linked subtitle and word items in one Undo', async ({ page }, testInfo) => {
   const saved = await recorded(page);
   await bulkDelete(page);
-  const card = notice(page, '已删除 3 条');
+  const card = notice(page, '已删除 3 条字幕');
   await expect(button(card)).toHaveText('撤销');
   await expect.poll(() => counts(page)).toEqual({ sizes: [1, 1, 2], bindings: 0 });
   await card.hover();
@@ -72,7 +72,7 @@ test('batch delete restores the v2 project, groups, linked subtitle and word ite
     const boxes = [...node.children].map(child => child.getBoundingClientRect());
     return [boxes[1].left - boxes[0].right, boxes[2].left - boxes[1].right];
   });
-  expect(gaps.every(gap => gap >= 7)).toBe(true);
+  expect(gaps.every(gap => gap >= 8)).toBe(true);
   await card.screenshot({ path: testInfo.outputPath('batch-delete-undo.png'), animations: 'disabled' });
   const old = await button(card).elementHandle();
   await button(card).focus();
@@ -91,7 +91,7 @@ test('batch delete restores the v2 project, groups, linked subtitle and word ite
 
 test('newer history expires the original deletion notice permanently', async ({ page }) => {
   await bulkDelete(page);
-  const card = notice(page, '已删除 3 条');
+  const card = notice(page, '已删除 3 条字幕');
   await expect(button(card)).toBeEnabled();
   await card.hover();
   const old = await button(card).elementHandle();
@@ -116,7 +116,7 @@ test('a concurrent save safely prevents the old Toast from undoing and does not 
   });
   try {
     await bulkDelete(page);
-    const card = notice(page, '已删除 3 条');
+    const card = notice(page, '已删除 3 条字幕');
     await expect(button(card)).toBeEnabled();
     await page.evaluate(() => { window.pendingUndoFixtureSave = MaweProjectSave.saveCurrentProject(); });
     await started;
@@ -149,7 +149,7 @@ for (const [kind, suffix, sizes, bindings] of [
 test('single deletion does not add a batch Undo control', async ({ page }) => {
   await page.evaluate(() => MaweState.selection.replace('main', [2]));
   await page.keyboard.press('Delete');
-  const card = notice(page, '已删除 1 条');
+  const card = notice(page, '已删除 1 条字幕');
   await expect(card).toBeVisible();
   await expect(button(card)).toHaveCount(0);
   await expect.poll(() => counts(page)).toEqual({ sizes: [2, 2, 2], bindings: 1 });

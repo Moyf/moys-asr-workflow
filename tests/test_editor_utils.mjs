@@ -42,6 +42,11 @@ test('green screen audio is opt-in and survives settings normalization', () => {
 
 test('translates word-timing audition, editing history and synced text feedback', () => {
   assert.equal(i18n.translateText('试听', 'en'), 'Audition');
+  assert.equal(i18n.translateText('撤销失败', 'en'), 'Could not undo');
+  assert.equal(i18n.translateText('已删除 1 条字幕', 'en'), 'Deleted 1 subtitle');
+  assert.equal(i18n.translateText('已删除 2 条副字幕，已解除 1 组绑定，主字幕已保留', 'en'), 'Deleted 2 secondary subtitles and removed 1 binding. Main subtitles were kept.');
+  assert.equal(i18n.translateText('已删除 2 条叠加字幕', 'en'), 'Deleted 2 overlay subtitles');
+  assert.equal(i18n.translateText('已撤销：删除 2 条叠加字幕（剩 1 步）', 'en'), 'Undone: Delete 2 overlay subtitles (1 step(s) remaining)');
   assert.equal(i18n.translateText('请先导入媒体，然后才能试听', 'en'), 'Import media before auditioning');
   assert.equal(i18n.translateText('调整字词时间码', 'en'), 'Adjust word timings');
   assert.equal(i18n.translateText('已修改 3 行，其中 2 行的字词时间码文字已同步', 'en'), 'Modified 3 row(s); word-timing text synced in 2 row(s)');

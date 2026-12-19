@@ -784,7 +784,7 @@ export function deleteSegments(idxs, extensionSelection = null) {
     else MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
     clearSelection({ silent: true });
     MawePlaybackLoop.lastActive = -1;
-    if (command.commit({ cueList: true })) MaweHistory.notifyDeleted(command.record, count, `已删除 ${count} 条`);
+    if (command.commit({ cueList: true })) MaweHistory.notifyDeleted(command.record, count, `已删除 ${count} 条字幕`);
   });
 }
 
