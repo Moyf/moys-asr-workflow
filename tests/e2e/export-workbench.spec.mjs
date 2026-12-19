@@ -135,6 +135,8 @@ test('verified output inventory updates before the write-free file action', asyn
     await info.attach('source-timeline', { body: await dialog.screenshot({ path: info.outputPath('inventory-source.png') }), contentType: 'image/png' });
     await view.click();
     await expect(dialog.getByRole('heading', { name: '输出文件' })).toBeFocused();
+    await expect(dialog.locator('[data-output=timeline]')).toBeInViewport({ ratio: 1 });
+    await expect(dialog.locator('[data-output=extension]')).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => window.workbenchSaves.length)).toBe(0);
 
     await timeline.selectOption('gap_removed');
@@ -178,7 +180,7 @@ test('verified output inventory updates before the write-free file action', asyn
     await expect(inventory).not.toContainText('fps');
     await dialog.getByRole('button', { name: '查看视频导出选项' }).click();
     await expect(dialog.getByRole('heading', { name: '输出文件' })).toBeFocused();
-    await expect(dialog.locator('[data-output=video]')).toBeVisible();
+    await expect(dialog.locator('[data-output=video]')).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => window.workbenchSaves.length)).toBe(1);
 
     // An editor update while a save picker is still open clears the plan, but

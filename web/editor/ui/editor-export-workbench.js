@@ -343,7 +343,17 @@ export function initExportWorkbench() {
 
     viewFiles.addEventListener('click', () => {
       if (!checkReadyPlan()) return;
-      result.querySelector('.export-workbench-files-heading')?.focus();
+      const heading = result.querySelector('.export-workbench-files-heading');
+      if (!(heading instanceof HTMLElement)) return;
+      heading.focus({ preventScroll: true });
+      const { top, bottom } = dialog.getBoundingClientRect();
+      const actions = [...result.querySelectorAll('.export-workbench-output button')];
+      if (actions.some(button => {
+        const bounds = button.getBoundingClientRect();
+        return bounds.top < Math.max(top, 0) || bounds.bottom > Math.min(bottom, window.innerHeight);
+      })) {
+        heading.scrollIntoView({ block: 'start' });
+      }
     });
     preflight.addEventListener('click', async () => {
       if (busy) return;
