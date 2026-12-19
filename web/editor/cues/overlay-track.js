@@ -18,7 +18,7 @@ import { MaweCueListAnchor } from './editor-cue-list-anchor.js';
 import { commitCuePanelEdit, renderCurrentCuePanel, setCuePanelTarget, renderAll, focusCuePanelText } from './editor-cue-panel.js';
 import { MaweSegmentOps } from './editor-segment-ops.js';
 import { MaweSelection } from './editor-selection.js';
-import { MaweTimeline } from './editor-timeline.js';
+import { MaweTimeline, waveformCreationRange } from './editor-timeline.js';
 import { selectOverlayCueRow, updateSelectionCountText } from './editor-overlay-cue-selection.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 // 叠加轨查询、迁移和编辑。运行时通过当前页面门面读取工程状态。
@@ -496,7 +496,7 @@ function mergeOverlaySegments(idxs, { detachPanel = false, onMerged = null, sour
 
 // 叠加轨创建入口：与主轨不同，允许与主字幕时间重叠（这正是叠加轨的用途）；
 // 只要求不与叠加轨自身已有段重叠，范围夹进相邻叠加段之间。
-function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, { initialText = null } = {}) {
+function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, { initialText = null, textTiming = null } = {}) {
   if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   let overlay = getOverlayTrack() || { segments: [] };
   if (!Array.isArray(overlay.segments)) {
@@ -518,8 +518,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
   const index = insertAt < 0 ? overlay.segments.length : insertAt;
   const previousEnd = index > 0 ? Number(overlay.segments[index - 1].end) : 0;
   const nextStart = index < overlay.segments.length ? Number(overlay.segments[index].start) : duration;
-  const safeStart = Math.max(previousEnd, Math.min(duration, Math.round(start / 10) * 10));
-  const safeEnd = Math.min(nextStart, Math.max(safeStart, Math.round(end / 10) * 10));
+  const { safeStart, safeEnd } = waveformCreationRange(start, end, previousEnd, nextStart, duration);
   if (safeEnd - safeStart < 100) {
     MaweHint.flashHint('该空白区域不足 100ms，无法新增叠加字幕', 'warning');
     return;
@@ -542,7 +541,8 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
     AsrEditorUtils.shiftGroupReferenceIndices(overlay.segments, index, 1);
     overlay._dirty = true;
     MaweSelection.clearSelection({ silent: true });
-    if (!command.commit({ cueList: true, preserveCueListScroll: false })) return;
+    if (!command.commit({ cueList: true, preserveCueListScroll: Boolean(textTiming) })) return;
+    if (textTiming) return { track_id: overlay.id, segment_id: segment.id };
     selectOverlayCueRow(index);
     // 与主/副字幕一致：新建后在字幕块上方弹出快速编辑气泡直接输入；
     // 气泡打不开时回退聚焦下方字幕面板文本框。
@@ -558,7 +558,7 @@ function addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, click
 
     MaweHint.flashHint(`已新增第 ${index + 1} 条叠加字幕`, 'success');
     return { track_id: overlay.id, segment_id: segment.id };
-  });
+  }, { textTiming });
 }
 
 // 右键菜单 / 后续菜单入口：在指针时间点创建一条默认时长的叠加字幕，

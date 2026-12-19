@@ -1,3 +1,4 @@
+import { MaweTextTiming } from '../media/editor-text-timing.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { renderCurrentCuePanel, renderAll } from '../cues/editor-cue-panel.js';
@@ -68,14 +69,15 @@ export function initMaweHistory() {
 }
 
 
-  /** @param {string} label @param {{captureView?: boolean, onSerialized?: (json: string) => void}} [options] */
-  function captureSegmentsRecord(label, { captureView = true, onSerialized } = {}) {
+  /** @param {string} label @param {{captureView?: boolean, textTiming?: import("../media/waveform/waveform-types.js").TextTimingEntry | null, onSerialized?: (json: string) => void}} [options] */
+  function captureSegmentsRecord(label, { captureView = true, textTiming = null, onSerialized } = {}) {
     // snapshotSegments() 已是深克隆；让 buildHistoryRecord 跳过二次克隆，
     // 长工程下省掉一遍 O(工程体积) 的 JSON 序列化。
     const record = AsrEditorUtils.buildHistoryRecord(
       'segments', label, snapshotSegments(onSerialized), captureView ? snapshotEditorSelection() : null,
       { clone: false },
     );
+    if (textTiming) record.textTiming = textTiming;
     record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty };
     return record;
   }
@@ -173,7 +175,7 @@ export function initMaweHistory() {
     if (kind === 'preview') {
       return AsrEditorUtils.buildHistoryRecord('preview', label, snapshotPreviewState());
     }
-    const current = captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view) });
+    const current = captureSegmentsRecord(label, { captureView: Boolean(sourceRecord?.view), textTiming: sourceRecord?.textTiming });
     if (sourceRecord?.fontPreview) current.fontPreview = snapshotPreviewState();
     return current;
   }
@@ -299,6 +301,7 @@ export function initMaweHistory() {
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    if (record.textTiming) MaweTextTiming?.restore(record.textTiming, 'undo');
     // 撤销可能变脏也可能变清洁，两种方向都立即刷新指示器（事件回调整体重算）。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success', { passive: true });
@@ -319,6 +322,7 @@ export function initMaweHistory() {
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    if (record.textTiming) MaweTextTiming?.restore(record.textTiming, 'redo');
     // 与撤销一致：重做两个方向都立即刷新指示器。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已重做：${record.label}（剩 ${editorHistory.redoLength()} 步）`, 'success', { passive: true });

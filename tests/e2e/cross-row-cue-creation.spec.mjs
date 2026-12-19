@@ -77,6 +77,40 @@ async function drag(page, from, start, target, end, check) {
   }
 }
 
+async function dragAtTimes(page, start, end, ctrlKey) {
+  // Use fractional CSS coordinates to put the pointer between the 10 ms and
+  // 40 ms rounding thresholds, independently of the desktop device scale.
+  await row(page, 0).evaluate((el, { start, end, ctrlKey }) => {
+    const rect = el.getBoundingClientRect();
+    const send = (type, ms, buttons) => el.dispatchEvent(new PointerEvent(type, {
+      pointerId: 22, pointerType: 'mouse', isPrimary: true, bubbles: true, cancelable: true,
+      button: 0, buttons, ctrlKey, clientY: rect.top + rect.height / 2,
+      clientX: rect.left + el.clientLeft + el.clientWidth * ms / 10000,
+    }));
+    send('pointerdown', start, 1);
+    send('pointermove', end, 1);
+    send('pointerup', end, 0);
+  }, { start, end, ctrlKey });
+}
+
+for (const mode of ['Ctrl', 'text timing']) {
+  test(`${mode} creation rounds only once to the nearest 25 fps frame`, async ({ page }) => {
+    if (mode === 'text timing') {
+      await page.locator('#text-timing-manage').click();
+      await page.locator('#text-timing-input').fill('Frame preview');
+      await page.locator('#text-timing-toggle').click();
+    }
+    await dragAtTimes(page, 5216, 5618, mode === 'Ctrl');
+    expect((await ranges(page))[1]).toEqual([5200, 5600]);
+  });
+}
+
+test('30 fps creation preserves integer milliseconds between 10 ms grid points', async ({ page }) => {
+  await page.evaluate(() => { MaweBoot.DATA.timebase = { unit: 'frames', fps: 30 }; });
+  await dragAtTimes(page, 5233, 5667, true);
+  expect((await ranges(page))[1]).toEqual([5233, 5667]);
+});
+
 test('a horizontal drag creates one frame-aligned cue across a row boundary', async ({ page }, testInfo) => {
   const first = row(page, 0);
   await drag(page, first, 9200, first, 12500, async () => {
