@@ -153,7 +153,8 @@ export function initMaweInlineEdit() {
       pointerDown = null;
       return;
     }
-    pointerDown = { x: event.clientX, y: event.clientY };
+    pointerDown = { x: event.clientX, y: event.clientY,
+      boundHint: MaweSelection.captureBoundSelectionHint('extension', index, event, track) };
     if (event.shiftKey && MaweSelection.lastClickedExtensionIdx >= 0) selectExtensionRange(MaweSelection.lastClickedExtensionIdx, index);
     else if (event.ctrlKey || event.metaKey) toggleExtensionSelection(index);
     else selectOnlyExtension(index);
@@ -162,7 +163,9 @@ export function initMaweInlineEdit() {
   el.addEventListener('click', (event) => {
     event.stopPropagation();
     if (!pointerDown) return;
+    const boundHint = pointerDown.boundHint;
     pointerDown = null;
+    if (event.isTrusted) boundHint?.();
     const segment = track.segments[index];
     const previousSuppress = MawePlaybackLoop.suppressCueListAutoScroll;
     // 副字幕点击后 seek 会同步刷新主字幕 active 状态；这次刷新不能把

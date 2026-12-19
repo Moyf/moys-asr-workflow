@@ -496,6 +496,7 @@ export function createWaveformModule(dependencies) {
           restorePointerLine();
           return;
         }
+        if (event.type === 'pointerup' && event.isTrusted) drag.boundSelectionHint?.();
         // select-only 只选中；两个跳转模式按设置跳到字幕开头或鼠标位置。
         const clickBehavior = this.options.getClickBehavior?.();
         if (clickBehavior !== 'select-only' && !drag.seekedOnPointerDown) {

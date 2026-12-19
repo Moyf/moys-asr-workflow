@@ -86,6 +86,8 @@ export function createWaveformModule(dependencies) {
       const shiftOverlayMove = kind === 'move' && Boolean(event.shiftKey)
         && (track === 'main' || track === 'overlay');
       const selected = this.options.getSelection(track);
+      const boundSelectionHint = kind === 'move' && !selected.has(index)
+        ? this.options.captureBoundSelectionHint?.(track, index, event) : null;
       if (!shiftOverlayMove) {
         if (!selected.has(index)) {
           if (track === 'extension') this.options.selectExtensionCue?.(index);
@@ -123,6 +125,7 @@ export function createWaveformModule(dependencies) {
       this.drag = {
         pointerId: event.pointerId,
         startClientX: event.clientX,
+        boundSelectionHint,
         currentClientX: event.clientX,
         lastPointerPosition: { clientX: event.clientX, clientY: event.clientY },
         rangeMs: geometry.endMs - geometry.startMs,

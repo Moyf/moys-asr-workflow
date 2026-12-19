@@ -201,6 +201,42 @@ export function initMaweSelection() {
 
 
 
+  function captureBoundSelectionHint(kind, index, event, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+    if (!event.isTrusted || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+        || !['main', 'extension'].includes(kind) || !track
+        || !MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair || !MaweMultiSubtitleCore.multiSubtitleVisible()
+        || MaweMultiSubtitleCore.getMultiSubtitleState()?.display_mode !== 'both'
+        || pendingExtensionBinding) return null;
+    const segment = kind === 'main' ? MaweBoot.DATA.segments[index] : track.segments[index];
+    const binding = kind === 'main' ? MaweMultiSubtitleCore.bindingForMainIndex(index)
+      : MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
+    if (!segment || !binding || segment.disabled || binding.track_id !== track.id) return null;
+    const opposite = kind === 'main' ? 'extension' : 'main';
+    const previous = new Set(MaweState.selection.indices(opposite));
+    return () => {
+      const current = global.MaweCuePanel.getCurrentCuePanelTarget();
+      const focused = MaweState.selection.indices(kind);
+      if (current?.segment !== segment || current.kind !== kind || focused.size !== 1 || !focused.has(index)
+          || track !== MaweMultiSubtitleCore.getActiveExtensionTrack()
+          || !MaweSettings.EDITOR_SETTINGS.selectBoundSubtitlePair
+          || !MaweMultiSubtitleCore.multiSubtitleVisible()
+          || MaweMultiSubtitleCore.getMultiSubtitleState()?.display_mode !== 'both') return;
+      const oppositeIds = kind === 'main' ? binding.extension_segment_ids : binding.main_segment_ids;
+      const oppositeCues = kind === 'main' ? track.segments : MaweBoot.DATA.segments;
+      const attr = kind === 'main' ? 'data-ext-idx' : 'data-main-idx';
+      const added = [...MaweState.selection.indices(opposite)].some(i => {
+        const cue = oppositeCues[i];
+        if (previous.has(i) || !cue || cue.disabled || !oppositeIds?.includes(cue.id)) return false;
+        const row = MaweCoreState.container.querySelector(`:scope > .multi-cue[${attr}="${i}"]`);
+        return Boolean(row && !row.hidden && !row.classList.contains('hidden'));
+      });
+      if (!added) return;
+      MaweHint.flashContextHintOnce('bound-cue-selection', kind === 'main'
+        ? '已同时选中绑定的副字幕；编辑区仍是你点的主字幕。'
+        : '已同时选中绑定的主字幕；编辑区仍是你点的副字幕。');
+    };
+  }
+
   function selectOnlyExtension(
   index,
   track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
@@ -468,6 +504,7 @@ export function initMaweSelection() {
     addMainIndexToSelection,
     addExtensionIndexToSelection,
     syncBoundSelection,
+    captureBoundSelectionHint,
     selectOnlyExtension,
     toggleExtensionSelection,
     selectExtensionRange,

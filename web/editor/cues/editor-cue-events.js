@@ -90,8 +90,10 @@ export function initMaweCueEvents() {
       return;
     }
 
+    const boundHint = MaweSelection.captureBoundSelectionHint('main', idx, e);
     const action = selectFromCuePointer(e);
     pointerDownState = {
+      boundHint,
       handled: true,
       suppressClick: action !== 'select',
       time: now,
@@ -123,7 +125,9 @@ export function initMaweCueEvents() {
     if (e.detail > 1 || state?.suppressClick) return;
 
     // 键盘触发 click，或特殊子控件的 click 冒泡到父 cue 时，保留 click 作为后备选择路径。
+    const boundHint = state?.handled ? state.boundHint : MaweSelection.captureBoundSelectionHint('main', idx, e);
     if (!state?.handled) selectFromCuePointer(e);
+    if (e.isTrusted) boundHint?.();
 
     // 选择已经在 pointerdown 完成；这里仅处理列表滚动、波形定位和媒体 Seek。
     if (MaweSettings.EDITOR_SETTINGS.cueListAutoScrollOnClick && !state?.preserveListScroll) {
