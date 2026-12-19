@@ -3292,6 +3292,18 @@
   .export-workbench-controls .export-workbench-check {
     display: flex; align-items: center; gap: 8px; grid-column: 1 / -1;
   }
+  .export-workbench-inventory {
+    display: grid; gap: 8px; margin-top: 14px; padding: 10px 12px;
+    border: 1px solid var(--border-strong); border-radius: 8px; font-size: 12px;
+  }
+  .export-workbench-inventory-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+  .export-workbench-inventory-summary small { margin: 0; font-variant-numeric: tabular-nums; }
+  .export-workbench-inventory ul { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+  .export-workbench-inventory li { display: grid; grid-template-columns: minmax(0, 10em) minmax(0, 1fr); gap: 8px; }
+  .export-workbench-inventory li span { overflow-wrap: anywhere; }
+  .export-workbench-inventory li span:first-child { color: var(--text-secondary); }
+  .export-workbench-files-heading { margin: 0; font-size: inherit; }
+  .export-workbench-files-heading:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
   .export-workbench-status:empty { display: none; }
   .export-workbench-status.error, .export-workbench-notes { color: var(--text-secondary); }
   .export-workbench-status.error { border-left: 2px solid var(--red); padding-left: 9px; }

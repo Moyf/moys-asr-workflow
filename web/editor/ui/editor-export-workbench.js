@@ -22,7 +22,13 @@ const WORDS = {
   secondary: ['另存一份当前副轨字幕', 'Export the active secondary track separately'],
   prepare: ['预检', 'Preflight'], preparing: ['正在生成本次输出计划…', 'Preparing this export…'],
   expert: ['专家格式…', 'Expert formats…'], close: ['关闭', 'Close'],
-  files: ['输出文件', 'Output files'], save: ['保存…', 'Save…'], saved: ['已保存', 'Saved'],
+  files: ['输出文件', 'Output files'],
+  inventory: ['本次将生成', 'Planned outputs'],
+  fileCount: count => [count + ' 个文件', count + (count === 1 ? ' file' : ' files')],
+  viewFiles: count => ['查看 ' + count + ' 个待导出文件', 'View ' + count + (count === 1 ? ' planned file' : ' planned files')],
+  viewVideo: ['查看视频导出选项', 'View video export options'],
+  fileRoles: { timeline: ['剪辑时间线', 'Edit timeline'], main: ['主字幕', 'Main subtitles'],
+    extension: ['副字幕', 'Secondary subtitles'], styled: ['带样式字幕', 'Styled subtitles'], video: ['带字幕视频', 'Video with subtitles'] }, save: ['保存…', 'Save…'], saved: ['已保存', 'Saved'],
   dispatched: ['已发起下载', 'Download started'], failed: ['保存失败', 'Could not save'],
   cancelled: ['已取消', 'Cancelled'], manifest: ['保存导出说明 JSON…', 'Save plan JSON…'],
   render: ['选择编码与保存位置…', 'Choose encoding and location…'],
@@ -147,16 +153,23 @@ export function initExportWorkbench() {
     const result = element('section');
     result.className = 'export-workbench-result';
     result.hidden = true;
+    const inventory = element('section');
+    inventory.className = 'export-workbench-inventory';
+    inventory.setAttribute('aria-label', t('inventory'));
+    inventory.hidden = true;
     const actions = element('div');
     actions.className = 'actions';
     const expert = Object.assign(element('button', t('expert')), { type: 'button' });
     const preflight = Object.assign(element('button', t('prepare')), { type: 'button', className: 'primary' });
-    actions.append(expert, preflight);
-    dialog.append(header, intro, intents, controls, actions, status, result);
+    const viewFiles = Object.assign(element('button'), { type: 'button', className: 'primary', hidden: true });
+    actions.append(expert, preflight, viewFiles);
+    dialog.append(header, intro, intents, controls, inventory, actions, status, result);
     document.body.append(dialog);
 
     let serial = 0;
     let busy = false;
+    let readyPlan = null;
+    let freshnessTimer = null;
     const intent = () => dialog.querySelector('input[name="export-intent"]:checked').value;
     function setStatus(text, error = false) {
       status.textContent = text;
@@ -169,19 +182,33 @@ export function initExportWorkbench() {
     }
     function reset() {
       serial++;
+      readyPlan = null;
+      if (freshnessTimer != null) window.clearInterval(freshnessTimer);
+      freshnessTimer = null;
+      inventory.hidden = true;
+      inventory.replaceChildren();
+      viewFiles.hidden = true;
+      preflight.hidden = false;
       result.hidden = true;
       result.replaceChildren();
       fpsField.hidden = intent() !== 'resolve';
       confirmFps.label.hidden = fpsField.hidden;
       secondary.label.hidden = !workbenchSelection() || !['resolve', 'subtitles'].includes(intent());
       setStatus(t('empty'));
-      preflight.disabled = false;
+      preflight.disabled = busy;
     }
     function lock(value) {
       busy = value;
       for (const input of dialog.querySelectorAll('button, input, select')) input.disabled = value;
     }
-    function showPlan(prepared) {
+    function checkReadyPlan() {
+      if (!readyPlan) return false;
+      if (isWorkbenchPlanCurrent(readyPlan)) return true;
+      reset();
+      showError({ message: 'project-changed' });
+      return false;
+    }
+    function showPlan(prepared, restorePrimaryFocus) {
       const { timeline: times, audio, fonts, notes } = prepared.manifest;
       const dt = new Intl.NumberFormat(MAWE_I18N?.language === 'en' ? 'en-US' : 'zh-CN', { maximumFractionDigits: 3 });
       const seconds = ms => dt.format(ms / 1000) + ' s';
@@ -195,6 +222,20 @@ export function initExportWorkbench() {
         ? seconds(times.sourceDurationMs) : seconds(times.sourceDurationMs) + ' → ' + seconds(times.outputDurationMs);
       const rate = times.frameRate && (times.frameRate.denominator === 1
         ? times.frameRate.numerator : times.frameRate.numerator + '/' + times.frameRate.denominator);
+      const files = prepared.outputs;
+      const summary = element('strong', [t(times.mode), rate && rate + ' fps',
+        translate(WORDS.fileCount(files.length))].filter(Boolean).join(' · '));
+      const summaryRow = element('div');
+      summaryRow.className = 'export-workbench-inventory-summary';
+      summaryRow.append(summary);
+      if (duration) summaryRow.append(element('small', duration));
+      const inventoryList = element('ul');
+      for (const output of files) {
+        const line = element('li');
+        line.append(element('span', translate(WORDS.fileRoles[output.key])), element('span', output.filename));
+        inventoryList.append(line);
+      }
+      inventory.append(summaryRow, inventoryList);
       row('timeline', [t(times.mode), duration, rate && rate + ' fps (NDF)', times.alignFirstStart && t('toZero')].filter(Boolean).join(' / '));
       if (times.mode === 'gap_removed') {
         const strip = element('div');
@@ -228,7 +269,10 @@ export function initExportWorkbench() {
       const warnings = element('ul');
       warnings.className = 'export-workbench-notes';
       for (const note of notes) warnings.append(element('li', translate(WORDS.warnings[note])));
-      result.append(warnings, element('strong', t('files')));
+      const fileHeading = element('h4', t('files'));
+      fileHeading.className = 'export-workbench-files-heading';
+      fileHeading.tabIndex = -1;
+      result.append(warnings, fileHeading);
 
       const names = rows => rows.map(track => [translate(WORDS.trackTypes[track.role]), track.name]
         .filter(Boolean).join(': ')).join(' / ');
@@ -282,11 +326,28 @@ export function initExportWorkbench() {
       const help = element('p', t('planned'));
       help.className = 'hint';
       result.append(manifest, help);
+      readyPlan = prepared;
+      // Catch editor/project updates that are not changes to a workbench control.
+      // Source-file validation before each write remains owned by the existing save path.
+      freshnessTimer = window.setInterval(checkReadyPlan, 500);
       setStatus('');
+      inventory.hidden = false;
       result.hidden = false;
+      viewFiles.textContent = files[0]?.format === 'mp4' ? t('viewVideo') : translate(WORDS.viewFiles(files.length));
+      viewFiles.hidden = false;
+      preflight.hidden = true;
+      if (restorePrimaryFocus && (document.activeElement === preflight || document.activeElement === document.body)) {
+        viewFiles.focus({ preventScroll: true });
+      }
     }
 
+    viewFiles.addEventListener('click', () => {
+      if (!checkReadyPlan()) return;
+      result.querySelector('.export-workbench-files-heading')?.focus();
+    });
     preflight.addEventListener('click', async () => {
+      if (busy) return;
+      const restorePrimaryFocus = document.activeElement === preflight;
       reset();
       const ticket = serial;
       preflight.disabled = true;
@@ -296,7 +357,8 @@ export function initExportWorkbench() {
           fps: fps.value, confirmFps: confirmFps.input.checked,
           includeSecondary: !secondary.label.hidden && secondary.input.checked });
         if (ticket !== serial || !dialog.open) return;
-        showPlan(prepared);
+        if (!isWorkbenchPlanCurrent(prepared)) { showError({ message: 'project-changed' }); return; }
+        showPlan(prepared, restorePrimaryFocus);
       } catch (error) {
         if (ticket === serial && dialog.open) showError(error);
       } finally {
@@ -307,7 +369,12 @@ export function initExportWorkbench() {
     dialog.addEventListener('change', reset);
     dialog.addEventListener('keydown', event => event.stopPropagation());
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-    dialog.addEventListener('close', () => { if (!dialog.open) dialog.remove(); });
+    dialog.addEventListener('close', () => {
+      if (!dialog.open) {
+        reset();
+        dialog.remove();
+      }
+    });
     close.addEventListener('click', () => dialog.close());
     expert.addEventListener('click', () => {
       dialog.close();
