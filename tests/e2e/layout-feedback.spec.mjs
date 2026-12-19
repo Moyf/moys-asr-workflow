@@ -1,4 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { disableLauncherStartupCard } from './launcher-ready.mjs';
 import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,7 @@ const launcherUrl = launcherFixtureUrl();
 
 
 async function openLauncher(page) {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 }

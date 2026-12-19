@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
 async function open(page) {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
