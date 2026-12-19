@@ -108,6 +108,108 @@ function inspectXml(page, xml) {
   }, xml);
 }
 
+test('verified output inventory updates before the write-free file action', async ({ page }, info) => {
+  const root = makeTempDir('workbench-inventory');
+  let server;
+  try {
+    const { path, media } = makeTestSource(root, '25');
+    server = await startServer(path, media, await findFreePort(), { readinessTimeoutMs: 60_000 });
+    const dialog = await workspace(page, server);
+    const inventory = dialog.locator('.export-workbench-inventory');
+    const timeline = dialog.locator('select[name=export-timeline]');
+    const preflight = dialog.getByRole('button', { name: '预检', exact: true });
+    const view = dialog.getByRole('button', { name: '查看 3 个待导出文件' });
+    await expect(inventory).toBeHidden();
+    await dialog.locator('input[name=fpsConfirm]').check();
+    await dialog.locator('input[name=secondary]').check();
+    await preflight.click();
+    await expect(inventory).toContainText('原片时间轴 · 25 fps · 3 个文件');
+    await expect(inventory.locator('li')).toHaveCount(3);
+    await expect(inventory.locator('li').nth(0)).toContainText('剪辑时间线');
+    await expect(inventory.locator('li').nth(1)).toContainText('主字幕');
+    await expect(inventory.locator('li').nth(2)).toContainText('副字幕');
+    await expect(inventory).not.toContainText('_export-plan.json');
+    await expect(inventory).toBeInViewport();
+    expect(await dialog.evaluate(el => el.querySelector('.export-workbench-inventory').compareDocumentPosition(
+      el.querySelector('.actions')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+    await info.attach('source-timeline', { body: await dialog.screenshot({ path: info.outputPath('inventory-source.png') }), contentType: 'image/png' });
+    await view.click();
+    await expect(dialog.getByRole('heading', { name: '输出文件' })).toBeFocused();
+    await expect(dialog.locator('[data-output=timeline]')).toBeInViewport({ ratio: 1 });
+    await expect(dialog.locator('[data-output=extension]')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.workbenchSaves.length)).toBe(0);
+
+    await timeline.selectOption('gap_removed');
+    await expect(inventory).toBeHidden();
+    await expect(view).toBeHidden();
+    await expect(dialog.locator('[data-output]')).toHaveCount(0);
+    const endpoint = '**/api/exports/workbench-source';
+    let finishProbe;
+    const gate = new Promise(resolve => { finishProbe = resolve; });
+    let probe;
+    const probed = new Promise(resolve => { probe = resolve; });
+    await page.route(endpoint, async route => { probe(); await gate; await route.continue(); }, { times: 1 });
+    try {
+      await preflight.click();
+      await probed;
+      await expect(dialog.getByRole('status')).toContainText('正在生成本次输出计划');
+      await expect(inventory).toBeHidden();
+    } finally { finishProbe(); }
+    await expect(inventory).toContainText('去空隙时间轴 · 25 fps · 3 个文件');
+    await expect(inventory).toContainText('_gap-removed');
+    await expect(dialog.locator('.export-workbench-notes')).toContainText('目标端未实机验证');
+    await dialog.screenshot({ path: info.outputPath('inventory-compacted.png') });
+    const inventoryFilenames = await inventory.locator('li span:last-child').allTextContents();
+    const parsed = JSON.parse(await save(page, dialog, 'manifest', 'json'));
+    expect(inventoryFilenames).toEqual(parsed.outputs.map(output => output.filename));
+
+    await dialog.locator('input[name=secondary]').uncheck();
+    await preflight.click();
+    await expect(inventory).toContainText('去空隙时间轴 · 25 fps · 2 个文件');
+    await expect(inventory).not.toContainText('副字幕');
+    await dialog.locator('select[name=export-fps]').selectOption('30');
+    await preflight.click();
+    await expect(dialog.getByRole('status')).toContainText('XML 帧率与原片不一致');
+    await expect(inventory).toBeHidden();
+    await expect(dialog.locator('[data-output]')).toHaveCount(0);
+
+    await dialog.getByRole('radio', { name: /出成片/ }).check();
+    await preflight.click();
+    await expect(inventory).toContainText('去空隙时间轴 · 1 个文件');
+    await expect(inventory).toContainText('带字幕视频');
+    await expect(inventory).not.toContainText('fps');
+    await dialog.getByRole('button', { name: '查看视频导出选项' }).click();
+    await expect(dialog.getByRole('heading', { name: '输出文件' })).toBeFocused();
+    await expect(dialog.locator('[data-output=video]')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => window.workbenchSaves.length)).toBe(1);
+
+    // An editor update while a save picker is still open clears the plan, but
+    // must not permit another preflight to race the old write's completion.
+    await dialog.getByRole('radio', { name: /通用字幕/ }).check();
+    await preflight.click();
+    await expect(inventory).toContainText('去空隙时间轴 · 1 个文件');
+    await page.evaluate(() => {
+      const originalPicker = window.showSaveFilePicker;
+      window.showSaveFilePicker = async options => {
+        await new Promise(resolve => { window.releaseInventoryPicker = resolve; });
+        return originalPicker(options);
+      };
+    });
+    await dialog.locator('[data-output=main]').click();
+    await page.waitForFunction(() => Boolean(window.releaseInventoryPicker));
+    await page.evaluate(() => MaweState.markProjectDirty());
+    await expect(inventory).toBeHidden();
+    await expect(preflight).toBeDisabled();
+    await page.evaluate(() => window.releaseInventoryPicker());
+    await expect(preflight).toBeEnabled();
+    await expect(dialog.getByRole('status')).toContainText('工程或媒体状态已变更');
+    expect(await page.evaluate(() => window.workbenchSaves.length)).toBe(1);
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
 for (const rate of ['25', '30000/1001']) {
   test('Resolve preflight, source and compacted XML/SRT at ' + rate, async ({ page }, info) => {
     test.setTimeout(165_000);
