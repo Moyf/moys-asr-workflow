@@ -341,6 +341,7 @@ export function initMaweServerSave() {
 
 
   let projectSaveInFlight = false;
+  let windowClosePending = false;
 
 
   const EDIT_SAVE_DEBOUNCE_MS = 400;
@@ -354,7 +355,7 @@ export function initMaweServerSave() {
     }
     if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveTimer = window.setInterval(() => {
-      if (hasUnsavedProjectChanges() && !projectSaveInFlight && !projectCheckpointInFlight) {
+      if (!windowClosePending && hasUnsavedProjectChanges() && !projectSaveInFlight && !projectCheckpointInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
       }
     }, MaweSettings.EDITOR_SETTINGS.autoSaveIntervalSeconds * 1000);
@@ -416,7 +417,7 @@ export function initMaweServerSave() {
         scheduleAutoSaveFlush();
         return;
       }
-      if (hasUnsavedProjectChanges() && !projectSaveInFlight) {
+      if (!windowClosePending && hasUnsavedProjectChanges() && !projectSaveInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
       }
     }, EDIT_SAVE_DEBOUNCE_MS);
@@ -699,6 +700,8 @@ export function initMaweServerSave() {
     set autoSaveFlushTimer(v) { autoSaveFlushTimer = v; },
     get projectSaveInFlight() { return projectSaveInFlight; },
     set projectSaveInFlight(v) { projectSaveInFlight = v; },
+    get windowClosePending() { return windowClosePending; },
+    set windowClosePending(v) { windowClosePending = v; },
     EDIT_SAVE_DEBOUNCE_MS,
     scheduleAutoSave,
     configureServerAutoSave,

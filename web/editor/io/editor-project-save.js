@@ -224,7 +224,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
     }
   }
 
-  async function saveProjectToServer({ silent = false, backupOnly = false, filename = null } = {}) {
+  async function saveProjectToServer({ silent = false, backupOnly = false, filename = null, closing = false } = {}) {
     if (MaweServerSave.requiresMigrationSaveAs && filename === null) {
       if (silent || backupOnly) return false;
       return saveProjectAsToFile();
@@ -290,7 +290,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
       // A stale browser tab can outlive the localhost process (the browser reports
       // ERR_CONNECTION_REFUSED). Offer a real file save so Ctrl+S never strands
       // completed edits, while making clear that the bound JSON was not overwritten.
-       if (filename === null && !silent && error instanceof TypeError
+       if (filename === null && !silent && !closing && error instanceof TypeError
            && editorDialogs.confirm('无法连接本地编辑器服务器。是否改为导出工程文件，以免丢失改动？')) {
          if (recoveryDrafts) {
            await downloadProjectCopy({ failedSave: true });
@@ -363,7 +363,9 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   }
 
   // 统一保存入口：句柄目标优先（最近一次新建/另存为选定的文件），否则写回服务器绑定工程。
-  async function saveCurrentProject({ silent = false, requireConfirmedWrite = false } = {}) {
+  async function saveCurrentProject({ silent = false, requireConfirmedWrite = false, promptForFilename = null,
+    closing = false, shouldContinue = () => true, waitForUser = action => action() } = {}) {
+    if (!shouldContinue()) return false;
     if (MaweState.projectLoadPending) return false;
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     if (recoveryDrafts && !MaweServerSave.serverProjectSavingEnabled()) {
@@ -372,10 +374,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     }
     if (MaweServerSave.requiresMigrationSaveAs) {
       if (silent) return false;
-      return saveProjectAsToFile({ requireConfirmedWrite });
+      return saveProjectAsToFile({ requireConfirmedWrite, promptForFilename, closing, shouldContinue, waitForUser });
     }
     if (!MaweServerSave.projectFileHandle && !MaweServerSave.serverProjectSavingEnabled()) {
-      return saveProjectToServer({ silent });
+      return saveProjectToServer({ silent, closing });
     }
     // ASS positioning has its own preview and history transaction. The selected
     // writer handles any held waveform gesture before flushing inline edits.
@@ -384,7 +386,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       MaweAssCuePosition.commitDrag();
     }
     if (!recoveryDrafts && MaweServerSave.projectFileHandle) return saveProjectToHandle({ silent });
-    return saveProjectToServer({ silent });
+    return saveProjectToServer({ silent, closing });
   }
 
 
@@ -454,12 +456,13 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
   // 与「导出工程」的区别：保存成功后当前工程名跟随新文件（标题、导出默认名随之更新），
   // 且后续 Ctrl(Cmd)+S / 自动保存都写回这个新选定的文件。
-  async function saveProjectAsToFile({ requireConfirmedWrite = false } = {}) {
+  async function saveProjectAsToFile({ requireConfirmedWrite = false, promptForFilename = null,
+    closing = false, shouldContinue = () => true, waitForUser = action => action() } = {}) {
     if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
     const bindingEpoch = MaweProjectLoad.projectBindingEpoch;
     const contentEpoch = MaweState.projectEpoch;
     const generation = MaweState.projectLoadGeneration;
-    const current = () => bindingEpoch === MaweProjectLoad.projectBindingEpoch
+    const current = () => shouldContinue() && bindingEpoch === MaweProjectLoad.projectBindingEpoch
       && contentEpoch === MaweState.projectEpoch && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
     if (recoveryDrafts && !MaweServerSave.serverProjectSavingEnabled()) return downloadProjectCopy({ requireConfirmedWrite });
@@ -472,10 +475,11 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         ? 'Create a new project next to the original. Enter an unused .mosp filename:'
         : '在原工程旁创建新工程。请输入未使用的 .mosp 文件名：';
       const suffix = MaweServerSave.requiresMigrationSaveAs ? '_v2' : '_copy';
-      const filename = editorDialogs.prompt(message, `${MaweBoot.FILENAME_BASE}${suffix}.mosp`)?.trim();
+      const suggested = `${MaweBoot.FILENAME_BASE}${suffix}.mosp`;
+      const filename = (promptForFilename ? await promptForFilename(message, suggested) : editorDialogs.prompt(message, suggested))?.trim();
       if (!filename || !current()) return false;
       if (MaweAssCuePosition?.dragging) MaweAssCuePosition.commitDrag();
-      return saveProjectToServer({ filename });
+      return saveProjectToServer({ filename, closing });
     }
     prepareWaveformDragForSave(false);
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
@@ -496,10 +500,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         }, { usePicker: false });
         return requireConfirmedWrite && dispatched ? undefined : dispatched;
       }
-      const handle = await MaweHost.files.pickSaveFile({
+      const handle = await waitForUser(() => MaweHost.files.pickSaveFile({
         suggestedName: suggested,
         types: [{ description: 'MOSE 工程文件', accept: { 'application/json': ['.mosp', '.json'] } }],
-      });
+      }));
       if (!current()) return false;
       if (MaweServerSave.requiresMigrationSaveAs) {
         const existing = await handle.getFile();

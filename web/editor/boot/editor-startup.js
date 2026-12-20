@@ -31,8 +31,209 @@ import { syncProjectTimebaseAndBindingOffsets } from '../cues/editor-timeline.js
 import { enableForProjectMarkers } from '../markers/editor-marker-editing.js';
 import { hasUnsavedProjectChanges } from '../io/editor-server-save.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
+import { MaweAssStorageWiring } from '../styles/editor-wiring-ass-storage.js';
+import { MaweAssCuePosition } from '../styles/editor-wiring-ass-cue-position.js';
+import { timedTextEditHasUnappliedChanges } from '../cues/editor-timed-text-edit.js';
 
 export let MAWE_EDITOR_BRIDGE;
+
+// Only the desktop host consumes this decision. Browser beforeunload remains unchanged.
+let windowCloseOperation = null;
+const cancelledWindowCloseIds = new Set();
+const WINDOW_CLOSE_INTERNAL_TIMEOUT_MS = 15000;
+
+function releaseWindowClose(operation) {
+  if (windowCloseOperation !== operation) return;
+  windowCloseOperation = null;
+  document.body.inert = false;
+  MaweServerSave.windowClosePending = false;
+  MaweServerSave.scheduleAutoSaveFlush();
+}
+
+function cancelWindowClose(id) {
+  cancelledWindowCloseIds.add(id);
+  const operation = windowCloseOperation;
+  if (!operation || operation.id !== id) return;
+  operation.cancelled = true;
+  operation.cancelWait?.();
+  if (operation.dialog?.open) operation.dialog.close();
+  releaseWindowClose(operation);
+}
+
+async function waitForCloseUser(operation, action) {
+  if (operation.cancelled) return null;
+  operation.waitingForUser = true;
+  operation.pauseTimeout?.();
+  try {
+    return await action();
+  } finally {
+    operation.waitingForUser = false;
+    operation.resumeTimeout?.();
+  }
+}
+
+async function waitForCloseInternal(operation, action, en) {
+  let timer = null;
+  let finish;
+  const interrupted = new Promise(resolve => { finish = resolve; });
+  const pause = () => { if (timer !== null) clearTimeout(timer); timer = null; };
+  const resume = () => {
+    pause();
+    if (!operation.cancelled && !operation.waitingForUser) {
+      timer = setTimeout(() => finish({ timedOut: true }), WINDOW_CLOSE_INTERNAL_TIMEOUT_MS);
+    }
+  };
+  operation.cancelWait = () => finish({ cancelled: true });
+  operation.pauseTimeout = pause;
+  operation.resumeTimeout = resume;
+  resume();
+  try {
+    const result = await Promise.race([
+      Promise.resolve().then(() => operation.cancelled ? undefined : action()).then(value => ({ value })), interrupted,
+    ]);
+    if (result.timedOut && !operation.cancelled) {
+      cancelWindowClose(operation.id);
+      MaweHint.flashHint(en ? 'Closing timed out. Your edits are still here; please retry.' : '关闭等待超时，编辑仍保留，请重试。', 'warning');
+    }
+    return result.value;
+  } finally {
+    pause();
+    operation.cancelWait = null;
+    operation.pauseTimeout = null;
+    operation.resumeTimeout = null;
+  }
+}
+
+async function promptWindowCloseFilename(operation, message, suggested, en) {
+  if (operation.cancelled) return null;
+  const dialog = document.createElement('dialog');
+  operation.dialog = dialog;
+  dialog.id = 'editor-window-close-save-as';
+  dialog.className = 'modal';
+  const label = document.createElement('label');
+  label.textContent = message;
+  label.style.display = 'block';
+  const input = document.createElement('input');
+  input.value = suggested;
+  input.autofocus = true;
+  input.style.display = 'block';
+  input.style.marginTop = '8px';
+  label.append(input);
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  actions.style.gap = '8px';
+  actions.style.marginTop = '12px';
+  const cancel = document.createElement('button');
+  cancel.textContent = en ? 'Cancel' : '取消';
+  cancel.addEventListener('click', () => dialog.close('cancel'));
+  const save = document.createElement('button');
+  save.textContent = en ? 'Save' : '保存';
+  save.addEventListener('click', () => dialog.close('save'));
+  actions.append(cancel, save);
+  dialog.append(label, actions);
+  document.body.append(dialog);
+  const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+  try {
+    dialog.showModal();
+    await closed;
+    return !operation.cancelled && dialog.returnValue === 'save' ? input.value : null;
+  } finally {
+    dialog.remove();
+    if (operation.dialog === dialog) operation.dialog = null;
+  }
+}
+
+async function requestWindowClose(id = Symbol('local close')) {
+  if (cancelledWindowCloseIds.has(id)) return false;
+  const en = MAWE_I18N?.language === 'en';
+  const busy = () => MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
+    || MaweState.projectLoadPending || MaweCoreState.waveformEditor?.drag
+    || MaweAssCuePosition?.dragging;
+  if (MaweServerSave.windowClosePending) return false;
+  if (busy()) {
+    MaweHint.flashHint(en ? 'Finish the current operation before closing.' : '请等当前操作结束后再关闭窗口。', 'warning');
+    return false;
+  }
+  MaweServerSave.windowClosePending = true;
+  const operation = { id, cancelled: false, accepted: false, dialog: null };
+  windowCloseOperation = operation;
+  let accepted = false;
+  let dialog;
+  try {
+    MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
+    if (timedTextEditHasUnappliedChanges()) {
+      MaweHint.flashHint(en ? 'Apply or discard the text editing draft first.' : '请先应用或放弃纯文本编辑草稿。', 'warning');
+      return false;
+    }
+    if (!await waitForCloseInternal(operation, () => MaweAssStorageWiring.flushBeforeWindowClose(), en)) {
+      if (operation.cancelled) return false;
+      MaweHint.flashHint(en ? 'Save or resolve changes to the style library first.' : '请先保存样式库或处理样式冲突。', 'warning');
+      return false;
+    }
+    if (operation.cancelled || busy()) return false;
+    if (MaweServerSave.hasUnsavedProjectChanges()) {
+      dialog = document.createElement('dialog');
+      operation.dialog = dialog;
+      dialog.id = 'editor-window-close';
+      dialog.className = 'modal';
+      dialog.setAttribute('aria-labelledby', 'editor-window-close-title');
+      const title = document.createElement('h3');
+      title.id = 'editor-window-close-title';
+      title.textContent = en ? 'Save changes before closing?' : '关闭前保存工程修改？';
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      actions.style.gap = '8px';
+      for (const [choice, label, style] of [
+        ['discard', en ? 'Discard' : '不保存', 'danger'],
+        ['cancel', en ? 'Cancel' : '取消', 'cancel'],
+        ['save', en ? 'Save and close' : '保存并关闭', 'primary'],
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.autofocus = choice === 'cancel';
+        button.className = style;
+        button.textContent = label;
+        button.addEventListener('click', () => dialog.close(choice));
+        actions.append(button);
+      }
+      dialog.append(title, actions);
+      document.body.append(dialog);
+      const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+      dialog.showModal();
+      await closed;
+      const choice = dialog.returnValue;
+      dialog.remove();
+      operation.dialog = null;
+      dialog = null;
+      if (operation.cancelled || busy()) return false;
+      if (choice === 'save') {
+        if (await waitForCloseInternal(operation, () => MaweProjectSave.saveCurrentProject({ requireConfirmedWrite: true,
+          closing: true,
+          shouldContinue: () => !operation.cancelled,
+          waitForUser: action => waitForCloseUser(operation, action),
+          promptForFilename: (message, suggested) => waitForCloseUser(operation,
+            () => promptWindowCloseFilename(operation, message, suggested, en)) }), en) !== true
+            || operation.cancelled
+            || MaweServerSave.hasUnsavedProjectChanges()) return false;
+      } else if (choice !== 'discard') return false;
+    }
+    if (operation.cancelled || busy()) return false;
+    document.body.inert = true;
+    accepted = true;
+    operation.accepted = true;
+    return true;
+  } catch (error) {
+    console.error('Editor close decision failed', error);
+    if (!operation.cancelled) MaweHint.flashHint(en ? 'Could not finish closing. Your edits are still here; please retry.' : '关闭未完成，编辑仍保留，请重试。', 'warning');
+    return false;
+  } finally {
+    dialog?.remove();
+    if (!accepted) {
+      releaseWindowClose(operation);
+    }
+  }
+}
 
 export function initMaweStartup() {
 // === 启动 ===
@@ -89,6 +290,20 @@ MAWE_EDITOR_BRIDGE = Object.freeze({
   closeHelp: () => MaweHelpPanel.helpFloatingPanel.close(),
 });
 setOnboardingEditor(MAWE_EDITOR_BRIDGE);
+if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
+  const enableNativeClose = async () => {
+    try {
+      if (await window.pywebview?.api?.editor_close_available?.() !== true) return;
+      window.MAWE_WINDOW_CLOSE = Object.freeze({
+        request: requestWindowClose,
+        cancel: cancelWindowClose,
+        ping: id => windowCloseOperation?.id === id && !windowCloseOperation.cancelled,
+      });
+    } catch (_) { /* Unsupported or untrusted native hosts retain their own confirmation. */ }
+  };
+  window.addEventListener('pywebviewready', enableNativeClose);
+  void enableNativeClose();
+}
 renderAll({ waveform: 'full' });
 const importedProjectChanges = MaweBoot.SERVER_CONFIG?.projectImportChanges || [];
 MaweJsonRepair.noteImportReport(importedProjectChanges);

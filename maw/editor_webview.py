@@ -3,13 +3,147 @@
 from __future__ import annotations
 
 import sys
+import json
+import time
+import uuid
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Lock, Thread
 
 from maw.file_mutex import file_mutex
+
+_CLOSE_HEARTBEAT_INTERVAL = 1.0
+_CLOSE_HEARTBEAT_TIMEOUT = 12.0
+
+
+class _CloseController:
+    """Keep only the current close request eligible to destroy the window."""
+
+    def __init__(self, window, trusted, timeout=_CLOSE_HEARTBEAT_TIMEOUT, interval=_CLOSE_HEARTBEAT_INTERVAL):
+        self.window, self.trusted = window, trusted
+        self.timeout, self.interval = timeout, interval
+        self.lock = Lock()
+        self.current = None
+        self.confirmed = False
+        self.confirmed_token = None
+        self.stopped = False
+
+    def closing(self):
+        with self.lock:
+            if self.confirmed:
+                return True
+            if self.stopped or self.current is not None:
+                return False
+            token = uuid.uuid4().hex
+            self.current = {"token": token, "heartbeat": time.monotonic()}
+        Thread(target=self._request, args=(token,), daemon=True, name="maw-webview-close").start()
+        Thread(target=self._monitor, args=(token,), daemon=True, name="maw-webview-close-watchdog").start()
+        return False
+
+    def _is_current(self, token):
+        return not self.stopped and self.current is not None and self.current["token"] == token
+
+    def _cancel(self, token):
+        with self.lock:
+            if not self._is_current(token):
+                return
+            self.current = None
+        self._notify_cancel(token)
+
+    def _notify_cancel(self, token):
+        def notify():
+            try:
+                self.window.evaluate_js(f"window.MAWE_WINDOW_CLOSE?.cancel({json.dumps(token)})")
+            except Exception:
+                pass
+        Thread(target=notify, daemon=True, name="maw-webview-close-cancel").start()
+
+    def navigation_started(self):
+        with self.lock:
+            token = self.current["token"] if self.current else self.confirmed_token
+            self.current = None
+            self.confirmed = False
+            self.confirmed_token = None
+        if token:
+            self._notify_cancel(token)
+
+    def _request(self, token):
+        try:
+            if not self.trusted():
+                self._cancel(token)
+                return
+            self.window.evaluate_js(
+                f"Promise.resolve().then(() => window.MAWE_WINDOW_CLOSE.request({json.dumps(token)})).catch(() => false)",
+                callback=lambda result: self._decided(token, result),
+            )
+        except Exception:
+            self._cancel(token)
+
+    def _decided(self, token, result):
+        if result is not True:
+            self._cancel(token)
+            return
+        # URL inspection can itself block; the watchdog must still invalidate it.
+        def verify():
+            try:
+                trusted = self.trusted()
+            except Exception:
+                trusted = False
+            with self.lock:
+                if not self._is_current(token):
+                    return
+                if not trusted:
+                    pass
+                else:
+                    self.confirmed = True
+                    self.confirmed_token = token
+                    self.current = None
+            if not trusted:
+                self._cancel(token)
+                return
+            try:
+                self.window.destroy()
+            except Exception:
+                with self.lock:
+                    self.confirmed = False
+                    self.confirmed_token = None
+                try:
+                    self.window.evaluate_js(f"window.MAWE_WINDOW_CLOSE?.cancel({json.dumps(token)})")
+                except Exception:
+                    pass
+        Thread(target=verify, daemon=True, name="maw-webview-close-verify").start()
+
+    def _monitor(self, token):
+        while True:
+            time.sleep(self.interval)
+            with self.lock:
+                if not self._is_current(token):
+                    return
+                expired = time.monotonic() - self.current["heartbeat"] >= self.timeout
+            if expired:
+                self._cancel(token)
+                return
+            def ping():
+                def alive(value):
+                    if value is True:
+                        with self.lock:
+                            if self._is_current(token):
+                                self.current["heartbeat"] = time.monotonic()
+                try:
+                    self.window.evaluate_js(
+                        f"Promise.resolve().then(() => window.MAWE_WINDOW_CLOSE?.ping({json.dumps(token)}) === true).catch(() => false)",
+                        callback=alive,
+                    )
+                except Exception:
+                    pass
+            Thread(target=ping, daemon=True, name="maw-webview-close-ping").start()
+
+    def stop(self):
+        with self.lock:
+            self.stopped = True
+            self.current = None
 
 
 class EditorAlreadyOpenError(RuntimeError):
@@ -38,32 +172,107 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
         gui = "edgechromium"
         if winforms.renderer != gui:
             raise RuntimeError("Microsoft Edge WebView2 is unavailable. Open the editor in your browser instead.")
-
     port = server.server_address[1]
     url = f"http://127.0.0.1:{port}/?lang={lang}&maw-webview=1"
+    allowed_pages = {url, f"http://127.0.0.1:{port}/?maw-webview=1"}
     webview.settings["ALLOW_DOWNLOADS"] = True
-    window = webview.create_window(
-        "MAW Editor · WebView",
-        url=url,
-        width=1280,
-        height=860,
-        min_size=(760, 540),
-        text_select=True,
-        # WebViews don't consistently send beforeunload when the native window closes.
-        confirm_close=True,
-        localization={
-            "global.quitConfirmation": (
-                "Close the editor? Unsaved changes may be lost."
-                if lang == "en" else "关闭编辑器？未保存的更改可能会丢失。"
-            ),
-        },
-    )
-    if window is None:
-        raise RuntimeError("Could not create the Editor window.")
-    worker = Thread(target=server.serve_forever, name="maw-webview-editor-server", daemon=True)
-    worker.start()
+    guarded = Event()
+    window = None
+
+    def trusted():
+        return guarded.is_set() and window is not None and str(window.get_current_url()) in allowed_pages
+
+    protected_host = sys.platform == "win32"
+    previous_settings = {}
+    if protected_host:
+        previous_settings = {key: (key in webview.settings, webview.settings.get(key))
+                             for key in ("ALLOW_FILE_URLS", "OPEN_EXTERNAL_LINKS_IN_BROWSER")}
+        webview.settings["ALLOW_FILE_URLS"] = False
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = False
+
+    def restore_settings():
+        for key, (existed, value) in previous_settings.items():
+            if existed:
+                webview.settings[key] = value
+            else:
+                webview.settings.pop(key, None)
     try:
-        webview.start(gui=gui)
+        window = webview.create_window(
+            "MAW Editor · WebView",
+            url=url,
+            width=1280,
+            height=860,
+            min_size=(760, 540),
+            text_select=True,
+            confirm_close=True,
+            localization={
+                "global.quitConfirmation": (
+                    "Close the editor? Unsaved changes may be lost."
+                    if lang == "en" else "关闭编辑器？未保存的更改可能会丢失。"
+                ),
+            },
+        )
+    except Exception:
+        restore_settings()
+        raise
+    if window is None:
+        restore_settings()
+        raise RuntimeError("Could not create the Editor window.")
+
+    def serve_window():
+        worker = Thread(target=server.serve_forever, name="maw-webview-editor-server", daemon=True)
+        worker.start()
+        try:
+            webview.start(gui=gui)
+        finally:
+            server.shutdown()
+            worker.join()
+
+    if not protected_host:
+        serve_window()
+        return
+    def editor_close_available():
+        try:
+            return bool(trusted())
+        except Exception:
+            return False
+
+    # An individually exposed function avoids giving pywebview an object whose
+    # arbitrary dotted attributes can be resolved by the JS API dispatcher.
+    try:
+        window.expose(editor_close_available)
+    except Exception:
+        restore_settings()
+        serve_window()
+        return
+    controller = _CloseController(window, trusted)
+
+    def guard_navigation(_sender, args):
+        # Set the veto before invalidating the decision so an unexpected
+        # invalidation error cannot let an untrusted navigation through.
+        args.Cancel = True
+        if str(args.Uri) in allowed_pages:
+            args.Cancel = False
+        controller.navigation_started()
+
+    def configure_navigation():
+        try:
+            window.native.webview.NavigationStarting += guard_navigation
+            guarded.set()
+            window.confirm_close = False
+        except Exception:
+            # Preserve the original native confirmation if this backend lacks the hook.
+            guarded.clear()
+            window.confirm_close = True
+            restore_settings()
+
+    window.events.before_show += configure_navigation
+    def closing():
+        return controller.closing() if guarded.is_set() else True
+
+    window.events.closing += closing
+    try:
+        serve_window()
     finally:
-        server.shutdown()
-        worker.join()
+        controller.stop()
+        restore_settings()

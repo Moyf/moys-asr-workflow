@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import maw_gui
-from maw.editor_webview import EditorAlreadyOpenError, editor_instance, run_editor_window
+from maw.editor_webview import EditorAlreadyOpenError, _CloseController, editor_instance, run_editor_window
 from maw.gui_web import LauncherApi, LauncherPaths
 from maw.launcher_recent import RecentProjects
 from tests.compact_assertions import CompactContainerAssertions
@@ -184,6 +184,8 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_webview_entry_serves_the_real_editor_without_a_browser_or_native_bridge(self) -> None:
         window = mock.Mock()
+        window.events.closing = mock.MagicMock()
+        window.events.before_show = mock.MagicMock()
         view = SimpleNamespace(settings={}, create_window=mock.Mock(return_value=window), start=mock.Mock())
         platforms = SimpleNamespace(winforms=SimpleNamespace(renderer="edgechromium"))
 
@@ -212,9 +214,171 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         kwargs = view.create_window.call_args.kwargs
         self.assertTrue(kwargs["confirm_close"])
         self.assertNotIn("js_api", kwargs)
+        if sys.platform == "win32":
+            self.assertFalse(window.expose.call_args.args[0]())
+        else:
+            window.expose.assert_not_called()
         self.assertTrue(view.settings["ALLOW_DOWNLOADS"])
         with self.assertRaises(URLError), urlopen(kwargs["url"], timeout=1):
             self.fail("Server survived the Editor window")
+
+    def test_native_close_vetoes_until_bridge_confirms_and_retries_failure(self) -> None:
+        class ClosingEvent:
+            def __iadd__(self, handler):
+                self.handler = handler
+                return self
+
+        event = ClosingEvent()
+        navigation = ClosingEvent()
+        window = mock.Mock()
+        window.events.closing = event
+        window.events.before_show = ClosingEvent()
+        window.native.webview.NavigationStarting = navigation
+        window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
+        view = SimpleNamespace(settings={}, create_window=mock.Mock(return_value=window), start=mock.Mock())
+        platforms = SimpleNamespace(winforms=SimpleNamespace(renderer="edgechromium"))
+        server = mock.Mock()
+        server.server_address = ("127.0.0.1", 1234)
+        callbacks = []
+        requested = threading.Event()
+
+        def evaluate(_script, callback=None):
+            if '.request(' in _script:
+                callbacks.append(callback)
+                requested.set()
+
+        window.evaluate_js.side_effect = evaluate
+
+        def start(**_kwargs):
+            window.events.before_show.handler()
+            attest = window.expose.call_args.args[0]
+            self.assertTrue(attest())
+            window.get_current_url.return_value = 'http://127.0.0.1:1234/untrusted'
+            self.assertFalse(attest())
+            window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
+            blocked = SimpleNamespace(Uri='https://example.invalid/', Cancel=False)
+            navigation.handler(None, blocked)
+            self.assertTrue(blocked.Cancel)
+            blocked_on_error = SimpleNamespace(Uri='https://example.invalid/', Cancel=False)
+            with mock.patch.object(_CloseController, 'navigation_started', side_effect=RuntimeError('failed')):
+                with self.assertRaises(RuntimeError):
+                    navigation.handler(None, blocked_on_error)
+            self.assertTrue(blocked_on_error.Cancel)
+            allowed = SimpleNamespace(Uri='http://127.0.0.1:1234/?maw-webview=1', Cancel=False)
+            navigation.handler(None, allowed)
+            self.assertFalse(allowed.Cancel)
+            self.assertFalse(event.handler())
+            self.assertTrue(requested.wait(3))
+            self.assertFalse(event.handler())
+            self.assertEqual(len(callbacks), 1)
+            callbacks.pop()(False)
+            requested.clear()
+            self.assertFalse(event.handler())
+            self.assertTrue(requested.wait(3))
+            callbacks.pop()(True)
+            for _ in range(100):
+                if window.destroy.called:
+                    break
+                threading.Event().wait(.01)
+            window.destroy.assert_called_once()
+            self.assertTrue(event.handler())
+
+        view.start.side_effect = start
+        with mock.patch.dict(sys.modules, {"webview": view, "webview.platforms": platforms}), mock.patch("maw.editor_webview.sys.platform", "win32"):
+            run_editor_window(server, "en")
+
+    def test_close_timeout_retry_and_late_callbacks(self) -> None:
+        callbacks = []
+        window = mock.Mock()
+        def evaluate(script, callback=None):
+            if '.request(' in script:
+                callbacks.append(callback)
+        window.evaluate_js.side_effect = evaluate
+        controller = _CloseController(window, lambda: True, timeout=.1, interval=.02)
+        self.assertFalse(controller.closing())
+        for _ in range(100):
+            if callbacks and controller.current is None:
+                break
+            threading.Event().wait(.01)
+        self.assertIsNone(controller.current)
+        old = callbacks[0]
+        self.assertFalse(controller.closing())
+        for _ in range(100):
+            if len(callbacks) == 2:
+                break
+            threading.Event().wait(.005)
+        old(True)
+        old(False)
+        self.assertIsNotNone(controller.current)
+        window.destroy.assert_not_called()
+        callbacks[1](True)
+        for _ in range(100):
+            if window.destroy.called:
+                break
+            threading.Event().wait(.005)
+        window.destroy.assert_called_once()
+        controller.stop()
+
+    def test_close_rejects_untrusted_page_and_rechecks_after_decision(self) -> None:
+        callbacks = []
+        trusted = [False]
+        window = mock.Mock()
+        window.evaluate_js.side_effect = lambda script, callback=None: callbacks.append(callback) if '.request(' in script else None
+        controller = _CloseController(window, lambda: trusted[0], timeout=1, interval=.05)
+        self.assertFalse(controller.closing())
+        for _ in range(100):
+            if controller.current is None:
+                break
+            threading.Event().wait(.005)
+        self.assertEqual(callbacks, [])
+        trusted[0] = True
+        controller.closing()
+        for _ in range(100):
+            if callbacks:
+                break
+            threading.Event().wait(.005)
+        trusted[0] = False
+        callbacks[0](True)
+        for _ in range(100):
+            if controller.current is None:
+                break
+            threading.Event().wait(.005)
+        window.destroy.assert_not_called()
+        controller.stop()
+
+    def test_heartbeat_keeps_a_long_user_decision_alive(self) -> None:
+        callbacks = []
+        window = mock.Mock()
+        def evaluate(script, callback=None):
+            if '.request(' in script:
+                callbacks.append(callback)
+            elif '.ping(' in script:
+                callback(True)
+        window.evaluate_js.side_effect = evaluate
+        controller = _CloseController(window, lambda: True, timeout=.12, interval=.02)
+        controller.closing()
+        threading.Event().wait(.4)
+        self.assertIsNotNone(controller.current)
+        self.assertEqual(len(callbacks), 1)
+        callbacks[0](False)
+        controller.stop()
+
+    def test_navigation_invalidates_pending_close_and_late_accept(self) -> None:
+        callbacks = []
+        window = mock.Mock()
+        window.evaluate_js.side_effect = lambda script, callback=None: callbacks.append(callback) if '.request(' in script else None
+        controller = _CloseController(window, lambda: True, timeout=1, interval=.05)
+        controller.closing()
+        for _ in range(100):
+            if callbacks:
+                break
+            threading.Event().wait(.005)
+        controller.navigation_started()
+        callbacks[0](True)
+        threading.Event().wait(.05)
+        window.destroy.assert_not_called()
+        self.assertIsNone(controller.current)
+        controller.stop()
 
     def test_windows_rejects_mshtml_before_creating_a_window(self) -> None:
         view = SimpleNamespace(create_window=mock.Mock(), start=mock.Mock())
@@ -226,6 +390,63 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 run_editor_window(mock.Mock(), "en")
         view.create_window.assert_not_called()
         view.start.assert_not_called()
+
+    def test_non_windows_keeps_original_native_confirmation_without_close_api(self) -> None:
+        for platform in ('darwin', 'linux'):
+            with self.subTest(platform=platform):
+                window = mock.Mock()
+                view = SimpleNamespace(settings={}, create_window=mock.Mock(return_value=window), start=mock.Mock())
+                server = mock.Mock()
+                server.server_address = ('127.0.0.1', 1234)
+                with mock.patch.dict(sys.modules, {'webview': view}), mock.patch('maw.editor_webview.sys.platform', platform):
+                    run_editor_window(server, 'en')
+                kwargs = view.create_window.call_args.kwargs
+                self.assertTrue(kwargs['confirm_close'])
+                self.assertNotIn('js_api', kwargs)
+                self.assertEqual(kwargs['localization']['global.quitConfirmation'], 'Close the editor? Unsaved changes may be lost.')
+                view.start.assert_called_once_with(gui=None)
+                window.expose.assert_not_called()
+                window.evaluate_js.assert_not_called()
+
+    def test_guard_failure_falls_back_to_native_confirmation_without_bridge_access(self) -> None:
+        class Handler:
+            def __iadd__(self, handler):
+                self.handler = handler
+                return self
+        window = mock.Mock()
+        window.events.before_show = Handler()
+        window.events.closing = Handler()
+        window.native.webview.NavigationStarting = None
+        window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
+        view = SimpleNamespace(settings={'ALLOW_FILE_URLS': True, 'OPEN_EXTERNAL_LINKS_IN_BROWSER': True}, create_window=mock.Mock(return_value=window), start=mock.Mock())
+        platforms = SimpleNamespace(winforms=SimpleNamespace(renderer='edgechromium'))
+        server = mock.Mock()
+        server.server_address = ('127.0.0.1', 1234)
+        def start(**_kwargs):
+            window.events.before_show.handler()
+            self.assertTrue(window.confirm_close)
+            self.assertTrue(window.events.closing.handler())
+            self.assertFalse(window.expose.call_args.args[0]())
+            window.evaluate_js.assert_not_called()
+            self.assertTrue(view.settings['ALLOW_FILE_URLS'])
+            self.assertTrue(view.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'])
+        view.start.side_effect = start
+        with mock.patch.dict(sys.modules, {'webview': view, 'webview.platforms': platforms}), mock.patch('maw.editor_webview.sys.platform', 'win32'):
+            run_editor_window(server, 'en')
+
+    def test_missing_native_expose_falls_back_to_original_confirmation(self) -> None:
+        window = mock.Mock()
+        window.expose.side_effect = AttributeError('unsupported')
+        view = SimpleNamespace(settings={}, create_window=mock.Mock(return_value=window), start=mock.Mock())
+        platforms = SimpleNamespace(winforms=SimpleNamespace(renderer='edgechromium'))
+        server = mock.Mock()
+        server.server_address = ('127.0.0.1', 1234)
+        with mock.patch.dict(sys.modules, {'webview': view, 'webview.platforms': platforms}), mock.patch('maw.editor_webview.sys.platform', 'win32'):
+            run_editor_window(server, 'zh')
+        self.assertTrue(view.create_window.call_args.kwargs['confirm_close'])
+        self.assertEqual(view.create_window.call_args.kwargs['localization']['global.quitConfirmation'], '关闭编辑器？未保存的更改可能会丢失。')
+        window.evaluate_js.assert_not_called()
+        view.start.assert_called_once_with(gui='edgechromium')
 
     def test_launcher_opt_in_spawns_detached_editor_with_selected_project_and_media(self) -> None:
         with mock.patch("maw.gui_web.run_app") as launcher:
