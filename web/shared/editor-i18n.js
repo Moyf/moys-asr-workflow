@@ -14,6 +14,10 @@ export function initEditorI18n() {
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
     '按词剪切': 'Cut words',
+    '查找填充词或自定义词语': 'Find filler words or custom phrases',
+    '仅处理勾选的词': 'Only checked words are cut',
+    '查找后，可逐处定位、试听，再选择要剪切的词。': 'Find matches, then seek or listen before choosing what to cut.',
+    '未找到匹配的词语。': 'No matching words were found.',
     '使用填充词预设': 'Use filler-word preset',
     '自定义词语（用逗号分隔）': 'Custom words or phrases (comma-separated)',
     '例如：这个，怎么说': 'Example: you know, I mean',

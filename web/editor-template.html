@@ -339,19 +339,11 @@ __WAVEFORM_CSS__
       <span>扫描静音</span>
       <small>只替换静音检测结果，保留对齐和手工调整</small>
     </button>
-    <details id="text-cut-panel" class="text-cut-panel">
-      <summary>按词剪切</summary>
-      <label class="text-cut-preset"><input id="text-cut-preset" type="checkbox" checked> 使用填充词预设</label>
-      <label for="text-cut-custom">自定义词语（用逗号分隔）</label>
-      <input id="text-cut-custom" type="text" placeholder="例如：这个，怎么说" maxlength="1000">
-      <button type="button" id="text-cut-scan" class="gap-remove-inline-button">查找候选</button>
-      <p id="text-cut-status" role="status"></p>
-      <ul id="text-cut-results" aria-label="文字剪切候选"></ul>
-      <div class="text-cut-actions">
-        <button id="text-cut-apply" type="button" class="gap-remove-inline-button" disabled>为选中词创建空隙</button>
-        <button id="text-cut-clear" type="button" class="gap-remove-inline-button" disabled>仅清除文字剪切</button>
-      </div>
-    </details>
+    <div class="gap-remove-inline-action text-cut-entry">
+      <button type="button" id="text-cut-manage" class="gap-remove-inline-button" aria-haspopup="dialog"
+        aria-controls="text-cut-panel" aria-expanded="false">按词剪切</button>
+      <small>查找填充词或自定义词语</small>
+    </div>
     <div class="gap-remove-list" id="gap-remove-list" aria-live="polite">尚未扫描空隙。</div>
     <footer class="gap-remove-panel-footer">
       <button type="button" id="gap-remove-fill-entire">填满空隙</button>
@@ -361,6 +353,49 @@ __WAVEFORM_CSS__
       </div>
     </footer>
   </div>
+</aside>
+
+<!-- 独立的非模态文字剪切窗口；与静音空隙共用投影但不是其子节点。 -->
+<aside class="gap-remove-panel text-cut-panel" id="text-cut-panel" role="dialog" aria-modal="false"
+  aria-hidden="true" aria-labelledby="text-cut-title">
+  <header class="gap-remove-panel-header" id="text-cut-drag-handle">
+    <div class="gap-remove-heading">
+      <span class="gap-remove-eyebrow">波形处理</span>
+      <h3 id="text-cut-title">按词剪切</h3>
+    </div>
+    <button type="button" id="text-cut-close" class="gap-remove-close" title="关闭（Esc）" aria-label="关闭（Esc）">×</button>
+  </header>
+  <div class="text-cut-search">
+    <div class="text-cut-preset-bar">
+      <label class="text-cut-preset"><input id="text-cut-preset" type="checkbox" checked aria-describedby="text-cut-preset-terms"> 使用填充词预设</label>
+      <small id="text-cut-preset-terms" data-word-project-content></small>
+    </div>
+    <label for="text-cut-custom">自定义词语（用逗号分隔）</label>
+    <div class="text-cut-search-bar">
+      <input id="text-cut-custom" type="text" placeholder="例如：这个，怎么说" maxlength="1000">
+      <button type="button" id="text-cut-scan" class="gap-remove-inline-button">查找候选</button>
+    </div>
+  </div>
+  <div class="text-cut-matches">
+    <div class="text-cut-matches-heading">
+      <span>文字剪切候选</span>
+      <span>仅处理勾选的词</span>
+    </div>
+    <div class="text-cut-scroll">
+      <p id="text-cut-empty">查找后，可逐处定位、试听，再选择要剪切的词。</p>
+      <div id="text-cut-results" aria-label="文字剪切候选"></div>
+    </div>
+  </div>
+  <footer class="text-cut-footer">
+    <div class="text-cut-summary">
+      <p id="text-cut-status" role="status"></p>
+      <p id="text-cut-selected" aria-live="polite"></p>
+    </div>
+    <div class="text-cut-actions">
+      <button id="text-cut-clear" type="button" class="gap-remove-inline-button" disabled>仅清除文字剪切</button>
+      <button id="text-cut-apply" type="button" class="gap-remove-inline-button" disabled>为选中词创建空隙</button>
+    </div>
+  </footer>
 </aside>
 
 <aside id="audio-processing-panel" class="gap-remove-panel audio-processing-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="audio-processing-title">
