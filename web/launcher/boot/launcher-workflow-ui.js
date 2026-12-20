@@ -148,6 +148,7 @@ function initializeLauncherWorkflow() {
   }
   const route = () => {
     const page = launcherRuntime.getActivePage();
+    if (state.errorReport?.code === "webview_editor_exited") placeWebviewErrorNotice($("errorNotice"));
     if (page === "projects") {
       const notice = $("errorNotice");
       $("projectServerState").parentElement.after(notice);

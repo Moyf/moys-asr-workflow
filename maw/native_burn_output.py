@@ -22,7 +22,7 @@ UNSAFE = "请选择普通的 MP4 保存目标，且不能覆盖工程或源媒�
 UNCONFIRMED = "已写入视频，但无法确认保存目标的身份"
 
 
-def _mac_directory_acl_can_change_entries(path: Path) -> bool:
+def _mac_acl_allows_access(path: Path, *, mutations_only: bool = False) -> bool:
     libc = ctypes.CDLL(None, use_errno=True)
     pointer = ctypes.c_void_p
     libc.acl_get_link_np.argtypes = (ctypes.c_char_p, ctypes.c_int)
@@ -47,7 +47,7 @@ def _mac_directory_acl_can_change_entries(path: Path) -> bool:
             if (libc.acl_get_tag_type(entry, ctypes.byref(tag)) != 0
                     or libc.acl_get_permset_mask_np(entry, ctypes.byref(permissions)) != 0):
                 raise PermissionError(errno.EACCES, "无法确认源媒体目录的 ACL")
-            if tag.value == 1 and permissions.value & mutation_mask:
+            if tag.value == 1 and (permissions.value & mutation_mask if mutations_only else permissions.value):
                 return True
             entry_id = -1
         return False
@@ -65,7 +65,7 @@ def validate_burn_workspace_parent(root: Path) -> None:
         if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in trusted_owners
                 or (shared and not info.st_mode & stat.S_ISVTX)):
             raise PermissionError(errno.EACCES, "源媒体目录或上级目录允许其他用户移动任务文件夹")
-        unsafe_acl = (_mac_directory_acl_can_change_entries(parent) if sys.platform == "darwin" else
+        unsafe_acl = (_mac_acl_allows_access(parent, mutations_only=True) if sys.platform == "darwin" else
                       sys.platform == "linux" and bool(
                           {"system.nfs4_acl", "system.richacl"}.intersection(os.listxattr(parent, follow_symlinks=False))))
         if unsafe_acl:
@@ -97,8 +97,8 @@ def _target_info(path: Path, directory_fd: int | None = None) -> os.stat_result 
     return info
 
 
-def _open_windows_pin(path: Path, stack: ExitStack) -> None:
-    # Keep each directory name attached to its current object during path-based
+def _open_windows_pin(path: Path, stack: ExitStack, *, share: int = 1) -> None:
+    # Keep each name attached to its current object during path-based
     # Windows operations. OPEN_REPARSE_POINT keeps junctions visible to validation.
     from ctypes import wintypes
 
@@ -108,7 +108,7 @@ def _open_windows_pin(path: Path, stack: ExitStack) -> None:
                             wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
     create_file.restype = wintypes.HANDLE
     kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
-    handle = create_file(str(path), 0x80, 1, None, 3, 0x02200000, None)
+    handle = create_file(str(path), 0x80, share, None, 3, 0x02200000, None)
     if handle == wintypes.HANDLE(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     stack.callback(kernel.CloseHandle, handle)

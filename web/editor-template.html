@@ -52,7 +52,7 @@ __WAVEFORM_CSS__
   </div>
 </div>
 <div class="toolbar row-actions">
-  <button type="button" id="new-project" title="创建并保存一个空白工程">新建工程</button>
+  <button type="button" id="new-project" title="创建一个空白工程">新建工程</button>
   <button id="open-project" title="单独打开工程；浏览器无法自动读取关联媒体时会提示选择">打开工程</button>
   <span class="dropdown" id="import-dropdown">
     <button type="button" id="import-btn" title="导入媒体 / 字幕 / 歌词" aria-expanded="false" aria-controls="import-menu" aria-haspopup="menu">导入 ▾</button>
@@ -80,6 +80,7 @@ __WAVEFORM_CSS__
       <div class="dropdown-item" id="save-project-as" role="menuitem" tabindex="0">另存为…</div>
     </div>
   </span>
+  <button type="button" id="recovery-drafts" hidden>恢复草稿</button>
   <span class="sep"></span>
   <span class="undo-redo-group" role="group" aria-label="撤销重做">
     <button type="button" id="undo-btn" aria-label="撤销" aria-keyshortcuts="Control+Z" data-mod-shortcuts data-tooltip-on-focus title="撤销 ({mod}+Z)" disabled>
@@ -169,6 +170,45 @@ __WAVEFORM_CSS__
     </span>
   </span>
 </div>
+
+<div class="editor-status-row">
+  <aside id="recovery-draft-banner" class="recovery-draft-banner" hidden>
+    <div id="recovery-draft-policy"></div>
+    <div id="recovery-draft-status" role="status"></div>
+    <div id="recovery-project-copy" class="recovery-project-copy" hidden>
+      <label id="recovery-project-copy-label" for="recovery-project-copy-path"></label>
+      <div class="recovery-project-copy-controls">
+        <input id="recovery-project-copy-path" type="text" aria-describedby="recovery-project-copy-help" readonly>
+        <button id="recovery-project-copy-button" type="button"></button>
+      </div>
+      <div id="recovery-project-copy-help"></div>
+    </div>
+  </aside>
+  <div class="ai-task-tray">
+    <div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
+      <div class="ai-task-progress-header">
+        <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
+        <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
+        <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
+      </div>
+      <div class="ai-task-progress-row">
+        <progress id="ai-task-progress-bar" max="100" value="0"></progress>
+        <span id="ai-task-progress-percent">0%</span>
+      </div>
+    </div>
+    <div class="ai-preview-entry" id="ai-preview-entry" hidden>
+      <span id="ai-preview-ready" role="status" aria-live="polite"></span>
+      <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
+    </div>
+  </div>
+</div>
+<dialog id="recovery-drafts-dialog" class="recovery-drafts-dialog" aria-labelledby="recovery-drafts-title">
+  <h2 id="recovery-drafts-title">恢复草稿</h2>
+  <p id="recovery-drafts-policy"></p>
+  <p id="recovery-drafts-feedback" role="status"></p>
+  <ul id="recovery-drafts-list"></ul>
+  <button id="recovery-drafts-close" type="button" autofocus>关闭</button>
+</dialog>
 
 <div class="toolbar main-toolbar">
   <span class="waveform-tool-switch" role="group" aria-label="波形工具">
@@ -3106,25 +3146,6 @@ __WAVEFORM_CSS__
       <span id="editor-loading-progress-value">0%</span>
     </div>
   </div>
-</div>
-
-<!-- AI 后台任务进度：非阻塞浮条，任务进行中不阻碍继续编辑；完成后自动收起 -->
-<div class="ai-task-tray">
-<div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
-  <div class="ai-task-progress-header">
-    <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
-    <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
-    <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
-  </div>
-  <div class="ai-task-progress-row">
-    <progress id="ai-task-progress-bar" max="100" value="0"></progress>
-    <span id="ai-task-progress-percent">0%</span>
-  </div>
-</div>
-<div class="ai-preview-entry" id="ai-preview-entry" hidden>
-  <span id="ai-preview-ready" role="status" aria-live="polite"></span>
-  <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
-</div>
 </div>
 
 <dialog class="modal ai-preview-dialog" id="ai-preview-dialog" aria-labelledby="ai-preview-title" aria-describedby="ai-preview-hint">

@@ -120,6 +120,15 @@ function handleBackendEvent(event) {
     setStatus(errText("server_stop_pending"));
     return;
   }
+  if (event.type === "webviewEditorExited") {
+    if (event.requestId !== webviewEditorRequestId) {
+      if (event.requestId && event.requestId === pendingPreviousWebviewRequestId) previousWebviewExit = event;
+      return;
+    }
+    $("projectWebviewStatus").classList.add("hidden");
+    applyErrorResult({ code: "webview_editor_exited", detail: String(event.exitCode) });
+    return;
+  }
   if (event.type === "batch_started" || event.type === "batchStarted") {
     resetBatchNotification(event.total);
   }
@@ -421,6 +430,7 @@ $("errorNoticeFaq").addEventListener("click", () => { void openErrorFaq(); });
 $("errorNoticeIssue").addEventListener("click", () => { void openErrorIssue(); });
 $("errorNoticeAction").addEventListener("click", () => {
   const action = $("errorNotice").dataset.action;
+  if (action === "log-folder") void bridge("open_log_folder");
   if (action === "download-retry") { retryDownload(state.errorReport); return; }
   if (action === "ffmpeg-settings") openSettings("ffmpegSettingsSection", "ffmpegPath");
   if (action === "api-key") {

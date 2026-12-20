@@ -83,8 +83,8 @@ export function initStickerRootModule() {
       if (generation === epoch) status.textContent = '读取失败：' + (error.message || error) + '。当前有效目录和表情包保持不变。';
     } finally { if (generation === epoch) { busy = false; syncControls(); } }
   }
-  function activateProjectRoot() {
-    const generation = ++epoch, root = projectRoot() || getDefaultRoot();
+  function activateProjectRoot({ useProjectRoot = true } = {}) {
+    const generation = ++epoch, root = (useProjectRoot && projectRoot()) || getDefaultRoot();
     busy = false; syncControls();
     return enqueue(async () => {
       if (generation !== epoch) return;

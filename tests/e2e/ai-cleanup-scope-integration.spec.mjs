@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import { waitForAssFonts } from './ass-font-readiness.mjs';
 import { getMainTrack, getOverlayTrack, getExtensionTrack,
-  cleanupTempDir, disableOnboarding, findFreePort, generateWaveformPayload,
+  cleanupTempDir, disableOnboarding, downloadProjectCopy, findFreePort, generateWaveformPayload,
   generateWav, makeTempDir, startServer,
 } from './helpers.mjs';
 
@@ -487,12 +487,7 @@ test('S3-T06 diagnostic on/off preserves preview, covered export paths and saved
   await equivalent();
   await page.evaluate(() => MaweHistory.performUndo()); await equivalent();
   await page.evaluate(() => MaweHistory.performRedo()); await equivalent();
-  const saved = await page.evaluate(async () => {
-    let text;
-    window.showSaveFilePicker = async () => ({ name: 'cleanup-v2.mosp', getFile: async () => new File([], 'cleanup-v2.mosp'),
-      createWritable: async () => ({ write: async blob => { text = await blob.text(); }, close: async () => {} }) });
-    await MaweProjectSave.saveProjectAsToFile(); return JSON.parse(text);
-  });
+  const saved = await downloadProjectCopy(page);
   expect(saved.schema).toBe('moy.asr.project.v2');
   await page.evaluate(saved => MaweProjectLoad.applyCanonicalProject(saved, 'cleanup-reopened.mosp'), saved);
   await equivalent();

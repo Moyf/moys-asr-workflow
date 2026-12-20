@@ -25,10 +25,10 @@ function initializeLauncherProjects() {
     $("projectOpenSelected").disabled = state.serverStarting || !$("jsonPath").value.trim();
     $("projectOpenPortable").classList.toggle("hidden", state.config?.standaloneEditorSupported === false);
   }
-  async function openProject(path) {
+  async function openProject(path, options) {
     if (state.serverStarting) return;
     setJsonPath(path);
-    await openServerEditor({ allowBlank: !path });
+    await openServerEditor(options);
   }
   function render() {
     const query = $("recentProjectSearch").value.trim().toLocaleLowerCase();
@@ -96,7 +96,7 @@ function initializeLauncherProjects() {
   $("projectOpenEditor").addEventListener("click", () => { void openServerEditor(); });
   $("projectStopServer").addEventListener("click", () => { void stopEditorServer(); });
   $("projectOpenSelected").addEventListener("click", () => { void openProject($("jsonPath").value.trim()); });
-  $("projectOpenBlank").addEventListener("click", () => { void openProject(""); });
+  $("projectOpenBlank").addEventListener("click", () => { void openProject("", { allowBlank: true }); });
   $("projectOpenPortable").addEventListener("click", async () => {
     if (state.config?.standaloneEditorSupported === false) return;
     const result = await bridge("open_blank_html");
@@ -108,6 +108,9 @@ function initializeLauncherProjects() {
   $("aboutGithub").addEventListener("click", () => $("homeLink").click());
   $("aboutGuide").addEventListener("click", () => $("helpGuide").click());
   window.addEventListener("mawpagechange", (event) => { if (["projects", "settings"].includes(event.detail.page)) void load(); });
+  if (state.config?.webviewEditor) {
+    window.addEventListener("focus", () => { if (activePage === "projects" && !updating) void load(); });
+  }
   const previousLanguageChanged = launcherRuntime.onLanguageChanged;
   launcherRuntime.onLanguageChanged = () => { previousLanguageChanged?.(); render(); };
   launcherProjects = { renderServer, remember(path) { if (path && history.enabled) void update({ action: "remember", path }); } };

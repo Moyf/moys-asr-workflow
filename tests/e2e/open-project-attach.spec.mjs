@@ -53,26 +53,26 @@ function dropProject(page, name, content) {
   }, { base64, name }).then((dataTransfer) => page.dispatchEvent('body', 'drop', { dataTransfer }));
 }
 
-// 先跑掉包拒绝：此时服务器仍是空白状态，保存按钮必须保持禁用。
+// 先跑掉包拒绝：此时服务器仍是空白状态，不能写回同名磁盘工程。
 test('a same-named project with different content is not swapped in', async ({ page }) => {
   await page.goto(server.url);
   const tampered = JSON.parse(readFileSync(projectPath, 'utf-8'));
   tampered.segments = [{ start: 0, end: 1000, text: '不是磁盘上的内容', items: [] }];
   await dropProject(page, 'project.json', JSON.stringify(tampered));
 
-  // 接管被拒绝：回退为手动选择媒体，保存保持禁用。
+  // 接管被拒绝：回退为手动选择媒体，保存只能记录草稿。
   await expect(page.locator('#project-media-modal')).toHaveClass(/show/);
-  await expect(page.locator('#save-project')).toBeDisabled();
+  await expect(page.locator('#recovery-draft-banner')).toBeVisible();
+  expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canSave)).toBe(false);
 });
 
 test('dropping a legacy project lets the blank server take over after ID normalization', async ({ page }, testInfo) => {
   const original = readFileSync(projectPath);
   await page.addInitScript(() => {
     window.migrationFileName = null;
-    window.showSaveFilePicker = async options => {
-      window.migrationFileName = options.suggestedName;
-      const directory = await navigator.storage.getDirectory();
-      return directory.getFileHandle(options.suggestedName, { create: true });
+    window.prompt = (_message, suggestedName) => {
+      window.migrationFileName = suggestedName;
+      return suggestedName;
     };
   });
   await page.goto(server.url);
@@ -106,11 +106,7 @@ test('dropping a legacy project lets the blank server take over after ID normali
   await page.keyboard.press('Control+s');
   await expect.poll(() => page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(false);
   expect(await page.evaluate(() => window.migrationFileName)).toBe('project_v2.mosp');
-  const content = await page.evaluate(async () => {
-    const directory = await navigator.storage.getDirectory();
-    const handle = await directory.getFileHandle(window.migrationFileName);
-    return (await handle.getFile()).text();
-  });
+  const content = readFileSync(join(tempDir, 'project_v2.mosp'), 'utf8');
   await testInfo.attach('migrated-project', { body: content, contentType: 'application/json' });
   const migrated = JSON.parse(content);
   expect(migrated.schema).toBe('moy.asr.project.v2');
