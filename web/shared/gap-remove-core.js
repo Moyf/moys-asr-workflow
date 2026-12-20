@@ -9,6 +9,7 @@ export const AsrGapRemoveCore = (() => {
     'script_alignment',
     'ai_cleanup',
     'ai_cleanup_review',
+    'text_cut',
     'audio_gate',
     'manual',
     'legacy',
@@ -250,7 +251,7 @@ export const AsrGapRemoveCore = (() => {
       start,
       end,
     };
-    if (source === 'ai_cleanup') {
+    if (source === 'ai_cleanup' || source === 'text_cut') {
       const scope = normalizeCleanupScope(item.cleanup_scope);
       if (scope && Number.isInteger(item.start) && Number.isInteger(item.end)
           && item.start === start && item.end === end) result.cleanup_scope = scope;
@@ -335,9 +336,10 @@ export const AsrGapRemoveCore = (() => {
       ...unknownFields(source, ['schema', 'sources', 'manual_overrides', 'legacy']),
       schema: GAP_PROVENANCE_SCHEMA,
       sources: {
-        ...unknownFields(rawSources, ['script_alignment', 'ai_cleanup', 'ai_cleanup_review', 'audio_gate', 'manual', 'legacy']),
+        ...unknownFields(rawSources, ['script_alignment', 'ai_cleanup', 'ai_cleanup_review', 'text_cut', 'audio_gate', 'manual', 'legacy']),
         script_alignment: normalizeProvenanceRangeList(rawSources.script_alignment, 'script_alignment', {sort: true}),
         ai_cleanup: normalizeProvenanceRangeList(rawSources.ai_cleanup, 'ai_cleanup', {sort: true}),
+        text_cut: normalizeProvenanceRangeList(rawSources.text_cut, 'text_cut', {sort: true}),
         ai_cleanup_review: normalizeProvenanceRangeList(rawSources.ai_cleanup_review, 'ai_cleanup_review', {sort: true}),
         audio_gate: normalizeProvenanceRangeList(
           [...(Array.isArray(rawSources.audio_gate) ? rawSources.audio_gate : []), ...legacyAudioGaps],
@@ -463,6 +465,9 @@ export const AsrGapRemoveCore = (() => {
     provenance.sources.ai_cleanup_review.forEach((gap) => {
       result = applyGapStateRange(result, gap.start, gap.end, true);
     });
+    provenance.sources.text_cut.forEach((gap) => {
+      result = applyGapStateRange(result, gap.start, gap.end, true);
+    });
     provenance.sources.audio_gate.forEach((gap) => {
       result = applyGapStateRange(result, gap.start, gap.end, true);
     });
@@ -486,6 +491,7 @@ export const AsrGapRemoveCore = (() => {
       ...provenance.sources.script_alignment,
       ...provenance.sources.ai_cleanup,
       ...provenance.sources.ai_cleanup_review,
+      ...provenance.sources.text_cut,
       ...provenance.sources.audio_gate,
       ...provenance.manual_overrides.filter((record) => (
         !isBoundaryResizeRecord(record) && !isGapMoveRecord(record)
@@ -539,7 +545,7 @@ export const AsrGapRemoveCore = (() => {
   function replaceGapRemoveProvenanceSource(value, source, ranges, fallbackGaps = []) {
     const next = normalizeGapRemoveProvenance(value, fallbackGaps);
     if (source === 'script_alignment' || source === 'ai_cleanup'
-        || source === 'ai_cleanup_review' || source === 'audio_gate') {
+        || source === 'ai_cleanup_review' || source === 'text_cut' || source === 'audio_gate') {
       next.sources[source] = normalizeProvenanceRangeList(ranges, source, {sort: true});
     }
     return next;
@@ -601,12 +607,14 @@ export const AsrGapRemoveCore = (() => {
     const hasScript = has('script_alignment');
     const hasAiCleanup = has('ai_cleanup');
     const hasAiCleanupReview = has('ai_cleanup_review');
+    const hasTextCut = has('text_cut');
     const hasManual = has('manual');
-    const automaticOriginCount = [hasAudio, hasScript, hasAiCleanup, hasAiCleanupReview].filter(Boolean).length;
+    const automaticOriginCount = [hasAudio, hasScript, hasAiCleanup, hasAiCleanupReview, hasTextCut].filter(Boolean).length;
     if (automaticOriginCount > 1) return hasManual ? 'multi_source_manual' : 'multi_source';
     if (hasScript) return hasManual ? 'script_alignment_manual' : 'script_alignment';
     if (hasAiCleanupReview) return hasManual ? 'ai_cleanup_review_manual' : 'ai_cleanup_review';
     if (hasAiCleanup) return hasManual ? 'ai_cleanup_manual' : 'ai_cleanup';
+    if (hasTextCut) return hasManual ? 'text_cut_manual' : 'text_cut';
     if (hasAudio) return hasManual ? 'audio_gate_manual' : 'audio_gate';
     if (hasManual) return 'manual';
     return 'unknown';
@@ -699,6 +707,7 @@ export const AsrGapRemoveCore = (() => {
       sources: {
         script_alignment: removeFrom(provenance.sources.script_alignment, 'script_alignment', true),
         ai_cleanup: removeFrom(provenance.sources.ai_cleanup, 'ai_cleanup', true),
+        text_cut: removeFrom(provenance.sources.text_cut, 'text_cut', true),
         ai_cleanup_review: removeFrom(provenance.sources.ai_cleanup_review, 'ai_cleanup_review', true),
         audio_gate: removeFrom(provenance.sources.audio_gate, 'audio_gate', true),
       },
@@ -750,6 +759,7 @@ export const AsrGapRemoveCore = (() => {
       sources: {
         script_alignment: removeFrom(provenance.sources.script_alignment, 'script_alignment', true),
         ai_cleanup: removeFrom(provenance.sources.ai_cleanup, 'ai_cleanup', true),
+        text_cut: removeFrom(provenance.sources.text_cut, 'text_cut', true),
         ai_cleanup_review: removeFrom(provenance.sources.ai_cleanup_review, 'ai_cleanup_review', true),
         audio_gate: removeFrom(provenance.sources.audio_gate, 'audio_gate', true),
       },
@@ -843,6 +853,7 @@ export const AsrGapRemoveCore = (() => {
       sources: {
         script_alignment: removeFrom(provenance.sources.script_alignment, 'script_alignment', true),
         ai_cleanup: removeFrom(provenance.sources.ai_cleanup, 'ai_cleanup', true),
+        text_cut: removeFrom(provenance.sources.text_cut, 'text_cut', true),
         ai_cleanup_review: removeFrom(provenance.sources.ai_cleanup_review, 'ai_cleanup_review', true),
         audio_gate: removeFrom(provenance.sources.audio_gate, 'audio_gate', true),
       },
@@ -1391,27 +1402,29 @@ export const AsrGapRemoveCore = (() => {
     provenance.manual_overrides = removeGapRemoveProvenanceRanges(
       { manual_overrides: provenance.manual_overrides }, overrides,
     ).manual_overrides;
-    const aiRanges = provenance.sources.ai_cleanup;
-    const ids = new Set(aiRanges.map(({ id }) => id));
-    provenance.sources.ai_cleanup = aiRanges.flatMap((record) => {
-      if (!record.cleanup_scope || !move.cuts.some(({ start, end }) => start < record.end && end > record.start)) {
-        return [record];
-      }
-      // Newly cut audio is manual. Keep AI lineage everywhere and keep word
-      // authorization only for whole verified items outside the new cuts.
-      const segment = segments.find((item) => item?.id === record.cleanup_scope.segment_id);
-      const remaining = subtractGapAbsorbRanges(record, move.cuts);
-      const pieces = [
-        ...clipCleanupScopeToGapPieces(segment, record, remaining),
-        ...clipRemovedGapRanges(move.cuts, record.start, record.end).map((piece) => ({
-          ...record, ...piece, cleanup_scope: undefined,
-        })),
-      ];
-      return pieces.map((piece, i) => i === 0 ? piece : {
-        ...piece,
-        id: provenanceId(record.id.slice(0, 150), 'ai_cleanup', i, ids),
+    for (const source of ['ai_cleanup', 'text_cut']) {
+      const scopedRanges = provenance.sources[source];
+      const ids = new Set(scopedRanges.map(({ id }) => id));
+      provenance.sources[source] = scopedRanges.flatMap((record) => {
+        if (!record.cleanup_scope || !move.cuts.some(({ start, end }) => start < record.end && end > record.start)) {
+          return [record];
+        }
+        // Newly cut audio is manual. Keep AI lineage everywhere and keep word
+        // authorization only for whole verified items outside the new cuts.
+        const segment = segments.find((item) => item?.id === record.cleanup_scope.segment_id);
+        const remaining = subtractGapAbsorbRanges(record, move.cuts);
+        const pieces = [
+          ...clipCleanupScopeToGapPieces(segment, record, remaining),
+          ...clipRemovedGapRanges(move.cuts, record.start, record.end).map((piece) => ({
+            ...record, ...piece, cleanup_scope: undefined,
+          })),
+        ];
+        return pieces.map((piece, i) => i === 0 ? piece : {
+          ...piece,
+          id: provenanceId(record.id.slice(0, 150), source, i, ids),
+        });
       });
-    });
+    }
     const next = appendGapRemoveManualOverrides(provenance, overrides);
     return { changed: true, provenance: next, gaps: gapRangesFromProvenance(next) };
   }
@@ -1692,10 +1705,11 @@ export const AsrGapRemoveCore = (() => {
   // Projection keeps one cue per source cue, preserving ID/color-ref indexes.
   // Only verified local AI scopes authorize hiding words; ordinary silence
   // ranges, old whole-cue AI decisions and independent tracks never do.
-  function createCleanupRetainedProjector(gapRemove) {
-    const scopes = gapRemove?.provenance?.sources?.ai_cleanup;
-    const scopedIds = new Set(Array.isArray(scopes)
-      ? scopes.filter((range) => range?.cleanup_scope).map((range) => range.cleanup_scope.segment_id) : []);
+  function createCleanupRetainedProjector(gapRemove, { includeTextCuts = false } = {}) {
+    const sources = gapRemove?.provenance?.sources;
+    const scopes = [sources?.ai_cleanup, includeTextCuts && sources?.text_cut]
+      .flatMap((ranges) => Array.isArray(ranges) ? ranges : []);
+    const scopedIds = new Set(scopes.filter((range) => range?.cleanup_scope).map((range) => range.cleanup_scope.segment_id));
     let prepared = null;
     // The caller owns the lifetime of this immutable-input projection. Delay
     // the full provenance projection until a cue actually has a local scope.
@@ -1705,7 +1719,7 @@ export const AsrGapRemoveCore = (() => {
       if (!prepared) {
         const provenance = normalizeGapRemoveProvenance(gapRemove.provenance, gapRemove.gaps);
         const bySegment = new Map();
-        for (const gap of provenance.sources.ai_cleanup) {
+        for (const gap of [...provenance.sources.ai_cleanup, ...(includeTextCuts ? provenance.sources.text_cut : [])]) {
           const id = gap.cleanup_scope?.segment_id;
           if (!bySegment.has(id)) bySegment.set(id, []);
           bySegment.get(id).push(gap);
@@ -1732,11 +1746,12 @@ export const AsrGapRemoveCore = (() => {
     };
   }
 
-  function projectCleanupRetainedSegments(segments, gapRemove) {
-    return createCleanupRetainedProjector(gapRemove)(segments);
+  function projectCleanupRetainedSegments(segments, gapRemove, options = {}) {
+    return createCleanupRetainedProjector(gapRemove, options)(segments);
   }
 
   return Object.freeze({
+    reliableCleanupItems,
     getCleanupScopeItems,
     createCleanupRetainedProjector,
     projectCleanupRetainedSegments,

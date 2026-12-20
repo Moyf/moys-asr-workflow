@@ -4175,6 +4175,20 @@
   .gap-remove-close:hover { color: var(--gap-close-hover-fg); background: var(--gap-close-hover-bg); border-color: var(--gap-close-hover-border); }
   .gap-remove-close:focus-visible { outline: 2px solid var(--amber-line); outline-offset: 1px; }
   .gap-remove-panel-body { min-height: 0; overflow-y: auto; padding: 2px 14px 14px; }
+  .text-cut-panel { margin-block: 12px; }
+  .text-cut-panel[open] > :not(summary) { margin-block-start: 8px; }
+  .text-cut-panel summary { cursor: pointer; }
+  .text-cut-panel label { display: block; }
+  .text-cut-panel #text-cut-custom { box-sizing: border-box; width: 100%; padding: 6px 8px;
+    color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+  #text-cut-results mark { color: var(--text-primary); background: var(--accent-tint-strong); border-radius: 2px; }
+  #text-cut-apply:enabled { color: var(--accent-active-fg); background: var(--accent); border-color: var(--accent); }
+  #text-cut-results { display: grid; gap: 8px; padding: 0; margin-block-end: 0; list-style: none; max-height: 220px; overflow: auto; }
+  #text-cut-results:empty, #text-cut-status:empty { display: none; }
+  #text-cut-results li { display: flex; gap: 8px; align-items: start; }
+  #text-cut-results li label { flex: 1; display: flex; min-width: 0; gap: 6px; overflow-wrap: anywhere; }
+  #text-cut-results li button { flex-shrink: 0; }
+  .text-cut-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   #gap-remove-panel > .gap-remove-panel-body { padding-block-start: 10px; }
   .gap-remove-parameters-heading {
     display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 1px 7px;

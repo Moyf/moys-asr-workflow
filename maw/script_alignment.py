@@ -67,6 +67,7 @@ GAP_PROVENANCE_SOURCES: Final[tuple[str, ...]] = (
     "script_alignment",
     "ai_cleanup",
     "ai_cleanup_review",
+    "text_cut",
     "audio_gate",
     "manual",
     "legacy",
@@ -573,7 +574,7 @@ def _normalize_provenance_ranges(
             "removed": raw_range.get("removed") is not False
             if source in {"manual", "legacy"} else True,
         }
-        if source == "ai_cleanup":
+        if source in {"ai_cleanup", "text_cut"}:
             scope = normalize_cleanup_scope(raw_range.get("cleanup_scope"))
             if scope is not None and type(raw_range.get("start")) is int and type(raw_range.get("end")) is int and raw_range["start"] == start and raw_range["end"] == end:
                 normalized["cleanup_scope"] = scope
@@ -767,6 +768,9 @@ def _normalize_gap_provenance(
             "ai_cleanup": _normalize_provenance_ranges(
                 raw_sources.get("ai_cleanup"), "ai_cleanup", sort=True,
             ),
+            "text_cut": _normalize_provenance_ranges(
+                raw_sources.get("text_cut"), "text_cut", sort=True,
+            ),
             "ai_cleanup_review": _normalize_provenance_ranges(
                 raw_sources.get("ai_cleanup_review"), "ai_cleanup_review", sort=True,
             ),
@@ -793,7 +797,7 @@ def _normalize_gap_provenance(
 def _gap_ranges_from_provenance(value: Mapping[str, object]) -> list[dict[str, object]]:
     sources = value.get("sources") if isinstance(value.get("sources"), Mapping) else {}
     result: list[dict[str, object]] = []
-    for source_name in ("script_alignment", "ai_cleanup", "ai_cleanup_review", "audio_gate"):
+    for source_name in ("script_alignment", "ai_cleanup", "ai_cleanup_review", "text_cut", "audio_gate"):
         ranges = sources.get(source_name, [])
         if isinstance(ranges, list):
             for item in ranges:
@@ -866,7 +870,7 @@ def _decorate_gap_ranges(
     final_gaps = _coalesce_gap_states(gaps)
     sources = provenance.get("sources") if isinstance(provenance.get("sources"), Mapping) else {}
     records: list[Mapping[str, object]] = []
-    for source_name in ("script_alignment", "ai_cleanup", "ai_cleanup_review", "audio_gate"):
+    for source_name in ("script_alignment", "ai_cleanup", "ai_cleanup_review", "text_cut", "audio_gate"):
         ranges = sources.get(source_name, [])
         if isinstance(ranges, list):
             records.extend(item for item in ranges if isinstance(item, Mapping))
@@ -922,7 +926,7 @@ def _replace_provenance_source(
     fallback_gaps: object = None,
 ) -> dict[str, object]:
     result = _normalize_gap_provenance(value, fallback_gaps)
-    if source in {"script_alignment", "ai_cleanup", "ai_cleanup_review", "audio_gate"}:
+    if source in {"script_alignment", "ai_cleanup", "ai_cleanup_review", "text_cut", "audio_gate"}:
         result["sources"][source] = _normalize_provenance_ranges(ranges, source, sort=True)
     return result
 
