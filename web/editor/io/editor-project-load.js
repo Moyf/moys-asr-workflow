@@ -110,6 +110,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   // DATA is replaced in place below. Retire old popup callbacks before any
   // media/DOM teardown can deliver blur, ResizeObserver or deferred rAF work.
   MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
+  MaweCoreState.waveformEditor?.discardMarkerQuickEdit?.();
   if (loadGeneration === null) {
     const generation = MaweState.beginProjectLoad();
     MaweState.finishProjectLoad(generation);

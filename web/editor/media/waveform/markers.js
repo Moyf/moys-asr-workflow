@@ -209,6 +209,10 @@ export function createWaveformModule(dependencies) {
       this.closeMarkerQuickEdit();
       const popup = document.createElement('div');
       popup.className = 'waveform-marker-quick-edit';
+      const projectEpoch = this.options.getProjectEpoch?.();
+      let session;
+      const current = () => this.markerQuickEdit === session && session?.active === true
+        && this.options.getProjectEpoch?.() === projectEpoch;
 
       const nameField = document.createElement('label');
       nameField.className = 'markers-edit-field';
@@ -222,10 +226,12 @@ export function createWaveformModule(dependencies) {
       // change 提交保持原有语义（blur 或浏览器在移除输入框时触发 change
       // 都走这里）；命名以便 Enter 路径提交后摘除，避免重复提交。
       const commitName = () => {
+        if (!current()) return;
         this.options.onMarkerQuickEditFields?.(markerId, { name: nameInput.value });
       };
       nameInput.addEventListener('change', commitName);
       nameInput.addEventListener('keydown', (keyEvent) => {
+        if (!current()) return;
         // 输入法组词期间（isComposing / keyCode 229）Enter 是确认候选词：
         // 交给输入法原生处理，不提交也不关浮层。
         if (keyEvent.isComposing || keyEvent.keyCode === 229) return;
@@ -244,7 +250,7 @@ export function createWaveformModule(dependencies) {
         if (latest && nameInput.value !== (latest.name || '')) {
           this.options.onMarkerQuickEditFields?.(markerId, { name: nameInput.value });
         }
-        this.closeMarkerQuickEdit();
+        if (current()) this.closeMarkerQuickEdit();
       });
       nameField.append(nameCaption, nameInput);
 
@@ -259,8 +265,9 @@ export function createWaveformModule(dependencies) {
         swatch.title = utils.markerPresetColorLabel(preset) || preset;
         swatch.setAttribute('aria-label', `使用颜色 ${swatch.title}`);
         swatch.addEventListener('click', () => {
+          if (!current()) return;
           this.options.onMarkerQuickEditFields?.(markerId, { color: preset });
-          this.syncMarkerQuickEdit();
+          if (current()) this.syncMarkerQuickEdit();
         });
         swatches.appendChild(swatch);
       }
@@ -269,28 +276,30 @@ export function createWaveformModule(dependencies) {
       reviewToggle.type = 'button';
       reviewToggle.className = 'markers-review-toggle';
       reviewToggle.addEventListener('click', () => {
+        if (!current()) return;
         const latest = this.getMarkers().find((candidate) => candidate?.id === markerId);
         if (!latest) {
           this.closeMarkerQuickEdit();
           return;
         }
         this.options.onMarkerQuickEditFields?.(markerId, { review: utils.nextMarkerReviewStatus(latest) });
-        this.syncMarkerQuickEdit();
+        if (current()) this.syncMarkerQuickEdit();
       });
 
       // 底部行：复核三态在左，删除在右（样式与编辑卡的操作行一致）。
       const actionsRow = document.createElement('div');
       actionsRow.className = 'markers-item-actions';
       actionsRow.appendChild(reviewToggle);
-      const muteButton = MaweMarkersPanel?.createAiCleanupReviewMuteButton?.(markerId);
+      const muteButton = MaweMarkersPanel?.createAiCleanupReviewMuteButton?.(markerId, current);
       if (muteButton) actionsRow.appendChild(muteButton);
       const deleteButton = document.createElement('button');
       deleteButton.type = 'button';
       deleteButton.className = 'danger';
       deleteButton.textContent = '删除';
       deleteButton.addEventListener('click', () => {
+        if (!current()) return;
         this.options.onMarkerQuickEditDelete?.(markerId);
-        this.closeMarkerQuickEdit();
+        if (current()) this.closeMarkerQuickEdit();
       });
       actionsRow.appendChild(deleteButton);
 
@@ -303,20 +312,23 @@ export function createWaveformModule(dependencies) {
         height: anchorRect.height };
       // State changes and deferred translations can both change the popup's intrinsic size.
       const resizeObserver = new ResizeObserver(() => {
-        if (this.markerQuickEdit?.element !== popup) return;
+        if (!current()) return;
         if (popup.isConnected) this.positionMarkerQuickEdit();
         else this.closeMarkerQuickEdit();
       });
-      this.markerQuickEdit = { markerId, element: popup, anchor, resizeObserver };
+      session = { markerId, element: popup, anchor, resizeObserver, active: true };
+      this.markerQuickEdit = session;
       this.syncMarkerQuickEdit();
       this.positionMarkerQuickEdit();
       resizeObserver.observe(popup);
 
       this._markerQuickEditOutside = (event) => {
+        if (!current()) return;
         if (popup.contains(event.target)) return;
         this.closeMarkerQuickEdit();
       };
       this._markerQuickEditKey = (event) => {
+        if (!current()) return;
         if (event.key === 'Escape') {
           event.stopPropagation();
           this.closeMarkerQuickEdit();
@@ -383,7 +395,11 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    closeMarkerQuickEdit() {
+    closeMarkerQuickEdit({ discard = false } = {}) {
+      const session = this.markerQuickEdit;
+      if (!session) return;
+      // A discarded editor must be invalid before removal can cause blur/change.
+      if (discard) session.active = false;
       if (this._markerQuickEditOutside) {
         document.removeEventListener('pointerdown', this._markerQuickEditOutside, true);
         this._markerQuickEditOutside = null;
@@ -392,9 +408,15 @@ export function createWaveformModule(dependencies) {
         document.removeEventListener('keydown', this._markerQuickEditKey, true);
         this._markerQuickEditKey = null;
       }
-      this.markerQuickEdit?.resizeObserver.disconnect();
-      this.markerQuickEdit?.element.remove();
-      this.markerQuickEdit = null;
+      session.resizeObserver.disconnect();
+      session.element.remove();
+      session.active = false;
+      if (this.markerQuickEdit === session) this.markerQuickEdit = null;
+    }
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    discardMarkerQuickEdit() {
+      this.closeMarkerQuickEdit({ discard: true });
     }
 
 

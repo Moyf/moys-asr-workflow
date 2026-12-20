@@ -373,8 +373,15 @@ export function createWaveformModule(dependencies) {
       this.content.style.height = `${rowCount * stride - ROW_GAP}px`;
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
       const existing = new Set();
+      const markerPopup = force && this.markerQuickEdit?.element?.isConnected
+        && this.markerQuickEdit.element.parentElement === this.content
+        ? this.markerQuickEdit.element : null;
       if (force) {
-        this.content.replaceChildren();
+        // A resize rebuilds the rows, but must not detach a focused marker
+        // editor: doing so discards its uncommitted text and focus.
+        if (markerPopup) {
+          for (const child of [...this.content.children]) if (child !== markerPopup) child.remove();
+        } else this.content.replaceChildren();
       } else {
         // 滚动时保留仍在可视范围内的行和画布。
         for (const row of this.renderedRows) {
@@ -389,6 +396,24 @@ export function createWaveformModule(dependencies) {
         created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
       }
       this.renderedRows = force ? created : [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
+      if (markerPopup) {
+        const markerId = this.markerQuickEdit.markerId;
+        const contentRect = this.content.getBoundingClientRect();
+        const previousAnchor = this.markerQuickEdit.anchor;
+        const anchors = this.renderedRows.flatMap(row => [...row.querySelectorAll('.waveform-marker-item[data-marker-id]')])
+          .filter(element => /** @type {HTMLElement} */ (element).dataset.markerId === markerId)
+          .map(element => {
+            const rect = element.getBoundingClientRect();
+            return { left: rect.left - contentRect.left, top: rect.top - contentRect.top, height: rect.height };
+          });
+        if (anchors.length) {
+          // Regions may appear in several rows; keep the popup near the row
+          // where it was opened rather than jumping to the first segment.
+          anchors.sort((a, b) => Math.abs(a.top - previousAnchor.top) - Math.abs(b.top - previousAnchor.top));
+          this.markerQuickEdit.anchor = anchors[0];
+          this.positionMarkerQuickEdit();
+        } else this.closeMarkerQuickEdit();
+      }
       // 挂载后批量读取几何，再写入所有波形和缩略图 Canvas。
       if (created.length) this.measureCanvasRows(created);
       const thumbnailView = this.measureThumbnailView();
