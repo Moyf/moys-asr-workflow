@@ -106,6 +106,7 @@ export function initMaweSettings() {
   splitKey: 'enter',
   splitUseWordTimestamps: true,
   quickEditSplitFocusNext: true,
+  quickEditAfterMerge: true,
   // 主字幕拆分类型手动指定偏好：word / continuous / null（跟随工程与检测）。
   mainSplitModeOverride: null,
   // 拆分弹窗中选完所有需要确认的断点后自动提交。
@@ -225,7 +226,8 @@ export function initMaweSettings() {
   // 是否默认让同轨相邻字幕随边界调整一起联动；Alt 始终临时反转该行为。
   autoSnapAdjacentCues: true,
   // 娱乐彩蛋：成功拆分时的音效与刀光反馈，并把分割工具图标换成 🔪。
-  ninjaMode: false,
+  ninjaMode: true,
+  mergeForgeEffect: true,
   // 字幕忍者的拆分音效开关；忍者开关开启后才在设置中显示。
   ninjaSound: true,
   // 字幕忍者的可选视觉反馈；忍者开关开启后才在设置中显示。

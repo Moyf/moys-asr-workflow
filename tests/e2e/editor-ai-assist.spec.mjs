@@ -87,7 +87,7 @@ test('智能合并遵守不同说话人不可合并的规则', async ({ page }) 
   expect(requested).toBe(false);
 });
 
-test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕的人工输入', async ({ page }) => {
+test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕的人工输入', async ({ page }, testInfo) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await disableOnboarding(page);
@@ -112,6 +112,16 @@ test('后台拆句保留行内编辑焦点，显式应用后保留后方字幕�
   await page.locator('.ctxmenu-submenu.ai-actions').hover();
   await page.locator('.ctxmenu-submenu.ai-actions').getByRole('button', { name: 'AI 拆分建议…' }).click();
   const target = page.locator('.cue[data-idx="1"] .text');
+  await expect(page.locator('#ai-task-progress')).toBeVisible();
+  await expect(page.locator('#recovery-draft-banner')).toBeVisible();
+  const gaps = await page.evaluate(() => {
+    const banner = document.querySelector('#recovery-draft-banner').getBoundingClientRect();
+    const progress = document.querySelector('#ai-task-progress').getBoundingClientRect();
+    const toolbar = document.querySelector('.main-toolbar').getBoundingClientRect();
+    return [Math.max(progress.left - banner.right, progress.top - banner.bottom), toolbar.top - progress.bottom];
+  });
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: testInfo.outputPath('unbound-ai-progress.png'), animations: 'disabled' });
   await target.dblclick();
   await target.fill('manually revised B');
   release();

@@ -51,7 +51,7 @@ NINJA_SFX_NAMES = frozenset(
 )
 # 界面静态资源（如关于页装饰图）：只允许白名单内的文件名，不开放任意读取。
 EDITOR_ASSET_ROOT = ROOT / "web" / "assets"
-EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif"})
+EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png"})
 mimetypes.add_type("audio/ogg", ".opus")
 
 import edit  # noqa: E402
@@ -1911,10 +1911,6 @@ def build_server_page(
             "onboardingStatus": settings.onboarding_status,
         }, ensure_ascii=False),
         app_version=html.escape(f"v{edit.get_app_version()}"),
-        release_url=html.escape(
-            edit.get_app_release_url(),
-            quote=True,
-        ),
         json_display=html.escape(json_display),
         json_name_class=json_class,
         media_name_display=html.escape(media_display),
@@ -2513,6 +2509,8 @@ class EditorServer(ThreadingHTTPServer):
         if not isinstance(status, str) or status not in ONBOARDING_STATUSES:
             raise ValueError("新手引导状态不正确")
         with self.settings_lock, self._edit_settings_locked():
+            if status == "skipped" and self.settings.onboarding_status == "completed":
+                return
             self.settings = replace(self.settings, onboarding_status=status)
 
     def update_workspace_navigation(

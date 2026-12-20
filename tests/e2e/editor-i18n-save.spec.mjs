@@ -16,6 +16,12 @@ let tempDir;
 let server;
 let projectPath;
 
+// These cases exercise editor controls and save errors independently of tips.
+async function disableFeatureTips(page) {
+  await page.route('**/api/new-features', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: false, seen: [], recent: '' } }) : route.fallback());
+}
+
 const shellTest = test.extend({
   shellServerUrl: async ({}, use) => {
     // Earlier literal-content cases may legitimately autosave Chinese text.
@@ -97,24 +103,24 @@ for (const [platform, modifier, alt, eventKey] of [
     };
 
     await shortcutHints(false);
-    const toolbarBounds = await command.evaluate(el => {
-      const toolbar = el.closest('.main-toolbar');
-      const bounds = el.getBoundingClientRect();
-      return {
-        button: [bounds.width, bounds.height],
-        gaps: [
-          bounds.top - toolbar.previousElementSibling.getBoundingClientRect().bottom,
-          el.nextElementSibling.getBoundingClientRect().left - bounds.right,
-        ],
-      };
-    });
+    const actionRow = page.locator('.toolbar.row-actions');
+    const projectSettings = page.locator('#project-settings-toggle');
+    await expect(actionRow).toBeVisible();
+    await expect(projectSettings).toBeVisible();
+    const [commandBox, actionRowBox, settingsBox] = await Promise.all([
+      command.boundingBox(), actionRow.boundingBox(), projectSettings.boundingBox(),
+    ]);
+    const toolbarBounds = {
+      button: [commandBox.width, commandBox.height],
+      gaps: [commandBox.y - actionRowBox.y - actionRowBox.height, settingsBox.x - commandBox.x - commandBox.width],
+    };
     expect(Math.min(...toolbarBounds.gaps)).toBeGreaterThanOrEqual(8);
     expect(Math.min(...toolbarBounds.button)).toBeGreaterThanOrEqual(24);
     await info.attach('toolbar-geometry', { body: JSON.stringify(toolbarBounds), contentType: 'application/json' });
     await page.screenshot({ path: info.outputPath('toolbar-zh.png') });
 
     const tooltip = page.locator('.mawe-tooltip.show');
-    await page.locator('#project-settings-toggle').focus();
+    await projectSettings.focus();
     await page.keyboard.press('Shift+Tab');
     await expect(command).toBeFocused();
     await expect(tooltip).toHaveText(`搜索命令 (${modifier}+K)`);
@@ -158,9 +164,9 @@ for (const [platform, modifier, alt, eventKey] of [
     await page.keyboard.press('Escape');
 
     await page.evaluate(() => MaweGapRemoveUi.applyManualGapRange(50, 250, true));
-    const gapSummary = page.locator('#gap-remove-list .gap-remove-total');
-    await expect(gapSummary).toContainText(`${alt}+click toggles a gap`);
-    await expect(gapSummary).toContainText(`${modifier}+drag to copy it`);
+    const gapTips = page.locator('#gap-remove-list .gap-remove-tips');
+    await expect(gapTips.locator('kbd')).toHaveText([`${alt}+left-drag`, `${alt}+click`, `${modifier}+drag`]);
+    await expect(gapTips.locator('p').last()).toHaveText(`Drag a gap to move it, or ${modifier}+drag to copy it.`);
     await expect(undo).toBeEnabled();
     await page.keyboard.press(`${eventKey}+z`);
     await expect(redo).toBeEnabled();
@@ -185,8 +191,8 @@ for (const [platform, modifier, alt, eventKey] of [
 
     await page.evaluate(() => MAWE_I18N.applyLanguage('zh', false));
     await shortcutHints(false);
-    await expect(gapSummary).toContainText(`${alt}+点击切换`);
-    await expect(gapSummary).toContainText(`${modifier}+拖动复制`);
+    await expect(gapTips.locator('kbd')).toHaveText([`${alt}+左键拖动`, `${alt}+点击`, `${modifier}+拖动`]);
+    await expect(gapTips.locator('p').last()).toHaveText(`也可以直接拖动空隙来移动， ${modifier}+拖动 复制空隙。`);
     await expect(page.locator('#help-quick-split-key')).toHaveText(`${modifier}+Enter`);
     await openSettingsPage(page, 'split-merge');
     await splitKey.selectOption('enter');
@@ -214,6 +220,7 @@ test('English markers panel translates controls and preserves project names', as
 
 test('English waveform and sticker names preserve project text', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     const segment = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
@@ -252,6 +259,7 @@ test('English waveform and sticker names preserve project text', async ({ page }
 
 test('English overlay subtitles and the editing panel preserve literal input', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     {
@@ -277,6 +285,7 @@ test('English overlay subtitles and the editing panel preserve literal input', a
 
 test('English timed-text differences preserve literal subtitle content', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   await page.evaluate(() => {
     AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '删除';
@@ -413,6 +422,7 @@ shellTest('English locale covers the editor shell and recent-project setting sta
 
 test('English dynamic stored tooltips translate updates and restore Chinese without translating project names', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(`${server.url}?lang=en`);
   const button = page.locator('#import-btn');
   await expect(button).toHaveAttribute('data-title', 'Import media / subtitles / lyrics');
@@ -582,6 +592,7 @@ test('validation save error previews the item and jumps to its subtitle', async 
 
 test('small subtitle-segment overlap can be auto-repaired and saved again', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(server.url);
   let saveAttempts = 0;
   await page.route('**/api/project', async (route) => {
@@ -619,6 +630,7 @@ test('small subtitle-segment overlap can be auto-repaired and saved again', asyn
 
 test('larger subtitle-segment overlap requires an explicit repair direction', async ({ page }) => {
   await disableOnboarding(page);
+  await disableFeatureTips(page);
   await page.goto(server.url);
   await page.evaluate(() => {
     // 同上：钉住毫秒时间基准，避免对齐到帧改写时间边界。

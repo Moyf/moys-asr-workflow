@@ -118,6 +118,18 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(set(saved.saved_workspaces), {"Browser", "Desktop"})
                 self.assertEqual([project.name for project in saved.recent_projects], ["browser.mosp", "desktop.mosp"])
 
+    def test_skipped_onboarding_does_not_overwrite_completion_from_another_server(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            blank = server_editor.load_blank_project(None)
+            with (
+                server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as first,
+                server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as second,
+            ):
+                first.set_onboarding_status("completed")
+                second.set_onboarding_status("skipped")
+                self.assertEqual(server_editor.read_server_settings(path).onboarding_status, "completed")
+
     def test_second_server_refreshes_settings_when_serving_a_page(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"

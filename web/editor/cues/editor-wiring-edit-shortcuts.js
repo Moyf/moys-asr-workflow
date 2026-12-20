@@ -22,7 +22,7 @@ import { MaweCueListAnchor } from './editor-cue-list-anchor.js';
 import { getCurrentCuePanelTarget, focusCuePanelText } from './editor-cue-panel.js';
 import { MaweInlineEdit } from './editor-inline-edit.js';
 import { isSpaceKey, isTextEditingTarget, isPlaybackKeyboardTarget, isNativeKeyboardControl } from './editor-keyboard-targets.js';
-import { mergeAdjacentSubtitle } from './editor-merge-adjacent.js';
+import { mergeAdjacentSubtitle, mergeSubtitlesFromUser } from './editor-merge-adjacent.js';
 import { MaweNavPreview } from './editor-nav-preview.js';
 import { MaweSegmentOps } from './editor-segment-ops.js';
 import { MaweSelection } from './editor-selection.js';
@@ -33,7 +33,7 @@ import { MaweStickerPicker } from './editor-sticker-picker.js';
 import { seekFromWaveform } from './editor-text-cleanup.js';
 import { MaweTimeline } from './editor-timeline.js';
 import { openOverlaySplitModal } from './editor-split-core.js';
-import { deleteOverlayCues, getOverlayTrack, assignOverlayColor, clearOverlayColorOnTargets, mergeOverlayCues } from './overlay-track.js';
+import { deleteOverlayCues, getOverlayTrack, assignOverlayColor, clearOverlayColorOnTargets } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 export function initMaweEditShortcutsWiring() {
@@ -445,20 +445,18 @@ document.addEventListener('keydown', (e) => {
     MaweState.selection.indices('overlay').size > 1
     && (currentTarget?.kind === 'overlay' || (MaweSelection.selectedIdxs.size === 0 && MaweSelection.selectedExtensionIdxs.size === 0))
   ) {
-    mergeOverlayCues([...MaweState.selection.indices('overlay')]);
+    mergeSubtitlesFromUser([...MaweState.selection.indices('overlay')], { kind: 'overlay', detachPanel: true });
     return;
   }
   if (
     MaweSelection.selectedExtensionIdxs.size > 0
     && (currentTarget?.kind === 'extension' || MaweSelection.selectedIdxs.size === 0)
   ) {
-    MaweSegmentOps.mergeExtensionSegments(
-      [...MaweSelection.selectedExtensionIdxs],
-      currentTarget?.kind === 'extension' ? currentTarget.track : MaweMultiSubtitleCore.getActiveExtensionTrack(),
-    );
+    const track = currentTarget?.kind === 'extension' ? currentTarget.track : MaweMultiSubtitleCore.getActiveExtensionTrack();
+    mergeSubtitlesFromUser([...MaweSelection.selectedExtensionIdxs], { kind: 'extension', track });
     return;
   }
-  MaweSegmentOps.mergeSegments([...MaweSelection.selectedIdxs]);
+  mergeSubtitlesFromUser([...MaweSelection.selectedIdxs]);
 });
 
 

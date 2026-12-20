@@ -43,7 +43,7 @@ function openSettings(sectionId = "", focusId = "") {
   showPage("settings");
   const settings = $("pageSettings");
   const notice = $("errorNotice");
-  const reportScroll = state.errorReport?.localRuntimeInstall && !notice.classList.contains("hidden")
+  const reportScroll = (state.errorReport?.localRuntimeInstall || state.errorReport?.downloadKind) && !notice.classList.contains("hidden")
     ? placeErrorNoticeInSettings(notice) : null;
   if (reportScroll) reportScroll.scrollTop = 0;
   refreshFfmpeg();
@@ -196,6 +196,30 @@ async function openServerEditor({ allowBlank = false } = {}) {
     } else {
       applyErrorResult(result);
     }
+  } finally {
+    state.serverStarting = false;
+    renderServerButton();
+  }
+}
+
+async function openSampleProject() {
+  if (state.serverStarting || state.serverStopping) return;
+  hideErrorNotice();
+  state.serverStarting = true;
+  renderServerButton();
+  try {
+    const result = await bridge("start_sample_project", { port: currentServerPort(), guiLang: state.lang });
+    if (!result.ok) return applyErrorResult(result);
+    serverStatusRequest += 1;
+    serverRestartProjectPath = null;
+    state.serverRunning = true;
+    state.serverProjectPath = result.projectPath;
+    state.detectedServerUrl = "";
+    setJsonPath(result.projectPath);
+    $("openMawe").classList.remove("attention");
+    setServerStatus(result.url);
+    startServerStatusMonitor();
+    await openEditorInBrowser(result.url);
   } finally {
     state.serverStarting = false;
     renderServerButton();

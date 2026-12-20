@@ -44,6 +44,12 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moi_dancing.gif').read_bytes())
 
+    def test_feature_mascot_uses_the_packaged_png(self) -> None:
+        page = edit.render_empty_editor_page()
+        match = re.search(r'data-mascot-url="data:image/png;base64,([^"]+)"', page)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moy_pride.png').read_bytes())
+
     def test_command_palette_entry_and_list_are_rendered(self) -> None:
         page = edit.render_empty_editor_page()
         self.assertIn('id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette"', page)

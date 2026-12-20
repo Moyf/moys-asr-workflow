@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { scanPrMedia } from './pr-media.mjs';
 
 const ORIGIN = 'http://127.0.0.1:8262';
 const assets = new Map(await Promise.all([
@@ -48,10 +49,12 @@ function deferred() {
 }
 
 async function openDashboard(t, {
-  prs = [makePr(42)], statusMap = {}, viewport, pending = {}, failures = {}, waitForLoad = true, clock = false, missingParser = false,
+  prs = [makePr(42)], statusMap = {}, viewport, colorScheme, pending = {}, failures = {},
+  waitForLoad = true, clock = false, missingParser = false, mediaFiles = {}, compact = false,
 } = {}) {
-  const page = await browser.newPage({ viewport: viewport ?? { width: 1280, height: 800 } });
+  const page = await browser.newPage({ viewport: viewport ?? { width: 1280, height: 800 }, colorScheme });
   t.after(() => page.close());
+  if (compact) await page.addInitScript(() => localStorage.setItem('maw-tool:dev-dashboard:compact', '1'));
   if (clock) {
     const time = new Date('2026-11-10T00:00:00Z');
     await page.clock.install({ time });
@@ -67,6 +70,7 @@ async function openDashboard(t, {
     if (missingParser && pathname === '/marked-15.0.12.min.js') return route.fulfill({ status: 404, body: 'Not Found' });
     if (pathname.startsWith('/api/')) {
       apiCalls.push(pathname);
+      if (pathname.startsWith('/api/pr-media/')) return route.fulfill(await mediaFiles[pathname] ?? { status: 404 });
       await data.pending[pathname];
       if (data.failures[pathname]) return route.fulfill({ status: 500, json: { error: data.failures[pathname] } });
       const payload = {
@@ -88,6 +92,125 @@ async function openDashboard(t, {
   }
   return { page, apiCalls, data };
 }
+
+test('2.0dev 仅在本次 Change acceptance 成功时标为可合并', async t => {
+  const gate = conclusion => ({ name: 'Change acceptance', conclusion, status: 'COMPLETED' });
+  const cases = [
+    [[], '准入待确认'],
+    [[{ name: 'Other', conclusion: 'SUCCESS' }], '准入待确认'],
+    [[gate('SKIPPED')], '准入待确认'],
+    [[gate('NEUTRAL')], '准入待确认'],
+    [[{ name: 'Change acceptance', status: 'IN_PROGRESS' }], '等待 CI'],
+    [[gate('CANCELLED')], 'CI 失败'],
+    [[gate('SUCCESS')], '可合并'],
+  ];
+  const prs = cases.map(([statusCheckRollup], i) => ({
+    ...makePr(100 + i, ''), baseRefName: '2.0dev', mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', statusCheckRollup,
+  }));
+  const { page } = await openDashboard(t, { prs });
+  for (const [i, [, expected]] of cases.entries()) {
+    await expect(page.locator(`.card[data-pr="${100 + i}"] .merge-badge`)).toHaveText(expected);
+  }
+});
+
+test('合并状态决定边框；刷新、精简与主题切换不受里程碑或 Pass 归类影响', async (t) => {
+  const ready = {
+    mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', statusCheckRollup: [{ conclusion: 'SUCCESS' }],
+  };
+  const cases = [
+    [{ milestone: null }, 'ready', '可合并'],
+    [{ statusCheckRollup: [{ status: 'IN_PROGRESS' }, { conclusion: 'FAILURE' }] }, 'error', 'CI 失败'],
+    [{ mergeable: 'CONFLICTING', mergeStateStatus: 'UNKNOWN' }, 'warning', '合并冲突'],
+    [{ mergeStateStatus: 'BLOCKED', statusCheckRollup: [] }, 'error', '合并受阻'],
+    [{ mergeStateStatus: 'BEHIND' }, 'error', '分支落后'],
+    [{ mergeStateStatus: 'BLOCKED', statusCheckRollup: [{ state: 'expected' }] }, 'pending', '等待 CI'],
+    [{ mergeStateStatus: undefined }, 'pending', '合并状态待确认'],
+    [{ isDraft: true }, 'pending', '草稿'],
+    [{ statusCheckRollup: [] }, 'ready', '可合并'],
+    [{ statusCheckRollup: undefined }, 'pending', '合并状态待确认'],
+    [{ mergeStateStatus: 'HAS_HOOKS' }, 'ready', '可合并'],
+    [{ mergeStateStatus: 'UNSTABLE' }, 'error', '检查未通过'],
+    [{ mergeStateStatus: 'DIRTY' }, 'warning', '合并冲突'],
+    [{ mergeStateStatus: 'DIRTY', statusCheckRollup: [] }, 'error', '合并冲突'],
+    [{ mergeStateStatus: 'DIRTY', statusCheckRollup: [{ conclusion: 'FAILURE' }] }, 'error', 'CI 失败'],
+  ];
+  const prs = cases.map(([fields], i) => ({ ...makePr(i + 1), ...ready, ...fields }));
+  const { page, data } = await openDashboard(t, { prs, statusMap: { 2: 'pass', 6: 'pass' }, colorScheme: 'dark' });
+  page.setDefaultTimeout(5000);
+  for (const [i, [, tone, label]] of cases.entries()) {
+    const card = page.locator(`.card[data-pr="${i + 1}"]`);
+    await expect(card).toHaveClass(new RegExp(`\\bmerge-${tone}\\b`));
+    await expect(card.locator('.merge-badge')).toHaveText(label);
+  }
+  await page.locator('#milestone-filter').selectOption('none');
+  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card')).toHaveClass(/\bmerge-ready\b/);
+  await page.locator('#milestone-filter').selectOption('all');
+  const compact = page.getByRole('switch', { name: '精简显示' });
+  await compact.press('Space');
+  await expect(compact).toBeChecked();
+  const first = page.locator('.card[data-pr="1"]');
+  await expect(first.locator('.merge-badge')).toBeHidden();
+  await expect(first).toHaveAttribute('aria-label', '合并状态：可合并');
+  const verifyAccent = async (card, token, mark) => {
+    await expect(card.locator('.merge-mark')).toBeVisible();
+    await expect(card.locator('.merge-mark')).toHaveText(mark);
+    const expected = await card.evaluate((el, colorToken) => {
+      el.style.outlineColor = `var(${colorToken})`;
+      const result = getComputedStyle(el).outlineColor;
+      el.style.removeProperty('outline-color');
+      return result;
+    }, token);
+    await expect(card).toHaveCSS('border-left-style', 'solid');
+    await expect(card).toHaveCSS('border-left-color', expected);
+  };
+  const warning = page.locator('.card[data-pr="3"]');
+  const error = page.locator('.card[data-pr="4"]');
+  const verifyPalette = async () => {
+    await verifyAccent(first, '--ok', '✓');
+    await verifyAccent(warning, '--warn', '!');
+    await verifyAccent(error, '--bad', '✕');
+  };
+  await verifyPalette();
+  const verifyCompactLayout = async () => {
+    const { gap, pageWidth, viewportWidth, boardScrollable } = await first.evaluate((el) => ({
+      gap: el.querySelector('.card-actions').getBoundingClientRect().top
+        - el.querySelector('.card-title').getBoundingClientRect().bottom,
+      pageWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      boardScrollable: document.getElementById('board').scrollWidth > document.getElementById('board').clientWidth,
+    }));
+    assert.ok(gap >= 8, `标题与操作间距：${gap}px`);
+    assert.ok(pageWidth <= viewportWidth, `${viewportWidth}px：页面不应横向溢出`);
+    if (viewportWidth < 768) assert.ok(boardScrollable, '窄屏看板应可在自身容器内滚动');
+    console.log(`Compact merge card at ${viewportWidth}px: ${gap}px title/action gap`);
+  };
+  const screenshot = async (name) => {
+    if (!process.env.MAW_DASHBOARD_SCREENSHOTS) return;
+    await mkdir('.artifacts/dev-dashboard-preview', { recursive: true });
+    await page.screenshot({ path: `.artifacts/dev-dashboard-preview/merge-${name}.png` });
+  };
+  await verifyCompactLayout();
+  await screenshot('dark');
+  await page.getByRole('button', { name: '切换为浅色主题' }).click();
+  await verifyPalette();
+  for (const width of [320, 375, 414, 768]) {
+    await page.setViewportSize({ width, height: 700 });
+    await verifyCompactLayout();
+    if (width === 375) await screenshot('light-narrow');
+  }
+  data.prs[0] = { ...prs[0], statusCheckRollup: [{ conclusion: 'FAILURE' }] };
+  await page.locator('#refresh-btn').click();
+  await expect(first).toHaveAttribute('aria-label', '合并状态：CI 失败');
+  await verifyAccent(first, '--bad', '✕');
+  await compact.press('Space');
+  await expect(compact).not.toBeChecked();
+  await expect(first.locator('.merge-badge')).toBeVisible();
+  await expect(first.locator('.merge-mark')).toBeHidden();
+  assert.equal(await first.locator('.merge-badge').evaluate((el) => getComputedStyle(el).color),
+    await first.evaluate((el) => getComputedStyle(el).color));
+  await screenshot('light-details');
+});
 
 test('悬停卡片显示安全的正文，浮层可停留滚动且不额外请求', async (t) => {
   const { page, apiCalls } = await openDashboard(t);
@@ -172,6 +295,7 @@ test('危险协议、原始 HTML 和远程图片不能执行或触发网络', as
   page.on('request', (req) => requests.push(req.url()));
   await page.locator('.card-title').focus();
   const preview = page.locator('#pr-preview-body');
+  await expect(preview).toBeVisible();
   const links = await preview.locator('a').evaluateAll((nodes) => nodes.map((node) => ({ href: node.href, target: node.target, rel: node.rel })));
   assert.ok(links.some((link) => link.href === 'https://example.com/x'));
   assert.ok(links.every((link) => /^https?:\/\//.test(link.href) && link.target === '_blank' && link.rel === 'noopener noreferrer'));
@@ -563,3 +687,210 @@ for (const trigger of ['hover', 'focus']) {
     await expect(page.locator('#pr-preview')).toBeHidden();
   });
 }
+
+test('card evidence is ordered and local, plays only on request, and falls back without touching card state', async (t) => {
+  const github = 'https://github.com/user-attachments/assets/';
+  const first = github + '11111111-1111-1111-1111-111111111111';
+  const second = github + '22222222-2222-2222-2222-222222222222';
+  const clip = github + '33333333-3333-3333-3333-333333333333';
+  const rejected = github + '44444444-4444-4444-4444-444444444444';
+  const body = ['![操作前](' + first + ')', '![操作后](' + second + ')',
+    '![重复不显示](' + first + ')', clip, '![权限已变更](' + rejected + ')',
+    '![外部追踪图](https://tracker.invalid/test.png)', '<iframe src="https://tracker.invalid"></iframe>',
+  ].join('\n\n');
+  const evidence = makePr(42, body);
+  evidence.media = scanPrMedia(evidence);
+  const fixturePage = await browser.newPage();
+  t.after(() => fixturePage.close());
+  const [before, after, webm] = await fixturePage.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
+    const ctx = canvas.getContext('2d');
+    const draw = (word, color) => {
+      ctx.fillStyle = '#112134'; ctx.fillRect(0, 0, 320, 180);
+      ctx.fillStyle = color; ctx.fillRect(21, 30, 270, 120);
+      ctx.fillStyle = '#192536'; ctx.font = 'bold 30px sans-serif'; ctx.fillText(word, 45, 103);
+    };
+    draw('BEFORE', '#a1b6ca');
+    const first = canvas.toDataURL().split(',')[1];
+    draw('AFTER', '#9dd5ba');
+    const second = canvas.toDataURL().split(',')[1];
+    const stream = canvas.captureStream(20);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+    const chunks = [];
+    recorder.ondataavailable = event => chunks.push(event.data);
+    const done = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 12; i++) {
+      draw('DEMO ' + i, '#99b9d9');
+      await new Promise(resolve => setTimeout(resolve, 65));
+    }
+    recorder.stop();
+    await done;
+    stream.getTracks().forEach(track => track.stop());
+    return [first, second, Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()))];
+  });
+  const [a, b, video, unavailable] = evidence.media.map(({ key }) => '/api/pr-media/' + key);
+  const normal = makePr(43, '只有正文，没有附件。');
+  const { page, apiCalls } = await openDashboard(t, {
+    prs: [evidence, normal], viewport: {width: 1280, height: 840}, statusMap: {42: 'review'},
+    mediaFiles: {
+      [a]: { body: Buffer.from(before, 'base64'), contentType: 'image/png' },
+      [b]: { body: Buffer.from(after, 'base64'), contentType: 'image/png' },
+      [video + '/kind']: { json: { kind: 'video' } },
+      [video]: { body: Buffer.from(webm), contentType: 'video/webm' },
+      [unavailable]: { status: 404 },
+    },
+  });
+  const card = page.locator('.card[data-pr="42"]');
+  const media = card.getByRole('region', { name: 'PR 媒体预览' });
+  const external = [];
+  page.on('request', request => { if (new URL(request.url()).origin !== ORIGIN) external.push(request.url()); });
+  await card.scrollIntoViewIfNeeded();
+  await expect.poll(() => media.locator('img').evaluateAll(images => images.filter(img => img.naturalWidth === 320).map(img => img.alt)))
+    .toEqual(['操作前', '操作后']);
+  await expect(media.getByText('无法预览')).toBeVisible();
+  await expect(media.getByRole('link', {name: '权限已变更：打开原附件'})).toHaveAttribute('href', rejected);
+  await expect(media.getByRole('link', {name: '操作前：打开原附件'})).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(page.locator('.card[data-pr="43"] .card-media')).toHaveCount(0);
+  await expect(media.locator('video')).toHaveCount(0);
+  assert.ok(!apiCalls.includes(video), '不得在点击前下载或播放视频');
+  const compact = page.getByRole('switch', {name: '精简显示'});
+  await compact.press('Space');
+  await expect(media).toBeHidden();
+  await expect(card.getByRole('combobox')).toHaveValue('review');
+  await compact.press('Space');
+  await expect(media).toBeVisible();
+  const gaps = await card.evaluate(el => {
+    const rect = selector => el.querySelector(selector).getBoundingClientRect();
+    return [rect('.card-media').top - rect('.card-meta').bottom, rect('.card-check').top - rect('.card-media').bottom];
+  });
+  assert.ok(gaps.every(gap => gap >= 8), '证据与相邻内容留足 8px: ' + gaps);
+  const minFont = await media.evaluate(el => Math.min(...[...el.querySelectorAll('a,button,figcaption')]
+    .map(node => parseFloat(getComputedStyle(node).fontSize))));
+  assert.ok(minFont >= 11);
+  console.log('Media gaps and minimum font size (px)', gaps, minFont);
+  if (process.env.MAW_DASHBOARD_SCREENSHOTS) {
+    await mkdir('.artifacts/dev-dashboard-preview', { recursive: true });
+    await card.screenshot({ path: '.artifacts/dev-dashboard-preview/media-card.png' });
+  }
+  await media.getByRole('button', { name: '播放视频' }).press('Enter');
+  await expect.poll(() => media.locator('video').evaluate(el => el.readyState >= 2 && el.currentTime > 0)).toBe(true);
+  await expect(media.locator('video')).not.toHaveAttribute('autoplay', '');
+  assert.ok(apiCalls.includes(video));
+  await compact.press('Space');
+  await expect(media).toBeHidden();
+  await expect.poll(() => card.locator('.card-media video').evaluate(el => el.paused)).toBe(true);
+  await expect(card.locator('.card-media [src^="https://"]')).toHaveCount(0);
+  await expect(card.getByRole('combobox')).toHaveValue('review');
+  assert.deepEqual(external, []);
+});
+
+test('正文图片在原段落铺开，保留原 alt、突破不了已批准的附件上限或 CSP', async (t) => {
+  const github = 'https://github.com/user-attachments/assets/';
+  const urls = [1, 2, 3, 4, 5].map(i => github + String(i).repeat(8) + '-1111-1111-1111-111111111111');
+  const raw = 'https://raw.githubusercontent.com/test/repo/main/docs/example.png';
+  const blob = 'https://github.com/test/repo/blob/main/docs/example.png?raw=true';
+  const body = [
+    '## 当时', '![变更 &amp; 前](' + urls[0] + '#focus)',
+    '## 现在', '[![变更后](' + blob + ')](https://github.com/test/repo/pull/42)',
+    '![同一图的另一处](' + raw + ')',
+    '[![失效图片](' + urls[2] + ')](https://github.com/test/repo/pull/42)',
+    '[![第四个可用媒体](' + urls[3] + ')](javascript:alert%281%29)',
+    '![超过预览上限](' + urls[4] + ')',
+    '![外部追踪图](https://tracker.invalid/file.png)',
+    '<img src="' + urls[0] + '" onerror="window.previewExecuted=true">',
+  ].join('\n\n');
+  const pr = makePr(42, body);
+  pr.media = scanPrMedia(pr);
+  assert.equal(pr.media.length, 4);
+  const [before, after, failed, extra] = pr.media.map(({key}) => '/api/pr-media/' + key);
+  const canvasPage = await browser.newPage();
+  t.after(() => canvasPage.close());
+  const pixel = await canvasPage.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 180 });
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#173451';
+    ctx.fillRect(0, 0, 320, 180);
+    ctx.fillStyle = '#95dfca';
+    ctx.beginPath();
+    ctx.arc(160, 90, 58, 0, 2 * Math.PI);
+    ctx.fill();
+    return canvas.toDataURL().split(',')[1];
+  });
+  const png = { body: Buffer.from(pixel, 'base64'), contentType: 'image/png' };
+  const {page, apiCalls} = await openDashboard(t, {
+    prs: [pr], compact: true, viewport: {width: 375, height: 800},
+    mediaFiles: { [before]: png, [after]: png, [failed]: {status:404}, [extra]: png },
+  });
+  const foreign = [];
+  page.on('request', req => { if (new URL(req.url()).origin !== ORIGIN) foreign.push(req.url()); });
+  const card = page.locator('.card[data-pr="42"]');
+  const beforeBox = await card.boundingBox();
+  const title = card.locator('.card-title');
+  await title.press('ArrowDown');
+  const aside = page.locator('#pr-preview');
+  const preview = page.locator('#pr-preview-body');
+  await expect(preview).toBeFocused();
+  await expect(aside).toBeVisible();
+  await expect(preview.locator('h2 + p img').first()).toHaveAttribute('alt', '变更 & 前');
+  await expect(preview.locator('h2 + p img').nth(1)).toHaveAttribute('alt', '变更后');
+  await expect(preview.locator('a a')).toHaveCount(0);
+  await expect(preview.getByRole('link', {name:'打开原图：变更 & 前'})).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(await preview.locator('img[alt="变更后"]').evaluate(el => el.closest('a').href)).toBe('https://github.com/test/repo/pull/42');
+  const inlineImage = preview.locator('img[alt="变更 & 前"]');
+  await expect.poll(() => inlineImage.evaluate(el => el.naturalWidth)).toBe(320);
+  const imageBox = await inlineImage.boundingBox();
+  assert.ok(Math.abs((imageBox.width - 2) / (imageBox.height - 2) - 16 / 9) < 0.02);
+  if (process.env.MAW_DASHBOARD_SCREENSHOTS) {
+    await mkdir('.artifacts/dev-dashboard-preview', { recursive: true });
+    await page.screenshot({ path: '.artifacts/dev-dashboard-preview/inline-media.png' });
+  }
+  await expect(preview.getByText('失效图片：加载失败')).toBeVisible();
+  await expect(preview.getByRole('link', {name:'打开原图：失效图片'})).toHaveAttribute('href', urls[2]);
+  await expect(preview.locator('a a')).toHaveCount(0);
+  expect(await preview.locator('img[alt="第四个可用媒体"]').evaluate(el => el.closest('a').href)).toBe(urls[3]);
+  await expect(preview.getByText('超过预览上限（未内联预览）')).toBeVisible();
+  await expect(preview.getByText('外部追踪图（未内联预览）')).toBeVisible();
+  await expect(preview.locator('img, video')).toHaveCount(4); // 重复图也按正文位置显示。
+  assert.deepEqual(await preview.locator('img').evaluateAll(nodes => nodes.map(el=>el.getAttribute('src'))), [before,after,after,extra]);
+  assert.ok(apiCalls.includes(failed));
+  assert.deepEqual(foreign, []);
+  const bounds = await aside.boundingBox();
+  const cardBox = await card.boundingBox();
+  assert.equal(cardBox.height, beforeBox.height);
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 375);
+  assert.ok(bounds.y >= cardBox.y + cardBox.height || bounds.y + bounds.height <= cardBox.y);
+  assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 800);
+  await preview.press('PageDown');
+  await expect.poll(() => preview.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await expect(aside).toBeHidden();
+  await expect(preview.locator('img')).toHaveCount(0);
+  await expect(title).toBeFocused();
+});
+
+test('关闭、换卡和刷新不会让延迟图片落到其他 PR 的正文', async t => {
+  const first = 'https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555';
+  const pr = makePr(42, '## 第一条\n\n![旧卡片图片](' + first + ')');
+  pr.media = scanPrMedia(pr);
+  const newer = makePr(43, '## 第二条\n\n本卡没有图片。');
+  const gate = deferred();
+  const key = '/api/pr-media/' + pr.media[0].key;
+  const {page, apiCalls} = await openDashboard(t, {
+    prs: [pr,newer], compact:true, mediaFiles: { [key]: gate.promise },
+  });
+  const body = page.locator('#pr-preview-body');
+  await page.locator('.card[data-pr="42"] .card-title').press('ArrowDown');
+  await expect(body.locator('img')).toHaveCount(1);
+  await expect.poll(() => apiCalls.includes(key)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(body.locator('img')).toHaveCount(0);
+  await page.locator('.card[data-pr="43"] .card-title').press('ArrowDown');
+  await expect(body.locator('h2')).toHaveText('第二条');
+  gate.resolve({status:404});
+  await expect(body.locator('img, .pr-preview-image-note')).toHaveCount(0);
+  await expect(body.locator('h2')).toHaveText('第二条');
+  await page.locator('#refresh-btn').click();
+  await expect(page.locator('#pr-preview')).toBeHidden();
+  await expect(body.locator('h2, img')).toHaveCount(0);
+});
