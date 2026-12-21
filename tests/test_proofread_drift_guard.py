@@ -9,9 +9,10 @@ from maw.postprocess import LlmPostprocessRequest, OutputMode, run_llm_postproce
 from maw.postprocess_io import read_project
 from maw.proofread_guard import review_signals
 from maw.postprocess_llm_diagnostics import LlmFailureTrace, record_raw_response
+from tests.compact_assertions import CompactContainerAssertions
 
 
-class ProofreadDriftGuardTests(unittest.TestCase):
+class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
     def test_missing_and_drift_discard_original_batch_and_mark_review(self):
         texts = ["赤い風船を見ました", "青い電車が通ります", "白い猫が眠っています", "緑の庭に花が咲く"]
         project = {"segments": [{"id": f"s{i}", "start": i * 2000, "end": (i + 1) * 2000,
