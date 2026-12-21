@@ -934,6 +934,14 @@ def run_postprocess_pipeline(
                 warnings.append(f"处理前后对比：{destination}")
                 manifest_steps[index - 1]["comparisonPath"] = str(destination)
             warnings.extend(artifact.warnings)
+            if step_id == "proofread":
+                review_warnings = [warning for warning in artifact.warnings if warning.startswith("校对需人工核查：")]
+                if review_warnings:
+                    manifest_steps[index - 1]["reviewRequired"] = True
+                    manifest_steps[index - 1]["reviewWarnings"] = review_warnings
+                diagnostic_path = getattr(artifact, "diagnostic_path", None)
+                if isinstance(diagnostic_path, Path):
+                    manifest_steps[index - 1]["diagnosticPath"] = str(diagnostic_path)
             step_elapsed = time.perf_counter() - step_t0
             manifest_steps[index - 1]["status"] = "done"
             manifest_steps[index - 1]["elapsedSeconds"] = round(step_elapsed, 3)
@@ -975,6 +983,9 @@ def run_postprocess_pipeline(
         )
         manifest["status"] = "done"
         manifest["skippedSteps"] = skipped
+        has_proofread_diagnostic = any(item.get("diagnosticPath") for item in manifest["steps"])
+        if has_proofread_diagnostic and not bool(normalized.get("retainIntermediate")):
+            warnings.append("为保留校对诊断记录，本次运行目录及中间文件未自动清理。")
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
         manifest["finalSrtPath"] = str(final_srt)
@@ -1013,7 +1024,7 @@ def run_postprocess_pipeline(
             current_media if current_media != media_path else None,
             tuple(skipped),
         )
-        if not bool(normalized.get("retainIntermediate")) and not skipped:
+        if not bool(normalized.get("retainIntermediate")) and not skipped and not has_proofread_diagnostic:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。
@@ -1217,6 +1228,9 @@ def _run_step(
         skip_target_language=step.get("skipTargetLanguage") is not False,
         max_chars=normalize_max_chars(step.get("maxChars")) if step_id == "resegment" else 0,
         generate_comparison=bool(step.get("generateComparison")),
+        diagnostic_provider=provider_id if step_id == "proofread" else "",
+        diagnostic_model=settings.model if step_id == "proofread" else "",
+        diagnostic_reasoning_mode=settings.reasoning_mode if step_id == "proofread" else "",
     ), complete=complete, on_status=on_status)
 
 

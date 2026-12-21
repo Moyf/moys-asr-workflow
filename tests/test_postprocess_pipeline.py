@@ -92,6 +92,24 @@ class PostprocessPipelineTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result.project_path.is_file())
         self.assertTrue(result.srt_path.is_file())
 
+    def test_proofread_review_and_diagnostics_survive_in_manifest(self) -> None:
+        def complete(_settings, _prompt, cues):
+            return {"groups": []}
+        settings = {"deepseek": {"apiKey": "secret-test-token", "baseUrl": "https://example.test", "model": "demo-model", "verified": "1"}}
+        step = {"id": "proofread", "enabled": True, "providerId": "deepseek", "generateComparison": True}
+        with mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=complete):
+            result = run_postprocess_pipeline(self.plan(step), media_path=self.media, project_path=self.project,
+                srt_path=self.srt, env_path=self.env_path, ffmpeg_path=None, cancel_event=Event(), llm_settings=settings)
+        manifest = json.loads((result.run_directory / "manifest.json").read_text(encoding="utf-8"))
+        entry = manifest["steps"][0]
+        self.assertTrue(entry["reviewRequired"])
+        self.assertIn("空结果", entry["reviewWarnings"][0])
+        diagnostic = Path(entry["diagnosticPath"]).read_text(encoding="utf-8")
+        self.assertNotIn("secret-test-token", diagnostic)
+        self.assertNotIn("错字", diagnostic)
+        self.assertIn("demo-model", diagnostic)
+        self.assertIn("空结果", Path(entry["comparisonPath"]).read_text(encoding="utf-8"))
+
     def match_step(self, enabled: bool = True) -> dict[str, object]:
         script = self.root / "script.txt"
         script.write_text("正字\n保留\n", encoding="utf-8")
