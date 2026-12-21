@@ -1,11 +1,11 @@
-"""Keep model evidence in memory; persist it only when the task fails."""
+"""Capture model diagnostics, with privacy-preserving proofreading traces."""
 
 from __future__ import annotations
 
 import copy
 import hashlib
 import json
-import re
+import uuid
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -19,7 +19,15 @@ _active_call: ContextVar[dict | None] = ContextVar("llm_diagnostic_call", defaul
 def record_raw_response(prompt: str, content: str) -> None:
     call = _active_call.get()
     if call is not None:
-        call.setdefault("rawResponses", []).append({"prompt": prompt, "content": content})
+        if "_snapshot" in call:
+            try:
+                parsed = json.loads(content)
+            except (ValueError, TypeError):
+                call.setdefault("rawResponses", []).append({"state": "unparseable", "length": len(content)})
+            else:
+                call.setdefault("rawResponses", []).append({"state": "parsed", "structure": call["_snapshot"](parsed)})
+        else:
+            call.setdefault("rawResponses", []).append({"prompt": prompt, "content": content})
 
 
 class LlmFailureTrace:
@@ -29,24 +37,75 @@ class LlmFailureTrace:
         self.directory = directory
         self.operation = operation
         self.calls: list[dict] = []
+        self._tokens: dict[str, str] = {}
+        self.metadata = {"provider": "", "model": "", "reasoning_mode": "", "secret": ""}
+
+    def _snapshot(self, value, allowed):
+        if not isinstance(value, dict) or not isinstance(value.get("groups"), list):
+            return {"state": "invalid_groups"}
+        groups = []
+        for group in value["groups"]:
+            if not isinstance(group, dict):
+                groups.append({"state": "invalid_group"})
+                continue
+            ids = group.get("source_ids", [group.get("id")])
+            ids = ids if isinstance(ids, list) else []
+            safe_ids = [item if isinstance(item, str) and item in allowed else "[redacted]" for item in ids]
+            text = group.get("text")
+            if isinstance(text, str):
+                if text not in self._tokens:
+                    self._tokens[text] = uuid.uuid4().hex
+                text_shape = {"token": self._tokens[text], "length": len(text), "empty": not text.strip()}
+            else:
+                text_shape = {"state": "missing_or_invalid"}
+            groups.append({"source_ids": safe_ids, "text": text_shape})
+        return {"groups": groups}
 
     def __call__(self, prompt, rows):
-        call = {"prompt": prompt, "input": copy.deepcopy(rows)}
+        if self.operation == "proofread":
+            allowed = {str(row["id"]) for row in rows if isinstance(row.get("id"), str)}
+            call = {"inputIds": [row["id"] for row in rows if row.get("id") in allowed],
+                    "promptSha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+                    "_snapshot": lambda value: self._snapshot(value, allowed)}
+            call["inputSnapshot"] = call["_snapshot"]({"groups": [
+                {"source_ids": [row["id"]], "text": row.get("text")} for row in rows if row.get("id") in allowed
+            ]})
+        else:
+            call = {"prompt": prompt, "input": copy.deepcopy(rows)}
         self.calls.append(call)
         token = _active_call.set(call)
         try:
             response = self.complete(prompt, rows)
-            call["response"] = copy.deepcopy(response)
+            if self.operation == "proofread":
+                call["adapterResponse"] = call["_snapshot"](response)
+            else:
+                call["response"] = copy.deepcopy(response)
             return response
         except Exception as error:
-            call["error"] = str(error)
+            call["error"] = "completion_failed" if self.operation == "proofread" else str(error)
             raise
         finally:
             _active_call.reset(token)
 
+    def record_cleaned(self, response, missing, signals):
+        if self.operation == "proofread" and self.calls:
+            call = self.calls[-1]
+            call["cleanedResponse"] = call["_snapshot"](response)
+            allowed = set(call["inputIds"])
+            call["missingIds"] = [item for item in sorted(missing) if item in allowed]
+            call["signals"] = sorted(signals)
+
     def failure(self, error: BaseException) -> str:
         if self.base is None or not self.calls:
             return ""
+        if self.operation == "proofread":
+            if self.directory is None or getattr(error, "category", "") == "cancelled":
+                return ""
+            try:
+                path = self.success(**self.metadata)
+            except (OSError, ValueError, UnicodeError):
+                return "校对诊断记录保存失败。"
+            return f"校对脱敏诊断记录：{path}" if path else ""
         try:
             path = _available_output(self.base, "ai-failure-record", ".md", output_directory=self.directory)
             payload = {"operation": self.operation, "error": str(error), "calls": self.calls}
@@ -58,45 +117,18 @@ class LlmFailureTrace:
             return f"AI 失败记录保存失败：{redact_sensitive_text(write_error)}"
         return f"AI 失败记录：{path}"
 
-    def success(self, *, provider: str, model: str, reasoning_mode: str) -> Path | None:
+    def success(self, *, provider: str, model: str, reasoning_mode: str, secret: str = "") -> Path | None:
         """Persist a privacy-preserving structural transcript, never free text.
 
-        Raw content is hashed, while its parsed source-ID structure is retained.
-        This protects arbitrary personal data, but cannot reconstruct wording.
+        Free text is replaced with per-run random tokens. The snapshots cannot
+        reconstruct wording or a full HTTP response.
         """
         if self.base is None or not self.calls:
             return None
-        def digest(value: str) -> str:
-            return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-        def shape(value):
-            if isinstance(value, list):
-                return [shape(item) for item in value]
-            if isinstance(value, dict):
-                result = {}
-                for key in ("groups", "source_ids", "id", "text", "annotations"):
-                    if key in value:
-                        result[key] = shape(value[key])
-                return result
-            if isinstance(value, str):
-                if re.fullmatch(r"c\d{4,}", value):
-                    return value
-                return {"sha256": digest(value), "length": len(value)}
-            return None
-
-        calls = []
-        for call in self.calls:
-            raw = []
-            for item in call.get("rawResponses", []):
-                content = item["content"]
-                try:
-                    parsed = json.loads(content)
-                except (ValueError, TypeError):
-                    parsed = None
-                raw.append({"contentSha256": digest(content), "contentLength": len(content), "structure": shape(parsed)})
-            calls.append({"promptSha256": digest(call["prompt"]), "input": shape(call["input"]),
-                          "rawResponses": raw, "parsedResponse": shape(call.get("response"))})
-        safe_label = lambda value: redact_sensitive_text(value)[:120]
+        calls = [{key: value for key, value in call.items() if not key.startswith("_")} for call in self.calls]
+        def safe_label(value):
+            sanitized = value.replace(secret, "[redacted]") if secret else value
+            return redact_sensitive_text(sanitized)[:120]
         payload = {"schema": "maw.proofread-diagnostic.v1", "provider": safe_label(provider),
                    "model": safe_label(model), "promptVersion": "proofread-groups-v1",
                    "parameters": {"temperature": 0.1, "reasoningMode": safe_label(reasoning_mode)}, "calls": calls}

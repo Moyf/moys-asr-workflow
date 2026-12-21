@@ -888,9 +888,10 @@ def run_postprocess_pipeline(
                     translation_target, bilingual_output, embed_output = translation_before
                     failed_directory = run_directory / f"failed-{index}-{step_id}"
                     failed_directory.mkdir(exist_ok=True)
-                    _copy_atomic(current_project, failed_directory / "input.mosp", project_file=True)
-                    _copy_atomic(current_srt, failed_directory / "input.srt")
-                    detail = redact_sensitive_text(error)
+                    if step_id != "proofread":
+                        _copy_atomic(current_project, failed_directory / "input.mosp", project_file=True)
+                        _copy_atomic(current_srt, failed_directory / "input.srt")
+                    detail = "校对请求或结果校验失败。" if step_id == "proofread" else redact_sensitive_text(error)
                     _atomic_failure_report(failed_directory, step_id, detail)
                     warning = f"AI 步骤 {step_id} 失败，已跳过并沿用该步前结果。原因：{detail}\n失败资料：{run_directory}"
                     skipped.append(step_id)
@@ -940,7 +941,7 @@ def run_postprocess_pipeline(
                     manifest_steps[index - 1]["reviewRequired"] = True
                     manifest_steps[index - 1]["reviewWarnings"] = review_warnings
                 diagnostic_path = getattr(artifact, "diagnostic_path", None)
-                if isinstance(diagnostic_path, Path):
+                if isinstance(diagnostic_path, Path) and bool(normalized.get("retainIntermediate")):
                     manifest_steps[index - 1]["diagnosticPath"] = str(diagnostic_path)
             step_elapsed = time.perf_counter() - step_t0
             manifest_steps[index - 1]["status"] = "done"
@@ -983,9 +984,6 @@ def run_postprocess_pipeline(
         )
         manifest["status"] = "done"
         manifest["skippedSteps"] = skipped
-        has_proofread_diagnostic = any(item.get("diagnosticPath") for item in manifest["steps"])
-        if has_proofread_diagnostic and not bool(normalized.get("retainIntermediate")):
-            warnings.append("为保留校对诊断记录，本次运行目录及中间文件未自动清理。")
         manifest["warnings"] = warnings
         manifest["finalProjectPath"] = str(final_project)
         manifest["finalSrtPath"] = str(final_srt)
@@ -1024,7 +1022,7 @@ def run_postprocess_pipeline(
             current_media if current_media != media_path else None,
             tuple(skipped),
         )
-        if not bool(normalized.get("retainIntermediate")) and not skipped and not has_proofread_diagnostic:
+        if not bool(normalized.get("retainIntermediate")) and not skipped:
             shutil.rmtree(run_directory, ignore_errors=True)
             # 中间产物清掉后，只为这次运行而建的「后处理」根目录如果是空的也一并移除；
             # 仍有其他运行的目录或用户文件时不动（rmdir 只在空目录时成功）。
@@ -1231,6 +1229,7 @@ def _run_step(
         diagnostic_provider=provider_id if step_id == "proofread" else "",
         diagnostic_model=settings.model if step_id == "proofread" else "",
         diagnostic_reasoning_mode=settings.reasoning_mode if step_id == "proofread" else "",
+        diagnostic_secret=settings.api_key if step_id == "proofread" else "",
     ), complete=complete, on_status=on_status)
 
 

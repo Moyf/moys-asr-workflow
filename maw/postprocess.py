@@ -70,6 +70,7 @@ class LlmPostprocessRequest:
     diagnostic_provider: str = ""
     diagnostic_model: str = ""
     diagnostic_reasoning_mode: str = ""
+    diagnostic_secret: str = field(default="", repr=False)
 
 
 class PostprocessStepError(RuntimeError):
@@ -288,12 +289,14 @@ def run_llm_postprocess(
     from maw.postprocess_llm_diagnostics import LlmFailureTrace
 
     trace = LlmFailureTrace(complete, request.project_path or request.srt_path, request.output_directory, request.operation)
+    trace.metadata = {"provider": request.diagnostic_provider, "model": request.diagnostic_model,
+                      "reasoning_mode": request.diagnostic_reasoning_mode, "secret": request.diagnostic_secret}
     try:
         artifact = _run_llm_postprocess(request, complete=trace, on_status=on_status, is_cancelled=is_cancelled, begin_commit=begin_commit)
         if request.operation == "proofread" and request.output_directory is not None:
             try:
                 path = trace.success(provider=request.diagnostic_provider, model=request.diagnostic_model,
-                                     reasoning_mode=request.diagnostic_reasoning_mode)
+                                     reasoning_mode=request.diagnostic_reasoning_mode, secret=request.diagnostic_secret)
                 if path:
                     artifact = replace(artifact, diagnostic_path=path)
             except (OSError, ValueError, UnicodeError):
@@ -1027,6 +1030,9 @@ def _complete_proofread_batch(
         signals = review_signals(cleaned, part, context)
         if missing:
             signals.add("空结果")
+        record_cleaned = getattr(complete, "record_cleaned", None)
+        if callable(record_cleaned):
+            record_cleaned(cleaned, missing, signals)
         if not signals:
             return cleaned, set(), [], set()
         if len(part) > 1 and depth < 3:
