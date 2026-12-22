@@ -4,6 +4,7 @@ import { addExtensionAtWaveformTime, addCueAtWaveformTime } from '../cues/editor
 import { unbindSelectedSubtitlePair, alignExtensionToMainTimeRange, bindSelectedSubtitlePair, beginPendingExtensionBinding } from '../cues/editor-binding-align.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
 import { commitCuePanelEdit, setCuePanelTarget, renderAll, focusCuePanelText } from '../cues/editor-cue-panel.js';
+import { mergeSubtitlesFromUser } from '../cues/editor-merge-adjacent.js';
 import { MaweSegmentOps } from '../cues/editor-segment-ops.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { splitFromContextMenu } from '../cues/editor-split-context.js';
@@ -52,6 +53,12 @@ export function initMaweContextMenus() {
 
 
 
+  let updateWaveformGapItem;
+  window.addEventListener('keydown', event => updateWaveformGapItem?.(event));
+  window.addEventListener('keyup', event => updateWaveformGapItem?.(event));
+  window.addEventListener('blur', () => updateWaveformGapItem?.());
+
+
   function findWaveformCueAtTime(timeMs, segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments) {
     const time = Number(timeMs);
     if (!Number.isFinite(time)) return -1;
@@ -66,7 +73,7 @@ export function initMaweContextMenus() {
 
 
   // 右键波形背景：添加空隙、创建字幕，或按右键对应的音频位置拆分命中的字幕。
-  function showWaveformBlankMenu(timeMs, clickX, clickY, track = 'main') {
+  function showWaveformBlankMenu(timeMs, clickX, clickY, track = 'main', openEvent) {
   MaweDom.ctxmenu.innerHTML = '';
   // 空白波形按鼠标实际落入的 lane 决定创建轨道；但拆分动作按时间点上
   // 实际存在的两条轨道分别展示，避免用户为了拆副字幕必须先点到副轨空白。
@@ -81,9 +88,10 @@ export function initMaweContextMenus() {
     if (!kbd) kb.style.visibility = 'hidden';
     it.appendChild(kb);
     if (!disabled) {
-      it.addEventListener('click', () => { MaweDom.ctxmenu.classList.remove('show'); fn(); });
+      it.addEventListener('click', event => { MaweDom.ctxmenu.classList.remove('show'); fn(event); });
     }
     MaweDom.ctxmenu.appendChild(it);
+    return lbl;
   }
   function addSep() {
     const sep = document.createElement('div');
@@ -136,18 +144,31 @@ export function initMaweContextMenus() {
     );
   }
   addSep();
-  addItem('添加空隙', '', () => MaweGapRemoveUi.addGapAtWaveformTime(timeMs));
+  const isMac = AsrEditorUtils.isMacPlatform();
+  const fillEntireGap = event => Boolean(event?.shiftKey || (isMac && event?.altKey));
+  const gapLabel = addItem('添加空隙', isMac ? 'Shift / ⌥' : 'Shift', event => {
+    if (fillEntireGap(event)) MaweGapRemoveUi.fillEntireMediaGap();
+    else MaweGapRemoveUi.addGapAtWaveformTime(timeMs);
+  });
   if (MaweGapRemoveData.getGapRemoveGaps().some((gap) => gap.removed !== false)) {
     addItem('填充区间空隙', '', () => MaweGapRemoveUi.fillGapRangeAtWaveformTime(timeMs));
   }
 
   MaweDom.ctxmenu.classList.add('show');
-  const rect = MaweDom.ctxmenu.getBoundingClientRect();
-  let nx = clickX, ny = clickY;
-  if (clickX + rect.width > window.innerWidth) nx = window.innerWidth - rect.width - 4;
-  if (clickY + rect.height > window.innerHeight) ny = window.innerHeight - rect.height - 4;
-  MaweDom.ctxmenu.style.left = nx + 'px';
-  MaweDom.ctxmenu.style.top = ny + 'px';
+  let showingFill;
+  updateWaveformGapItem = event => {
+    if (!gapLabel.isConnected || !MaweDom.ctxmenu.classList.contains('show')) return;
+    const fill = fillEntireGap(event);
+    if (showingFill === fill) return;
+    showingFill = fill;
+    gapLabel.textContent = fill ? '铺满空隙' : '添加空隙';
+    const rect = MaweDom.ctxmenu.getBoundingClientRect();
+    const nx = clickX + rect.width > window.innerWidth ? window.innerWidth - rect.width - 4 : clickX;
+    const ny = clickY + rect.height > window.innerHeight ? window.innerHeight - rect.height - 4 : clickY;
+    MaweDom.ctxmenu.style.left = nx + 'px';
+    MaweDom.ctxmenu.style.top = ny + 'px';
+  };
+  updateWaveformGapItem(openEvent);
 }
 
 
@@ -297,6 +318,73 @@ export function initMaweContextMenus() {
   document.addEventListener('mawe:languagechange', refreshSpeakerContextLanguage);
 
 
+  // 「左右添加字符」子菜单：数据驱动预设 + 自定义输入。插入一律双符号形式；
+  // 「单双符号」设置只影响识别/解析，不影响这里插入的内容。
+  // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
+  // 分组：行内 MASS ／ 分隔线 ／ 句级效果（标签缀「整句」胶囊）／ 分隔线 ／ 常驻 +
+  // 自定义；组序与组内排序都跟随 WRAP_CHAR_PRESETS 数组序。
+  // targets 是主字幕下标数组，或叠加字幕目标 { kind: 'overlay', segment }。
+  function visibleWrapCharPresets() {
+    const assMode = MaweSettings.EDITOR_SETTINGS.assMode === true;
+    return (AsrEditorUtils.WRAP_CHAR_PRESETS || []).filter(preset => !preset.ass || assMode);
+  }
+  function addWrapCharsSubmenu(targets, container = MaweDom.ctxmenu) {
+    const wrapPresets = visibleWrapCharPresets();
+    const { wrapper: row, list } = createContextSubmenu('左右添加字符');
+    const addListSep = () => {
+      const sep = document.createElement('div');
+      sep.className = 'sep';
+      list.appendChild(sep);
+    };
+    const presetGroup = (preset) => (preset.sentenceLevel ? 'sentence' : (preset.ass ? 'ass' : 'common'));
+    let lastGroup = null;
+    wrapPresets.forEach((preset) => {
+      const group = presetGroup(preset);
+      if (lastGroup !== null && group !== lastGroup) addListSep();
+      lastGroup = group;
+      const entry = document.createElement('div');
+      entry.className = 'item';
+      entry.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
+      // 标签与「整句」badge 组合在左侧一个 span 里：.item 是 space-between 布局，
+      // 直接铺三个子元素会把 badge 挤到行中央。
+      const nameGroup = document.createElement('span');
+      nameGroup.style.cssText = 'display:inline-flex;align-items:center;gap:6px;min-width:0;';
+      const name = document.createElement('span');
+      name.textContent = preset.label;
+      nameGroup.appendChild(name);
+      if (preset.sentenceLevel) {
+        const badge = document.createElement('span');
+        badge.className = 'ctxmenu-sentence-badge';
+        badge.textContent = '整句';
+        nameGroup.appendChild(badge);
+      }
+      entry.appendChild(nameGroup);
+      const sample = document.createElement('kbd');
+      sample.textContent = `${preset.left}文${preset.right}`;
+      entry.appendChild(sample);
+      entry.addEventListener('click', (e) => {
+        e.stopPropagation();
+        MaweDom.ctxmenu.classList.remove('show');
+        MaweTextProcess.applyWrapChars(targets, preset.left, preset.right, preset.label, { warnWordTimings: false });
+      });
+      list.appendChild(entry);
+    });
+    const custom = document.createElement('div');
+    custom.className = 'item';
+    custom.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
+    const customName = document.createElement('span');
+    customName.textContent = '自定义…';
+    custom.appendChild(customName);
+    custom.addEventListener('click', (e) => {
+      e.stopPropagation();
+      MaweDom.ctxmenu.classList.remove('show');
+      MaweTextProcess.openWrapCharsModal(targets);
+    });
+    list.appendChild(custom);
+    container.appendChild(row);
+  }
+
+
   function showContextMenu(x, y, idx, waveformTimeMs = null, { splitTextMode = null } = {}) {
   ctxLastClickX = x; ctxLastClickY = y;
   MaweDom.ctxmenu.innerHTML = '';
@@ -406,66 +494,6 @@ export function initMaweContextMenus() {
   // ASS 特殊文本格式预设仅在当前工程启用 ASS 字幕模式时展示。
   // 分组：行内 MASS ／ 分隔线 ／ 句级效果（标签缀「整句」胶囊）／ 分隔线 ／ 常驻 +
   // 自定义；组序与组内排序都跟随 WRAP_CHAR_PRESETS 数组序。
-  function visibleWrapCharPresets() {
-    const assMode = MaweSettings.EDITOR_SETTINGS.assMode === true;
-    return (AsrEditorUtils.WRAP_CHAR_PRESETS || []).filter(preset => !preset.ass || assMode);
-  }
-  function addWrapCharsSubmenu(targets, container = MaweDom.ctxmenu) {
-    const wrapPresets = visibleWrapCharPresets();
-    const { wrapper: row, list } = createContextSubmenu('左右添加字符');
-    const addListSep = () => {
-      const sep = document.createElement('div');
-      sep.className = 'sep';
-      list.appendChild(sep);
-    };
-    const presetGroup = (preset) => (preset.sentenceLevel ? 'sentence' : (preset.ass ? 'ass' : 'common'));
-    let lastGroup = null;
-    wrapPresets.forEach((preset) => {
-      const group = presetGroup(preset);
-      if (lastGroup !== null && group !== lastGroup) addListSep();
-      lastGroup = group;
-      const entry = document.createElement('div');
-      entry.className = 'item';
-      entry.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
-      // 标签与「整句」badge 组合在左侧一个 span 里：.item 是 space-between 布局，
-      // 直接铺三个子元素会把 badge 挤到行中央。
-      const nameGroup = document.createElement('span');
-      nameGroup.style.cssText = 'display:inline-flex;align-items:center;gap:6px;min-width:0;';
-      const name = document.createElement('span');
-      name.textContent = preset.label;
-      nameGroup.appendChild(name);
-      if (preset.sentenceLevel) {
-        const badge = document.createElement('span');
-        badge.className = 'ctxmenu-sentence-badge';
-        badge.textContent = '整句';
-        nameGroup.appendChild(badge);
-      }
-      entry.appendChild(nameGroup);
-      const sample = document.createElement('kbd');
-      sample.textContent = `${preset.left}文${preset.right}`;
-      entry.appendChild(sample);
-      entry.addEventListener('click', (e) => {
-        e.stopPropagation();
-        MaweDom.ctxmenu.classList.remove('show');
-        MaweTextProcess.applyWrapChars(targets, preset.left, preset.right, preset.label, { warnWordTimings: false });
-      });
-      list.appendChild(entry);
-    });
-    const custom = document.createElement('div');
-    custom.className = 'item';
-    custom.style.cssText = 'padding:5px 10px;border-radius:var(--radius-sm);';
-    const customName = document.createElement('span');
-    customName.textContent = '自定义…';
-    custom.appendChild(customName);
-    custom.addEventListener('click', (e) => {
-      e.stopPropagation();
-      MaweDom.ctxmenu.classList.remove('show');
-      MaweTextProcess.openWrapCharsModal(targets);
-    });
-    list.appendChild(custom);
-    container.appendChild(row);
-  }
-
   if (!isMulti) {
     // 组 1：拆分与跳转。拆分是字幕行右键菜单的首要动作；按住 Shift 时
     // 换成「渐进拆分」（后半句保留整句原文），再按住 Ctrl/Cmd 换成「复制拆分」。
@@ -489,7 +517,7 @@ export function initMaweContextMenus() {
     if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
       addItem('跳转并播放', '', () => {
         seekFromWaveform(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx].start / 1000);
-        if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+        if (MaweCoreState.player.paused && !MaweMediaPlayback.isSubtitlePlaying) MaweMediaPlayback.togglePlayback();
       });
     }
     // 试听：只播放该字幕自身的时间范围，到终点自动暂停；F 为全局快捷键。
@@ -538,7 +566,7 @@ export function initMaweContextMenus() {
     addAdvancedOverlayConvert([idx]);
   } else {
     // 组 1：合并与批量文本操作
-    addItem(`合并 ${targetIdxs.length} 条字幕`, 'C', () => MaweSegmentOps.mergeSegments(targetIdxs));
+    addItem(`合并 ${targetIdxs.length} 条字幕`, 'C', () => mergeSubtitlesFromUser(targetIdxs));
     addItem('替换选中字幕…', '', () => MaweTextProcess.openTextProcessModal({ replaceSelection: targetIdxs }));
     addSep();
     // 组 2：外观（表情包与颜色）；「延长表情包」仅在范围内已有表情包时显示
@@ -622,7 +650,7 @@ export function initMaweContextMenus() {
     addSpeakerSubmenu(track, extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index], segment, 'extension');
     addItem(
       '合并副字幕块',
-      () => MaweSegmentOps.mergeExtensionSegments([...MaweSelection.selectedExtensionIdxs], track),
+      () => mergeSubtitlesFromUser([...MaweSelection.selectedExtensionIdxs], { kind: 'extension', track }),
       false,
       !extensionSelectionOnly,
       'C',
@@ -702,6 +730,7 @@ export function initMaweContextMenus() {
   }
 
   MaweContextMenus = Object.freeze({
+    addWrapCharsSubmenu,
     findWaveformCueAtTime,
     showWaveformBlankMenu,
     get ctxLastClickX() { return ctxLastClickX; },
@@ -762,7 +791,7 @@ export function showOverlayContextMenu(x, y, index) {
   if (MaweSettings.EDITOR_SETTINGS.clickBehavior === 'select-only') {
     addItem('跳转并播放', () => {
       seekFromWaveform(segment.start / 1000);
-      if (MaweCoreState.player.paused) MaweMediaPlayback.togglePlayback();
+      if (MaweCoreState.player.paused && !MaweMediaPlayback.isSubtitlePlaying) MaweMediaPlayback.togglePlayback();
     });
   }
   // 试听：只播放该叠加字幕自身的时间范围，到终点自动暂停。
@@ -779,6 +808,8 @@ export function showOverlayContextMenu(x, y, index) {
   }
   const selectedOverlay = MaweState.selection.indices('overlay');
   const speakerTargets = selectedOverlay.has(index) ? [...selectedOverlay] : [index];
+  MaweContextMenus.addWrapCharsSubmenu({ kind: 'overlay', segment });
+  addSep();
   MaweContextMenus.addSpeakerSubmenu(overlay, speakerTargets, segment, 'overlay');
   const colorRow = document.createElement('div');
   colorRow.className = 'item';

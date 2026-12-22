@@ -86,8 +86,7 @@ class MossConfigTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(AUDIO_BITRATE, "24k")
 
     def test_cli_punctuation_defaults_follow_unified_contract(self) -> None:
-        # 统一 CLI 契约（docs/user/CLI.md）：未配置时保留全部句尾标点，
-        # 删除必须显式传入；MOSS 适配器与各供应商一致，不得自带删除默认值
+        # MOSS 与其他供应商遵循相同的句尾剥除默认值。
         import maw.asr.moss as moss_cli
 
         source = Path(moss_cli.__file__).read_text(encoding="utf-8")
@@ -95,7 +94,7 @@ class MossConfigTests(CompactContainerAssertions, unittest.TestCase):
             r'--strip-tail-punct", default="([^"]*)"', source
         )
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "")
+        self.assertEqual(match.group(1), "，。；,.;")
 
     def test_cli_duration_limit_uses_tolerance(self) -> None:
         # 恰好 3600s（转码后读出 3600.006s）的素材不得被 60 分钟上限拒绝
@@ -627,12 +626,13 @@ class MossCliBehaviorTests(unittest.TestCase):
                 transcribe,
             )
 
-    def test_default_run_keeps_trailing_punctuation(self) -> None:
+    def test_default_run_strips_trailing_punctuation(self) -> None:
         code, exit_code, content, _stdout, _stderr, transcribe = self._run_main([], duration=1000.0)
 
         self.assertEqual(code, 0)
         self.assertIsNone(exit_code)
-        self.assertIn("您好。", content)
+        self.assertNotIn("您好。", content)
+        self.assertIn("您好", content)
         # 默认路径必须发起真实转写（未被前置校验拦截）
         transcribe.assert_called_once()
 
@@ -660,7 +660,7 @@ class MossCliBehaviorTests(unittest.TestCase):
         )
 
         self.assertEqual(code, 0)
-        self.assertIn("您好。", content)
+        self.assertIn("您好", content)
         transcribe.assert_called_once()
 
     def test_slightly_over_60_minutes_is_rejected_before_submit(self) -> None:

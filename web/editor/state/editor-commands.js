@@ -19,8 +19,10 @@ export function createEditorCommands(dependencies) {
     const snapshot = capture(label, options);
     let finished = false;
     let committed = false;
+    let record = null;
     return Object.freeze({
       get committed() { return committed; },
+      get record() { return record; },
       commit(invalidation = {}) {
         if (finished) return false;
         if (!hasChanges(snapshot)) {
@@ -28,7 +30,7 @@ export function createEditorCommands(dependencies) {
           finished = true;
           return false;
         }
-        publish(snapshot);
+        record = publish(snapshot) ?? null;
         finished = true;
         committed = true;
         refresh(invalidation);
@@ -79,8 +81,14 @@ export function initMaweCommands() {
   MaweCommands = createEditorCommands({
     capture(label, options) {
       MaweCueListAnchor.rememberCueListMutation();
-      const record = MaweHistory.captureSegmentsRecord(label, options);
-      return { record, fingerprint: fingerprint(record.segs), selection: MaweHistory.snapshotEditorSelection() };
+      let snapshotJson;
+      const record = MaweHistory.captureSegmentsRecord(label, {
+        ...options, onSerialized(json) { snapshotJson = json; },
+      });
+      // With no dirty keys, the JSON used to clone the snapshot is already its fingerprint.
+      const baseline = snapshotJson !== undefined && !snapshotJson.includes('"_dirty":')
+        ? snapshotJson : fingerprint(record.segs);
+      return { record, fingerprint: baseline, selection: record.view ?? MaweHistory.snapshotEditorSelection() };
     },
     hasChanges: snapshot => {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
@@ -88,8 +96,9 @@ export function initMaweCommands() {
     },
     publish(snapshot) {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
-      MaweHistory.commitRecord(snapshot.record);
+      const record = MaweHistory.commitRecord(snapshot.record);
       MaweState.changes.projectImportDirty = true;
+      return record;
     },
     restore(snapshot, { dirtyOnly }) {
       if (dirtyOnly) restoreDirtyFlags(projectSegments(), snapshot.record.segs);

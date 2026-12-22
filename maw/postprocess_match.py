@@ -32,6 +32,7 @@ from scripts.mosp_match_text import (
     clean_markdown_text,
     clean_markdown_inline_symbols,
     generate_matched_mosp,
+    is_numeric_separator,
     normalize_character,
     normalize_text,
 )
@@ -56,9 +57,9 @@ DEFAULT_EXTRA_SPLIT_PUNCTUATION: Final[tuple[str, ...]] = (
     "?",
     "!",
 )
-DEFAULT_PRESERVE_PUNCTUATION: Final[tuple[str, ...]] = DEFAULT_EXTRA_SPLIT_PUNCTUATION
+DEFAULT_PRESERVE_PUNCTUATION: Final[tuple[str, ...]] = ("？", "！", "?", "!")
 # CLI 参数默认值（strip = 默认断句 − 默认保留；strong = 完整默认断句）。
-DEFAULT_STRIP_TAIL_PUNCT: Final[str] = ""
+DEFAULT_STRIP_TAIL_PUNCT: Final[str] = "，。；,.;"
 DEFAULT_STRONG_PUNCT: Final[str] = "，。？！；,.;?!"
 
 
@@ -1209,6 +1210,10 @@ def _split_script_segments(
     while index < len(text):
         check_match_cancelled(is_cancelled)
         symbol = next((candidate for candidate in symbols if text.startswith(candidate, index)), "")
+        if symbol in {".", ","} and is_numeric_separator(text, index):
+            current.append(symbol)
+            index += 1
+            continue
         if symbol:
             if symbol in preserve_punctuation:
                 current.append(symbol)

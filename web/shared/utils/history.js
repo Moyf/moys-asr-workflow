@@ -8,11 +8,11 @@ export function createUtilsModule(dependencies) {
     segments: '编辑', layout: '调整工作区', gap_remove: '空隙移除', preview: '预览', markers: '标记',
   });
 
-  function buildSegmentsHistorySnapshot(project) {
+  function buildSegmentsHistorySnapshot(project, onSerialized = undefined) {
     return cloneJsonValue({ tracks: project.tracks, bindings: project.bindings,
       bilingual: project.bilingual, subtitle_groups: project.subtitle_groups,
       ...Object.fromEntries(['styles', 'speakers', 'annotation_mode', 'palette_size', 'speaker_shortcuts']
-        .filter(field => Object.hasOwn(project, field)).map(field => [field, project[field]])) });
+        .filter(field => Object.hasOwn(project, field)).map(field => [field, project[field]])) }, onSerialized);
   }
 
   function restoreSegmentsHistorySnapshot(project, snapshot) {
@@ -67,8 +67,10 @@ export function createUtilsModule(dependencies) {
     const max = Math.max(1, Math.round(Number(limit) || 100));
     const undo = [];
     const redo = [];
+    let version = 0;
     const trim = () => { while (undo.length > max) undo.shift(); };
     return {
+      version: () => version,
       undoLength: () => undo.length,
       redoLength: () => redo.length,
       canUndo: () => undo.length > 0,
@@ -76,25 +78,28 @@ export function createUtilsModule(dependencies) {
       peekUndo: () => undo[undo.length - 1] || null,
       peekRedo: () => redo[redo.length - 1] || null,
       push: (record) => {
+        version++;
         undo.push(record);
         trim();
         redo.length = 0;
       },
       popUndo: (currentSnapshot) => {
         if (!undo.length) return null;
+        version++;
         const record = undo.pop();
         redo.push(currentSnapshot);
         return record;
       },
       popRedo: (currentSnapshot) => {
         if (!redo.length) return null;
+        version++;
         const record = redo.pop();
         undo.push(currentSnapshot);
         trim();
         return record;
       },
-      clear: () => { undo.length = 0; redo.length = 0; },
-      clearRedo: () => { redo.length = 0; },
+      clear: () => { version++; undo.length = 0; redo.length = 0; },
+      clearRedo: () => { if (redo.length) version++; redo.length = 0; },
     };
   }
 

@@ -8,8 +8,10 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav, makeTempDir } from './helpers.mjs';
 import { spawnServerProcess, stopServerProcess } from './server-process.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { disableLauncherStartupCard } from './launcher-ready.mjs';
 
 test('Launcher keeps the local editor while retiring standalone actions', async ({ page }, info) => {
+  await disableLauncherStartupCard(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(launcherFixtureUrl());
@@ -45,6 +47,7 @@ test('Launcher keeps the local editor while retiring standalone actions', async 
 });
 
 test('production Launcher initializes batch mode without a browser runtime global', async ({ page }) => {
+  await disableLauncherStartupCard(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(pathToFileURL(path.resolve('web/launcher/index.html')).href);

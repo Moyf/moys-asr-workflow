@@ -155,10 +155,7 @@ export function createEditorState(project) {
   });
   const editing = Object.seal({ editingState: null, extensionEditingState: null });
 
-  // 工程脏态事件层：散落的脏标记写入收口为 markProjectDirty()，以递增的
-  // projectDirtyEpoch 通知订阅者。消费者（未保存指示器）经 onProjectDirtyChange
-  // 即时刷新；轮询兜底只允许比较 epoch（O(1)），指纹等 O(N) 判定只能出现在
-  // 本事件路径驱动的回调里。
+  // 递增编辑序号，并通知包括未保存指示器在内的订阅者。
   let projectDirtyEpoch = 0;
   const projectDirtyListeners = new Set();
   function markProjectDirty() {
@@ -199,9 +196,8 @@ export function createEditorState(project) {
   };
   Object.freeze(changes);
 
-  // The serializer owns persistence. Readers must not repair or mutate the project.
-  // The fallback also keeps this state owner usable before editor wiring is ready.
-  let snapshotReader = () => project;
+  // Readers return the detached save projection. The default is used before wiring.
+  let snapshotReader = () => persistenceSnapshot(project);
   let projectEpoch = 0;
   let importNeedsSave = false;
   function persistenceSnapshot(value) {
@@ -218,23 +214,54 @@ export function createEditorState(project) {
     for (const track of out.tracks || []) clear(track);
     return out;
   }
-  function projectFingerprint(value = snapshotReader()) {
+  function projectFingerprint(value) {
+    const snapshot = value === undefined ? snapshotReader() : persistenceSnapshot(value);
     // Sort object keys, not arrays: reordered extension keys are not an edit.
-    return JSON.stringify(persistenceSnapshot(value), (_key, item) =>
+    return JSON.stringify(snapshot, (_key, item) =>
       item && typeof item === 'object' && !Array.isArray(item)
         ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
   }
-  function setSnapshotReader(reader) { snapshotReader = reader; }
+  function setSnapshotReader(reader) {
+    snapshotReader = reader;
+    savedMainCueTexts = null;
+  }
   let savedProject = projectFingerprint();
   let savedProjectWithStyleDefaults = savedProject;
+  // undefined means the current checkpoint has not been indexed yet.
+  let savedMainCueTexts = null;
   const projectStyleDefaults = [];
   function noteSavedSegments(fingerprint = projectFingerprint()) {
     savedProject = savedProjectWithStyleDefaults = fingerprint;
+    savedMainCueTexts = undefined;
     if (!projectStyleDefaults.length) return;
     const snapshot = JSON.parse(fingerprint);
     let defaultsAdded = false;
     for (const applyDefaults of projectStyleDefaults) defaultsAdded = applyDefaults(snapshot) || defaultsAdded;
     if (defaultsAdded) savedProjectWithStyleDefaults = projectFingerprint(snapshot);
+  }
+  function indexSavedMainCueTexts() {
+    let snapshot;
+    try { snapshot = JSON.parse(savedProject); } catch { return null; }
+    const mainTracks = Array.isArray(snapshot?.tracks) ? snapshot.tracks.filter(track => track?.role === 'main') : [];
+    if (mainTracks.length !== 1) return null;
+    const { id: trackId, segments } = mainTracks[0];
+    if (typeof trackId !== 'string' || !trackId || !Array.isArray(segments)) return null;
+    const texts = new Map();
+    for (const cue of segments) {
+      if (typeof cue?.id !== 'string' || !cue.id || typeof cue.text !== 'string' || texts.has(cue.id)) return null;
+      texts.set(cue.id, cue.text);
+    }
+    return { trackId, texts };
+  }
+  function savedMainCueTextDiffers(index, { cachedOnly = false } = {}) {
+    const track = trackForKind('main');
+    const cue = track?.segments?.[index];
+    if (typeof cue?.text !== 'string') return false;
+    if (savedMainCueTexts === undefined && !cachedOnly) savedMainCueTexts = indexSavedMainCueTexts();
+    if (!savedMainCueTexts || savedMainCueTexts.trackId !== track.id) return false;
+    const savedText = savedMainCueTexts.texts.get(cue.id);
+    // Equality is inconclusive because other parts of the project can still differ.
+    return typeof savedText === 'string' && savedText !== cue.text;
   }
   // Style-library loading can finish after the initial checkpoint or during a
   // save. Only missing styles on those tracks belong to the initial defaults.
@@ -275,6 +302,7 @@ export function createEditorState(project) {
   }
   function beginProjectSession() {
     projectEpoch += 1;
+    savedMainCueTexts = null;
     projectStyleDefaults.length = 0;
     savedProjectWithStyleDefaults = savedProject;
     selection.reset();
@@ -325,7 +353,7 @@ export function createEditorState(project) {
     includeProjectStyleDefaults,
     rememberSessionHighlights, restoreSessionHighlights, get projectEpoch() { return projectEpoch; },
     // Kept as narrow compatibility aliases for existing command/history callers.
-    segmentsFingerprint: projectFingerprint, noteSavedSegments, markSaved, reconcileSegmentsDirty,
+    segmentsFingerprint: projectFingerprint, noteSavedSegments, savedMainCueTextDiffers, markSaved, reconcileSegmentsDirty,
     beginProjectLoad, finishProjectLoad, observeProjectLoad, waitForProjectLoad,
     get projectLoadGeneration() { return projectLoadGeneration; },
     get projectLoadPending() { return projectLoadPending; },

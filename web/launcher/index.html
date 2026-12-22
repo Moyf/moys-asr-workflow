@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MAW Launcher</title>
+  <script src="../shared/new-feats/startup.js" data-surface="launcher"></script>
   <link rel="icon" href="../../assets/show.webp" type="image/webp">
   <script>
     // 首屏防闪烁：样式表加载前按 localStorage / 系统偏好提前设置 data-theme
@@ -88,6 +89,7 @@
         <div id="helpMenu" class="help-menu hidden" role="menu" aria-label="帮助与反馈" data-i18n-aria-label="help_menu_label">
           <button id="helpWhatsNew" type="button" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-spark"></use></svg><span data-i18n="help_whats_new">新功能</span></button>
           <button id="helpGuide" type="button" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-book"></use></svg><span data-i18n="help_guide">使用指南</span></button>
+          <button id="websiteLink" type="button" role="menuitem" data-i18n="website_link">官网</button>
           <button id="tutorialVideoLink" type="button" role="menuitem"><svg class="i" aria-hidden="true"><use href="#i-play"></use></svg><span data-i18n="help_tutorial">教程视频</span></button>
           <div class="menu-sep" role="separator"></div>
           <button id="helpReportIssue" type="button" role="menuitem" disabled><svg class="i" aria-hidden="true"><use href="#i-bug"></use></svg><span data-i18n="help_report_issue">报告问题</span><span class="menu-soon" data-i18n="help_coming_soon">即将推出</span></button>
@@ -102,6 +104,7 @@
       <div class="wordmark">Moy's ASR Workflow <span class="version" id="appVersion">v2.0.0-beta.1</span></div>
       <span id="demoBadge" class="demo-badge hidden" data-i18n="demo_mode">演示模式</span>
       <span class="topbar-spacer"></span>
+      <button id="launcherUpdateBadge" class="ghost small release-badge" type="button" aria-haspopup="dialog" hidden></button>
       <button id="launcher-new-features" class="topbar-link" type="button" data-i18n="help_whats_new">新功能</button>
       <button id="supportLink" class="topbar-link" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
       <button id="themeToggle" class="topbar-icon" type="button" data-i18n-title="theme_toggle" data-i18n-aria-label="theme_toggle" title="切换主题" aria-label="切换主题"><svg class="i" aria-hidden="true"><use href="#i-sun"></use></svg></button>
@@ -230,7 +233,12 @@
         <label for="apiKey" data-i18n="key">API Key</label>
         <div class="path-row key-row">
           <input id="apiKey" type="password" autocomplete="off">
+          <button id="testSaveSettings" class="ghost" type="button" aria-describedby="keyProbeFeedback" data-i18n-title="test_save_key_hint" data-i18n="test_save_key">测试并保存</button>
           <button id="saveSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
+        </div>
+        <div id="keyProbeFeedback" class="hint" role="status" aria-live="polite" aria-atomic="true">
+          <span id="keyProbeText"></span>
+          <button id="keyProbeDocs" class="inline-link hidden" type="button" data-i18n="key_probe_docs">查看官方文档 ↗</button>
         </div>
         <p id="keyStatus" class="hint">未配置密钥</p>
         <p class="hint key-hint-callout"><span data-i18n="key_hint_prefix">在</span> <button id="openKeyUrl" class="inline-link" type="button">千问AI平台</button><span id="openKeyHintOr" class="hidden" data-i18n="openai_key_hint_or"> 或 </span><button id="openRouterKeyUrl" class="inline-link hidden" type="button" data-i18n="openrouter">OpenRouter</button> <span id="keyHintSuffix" data-i18n="key_hint_suffix">获取或查看 API Key ↗</span><span id="mossCreditsHint" class="hidden"><span data-i18n="moss_credits_hint_prefix">在</span> <button id="mossCreditsUrl" class="inline-link" type="button">MOSS Create</button> <span data-i18n="moss_credits_hint_suffix">可领取免费积分 ↗</span></span></p>
@@ -599,13 +607,15 @@
           <p id="errorNoticeDiagnostics" class="error-notice-detail hidden"></p>
         </div>
       </div>
-      <div id="errorNoticeActions" class="error-notice-actions">
-        <button id="errorNoticeAction" class="ghost small hidden" type="button"></button>
-        <button id="errorNoticeFaq" class="ghost small" type="button" data-i18n="error_open_faq">查看常见问题</button>
-        <button id="errorNoticeCopy" class="ghost small" type="button" data-i18n="error_copy_report">复制错误报告</button>
-        <button id="errorNoticeIssue" class="ghost small hidden" type="button" data-i18n="error_open_issue">打开项目主页</button>
+      <div class="error-notice-footer">
+        <p id="errorNoticeContext" class="error-notice-context"></p>
+        <div id="errorNoticeActions" class="error-notice-actions">
+          <button id="errorNoticeAction" class="ghost small hidden" type="button"></button>
+          <button id="errorNoticeFaq" class="ghost small" type="button" data-i18n="error_open_faq">查看常见问题</button>
+          <button id="errorNoticeCopy" class="ghost small" type="button" data-i18n="error_copy_report">复制错误报告</button>
+          <button id="errorNoticeIssue" class="ghost small hidden" type="button" data-i18n="error_open_issue">打开项目主页</button>
+        </div>
       </div>
-      <p id="errorNoticeContext" class="error-notice-context"></p>
       <button id="errorNoticeClose" class="error-notice-close" type="button" data-i18n-aria-label="error_notice_close" aria-label="关闭提示">×</button>
     </div>
     <div id="status" class="status">就绪</div>
@@ -655,7 +665,10 @@
       <p class="hint recent-projects-note" data-i18n="redesign_recent_privacy">仅记录本机路径和时间，不上传内容；最多保留 30 个。可在设置 → 通用关闭或清除。</p>
     </section>
     <section id="serverCard" class="card" aria-labelledby="serverTitle">
-      <h2 id="serverTitle"><span data-i18n="server">编辑器</span></h2>
+      <div class="server-card-heading">
+        <h2 id="serverTitle"><span data-i18n="server">编辑器</span></h2>
+        <button id="openSampleProject" class="ghost small" type="button" data-i18n="open_sample_project">打开示例工程</button>
+      </div>
       <div id="serverBody">
         <div class="field">
           <label for="jsonPath" data-i18n="json_project">工程文件</label>
@@ -1483,6 +1496,15 @@
           <span data-i18n="attach_model_name">文件名内附带模型名称</span>
         </label>
       </div>
+      <div class="settings-section" id="launcherUpdateSettings">
+        <h3 data-i18n="release_settings">版本更新</h3>
+        <label class="check-field"><input id="launcherAutoUpdateCheck" type="checkbox" checked><span data-i18n="release_auto">自动检查更新</span></label>
+        <p class="hint" data-i18n="release_auto_hint">启动约一分钟后在后台检查；持续运行时每天检查一次，不自动下载或安装。</p>
+        <label class="check-field"><input id="launcherIncludeBeta" type="checkbox"><span data-i18n="release_beta_option">包含预览版（Beta）</span></label>
+        <p class="hint" data-i18n="release_beta_hint">关闭时只提示正式版。此设置也适用于手动检查。</p>
+        <button id="launcherCheckUpdates" class="ghost small" type="button" data-i18n="release_check">立即检查更新</button>
+        <span id="launcherUpdateStatus" class="hint" role="status"></span>
+      </div>
       <div class="settings-section">
         <h3 data-i18n="settings_notifications">通知</h3>
         <label class="check-field" for="notifyOnComplete">
@@ -1553,7 +1575,6 @@
           <div class="field settings-grid-actions">
             <label class="settings-grid-action-label" data-i18n="llm_quick_actions">快捷功能</label>
             <div class="settings-actions">
-              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求">测试连接</button>
               <button id="getLlmModels" class="primary" type="button" data-i18n="llm_get_models" data-i18n-title="llm_get_models_title" title="使用当前填写的 API Key 获取可用模型列表">获取模型</button>
             </div>
             <p id="llmModelStatus" class="hint llm-model-status hidden" aria-live="polite"></p>
@@ -1561,13 +1582,16 @@
         </div>
         <div class="field">
           <label for="llmApiKey" data-i18n="llm_api_key">API Key</label>
-          <div class="path-row">
+          <div class="path-row llm-key-row">
             <input id="llmApiKey" type="password" autocomplete="off" data-i18n-placeholder="llm_api_key_placeholder" placeholder="填写你的 API KEY">
             <div class="settings-actions">
+              <button id="testLlmConnection" class="primary" type="button" data-i18n="llm_test_connection" data-i18n-title="llm_test_connection_title" title="使用当前填写的 API Key、URL 和模型发送最小测试请求，成功后保存" aria-describedby="llmTestCostHint">测试并保存</button>
               <button id="saveLlmSettings" class="ghost" type="button" data-i18n="save_key">保存</button>
             </div>
           </div>
+          <p id="llmTestCostHint" class="hint" data-i18n="llm_test_cost">测试会向所选模型发送一句固定文本，不含字幕。云端服务可能计费或消耗套餐额度。</p>
           <p id="llmSettingsSaveStatus" class="settings-save-status hint" aria-live="polite"></p>
+          <button id="llmTestDocs" class="inline-link hidden" type="button" data-i18n="llm_test_docs">查看供应商错误码文档</button>
           <p id="llmKeyStatus" class="hint"></p>
           <p id="llmApiKeyError" class="field-error"></p>
         </div>
@@ -1599,6 +1623,12 @@
           </div>
         </div>
         <div id="localModelList" class="local-model-list" role="list" data-i18n-aria-label="local_model_list_label" aria-label="本地模型列表"></div>
+        <details id="localPreparePlan" class="field">
+          <summary data-i18n="plan_title">准备清单</summary>
+          <ul id="localPlanRows"></ul>
+          <p id="localPlanStatus" class="hint" aria-live="polite"></p>
+          <div class="field"><button id="localPlanRun" class="ghost" type="button" data-i18n="plan_run">准备并验证</button></div>
+        </details>
         <div id="localModelDetails" class="local-model-panel">
           <div class="field">
             <label for="localModelPath" data-i18n="local_model_path">已有模型目录（可选）</label>
@@ -1614,10 +1644,17 @@
             <button id="refreshLocalModels" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
           </div>
           <div id="localModelProgress" class="task-progress hidden" aria-live="polite">
-            <div id="localModelProgressTrack" class="task-progress-track indeterminate"><span id="localModelProgressBar"></span></div>
+            <div id="localModelProgressTrack" role="progressbar" aria-labelledby="localModelProgressMessage" class="task-progress-track indeterminate"><span id="localModelProgressBar"></span></div>
             <p id="localModelProgressMessage" class="hint"></p>
           </div>
           <button id="prepareLocalModel" class="ghost" type="button" data-i18n="local_prepare">下载模型</button>
+          <span id="prepareLocalModelWait" class="hint hidden" role="status"></span>
+          <details id="cacheInventory" class="field">
+            <summary data-i18n="cache_inventory">此模型的本地缓存</summary>
+            <p class="hint" data-i18n="cache_inventory_hint">只扫描本机；不知道的修订版本不会猜测。自定义、共享或无法确认未占用的缓存只读。</p>
+            <button id="cacheInventoryScan" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
+            <div id="cacheInventoryRows" class="field" aria-live="polite"></div>
+          </details>
         </div>
       </div>
       <div id="alignmentModelSettingsSection" class="settings-section hidden">
@@ -1631,6 +1668,7 @@
             </div>
             <p class="hint" data-i18n="local_alignment_model_hint">Qwen3-ForcedAligner 和 FireRedASR2-CTC 可单独下载。</p>
             <button id="prepareAlignmentModel" class="ghost" type="button" data-i18n="alignment_model_download">下载对齐模型</button>
+          <span id="prepareAlignmentModelWait" class="hint hidden" role="status"></span>
           </div>
         </div>
       </div>
@@ -1733,6 +1771,7 @@
         <div class="repair-row">
           <p id="localRuntimeHint" class="hint"></p>
           <button id="installLocalRuntime" class="primary small" type="button" data-i18n="local_runtime_install">安装本地模型支持</button>
+          <span id="installLocalRuntimeWait" class="hint hidden" role="status"></span>
         </div>
       </div>
        <div class="settings-section" id="ocrSettingsSection">
@@ -1757,6 +1796,7 @@
         </div>
         <p id="ocrRuntimeHint" class="hint"></p>
         <button id="installOcrRuntime" class="primary small" type="button" data-i18n="ocr_runtime_install">安装 OCR 支持</button>
+          <span id="installOcrRuntimeWait" class="hint hidden" role="status"></span>
       </div>
       <div id="ffmpegSettingsSection" class="settings-section">
         <h3 data-i18n="settings_ffmpeg">FFmpeg</h3>
@@ -1859,6 +1899,25 @@
       </footer>
     </section>
   </div>
+  <dialog id="launcherUpdateDialog" class="release-dialog" aria-labelledby="launcherUpdateTitle">
+    <div class="release-dialog-body">
+      <header>
+        <h2 id="launcherUpdateTitle" data-i18n="release_title" tabindex="-1">发现新版本</h2>
+        <p id="launcherUpdateMeta" class="hint"></p>
+      </header>
+      <div class="release-comparison">
+        <div><span data-i18n="release_current">当前版本</span><strong id="launcherUpdateCurrent"></strong></div>
+        <span aria-hidden="true">→</span>
+        <div><span data-i18n="release_new">新版本</span><strong id="launcherUpdateNew"></strong></div>
+      </div>
+      <section id="launcherUpdateNotes" class="release-notes" aria-live="polite"></section>
+    </div>
+    <footer>
+      <button id="launcherUpdateGithub" class="ghost small" type="button" data-i18n="release_github">在 GitHub 上查看</button>
+      <button id="launcherUpdateDownload" class="primary small" type="button" data-i18n="release_download">前往下载</button>
+      <button id="launcherUpdateLater" class="ghost small" type="button" data-i18n="release_later">稍后</button>
+    </footer>
+  </dialog>
   <div id="batchConfirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batchConfirmTitle">
     <div class="modal-backdrop"></div>
     <section class="modal-card batch-confirm-card">

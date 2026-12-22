@@ -85,6 +85,7 @@ for (const track of ['main', 'overlay', 'extension']) {
     const after = await ranges(page);
     const delta = after[0][0].start - before[0][0].start;
     expect(delta).toBeCloseTo(1000, -1);
+    expect(delta % 10).toBe(0); // Free movement stays on the input grid.
     after.forEach((segments, trackIndex) => segments.forEach((segment, index) => {
       const original = before[trackIndex][index];
       expect(segment).toEqual({ start: original.start + delta, end: original.end + delta,
@@ -327,14 +328,23 @@ for (const cancel of ['pointercancel', 'blur']) {
   });
 }
 
-test('a snap to a fractional playhead keeps all selected times on the timing grid', async ({ page }) => {
+test('a snap to an off-grid playhead preserves its millisecond position on every selected track', async ({ page }) => {
   await seed(page);
   await page.evaluate(() => { MaweCoreState.waveformEditor.currentTimeMs = () => 2517; });
   const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
   await page.mouse.move(drag.x + 1480 / drag.msPerPixel, drag.y, { steps: 5 });
   const after = await ranges(page);
-  expect(after.map((track) => track[0].start)).toEqual([2520, 2820, 2620]);
+  // Only free movement is quantized. Snapping to 2517 must not slide to 2520.
+  expect(await page.evaluate(() => {
+    const wave = MaweCoreState.waveformEditor;
+    return wave.drag.moveTracks.map(move => wave.moveDragDelta(move, 1003, true).delta);
+  })).toEqual([1000, 1000, 1000]);
+  const starts = [2517, 2817, 2617];
+  expect(after).toEqual(starts.map(start => [{ start, end: start + 1000, items: [[start, start + 1000]] }]));
   await page.mouse.up();
+  expect(await ranges(page)).toEqual(after);
+  await page.locator('#undo-btn').click();
+  expect((await ranges(page)).map(track => track[0].start)).toEqual([1000, 1300, 1100]);
 });
 
 for (const [id, handle] of [['point', ''], ['region', ' .waveform-marker-handle.left']]) {

@@ -739,6 +739,34 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(manifest["status"], "broken")
         self.assertIn("localRuntimeCancelled", "".join(self.window.scripts))
 
+    def test_late_runtime_cancellation_always_notifies_launcher(self) -> None:
+        cancelled = threading.Event()
+        cancelled.set()
+        for method, run, expected in (
+            ("install_local_runtime", lambda: self.api._local_runtime_main(False, "", "qwen-asr", cancelled), "localRuntimeCancelled"),
+            ("install_ocr_runtime", lambda: self.api._ocr_runtime_main(False, str(self.root / "ocr-runtime"), cancelled), "ocrRuntimeCancelled"),
+        ):
+            for failure in (None, OSError("connection interrupted")):
+                with self.subTest(method=method, failure=failure), mock.patch(
+                    f"maw.gui_web.{method}", side_effect=failure
+                ), mock.patch("maw.gui_web.recover_local_runtime_install"), mock.patch(
+                    "maw.gui_web.recover_ocr_runtime_install"
+                ), mock.patch.object(self.api, "_emit") as emit:
+                    run()
+                    emit.assert_called_once_with({"type": expected})
+
+    def test_download_diagnostics_do_not_guess_disk_from_install_target(self) -> None:
+        import errno
+        from maw.gui_web import _download_error_hint
+
+        path = str(self.root / "temporary-wheel")
+        wrapper = RuntimeError("download failed")
+        wrapper.__cause__ = OSError(errno.ENOSPC, "no space", path)
+        self.assertEqual(_download_error_hint(wrapper), {"reason": "disk", "path": path})
+        self.assertEqual(_download_error_hint(RuntimeError("pip: [Errno 28] no space left on device")), {"reason": "disk"})
+        self.assertEqual(_download_error_hint(RuntimeError("HTTPS read timed out")), {"reason": "network"})
+        self.assertEqual(_download_error_hint(ValueError("bad archive")), {})
+
     def test_local_runtime_failure_cleans_marker_before_emitting_error(self) -> None:
         """#127 缺陷 1：安装失败必须回写标记，否则 UI 永远卡在「正在安装中」。"""
         runtime_root = self.root / "local-runtime"
@@ -1272,6 +1300,39 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIn("MAW_GUI_LANG=en", self.env_path.read_text(encoding="utf-8"))
 
+    def test_launcher_update_preferences_default_and_survive_new_api_instance(self) -> None:
+        initial = self.api.get_config()
+        self.assertIs(initial["autoCheckUpdates"], True)
+        self.assertIs(initial["includeBetaUpdates"], False)
+        self.assertTrue(self.api.save_prefs({"autoCheckUpdates": False})["ok"])
+        self.assertTrue(self.api.save_prefs({"includeBetaUpdates": True})["ok"])
+        self.assertFalse(self.api.save_prefs({"includeBetaUpdates": "false"})["ok"])
+        restored = LauncherApi(paths=self.paths).get_config()
+        self.assertIs(restored["autoCheckUpdates"], False)
+        self.assertIs(restored["includeBetaUpdates"], True)
+
+    def test_launcher_update_target_only_labels_actual_packaged_variant(self) -> None:
+        with (
+            mock.patch("maw.gui_web.sys.platform", "win32"),
+            mock.patch("maw.gui_web.platform.machine", return_value="AMD64"),
+            mock.patch("maw.gui_web.sys.frozen", True, create=True),
+            mock.patch("maw.gui_web.bundled_ffmpeg_directory", return_value=None) as bundled,
+        ):
+            self.assertEqual(self.api.get_config()["releaseTarget"], {"platform": "windows", "arch": "x64", "variant": "lite"})
+            bundled.return_value = self.root / "ffmpeg" / "bin"
+            self.assertEqual(self.api.get_config()["releaseTarget"], {"platform": "windows", "arch": "x64", "variant": "full"})
+            with mock.patch("maw.gui_web.sys.frozen", False):
+                self.assertEqual(self.api.get_config()["releaseTarget"], {"platform": "windows", "arch": "x64", "variant": ""})
+
+    def test_launcher_update_bridge_requires_the_trusted_launcher(self) -> None:
+        url = "https://moyf.github.io/moys-asr-workflow/releases/index.json"
+        with mock.patch("maw.gui_web.fetch_release_json", return_value={"ok": True, "data": {}, "next": False}) as fetch:
+            self.assertEqual(self.api.release_update_json({"url": url}), {"ok": False})
+            fetch.assert_not_called()
+            self.api._trusted_launcher_source = lambda: True
+            self.assertEqual(self.api.release_update_json({"url": url}), {"ok": True, "data": {}, "next": False})
+            fetch.assert_called_once_with(url)
+
     def test_save_prefs_persists_file_output_flags_and_get_config_restores_them(self) -> None:
         """Given 文件输出 toggles, When saved, Then .env and bulk config reflect them."""
         for key in ("MAW_GUI_OUTPUT_SUBFOLDER", "MAW_GUI_PER_VIDEO_SUBFOLDER", "MAW_GUI_ATTACH_MODEL_NAME"):
@@ -1664,6 +1725,46 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["operation"], "connection test")
         self.assertNotIn("test-only-key", str(result))
         self.assertFalse(self.env_path.exists())
+
+    def test_llm_probe_recognizes_provider_failures_without_replacing_key(self) -> None:
+        original = "EXISTING=yes\n"
+        self.env_path.write_text(original, encoding="utf-8")
+        # Same HTTP 429, different actionable results. Include a malicious echo
+        # and verify neither the response text nor a caller-supplied link escapes.
+        secret = "test-only-candidate"
+        cases = [
+            ("deepseek", "https://api.deepseek.com", 402, "", "balance", "deepseek"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1113", "balance", "zhipu"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1302", "throttle", "zhipu"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1310", "plan_limit", "zhipu"),
+            ("zhipu", "https://open.bigmodel.cn/api/coding/paas/v4", 429, "1311", "permission", "zhipu"),
+            ("qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", 403, "Arrearage", "balance", "qwen"),
+            ("qwen", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1", 403, "AllocationQuota.FreeTierOnly", "free_tier", "qwen"),
+            ("custom", "https://api.openai.com/v1", 429, "insufficient_quota", "quota", "openai"),
+            ("custom", "https://openrouter.ai/api/v1", 402, "402", "balance", "openrouter"),
+            ("custom2", "https://example.com/v1", 200, "error", "response", ""),
+            ("custom3", "http://127.0.0.1:1111/v1", 200, None, "response", ""),
+        ]
+        for provider, base_url, status, code, hint, service in cases:
+            with self.subTest(provider=provider, code=code):
+                session = mock.MagicMock()
+                session.__enter__.return_value = session
+                response = session.post.return_value
+                response.status_code = status
+                if code is None:
+                    response.json.side_effect = ValueError("HTML login page")
+                else:
+                    response.json.return_value = {"error": {"code": code, "message": secret + " https://bad.invalid/"}}
+                with mock.patch("maw.postprocess_llm.requests.Session", return_value=session):
+                    result = self.api.test_postprocess_connection({
+                        "providerId": provider, "apiKey": secret, "model": "candidate-model",
+                        "baseUrl": base_url, "save": True,
+                    })
+                self.assertFalse(result["ok"])
+                self.assertEqual((result["connectionHint"], result["connectionService"]), (hint, service))
+                self.assertNotIn(secret, str(result))
+                self.assertNotIn("bad.invalid", str(result))
+                self.assertEqual(self.env_path.read_text(encoding="utf-8"), original)
 
     def test_postprocess_models_use_form_values_without_writing_config(self) -> None:
         with mock.patch("maw.gui_web.list_llm_models", return_value=["model-a", "model-b"]) as list_models:
@@ -2257,18 +2358,18 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["preview"], "第一句\n第二句？\n第三句")
 
-    def test_script_preview_and_match_default_to_preserving_punctuation(self) -> None:
+    def test_script_preview_and_match_default_to_stripping_terminal_punctuation(self) -> None:
         project = self.root / "default-punctuation.mosp"
         script = self.root / "default-punctuation.txt"
         project.write_text(json.dumps({"segments": [{"start": 0, "end": 1000, "text": "你好世界"}]}), encoding="utf-8")
         script.write_text("你好，世界。", encoding="utf-8")
         preview = self.api.read_script_preview({"path": str(script)})
-        self.assertEqual(preview["preview"], "你好，\n世界。")
+        self.assertEqual(preview["preview"], "你好\n世界")
         match_preview = self.api.preview_script_match({"projectPath": str(project), "scriptPath": str(script)})
-        self.assertEqual(match_preview["preview"], "1. 你好，\n2. 世界。")
+        self.assertEqual(match_preview["preview"], "1. 你好\n2. 世界")
         result = self.api.run_script_match({"projectPath": str(project), "scriptPath": str(script), "outputMode": "project"})
         self.assertTrue(result["ok"])
-        self.assertEqual("".join(segment["text"] for segment in get_main_track(read_project(Path(result["projectPath"])))["segments"]), "你好，世界。")
+        self.assertEqual("".join(segment["text"] for segment in get_main_track(read_project(Path(result["projectPath"])))["segments"]), "你好世界")
 
     def test_script_match_bridge_forwards_markdown_cleanup_setting(self) -> None:
         project = self.root / "clip.mosp"
@@ -4141,7 +4242,8 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         open_path.assert_called_once_with(faq)
 
     def test_open_faq_uses_bundled_troubleshooting_file(self) -> None:
-        faq = self.root / "FAQ-常见问题.txt"
+        faq = self.root / "docs" / "FAQ-常见问题.txt"
+        faq.parent.mkdir(exist_ok=True)
         faq.write_text("help\n", encoding="utf-8")
 
         with mock.patch("maw.gui_web._open_existing_path", return_value={"ok": True}) as open_path:
@@ -6325,7 +6427,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('save: true,', script)
         self.assertIn('setSettingsSaveStatus(result.saved ? t("llm_connection_saved") : t("llm_connection_success"), "success");', script)
         self.assertNotIn("autoTest", script)
-        self.assertIn('$("saveLlmSettings").addEventListener("click", () => { void saveSettings(); });', script)
+        self.assertIn('$("saveLlmSettings").addEventListener("click", () => { void runLlmAction(saveSettings); });', script)
         pending_step = script[script.index("function maybeEnablePendingAutoStep("):script.index("function applyAutoPostprocessPlan")]
         self.assertNotIn("closeSettings", pending_step)
         self.assertNotIn("setOpen(true)", pending_step)
@@ -6358,7 +6460,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
         self.assertIn(
-            '{ id: "match", enabled: false, scriptPath: "", scriptSourceMode: "file", scriptText: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], preservePunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], cleanMarkdownSymbols: false },',
+            '{ id: "match", enabled: false, scriptPath: "", scriptSourceMode: "file", scriptText: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], preservePunctuation: ["？", "！", "?", "!"], cleanMarkdownSymbols: false },',
             script,
         )
         self.assertIn('subtitle_invalid: (detail) => `字幕或工程解析失败：', launcher_script)
@@ -6639,8 +6741,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('const GUIDE_URL = "https://moyf.github.io/moys-asr-workflow/docs/";', script)
         self.assertIn('$("helpGuide").addEventListener("click", () => bridge("open_url", { url: GUIDE_URL }));', script)
         self.assertIn('$("homeLink").addEventListener("click", () => bridge("open_url", { url: HOME_URL }));', script)
-        self.assertIn('const TUTORIAL_VIDEO_URL = "https://www.bilibili.com/video/BV1S9bZ6pEHg";', script)
-        self.assertIn("$(\"tutorialVideoLink\").addEventListener(\"click\", () => bridge(\"open_url\", { url: TUTORIAL_VIDEO_URL }));", script)
+        self.assertIn('const WEBSITE_URL = "https://moyf.github.io/moys-asr-workflow/";', script)
+        self.assertIn('$(\"websiteLink\").addEventListener(\"click\", () => bridge(\"open_url\", { url: WEBSITE_URL }));', script)
         topbar = page[page.index('<header class="topbar">'):page.index('</header>', page.index('<header class="topbar">'))]
         self.assertIn('id="supportLink" class="topbar-link" type="button"', topbar)
         self.assertIn('id="themeToggle" class="topbar-icon" type="button"', topbar)
@@ -6912,7 +7014,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('$("dashscopeRegionPanel").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("dashscopeRegionHint").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));', script)
-        self.assertIn('$("saveDashscopeRegionSettings").addEventListener("click", async () => { const payload = formPayload(); const result = await bridge("save_settings", payload);', script)
+        self.assertRegex(script, r'\$\("saveDashscopeRegionSettings"\)\.addEventListener\("click", async \(\) => \{\s*const payload = \{ \.\.\.formPayload\(\), apiKey: provider\(\)\.apiKey \|\| "" \};\s*await saveKeySettings\(payload,')
         self.assertNotIn("SHOW_REGIONAL_FIELDS", script)
         self.assertNotIn("syncWorkspace", script)
         self.assertIn('data.region === "singapore" && !data.workspaceId', script)
@@ -7011,8 +7113,19 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('error_open_faq: "View FAQ"', script)
         self.assertIn('error_open_issue: "Open project homepage"', script)
         self.assertIn(".error-notice {\n  position: relative;\n  display: flex;\n  flex-direction: column;", stylesheet)
-        self.assertIn(".error-notice-actions {\n  display: flex;\n  align-items: center;\n  justify-content: flex-end;\n  flex-wrap: wrap;", stylesheet)
-        self.assertIn(".error-notice-actions .small {\n  width: auto;\n  min-height: 30px;\n  white-space: nowrap;", stylesheet)
+        # Check the responsive footer's declarations, not their order in the stylesheet.
+        footer_rules = {
+            ".error-notice-footer": ("display: flex", "align-items: center", "flex-wrap: wrap"),
+            ".error-notice-actions": ("display: flex", "align-items: center", "justify-content: flex-end", "flex-wrap: wrap", "margin-inline-start: auto"),
+            ".error-notice-actions .small": ("width: auto", "min-height: 30px", "max-width: 100%", "white-space: normal", "overflow-wrap: anywhere"),
+        }
+        for selector, expected in footer_rules.items():
+            with self.subTest(selector=selector):
+                blocks = re.findall(rf"^{re.escape(selector)}\s*\{{([^{{}}]*)\}}", stylesheet, re.MULTILINE)
+                self.assertEqual(len(blocks), 1)
+                declarations = {part.strip() for part in blocks[0].split(";")}
+                for declaration in expected:
+                    self.assertIn(declaration, declarations)
         self.assertIn(".error-notice-close {\n  position: absolute;\n  top: 13px;\n  right: 14px;", stylesheet)
         self.assertNotIn("grid-template-columns: minmax(0, 1fr) minmax(0, 250px) 26px;", stylesheet)
         self.assertNotIn(".error-notice-actions {\n  display: grid;", stylesheet)
@@ -7026,10 +7139,10 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('event.type === "modelProgress"', script)
         self.assertIn('event.type === "localPrepareCancelled"', script)
         self.assertIn("localProgressMessage", script)
-        self.assertIn('bridge("cancel_local_model"', script)
+        self.assertIn('stopDownload("model", "cancel_local_model", renderLocalModelStatus)', script)
         self.assertIn("已等待", local_models)
         self.assertIn("_prepare_progress_payload", local_models)
-        self.assertIn("estimatedMinBytes", local_models)
+        self.assertIn("cacheBytes", local_models)
         self.assertIn('"type": "modelProgress"', backend)
         self.assertIn('"type": "localPrepareCancelled"', backend)
 

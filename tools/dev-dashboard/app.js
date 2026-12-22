@@ -124,10 +124,30 @@ function hidePrPreview() {
   previewCard = null;
   previewTitle = null;
   el.prPreview.hidden = true;
+  el.prPreviewBody.replaceChildren();
+}
+
+// Canonicalize only for comparison with the current PR's existing media entries.
+// The result is never requested: image src always uses a validated same-origin ID.
+function prMediaReference(href) {
+  if (!href) return null;
+  const url = new URL(href);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  url.hash = '';
+  if (url.hostname === 'github.com') {
+    if (!url.search && /^\/user-attachments\/assets\/[\da-f-]+\/?$/i.test(url.pathname)) {
+      url.pathname = url.pathname.replace(/\/$/, '').toLowerCase();
+    }
+    if (url.search === '' || url.search === '?raw=true') {
+      const blob = /^\/([\w.-]+\/[\w.-]+)\/blob\/(.+)$/.exec(url.pathname);
+      if (blob) return 'https://raw.githubusercontent.com/' + blob[1] + '/' + blob[2];
+    }
+  }
+  return url.href;
 }
 
 // Marked 只负责词法分析；不使用其 HTML 输出。所有节点由白名单构造。
-function renderPrMarkdown(target, source) {
+function renderPrMarkdown(target, source, media, onImageLayout) {
   target.replaceChildren();
   if (!window.marked?.lexer) {
     target.textContent = `Markdown 预览不可用，请重启看板服务后刷新。\n\n${source}`;
@@ -148,13 +168,66 @@ function renderPrMarkdown(target, source) {
       return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname ? url.href : null;
     } catch { return null; }
   };
-  function append(parent, tokens) {
+  const images = new Map();
+  for (const item of Array.isArray(media) ? media : []) {
+    if (item?.kind !== 'image' || !/^[\da-f]{64}$/.test(item.key)) continue;
+    const url = safeUrl(item.url);
+    const ref = prMediaReference(url);
+    if (ref) images.set(ref, { key: item.key, url });
+  }
+
+  function appendImage(parent, token, enclosingLink) {
+    const alt = decode(token.text ?? '');
+    const item = images.get(prMediaReference(safeUrl(token.href)));
+    if (!item) {
+      const note = document.createElement('span');
+      note.className = 'pr-preview-image-note';
+      note.textContent = `${alt || '图片'}（未内联预览）`;
+      parent.append(note);
+      return;
+    }
+    const holder = document.createElement('span');
+    holder.className = 'pr-preview-image';
+    const original = document.createElement('a');
+    original.href = item.url;
+    original.target = '_blank';
+    original.rel = 'noopener noreferrer';
+    original.setAttribute('aria-label', alt ? `打开原图：${alt}` : '打开原图');
+    if (!enclosingLink) holder.append(original);
+    const image = document.createElement('img');
+    image.alt = alt;
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.width = 640;
+    image.height = 360;
+    const layout = () => { if (target.contains(holder)) onImageLayout(); };
+    image.addEventListener('load', layout, { once: true });
+    image.addEventListener('error', () => {
+      if (!target.contains(holder)) return;
+      const note = document.createElement('span');
+      note.className = 'pr-preview-image-note';
+      note.textContent = `${alt || '图片'}：加载失败`;
+      if (enclosingLink) {
+        holder.replaceChildren(note);
+        original.textContent = '打开原图';
+        enclosingLink.after(' ', original);
+      } else {
+        original.replaceChildren(note, '，打开原图');
+      }
+      layout();
+    }, { once: true });
+    parent.append(holder);
+    (enclosingLink ? holder : original).append(image);
+    image.src = '/api/pr-media/' + item.key;
+  }
+
+  function append(parent, tokens, enclosingLink = null) {
     for (const token of tokens || []) {
       let node;
       switch (token.type) {
         case 'space': continue;
         case 'text': case 'escape':
-          if (token.tokens) append(parent, token.tokens);
+          if (token.tokens) append(parent, token.tokens, enclosingLink);
           else parent.append(document.createTextNode(decode(token.text)));
           continue;
         case 'html': parent.append(document.createTextNode(token.raw)); continue;
@@ -177,29 +250,29 @@ function renderPrMarkdown(target, source) {
           if (url) { node.href = url; node.target = '_blank'; node.rel = 'noopener noreferrer'; }
           break;
         }
-        case 'image': parent.append(document.createTextNode(token.text || '图片')); continue;
+        case 'image': appendImage(parent, token, enclosingLink); continue;
         case 'list':
           node = document.createElement(token.ordered ? 'ol' : 'ul');
           if (token.ordered && Number.isSafeInteger(token.start)) node.start = token.start;
           for (const item of token.items) {
             const li = document.createElement('li');
             if (item.task) { const box = document.createElement('input'); box.type = 'checkbox'; box.disabled = true; box.checked = item.checked; li.append(box, ' '); }
-            append(li, item.tokens); node.append(li);
+            append(li, item.tokens, enclosingLink); node.append(li);
           }
           parent.append(node); continue;
         case 'table': {
           const wrap = document.createElement('div'); wrap.className = 'markdown-table';
           const table = document.createElement('table');
           const head = document.createElement('thead'); const row = document.createElement('tr');
-          for (const cell of token.header) { const th = document.createElement('th'); append(th, cell.tokens); row.append(th); }
+          for (const cell of token.header) { const th = document.createElement('th'); append(th, cell.tokens, enclosingLink); row.append(th); }
           head.append(row); table.append(head);
           const body = document.createElement('tbody');
-          for (const cells of token.rows) { const tr = document.createElement('tr'); for (const cell of cells) { const td = document.createElement('td'); append(td, cell.tokens); tr.append(td); } body.append(tr); }
+          for (const cells of token.rows) { const tr = document.createElement('tr'); for (const cell of cells) { const td = document.createElement('td'); append(td, cell.tokens, enclosingLink); tr.append(td); } body.append(tr); }
           table.append(body); wrap.append(table); parent.append(wrap); continue;
         }
         default: parent.append(document.createTextNode(token.raw || '')); continue;
       }
-      append(node, token.tokens);
+      append(node, token.tokens, enclosingLink || (node.tagName === 'A' ? node : null));
       parent.append(node);
     }
   }
@@ -213,19 +286,27 @@ function showPrPreview(card, title, pr) {
   cancelAnimationFrame(previewFocusFrame);
   previewOpenTimer = previewCloseTimer = previewFocusFrame = 0;
   if (!card.isConnected || card.classList.contains('dragging')) return;
+  if (previewCard === card && previewTitle === title && !el.prPreview.hidden) return;
   previewTitle?.setAttribute('aria-expanded', 'false');
   previewCard = card;
   previewTitle = title;
   title.setAttribute('aria-expanded', 'true');
   el.prPreviewTitle.textContent = `#${pr.number} ${pr.title}`;
   if (!hasPrBody(pr)) el.prPreviewBody.textContent = `此 PR 正文尚未获取。${PR_BODY_RESTART_HINT}`;
-  else if (typeof pr.body === 'string' && pr.body.trim()) renderPrMarkdown(el.prPreviewBody, pr.body);
+  else if (typeof pr.body === 'string' && pr.body.trim()) {
+    renderPrMarkdown(el.prPreviewBody, pr.body, pr.media, () => positionPrPreview(card, title));
+  }
   else el.prPreviewBody.textContent = '此 PR 暂无正文。';
   el.prPreviewBody.scrollTop = 0;
-  el.prPreview.style.maxHeight = '';
   el.prPreview.style.maxWidth = `${document.documentElement.clientWidth - 24}px`;
   el.prPreview.hidden = false;
+  positionPrPreview(card, title);
+}
 
+function positionPrPreview(card, title) {
+  if (previewCard !== card || previewTitle !== title || !card.isConnected || el.prPreview.hidden) return;
+  const scrollTop = el.prPreviewBody.scrollTop;
+  el.prPreview.style.maxHeight = '';
   // 优先放卡片右侧，其次左侧；横向不够则放整张卡片上/下方，并压缩浮层高度。
   // 不能把下方浮层向上钳制到卡片上，否则会挡住标题、动作按钮并触发 hover 循环。
   const gap = 12;
@@ -256,6 +337,7 @@ function showPrPreview(card, title, pr) {
   const maxY = document.documentElement.clientHeight - height - gap;
   el.prPreview.style.left = `${Math.max(gap, Math.min(x, maxX))}px`;
   el.prPreview.style.top = `${Math.max(gap, Math.min(y, maxY))}px`;
+  el.prPreviewBody.scrollTop = scrollTop;
 }
 
 function schedulePrPreview(card, title, pr) {
@@ -470,13 +552,168 @@ function buildBadge(text, cls = '', title = '') {
   return span;
 }
 
+function mergeStatusOf(pr, checks) {
+  const { mergeable, mergeStateStatus } = pr;
+  if (checks === 'failing') return ['error', 'CI 失败'];
+  if (mergeable === 'CONFLICTING' || mergeStateStatus === 'DIRTY') {
+    return [checks === 'ok' ? 'warning' : 'error', '合并冲突'];
+  }
+  if (pr.isDraft || mergeStateStatus === 'DRAFT') return ['pending', '草稿'];
+  if (mergeStateStatus === 'BEHIND') return ['error', '分支落后'];
+  // BLOCKED 也可能只是必需的 CI 尚未完成。
+  if (checks === 'running') return ['pending', '等待 CI'];
+  if (mergeStateStatus === 'BLOCKED') return ['error', '合并受阻'];
+  if (mergeStateStatus === 'UNSTABLE') return ['error', '检查未通过'];
+  if (pr.baseRefName === '2.0dev') {
+    const gates = Array.isArray(pr.statusCheckRollup)
+      ? pr.statusCheckRollup.filter(check => check?.name === 'Change acceptance') : [];
+    if (gates.length !== 1 || gates[0].conclusion !== 'SUCCESS') return ['pending', '准入待确认'];
+  }
+  if (mergeable === 'MERGEABLE' && ['CLEAN', 'HAS_HOOKS'].includes(mergeStateStatus)
+      && Array.isArray(pr.statusCheckRollup)) return ['ready', '可合并'];
+  return ['pending', '合并状态待确认'];
+}
+
+// Detached and compact cards don't fetch attachment data. The browser only
+// receives same-origin media; direct links are deliberate user navigation.
+let mediaRequests = new AbortController();
+const mediaLoaders = new WeakMap();
+const mediaObserver = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !target.isConnected || document.documentElement.classList.contains('tool-compact')) continue;
+    mediaObserver.unobserve(target);
+    mediaLoaders.get(target)?.();
+    mediaLoaders.delete(target);
+  }
+});
+
+function pauseCardMedia(dispose = false) {
+  el.board.querySelectorAll('.card-media video').forEach(video => {
+    video.pause();
+    if (dispose) { video.removeAttribute('src'); video.load(); }
+  });
+}
+
+document.addEventListener('tool-density-change', () => {
+  if (document.documentElement.classList.contains('tool-compact')) pauseCardMedia();
+});
+
+function buildCardMedia(items) {
+  const attachments = (Array.isArray(items) ? items : []).filter(item =>
+    item && /^[\da-f]{64}$/.test(item.key) && /^https:\/\/[^\s\\]+$/i.test(item.url)
+    && ['image', 'video', 'attachment'].includes(item.kind),
+  );
+  if (!attachments.length) return null;
+  const section = document.createElement('section');
+  section.className = 'card-media';
+  section.setAttribute('aria-label', 'PR 媒体预览');
+  section.addEventListener('dragstart', event => {
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  const heading = document.createElement('h3');
+  heading.textContent = '媒体预览';
+  const strip = document.createElement('div');
+  strip.className = 'card-media-grid';
+  section.append(heading, strip);
+  const signal = mediaRequests.signal;
+  for (const { key, url, kind, label } of attachments.slice(0, 4)) {
+    const name = label || (kind === 'image' ? 'PR 图片' : 'PR 附件');
+    const src = '/api/pr-media/' + key;
+    const tile = document.createElement('figure');
+    tile.className = 'card-media-tile';
+    tile.dataset.kind = kind;
+    const frame = document.createElement('div');
+    frame.className = 'card-media-frame';
+    const caption = document.createElement('figcaption');
+    const original = document.createElement('a');
+    original.href = url;
+    original.target = '_blank';
+    original.rel = 'noopener noreferrer';
+    original.textContent = label || '打开原附件';
+    original.setAttribute('aria-label', name + '：打开原附件');
+    if (label) original.title = '打开原附件：' + label;
+    caption.append(original);
+    tile.append(frame, caption);
+    strip.append(tile);
+
+    function unavailable() {
+      frame.replaceChildren(Object.assign(document.createElement('span'), {
+        className: 'card-media-message', textContent: '无法预览',
+      }));
+      original.textContent = '打开原附件';
+    }
+
+    function show(kind) {
+      tile.dataset.kind = kind;
+      if (kind === 'image') {
+        const image = document.createElement('img');
+        image.alt = name;
+        image.decoding = 'async';
+        image.draggable = false;
+        image.addEventListener('error', unavailable, { once: true });
+        image.src = src;
+        frame.replaceChildren(image);
+        return;
+      }
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'card-media-play';
+      const icon = Object.assign(document.createElement('span'), { textContent: '▶' });
+      icon.setAttribute('aria-hidden', 'true');
+      play.append(icon, '播放视频');
+      play.addEventListener('click', () => {
+        hidePrPreview();
+        const video = document.createElement('video');
+        video.controls = true;
+        video.playsInline = true;
+        video.tabIndex = 0;
+        video.setAttribute('aria-label', 'PR 视频预览');
+        video.addEventListener('error', () => {
+          const focused = document.activeElement === video;
+          unavailable();
+          if (focused) original.focus({ preventScroll: true });
+        }, { once: true });
+        video.src = src;
+        frame.replaceChildren(video);
+        video.focus({ preventScroll: true });
+        video.play().catch(() => {}); // Native controls remain usable if playback is blocked.
+      }, { once: true });
+      frame.replaceChildren(play);
+    }
+
+    if (kind === 'video') {
+      show(kind);
+    } else {
+      frame.textContent = '等待加载';
+      mediaLoaders.set(tile, async () => {
+        if (kind === 'image') return show(kind);
+        try {
+          const result = await fetchJson(src + '/kind', { signal });
+          if (signal.aborted || !tile.isConnected) return;
+          if (!['image', 'video'].includes(result?.kind)) return unavailable();
+          if (document.documentElement.classList.contains('tool-compact')) {
+            mediaLoaders.set(tile, () => show(result.kind));
+            mediaObserver.observe(tile);
+          } else show(result.kind);
+        } catch {
+          if (!signal.aborted) unavailable();
+        }
+      });
+      mediaObserver.observe(tile);
+    }
+  }
+  return section;
+}
+
 function buildCard(pr) {
+  const checks = summarizeChecksClient(pr.statusCheckRollup);
+  const [mergeTone, mergeLabel] = mergeStatusOf(pr, checks);
   const card = document.createElement('article');
-  card.className = 'card';
+  card.className = `card merge-${mergeTone}`;
   card.draggable = true;
   card.dataset.pr = String(pr.number);
-  if (!pr.milestone) card.classList.add('no-milestone');
-  if (statusOf(pr) === 'pass') card.classList.add('is-pass');
+  card.setAttribute('aria-label', `合并状态：${mergeLabel}`);
   const ignored = isIgnored(pr);
   if (ignored) card.classList.add('is-ignored');
 
@@ -487,6 +724,14 @@ function buildCard(pr) {
   title.target = '_blank';
   title.rel = 'noreferrer';
   title.textContent = `#${pr.number} ${pr.title}`;
+  const mergeMark = { error: '✕', warning: '!', ready: '✓' }[mergeTone];
+  if (mergeMark) {
+    const mark = document.createElement('span');
+    mark.className = 'merge-mark';
+    mark.textContent = mergeMark;
+    mark.setAttribute('aria-hidden', 'true');
+    title.prepend(mark);
+  }
   title.setAttribute('aria-controls', 'pr-preview');
   title.setAttribute('aria-expanded', 'false');
   title.setAttribute('aria-describedby', 'pr-preview-hint');
@@ -509,11 +754,11 @@ function buildCard(pr) {
   card.addEventListener('focusout', scheduleHidePrPreview);
   card.append(title);
 
-  // 徽标行：CI、draft、milestone、作者
+  // 徽标行：合并状态、CI、draft、milestone、作者
   const badges = document.createElement('div');
   badges.className = 'card-badges';
+  badges.append(buildBadge(mergeLabel, `merge-badge merge-${mergeTone}`));
 
-  const checks = summarizeChecksClient(pr.statusCheckRollup);
   const ci = document.createElement('span');
   ci.className = 'pill';
   ci.append(Object.assign(document.createElement('span'), { className: `ci-dot ci-${checks}` }));
@@ -540,6 +785,9 @@ function buildCard(pr) {
   meta.className = 'card-meta';
   meta.textContent = `更新于 ${timeAgo(pr.updatedAt)}`;
   card.append(meta);
+
+  const media = buildCardMedia(pr.media);
+  if (media) card.append(media);
 
   // 核对清单行
   const checkRow = document.createElement('div');
@@ -614,7 +862,7 @@ function buildCard(pr) {
 // 两处需同步修改）。CheckRun 用 conclusion，StatusContext 用 state。
 function summarizeChecksClient(rollup) {
   if (!Array.isArray(rollup) || rollup.length === 0) return 'none';
-  const GOOD = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED', 'EXPECTED']);
+  const GOOD = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
   const BAD = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR', 'STALE']);
   let bad = false;
   let running = false;
@@ -640,6 +888,10 @@ function generationPrompt(pr) {
 
 function render() {
   hidePrPreview();
+  pauseCardMedia(true);
+  mediaObserver.disconnect();
+  mediaRequests.abort();
+  mediaRequests = new AbortController();
   renderMilestoneOptions();
   renderAuthorOptions();
   renderStats();

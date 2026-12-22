@@ -60,6 +60,7 @@ export function createUtilsModule(dependencies) {
 
   const DEFAULT_EDITOR_SETTINGS = Object.freeze({
     splitKey: 'enter', splitUseWordTimestamps: true, splitAutoSubmit: true, quickEditSplitFocusNext: true,
+    quickEditAfterMerge: true,
     mainSplitModeOverride: null,
     splitTrimSymbols: [...DEFAULT_SPLIT_TRIM_SYMBOLS],
     overlayEnabled: true, extensionOverlayEnabled: true, assMode: false,
@@ -92,7 +93,7 @@ export function createUtilsModule(dependencies) {
     keyboardOperationReference: 'pointer', jklPlaybackMode: 'direction', mediaSeekStepMs: 1000,
     mediaSeekStepFrames: 1, cueMoveStepMs: 50, cueMoveStepFrames: 1,
     timelineSnapToFrame: true, timelineTimecodeSeparator: DEFAULT_TIMELINE_TIMECODE_SEPARATOR,
-    hoverSeekPreview: false, autoSnapAdjacentCues: true, adjacentBoundaryMode: 'dual', ninjaMode: false,
+    hoverSeekPreview: false, autoSnapAdjacentCues: true, adjacentBoundaryMode: 'dual', ninjaMode: true, mergeForgeEffect: true,
     ninjaSound: true, ninjaSlashEffect: true, ninjaSlashLengthPercent: 80,
     ninjaSlashRotateAmplitude: 6, crossTrackSnap: true, selectBoundSubtitlePair: true,
     multiSubtitleAutoSyncDuration: true, multiSubtitleShowTrackBadges: false, theme: 'dark',
@@ -135,6 +136,7 @@ export function createUtilsModule(dependencies) {
       splitKey: savedSettings.splitKey === 'ctrl-enter' ? 'ctrl-enter' : 'enter',
       splitUseWordTimestamps: savedSettings.splitUseWordTimestamps !== false,
       quickEditSplitFocusNext: savedSettings.quickEditSplitFocusNext !== false,
+      quickEditAfterMerge: savedSettings.quickEditAfterMerge !== false,
       splitAutoSubmit: savedSettings.splitAutoSubmit !== false,
       // 主字幕拆分类型手动指定偏好：word / continuous / null（跟随工程与检测）。
       mainSplitModeOverride: isSettingChoice(['word', 'continuous'], savedSettings.mainSplitModeOverride)
@@ -242,7 +244,8 @@ export function createUtilsModule(dependencies) {
       autoSnapAdjacentCues: savedSettings.autoSnapAdjacentCues !== false,
       // 相接字幕边界拖动方式：dual（中缝联动，达芬奇式，默认）/ classic（自动吸附开关 + Alt 反转）。
       adjacentBoundaryMode: savedSettings.adjacentBoundaryMode === 'classic' ? 'classic' : 'dual',
-      ninjaMode: savedSettings.ninjaMode === true,
+      ninjaMode: savedSettings.ninjaMode !== false,
+      mergeForgeEffect: savedSettings.mergeForgeEffect !== false,
       ninjaSound: savedSettings.ninjaSound !== false,
       ninjaSlashEffect: savedSettings.ninjaSlashEffect !== false,
       ninjaSlashLengthPercent: clampInteger(savedSettings.ninjaSlashLengthPercent, 80, 20, 400),

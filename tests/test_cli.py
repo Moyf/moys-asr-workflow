@@ -341,6 +341,14 @@ class CliTests(unittest.TestCase):
                     else:
                         self.assertIn(f"--extra-strong-punct={symbols}", generated)
 
+    def test_explicit_empty_strip_punctuation_is_forwarded(self) -> None:
+        parser = cli.build_parser("MAW.exe")
+        for provider in ("qwen", "soniox", "doubao", "tencent", "openai", "bcut", "moss"):
+            with self.subTest(provider=provider):
+                args = parser.parse_args(["--provider", provider, "-i", "clip.mp3", "--strip-tail-punct="])
+                generated = cli._generator_args(args, Path("clip.mp3"), Path("out.srt"))
+                self.assertIn("--strip-tail-punct=", generated)
+
     def test_moss_forwards_hotwords_as_keyterms(self) -> None:
         args = cli.build_parser("MAW.exe").parse_args(
             [

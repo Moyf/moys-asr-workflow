@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <title>__TITLE__</title>
+<script data-surface="editor">
+__NEW_FEATURES_STARTUP_JS__
+</script>
 <script>
 /* 首帧前应用主题，避免亮色主题下先闪一帧暗色。
    与 editor.js 的 EDITOR_SETTINGS_KEY / theme 字段保持一致；
@@ -102,7 +105,7 @@ __WAVEFORM_CSS__
     </span>
     <button id="download-json">导出工程</button>
     <button type="button" id="burn-video-export-btn" hidden title="将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。">烧录视频</button>
-    <label id="gap-export-option" class="toggle" hidden title="仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。"><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
+    <label id="gap-export-option" class="maw-feature-outlined-toggle" hidden title="仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。"><input type="checkbox" id="gap-export-checkbox" autocomplete="off" disabled> <span>导出去空隙版本</span></label>
     <span class="dropdown gap-removed-export-dropdown" id="gap-removed-export-dropdown" hidden>
       <button id="gap-removed-export-btn" title="导出应用当前空隙移除结果的字幕、时间线或保留区域计划" aria-expanded="false" aria-controls="gap-removed-export-menu" aria-haspopup="menu">去空隙导出 ▾</button>
       <div class="dropdown-menu" id="gap-removed-export-menu" role="menu">
@@ -204,11 +207,12 @@ __WAVEFORM_CSS__
   <span class="info">当前 <b id="now">00:00.000</b></span>
   <span class="info">已选 <b id="sel-count">0</b></span>
   <span class="toolbar-utility-group" role="group" aria-label="编辑器工具">
+    <button type="button" id="editor-new-features-toolbar" hidden><span aria-hidden="true">🎉</span> <span>新功能</span></button>
     <button type="button" id="command-palette-open" aria-haspopup="dialog" aria-controls="command-palette" aria-label="搜索命令" data-tooltip-on-focus title="搜索命令 ({mod}+K)">
       <svg class="toolbar-button-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 4a2 2 0 1 0-2 2h8a2 2 0 1 0-2-2v8a2 2 0 1 0 2-2H4a2 2 0 1 0 2 2Z"/></svg>
     </button>
     <button type="button" id="project-settings-toggle" title="打开工程设置窗口" aria-expanded="false" aria-controls="project-settings-panel">工程设置</button>
-<button type="button" id="editor-settings-toggle" title="打开全局设置窗口" aria-expanded="false" aria-controls="editor-settings-panel">全局设置</button>
+    <button type="button" id="editor-settings-toggle" title="打开全局设置窗口" aria-expanded="false" aria-controls="editor-settings-panel">全局设置</button>
     <button type="button" id="help-toggle" title="查看鼠标操作与键盘快捷键" aria-expanded="false" aria-controls="help-panel">帮助</button>
   </span>
 </div>
@@ -337,8 +341,11 @@ __WAVEFORM_CSS__
     </button>
     <div class="gap-remove-list" id="gap-remove-list" aria-live="polite">尚未扫描空隙。</div>
     <footer class="gap-remove-panel-footer">
-      <span>滚轮可调数值 · Esc 关闭</span>
-      <button type="button" id="gap-remove-clear-all" class="danger">全部清理</button>
+      <button type="button" id="gap-remove-fill-entire">填满空隙</button>
+      <div class="gap-remove-clear-actions">
+        <button type="button" id="gap-remove-clear-restored" data-tooltip-on-focus title="将已恢复的空隙移除，还原成无空隙的区域" hidden>清理恢复空隙</button>
+        <button type="button" id="gap-remove-clear-all" class="danger" data-tooltip-on-focus title="将所有的空隙（包括恢复的）全部移除，完全清空">全部清理</button>
+      </div>
     </footer>
   </div>
 </aside>
@@ -560,7 +567,10 @@ __WAVEFORM_CSS__
   <header class="gap-remove-panel-header help-window-header" id="help-drag-handle">
     <h3 id="help-panel-title" class="help-window-title">操作帮助</h3>
     <div class="help-header-actions">
-      <button type="button" id="help-onboarding" class="help-replay-button" title="重新查看快速上手">快速上手</button>
+      <button type="button" id="editor-new-features" class="help-header-button" data-mascot-url="__FEATURE_MASCOT_URL__">
+        <span class="help-unread-icon" aria-hidden="true">🎉</span><span>新功能</span>
+      </button>
+      <button type="button" id="help-onboarding" class="help-header-button" title="重新查看快速上手">快速上手</button>
       <button type="button" id="help-close" class="help-window-close" title="关闭（Esc）" aria-label="关闭帮助窗口">×</button>
     </div>
   </header>
@@ -1415,6 +1425,7 @@ __WAVEFORM_CSS__
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-easter-eggs" role="tab" data-settings-tab="easter-eggs" aria-selected="false" aria-controls="editor-settings-page-easter-eggs" tabindex="-1">彩蛋</button>
       <div class="editor-settings-nav-group-label" aria-hidden="true">关于</div>
       <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-about" role="tab" data-settings-tab="about" aria-selected="false" aria-controls="editor-settings-page-about" tabindex="-1">关于</button>
+      <button type="button" class="editor-settings-nav-tab" id="editor-settings-tab-developer" role="tab" data-settings-tab="developer" aria-selected="false" aria-controls="editor-settings-page-developer" tabindex="-1">开发者</button>
     </nav>
     <div class="editor-settings-pages">
   <div class="editor-settings-page" id="editor-settings-page-interface" role="tabpanel" aria-labelledby="editor-settings-tab-interface">
@@ -1733,6 +1744,10 @@ __WAVEFORM_CSS__
     <label class="toggle editor-settings-item">
       <input type="checkbox" id="quick-edit-split-focus-next" checked> 快捷编辑拆分后自动聚焦后半句
     </label>
+    <label class="toggle editor-settings-item">
+      <input type="checkbox" id="quick-edit-after-merge" aria-describedby="quick-edit-after-merge-hint" checked> 合并后自动打开快捷编辑
+    </label>
+    <small class="editor-settings-hint" id="quick-edit-after-merge-hint">关闭后，合并不会弹窗；仍可双击波形上的字幕块进行快捷编辑。</small>
     </div>
   </div>
   <span class="editor-settings-group-heading" id="merge-join-settings-title">合并字幕时插入字符</span>
@@ -1756,10 +1771,16 @@ __WAVEFORM_CSS__
               <div class="split-trim-symbol-grid" id="split-trim-symbol-grid" role="group" aria-labelledby="split-trim-settings-title"></div>
               <button type="button" id="split-trim-symbols-reset">恢复默认符号</button>
             </div>
-            <label class="editor-settings-item split-trim-extra-symbol-row" title="其他需要移除的符号，用空格分隔；输入的每个符号都会在拆分后从两侧文本边缘移除">
-              <span>其他符号</span>
-              <input type="text" id="split-trim-extra-symbols" placeholder="其他符号，用空格分隔" autocomplete="off">
-            </label>
+            <div>
+              <label class="editor-settings-item split-trim-extra-symbol-row" title="其他需要移除的符号，用空格分隔；输入的每个符号都会在拆分后从两侧文本边缘移除">
+                <span>其他符号</span>
+                <input type="text" id="split-trim-extra-symbols" placeholder="其他符号，用空格分隔" autocomplete="off">
+              </label>
+              <output class="split-trim-extra-output" for="split-trim-extra-symbols">
+                <span id="split-trim-extra-preview-label" hidden>生效的其他符号</span>
+                <span class="split-trim-symbol-grid" id="split-trim-extra-preview"></span>
+              </output>
+            </div>
             <small class="editor-settings-hint">勾选或填写的符号会在拆分后从两侧文本边缘自动移除；空格与换行始终修剪。</small>
   </div>
 
@@ -1875,7 +1896,7 @@ __WAVEFORM_CSS__
     <div class="editor-settings-sub-group">
       <div class="editor-settings-toggle-group ninja-toggle-group">
         <label class="toggle editor-settings-item" title="开启后，分割工具改用 🔪 图标，并可启用拆分音效与刀光特效">
-          <input type="checkbox" id="ninja-mode"> 字幕忍者
+          <input type="checkbox" id="ninja-mode" checked> 字幕忍者
         </label>
         <small class="editor-settings-hint">打开字幕忍者模式，让拆分字幕变得更加有趣</small>
         <label class="toggle editor-settings-item" id="ninja-sound-field" title="开启后，成功拆分时播放随机刀光音效" hidden>
@@ -1901,6 +1922,9 @@ __WAVEFORM_CSS__
           </label>
         </div>
       </div>
+      <label class="toggle editor-settings-item" title="手动合并字幕时，在波形接缝处显示火花并播放音效">
+        <input type="checkbox" id="merge-forge-effect" checked> 合并铸造特效
+      </label>
     </div>
   </div>
   </div>
@@ -1908,20 +1932,8 @@ __WAVEFORM_CSS__
     <div class="editor-settings-group">
       <div class="editor-settings-about-version"><span>应用版本</span><strong id="editor-about-version">__APP_VERSION__</strong></div>
       <div class="editor-settings-about-grid" role="group" aria-label="发布与文档">
-        <button id="editor-new-features" class="editor-settings-about-entry" type="button"><span>新功能</span><span class="editor-settings-about-action">浏览卡片</span></button>
-        <a class="editor-settings-about-entry" href="__RELEASE_URL__" target="_blank" rel="noopener noreferrer"><span>更新日志</span><span class="editor-settings-about-action">打开发布页 ↗</span></a>
+        <a class="editor-settings-about-entry" href="https://moyf.github.io/moys-asr-workflow/releases/" target="_blank" rel="noopener noreferrer"><span>更新日志</span><span class="editor-settings-about-action">打开发布页 ↗</span></a>
         <a class="editor-settings-about-entry" href="https://moyf.github.io/moys-asr-workflow/docs/" target="_blank" rel="noopener noreferrer"><span>文档</span><span class="editor-settings-about-action">打开文档 ↗</span></a>
-      </div>
-    </div>
-    <div class="editor-settings-group">
-      <div class="editor-settings-field">
-        <label class="toggle editor-settings-item">
-          <input id="editor-performance-diagnostics" type="checkbox" aria-describedby="editor-performance-hint">
-          <span>编辑器性能诊断</span>
-        </label>
-        <p id="editor-performance-hint" class="editor-settings-hint">开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。</p>
-        <button id="editor-performance-copy" type="button" class="editor-settings-about-entry" disabled>复制诊断</button>
-        <textarea id="editor-performance-report" aria-label="性能诊断报告" rows="6" readonly hidden></textarea>
       </div>
     </div>
     <div class="editor-settings-group">
@@ -1934,6 +1946,7 @@ __WAVEFORM_CSS__
     <div class="editor-settings-group">
       <span class="editor-settings-group-heading">项目与社区</span>
       <div class="editor-settings-about-grid" role="group" aria-label="项目与社区">
+        <a class="editor-settings-about-entry" href="https://moyf.github.io/moys-asr-workflow/" target="_blank" rel="noopener noreferrer"><span>官网</span><span class="editor-settings-about-action">打开官网 ↗</span></a>
         <a id="editor-about-github-repository" class="editor-settings-about-entry" href="https://github.com/Moyf/moys-asr-workflow" target="_blank" rel="noopener noreferrer"><span>GitHub 仓库</span><span class="editor-settings-about-action">打开仓库 ↗</span></a>
         <div id="editor-about-github-star-entry" hidden>
           <button id="editor-about-github-star" class="editor-settings-about-entry" type="button" hidden><span>星标</span><span class="editor-settings-about-action">⭐️ 一键加星</span></button>
@@ -1949,6 +1962,19 @@ __WAVEFORM_CSS__
       <div class="editor-settings-about-credits">
         <img src="__ABOUT_GIF_URL__" alt="" width="120" height="120" loading="lazy">
         <p>来自 Moy 的用爱发电 ❤️<br>Made with love by Moy ❤️</p>
+      </div>
+    </div>
+  </div>
+  <div class="editor-settings-page" id="editor-settings-page-developer" role="tabpanel" aria-labelledby="editor-settings-tab-developer" hidden>
+    <div class="editor-settings-group">
+      <div class="editor-settings-field">
+        <label class="toggle editor-settings-item">
+          <input id="editor-performance-diagnostics" type="checkbox" aria-describedby="editor-performance-hint">
+          <span>编辑器性能诊断</span>
+        </label>
+        <p id="editor-performance-hint" class="editor-settings-hint">开启后复现卡顿，再回来复制诊断。仅在当前页面暂存计时，关闭即清除，不会上传。</p>
+        <button id="editor-performance-copy" type="button" class="editor-settings-about-entry" disabled>复制诊断</button>
+        <textarea id="editor-performance-report" aria-label="性能诊断报告" rows="6" readonly hidden></textarea>
       </div>
     </div>
   </div>

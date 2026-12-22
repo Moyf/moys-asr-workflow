@@ -44,7 +44,20 @@ class ScoringTests(unittest.TestCase):
         self.assertIn("hit_count", keys)
         self.assertIn("high_confidence", keys)
         self.assertIn("template_hit", keys)
-        self.assertEqual(verdict["score"], 12 + 15 + 6 + 12 + 20)
+        self.assertEqual(verdict["score"], 12 + 15 + 6 + 6 + 10)
+
+    def test_high_confidence_and_template_bonus(self) -> None:
+        templates = [{"name": "obtain", "source": text} for text in ("获得星核", "取得星核", "拾取星核")]
+        for confidence in (0.8999, 0.90):
+            with self.subTest(confidence=confidence):
+                verdict = score_candidate(candidate(avgConf=confidence, templates=templates))
+                reasons = {reason["key"]: reason for reason in verdict["reasons"]}
+                self.assertEqual(reasons["template_hit"]["delta"], 10)
+                self.assertEqual(reasons["template_hit"]["detail"], "命中专名上下文模板（obtain）")
+                if confidence >= 0.90:
+                    self.assertEqual(reasons["high_confidence"]["delta"], 6)
+                else:
+                    self.assertNotIn("high_confidence", reasons)
 
     def test_ignore_word_penalty_and_flag(self) -> None:
         verdict = score_candidate(candidate(word="设置", avgConf=0.95, eventCount=9, templates=[], typeGuess=""))
@@ -79,7 +92,7 @@ class ScoringTests(unittest.TestCase):
         self.assertNotIn("length_fit", keys)
         self.assertIn("length_over", keys)
         # 长度惩罚 −20 抵消事件/命中/置信度/模板的加分后仍明显低于推荐线。
-        self.assertEqual(verdict["score"], -20 + 15 + 6 + 12 + 20)
+        self.assertEqual(verdict["score"], -20 + 15 + 6 + 6 + 10)
 
     def test_unexportable_word_never_recommended(self) -> None:
         scored = apply_scoring(
@@ -92,7 +105,7 @@ class ScoringTests(unittest.TestCase):
     def test_apply_scoring_marks_recommended_and_sorts(self) -> None:
         scored = apply_scoring(
             [candidate(word="保存", templates=[]), candidate()],
-            min_score=60,
+            min_score=45,
         )
         self.assertEqual(scored[0]["word"], "星核")
         self.assertTrue(scored[0]["recommended"])
@@ -101,6 +114,38 @@ class ScoringTests(unittest.TestCase):
     def test_event_count_bonus_threshold_is_two(self) -> None:
         self.assertIn("event_count", {r["key"] for r in score_candidate(candidate(eventCount=2))["reasons"]})
         self.assertNotIn("event_count", {r["key"] for r in score_candidate(candidate(eventCount=1))["reasons"]})
+
+    def test_long_display_bonus_tiers_use_longest_single_event_span(self) -> None:
+        # 按最长单段现有事件取一档，不累计多段；理由展示时长与分档。
+        def verdict_with_spans(*spans_ms: int) -> dict[str, object]:
+            events = [
+                {"startMs": i * 1_000_000, "endMs": i * 1_000_000 + span, "hits": 4,
+                 "avgConf": 0.9, "frames": [], "evidence": []}
+                for i, span in enumerate(spans_ms)
+            ]
+            return score_candidate(candidate(eventCount=len(events), events=events))
+
+        long_reason = next(r for r in verdict_with_spans(136_000)["reasons"] if r["key"] == "long_display")
+        self.assertEqual(int(long_reason["delta"]), 5)
+        self.assertIn("136.0 秒", str(long_reason["detail"]))
+        # 只取一档：最长段落在 10–30 秒间时 +3，再多短段也不累计升档。
+        mid = verdict_with_spans(12_000, 12_000, 12_000)
+        self.assertEqual(next(int(r["delta"]) for r in mid["reasons"] if r["key"] == "long_display"), 3)
+        # 临界值：30 秒整 +5；999ms 差一档 +3；10 秒整 +3；差一档不加分。
+        self.assertEqual(int(verdict_with_spans(30_000)["score"] - verdict_with_spans(29_999)["score"]), 2)
+        for span, bonus in ((30_000, 5), (29_999, 3), (10_000, 3), (9_999, 0)):
+            with self.subTest(span=span):
+                verdict = verdict_with_spans(span)
+                self.assertEqual(int(verdict.get("durationBonus", 0)), bonus)
+        # 时长字段随评分落盘，供确认页例外与指标展示。
+        applied = apply_scoring([candidate(eventCount=1, events=[
+            {"startMs": 0, "endMs": 35_000, "hits": 4, "avgConf": 0.9, "frames": [], "evidence": []}])],
+            min_score=60,
+        )
+        self.assertEqual(applied[0]["durationBonus"], 5)
+        self.assertEqual(applied[0]["longestDisplayMs"], 35_000)
+        # 无事件（如合成夹具）不加分。
+        self.assertEqual(score_candidate(candidate(events=[], eventCount=0))["durationBonus"], 0)
 
     def test_length_fit_bonus_descends_with_length(self) -> None:
         def length_reason(word: str) -> dict[str, object]:
