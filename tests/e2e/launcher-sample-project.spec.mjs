@@ -27,6 +27,7 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
       if (method === 'get_server_status') return { ok: true, running: false };
+      if (method === 'get_recent_projects') return { ok: true, enabled: true, entries: [] };
       if (method === 'start_sample_project') {
         window.sampleCalls.push([method, payload]);
         return window.sampleFailure ? { ok: false, code: 'sample_project_editor_active' } : {

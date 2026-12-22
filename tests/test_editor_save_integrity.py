@@ -141,7 +141,7 @@ class EditorSaveIntegrityTests(unittest.TestCase):
     def test_other_instance_cannot_enter_publish_during_commit(self):
         other = self.open_server(self.path)
         other_page = other.project_binding_payload()
-        real_publish = server_editor.write_project_json
+        real_publish = server_editor.publish_project
         entered, release = threading.Event(), threading.Event()
         result = []
 
@@ -152,7 +152,7 @@ class EditorSaveIntegrityTests(unittest.TestCase):
                     raise AssertionError("test did not release writer")
             return real_publish(*args, **kwargs)
 
-        with mock.patch.object(server_editor, "write_project_json", side_effect=blocked):
+        with mock.patch.object(server_editor, "publish_project", side_effect=blocked):
             thread = threading.Thread(target=lambda: result.append(
                 self.save(self.server, self.server.project_binding_payload(), "first")))
             thread.start()
@@ -221,7 +221,7 @@ class EditorSaveIntegrityTests(unittest.TestCase):
 
     def test_backup_and_settings_warning_after_publish_does_not_lie_or_repeat(self):
         first = self.server.project_binding_payload()
-        with (mock.patch.object(server_editor, "write_backup", side_effect=OSError(errno.ENOSPC, "full")),
+        with (mock.patch.object(server_editor, "write_backup_content", side_effect=OSError(errno.ENOSPC, "full")),
               mock.patch.object(self.server, "persist_settings", side_effect=PermissionError("unavailable"))):
             status, receipt = self.save(self.server, first, "published", backupLimit=2)
         self.assertEqual(status, 200)
@@ -246,7 +246,7 @@ class EditorSaveIntegrityTests(unittest.TestCase):
         for fault, code, options in (
             (mock.patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "full")), "disk_full", {}),
             (mock.patch.object(os, "replace", side_effect=interrupt), "write_failed", {}),
-            (mock.patch.object(server_editor, "write_backup", side_effect=PermissionError("readonly")),
+            (mock.patch.object(server_editor, "write_backup_content", side_effect=PermissionError("readonly")),
              "backup_failed", {"backupLimit": 2, "backupOnly": True}),
         ):
             with self.subTest(code=code), fault:
