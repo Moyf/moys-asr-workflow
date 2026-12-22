@@ -431,8 +431,8 @@ export function initMaweExportSrt() {
   function buildBilingualSrt(removed = []) {
     AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA, 'main_and_extension');
     if (!AsrEditorUtils.TrackPolicy.isTrackEnabled(MaweMultiSubtitleCore.getActiveExtensionTrack(), 'export')) return '';
-    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
     const gapRemoved = Array.isArray(removed) && removed.length > 0;
+    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: gapRemoved });
     const mapping = gapRemoved ? AsrGapRemoveCore.createGapTimeMapping(removed) : null;
     const secondary = cleanupSegments(MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || []);
     return AsrEditorUtils.buildBilingualSrtPayload(

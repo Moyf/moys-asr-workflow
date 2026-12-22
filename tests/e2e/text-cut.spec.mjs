@@ -114,6 +114,27 @@ test('presets and custom text create only selected gaps; original stays intact t
   expect(created.compressed).toContain('大家好，先看，这个留下。');
   expect(created.preview).toBe('大家好，先看，这个留下。');
   expect(created.compressed).not.toContain('呃，');
+  const bilingual = await page.evaluate(() => {
+    const project = MaweBoot.DATA;
+    const { tracks, bilingual } = project;
+    const secondary = { id: 'translation', role: 'secondary', enabled: true, name: 'Translation',
+      segments: [{ id: 'translation-1', start: 100, end: 2500, text: 'Hello everyone.' }] };
+    project.tracks = [...tracks.filter(track => track.role !== 'secondary'), secondary];
+    project.bilingual = { active_track_id: secondary.id, display_mode: 'both' };
+    try {
+      return {
+        original: MaweExportSrt.buildBilingualSrt(),
+        compressed: MaweExportSrt.buildBilingualSrt(MaweGapRemoveData.getRemovedGapRanges()),
+      };
+    } finally {
+      project.tracks = tracks;
+      project.bilingual = bilingual;
+    }
+  });
+  expect(bilingual.original).toContain(sourceText);
+  expect(bilingual.compressed).toContain('Hello everyone.');
+  expect(bilingual.compressed).toContain('大家好，先看，这个留下。');
+  expect(bilingual.compressed).not.toContain('呃，');
   expect(created.cuts.map(({ start, end }) => [start, end])).toEqual([[100, 340], [1060, 1280]]);
   expect(created.silence).toHaveLength(1);
   expect(created.intervals).toEqual([{ start: 0, end: 100 }, { start: 340, end: 1060 },
