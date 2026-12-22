@@ -21,8 +21,8 @@ MAW 常见问题（随发布包附带）
 1. 找到最初从 GitHub 下载的 MAW-*.zip，右键 -> 属性。
 2. 在“常规”页勾选“解除锁定”（英文 Windows 为 Unblock），点击“应用”。
 3. 删除或移走旧的解压目录。
-4. 从已经解除锁定的 ZIP 重新解压完整目录，然后启动目录中的 MAW.exe。
-5. 不要只复制 MAW.exe；MAW.exe 旁边的运行时目录和 DLL 必须完整保留。
+4. 从已经解除锁定的 ZIP 重新解压完整目录，然后启动目录中的 MAW-Starlight-Portable.exe。
+5. 不要只复制 MAW-Starlight-Portable.exe；MAW-Starlight-Portable.exe 旁边的运行时目录和 DLL 必须完整保留。
 
 如果系统自带的解压方式仍然出现同样问题，可以使用 Bandizip 等可靠的解压软件，
 重新解压完整 ZIP；仍建议先解除原始 ZIP 的锁定。

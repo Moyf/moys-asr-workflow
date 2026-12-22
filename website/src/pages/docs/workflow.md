@@ -17,7 +17,7 @@ source: "docs/user/WORKFLOW.md"
 
 ### 使用图形包
 
-从 [Releases](https://github.com/Moyf/moys-asr-workflow/releases/latest) 下载对应系统和架构的附件，解压完整目录后启动 `MAW.exe`（Windows）或 `MAW.app`（macOS）。具体可用平台以该版本附件为准。
+从 [Releases](https://github.com/Moyf/moys-asr-workflow/releases/latest) 下载对应系统和架构的附件，解压完整目录后启动 `MAW-Starlight-Portable.exe`（Windows）或 `MAW-Starlight.app`（macOS 标准版，精简版为 `MAW-Starlight-Lite.app`）。具体可用平台以该版本附件为准。
 
 - 完整版 `MAW` 包含 Python 运行时及 FFmpeg / FFprobe，无需另外安装。
 - `MAW-lite` 不含 FFmpeg / FFprobe，需要系统提供这两个工具。
@@ -56,7 +56,7 @@ Qwen 北京地域默认可直接使用；新加坡需要同时配置地域和 Wo
 也可以使用公开 CLI。以下路径以 Windows PowerShell 为例，含空格时必须加引号：
 
 ```powershell
-.\MAW.exe -i "D:\Videos\example.mp4" -o "D:\Output\example.srt" -ll 2m
+.\MAW-Starlight-Portable.exe -i "D:\Videos\example.mp4" -o "D:\Output\example.srt" -ll 2m
 ```
 
 源码中相同入口为：

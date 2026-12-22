@@ -18,7 +18,7 @@
 ## CLI
 
 ```powershell
-.\MAW.exe --align-script "script.txt" -i "recording.mp4" --language zh
+.\MAW-Starlight-Portable.exe --align-script "script.txt" -i "recording.mp4" --language zh
 ```
 
 源码方式（已安装本地模型依赖）或已安装 Launcher 管理的本地运行环境：
@@ -48,7 +48,7 @@ CLI 优先使用已就绪的 MAW 本地模型运行环境，否则使用当前 P
 例如在准备模型前检查长录音；返回的 `anchors` 可作为人工锚点文件的参考，须试听确认，不能据此断言文稿与声音吻合：
 
 ```powershell
-.\MAW.exe --align-script "script.txt" -i "recording.wav" --alignment-check
+.\MAW-Starlight-Portable.exe --align-script "script.txt" -i "recording.wav" --alignment-check
 ```
 
 ## 短录音与长录音
@@ -73,7 +73,7 @@ CLI 优先使用已就绪的 MAW 本地模型运行环境，否则使用当前 P
 ```
 
 ```powershell
-.\MAW.exe --align-script "script.txt" -i "recording.wav" --alignment-anchors "anchors.json"
+.\MAW-Starlight-Portable.exe --align-script "script.txt" -i "recording.wav" --alignment-anchors "anchors.json"
 ```
 
 Launcher 同一面板可以选择此 JSON。人工锚点优先于自动策略，短录音也可使用；不需要一行一个停顿，但提供者必须确认每组录音与其文稿对应。

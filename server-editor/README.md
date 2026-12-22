@@ -20,10 +20,10 @@ uv run --no-sync python server-editor/serve.py
 uv run --no-sync python server-editor/serve.py --blank
 
 # 指定端口且不打开浏览器
-uv run --no-sync python server-editor/serve.py "project.mosp" --port 8250 --no-open
+uv run --no-sync python server-editor/serve.py "project.mosp" --port 8350 --no-open
 ```
 
-源码入口省略端口时从 8250 起寻找空闲端口，终端打印实际地址；显式端口被占用会报错，`--port 0` 由系统分配。公开 `MAW.exe --server` 的端口规则不同，不支持 0。
+源码入口省略端口时从 8350 起寻找空闲端口，终端打印实际地址；显式端口被占用会报错，`--port 0` 由系统分配。公开 `MAW-Starlight-Portable.exe --server` 的端口规则不同，不支持 0。
 
 启动后先提供准备页面，再加载工程、媒体和波形；出错时保留具体原因。终端 Ctrl+C 停止。
 
@@ -31,7 +31,7 @@ uv run --no-sync python server-editor/serve.py "project.mosp" --port 8250 --no-o
 
 便携包和源码环境可在当前 Windows 用户下注册协议，无需管理员权限。先在注册表编辑器检查 `HKEY_CURRENT_USER\Software\Classes\maw` 和 `HKEY_LOCAL_MACHINE\Software\Classes\maw`。如果已有处理程序，先确认它属于要替换的 MAW，不要直接覆盖其他应用的关联。
 
-将下方内容保存为 `.reg` 文件（UTF-16 LE、带 BOM），把示例路径换成解压后 `MAW.exe` 的绝对路径。保留双反斜杠、转义的引号及最后的 `\"%1\"`。核对后再用注册表编辑器导入。
+将下方内容保存为 `.reg` 文件（UTF-16 LE、带 BOM），把示例路径换成解压后 `MAW-Starlight-Portable.exe` 的绝对路径。保留双反斜杠、转义的引号及最后的 `\"%1\"`。核对后再用注册表编辑器导入。
 
 ```reg
 Windows Registry Editor Version 5.00
@@ -41,7 +41,7 @@ Windows Registry Editor Version 5.00
 "URL Protocol"=""
 
 [HKEY_CURRENT_USER\Software\Classes\maw\shell\open\command]
-@="\"D:\\Apps\\MAW\\MAW.exe\" --protocol-uri \"%1\""
+@="\"D:\\Apps\\MAW-Starlight\\MAW-Starlight-Portable.exe\" --protocol-uri \"%1\""
 ```
 
 源码环境需先准备好可正常启动的 Launcher 和 Editor；将最后一行换成下面的形式，分别填写已配置的 Python 解释器和 `maw_gui.py` 的绝对路径：
@@ -65,7 +65,7 @@ Windows Registry Editor Version 5.00
 
 Server 根据工程 `media` 引用或 `-m` 加载媒体；相对引用以工程目录为基准，保存时优先写相对路径（包括 `../clip.mp4`），跨盘才使用绝对路径。旧 `_maw` / `*_maw` 工程在原路径及同目录匹配失败后，只尝试父目录中的原引用完整文件名，不递归扫描。
 
-`-m` 默认只覆盖本次运行；源码入口加 `--remember-media` 可在工程成功加载后只将媒体关联写回原文件，并保留 `.bak`，写回失败在准备页面显示错误。Launcher 的「记住关联，更新工程文件」默认勾选，会使用这个入口；取消后仍可在编辑器主动保存关联。该选项不是公开 `MAW.exe --server` CLI 参数。
+`-m` 默认只覆盖本次运行；源码入口加 `--remember-media` 可在工程成功加载后只将媒体关联写回原文件，并保留 `.bak`，写回失败在准备页面显示错误。Launcher 的「记住关联，更新工程文件」默认勾选，会使用这个入口；取消后仍可在编辑器主动保存关联。该选项不是公开 `MAW-Starlight-Portable.exe --server` CLI 参数。
 
 空白页面中拖入工程时，浏览器拿不到真实文件路径。Server 只能根据工程的绝对媒体引用定位同目录同名工程，并验证内容一致后接管；相对引用、媒体已移动或文件不一致会回退到浏览器导入，需要选择媒体并导出保存。
 

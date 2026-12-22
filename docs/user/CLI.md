@@ -1,6 +1,6 @@
 # MAW 命令行与自动化
 
-公开 CLI 通过 Release 包的 `MAW.exe` 调用；源码中把它替换为 `uv run --no-sync python maw_gui.py`。下面的 Windows 示例使用 PowerShell，其他系统请使用实际的可执行文件路径。
+以下示例使用 2.0 Windows 便携版的 `MAW-Starlight-Portable.exe`。使用 Windows 安装版时替换为 `MAW-Starlight.exe`，源码运行时替换为 `uv run --no-sync python maw_gui.py`。下面的 Windows 示例使用 PowerShell，其他系统请使用实际的可执行文件路径。
 
 先运行 `--help` 确认所用版本支持的参数。帮助不会调用 ASR。配置字段与 `.env` 位置统一见 [服务商配置](PROVIDERS.md)。
 
@@ -24,8 +24,8 @@
 公开 CLI 只选择云端供应商和实验性必剪；本地 ASR 使用独立模块命令，见 [LOCAL_ASR](LOCAL_ASR.md)。`--transcribe*`、`--serve` 是内部兼容入口，不用于新自动化。
 
 ```powershell
-.\MAW.exe --help
-.\MAW.exe -i "D:\Videos\clip.mp4" -o "D:\Output\clip.srt" -ll 2m
+.\MAW-Starlight-Portable.exe --help
+.\MAW-Starlight-Portable.exe -i "D:\Videos\clip.mp4" -o "D:\Output\clip.srt" -ll 2m
 ```
 
 - `-o SRT [MOSP]` 最多接受两个路径；只给 SRT 时生成同名 `.mosp`。
@@ -39,7 +39,7 @@
 ## 直接打开转写对比
 
 ```powershell
-.\MAW.exe --compare "before.mosp" "after.srt"
+.\MAW-Starlight-Portable.exe --compare "before.mosp" "after.srt"
 ```
 
 按参数顺序载入最多 10 份 `.mosp`、`.srt` 或字幕工程 `.json`，不修改输入或调用转写服务。关闭对比窗口后，命令退出；这不是双文件「时间码对比」或机器可读差异接口。
@@ -49,10 +49,10 @@
 以下本地字幕文件命令面向 2.0。每次处理一个文件；批量平移指该文件里的所有字幕，不是一次传多份文件。不用模型或 API Key。
 
 ```powershell
-.\MAW.exe --inspect-subtitles "cut.mosp"
-.\MAW.exe --shift-subtitles "cut.mosp" --offset-ms -250 --dry-run
-.\MAW.exe --shift-subtitles "cut.mosp" --offset-ms -250 -o "cut.earlier.mosp"
-.\MAW.exe --shift-subtitles "captions.srt" --offset-ms 500 -o "captions.later.srt"
+.\MAW-Starlight-Portable.exe --inspect-subtitles "cut.mosp"
+.\MAW-Starlight-Portable.exe --shift-subtitles "cut.mosp" --offset-ms -250 --dry-run
+.\MAW-Starlight-Portable.exe --shift-subtitles "cut.mosp" --offset-ms -250 -o "cut.earlier.mosp"
+.\MAW-Starlight-Portable.exe --shift-subtitles "captions.srt" --offset-ms 500 -o "captions.later.srt"
 ```
 
 - 毫秒偏移是整数。正值让字幕变晚，负值提前。不剪掉超界字幕，不改写原文件。除预检外，只接受一个新输出路径，目录须已存在；不覆盖其他文件。
@@ -64,8 +64,8 @@
 ## 将旧 MOSP 显式转换到 v2
 
 ```powershell
-.\MAW.exe --upgrade-project "old.mosp" --dry-run
-.\MAW.exe --upgrade-project "old.mosp" -o "converted.mosp"
+.\MAW-Starlight-Portable.exe --upgrade-project "old.mosp" --dry-run
+.\MAW-Starlight-Portable.exe --upgrade-project "old.mosp" -o "converted.mosp"
 ```
 
 - 接受 v1、v1.5 以及未标注 schema 的旧 MOSP/JSON；拒绝已是 v2 或未知格式。在 2.0 CLI 中运行，不是 1.x 更新，也不会在检查工程时自动写回。
@@ -140,25 +140,25 @@ Qwen3-ASR 不支持说话人开关；必剪不支持模型、语言或说话人�
 Qwen-Audio 热词、上下文和说话人颜色：
 
 ```powershell
-.\MAW.exe -i "D:\Videos\interview.mp4" -o "D:\Output\interview.srt" --speaker-colors --hotword "专有名词" --context-file "D:\Config\context.txt"
+.\MAW-Starlight-Portable.exe -i "D:\Videos\interview.mp4" -o "D:\Output\interview.srt" --speaker-colors --hotword "专有名词" --context-file "D:\Config\context.txt"
 ```
 
 Fun-ASR、Soniox、豆包和腾讯云：
 
 ```powershell
-.\MAW.exe --model fun-asr -i "clip.mp4" -o "clip-funasr.srt" --speaker
-.\MAW.exe --provider soniox -i "clip.mp4" -o "clip-soniox.srt" --language zh,en --speaker
-.\MAW.exe --provider doubao -i "clip.mp4" -o "clip-doubao.srt" --hotword "专有名词"
-.\MAW.exe --provider moss -i "clip.mp4" -o "clip-moss.srt" --speaker-colors --hotword "专有名词"
-.\MAW.exe --provider tencent -i "clip.mp4" -o "clip-tencent.srt" --file-url "https://example.com/clip.wav"
+.\MAW-Starlight-Portable.exe --model fun-asr -i "clip.mp4" -o "clip-funasr.srt" --speaker
+.\MAW-Starlight-Portable.exe --provider soniox -i "clip.mp4" -o "clip-soniox.srt" --language zh,en --speaker
+.\MAW-Starlight-Portable.exe --provider doubao -i "clip.mp4" -o "clip-doubao.srt" --hotword "专有名词"
+.\MAW-Starlight-Portable.exe --provider moss -i "clip.mp4" -o "clip-moss.srt" --speaker-colors --hotword "专有名词"
+.\MAW-Starlight-Portable.exe --provider tencent -i "clip.mp4" -o "clip-tencent.srt" --file-url "https://example.com/clip.wav"
 ```
 
 OpenAI 兼容服务与实验必剪：
 
 ```powershell
-.\MAW.exe --provider openai --model whisper-1 -i "clip.mp4" -o "clip-openai.srt"
-.\MAW.exe --provider openai --base-url "https://openrouter.ai/api/v1" --model "openai/whisper-1" -i "clip.mp4" -o "clip-router.srt"
-.\MAW.exe --provider bcut -i "clip.mp4" -o "clip-bcut.srt" -ll 2m
+.\MAW-Starlight-Portable.exe --provider openai --model whisper-1 -i "clip.mp4" -o "clip-openai.srt"
+.\MAW-Starlight-Portable.exe --provider openai --base-url "https://openrouter.ai/api/v1" --model "openai/whisper-1" -i "clip.mp4" -o "clip-router.srt"
+.\MAW-Starlight-Portable.exe --provider bcut -i "clip.mp4" -o "clip-bcut.srt" -ll 2m
 ```
 
 CLI 不为 OpenRouter 模型自动补前缀，必须填服务商实际模型 ID。兼容接口只返回纯文本时不能生成字幕。以上 URL 示例需替换为真实、可访问且允许提交的地址。
@@ -166,7 +166,7 @@ CLI 不为 OpenRouter 模型自动补前缀，必须填服务商实际模型 ID�
 ## 烧录字幕
 
 ```powershell
-.\MAW.exe --burn "clip.srt" -i "clip.mp4" --encoder amf
+.\MAW-Starlight-Portable.exe --burn "clip.srt" -i "clip.mp4" --encoder amf
 ```
 
 - `--burn SUBTITLE` 接受 SRT/ASS/SSA 或 `.mosp`/`.json` 工程，与工具箱「烧录字幕」共用转换和编码流程。SRT 使用样式库的烧录样式，ASS/SSA 使用文件内嵌样式。
@@ -201,14 +201,14 @@ uv run --no-sync python -m maw.asr.qwen "clip.mp4" -o "clip.srt" --json --no-htm
 ## Server 管理
 
 ```powershell
-.\MAW.exe --server --port 8250 "D:\Projects\clip.mosp" --media "D:\Videos\clip.mp4" --no-open
-.\MAW.exe --stop-server --port 8250
+.\MAW-Starlight-Portable.exe --server --port 8350 "D:\Projects\clip.mosp" --media "D:\Videos\clip.mp4" --no-open
+.\MAW-Starlight-Portable.exe --stop-server --port 8350
 ```
 
 | 参数 | 含义 |
 | --- | --- |
-| `--server [PORT]` | 前台启动，默认端口 8250。也可把工程路径放在该参数后。 |
-| `--stop-server [PORT]` | 停止指定端口的 MAW Server，默认 8250。 |
+| `--server [PORT]` | 前台启动，默认端口 8350。也可把工程路径放在该参数后。 |
+| `--stop-server [PORT]` | 停止指定端口的 MAW Server，默认 8350。 |
 | `--port PORT` | 显式端口，公开 CLI 接受 1–65535。 |
 | `PROJECT` | 启动时打开 `.mosp` / `.json`，只能与 `--server` 同用。 |
 | `--media PATH` | 覆盖媒体引用，需指定工程。 |
@@ -229,7 +229,7 @@ Server 只监听 `127.0.0.1`，转写参数不能与 Server 模式混用。`--se
 4. 同时检查退出码与 SRT / MOSP 文件；仅出现进度信息不算成功。
 
 ```powershell
-$maw = "D:\Apps\MAW\MAW.exe"
+$maw = "D:\Apps\MAW-Starlight\MAW-Starlight-Portable.exe"
 $srtPath = "D:\Output\clip.srt"
 $mospPath = "D:\Output\clip.mosp"
 & $maw -i "D:\Videos\clip.mp4" -o $srtPath $mospPath

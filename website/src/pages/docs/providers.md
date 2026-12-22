@@ -26,9 +26,10 @@ MAW 不托管转写服务。云端方式把音频直接交给所选服务商，�
 
 在 Launcher 选择服务并保存配置，或从 `.env.example` 创建自己的 `.env`。Key 只存本机，不写工程，不应出现在命令行、日志、截图或对话中。
 
-- 源码运行：读取仓库根目录 `.env`。
-- 打包应用：优先使用应用程序同目录 `.env`，不存在时回退到 MAW 用户数据目录。
-- 用户数据目录：Windows `%LOCALAPPDATA%/MAW`；macOS `~/Library/Application Support/MAW`；Linux `$XDG_DATA_HOME/MAW`（未设置时 `~/.local/share/MAW`）。
+- Windows 安装版和 macOS 应用从 2.0 的用户数据目录读取 `.env`，不沿用 1.x 的密钥文件。
+- Windows 便携版优先使用可执行文件旁已有的 `.env`，否则使用 2.0 用户数据目录下的 `.env`。源码运行默认使用仓库根目录下的 `.env`。
+- 2.0 的用户数据目录在 Windows 为 `%LOCALAPPDATA%/MAW-Starlight`，在 macOS 为 `~/Library/Application Support/MAW-Starlight`，在 Linux 为 `$XDG_DATA_HOME/MAW-Starlight`（未设置时为 `~/.local/share/MAW-Starlight`）。
+- 源码和便携版可通过 `MAW_ENV_FILE`、`MAW_APP_DATA_ROOT` 分别指定密钥文件和用户数据目录。Windows 安装版和 macOS 应用忽略这两项设置。
 - 环境变量优先于 `.env`。修改文件却不生效时，检查是否有同名环境变量覆盖。
 
 获取密钥：[阿里云百炼](https://platform.qianwenai.com/home/)、[Soniox Console](https://console.soniox.com)、[火山引擎 API Key](https://console.volcengine.com/speech/new/setting/apikeys)、[腾讯云密钥管理](https://console.cloud.tencent.com/tokenhub/apikey)、[OpenAI Platform](https://platform.openai.com/api-keys)、[OpenRouter](https://openrouter.ai/keys)、[MOSS 开放平台](https://platform.moss.cn/app/api-keys)。
@@ -100,7 +101,7 @@ Base URL 可填写根地址、`/v1` 地址或完整 `/audio/transcriptions` 地�
 
 Launcher 为 OpenRouter 的内置模型自动补完整 `openai/...` ID，公开 CLI 不猜测前缀。其他兼容服务请选自定义模型并填写其实际 ID。Launcher 的模型列表表示程序已有适配，不保证每个账户或中转站都提供对应服务。
 
-Prompt、Keywords 和 diarized JSON 按模型能力使用。Launcher 与底层 `python -m maw.asr.openai` 模块命令提供这些增强入口，公开 `MAW.exe` CLI 当前仅提供基础兼容转写参数；不要把底层模块命令参数直接传给它。说话人模式不能与 Prompt / Keywords 混用。
+Prompt、Keywords 和 diarized JSON 按模型能力使用。Launcher 与底层 `python -m maw.asr.openai` 模块命令提供这些增强入口，公开 `MAW-Starlight-Portable.exe` CLI 当前仅提供基础兼容转写参数；不要把底层模块命令参数直接传给它。说话人模式不能与 Prompt / Keywords 混用。
 
 ## 费用与数据政策
 
