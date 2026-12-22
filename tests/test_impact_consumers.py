@@ -104,6 +104,18 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertFalse(tool['preparation']['application'])
         self.assertFalse(tool['preparation']['real_media'])
 
+    def test_browser_server_waveform_requires_media_tools(self):
+        path = 'tests/e2e/filmstrip.spec.mjs'
+        plan = impact.select_packs([path])
+        self.assertEqual(plan['e2e_specs'], [path])
+        self.assertTrue(plan['preparation']['real_media'])
+        self.assertTrue(impact.browser_ffmpeg_consumed(
+            "startServer(project, media, port, { extractWaveform: mode === 'cold' })"))
+        self.assertFalse(impact.browser_ffmpeg_consumed(
+            "startServer(project, media, port, { extractWaveform: false })"))
+        self.assertFalse(impact.browser_ffmpeg_consumed(
+            "startServer(project, media, port) // { extractWaveform: true }"))
+
     def test_color_filter_selects_observed_behavior_not_unrelated_helpers(self):
         plan = impact.select_packs(['web/editor/cues/editor-color-filter.js'])
         self.assertEqual(plan['mode'], 'targeted')

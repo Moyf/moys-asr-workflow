@@ -665,12 +665,23 @@ def _js_python_fixtures(source: str, name: str = '') -> frozenset[str]:
 
 @lru_cache(maxsize=128)
 def browser_ffmpeg_consumed(source: str) -> bool:
-    """Find direct media commands and the Python helper that renders with libass."""
+    """Find media commands, server waveform extraction and libass fixtures."""
     if ASS_PIXEL_ORACLE in _js_python_fixtures(source):
         return True
-    if not any(name in source for name in ('ffmpeg', 'ffprobe', 'FFMPEG_PATH')):
+    if not any(name in source for name in ('ffmpeg', 'ffprobe', 'FFMPEG_PATH', 'extractWaveform')):
         return False
     tokens = _js_tokens(source)
+    if 'extractWaveform' in source:
+        # The E2E helper normally passes --no-waveform. Conditional opt-ins
+        # also need FFmpeg when the spec reaches the extraction branch.
+        for i, token in enumerate(tokens[:-1]):
+            if token != 'startServer' or tokens[i + 1] != '(':
+                continue
+            args = tokens[i + 2:_js_end(tokens, i + 1)]
+            for j, name in enumerate(args[:-2]):
+                if (name in {'extractWaveform', '"extractWaveform"', "'extractWaveform'"}
+                        and args[j + 1] == ':' and args[j + 2] != 'false'):
+                    return True
     bindings = {name for name, argument in _js_const_bindings(tokens) if _js_ffmpeg_executable(argument)}
     for i, token in enumerate(tokens[:-2]):
         if token not in JS_PROCESS_CALLS or tokens[i + 1] != '(':
