@@ -58,7 +58,8 @@ async function bulkDelete(page) {
     MaweSelection.addManyToSelection([1]);
   });
   await page.locator('.cue[data-idx="0"] .text').first().click({ button: 'right' });
-  await page.locator('#ctxmenu').getByText('删除 2 条字幕', { exact: true }).click();
+  // The menu counts both selected main cues and their bound secondary cue.
+  await page.locator('#ctxmenu').getByText('删除 3 条字幕', { exact: true }).click();
 }
 
 test('batch delete restores the v2 project, groups, linked subtitle and word items in one Undo', async ({ page }, testInfo) => {
