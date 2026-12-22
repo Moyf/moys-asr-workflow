@@ -185,19 +185,21 @@ export function createUtilsModule(dependencies) {
   }
 
 
-  function fcpClipItem({ id, fileId, name, path, width = undefined, height = undefined, sourceStartMs, sourceEndMs, sourceStartFrame = null, startMs, endMs, startFrame = undefined, endFrame = undefined, plan, mediaKind, track, link = undefined, defineFile = true }) {
+  function fcpClipItem({ id, fileId, name, path, width = undefined, height = undefined, sourceStartMs, sourceEndMs, sourceStartFrame = null, startMs, endMs, startFrame = undefined, endFrame = undefined, plan, mediaKind, track, link = undefined, defineFile = true, sourceAudioChannels = 2 }) {
     const sourceRange = fcpTimeRange(sourceStartMs, sourceEndMs, plan);
     const timeline = fcpTimeRange(startMs, endMs, plan);
     const url = escapeExportXml(exportPathToFileUrl(path));
     const isSticker = mediaKind === 'sticker';
-    const media = mediaKind === 'audio' ? '<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex><channel>1</channel><channelcount>2</channelcount></sourcetrack>'
+    const media = mediaKind === 'audio' ? `<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex><channel>1</channel><channelcount>${sourceAudioChannels}</channelcount></sourcetrack>`
       : '<sourcetrack><mediatype>video</mediatype><trackindex>1</trackindex></sourcetrack>';
     const sourceDuration = exportPlanFrame(plan, plan.sourceDurationMs, 'ceil');
+    const fileAudio = sourceAudioChannels > 0
+      ? `<audio><duration>${sourceDuration}</duration><channelcount>${sourceAudioChannels}</channelcount></audio>` : '';
     const fileMedia = mediaKind === 'audio'
-      ? `<media><audio><duration>${sourceDuration}</duration><channelcount>2</channelcount></audio></media>`
+      ? `<media>${fileAudio}</media>`
       : isSticker
         ? `<media><video><samplecharacteristics><rate><timebase>${plan.frameProfile.numerator}/${plan.frameProfile.denominator}</timebase><ntsc>${plan.frameProfile.denominator === 1001 ? 'TRUE' : 'FALSE'}</ntsc></rate><width>${Number.isInteger(width) && width > 0 ? width : 720}</width><height>${Number.isInteger(height) && height > 0 ? height : 480}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></video></media>`
-        : `<media><video><duration>${sourceDuration}</duration></video><audio><duration>${sourceDuration}</duration><channelcount>2</channelcount></audio></media>`;
+        : `<media><video><duration>${sourceDuration}</duration></video>${fileAudio}</media>`;
     // pathurl 必须紧贴 <name> 且位于 <media> 之前，否则达芬奇无法回链媒体
     // （BV195xo6JExV 实测）；节点顺序对齐 PR 导出：name → pathurl → duration
     // → rate → timecode → media。
@@ -238,7 +240,13 @@ export function createUtilsModule(dependencies) {
     const sequenceHeight = Number.isInteger(exportPlan.media.height) && exportPlan.media.height > 0
       ? exportPlan.media.height : 1080;
     const videoFormat = `<format><samplecharacteristics>${fcpRate(exportPlan.frameProfile)}<width>${sequenceWidth}</width><height>${sequenceHeight}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format>`;
-    const audioFormat = '<format><samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics></format>';
+    // The expert export defaults stay byte-for-byte unchanged. The workbench
+    // supplies observed metadata for the first referenced stream, or no stream.
+    const sourceAudioChannels = options.sourceAudio === null ? 0
+      : Number.isSafeInteger(options.sourceAudio?.channels) && options.sourceAudio.channels > 0 ? options.sourceAudio.channels : 2;
+    const sourceAudioSampleRate = Number.isSafeInteger(options.sourceAudio?.sampleRate) && options.sourceAudio.sampleRate > 0
+      ? options.sourceAudio.sampleRate : 48000;
+    const audioFormat = `<format><samplecharacteristics><depth>16</depth><samplerate>${sourceAudioSampleRate}</samplerate></samplecharacteristics></format>`;
     const sourceTracks = [];
     const intervals = Array.isArray(exportPlan.keptIntervals) ? exportPlan.keptIntervals : [];
     // 时间线边界在 ms 域按保留区间长度精确累加，再对每个边界单次取整（floor，
@@ -258,15 +266,15 @@ export function createUtilsModule(dependencies) {
         path: exportPlan.media.path, sourceStartMs: interval.start, sourceEndMs: interval.end,
         sourceStartFrame: exportPlanFrame(exportPlan, interval.start, 'floor'),
         startMs: msBoundaries[index], endMs: msBoundaries[index + 1],
-        startFrame: boundaries[index], endFrame: boundaries[index + 1], plan: exportPlan, mediaKind: mediaType, track: 'source', defineFile: index === 0,
+        startFrame: boundaries[index], endFrame: boundaries[index + 1], plan: exportPlan, mediaKind: mediaType, track: 'source', defineFile: index === 0, sourceAudioChannels,
       }));
     });
-    const audioTracks = hasVideo ? intervals.map((interval, index) => fcpClipItem({
+    const audioTracks = hasVideo && sourceAudioChannels > 0 ? intervals.map((interval, index) => fcpClipItem({
       id: `audio-clip-${index + 1}`, fileId: 'file-source-audio', name: `${fileBasename(exportPlan.media.path)} audio [${index + 1}]`,
       path: exportPlan.media.path, sourceStartMs: interval.start, sourceEndMs: interval.end,
       sourceStartFrame: exportPlanFrame(exportPlan, interval.start, 'floor'),
       startMs: msBoundaries[index], endMs: msBoundaries[index + 1],
-      startFrame: boundaries[index], endFrame: boundaries[index + 1], plan: exportPlan, mediaKind: 'audio', track: 'source-audio', link: `video-clip-${index + 1}`, defineFile: index === 0,
+      startFrame: boundaries[index], endFrame: boundaries[index + 1], plan: exportPlan, mediaKind: 'audio', track: 'source-audio', link: `video-clip-${index + 1}`, defineFile: index === 0, sourceAudioChannels,
     })) : [];
     const videoTracks = hasVideo ? [`<track>${sourceTracks.join('')}</track>`] : [];
     const stickerFileIds = new Map();
@@ -286,7 +294,7 @@ export function createUtilsModule(dependencies) {
         });
         return `<track>${clip}</track>`;
       }).filter(Boolean);
-    const stickerTracks = hasVideo
+    const stickerTracks = hasVideo && options.includeStickers !== false
       ? buildStickerTracks(exportPlan.stickers, 'sticker', 'sticker')
         .concat(buildStickerTracks(exportPlan.overlayStickers, 'overlay-sticker', 'overlay-sticker'))
       : [];
@@ -313,7 +321,8 @@ export function createUtilsModule(dependencies) {
       return generators ? `<track>${generators}</track>` : '';
     }).filter(Boolean) : [];
     const video = hasVideo ? `<video>${videoFormat}${videoTracks.concat(stickerTracks, textTracks).join('')}</video>` : '';
-    const audio = mediaType === 'audio' ? `<audio>${audioFormat}<track>${sourceTracks.join('')}</track></audio>` : `<audio>${audioFormat}<track>${audioTracks.join('')}</track></audio>`;
+    const audio = mediaType === 'audio' ? `<audio>${audioFormat}<track>${sourceTracks.join('')}</track></audio>`
+      : sourceAudioChannels > 0 ? `<audio>${audioFormat}<track>${audioTracks.join('')}</track></audio>` : '';
     const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="5"><sequence id="MAW-sequence"><name>MAW FCP 7 Premiere handoff</name><duration>${duration}</duration>${fcpRate(exportPlan.frameProfile)}<media>${video}${audio}</media></sequence></xmeml>`;
     return xml;
   }

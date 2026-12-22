@@ -300,10 +300,10 @@ function showBurnVideoSuccess(message, name, open = null, syncWarning = false) {
 }
 
 function openBurnEncodingDialog(options) {
-  if (activeBurnVideoTask || nativeBurnPicking || document.getElementById('burn-video-encoding')) return;
+  if (activeBurnVideoTask || nativeBurnPicking || document.getElementById('burn-video-encoding')) return false;
   const tr = burnVideoText;
   const config = MaweBoot.SERVER_CONFIG;
-  if (!burnVideoMediaCurrent(config, options.greenScreen === true)) return;
+  if (!burnVideoMediaCurrent(config, options.greenScreen === true) || options.stillCurrent?.() === false) return false;
   const binding = {
     jobsUrl: config.burnVideoJobsUrl, requestToken: config.requestToken,
     bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId,
@@ -358,7 +358,7 @@ function openBurnEncodingDialog(options) {
     event.preventDefault();
     const encoding = values();
     dialog.close();
-    if (!burnVideoBindingCurrent(config, binding)) {
+    if (!burnVideoBindingCurrent(config, binding) || options.stillCurrent?.() === false) {
       MaweHint.flashHint(tr('工程或媒体绑定已变更，请重新发起视频烧录'), 'warning');
       return;
     }
@@ -366,11 +366,12 @@ function openBurnEncodingDialog(options) {
   });
   document.body.append(dialog);
   dialog.showModal();
+  return true;
 }
 
 async function runBurnVideoJob({
   button, label, buildRequest, suggestedName, startHint, successText,
-  greenScreen = false, gapRemoved = false, encoding = null,
+  greenScreen = false, gapRemoved = false, encoding = null, stillCurrent = null, plannedGainDb = null,
 }) {
   const tr = burnVideoText;
   const config = MaweBoot.SERVER_CONFIG;
@@ -390,7 +391,7 @@ async function runBurnVideoJob({
   const jobsUrl = config.burnVideoJobsUrl;
   const bindingEpoch = MaweProjectLoad?.projectBindingEpoch;
   const snapshot = { jobsUrl, requestToken, bindingGeneration, sourceMediaId, sourceName, bindingEpoch, greenScreen };
-  const isBindingCurrent = () => burnVideoBindingCurrent(config, snapshot);
+  const isBindingCurrent = () => stillCurrent?.() !== false && burnVideoBindingCurrent(config, snapshot);
   const nativeSession = nativeBurnConnection ? await nativeBurnConnection : null;
   if (activeBurnVideoTask || nativeBurnPicking) return;
   const mode = greenScreen ? 'green-screen' : gapRemoved ? 'gap-removed' : 'full';
@@ -419,10 +420,10 @@ async function runBurnVideoJob({
 
   // Start lazily, but keep the save picker inside the original user gesture.
   // Only defer building ASS when inventory is still pending.
-  const needsAssFonts = greenScreen || MaweSettings.EDITOR_SETTINGS.assMode === true;
+  const needsAssFonts = !stillCurrent && (greenScreen || MaweSettings.EDITOR_SETTINGS.assMode === true);
   const fontsReady = needsAssFonts ? MaweAssFontAliases?.ensureCoverage?.() : null;
   const deferRequest = needsAssFonts && MaweAssFontAliases?.pending?.();
-  const audioGainDb = MaweAudioProcessing?.settings().gain_db || 0;
+  const audioGainDb = plannedGainDb ?? (MaweAudioProcessing?.settings().gain_db || 0);
   let request;
   const prepareRequest = () => {
     request = buildRequest();
@@ -797,11 +798,14 @@ async function runBurnVideoJob({
 }
 
 // 普通和去空隙烧录分别使用原时间轴和收缩后的字幕。
-function buildBurnVideoSubtitles(gapRemoved = false) {
+function buildBurnVideoSubtitles(gapRemoved = false, observeAssPlan = null) {
   // Burned captions and sticker plans share the media timeline, independently
   // of the subtitle-file preference that extends the first cue to zero.
   let assPlan = null;
-  const options = { alignFirstStart: false, onAssPlan: (plan) => { assPlan = plan; } };
+  const options = { alignFirstStart: false, onAssPlan: (plan) => {
+    assPlan = plan;
+    observeAssPlan?.(plan);
+  } };
   const subtitles = MaweSettings.EDITOR_SETTINGS.assMode === true
     ? { ass: gapRemoved ? MaweExportSrt.buildGapRemovedAss(options) : MaweExportSrt.buildAss(options) }
     : { srt: gapRemoved ? MaweExportSrt.buildGapRemovedSrt(options) : MaweExportSrt.buildSrt(options) };
@@ -922,7 +926,31 @@ function invalidateBurnVideoBinding() {
 }
 const nativeBurnConnection = connectNativeBurn();
 updateBurnVideoButton();
-MaweBurnVideoExport = Object.freeze({ syncButton: updateBurnVideoButton, invalidateBinding: invalidateBurnVideoBinding });
+async function prepareWorkbenchRequest({ gapRemoved, intervals, observeAss }) {
+  const config = MaweBoot.SERVER_CONFIG;
+  if (!burnVideoMediaCurrent(config) || !config.sourceMediaId) return null;
+  if (!MaweHost.files.hasSavePicker() && !await nativeBurnConnection) throw new Error('no-video-save-picker');
+  if (!burnVideoMediaCurrent(config)) return null;
+  if (gapRemoved && !intervals.length) return null;
+  const request = MaweSettings.EDITOR_SETTINGS.assMode === true
+    ? observeAss(onAssPlan => buildBurnVideoSubtitles(gapRemoved, onAssPlan))
+    : buildBurnVideoSubtitles(gapRemoved);
+  if (gapRemoved) request.intervals = intervals.map(({ start, end }) => ({ startMs: start, endMs: end }));
+  return { request };
+}
+
+function openWorkbenchRequest({ button, request, suggestedName, gapRemoved, gainDb, isCurrent }) {
+  return openBurnEncodingDialog({
+    button, suggestedName, gapRemoved, plannedGainDb: gainDb, stillCurrent: isCurrent,
+    buildRequest: () => structuredClone(request),
+    label: gapRemoved ? '重组后烧录视频' : '烧录视频',
+    startHint: 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
+    successText: gapRemoved ? '重组后烧录视频已保存' : '烧录视频已保存',
+  });
+}
+
+MaweBurnVideoExport = Object.freeze({ syncButton: updateBurnVideoButton,
+  invalidateBinding: invalidateBurnVideoBinding, prepareWorkbenchRequest, openWorkbenchRequest });
 
 
 }
