@@ -60,6 +60,7 @@ test('unbound edits recover across real server ports as an isolated copy', async
         value: { writeText: async () => { throw new DOMException('Denied', 'NotAllowedError'); } },
       });
     });
+    await other.addInitScript(() => { window.showSaveFilePicker = undefined; });
     await other.goto(new URL('?lang=en', receiver.url).href);
     await other.getByRole('button', { name: 'Recovery drafts' }).click();
     const recover = other.getByRole('button', { name: 'Recover copy' });
@@ -468,10 +469,19 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
       });
 
       expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject({ silent: true }))).toBe(false);
-      expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
+      expect(await page.evaluate(() => ({ calls: migrationPickerCalls.length, writes: migrationWrites.length, pending: MaweServerSave.requiresMigrationSaveAs })))
+        .toEqual({ calls: 0, writes: 0, pending: true });
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
+      await page.evaluate(() => MaweProjectSave.saveCurrentProject());
+      expect(await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.length, pending: MaweServerSave.requiresMigrationSaveAs })))
+        .toEqual({ names: ['legacy_v2.mosp'], writes: 0, pending: true });
+      expect(readFileSync(projectPath)).toEqual(sourceBytes);
+
+      await page.evaluate(() => { migrationPickerMode = 'existing'; });
       expect(await page.evaluate(() => MaweProjectSave.saveCurrentProject())).toBe(false);
+      expect(await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.length, pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle })))
+        .toEqual({ names: ['legacy_v2.mosp', 'legacy_v2.mosp'], writes: 0, pending: true, handle: null });
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
       // Export is not a back door for overwriting the selected legacy file.
@@ -500,11 +510,11 @@ for (const schema of ['moy.asr.project.v1', 'moy.asr.project.v1.5', 'moy.asr.pro
       expect(saved.handle).toBe(true);
       expect(readFileSync(projectPath)).toEqual(sourceBytes);
 
-      expect(await page.evaluate(() => {
+      await page.evaluate(() => {
         AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text = '后续编辑';
         MaweState.markProjectDirty();
         return MaweProjectSave.saveCurrentProject();
-      })).toBe(true);
+      });
       const final = await page.evaluate(() => ({ names: migrationPickerCalls, writes: migrationWrites.map(JSON.parse),
         pending: MaweServerSave.requiresMigrationSaveAs, handle: MaweServerSave.projectFileHandle === migrationHandle }));
       expect(final.names).toHaveLength(5);

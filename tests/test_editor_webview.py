@@ -88,7 +88,7 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 latest = path.read_bytes()
                 self.assertEqual(outside_backup.read_bytes(), b"not a project backup")
                 self.assertEqual(json.loads(path.with_suffix(".mosp.bak").read_bytes()), original)
-                with self.assertRaises(server_editor.ProjectBindingChangedError):
+                with self.assertRaises(server_editor.ProjectRevisionConflict):
                     desktop.save_project(original)
                 self.assertEqual(path.read_bytes(), latest)
                 existing = Path(directory) / "existing.mosp"
@@ -256,6 +256,20 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
             window.get_current_url.return_value = 'http://127.0.0.1:1234/untrusted'
             self.assertFalse(attest())
             window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
+            docs = "https://moyf.github.io/moys-asr-workflow/docs/"
+            with mock.patch("webbrowser.open") as external:
+                link = SimpleNamespace(Uri=docs, Cancel=False)
+                navigation.handler(None, link)
+                self.assertTrue(link.Cancel)
+                external.assert_called_once_with(docs)
+                for invalid in (docs + "?redirect=untrusted", docs + "../", "file:///local", "https://example.invalid/"):
+                    blocked_link = SimpleNamespace(Uri=invalid, Cancel=False)
+                    navigation.handler(None, blocked_link)
+                    self.assertTrue(blocked_link.Cancel)
+                window.get_current_url.return_value = "http://127.0.0.1:1234/other"
+                navigation.handler(None, link)
+                external.assert_called_once_with(docs)
+                window.get_current_url.return_value = 'http://127.0.0.1:1234/?maw-webview=1'
             blocked = SimpleNamespace(Uri='https://example.invalid/', Cancel=False)
             navigation.handler(None, blocked)
             self.assertTrue(blocked.Cancel)

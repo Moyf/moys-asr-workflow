@@ -222,7 +222,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     const current = () => generation === MaweState.projectLoadGeneration;
     MaweServerSave.projectCheckpointInFlight = true;
     try {
-      if (new URLSearchParams(window.location?.search).get('maw-webview') === '1' || !MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
+      if ((window.location?.search && new URLSearchParams(window.location.search).get('maw-webview') === '1') || !MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
         // 检查点只用于确认后续导入可以继续；无用户手势时不能弹出保存对话框，
         // 直接建立内存工程检查点，后续仍通过显式导出保存。
         applyCanonicalProject(project, suggestedName, { loadGeneration: generation });

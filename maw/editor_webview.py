@@ -6,6 +6,7 @@ import sys
 import json
 import time
 import uuid
+import webbrowser
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from http.server import ThreadingHTTPServer
@@ -13,6 +14,18 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 
 from maw.file_mutex import file_mutex
+
+# Destinations of the Editor About links. Never forward arbitrary navigation
+# or query parameters to the OS and never load an external page in this window.
+_HELP_LINKS = frozenset({
+    "https://moyf.github.io/moys-asr-workflow/",
+    "https://moyf.github.io/moys-asr-workflow/docs/",
+    "https://moyf.github.io/moys-asr-workflow/releases/",
+    "https://github.com/Moyf/moys-asr-workflow",
+    "https://www.bilibili.com/video/BV1S9bZ6pEHg",
+    "https://qm.qq.com/q/4YtxZIpzxC",
+    "https://discord.gg/6gupuGA6qR",
+})
 
 _CLOSE_HEARTBEAT_INTERVAL = 1.0
 _CLOSE_HEARTBEAT_TIMEOUT = 12.0
@@ -251,8 +264,12 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
         # Set the veto before invalidating the decision so an unexpected
         # invalidation error cannot let an untrusted navigation through.
         args.Cancel = True
-        if str(args.Uri) in allowed_pages:
+        target = str(args.Uri)
+        if target in allowed_pages:
             args.Cancel = False
+        elif target in _HELP_LINKS and editor_close_available():
+            webbrowser.open(target)
+            return
         controller.navigation_started()
 
     def configure_navigation():

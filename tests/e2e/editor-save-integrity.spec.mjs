@@ -157,6 +157,32 @@ for (const loseReceipt of [false, true]) {
   });
 }
 
+test('lost acknowledgement for a desktop sibling write binds just that file and never replays', async ({ page }) => {
+  await open(page, new URL('?maw-webview=1', server.url).href);
+  let writes = 0, reads = 0;
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/project/save-status') reads++; });
+  const original = readFileSync(projectPath);
+  const sibling = join(directory, 'copy.mosp');
+  await page.route('**/api/project', async route => {
+    writes++;
+    const result = await route.fetch();
+    expect(result.status()).toBe(200);
+    await route.abort('failed');
+  });
+  await edit(page, 'first copy');
+  expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile({
+    promptForFilename: () => 'copy.mosp',
+  }))).toBe(true);
+  expect([writes, reads]).toEqual([1, 1]);
+  expect(await dirty(page)).toBe(false);
+  expect(getMainTrack(JSON.parse(readFileSync(sibling, 'utf8'))).segments[0].text).toBe('first copy');
+  await page.unroute('**/api/project');
+  await edit(page, 'edited copy');
+  expect(await save(page)).toBe(true);
+  expect(getMainTrack(JSON.parse(readFileSync(sibling, 'utf8'))).segments[0].text).toBe('edited copy');
+  expect(readFileSync(projectPath)).toEqual(original);
+});
+
 test('lost HTTP acknowledgement checks the matching receipt without replay', async ({ page }) => {
   let writes = 0, reads = 0;
   page.on('request', req => { if (new URL(req.url()).pathname === '/api/project/save-status') reads++; });

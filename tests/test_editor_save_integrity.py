@@ -222,7 +222,7 @@ class EditorSaveIntegrityTests(unittest.TestCase):
     def test_backup_and_settings_warning_after_publish_does_not_lie_or_repeat(self):
         first = self.server.project_binding_payload()
         with (mock.patch.object(server_editor, "write_backup_content", side_effect=OSError(errno.ENOSPC, "full")),
-              mock.patch.object(self.server, "persist_settings", side_effect=PermissionError("unavailable"))):
+              mock.patch.object(self.server, "_remember_project_locked", side_effect=PermissionError("unavailable"))):
             status, receipt = self.save(self.server, first, "published", backupLimit=2)
         self.assertEqual(status, 200)
         self.assertTrue(receipt["committed"])

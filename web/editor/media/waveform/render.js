@@ -20,13 +20,15 @@ export function createWaveformModule(dependencies) {
     const edit = editor.markerQuickEdit;
     if (!edit) return;
     const rect = editor.content.getBoundingClientRect();
-    const boxes = Array.from(editor.content.querySelectorAll(`.waveform-marker-item[data-marker-id="${CSS.escape(edit.markerId)}"]`),
-      element => element.getBoundingClientRect());
+    const boxes = editor.renderedRows.flatMap(row =>
+      Array.from(row.querySelectorAll('.waveform-marker-item[data-marker-id]'))
+        .filter(element => /** @type {HTMLElement} */ (element).dataset.markerId === edit.markerId)
+        .map(element => element.getBoundingClientRect()));
     if (!boxes.length) return editor.closeMarkerQuickEdit();
     const distance = box => Math.abs(box.top - rect.top - edit.anchor.top);
     const box = boxes.reduce((nearest, candidate) => distance(candidate) < distance(nearest) ? candidate : nearest);
     edit.anchor = { left: box.left - rect.left, top: box.top - rect.top, height: box.height };
-    editor.syncMarkerQuickEdit();
+    editor.syncMarkerQuickEdit?.();
     editor.positionMarkerQuickEdit();
   }
 

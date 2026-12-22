@@ -562,8 +562,12 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
 
   async function exportProjectToFile() {
     if (MaweState.projectLoadPending) return false;
+    if (!recoveryDrafts && isDesktopWebview() && MaweServerSave.requiresMigrationSaveAs && !MaweHost.files.hasSavePicker()) {
+      warnWebviewMigration();
+      return false;
+    }
+    if (useRecoveryCopy() && !MaweServerSave.serverProjectSavingEnabled()) return downloadProjectCopy();
     if (useRecoveryCopy() && MaweServerSave.requiresMigrationSaveAs) {
-      if (!MaweServerSave.serverProjectSavingEnabled()) return downloadProjectCopy();
       if (isDesktopWebview()) return saveProjectAsToFile();
     }
     prepareGesturesForSave(false);
@@ -649,6 +653,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     const current = () => shouldContinue() && bindingEpoch === MaweProjectLoad.projectBindingEpoch
       && contentEpoch === MaweState.projectEpoch && generation === MaweState.projectLoadGeneration;
     if (MaweState.projectLoadPending) return false;
+    if (!recoveryDrafts && isDesktopWebview() && MaweServerSave.requiresMigrationSaveAs && !MaweHost.files.hasSavePicker()) {
+      warnWebviewMigration();
+      return false;
+    }
     if (useRecoveryCopy() && !MaweServerSave.serverProjectSavingEnabled()) return downloadProjectCopy({ requireConfirmedWrite });
     if (useRecoveryCopy()) {
       const message = MAWE_I18N?.language === 'en'

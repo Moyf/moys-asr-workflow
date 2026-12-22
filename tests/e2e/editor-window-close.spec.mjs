@@ -34,7 +34,7 @@ test('desktop close protects edits, retries failed save and saves the project', 
   expect(await page.evaluate(() => window.MAWE_WINDOW_CLOSE.request())).toBe(false);
   const saveUrl = await page.evaluate(() => new URL(MaweBoot.SERVER_CONFIG.saveUrl, location.href).href);
   for (const status of [500, 409]) {
-    await page.route(saveUrl, route => route.fulfill({ status, json: { error: 'test failure' } }));
+    await page.route(saveUrl, route => route.fulfill({ status, json: { ok: false, committed: false, code: status === 409 ? 'save_busy' : 'write_failed', error: 'test failure' } }));
     await page.locator('#editor-window-close').getByRole('button', { name: 'Save and close' }).click();
     expect(await page.evaluate(() => window.closeResult)).toBe(false);
     expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
