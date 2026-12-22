@@ -341,4 +341,4 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # must review/update this boundary explicitly.
         # a81a2b19: stage and verify bundled docs on Windows, macOS and Linux.
         self.assertEqual(hashlib.sha256((ROOT / '.github/workflows/release.yml').read_bytes()).hexdigest(),
-                         '486a0405f693cbdc8047ee32d68e1e4845a7b8c38cde64c5e60df590b14ffcff')
+                         '388f007aa4bd68d8a21642dca68a96b37ed8740ea78eab88dafa47a961e424c0')
