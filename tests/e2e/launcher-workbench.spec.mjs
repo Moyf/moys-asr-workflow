@@ -87,6 +87,8 @@ test('Workbench routes all intents without starting a cloud job', async ({ page 
   await workbench.click();
   await expect(page.getByRole('heading', { name: '你手头有什么？' })).toBeVisible();
   await expect(page.locator('#workbenchProjectName')).toHaveText('clip.json');
+  await expect(workbench).toHaveAccessibleName('工作台');
+  expect(await workbench.locator('use').getAttribute('href')).not.toBe(await page.locator('#navBatch use').getAttribute('href'));
   const tiles = page.locator('.workbench-tile');
   await expect(tiles).toHaveCount(4);
   const boxes = await Promise.all([tiles.nth(0).boundingBox(), tiles.nth(1).boundingBox()]);

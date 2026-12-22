@@ -54,6 +54,7 @@
       <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
     </filter>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-workbench" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/></symbol>
     <symbol id="i-stack" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"/></symbol>
     <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></symbol>
     <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
@@ -85,7 +86,7 @@
   <main class="shell" inert aria-busy="true">
     <nav id="appNav" class="app-nav" aria-label="主导航" data-i18n-aria-label="nav_label">
       <img class="nav-logo" src="../../assets/show.webp" alt="" aria-hidden="true">
-      <button id="navWorkbench" class="nav-item" type="button" data-nav-page="workbench"><svg class="i" aria-hidden="true"><use href="#i-stack"></use></svg><span data-i18n="workbench_title">工作台</span></button>
+      <button id="navWorkbench" class="nav-item" type="button" data-nav-page="workbench" data-i18n-title="workbench_title" title="工作台"><svg class="i" aria-hidden="true"><use href="#i-workbench"></use></svg><span data-i18n="workbench_title">工作台</span></button>
       <button id="navTranscribe" class="nav-item active" type="button" data-nav-page="transcribe" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg><span data-i18n="nav_transcribe">转写</span></button>
       <button id="navBatch" class="nav-item" type="button" data-nav-page="batch"><svg class="i" aria-hidden="true"><use href="#i-stack"></use></svg><span data-i18n="nav_batch">批量</span><span id="navBatchCount" class="nav-badge hidden" aria-live="polite"></span></button>
       <button id="navToolbox" class="nav-item" type="button" data-nav-page="toolbox"><svg class="i" aria-hidden="true"><use href="#i-tool"></use></svg><span data-i18n="nav_toolbox">工具箱</span></button>
