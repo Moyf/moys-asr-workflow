@@ -1,3 +1,4 @@
+import { MaweTextTiming } from './editor-text-timing.js';
 import { AsrWaveform } from './waveform.js';
 import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
@@ -337,9 +338,17 @@ function initWaveformEditor() {
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
     showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
-    addCueRange: (startMs, endMs, x, y, track = 'main', options) => (
-      addCueRangeFromWaveform(startMs, endMs, x, y, track, options)
-    ),
+    getTextTimingEntry: () => MaweTextTiming?.current(),
+    addCueRange: (startMs, endMs, x, y, track = 'main', options) => {
+      const entry = options?.textTiming;
+      if (entry) {
+        const current = MaweTextTiming?.current();
+        if (current?.session !== entry.session || current.index !== entry.index) return;
+      }
+      const created = addCueRangeFromWaveform(startMs, endMs, x, y, track, options);
+      if (created && entry) MaweTextTiming.consume(entry);
+      return created;
+    },
     // 叠加轨启用（勾选「叠加字幕」）时，主轨占用位置按 Ctrl(Cmd)+拖动可
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
     getOverlayCreateEnabled: () => getOverlayTrack()?.enabled === true,

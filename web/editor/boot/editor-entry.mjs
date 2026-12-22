@@ -30,6 +30,7 @@ import { initMaweCoreState } from '../state/editor-core-state.js';
 import { initMaweSplitTrim } from '../cues/editor-split-trim.js';
 import { initMaweSplitMode } from '../cues/editor-split-mode.js';
 import { initMaweDisplaySettings } from '../ui/editor-display-settings.js';
+import { initMaweTextTiming } from '../media/editor-text-timing.js';
 import { initMaweFloatingPanel } from '../ui/editor-floating-panel.js';
 import { initMaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { initMaweNinja } from '../ui/editor-ninja.js';
@@ -193,6 +194,7 @@ function initializeEditorServices() {
   initMaweHelpPanel();
   initMaweTheme();
   initMaweGapRemoveUi();
+  initMaweTextTiming();
   initMaweMarkersPanel();
   initMaweSelection();
   initMaweCuePanel();

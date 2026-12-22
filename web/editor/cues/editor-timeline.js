@@ -17,6 +17,16 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 // 时间基准与时间线：帧/毫秒换算、时码格式化、工程时间基准同步与步长取值。
 // 由 split-cluster codemod 自 editor.js 拆出。
 
+// Free millisecond positions use the 10 ms grid. A clamped edge or a frame
+// position is already final, even when the frame duration is not a multiple of 10.
+export function waveformCreationRange(start, end, previousEnd, nextStart, duration) {
+  const frameMode = timelineIsFrameMode();
+  const snap = (value, edge) => frameMode || value === edge ? value : Math.round(value / 10) * 10;
+  const safeStart = Math.max(previousEnd, Math.min(duration, snap(start, previousEnd)));
+  const safeEnd = Math.min(nextStart, Math.max(safeStart, snap(end, nextStart)));
+  return { safeStart, safeEnd };
+}
+
 export function initMaweTimeline() {
   const normalizeTimelineTimebase = AsrEditorUtils.normalizeTimelineTimebase;
 
