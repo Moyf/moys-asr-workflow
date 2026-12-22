@@ -308,7 +308,7 @@ test('the original audition remains selectable when the project waveform and con
   }
 });
 
-test('audition B does not move silence detection or the exported edit from A, even after undo', async ({ page }) => {
+test('audition B does not move silence detection or the exported edit from A, even after undo', async ({ page }, testInfo) => {
   await disableOnboarding(page);
   await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
@@ -330,6 +330,17 @@ test('audition B does not move silence detection or the exported edit from A, ev
   expect(original.gaps.some(gap => gap.start < 27000 && gap.end > 28000)).toBe(true);
   expect(original.gaps.some(gap => gap.start < 32000 && gap.end > 33000)).toBe(false);
   expect(original.edit.length).toBeGreaterThan(1);
+  const receipt = page.locator('.hint-card.hint-success').filter({ hasText: '段音量空隙' });
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toHaveCSS('pointer-events', 'none');
+  const undo = page.locator('#undo-btn');
+  expect(await undo.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+  const undoBox = await undo.boundingBox();
+  expect((await receipt.boundingBox()).y - undoBox.y - undoBox.height).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: testInfo.outputPath('gap-scan-undo.png') });
   await page.locator('#undo-btn').click();
   await expect.poll(async () => (await canonicalProject(page)).undo).toBe(before.undo);
   const restored = await canonicalProject(page);
@@ -521,4 +532,28 @@ test('without WebCrypto the serialized replacement requests confirmation and can
   expect(outcome.metadata).toMatchObject({ source_confirmation_required: true, cache_policy: 'content-v1' });
   expect(outcome.metadata).not.toHaveProperty('source_fingerprint');
   expect(await canonicalProject(page)).toMatchObject({media: original.media, burn: false, gapExport: false});
+});
+
+test('undo immediately restores the previous gaps after an empty rescan', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1080, height: 820 });
+  await disableOnboarding(page);
+  await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false })));
+  await page.goto(server.url);
+  await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+  await page.locator('#gap-remove-manage').click();
+  const scan = page.locator('#gap-remove-scan');
+  const gaps = () => page.evaluate(() => MaweBoot.DATA.gap_remove?.gaps ?? []);
+  await scan.click();
+  const previous = await gaps();
+  expect(previous.length).toBeGreaterThan(0);
+  await page.locator('#gap-remove-threshold').fill('60000');
+  await scan.click();
+  expect(await gaps()).toEqual([]);
+  const receipt = page.locator('.hint-card.hint-invalid').filter({ hasText: '没有达到门限的音量空隙' });
+  await expect(receipt).toBeVisible();
+  await expect(receipt).toHaveCSS('pointer-events', 'none');
+  await page.screenshot({ path: testInfo.outputPath('gap-rescan-empty.png') });
+  await page.locator('#undo-btn').click();
+  expect(await gaps()).toEqual(previous);
 });

@@ -310,11 +310,14 @@ export function initMaweGapRemoveUi() {
       disable_remaining_ms: previousState?.disable_remaining_ms,
       gaps: AsrGapRemoveCore.gapRangesFromProvenance(provenance),
     }, { provenance });
+    // Even an empty rescan can replace previous gaps. Keep Undo reachable.
+    MaweHint.clearMediaSuccessHint();
     MaweHint.flashHint(
       gaps.length
         ? `已移除 ${gaps.length} 段音量空隙，共 ${formatGapRemoveTotal(gapRemoveTotalMs(gaps))}`
         : '没有达到门限的音量空隙',
       gaps.length ? 'success' : 'invalid',
+      { position: 'bottom-right', passive: true },
     );
   }
 
