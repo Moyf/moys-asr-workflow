@@ -4,6 +4,7 @@ import { cueStyleWriter } from '../../shared/utils/cue-styles.js';
 import { MaweProjectValidation } from '../../shared/utils/project-validation.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
+import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
