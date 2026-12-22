@@ -158,6 +158,7 @@
         <p class="hint" id="workbenchStatus" role="status"></p>
       </div>
     </section>
+    <div id="webviewEditorFeedback"></div>
     <section id="pageTranscribe" class="page" data-page="transcribe">
     <div class="shell-scroll">
 
@@ -751,6 +752,7 @@
       <button id="projectOpenBlank" class="ghost" type="button" data-i18n="open_blank_html">打开空白编辑器</button>
       <button id="projectChoose" class="primary" type="button"><svg class="i" aria-hidden="true"><use href="#i-folder"></use></svg><span data-i18n="project_choose">打开工程…</span></button>
     </header>
+    <p id="projectWebviewStatus" class="hint hidden" role="status" data-i18n="webview_editor_requested">已请求打开独立 WebView 编辑器。</p>
     <section class="card recent-projects-card" aria-labelledby="recentProjectsTitle">
       <div class="recent-projects-heading"><h2 id="recentProjectsTitle" data-i18n="redesign_recent_projects">最近工程</h2><span id="projectCount"></span><input id="recentProjectSearch" type="search" data-i18n-placeholder="redesign_search_projects" data-i18n-aria-label="redesign_search_projects" placeholder="搜索文件名" aria-label="搜索文件名"></div>
       <p id="recentProjectStatus" class="hint" role="status" aria-live="polite"></p>

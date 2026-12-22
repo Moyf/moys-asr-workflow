@@ -1,4 +1,4 @@
-"""Windows identity and private runtime directories (no environment identity).
+"""Windows identity and private application directories (no environment identity).
 
 Create private directories with their DACL already in place; never repair or
 adopt a pre-existing untrusted directory. Validate ancestors against replacement.
@@ -36,6 +36,7 @@ def _api():
          [w.LPWSTR, c.c_int, w.DWORD, c.POINTER(c.c_void_p), c.c_void_p,
           c.POINTER(c.c_void_p), c.c_void_p, c.POINTER(c.c_void_p)], w.DWORD),
         (adv.GetAce, [c.c_void_p, w.DWORD, c.POINTER(c.c_void_p)], w.BOOL),
+        (adv.GetSecurityDescriptorControl, [c.c_void_p, c.POINTER(w.WORD), c.POINTER(w.DWORD)], w.BOOL),
     )
     for function, args, result in declarations:
         function.argtypes, function.restype = args, result
@@ -72,7 +73,7 @@ def current_user_sid() -> str:
         kernel.CloseHandle(token)
 
 
-def _descriptor(path: Path, *, include_inherit_only: bool = False):
+def _descriptor(path: Path, *, include_inherit_only: bool = False, require_protected: bool = False):
     kernel, adv = _api()
     owner, dacl, descriptor = c.c_void_p(), c.c_void_p(), c.c_void_p()
     error = adv.GetNamedSecurityInfoW(str(path), 1, 5, c.byref(owner), None,
@@ -82,6 +83,11 @@ def _descriptor(path: Path, *, include_inherit_only: bool = False):
     try:
         if not dacl.value:
             raise SecurityError("目录没有限制访问的 DACL")
+        if require_protected:
+            control, revision = w.WORD(), w.DWORD()
+            _check(adv.GetSecurityDescriptorControl(descriptor, c.byref(control), c.byref(revision)))
+            if not control.value & 0x1000:  # SE_DACL_PROTECTED
+                raise SecurityError("目录的 DACL 未与上级目录隔离")
         # ACL header: revision BYTE, reserved BYTE, size WORD, count WORD.
         count = c.cast(dacl, c.POINTER(w.WORD))[2]
         entries = []
@@ -156,3 +162,13 @@ def private_runtime_root(root: Path, *, create: bool = False):
                 return
             _create_private(path, sid)
         _validate(path, sid, private=private)
+
+
+def private_data_access(path: Path, sid: str, *, directory: bool = False, create: bool = False) -> None:
+    """Require confidentiality, including the ACL that applies to new children."""
+    if create:
+        _create_private(path, sid)
+    owner, entries = _descriptor(path, include_inherit_only=True, require_protected=directory)
+    trusted = {sid, SYSTEM, ADMINISTRATORS}
+    if owner not in trusted or any(account not in trusted and mask for account, mask in entries):
+        raise SecurityError("目录或文件向其他用户开放")

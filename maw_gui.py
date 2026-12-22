@@ -7,11 +7,13 @@ import importlib
 import importlib.util
 import sys
 import traceback
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import redirect_stderr
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import BinaryIO
 
-from maw.app_paths import default_log_directory
+from maw.app_paths import default_app_data_root, default_log_directory
 from maw.console import configure_utf8_stdio
 from maw.diagnostics import context_label, error_context
 
@@ -44,6 +46,8 @@ _TRANSCRIPTION_FLAGS = frozenset(
     }
 )
 _GUI_DEBUG_FLAGS = frozenset({"-dbg", "--debug", "-dt", "--devtools"})
+_DESKTOP_EDITOR_FLAG = "--desktop-editor"
+_WEBVIEW_LAUNCHER_FLAG = "--webview-editor"
 _WINDOWS_BLOCKED_RUNTIME_MARKERS = (
     "python.runtime.loader.initialize",
     "python.runtime.dll",
@@ -135,6 +139,35 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_protocol_entry(
             raw_argv[1:], start_launcher=_run_launcher, start_editor=_run_internal_serve,
         )
+    if raw_argv and raw_argv[0] == _DESKTOP_EDITOR_FLAG:
+        from maw.editor_webview import EditorAlreadyOpenError, editor_instance, run_editor_window
+        from maw.local_log import LocalLogSink, TeeWriter
+
+        try:
+            with editor_instance(default_app_data_root() / "webview-editor.lock"):
+                # Detached and windowed builds may have no console. Keep the Editor's
+                # diagnostics in the same log directory the Launcher exposes.
+                log_sink = LocalLogSink()
+                with (
+                    TeeWriter(log_sink, sys.stderr, label="webview-editor") as diagnostics,
+                    redirect_stderr(diagnostics),
+                ):
+                    try:
+                        return _run_internal_serve(raw_argv[1:], window_runner=run_editor_window)
+                    except Exception:
+                        log_sink.write_text(traceback.format_exc(), label="webview-editor")
+                        raise
+        except EditorAlreadyOpenError as error:
+            if sys.platform == "win32":
+                import ctypes
+
+                ctypes.windll.user32.MessageBoxW(None, str(error), "MAW Editor", 0x30)
+            else:
+                print(str(error), file=sys.stderr)
+            return 1
+    webview_editor = bool(raw_argv and raw_argv[0] == _WEBVIEW_LAUNCHER_FLAG)
+    if webview_editor:
+        raw_argv = raw_argv[1:]
     if raw_argv and not _is_gui_debug_invocation(raw_argv) and raw_argv[0] not in _INTERNAL_FLAGS:
         from maw.cli import main as cli_main
 
@@ -164,13 +197,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.serve_alignment:
         return _run_internal_alignment_serve(rest)
 
-    return _run_launcher(debug=args.debug or args.devtools, devtools=args.devtools, server_port=args.debug_port)
+    return _run_launcher(debug=args.debug or args.devtools, devtools=args.devtools, server_port=args.debug_port, webview_editor=webview_editor)
 
 
-def _run_launcher(*, debug: bool = False, devtools: bool = False, server_port: int | None = None) -> int:
+def _run_launcher(*, debug: bool = False, devtools: bool = False, server_port: int | None = None,
+                  webview_editor: bool = False) -> int:
     from maw.gui_web import run_app
 
-    if server_port is None:
+    if webview_editor:
+        run_app(debug=debug, devtools=devtools, server_port=server_port, webview_editor=True)
+    elif server_port is None:
         run_app(debug=debug, devtools=devtools)
     else:
         run_app(debug=debug, devtools=devtools, server_port=server_port)
@@ -213,6 +249,7 @@ def run_entrypoint(argv: Sequence[str] | None = None) -> int:
 def _is_gui_invocation(argv: Sequence[str]) -> bool:
     return (
         not argv
+        or argv[0] in {_DESKTOP_EDITOR_FLAG, _WEBVIEW_LAUNCHER_FLAG}
         or _is_gui_debug_invocation(argv)
         or (
             len(argv) == 2 and argv[0] == "--protocol-uri"
@@ -484,6 +521,7 @@ def _run_internal_transcribe_moss(argv: Sequence[str]) -> int:
 
 def _run_internal_serve(
     argv: Sequence[str], *, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None,
+    window_runner: Callable[[ThreadingHTTPServer, str], None] | None = None,
 ) -> int:
     server_dir = Path(__file__).resolve().parent / "server-editor"
     if str(server_dir) not in sys.path:
@@ -496,7 +534,7 @@ def _run_internal_serve(
         if protocol_launch_lock is not None:
             result = serve.main(protocol_uri=protocol_uri, protocol_launch_lock=protocol_launch_lock)
         else:
-            result = serve.main()
+            result = serve.main(window_runner=window_runner) if window_runner is not None else serve.main()
     finally:
         sys.argv = old_argv
     return 0 if result is None else int(result)

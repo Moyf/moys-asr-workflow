@@ -30,14 +30,14 @@ import time
 import webbrowser
 import zipfile
 import re
-from contextlib import nullcontext
-from collections.abc import Callable
+from contextlib import contextmanager, nullcontext
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, BinaryIO, NamedTuple
 from hashlib import sha256
 from hmac import compare_digest
@@ -69,6 +69,9 @@ from maw.project_disk import (  # noqa: E402
     project_write_lock, publish_project, read_project_snapshot,
 )
 from maw.app_paths import default_app_data_root, default_server_settings_path, legacy_server_settings_path  # noqa: E402
+from maw.file_mutex import file_mutex  # noqa: E402
+from maw.editor_recovery_drafts import DraftConflict, DraftPrivacyError, RecoveryDrafts  # noqa: E402
+from maw.launcher_recent import RecentProjects  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
 from maw.ass_font_coverage import font_coverage_payload, refresh_font_inventory  # noqa: E402
@@ -1889,9 +1892,9 @@ def load_project(
         import_changes=imported.changes,
         source_schema=source_schema,
         requires_identity_upgrade=requires_identity_upgrade,
-        disk_revision=disk_revision,
         requires_cue_style_upgrade=requires_cue_style_upgrade,
         waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
+        disk_revision=disk_revision,
     )
 
 
@@ -2019,6 +2022,7 @@ def build_server_page(
         editor_loading_hidden="" if startup_status.get("status") == "loading" else " hidden",
         server_config_json=json.dumps({
             "saveUrl": "/api/project",
+            "recoveryDraftUrl": "/api/project/recovery",
             "requestToken": request_token,
             "agentBridge": agent_bridge,
             "protocolLinks": protocol_links,
@@ -2190,6 +2194,7 @@ class EditorServer(ThreadingHTTPServer):
         self.sample_export_media = sample_export_media
         self.settings = settings or ServerSettings()
         self.settings_path = settings_path
+        self.launcher_history: RecentProjects | None = None
         self.stickers_dir = stickers_dir
         self.no_waveform = no_waveform
         self.peaks_per_second = peaks_per_second
@@ -2275,6 +2280,24 @@ class EditorServer(ThreadingHTTPServer):
             self.thumbnail_jobs.close()
         finally:
             super().server_close()
+
+    @contextmanager
+    def _edit_settings_locked(self) -> Iterator[None]:
+        """Update only after reading the latest settings under the interprocess lock."""
+        path = self.settings_path
+        if path is None:
+            yield
+            return
+        with file_mutex(path.with_suffix(".lock"), timeout=5):
+            if path.exists():
+                self.settings = read_server_settings(path)
+            previous = self.settings
+            try:
+                yield
+                self.persist_settings()
+            except BaseException:
+                self.settings = previous
+                raise
 
     def persist_settings(self) -> None:
         if self.settings_path:
@@ -2422,21 +2445,6 @@ class EditorServer(ThreadingHTTPServer):
                 self.libass_supported = ffmpeg_supports_libass(ffmpeg)
                 self.libass_binary_signature = signature
             return self.libass_supported
-
-    def persist_settings_async(self) -> None:
-        """Persist startup settings without delaying the listening server."""
-        if not self.settings_path:
-            return
-        settings = self.settings
-        path = self.settings_path
-
-        def persist() -> None:
-            try:
-                write_server_settings(path, settings)
-            except OSError as error:
-                print(f"[settings] 后台保存失败: {error}", file=sys.stderr)
-
-        threading.Thread(target=persist, daemon=True, name="maw-save-settings").start()
 
     def _switch_progress(self, binding: dict | None, switch_intent: dict | None) -> ProjectLoadProgressCallback:
         def check_current(_stage: str, _percent: int) -> None:
@@ -2705,16 +2713,23 @@ class EditorServer(ThreadingHTTPServer):
 
     def remember_project(self, project_path: Path) -> None:
         with self.settings_lock:
+            self._remember_project_locked(project_path, opened=True)
+
+    def _remember_project_locked(self, project_path: Path, *, opened: bool = False) -> None:
+        with self._edit_settings_locked():
             self.settings = remember_project(self.settings, project_path)
-            self.persist_settings()
+        if opened and self.launcher_history is not None:
+            try:
+                self.launcher_history.update({"action": "remember", "path": str(project_path)})
+            except (OSError, ValueError) as error:
+                print(f"[settings] Launcher 最近工程记录失败: {error}", file=sys.stderr)
 
     def set_auto_open_last_project(self, enabled: bool) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             self.settings = replace(self.settings, auto_open_last_project=enabled)
-            self.persist_settings()
 
     def save_workspace(self, name: str, workspace: dict[str, object], *, overwrite: bool) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.saved_workspaces)
             if name in workspaces and not overwrite:
                 raise ValueError("同名工作区已存在")
@@ -2722,10 +2737,9 @@ class EditorServer(ThreadingHTTPServer):
                 raise ValueError("最多保存 20 个自定义工作区")
             workspaces[name] = copy.deepcopy(workspace)
             self.settings = replace(self.settings, saved_workspaces=workspaces, active_workspace_name=name)
-            self.persist_settings()
 
     def delete_workspace(self, name: str) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.saved_workspaces)
             if name not in workspaces:
                 raise ValueError("工作区不存在")
@@ -2735,12 +2749,11 @@ class EditorServer(ThreadingHTTPServer):
                 saved_workspaces=workspaces,
                 active_workspace_name="" if self.settings.active_workspace_name == name else self.settings.active_workspace_name,
             )
-            self.persist_settings()
 
     def save_preset_workspace(self, preset: str, workspace: dict[str, object]) -> None:
         if preset not in BUILTIN_WORKSPACE_IDS:
             raise ValueError("不是可保存的内置工作区")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.preset_workspaces)
             existing = workspaces.get(preset, {})
             preserved_nav = existing.get("navigation") if isinstance(existing, dict) else None
@@ -2748,32 +2761,28 @@ class EditorServer(ThreadingHTTPServer):
             if preserved_nav is not None and isinstance(workspaces[preset], dict):
                 workspaces[preset]["navigation"] = preserved_nav
             self.settings = replace(self.settings, preset_workspaces=workspaces, active_workspace_name="")
-            self.persist_settings()
 
     def reset_preset_workspace(self, preset: str) -> None:
         if preset not in BUILTIN_WORKSPACE_IDS:
             raise ValueError("不是可重置的内置工作区")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             workspaces = copy.deepcopy(self.settings.preset_workspaces)
             workspaces.pop(preset, None)
             self.settings = replace(self.settings, preset_workspaces=workspaces, active_workspace_name="")
-            self.persist_settings()
 
     def set_active_workspace(self, name: str) -> None:
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             if name and name not in self.settings.saved_workspaces:
                 raise ValueError("工作区不存在")
             self.settings = replace(self.settings, active_workspace_name=name)
-            self.persist_settings()
 
     def set_onboarding_status(self, status: str) -> None:
         if not isinstance(status, str) or status not in ONBOARDING_STATUSES:
             raise ValueError("新手引导状态不正确")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             if status == "skipped" and self.settings.onboarding_status == "completed":
                 return
             self.settings = replace(self.settings, onboarding_status=status)
-            self.persist_settings()
 
     def update_workspace_navigation(
         self,
@@ -2784,7 +2793,7 @@ class EditorServer(ThreadingHTTPServer):
     ) -> None:
         if (name is None) == (preset is None):
             raise ValueError("必须指定一个工作区名称或内置工作区")
-        with self.settings_lock:
+        with self.settings_lock, self._edit_settings_locked():
             if name is not None:
                 if name not in self.settings.saved_workspaces:
                     raise ValueError("工作区不存在")
@@ -2808,7 +2817,6 @@ class EditorServer(ThreadingHTTPServer):
                 self.settings = replace(self.settings, saved_workspaces=workspaces)
             else:
                 self.settings = replace(self.settings, preset_workspaces=workspaces)
-            self.persist_settings()
 
     def open_recent_project(self, project_path: str, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
         candidate = Path(project_path).expanduser().resolve()
@@ -2843,11 +2851,8 @@ class EditorServer(ThreadingHTTPServer):
             self._check_project_binding_locked(binding)
             if self.project_write_generation != write_generation and self.project.json_path == project.json_path:
                 raise ProjectBindingChangedError("工程在打开期间已保存，请重新打开。")
-            settings = remember_project(self.settings, project.json_path)
-            if self.settings_path:
-                write_server_settings(self.settings_path, settings)
+            self._remember_project_locked(project.json_path, opened=True)
             self._bind_project_locked(project)
-            self.settings = settings
             if binding_result is not None:
                 binding_result.update(self._project_binding_payload_locked())
             if protocol_link is not None:
@@ -2925,12 +2930,11 @@ class EditorServer(ThreadingHTTPServer):
             self._bind_project_locked(project)
             if binding_result is not None:
                 binding_result.update(self._project_binding_payload_locked())
-            self.settings = remember_project(self.settings, project.json_path)
-            self.persist_settings()
+            self._remember_project_locked(project_path, opened=True)
         self.start_deferred_reapeaks_load()
         return project
 
-    def save_project(self, project_data: dict, filename: str | None = None, *, backup_limit: int | None = None, backup_only: bool = False, binding: dict | None = None, binding_result: dict | None = None) -> tuple[Path, Path | None]:
+    def save_project(self, project_data: dict, filename: str | None = None, *, create_new: bool = False, backup_limit: int | None = None, backup_only: bool = False, binding: dict | None = None, binding_result: dict | None = None) -> tuple[Path, Path | None]:
         if not self.save_lock.acquire(blocking=False):
             raise ProjectMutationInProgressError("另一个工程保存操作正在进行")
         binding_changed = False
@@ -2950,15 +2954,20 @@ class EditorServer(ThreadingHTTPServer):
                     if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 128):
                         raise SaveProjectError("保存标识无效")
                     warnings = []
+                    if create_new and (not filename or not self.project.json_path or
+                                       safe_project_filename(self.project.json_path.parent, filename) == self.project.json_path):
+                        raise SaveProjectError("另存为需要新的文件名")
                     result = self._save_project_locked(project_data, filename, backup_limit=backup_limit,
                                                        backup_only=backup_only, warnings=warnings)
-                    # A browser media replacement can detach the old server source
-                    # without changing the project file. Only this request may adopt it.
-                    detached = (filename is None and not backup_only and request_id and revision
-                                and self.binding_generation == generation + 1 and self.project.media_path is None)
+                    # A sibling Save As or a browser media replacement can change the
+                    # binding. Only the exact initiating request can adopt its receipt.
+                    rebound = (not backup_only and request_id and revision and self.binding_generation == generation + 1
+                               and (create_new or (filename is None and self.project.media_path is None)))
                     if binding_result is not None:
                         target, backup = result
-                        if detached:
+                        if rebound:
+                            binding_result["sourceDetached"] = self.project.media_path is None
+                            binding_result["createdNew"] = create_new
                             binding_result["previousBinding"] = {
                                 "bindingGeneration": generation, "sourceMediaId": previous_source,
                                 "contentRevision": revision.token,
@@ -2968,8 +2977,8 @@ class EditorServer(ThreadingHTTPServer):
                                               filename=target.name, backup=backup.name if backup else None)
                         if request_id:
                             binding_result["saveRequestId"] = request_id
-                    # Keep only the last same-file receipt, never the project body.
-                    if not backup_only and (generation == self.binding_generation or detached):
+                    # Keep only the last confirmed receipt, never the project body.
+                    if not backup_only and (generation == self.binding_generation or rebound):
                         self.last_save_receipt = (
                             (request_id, revision.token, binding_result.copy())
                             if request_id and binding_result and revision else None
@@ -3069,8 +3078,7 @@ class EditorServer(ThreadingHTTPServer):
                     warnings.append("backup_failed")
                     backup = None
         try:
-            self.settings = remember_project(self.settings, target)
-            self.persist_settings()
+            self._remember_project_locked(target)
         except (OSError, ValueError):
             warnings.append("recent_projects_failed")
         return target, backup
@@ -3082,6 +3090,8 @@ def safe_project_filename(directory: Path, filename: str) -> Path:
         not filename
         or any(char in filename for char in ("\\", "/", ":", "\0"))
         or candidate.name != filename
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', filename)
+        or PureWindowsPath(filename).is_reserved()
         or candidate.suffix.lower() not in {".json", ".mosp"}
         or filename in {".", ".."}
     ):
@@ -3746,6 +3756,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.save_project()
         elif path == "/api/project/sample-media":
             self.prepare_sample_media()
+        elif path == "/api/project/recovery":
+            self.recovery_drafts_request()
         elif path == "/api/project/backups/open":
             self.open_backup_directory()
         elif path == "/api/project/binding":
@@ -3987,6 +3999,45 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         starred = (True if star_maw() else None) if write else check_maw_starred()
         self.send_json(HTTPStatus.OK, {"starred": starred})
 
+    def recovery_drafts_request(self) -> None:
+        status = HTTPStatus.OK
+        try:
+            host = self.headers.get("Host")
+            port = self.editor_server.server_address[1]
+            if host not in (f"127.0.0.1:{port}", f"localhost:{port}") or self.headers.get("Origin") != f"http://{host}":
+                raise PermissionError
+            self._check_request_token({"requestToken": self.headers.get("X-MAW-Request-Token")})
+            request = self.read_json_request()
+            store = RecoveryDrafts(default_app_data_root() / "editor-recovery")
+            action = request.pop("action", None)
+            if action == "list" and not request:
+                result = {"drafts": store.list()}
+            elif action == "load" and request.keys() == {"draft_id", "revision"}:
+                result = {"draft": store.load(**request)}
+            elif action == "delete" and request.keys() == {"draft_id", "revision"}:
+                store.delete(**request)
+                result = {}
+            elif action == "export" and request.keys() == {"project"}:
+                result = {"path": str(store.export_project(request["project"]))}
+            elif action == "save" and request.keys() in (
+                {"draft_id", "revision", "name", "owner", "project"},
+                {"draft_id", "revision", "name", "owner", "project", "requiresMigrationSaveAs"},
+            ):
+                result = {"id": store.save(**request)}
+            else:
+                raise ValueError("无效的草稿操作")
+        except PermissionError:
+            status, result = HTTPStatus.FORBIDDEN, {"error": "草稿访问未获授权"}
+        except DraftPrivacyError:
+            status, result = HTTPStatus.FORBIDDEN, {"error": "草稿目录或文件无法保证隐私", "code": "draft_privacy"}
+        except (DraftConflict, FileNotFoundError):
+            status, result = HTTPStatus.CONFLICT, {"error": "草稿已更新或删除，请重新查看"}
+        except (ValueError, TypeError, KeyError, ProjectValidationFailed):
+            status, result = HTTPStatus.BAD_REQUEST, {"error": "草稿内容无效或保存位置不安全"}
+        except OSError:
+            status, result = HTTPStatus.SERVICE_UNAVAILABLE, {"error": "草稿暂时无法读写"}
+        self.send_json(status, {"ok": status == HTTPStatus.OK, **result}, close_connection=status != HTTPStatus.OK)
+
     def thumbnail_request(self, path: str, *, mutate: bool = False, include_body: bool = True) -> None:
         """Opaque assets and current binding only; client paths are never accepted."""
         manager = self.editor_server.thumbnail_jobs
@@ -4120,9 +4171,13 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             filename = request.get("filename")
             if filename is not None and not isinstance(filename, str):
                 raise SaveProjectError("文件名格式不正确")
+            create_new = request.get("createNew") is True
+            if create_new and not filename:
+                raise SaveProjectError("另存为需要新的文件名")
             binding_result = {}
             self.editor_server.save_project(
                 request.get("project"), filename,
+                create_new=create_new,
                 backup_limit=request.get("backupLimit"),
                 backup_only=backup_only,
                 binding=request,
@@ -5555,6 +5610,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                 )
                 return
             with self.editor_server.settings_lock:
+                settings_path = self.editor_server.settings_path
+                if settings_path and settings_path.is_file():
+                    self.editor_server.settings = read_server_settings(settings_path)
                 project = self.editor_server.project
                 settings = self.editor_server.settings
                 project_binding = self.editor_server._project_binding_payload_locked()
@@ -5858,7 +5916,8 @@ def open_editor_server(
     raise last_error
 
 
-def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None) -> int:
+def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | None = None,
+         window_runner: Callable[[EditorServer, str], None] | None = None) -> int:
     configure_utf8_stdio()
     native_host = BurnHostClient.from_environment(os.environ)
     parser = argparse.ArgumentParser(
@@ -5881,6 +5940,9 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
         "--waveform-peaks-per-second", type=int, default=edit.DEFAULT_PEAKS_PER_SECOND,
         help=f"波形峰值密度（默认: {edit.DEFAULT_PEAKS_PER_SECOND}/秒）",
     )
+    if window_runner is not None:
+        parser.set_defaults(port=0)
+        parser.add_argument("--lang", choices=("zh", "en"), default="zh")
     args = parser.parse_args()
     if args.blank and args.json_path:
         parser.error("--blank 不能与 json_path 同时使用")
@@ -5973,6 +6035,10 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
     protocol_browser = open_protocol_browser if protocol_launch_lock is not None and not args.no_open else None
     with server, editor_protocol_inbox(port, protocol_uri, protocol_launch_lock, before_ready=protocol_browser) as inbox:
         server.protocol_inbox = inbox
+        if window_runner is not None:
+            server.launcher_history = RecentProjects(default_app_data_root() / "launcher-recent-projects.json")
+            window_runner(server, args.lang)
+            return 0
         if native_host is not None:
             server.native_burn = NativeBurnJobs(BurnSessions(native_host))
         print("MAWE 已启动（仅本机可访问）")

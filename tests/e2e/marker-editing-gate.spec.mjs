@@ -210,6 +210,25 @@ test('Enter commits the marker quick edit name and closes the popup in one press
   expect(afterClick.find(marker => marker.id !== 'original')?.name).toBe('Quick enter save plus esc and click');
 });
 
+test('a focused marker draft survives a multi-row redraw and Enter commits once', async ({ page }) => {
+  await seed(page);
+  await page.locator('#markers-quick-toggle').click();
+  const click = await point(page, 2600);
+  await page.mouse.dblclick(click.x, click.y);
+  const popup = page.locator('.waveform-marker-quick-edit');
+  const name = popup.getByRole('textbox');
+  await expect(name).toBeFocused();
+  await name.fill('Resize draft');
+  await page.evaluate(() => MaweCoreState.waveformEditor.renderMultiVisible(true));
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('Resize draft');
+  await page.keyboard.press('Enter');
+  await expect(popup).toHaveCount(0);
+  const committed = await markerData(page);
+  expect(committed).toHaveLength(2);
+  expect(committed.find(marker => marker.id !== 'original')?.name).toBe('Resize draft');
+});
+
 test('the Enter-committed marker name persists through project save and reopen', async ({ page }) => {
   // 独立的磁盘工程服务器：保存写回文件并整页重载，验证提交文本落盘。
   const saveTempDir = makeTempDir('marker-editing-gate-enter-save');

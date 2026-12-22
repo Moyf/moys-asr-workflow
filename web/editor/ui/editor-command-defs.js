@@ -14,7 +14,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
   const canSaveAs = () => !editor.MaweState.projectLoadPending && !editor.MaweServerSave.projectSaveInFlight
     && !editor.MaweServerSave.projectCheckpointInFlight;
   const canSave = () => canSaveAs() && (editor.MaweServerSave.requiresMigrationSaveAs
-    || editor.MaweServerSave.projectSaveTargetEnabled());
+    || editor.MaweServerSave.projectSaveTargetEnabled() || usable(byId('save-project')()));
   const settings = tab => () => editor.MaweSettingsPanels.openEditorSettingsAtTab(`editor-settings-tab-${tab}`);
   const hasCues = () => !!editor.MaweBoot?.DATA?.tracks?.some(track => track.segments?.length);
   const hasSelection = () => ['main', 'extension', 'overlay'].some(track =>

@@ -265,13 +265,14 @@ export function initMaweMarkersPanel() {
   }
 
 
-  function createAiCleanupReviewMuteButton(markerId) {
+  function createAiCleanupReviewMuteButton(markerId, isCurrent = () => true) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'markers-ai-review-mute-toggle';
     button.dataset.aiCleanupReviewMute = markerId;
     updateAiCleanupReviewMuteButton(button, markerId);
     button.addEventListener('click', () => {
+      if (!isCurrent()) return;
       const marker = markerEditing.findMarker(markerId);
       const result = marker && MaweGapRemoveUi.toggleAiCleanupReviewMute(marker);
       if (!result?.changed) {

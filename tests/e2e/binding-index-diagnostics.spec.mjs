@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, downloadProjectCopy, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
 import { stubAssFontCoverage, waitForAssFonts } from './ass-font-readiness.mjs';
 
 const project = JSON.parse(readFileSync(new URL('../fixtures/project-tracks/legacy-three-tracks.expected.json', import.meta.url), 'utf8'));
@@ -35,11 +35,7 @@ test('binding diagnostic preserves swap, undo/redo, save/reopen and switch resul
   await equivalent();
   await page.evaluate(() => MaweHistory.performUndo()); await equivalent();
   await page.evaluate(() => MaweHistory.performRedo()); await equivalent();
-  const saved = await page.evaluate(async () => {
-    let text;
-    window.showSaveFilePicker = async () => ({ name: 'binding-v2.mosp', createWritable: async () => ({ write: async blob => { text = await blob.text(); }, close: async () => {} }) });
-    await MaweProjectSave.saveProjectAsToFile(); return JSON.parse(text);
-  });
+  const saved = await downloadProjectCopy(page);
   await page.evaluate(saved => MaweProjectLoad.applyCanonicalProject(saved, 'reopened.mosp'), saved);
   await equivalent();
   await page.evaluate(input => MaweProjectLoad.applyCanonicalProject({ ...input, media: '' }, 'another.mosp'), project);

@@ -469,6 +469,12 @@ MaweAssStorageWiring = Object.freeze({
   updateAssStyleLibrarySummary,
   loadAssStyleLibrary,
   styles: () => ASS_STYLE_LIBRARY.styles || [],
+  async flushBeforeWindowClose() {
+    if (assStyleImportInFlight || assStyleLibraryConflict) return false;
+    if (assStyleSavePromise) await assStyleSavePromise;
+    if (assStyleLibraryDirty) await persistAssStyleLibrary();
+    return !assStyleLibraryDirty && !assStyleImportInFlight && !assStyleLibraryConflict;
+  },
 });
 
 

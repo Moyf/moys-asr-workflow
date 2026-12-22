@@ -102,7 +102,7 @@ export function initMaweProjectLoad() {
 
 
 
-function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null,
+function applyCanonicalProject(data, filename, { repaired = false, loadGeneration = null, recovered = false,
   requiresMigrationSaveAs = AsrEditorUtils.requiresProjectMigrationSaveAs(data) } = {}) {
   const imported = AsrEditorUtils.importProject(data);
   data = imported.project;
@@ -112,7 +112,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   // media/DOM teardown can deliver blur, ResizeObserver or deferred rAF work.
   MaweTextTiming?.reset();
   MaweCoreState.waveformEditor?.discardCueQuickEdit?.();
-  MaweCoreState.waveformEditor?.closeMarkerQuickEdit?.();
+  MaweCoreState.waveformEditor?.discardMarkerQuickEdit?.();
   if (loadGeneration === null) {
     const generation = MaweState.beginProjectLoad();
     MaweState.finishProjectLoad(generation);
@@ -188,7 +188,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   renderAll({ waveform: 'full', preserveCueListScroll: false });
   syncControls();
   MaweAssManagerWiring?.updateAssStyleLibraryStatus();
-  MaweStickerRoot.activateProjectRoot();
+  MaweStickerRoot.activateProjectRoot({ useProjectRoot: !recovered });
   MaweState.establishProjectCheckpoint({ repaired });
   MawePlaybackLoop.updateWithoutCueListAutoScroll();
   updateUnloadedMediaLabel(MaweBoot.DATA.media);
@@ -204,6 +204,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
   MaweProjectSave.updateProjectDirtyIndicator();
   MaweServerSave.projectCheckpointed = true;
   MaweServerSave.configureServerSaveControls();
+  MaweProjectSave.warnWebviewMigration();
   MaweServerSave.scheduleAutoSave();
   if (!MaweState.projectLoadPending) MaweProjectFontCheck?.schedule();
 }
@@ -221,7 +222,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     const current = () => generation === MaweState.projectLoadGeneration;
     MaweServerSave.projectCheckpointInFlight = true;
     try {
-      if (!MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
+      if (new URLSearchParams(window.location?.search).get('maw-webview') === '1' || !MaweHost.files.hasSavePicker() || !MaweHost.runtime.hasUserActivation()) {
         // 检查点只用于确认后续导入可以继续；无用户手势时不能弹出保存对话框，
         // 直接建立内存工程检查点，后续仍通过显式导出保存。
         applyCanonicalProject(project, suggestedName, { loadGeneration: generation });

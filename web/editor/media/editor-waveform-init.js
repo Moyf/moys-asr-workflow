@@ -327,6 +327,7 @@ function initWaveformEditor() {
     // 通用 Marker / Region：数据读取与全部变更都收敛在 MaweMarkerEditing，
     // 波形模块只负责手势与预览。
     getMarkers: () => markerEditing.getMarkers(),
+    getProjectEpoch: () => MaweState.projectEpoch,
     onMarkerAdd: (startMs) => markerEditing.addMarkerAt(startMs),
     onMarkerCreateRegion: (startMs, endMs) => markerEditing.createMarkerRegion(startMs, endMs),
     onMarkerMove: (markerId, deltaMs) => markerEditing.moveMarker(markerId, deltaMs),

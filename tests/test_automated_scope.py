@@ -77,6 +77,16 @@ class AutomatedScopeTests(unittest.TestCase):
             self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
             self.assertFalse(test_policy.allowed_platform_skip(
                 "tests.test_protocol_uri.ProtocolUriTests.test_unc_and_integer_millisecond_links", reason))
+    def test_recovery_dacl_skip_is_exact_and_host_specific(self):
+        identity = (
+            "tests.test_editor_recovery_drafts.RecoveryDraftTests."
+            "test_new_directory_does_not_inherit_read_access_from_its_parent"
+        )
+        reason = "Windows inherited DACLs"
+        with mock.patch.object(os, "name", "posix"):
+            self.assertTrue(test_policy.allowed_platform_skip(identity, reason))
+            self.assertFalse(test_policy.allowed_platform_skip(identity, "icacls unavailable"))
+            self.assertFalse(test_policy.allowed_platform_skip(identity + "_other", reason))
         with mock.patch.object(os, "name", "nt"):
             self.assertFalse(test_policy.allowed_platform_skip(identity, reason))
 

@@ -6,6 +6,7 @@ import { writeFileSync, readFileSync, existsSync, rmSync, mkdirSync } from 'node
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { randomBytes } from 'node:crypto';
 import { spawnServerProcess, stopServerProcess, serverHasExited, serverRequest } from './server-process.mjs';
 import { createOutputTail } from './output-tail.mjs';
@@ -15,6 +16,23 @@ import { createUtilsModule as createSubtitleGroups } from '../../web/shared/util
 export const { getMainTrack, getExtensionTrack, getOverlayTrack } = createProjectTracks();
 export const { importProject } = createProjectTracks();
 export const { materializeTrackSegments } = createSubtitleGroups({ cloneJsonValue: structuredClone });
+
+export async function mockBoundProjectWrite(page, onWrite = () => {}) {
+  const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+  await page.route(new URL(config.saveUrl, page.url()).href, async route => {
+    const body = route.request().postDataJSON();
+    await onWrite(body);
+    await route.fulfill({ json: saveReceipt(body, body.filename || 'saved.mosp') });
+  });
+}
+
+export async function downloadProjectCopy(page) {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('#download-json').click(),
+  ]);
+  return JSON.parse(readFileSync(await download.path(), 'utf8'));
+}
 
 // E2E tests exercise Python-backed editor servers and edit.py. Use the
 // repository's locked uv environment by default so the runner cannot silently
@@ -367,7 +385,9 @@ export function generateProjectJson(filePath) {
 // Returns { url, proc, stop } where stop() returns a Promise that resolves
 // when the process has fully exited.
 // ---------------------------------------------------------------------------
-async function launchServerProcess(pythonArgs, port, env, { waitForStartup = false, readinessTimeoutMs = 30_000 } = {}) {
+async function launchServerProcess(pythonArgs, port, env, {
+  waitForStartup = false, readinessTimeoutMs = 30_000, readinessPath = '/',
+} = {}) {
   if (!Number.isFinite(readinessTimeoutMs) || readinessTimeoutMs <= 0) throw new RangeError('readinessTimeoutMs must be finite and positive');
   const instance = randomBytes(16).toString('hex');
   const proc = spawnServerProcess(PYTHON_RUNNER.command, pythonCommandArgs(pythonArgs), {
@@ -405,7 +425,7 @@ async function launchServerProcess(pythonArgs, port, env, { waitForStartup = fal
 
       const poll = async () => {
         try {
-          const res = await serverRequest(url, { instance });
+          const res = await serverRequest(new URL(readinessPath, url), { instance });
           if (res.ok && !serverHasExited(proc)) {
             finish(resolve);
             return;
@@ -505,7 +525,7 @@ export async function startBlankServer(port, settingsRoot, { production = false,
     MAW_APP_DATA_ROOT: settingsRoot,
     ...(isolateAiSettings ? { MAW_ENV_FILE: join(settingsRoot, 'fixture.env') } : {}),
     ...env,
-  }, { isolateAiSettings }));
+  }, { isolateAiSettings }), { readinessPath: '/api/startup-status' });
 }
 
 export function startProtocolEditor(port, settingsRoot, uri) {
