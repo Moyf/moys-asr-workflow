@@ -3561,7 +3561,8 @@ def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> Non
             incoming[key] = value
 
 
-def persist_sample_media(source: Path) -> Path:
+def persist_sample_media(source: Path, *, expected_source: str | None = None,
+                         before_publish: Callable[[], None] | None = None) -> Path:
     """Publish a content-addressed copy without overwriting existing files."""
     directory = default_app_data_root() / "sample-media"
     directory.mkdir(parents=True, exist_ok=True)
@@ -3575,6 +3576,10 @@ def persist_sample_media(source: Path) -> Path:
                 output.write(chunk)
             output.flush()
             os.fsync(output.fileno())
+        if expected_source is not None and source_fingerprint(temporary) != expected_source:
+            raise ValueError("示例媒体已变化，请重新打开示例工程")
+        if before_publish is not None:
+            before_publish()
         target = directory / (digest.hexdigest() + ".mp4")
         try:
             os.link(temporary, target)
@@ -3941,9 +3946,18 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
                         or not self.editor_server.sample_export_media):
                     raise PermissionError("当前不是示例工程")
                 source = Path(self.editor_server.sample_export_media)
-            target = persist_sample_media(source)
-            with self.editor_server.settings_lock:
-                self.editor_server._check_project_binding_locked(request)
+                project.require_current_media()
+                identity = (project.data.get("media_metadata") or {}).get("source_fingerprint")
+                if not identity:
+                    raise ValueError("无法确认示例媒体的内容，请重新打开示例工程")
+
+            def check_sample() -> None:
+                with self.editor_server.settings_lock:
+                    self.editor_server._check_project_binding_locked(request)
+                    project.require_current_media()
+
+            target = persist_sample_media(source, expected_source=identity, before_publish=check_sample)
+            check_sample()
             self.send_json(HTTPStatus.OK, {"ok": True, "mediaPath": str(target)})
         except (ValueError, PermissionError, OSError, ProjectBindingChangedError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})

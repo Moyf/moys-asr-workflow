@@ -535,7 +535,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
           await MaweHost.files.writeBlob(handle, () => {
             if (!current()) throw new DOMException('工程已切换', 'AbortError');
             return new Blob([json], { type: 'application/json;charset=utf-8' });
-          });
+          }, { projectMode: 'new' });
           return current();
         }
         return await MaweExportTimeline.downloadFile(json, `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {

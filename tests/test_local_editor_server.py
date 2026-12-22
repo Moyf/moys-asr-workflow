@@ -773,9 +773,14 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     saved, version = server.save_project(data, backup_limit=2, binding=binding, binding_result=receipt)
                 normalize.assert_called_once_with(data)
                 self.assertEqual(saved, target)
-                self.assertEqual(receipt, binding)
+                self.assertNotEqual(receipt["contentRevision"], binding["contentRevision"])
+                self.assertEqual(receipt["bindingGeneration"], binding["bindingGeneration"])
+                binding = server.project_binding_payload()
+                self.assertEqual(receipt, {**binding, "ok": True, "committed": True, "warnings": [],
+                                           "filename": target.name, "backup": version.name})
                 self.assertEqual(json.dumps(data), before)
                 self.assertEqual(target.with_suffix(".mosp.bak").read_bytes(), previous)
+                expected = {**expected, "media_metadata": {"source_fingerprint": server_editor.source_fingerprint(self.media)}}
                 expected_bytes = (json.dumps(expected, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
                 self.assertEqual(target.read_bytes(), expected_bytes)
                 self.assertNotEqual(version.parent, target.parent)

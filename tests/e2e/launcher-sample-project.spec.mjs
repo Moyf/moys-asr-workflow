@@ -263,10 +263,11 @@ test('sample export falls back only on picker failure, never on cancel or uncert
       window.showSaveFilePicker = async () => {
         if (window.pickerMode === 'cancel') throw new DOMException('cancel', 'AbortError');
         if (window.pickerMode === 'failure') throw new DOMException('picker unavailable', 'SecurityError');
-        return { name: 'export.mosp', createWritable: async () => ({
+        return { name: 'export.mosp', getFile: async () => new Blob(window.pickerMode === 'exists' ? ['existing'] : []),
+          createWritable: async () => ({
           write: async () => { window.written = true; },
           close: async () => { throw new Error('close failed'); },
-          abort: async () => {},
+          abort: async () => { window.aborted = true; },
         }) };
       };
     });
@@ -288,6 +289,10 @@ test('sample export falls back only on picker failure, never on cancel or uncert
     expect(await page.evaluate(() => MaweServerSave.projectFileHandle)).toBeNull();
     await page.evaluate(() => { window.pickerMode = 'cancel'; });
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(downloads).toBe(1);
+    await page.evaluate(() => { window.pickerMode = 'exists'; });
+    expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
+    expect(await page.evaluate(() => [!!window.written, !!window.aborted])).toEqual([false, true]);
     expect(downloads).toBe(1);
     await page.evaluate(() => { window.pickerMode = 'write'; });
     expect(await page.evaluate(() => MaweProjectSave.exportProjectToFile())).toBe(false);
