@@ -31,7 +31,6 @@ async function openWorkbenchEditor(sample) {
     state.serverRunning = true;
     state.serverProjectPath = sample ? result.projectPath : "";
     state.detectedServerUrl = "";
-    if (sample) setJsonPath(result.projectPath);
     setServerStatus(result.url);
     startServerStatusMonitor();
     await openEditorInBrowser(result.url);
@@ -63,8 +62,7 @@ function initializeLauncherWorkbench() {
     });
   });
   $("workbenchPickProject").addEventListener("click", () => {
-    navigateTo("projects");
-    $("pickJson").focus();
+    expandServer("pickJson");
     $("pickJson").click();
   });
   $("workbenchImportCaptions").addEventListener("click", () => {
@@ -78,7 +76,7 @@ function initializeLauncherWorkbench() {
     setJsonPath(path);
     void openServerEditor();
   });
-  $("openSampleProject").addEventListener("click", () => { void openWorkbenchEditor(true); });
+  $("workbenchOpenSample").addEventListener("click", () => { void openWorkbenchEditor(true); });
   window.addEventListener("mawpagechange", (event) => {
     if (event.detail.page === "workbench") void loadRecentProjects();
   });

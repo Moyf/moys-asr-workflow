@@ -6375,7 +6375,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn(
             'revealLauncher();\ninitializeLauncherOnboarding();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\n'
             'initializeLauncherWorkflow();\ninitializeLauncherProjects();\ninitializeLauncherWorkbench();\n'
-            'if (launcherRuntime.backend === "real" && activePage === "transcribe") showPage("workbench");\nrefreshStartupState();',
+            'refreshStartupState();',
             launcher_sources_dedented(ROOT),
         )
         self.assertIn('void init().catch((error) => {', script)

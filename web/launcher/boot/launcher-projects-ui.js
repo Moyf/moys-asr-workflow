@@ -129,10 +129,16 @@ function initializeLauncherProjects() {
     $("clearRecentProjects").disabled = updating || !history.entries.length;
     renderServer();
   }
+  function syncWorkbench(result) {
+    if (typeof renderWorkbenchRecent === "function") {
+      renderWorkbenchRecent(result?.ok && result.enabled !== false && Array.isArray(result.entries) ? result.entries : []);
+    }
+  }
   async function load() {
     const token = ++request;
-    const result = await bridge("get_recent_projects");
+    const result = await bridge("get_recent_projects").catch(() => ({ ok: false }));
     if (token !== request) return result;
+    syncWorkbench(result);
     if (result.ok && Array.isArray(result.entries)) history = result;
     else $("recentProjectStatus").textContent = t("redesign_recent_error");
     updating = false; render();
@@ -141,8 +147,9 @@ function initializeLauncherProjects() {
   async function update(payload) {
     const token = ++request;
     updating = true; render();
-    const result = await bridge("update_recent_projects", payload);
+    const result = await bridge("update_recent_projects", payload).catch(() => ({ ok: false }));
     if (token !== request) return result;
+    syncWorkbench(result);
     updating = false;
     if (result.ok && Array.isArray(result.entries)) { history = result; $("recentProjectStatus").textContent = ""; }
     else $("recentProjectStatus").textContent = t("redesign_recent_error");

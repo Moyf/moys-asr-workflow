@@ -122,7 +122,7 @@ from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMo
 from maw.postprocess_io import PostprocessFileError, read_project, read_srt
 from maw.project_io import write_mosp
 from maw.project import ProjectValidationFailed, normalize_project
-from maw.recent_projects import load_recent_projects
+from maw.recent_projects import load_recent_projects, workbench_history_enabled
 from maw.postprocess_ai_cleanup import AiCleanupError, AiCleanupRequest, llm_complete, run_ai_cleanup as process_ai_cleanup
 from maw.postprocess_ffmpeg import (
     AUDIO_BITRATES,
@@ -2765,7 +2765,7 @@ class LauncherApi:
             path = Path(str(project["path"]))
             if path.parent.parent == sample_root and path.match("maw-sample-?*/sample.mosp"):
                 project["isSample"] = True
-        return {"ok": True, "projects": projects}
+        return {"ok": True, "projects": projects, "workbenchHistoryEnabled": workbench_history_enabled()}
 
     def check_server_media(self, payload: Mapping[str, object]) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()

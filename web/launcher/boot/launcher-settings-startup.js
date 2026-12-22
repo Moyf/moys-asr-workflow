@@ -269,6 +269,5 @@ async function init() {
   initializeLauncherWorkflow();
   initializeLauncherProjects();
   initializeLauncherWorkbench();
-  if (launcherRuntime.backend === "real") showPage("workbench");
   refreshStartupState();
 }

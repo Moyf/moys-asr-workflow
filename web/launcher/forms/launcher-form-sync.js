@@ -37,7 +37,9 @@ function renderServerButton() {
   if (sampleButton) sampleButton.disabled = state.serverStarting || state.serverStopping;
   $("stopServer").classList.toggle("hidden", !state.serverRunning && !state.detectedServerUrl);
   $("stopServer").disabled = state.serverStarting || state.serverStopping;
-  $("openSampleProject").disabled = state.serverStarting || state.serverStopping;
+  for (const id of ["workbenchOpenSample", "workbenchImportCaptions", "workbenchResumeButton"]) {
+    if ($(id)) $(id).disabled = state.serverStarting || state.serverStopping;
+  }
   launcherProjects?.renderServer();
 }
 async function stopEditorServer() { if (state.serverStopping) return; state.serverStopping = true; renderServerButton(); try { const result = await bridge("stop_server", serverPayload()); if (!result.ok) { applyErrorResult(result); return; } stopServerStatusMonitor(); serverRestartProjectPath = null; state.serverRunning = false; state.serverProjectPath = ""; state.detectedServerUrl = ""; setStatus(t("ready")); } finally { state.serverStopping = false; renderServerButton(); } }

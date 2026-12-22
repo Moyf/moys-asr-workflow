@@ -359,7 +359,6 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
      start_alignment_server: async ({ projectPath, scriptPath, mediaPath, gapRemove, guiLang }) => ({ ok: true, url: `http://127.0.0.1:8260/?lang=${guiLang || "zh"}`, projectPath, scriptPath, mediaPath: mediaPath || "D:\\Demo\\clip.mp4", gapRemove }),
      stop_alignment_server: async () => ({ ok: true, stopped: true }),
      check_server_media: async ({ jsonPath }) => ({ ok: Boolean(jsonPath), hasMedia: Boolean(jsonPath), mediaPath: "D:\\Demo\\clip.mp4", mediaExists: Boolean(jsonPath) }),
-    start_sample_project: async () => ({ ok: false, code: "sample_project_mock" }),
     start_server: async () => { setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] would open http://127.0.0.1:8250/ after server responds" }), 120); return { ok: true, url: "http://127.0.0.1:8250/" }; },
     start_workbench_blank: async () => ({ ok: false, code: "sample_project_mock" }),
     start_sample_project: async () => ({ ok: false, code: "sample_project_mock" }),

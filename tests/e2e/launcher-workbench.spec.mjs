@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDir, disableOnboarding, findFreePort, getMainTrack, makeTempDir, startServer } from './helpers.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
 test.use({ viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 });
 
 test('Workbench reveals the destination of dropped media and projects without submitting either', async ({ page }) => {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.onBackendEvent);
@@ -47,6 +49,7 @@ test('Workbench reveals the destination of dropped media and projects without su
 });
 
 test('Workbench shows multi-file drops and preserves the single input when a running batch owns the mode', async ({ page }) => {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.onBackendEvent);
@@ -72,6 +75,11 @@ test('Workbench shows multi-file drops and preserves the single input when a run
 });
 
 test('Workbench routes all intents without starting a cloud job', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('maw.launcher.mock.recent_projects', JSON.stringify({ enabled: true,
+      entries: [{ name: 'clip.json', path: 'D:/Demo/clip.json' }] }));
+  });
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
@@ -99,8 +107,11 @@ test('Workbench routes all intents without starting a cloud job', async ({ page 
   await page.locator('[data-intent=project]').click();
   await expect(page.locator('#workbenchPickProject')).toBeFocused();
   await expect(page.locator('#workbenchImportCaptions')).toBeVisible();
-  await page.locator('#openSampleProject').click();
+  await page.locator('#workbenchOpenSample').click();
   await expect(page.locator('#workbenchStatus')).toHaveText('请在桌面版打开编辑器。');
+  await page.locator('#workbenchPickProject').click();
+  await expect(page.locator('#projectDialog')).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.locator('#settingsButton').click();
   await page.locator('#langEn').click();
   await page.setViewportSize({ width: 500, height: 654 });
@@ -119,7 +130,9 @@ test('Bundled practice copy really opens, edits, undoes, exports, saves and resu
   const template = new URL('../../assets/sample-project/sample.mosp', import.meta.url);
   const original = readFileSync(template);
   copyFileSync(template, project);
-  copyFileSync(new URL('../../assets/sample-project/sample.mp4', import.meta.url), join(dir, 'sample.mp4'));
+  execFileSync('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=640x360:r=24:d=7',
+    '-f', 'lavfi', '-i', 'sine=frequency=440:duration=7', '-c:v', 'libx264', '-preset', 'ultrafast',
+    '-c:a', 'aac', join(dir, 'sample.mp4')], { timeout: 30000, windowsHide: true });
   let server;
   const started = Date.now();
   try {
