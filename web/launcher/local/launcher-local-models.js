@@ -425,7 +425,7 @@ function renderLocalRuntimeHint(runtime) {
   const detail = runtimeHintText(runtime, "local_runtime_ready_hint", "local_runtime_hint");
   if (detail) appendMessageText(container, detail);
 }
-function renderLocalRuntime() {
+function renderLocalRuntime({ syncPaths = true } = {}) {
   const runtime = state.config.localRuntime || {};
   const installing = state.localRuntimeInstalling || runtime.status === "installing";
   const upgrade = localRuntimeUpgradeInfo(runtime);
@@ -449,8 +449,8 @@ function renderLocalRuntime() {
   checkStatus.textContent = target.textContent;
   checkStatus.className = target.className;
   renderLocalRuntimeHint(runtime);
-  $("localRuntimePath").value = runtime.path || $("localRuntimePath").value || "";
-  $("localModelCachePath").value = state.config.modelCacheRoot || runtime.modelCachePath || $("localModelCachePath").value || "";
+  if (syncPaths) $("localRuntimePath").value = runtime.path || $("localRuntimePath").value || "";
+  if (syncPaths) $("localModelCachePath").value = state.config.modelCacheRoot || runtime.modelCachePath || $("localModelCachePath").value || "";
   const button = $("installLocalRuntime");
   button.disabled = false;
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
@@ -476,7 +476,7 @@ function renderLocalRuntimeProgress() {
   renderRuntimeProgressBar($("localRuntimeProgressBar"), state.localRuntimeProgress);
   $("localRuntimeProgressMessage").textContent = state.localRuntimeProgressMessage || "";
 }
-function renderOcrRuntime() {
+function renderOcrRuntime({ syncPaths = true } = {}) {
   const runtime = state.config?.ocrRuntime || {};
   const installing = state.ocrRuntimeInstalling || runtime.status === "installing";
   const key = installing ? "ocr_runtime_installing" : ({ ready: "ocr_runtime_ready", broken: "ocr_runtime_broken", missing: "ocr_runtime_missing", checking: "ocr_runtime_checking", installing: "ocr_runtime_installing" }[runtime.status] || "ocr_runtime_missing");
@@ -484,7 +484,7 @@ function renderOcrRuntime() {
   // 与 localRuntime 一致：状态行固定文案，实时流水只在进度条下方。
   target.textContent = t(key);
   target.className = `local-status ${installing ? "warn" : (runtime.ready ? "ready" : "warn")}`;
-  $("ocrRuntimePath").value = runtime.path || $("ocrRuntimePath").value || "";
+  if (syncPaths) $("ocrRuntimePath").value = runtime.path || $("ocrRuntimePath").value || "";
   renderOcrRuntimeHint(runtime);
   const button = $("installOcrRuntime");
   button.disabled = false;
@@ -542,7 +542,7 @@ async function saveLocalRuntimePath(path) {
   setStatus(t("saved"));
   return result;
 }
-function renderLocalModelStatus() {
+function renderLocalModelStatus({ syncPaths = true } = {}) {
   syncCacheInventorySelection();
   const entry = $("localModelSettingsEntry");
   const settingsSection = $("localAsrModelSettingsSection");
@@ -575,7 +575,7 @@ function renderLocalModelStatus() {
     target.textContent = t(preparing ? "local_prepare_running" : key) + pathProblemDetail;
   }
   target.className = `local-status ${preparing ? "warn" : (status.status === "installed" ? "ready" : "warn")}`;
-  $("localModelPath").value = status.path || $("localModelPath").value || "";
+  if (syncPaths) $("localModelPath").value = status.path || $("localModelPath").value || "";
   const clearButton = $("clearLocalModelPath");
   if (clearButton) clearButton.disabled = !String((state.localModelPaths || {})[selectedModel()?.id] || "").trim();
   const canPrepare = Boolean(status.canPrepare) && !preparing;

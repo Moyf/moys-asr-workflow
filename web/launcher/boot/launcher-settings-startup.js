@@ -285,6 +285,11 @@ async function init() {
   launcherRuntime.config = state.config;
   syncHtmlMenu();
   refreshLanguagePreference(state.config.guiLang);
+  if (state.config.firstLauncherRun && !localePolicy.normalizePreference(state.config.guiLang)) {
+    // A skipped setup is still a completed first launch. Keep following OS changes.
+    const saved = await bridge("save_prefs", { guiLang: "system" });
+    if (saved?.ok) state.config.guiLang = "system";
+  }
   fillSelect("provider", state.config.providers, state.config.providerId || "qwen");
   applyProvider(false);
   $("workspaceId").value = state.config.workspaceId || "";
@@ -293,7 +298,7 @@ async function init() {
   $("maxLen").value = state.config.maxLen || "";
   $("minWords").value = state.config.minWords || "";
   $("maxWords").value = state.config.maxWords || "";
-  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage();
+  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage({ syncPaths: true });
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
   revealLauncher();

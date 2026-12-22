@@ -14,9 +14,16 @@ async function desktop(page, overrides = {}) {
     window.prefs = [];
     window.pywebview = { api: new Proxy({}, { get(_, method) {
       if (method === 'then') return;
-      if (method === 'get_config') return async () => ({ ...config, firstLauncherRun: true, guiLang: '', ...overrides });
+      if (method === 'get_config') return async () => {
+        const guiLang = localStorage.getItem('test.firstLang') || '';
+        return { ...config, firstLauncherRun: !guiLang, guiLang, ...overrides };
+      };
       if (method === 'new_feature_preferences') return async () => ({ ok: true, preferences: { enabled: true, seen: [], recent: '' } });
-      if (method === 'save_prefs') return async payload => { window.prefs.push(payload); return { ok: true }; };
+      if (method === 'save_prefs') return async payload => {
+        window.prefs.push(payload);
+        if (payload.guiLang) localStorage.setItem('test.firstLang', payload.guiLang);
+        return { ok: true };
+      };
       if (method === 'test_and_save_asr_settings') return async payload => {
         window.calls.push(payload);
         if (payload.providerId === 'doubao' && !payload.allowSampleRequest) return { ok: false, errorCode: 'probe_consent' };
@@ -207,4 +214,18 @@ test('onboarding follows system language without changing the ASR choice or subm
   await expect(page.locator('#guideLanguage')).toHaveValue('zh');
   await expect(page.locator('#guideModel')).toHaveValue('fun-asr');
   expect(await page.evaluate(() => window.calls)).toEqual([]);
+});
+
+test('skipping onboarding keeps system language without showing the guide at every launch', async ({ page }) => {
+  await desktop(page);
+  await go(page, 'skip');
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('body.launcher-ready')).toBeVisible();
+  await expect(page.locator('#pageOnboarding')).toBeHidden({ timeout: 2500 });
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('test.firstLang'))).toBe('system');
+  await expect(page.locator('#langSystem')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.prefs)).toEqual([]);
 });

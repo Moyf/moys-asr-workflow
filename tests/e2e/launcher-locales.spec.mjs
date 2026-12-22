@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
 async function mockLauncher(page) {
   await page.goto(launcherFixtureUrl());
@@ -57,3 +57,25 @@ for (const [returned,expected] of [
     await expect.poll(()=>page.evaluate(()=>window.openedEditor)).toEqual({url:expected,editor:true});
   });
 }
+
+test('a language change retains uncommitted runtime, cache and model paths including empty inputs', async ({page}) => {
+  await disableLauncherStartupCard(page);
+  await mockLauncher(page);
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#provider').selectOption('local');
+  const fields = ['localRuntimePath', 'ocrRuntimePath', 'localModelCachePath', 'localModelPath'];
+  const retained = await page.evaluate(ids => {
+    const config = window.MAWLauncher.config;
+    const model = config.providers.find(p => p.id === 'local').models.find(m => m.id === document.querySelector('#model').value);
+    config.localRuntime = { status: 'ready', path: 'old-runtime' };
+    config.ocrRuntime = { status: 'ready', path: 'old-ocr' };
+    config.modelCacheRoot = 'old-cache';
+    model.localStatus = { status: 'installed', path: 'old-model' };
+    return ['editing', ''].map(value => {
+      ids.forEach(id => { document.getElementById(id).value = value; });
+      window.dispatchEvent(new Event('languagechange'));
+      return ids.map(id => document.getElementById(id).value);
+    });
+  }, fields);
+  expect(retained).toEqual([fields.map(() => 'editing'), fields.map(() => '')]);
+});
