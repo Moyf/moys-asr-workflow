@@ -471,7 +471,9 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
         from maw.gui_web import LauncherApi
 
         api = LauncherApi.__new__(LauncherApi)
+        api._server_start_lock = threading.Lock()
         api._stop_server_lock = threading.Lock()
+        api._sample_session_dir = None
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -504,7 +506,9 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
         from maw.gui_web import LauncherApi
 
         api = LauncherApi.__new__(LauncherApi)
+        api._server_start_lock = threading.Lock()
         api._stop_server_lock = threading.Lock()
+        api._sample_session_dir = None
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
         api.server_log_file = None
@@ -788,7 +792,9 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 wait_ready(shutdown_url, session["nativeSession"])
                 owned = LauncherApi.__new__(LauncherApi)
                 owned.server_process, owned._native_burn_host, owned._native_burn_port = process, host, port
+                owned._server_start_lock = threading.Lock()
                 owned._stop_server_lock = threading.Lock()
+                owned._sample_session_dir = None
                 owned.server_log_file = None
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     save = pool.submit(request, shutdown_url + "/native-save", session)
