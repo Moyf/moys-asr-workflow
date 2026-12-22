@@ -7036,7 +7036,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
     def test_server_start_button_exposes_disabled_starting_state(self) -> None:
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…" };', script)
+        self.assertIn(
+            'const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…", ja: "起動中…" };',
+            script,
+        )
+        self.assertIn("? SERVER_STARTING_TEXT[state.lang]", script)
         self.assertIn("button.disabled = state.serverStarting;", script)
         self.assertIn("state.serverStarting = true;", script)
         self.assertIn("state.serverStarting = false;", script)
