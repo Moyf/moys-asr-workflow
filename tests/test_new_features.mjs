@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { runInNewContext } from 'node:vm';
+import { loadNewFeatureStrings } from './helpers/feature-copy.mjs';
 import { compareVersions, features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from '../web/shared/new-feats/registry.js';
-import { compileFeatureCard, compileSources, readFeatureCardHeader } from '../scripts/build-shared.mjs';
+import { compileFeatureCard, readFeatureCardHeader } from '../scripts/build-shared.mjs';
 
 const cardPath = (id, language) => `../web/shared/new-feats/cards/${language}/${id}.md`;
 const loadCard = (id, language) => {
@@ -126,32 +125,10 @@ test('newer cards have localized copy and only setting cards open settings', () 
 });
 
 test('the gallery resolves every registered card to its own Markdown in all four UI locales', async () => {
-  const root = fileURLToPath(new URL('../', import.meta.url));
-  const file = 'feature-copy-test.js';
-  const { code } = await compileSources(root, [file], [
-    { file, name: 'featureCopyTest', exportName: 'initFeatureCopyTest', kind: 'init' },
-  ], () => `
-    import { newFeatureStrings } from './shared/new-feats/copy.js';
-    export function initFeatureCopyTest() { window.newFeatureStrings = newFeatureStrings; }
-  `);
-  const window = {};
-  runInNewContext(code, { window });
-  const source = window.newFeatureStrings('zh');
-  for (const lang of ['zh-TW', 'ja', 'en']) {
-    const catalog = window.newFeatureStrings(lang);
-    assert.deepEqual(Object.keys(catalog).sort(), Object.keys(source).sort(), lang);
-    for (const [key, entry] of Object.entries(source)) {
-      const copy = catalog[key];
-      assert.equal(typeof copy, typeof entry, key);
-      if (typeof entry === 'function') assert.ok(copy(1, 3).includes('1'), key);
-      if (typeof entry === 'string') assert.ok(copy.trim(), key);
-      if (Array.isArray(entry)) assert.equal(copy.length, entry.length, key);
-    }
-  }
-  assert.equal(window.newFeatureStrings('ja').pages, 'カードを選択');
+  const newFeatureStrings = await loadNewFeatureStrings();
   for (const card of features) {
     for (const language of ['zh-CN', 'zh-TW', 'ja', 'en']) {
-      const strings = window.newFeatureStrings(language === 'zh-CN' ? 'zh' : language);
+      const strings = newFeatureStrings(language === 'zh-CN' ? 'zh' : language);
       const expected = loadCard(card.id, language);
       assert.equal(JSON.stringify(strings[card.copy]), JSON.stringify(expected), `${card.id}/${language}`);
       const [, , action] = expected;

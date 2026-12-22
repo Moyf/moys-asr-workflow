@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import '../web/shared/maw-ui-locale.js';
+import { loadNewFeatureStrings } from './helpers/feature-copy.mjs';
 
 const { normalizePreference, resolvePreference, systemLocale, htmlLocale } = globalThis.MawUiLocale;
 
@@ -24,4 +25,22 @@ test('follows the first supported system language without overwriting an explici
   assert.equal(resolvePreference('zh', ['ja-JP']), 'zh');
   assert.equal(resolvePreference('system', ['ja-JP']), 'ja');
   assert.equal(resolvePreference('system', ['zh-TW']), 'zh-TW');
+});
+
+test('shared feature gallery has every message in all supported locales', async () => {
+  const newFeatureStrings = await loadNewFeatureStrings();
+  const source = newFeatureStrings('zh');
+  for (const lang of ['zh-TW', 'ja', 'en']) {
+    const catalog = newFeatureStrings(lang);
+    assert.deepEqual(Object.keys(catalog).sort(), Object.keys(source).sort(), lang);
+    for (const [key, entry] of Object.entries(source)) {
+      const copy = catalog[key];
+      assert.equal(typeof copy, typeof entry, key);
+      assert.equal(Array.isArray(copy), Array.isArray(entry), key);
+      if (typeof entry === 'function') assert.ok(copy(1, 3).includes('1'), key);
+      if (typeof entry === 'string') assert.ok(copy.trim(), key);
+      if (Array.isArray(entry)) assert.equal(copy.length, entry.length, key);
+    }
+  }
+  assert.equal(newFeatureStrings('ja').pages, 'カードを選択');
 });
