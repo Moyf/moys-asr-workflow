@@ -279,7 +279,20 @@ export function initMaweSelection() {
 
 
 
-  function selectExtensionRange(a, b) {
+  // 屏外行仍在列表 DOM 中。仅列表 Shift 使用搜索和过滤结果，波形仍按完整轨道选取。
+  function visibleListCueIndices() {
+    const main = new Set();
+    const extension = new Set();
+    const rows = MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden), :scope > .cue-list-batch > .cue:not(.hidden)');
+    for (const { dataset } of rows) {
+      const mainIndex = dataset.mainIdx ?? dataset.idx;
+      if (mainIndex != null) main.add(Number(mainIndex));
+      if (dataset.extIdx != null) extension.add(Number(dataset.extIdx));
+    }
+    return { main, extension };
+  }
+
+  function selectExtensionRange(a, b, { onlyVisibleListRows = false } = {}) {
   const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
   if (!track) return;
   releaseTemporaryVisibleSplitCuesUnless('extension', b, track);
@@ -287,8 +300,10 @@ export function initMaweSelection() {
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
   const pairs = batchBindingIndices(hi - lo + 1, track);
+  const visibleIndices = onlyVisibleListRows ? visibleListCueIndices().extension : null;
   let lastSelected = -1;
   for (let index = lo; index <= hi; index++) {
+    if (visibleIndices && !visibleIndices.has(index)) continue;
     if (!track.segments[index] || isHiddenDisabled(index, track)) continue;
     if (!selectedExtensionIdxs.has(index)) MaweState.selection.add('extension', index);
     syncBoundSelection('extension', index, track, pairs);
@@ -329,11 +344,7 @@ export function initMaweSelection() {
   hideCueSplitPreview();
   releaseTemporaryVisibleSplitCuesUnless('main', b);
   const lo = Math.min(a, b), hi = Math.max(a, b);
-  // 字幕列表的屏外行仍在 DOM 中；波形的主轨不依赖当前列表显示哪一轨。
-  const visibleIndices = onlyVisibleListRows
-    ? new Set([...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden), :scope > .cue-list-batch > .cue:not(.hidden)')]
-      .map(el => Number(el.dataset.mainIdx ?? el.dataset.idx)))
-    : null;
+  const visibleIndices = onlyVisibleListRows ? visibleListCueIndices().main : null;
   const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
   const pairs = batchBindingIndices(hi - lo + 1, track);
   for (let i = lo; i <= hi; i++) {
@@ -394,7 +405,7 @@ export function initMaweSelection() {
     const anchor = MaweState.selection.anchor(kind);
     if (sourceKind === kind && anchor >= 0 && hasCueSelection) {
       if (kind === 'main') selectRange(anchor, index, { onlyVisibleListRows });
-      else selectExtensionRange(anchor, index);
+      else selectExtensionRange(anchor, index, { onlyVisibleListRows });
       MaweState.selection.setAnchor(kind, index);
       return;
     }
@@ -407,8 +418,10 @@ export function initMaweSelection() {
       const start = Math.min(target.start, ...rangeAnchors.map(({ start }) => start));
       const end = Math.max(target.end, ...rangeAnchors.map(({ end }) => end));
       // 两轨共用时间范围，字幕与范围有正长度交集时整条入选。
+      const visible = onlyVisibleListRows ? visibleListCueIndices() : null;
       const addOverlapping = (lane, laneTrack) => {
         laneTrack.segments.forEach((segment, cueIndex) => {
+          if (visible && !visible[lane].has(cueIndex)) return;
           if (segment.start < end && segment.end > start && !isHiddenDisabled(cueIndex, laneTrack)) {
             MaweState.selection.add(lane, cueIndex, { activate: false });
           }

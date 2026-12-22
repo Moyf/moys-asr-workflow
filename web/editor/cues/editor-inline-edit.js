@@ -150,7 +150,7 @@ export function bindExtensionCueEvents(el, index, track = MaweMultiSubtitleCore.
     pointerDown = { x: event.clientX, y: event.clientY };
     const toggle = event.ctrlKey || event.metaKey;
     if (event.shiftKey && (!toggle || MaweSelection.lastClickedExtensionIdx >= 0)) {
-      extendCueSelection('extension', index);
+      extendCueSelection('extension', index, { onlyVisibleListRows: true });
     } else if (toggle) toggleExtensionSelection(index);
     else selectOnlyExtension(index);
     MaweSelection.lastClickedExtensionIdx = index;

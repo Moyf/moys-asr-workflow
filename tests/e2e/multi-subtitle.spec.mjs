@@ -1401,9 +1401,10 @@ const rangeCues = [
   ['1', 1000], ['2', 5000], ['3', 12000], ['4', 13000],
 ].map(([id, start]) => ({ id, start, end: start + 1000 }));
 
-async function openBoundRangeProject(page, settings = {}) {
+async function openBoundRangeProject(page, settings = {}, markHits = false) {
   const segments = (prefix) => rangeCues.map(({ id, start, end }) => ({
-    id: prefix + id, start, end, text: prefix + id,
+    id: prefix + id, start, end,
+    text: markHits && prefix === 'M' && ['1', '3'].includes(id) ? 'hit ' + prefix + id : prefix + id,
   }));
   const project = {
     schema: 'moy.asr.project.v2',
@@ -1481,6 +1482,26 @@ test('cross-track Shift from secondary to main selects both lanes across wavefor
   console.log('After cross-track Delete:', remaining);
   expect(remaining).toEqual(['M4', 'S4', 'O1']);
 });
+
+for (const [from, to] of [['S1', 'hit M3'], ['hit M3', 'S1'], ['S1', 'S3']]) {
+  test(`filtered bilingual Shift from ${from} to ${to} protects hidden rows on Delete`, async ({ page }) => {
+    await openBoundRangeProject(page, {}, true);
+    await page.evaluate(() => {
+      MaweDom.searchEl.value = 'hit';
+      MaweSearch.applySearch('hit');
+    });
+    const cue = (id) => page.locator('#cues-container').getByText(id, { exact: true }).first();
+    await expect(cue('S2')).toBeHidden();
+    await cue(from).click();
+    await cue(to).click({ modifiers: ['Shift'] });
+    const ids = await page.evaluate(() => MaweState.selection.getSelectedCueRefs().map(ref => ref.segment_id).sort());
+    expect.soft(ids).toEqual(['M1', 'M3', 'S1', 'S3']);
+    await page.keyboard.press('Delete');
+    expect(await page.evaluate(() => MaweBoot.DATA.tracks.flatMap(
+      track => track.segments.map(({ id }) => id),
+    ))).toEqual(['M2', 'M4', 'S0', 'S2', 'S4', 'O1']);
+  });
+}
 
 test('cross-track Shift in the list borrows the main binding and falls back safely', async ({ page }) => {
   await openBoundRangeProject(page);
