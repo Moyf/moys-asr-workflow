@@ -13,6 +13,20 @@ export function initEditorI18n() {
   // The editor keeps one source template. Exact UI strings are translated at
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
+    '按词剪切': 'Cut words',
+    '查找填充词或自定义词语': 'Find filler words or custom phrases',
+    '仅处理勾选的词': 'Only checked words are cut',
+    '查找后，可逐处定位、试听，再选择要剪切的词。': 'Find matches, then seek or listen before choosing what to cut.',
+    '未找到匹配的词语。': 'No matching words were found.',
+    '使用填充词预设': 'Use filler-word preset',
+    '自定义词语（用逗号分隔）': 'Custom words or phrases (comma-separated)',
+    '例如：这个，怎么说': 'Example: you know, I mean',
+    '查找候选': 'Find matches',
+    '文字剪切候选': 'Word cut matches',
+    '为选中词创建空隙': 'Create gaps for checked words',
+    '仅清除文字剪切': 'Clear word cuts only',
+    '创建文字剪切空隙': 'Create word cut gaps',
+    '清除文字剪切空隙': 'Clear word cut gaps',
     '导出去空隙版本': 'Export gap-removed version',
     '去空隙媒体与数据 ▾': 'Gap-removed media & data ▾',
     '仅在至少一个空隙已标记为移除时可用；切换只改变导出时间线，不会修改工程或媒体。': 'Available when at least one gap is marked for removal. The switch changes only the export timeline, never the project or media.',

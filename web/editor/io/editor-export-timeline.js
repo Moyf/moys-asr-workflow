@@ -175,7 +175,7 @@ export function initExportTimelineModule() {
 
 
 
-  function buildGapRemovedSubtitleMarkers(interval, sourceStartFrame = 0, segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, colorContext = segments) {
+  function buildGapRemovedSubtitleMarkers(interval, sourceStartFrame = 0, segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, colorContext = segments, gapRemoved = false) {
   const intervalStartMs = Math.max(0, Math.round(Number(interval?.start) || 0));
   const intervalEndMs = Math.max(
     intervalStartMs,
@@ -187,17 +187,19 @@ export function initExportTimelineModule() {
 
   if (segments === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments
       && !AsrEditorUtils.TrackPolicy.isTrackEnabled(AsrEditorUtils.getMainTrack(MaweBoot.DATA), 'export')) return [];
+  const projectRetained = segments === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments
+    ? AsrGapRemoveCore.createCleanupRetainedProjector(MaweBoot.DATA.gap_remove, { includeTextCuts: gapRemoved })
+    : null;
   return segments.flatMap((segment) => {
     if (!segment || segment.disabled) return [];
     const segmentStartMs = Number(segment.start);
     const segmentEndMs = Number(segment.end);
     if (!Number.isFinite(segmentStartMs) || !Number.isFinite(segmentEndMs)
-        || segmentEndMs <= segmentStartMs) {
+        || segmentEndMs <= segmentStartMs
+        || segmentEndMs <= intervalStartMs || segmentStartMs >= intervalEndMs) {
       return [];
     }
-    const projected = segments === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments
-      ? AsrGapRemoveCore.projectCleanupRetainedSegments([segment], MaweBoot.DATA.gap_remove)[0]
-      : segment;
+    const projected = projectRetained ? projectRetained([segment])[0] : segment;
     if (projected.disabled) return [];
     const startMs = Math.max(intervalStartMs, Number(projected.start));
     const endMs = Math.min(intervalEndMs, Number(projected.end));
@@ -348,7 +350,7 @@ export function initExportTimelineModule() {
       effects: [],
       markers: [
         ...(includeSubtitleMarkers
-          ? buildGapRemovedSubtitleMarkers(interval, sourceStartFrame)
+          ? buildGapRemovedSubtitleMarkers(interval, sourceStartFrame, undefined, undefined, gapRemoved)
           : []),
         ...(includeMarkerRegions
           ? buildMarkerFieldMarkers(interval, sourceStartFrame)

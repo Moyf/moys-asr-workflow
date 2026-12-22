@@ -7,6 +7,7 @@ import { MaweHistory } from '../state/editor-history.js';
 import { MaweBehaviorHints } from './editor-behavior-hints.js';
 import { MaweDom } from './editor-dom.js';
 import { MaweGapRemoveData } from './editor-gap-remove-data.js';
+import { MaweFloatingPanel } from './editor-floating-panel.js';
 import { MaweGapRemoveUi } from './editor-gap-remove-ui.js';
 export function initMaweGapPanelWiring() {
 MaweBehaviorHints.refreshClickBehaviorHint();
@@ -171,7 +172,9 @@ window.addEventListener('resize', () => {
   MaweGapRemoveUi.setGapRemovePanelPosition(rect.left, rect.top, { persist: true });
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape' || MaweShortcuts.wasModalOpen(event) || !MaweGapRemoveUi.gapRemovePanelIsOpen() || MaweInlineEdit.editingState) return;
+  if (event.defaultPrevented || event.key !== 'Escape' || MaweShortcuts.wasModalOpen(event)
+      || !MaweGapRemoveUi.gapRemovePanelIsOpen() || MaweInlineEdit.editingState
+      || MaweFloatingPanel.floatingSurfaceStack.filter(MaweFloatingPanel.floatingSurfaceIsOpen).at(-1) !== MaweDom.gapRemovePanel) return;
   event.preventDefault();
   MaweGapRemoveUi.closeGapRemovePanel();
 });
