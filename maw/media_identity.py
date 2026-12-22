@@ -6,6 +6,7 @@ import hashlib
 import os
 import stat
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
@@ -55,6 +56,16 @@ def reliable_revision(stamp: FileRevision) -> bool:
     return bool(device and inode and change)
 
 
+def _cacheable_revision(stamp: FileRevision) -> bool:
+    if not reliable_revision(stamp):
+        return False
+    # Multiple flushes can share a single filesystem timestamp, even on NTFS.
+    # Never publish a cache entry while that timestamp is still fresh. Windows
+    # FileBasicInfo.ChangeTime is in 100 ns units since 1601, Unix ctime in ns.
+    change_ns = (stamp[-1] - 116_444_736_000_000_000) * 100 if os.name == "nt" else stamp[-1]
+    return time.time_ns() - change_ns >= 2_000_000_000
+
+
 def is_content_id(value: object) -> bool:
     return (isinstance(value, str) and value.startswith("content-v1:")
             and len(value) == 75 and all(c in "0123456789abcdef" for c in value[11:]))
@@ -74,7 +85,7 @@ def source_fingerprint(path: Path, *, progress: Progress | None = None) -> str |
             size = stamp[2]
             if size <= 0:
                 return None
-            cacheable = bool(reliable_revision(stamp) and not path.drive.startswith("\\\\"))
+            cacheable = bool(_cacheable_revision(stamp) and not path.drive.startswith("\\\\"))
             if cacheable:
                 with _lock:
                     cached = _verified.get(stamp)

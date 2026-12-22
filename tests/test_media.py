@@ -6,6 +6,7 @@ import os
 import struct
 import subprocess
 import tempfile
+import time
 import unittest
 import wave
 from pathlib import Path
@@ -104,12 +105,14 @@ class MediaResolutionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "cancel"):
             resolve_project_media(self.project, project, progress=cancel)
         events = []
-        self.assertEqual(source_fingerprint(path, progress=events.append), expected)
-        self.assertEqual(len(events), 4)
-        self.assertEqual((events[0], events[-1]), (0, 100))
-        self.assertEqual(events, sorted(events))
-        events.clear()
-        self.assertTrue(resolve_project_media(self.project, project, progress=events.append).loadable)
+        # Exercise cache hits once the source's change timestamp has settled.
+        with mock.patch("time.time_ns", return_value=time.time_ns() + 5_000_000_000):
+            self.assertEqual(source_fingerprint(path, progress=events.append), expected)
+            self.assertEqual(len(events), 4)
+            self.assertEqual((events[0], events[-1]), (0, 100))
+            self.assertEqual(events, sorted(events))
+            events.clear()
+            self.assertTrue(resolve_project_media(self.project, project, progress=events.append).loadable)
         stamp = file_revision(path)
         if stamp[0] and stamp[1] and stamp[-1] and not path.drive.startswith("\\\\"):
             self.assertEqual(events, [])
@@ -117,6 +120,21 @@ class MediaResolutionTests(unittest.TestCase):
             events.clear()
             self.assertEqual(source_fingerprint(path, progress=events.append), expected)
             self.assertEqual(len(events), 4)
+
+    def test_two_writes_in_one_filesystem_tick_do_not_share_cached_identity(self) -> None:
+        clip = self.root / "fresh.mp4"
+        clip.write_bytes(b"one")
+        now = time.time_ns()
+        change = now // 100 + 116444736000000000 if os.name == "nt" else now
+        stamp = (1, 2, 3, now, change)
+        with mock.patch("maw.media_identity._revision", return_value=stamp):
+            with mock.patch("time.time_ns", return_value=now):
+                first = source_fingerprint(clip)
+                clip.write_bytes(b"two")
+                second = source_fingerprint(clip)
+            with mock.patch("time.time_ns", return_value=now + 5_000_000_000):
+                self.assertNotEqual(first, second)
+                self.assertEqual(source_fingerprint(clip), second)
 
     def test_digest_checks_middle_and_tail_and_survives_file_copy(self) -> None:
         clip = self.root / "clip.mp4"
