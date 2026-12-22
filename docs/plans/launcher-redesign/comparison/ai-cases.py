@@ -1,7 +1,8 @@
 """Offline design experiment. Only synthetic input. No project paths or API clients."""
 from copy import deepcopy
 from pathlib import Path
-import json, sys
+import json
+import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from maw.project import normalize_project
@@ -133,9 +134,12 @@ def build():
         (base,[{"op":"write_file"}],allowed)
     ]
     for snap,calls,permissions in tests:
-        try: resolve(snap,calls,permissions)
-        except ValueError: pass
-        else: raise AssertionError(calls)
+        try:
+            resolve(snap,calls,permissions)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(calls)
     assert base==SAMPLE
     print(json.dumps({"outputs":out,"commands":OPS},ensure_ascii=True))
 

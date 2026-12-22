@@ -17,7 +17,6 @@ import math
 import mimetypes
 import os
 import hashlib
-import errno
 import secrets
 import shutil
 import socket
