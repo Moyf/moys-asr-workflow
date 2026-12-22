@@ -304,6 +304,37 @@ test('File picker commands are not recent while waiting or after cancellation', 
 test('New Project is recent only after creating a project, not after cancelling', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
+  await page.evaluate(() => {
+    window.newProjectPickerCalls = 0;
+    window.showSaveFilePicker = async () => {
+      window.newProjectPickerCalls++;
+      throw new DOMException('Save picker cancelled', 'AbortError');
+    };
+  });
+  const entry = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  const newProject = palette.getByRole('option', { name: /新建工程/ });
+  await entry.click();
+  await newProject.click();
+  await expect(palette).not.toBeVisible();
+  expect(await page.evaluate(() => window.newProjectPickerCalls)).toBe(1);
+  expect(await commandRecent(page, 'file.new')).toBe(false);
+
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => ({
+      name: 'palette-new.mosp',
+      createWritable: async () => ({ write: async () => {}, close: async () => {} }),
+    });
+  });
+  await entry.click();
+  await newProject.click();
+  await expect(page.locator('#json-name')).toHaveText('palette-new.mosp');
+  await expect.poll(() => commandRecent(page, 'file.new')).toBe(true);
+});
+
+test('WebView New Project is recent only after creating a project, not after cancelling', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
   await page.locator('#open-project-file').setInputFiles({
     ...projectFile,
     buffer: Buffer.from(JSON.stringify(createUtilsModule().makeProject([
@@ -566,6 +597,51 @@ test('Save As is recent only after a successful write, not after cancelling', as
   await disableOnboarding(page);
   await page.goto(server.url);
   await page.evaluate(() => {
+    window.savePickerCalls = 0;
+    window.showSaveFilePicker = async () => {
+      window.savePickerCalls++;
+      throw new DOMException('Save picker cancelled', 'AbortError');
+    };
+  });
+
+  const entry = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  const saveAs = palette.getByRole('option', { name: /另存为/ });
+  const recentSaveAs = saveAs.getByText('最近使用', { exact: true });
+  const runSaveAs = async () => {
+    await entry.click();
+    await palette.getByRole('combobox').fill('另存为');
+    await saveAs.click();
+    await expect(palette).not.toBeVisible();
+  };
+
+  await runSaveAs();
+  expect(await page.evaluate(() => window.savePickerCalls)).toBe(1);
+  await entry.click();
+  await expect(saveAs).toBeVisible();
+  await expect(recentSaveAs).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => ({
+      name: 'palette-save.mosp',
+      createWritable: async () => ({
+        write: async blob => { window.paletteSavedProject = JSON.parse(await blob.text()); },
+        close: async () => {},
+      }),
+    });
+  });
+  await runSaveAs();
+  await expect(page.locator('#json-name')).toHaveText('palette-save.mosp');
+  expect(await page.evaluate(() => window.paletteSavedProject)).toBeTruthy();
+  await entry.click();
+  await expect(recentSaveAs).toBeVisible();
+});
+
+test('WebView Save As is recent only after a successful write, not after cancelling', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await page.evaluate(() => {
     MaweBoot.SERVER_CONFIG.canSave = true;
     window.saveAsPrompts = 0;
     window.prompt = () => {
@@ -623,6 +699,58 @@ test('Save As is recent after an unbound project copy download', async ({ page }
 test('Export project records recent only after a download, and button shares export behavior', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
+  await page.evaluate(() => {
+    window.exportPickerCalls = 0;
+    window.showSaveFilePicker = async options => {
+      window.exportPickerCalls++;
+      window.exportPickerOptions = options;
+      throw new DOMException('Save picker cancelled', 'AbortError');
+    };
+  });
+
+  const entry = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  const exportProject = palette.getByRole('option', { name: /导出工程/ });
+  const recent = exportProject.getByText('最近使用', { exact: true });
+  const runExport = async () => {
+    await entry.click();
+    await palette.getByRole('combobox').fill('导出工程');
+    await exportProject.click();
+    await expect(palette).not.toBeVisible();
+  };
+
+  await runExport();
+  await expect.poll(() => page.evaluate(() => window.exportPickerCalls)).toBe(1);
+  await entry.click();
+  await expect(recent).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => {
+    window.exportedProjects = [];
+    window.showSaveFilePicker = async options => {
+      window.exportPickerOptions = options;
+      return { createWritable: async () => ({
+        write: async blob => window.exportedProjects.push(JSON.parse(await blob.text())),
+        close: async () => {},
+      }) };
+    };
+  });
+  await runExport();
+  await expect.poll(() => page.evaluate(() => window.exportedProjects.length)).toBe(1);
+  await entry.click();
+  await expect(recent).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.locator('#download-json').dispatchEvent('click');
+  await expect.poll(() => page.evaluate(() => window.exportedProjects.length)).toBe(2);
+  const result = await page.evaluate(() => ({ projects: window.exportedProjects, options: window.exportPickerOptions }));
+  expect(result.projects[1]).toEqual(result.projects[0]);
+  expect(result.options.suggestedName).toMatch(/\.mosp$/);
+});
+
+test('WebView Export project records recent only after a download, and button shares export behavior', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
   await page.evaluate(() => {
     const create = URL.createObjectURL;
     window.restoreProjectDownload = () => { URL.createObjectURL = create; };

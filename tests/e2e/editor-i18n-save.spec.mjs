@@ -1,3 +1,4 @@
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -537,8 +538,44 @@ test('GUI launch language overrides the saved editor language once and persists 
 });
 
 test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
+  await page.addInitScript(() => {
+    localStorage.setItem('mawe.language', 'en');
+    window.__saveAsCapture = null;
+    window.showSaveFilePicker = async (options) => ({
+      name: options.suggestedName,
+      async createWritable() {
+        return {
+          async write(blob) {
+            window.__saveAsCapture = {
+              suggestedName: options.suggestedName,
+              content: await blob.text(),
+            };
+          },
+          async close() {},
+        };
+      },
+    });
+  });
   await page.goto(server.url);
+
+  const saveResponse = page.waitForResponse((response) => (
+    response.url().endsWith('/api/project') && response.request().method() === 'POST'
+  ));
+  await page.keyboard.press('Control+s');
+  expect((await saveResponse).ok()).toBe(true);
+  await expect(page.locator('.hint-card').last()).toContainText('Saved!');
+  await expect(page.locator('.hint-card').last()).toHaveClass(/hint-success/);
+
+  await page.keyboard.press('Control+Shift+s');
+  await expect.poll(() => page.evaluate(() => window.__saveAsCapture)).not.toBeNull();
+  const saveAsCapture = await page.evaluate(() => window.__saveAsCapture);
+  expect(saveAsCapture.suggestedName).toBe('project.mosp');
+  expect(getMainTrack(JSON.parse(saveAsCapture.content)).segments).toHaveLength(6);
+});
+
+test('WebView Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
+  await page.goto(new URL('?maw-webview=1', server.url).href);
 
   const saveResponse = page.waitForResponse((response) => (
     response.url().endsWith('/api/project') && response.request().method() === 'POST'
@@ -552,8 +589,7 @@ test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
   let write;
   await page.route(new URL(config.saveUrl, server.url).href, async route => {
     write = route.request().postDataJSON();
-    await route.fulfill({ json: { ok: true, filename: write.filename, bindingGeneration: config.bindingGeneration,
-      sourceMediaId: config.sourceMediaId } });
+    await route.fulfill({ json: saveReceipt(write, 'project.mosp') });
   });
   await page.evaluate(() => { window.prompt = (_message, suggested) => suggested; });
   await page.keyboard.press('Control+Shift+s');

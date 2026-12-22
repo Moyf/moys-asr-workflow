@@ -17,7 +17,10 @@ export const { getMainTrack, getExtensionTrack, getOverlayTrack } = createProjec
 export const { importProject } = createProjectTracks();
 export const { materializeTrackSegments } = createSubtitleGroups({ cloneJsonValue: structuredClone });
 
+// A WebView has no usable File System Access picker. Exercise the server route
+// here while browser-specific cases keep exercising the real handle path.
 export async function mockBoundProjectWrite(page, onWrite = () => {}) {
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
   await page.route(new URL(config.saveUrl, page.url()).href, async route => {
     const body = route.request().postDataJSON();
@@ -27,6 +30,7 @@ export async function mockBoundProjectWrite(page, onWrite = () => {}) {
 }
 
 export async function downloadProjectCopy(page) {
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('#download-json').click(),

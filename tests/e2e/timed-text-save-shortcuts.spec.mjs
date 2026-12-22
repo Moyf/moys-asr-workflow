@@ -53,7 +53,7 @@ async function routeSave(page, status = 200) {
   const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
   const url = new URL(config.saveUrl, server.url).href;
   await page.route(url, async route => {
-    const { project, filename } = route.request().postDataJSON();
+    const { project } = route.request().postDataJSON();
     payloads.push(project);
     await route.fulfill({ status, contentType: 'application/json',
       body: JSON.stringify(status === 200 ? saveReceipt(route.request().postDataJSON(), 'saved.mosp') : { ok: false, error: 'Synthetic save failure' }) });
@@ -73,6 +73,7 @@ async function expectAppliedUnsaved(page, english = false) {
 }
 async function mockSaveAsPrompt(page, outcome) {
   await page.evaluate(outcome => {
+    window.showSaveFilePicker = undefined;
     window.__saveAsPrompts = 0;
     window.prompt = () => {
       window.__saveAsPrompts += 1;
@@ -175,6 +176,7 @@ test('saving unbound modal edits records a draft without claiming the project wa
 });
 
 test('save-as download fallback reports uncertainty and retains dirty state', async ({ page }) => {
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
   await page.evaluate(() => MaweProjectLoad.detachServerProjectSaving());
   await editDraft(page, { english: true });
   const downloadEvent = page.waitForEvent('download');

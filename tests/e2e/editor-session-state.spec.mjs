@@ -1,3 +1,4 @@
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { test, expect } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,12 +37,14 @@ const dirty = page => page.evaluate(() => MaweServerSave.hasUnsavedProjectChange
 
 for (const saveAs of [false, true]) {
   test(`server ${saveAs ? 'save-as' : 'save'} preserves the media reference and checkpoint`, async ({ page }) => {
-    const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+    const config = await page.evaluate(() => {
+      window.showSaveFilePicker = undefined;
+      return MaweBoot.SERVER_CONFIG;
+    });
     let written;
     await page.route(new URL(config.saveUrl, server.url).href, async route => {
       written = route.request().postDataJSON();
-      await route.fulfill({ json: { ok: true, filename: written.filename || 'project.mosp',
-        bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId } });
+      await route.fulfill({ json: saveReceipt(written, 'project.mosp') });
     });
     const result = await page.evaluate(async saveAs => {
       const originalMedia = MaweBoot.DATA.media;

@@ -723,7 +723,7 @@ test('legacy view preference requires migration save-as without overwriting its 
   const legacyServer = await startServer(legacyProjectPath, join(tempDir, 'synthetic.wav'), await findFreePort());
   try {
     await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
-    await page.goto(legacyServer.url);
+    await page.goto(new URL('?maw-webview=1', legacyServer.url).href);
     expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
     await page.locator('#timed-text-edit-btn').click();
     await page.locator('#timed-text-edit-view [data-view="single"]').click();

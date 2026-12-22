@@ -33,6 +33,7 @@ test.afterAll(async () => {
   cleanupTempDir(temp);
 });
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await disableOnboarding(page);
   await page.addInitScript(() => localStorage.setItem('moy.asr.editor.settings.v1',
     JSON.stringify({ autoSaveProject: false })));

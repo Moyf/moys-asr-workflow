@@ -69,6 +69,7 @@ test('a same-named project with different content is not swapped in', async ({ p
 test('dropping a legacy project lets the blank server take over after ID normalization', async ({ page }, testInfo) => {
   const original = readFileSync(projectPath);
   await page.addInitScript(() => {
+    window.showSaveFilePicker = undefined;
     window.migrationFileName = null;
     window.prompt = (_message, suggestedName) => {
       window.migrationFileName = suggestedName;
