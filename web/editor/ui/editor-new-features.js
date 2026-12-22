@@ -54,6 +54,24 @@ export function initEditorNewFeatures() {
       gaps: ['先标记空隙', '点这里管理空隙。标记好要移除的空隙后，就能选择导出去空隙版本。'],
       import: ['先导入媒体', '导入音频或视频后，再标记要从导出中移除的空隙。'],
     },
+    'zh-TW': {
+      help: ['回看新功能', '點這裡開啟新功能卡片。'],
+      command: ['搜尋命令', () => `點選這裡${paletteKey() ? `，或按 ${paletteKey()}` : ''}，搜尋要用的功能或設定。`],
+      safe: ['顯示安全區參考線', '開啟後，影片預覽裡會顯示 5% 和 10% 安全區參考線。'],
+      diagnostics: ['編輯器效能診斷', '開啟後復現卡頓，再回來點「複製診斷」。'],
+      export: ['匯出去空隙版本', '勾選後，再選你要的匯出格式；已標記的空隙不會出現在匯出結果裡。'],
+      gaps: ['先標記空隙', '點這裡管理空隙。標記好要移除的空隙後，就能選擇匯出去空隙版本。'],
+      import: ['先匯入媒體', '匯入音訊或影片後，再標記要從匯出中移除的空隙。'],
+    },
+    ja: {
+      help: ['新機能を見直す', 'ここをクリックして新機能カードを開きます。'],
+      command: ['コマンドを検索', () => 'ここをクリック' + (paletteKey() ? '、または ' + paletteKey() + ' を押' : '') + 'して、操作や設定を検索します。'],
+      safe: ['セーフエリアのガイドを表示', 'オンにすると、動画のプレビューに 5% と 10% のガイドが表示されます。'],
+      diagnostics: ['エディターのパフォーマンス診断', 'オンにして問題を再現し、ここに戻って「診断情報をコピー」を押します。'],
+      export: ['空白区間を除いて書き出す', 'オンにして形式を選択すると、除外対象の空白区間を省いて書き出せます。'],
+      gaps: ['空白区間を指定', 'ここで空白区間を管理します。取り除く範囲を指定してから書き出します。'],
+      import: ['先にメディアを読み込む', '音声または動画を読み込んでから、書き出しで除外する空白区間を指定します。'],
+    },
     en: {
       help: ['Revisit What’s New', 'Click here to open the new feature cards.'],
       command: ['Search commands', () => `Click here${paletteKey() ? ` or press ${paletteKey()}` : ''} to find an action or setting.`],
@@ -68,14 +86,15 @@ export function initEditorNewFeatures() {
     if (!featureControlVisible(target)) return;
     target.focus({ preventScroll: true });
     MaweSettingsPanels.flashSettingsTarget(highlight);
-    const english = MAWE_I18N?.language === 'en';
-    const copy = coachCopy[english ? 'en' : 'zh'][coach];
+    const locale = MAWE_I18N?.language;
+    const copy = (coachCopy[locale] || coachCopy.zh)[coach];
     dismissCoachMark();
     if (!copy) return;
     const [title, message] = copy;
     showCoachMark({ target, placementAnchor: target.closest('label') || target, title,
       message: typeof message === 'function' ? message() : message,
-      dismissLabel: english ? 'Got it' : '知道了', delayMs: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200 });
+      dismissLabel: { en: 'Got it', ja: '了解' }[locale] || '知道了',
+      delayMs: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200 });
   };
   const settingsAction = (name, id, coach) => {
     const tabId = `editor-settings-tab-${name}`;

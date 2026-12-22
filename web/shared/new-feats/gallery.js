@@ -68,7 +68,7 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
   const descriptionPart = part => {
     if (typeof part === 'string') return part;
     if (part.br) return el('br');
-    if (part.kbd === 'Ctrl(Cmd)+K' && paletteKey) return el('kbd', '', paletteKey() || (language() === 'en' ? 'Unassigned' : '未分配'));
+    if (part.kbd === 'Ctrl(Cmd)+K' && paletteKey) return el('kbd', '', paletteKey() || ({ en: 'Unassigned', ja: '未割り当て', 'zh-TW': '未指派' }[language()] || '未分配'));
     if (part.kbd) return el('kbd', '', part.kbd.replace('Ctrl(Cmd)', modKeyLabel?.() ?? 'Ctrl(Cmd)'));
     return el('strong', '', part.strong);
   };

@@ -125,7 +125,7 @@ test('newer cards have localized copy and only setting cards open settings', () 
   }
 });
 
-test('the gallery resolves every registered card to its own Markdown in both locales', async () => {
+test('the gallery resolves every registered card to its own Markdown in all four UI locales', async () => {
   const root = fileURLToPath(new URL('../', import.meta.url));
   const file = 'feature-copy-test.js';
   const { code } = await compileSources(root, [file], [
@@ -136,9 +136,22 @@ test('the gallery resolves every registered card to its own Markdown in both loc
   `);
   const window = {};
   runInNewContext(code, { window });
+  const source = window.newFeatureStrings('zh');
+  for (const lang of ['zh-TW', 'ja', 'en']) {
+    const catalog = window.newFeatureStrings(lang);
+    assert.deepEqual(Object.keys(catalog).sort(), Object.keys(source).sort(), lang);
+    for (const [key, entry] of Object.entries(source)) {
+      const copy = catalog[key];
+      assert.equal(typeof copy, typeof entry, key);
+      if (typeof entry === 'function') assert.ok(copy(1, 3).includes('1'), key);
+      if (typeof entry === 'string') assert.ok(copy.trim(), key);
+      if (Array.isArray(entry)) assert.equal(copy.length, entry.length, key);
+    }
+  }
+  assert.equal(window.newFeatureStrings('ja').pages, 'カードを選択');
   for (const card of features) {
-    for (const language of ['zh-CN', 'en']) {
-      const strings = window.newFeatureStrings(language === 'zh-CN' ? 'zh' : 'en');
+    for (const language of ['zh-CN', 'zh-TW', 'ja', 'en']) {
+      const strings = window.newFeatureStrings(language === 'zh-CN' ? 'zh' : language);
       const expected = loadCard(card.id, language);
       assert.equal(JSON.stringify(strings[card.copy]), JSON.stringify(expected), `${card.id}/${language}`);
       const [, , action] = expected;

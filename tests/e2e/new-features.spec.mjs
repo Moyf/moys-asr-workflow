@@ -1723,6 +1723,25 @@ async function holdLauncherFeatureRead(page) {
   });
 }
 
+test('Launcher keeps the current feature card as the system language changes', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', {get: () => window.testLanguages || ['ja-JP']});
+  });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(title(page)).toHaveText('新機能を探す');
+  await expect(dialog(page)).toContainText('ランチャー上部');
+  await dialog(page).screenshot({ path: info.outputPath('lab-ja-card.png') });
+  await page.evaluate(() => {
+    window.testLanguages = ['zh-Hant'];
+    window.dispatchEvent(new Event('languagechange'));
+  });
+  await expect(title(page)).toHaveText('新功能，從這裡找');
+  await expect(dialog(page)).toContainText('啟動器');
+  await dialog(page).screenshot({ path: info.outputPath('lab-tw-card.png') });
+  await expect(dialog(page).locator('.maw-feature-primary')).toBeVisible();
+});
+
 test('Launcher closes the startup card from the backdrop without touching host controls', async ({ page }) => {
   const url = new URL('../../web/launcher/index.html', import.meta.url).href;
   await page.goto(url);
