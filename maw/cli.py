@@ -10,10 +10,10 @@ import os
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
+from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, EDITOR_SHUTDOWN_ROUTE
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
 from maw.console import configure_utf8_stdio
 from maw.gui_config import DEFAULT_MODEL_ID
@@ -25,7 +25,7 @@ from maw.gui_workflow import (
 )
 
 
-DEFAULT_SERVER_PORT = 8250
+DEFAULT_SERVER_PORT = DEFAULT_EDITOR_PORT
 _WINDOWS_STD_OUTPUT = -11
 _WINDOWS_STD_ERROR = -12
 _INVALID_HANDLE_VALUE = -1
@@ -54,8 +54,8 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
             "  MAW.exe --inspect-subtitles \"clip.srt\"\n"
             "  MAW.exe --shift-subtitles \"clip.srt\" --offset-ms -250 -o \"shifted.srt\"\n"
             "  MAW.exe --upgrade-project \"old.mosp\" -o \"converted.mosp\"\n"
-            "  MAW.exe --server 8250\n"
-            "  MAW.exe --stop-server 8250\n"
+            "  MAW.exe --server 8350\n"
+            "  MAW.exe --stop-server 8350\n"
             "\n"
             "API Key 仍从环境变量或 MAW 本机 .env 读取，不要把密钥写进命令行。"
         ),
@@ -68,14 +68,14 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         nargs="?",
         const="",
         metavar="PORT",
-        help="启动本机 Server；可写 --server 8250，省略端口时使用 8250",
+        help="启动本机 Server；可写 --server 8350，省略端口时使用 8350",
     )
     server_group.add_argument(
         "--stop-server",
         nargs="?",
         const="",
         metavar="PORT",
-        help="停止指定端口上的 MAW Server；省略端口时使用 8250",
+        help="停止指定端口上的 MAW Server；省略端口时使用 8350",
     )
     server_group.add_argument(
         "--burn",
@@ -820,30 +820,28 @@ def _run_stop_server(parser: argparse.ArgumentParser, args: argparse.Namespace) 
     if _request_server_shutdown(port):
         print(f"已请求停止 MAW Server：127.0.0.1:{port}")
         return 0
-    try:
-        from maw.gui_web import _stop_external_maw_server
-
-        if _stop_external_maw_server(port):
-            print(f"已停止 MAW Server：127.0.0.1:{port}")
-            return 0
-    except (ImportError, OSError):
-        pass
     print(f"没有找到可安全停止的 MAW Server：127.0.0.1:{port}", file=sys.stderr)
     return 1
 
 
 def _request_server_shutdown(port: int) -> bool:
-    request = Request(
-        f"http://127.0.0.1:{port}/api/shutdown",
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=1.5) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, OSError, ValueError, TimeoutError):
-        return False
-    return response.status == 200 and payload.get("ok") is True and payload.get("service") == "maw-editor"
+    # A generic MAW.exe can be 1.x. Check before POST, use a distinct route
+    # even if the port changes owners, and never fall back to taskkill.
+    for method, route in (("GET", "/api/startup-status"), ("POST", EDITOR_SHUTDOWN_ROUTE)):
+        connection = HTTPConnection("127.0.0.1", port, timeout=1.5)
+        try:
+            connection.request(method, route, headers={"Content-Type": "application/json"})
+            response = connection.getresponse()
+            if response.status != 200:
+                return False
+            payload = json.loads(response.read(4096))
+            if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("service") != EDITOR_SERVICE:
+                return False
+        except (HTTPException, OSError, ValueError):
+            return False
+        finally:
+            connection.close()
+    return True
 
 
 @contextmanager

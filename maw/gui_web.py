@@ -31,7 +31,7 @@ from send2trash import send2trash
 
 from maw.project_tracks import get_main_track, make_project
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
-from maw.app_paths import application_directory, default_app_data_root
+from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, application_directory, default_app_data_root
 from maw.web_build import BundlePreflightError, ensure_bundle
 from maw.asr_presets import (
     MAX_NAME_LENGTH,
@@ -2826,8 +2826,7 @@ class LauncherApi:
     def recent_projects(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
         """Expose the editor's persisted recent projects for the Launcher card.
 
-        Read-only view of ``server-editor-settings.json`` (with the same
-        legacy fallback the editor uses); a missing or malformed file simply
+        Read-only view of ``server-editor-settings.json``; a missing or malformed file simply
         yields an empty list so the card stays hidden.
         """
         projects = load_recent_projects()
@@ -5364,9 +5363,9 @@ def _gui_lang(payload: Mapping[str, object]) -> str:
 
 def _port(payload: Mapping[str, object]) -> int:
     try:
-        value = int(str(payload.get("port") or "8250"))
+        value = int(str(payload.get("port") or DEFAULT_EDITOR_PORT))
     except ValueError:
-        return 8250
+        return DEFAULT_EDITOR_PORT
     return min(65535, max(1, value))
 
 
@@ -5725,18 +5724,13 @@ def _probe_server(
 
 
 def _server_startup_status(url: str, *, timeout: float = 0.25) -> str:
-    """Read project readiness separately from HTTP liveness (including older servers)."""
+    """Only the Starlight service can be reused by this Launcher."""
     try:
         with urlopen(f"{url.rstrip('/')}/api/startup-status", timeout=timeout) as response:
             payload = json.loads(response.read(4096))
         if not isinstance(payload, dict) or payload.get("ok") is not True:
             return ""
-        # Older editors predate the service tag but already publish this startup schema.
-        if "service" in payload:
-            if payload["service"] != "maw-editor":
-                return ""
-        elif not (isinstance(payload.get("stage"), str)
-                  and type(payload.get("progress")) is int and isinstance(payload.get("error"), str)):
+        if payload.get("service") != EDITOR_SERVICE:
             return ""
         status = payload.get("status")
         return status if status in ("loading", "ready", "error") else ""
@@ -5830,32 +5824,19 @@ def _maw_server_process_id(port: int) -> int | None:
             executable = PureWindowsPath(argv[0]).name
             source = (len(argv) == 4 and executable in {"python.exe", "pythonw.exe"}
                       and PureWindowsPath(argv[1]).name == "maw_gui.py")
-            return pid if source or (len(argv) == 3 and executable == "maw.exe") else None
+            return pid if source or (len(argv) == 3 and executable in {"maw-starlight.exe", "maw-starlight-portable.exe"}) else None
     command = command.replace("/", "\\")
-    has_serve_flag = bool(re.search(r'(?:^|[\s"])--(?:serve|server)(?=$|[\s"])', command))
-    is_frozen_maw = has_serve_flag and bool(
-        re.search(r"(?:^|[\\\"\s])maw\.exe(?:[\\\"\s]|$)", command)
-    )
-    is_source_maw = "server-editor\\serve.py" in command or (
-        "maw_gui.py" in command and bool(re.search(r'(?:^|[\s"])--server(?=$|[\s"])', command))
-    )
-    return pid if is_frozen_maw or is_source_maw else None
+    if re.match(r'^(?:"(?:[^"]*\\)?maw-starlight(?:-portable)?\.exe"|(?:[^\s"]*\\)?maw-starlight(?:-portable)?\.exe)\s+'
+                r'--(?:serve|server)(?:\s|$)', command):
+        return pid
+    return None
 
 
 def _stop_external_maw_server(port: int) -> bool:
-    """Stop a verified MAW editor process without touching another local service."""
-    pid = _maw_server_process_id(port)
-    if pid is None:
-        return False
-    try:
-        result = subprocess.run(
-            ["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-            encoding="mbcs", errors="replace", check=False,
-            startupinfo=startupinfo(), creationflags=creationflags(),
-        )
-    except OSError:
-        return False
-    return result.returncode == 0
+    """A different local process may control this port. Only request a cooperative stop."""
+    from maw.cli import _request_server_shutdown
+
+    return _request_server_shutdown(port)
 
 
 def _open_external(target: str) -> None:

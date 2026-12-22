@@ -161,7 +161,7 @@ class RecentProjectsReaderTests(unittest.TestCase):
 
 
 class LoadRecentProjectsFallbackTests(unittest.TestCase):
-    """load_recent_projects 的默认路径与 legacy 回退（对齐 serve.py 的读取顺序）。"""
+    """load_recent_projects 的默认路径与 legacy 隔离（对齐 serve.py 的读取顺序）。"""
 
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -190,14 +190,14 @@ class LoadRecentProjectsFallbackTests(unittest.TestCase):
 
         self.assertEqual([item["name"] for item in projects], ["a.mosp"])
 
-    def test_falls_back_to_legacy_settings_path_once(self) -> None:
+    def test_does_not_fall_back_to_legacy_settings(self) -> None:
         legacy_path = self.legacy_base / "Moy" / "moys-asr-workflow" / SERVER_SETTINGS_FILE_NAME
         legacy_path.parent.mkdir(parents=True, exist_ok=True)
         legacy_path.write_text(json.dumps({"recent_projects": [{"path": str(self.root / "b.mosp")}]}), encoding="utf-8")
 
         projects = load_recent_projects()
 
-        self.assertEqual([item["name"] for item in projects], ["b.mosp"])
+        self.assertEqual(projects, [])
 
     def test_returns_empty_without_any_settings_file(self) -> None:
         self.assertEqual(load_recent_projects(), [])
@@ -249,14 +249,14 @@ class RecentProjectsBridgeTests(unittest.TestCase):
     def test_bridge_returns_empty_list_without_settings_file(self) -> None:
         self.assertEqual(self.api.recent_projects({}), {"ok": True, "projects": [], "workbenchHistoryEnabled": True})
 
-    def test_bridge_falls_back_to_legacy_settings_path(self) -> None:
+    def test_bridge_does_not_import_legacy_settings(self) -> None:
         legacy_path = (self.root / "legacy-share") / "Moy" / "moys-asr-workflow" / SERVER_SETTINGS_FILE_NAME
         legacy_path.parent.mkdir(parents=True, exist_ok=True)
         legacy_path.write_text(json.dumps({"recent_projects": [{"path": str(self.root / "legacy.mosp")}]}), encoding="utf-8")
 
         result = self.api.recent_projects({})
 
-        self.assertEqual([item["name"] for item in result["projects"]], ["legacy.mosp"])
+        self.assertEqual(result["projects"], [])
 
     def test_workbench_respects_history_disable(self) -> None:
         self.write_settings({"recent_projects": []})

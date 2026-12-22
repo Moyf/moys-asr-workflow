@@ -720,7 +720,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         # macOS-specific assertions
         macos_workflow = read_text(".github/workflows/release.yml")
         self.assertNotIn("tauri.macos.conf.json", macos_workflow)
-        self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", macos_workflow)
+        self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", read_text("scripts/packaging/starlight_macos.sh"))
         self.assertIn("codesign --force --deep --sign - dist/MAW.app", macos_workflow)
         self.assertIn("MAW-macOS-arm64-${Version}.zip", macos_workflow)
         self.assertIn("MAW-lite-macOS-arm64-${Version}.zip", macos_workflow)
@@ -728,8 +728,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("scripts/sync_launcher_version.py --check", macos_workflow)
         self.assertIn('StandardStage="build/release/standard"', macos_workflow)
         self.assertIn('LiteStage="build/release/lite"', macos_workflow)
-        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app', macos_workflow)
-        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app', macos_workflow)
+        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW-Starlight.app', macos_workflow)
+        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-Starlight-Lite.app', macos_workflow)
         self.assertIn('FAQ-常见问题.txt', macos_workflow)
         self.assertNotIn("MOSE.app", macos_workflow)
         self.assertIn("MAW-lite-macOS-arm64-*.zip", macos_workflow)
@@ -773,15 +773,21 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         workflow = read_text(".github/workflows/release.yml")
         start = workflow.index("- name: Create MAW-lite app bundle")
         finish = workflow.index("- name: Create release archives", start)
-        bundle = workflow[start:finish]
+        self.assertIn("bash scripts/packaging/starlight_macos.sh", workflow[start:finish])
+        bundle = read_text("scripts/packaging/starlight_macos.sh")
         self.assertLess(
             bundle.index("cp -R dist/MAW.app dist/MAW-lite.app"),
-            bundle.index("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS/ffmpeg"),
+            bundle.index('cp "build/macos-ffmpeg-tools/bin/$tool" dist/MAW.app/Contents/MacOS/ffmpeg/bin/'),
         )
+        self.assertIn('cp "build/macos-ffmpeg-tools/$notice" dist/MAW.app/Contents/Resources/ffmpeg/', bundle)
+        self.assertNotIn("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS", bundle)
+        hosted = read_text(".github/workflows/starlight-preview.yml")
+        self.assertIn('cmp "$GITHUB_WORKSPACE/build/macos-ffmpeg-tools/$notice" "$app/Contents/Resources/ffmpeg/$notice"', hosted)
+        self.assertLess(hosted.index("ditto -x -k full.zip out"), hosted.index('codesign --verify --deep --strict "$app"'))
         self.assertNotIn("curl ", bundle)
         self.assertIn("codesign --verify --deep --strict", bundle)
         self.assertIn("dist/MAW.app/Contents/MacOS/MAW --smoke-import", bundle)
-        smoke = bundle[bundle.index("- name: Smoke SRT burn with bundled macOS FFmpeg"):]
+        smoke = bundle[bundle.index("# Smoke SRT burn with bundled macOS FFmpeg"):]
         self.assertIn('Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"', smoke)
         self.assertIn("-vf 'subtitles=smoke.srt'", smoke)
         self.assertIn('"$Tools/ffprobe"', smoke)

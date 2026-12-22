@@ -626,9 +626,9 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 # Match the CLI's bodyless POST. Shutdown rejects these headers
                 # before reading a body; unread bytes can reset the reply on Windows.
                 self.assertEqual(request("", method="POST", from_origin="https://example.test",
-                                         full_path="/api/shutdown")[0], 403)
+                                         full_path="/api/starlight/shutdown")[0], 403)
                 self.assertEqual(request("", method="POST", from_origin=None, host_header="example.test",
-                                         full_path="/api/shutdown")[0], 403)
+                                         full_path="/api/starlight/shutdown")[0], 403)
                 # The cross-origin guard must reject before parsing any payload.
                 self.assertEqual(request("/native-session", method="POST", from_origin="https://example.test")[0], 403)
                 status, data = request("/native-session", {"launchGrant": grant})
@@ -895,7 +895,7 @@ def _editor_process(root: Path) -> None:
     send_json = server_module.EditorRequestHandler.send_json
 
     def simulate_lost_shutdown_ack(handler, status, payload, **options):
-        if payload.get("service") == "maw-editor" and (root / "drop-shutdown-ack").exists():
+        if payload.get("service") == "maw-starlight-editor" and "status" not in payload and (root / "drop-shutdown-ack").exists():
             (root / "shutdown-ack-dropped").touch()
             handler.close_connection = True
             raise BrokenPipeError("fixture disconnected before shutdown response")

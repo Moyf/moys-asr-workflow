@@ -927,35 +927,33 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         ):
             self.assertEqual(
                 server_editor.default_settings_path(),
-                self.root / "LocalAppData" / "MAW" / "server-editor-settings.json",
+                self.root / "LocalAppData" / "MAW-Starlight" / "server-editor-settings.json",
             )
 
-    def test_default_settings_read_uses_legacy_file_only_when_new_file_is_absent(self) -> None:
-        primary = self.root / "MAW" / "server-editor-settings.json"
+    def test_default_settings_read_never_uses_legacy_file(self) -> None:
+        primary = self.root / "MAW-Starlight" / "server-editor-settings.json"
         legacy = self.root / "Moy" / "moys-asr-workflow" / "server-editor-settings.json"
         legacy.parent.mkdir(parents=True)
         legacy_settings = server_editor.replace(server_editor.ServerSettings(), auto_open_last_project=False)
         server_editor.write_server_settings(legacy, legacy_settings)
 
-        with mock.patch.object(server_editor, "default_settings_path", return_value=primary), mock.patch.object(
-            server_editor, "legacy_server_settings_path", return_value=legacy
-        ):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}), \
+                mock.patch.object(server_editor, "default_settings_path", return_value=primary):
             loaded = server_editor.load_default_server_settings()
 
-        self.assertFalse(loaded.auto_open_last_project)
+        self.assertTrue(loaded.auto_open_last_project)
         self.assertFalse(primary.exists())
 
     def test_default_settings_read_prefers_new_file_over_legacy_file(self) -> None:
-        primary = self.root / "MAW" / "server-editor-settings.json"
+        primary = self.root / "MAW-Starlight" / "server-editor-settings.json"
         legacy = self.root / "Moy" / "moys-asr-workflow" / "server-editor-settings.json"
         primary.parent.mkdir(parents=True)
         legacy.parent.mkdir(parents=True)
         server_editor.write_server_settings(primary, server_editor.replace(server_editor.ServerSettings(), auto_open_last_project=False))
         server_editor.write_server_settings(legacy, server_editor.replace(server_editor.ServerSettings(), auto_open_last_project=True))
 
-        with mock.patch.object(server_editor, "default_settings_path", return_value=primary), mock.patch.object(
-            server_editor, "legacy_server_settings_path", return_value=legacy
-        ):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}), \
+                mock.patch.object(server_editor, "default_settings_path", return_value=primary):
             loaded = server_editor.load_default_server_settings()
 
         self.assertFalse(loaded.auto_open_last_project)
@@ -1417,14 +1415,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
             thread.start()
             base_url = f"http://127.0.0.1:{server.server_address[1]}"
+            old_request = urllib.request.Request(f"{base_url}/api/shutdown", method="POST")
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(old_request, timeout=2)
+            self.assertTrue(thread.is_alive())
             request = urllib.request.Request(
-                f"{base_url}/api/shutdown",
+                f"{base_url}/api/starlight/shutdown",
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
             with urllib.request.urlopen(request) as response:
                 self.assertEqual(response.status, 200)
-                self.assertEqual(json.loads(response.read()), {"ok": True, "service": "maw-editor"})
+                self.assertEqual(json.loads(response.read()), {"ok": True, "service": "maw-starlight-editor"})
             thread.join(timeout=2)
             self.assertFalse(thread.is_alive())
 

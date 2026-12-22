@@ -120,7 +120,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
   }
   const webviewEditor = state.config?.webviewEditor === true;
   if (!webviewEditor) {
-    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.lang}`;
     if (!requestedPayload.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
     // All browser entry points share this guard, including result cards and batch outputs.
     if (state.detectedServerUrl && projectPath) {

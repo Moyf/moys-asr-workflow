@@ -3979,7 +3979,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.send_response(HTTPStatus.OK)
                 self.end_headers()
                 try:
-                    self.wfile.write(b'{"ok":true,"service":"maw-editor","status":"ready"}')
+                    self.wfile.write(b'{"ok":true,"service":"maw-starlight-editor","status":"ready"}')
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -4016,7 +4016,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.send_response(HTTPStatus.OK)
                 self.end_headers()
                 try:
-                    self.wfile.write(b'{"ok":true,"service":"maw-editor","status":"loading"}')
+                    self.wfile.write(b'{"ok":true,"service":"maw-starlight-editor","status":"loading"}')
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -4138,6 +4138,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     mock.patch("maw.gui_web.urlopen") as request:
                 response = request.return_value.__enter__.return_value
                 response.read.return_value = json.dumps({"ok": True, "status": status, "stage": status,
+                                                         "service": "maw-starlight-editor",
                                                          "progress": 50, "error": ""}).encode()
                 result = self.api.get_server_status({"port": "9876"})
                 self.assertTrue(result["running"])
@@ -4170,12 +4171,12 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                         self.assertEqual(result["code"], "server_port_occupied")
                         self.assertNotIn("url", result)
                         self.assertFalse(self.api.get_server_status(payload)["running"])
-                response_code, response_body = 200, b'{"ok":true,"service":"maw-editor","status":"loading"}'
+                response_code, response_body = 200, b'{"ok":true,"service":"maw-starlight-editor","status":"loading"}'
                 busy = self.api.start_server(payload)
                 self.assertFalse(busy["ok"])
                 self.assertEqual(busy["code"], "server_media_busy")
                 self.assertEqual(self.api.get_server_status(payload)["startupStatus"], "loading")
-                response_body = b'{"ok":true,"service":"maw-editor","status":"ready","stage":"ready","progress":100,"error":""}'
+                response_body = b'{"ok":true,"service":"maw-starlight-editor","status":"ready","stage":"ready","progress":100,"error":""}'
                 busy = self.api.start_server(payload)
                 self.assertFalse(busy["ok"])
                 self.assertEqual(busy["code"], "server_media_busy")
@@ -4211,13 +4212,13 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_maw_server_pid_verifies_the_frozen_serve_command(self) -> None:
         with mock.patch("maw.gui_web._listening_process_id", return_value=4321):
-            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW.exe" --serve --port 9876'):
+            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW-Starlight.exe" --serve --port 9876'):
                 from maw.gui_web import _maw_server_process_id
                 self.assertEqual(_maw_server_process_id(9876), 4321)
 
     def test_maw_server_pid_verifies_the_public_server_command(self) -> None:
         with mock.patch("maw.gui_web._listening_process_id", return_value=4321):
-            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW.exe" --server 9876'):
+            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW-Starlight.exe" --server 9876'):
                 from maw.gui_web import _maw_server_process_id
                 self.assertEqual(_maw_server_process_id(9876), 4321)
 
@@ -4227,7 +4228,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         for flag in ("--serve-alignment", "--server-other"):
             with self.subTest(flag=flag), \
                     mock.patch("maw.gui_web._listening_process_id", return_value=4321), \
-                    mock.patch("maw.gui_web._process_command_line", return_value=f'"D:\\Tools\\MAW.exe" {flag} --port 9876'):
+                    mock.patch("maw.gui_web._process_command_line", return_value=f'"D:\\Tools\\MAW-Starlight.exe" {flag} --port 9876'):
                 self.assertIsNone(_maw_server_process_id(9876))
 
     def test_maw_server_pid_verifies_only_editor_protocol_invocations(self) -> None:
@@ -6764,12 +6765,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("result.found === false", script)
         self.assertIn("if (!result.ok) { const message = ffmpegSaveError(result);", script)
 
-    def test_default_editor_port_is_8250(self) -> None:
+    def test_default_editor_port_is_8350(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
 
-        self.assertEqual(_port({}), 8250)
-        self.assertEqual(_port({"port": "invalid"}), 8250)
-        self.assertIn('id="port" type="number" min="1" max="65535" value="8250"', page)
+        self.assertEqual(_port({}), 8350)
+        self.assertEqual(_port({"port": "invalid"}), 8350)
+        self.assertIn('id="port" type="number" min="1" max="65535" value="8350"', page)
         self.assertIn('id="refreshServerStatus"', page)
 
     def test_single_file_editor_controls_are_opt_in_and_contextual(self) -> None:

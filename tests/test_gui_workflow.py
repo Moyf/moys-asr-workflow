@@ -1717,7 +1717,7 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         ):
             self.assertEqual(
                 _startup_error_log_path(),
-                self.root / "LocalAppData" / "MAW" / "logs" / "launcher-startup.log",
+                self.root / "LocalAppData" / "MAW-Starlight" / "logs" / "launcher-startup.log",
             )
 
     def test_startup_error_fallback_uses_shared_maw_log_directory(self) -> None:
@@ -1730,7 +1730,7 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         ):
             self.assertEqual(
                 maw_gui._startup_error_fallback_log_path(),
-                self.root / "LocalAppData" / "MAW" / "logs" / "launcher-startup.log",
+                self.root / "LocalAppData" / "MAW-Starlight" / "logs" / "launcher-startup.log",
             )
 
     def test_startup_error_log_redacts_secret_assignments(self) -> None:

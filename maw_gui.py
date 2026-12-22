@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import BinaryIO
 
-from maw.app_paths import default_app_data_root, default_log_directory
+from maw.app_paths import default_app_data_root, default_log_directory, installed_preview
 from maw.console import configure_utf8_stdio
 from maw.diagnostics import context_label, error_context
 
@@ -133,6 +133,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     configure_utf8_stdio()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if installed_preview():
+        from maw.starlight import profile_is_separate, register_running_preview
+
+        if not profile_is_separate() or (sys.platform == "win32" and not register_running_preview()):
+            return 1
+    # Internal editor arguments belong to serve.py. The debug Launcher parser
+    # would swallow --port (and reject 0 for a new Open With window).
+    if raw_argv[:1] == ["--serve"]:
+        return _run_internal_serve(raw_argv[1:])
+    if raw_argv == ["--import-v1-appearance"]:
+        from maw.starlight import import_appearance
+
+        return 0 if import_appearance() else 1
     if raw_argv[:1] == ["--protocol-uri"]:
         from maw.editor_protocol import run_protocol_entry
 
