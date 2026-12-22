@@ -117,6 +117,7 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
       if (session !== target || !available() || target.pending) return false;
     }
     let dirtyEpoch = MaweState.getProjectDirtyEpoch();
+    if (!flush && target.deletedAt === dirtyEpoch) return false;
     if (!flush && target.acknowledged === dirtyEpoch) return true;
     target.pending = (async () => {
       try {
@@ -138,9 +139,17 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
         if (typeof result.id !== 'string' || !result.id) throw new Error('Invalid recovery snapshot acknowledgement');
         target.id = result.id;
         target.acknowledged = dirtyEpoch;
+        target.deletedAt = null;
         target.message = ['已记录恢复快照。', 'Recovery snapshot recorded.'];
         return protect ? { dirtyEpoch, fingerprint } : true;
       } catch (error) {
+        if (!protect && error.cause === 'draft_missing') {
+          target.id = target.acknowledged = null;
+          target.deletedAt = dirtyEpoch;
+          target.message = ['原草稿已删除，未能记录本次快照。再次保存可创建新草稿。',
+            'The draft was deleted and this snapshot could not be recorded. Save again to create a new draft.'];
+          return false;
+        }
         target.message = error.cause === 'draft_privacy' ? privacyFailure
           : ['未能记录最新恢复快照；当前编辑仍保留在本窗口。',
             'The latest snapshot could not be recorded. Your edits are still in this window.'];
@@ -205,6 +214,12 @@ export function initRecoveryDrafts(serialize, hasPendingInput) {
     try {
       if (action === 'delete') {
         await request(action, { draft_id: draft.id, revision: draft.revision });
+        if (session?.id === draft.id) {
+          clearTimeout(timer);
+          session.id = session.acknowledged = session.message = null;
+          session.deletedAt = MaweState.getProjectDirtyEpoch();
+          refresh();
+        }
         await populate();
         return;
       }

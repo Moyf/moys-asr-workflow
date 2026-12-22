@@ -276,6 +276,8 @@ export interface WaveformState {
   _gapRangeMove: (event: PointerEvent) => void; _gapRangeEnd: (event: PointerEvent) => void;
   markerQuickEdit: {
     markerId: string;
+    hasPendingName: () => boolean;
+    commitName: () => void;
     element: HTMLElement;
     anchor: {left: number; top: number; height: number};
     resizeObserver: ResizeObserver;

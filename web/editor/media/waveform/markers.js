@@ -225,9 +225,14 @@ export function createWaveformModule(dependencies) {
       nameInput.placeholder = utils.markerKind(marker) === 'region' ? '区段名称' : '标记名称';
       // change 提交保持原有语义（blur 或浏览器在移除输入框时触发 change
       // 都走这里）；命名以便 Enter 路径提交后摘除，避免重复提交。
+      let savedName = nameInput.value;
+      const hasPendingName = () => current() && nameInput.value !== savedName
+        && this.getMarkers().some(item => item?.id === markerId && (item.name || '') !== nameInput.value);
       const commitName = () => {
-        if (!current()) return;
-        this.options.onMarkerQuickEditFields?.(markerId, { name: nameInput.value });
+        if (!hasPendingName()) return;
+        const value = nameInput.value;
+        this.options.onMarkerQuickEditFields?.(markerId, { name: value });
+        savedName = value;
       };
       nameInput.addEventListener('change', commitName);
       nameInput.addEventListener('keydown', (keyEvent) => {
@@ -246,10 +251,7 @@ export function createWaveformModule(dependencies) {
         // 一次（值与当前数据一致时不进命令层）；先摘掉 change 监听，关闭
         // 移除输入框时浏览器可能重放的 change 不会再提交。
         nameInput.removeEventListener('change', commitName);
-        const latest = this.getMarkers().find((candidate) => candidate?.id === markerId);
-        if (latest && nameInput.value !== (latest.name || '')) {
-          this.options.onMarkerQuickEditFields?.(markerId, { name: nameInput.value });
-        }
+        commitName();
         if (current()) this.closeMarkerQuickEdit();
       });
       nameField.append(nameCaption, nameInput);
@@ -316,7 +318,7 @@ export function createWaveformModule(dependencies) {
         if (popup.isConnected) this.positionMarkerQuickEdit();
         else this.closeMarkerQuickEdit();
       });
-      session = { markerId, element: popup, anchor, resizeObserver, active: true };
+      session = { markerId, element: popup, anchor, resizeObserver, active: true, hasPendingName, commitName };
       this.markerQuickEdit = session;
       this.syncMarkerQuickEdit();
       this.positionMarkerQuickEdit();

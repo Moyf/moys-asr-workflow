@@ -66,6 +66,13 @@ function initializeLauncherWorkbench() {
     $("pickJson").click();
   });
   $("workbenchImportCaptions").addEventListener("click", () => {
+    if (state.config?.webviewEditor) {
+      if (state.serverStarting || state.serverStopping) return;
+      resetServerMediaSelection();
+      setJsonPath("");
+      void openServerEditor({ allowBlank: true });
+      return;
+    }
     void openWorkbenchEditor(false);
   });
   $("workbenchResumeButton").addEventListener("click", () => {

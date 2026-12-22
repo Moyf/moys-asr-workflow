@@ -98,6 +98,26 @@ test('unbound edits recover across real server ports as an isolated copy', async
     await page.locator('#cue-panel-text').fill('late edit');
     await page.locator('#cue-panel-text').press('Tab');
     await expect(page.locator('#recovery-draft-status')).toContainText('could not be recorded');
+    // A missing draft must not block subsequent explicit snapshots or resurrect
+    // the deleted identity. Deleting our own current snapshot also clears its status.
+    const capture = async () => {
+      const saved = page.waitForResponse(res => res.url().endsWith('/api/project/recovery')
+        && res.request().postDataJSON().action === 'save');
+      await page.keyboard.press('ControlOrMeta+s');
+      const response = await saved;
+      expect(response.request().postDataJSON().draft_id).toBeNull();
+      expect(response.ok()).toBe(true);
+      return (await response.json()).id;
+    };
+    const afterDeletion = await capture();
+    await page.getByRole('button', { name: 'Recovery drafts' }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.locator('#recovery-drafts-feedback')).toContainText('No recovery drafts');
+    await expect(page.locator('#recovery-draft-status')).toBeEmpty();
+    await page.locator('#recovery-drafts-close').click();
+    expect(await capture()).not.toBe(afterDeletion);
+    expect(readFileSync(fixture, 'utf8')).toBe(source);
   } finally {
     await receiver?.stop();
     await server?.stop();

@@ -28,6 +28,7 @@ import { MAWE_I18N } from '../../shared/editor-i18n.js';
 export function initMaweProjectSave() {
 let recoveryDrafts;
 function inlineEditHasUncommittedText() {
+if (MaweCoreState.waveformEditor?.markerQuickEdit?.hasPendingName?.()) return true;
 if (MaweCoreState.waveformEditor?.hasUncommittedCueQuickEdit?.()) return true;
 const state = MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState;
 if (!state) return false;
@@ -38,6 +39,7 @@ return Boolean(segment && state.textEl.innerText.replace(/\r\n?/g, '\n').trimEnd
 
 // 保存正在输入的文字，但不结束行内编辑、不替换节点、不移动光标。
 function flushInlineEditsForSave() {
+MaweCoreState.waveformEditor?.markerQuickEdit?.commitName?.();
 // 波形快速编辑气泡的待提交文字先落盘提交（幂等：内容没变不进命令层），
 // 否则气泡内输入后直接 Ctrl+S 会把旧文本写进文件。气泡保持打开。
 MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
@@ -332,7 +334,7 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
       if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
       return false;
     }
-    if (saveBlocked(silent || backupOnly)) return false;
+    if (filename === null && saveBlocked(silent || backupOnly)) return false;
     if (MaweServerSave.requiresMigrationSaveAs && filename === null) {
       if (silent || backupOnly) return false;
       return saveProjectAsToFile();
@@ -374,6 +376,16 @@ try {
       if (!current()) return false;
       if (result.code === 'revision_conflict') {
         showSaveBlock('工程文件已更改');
+        // Another tab may have advanced even the server binding. A local download
+        // still preserves the edit, without acknowledging a write to either file.
+        if (filename && !closing && editorDialogs.confirm(MAWE_I18N?.language === 'en'
+          ? 'The server project has changed. Download your edits as a separate copy?'
+          : '服务器工程已变化。要将本页修改下载为独立副本吗？')) {
+          prepareGesturesForSave(false);
+          flushInlineEditsForSave();
+          const copy = buildProjectJsonForSave({ forFileExport: true });
+          if (copy !== null) await MaweExportTimeline.downloadFile(copy, projectCopyName(), 'application/json', null, { usePicker: false });
+        }
         return false;
       }
       if (!result.ok) {
@@ -390,6 +402,7 @@ try {
           MaweCoreState.waveformEditor?.setThumbnailBinding?.(config.thumbnailBinding);
         }
         if (result.createdNew) {
+          clearSaveBlock();
           if (config.projectFilePath) config.projectFilePath = config.projectFilePath.replace(/[^\\/]+$/, () => result.filename);
           config.requiresMigrationSaveAs = MaweServerSave.requiresMigrationSaveAs = false;
           MaweServerSave.configureServerSaveControls();

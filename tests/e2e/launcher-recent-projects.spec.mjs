@@ -115,6 +115,19 @@ test('explicitly opening a blank WebView does not request the selected project o
   ]);
 });
 
+test('Workbench subtitle import opens a blank WebView without a selected project', async ({ page }) => {
+  await openLauncher(page, projects, true);
+  await fillRecent(page, 0);
+  await page.keyboard.press('Escape');
+  await page.locator('#navWorkbench').click();
+  await page.locator('#pageWorkbench [data-intent="project"]').click();
+  await page.locator('#workbenchImportCaptions').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens)).toEqual([
+    expect.objectContaining({jsonPath: '', mediaPath: '', blank: true}),
+  ]);
+  expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
+});
+
 test('a WebView startup exit stays visible even if it precedes the launch response', async ({page}) => {
   await openLauncher(page, projects, true);
   await page.locator('#settingsButton').click();

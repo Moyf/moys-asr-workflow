@@ -162,6 +162,7 @@ async function requestWindowClose(id = Symbol('local close')) {
   let dialog;
   try {
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
+    MaweCoreState.waveformEditor?.markerQuickEdit?.commitName?.();
     if (timedTextEditHasUnappliedChanges()) {
       MaweHint.flashHint(en ? 'Apply or discard the text editing draft first.' : '请先应用或放弃纯文本编辑草稿。', 'warning');
       return false;

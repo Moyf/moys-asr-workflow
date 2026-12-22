@@ -4030,7 +4030,9 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             status, result = HTTPStatus.FORBIDDEN, {"error": "草稿访问未获授权"}
         except DraftPrivacyError:
             status, result = HTTPStatus.FORBIDDEN, {"error": "草稿目录或文件无法保证隐私", "code": "draft_privacy"}
-        except (DraftConflict, FileNotFoundError):
+        except FileNotFoundError:
+            status, result = HTTPStatus.CONFLICT, {"error": "草稿已删除，请重新查看", "code": "draft_missing"}
+        except DraftConflict:
             status, result = HTTPStatus.CONFLICT, {"error": "草稿已更新或删除，请重新查看"}
         except (ValueError, TypeError, KeyError, ProjectValidationFailed):
             status, result = HTTPStatus.BAD_REQUEST, {"error": "草稿内容无效或保存位置不安全"}

@@ -37,6 +37,18 @@ class RecentProjectsTests(unittest.TestCase):
         self.assertEqual(len(store.get()["entries"]), 1)
         self.assertEqual(store.update({"action": "enabled", "enabled": False})["entries"], [])
 
+    def test_other_history_writer_cannot_resurrect_hidden_editor_entries(self):
+        old, new = self.project("old.mosp"), self.project("new.mosp")
+        for action in ("clear", "remove"):
+            with self.subTest(action=action):
+                editor = [{"path": old}]
+                store = RecentProjects(self.root / (action + ".json"), lambda: editor)
+                store.update({"action": action, "path": old})
+                self.assertEqual(store.get()["entries"], [])
+                editor.insert(0, {"path": new})
+                RecentProjects(store.path).update({"action": "remember", "path": new})
+                self.assertEqual([e["path"] for e in store.get()["entries"]], [new])
+
     def test_editor_only_missing_project_can_be_relocated(self):
         old = str((self.root / "old.mosp").resolve())
         store = RecentProjects(self.store.path, lambda: [{"path": old}])
