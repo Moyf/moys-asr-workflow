@@ -25,6 +25,7 @@ MEDIA_MODULES = {"test_ffprobe_failure_integration", "test_gap_removed_audio_exp
 MEDIA_CLASSES = {
     ("test_audio_loudness", "RealLoudnessTests"),
     ("test_burn_video_export", "BurnVideoPrecisionTests"),
+    ("test_fcp7_png", "RenderTests"),
     ("test_media_keyframes", "RealKeyframeInspectorTests"),
     ("test_gap_removed_embedded_subtitles", "EmbeddedSubtitleTimelineTests"),
     ("test_gap_removed_video_timeline", "RealVideoTimelineTests"),
