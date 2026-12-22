@@ -1163,8 +1163,8 @@ for (const [command, binding, variant] of [
 for (const [key, display, reloadRisk] of [
   ['Control+h', /^(Ctrl|Cmd)\+H$/, false], ['Meta+h', /^(Ctrl|Cmd)\+H$/, false],
   ['Control+r', /^(Ctrl|Cmd)\+R$/, true], ['Meta+r', /^(Ctrl|Cmd)\+R$/, true],
-  ['F5', /^F5$/, true], ['Control+Space', /^(Ctrl|Cmd)\+Space$/, false],
-  ['Meta+Space', /^(Ctrl|Cmd)\+Space$/, false], ['Control+Shift+3', /^(Ctrl|Cmd)\+Shift\+3$/, false],
+  ['F5', /^F5$/, true], ['Control+Space', /^(Ctrl|Cmd)\+空格$/, false],
+  ['Meta+Space', /^(Ctrl|Cmd)\+空格$/, false], ['Control+Shift+3', /^(Ctrl|Cmd)\+Shift\+3$/, false],
   ['Meta+Shift+3', /^(Ctrl|Cmd)\+Shift\+3$/, false],
 ]) {
   test(`system shortcut ${key} can be recorded with an explicit warning`, async ({ page }) => {
@@ -1176,6 +1176,11 @@ for (const [key, display, reloadRisk] of [
     await page.locator('#editor-settings-toggle').click();
     await page.locator('#editor-settings-tab-shortcuts').click();
     await expect(keyButton(page, 'nav-d')).toHaveText(display);
+    if (key.endsWith('+Space')) {
+      expect((await storedShortcuts(page))['nav-d']).toEqual(['Mod+Space']);
+      await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
+      await expect(keyButton(page, 'nav-d')).toHaveText(/^(Ctrl|Cmd)\+Space$/);
+    }
     if (reloadRisk) await expect(page.locator('.shortcut-settings-row').filter({ has: keyButton(page, 'nav-d') })).toContainText('可能刷新页面');
   });
 }
