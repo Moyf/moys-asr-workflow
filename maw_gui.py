@@ -395,7 +395,7 @@ def _startup_error_message(error: Exception, log_path: Path | None = None, *, co
             "1. 退出 MAW，并找到最初下载的 MAW ZIP 压缩包。\n"
             "2. 右键 ZIP → 属性 → 勾选“解除锁定”→ 应用。\n"
             "3. 删除当前解压目录，再从已解除锁定的 ZIP 完整解压。\n"
-            "4. 保留 MAW.exe、_internal 和 bootstrap 在同一目录中。\n\n"
+            "4. 保留启动程序、_internal 和 bootstrap 在同一目录中。\n\n"
             "若仍无法启动，请查看发布包内的 docs/FAQ-常见问题.txt。"
         )
     else:

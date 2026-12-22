@@ -4235,9 +4235,11 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         from maw.gui_web import _maw_server_process_id
 
         for command, expected in (
-            (r'"D:\Apps\MAW.exe" --protocol-uri "MAW://editor?time=625"', 4321),
+            (r'"D:\Apps\MAW-Starlight.exe" --protocol-uri "MAW://editor?time=625"', 4321),
+            (r'"D:\Apps\MAW-Starlight-Portable.exe" --protocol-uri "maw://editor"', 4321),
+            (r'"D:\Apps\MAW.exe" --protocol-uri "MAW://editor?time=625"', None),
             (r'"D:\Tools\pythonw.exe" "D:\Source\maw_gui.py" --protocol-uri "maw://editor"', 4321),
-            (r'"D:\Apps\MAW.exe" --protocol-uri "maw://launcher"', None),
+            (r'"D:\Apps\MAW-Starlight.exe" --protocol-uri "maw://launcher"', None),
             (r'"D:\Apps\other.exe" --protocol-uri "maw://editor"', None),
             (r'"D:\Tools\pythonw.exe" "D:\Source\other.py" --protocol-uri "maw://editor"', None),
             (r'"D:\Apps\other.exe" "D:\Source\maw_gui.py" --protocol-uri "maw://editor"', None),
