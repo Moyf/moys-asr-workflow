@@ -12,7 +12,7 @@ The spectral payload is a *cache* derived from the media's .ReaPeaks file, so
 looking it up must never block the editor: any missing / unreadable /
 non-spectral file degrades to ``None``.
 
-Decoding is pure Python; only *generation* needs the Rust ``quapeaks``
+Decoding optionally uses batch readers; only *generation* needs the Rust ``quapeaks``
 extension, and it is imported lazily at the call site.  Managed ASR runtimes
 are separate environments that may not ship the extension, and a cache
 generator must never take down transcription at import time.
@@ -44,7 +44,7 @@ from maw.output_naming import (
 def _load_rust_kernel():
     """按调用点延迟导入 Rust 生成内核，缺失时返回 None。
 
-    解析（读）路径是纯 Python 的，只有生成（写）才需要内核。托管 Runtime 是独立
+    读取支持 Python 回退，只有生成（写）才需要内核。托管 Runtime 是独立
     环境（如 MOSS 的 ``local-runtime-moss``），未必装了 ``quapeaks``；放在模块顶层
     导入会让任何 `from maw import quapeaks` 的入口在加载模型之前就崩掉。生成是
     可重建缓存的兜底路径，必须按既有语义打日志说明原因后跳过，而不是拖垮转写。
@@ -238,6 +238,33 @@ class ReapeaksFile:
             elif mip.kind == "loudness":
                 off = self._read_loudness(mip, off)
         self.data_end = off
+
+    def _batch_samples(self, mip: MipMap):
+        """尝试新版扩展。缺包、缺符号或调用失败时仅展开选中的层。"""
+        if not (self.is_quapeaks or self.magic == MAGIC_V11):
+            return None
+        off = mip.data_offset
+        wave = mip.kind == "wave"
+        try:
+            import quapeaks
+
+            reader = getattr(quapeaks, "wave_peak_bytes" if wave else "loudness_stats")
+            end = off + 4 * self.channels * mip.peak_count
+            result = reader(self.data[off:end], self.channels)
+            if wave:
+                if isinstance(result, bytes) and len(result) == 2 * mip.peak_count:
+                    return result
+            elif result is None:  # 没有任何有限值
+                return None
+            else:
+                count, peak, mean, rms, p95 = result
+                if (isinstance(count, int) and 0 < count <= mip.peak_count
+                        and all(math.isfinite(x) for x in (peak, mean, rms, p95))):
+                    return count, peak, mean, rms, p95
+        except Exception:
+            # 托管环境可能没有扩展，读取失败也不能影响打开工程。
+            pass
+        return None
 
     def _read_wave(self, mip: MipMap, off: int) -> int:
         for _ in range(mip.peak_count):
@@ -737,21 +764,29 @@ def extract_loudness_stats(
     if not layers:
         return None
     finest = max(layers, key=lambda mip: mip.peak_count)
-    values = _loudness_bin_values(ra, finest)
-    if not values:
-        return None
-    total = len(values)
-    ordered = sorted(values)
-    rank = min(total, max(1, math.ceil(0.95 * total)))
+    stats = ra._batch_samples(finest)
+    if stats is None:
+        values = _loudness_bin_values(ra, finest)
+        if not values:
+            return None
+        total = len(values)
+        ordered = sorted(values)
+        rank = min(total, max(1, math.ceil(0.95 * total)))
+        peak = ordered[-1]
+        mean = sum(values) / total
+        rms = math.sqrt(sum(value * value for value in values) / total)
+        p95 = ordered[rank - 1]
+    else:
+        total, peak, mean, rms, p95 = stats
     return {
         "schema": LOUDNESS_SCHEMA,
         "bin_count": total,
         "channels": ra.channels,
         "audio_track": audio_track,
-        "max": ordered[-1],
-        "mean": sum(values) / total,
-        "rms": math.sqrt(sum(value * value for value in values) / total),
-        "p95": ordered[rank - 1],
+        "max": peak,
+        "mean": mean,
+        "rms": rms,
+        "p95": p95,
         "source": waveform_module.media_signature(media_path),
     }
 
@@ -856,7 +891,9 @@ def extract_waveform_payload(
     div = abs(finest.division_factor)
     if div <= 0 or not finest.peak_count:
         return None
-    buffer = _wave_peak_bytes(ra, finest)
+    buffer = ra._batch_samples(finest)
+    if buffer is None:
+        buffer = _wave_peak_bytes(ra, finest)
     exact_rate = ra.sample_rate / div
     return {
         "schema": waveform_module.WAVEFORM_SCHEMA,
