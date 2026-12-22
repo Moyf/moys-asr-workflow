@@ -341,6 +341,7 @@ class WorkflowPolicyTests(CompactContainerAssertions, unittest.TestCase):
         # must review/update this boundary explicitly.
         expected = {
             '.github/workflows/release.yml': '9e77cd6c9029490d755de75d1fc18151b97f717f1dff9997ffed86835b49d006',
+            'scripts/prepare_macos_ffmpeg.sh': '8645f9e069ea8c36d05821553d84487f65238d560de58f607a8330255a2535f1',
             'scripts/packaging/compress-windows-archive.ps1': '9c88458cd07a7babd629c6e64ed627a36035e6fae6a1ef56e18ed2be55a2628f',
         }
         for path, digest in expected.items():
