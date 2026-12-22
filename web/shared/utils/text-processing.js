@@ -359,6 +359,55 @@ export function createUtilsModule(dependencies) {
   }
 
 
+  function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
+    const source = String(text == null ? '' : text);
+    const protectedPart = protectNumbers
+      ? /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}|[0-9０-９]+(?:[.．:：][0-9０-９]+)+/giu
+      : /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}/giu;
+    const ranges = [...protectedRanges];
+    for (const match of source.matchAll(protectedPart)) {
+      let token = match[0];
+      if (/^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/|$))/i.test(token)) {
+        // Sentence punctuation and unmatched closing parentheses belong outside the URL.
+        token = token.replace(/[.,!?;:]+$/u, '');
+        while (token.endsWith(')') && (token.match(/\)/g) || []).length > (token.match(/\(/g) || []).length) token = token.slice(0, -1);
+      }
+      if (token) ranges.push([match.index, match.index + token.length]);
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    let result = '';
+    let cursor = 0;
+    for (const [start, end] of ranges) {
+      if (end <= cursor) continue;
+      if (start > cursor) result += transform(source.slice(cursor, start));
+      result += source.slice(Math.max(cursor, start), end);
+      cursor = end;
+    }
+    return result + transform(source.slice(cursor));
+  }
+
+  function spaceChineseEnglish(text, options) {
+    return mapUnprotected(text, (part) => {
+      let result = part;
+      if (options.letters) result = result.replace(/(\p{Script=Han})([a-zA-Z])/gu, '$1 $2').replace(/([a-zA-Z])(\p{Script=Han})/gu, '$1 $2');
+      if (options.numbers) result = result.replace(/(\p{Script=Han})([0-9])/gu, '$1 $2').replace(/([0-9])(\p{Script=Han})/gu, '$1 $2');
+      return result;
+    });
+  }
+
+  function punctuationWidth(text, direction) {
+    const source = String(text == null ? '' : text);
+    const markers = assMarkedRanges(source, '!!').flatMap(({ start, end, width }) => [[start, start + width], [end, end + width]]);
+    const half = ',.!?;:()';
+    const full = '，。！？；：（）';
+    const from = direction === 'full' ? half : full;
+    const to = direction === 'full' ? full : half;
+    return mapUnprotected(source, (part) => Array.from(part, (char) => {
+      const index = from.indexOf(char);
+      return index < 0 ? char : to[index];
+    }).join(''), true, markers);
+  }
+
   // Preview and apply share this order: Markdown -> trim -> capitalization ->
   // number conversion -> character wrapping. Legacy prefix/suffix options stay
   // supported for existing integrations, but the editor now uses wrapLeft/right.
@@ -368,6 +417,9 @@ export function createUtilsModule(dependencies) {
     if (options.trim) result = result.trim();
     if (options.capitalize) result = capitalizeFirstLetter(result);
     if (options.convertChineseNumbers) result = convertChineseNumbers(result);
+    if (options.spaceChineseEnglish) result = spaceChineseEnglish(result, options.spaceChineseEnglish);
+    if (options.collapseSpaces) result = result.replace(/ {2,}/g, ' ');
+    if (options.punctuationWidth) result = punctuationWidth(result, options.punctuationWidth);
     if (options.addWrapChars) {
       const left = String(options.wrapLeft == null ? '' : options.wrapLeft);
       const right = String(options.wrapRight == null ? '' : options.wrapRight);
