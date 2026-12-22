@@ -24,6 +24,11 @@ class ConsumerSelectionTests(unittest.TestCase):
         self.assertTrue(mixed['fallback_checks'])
         self.assertFalse(mixed['preparation']['real_media'])
 
+    def test_packaging_spec_execution_prepares_both_web_bundles(self):
+        prep = impact.select_packs(['tests/test_editor_entry_retirement.py'])['preparation']
+        self.assertTrue(prep['editor_bundle'])
+        self.assertTrue(prep['launcher_bundle'])
+
     def test_marker_migration_rejects_changed_optional_call_semantics(self):
         path = 'web/editor/markers/editor-markers-panel.js'
         before = "(function initMaweMarkersPanel(global) {\n})(typeof window !== 'undefined' ? window : globalThis);\n"
