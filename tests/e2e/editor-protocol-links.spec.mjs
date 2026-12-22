@@ -149,6 +149,10 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(0.625, 2);
     await dispatch('time=1250');
     await expect.poll(() => player.evaluate((media) => media.currentTime)).toBeCloseTo(1.25, 2);
+    await dispatch('file=' + encodeURIComponent(target) + '&time=0');
+    await dialog.getByRole('button', { name: '打开工程' }).click();
+    await page.waitForFunction(() => document.querySelector('#player')?.readyState >= 1);
+    await expect.poll(() => player.evaluate(media => media.currentTime)).toBe(0);
     await expect(dialog).toBeHidden();
     await expect(projectName).toHaveText('新工程 & 2.mosp');
 

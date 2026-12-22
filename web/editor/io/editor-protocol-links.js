@@ -1,6 +1,7 @@
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { seekFromWaveform } from '../cues/editor-text-cleanup.js';
+import { preferExplicitSeek } from '../media/editor-project-playhead.js';
 import { MaweMediaPlayback } from '../media/editor-media-playback.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweState } from '../state/editor-state.js';
@@ -19,6 +20,7 @@ function seekToLinkTime(timeMs) {
     return;
   }
   const player = MaweCoreState.player;
+  preferExplicitSeek(player);
   const waveform = MaweCoreState.waveformEditor;
   if (MaweMediaPlayback.hasLoadedMedia() && player.readyState < HTMLMediaElement.HAVE_METADATA) {
     const epoch = MaweState.projectEpoch;

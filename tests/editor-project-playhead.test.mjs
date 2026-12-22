@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bindProjectPlaybackPosition, syncProjectPlaybackPrivacy } from '../web/editor/media/editor-project-playhead.js';
+import { bindProjectPlaybackPosition, preferExplicitSeek, syncProjectPlaybackPrivacy } from '../web/editor/media/editor-project-playhead.js';
 
 const stateKey = 'mawe.recent-playheads.v1';
 class Player extends EventTarget {
@@ -79,4 +79,22 @@ test('unversioned failure to read policy suppresses older enabled sessions', () 
   syncProjectPlaybackPrivacy(getStorage, true, '51');
   player.tick('pause');
   assert.equal(values.has(stateKey), true);
+});
+
+test('an explicit link seek takes priority over deferred position recall even at zero', async () => {
+  for (const ready of [0, 2]) for (const position of [0, 0.625]) {
+    const { values, getStorage } = fixture();
+    values.set(stateKey, JSON.stringify([{ key: 'source', position: 3.5, duration: 10 }]));
+    const player = new Player();
+    player.readyState = ready;
+    bindProjectPlaybackPosition(player, 'source', () => true, time => { player.currentTime = time; }, getStorage);
+    preferExplicitSeek(player);
+    player.currentTime = position;
+    if (!ready) player.tick('loadedmetadata');
+    await Promise.resolve();
+    assert.equal(player.currentTime, position);
+    player.currentTime = 4.5;
+    player.tick('seeked');
+    assert.equal(JSON.parse(values.get(stateKey))[0].position, 4.5);
+  }
 });

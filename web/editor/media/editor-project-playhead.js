@@ -3,6 +3,11 @@ const STORAGE_KEY = 'mawe.recent-playheads.v1';
 const MAX_ENTRIES = 12;
 const POLICY_KEY = 'mawe.recent-playheads-policy.v1';
 const boundPlayers = new WeakSet();
+const explicitSeeks = new WeakSet();
+
+export function preferExplicitSeek(player) {
+  if (player) explicitSeeks.add(player);
+}
 
 function readPolicy(store) {
   const policy = JSON.parse(store.getItem(POLICY_KEY) || 'null');
@@ -42,6 +47,8 @@ export function bindProjectPlaybackPosition(player, key, isCurrent, seek, storag
   function restore() {
     if (restored || !isCurrent() || !Number.isFinite(player.duration) || player.duration <= 0) return;
     restored = true;
+    // A protocol link can seek synchronously before queued startup work.
+    if (explicitSeeks.has(player)) return;
     let rows;
     try {
       const store = storage();
