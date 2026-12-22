@@ -505,12 +505,12 @@ export function initEditorI18n() {
         if (inner) return msg('feedback.snapped.0.intervals', inner[2]);
         inner = /^吸收\s*(\d+)\s*条短字幕$/.exec(part);
         if (inner) return msg('feedback.absorbed.0.short.subtitles', inner[1]);
-        return translateText(part, lang);
+        return deletionImpact(part) ?? translateText(part, lang);
       });
       return `${msg('feedback.join.merge.subtitles')}: ${parts.join(', ')}`;
     }
     match = /^已自动修复\s*(\d+)\s*处异常时间码(（保底 100ms）)?$/.exec(text);
-    if (match) return `Auto-repaired ${match[1]} timing ${match[1] === '1' ? 'issue' : 'issues'}${match[2] ? ' (100 ms fallback)' : ''}`;
+    if (match) return msg('feedback.auto.repaired.timings', match[1], plural(match[1]), match[2] ? msg('feedback.minimum.timing') : '');
     // flashHint：已自动修复 2 处 0 长时间码（保底 100ms）
     match = /^已自动修复\s*(\d+)\s*处\s*0\s*长时间码（保底\s*100ms）$/.exec(text);
     if (match) return msg('feedback.auto.repaired.0.zero.length.timings.100.ms.minimum', match[1]);

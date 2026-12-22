@@ -694,6 +694,8 @@ test('Editor card actions locate Help, locate the gap tool without modifying the
     await expect(editorEntry(page)).not.toHaveAttribute('data-unread');
     await expect(page.locator('#help-onboarding')).toHaveAttribute('data-unread', '');
     await expect(toolbarEntry).toBeHidden(); // Enabled, all cards deliberately read.
+    // The launch URL is a one-time override. Keep the English UI after reload.
+    await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
     await page.reload();
     await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(2100);
     await expect(dialog(page)).toBeHidden();
@@ -1651,7 +1653,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(dialog(page)).toBeHidden();
   await expect(page.locator('#navToolbox')).toBeFocused();
   await expect(page.locator('#pageToolbox')).toBeHidden();
-  await expect(coach(page)).toContainText('After you process subtitles');
+  await expect(coach(page)).toContainText('Find Transcript compare and Timestamp compare under Comparison tools in Toolbox.');
   await coach(page).getByRole('button', { name: 'Got it' }).click();
   await expect(coach(page)).toBeHidden();
 });
@@ -1852,7 +1854,7 @@ test('Playback retains a 24-card catalogue snapshot with a bounded adaptive page
       contentType: 'text/css',
       body: readFileSync(new URL('../../web/editor.css', import.meta.url), 'utf8'),
     });
-    if (/^cards\/(?:zh-CN|en)\/[a-z0-9-]+\.md$/.test(name)) {
+    if (/^cards\/(?:zh-CN|zh-TW|ja|en)\/[a-z0-9-]+\.md$/.test(name)) {
       const source = readFileSync(new URL(`../../web/shared/new-feats/${name}`, import.meta.url), 'utf8');
       return route.fulfill({
         contentType: 'text/javascript',
