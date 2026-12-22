@@ -38,9 +38,9 @@ function selectTracks(surface) {
   });
 }
 
-function projectHtmlSubtitleCues(segments) {
-  return MaweExportSrt.cleanupSegments(segments)
-    .filter(cue => !cue.disabled && typeof cue.text === 'string' && cue.text.trim());
+function projectHtmlSubtitleCues(segments, previewMain = false) {
+  const cues = previewMain ? MaweExportSrt.cleanupPreviewSegments(segments) : MaweExportSrt.cleanupSegments(segments);
+  return cues.filter(cue => !cue.disabled && typeof cue.text === 'string' && cue.text.trim());
 }
 
 function previewTexts(time) {
@@ -49,7 +49,7 @@ function previewTexts(time) {
     // Cleanup only narrows a cue's source interval. Project just the candidates
     // during playback, then use the projected boundaries to decide visibility.
     const candidates = track.segments.filter(coversTime);
-    return projectHtmlSubtitleCues(candidates).filter(coversTime).map(cue => cue.text);
+    return projectHtmlSubtitleCues(candidates, track.role === 'main').filter(coversTime).map(cue => cue.text);
   });
 }
 
@@ -238,15 +238,19 @@ export function initHtmlSubtitleStyles() {
   imageInput.addEventListener('change', async () => {
     const [file] = imageInput.files;
     if (!file) return;
-    const project = MaweBoot.DATA;
+    // Loading another project replaces DATA's contents in place.
+    const epoch = MaweState.projectEpoch;
+    const generation = MaweState.projectLoadGeneration;
+    const current = () => !MaweState.projectLoadPending && epoch === MaweState.projectEpoch
+      && generation === MaweState.projectLoadGeneration;
     const previousImage = style.imageData;
     imageInput.value = '';
     imageInput.disabled = true;
     try {
       const asset = await readStyleImage(file);
-      if (project === MaweBoot.DATA && htmlSubtitleEnabled() && style.imageData === previousImage) apply(asset);
+      if (current() && htmlSubtitleEnabled() && style.imageData === previousImage) apply(asset);
     } catch (error) {
-      if (project === MaweBoot.DATA) MaweHint.flashHint(tr(error.message), 'warning');
+      if (current()) MaweHint.flashHint(tr(error.message), 'warning');
     } finally { imageInput.disabled = false; }
   });
   removeImage.addEventListener('click', () => apply({ imageName: '', imageData: '' }));

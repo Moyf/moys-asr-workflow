@@ -31,6 +31,7 @@ const WORDS = {
   xmlAudio: ['XML 引用原片的第 1 条音轨，不复制音频，也不应用工程增益或试听轨选择。', 'The XML references source audio track 1. It does not copy audio or apply project gain or preview selection.'],
   burnAudio: ['保留源媒体中的全部音轨，统一应用工程音频增益；试听轨不会改变结果。', 'Preserves all source audio streams with project gain applied. Preview track selection does not affect the output.'],
   sourceTracks: ['原片音轨数：', 'Source audio tracks: '],
+  htmlFont: ['使用本机字体，将 HTML 字幕绘制成图层后写入视频。', 'HTML subtitles are rendered with local fonts and baked into the video.'],
   fonts: ['字体', 'Fonts'], noFonts: ['纯文本不携带样式或字体。', 'Plain text carries no styling or fonts.'],
   burnFont: ['服务器用当前 SRT 烧录样式渲染；本预检没有核验该字体。', 'The server uses the current SRT burn style; this preflight has not checked that font.'],
   usedFonts: ['本次 ASS 使用：', 'Used in this ASS: '],
@@ -223,7 +224,8 @@ export function initExportWorkbench() {
         [...fonts.nameReplacements, ...fonts.glyphFallbacks].length
           && t('fallbackFonts') + [...fonts.nameReplacements, ...fonts.glyphFallbacks].map(({ from, to }) => from + ' → ' + to).join(' / '),
         fonts.unresolved.length && t('uncovered'),
-      ].filter(Boolean).join(' ') : fonts.mode === 'server-burn-style' ? t('burnFont') : t('noFonts');
+      ].filter(Boolean).join(' ') : fonts.mode === 'html-canvas' ? t('htmlFont')
+        : fonts.mode === 'server-burn-style' ? t('burnFont') : t('noFonts');
       row('fonts', fontRows);
       const warnings = element('ul');
       warnings.className = 'export-workbench-notes';
@@ -238,7 +240,7 @@ export function initExportWorkbench() {
         if (output.format === 'mp4') {
           dialog.close();
           if (!MaweBurnVideoExport.openWorkbenchRequest({
-            button: trigger, request: prepared.burnRequest, suggestedName: output.filename,
+            button: trigger, request: prepared.burnRequest, htmlUpload: prepared.burnHtmlUpload, suggestedName: output.filename,
             gapRemoved: times.mode === 'gap_removed', gainDb: audio.gainDb,
             isCurrent: () => isWorkbenchPlanCurrent(prepared),
           })) {

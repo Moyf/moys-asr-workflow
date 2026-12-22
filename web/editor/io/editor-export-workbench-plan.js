@@ -5,6 +5,7 @@ import { MaweAudioProcessing } from '../media/editor-audio-processing.js';
 import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
+import { htmlSubtitleEnabled } from '../styles/editor-html-subtitles.js';
 import { MaweAssFontAliases } from '../styles/editor-wiring-ass-font-aliases.js';
 import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
 import { MaweGapRemoveData } from '../ui/editor-gap-remove-data.js';
@@ -28,7 +29,7 @@ function buildStamp() {
     MaweState.projectLoadGeneration, MaweState.getProjectDirtyEpoch(), MaweProjectLoad.projectBindingEpoch,
     MaweBoot.DATA.media, MaweBoot.DATA.media_metadata, MaweBoot.FILENAME_BASE, MaweBoot.SERVER_CONFIG?.bindingGeneration,
     MaweBoot.SERVER_CONFIG?.sourceMediaId, MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath,
-    MaweSettings.EDITOR_SETTINGS.assMode, MaweSettings.EDITOR_SETTINGS.exportStartAtZero,
+    MaweSettings.EDITOR_SETTINGS.assMode, MaweSettings.EDITOR_SETTINGS.exportStartAtZero, MaweBoot.DATA.preview?.html_style,
     MaweBoot.DATA.gap_remove, MaweBoot.DATA.bilingual?.active_track_id, MaweAudioProcessing.settings().gain_db,
     MaweBoot.STICKER_ROOT, MaweProjectMediaInputs.currentMediaBlobUrl,
   ];
@@ -149,7 +150,8 @@ export async function prepareEditorExportPlan(options) {
   const stamp = buildStamp();
   const project = MaweBoot.DATA;
   const gap = mode === 'gap_removed';
-  const useAss = intent === 'styled' || (intent === 'video' && MaweSettings.EDITOR_SETTINGS.assMode === true);
+  const useHtml = intent === 'video' && htmlSubtitleEnabled();
+  const useAss = intent === 'styled' || (intent === 'video' && !useHtml && MaweSettings.EDITOR_SETTINGS.assMode === true);
   const videoIntent = intent === 'resolve' || intent === 'video';
   const path = videoIntent ? sourcePath() : null;
   if (videoIntent && (!path || !MaweBoot.SERVER_CONFIG?.canBurnVideoExport)) throw new Error('no-bound-video');
@@ -178,7 +180,8 @@ export async function prepareEditorExportPlan(options) {
   const notes = [];
   let profile = null;
   let request = null;
-  /** @type {ReturnType<typeof summarizeWorkbenchAssFonts> | Readonly<{ mode: 'not-embedded' | 'server-burn-style', consumerRendering?: string }>} */
+  let burnHtmlUpload = null;
+  /** @type {ReturnType<typeof summarizeWorkbenchAssFonts> | Readonly<{ mode: 'not-embedded' | 'server-burn-style' | 'html-canvas', consumerRendering?: string }>} */
   let fonts = Object.freeze({ mode: 'not-embedded' });
   /** @type {Readonly<{ mode: 'none' | 'xml-source-first' | 'all-source-streams', gainDb?: number,
     * knownSourceTracks?: number, sourceTrack?: number, declaredChannels?: number, declaredSampleRate?: number }>} */
@@ -258,16 +261,21 @@ export async function prepareEditorExportPlan(options) {
     });
     if (!sameWorkbenchBinding(stamp, buildStamp()) || MaweState.projectLoadPending) throw new Error('project-changed');
     if (!burn) throw new Error('no-bound-video');
-    request = immutableRequest({ ...burn.request, workbenchSourceRevision: source.revision });
+    // Keep the renderer closure beside the immutable data. Only the manifest
+    // crosses the JSON boundary, with rasterized frames uploaded separately.
+    const { htmlLayers, ...payload } = burn.request;
+    burnHtmlUpload = htmlLayers?.upload || null;
+    request = immutableRequest({ ...payload, workbenchSourceRevision: source.revision });
     if (gap) {
       // The encoder, not a caption-only duration estimate, supplies the plan.
       intervals = request.intervals.map(({ startMs, endMs }) => ({ start: startMs, end: endMs }));
     }
-    const tracks = trackRows(useAss ? 'all' : 'main');
-    if (!tracks.length || (useAss ? !/^Dialogue: /m.test(request.ass || '') : !request.srt?.trim())) {
-      throw new Error('no-subtitles');
-    }
-    if (!useAss) fonts = Object.freeze({ mode: 'server-burn-style', consumerRendering: 'unverified' });
+    const tracks = trackRows(useAss || useHtml ? 'all' : 'main');
+    const hasContent = useHtml ? burnHtmlUpload && request.htmlFrames?.count > 0
+      : useAss ? /^Dialogue: /m.test(request.ass || '') : request.srt?.trim();
+    if (!tracks.length || !hasContent) throw new Error('no-subtitles');
+    if (useHtml) fonts = Object.freeze({ mode: 'html-canvas' });
+    else if (!useAss) fonts = Object.freeze({ mode: 'server-burn-style', consumerRendering: 'unverified' });
     audio = Object.freeze({ mode: 'all-source-streams', gainDb: MaweAudioProcessing.settings().gain_db || 0,
       knownSourceTracks: source.mediaMetadata?.audio_tracks?.length ?? null });
     outputs.push(workbenchAsset('video', base + '_subtitled.mp4', 'mp4', tracks, null));
@@ -276,5 +284,5 @@ export async function prepareEditorExportPlan(options) {
   const timeline = snapshotTimeline(mode, duration, intervals, profile, { alignFirstStart });
   const manifest = makeWorkbenchManifest({ intent, timeline, audio, fonts, outputs, notes });
   return Object.freeze({ manifest, outputs: Object.freeze(outputs), stamp: Object.freeze(stamp),
-    basename: base, burnRequest: request, sourceRevision: source?.revision || null });
+    basename: base, burnRequest: request, burnHtmlUpload, sourceRevision: source?.revision || null });
 }

@@ -113,6 +113,26 @@ test('presets and custom text create only selected gaps; original stays intact t
   expect(created.compressedOtio).not.toContain('呃，');
   expect(created.compressed).toContain('大家好，先看，这个留下。');
   expect(created.preview).toBe('大家好，先看，这个留下。');
+  const htmlPreview = await page.evaluate(() => {
+    const preview = (MaweBoot.DATA.preview ||= {});
+    const original = preview.html_style;
+    const overlay = MaweDom.overlayToggle.checked;
+    const ctx = document.querySelector('#html-subtitle-layer').getContext('2d');
+    const lines = [];
+    try {
+      ctx.fillText = text => lines.push(text);
+      MaweDom.overlayToggle.checked = true;
+      preview.html_style = { enabled: true };
+      MawePlaybackLoop.refreshSubtitlePreview(700, 0);
+      return lines.join('');
+    } finally {
+      delete ctx.fillText;
+      preview.html_style = original;
+      MaweDom.overlayToggle.checked = overlay;
+      MawePlaybackLoop.refreshSubtitlePreview(700, 0);
+    }
+  });
+  expect(htmlPreview).toBe(created.preview);
   expect(created.compressed).not.toContain('呃，');
   const bilingual = await page.evaluate(() => {
     const project = MaweBoot.DATA;

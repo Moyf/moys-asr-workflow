@@ -970,17 +970,21 @@ async function prepareWorkbenchRequest({ gapRemoved, intervals, observeAss }) {
   if (!MaweHost.files.hasSavePicker() && !await nativeBurnConnection) throw new Error('no-video-save-picker');
   if (!burnVideoMediaCurrent(config)) return null;
   if (gapRemoved && !intervals.length) return null;
-  const request = MaweSettings.EDITOR_SETTINGS.assMode === true
+  const request = !htmlSubtitleEnabled() && MaweSettings.EDITOR_SETTINGS.assMode === true
     ? observeAss(onAssPlan => buildBurnVideoSubtitles(gapRemoved, onAssPlan))
     : buildBurnVideoSubtitles(gapRemoved);
   if (gapRemoved) request.intervals = intervals.map(({ start, end }) => ({ startMs: start, endMs: end }));
   return { request };
 }
 
-function openWorkbenchRequest({ button, request, suggestedName, gapRemoved, gainDb, isCurrent }) {
+function openWorkbenchRequest({ button, request, htmlUpload, suggestedName, gapRemoved, gainDb, isCurrent }) {
   return openBurnEncodingDialog({
     button, suggestedName, gapRemoved, plannedGainDb: gainDb, stillCurrent: isCurrent,
-    buildRequest: () => structuredClone(request),
+    buildRequest: () => {
+      const copy = structuredClone(request);
+      if (htmlUpload) copy.htmlLayers = { manifest: copy.htmlFrames, upload: htmlUpload };
+      return copy;
+    },
     label: gapRemoved ? '重组后烧录视频' : '烧录视频',
     startHint: 'FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。',
     successText: gapRemoved ? '重组后烧录视频已保存' : '烧录视频已保存',

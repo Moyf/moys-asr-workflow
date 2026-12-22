@@ -481,3 +481,37 @@ test('real HTML subtitle burn reuses transparent layers and retains source frame
     cleanupTempDir(dir);
   }
 });
+
+test('HTML image import cannot apply a late asset to the next project', async ({ page }) => {
+  const directory = makeTempDir('html-switch');
+  const path = join(directory, 'first.mosp');
+  let server;
+  try {
+    writeFileSync(path, JSON.stringify(importProject({
+      media: '', segments: [{ start: 0, end: 1000, text: 'First' }],
+    }).project));
+    server = await startServer(path, null, await findFreePort());
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    await openSettingsPage(page, 'subtitle-style');
+    await page.locator('#html-subtitle-enabled').check();
+    const png = await page.evaluate(() => {
+      const decode = window.createImageBitmap.bind(window);
+      const wait = new Promise(resolve => { window.resumeDecode = resolve; });
+      window.createImageBitmap = async file => { await wait; return decode(file); };
+      return document.createElement('canvas').toDataURL().split(',')[1];
+    });
+    const picker = page.locator('#html-subtitle-style input[type=file]');
+    await picker.setInputFiles({ name: 'first.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await expect(picker).toBeDisabled();
+    await page.evaluate(() => {
+      const next = structuredClone(MaweBoot.DATA);
+      MaweProjectLoad.applyCanonicalProject(next, 'second.mosp');
+      window.resumeDecode();
+    });
+    await expect(picker).toBeEnabled();
+    const style = await page.evaluate(() => MaweBoot.DATA.preview.html_style);
+    expect(style.enabled).toBe(true);
+    expect(style.imageData || '').toBe('');
+  } finally { await server?.stop(); cleanupTempDir(directory); }
+});

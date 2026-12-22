@@ -121,7 +121,8 @@ for (const rate of ['25', '30000/1001']) {
       const dialog = await workspace(page, server);
       const timeline = dialog.locator('select[name=export-timeline]');
       const fps = dialog.locator('select[name=export-fps]');
-      await expect(fps).toHaveValue(rate === '25' ? '25' : '30');
+      // Binding the explicit media refreshes stale metadata before the first preflight.
+      await expect(fps).toHaveValue(rate);
       await expect(timeline).toHaveValue('source');
       await expect(dialog.locator('input[name=fpsConfirm]')).not.toBeChecked();
       await expect(dialog.locator('[data-output]')).toHaveCount(0);
@@ -277,7 +278,7 @@ test('the same SRT and ASS payloads behind preflight are saved, with missing fon
   } finally { await server?.stop(); cleanupTempDir(root); }
 });
 
-for (const [rate, mode] of [['25', 'gap_removed'], ['30000/1001', 'source']]) {
+for (const [rate, mode, html = false] of [['25', 'gap_removed'], ['30000/1001', 'source'], ['25', 'source', true]]) {
 test('MP4 uses the checked ' + mode + ' timeline and preserves audio at ' + rate, async ({ page }) => {
   test.setTimeout(120_000);
   const root = makeTempDir('workbench-video');
@@ -286,7 +287,10 @@ test('MP4 uses the checked ' + mode + ' timeline and preserves audio at ' + rate
     const { path, media } = makeTestSource(root, rate);
     server = await startServer(path, media, await findFreePort());
     const dialog = await workspace(page, server);
-    await page.evaluate(() => { MaweSettings.EDITOR_SETTINGS.assMode = false; });
+    await page.evaluate(html => {
+      MaweSettings.EDITOR_SETTINGS.assMode = false;
+      if (html) (MaweBoot.DATA.preview ||= {}).html_style = { enabled: true };
+    }, html);
     await dialog.locator('input[value=video]').check();
     await dialog.locator('select[name=export-timeline]').selectOption(mode);
     await dialog.getByRole('button', { name: '预检', exact: true }).click();
@@ -295,7 +299,7 @@ test('MP4 uses the checked ' + mode + ' timeline and preserves audio at ' + rate
     expect(manifest.audio.knownSourceTracks).toBe(2);
     expect(manifest.audio.gainDb).toBe(0);
     expect(manifest.timeline.mode).toBe(mode);
-    expect(manifest.fonts.mode).toBe('server-burn-style');
+    expect(manifest.fonts.mode).toBe(html ? 'html-canvas' : 'server-burn-style');
     const admission = page.waitForRequest(req => req.method() === 'POST'
       && new URL(req.url()).pathname === '/api/exports/burned-video/jobs', { timeout: 30_000 });
     await dialog.locator('[data-output=video]').click();
@@ -307,8 +311,14 @@ test('MP4 uses the checked ' + mode + ' timeline and preserves audio at ' + rate
     if (mode === 'gap_removed') expect(sent.intervals).toEqual(manifest.timeline.intervals.map(({ sourceStartMs, sourceEndMs }) =>
       ({ startMs: sourceStartMs, endMs: sourceEndMs })));
     else expect(sent.intervals).toBeUndefined();
-    expect(sent.srt).toContain(mode === 'gap_removed' ? '00:00:01,400 --> 00:00:02,600' : '00:00:02,000 --> 00:00:03,200');
-    expect(sent.srt.includes(insideGap)).toBe(mode === 'source');
+    if (html) {
+      expect(sent.htmlFrames.count).toBeGreaterThan(0);
+      expect(sent.srt).toBeUndefined();
+      expect(sent.htmlLayers).toBeUndefined();
+    } else {
+      expect(sent.srt).toContain(mode === 'gap_removed' ? '00:00:01,400 --> 00:00:02,600' : '00:00:02,000 --> 00:00:03,200');
+      expect(sent.srt.includes(insideGap)).toBe(mode === 'source');
+    }
     await expect.poll(() => page.evaluate(() => window.workbenchSaves.some(item => item.name.endsWith('.mp4'))),
       { timeout: 55_000 }).toBe(true);
     const bytes = await page.evaluate(() => window.workbenchSaves.find(item => item.name.endsWith('.mp4')).bytes);
