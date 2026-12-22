@@ -128,7 +128,7 @@ function handleBackendEvent(event) {
   if (event.type === "batch_done" || event.type === "batchDone") notifyBatchComplete(event);
   if (event.type === "error") notifySingleFailure(event);
   if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) launcherRuntime?.onBatchEvent?.(event);
-  if (event.type === "log") appendLog(event.message, { quietLatest: Boolean(state.localRuntimeInstalling || state.ocrRuntimeInstalling || state.alignmentPreparing) });
+  if (event.type === "log") appendLog(event.message);
   if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
   if (event.type === "postprocess_stream") launcherRuntime?.onPostprocessStream?.(event);
   if (event.type === "postprocess_pipeline") launcherRuntime?.onPostprocessPipeline?.(event);
@@ -371,7 +371,7 @@ function handleBackendEvent(event) {
       if (event.result?.srtPath) $("srtPath").value = event.result.srtPath;
       setJsonPath(event.result?.jsonPath || "");
       $("openMawe").classList.add("attention");
-      $("openFolder").classList.remove("hidden");
+      $("openFolder").classList.add("hidden");
       syncHtmlMenu();
     }
     appendLog(t("done"));

@@ -4400,7 +4400,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             provider_id = request.get("providerId")
             if provider_id is not None and not isinstance(provider_id, str):
                 raise ValueError("providerId 必须是字符串")
-            models = list_models(DEFAULT_ENV_PATH, provider_id or None)
+            efforts: dict[str, list[str]] = {}
+            models = list_models(DEFAULT_ENV_PATH, provider_id or None, reasoning_efforts=efforts)
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
@@ -4410,7 +4411,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
-        self.send_json(HTTPStatus.OK, {"ok": True, "models": models})
+        self.send_json(HTTPStatus.OK, {"ok": True, "models": models, "reasoningEfforts": efforts})
 
     def update_ass_styles(self) -> None:
         """Persist the shared user-level style library used by Editor and Launcher."""

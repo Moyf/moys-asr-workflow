@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import { reasoningChoices, syncReasoningSelect } from "../web/shared/llm-reasoning.js";
 
 const launcherDir = new URL("../web/launcher/", import.meta.url);
 const html = readFileSync(new URL("index.html", launcherDir), "utf8");
@@ -144,6 +145,16 @@ function aiLifecycleHarness() {
   };
 }
 
+test("toolbox requests use the saved provider effort, never another open settings form", async () => {
+  const ui = aiLifecycleHarness();
+  ui.element("llmReasoningMode").value = "max";
+  const running = ui.run("llm");
+  const { payload, resolve } = ui.runs[0];
+  assert.equal(Object.hasOwn(payload, "reasoningMode"), false);
+  resolve({ ok: true });
+  await running;
+});
+
 for (const entry of ["cleanup", "llm"]) {
   test(`${entry} accumulates stream output while another tool is visible`, async () => {
     const ui = aiLifecycleHarness();
@@ -284,7 +295,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
       const options = [];
       const classes = new Set();
       elements.set(id, {
-        id, options, textContent: "", placeholder: "", checked: false,
+        id, options, dataset: {}, textContent: "", placeholder: "", checked: false,
         get value() { return value; },
         set value(next) { value = !selects.has(id) || options.some(option => option.value === next) ? next : ""; },
         set innerHTML(_next) { options.length = 0; value = ""; },
@@ -316,6 +327,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     LLM_PROVIDER_TASK_GROUPS: { proofread: "proofread", ai_cleanup: "cleanup" },
     LLM_PROVIDER_BY_TASK_KEY: "maw.launcher.llm.provider_by_task",
     bridge(method, payload) { return new Promise(resolve => requests.push({ method, payload, resolve })); },
+    reasoningChoices, syncReasoningSelect,
     renderModelChoices: noop, clearSettingsErrors: noop, setSettingsSaveStatus: noop,
     AUTO_STEP_ORDER: ["match", "cleanup"], AUTO_STEP_CHECKBOXES: { match: "autoStepMatch", cleanup: "autoStepCleanup" },
     llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false, redesignUI: null,
@@ -334,13 +346,37 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
     "renderProviderKeyStatus", "loadPostprocessApiKey",
-    "updateCustomDisplayName", "renderProvider", "knownProviderId", "llmTaskGroup",
+    "updateCustomDisplayName", "syncReasoning", "renderProvider", "knownProviderId", "llmTaskGroup",
     "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   context.fillProviderSelects("deepseek");
   return { context, element, providers, requests, storage };
 }
+
+test("Chat Completions reasoning profiles prefer explicit levels and isolate lookalike hosts", () => {
+  const levels = (host, model, data) => reasoningChoices("custom", "https://" + host + "/v1", model, data);
+  assert.deepEqual(levels("api.openai.com", "gpt-6.3-astra").modes, ["auto", "low", "medium", "high", "xhigh"]);
+  assert.equal(levels("api.openai.com.example", "gpt-6.3-astra").source, "manual");
+  assert.deepEqual(levels("api.openai.com", "gpt-5.4").modes, ["auto", "none", "low", "medium", "high", "xhigh"]);
+  assert.deepEqual(levels("api.openai.com", "gpt-5").modes, ["auto", "minimal", "low", "medium", "high"]);
+  assert.deepEqual(levels("api.deepseek.com", "deepseek-v4-pro").modes, ["auto", "off", "low", "high", "max"]);
+  assert.deepEqual(levels("dashscope.aliyuncs.com", "qwen3.8-max").modes, ["auto", "off", "low", "medium", "xhigh"]);
+  assert.deepEqual(levels("api.openai.com", "gpt-5", { "gpt-5": ["high", "junk", "high"] }),
+    { source: "api", modes: ["auto", "high"] });
+  assert.deepEqual(levels("openrouter.ai", "a", { a: [] }), { source: "api", modes: ["auto"] });
+  assert.equal(levels("openrouter.ai", "a", { a: ["junk"] }).source, "manual");
+  const select = { value: "medium", dataset: {}, options: [] };
+  syncReasoningSelect(select, levels("api.deepseek.com", "deepseek-flash"));
+  assert.equal(select.value, "auto");
+  syncReasoningSelect(select, levels("dashscope.aliyuncs.com", "qwen3.8-max"), "high");
+  assert.equal(select.value, "xhigh");
+  const manual = levels("gateway.example", "gpt-6.3-astra");
+  syncReasoningSelect(select, manual, undefined, true);
+  assert.equal(select.value, "auto");
+  syncReasoningSelect(select, manual, "xhigh");
+  assert.equal(select.value, "xhigh");
+});
 
 test("editing an unconfigured settings slot preserves the toolbox provider and loads its own key", async () => {
   const ui = providerOwnershipHarness();

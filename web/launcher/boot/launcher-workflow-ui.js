@@ -6,7 +6,111 @@ function initializeLauncherWorkflow() {
   let startedAt = 0;
   let elapsed = 0;
   let lastResult = null;
+  let resultDismissed = false;
   let taskMedia = null;
+  let taskErrorNode = null;
+  let activeStep = "";
+  let progress = null;
+  let timer = null;
+  const stageLabel = key => t("task_progress_" + key);
+  const detailStage = { upload: "server", queued: "server", parse: "asr", waveform_skipped: "waveform" };
+  function mainStages() {
+    const stages = ["prepare", "server", "asr"];
+    if (progress.align === "before_cache") stages.push("align");
+    stages.push("waveform", "write");
+    if (progress.align === "after_write") stages.push("align");
+    if (progress.postprocess) stages.push("post");
+    return stages;
+  }
+
+  function updateElapsed() {
+    const total = Math.floor((performance.now() - startedAt) / 1000);
+    const clock = [Math.floor(total / 60), total % 60].map(n => String(n).padStart(2, "0")).join(":");
+    $("taskProgressElapsed").textContent = stageLabel("elapsed").replace("{time}", clock);
+  }
+
+  function renderProgress() {
+    const panel = $("taskProgress");
+    const running = phase === "running" && progress;
+    const completed = phase === "done" && lastResult && !resultDismissed;
+    panel.classList.toggle("hidden", !running && !completed);
+    panel.setAttribute("aria-labelledby", completed ? "transcriptionResultTitle" : "taskProgressTitle");
+    $("taskProgressLive").classList.toggle("hidden", !running);
+    $("transcriptionResult").classList.toggle("hidden", !completed);
+    if (!running) {
+      if (timer !== null) clearInterval(timer);
+      timer = null;
+      if (completed) {
+        const frames = $("transcriptionResultFrames");
+        const status = progress?.frameState;
+        const show = progress?.frames && !["waiting", "done"].includes(status);
+        frames.classList.toggle("hidden", !show);
+        const detail = show ? stageLabel(progress.exact ? "frames" : "keyframes") + " · " + stageLabel(status) : "";
+        if (frames.textContent !== detail) frames.textContent = detail;
+      }
+      return;
+    }
+    updateElapsed();
+    if (timer === null) timer = setInterval(updateElapsed, 1000);
+    const { current, detail, local, frames, exact, frameState } = progress;
+    const label = key => stageLabel(key === "server" && local ? "local" : key);
+    const steps = $("taskProgressSteps");
+    const fragment = document.createDocumentFragment();
+    function add(key, title, status) {
+      const row = document.createElement("li");
+      row.className = "task-step";
+      row.dataset.step = key;
+      row.dataset.state = status;
+      row.dataset.number = String(fragment.childElementCount + 1);
+      row.title = title + " · " + stageLabel(status);
+      row.setAttribute("aria-label", row.title);
+      if (status === "active") row.setAttribute("aria-current", "step");
+      row.textContent = ["waiting", "active", "done"].includes(status) ? title : row.title;
+      fragment.append(row);
+    }
+    const stages = mainStages();
+    for (const key of stages) {
+      const state = key === "waveform" && progress.waveformSkipped ? "skipped"
+        : stages.indexOf(key) < stages.indexOf(current) ? "done"
+        : key === current ? "active" : "waiting";
+      add(key, key === "post" && activeStep ? t("auto_step_" + activeStep) : label(key), state);
+    }
+    // Frame caching can run concurrently with alignment or post-processing.
+    if (frames) add("frames", stageLabel(exact ? "frames" : "keyframes"), frameState);
+    steps.replaceChildren(fragment);
+    const message = detail === "asr" ? stageLabel(local ? "local_asr" : "server_asr")
+      : current === "post" && activeStep ? t("auto_step_" + activeStep)
+      : label(detail);
+    if ($("taskProgressDetail").textContent !== message) $("taskProgressDetail").textContent = message;
+  }
+
+  function trackStage(event) {
+    if (!progress) return;
+    if (event.type === "transcription_frames") {
+      if (!progress.frames || event.runId !== progress.runId) return;
+      const statuses = { queued: "pending", running: "background", done: "done", failed: "failed", skipped: "skipped", partial: "partial" };
+      if (!Object.hasOwn(statuses, event.status)) return;
+      progress.frameState = statuses[event.status];
+    } else {
+      if (phase !== "running") return;
+      if (event.stage === "prepare" && !progress.runId) {
+        progress.runId = event.runId;
+        progress.local = event.local;
+        progress.align = event.align;
+        progress.postprocess = event.postprocess;
+        progress.frames = event.frames && VIDEO_EXTS.has(ext(taskMedia || ""));
+        progress.exact = event.exact;
+      }
+      if (progress.runId !== event.runId) return;
+      const next = detailStage[event.stage] || event.stage;
+      const stages = mainStages();
+      if (stages.indexOf(next) < stages.indexOf(progress.current)) return;
+      if (event.stage === "waveform_skipped") progress.waveformSkipped = true;
+      progress.current = next;
+      progress.detail = event.stage;
+    }
+    renderProgress();
+  }
   const selectedMedia = () => $("mediaPath").value.trim();
   const taskMatchesSelection = () => taskMedia === null ? undefined : taskMedia === selectedMedia();
   let footerPage = "transcribe";
@@ -17,8 +121,15 @@ function initializeLauncherWorkflow() {
   const batchScroll = document.querySelector("#pageBatch > .page-scroll");
   $("batchQueueMount").append($("batchMediaFields"));
   $("status").classList.add("workflow-status-detail");
-  footer.querySelector(".workflow-footer-status").prepend($("status"));
-  footer.querySelector(".workflow-footer-status").append($("progress"));
+  const footerStatus = footer.querySelector(".workflow-footer-status");
+  footerStatus.append($("status"), $("progress"));
+  // The readiness line is translated live. Do not repeat the old locale's generic status beneath it.
+  const genericStatuses = new Set(Object.values(STRINGS).flatMap(strings => [strings.ready, strings.done, strings.running]));
+  const syncDetail = () => {
+    const detail = $("status").textContent.trim();
+    $("status").classList.toggle("hidden", !detail || genericStatuses.has(detail) || detail === $("workflowReadiness").textContent);
+  };
+  new MutationObserver(syncDetail).observe($("status"), { childList: true, characterData: true, subtree: true });
   const setExpanded = (expanded) => {
     $("recognitionSettingsBody").classList.toggle("hidden", !expanded);
     $("recognitionExpand").setAttribute("aria-expanded", String(expanded));
@@ -26,23 +137,85 @@ function initializeLauncherWorkflow() {
   };
   $("recognitionExpand").addEventListener("click", () => setExpanded($("recognitionSettingsBody").classList.contains("hidden")));
   $("replaceMedia").addEventListener("click", () => $("pickMedia").click());
+  function resetTranscriptionInput() {
+    if (state.running || phase === "running") return;
+    // Reset the single-file form only. The project selected for the editor is independent.
+    taskMedia = null;
+    phase = "empty";
+    lastResult = null;
+    progress = null;
+    taskErrorNode = null;
+    activeStep = "";
+    artifacts.length = 0;
+    state.result = null;
+    state.srtAuto = true;
+    state.testSuffixAdded = false;
+    $("srtPath").value = "";
+    $("srtPath").placeholder = "";
+    setError("srtPath", "");
+    $("mediaCard").classList.remove("media-fields-visible");
+    $("openFolder").classList.add("hidden");
+    $("retryPostprocess").classList.add("hidden");
+    hideErrorNotice();
+    setStatus(t("ready"));
+    setMedia("");
+    singleScroll.scrollTop = 0;
+    $("dropZone").focus({ preventScroll: true });
+  }
+  $("clearMedia").addEventListener("click", resetTranscriptionInput);
+  $("nextTranscription").addEventListener("click", resetTranscriptionInput);
   $("mediaOpenBatch").addEventListener("click", () => navigateTo("batch"));
   $("dropZone").setAttribute("role", "button");
   $("dropZone").tabIndex = 0;
   $("dropZone").addEventListener("click", () => $("pickMedia").click());
   $("dropZone").addEventListener("keydown", (event) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); $("pickMedia").click(); } });
+  $("closeTranscriptionResult").addEventListener("click", () => {
+    resultDismissed = true;
+    renderProgress();
+    ($("start").disabled ? $("openMawe") : $("start")).focus({ preventScroll: true });
+  });
+  const outputPath = () => lastResult?.srtPath || lastResult?.jsonPath || lastResult?.translatedSrtPath || lastResult?.videoPath;
+  async function openResultFolder(path) {
+    if (!path || !taskMatchesSelection()) return;
+    const result = lastResult;
+    const response = await launcherRuntime.callBackend("open_containing_folder", { path });
+    if (!response?.ok && lastResult === result) setStatus(t("redesign_folder_failed"));
+  }
+  $("openResultFolder").addEventListener("click", () => openResultFolder(outputPath()));
   $("reviewTranscription").addEventListener("click", async () => {
     if (!lastResult?.jsonPath || !taskMatchesSelection()) return;
     setJsonPath(lastResult.jsonPath);
     await openServerEditor();
   });
+  const log = $("log");
+  const latest = $("jumpToLatestLog");
+  const syncLatest = () => {
+    latest.classList.toggle("hidden", log.scrollHeight - log.clientHeight - log.scrollTop < 2);
+  };
+  log.addEventListener("scroll", syncLatest);
+  new ResizeObserver(syncLatest).observe(log);
+  latest.addEventListener("click", () => {
+    log.scrollTop = log.scrollHeight;
+    log.focus({ preventScroll: true });
+  });
   const toggleLog = () => {
     const open = $("logCard").classList.contains("hidden");
     $("logCard").classList.toggle("hidden", !open);
     $("toggleTaskLog").setAttribute("aria-expanded", String(open));
-    if (open) $("logCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    if (open) {
+      log.scrollTop = log.scrollHeight;
+      syncLatest();
+      $("logCard").scrollIntoView({ block: "nearest" });
+    }
   };
   $("toggleTaskLog").addEventListener("click", toggleLog);
+  for (const node of [$("toggleTaskLog"), $("logCard")]) {
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || $("logCard").classList.contains("hidden")) return;
+      toggleLog();
+      $("toggleTaskLog").focus();
+    });
+  }
   $("batchEditSettings").addEventListener("click", () => {
     navigateTo("transcribe"); setExpanded(true); $("recognitionCard").scrollIntoView({ block: "start" });
   });
@@ -72,7 +245,13 @@ function initializeLauncherWorkflow() {
     if (!state.config) return;
     const current = provider();
     const media = selectedMedia();
-    if (lastResult && !taskMatchesSelection()) { lastResult = null; phase = media ? "ready" : "empty"; }
+    if (taskMatchesSelection() === false && phase !== "running") {
+      // Discard only the old task's status, never a newer notice or a batch message.
+      if (taskErrorNode && footerPage === "transcribe" && taskErrorNode === $("status").firstChild) setStatus(t("ready"));
+      taskErrorNode = null;
+      lastResult = null;
+      phase = media ? "ready" : "empty";
+    }
     if (!["running", "done", "failed"].includes(phase)) phase = media ? "ready" : "empty";
     const keyRequired = current.requiresApiKey !== false && !isLocalProvider();
     const keyReady = !keyRequired || Boolean($("apiKey").value.trim() || current.apiKey || current.maskedApiKey);
@@ -85,8 +264,27 @@ function initializeLauncherWorkflow() {
     if (isDeepSeekProvider()) missing = t("redesign_choose_asr_provider");
     $("start").disabled = state.running || Boolean(missing);
     const batchPage = launcherRuntime.getActivePage() === "batch";
-    $("workflowReadiness").textContent = batchPage ? `${t("batch_queue")} · ${$("batchQueueCount").textContent}` : state.running ? t("running") : lastResult ? t("redesign_result_ready") : missing || t("redesign_ready");
-    $("workflowStages").classList.toggle("hidden", batchPage || phase !== "running");
+    let readiness = missing || t("redesign_ready");
+    let indicator = missing ? "waiting" : "ready";
+    if (batchPage) {
+      readiness = t("batch_queue") + " · " + $("batchQueueCount").textContent;
+      indicator = "batch";
+    } else if (state.running) {
+      readiness = t("running");
+      indicator = "running";
+    } else if (phase === "failed") {
+      readiness = missing || t("redesign_state_failed");
+      indicator = "failed";
+    } else if (lastResult) {
+      readiness = t("redesign_result_ready");
+    }
+    footerStatus.dataset.state = indicator;
+    if ($("workflowReadiness").textContent !== readiness) $("workflowReadiness").textContent = readiness;
+    syncDetail();
+    renderProgress();
+    const stage = $("workflowStages");
+    stage.classList.toggle("hidden", batchPage || !state.running || !activeStep);
+    if (activeStep) stage.textContent = t("redesign_stage_recognition_done") + " › " + t("auto_step_" + activeStep);
     $("transcriptionArtwork").dataset.state = phase;
     const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", failed: "redesign_state_failed" }[phase];
     $("transcriptionArtworkLabel").textContent = t(artworkKey);
@@ -94,6 +292,7 @@ function initializeLauncherWorkflow() {
     $("transcriptionArtwork").classList.toggle("hidden", phase === "ready" || phase === "empty");
     $("singleMediaFields").classList.toggle("hidden", !media && !$("mediaCard").classList.contains("media-fields-visible"));
     $("selectedMediaSummary").classList.toggle("hidden", !media);
+    $("clearMedia").classList.toggle("hidden", state.running || phase === "running");
     $("selectedMediaName").textContent = baseName(media);
     $("selectedMediaName").title = media;
     $("dropZone").classList.toggle("hidden", Boolean(media));
@@ -106,9 +305,9 @@ function initializeLauncherWorkflow() {
     fillSummary($("batchRecognitionSummary"), summary);
     $("batchPostprocessSummary").textContent = $("autoPostprocessSummary").textContent;
     setExpanded(!$("recognitionSettingsBody").classList.contains("hidden"));
-    $("transcriptionResult").classList.toggle("hidden", !lastResult);
+    $("openResultFolder").classList.toggle("hidden", !outputPath());
     $("reviewTranscription").classList.toggle("hidden", !lastResult?.jsonPath);
-    $("start").textContent = t(lastResult ? "redesign_generate_again" : "start");
+    $("start").querySelector("span").textContent = t(lastResult ? "redesign_generate_again" : "start");
     $("start").classList.toggle("primary", !lastResult);
     $("start").classList.toggle("ghost", Boolean(lastResult));
     if (lastResult) renderResult();
@@ -116,14 +315,21 @@ function initializeLauncherWorkflow() {
   function renderResult() {
     const stats = [];
     if (Number.isInteger(lastResult.segmentCount) && lastResult.segmentCount >= 0) stats.push(t("redesign_segment_count").replace("{count}", String(lastResult.segmentCount)));
-    if (elapsed > 0) stats.push(t("redesign_elapsed").replace("{seconds}", String(Math.round(elapsed / 1000))));
+    if (elapsed > 0) stats.push(elapsed < 1000 ? t("redesign_elapsed_short")
+      : t("redesign_elapsed").replace("{seconds}", String(Math.round(elapsed / 1000))));
     $("transcriptionResultMeta").textContent = stats.join(" · ");
     const files = $("transcriptionResultFiles"); files.replaceChildren();
     ["jsonPath", "srtPath", "translatedSrtPath", "videoPath"].forEach((key) => {
       const path = lastResult[key]; if (!path) return;
       const button = document.createElement("button"); button.type = "button"; button.className = "inline-link result-file";
-      button.textContent = baseName(path); button.title = path;
-      button.addEventListener("click", () => bridge("open_containing_folder", { path })); files.append(button);
+      // Keep the extension visible when output files share the same long stem.
+      const name = baseName(path);
+      const dot = name.lastIndexOf(".");
+      const stem = document.createElement("span");
+      stem.textContent = dot > 0 ? name.slice(0, dot) : name;
+      button.append(stem, dot > 0 ? name.slice(dot) : "");
+      button.title = path;
+      button.addEventListener("click", () => openResultFolder(path)); files.append(button);
     });
     const chain = $("transcriptionResultChain"); chain.replaceChildren();
     artifacts.forEach((artifact) => {
@@ -133,16 +339,26 @@ function initializeLauncherWorkflow() {
     chain.classList.toggle("hidden", !artifacts.length);
   }
   function onEvent(event) {
-    if (event.type === "done") {
+    if (event.type === "transcription_stage" || event.type === "transcription_frames") {
+      trackStage(event);
+    } else if (event.type === "done") {
       const matches = taskMatchesSelection();
       lastResult = matches ? event.result || null : null;
       phase = matches ? "done" : "ready";
       elapsed = startedAt ? performance.now() - startedAt : 0;
       refresh();
     } else if (event.type === "error" && phase === "running") {
-      phase = "failed"; refresh();
+      const cancelled = ["transcription_cancelled", "postprocess_cancelled"].includes(event.code);
+      taskErrorNode = $("status").firstChild;
+      phase = cancelled ? "ready" : "failed";
+      refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
-      $("workflowStages").textContent = `${t("redesign_stage_recognition_done")} › ${t(`auto_step_${event.step}`)}`;
+      activeStep = event.step;
+      if (progress) {
+        progress.postprocess = true;
+        progress.current = progress.detail = "post";
+      }
+      refresh();
       if (event.stage === "step_done") artifacts.push({ step: event.step, projectName: event.projectName, srtName: event.srtName });
     }
   }
@@ -185,7 +401,23 @@ function initializeLauncherWorkflow() {
     setRunning(running, mediaPath) {
       // Retry has no new input: the backend resumes the original failed run.
       if (mediaPath !== undefined) taskMedia = mediaPath;
-      if (running) { startedAt = performance.now(); phase = "running"; lastResult = null; artifacts.length = 0; $("workflowStages").textContent = t("redesign_stage_recognition"); }
+      if (running) {
+        resultDismissed = false;
+        if (mediaPath !== undefined) $("openFolder").classList.add("hidden");
+        startedAt = performance.now();
+        phase = "running";
+        if (mediaPath === undefined && progress) {
+          progress.current = progress.detail = "post";
+          progress.postprocess = true;
+        } else {
+          progress = { current: "prepare", detail: "prepare", local: isLocalProvider(),
+            frames: false, frameState: "waiting" };
+        }
+        lastResult = null;
+        taskErrorNode = null;
+        activeStep = "";
+        artifacts.length = 0;
+      }
       refresh();
     },
   };

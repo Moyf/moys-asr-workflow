@@ -244,6 +244,7 @@ def render_editor_page(**context: str) -> str:
         "__NINJA_SFX_BASE_URL_JSON__": context.get("ninja_sfx_base_url_json", '"web/sfx/"'),
         "__UI_LANGUAGE_JSON__": context.get("ui_language_json", "null"),
         "__APP_VERSION__": context["app_version"],
+        "__MAW_ICON_BASE64__": base64.b64encode((WEB_DIR.parent / "assets/show.webp").read_bytes()).decode("ascii"),
         "__ABOUT_GIF_URL__": "assets/moi_dancing.gif"
         if context.get("server_config_json", "null") != "null"
         else "data:image/gif;base64," + base64.b64encode((WEB_DIR / "assets/moi_dancing.gif").read_bytes()).decode("ascii"),

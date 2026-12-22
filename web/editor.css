@@ -4829,6 +4829,7 @@
   .ai-preview-dialog button:disabled { opacity: .5; cursor: default; }
 
   /* === 编辑器 AI 设置动作行 === */
+  #ai-reasoning-note:not([hidden]) { display: block; flex-basis: 100%; margin-top: 8px; }
   .ai-settings-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   .ai-settings-actions button { flex: 0 0 auto; }
   #ai-settings-status.is-error { color: var(--danger, #e5484d); }

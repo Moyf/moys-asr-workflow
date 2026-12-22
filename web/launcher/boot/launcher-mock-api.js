@@ -73,6 +73,7 @@ function mockApi() {
       language: saved.language,
       workspaceId: saved.workspaceId,
        guiLang: saved.guiLang,
+       firstLauncherRun: false,
        theme: saved.theme,
       openaiBaseUrl: saved.openaiBaseUrl,
       openaiModel: saved.openaiModel,

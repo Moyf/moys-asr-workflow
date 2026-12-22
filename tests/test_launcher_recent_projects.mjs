@@ -35,15 +35,28 @@ test('recent list refresh waits for project readiness, repeats after restart and
 test('older recent-list responses cannot overwrite a newer refresh; bridge failures are contained', async () => {
   const pending = [];
   const rendered = [];
-  const context = vm.createContext({bridge: () => new Promise((resolve, reject) => pending.push({resolve, reject}))});
+  const element = () => ({
+    value: '', addEventListener() {}, querySelector() { return this; },
+    classList: {add() {}, toggle() {}}, setAttribute() {}, append() {}, replaceChildren() {},
+  });
+  const document = {
+    createElementNS: element,
+    createElement: tag => tag === 'strong' ? {set textContent(name) { rendered.push(name); }} : element(),
+    getElementById: element,
+  };
+  const context = vm.createContext({
+    document, window: element(), state: {}, launcherRuntime: {}, t: key => key,
+    bridge: () => new Promise((resolve, reject) => pending.push({resolve, reject})),
+  });
+  vm.runInContext(source('boot/launcher-projects-ui.js'), context);
   vm.runInContext(source('server/launcher-media-server.js'), context);
-  context.renderRecentProjects = projects => rendered.push(projects[0]?.name);
+  vm.runInContext('initializeLauncherProjects()', context);
   const first = vm.runInContext('loadRecentProjects()', context);
   const second = vm.runInContext('loadRecentProjects()', context);
-  pending[1].resolve({ok: true, projects: [{name: 'new'}]});
-  await second;
-  pending[0].resolve({ok: true, projects: [{name: 'old'}]});
-  await first;
+  pending[1].resolve({ok: true, entries: [{name: 'new', path: 'new.mosp', exists: true}]});
+  assert.equal((await second).ok, true);
+  pending[0].resolve({ok: true, entries: [{name: 'old', path: 'old.mosp', exists: true}]});
+  assert.equal((await first).ok, true);
   assert.deepEqual(rendered, ['new']);
   const failed = vm.runInContext('loadRecentProjects()', context);
   pending[2].reject(new Error('bridge unavailable'));
