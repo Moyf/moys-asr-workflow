@@ -362,8 +362,8 @@ export function createUtilsModule(dependencies) {
   function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
     const source = String(text == null ? '' : text);
     const protectedPart = protectNumbers
-      ? /(?:https?:\/\/|www\.)[^\s<>，。！？、；：]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：]*)?|\{\\[^}]*\}|[0-9０-９]+(?:[.．:：][0-9０-９]+)+/giu
-      : /(?:https?:\/\/|www\.)[^\s<>，。！？、；：]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：]*)?|\{\\[^}]*\}/giu;
+      ? /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}|[0-9０-９]+(?:[.．:：][0-9０-９]+)+/giu
+      : /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}/giu;
     const ranges = [...protectedRanges];
     for (const match of source.matchAll(protectedPart)) {
       let token = match[0];

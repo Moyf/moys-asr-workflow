@@ -2408,6 +2408,8 @@ test('punctuation conversion preserves Chinese URL paths and shake markers', () 
   const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
   assert.equal(full('访问(https://example.com/搜索?q=1)，结束!'), '访问（https://example.com/搜索?q=1），结束！');
   assert.equal(full('访问(example.com/搜索?q=1)!'), '访问（example.com/搜索?q=1）！');
+  assert.equal(helpers.applyTextProcessing('访问（https://example.com/搜索?q=1）！', { punctuationWidth: 'half' }),
+    '访问(https://example.com/搜索?q=1)!');
   assert.equal(full('!!你好,世界!你!!'), '!!你好，世界！你!!');
   const wrapped = helpers.applyTextProcessing('你好,世界', { addWrapChars: true, wrapPairs: [{ left: '!!', right: '!!' }] });
   assert.equal(full(wrapped), '!!你好，世界!!');
