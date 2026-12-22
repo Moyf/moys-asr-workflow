@@ -109,7 +109,8 @@ export function initEditorProtocolLinks() {
     try {
       const generation = MaweState.projectLoadGeneration;
       if (MaweServerSave.hasUnsavedProjectChanges()) {
-        const saved = MaweServerSave.projectSaveTargetEnabled() || MaweServerSave.requiresMigrationSaveAs
+        const temporarySample = config.sampleSession && !MaweServerSave.projectFileHandle;
+        const saved = !temporarySample && (MaweServerSave.projectSaveTargetEnabled() || MaweServerSave.requiresMigrationSaveAs)
           ? await MaweProjectSave.saveCurrentProject({ requireConfirmedWrite: true })
           : await MaweProjectSave.saveProjectAsToFile({ requireConfirmedWrite: true });
         if (!saved || MaweServerSave.hasUnsavedProjectChanges() || generation !== MaweState.projectLoadGeneration) {

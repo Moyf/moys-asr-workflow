@@ -1,12 +1,25 @@
 import { expect, test } from '@playwright/test';
 import { execFile } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, PYTHON_RUNNER, startBlankServer, startProtocolEditor } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, PYTHON_RUNNER, startBlankServer, startProtocolEditor, startServer } from './helpers.mjs';
 
 const run = promisify(execFile);
+
+async function dispatchLink(query, settings, server) {
+  const { stdout } = await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+    'from maw import editor_protocol',
+    'from maw_gui import run_entrypoint',
+    'editor_protocol._show_message = lambda message, **kwargs: print(message)',
+    'raise SystemExit(run_entrypoint())',
+  ].join('\n'), '--protocol-uri', `maw://editor?${query}`], {
+    timeout: 8_000,
+    env: { ...process.env, MAW_APP_DATA_ROOT: settings, PYTHONIOENCODING: 'utf-8' },
+  });
+  expect(stdout).toContain(server.url);
+}
 
 test('cold MAW link waits for confirmation before opening the project', async ({ page }) => {
   const directory = makeTempDir('editor-protocol-cold');
@@ -39,18 +52,7 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
   const target = join(directory, '新工程 & 2.mosp');
   const wave = join(directory, 'source.wav');
   const { makeProject } = createUtilsModule();
-  const dispatch = async (query) => {
-    const { stdout } = await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
-      'from maw import editor_protocol',
-      'from maw_gui import run_entrypoint',
-      'editor_protocol._show_message = lambda message, **kwargs: print(message)',
-      'raise SystemExit(run_entrypoint())',
-    ].join('\n'), '--protocol-uri', `maw://editor?${query}`], {
-      timeout: 8_000,
-      env: { ...process.env, MAW_APP_DATA_ROOT: settings, PYTHONIOENCODING: 'utf-8' },
-    });
-    expect(stdout).toContain(server.url);
-  };
+  const dispatch = query => dispatchLink(query, settings, server);
   const linkFor = (file) => `file=${encodeURIComponent(file)}&time=625`;
   const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
   const player = page.locator('#player');
@@ -165,6 +167,58 @@ test('MAW links confirm project switches, preserve edits on cancel and seek in m
     await dialog.getByRole('button', { name: '打开工程' }).click();
     await expect(projectName).toHaveText('仅字幕.mosp');
     await expect(page.locator('#now')).toHaveText('00:02.500');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
+test('a link from a temporary sample requires confirmed Save As before switching', async ({ page }) => {
+  const directory = makeTempDir('editor-protocol-sample');
+  const project = join(directory, 'sample.mosp');
+  const target = join(directory, 'next.mosp');
+  const media = join(directory, 'sample.mp4');
+  const settings = join(directory, 'settings');
+  let server;
+  try {
+    copyFileSync(new URL('../../assets/sample-project/sample.mosp', import.meta.url), project);
+    const original = readFileSync(project, 'utf8');
+    const next = createUtilsModule().makeProject([{ start: 0, end: 1000, text: 'Next project' }]);
+    next.speakers = [];
+    writeFileSync(target, JSON.stringify(next));
+    await run('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=s=320x180:d=7',
+      '-c:v', 'libx264', '-preset', 'ultrafast', media], { timeout: 30_000, windowsHide: true });
+    let saved;
+    await page.exposeFunction('captureCopy', text => { saved = JSON.parse(text); });
+    await page.addInitScript(() => {
+      window.picks = 0;
+      window.showSaveFilePicker = async () => {
+        if (!window.picks++) throw new DOMException('Cancelled', 'AbortError');
+        return { name: 'kept.mosp', createWritable: async () => ({
+          write: async blob => window.captureCopy(await blob.text()), close: async () => {},
+        }) };
+      };
+    });
+    await disableOnboarding(page);
+    server = await startServer(project, media, await findFreePort(), {
+      sampleSession: true, sampleExportMedia: media, env: { MAW_APP_DATA_ROOT: settings },
+    });
+    await page.goto(server.url);
+    await page.bringToFront();
+    await page.locator('.cue').first().click();
+    await page.locator('#cue-panel-text').fill('Unsaved practice');
+    await page.locator('#cue-panel-target').click();
+    await dispatchLink('file=' + encodeURIComponent(target), settings, server);
+    const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+    const open = dialog.getByRole('button', { name: '保存后打开' });
+    await open.click();
+    await expect(dialog.getByRole('status')).toContainText('未切换工程');
+    expect(await page.evaluate(() => window.picks)).toBe(1);
+    expect(saved).toBeUndefined();
+    await open.click();
+    await expect(page.locator('#json-name')).toHaveText('next.mosp');
+    expect(saved.tracks.find(track => track.role === 'main').segments[0].text).toBe('Unsaved practice');
+    expect(readFileSync(project, 'utf8')).toBe(original);
   } finally {
     await server?.stop();
     cleanupTempDir(directory);
