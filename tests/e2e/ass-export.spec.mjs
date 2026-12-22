@@ -87,7 +87,16 @@ test('style library pins track assignments and per-cue references without reorde
     .toEqual(library.styles.map(style => style.id));
   // The inactive extension default no longer applies; a saved cue reference still belongs to the project.
   await page.locator('#ass-style-window-close').click();
-  await page.evaluate(() => { MaweMultiSubtitleCore.getActiveExtensionTrack().enabled = false; });
+  await page.evaluate(() => {
+    const data = MaweBoot.DATA;
+    MaweMultiSubtitleCore.getActiveExtensionTrack().enabled = false;
+    // The new representation stores the library link separately from the saved style.
+    const mainCue = AsrEditorUtils.getMainTrack(data).segments[0];
+    delete mainCue.assStyle;
+    mainCue.cue_style_id = 'cs-1';
+    data.cue_styles = [{ id: 'cs-1', library_id: 'main-cue', style: { id: 'previous-name' } }];
+    AsrEditorUtils.ensureOverlayTrack(data).segments.length = 1;
+  });
   await page.locator('#ass-style-manager-open').click();
   await expect.poll(ids).toEqual(['primary', 'overlay-cue', 'main-cue', 'secondary-cue',
     'default', 'ass', 'ass-extension', 'unused', 'secondary']);

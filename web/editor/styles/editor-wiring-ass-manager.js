@@ -266,9 +266,11 @@ function renderAssStyleList(list, items, kind, selectedId) {
   if (kind === 'style') {
     // 叠加默认继承主样式。单句的快照按 ID 引用库，改过名或内容也仍算引用。
     const referenced = new Set();
-    for (const group of AsrEditorUtils.assStyleCueGroups(MaweBoot.DATA)) {
-      for (const cue of group || []) {
-        if (cue?.assStyle?.id) referenced.add(cue.assStyle.id);
+    const ids = new Map((MaweBoot.DATA.cue_styles || []).map(entry => [entry.id, entry.library_id || entry.style?.id]));
+    for (const track of MaweBoot.DATA.tracks || []) {
+      for (const cue of track.segments || []) {
+        const styleId = ids.get(cue.cue_style_id) || cue.assStyle?.id;
+        if (styleId) referenced.add(styleId);
       }
     }
     // 仅排序显示副本；各组内保持库顺序，不影响下拉框、共享库或导出。
