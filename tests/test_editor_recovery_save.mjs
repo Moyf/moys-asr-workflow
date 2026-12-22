@@ -1,3 +1,4 @@
+import { saveReceipt } from './helpers/editor-save-receipt.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {test} from 'node:test';
@@ -15,7 +16,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     TypeError,
     document: {getElementById: () => null},
     confirm: () => {calls.confirmed += 1; return accept;},
-    MaweBoot: {DATA: data, SERVER_CONFIG: {saveUrl: '/api/project'}, FILENAME_BASE: 'captions'},
+    MaweBoot: {DATA: data, SERVER_CONFIG: {saveUrl: '/api/project', contentRevision: 'initial'}, FILENAME_BASE: 'captions'},
     MaweSettings: {EDITOR_SETTINGS: {projectBackupEnabled: false}},
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: {commitCuePanelEdit() {}},
     MaweHistory: {}, MaweAppearance: {},
@@ -30,7 +31,7 @@ function fixture({accept = true, failure = new TypeError('Failed to fetch'), rep
     MaweHost: {server: {fetch: async (_url, request) => {
       calls.posted.push(JSON.parse(request.body));
       if (failure) throw failure;
-      return {ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})};
+      return {ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')};
     }}},
     MaweExportTimeline: {downloadFile: async (body, filename) => {
       calls.downloaded.push({project: JSON.parse(body), filename});
@@ -275,13 +276,13 @@ test('changing only the timed-text view during a save keeps the newer preference
   context.MaweBoot.DATA.timed_text_edit_view = 'single';
   const pending = save();
   context.MaweBoot.DATA.timed_text_edit_view = 'rows';
-  finish({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})});
+  finish({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')});
   assert.equal(await pending, true);
   assert.equal(context.MaweState.hasProjectChanges(), true);
   context.MaweBoot.DATA.timed_text_edit_view = 'single';
   assert.equal(context.MaweState.hasProjectChanges(), false);
   context.MaweBoot.DATA.timed_text_edit_view = 'rows';
-  context.MaweHost.server.fetch = async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})});
+  context.MaweHost.server.fetch = async () => ({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')});
   assert.equal(await save(), true);
   assert.equal(context.MaweState.hasProjectChanges(), false);
 });
@@ -313,7 +314,7 @@ test('old server success and failure never mark a newly opened project or offer 
     let release;
     context.MaweHost.server.fetch = () => new Promise((resolve, reject) => {
       release = () => failure ? reject(new TypeError('offline'))
-        : resolve({ok: true, json: async () => ({ok: true, filename: 'old.mosp'})});
+        : resolve({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'old.mosp')});
     });
     const pending = save();
     context.MaweProjectLoad.projectBindingEpoch++;
@@ -387,7 +388,7 @@ function indicatorFixture() {
     document: {getElementById: () => jsonEl, addEventListener() {}},
     setInterval: (fn) => { tick = fn; return 7; },
     confirm: () => false,
-    MaweBoot: {DATA: project, SERVER_CONFIG: {saveUrl: '/api/project'}, FILENAME_BASE: 'captions'},
+    MaweBoot: {DATA: project, SERVER_CONFIG: {saveUrl: '/api/project', contentRevision: 'initial'}, FILENAME_BASE: 'captions'},
     MaweSettings: {EDITOR_SETTINGS: {projectBackupEnabled: false}},
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: {commitCuePanelEdit() {}},
     MaweHistory: {}, MaweAppearance: {},
@@ -416,7 +417,7 @@ function indicatorFixture() {
       },
     },
     MaweJsonRepair: {buildServerProject: () => structuredClone(project), buildJson: () => JSON.stringify(project)},
-    MaweHost: {server: {fetch: async () => ({ok: true, json: async () => ({ok: true, filename: 'captions.mosp'})})}},
+    MaweHost: {server: {fetch: async () => ({ok: true, json: async () => saveReceipt(context.MaweBoot.SERVER_CONFIG, 'captions.mosp')})}},
     MaweHint: {flashHint() {}},
   });
   context.window = context;

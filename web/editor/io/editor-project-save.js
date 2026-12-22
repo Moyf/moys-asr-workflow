@@ -171,6 +171,7 @@ let mainCueIndexForPoll;
 
 /** @param {number} [editedMainCueIndex] */
 function updateProjectDirtyIndicator(editedMainCueIndex, cachedOnly = false) {
+if (blockedSave) saveBlocked(); // Retire actions belonging to a replaced project.
 const jsonEl = document.getElementById('json-name');
 if (!jsonEl || jsonEl.classList.contains('empty')) {
   mainCueIndexForPoll = undefined;
@@ -225,11 +226,102 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
     }
   }
 
+  let blockedSave = null;
+  let saveSequence = 0;
+
+  function clearSaveBlock() {
+    if (blockedSave?.card) MaweHint.dismissHintCard(blockedSave.card, { animate: false });
+    blockedSave = null;
+  }
+
+  function saveBlocked(silent = true) {
+    if (!blockedSave) return false;
+    if (blockedSave.session !== MaweState.projectEpoch || blockedSave.binding !== MaweProjectLoad.projectBindingEpoch
+        || blockedSave.handle !== MaweServerSave.projectFileHandle) {
+      clearSaveBlock();
+      return false;
+    }
+    if (!silent && !blockedSave.card?.isConnected) showSaveBlock(blockedSave.title);
+    return true;
+  }
+
+  function showSaveBlock(title) {
+    clearSaveBlock();
+    const block = { title, session: MaweState.projectEpoch, binding: MaweProjectLoad.projectBindingEpoch,
+      handle: MaweServerSave.projectFileHandle, card: null };
+    blockedSave = block;
+    block.card = MaweHint.flashHint(translatedEditorText(title), 'warning', {
+      durationMs: 0,
+      contentBuilder(card) {
+        card.classList.add('hint-project-error', 'hint-save-conflict');
+        const header = document.createElement('div');
+        header.className = 'hint-project-header';
+        const label = document.createElement('strong');
+        label.textContent = translatedEditorText(title);
+        const close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'hint-close';
+        close.setAttribute('aria-label', translatedEditorText('关闭提示'));
+        close.textContent = '×';
+        close.addEventListener('click', () => MaweHint.dismissHintCard(card));
+        header.append(label, close);
+        const detail = document.createElement('div');
+        detail.textContent = translatedEditorText('本页改动仍保留，已暂停写回。请另存为新文件，或核对磁盘上的工程。');
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.className = 'hint-project-action';
+        action.textContent = translatedEditorText('另存副本…');
+        action.addEventListener('click', async () => {
+          if (blockedSave !== block || !saveBlocked()) return;
+          action.disabled = true;
+          try { await saveProjectAsToFile(); } finally { action.disabled = false; }
+        });
+        card.append(header, detail, action);
+      },
+    });
+  }
+
+  function matchesReceipt(result, request) {
+    return result?.ok === true && typeof result.filename === 'string'
+      && result.saveRequestId === request.saveRequestId
+      && result.bindingGeneration === request.bindingGeneration && result.sourceMediaId === request.sourceMediaId
+      && result.committed === !request.backupOnly && typeof result.contentRevision === 'string'
+      && result.contentRevision.length > 0 && (result.contentRevision === request.contentRevision) === request.backupOnly;
+  }
+
+  async function requestServerSave(request, current) {
+    const config = MaweBoot.SERVER_CONFIG;
+    const post = (url, body) => MaweHost.server.fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    try {
+      const response = await post(config.saveUrl, request);
+      const result = await response.json();
+      if ((!response.ok && result?.ok === false) || (response.ok && matchesReceipt(result, request))) return result;
+      throw new Error('无法确认保存结果');
+    } catch (error) {
+      // A connection loss after replace() is not a failed write. Ask once
+      // about these exact bytes; never resend them or adopt a newer binding.
+      if (!current() || request.backupOnly || !request.saveRequestId) throw error;
+      const { saveRequestId, contentRevision, bindingGeneration, sourceMediaId } = request;
+      try {
+        const status = await post('/api/project/save-status', {
+          saveRequestId, contentRevision, bindingGeneration, sourceMediaId, requestToken: config.requestToken,
+        });
+        const receipt = await status.json();
+        if (status.ok && matchesReceipt(receipt, request)) return receipt;
+      } catch { /* No trustworthy acknowledgement; keep the draft. */ }
+      if (current()) showSaveBlock('无法确认保存结果');
+      throw error;
+    }
+  }
+
   async function saveProjectToServer({ silent = false, backupOnly = false } = {}) {
     if (MaweBoot.SERVER_CONFIG?.sampleSession) {
       if (!silent && !backupOnly) MaweHint.flashHint('示例工程不会保存，请使用另存为保留修改', 'warning');
       return false;
     }
+    if (saveBlocked(silent || backupOnly)) return false;
     if (MaweServerSave.requiresMigrationSaveAs) {
       if (silent || backupOnly) return false;
       return saveProjectAsToFile();
@@ -258,37 +350,47 @@ const contentEpoch = MaweState.projectEpoch;
 const contentFingerprint = backupOnly ? undefined : MaweState.projectCheckpoint(project);
 MaweServerSave.projectSaveInFlight = true;
 try {
-const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
-      const response = await MaweHost.server.fetch(saveUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          project, filename: null,
-          bindingGeneration: MaweBoot.SERVER_CONFIG.bindingGeneration,
-          sourceMediaId: MaweBoot.SERVER_CONFIG.sourceMediaId,
-          backupOnly,
-          backupLimit: MaweSettings.EDITOR_SETTINGS.projectBackupEnabled && (backupOnly || !silent)
-            ? MaweSettings.EDITOR_SETTINGS.projectBackupLimit : null,
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) {
-        throw new Error(result.error || `服务器返回 ${response.status}`);
-      }
+      const config = MaweBoot.SERVER_CONFIG;
+      const result = await requestServerSave({
+        project, filename: null,
+        bindingGeneration: config.bindingGeneration, sourceMediaId: config.sourceMediaId,
+        contentRevision: config.contentRevision,
+        saveRequestId: config.projectSwitchPageId && !backupOnly ? config.projectSwitchPageId + ':' + (++saveSequence) : undefined,
+        backupOnly,
+        backupLimit: MaweSettings.EDITOR_SETTINGS.projectBackupEnabled && (backupOnly || !silent)
+          ? MaweSettings.EDITOR_SETTINGS.projectBackupLimit : null,
+      }, current);
       if (!current()) return false;
-      if (!backupOnly) markProjectSaved(result.filename, result.backup, { silent, contentFingerprint, epoch: contentEpoch });
+      if (result.code === 'revision_conflict') {
+        showSaveBlock('工程文件已更改');
+        return false;
+      }
+      if (!result.ok) {
+        throw new Error(translatedEditorText(result.error || '写入失败，工程未保存。'));
+      }
+      if (!backupOnly) {
+        config.contentRevision = result.contentRevision;
+        const warnings = result.warnings || [];
+        markProjectSaved(result.filename, result.backup, { silent: silent || warnings.length > 0, contentFingerprint, epoch: contentEpoch });
+        if (warnings.includes('backup_failed')) MaweHint.flashHint(translatedEditorText('工程已保存，但版本备份未完成。'), 'warning', { durationMs: 8000 });
+        if (warnings.includes('recent_projects_failed')) MaweHint.flashHint(translatedEditorText('工程已保存，但未能更新最近工程。'), 'warning', { durationMs: 8000 });
+      }
       return true;
     } catch (error) {
       if (!current()) return false;
       const detail = error?.message || error;
-      MaweServerSave.showProjectSaveError(detail);
+      if (!saveBlocked()) MaweServerSave.showProjectSaveError(detail);
       // A stale browser tab can outlive the localhost process (the browser reports
       // ERR_CONNECTION_REFUSED). Offer a real file save so Ctrl+S never strands
-      // completed edits, while making clear that the bound JSON was not overwritten.
+      // completed edits. A download cannot acknowledge or overwrite the original.
       if (!silent && error instanceof TypeError
           && editorDialogs.confirm('无法连接本地编辑器服务器。是否改为导出工程文件，以免丢失改动？')) {
-        const saved = await exportProjectToFile();
-        if (saved && current()) MaweHint.flashHint('服务器未连接；工程已导出为 .mosp，请重新打开该文件后继续', 'success');
+        prepareGesturesForSave(false);
+        flushInlineEditsForSave();
+        const saved = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}_copy.mosp`, 'application/json', {
+          desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
+        }, { usePicker: false });
+        if (saved && current()) MaweHint.flashHint('已发起工程副本下载，请检查下载结果。', 'info');
       }
       return false;
     } finally {
@@ -300,6 +402,7 @@ const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
 
   // 把当前工程写回页面持有的浏览器文件句柄（新建工程 / 另存为选定的目标）。
   async function saveProjectToHandle({ silent = false } = {}) {
+    if (saveBlocked(silent)) return false;
     const bindingEpoch = MaweProjectLoad.projectBindingEpoch;
     const generation = MaweState.projectLoadGeneration;
     const current = () => bindingEpoch === MaweProjectLoad.projectBindingEpoch
@@ -318,11 +421,15 @@ const contentFingerprint = MaweState.projectCheckpoint();
 MaweServerSave.projectSaveInFlight = true;
 try {
 const handle = MaweServerSave.projectFileHandle;
-await MaweHost.files.writeBlob(handle, () => new Blob([projectJson], { type: 'application/json;charset=utf-8' }));
+await MaweHost.files.writeBlob(handle, () => new Blob([projectJson], { type: 'application/json;charset=utf-8' }), { projectMode: 'bound' });
 if (!current() || handle !== MaweServerSave.projectFileHandle) return false;
 return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: contentEpoch });
     } catch (error) {
       if (!current()) return false;
+      if (error?.name === 'ProjectRevisionConflict' || error?.name === 'NotFoundError') {
+        showSaveBlock('工程文件已更改');
+        return false;
+      }
       MaweHint.flashHint(`保存失败：${error?.message || error}`, 'warning', { error });
       return false;
     } finally {
@@ -393,6 +500,10 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     }
   }
 
+  function projectCopyName() {
+    return `${MaweBoot.FILENAME_BASE}${MaweServerSave.requiresMigrationSaveAs ? '_v2' : saveBlocked() ? '_copy' : ''}.mosp`;
+  }
+
   async function exportProjectToFile() {
     if (MaweState.projectLoadPending) return false;
     prepareGesturesForSave(false);
@@ -435,9 +546,9 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         return false;
       }
     }
-    return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}.mosp`, 'application/json', {
+    return MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), projectCopyName(), 'application/json', {
       desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
-    });
+    }, { projectCopy: true });
   }
 
   // 另存为：打开系统文件浏览对话框把工程文件保存到用户选择的位置。
@@ -458,7 +569,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     // 波形快速编辑气泡的待提交文字先落盘提交（幂等）；原生保存路径的
     // 同样处理在 writeBlob 回调里的 flushInlineEditsForSave。
     MaweCoreState.waveformEditor?.commitCueQuickEdit?.();
-    const suggested = `${MaweBoot.FILENAME_BASE}${MaweServerSave.requiresMigrationSaveAs ? '_v2' : ''}.mosp`;
+    const suggested = projectCopyName();
     MaweServerSave.projectSaveInFlight = true;
     try {
       // 无原生保存对话框的浏览器：退化为普通下载（文件名不可考，标题保持不变）。
@@ -494,8 +605,9 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
         contentFingerprint = MaweState.projectCheckpoint();
         return new Blob([projectJson], { type: 'application/json;charset=utf-8' });
-      });
+      }, { projectMode: 'new' });
       if (!current()) return false;
+      clearSaveBlock();
       MaweServerSave.projectFileHandle = handle;
       MaweServerSave.requiresMigrationSaveAs = false;
       markProjectSaved(handle.name, null, { contentFingerprint, epoch: contentEpoch });
@@ -505,7 +617,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
     } catch (error) {
       if (!current()) return false;
       if (error && error.name === 'AbortError') return false;  // 用户取消保存对话框
-      MaweServerSave.showProjectSaveError(error?.message || error, error);
+      MaweServerSave.showProjectSaveError(translatedEditorText(error?.message || error), error);
       return false;
     } finally {
       MaweServerSave.projectSaveInFlight = false;
@@ -533,7 +645,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       // Preserve the applied transaction and dirty state even on an unexpected
       // host failure. The normal save paths already surface detailed errors.
     }
-    if (epoch !== MaweState.projectEpoch || saved === true) return;
+    if (epoch !== MaweState.projectEpoch || saved === true || saveBlocked()) return;
     const message = outcome === 'applied'
       ? (saved === undefined ? '编辑已应用，但无法确认工程是否保存，请检查下载结果' : '编辑已应用，但工程未保存')
       : (saved === undefined ? '无法确认工程是否保存，请检查下载结果' : '工程未保存');

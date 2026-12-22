@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import base64
 import copy
+import errno
 import html
 import io
 import json
@@ -61,6 +62,10 @@ from maw import quapeaks  # noqa: E402
 from maw.audio_loudness import LoudnessAnalyzer, validate_gain_db, volume_filter  # noqa: E402
 from maw.thumbnail_jobs import ThumbnailJobManager, launcher_thumbnails_pending  # noqa: E402
 from maw.project_backups import backup_directory_candidates, write_backup_content  # noqa: E402
+from maw.project_disk import (  # noqa: E402
+    DiskRevision, ProjectRevisionConflict, ProjectWriteBusy, PublishedProject,
+    project_write_lock, publish_project, read_project_snapshot,
+)
 from maw.app_paths import default_app_data_root, default_server_settings_path, legacy_server_settings_path  # noqa: E402
 from maw import new_features  # noqa: E402
 from maw.web_build import BundlePreflightError, ensure_bundle  # noqa: E402
@@ -195,6 +200,7 @@ class ServerProject:
     source_schema: str = PROJECT_SCHEMA
     requires_identity_upgrade: bool = False
     waveform_pending: bool = False
+    disk_revision: DiskRevision | None = None
 
 
 ProjectLoadProgressCallback = Callable[[str, int], None]
@@ -1523,7 +1529,9 @@ def load_project(
     report("reading_project", 5)
     if not json_path.exists():
         raise FileNotFoundError(f"JSON 文件不存在 - {json_path}")
-    raw_data = json.loads(json_path.read_text(encoding="utf-8"))
+    raw_bytes, disk_revision = read_project_snapshot(json_path)
+    raw_data = json.loads(raw_bytes.decode("utf-8"))
+    del raw_bytes
     imported = prepare_project(raw_data)
     if imported.validation.project is None:
         raise ProjectValidationFailed(imported.validation.errors)
@@ -1572,6 +1580,7 @@ def load_project(
             import_changes=imported.changes,
             source_schema=source_schema,
             requires_identity_upgrade=requires_identity_upgrade,
+            disk_revision=disk_revision,
         )
 
     resolution = resolve_project_media(json_path, data, explicit_media)
@@ -1689,7 +1698,7 @@ def load_project(
 
     report("finalizing", 95)
     if remember_media and explicit_media is not None:
-        remember_project_media(json_path, data["media"])
+        disk_revision = remember_project_media(json_path, data["media"], expected_revision=disk_revision)
     return ServerProject(
         data,
         json_path,
@@ -1703,6 +1712,7 @@ def load_project(
         import_changes=imported.changes,
         source_schema=source_schema,
         requires_identity_upgrade=requires_identity_upgrade,
+        disk_revision=disk_revision,
         waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
     )
 
@@ -1994,6 +2004,7 @@ class EditorServer(ThreadingHTTPServer):
         # Same-page intent ordering is independent of the published binding.
         self.project_switch_generations: dict[str, int] = {}
         self.binding_generation = 1
+        self.last_save_receipt: tuple[str, str, dict] | None = None
         self.source_media_id = secrets.token_urlsafe(24)
         self.reapeaks_lock = threading.Lock()
         self.ass_frame_lock = threading.Lock()
@@ -2066,6 +2077,7 @@ class EditorServer(ThreadingHTTPServer):
             self.native_burn.targets.clear()
         self.project = project
         self.binding_generation += 1
+        self.last_save_receipt = None
         self.source_media_id = secrets.token_urlsafe(24)
         self.thumbnail_jobs.bind(project.source_media_path or project.media_path,
                                  f"{self.binding_generation}:{self.source_media_id}")
@@ -2076,6 +2088,7 @@ class EditorServer(ThreadingHTTPServer):
         return {
             "bindingGeneration": self.binding_generation,
             "sourceMediaId": self.source_media_id,
+            "contentRevision": self.project.disk_revision.token if self.project.disk_revision else None,
             "requiresMigrationSaveAs": self.project.source_schema != PROJECT_SCHEMA or self.project.requires_identity_upgrade,
             "thumbnailBinding": f"{self.binding_generation}:{self.source_media_id}",
             # A valid persisted base cache means the Launcher stage ran with
@@ -2649,9 +2662,29 @@ class EditorServer(ThreadingHTTPServer):
                 self._check_project_binding_locked(binding)
                 generation = self.binding_generation
                 try:
-                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit, backup_only=backup_only)
+                    revision = self.project.disk_revision
+                    if binding is not None and self.project.json_path is not None and (
+                            revision is None or binding.get("contentRevision") != revision.token):
+                        raise ProjectRevisionConflict()
+                    request_id = binding.get("saveRequestId") if binding is not None else None
+                    if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 128):
+                        raise SaveProjectError("保存标识无效")
+                    warnings = []
+                    result = self._save_project_locked(project_data, filename, backup_limit=backup_limit,
+                                                       backup_only=backup_only, warnings=warnings)
                     if binding_result is not None:
+                        target, backup = result
                         binding_result.update(self._project_binding_payload_locked())
+                        binding_result.update(ok=True, committed=not backup_only, warnings=warnings,
+                                              filename=target.name, backup=backup.name if backup else None)
+                        if request_id:
+                            binding_result["saveRequestId"] = request_id
+                    # Keep only the last same-file receipt, never the project body.
+                    if not backup_only and generation == self.binding_generation:
+                        self.last_save_receipt = (
+                            (request_id, revision.token, binding_result.copy())
+                            if request_id and binding_result and revision else None
+                        )
                     return result
                 finally:
                     binding_changed = generation != self.binding_generation
@@ -2660,7 +2693,21 @@ class EditorServer(ThreadingHTTPServer):
             if binding_changed:
                 self.start_deferred_reapeaks_load()
 
-    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None, backup_only: bool) -> tuple[Path, Path | None]:
+    def confirm_project_save(self, request: dict) -> dict | None:
+        """Read-only recovery for a lost acknowledgement. Never replay a write."""
+        with self.settings_lock:
+            self._check_project_binding_locked(request)
+            receipt = self.last_save_receipt
+            if not receipt or receipt[:2] != (request.get("saveRequestId"), request.get("contentRevision")):
+                return None
+            revision = self.project.disk_revision
+            if not revision or not self.project.json_path or revision.token != receipt[2]["contentRevision"]:
+                return None
+            read_project_snapshot(self.project.json_path, revision)
+            return receipt[2].copy()
+
+    def _save_project_locked(self, project_data: dict, filename: str | None, *, backup_limit: int | None,
+                             backup_only: bool, warnings: list[str]) -> tuple[Path, Path | None]:
         if self.sample_path is not None and self.project.json_path is not None and self.project.json_path.resolve() == self.sample_path:
             raise SaveProjectError("示例工程不会保存，请使用另存为保留修改")
         if not self.project.json_path:
@@ -2669,6 +2716,8 @@ class EditorServer(ThreadingHTTPServer):
             raise SaveProjectError("最大保存版本数必须为 1–1000 的整数")
         if backup_only and (backup_limit is None or filename is not None):
             raise SaveProjectError("备份必须使用当前绑定工程与有效的版本数")
+        if not isinstance(project_data, dict):
+            raise SaveProjectError("工程必须是 JSON 对象")
         if (self.project.source_schema == PROJECT_SCHEMA and not self.project.requires_identity_upgrade
                 and isinstance(self.project.data.get("speakers"), list) and not isinstance(project_data.get("speakers"), list)):
             raise SaveProjectError("$.speakers: 保存请求缺少工程身份表，请使用支持说话人身份的编辑器重新打开工程")
@@ -2677,41 +2726,50 @@ class EditorServer(ThreadingHTTPServer):
         except ProjectValidationFailed as error:
             raise SaveProjectError(str(error)) from error
 
-        target = self.project.json_path
-        if filename is not None:
-            target = safe_project_filename(target.parent, filename)
+        source = self.project.json_path
+        target = safe_project_filename(source.parent, filename) if filename is not None else source
+        new_target = target != source
         requires_migration = self.project.source_schema != PROJECT_SCHEMA or self.project.requires_identity_upgrade
-        if requires_migration:
-            if filename is None or target.resolve() == self.project.json_path.resolve() or backup_only:
-                raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
-            if target.exists():
-                raise SaveProjectError("迁移目标已存在，请选择新的文件名")
-        normalized_project = rebase_project_media(
-            normalized_project, target, source_project_path=self.project.json_path,
-        )
-        # Both destinations use the same validated, target-relative snapshot.
-        # The .bak below still retains the previous file byte-for-byte.
+        if requires_migration and (not new_target or backup_only):
+            raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
+        expected = self.project.disk_revision
+        if expected is None:
+            raise ProjectRevisionConflict()
+        normalized_project = rebase_project_media(normalized_project, target, source_project_path=source)
         content = serialize_project_snapshot(normalized_project)
-        if backup_only:
-            return target, write_backup_content(target, content, backup_limit)
+        with project_write_lock(target):
+            if backup_only:
+                read_project_snapshot(source, expected)
+                return target, write_backup_content(target, content, backup_limit)
+
+            # The serialized snapshot excludes runtime caches. Restore them only in memory.
+            _restore_runtime_inline_caches(self.project.data, normalized_project)
+            try:
+                published = publish_project(target, content.encode("utf-8"), None if new_target else expected)
+            except FileExistsError as error:
+                raise SaveProjectError("目标文件已存在，请选择新的文件名") from error
+            # The commit point has passed. Publish the exact receipt and runtime
+            # state before optional version history or recent-project I/O.
+            saved_project = replace(self.project, data=normalized_project, json_path=target,
+                                    disk_revision=published.revision, import_changes=(),
+                                    source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False)
+            if new_target:
+                self._bind_project_locked(saved_project)
+            else:
+                self.project = saved_project
+            backup = published.backup
+            if backup_limit is not None:
+                try:
+                    backup = write_backup_content(target, content, backup_limit)
+                except Exception:
+                    # Third-party recycle-bin backends can raise non-OSError failures.
+                    warnings.append("backup_failed")
+                    backup = None
         try:
-            backup = _write_project_content(target, content, exclusive=requires_migration)
-        except FileExistsError as error:
-            raise SaveProjectError("迁移目标已存在，请选择新的文件名") from error
-        if backup_limit is not None:
-            backup = write_backup_content(target, content, backup_limit)
-        # 磁盘副本已剥离；运行态不能跟着丢缓存，否则保存→刷新后原生
-        # 波形被清空、被 /api/waveform 的 REAPER 峰静默顶替。同一媒体、
-        # 同一音轨时把运行态缓存合并回新工程，媒体/音轨变化则失效。
-        _restore_runtime_inline_caches(self.project.data, normalized_project)
-        saved_project = replace(self.project, data=normalized_project, json_path=target,
-                                import_changes=(), source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False)
-        if target != self.project.json_path:
-            self._bind_project_locked(saved_project)
-        else:
-            self.project = saved_project
-        self.settings = remember_project(self.settings, target)
-        self.persist_settings()
+            self.settings = remember_project(self.settings, target)
+            self.persist_settings()
+        except (OSError, ValueError):
+            warnings.append("recent_projects_failed")
         return target, backup
 
 
@@ -2719,6 +2777,7 @@ def safe_project_filename(directory: Path, filename: str) -> Path:
     candidate = Path(filename)
     if (
         not filename
+        or any(char in filename for char in ("\\", "/", ":", "\0"))
         or candidate.name != filename
         or candidate.suffix.lower() not in {".json", ".mosp"}
         or filename in {".", ".."}
@@ -3164,22 +3223,26 @@ def export_ograf(project: ServerProject, graphic: dict) -> tuple[bytes, str]:
     return buffer.getvalue(), f"{project.json_path.stem}_dynamic-caption.ograf.zip"
 
 
-def remember_project_media(target: Path, media_reference: str) -> None:
-    """Persist only an explicitly confirmed association, preserving other fields."""
+def remember_project_media(target: Path, media_reference: str, *,
+                           expected_revision: DiskRevision | None = None) -> DiskRevision:
+    """Only an explicit relink may update the source in its existing format."""
     try:
-        original = json.loads(target.read_text(encoding="utf-8-sig"))
-        if not isinstance(original, dict):
-            raise ValueError("工程必须是 JSON 对象")
-        if original.get("media") == media_reference:
-            return
-        original["media"] = media_reference
-        write_project_json(target, original, strip_caches=False, preserve_format=True)
-    except (OSError, ValueError) as error:
-        raise ValueError(f"已找到媒体，但无法记住关联；原工程未更新，请检查写入权限后重试：{error}") from error
+        with project_write_lock(target):
+            raw, current = read_project_snapshot(target, expected_revision)
+            original = json.loads(raw.decode("utf-8-sig"))
+            if not isinstance(original, dict):
+                raise ValueError("工程必须是 JSON 对象")
+            if original.get("media") == media_reference:
+                return current
+            original["media"] = media_reference
+            return write_project_json(target, original, strip_caches=False, preserve_format=True,
+                                      expected_revision=current).revision
+    except (OSError, ValueError, ProjectWriteBusy) as error:
+        raise ValueError(f"已找到媒体，但无法记住关联；原工程未更新：{error}") from error
 
 
 def write_project_json(target: Path, project_data: dict, *, strip_caches: bool = True, preserve_format: bool = False,
-                       exclusive: bool = False) -> Path | None:
+                       expected_revision: DiskRevision | None = None) -> PublishedProject:
     """Atomically write LF JSON and retain the immediately previous file as .bak.
 
     落盘前剥掉内联波形缓存：磁盘工程的波形真源在媒体旁的 ``.quapeaks`` /
@@ -3195,33 +3258,9 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
         validated = normalize_project(project_data)
     portable = rebase_project_media(project_data if preserve_format else validated, target)
     content = serialize_project_snapshot(portable) if strip_caches else json.dumps(portable, ensure_ascii=False, indent=2) + "\n"
-    return _write_project_content(target, content, exclusive=exclusive)
-
-
-def _write_project_content(target: Path, content: str, *, exclusive: bool = False) -> Path | None:
-    """Atomically publish a prepared snapshot, keeping the previous bytes."""
-    target.parent.mkdir(parents=True, exist_ok=True)
-    backup = target.with_suffix(f"{target.suffix}.bak") if not exclusive and target.exists() else None
-    if backup:
-        backup.write_bytes(target.read_bytes())
-    fd, temp_name = tempfile.mkstemp(prefix=f".{target.stem}.", suffix=".tmp", dir=target.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as output:
-            output.write(content)
-        if exclusive:
-            # Windows rename refuses an existing destination; POSIX rename
-            # would replace it, so publish through an exclusive hard link.
-            if os.name == "nt":
-                os.rename(temp_name, target)
-            else:
-                os.link(temp_name, target)
-                os.unlink(temp_name)
-        else:
-            os.replace(temp_name, target)
-    except Exception:
-        # 保留未完成的临时文件以便排障；不要静默删除用户可恢复的文件。
-        raise
-    return backup
+    if expected_revision is None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    return publish_project(target, content.encode("utf-8"), expected_revision)
 
 
 def _restore_runtime_inline_caches(previous: dict | None, incoming: dict) -> None:
@@ -3367,6 +3406,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.open_backup_directory()
         elif path == "/api/project/binding":
             self.read_project_binding()
+        elif path == "/api/project/save-status":
+            self.read_project_save_status()
         elif path == "/api/project/switch-intent":
             self.advance_project_switch()
         elif path == "/api/project/attach":
@@ -3567,37 +3608,55 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
 
     def save_project(self) -> None:
+        def reject(status, code, message):
+            self.send_json(status, {"ok": False, "committed": False, "code": code, "error": message})
+
+        backup_only = False
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length <= 0 or length > 64 * 1024 * 1024:
                 raise SaveProjectError("保存内容为空或超过 64 MB")
             request = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(request, dict) or type(request.get("backupOnly", False)) is not bool:
+                raise SaveProjectError("工程保存请求格式不正确")
+            backup_only = request.get("backupOnly") is True
             filename = request.get("filename")
             if filename is not None and not isinstance(filename, str):
                 raise SaveProjectError("文件名格式不正确")
             binding_result = {}
-            target, backup = self.editor_server.save_project(
+            self.editor_server.save_project(
                 request.get("project"), filename,
                 backup_limit=request.get("backupLimit"),
-                backup_only=request.get("backupOnly") is True,
+                backup_only=backup_only,
                 binding=request,
                 binding_result=binding_result,
             )
-        except (ProjectMutationInProgressError, ProjectBindingChangedError) as error:
-            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
-            return
+        except (ProjectRevisionConflict, ProjectBindingChangedError) as error:
+            return reject(HTTPStatus.CONFLICT, "revision_conflict", str(error))
+        except (ProjectMutationInProgressError, ProjectWriteBusy) as error:
+            return reject(HTTPStatus.CONFLICT, "save_busy", str(error))
         except (UnicodeDecodeError, json.JSONDecodeError, SaveProjectError, ValueError) as error:
-            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
-            return
+            return reject(HTTPStatus.BAD_REQUEST, "invalid_project", str(error))
         except OSError as error:
-            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": f"写入失败：{error}"})
-            return
-        self.send_json(HTTPStatus.OK, {
-            "ok": True,
-            "filename": target.name,
-            "backup": backup.name if backup else None,
-            **binding_result,
-        })
+            if backup_only:
+                return reject(HTTPStatus.INTERNAL_SERVER_ERROR, "backup_failed", "备份失败，未写入工程。")
+            if error.errno == errno.ENOSPC:
+                return reject(HTTPStatus.INSUFFICIENT_STORAGE, "disk_full", "磁盘空间不足，工程未保存。")
+            return reject(HTTPStatus.INTERNAL_SERVER_ERROR, "write_failed", "写入失败，工程未保存。")
+        self.send_json(HTTPStatus.OK, binding_result)
+
+    def read_project_save_status(self) -> None:
+        try:
+            request = self.read_json_request(max_bytes=8192)
+            self._check_request_token(request)
+            receipt = self.editor_server.confirm_project_save(request)
+        except PermissionError:
+            return self.send_json(HTTPStatus.FORBIDDEN, {"ok": False})
+        except (ValueError, ProjectBindingChangedError, OSError):
+            receipt = None
+        if receipt is None:
+            return self.send_json(HTTPStatus.CONFLICT, {"ok": False, "code": "outcome_unknown"})
+        self.send_json(HTTPStatus.OK, receipt)
 
     def _check_request_token(self, request: dict) -> None:
         token = request.get("requestToken")

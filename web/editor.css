@@ -4985,6 +4985,7 @@
   }
   .hint-close:hover { color: var(--text-primary); background: var(--hover-bg); border-color: var(--border); }
   .hint-close:focus-visible,
+  .hint-card.hint-save-conflict { gap: 8px; }
   .hint-project-action:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 2px; }
   .hint-project-detail {
     display: block; color: var(--text-secondary); font: 11px/1.45 var(--font-mono);
