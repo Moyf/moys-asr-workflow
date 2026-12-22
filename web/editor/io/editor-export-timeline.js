@@ -1,3 +1,4 @@
+import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
@@ -385,7 +386,7 @@ export function initExportTimelineModule() {
     MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
     return null;
   }
-   const durationMs = MaweCoreState.waveformEditor?.sourceDurationMs || Math.round(Number(MaweCoreState.player?.duration) * 1000) || 0;
+   const durationMs = MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs || Math.round(Number(MaweCoreState.player?.duration) * 1000) || 0;
   if (!durationMs) {
     MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再导出 OTIO', 'invalid');
     return null;

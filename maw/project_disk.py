@@ -7,6 +7,7 @@ import os
 import secrets
 import stat
 import tempfile
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -116,7 +117,8 @@ def _stage(target: Path, data: bytes) -> Path:
     return Path(name)
 
 
-def publish_project(target: Path, data: bytes, expected: DiskRevision | None) -> PublishedProject:
+def publish_project(target: Path, data: bytes, expected: DiskRevision | None, *,
+                    before_publish: Callable[[], None] | None = None) -> PublishedProject:
     """Called under project_write_lock. No witness means create-only, never overwrite."""
     backup = None
     if expected is None:
@@ -132,6 +134,9 @@ def publish_project(target: Path, data: bytes, expected: DiskRevision | None) ->
     if backup is not None:
         # Replace the backup entry atomically, never follow an existing .bak link.
         os.replace(_stage(backup, previous), backup)
+    if before_publish is not None:
+        before_publish()
+    if backup is not None:
         # Recheck after all expensive staging, just before the atomic replace.
         read_project_snapshot(target, expected)
         os.replace(staged, target)

@@ -15,6 +15,8 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+from collections import OrderedDict
 from array import array
 from collections.abc import Sequence
 from collections.abc import Callable
@@ -23,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from maw.ffmpeg import resolve_ffmpeg_tool
+from maw.media_identity import source_fingerprint
 from maw.gui_platform import creationflags, startupinfo
 
 
@@ -375,6 +378,13 @@ def embed_waveform(
     return EmbeddedWaveformResult(project=embedded)
 
 
+# Relinked projects cannot prove the provenance of old name/mtime sidecars.
+# Keep only a small number of source + processing-track verified payloads,
+# without disturbing caches that still belong to the original project.
+_verified_waveforms: OrderedDict[tuple[str, int, int], dict[str, Any]] = OrderedDict()
+_verified_lock = threading.Lock()
+
+
 def load_or_extract_waveform(
     existing: Any,
     media_path: Path,
@@ -385,10 +395,35 @@ def load_or_extract_waveform(
     default_audio_track: int | None = None,
     on_progress: WaveformProgressCallback | None = None,
     on_process: WaveformProcessCallback | None = None,
+    source_identity: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Return cached peaks when valid, otherwise extract a fresh payload."""
     if not isinstance(audio_track, int) or isinstance(audio_track, bool) or audio_track < 0:
         raise ValueError("audio_track must be a non-negative integer")
+    if source_identity is not None:
+        if not source_identity or source_fingerprint(media_path) != source_identity:
+            raise WaveformError("原片已变化，请重新确认媒体")
+        key = (source_identity, audio_track, peaks_per_second)
+        with _verified_lock:
+            cached = _verified_waveforms.get(key)
+            if cached is not None:
+                _verified_waveforms.move_to_end(key)
+        if cached is not None:
+            return {**cached, "source": media_signature(media_path)}, False
+        if on_progress is not None:
+            on_progress("generating")
+        payload = extract_waveform(
+            media_path, peaks_per_second=peaks_per_second, ffmpeg_bin=ffmpeg_bin, audio_track=audio_track,
+            **({"on_process": on_process} if on_process is not None else {}),
+        )
+        if source_fingerprint(media_path) != source_identity:
+            raise WaveformError("原片已变化，请重新确认媒体")
+        if len(payload.get("data", "")) <= 2 * 1024 * 1024:
+            with _verified_lock:
+                _verified_waveforms[key] = dict(payload)
+                if len(_verified_waveforms) > 8:
+                    _verified_waveforms.popitem(last=False)
+        return payload, True
     if (
         waveform_matches_media(existing, media_path, audio_track=audio_track)
         and existing["peaks_per_second"] == peaks_per_second

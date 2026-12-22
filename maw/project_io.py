@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from maw.media import probe_audio_tracks, probe_video_fps, project_media_reference
+from maw.media_identity import source_fingerprint
 from maw.project import normalize_project
 
 # 工程级波形缓存键。生成端把它们合并进运行态工程供页面即时使用，落盘边界
@@ -114,6 +115,41 @@ def default_audio_track_from_metadata(metadata: object) -> int:
     return 0
 
 
+def isolate_source_caches(project: dict[str, Any]) -> None:
+    """Do not read or overwrite weak, path-scoped sidecars after a relink."""
+    for key in (*INLINE_CACHE_KEYS, "media_time_reference"):
+        project.pop(key, None)
+    project["media_metadata"] = {**(project.get("media_metadata") or {}), "cache_policy": "content-v1"}
+
+
+def confirm_source(project: dict[str, Any], path: Path, *, identity: str | None = None) -> bool:
+    """Persist proof for an explicit source change, not its old derived data."""
+    identity = identity or source_fingerprint(path)
+    if not identity:
+        raise ValueError("无法确认媒体内容，请重新选择完整文件")
+    metadata = dict(project.get("media_metadata") or {})
+    if metadata.get("source_fingerprint") == identity and not metadata.get("source_confirmation_required"):
+        return False
+    for key in ("video_width", "video_height", "video_fps", "video_fps_ratio",
+                "audio_tracks", "source_confirmation_required"):
+        metadata.pop(key, None)
+    metadata["source_fingerprint"] = identity
+    project["media_metadata"] = metadata
+    isolate_source_caches(project)
+    return True
+
+
+def update_confirmed_media(project: dict[str, Any], target: Path, reference: str, *,
+                           identity: str | None = None) -> bool:
+    """One explicit relink, including replacement at the very same path."""
+    changed = confirm_source(project, target.parent / reference, identity=identity)
+    if project.get("media") == reference:
+        return changed
+    project["media"] = reference
+    isolate_source_caches(project)
+    return True
+
+
 def enrich_project_media_metadata(
     project: Mapping[str, Any],
     media_path: Path | str | None = None,
@@ -133,6 +169,14 @@ def enrich_project_media_metadata(
     if existing_metadata is not None and not isinstance(existing_metadata, Mapping):
         return enriched
     metadata = dict(existing_metadata) if isinstance(existing_metadata, Mapping) else {}
+    # Only a known native path is evidence; never sample relative to CWD.
+    # Do not silently bless a stale same-name file over a stored identity.
+    if (media_path and enriched.get("media") and "source_fingerprint" not in metadata
+            and not metadata.get("source_confirmation_required")):
+        identity = source_fingerprint(Path(media_path))
+        if identity:
+            metadata["source_fingerprint"] = identity
+            enriched["media_metadata"] = metadata
     need_video_fps = "video_fps" not in metadata
     need_video_dimensions = (
         "video_width" not in metadata or "video_height" not in metadata

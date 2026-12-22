@@ -190,6 +190,14 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 | `preview` | `object` | 否 | 预览呈现设置。含 `preview.subtitle`（主字幕预览框与样式）、可选的 `preview.extension_subtitle`（副字幕样式）和 `preview.sticker`（表情包预览层）。不影响字幕时间与文本 |
 | `overlay_track` | `object` | 否 | 独立的叠加字幕轨。它的段可以与主轨重叠，但轨内保持时间顺序；用于保存导入 SRT 时出现的双层字幕 |
 
+`media_metadata.source_fingerprint` 是可选的原片全内容摘要：`content-v1:` 加 64 个小写十六进制字符。按顺序将每 4 MiB（尾块按实际长度）的 SHA-256 原始 32 字节结果，接在文件大小（8 字节无符号大端）之后，再计算一次 SHA-256。浏览器与本机算法相同，所有原片字节都参与，播放代理和试听轨不参与。`sample-v1` 等历史抽样结果不能作为自动重连的凭据。
+
+工程 `media` 始终指原片。优先解析工程相对路径；有摘要时，即使原路径仍存在也须核对。旧工程未记摘要时仍可用明确且存在的原路径，但不能自动认领同名候选。原路径失效后，只有同扩展名且全内容相符的本地候选可自动重连。浏览器换片时若无法计算摘要，`media_metadata.source_confirmation_required: true` 使旧关联失效，需手动重连。打开不会自动修改磁盘文件；保存或明确记住关联时记录新证据，旧格式无须提前升级。
+
+Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换请求可取消未完成的读取。本机仅在本进程内对未变的文件对象复用核对结果；对象、大小、修改时间或系统变更时间变化时失效。不能确认变更时间时不复用。FLV 播放缓存分别核对原片和代理摘要；试听轨、试听波形与缓存地址不写入工程，不改 `selected_audio_track`、静音扫描或导出选轨规则。
+
+换源或重定位后 `media_metadata.cache_policy: "content-v1"` 表示不要读写仅按原路径和时间认领的旧波形、频谱与响度缓存。清理旧内联数据，按核对后的原片、处理轨和采样密度重新提取并在进程内有限复用；旧 `.mopeaks`、`.quapeaks` 和 `.ReaPeaks` 留在原处。缺少已核对的缓存时，对齐工具不自行开始 FFmpeg 扫描。
+
 `media_metadata.video_fps` 是生成工程时从源视频读取的媒体 FPS，仅作为编辑器切入帧模式时的默认值；它不替代编辑器自己的 `timebase.fps`，用户仍可在项目设置中修改。旧工程没有 `media_metadata` 时继续使用编辑器原有默认值。`video_fps_ratio` 用于保留 `30000/1001` 这类非整数帧率的原始比例。
 
 `media_metadata.video_width` / `video_height` 是源视频的实际像素尺寸，由生成工程时的 FFprobe 或浏览器加载视频后的 `HTMLVideoElement.videoWidth` / `videoHeight` 补齐；两个字段必须同时存在。ASS 导出会优先使用这组尺寸作为 `PlayResX` / `PlayResY`，缺失时使用当前浏览器视频尺寸，仍不可用则回退到 1920×1080。旧工程缺少这些字段时不影响读取。

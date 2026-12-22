@@ -1,3 +1,4 @@
+import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
@@ -142,7 +143,7 @@ export function initMaweGapRemoveUi() {
 
   function gapRemoveMediaDurationMs() {
     const candidates = [
-      MaweCoreState.waveformEditor?.sourceDurationMs,
+      MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs,
       MaweBoot.DATA.waveform?.duration_ms,
       Number(MaweCoreState.player?.duration) * 1000,
     ];
@@ -274,7 +275,9 @@ export function initMaweGapRemoveUi() {
     const hysteresisDb = MaweSettings.clampGapRemoveHysteresis(MaweDom.gapRemoveHysteresis?.value);
     const leadInMs = MaweSettings.clampGapRemoveLeadMs(MaweDom.gapRemoveLeadIn?.value, MaweGapRemoveData.DEFAULT_GAP_REMOVE_LEAD_IN_MS);
     const leadOutMs = MaweSettings.clampGapRemoveLeadMs(MaweDom.gapRemoveLeadOut?.value, MaweGapRemoveData.DEFAULT_GAP_REMOVE_LEAD_OUT_MS);
-    const waveform = MaweCoreState.waveformEditor?.getGapRemoveDetectionData?.();
+    const waveform = MaweCoreState.waveformEditor?.getGapRemoveDetectionData?.(
+      MawePreviewAudio?.active ? MaweBoot.DATA : null,
+    );
     if (!waveform) {
       MaweHint.flashHint('波形数据尚不可用，无法按音量判断空隙。', 'invalid');
       return;

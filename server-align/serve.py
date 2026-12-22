@@ -32,6 +32,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 from maw import quapeaks  # noqa: E402
+from maw.media import resolve_project_media  # noqa: E402
 from maw.postprocess_io import read_project  # noqa: E402
 from maw.project import normalize_project  # noqa: E402
 from maw.project_io import (  # noqa: E402
@@ -396,6 +397,12 @@ def _load_waveform_cache(project: dict[str, object], media_path: Path | None) ->
     here is runtime-only; :func:`write_project` removes it before serialization.
     """
 
+    metadata = project.get("media_metadata")
+    if isinstance(metadata, dict) and metadata.get("cache_policy") == "content-v1":
+        # Alignment must not fall back to unverified sidecars or start FFmpeg.
+        for key in ("waveform", "waveform_reapeaks", "spectral", "loudness"):
+            project.pop(key, None)
+        return
     if media_path is None:
         return
     payload_audio_track = audio_track_from_payloads(
@@ -455,14 +462,9 @@ def _gap_detection_kwargs(state: AlignmentState) -> dict[str, object]:
 
 
 def resolve_media_path(project_path: Path, project: dict[str, object], override: Path | None) -> Path | None:
-    value = str(override or project.get("media") or "").strip()
-    if not value:
-        return None
-    path = Path(value).expanduser()
-    if not path.is_absolute():
-        path = project_path.parent / path
-    resolved = path.resolve()
-    return resolved if resolved.is_file() else None
+    if override is not None and not override.is_absolute():
+        override = project_path.parent / override
+    return resolve_project_media(project_path, project, str(override) if override else None).resolved_path
 
 
 def write_project(project_path: Path, payload: dict[str, object]) -> Path:

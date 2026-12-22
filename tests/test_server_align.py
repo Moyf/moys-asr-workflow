@@ -13,6 +13,7 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from maw.media_identity import source_fingerprint
 from maw.project import PROJECT_SCHEMA
 from maw.project_tracks import get_main_track, make_project
 from maw.waveform import media_signature
@@ -28,6 +29,28 @@ SPEC.loader.exec_module(SERVER)
 
 
 class ServerAlignTests(CompactContainerAssertions, unittest.TestCase):
+    def test_alignment_ignores_replaced_source_until_explicit_relink(self) -> None:
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            media = root / "片段.wav"
+            media.write_bytes(b"first")
+            data = {"media": media.name, "media_metadata": {"source_fingerprint": source_fingerprint(media)}}
+            media.write_bytes(b"other")
+            self.assertIsNone(SERVER.resolve_media_path(root / "a.mosp", data, None))
+            self.assertEqual(SERVER.resolve_media_path(root / "a.mosp", data, Path(media.name)), media)
+
+    def test_relinked_source_never_uses_old_path_sidecars_for_alignment(self) -> None:
+        with TemporaryDirectory() as temporary:
+            media = Path(temporary) / "clip.wav"
+            media.write_bytes(b"other")
+            data = {"media": media.name, "media_metadata": {"source_fingerprint": source_fingerprint(media),
+                    "cache_policy": "content-v1"}, "waveform": {"wrong": True}, "loudness": {"wrong": True}}
+            with mock.patch("maw.quapeaks.load_self_wave_payload", side_effect=AssertionError("stale sidecar")):
+                SERVER._load_waveform_cache(data, media)
+            self.assertNotIn("waveform", data)
+            self.assertNotIn("loudness", data)
+            self.assertEqual(data["media"], media.name)
+
     def test_load_state_reads_quapeaks_waveform_for_runtime_gap_detection(self) -> None:
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

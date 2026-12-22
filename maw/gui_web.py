@@ -113,7 +113,7 @@ from maw.local_models import (
 from maw.local_prepare_plan import model_prepare_plan, usable_cached_main, vad_path
 from maw.script_match_review import ScriptMatchReview, ScriptMatchReviewApi
 from maw.tool_windows import open_comparison_window, timestamp_compare_payload, transcript_compare_payload
-from maw.media import probe_audio_tracks, resolve_project_media
+from maw.media import MediaStatus, probe_audio_tracks, resolve_project_media
 from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
@@ -2491,7 +2491,8 @@ class LauncherApi:
             media_path = Path(media_text).expanduser() if media_text else None
             if media_path and not media_path.exists():
                 media_path = None
-            if (not media_state.get("hasMedia") or not media_state.get("mediaExists")) and media_path is None:
+            if (media_path is None and media_state.get("status") != MediaStatus.VERIFICATION_NEEDED.value
+                    and (not media_state.get("hasMedia") or not media_state.get("mediaExists"))):
                 return _error_result("serverMediaPath", "server_media_missing", str(media_state.get("mediaPath") or ""))
             command = build_serve_command(json_path, media_path, port, remember_media=payload.get("rememberMedia") is True)
             if sample_session:
@@ -2765,7 +2766,7 @@ class LauncherApi:
             return {**no_media, **_error_result("jsonPath", "server_project_unreadable", str(error))}
         if not isinstance(data, dict):
             return {**no_media, **_error_result("jsonPath", "server_project_unreadable", "Project file must contain a JSON object.")}
-        resolution = resolve_project_media(json_path, data)
+        resolution = resolve_project_media(json_path, data, preflight=True)
         resolved = resolution.resolved_path
         requested = resolution.requested_path
         return {

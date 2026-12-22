@@ -52,12 +52,12 @@ test('without a new media selection the existing bound editor can be reused', as
   assert.equal(calls[0].editor, true);
 });
 
-test('resetting the project clears stale manual media and restores remember default', () => {
+test('a new project never inherits another project’s opt-in to update the original', () => {
   const {context, $} = fixture();
-  $('serverRememberMedia').checked = false;
+  $('serverRememberMedia').checked = true;
   vm.runInContext('resetServerMediaSelection()', context);
   assert.equal($('serverMediaPath').value, '');
-  assert.equal($('serverRememberMedia').checked, true);
+  assert.equal($('serverRememberMedia').checked, false);
 });
 
 function pendingMediaFixture() {
@@ -88,3 +88,16 @@ for (const currentHasMedia of [true, false]) {
     assert.equal(hidden.get('hidden'), currentHasMedia);
   });
 }
+
+test('a pending verification never claims a path but can start the Editor worker', async () => {
+  const {context, $, calls} = fixture();
+  context.state.serverRunning = false;
+  $('serverMediaPath').value = '';
+  $('serverRememberMedia').checked = false;
+  context.refreshServerMedia = async () => ({hasMedia: true, mediaExists: false, status: 'verification_needed'});
+  await vm.runInContext('openServerEditor()', context);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, 'start_server');
+  assert.equal(calls[0].mediaPath, '');
+  assert.equal(calls[0].rememberMedia, false);
+});
