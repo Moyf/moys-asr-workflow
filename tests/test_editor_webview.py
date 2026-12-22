@@ -261,6 +261,26 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         with self.assertRaises(URLError), urlopen(kwargs["url"], timeout=1):
             self.fail("Server survived the Editor window")
 
+    def test_webview_accepts_each_launcher_locale_and_retains_system_choice(self) -> None:
+        for lang, prompt in (("ja", "閉じ"), ("zh-TW", "關閉"), ("en", "Close"), ("zh", "关闭")):
+            with self.subTest(lang=lang), tempfile.TemporaryDirectory() as directory, mock.patch.dict(
+                os.environ, {"MAW_APP_DATA_ROOT": directory},
+            ):
+                window = mock.MagicMock()
+                view = SimpleNamespace(settings={}, create_window=mock.Mock(return_value=window), start=mock.Mock())
+                platforms = SimpleNamespace(winforms=SimpleNamespace(renderer="edgechromium"))
+                with mock.patch.dict(sys.modules, {"webview": view, "webview.platforms": platforms}):
+                    args = ["--desktop-editor", "--blank", "--lang", lang]
+                    self.assertEqual(maw_gui.main(args), 0)
+                    options = view.create_window.call_args.kwargs
+                    self.assertIn(f"?lang={lang}&maw-webview=1", options["url"])
+                    self.assertIn(prompt, options["localization"]["global.quitConfirmation"])
+                    if lang == "ja":
+                        self.assertEqual(maw_gui.main([args[0], "--follow-system-language", *args[1:]]), 0)
+                        options = view.create_window.call_args.kwargs
+                        self.assertIn("?lang=system&maw-webview=1", options["url"])
+                        self.assertIn(prompt, options["localization"]["global.quitConfirmation"])
+
     def test_native_close_vetoes_until_bridge_confirms_and_retries_failure(self) -> None:
         class ClosingEvent:
             def __iadd__(self, handler):
@@ -532,6 +552,12 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 popen.return_value.poll.return_value = 0
                 self.assertEqual(api.open_webview_editor({"blank": True, "guiLang": "en"}), {"ok": True})
                 self.assertEqual(popen.call_args.args[0][2:], ["--desktop-editor", "--lang", "en", "--blank"])
+                self.assertEqual(api.open_webview_editor({
+                    "blank": True, "guiLang": "system", "uiLocale": "zh-TW",
+                }), {"ok": True})
+                self.assertEqual(popen.call_args.args[0][2:], [
+                    "--desktop-editor", "--follow-system-language", "--lang", "zh-TW", "--blank",
+                ])
 
     def test_launcher_validates_project_and_media_before_spawning_webview(self) -> None:
         with tempfile.TemporaryDirectory() as temp, mock.patch("maw.gui_web.subprocess.Popen") as popen:

@@ -20,7 +20,7 @@ async function openWorkbenchEditor(sample) {
   renderServerButton();
   workbenchStatus("workbench_sample_working");
   try {
-    const result = await bridge(sample ? "start_sample_project" : "start_workbench_blank", { port: currentServerPort(), guiLang: state.lang });
+    const result = await bridge(sample ? "start_sample_project" : "start_workbench_blank", { port: currentServerPort(), ...languagePayload() });
     if (!result.ok || !result.url || (sample && !result.projectPath)) {
       workbenchStatus(result.code === "sample_project_editor_active" ? "workbench_sample_active" :
         result.code === "sample_project_mock" ? "workbench_sample_demo" : "workbench_sample_error");

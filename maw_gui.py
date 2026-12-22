@@ -166,6 +166,14 @@ def main(argv: Sequence[str] | None = None) -> int:
                     redirect_stderr(diagnostics),
                 ):
                     try:
+                        # A system preference stays live inside the page. The
+                        # native fallback prompt needs the current locale too.
+                        if raw_argv[1:2] == ["--follow-system-language"]:
+                            from functools import partial
+
+                            return _run_internal_serve(
+                                raw_argv[2:], window_runner=partial(run_editor_window, follow_system=True),
+                            )
                         return _run_internal_serve(raw_argv[1:], window_runner=run_editor_window)
                     except Exception:
                         log_sink.write_text(traceback.format_exc(), label="webview-editor")

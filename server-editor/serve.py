@@ -5949,7 +5949,9 @@ def main(*, protocol_uri: str | None = None, protocol_launch_lock: BinaryIO | No
     )
     if window_runner is not None:
         parser.set_defaults(port=0)
-        parser.add_argument("--lang", choices=("zh", "en"), default="zh")
+        from maw.ui_locale import UI_LOCALES
+
+        parser.add_argument("--lang", choices=UI_LOCALES, default="zh")
     args = parser.parse_args()
     if args.blank and args.json_path:
         parser.error("--blank 不能与 json_path 同时使用")

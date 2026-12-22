@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 
 from maw.file_mutex import file_mutex
+from maw.ui_locale import ui_message
 
 # Destinations of the Editor About links. Never forward arbitrary navigation
 # or query parameters to the OS and never load an external page in this window.
@@ -174,7 +175,7 @@ def editor_instance(path: Path) -> Iterator[None]:
         yield
 
 
-def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
+def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: bool = False) -> None:
     import webview
 
     gui = None
@@ -186,7 +187,8 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
         if winforms.renderer != gui:
             raise RuntimeError("Microsoft Edge WebView2 is unavailable. Open the editor in your browser instead.")
     port = server.server_address[1]
-    url = f"http://127.0.0.1:{port}/?lang={lang}&maw-webview=1"
+    preference = "system" if follow_system else lang
+    url = f"http://127.0.0.1:{port}/?lang={preference}&maw-webview=1"
     allowed_pages = {url, f"http://127.0.0.1:{port}/?maw-webview=1"}
     webview.settings["ALLOW_DOWNLOADS"] = True
     guarded = Event()
@@ -219,9 +221,12 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str) -> None:
             text_select=True,
             confirm_close=True,
             localization={
-                "global.quitConfirmation": (
-                    "Close the editor? Unsaved changes may be lost."
-                    if lang == "en" else "关闭编辑器？未保存的更改可能会丢失。"
+                "global.quitConfirmation": ui_message(
+                    lang,
+                    zh="关闭编辑器？未保存的更改可能会丢失。",
+                    traditional="關閉編輯器？尚未儲存的變更可能會遺失。",
+                    ja="エディターを閉じますか？保存していない変更が失われる可能性があります。",
+                    en="Close the editor? Unsaved changes may be lost.",
                 ),
             },
         )

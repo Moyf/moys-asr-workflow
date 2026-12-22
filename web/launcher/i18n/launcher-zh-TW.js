@@ -1330,8 +1330,7 @@ STRINGS["zh-TW"] = {
 
 Object.assign(STRINGS["zh-TW"], {
   "alignment_note_qwen": "將文字與音訊對齊，產生字詞時間碼；與 Qwen Local 共用 Hugging Face 快取。",
-  "alignment_note_firered": "sherpa-onnx int8 CTC；可獨立執行，或將辨識出的 token 與既有文稿對齊。"
-,
+  "alignment_note_firered": "sherpa-onnx int8 CTC；可獨立執行，或將辨識出的 token 與既有文稿對齊。",
   "website_link": "官網",
   "recent_project_sample_badge": "示例",
   "server_media_verifying": "開啟時會核對完整原片。如果核對失敗，請在這裡手動選擇檔案。",

@@ -1330,8 +1330,7 @@ STRINGS["ja"] = {
 
 Object.assign(STRINGS["ja"], {
   "alignment_note_qwen": "テキストと音声を照合し、単語・文字単位のタイムコードを生成します。Qwen Local と Hugging Face のキャッシュを共用します。",
-  "alignment_note_firered": "sherpa-onnx int8 CTC。単独での認識と、認識トークンを既存の原稿に合わせるアライメントに対応します。"
-,
+  "alignment_note_firered": "sherpa-onnx int8 CTC。単独での認識と、認識トークンを既存の原稿に合わせるアライメントに対応します。",
   "website_link": "公式サイト",
   "recent_project_sample_badge": "サンプル",
   "server_media_verifying": "開くときに元の映像全体を照合します。照合に失敗した場合はここで手動でファイルを選択してください。",

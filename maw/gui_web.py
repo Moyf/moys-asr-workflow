@@ -2421,7 +2421,10 @@ class LauncherApi:
         command = [sys.executable]
         if not getattr(sys, "frozen", False):
             command.append(str(self.paths.root / "maw_gui.py"))
-        command.extend(["--desktop-editor", "--lang", _gui_lang(payload)])
+        command.append("--desktop-editor")
+        if normalize_ui_preference(payload.get("guiLang")) == "system":
+            command.append("--follow-system-language")
+        command.extend(["--lang", _gui_lang(payload)])
         if media is not None:
             command.extend(["--media", str(media.expanduser().resolve())])
             if payload.get("rememberMedia") is True:
@@ -2497,7 +2500,7 @@ class LauncherApi:
             project_path = copy_dir / "sample.mosp"
             result = self._start_server(
                 {"jsonPath": str(project_path), "mediaPath": str(copy_dir / "sample.mp4"),
-                 "port": _port(payload), "guiLang": _gui_lang(payload)},
+                 "port": _port(payload), "guiLang": _launch_ui_preference(payload)},
                 replace_running=False,
                 sample_session=True,
             )
@@ -2519,7 +2522,7 @@ class LauncherApi:
             if self._editor_closing:
                 return _error_result("port", "server_stop_pending")
             return self._start_server({"allowBlank": True, "port": _port(payload),
-                                       "guiLang": _gui_lang(payload)}, replace_running=False)
+                                       "guiLang": _launch_ui_preference(payload)}, replace_running=False)
 
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         with self._server_start_lock:
