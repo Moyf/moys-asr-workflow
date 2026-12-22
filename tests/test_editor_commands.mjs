@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import { createUtilsModule as createHistory } from '../web/shared/utils/history.js';
 import { createUtilsModule as createData } from '../web/shared/utils/data.js';
 import { runtimeProject, projectModel } from './helpers/runtime-project.mjs';
@@ -96,9 +97,10 @@ test('panel history restores only edited text and labels and promotes timing edi
   const cue = { id: 'one', text: '甲', items: [{ start: 0, end: 500, start_frame: 0, end_frame: 15, text: '甲' }] };
   const project = runtimeProject([cue, { id: 'two', text: '乙' }]);
   const context = vm.createContext({
+    createScopedUndoNotice, queueMicrotask,
     AsrEditorUtils: { ...projectModel, ...createHistory(createData({})), refreshSubtitleGroupViews() {} },
     MaweBoot: { DATA: project }, MaweState: { project, changes: {}, selection: { snapshot: () => ({}) },
-      markProjectDirty() {}, reconcileSegmentsDirty() {} },
+      markProjectDirty() {}, reconcileSegmentsDirty() {}, onProjectDirtyChange() {}, observeProjectLoad() {} },
     MaweCuePanelState: { currentCuePanelKind: 'main', currentCuePanelIdx: 0, resetCuePanelEditState() {} },
     MaweCueListAnchor: { rememberCueListMutation() {}, captureCueListRenderAnchor() {} },
     document: { getElementById: () => null }, MaweWordTiming: { clearSelection() {} },
