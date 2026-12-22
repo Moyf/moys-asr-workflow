@@ -1,3 +1,4 @@
+import { migrateCueStyles, compactCueStyles } from './cue-styles.js';
 import { selectTracks } from './track-policy.js';
 // The only project-level subtitle model. Legacy containers are accepted solely
 // by importProject; consumers receive track entities from one canonical tree.
@@ -282,6 +283,32 @@ export function createUtilsModule() {
       if (value !== id(value)) return error(path, 'must not have surrounding whitespace');
       return null;
     };
+    const cueIds = new Set();
+    if (own(project, 'cue_styles')) {
+      if (!Array.isArray(project.cue_styles)) return error('$.cue_styles', 'must be an array');
+      for (const [i, entry] of project.cue_styles.entries()) {
+        const path = `$.cue_styles[${i}]`;
+        if (!object(entry)) return error(path, 'must be an object');
+        const invalid = identifierError(entry.id, path + '.id');
+        if (invalid) return invalid;
+        if (cueIds.has(entry.id)) return error(path + '.id', 'must be a unique style ID');
+        cueIds.add(entry.id);
+        if (!object(entry.style)) return error(path + '.style', 'must be an object');
+        if (own(entry, 'library_id')) {
+          const invalidLibrary = identifierError(entry.library_id, path + '.library_id');
+          if (invalidLibrary) return invalidLibrary;
+        }
+      }
+    }
+    for (const [i, track] of tracks.entries()) {
+      if (!Array.isArray(track?.segments)) continue;
+      for (const [j, cue] of track.segments.entries()) {
+        if (!object(cue) || !own(cue, 'cue_style_id')) continue;
+        const path = `$.tracks[${i}].segments[${j}]`;
+        if (own(cue, 'assStyle')) return error(path + '.assStyle', 'cannot coexist with cue_style_id');
+        if (!cueIds.has(cue.cue_style_id)) return error(path + '.cue_style_id', 'must reference an existing cue style');
+      }
+    }
     if (own(project, 'styles')) {
       if (!Array.isArray(project.styles)) return error('$.styles', 'must be an array');
       for (const [index, style] of project.styles.entries()) {
@@ -662,6 +689,12 @@ export function createUtilsModule() {
     return project;
   }
 
+  function requiresProjectMigrationSaveAs(raw) {
+    return raw?.schema !== PROJECT_TRACKS_SCHEMA || !Array.isArray(raw.speakers)
+      || (Array.isArray(raw.tracks) && raw.tracks.some(track => Array.isArray(track?.segments)
+        && track.segments.some(cue => object(cue) && own(cue, 'assStyle'))));
+  }
+
   function importProject(raw) {
     if (!object(raw)) fail('$', 'must be an object');
     if (own(raw, 'schema') && raw.schema !== PROJECT_TRACKS_SCHEMA && !LEGACY_SCHEMAS.has(raw.schema)) fail('$.schema', 'unsupported project schema');
@@ -677,6 +710,7 @@ export function createUtilsModule() {
       const result = validateTracksProject(project);
       if (!result.ok) throw new ProjectTracksError(result.errors);
     }
+    migrateCueStyles(project);
     let changes = changesBetween(raw, project);
     const afterBindings = new Set(project.bindings.map(binding => binding.id));
     if (raw.schema !== PROJECT_TRACKS_SCHEMA && candidate.bindings.some(binding => !afterBindings.has(binding.id))) {
@@ -724,7 +758,8 @@ export function createUtilsModule() {
       const clean = { ...track };
       delete clean._dirty;
       clean.segments = track.segments.map(segment => {
-        if (!own(segment, '_dirty') && segment.items !== null) return segment;
+        // Compaction may rewrite a reference. Never change a live cue during checkpointing.
+        if (!own(segment, '_dirty') && segment.items !== null && !segment.cue_style_id) return segment;
         const cue = { ...segment };
         delete cue._dirty;
         if (cue.items === null) delete cue.items;
@@ -732,6 +767,7 @@ export function createUtilsModule() {
       });
       return clean;
     });
+    compactCueStyles(fields);
     return fields;
   }
   function snapshotProjectContent(project) {
@@ -741,6 +777,6 @@ export function createUtilsModule() {
     return selectTracks(project, subtitleTracks, surface, { includeOverlay });
   }
   return Object.freeze({ PROJECT_TRACKS_SCHEMA, ProjectTracksError, importProject, migrateProjectTracks, makeProject,
-    validateTracksProject, getTrack, getTracksByRole, getMainTrack, getExtensionTrack, getOverlayTrack,
+    requiresProjectMigrationSaveAs, validateTracksProject, getTrack, getTracksByRole, getMainTrack, getExtensionTrack, getOverlayTrack,
     projectTracks, iterSegments, projectContentFields, snapshotProjectContent, selectSubtitleTracks });
 }

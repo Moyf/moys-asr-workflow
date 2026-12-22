@@ -208,6 +208,7 @@ class ServerProject:
     import_changes: tuple[dict, ...] = ()
     source_schema: str = PROJECT_SCHEMA
     requires_identity_upgrade: bool = False
+    requires_cue_style_upgrade: bool = False
     waveform_pending: bool = False
     disk_revision: DiskRevision | None = None
     # Runtime pins are independent of a save payload and change only on load.
@@ -246,6 +247,10 @@ class ServerProject:
             incoming["media_metadata"] = {**metadata, "source_fingerprint": previous}
             return True
         return previous == metadata.get("source_fingerprint")
+
+    @property
+    def requires_migration_save_as(self) -> bool:
+        return self.source_schema != PROJECT_SCHEMA or self.requires_identity_upgrade or self.requires_cue_style_upgrade
 
 
 ProjectLoadProgressCallback = Callable[[str, int], None]
@@ -1645,6 +1650,9 @@ def load_project(
     data = imported.validation.project
     source_schema = raw_data.get("schema", "moy.asr.project.v1")
     requires_identity_upgrade = not isinstance(raw_data.get("speakers"), list)
+    requires_cue_style_upgrade = source_schema == PROJECT_SCHEMA and any(
+        "assStyle" in cue for track in raw_data["tracks"] for cue in track["segments"]
+    )
     payload_audio_track = audio_track_from_payloads(
         data.get("waveform"),
         data.get("spectral"),
@@ -1686,7 +1694,7 @@ def load_project(
             default_audio_track=default_audio_track,
             import_changes=imported.changes,
             source_schema=source_schema,
-            requires_identity_upgrade=requires_identity_upgrade,
+            requires_identity_upgrade=requires_identity_upgrade, requires_cue_style_upgrade=requires_cue_style_upgrade,
             disk_revision=disk_revision,
         )
 
@@ -1839,6 +1847,7 @@ def load_project(
         source_schema=source_schema,
         requires_identity_upgrade=requires_identity_upgrade,
         disk_revision=disk_revision,
+        requires_cue_style_upgrade=requires_cue_style_upgrade,
         waveform_pending=defer_waveform and not no_waveform and "waveform" not in data,
     )
 
@@ -2019,7 +2028,7 @@ def build_server_page(
             # 本地工程时复制完整路径。其他接口不回传该本机路径。
             "projectFilePath": str(project.json_path) if project.json_path is not None else None,
             "projectImportChanges": list(project.import_changes),
-            "requiresMigrationSaveAs": project.source_schema != PROJECT_SCHEMA or project.requires_identity_upgrade,
+            "requiresMigrationSaveAs": project.requires_migration_save_as,
             "canPortableStickerExport": project.json_path is not None,
             "canOtozStickerExport": project.json_path is not None,
             "canOtozTimelineExport": project.json_path is not None,
@@ -2070,6 +2079,18 @@ def _attach_segments_match(server_project: dict, browser_project: dict) -> bool:
     browser_segments = copy.deepcopy(get_main_track(browser_project)["segments"])
     if not isinstance(server_segments, list) or not isinstance(browser_segments, list):
         return server_segments == browser_segments
+
+    def resolved_cue_styles(project, segments):
+        styles = {
+            entry["id"]: {field: value for field, value in entry.items() if field != "id"}
+            for entry in project.get("cue_styles", [])
+        }
+        return [styles.get(cue.pop("cue_style_id", None)) for cue in segments]
+
+    # Both copies have validated references, but migration can group equal
+    # legacy numbers differently (e.g. 42 and 42.0) and assign different IDs.
+    if resolved_cue_styles(server_project, server_segments) != resolved_cue_styles(browser_project, browser_segments):
+        return False
 
     timebase = browser_project.get("timebase")
     frame_mode = isinstance(timebase, dict) and timebase.get("unit") == "frames"
@@ -2225,7 +2246,7 @@ class EditorServer(ThreadingHTTPServer):
             "bindingGeneration": self.binding_generation,
             "sourceMediaId": self.source_media_id,
             "contentRevision": self.project.disk_revision.token if self.project.disk_revision else None,
-            "requiresMigrationSaveAs": self.project.source_schema != PROJECT_SCHEMA or self.project.requires_identity_upgrade,
+            "requiresMigrationSaveAs": self.project.requires_migration_save_as,
             "thumbnailBinding": f"{self.binding_generation}:{self.source_media_id}",
             # A valid persisted base cache means the Launcher stage ran with
             # thumbnails enabled; without one the editor keeps its display
@@ -2913,7 +2934,7 @@ class EditorServer(ThreadingHTTPServer):
         source = self.project.json_path
         target = safe_project_filename(source.parent, filename) if filename is not None else source
         new_target = target != source
-        requires_migration = self.project.source_schema != PROJECT_SCHEMA or self.project.requires_identity_upgrade
+        requires_migration = self.project.requires_migration_save_as
         if requires_migration and (not new_target or backup_only):
             raise SaveProjectError("旧格式工程需要另存为新的 v2 工程文件，原文件不会被覆盖")
         expected = self.project.disk_revision
@@ -2937,7 +2958,8 @@ class EditorServer(ThreadingHTTPServer):
             # state before optional version history or recent-project I/O.
             saved_project = replace(self.project, data=normalized_project, json_path=target,
                                     disk_revision=published.revision, import_changes=(),
-                                    source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False)
+                                    source_schema=PROJECT_SCHEMA, requires_identity_upgrade=False,
+                                    requires_cue_style_upgrade=False)
             if not keep_source:
                 saved_project = replace(saved_project, media_path=None, source_media_path=None, reapeaks_path=None,
                                         media_revisions=(), waveform_pending=False)
