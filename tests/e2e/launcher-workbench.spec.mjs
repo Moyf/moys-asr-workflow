@@ -74,6 +74,24 @@ test('Workbench shows multi-file drops and preserves the single input when a run
   await expect(page.locator('.batch-row')).toHaveCount(2);
 });
 
+test('Continue picks the newest existing Launcher entry when no name is stored', async ({ page }) => {
+  await disableLauncherStartupCard(page);
+  await page.addInitScript(() => {
+    window.open = () => null;
+    localStorage.setItem('maw.launcher.mock.recent_projects', JSON.stringify({ enabled: true, entries: [
+      { path: 'D:/Demo/latest.mosp', openedAt: '2026-08-06T12:01:30Z' },
+      { path: 'D:/Demo/old.mosp', name: 'old.mosp' },
+    ] }));
+  });
+  await page.goto(launcherFixtureUrl());
+  await completeStaticLauncherDiscovery(page);
+  await page.locator('#navWorkbench').click();
+  await expect(page.locator('#workbenchProjectName')).toHaveText('latest.mosp');
+  await page.locator('#workbenchResumeButton').click();
+  await expect(page.locator('#jsonPath')).toHaveValue('D:/Demo/latest.mosp');
+  await expect(page.locator('#navProjects')).toHaveAttribute('aria-current', 'page');
+});
+
 test('Workbench routes all intents without starting a cloud job', async ({ page }, info) => {
   await page.addInitScript(() => {
     localStorage.setItem('maw.launcher.mock.recent_projects', JSON.stringify({ enabled: true,
