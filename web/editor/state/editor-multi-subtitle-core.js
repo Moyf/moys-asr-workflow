@@ -118,22 +118,18 @@ export function initMaweMultiSubtitleCore() {
   let presentationEpoch = -1;
   let presentationTracks = null;
   let presentationGroups = null;
-  let presentationCues = new WeakMap();
+  let presentCue;
   function invalidateSegmentPresentation() { presentationEpoch = -1; }
   function segmentPresentation(segment) {
     if (!segment?.color_group_id && !segment?.sticker_group_id) return segment;
     const epoch = MaweState.getProjectDirtyEpoch();
     if (presentationEpoch !== epoch || presentationTracks !== MaweBoot.DATA.tracks || presentationGroups !== MaweBoot.DATA.subtitle_groups) {
-      presentationCues = new WeakMap();
-      for (const track of MaweBoot.DATA.tracks) {
-        const views = AsrEditorUtils.materializeTrackSegments(MaweBoot.DATA, track.id);
-        track.segments.forEach((cue, index) => presentationCues.set(cue, views[index]));
-      }
+      presentCue = AsrEditorUtils.createSegmentPresentation(MaweBoot.DATA);
       presentationEpoch = epoch;
       presentationTracks = MaweBoot.DATA.tracks;
       presentationGroups = MaweBoot.DATA.subtitle_groups;
     }
-    return presentationCues.get(segment) || segment;
+    return presentCue(segment);
   }
 
   function mainSegmentById(id) {

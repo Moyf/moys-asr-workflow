@@ -1158,7 +1158,12 @@ export function createWaveformModule(dependencies) {
       const segment = this.options.getSegments('main')[index];
       if (!segment) return;
       (/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(`.waveform-cue-block[data-track="main"][data-idx="${index}"] .waveform-cue-label`)))
-        .forEach((label) => { label.textContent = segment.text.replace(/\s+/g, ' '); });
+        .forEach((label) => {
+          label.textContent = segment.text.replace(/\s+/g, ' ');
+          if (this.settings.showCueTooltip === true && label.parentElement) {
+            label.parentElement.title = label.textContent;
+          }
+        });
     }
 
 

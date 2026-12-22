@@ -222,6 +222,7 @@ interface MaweStateApi {
   readonly projectEpoch: number;
   readonly projectLoadGeneration: number;
   readonly projectLoadPending: boolean;
+  projectCheckpoint(value?: any): string;
   projectFingerprint(value?: any): string;
   persistenceSnapshot(value: any): any;
   setSnapshotReader(reader: () => any): void;
@@ -246,12 +247,13 @@ interface ViewInvalidation {
   preview?: false | 'update' | 'refresh'; save?: boolean;
 }
 interface EditorTransaction {
+  expandPanelText?(): void;
   commit(invalidation?: ViewInvalidation): boolean;
   cancel(): boolean;
   discard(): void;
 }
 interface MaweCommandsApi {
-  begin(label: string, options?: { captureView?: boolean }): EditorTransaction;
+  begin(label: string, options?: { captureView?: boolean; panelTextIndex?: number }): EditorTransaction;
   run<T>(label: string, mutate: (command: EditorTransaction) => T,
     options?: { captureView?: boolean; invalidate?: ViewInvalidation }): T;
   onBeforeBegin(listener: (label: string, options: { captureView?: boolean }) => void): () => boolean;

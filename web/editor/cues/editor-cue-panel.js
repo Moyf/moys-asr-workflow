@@ -30,7 +30,7 @@ import { startEdit } from './editor-inline-edit.js';
 import { openExtensionSplitModal, openOverlaySplitModal, splitAtCursor, splitTimeForTextOffset } from './editor-split-core.js';
 import { refreshTimedTextEditButton } from './editor-timed-text-edit.js';
 import { formatTimelineTimecode, millisecondsFromFrameNumber, parseFrameTimecode, projectTimebase, syncProjectTimebaseAndBindingOffsets, timelineIsFrameMode, timelineMinimumDurationMs, timelineTimingAdapter } from './editor-timeline.js';
-import { syncTextChange } from './editor-word-timing.js';
+import { MaweWordTiming, syncTextChange } from './editor-word-timing.js';
 import { refreshColorFilterUi } from './editor-color-filter.js';
 import { applySearch } from './editor-search.js';
 import { selectOnly, selectOnlyExtension, stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
@@ -111,6 +111,22 @@ export function initMaweCuePanel() {
   /** @param {Pick<ViewInvalidation, 'waveform' | 'preserveCueListScroll' | 'cueListAnchor'> & { panelTextOnly?: boolean }} [options] */
   function renderAll({ waveform = 'overlay', preserveCueListScroll = true, cueListAnchor, panelTextOnly = false } = {}) {
   MaweMultiSubtitleCore.invalidateSegmentPresentation?.();
+  // Empty or filtered rows need the normal visibility/count pass.
+  const target = panelTextOnly && getCurrentCuePanelTarget();
+  if (target && target.kind === 'main' && MaweBoot.DATA.tracks.length === 1
+      && target.segment.text && !MaweDom.searchEl.value && !MaweWordTiming.enabled
+      && !document.getElementById('filter-over')?.classList.contains('active')
+      && waveform === 'overlay' && patchPanelTextRow(target, { visibleOnly: true })) {
+    const anchor = preserveCueListScroll
+      ? cueListAnchor || MaweCueListAnchor.cueListScroll.mutationAnchor || captureCueListRenderAnchor() : null;
+    invalidateCueListVisualAnchorRestore();
+    MaweCoreState.waveformEditor?.refreshCueLabel(target.index);
+    renderCurrentCuePanel();
+    MaweDisplaySettings.updateMultiSubtitleUi({ textOnly: true });
+    refreshTimedTextEditButton();
+    restoreCueListRenderAnchor(anchor);
+    return;
+  }
   // 其它编辑入口仍以毫秒修改工程对象；在重绘前把它们投影回当前时间基准，
   // 保证帧模式下保存的数据和下一次帧操作保持一致。
   syncProjectTimebaseAndBindingOffsets(MaweBoot.DATA, { preferFrames: false });
@@ -118,7 +134,8 @@ export function initMaweCuePanel() {
     ? cueListAnchor || MaweCueListAnchor.cueListScroll.mutationAnchor || captureCueListRenderAnchor() : null;
   invalidateCueListVisualAnchorRestore();
   MaweStickerOverlay.stickerOverlayDataVersion += 1;
-  if (!panelTextOnly || !patchPanelTextRow(getCurrentCuePanelTarget())) rebuildCueList();
+  const patchedText = panelTextOnly && patchPanelTextRow(getCurrentCuePanelTarget());
+  if (!patchedText) rebuildCueList();
   MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
   refreshColorFilterUi();
   // 文字节点已按搜索词更新；这里只重算隐藏状态及数量。
@@ -147,7 +164,7 @@ export function initMaweCuePanel() {
   }
   renderCurrentCuePanel();
   MaweMediaPlayback.syncPlayerPlaceholder();
-  MaweDisplaySettings.updateMultiSubtitleUi();
+  MaweDisplaySettings.updateMultiSubtitleUi({ textOnly: patchedText });
   MaweExportSrt.updateSubtitleExportUi();
   refreshTimedTextEditButton();
   MaweGapRemoveUi.updateGapRemoveDisableHint();
@@ -237,11 +254,11 @@ export function initMaweCuePanel() {
   );
 }
 
-  function patchPanelTextRow(target) {
+  function patchPanelTextRow(target, { visibleOnly = false } = {}) {
     if (!target) return false;
     const textEl = getCuePanelTextElement(target);
     const row = textEl?.closest('.cue');
-    if (!row || !MaweCoreState.container.contains(row)
+    if (!row || (visibleOnly && row.classList.contains('hidden')) || !MaweCoreState.container.contains(row)
         || !(textEl instanceof HTMLElement) || textEl.isContentEditable
         || MaweCoreState.waveformEditor?.drag) return false;
 
@@ -258,7 +275,7 @@ export function initMaweCuePanel() {
     textEl.closest('.multi-cue-column, .cue')?.classList.toggle('dirty', Boolean(segment._dirty));
 
     // 主／副字幕提交仍将整组副字幕标为已修改。
-    if (kind !== 'overlay') {
+    if (kind !== 'overlay' && MaweBoot.DATA.tracks.length > 1) {
       MaweCoreState.container.querySelectorAll(
         ':scope > .multi-extension-cue:not(.dirty), :scope .multi-dual-cue > .extension[data-ext-idx]:not(.dirty)',
       ).forEach(element => element.classList.add('dirty'));
@@ -323,11 +340,12 @@ export function initMaweCuePanel() {
 
 
 
-  function ensureCuePanelUndo(label = null) {
+  function ensureCuePanelUndo(label = null, fromTextInput = false) {
     if (!MaweCuePanelState.cuePanelUndoPushed) {
       const target = getCurrentCuePanelTarget();
       MaweCuePanelState.cuePanelUndoRecord = MaweCommands.begin(
         label || (target?.kind === 'extension' ? '编辑副字幕' : '编辑当前字幕'),
+        fromTextInput && target?.kind === 'main' ? { panelTextIndex: target.index } : {},
       );
       MaweCuePanelState.cuePanelUndoPushed = true;
       return true;
@@ -394,6 +412,9 @@ export function initMaweCuePanel() {
     if (document.activeElement === MaweDom.cuePanelText) captureCuePanelTextEditSnapshot();
     return false;
   }
+  // Once timing can change, retain the original text in a complete record
+  // before mutating bounds, linked items or bindings.
+  if (timingRequested) MaweCuePanelState.cuePanelUndoRecord?.expandPanelText?.();
   ensureCuePanelUndo();
   seg.text = nextText;
   seg.start = newStart;

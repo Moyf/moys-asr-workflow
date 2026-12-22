@@ -176,9 +176,13 @@ if (!jsonEl || jsonEl.classList.contains('empty')) {
   mainCueIndexForPoll = undefined;
   return;
 }
-const hasCueHint = editedMainCueIndex !== undefined;
-const changedText = hasCueHint && MaweState.savedMainCueTextDiffers(editedMainCueIndex, { cachedOnly });
-if (hasCueHint && !cachedOnly) mainCueIndexForPoll = changedText ? editedMainCueIndex : undefined;
+// A known mismatch proves the project is dirty. Never infer a clean project
+// from equality or a stale index. Recheck the current row and checkpoint.
+const index = editedMainCueIndex ?? mainCueIndexForPoll;
+const changedText = index !== undefined && MaweState.savedMainCueTextDiffers(index, {
+  cachedOnly: cachedOnly || editedMainCueIndex === undefined,
+});
+mainCueIndexForPoll = changedText ? index : undefined;
 const dirty = changedText || Boolean(MaweServerSave?.hasUnsavedProjectChanges?.());
 if (!dirty) mainCueIndexForPoll = undefined;
 jsonEl.classList.toggle('dirty', dirty);
@@ -239,11 +243,15 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
 if (MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight) return false;
 if (!prepareWaveformDragForSave(silent, backupOnly)) return false;
 flushInlineEditsForSave();
-const projectJson = buildProjectJsonForSave();
-if (projectJson === null) return false;
+let project;
+try {
+  project = MaweJsonRepair.buildServerProject();
+} catch (error) {
+  MaweServerSave.showProjectSaveError(error?.message || error);
+  return false;
+}
 const contentEpoch = MaweState.projectEpoch;
-const project = JSON.parse(projectJson);
-const contentFingerprint = MaweState.projectFingerprint(project);
+const contentFingerprint = backupOnly ? undefined : MaweState.projectCheckpoint(project);
 MaweServerSave.projectSaveInFlight = true;
 try {
 const saveUrl = MaweBoot.SERVER_CONFIG.saveUrl;
@@ -305,7 +313,7 @@ if (projectJson === null) return false;
 const contentEpoch = MaweState.projectEpoch;
 // The export copy may use an absolute media reference for its new directory.
 // Acknowledge the equivalent runtime snapshot, captured before the async write.
-const contentFingerprint = MaweState.projectFingerprint();
+const contentFingerprint = MaweState.projectCheckpoint();
 MaweServerSave.projectSaveInFlight = true;
 try {
 const handle = MaweServerSave.projectFileHandle;
@@ -417,7 +425,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
         prepareWaveformDragForSave(false);
         flushInlineEditsForSave();
         const projectJson = MaweJsonRepair.buildJson({ forFileExport: true });
-        contentFingerprint = MaweState.projectFingerprint();
+        contentFingerprint = MaweState.projectCheckpoint();
         return new Blob([projectJson], { type: 'application/json;charset=utf-8' });
       });
       if (!current()) return false;
@@ -493,9 +501,7 @@ return markProjectSaved(handle.name, null, { silent, contentFingerprint, epoch: 
       const epoch = MaweState.getProjectDirtyEpoch();
       if (epoch === lastSeenDirtyEpoch) return;
       lastSeenDirtyEpoch = epoch;
-      const editedMainCueIndex = mainCueIndexForPoll;
-      mainCueIndexForPoll = undefined;
-      updateProjectDirtyIndicator(editedMainCueIndex, true);
+      updateProjectDirtyIndicator(mainCueIndexForPoll, true);
     }, 1000);
     document.addEventListener('mawe:languagechange', () => updateProjectDirtyIndicator());
     document.addEventListener('mawe:languagechange', updateMediaCopyHint);

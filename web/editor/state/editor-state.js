@@ -235,6 +235,11 @@ export function createEditorState(project) {
   function persistenceSnapshot(value) {
     return JSON.parse(JSON.stringify(persistenceFields(value)));
   }
+  // Checkpoints are compact JSON from the same projection as the serializer.
+  // Keep the public fingerprint canonical for consumers that compare strings.
+  function projectCheckpoint(value = snapshotReader()) {
+    return JSON.stringify(persistenceFields(value));
+  }
   let lastContents;
   let lastFingerprint;
   function projectFingerprint(value = snapshotReader()) {
@@ -256,19 +261,37 @@ export function createEditorState(project) {
     snapshotReader = reader;
     savedMainCueTexts = null;
   }
-  let savedProject = projectFingerprint();
+  let savedProject = projectCheckpoint();
   let savedProjectWithStyleDefaults = savedProject;
   // undefined means the current checkpoint has not been indexed yet.
   let savedMainCueTexts = null;
   const projectStyleDefaults = [];
-  function noteSavedSegments(fingerprint = projectFingerprint()) {
+  // Only called for parsed JSON: no accessors, undefined, cycles or prototypes
+  // to serialize. Compare array order, but not object insertion order.
+  function sameJsonValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; ++i) if (!sameJsonValue(a[i], b[i])) return false;
+      return true;
+    }
+    if (Array.isArray(b)) return false;
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    for (const k of keys) if (!Object.hasOwn(b, k) || !sameJsonValue(a[k], b[k])) return false;
+    return true;
+  }
+  let lastComparison;
+  function noteSavedSegments(fingerprint = projectCheckpoint()) {
+    lastComparison = undefined;
     savedProject = savedProjectWithStyleDefaults = fingerprint;
     savedMainCueTexts = undefined;
     if (!projectStyleDefaults.length) return;
     const snapshot = JSON.parse(fingerprint);
     let defaultsAdded = false;
     for (const applyDefaults of projectStyleDefaults) defaultsAdded = applyDefaults(snapshot) || defaultsAdded;
-    if (defaultsAdded) savedProjectWithStyleDefaults = projectFingerprint(snapshot);
+    if (defaultsAdded) savedProjectWithStyleDefaults = projectCheckpoint(snapshot);
   }
   function indexSavedMainCueTexts() {
     let snapshot;
@@ -336,6 +359,7 @@ export function createEditorState(project) {
     savedMainCueTexts = null;
     projectStyleDefaults.length = 0;
     savedProjectWithStyleDefaults = savedProject;
+    lastComparison = undefined;
     selection.reset();
     panelRef = null; panelKind = 'main'; panelTrackId = null;
     sessionHighlights.clear();
@@ -351,8 +375,20 @@ export function createEditorState(project) {
   }
   function hasProjectChanges(pendingText = false) {
     if (pendingText || importNeedsSave) return true;
-    const current = projectFingerprint();
-    return current !== savedProject && current !== savedProjectWithStyleDefaults;
+    const current = projectCheckpoint();
+    if (current === savedProject || current === savedProjectWithStyleDefaults) return false;
+    // Key reordering preserves compact JSON length. Equal length alone proves nothing.
+    if (current.length !== savedProject.length && current.length !== savedProjectWithStyleDefaults.length) return true;
+    if (lastComparison?.current === current) return lastComparison.changed;
+    const matches = saved => {
+      if (current.length !== saved.length) return false;
+      try { return sameJsonValue(JSON.parse(current), JSON.parse(saved)); }
+      catch { return false; }
+    };
+    const changed = !matches(savedProject)
+      && (savedProjectWithStyleDefaults === savedProject || !matches(savedProjectWithStyleDefaults));
+    lastComparison = { current, changed };
+    return changed;
   }
 
   let projectLoadGeneration = 0;
@@ -380,7 +416,7 @@ export function createEditorState(project) {
   }
 
   return Object.freeze({ project, selection, preferences, runtime, panel, editing, changes, hasProjectChanges,
-    projectFingerprint, persistenceSnapshot, setSnapshotReader, beginProjectSession, establishProjectCheckpoint,
+    projectCheckpoint, projectFingerprint, persistenceSnapshot, setSnapshotReader, beginProjectSession, establishProjectCheckpoint,
     includeProjectStyleDefaults,
     rememberSessionHighlights, restoreSessionHighlights, get projectEpoch() { return projectEpoch; },
     // Kept as narrow compatibility aliases for existing command/history callers.
