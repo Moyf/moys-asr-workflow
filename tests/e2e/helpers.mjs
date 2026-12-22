@@ -459,7 +459,7 @@ async function launchServerProcess(pythonArgs, port, env, { waitForStartup = fal
 
 export async function startServer(projectJsonPath, mediaPath, port, {
   readinessTimeoutMs = 30_000, extractWaveform = false, waitForStartup = true,
-  entrypoint = null, env = {},
+  entrypoint = null, env = {}, sampleSession = false, sampleExportMedia = null,
 } = {}) {
   const settingsRoot = join(dirname(projectJsonPath), '.settings');
   mkdirSync(settingsRoot, { recursive: true });
@@ -468,6 +468,8 @@ export async function startServer(projectJsonPath, mediaPath, port, {
     projectJsonPath,
     ...(mediaPath ? ['-m', mediaPath] : []),
     ...(extractWaveform ? [] : ['--no-waveform']),
+    ...(sampleSession ? ['--sample-session'] : []),
+    ...(sampleExportMedia ? ['--sample-export-media', sampleExportMedia] : []),
     '--port', String(port),
     '--no-open',
   ];

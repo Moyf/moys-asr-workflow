@@ -126,7 +126,6 @@ function handleBackendEvent(event) {
   if (event.type === "batch_item" || event.type === "batchItem") rememberBatchNotificationEvent(event);
   if (event.type === "done") notifySingleComplete(event.result);
   if (event.type === "batch_done" || event.type === "batchDone") notifyBatchComplete(event);
-  if (event.type === "error") notifySingleFailure(event);
   if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) launcherRuntime?.onBatchEvent?.(event);
   if (event.type === "log") appendLog(event.message);
   if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
@@ -336,12 +335,16 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "error") {
-    setRunning(false);
-    $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
-    if (launcherWorkflow?.taskMatchesSelection() !== false) {
-      if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-      if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
-      if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    // Downloads can fail while a separate transcription still owns the Stop button.
+    if (!downloadKind) {
+      notifySingleFailure(event);
+      setRunning(false);
+      $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
+      if (launcherWorkflow?.taskMatchesSelection() !== false) {
+        if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
+        if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+        if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+      }
     }
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
@@ -378,7 +381,7 @@ function handleBackendEvent(event) {
     if (event.result?.videoPath) appendLog(`${t("toolbox_burn_done")}\n${event.result.videoPath}`);
     void checkExistingServer(t(matches ? "done" : "ready"));
   }
-  launcherWorkflow?.onEvent(event);
+  if (!downloadKind) launcherWorkflow?.onEvent(event);
   if (event.type === "dropMedia" && !state.dropTarget && launcherRuntime?.onBatchDrop?.(event.path || "")) return;
   if (event.type === "dropReject" && !state.dropTarget && launcherRuntime?.onBatchDropReject?.(event.path || "")) return;
   if (event.type === "dropMedia" || event.type === "dropJson" || event.type === "dropSubtitle" || event.type === "dropHotwordFile" || event.type === "dropFfconcat" || event.type === "dropReject") handleRoutedDrop(event.path || "", event.fileCount, event.targetId);
@@ -507,14 +510,13 @@ for (const [buttonId, modelId] of [
   $(buttonId).addEventListener("click", () => {
     const selectedId = $(modelId).value;
     if (state.config.alignmentModels?.some((model) => model.id === selectedId)) {
-      state.alignmentModelManagementId = selectedId;
+      selectAlignmentModelForManagement(selectedId);
     }
     renderLocalAlignmentModel();
     openSettings("alignmentModelSettingsSection", "prepareAlignmentModel");
-    void refreshAlignmentModels();
   });
 }
-$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));
+$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });
 $("openLanguageSettings").addEventListener("click", () => openSettings("settingsLanguageSection"));
 $("saveDashscopeRegionSettings").addEventListener("click", async () => {
   const payload = { ...formPayload(), apiKey: provider().apiKey || "" };
@@ -576,6 +578,8 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
     await stopDownload("alignment", "cancel_alignment_model", renderLocalAlignmentModel);
     return;
   }
+  const selected = state.config.alignmentModels?.find(item => item.id === modelId);
+  if (savingModelCache || !alignmentModelMissing(selected)) return;
   startDownload("alignment");
   state.alignmentPreparing = modelId;
   state.alignmentProgressMessage = t("alignment_model_downloading");
@@ -583,11 +587,13 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
   appendLog(t("alignment_model_downloading"));
   const result = await bridge("prepare_alignment_model", { modelId });
   if (!result.ok) {
+    const failedTarget = downloadTasks.alignment.target;
     finishDownload("alignment");
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
-    applyErrorResult(result);
+    applyErrorResult(result, true, { downloadKind: "alignment", downloadTarget: failedTarget });
     renderLocalAlignmentModel();
+    await refreshAlignmentModels();
   } else if (result.alreadyInstalled) {
     finishDownload("alignment");
     state.alignmentPreparing = "";

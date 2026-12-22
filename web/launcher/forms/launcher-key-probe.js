@@ -1,5 +1,6 @@
 // Service text, URLs or error messages must never be echoed back to the user.
 const keyProbeDocs = {
+  probe_inactive: "error-code-start", probe_unauthenticated: "error-code-start",
   probe_auth: "get-api-key/", probe_workspace: "regions/", probe_model_access: "asr-model",
   probe_model_unavailable: "asr-model", probe_success: "get-temporary-file-url",
 };
@@ -11,7 +12,7 @@ const keyProviderDocs = {
   openrouter: "https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key",
 };
 const keyProbeFailures = new Set(["api_key_missing", "api_key_invalid_format", "config_save_failed",
-  "probe_auth", "probe_model_access", "probe_model_unavailable", "probe_workspace", "probe_balance",
+  "probe_auth", "probe_unauthenticated", "probe_inactive", "probe_model_access", "probe_model_unavailable", "probe_workspace", "probe_balance",
   "probe_free_quota", "probe_throttled", "probe_quota", "probe_denied", "probe_service", "probe_unexpected",
   "probe_network", "probe_timeout", "probe_demo", "probe_unsupported", "probe_endpoint", "probe_consent"]);
 let keySavePending = false;

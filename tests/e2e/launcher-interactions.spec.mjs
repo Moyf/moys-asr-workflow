@@ -9,6 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function gotoLauncher(page, { reload = false, realTimeStartup = false } = {}) {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   if (reload) await page.reload();
   else await page.goto(launcherFixtureUrl());
   if (!realTimeStartup) {
@@ -40,8 +41,10 @@ async function mockLauncherUpdateHost(page) {
         state.opened.push(payload.url);
         return { ok: true };
       }
-      if (method !== 'release_update_json') return { ok: true };
-      state.requests.push(payload.url);
+       if (method !== 'release_update_json') return { ok: true };
+       state.requests.push(payload.url);
+       if (payload.url.startsWith('https://api.github.com/') && state.rateLimit) return { ok: false, code: 'github_rate_limit' };
+       if (payload.url.startsWith('https://api.github.com/') && state.forbidden) return { ok: false, code: 'github_unavailable' };
       if (state.offline) return { ok: false };
       if (payload.url === releases + 'index.json') return { ok: true, data: {
         schema_version: 1, latest_stable: state.latest, releases: [{ version: state.latest, date: '2026-11-25', downloads: [
@@ -127,6 +130,14 @@ test('Launcher persists update settings, checks Beta only after opt-in, and hand
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toContainText(/失败|无法|重试/);
   await page.evaluate(() => { window.testUpdateHost.offline = false; });
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; });
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(page.locator('#launcherUpdateStatus')).toHaveText('GitHub 请求次数已达上限，请稍后重试。');
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = false; });
+  await page.evaluate(() => { window.testUpdateHost.forbidden = true; });
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(page.locator('#launcherUpdateStatus')).toHaveText('无法读取 GitHub 发布信息，请稍后重试。');
+  await page.evaluate(() => { window.testUpdateHost.forbidden = false; });
   await page.locator('#launcherIncludeBeta').uncheck();
   await page.locator('#launcherCheckUpdates').click();
   await expect(badge).toContainText('1.13.0');
@@ -286,6 +297,8 @@ async function mockLocalRuntimeBackend(page) {
       value: { writeText: async (text) => window.__runtimeReports.push(text) },
     });
     window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async (payload) => {
+      if (method === 'send_notification') (window.__taskNotifications ??= []).push(payload);
+      if (method === 'cancel_transcription') window.__cancelledTranscription = true;
       if (method === 'get_config') return initialConfig;
       if (method === 'get_local_runtime') {
         window.__runtimeRequests.push(payload);
@@ -303,6 +316,31 @@ async function mockLocalRuntimeBackend(page) {
 async function openRuntimeSettings(page) {
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
+}
+
+for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
+  test('concurrent OCR event leaves transcription active and cancellable: ' + code, async ({ page }) => {
+    await mockLocalRuntimeBackend(page);
+    await page.evaluate(() => { window.MAWLauncher.config.notifyOnComplete = true; });
+    await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
+    await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+    await page.locator('#recognitionExpand').click();
+    await page.locator('#apiKey').fill('sk-mock-key');
+    await page.locator('#start').click();
+    await expect(page.locator('#stop')).toBeEnabled();
+    await openRuntimeSettings(page);
+    const install = page.locator('#installOcrRuntime');
+    await install.click();
+    await expect(install).toHaveText('取消安装');
+    await page.evaluate(code => window.MAWLauncher.onBackendEvent({ type: 'error', code, detail: 'OCR only' }), code);
+    await expect(install).not.toHaveText('取消安装');
+    if (code.endsWith('_failed')) await expect(page.locator('#errorNotice')).toBeVisible();
+    await page.locator('#navTranscribe').click();
+    await expect(page.locator('#stop')).toBeVisible();
+    expect(await page.evaluate(() => window.__taskNotifications || [])).toEqual([]);
+    await page.locator('#stop').click();
+    await expect.poll(() => page.evaluate(() => window.__cancelledTranscription)).toBe(true);
+  });
 }
 
 test('a stalled download reports silence, retries the same target and allows an acknowledged cancel', async ({ page }) => {
@@ -1543,7 +1581,8 @@ test('Launcher settings switch between accessible tabs and deep links', async ({
   expect(tabLayout.overflow).toBe(false);
 });
 
-test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }) => {
+test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }, testInfo) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   await gotoLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
 
@@ -1557,14 +1596,24 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
     return { gridColumnStart: style.gridColumnStart, gridColumnEnd: style.gridColumnEnd };
   })).toEqual({ gridColumnStart: '1', gridColumnEnd: '-1' });
   await expect(regionalHint.locator('button')).toHaveCount(1);
-  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → 运行环境');
-  await expect(regionalHint).toContainText('配置阿里云百炼地域。');
+  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → AI 模型');
+  await expect(regionalHint).toContainText('配置服务地域。');
+  await expect(page.locator('#dashscopeRegionOptions')).not.toHaveAttribute('open');
   await page.locator('#openDashscopeRegionSettings').click();
   await expect(page.locator('#pageSettings')).toBeVisible();
   await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#settingsRuntimeTab')).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('#dashscopeRegionPanel')).toBeVisible();
   await expect(page.locator('#dashscopeRegionPanel h3')).toHaveText('阿里云百炼 地域设置');
+  await expect(page.locator('#region')).toHaveValue('beijing');
+  await expect(page.locator('#dashscopeRegionOptions')).toContainText('现有密钥可能无法使用');
+  await page.locator('#region').selectOption('singapore');
+  expect(await page.locator('#dashscopeRegionOptions').evaluate(el => {
+    const top = el.querySelector('summary').getBoundingClientRect().bottom;
+    return el.querySelector('[data-i18n="region_warning"]').getBoundingClientRect().top - top;
+  })).toBeGreaterThanOrEqual(8);
+  await page.locator('#dashscopeRegionPanel').screenshot({path: testInfo.outputPath('region.png')});
+  await page.locator('#region').selectOption('beijing');
   expect(await page.locator('#dashscopeRegionPanel').evaluate((element) => element.parentElement?.id)).toBe('settingsLlmPanel');
 });
 
@@ -1687,6 +1736,79 @@ test('keeps local runtime events working after the page learns that installation
 
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeReady' }));
   await expect(page.locator('#status')).toHaveText('本地模型支持已安装完成');
+});
+
+test('alignment refresh preserves the independently installed local MOSS runtime', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    const runtime = { ok: true, ready: true, status: 'ready', path: 'moss-runtime' };
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return { ...initial, localRuntime: runtime };
+      if (method === 'get_local_runtime') return runtime;
+      if (method === 'get_local_models') return { ok: true, runtime, models: [] };
+      if (method === 'get_alignment_models') return { ok: true,
+        models: initial.alignmentModels.map(model => ({ ...model, runtimeAvailable: false, status: 'missing' })),
+        runtime: { ready: false, path: 'default-runtime' }, modelCacheRoot: '/alignment-scanned' };
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#provider').selectOption('local');
+  await page.locator('#model').selectOption('moss-transcribe-diarize-local');
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.localRuntime.path)).toBe('moss-runtime');
+  await page.evaluate(() => {
+    window.MAWLauncher.config.modelCacheRoot = '/before-refresh';
+    window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+  });
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('/alignment-scanned');
+  expect(await page.evaluate(() => window.MAWLauncher.config.localRuntime)).toMatchObject({ ready: true, path: 'moss-runtime' });
+});
+
+test('runtime rescan retains inventory during delayed success and failure', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    localStorage.setItem('maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' }));
+    const state = window.scanTest = { pending: false, version: '1.0', fail: false };
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return initial;
+      if (method === 'get_local_runtime') return { ok: true, status: 'ready', ready: true };
+      if (method === 'get_local_runtime_inventory') {
+        if (state.pending) await new Promise(resolve => { state.release = resolve; });
+        return state.fail ? { ok: false, error: 'scan failed' } : {
+          ok: true, inventory: { status: 'ready', runtimeVersionInstalled: state.version,
+            components: [{ name: 'torch', installed: true }] },
+        };
+      }
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsRuntimeTab').click();
+  await page.locator('#toggleLocalRuntimeInventory').click();
+  const inventory = page.locator('#localRuntimeInventory');
+  await expect(inventory).toContainText('1.0');
+  await page.evaluate(() => { window.scanTest.pending = true; window.scanTest.version = '2.0'; });
+  const settingsScroll = page.locator('.settings-scroll');
+  await page.locator('#refreshLocalRuntime').click();
+  await expect.poll(() => page.evaluate(() => typeof window.scanTest.release)).toBe('function');
+  const scrollBefore = await settingsScroll.evaluate(node => node.scrollTop);
+  await expect(inventory).toContainText('1.0');
+  await expect(page.locator('#toggleLocalRuntimeInventory')).toHaveAttribute('aria-expanded', 'true');
+  expect(await settingsScroll.evaluate(node => node.scrollTop)).toBe(scrollBefore);
+  await page.evaluate(() => window.scanTest.release());
+  await expect(inventory).toContainText('2.0');
+  await page.evaluate(() => { window.scanTest.release = null; window.scanTest.fail = true; });
+  await page.locator('#refreshLocalRuntime').click();
+  await expect.poll(() => page.evaluate(() => typeof window.scanTest.release)).toBe('function');
+  await expect(inventory).toContainText('2.0');
+  await page.evaluate(() => window.scanTest.release());
+  await expect(inventory).toContainText('scan failed');
+  await expect(inventory.locator('.field-error')).toBeVisible();
+  await expect(inventory).toContainText('2.0');
 });
 
 test('local runtime check sits above the local model settings entry and deep-links to the Runtime tab top', async ({ page }) => {
@@ -2107,6 +2229,7 @@ test('LLM HTTP failures give provider-aware actions without showing the key', as
 });
 
 test('runtime errors show an actionable notice outside the log', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
   await gotoLauncher(page);
   await expect(page.locator('#workflowReadiness')).toBeVisible();
   await expect(page.locator('#status')).toBeHidden();
@@ -2262,6 +2385,7 @@ test('error notice and status remain above the fixed footer at desktop and narro
 });
 
 test('error reports copy safe details and support file URL fallback', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
   await gotoLauncher(page);
   await page.locator("#recognitionExpand").click();
   await page.locator('#apiKey').fill('sk-secret-test-key');
@@ -3219,3 +3343,114 @@ for (const entry of ['cleanup', 'llm']) {
     await expect(page.locator('#toolboxModelOutput')).toHaveText('pending result saved');
   });
 }
+
+test('alignment cache keeps installed models and downloads only verified missing models', async ({page}, testInfo) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    window.requests = [];
+    window.states = ['installed', 'installed'];
+    window.pywebview = {api: new Proxy({}, {get: (_, method) => method === 'then' ? undefined : async payload => {
+      // Like the native bridge, return a copy: UI refreshes must not mutate the backend catalog.
+      if (method === 'get_config') return structuredClone(config);
+      if (method === 'save_settings' && payload.modelCacheRoot) {
+        window.root = payload.modelCacheRoot;
+        return {ok:true, modelCacheRoot:window.root};
+      }
+      if (method === 'choose_folder') {
+        window.cancelled = true;
+        return {ok:false, cancelled:true};
+      }
+      if (method === 'get_alignment_models' && window.root) {
+        if (window.root.endsWith('empty')) return {ok:true, models:[]};
+        return {ok:false};
+      }
+      if (method === 'get_alignment_models' && window.delay) {
+        window.delay = false;
+        return new Promise(resolve => {
+          window.releases.push(() => resolve({ok:true, modelCacheRoot:'D:/Demo/cache',
+            models:config.alignmentModels.map(m => ({...m, installed:true,status:'installed'}))}));
+        });
+      }
+      if (method === 'get_alignment_models') return {ok:true, modelCacheRoot:'D:/Demo/cache',
+        models: config.alignmentModels.map((m,i) => ({...m, runtimeAvailable:true, status:window.states[i], installed:window.states[i] === 'installed'})).filter(m => m.id !== window.omitModel)};
+      if (method === 'prepare_alignment_model') {
+        window.requests.push(payload.modelId);
+        if (window.requests.length === 1) return {ok:false, code:'alignment_prepare_failed'};
+        window.states[1] = 'installed';
+        return {ok:true, alreadyInstalled:true};
+      }
+      return {ok:true};
+    }})};
+  }, config);
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  const open = async states => {
+    await page.evaluate(states => {
+      window.states = states;
+      window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+    }, states);
+  };
+  const button = page.locator('#prepareAlignmentModel');
+  await open(['installed','installed']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(2);
+  await expect(button).toBeHidden();
+  await page.locator('#alignmentModelSettingsSection').screenshot({path:testInfo.outputPath('installed.png')});
+  await open(['unknown','checking']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(0);
+  await expect(button).toBeHidden();
+  await open(['missing','missing']);
+  await expect(button).toBeEnabled();
+  await open(['installed','missing']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(1);
+  const installed = page.locator('#localAlignmentModelList button.ready');
+  await installed.click();
+  await installed.evaluate(el => { window.manualRow = el; });
+  await page.locator('#settingsLlmTab').click();
+  // Wait for the new list, not the pre-refresh state, before checking the selection.
+  await expect.poll(() => installed.evaluate(el => el === window.manualRow)).toBe(false);
+  await expect(installed).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toBeHidden();
+  // Removing the selected model restores the missing-model fallback.
+  await page.evaluate(id => { window.omitModel = id; }, config.alignmentModels[0].id);
+  await page.locator('#settingsLlmTab').click();
+  await expect(installed).toHaveCount(0);
+  await expect(page.locator('#localAlignmentModelList [aria-pressed=true]')).toHaveAttribute('data-model-id', config.alignmentModels[1].id);
+  await page.evaluate(() => { window.omitModel = null; });
+  await button.click();
+  await expect(page.locator('#errorNotice')).toBeVisible();
+  await expect(page.locator('#pageSettings #errorNotice')).toBeVisible();
+  await page.locator('#errorNoticeAction').click();
+  await expect.poll(() => page.evaluate(() => window.requests)).toEqual([config.alignmentModels[1].id, config.alignmentModels[1].id]);
+  await expect(button).toBeHidden();
+  await page.locator('#navTranscribe').click();
+  await open(['installed','installed']);
+  await expect(button).toBeHidden();
+  await open(['installed','missing']);
+  await expect(button).toBeEnabled();
+  await page.locator('#pickLocalModelCachePath').evaluate(el => el.click());
+  await page.waitForFunction(() => window.cancelled);
+  await expect(button).toBeEnabled();
+  expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/cache');
+  await page.evaluate(() => { window.releases = []; });
+  for (const count of [1, 2]) {
+    await page.evaluate(() => {
+      window.delay = true;
+      window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+    });
+    await page.waitForFunction(count => window.releases.length === count, count);
+  }
+  for (const name of ['failed', 'empty']) {
+    await page.locator('#localModelCachePath').evaluate((input, name) => {
+      input.value = 'D:/Demo/' + name;
+      input.dispatchEvent(new Event('change', { bubbles:true }));
+    }, name);
+    await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
+    await expect(page.locator('#localModelCachePath')).toBeEnabled();
+    await page.evaluate(() => window.releases.pop()());
+    await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(0);
+    await expect(button).toBeHidden();
+    expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
+  }
+});

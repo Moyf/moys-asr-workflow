@@ -47,7 +47,8 @@ function prepareSaveFields({ forFileExport = false } = {}) {
   const out = currentProjectContent();
   if (forFileExport && !MaweProjectMediaInputs.currentMediaBlobUrl
       && MaweBoot.SERVER_CONFIG?.autoLoadedMediaPath) {
-    out.media = MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
+    out.media = MaweBoot.SERVER_CONFIG.sampleSession && MaweBoot.SERVER_CONFIG.sampleExportMedia
+      ? MaweBoot.SERVER_CONFIG.sampleExportMedia : MaweBoot.SERVER_CONFIG.autoLoadedMediaPath;
   }
   return out;
 }
