@@ -99,6 +99,24 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 desktop.save_project(original, "separate.mosp")
                 browser.save_project(edited)  # Its own previous write is the new baseline.
 
+    def test_edit_does_not_replace_settings_that_cannot_be_read(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            blank = server_editor.load_blank_project(None)
+            with server_editor.EditorServer(("127.0.0.1", 0), blank, settings_path=path) as server:
+                server.save_workspace("Keep", {"navigation": {}}, overwrite=False)
+                before = path.read_bytes()
+                with mock.patch.object(Path, "read_text", side_effect=PermissionError("busy")):
+                    with self.assertRaises(PermissionError):
+                        server.set_auto_open_last_project(False)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertIn("Keep", server.settings.saved_workspaces)
+                for source in (b"invalid", b"[]"):
+                    path.write_bytes(source)
+                    with self.assertRaises((OSError, ValueError)):
+                        server.set_auto_open_last_project(False)
+                    self.assertEqual(path.read_bytes(), source)
+
     def test_two_servers_update_only_their_own_settings_fields(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

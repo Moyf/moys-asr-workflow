@@ -88,8 +88,32 @@ export function initPreviewAudio() {
     }
   }
 
+  // A sibling Save As keeps the media, but the server retires every URL for
+  // the previous project. Rebuild the active audition with the new credentials.
+  function rebindAfterSave(previous) {
+    const state = binding;
+    if (!state?.overridden || state.generation !== previous.bindingGeneration
+        || state.sourceId !== previous.sourceMediaId || state.player !== MaweCoreState.player
+        || state.epoch !== MaweProjectLoad.projectBindingEpoch || state.config !== MaweBoot.SERVER_CONFIG) {
+      sync();
+      return;
+    }
+    state.list.abort();
+    state.request?.abort();
+    binding = { ...state, list: new AbortController(), request: null, refresh: true,
+      generation: state.config.bindingGeneration, sourceId: state.config.sourceMediaId };
+    sync();
+  }
+
   function sync() {
-    if (MaweState.projectLoadPending || live(binding)) return;
+    if (MaweState.projectLoadPending) return;
+    if (live(binding)) {
+      if (!importOwner && binding.refresh && !binding.request) {
+        menu.value = binding.active;
+        void select();
+      }
+      return;
+    }
     const config = MaweBoot.SERVER_CONFIG;
     const player = MaweCoreState.player;
     const originalSource = boundSource(player);
@@ -190,7 +214,7 @@ export function initPreviewAudio() {
     if (importOwner || !live(state)) return;
     state.request?.abort();
     const choice = menu.value;
-    if (choice === state.active) {
+    if (choice === state.active && !state.refresh) {
       state.request = null;
       menu.removeAttribute('aria-busy');
       menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
@@ -271,6 +295,7 @@ export function initPreviewAudio() {
       oldPlayer.parentNode.replaceChild(candidate, oldPlayer);
       MaweCoreState.player = state.player = candidate;
       state.active = choice;
+      state.refresh = false;
       label.textContent = choice === '' ? tr('原始试听') : `${tr('音轨')} ${Number(choice) + 1}`;
       state.overridden = !restoringOriginal;
       committed = true;
@@ -299,13 +324,18 @@ export function initPreviewAudio() {
         menu.removeAttribute('aria-busy');
         menu.title = tr('仅切换试听和波形，不更改识别、静音扫描或导出音轨');
         status.textContent = '';
+        if (!committed && state.refresh && !importOwner && live(state)
+            && choice !== state.originalChoice && !signal.aborted) {
+          menu.value = state.originalChoice;
+          void select();
+        }
       }
     }
   }
 
   menu.addEventListener('change', () => void select());
   MawePreviewAudio = Object.freeze({
-    sync,
+    sync, rebindAfterSave,
     beginMediaImport,
     restoreProjectWaveform: () => showWaveform(null, null, true),
     get active() { return ownsBinding(binding) && binding.overridden; },

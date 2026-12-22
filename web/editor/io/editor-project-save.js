@@ -23,6 +23,7 @@ import { MaweServerSave } from './editor-server-save.js';
 import { MaweProjectMediaInputs } from './editor-project-media-inputs.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 export let MaweProjectSave;
+import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { initRecoveryDrafts } from './editor-recovery-drafts.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 export function initMaweProjectSave() {
@@ -398,6 +399,7 @@ try {
             Object.assign(config, { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId,
               thumbnailBinding: result.thumbnailBinding, thumbnailBaseReady: result.thumbnailBaseReady,
               thumbnailAutoPending: result.thumbnailAutoPending });
+            MawePreviewAudio?.rebindAfterSave?.(result.previousBinding);
           } else if (!MaweServerSave.acceptSavedMediaDetach(result)) return false;
           MaweCoreState.waveformEditor?.setThumbnailBinding?.(config.thumbnailBinding);
         }

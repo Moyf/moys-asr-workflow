@@ -92,6 +92,35 @@ function canonicalProject(page) {
   });
 }
 
+test('desktop sibling Save As keeps a live preview and can switch back to project audio', async ({ page }) => {
+  const original = join(dir, 'preview-before.mosp');
+  const before = readFileSync(project);
+  writeFileSync(original, before);
+  const local = await startServer(original, join(dir, 'dual-track.mp4'), await findFreePort(), { extractWaveform: true });
+  try {
+    await disableOnboarding(page);
+    await page.goto(new URL('?maw-webview=1', local.url).href);
+    const menu = page.locator('#media-preview-audio-track');
+    await expect(menu).toHaveValue('0');
+    const source = (await playback(page)).source;
+    await menu.selectOption('1');
+    await expect.poll(async () => (await playback(page)).source, {timeout: 25000}).toContain('previewAudio=');
+    const previous = (await playback(page)).source;
+    expect(await page.evaluate(() => MaweProjectSave.saveProjectAsToFile({
+      promptForFilename: () => 'preview-after.mosp',
+    }))).toBe(true);
+    await expect.poll(async () => (await playback(page)).source, {timeout: 12000}).not.toBe(previous);
+    await expect.poll(async () => (await playback(page)).source, {timeout: 25000}).toContain('previewAudio=');
+    await expect(menu).toHaveValue('1');
+    await expect.poll(async () => (await waveform(page))?.track).toBe(1);
+    await menu.selectOption('0');
+    await expect.poll(async () => (await playback(page)).source).toBe(source);
+    await expect.poll(async () => (await waveform(page))?.track).toBe(0);
+    expect(readFileSync(original)).toEqual(before);
+    expect(JSON.parse(readFileSync(join(dir, 'preview-after.mosp'), 'utf8')).media_metadata.selected_audio_track).toBe(0);
+  } finally { await local.stop(); }
+});
+
 test('local Editor switches real playback and visual waveform without changing project or export binding', async ({ page }, info) => {
   await disableOnboarding(page);
   // Suppress only the unrelated first-run tips dialog, not preview or media requests.

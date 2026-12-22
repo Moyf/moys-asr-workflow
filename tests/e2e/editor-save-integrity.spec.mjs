@@ -157,6 +157,25 @@ for (const loseReceipt of [false, true]) {
   });
 }
 
+test('a stale WebView tab may export a copy but never overwrites a newer server binding', async ({ page, context }) => {
+  const stale = await context.newPage();
+  await open(stale, new URL('?maw-webview=1', server.url).href);
+  await edit(stale, 'keep my changes');
+  await edit(page, 'newer on disk');
+  expect(await save(page)).toBe(true);
+  expect(await save(stale)).toBe(false);
+  await stale.evaluate(() => { window.prompt = () => 'from-stale.mosp'; });
+  const download = stale.waitForEvent('download');
+  stale.once('dialog', dialog => dialog.accept());
+  await stale.locator('.hint-save-conflict .hint-project-action').click();
+  const path = await (await download).path();
+  expect(getMainTrack(JSON.parse(readFileSync(path, 'utf8'))).segments[0].text).toBe('keep my changes');
+  expect(await dirty(stale)).toBe(true);
+  expect(await save(stale, true)).toBe(false);
+  expect(persisted()).toBe('newer on disk');
+  await stale.close();
+});
+
 test('lost acknowledgement for a desktop sibling write binds just that file and never replays', async ({ page }) => {
   await open(page, new URL('?maw-webview=1', server.url).href);
   let writes = 0, reads = 0;

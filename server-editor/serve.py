@@ -341,13 +341,17 @@ def load_default_server_settings() -> ServerSettings:
     return ServerSettings()
 
 
-def read_server_settings(path: Path) -> ServerSettings:
-    """Read tolerant local settings; malformed or missing files reset to safe defaults."""
+def read_server_settings(path: Path, *, for_update: bool = False) -> ServerSettings:
+    """Startup can use defaults. A failed re-read must never authorize overwriting settings."""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
+        if for_update:
+            raise
         return ServerSettings()
     if not isinstance(payload, dict):
+        if for_update:
+            raise ValueError("编辑器配置无效，已保留原文件")
         return ServerSettings()
 
     projects: list[RecentProject] = []
@@ -2289,8 +2293,11 @@ class EditorServer(ThreadingHTTPServer):
             yield
             return
         with file_mutex(path.with_suffix(".lock"), timeout=5):
-            if path.exists():
-                self.settings = read_server_settings(path)
+            try:
+                self.settings = read_server_settings(path, for_update=True)
+            except FileNotFoundError:
+                # The first settings write has no previous file.
+                pass
             previous = self.settings
             try:
                 yield
