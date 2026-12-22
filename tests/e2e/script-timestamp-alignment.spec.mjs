@@ -1,5 +1,8 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import { test, expect } from '@playwright/test';
+import { disableLauncherStartupCard } from './launcher-ready.mjs';
+
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
 async function openScriptMode(page) {
   await page.goto(launcherFixtureUrl());
@@ -192,6 +195,10 @@ test('input check needs no model, keeps current project and invalidates on input
     document.getElementById('jsonPath').value = '/tmp/existing.mosp';
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => {
+      if (['run_timestamp_alignment', 'start_alignment_server'].includes(method)) {
+        window.unexpectedAlignmentRequest = method;
+        return { ok: false };
+      }
       if (method !== 'check_script_alignment') return original(method, payload);
       window.scriptCheckPayload = payload;
       return { ok: true, report: { strategy: 'single', scriptLines: 2, chunks: 1, durationMs: 10000, audioTrack: 0 } };
@@ -200,7 +207,8 @@ test('input check needs no model, keeps current project and invalidates on input
   await page.locator('#toolboxUtilityMediaPath').fill('/tmp/audio.wav');
   await page.locator('#toolboxTimestampScriptPath').fill('/tmp/script.txt');
   await page.locator('#checkScriptAlignment').click();
-  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('未加载模型、未生成字幕');
+  await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('输入与分块检查通过，请继续生成并听审。');
+  expect(await page.evaluate(() => window.unexpectedAlignmentRequest)).toBeUndefined();
   await expect(page.locator('#toolboxTimestampCheckResult')).toContainText('整段对齐 · 2 行 · 1 个块');
   await expect(page.locator('#jsonPath')).toHaveValue('/tmp/existing.mosp');
   expect(await page.evaluate(() => window.scriptCheckPayload.projectPath)).toBeUndefined();
@@ -248,15 +256,24 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   await page.locator('#toolboxInputPath').fill('/tmp/existing.mosp');
   await page.locator('#postprocessScriptPath').fill('/tmp/corrected.txt');
   const guidance = page.locator('#toolboxScriptAlignmentGuidance');
-  await expect(guidance).toContainText('如果不需要生成转录结果，可以直接使用');
+  await expect(guidance).toContainText('只有录音和文稿？试试');
   await expect(guidance).toHaveRole('note');
-  await expect(guidance).toHaveCSS('border-left-width', '2px');
-  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('使用文稿来匹配和修正转录后的字幕文本。');
+  const spaceAbove = await guidance.evaluate((note) =>
+    note.getBoundingClientRect().top - note.previousElementSibling.getBoundingClientRect().bottom);
+  expect(spaceAbove).toBeGreaterThanOrEqual(8);
+  const linkGap = await guidance.evaluate((note) => {
+    const label = note.querySelector('span').getBoundingClientRect();
+    const link = note.querySelector('button').getBoundingClientRect();
+    return Math.max(link.left - label.right, link.top - label.bottom);
+  });
+  expect(linkGap).toBeGreaterThanOrEqual(8);
+  await expect(guidance.locator('xpath=preceding-sibling::*[1]')).toHaveText('文稿文字会替换字幕文字；原字幕时间保持不变。');
   const gap = await guidance.evaluate((element) => element.nextElementSibling.getBoundingClientRect().top - element.getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);
   await page.locator('#toolboxMatchPanel').screenshot({ path: test.info().outputPath('script-matching-guidance.png') });
   await page.evaluate(() => document.getElementById('langEn').click());
+  await expect(guidance).toContainText('Have only audio and a manuscript? Try');
   await expect(page.locator('#openScriptAlignmentTool')).toHaveText('Media tools / Script matching');
   await page.locator('#openScriptAlignmentTool').click();
   await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();
