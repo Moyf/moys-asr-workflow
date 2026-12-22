@@ -327,8 +327,10 @@ export function initMaweShortcuts() {
     }
     return { label: entry.label, chord: Array.isArray(value) ? value.join(', ') : String(value), reason: messageText };
   }
+  let loadedBindingSource = null;
   try {
-    const saved = JSON.parse(MaweHost.storage.getItem(BINDINGS_KEY) || '{}');
+    loadedBindingSource = MaweHost.storage.getItem(BINDINGS_KEY);
+    const saved = JSON.parse(loadedBindingSource || '{}');
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
       const candidate = {};
       const removedEnterBindings = [];
@@ -426,7 +428,12 @@ export function initMaweShortcuts() {
     }
   } catch (_) { /* Unavailable storage or invalid saved data: use defaults. */ }
 
-  function setBinding(id, value, { transfer = false } = {}) {
+  const shortcutSnapshots = new WeakMap();
+  function setBinding(id, value, { transfer = false, expectedState = null } = {}) {
+    const snapshot = expectedState && shortcutSnapshots.get(expectedState);
+    if (expectedState && (snapshot?.overrides !== overrides || snapshot?.id !== id || snapshot?.value !== value)) {
+      throw shortcutSettingsChanged();
+    }
     if (!commands.some(entry => entry.id === id)) throw new Error('Unknown shortcut');
     const next = { ...overrides };
     if (value === null || (id === 'edit' && (value === '' || value === 'Enter'))) delete next[id];
@@ -441,24 +448,41 @@ export function initMaweShortcuts() {
         if (!conflict || conflict.fixed || ![conflict.previousId, conflict.currentId].includes(id)) throw error;
         const otherId = conflict.previousId === id ? conflict.currentId : conflict.previousId;
         const other = commands.find(entry => entry.id === otherId);
-        const remaining = bindings(other, next).filter(binding => !effectiveBindings(
+        const previous = bindings(other, next);
+        const remaining = previous.filter(binding => !effectiveBindings(
           other, { [otherId]: [binding] },
         ).some(item => item.chord === conflict.chord));
-        if (remaining.length === bindings(other, next).length) throw error;
+        if (remaining.length === previous.length) throw error;
         next[otherId] = remaining;
-        competitors.set(otherId, other.label);
+        const released = competitors.get(otherId) || { label: other.label, chords: [] };
+        released.chords.push(...previous.filter(binding => !remaining.includes(binding)));
+        competitors.set(otherId, released);
       }
     }
+    // Another editor window can change the saved map while we record or confirm.
+    // Do not overwrite an owner the current in-memory map may not know about.
+    if (MaweHost.storage.getItem(BINDINGS_KEY) !== loadedBindingSource) {
+      throw shortcutSettingsChanged();
+    }
     if (competitors.size && !transfer) {
-      const shortcutCompetitors = [...competitors.values()];
-      throw Object.assign(new Error('快捷键冲突：' + shortcutCompetitors.join('、')), { shortcutCompetitors });
+      const shortcutReleased = [...competitors.values()];
+      const shortcutCompetitors = shortcutReleased.map(item => item.label);
+      const shortcutState = {};
+      shortcutSnapshots.set(shortcutState, { overrides, id, value });
+      throw Object.assign(new Error('快捷键冲突：' + shortcutCompetitors.join('、')), { shortcutCompetitors, shortcutReleased, shortcutState });
     }
     // A denied write must leave the live binding unchanged, too.
-    MaweHost.storage.setItem(BINDINGS_KEY, JSON.stringify(next));
+    const serialized = JSON.stringify(next);
+    MaweHost.storage.setItem(BINDINGS_KEY, serialized);
+    loadedBindingSource = serialized;
     overrides = next;
+  }
+  function shortcutSettingsChanged() {
+    return new Error('快捷键设置已在其他地方变更。请重新打开编辑器后再试。');
   }
   function resetBindings() {
     MaweHost.storage.setItem(BINDINGS_KEY, '{}');
+    loadedBindingSource = '{}';
     overrides = {};
   }
   function takeSavedBindingWarnings() { return savedBindingWarnings.splice(0); }

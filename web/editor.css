@@ -5306,6 +5306,11 @@
 .shortcut-settings { display: flex; flex-direction: column; gap: 12px; }
 .shortcut-settings-list { display: flex; flex-direction: column; gap: 10px; }
 .shortcut-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.shortcut-settings-transfer { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.shortcut-settings-transfer p { flex: 1 1 210px; margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.shortcut-settings-transfer-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
+.editor-settings-panel .shortcut-settings-transfer-actions button.shortcut-settings-transfer-confirm { color: var(--accent-active-fg, var(--bg-base)); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.editor-settings-panel .shortcut-settings-transfer-actions button.shortcut-settings-transfer-confirm:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .shortcut-settings-controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .editor-settings-panel .shortcut-settings-controls button.shortcut-settings-key { min-width: 84px; }
 .shortcut-settings-key[aria-pressed="true"] { outline: 2px solid var(--accent, #60a5fa); }
