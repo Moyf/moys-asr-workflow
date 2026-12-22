@@ -430,6 +430,18 @@ export function initMaweServerSave() {
   let serverSwitchQueue = Promise.resolve();
   let serverBindingUnknown = false;
   let serverSwitchIntent = null;
+  function acceptSavedMediaDetach(receipt) {
+    const config = MaweBoot.SERVER_CONFIG;
+    const previous = receipt.previousBinding;
+    if (!config || config.bindingGeneration !== previous.bindingGeneration
+        || config.sourceMediaId !== previous.sourceMediaId || config.contentRevision !== previous.contentRevision) return false;
+    serverBinding = { bindingGeneration: receipt.bindingGeneration, sourceMediaId: receipt.sourceMediaId };
+    serverBindingUnknown = false;
+    Object.assign(config, serverBinding, { thumbnailBinding: '', thumbnailBaseReady: false, thumbnailAutoPending: false,
+      canBurnVideoExport: false, canGreenScreenExport: false, burnVideoSourceName: null, burnVideoJobsUrl: null });
+    return true;
+  }
+
   function notifyProjectSwitch() {
     if (!MaweBoot.SERVER_CONFIG?.projectSwitchPageId) return null;
     const generation = MaweState.projectLoadGeneration;
@@ -698,6 +710,7 @@ export function initMaweServerSave() {
     hasUnsavedProjectChanges,
     scheduleAutoSaveFlush,
     openRecentProject,
+    acceptSavedMediaDetach,
     attachProjectToServer,
     renderMissingRecentProjectItem,
     markRecentProjectMissing,

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson,
+import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav,
   getMainTrack, makeTempDir, startServer } from './helpers.mjs';
 
 let directory, projectPath, server, other;
@@ -109,6 +109,51 @@ for (const independent of [false, true]) {
     await edit(page, 'published by A again');
     expect(await save(page, true)).toBe(true);
     expect(persisted()).toBe('published by A again');
+  });
+}
+
+for (const loseReceipt of [false, true]) {
+  test('media replacement advances the saving tab only, lost receipt: ' + loseReceipt, async ({ page, context }) => {
+    const path = join(directory, 'bound.mosp');
+    const media = join(directory, 'clip.wav');
+    const next = join(directory, 'replacement.wav');
+    generateWav(media, 3);
+    generateWav(next, 4);
+    const project = JSON.parse(readFileSync(projectPath, 'utf8'));
+    project.media = 'clip.wav';
+    writeFileSync(path, JSON.stringify(project));
+    other = await startServer(path, media, await findFreePort());
+    const stale = await context.newPage();
+    await open(stale, other.url);
+    await open(page, other.url);
+    const binding = tab => tab.evaluate(() => MaweBoot.SERVER_CONFIG.bindingGeneration);
+    const previous = await binding(page);
+    let writes = 0;
+    await page.route('**/api/project', async route => {
+      writes++;
+      if (loseReceipt && writes === 1) {
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort('failed');
+      } else await route.continue();
+    });
+    await page.locator('#load-media-file').setInputFiles(next);
+    await expect.poll(() => page.evaluate(() => MaweBoot.DATA.media)).toBe('replacement.wav');
+    // Replacing media saves the new reference immediately, before manual edits.
+    await expect.poll(() => binding(page)).toBe(previous + 1);
+    expect(writes).toBe(1);
+    expect(JSON.parse(readFileSync(path, 'utf8')).media).toBe('replacement.wav');
+    await edit(page, 'changed source');
+    expect(await save(page)).toBe(true);
+    expect(await binding(page)).toBe(previous + 1);
+    expect(await binding(stale)).toBe(previous);
+    expect(await page.evaluate(() => MaweBoot.SERVER_CONFIG.canBurnVideoExport)).toBe(false);
+    await edit(page, 'saved again');
+    expect(await save(page)).toBe(true);
+    expect(writes).toBe(3);
+    await edit(stale, 'stale tab');
+    expect(await save(stale, true)).toBe(false);
+    expect(getMainTrack(JSON.parse(readFileSync(path, 'utf8'))).segments[0].text).toBe('saved again');
+    await stale.close();
   });
 }
 

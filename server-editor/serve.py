@@ -2895,6 +2895,7 @@ class EditorServer(ThreadingHTTPServer):
             with self.settings_lock:
                 self._check_project_binding_locked(binding)
                 generation = self.binding_generation
+                previous_source = self.source_media_id
                 try:
                     revision = self.project.disk_revision
                     if binding is not None and self.project.json_path is not None and (
@@ -2906,15 +2907,24 @@ class EditorServer(ThreadingHTTPServer):
                     warnings = []
                     result = self._save_project_locked(project_data, filename, backup_limit=backup_limit,
                                                        backup_only=backup_only, warnings=warnings)
+                    # A browser media replacement can detach the old server source
+                    # without changing the project file. Only this request may adopt it.
+                    detached = (filename is None and not backup_only and request_id and revision
+                                and self.binding_generation == generation + 1 and self.project.media_path is None)
                     if binding_result is not None:
                         target, backup = result
+                        if detached:
+                            binding_result["previousBinding"] = {
+                                "bindingGeneration": generation, "sourceMediaId": previous_source,
+                                "contentRevision": revision.token,
+                            }
                         binding_result.update(self._project_binding_payload_locked())
                         binding_result.update(ok=True, committed=not backup_only, warnings=warnings,
                                               filename=target.name, backup=backup.name if backup else None)
                         if request_id:
                             binding_result["saveRequestId"] = request_id
                     # Keep only the last same-file receipt, never the project body.
-                    if not backup_only and generation == self.binding_generation:
+                    if not backup_only and (generation == self.binding_generation or detached):
                         self.last_save_receipt = (
                             (request_id, revision.token, binding_result.copy())
                             if request_id and binding_result and revision else None
@@ -2930,10 +2940,17 @@ class EditorServer(ThreadingHTTPServer):
     def confirm_project_save(self, request: dict) -> dict | None:
         """Read-only recovery for a lost acknowledgement. Never replay a write."""
         with self.settings_lock:
-            self._check_project_binding_locked(request)
             receipt = self.last_save_receipt
             if not receipt or receipt[:2] != (request.get("saveRequestId"), request.get("contentRevision")):
                 return None
+            self._check_project_binding_locked(receipt[2])
+            previous = receipt[2].get("previousBinding")
+            if previous:
+                if (type(request.get("bindingGeneration")) is not int
+                        or any(request.get(key) != value for key, value in previous.items())):
+                    return None
+            else:
+                self._check_project_binding_locked(request)
             revision = self.project.disk_revision
             if not revision or not self.project.json_path or revision.token != receipt[2]["contentRevision"]:
                 return None

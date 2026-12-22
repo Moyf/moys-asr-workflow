@@ -282,9 +282,16 @@ function batchDirtyIndicatorUpdates(edit, editedMainCueIndex) {
   }
 
   function matchesReceipt(result, request) {
+    const previous = result?.previousBinding;
+    const sameBinding = !previous && result?.bindingGeneration === request.bindingGeneration
+      && result?.sourceMediaId === request.sourceMediaId;
+    const detached = previous && !request.backupOnly && request.saveRequestId
+      && previous.bindingGeneration === request.bindingGeneration && previous.sourceMediaId === request.sourceMediaId
+      && previous.contentRevision === request.contentRevision && result.bindingGeneration === request.bindingGeneration + 1
+      && typeof result.sourceMediaId === 'string' && result.sourceMediaId && result.sourceMediaId !== request.sourceMediaId;
     return result?.ok === true && typeof result.filename === 'string'
       && result.saveRequestId === request.saveRequestId
-      && result.bindingGeneration === request.bindingGeneration && result.sourceMediaId === request.sourceMediaId
+      && (sameBinding || detached)
       && result.committed === !request.backupOnly && typeof result.contentRevision === 'string'
       && result.contentRevision.length > 0 && (result.contentRevision === request.contentRevision) === request.backupOnly;
   }
@@ -369,6 +376,7 @@ try {
         throw new Error(translatedEditorText(result.error || '写入失败，工程未保存。'));
       }
       if (!backupOnly) {
+        if (result.previousBinding && !MaweServerSave.acceptSavedMediaDetach(result)) return false;
         config.contentRevision = result.contentRevision;
         const warnings = result.warnings || [];
         markProjectSaved(result.filename, result.backup, { silent: silent || warnings.length > 0, contentFingerprint, epoch: contentEpoch });
