@@ -2404,6 +2404,22 @@ test('spacing options and punctuation width protect numeric expressions and line
   assert.equal(process(twice, { punctuationWidth: 'full' }), twice);
 });
 
+test('width conversion keeps full-width punctuation inside URL paths and queries', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  assert.equal(half('访问 https://example.com/甲，乙/字幕 结束！'), '访问 https://example.com/甲，乙/字幕 结束!');
+  assert.equal(half('（www.example.com/甲（乙）/字幕?q=一：二）！'), '(www.example.com/甲（乙）/字幕?q=一：二)!');
+  assert.equal(half('链接 example.com/甲，乙。'), '链接 example.com/甲，乙.');
+  assert.equal(half('https://example.com，注意！'), 'https://example.com,注意!');
+});
+
+test('width conversion leaves the actual sentence shake shell intact', () => {
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(full('!!你好!!!'), '!!你好！!!');
+  assert.equal(full('>>!!你好!!!<<'), '>>!!你好！!!<<');
+  assert.equal(full('!!你好!!!'), full(full('!!你好!!!')));
+  assert.equal(full('你好!!!'), '你好！！！');
+});
+
 test('punctuation conversion preserves Chinese URL paths and shake markers', () => {
   const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
   assert.equal(full('访问(https://example.com/搜索?q=1)，结束!'), '访问（https://example.com/搜索?q=1），结束！');

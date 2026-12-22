@@ -361,16 +361,33 @@ export function createUtilsModule(dependencies) {
 
   function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
     const source = String(text == null ? '' : text);
-    const protectedPart = protectNumbers
-      ? /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}|[0-9０-９]+(?:[.．:：][0-9０-９]+)+/giu
-      : /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}/giu;
+    // Hosts stop before Chinese sentence punctuation. Paths, queries and fragments
+    // may contain the same characters literally, including matching parentheses.
+    const protectedPart = /(?:https?:\/\/|www\.)[^\s<>{}，。！？、；：（）/?#]+(?:[/?#][^\s<>{}]*)?|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#][^\s<>{}]*)?|\{\\[^}]*\}/giu;
     const ranges = [...protectedRanges];
-    for (const match of source.matchAll(protectedPart)) {
+    if (protectNumbers) {
+      for (const match of source.matchAll(/[0-9０-９]+(?:[.．:：][0-9０-９]+)+/gu)) {
+        ranges.push([match.index, match.index + match[0].length]);
+      }
+    }
+    for (let match; (match = protectedPart.exec(source)) !== null;) {
       let token = match[0];
-      if (/^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/|$))/i.test(token)) {
-        // Sentence punctuation and unmatched closing parentheses belong outside the URL.
-        token = token.replace(/[.,!?;:]+$/u, '');
-        while (token.endsWith(')') && (token.match(/\)/g) || []).length > (token.match(/\(/g) || []).length) token = token.slice(0, -1);
+      if (/^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]|$))/i.test(token)) {
+        // Stop at an unmatched closing delimiter even when more text follows it.
+        let ascii = 0;
+        let wide = 0;
+        for (let index = 0; index < token.length; index++) {
+          if (token[index] === '(') ascii++;
+          if (token[index] === '（') wide++;
+          if (token[index] === ')') ascii--;
+          if (token[index] === '）') wide--;
+          if (ascii < 0 || wide < 0) {
+            token = token.slice(0, index);
+            protectedPart.lastIndex = match.index + index;
+            break;
+          }
+        }
+        token = token.replace(/[.,!?;:，。！？、；：]+$/u, '');
       }
       if (token) ranges.push([match.index, match.index + token.length]);
     }
@@ -396,16 +413,18 @@ export function createUtilsModule(dependencies) {
   }
 
   function punctuationWidth(text, direction) {
-    const source = String(text == null ? '' : text);
+    // Parse sentence effects before treating the remaining exclamation marks as punctuation.
+    const { body: source, shells } = sentenceShells(text);
     const markers = assMarkedRanges(source, '!!').flatMap(({ start, end, width }) => [[start, start + width], [end, end + width]]);
     const half = ',.!?;:()';
     const full = '，。！？；：（）';
     const from = direction === 'full' ? half : full;
     const to = direction === 'full' ? full : half;
-    return mapUnprotected(source, (part) => Array.from(part, (char) => {
+    const converted = mapUnprotected(source, (part) => Array.from(part, (char) => {
       const index = from.indexOf(char);
       return index < 0 ? char : to[index];
     }).join(''), true, markers);
+    return rebuildShells(converted, shells);
   }
 
   // Preview and apply share this order: Markdown -> trim -> capitalization ->

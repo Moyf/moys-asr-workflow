@@ -327,6 +327,25 @@ test('text processing converts clear Chinese numbers with surrounding spaces', a
   await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText(' 186 ，等三两分钟，八九不离十');
 });
 
+for (const [direction, original, expected] of [
+  ['half', '访问 https://example.com/甲，乙/字幕 结束！', '访问 https://example.com/甲，乙/字幕 结束!'],
+  ['full', '!!你好!!!', '!!你好！!!'],
+]) {
+  test(`punctuation ${direction} preserves protected text through preview, apply and undo`, async ({ page }) => {
+    await seed(page, { text: original, timed: false });
+    await page.locator('#text-process-btn').click();
+    await removeTextProcessPrefill(page);
+    const step = await addTextProcessStep(page, 'punctuationWidth');
+    await step.getByRole('combobox', { name: '转换方向' }).selectOption(direction);
+    await expect(page.locator('#text-process-preview .replace-preview-after')).toHaveText('处理后：' + expected);
+    await page.locator('#text-process-confirm').click();
+    const text = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text);
+    expect(await text()).toBe(expected);
+    await page.locator('#undo-btn').click();
+    expect(await text()).toBe(original);
+  });
+}
+
 test('ordered typography steps retain preset choices, preview, repeat and undo', async ({ page }, testInfo) => {
   const original = '用AI处理3.14秒,  时间12:30!';
   await seed(page, { text: original, timed: false });
