@@ -4110,6 +4110,17 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["pid"], 4321)
         self.assertEqual(result["url"], "http://127.0.0.1:9876/")
 
+    def test_server_stop_keeps_start_lock_until_external_stop_completes(self) -> None:
+        def probe(*args, **kwargs):
+            self.assertTrue(self.api._server_start_lock.locked())
+            return True
+
+        with mock.patch("maw.gui_web._wait_for_server", side_effect=probe), \
+                mock.patch("maw.gui_web._stop_external_maw_server", side_effect=probe) as stop:
+            self.assertTrue(self.api.stop_server({"port": "9876"})["stopped"])
+        stop.assert_called_once_with(9876)
+        self.assertFalse(self.api._server_start_lock.locked())
+
     def test_stop_server_can_stop_a_verified_external_maw_process(self) -> None:
         with mock.patch("maw.gui_web._wait_for_server", return_value=True):
             with mock.patch("maw.gui_web._stop_external_maw_server", return_value=True) as stop_external:

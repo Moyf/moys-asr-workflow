@@ -187,8 +187,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("[deprecated] " + RETIREMENT_MESSAGE, file=sys.stderr)
     if args.alignment_check and not args.align_script:
         parser.error("--alignment-check 需要 --align-script")
-    if args.inspect_subtitles or args.shift_subtitles or args.upgrade_project:
-        return _run_subtitle_file(parser, args)
+    for path in (args.inspect_subtitles, args.shift_subtitles, args.upgrade_project):
+        if path is not None:
+            if not path.strip():
+                parser.error("字幕或工程文件路径不能为空")
+            return _run_subtitle_file(parser, args)
     if args.offset_ms is not None or args.dry_run:
         parser.error("--dry-run 仅用于字幕平移或工程转换；--offset-ms 仅用于字幕平移")
     if args.compare:

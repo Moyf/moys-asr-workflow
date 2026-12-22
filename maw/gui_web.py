@@ -2908,8 +2908,13 @@ class LauncherApi:
                 pass
 
     def stop_server(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
+        # A new editor on the same port must not be mistaken for an external
+        # server between checking ownership and completing the external stop.
         with self._server_start_lock:
-            stopped = self._stop_owned_server()
+            return self._stop_server_locked(payload)
+
+    def _stop_server_locked(self, payload: Mapping[str, object] | None) -> dict[str, object]:
+        stopped = self._stop_owned_server()
         if stopped is None:
             return _error_result("port", "server_stop_pending")
         if stopped:

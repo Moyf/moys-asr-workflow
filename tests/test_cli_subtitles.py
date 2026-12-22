@@ -275,6 +275,19 @@ class SubtitleCliTests(unittest.TestCase):
                     self.assertEqual(source.read_text(encoding="utf-8"), content)
                     self.assertFalse(output.exists())
 
+    def test_empty_subtitle_file_never_starts_transcription(self) -> None:
+        from unittest import mock
+        from maw import cli
+
+        for option in ("--inspect-subtitles", "--shift-subtitles", "--upgrade-project"):
+            for value in ("", "   "):
+                with self.subTest(option=option, value=value), mock.patch.object(cli, "_run_transcription") as transcribe, \
+                        mock.patch.object(cli, "prepare_cli_stdio"), mock.patch("sys.stderr"):
+                    with self.assertRaises(SystemExit) as exit_error:
+                        cli.main([option, value, "-i", "fixture.wav"])
+                    self.assertEqual(exit_error.exception.code, 2)
+                    transcribe.assert_not_called()
+
     def test_bad_parameters_do_not_fall_through_to_transcription(self) -> None:
         out = self.folder / "new.srt"
         for args in (
