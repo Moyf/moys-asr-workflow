@@ -204,9 +204,29 @@ function assStyleManagerSetSelection(kind, id) {
   syncAssStyleManager({ force: true });
 }
 
-function appendAssStyleOption(select, value, label) {
+function defaultAssEntry(kind, id) {
+  // 重置恢复出厂默认值：三个内置样式各用专属默认，内置 ASS 方案连同逐句动画。
+  return kind === 'style'
+    ? {
+        default: AsrEditorUtils.ASS_DEFAULT_STYLE,
+        ass: AsrEditorUtils.ASS_DEFAULT_ASS_STYLE,
+        'ass-extension': AsrEditorUtils.ASS_DEFAULT_EXTENSION_STYLE,
+      }[id]
+    : AsrEditorUtils.ASS_DEFAULT_PROFILE;
+}
+
+function renderAssEntryName(node, kind, item, label = item.name) {
+  // Even a built-in entry can be renamed. Only its factory name is UI copy.
+  const original = item.builtin && defaultAssEntry(kind, item.id)?.name === label;
+  node.toggleAttribute('data-ass-custom-name', !original);
+  node.textContent = label;
+}
+
+function appendAssStyleOption(select, item, kind = 'style') {
   if (!select) return;
-  select.append(new Option(label, value));
+  const option = new Option('', item.id);
+  renderAssEntryName(option, kind, item);
+  select.append(option);
 }
 
 function assStylePreviewModeHintText() {
@@ -286,7 +306,7 @@ function renderAssStyleList(list, items, kind, selectedId) {
     button.setAttribute('aria-selected', String(item.id || '') === selectedId ? 'true' : 'false');
     const label = document.createElement('span');
     label.className = 'ass-style-list-label';
-    label.textContent = String(item.name || item.id || '未命名');
+    renderAssEntryName(label, kind, item, String(item.name || item.id || '未命名'));
     button.append(label);
     const appendBadge = (text, modifier = '') => {
       const badge = document.createElement('span');
@@ -392,7 +412,8 @@ function syncAssStyleForm(style) {
     const label = document.getElementById(id);
     if (label) label.textContent = MAWE_I18N?.translateText?.(text) || text;
   }
-  if (assStyleFormTitle) assStyleFormTitle.textContent = assProjectStyleTrackId ? `${safeStyle.name}（工程样式）` : safeStyle.name;
+  if (assStyleFormTitle) renderAssEntryName(assStyleFormTitle, 'style', safeStyle,
+    assProjectStyleTrackId ? `${safeStyle.name}（工程样式）` : safeStyle.name);
   if (assStyleBuiltinBadge) assStyleBuiltinBadge.hidden = !safeStyle.builtin;
   const isSrtDefault = safeStyle.id === 'default';
   if (assStyleSrtHint) assStyleSrtHint.hidden = !isSrtDefault;
@@ -437,7 +458,7 @@ function syncAssProfileForm(profile) {
   if (!assProfileForm) return;
   const canEdit = canEditAssStyleLibrary();
   const safeProfile = AsrEditorUtils.normalizeAssProfile(profile);
-  if (assProfileFormTitle) assProfileFormTitle.textContent = safeProfile.name;
+  if (assProfileFormTitle) renderAssEntryName(assProfileFormTitle, 'profile', safeProfile);
   if (assProfileBuiltinBadge) assProfileBuiltinBadge.hidden = !safeProfile.builtin;
   assProfileForm.querySelectorAll('[data-ass-profile-field]').forEach((field) => {
     field.disabled = !canEdit;
@@ -500,13 +521,13 @@ function syncAssStyleManager({ force = false } = {}) {
   if (assSrtDefaultStyleSelect) {
     const active = getAssStyleLibrary().assignments?.srtBurnStyleId || 'default';
     assSrtDefaultStyleSelect.replaceChildren();
-    styles.forEach((style) => appendAssStyleOption(assSrtDefaultStyleSelect, style.id, style.name));
+    styles.forEach((style) => appendAssStyleOption(assSrtDefaultStyleSelect, style));
     assSrtDefaultStyleSelect.value = active;
   }
   if (assDefaultProfileSelect) {
     const active = getAssStyleLibrary().assignments?.assExportProfileId || 'ass';
     assDefaultProfileSelect.replaceChildren();
-    profiles.forEach((profile) => appendAssStyleOption(assDefaultProfileSelect, profile.id, profile.name));
+    profiles.forEach((profile) => appendAssStyleOption(assDefaultProfileSelect, profile, 'profile'));
     assDefaultProfileSelect.value = active;
   }
   // 副字幕样式入口随多重字幕开合显隐：现在挂在方案表单里，与主字幕样式并排。
@@ -514,13 +535,13 @@ function syncAssStyleManager({ force = false } = {}) {
   if (assProfileExtensionStyleField) assProfileExtensionStyleField.hidden = !extensionSlotVisible;
   if (assProfileExtensionStyleSelect) {
     assProfileExtensionStyleSelect.replaceChildren();
-    styles.forEach((style) => appendAssStyleOption(assProfileExtensionStyleSelect, style.id, style.name));
+    styles.forEach((style) => appendAssStyleOption(assProfileExtensionStyleSelect, style));
     assProfileExtensionStyleSelect.value = getAssStyleLibrary().assignments?.assExtensionStyleId || 'ass-extension';
   }
   if (assProfileStyleSelect) {
     const selectedProfile = selectedAssProfile();
     assProfileStyleSelect.replaceChildren();
-    styles.forEach((style) => appendAssStyleOption(assProfileStyleSelect, style.id, style.name));
+    styles.forEach((style) => appendAssStyleOption(assProfileStyleSelect, style));
     assProfileStyleSelect.value = selectedProfile.styleId;
   }
   const isStyle = assStyleManagerSelection.kind === 'style';
@@ -624,14 +645,7 @@ function createAssProfile() {
 
 function resetSelectedAssEntry() {
   const { kind, id } = assStyleManagerSelection;
-  // 重置恢复出厂默认值：三个内置样式各用专属默认，内置 ASS 方案连同逐句动画。
-  const defaults = kind === 'style'
-    ? {
-        default: AsrEditorUtils.ASS_DEFAULT_STYLE,
-        ass: AsrEditorUtils.ASS_DEFAULT_ASS_STYLE,
-        'ass-extension': AsrEditorUtils.ASS_DEFAULT_EXTENSION_STYLE,
-      }[id]
-    : AsrEditorUtils.ASS_DEFAULT_PROFILE;
+  const defaults = defaultAssEntry(kind, id);
   if (!defaults) return;
   if (!editorDialogs.confirm(`确定将「${defaults.name}」恢复为默认值吗？`)) return;
   updateAssStyleManagerLibrary((library) => {
@@ -943,8 +957,8 @@ function syncSubtitleStyleAssControls() {
     const resolved = AsrEditorUtils.resolveTrackStyle(MaweBoot.DATA, track, library);
     select.disabled = !canEdit;
     select.replaceChildren();
-    if (resolved.style && !resolved.libraryStyle) appendAssStyleOption(select, '', `${resolved.style.name}（工程样式）`);
-    styles.forEach(style => appendAssStyleOption(select, style.id, style.name));
+    if (resolved.style && !resolved.libraryStyle) appendAssStyleOption(select, { id: '', name: `${resolved.style.name}（工程样式）` });
+    styles.forEach(style => appendAssStyleOption(select, style));
     select.value = resolved.libraryStyle?.id || '';
     const status = document.getElementById(`${prefix}-ass-style-status`);
     if (status) status.textContent = resolved.status === 'linked' ? '与样式库联动' : resolved.style ? '工程样式已分离' : '尚未设置工程样式';

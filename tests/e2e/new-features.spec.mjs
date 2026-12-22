@@ -1078,10 +1078,15 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
       }
       await route.fulfill({ response, body: html });
     });
-    await page.goto(`${server.url}?lang=zh`, { waitUntil: 'commit' });
+    await page.addInitScript(() => localStorage.setItem('mawe.language', 'zh'));
+    await page.goto(`${server.url}?lang=ja&maw-webview=1`, { waitUntil: 'commit' });
     await expect.poll(() => documents).toBe(2);
     await expect(dialog(page)).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja', { timeout: 2000 });
+    await expect(page).toHaveURL(`${server.url}?maw-webview=1`);
+    expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('zh');
     await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
     await page.waitForTimeout(1800);
     await expect(dialog(page)).toBeHidden();

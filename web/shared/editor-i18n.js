@@ -8,7 +8,7 @@ import { AsrEditorUtils } from './editor-utils.js';
 
 export let MAWE_I18N;
 
-export function initEditorI18n() {
+export function initEditorI18n(startupStatus = 'ready') {
   const global = window;
   const STORAGE_KEY = 'mawe.language';
   const ZH = 'zh';
@@ -37,6 +37,7 @@ export function initEditorI18n() {
   // Project text must remain literal, including newly inserted editable nodes
   // and read-only previews. Translate their surrounding controls and labels.
   const PROJECT_TEXT_SELECTOR = [
+    '.recent-project-name', '[data-ass-custom-name]',
     '.cue .text', '.multi-cue-column .text', '.waveform-cue-label',
     '.timed-text-edit-diff-part', '#timed-text-edit-search-mirror', '[data-word-project-content]', '[data-speaker-project-content]',
     '.multi-subtitle-split-char',
@@ -72,6 +73,9 @@ export function initEditorI18n() {
       const url = new URL(location.href);
       const requested = localeApi.normalizePreference(url.searchParams.get('lang'));
       if (!requested) return null;
+      // The loading page reloads the original URL once its project is ready.
+      // Consume the launch override only in that final document.
+      if (startupStatus === 'loading') return requested;
       url.searchParams.delete('lang');
       if (global.history?.replaceState && /^https?:$/.test(url.protocol)) {
         global.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);

@@ -810,3 +810,41 @@ shellTest('saved workspace names stay literal through interface language changes
   await expect(saved).toHaveText('Settings');
   await expect(workspace).toHaveValue('saved:Settings');
 });
+
+shellTest('literal project and ASS names survive language changes without translating user text', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await disableFeatureTips(page);
+  await page.route('**/api/ass-styles', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const library = await response.json();
+    library.styles.push({ ...library.styles[0], id: 'test-style', name: '设置', builtin: false });
+    library.assProfiles.push({ ...library.assProfiles[0], id: 'test-profile', name: 'Settings', builtin: false });
+    await route.fulfill({ response, json: library });
+  });
+  await page.goto(shellServerUrl + '?lang=zh');
+  await page.evaluate(() => {
+    MaweBoot.SERVER_CONFIG.recentProjects = [
+      { name: 'Settings', path: 'example.mosp', exists: true },
+      { name: '未加载：测试.mosp', path: 'missing.mosp', exists: false },
+    ];
+    MaweServerSave.configureRecentProjects();
+  });
+  await openSettingsPage(page, 'interface');
+  await page.locator('#language-toggle').selectOption('ja');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-style-manager-open').click();
+  const style = page.locator('#ass-style-list [data-ass-selection-id="test-style"]');
+  const profile = page.locator('#ass-profile-list [data-ass-selection-id="test-profile"]');
+  await style.click();
+  await expect(page.locator('#ass-style-form-title')).toHaveText('设置', { timeout: 2000 });
+  await profile.click();
+  await expect(page.locator('#ass-profile-form-title')).toHaveText('Settings');
+  await expect(style.locator('.ass-style-list-label')).toHaveText('设置');
+  await expect(profile.locator('.ass-style-list-label')).toHaveText('Settings');
+  await expect(page.locator('#ass-srt-default-style [value="test-style"]')).toHaveText('设置');
+  await expect(page.locator('#ass-ass-default-profile [value="test-profile"]')).toHaveText('Settings');
+  await expect(page.locator('.recent-project-name')).toHaveText(['Settings', '未加载：测试.mosp']);
+  await expect(page.locator('.recent-project-badge').first()).not.toHaveText('上次打开');
+});

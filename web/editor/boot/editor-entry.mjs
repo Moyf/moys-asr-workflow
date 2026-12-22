@@ -145,7 +145,7 @@ function initializeEditorRuntime() {
     getAssFontAliases: () => MaweAssFontAliases,
   });
   initProjectValidation(AsrEditorUtils.importProject);
-  initEditorI18n();
+  initEditorI18n(MaweBoot.SERVER_CONFIG?.startupStatus);
   initMaweTooltip();
   initWaveform();
 }

@@ -35,6 +35,9 @@ export function initModuleSource(relativeWebPath, { isolate = true } = {}) {
   // 垫片（调用时经 window 门面解析），保持测试的 context mock 语义。
   const importLines = [...source.matchAll(/^import \{([^}]*)\} from '\.\/([\w-]+)\.js';/gm)];
   const shims = [];
+  if (relativeWebPath === 'shared/editor-i18n.js') {
+    shims.push('var startupStatus = window.MaweBoot?.SERVER_CONFIG?.startupStatus;');
+  }
   // Load the real locale resolver and bundled JSON for the isolated classic
   // VM exactly as the production ESM build does (without creating fake labels).
   for (const statement of ast.body.filter(node => node.type === 'ImportDeclaration')) {
