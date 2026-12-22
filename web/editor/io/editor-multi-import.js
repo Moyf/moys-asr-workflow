@@ -1,4 +1,3 @@
-import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 import { cueStyleWriter } from '../../shared/utils/cue-styles.js';
 // 多重字幕导入：导入选择弹窗、预览渲染与主副轨交换。
 import { MaweProjectValidation } from '../../shared/utils/project-validation.js';
