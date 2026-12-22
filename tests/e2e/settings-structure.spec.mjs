@@ -992,3 +992,19 @@ test('enabling the sticker feature auto-checks the preview toggle without overri
   await expect(page.locator('#sticker-overlay-toggle')).toBeEnabled();
   await expect(page.locator('#sticker-overlay-toggle')).not.toBeChecked();
 });
+
+test('project settings open clear of toolbar history controls even after wrapping', async ({ page }, info) => {
+  for (const [width, height] of [[1280, 800], [1024, 720], [1536, 864]]) {
+    await page.setViewportSize({width, height});
+    await projectSettings(page, 'subtitle-style');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const metrics = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { panel: rect('#project-settings-panel'), redo: rect('#redo-btn'), anchor: rect('#project-settings-toggle') };
+    });
+    await page.screenshot({path: info.outputPath('project-settings-' + width + '.png')});
+    expect(metrics.panel.top - Math.max(metrics.redo.bottom, metrics.anchor.bottom), JSON.stringify(metrics)).toBeGreaterThanOrEqual(8);
+    expect(metrics.panel.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#project-settings-close').click();
+  }
+});
