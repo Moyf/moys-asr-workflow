@@ -121,6 +121,7 @@ export function initMaweMultiSubtitleCore() {
   let presentationCues = new WeakMap();
   function invalidateSegmentPresentation() { presentationEpoch = -1; }
   function segmentPresentation(segment) {
+    if (!segment?.color_group_id && !segment?.sticker_group_id) return segment;
     const epoch = MaweState.getProjectDirtyEpoch();
     if (presentationEpoch !== epoch || presentationTracks !== MaweBoot.DATA.tracks || presentationGroups !== MaweBoot.DATA.subtitle_groups) {
       presentationCues = new WeakMap();
@@ -163,11 +164,46 @@ export function initMaweMultiSubtitleCore() {
 
 
 
+  // Build once for a bulk operation. A later gesture sees any splice, rebind
+  // or active-track change without a second persistent copy of project state.
+  function activeBindingIndices(track) {
+    const mainById = new Map(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map((cue, i) => [cue.id, i]));
+    const extensionById = new Map(track.segments.map((cue, i) => [cue.id, i]));
+    const mainToExtension = new Map();
+    const extensionToMain = new Map();
+    for (const binding of getMultiSubtitleState().bindings) {
+      if (binding.target?.track_id !== track.id) continue;
+      const main = mainById.get(binding.source?.segment_id);
+      const extension = extensionById.get(binding.target.segment_id);
+      if (main !== undefined && !mainToExtension.has(main)) mainToExtension.set(main, extension);
+      if (extension !== undefined && !extensionToMain.has(extension)) extensionToMain.set(extension, main);
+    }
+    return { mainToExtension, extensionToMain };
+  }
+
   function getBindingMarkerTargets() {
     const main = new Set();
     const extension = new Set();
     if (!multiSubtitleVisible()) return { main, extension };
     const track = getActiveExtensionTrack();
+    const selectedMain = [...MaweSelection.selectedIdxs];
+    const selectedExtension = [...MaweSelection.selectedExtensionIdxs];
+    if (selectedMain.length + selectedExtension.length > 8) {
+      const pairs = activeBindingIndices(track);
+      for (const index of selectedMain) {
+        if (!pairs.mainToExtension.has(index)) continue;
+        main.add(index);
+        const target = pairs.mainToExtension.get(index);
+        if (target !== undefined) extension.add(target);
+      }
+      for (const index of selectedExtension) {
+        if (!pairs.extensionToMain.has(index)) continue;
+        extension.add(index);
+        const source = pairs.extensionToMain.get(index);
+        if (source !== undefined) main.add(source);
+      }
+      return { main, extension };
+    }
     const addBindingTargets = (binding) => {
       if (!binding) return;
       (binding.source?.segment_id ? [binding.source.segment_id] : []).forEach((id) => {
@@ -180,8 +216,8 @@ export function initMaweMultiSubtitleCore() {
         if (index >= 0 && bindingTrack === track) extension.add(index);
       });
     };
-    MaweSelection.selectedIdxs.forEach((index) => addBindingTargets(bindingForMainIndex(index)));
-    MaweSelection.selectedExtensionIdxs.forEach((index) => addBindingTargets(bindingForExtensionIndex(index, track)));
+    selectedMain.forEach((index) => addBindingTargets(bindingForMainIndex(index)));
+    selectedExtension.forEach((index) => addBindingTargets(bindingForExtensionIndex(index, track)));
     return { main, extension };
   }
 
@@ -735,6 +771,7 @@ export function initMaweMultiSubtitleCore() {
     bindingForMainIndex,
     bindingForExtensionIndex,
     getBindingMarkerTargets,
+    activeBindingIndices,
     extensionForMainIndex,
     mainIndexForExtensionIndex,
     removeBindingsForSegmentIds,

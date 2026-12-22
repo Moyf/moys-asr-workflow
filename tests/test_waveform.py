@@ -525,7 +525,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('layout-insert-preview', page)
         self.assertIn('insertLayoutModuleAtEdge', page)
         self.assertIn('const dockHandle = MaweCoreState.container.querySelector', source)
-        self.assertIn("const cueElements = MaweCoreState.container.querySelectorAll(':scope > .cue');", source)
+        self.assertIn("const cueElements = MaweCoreState.container.querySelectorAll('.cue');", source)
         self.assertIn('onLayoutUndo: (label, snapshot) => MaweHistory.pushLayoutUndo(label, snapshot)', source)
         self.assertIn("this.cues = document.getElementById('cues-container')", source)
         self.assertIn('flex-direction: column;', page)

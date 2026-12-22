@@ -368,3 +368,21 @@ test('changes flag writes notify on dirty transitions only, and markSaved stays 
   Object.assign(state.changes, { markersDirty: true, projectImportDirty: true });
   assert.equal(events, 4, 'bulk assignment must go through the same notify path');
 });
+
+
+test('checkpoints compare nested edits, reordered extension keys and literal __proto__ fields', () => {
+  const project = runtimeProject();
+  project.vendor = JSON.parse('{"__proto__":{"enabled":true},"notes":[2,1],"future":3}');
+  const state = createEditorState(project);
+  const initial = state.projectFingerprint();
+  assert.equal(JSON.parse(initial).vendor.__proto__.enabled, true);
+  project.vendor = JSON.parse('{"future":3,"notes":[2,1],"__proto__":{"enabled":true}}');
+  assert.equal(state.hasProjectChanges(), false);
+  project.vendor.__proto__.enabled = false;
+  assert.equal(state.hasProjectChanges(), true);
+  assert.notEqual(state.projectFingerprint(), initial);
+  project.vendor.__proto__.enabled = true;
+  assert.equal(state.projectFingerprint(), initial);
+  project.vendor.notes.reverse();
+  assert.equal(state.hasProjectChanges(), true);
+});

@@ -185,6 +185,7 @@ function positionOnboarding() {
 }
 
 function requestOnboardingPosition() {
+  if (!onboardingIsOpen()) return;
   cancelAnimationFrame(onboardingPositionFrame);
   onboardingPositionFrame = requestAnimationFrame(() => positionOnboarding());
 }

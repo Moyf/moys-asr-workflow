@@ -56,7 +56,7 @@ function buildJson({ forFileExport = false } = {}) {
 
   // One pure projection drives both save and content checkpoints. Preserve all
   // source metadata and extension fields on every role; runtime views stay out.
-function projectSnapshot() {
+function currentProjectFields() {
   const out = { ...MaweBoot.DATA };
   // rows is the legacy default view; omit it so switching the timed-text
   // view back to rows leaves the project byte-identical (and not dirty),
@@ -90,7 +90,15 @@ function projectSnapshot() {
     preview.extension_subtitle = { ...out.preview?.extension_subtitle, ...MaweAppearance.getStoredExtensionSubtitleAppearance() };
   }
   out.preview = preview;
-  return AsrEditorUtils.snapshotProjectContent(out);
+  return out;
+}
+
+function currentProjectContent() {
+  return AsrEditorUtils.projectContentFields(currentProjectFields());
+}
+
+function projectSnapshot() {
+  return AsrEditorUtils.snapshotProjectContent(currentProjectFields());
 }
 
 function captureCleanupNormalization(segments, project) {
@@ -344,6 +352,7 @@ export const MaweJsonRepair = Object.freeze({
   get lastImportReport() { return JSON.parse(JSON.stringify(lastImportReport)); },
   projectSnapshot,
   showTimingRepairs,
+  currentProjectContent,
   normalizeProjectTimings,
   timingRepairSignature,
   projectTimingSignature,

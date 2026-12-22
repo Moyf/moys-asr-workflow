@@ -57,7 +57,10 @@ export function initStickerRootModule() {
     }
     MaweStickerOverlay.stickerAssetRevision += 1;
     MaweAssFrame?.syncWindowStickers?.();
-    MaweExportTimeline.updateStickerExportButtons(); renderAll();
+    MaweExportTimeline.updateStickerExportButtons();
+    // Picker assets are read when it opens. Only assigned stickers can change
+    // the existing cue list, panel or waveform badges when the root refreshes.
+    if (MaweBoot.DATA.subtitle_groups?.sticker?.length !== 0) renderAll();
   }
   function enqueue(action) { pending = pending.catch(() => {}).then(action); return pending; }
   async function applyRoot(scope, value) {
