@@ -47,7 +47,9 @@ class BatchReadTests(unittest.TestCase):
                 kernel.loudness_stats.return_value = (2, 1, 0.75, math.sqrt(0.625), 1)
                 with (
                     patch.object(q.ReapeaksFile, "_read_wave", side_effect=AssertionError),
+                    patch.object(q, "_wave_peak_bytes", side_effect=AssertionError),
                     patch.object(q.ReapeaksFile, "_read_loudness", side_effect=AssertionError),
+                    patch.object(q, "_loudness_bin_values", side_effect=AssertionError),
                 ):
                     self.assertEqual(self.read(kernel), expected)
                 kernel.wave_peak_bytes.assert_called_once_with(self.wave, 2)
@@ -61,11 +63,13 @@ class BatchReadTests(unittest.TestCase):
         for magic in (b"QPK1", b"RPKN"):
             self.write_cache(magic)
             expected = self.read(None)
-            # 若安装了新版，禁用 Python 逐行解码以排除静默回退。
+            # 若安装了新版，禁用 Python 解码与聚合以排除静默回退。
             if hasattr(quapeaks, "wave_peak_bytes") and hasattr(quapeaks, "loudness_stats"):
                 with (
                     patch.object(q.ReapeaksFile, "_read_wave", side_effect=AssertionError),
+                    patch.object(q, "_wave_peak_bytes", side_effect=AssertionError),
                     patch.object(q.ReapeaksFile, "_read_loudness", side_effect=AssertionError),
+                    patch.object(q, "_loudness_bin_values", side_effect=AssertionError),
                 ):
                     self.assertEqual(self.read(quapeaks), expected)
             else:

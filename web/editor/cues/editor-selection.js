@@ -290,7 +290,7 @@ export function initMaweSelection() {
   let lastSelected = -1;
   for (let index = lo; index <= hi; index++) {
     if (!track.segments[index] || isHiddenDisabled(index, track)) continue;
-    MaweState.selection.add('extension', index);
+    if (!selectedExtensionIdxs.has(index)) MaweState.selection.add('extension', index);
     syncBoundSelection('extension', index, track, pairs);
     lastSelected = index;
   }
