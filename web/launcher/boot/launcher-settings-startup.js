@@ -268,5 +268,7 @@ async function init() {
   window.dispatchEvent(new CustomEvent("mawlauncherready"));
   initializeLauncherWorkflow();
   initializeLauncherProjects();
+  initializeLauncherWorkbench();
+  if (launcherRuntime.backend === "real") showPage("workbench");
   refreshStartupState();
 }

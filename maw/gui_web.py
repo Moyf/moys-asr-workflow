@@ -2453,6 +2453,16 @@ class LauncherApi:
             if temporary is not None and self._sample_session_dir is not temporary:
                 temporary.cleanup()
 
+    def start_workbench_blank(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return _error_result("", "sample_project_unavailable")
+        # Do not use the requested project path; this route is for importing captions into a clean session.
+        with self._server_start_lock:
+            if self._editor_closing:
+                return _error_result("port", "server_stop_pending")
+            return self._start_server({"allowBlank": True, "port": _port(payload),
+                                       "guiLang": _gui_lang(payload)}, replace_running=False)
+
     def start_server(self, payload: Mapping[str, object]) -> dict[str, object]:
         with self._server_start_lock:
             if self._editor_closing:
@@ -2477,12 +2487,16 @@ class LauncherApi:
         ):
             if not _is_editor_listener(url, port):
                 return _error_result("port", "server_port_occupied", url)
+            if not replace_running:
+                return _error_result("", "sample_project_editor_active")
             if not json_text:
                 return {"ok": True, "url": launch_url, "serverAlreadyRunning": True}
             if not owned_server_running:
                 return _error_result("port", "server_media_busy", "")
         if not json_text:
             command = build_serve_command(None, None, port)
+            if not replace_running:
+                command.append("--blank")
         else:
             json_path = Path(json_text).expanduser()
             media_state = self.check_server_media({"jsonPath": str(json_path)})

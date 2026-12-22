@@ -247,7 +247,7 @@ class RecentProjectsBridgeTests(unittest.TestCase):
         self.assertIs(result["projects"][1]["exists"], False)
 
     def test_bridge_returns_empty_list_without_settings_file(self) -> None:
-        self.assertEqual(self.api.recent_projects({}), {"ok": True, "projects": []})
+        self.assertEqual(self.api.recent_projects({}), {"ok": True, "projects": [], "workbenchHistoryEnabled": True})
 
     def test_bridge_falls_back_to_legacy_settings_path(self) -> None:
         legacy_path = (self.root / "legacy-share") / "Moy" / "moys-asr-workflow" / SERVER_SETTINGS_FILE_NAME
@@ -258,10 +258,16 @@ class RecentProjectsBridgeTests(unittest.TestCase):
 
         self.assertEqual([item["name"] for item in result["projects"]], ["legacy.mosp"])
 
+    def test_workbench_respects_history_disable(self) -> None:
+        self.write_settings({"recent_projects": []})
+        launcher_settings = self.app_root / "launcher-recent-projects.json"
+        launcher_settings.write_text('{"enabled":false}', encoding="utf-8")
+        self.assertFalse(self.api.recent_projects({})["workbenchHistoryEnabled"])
+
     def test_bridge_tolerates_malformed_settings_file(self) -> None:
         self.write_settings("{not json")
 
-        self.assertEqual(self.api.recent_projects({}), {"ok": True, "projects": []})
+        self.assertEqual(self.api.recent_projects({}), {"ok": True, "projects": [], "workbenchHistoryEnabled": True})
 
 
 if __name__ == "__main__":

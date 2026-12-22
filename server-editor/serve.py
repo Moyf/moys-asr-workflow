@@ -127,6 +127,7 @@ from maw.project_io import (  # noqa: E402
     enrich_project_media_metadata,
     selected_audio_track_from_metadata,
 )
+from maw.recent_projects import workbench_history_policy  # noqa: E402
 from maw.media import (  # noqa: E402
     MEDIA_EXTENSIONS,
     VIDEO_EXTENSIONS,
@@ -209,6 +210,7 @@ class ServerProject:
     sticker_root: Path | None
     stickers: list[dict]
     source_media_path: Path | None = None
+    workbench_resume_key: str = ""
     reapeaks_path: Path | None = None
     audio_track: int = 0
     default_audio_track: int = 0
@@ -1867,6 +1869,11 @@ def load_project(
             raise ValueError("无法确认媒体内容，请重新选择完整文件")
         disk_revision = remember_project_media(json_path, data["media"], expected_revision=disk_revision,
                                                expected_source=(pins[0][1], identity))
+    resume_key = ""
+    # Never transfer a position to a fallback file, a relink or a different take.
+    if identity and explicit_media is None and resolution.requested_path == resolution.resolved_path:
+        binding = [str(json_path.resolve()), str(source_media_path.resolve()), pins[0][1], identity]
+        resume_key = sha256(json.dumps(binding).encode("utf-8")).hexdigest()
     return ServerProject(
         data,
         json_path,
@@ -1875,6 +1882,7 @@ def load_project(
         stickers,
         source_media_path=source_media_path,
         media_revisions=tuple(pins),
+        workbench_resume_key=resume_key,
         reapeaks_path=reapeaks_base,
         audio_track=audio_track,
         default_audio_track=default_audio_track,
@@ -1940,6 +1948,7 @@ def build_server_page(
     # 即生效），缺失或过期时自动调用仓库内 esbuild 重建，无需手动跑构建。
     ensure_bundle(ROOT, "editor", allow_build=not getattr(sys, "frozen", False))
     settings = settings or ServerSettings()
+    workbench_history, workbench_history_revision = workbench_history_policy()
     startup_status = startup_status or {
         "status": "ready",
         "stage": "ready",
@@ -2076,6 +2085,9 @@ def build_server_page(
             "canOgrafExport": project.json_path is not None,
             "autoLoadedMediaName": (project.source_media_path or project.media_path).name if project.media_path else None,
             "autoLoadedMediaPath": str(project.source_media_path or project.media_path) if project.media_path else None,
+            "workbenchHistoryEnabled": workbench_history,
+            "workbenchHistoryRevision": workbench_history_revision,
+            "workbenchResumeKey": project.workbench_resume_key if workbench_history else "",
             "recentProjectsUrl": "/api/recent-projects/open",
             "attachUrl": "/api/project/attach",
             "settingsUrl": "/api/settings",
@@ -3044,6 +3056,7 @@ class EditorServer(ThreadingHTTPServer):
                 saved_project = replace(saved_project, media_path=None, source_media_path=None, reapeaks_path=None,
                                         media_revisions=(), waveform_pending=False)
             if not keep_source or new_target:
+                saved_project = replace(saved_project, workbench_resume_key="")
                 self._bind_project_locked(saved_project)
             else:
                 self.project = saved_project

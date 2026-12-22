@@ -159,6 +159,11 @@ class LauncherSampleProjectTests(unittest.TestCase):
         process.terminate.assert_not_called()
         self.assertFalse((self.app_data / "sample-projects").exists())
 
+    def test_blank_route_does_not_accept_any_project_path(self) -> None:
+        with mock.patch.object(self.api, "_start_server", return_value={"ok": True}) as start:
+            self.assertTrue(self.api.start_workbench_blank({"jsonPath": "unsafe.mosp", "port": 9876})["ok"])
+        start.assert_called_once_with({"allowBlank": True, "port": 9876, "guiLang": "zh"}, replace_running=False)
+
     def test_failed_start_does_not_keep_failed_copy(self) -> None:
         with (
             mock.patch("maw.gui_web.default_app_data_root", return_value=self.app_data),

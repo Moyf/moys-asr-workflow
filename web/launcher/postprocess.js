@@ -3492,6 +3492,23 @@ export function initLauncherPostprocess(launcherRuntime) {
     setOpen(true);
     selectTool("llm");
   };
+  launcherRuntime.openWorkbenchTool = (intent) => {
+    if (intent !== "script" && intent !== "retakes") return;
+    launcherRuntime.openToolbox();
+    if (intent === "script") {
+      selectTool("scriptAlignment");
+      $("toolboxScriptAlignmentTab").focus();
+    } else {
+      selectTool("alignment");
+      // Do not mutate the inputs of work already running.
+      const mode = $("toolboxRecordingInputMode");
+      if (!busy && !alignmentRunning && mode.value !== "recording") {
+        mode.value = "recording";
+        mode.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      $("toolboxAlignmentTab").focus();
+    }
+  };
   launcherRuntime.openToolbox = (projectPath) => {
     redesignUI.close({ focus: false });
     toolboxOpenMode = "manual";

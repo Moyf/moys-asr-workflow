@@ -6372,7 +6372,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('let localModelsRequest = 0;', script)
         self.assertIn('statusRequestId !== localStatusRequest', script)
         self.assertIn('Promise.allSettled', script)
-        self.assertIn('revealLauncher();\ninitializeLauncherOnboarding();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\ninitializeLauncherWorkflow();\ninitializeLauncherProjects();\nrefreshStartupState();', launcher_sources_dedented(ROOT))
+        self.assertIn(
+            'revealLauncher();\ninitializeLauncherOnboarding();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\n'
+            'initializeLauncherWorkflow();\ninitializeLauncherProjects();\ninitializeLauncherWorkbench();\n'
+            'if (launcherRuntime.backend === "real" && activePage === "transcribe") showPage("workbench");\nrefreshStartupState();',
+            launcher_sources_dedented(ROOT),
+        )
         self.assertIn('void init().catch((error) => {', script)
 
     def test_custom_llm_task_requires_a_prompt(self) -> None:

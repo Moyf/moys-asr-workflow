@@ -4830,3 +4830,14 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 @media (max-width: 590px) {
   .guide-panel { min-height: 0; }
 }
+
+/* Workbench reuses Launcher cards, colors and focus styling. */
+.workbench-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; text-align: start; }
+.workbench-tile strong, .workbench-tile small { display: block; overflow-wrap: anywhere; }
+.workbench-tile small { margin-top: 8px; color: var(--text-secondary); line-height: 1.4; }
+.workbench-tile:hover { border-color: var(--accent); }
+.workbench-summary, .workbench-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.workbench-summary > div { min-width: 0; }
+.workbench-summary .hint { margin: 8px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 580px) { .workbench-grid { grid-template-columns: 1fr; } }

@@ -2079,3 +2079,54 @@ Object.assign(STRINGS.en, {
 });
 Object.assign(STRINGS.zh, { toolbox_open_match_review: "打开完整对照", toolbox_text_match_preview: "更正预览", toolbox_match_preview_pending: "正在匹配文稿与字幕，生成预览…" });
 Object.assign(STRINGS.en, { toolbox_open_match_review: "Open full comparison", toolbox_text_match_preview: "Correction preview", toolbox_match_preview_pending: "Matching the manuscript to the subtitles and preparing the preview…" });
+
+Object.assign(STRINGS.zh, {
+  "workbench_title": "工作台",
+  "workbench_heading": "你手头有什么？",
+  "workbench_intro": "先选素材，再进入对应的工作流程。常用工具仍可从侧栏直达。",
+  "workbench_project_next": "选择文件类型",
+  "workbench_open_project": "选择工程",
+  "workbench_open_import": "在编辑器导入字幕",
+  "workbench_resume": "继续最近打开的工程",
+  "workbench_resume_button": "继续编辑",
+  "workbench_try": "先用示例试一下",
+  "workbench_try_desc": "无需密钥或下载模型。每次打开一份新副本，可改字、撤销和导出。",
+  "workbench_sample": "打开示例",
+  "workbench_sample_working": "正在打开编辑器…",
+  "workbench_sample_error": "没能打开编辑器。请检查安装和本机数据目录权限。",
+  "workbench_sample_active": "编辑器已打开。请先保存并退出当前编辑器，再打开新的编辑器。",
+  "workbench_sample_demo": "请在桌面版打开编辑器。",
+  "workbench_recording": "只有录音或视频",
+  "workbench_recording_desc": "听写实际录音。适合即兴口播、访谈或直播。",
+  "workbench_script": "顺序念完的文稿和录音",
+  "workbench_script_desc": "以文稿为准，为每句定位。不挑重录，不改文稿。",
+  "workbench_retakes": "有文稿，也有重读或漏读",
+  "workbench_retakes_desc": "先听写实际录音，再试听、选择保留哪一遍。",
+  "workbench_project": "已有字幕或工程",
+  "workbench_project_desc": "直接在编辑器继续，不必再次转写。"
+});
+Object.assign(STRINGS.en, {
+  "workbench_title": "Workbench",
+  "workbench_heading": "What are you starting with?",
+  "workbench_intro": "Choose what you have to start the right workflow. The expert tools stay in the sidebar.",
+  "workbench_project_next": "Choose a file type",
+  "workbench_open_project": "Choose project",
+  "workbench_open_import": "Import subtitles in the editor",
+  "workbench_resume": "Continue your last opened project",
+  "workbench_resume_button": "Continue editing",
+  "workbench_try": "Try a sample first",
+  "workbench_try_desc": "No API key or model download. Edit, undo and export on a fresh copy.",
+  "workbench_sample": "Open sample",
+  "workbench_sample_working": "Opening editor…",
+  "workbench_sample_error": "Could not open the editor. Check the installation and your local data folder permissions.",
+  "workbench_sample_active": "An editor is open. Save your work and stop the current editor before opening a fresh editor.",
+  "workbench_sample_demo": "Open the editor in the desktop app.",
+  "workbench_recording": "I only have audio or video",
+  "workbench_recording_desc": "Transcribe what was actually said. For unscripted clips, interviews or streams.",
+  "workbench_script": "I have a script read in order",
+  "workbench_script_desc": "Keep the script's exact words and time each line. Does not choose between takes.",
+  "workbench_retakes": "My recording has retakes or skipped lines",
+  "workbench_retakes_desc": "Transcribe first, then listen and choose the take to keep.",
+  "workbench_project": "I already have subtitles or a project",
+  "workbench_project_desc": "Continue in the editor without transcribing again."
+});
