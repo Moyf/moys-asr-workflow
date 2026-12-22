@@ -100,7 +100,7 @@ test('server backup posts a snapshot without export formatting or a save checkpo
   let posted;
   c.MaweHost.server.fetch = async (_url, options) => {
     posted = JSON.parse(options.body);
-    return ok('backup.mosp');
+    return ok('backup.mosp', true);
   };
   assert.equal(await c.MaweProjectSave.saveProjectToServer({ backupOnly: true }), true);
   assert.equal(posted.backupOnly, true);

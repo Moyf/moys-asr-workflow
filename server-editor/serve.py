@@ -3516,7 +3516,8 @@ def write_project_json(target: Path, project_data: dict, *, strip_caches: bool =
     content = serialize_project_snapshot(portable) if strip_caches else json.dumps(portable, ensure_ascii=False, indent=2) + "\n"
     if expected_revision is None:
         target.parent.mkdir(parents=True, exist_ok=True)
-    def check_source():
+
+    def check_source() -> None:
         _check_confirmed_source(target.parent / portable["media"], expected_source)
 
     if expected_source is not None:

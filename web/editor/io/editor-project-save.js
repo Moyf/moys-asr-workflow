@@ -387,7 +387,7 @@ try {
           && editorDialogs.confirm('无法连接本地编辑器服务器。是否改为导出工程文件，以免丢失改动？')) {
         prepareGesturesForSave(false);
         flushInlineEditsForSave();
-        const saved = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), `${MaweBoot.FILENAME_BASE}_copy.mosp`, 'application/json', {
+        const saved = await MaweExportTimeline.downloadFile(MaweJsonRepair.buildJson({ forFileExport: true }), projectCopyName(), 'application/json', {
           desc: 'MOSE 工程文件', types: { 'application/json': ['.mosp', '.json'] }
         }, { usePicker: false });
         if (saved && current()) MaweHint.flashHint('已发起工程副本下载，请检查下载结果。', 'info');

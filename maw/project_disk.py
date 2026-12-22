@@ -131,12 +131,12 @@ def publish_project(target: Path, data: bytes, expected: DiskRevision | None, *,
     staged = _stage(target, data)
     # Bind the staged file, not a potentially unrelated writer after publication.
     revision = DiskRevision(_identity(staged.stat()), sha256(data).digest())
-    if backup is not None:
-        # Replace the backup entry atomically, never follow an existing .bak link.
-        os.replace(_stage(backup, previous), backup)
+    staged_backup = _stage(backup, previous) if backup is not None else None
     if before_publish is not None:
         before_publish()
     if backup is not None:
+        # Replace neither entry until the source still matches the user's choice.
+        os.replace(staged_backup, backup)
         # Recheck after all expensive staging, just before the atomic replace.
         read_project_snapshot(target, expected)
         os.replace(staged, target)
