@@ -699,7 +699,8 @@
     line-height: 1.5;
   }
   .recovery-draft-banner[hidden] { display: none; }
-  .recovery-draft-banner [role="status"]:not(:empty) { margin-top: 8px; }
+  /* Reserve the first receipt line so autosave cannot rebuild the waveform mid-gesture. */
+  .recovery-draft-banner [role="status"] { min-height: 1.5em; margin-top: 8px; }
   .recovery-project-copy { display: grid; gap: 8px; margin-top: 8px; }
   .recovery-project-copy[hidden] { display: none; }
   .recovery-project-copy-controls { display: flex; flex-wrap: wrap; gap: 8px; }
