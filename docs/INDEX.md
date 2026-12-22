@@ -83,6 +83,11 @@
 
 ## 工程说明
 
+<a name="engineering-japanese-ui"></a>
+### MAW 1.x 日语界面校对
+
+[打开校对与回填指南](engineering/JAPANESE_UI_GLOSSARY.md)
+
 <a name="engineering-pr-tracker"></a>
 ### 用一个 Issue 跟踪开放 PR
 

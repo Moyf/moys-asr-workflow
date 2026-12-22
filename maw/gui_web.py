@@ -50,6 +50,7 @@ from maw.model_cache_inventory import cache_entries
 from maw.media_cache import embed_media_caches
 from maw.prepare_recovery import attempt_marker, mark_pending, recovery_info, try_prepare_lease
 from maw.gui_config import (
+    normalize_gui_language,
     DEFAULT_ENV_PATH,
     DEFAULT_MODEL_ID,
     MODELS,
@@ -5160,7 +5161,7 @@ def _active_window() -> object | None:
 
 
 def _gui_lang(payload: Mapping[str, object]) -> str:
-    return "en" if str(payload.get("guiLang") or "zh").lower() == "en" else "zh"
+    return normalize_gui_language(str(payload.get("guiLang") or "")) or "zh"
 
 
 def _port(payload: Mapping[str, object]) -> int:

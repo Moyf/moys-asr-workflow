@@ -1,6 +1,6 @@
 // 常量与状态：扩展名集合、存储键、state/dragState 及模块级可变句柄。
 
-const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…" };
+const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…", ja: "起動中…" };
 // 界面暂不开放时长上限，底层参数保留。
 const SHOW_LENGTH_LIMIT_FIELD = false;
 

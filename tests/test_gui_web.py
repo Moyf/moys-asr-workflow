@@ -1297,6 +1297,14 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIn("MAW_GUI_LANG=en", self.env_path.read_text(encoding="utf-8"))
 
+    def test_japanese_ui_preference_preserves_recognition_language(self) -> None:
+        self.assertTrue(self.api.save_prefs({"language": "en"})["ok"])
+        self.assertTrue(self.api.save_prefs({"guiLang": "ja"})["ok"])
+
+        restored = LauncherApi(paths=self.paths).get_config()
+        self.assertEqual(restored["guiLang"], "ja")
+        self.assertEqual(restored["lastLanguage"], "en")
+
     def test_launcher_update_preferences_default_and_survive_new_api_instance(self) -> None:
         initial = self.api.get_config()
         self.assertIs(initial["autoCheckUpdates"], True)
