@@ -2212,8 +2212,29 @@ test('preserves approximate adjacent digits and repeated idioms without changing
     assert.equal(helpers.convertChineseNumbers(text), text, text);
   }
   assert.equal(helpers.convertChineseNumbers('二〇二六年'), ' 2026 年');
+  assert.equal(helpers.convertChineseNumbers('二十五分钟'), ' 25 分钟');
   assert.equal(helpers.convertChineseNumbers('零八号'), ' 08 号');
   assert.equal(helpers.convertChineseNumbers('一三八零零'), ' 13800 ');
+});
+
+test('spaces Chinese English boundaries without touching addresses or existing spaces', () => {
+  const input = '用AI处理，已有 OK 空格；访问https://example.com/abc和www.example.com，邮件a@example.com。{\\i1}中文test';
+  const expected = '用 AI 处理，已有 OK 空格；访问https://example.com/abc和www.example.com，邮件a@example.com。{\\i1}中文 test';
+  const process = (text) => helpers.applyTextProcessing(text, { spaceChineseEnglish: { letters: true, numbers: false } });
+  assert.equal(process(input), expected);
+  assert.equal(process(expected), expected);
+});
+
+test('spacing options and punctuation width protect numeric expressions and line breaks', () => {
+  const process = (text, options) => helpers.applyTextProcessing(text, options);
+  const input = '用GPT-4处理3.14秒，时间12:30。\n访问https://example.com/a  好!';
+  const spaced = '用 GPT-4 处理 3.14 秒，时间 12:30。\n访问https://example.com/a 好!';
+  assert.equal(process(input, { spaceChineseEnglish: { letters: true, numbers: true }, collapseSpaces: true }), spaced);
+  assert.equal(process('中文3个AI', { spaceChineseEnglish: { letters: false, numbers: true } }), '中文 3 个AI');
+  assert.equal(process('价格3.14,时间12:30!访问https://example.com/a', { punctuationWidth: 'full' }), '价格3.14，时间12:30！访问https://example.com/a');
+  assert.equal(process('价格３．１４，时间12：30！', { punctuationWidth: 'half' }), '价格３．１４,时间12：30!');
+  const twice = process(spaced, { punctuationWidth: 'full' });
+  assert.equal(process(twice, { punctuationWidth: 'full' }), twice);
 });
 
 test('searches subtitle lines with literal and case-sensitive matching', () => {

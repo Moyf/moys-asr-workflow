@@ -36,6 +36,9 @@ class EditorProcessingTests(unittest.TestCase):
             initial = load_library(path)
             steps = [
                 {"type": "trim"},
+                {"type": "spaceChineseEnglish", "letters": False, "numbers": True},
+                {"type": "collapseSpaces"},
+                {"type": "punctuationWidth", "direction": "half"},
                 {"type": "replace", "find": "(猫)", "replacement": "$01", "regex": True, "caseSensitive": False},
                 {"type": "wrap", "wraps": [{"id": "fade"}, {"id": "custom", "left": "【", "right": ""}]},
             ]
@@ -89,6 +92,10 @@ class EditorProcessingTests(unittest.TestCase):
                 "absorbDirection": "previous", "absorbShort": False}
         original["processing_overrides"] = {"text": [], "join": join}
         self.assertEqual(normalize_project(original)["processing_overrides"], {"text": [], "join": join})
+        steps = [{"type": "spaceChineseEnglish", "letters": False, "numbers": True},
+                 {"type": "punctuationWidth", "direction": "half"}, {"type": "collapseSpaces"}]
+        original["processing_overrides"]["text"] = steps
+        self.assertEqual(normalize_project(original)["processing_overrides"]["text"], steps)
         join["gapMs"] = -1
         with self.assertRaisesRegex(ProjectValidationFailed, "processing_overrides"):
             normalize_project(original)
