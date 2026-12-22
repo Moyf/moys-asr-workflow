@@ -19,7 +19,7 @@ function revealLauncher() {
 
 async function bridge(method, payload = {}) {
   try {
-    return await api[method](payload);
+    return await api[method](method === "choose_file" ? { ...payload, uiLocale: state.lang } : payload);
   } catch (error) {
     // A native exception could echo a caller’s API key, URL or request headers.
     if (method === "test_postprocess_connection") {

@@ -11,6 +11,7 @@
   const MAX_PAGE_DIFF_CELLS = 1_000_000;
   const graphemes = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
   const zh = {
+    discard: "要清除此组的手动改字吗？",
     title: 'MAW 文稿匹配对照', reset: '重置筛选', export: '导出调整后的 MOSP', warnings: '匹配说明',
     exportHint: '建议优先使用启动台的「文稿修正」操作',
     range: '时间 / 差异', before: '原始字幕', script: '文稿候选', after: '调整后的字幕',
@@ -47,6 +48,7 @@
     coverage: (script, source) => `字符覆盖率：文稿 ${script} · 原字幕 ${source}`,
   };
   const en = {
+    discard: "Discard manual text edits in this group?",
     title: 'MAW Script Match Review', reset: 'Reset filters', export: 'Export adjusted MOSP', warnings: 'Match notes',
     exportHint: 'Prefer using Script Correction in Launcher.',
     range: 'Time / differences', before: 'Original subtitles', script: 'Manuscript candidates', after: 'Adjusted subtitles',
@@ -81,6 +83,80 @@
     state: (changed, edited) => `${changed} changed groups · ${edited} manually adjusted. Edits stay in this window until exported.`,
     loadingError: 'Could not load review data. Reopen it from Launcher.', notFound: 'There is no subtitle to locate at this time.',
     coverage: (script, source) => `Character coverage: manuscript ${script} · source ${source}`,
+  };
+  const zhTW = {
+    discard: "要清除此組的手動修改嗎？",
+    title: 'MAW 文稿匹配對照', reset: '重置篩選', export: '匯出調整後的 MOSP', warnings: '匹配說明',
+    exportHint: '建議優先使用啟動臺的「文稿修正」操作',
+    range: '時間 / 差異', before: '原始字幕', script: '文稿候選', after: '調整後的字幕',
+    noResults: '沒有符合條件的差異。', prev: '上一頁', next: '下一頁', timeline: '時間分佈',
+    timelineHint: '滾輪平移 · Ctrl+滾輪橫向縮放 · 點選字幕塊定位', fit: '重置縮放', seek: '定位時間（秒）', locate: '定位',
+    span10: '10 秒視窗', span30: '30 秒視窗', span60: '1 分鐘視窗', presets: '常用時間視窗',
+    jump: '跳轉到時間線位置', notesCount: n => `${n} 條說明`,
+    search: '搜尋字幕或文稿', filter: '篩選差異', different: '只看差異', all: '全部對照組',
+    fragment: '候選長度異常 · 保留原文', unmatched: '無對應文稿 · 保留原文', estimated: '字詞時間碼估算',
+    clipped: '重疊 · 已裁短', dropped: '重疊 · 未納入結果', overlay: '禁用字幕已移至疊加軌', timing: '時間或分段變化',
+    attributes: '詞項或字幕屬性變化',
+    manual: '已調整', changed: '字幕有變化', disabled: '禁用', none: '—', edit: '修改字幕',
+    added: n => `新增 ${n} 字`, removed: n => `刪除 ${n} 字`, punctuation: '標點變化',
+    breaksOnly: '僅斷句變化', manuscriptDiff: '結果與文稿不同', diffLimited: '文字變化過多，未逐字標註',
+    filters: {
+      different: ['只看變化和異常', '顯示文字、時間或分段有變化的組，也包括匹配異常和手動調整。'],
+      all: ['顯示全部', '顯示所有字幕組，包括完全沒變的組。'],
+      fragment: ['保留原字幕：候選長短差太多', '對應文稿片段比原字幕過短或過長，系統沒有采用它，保留了原字幕。'],
+      unmatched: ['保留原字幕：沒找到對應文稿', '沒有找到可靠的文稿片段，系統沒有替換原字幕。'],
+      estimated: ['估算了字詞時間', '原字幕沒有字詞級時間碼，系統按整段的起止時間估算；不等於音訊重新對齊。'],
+      overlay: ['禁用字幕移至疊加軌', '原時間、詞碼和禁用狀態均保留。恢復本組時會將這條字幕放回主軌。'],
+      attributes: ['詞項或字幕屬性變化', '正文與段起止相同，但詞項、身份或其他儲存欄位有變化。恢復本組可取回原欄位。'],
+      clipped: ['因時間重疊而縮短', '原字幕與新字幕部分重疊，只在剩餘的空檔保留原字幕。'],
+      dropped: ['因時間重疊而未保留', '原字幕的時間被新字幕完全覆蓋，沒有空檔可保留，因此未出現在匹配結果中。'],
+      timing: ['起止時間或分段已變', '顯示起止時間發生變化，或原字幕被拆分、合併的組。'],
+      manual: ['手動調整過', '只顯示當前已改字或已恢復原字幕的組。'],
+    },
+    restore: '恢復本組原字幕', adopt: '採用本組匹配結果', apply: '應用', cancel: '取消',
+    scriptMode: '按文稿換行', textMode: '只更正文字', zoomIn: '放大時間線', zoomOut: '縮小時間線',
+    saveError: '匯出失敗', saveLoading: '正在另存 MOSP…', saved: path => `已另存：${path}`,
+    cards: n => `${n} 條字幕`, groups: (count, page, total) => `${count} 組 · 第 ${page} / ${total} 頁`,
+    state: (changed, edited) => `${changed} 組差異 · ${edited} 組手動調整。調整隻在當前視窗保留，匯出才寫入檔案。`,
+    loadingError: '無法載入對照資料。請返回 Launcher 重試。', notFound: '該時間沒有可定位的字幕。',
+    coverage: (script, source) => `字元覆蓋率：文稿 ${script} · 原字幕 ${source}`,
+  };
+  const ja = {
+    discard: "このグループの手動編集を破棄しますか？",
+    title: "MAW 原稿照合の比較", reset: "フィルターをリセット", export: "調整したMOSPを書き出す", warnings: "照合メモ",
+    exportHint: "通常はLauncherの「原稿で字幕を修正」を利用してください。",
+    range: "時刻 / 差異", before: "元の字幕", script: "原稿の候補", after: "調整後の字幕",
+    noResults: "条件に一致する差異はありません。", prev: "前へ", next: "次へ", timeline: "タイムライン",
+    timelineHint: "スクロールで移動 · Ctrl＋スクロールで横方向に拡縮 · 字幕をクリックして移動", fit: "表示範囲をリセット", seek: "指定した時刻へ（秒）", locate: "移動",
+    span10: "10秒表示", span30: "30秒表示", span60: "1分表示", presets: "表示範囲のプリセット",
+    jump: "タイムライン上に表示", notesCount: n => `${n} 件のメモ`,
+    search: "字幕または原稿を検索", filter: "差異で絞り込み", different: "差異のみ", all: "すべてのグループ",
+    fragment: "長さが不一致 · 原文を保持", unmatched: "対応する原稿なし · 原文を保持", estimated: "単語の時刻を推定",
+    clipped: "重複 · 短縮", dropped: "重複 · 除外", overlay: "無効な字幕をオーバーレイトラックへ移動", timing: "時刻または区切りの変更",
+    attributes: "字幕属性に変更あり",
+    manual: "手動調整済み", changed: "字幕に変更あり", disabled: "無効", none: "—", edit: "字幕を編集",
+    added: n => `${n} 文字追加`, removed: n => `${n} 文字削除`, punctuation: "句読点の変更",
+    breaksOnly: "文の区切りのみ変更", manuscriptDiff: "結果と原稿が不一致", diffLimited: "差異が多いため文字単位の強調表示を省略しました",
+    filters: {
+      different: ["変更・問題のみ", "文字、時刻、区切りの変更に加え、照合の問題と手動修正を表示します。"],
+      all: ["すべて表示", "変更のないグループも含めて表示します。"],
+      fragment: ["原文保持：長さが不一致", "原稿の候補が元の字幕と比べて短すぎるか長すぎるため、元の字幕を保持しました。"],
+      unmatched: ["原文保持：対応する原稿なし", "信頼できる候補がなく、元の字幕を保持しました。"],
+      estimated: ["単語の時刻を推定", "元の字幕に単語の時刻がなく、字幕区間から推定しました。音声を再照合した結果ではありません。"],
+      overlay: ["無効な字幕をオーバーレイへ移動", "時刻、単語の時刻、無効状態を保持します。このグループを復元すると主トラックに戻ります。"],
+      attributes: ["字幕属性に変更あり", "本文と区間は同じですが、単語の時刻や他の保存項目が異なります。復元すると元の属性に戻ります。"],
+      clipped: ["重なりにより短縮", "元の字幕が新しい字幕と一部重なったため、空いている区間だけを保持しました。"],
+      dropped: ["重なりにより除外", "元の字幕が新しい字幕で完全に覆われたため、結果から除外しました。"],
+      timing: ["時刻または区切りが変更", "開始・終了時刻、分割、結合に変更があるグループを表示します。"],
+      manual: ["手動調整のみ", "文字の編集または元の字幕への復元を行ったグループのみ表示します。"],
+    },
+    restore: "元の字幕を復元", adopt: "照合結果を採用", apply: "適用", cancel: "キャンセル",
+    scriptMode: "原稿の改行を使う", textMode: "文字のみ修正", zoomIn: "タイムラインを拡大", zoomOut: "タイムラインを縮小",
+    saveError: "書き出しに失敗", saveLoading: "MOSPを別名で保存中…", saved: path => `保存先：${path}`,
+    cards: n => `字幕 ${n} 件`, groups: (count, page, total) => `${count} グループ · ${page} / ${total} ページ`,
+    state: (changed, edited) => `差異：${changed} グループ、手動調整：${edited} グループ。編集は書き出すまでファイルに保存されません。`,
+    loadingError: "比較データを読み込めません。Launcherに戻り再試行してください。", notFound: "この時刻には字幕がありません。",
+    coverage: (script, source) => `文字の一致率：原稿 ${script} · 元の字幕 ${source}`,
   };
   const FILTERS = ['different', 'all', 'fragment', 'unmatched', 'estimated', 'clipped', 'dropped', 'overlay', 'attributes', 'timing', 'manual'];
   let text = zh;
@@ -409,7 +485,7 @@
     if (group.changed || group.issues.length) {
       action = button('', () => {
         const current = review.get(group.id);
-        if (current?.edits.size && !window.confirm(text === en ? 'Discard manual text edits in this group?' : '要清除此组的手动改字吗？')) return;
+        if (current?.edits.size && !window.confirm(text.discard)) return;
         review.set(group.id, { restore: !current?.restore, edits: new Map() });
         tracksDirty = true;
         drawOutput();
@@ -729,8 +805,9 @@
     if (!api || data) return;
     try { data = await api.review_data(); }
     catch (_) { $('empty').textContent = text.loadingError; return; }
-    text = data.lang === 'en' ? en : zh;
-    document.documentElement.lang = data.lang === 'en' ? 'en' : 'zh-CN';
+    const locale = globalThis.MawUiLocale.resolvePreference(data.lang);
+    text = ({ zh, en, "zh-TW": zhTW, ja })[locale];
+    document.documentElement.lang = globalThis.MawUiLocale.htmlLocale(locale);
     updateLabels();
     changedCount = data.groups.filter(isDifferent).length;
     duration = Math.max(1, data.groups.at(-1)?.end || 0);

@@ -14,7 +14,7 @@ export function initMaweAiPreview() {
   const dialogElement = () => /** @type {HTMLDialogElement | null} */ (element('dialog'));
   const button = (id) => /** @type {HTMLButtonElement | null} */ (element(id));
   const selectAllInput = () => /** @type {HTMLInputElement | null} */ (element('select-all'));
-  const text = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+  const text = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   const translate = (value) => MAWE_I18N?.translateText?.(String(value)) || String(value);
   const snapshot = (rows) => rows.map((row) => ({ ...row }));
 

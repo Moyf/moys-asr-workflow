@@ -120,7 +120,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
   }
   const webviewEditor = state.config?.webviewEditor === true;
   if (!webviewEditor) {
-    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.lang}`;
+    const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.langPreference}`;
     if (!requestedPayload.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
     // All browser entry points share this guard, including result cards and batch outputs.
     if (state.detectedServerUrl && projectPath) {
@@ -209,7 +209,7 @@ async function openSampleProject() {
   state.serverStarting = true;
   renderServerButton();
   try {
-    const result = await bridge("start_sample_project", { port: currentServerPort(), guiLang: state.lang });
+    const result = await bridge("start_sample_project", { port: currentServerPort(), ...languagePayload() });
     if (!result.ok) return applyErrorResult(result);
     serverStatusRequest += 1;
     serverRestartProjectPath = null;
@@ -227,6 +227,15 @@ async function openSampleProject() {
 }
 
 async function openEditorInBrowser(url) {
+  // Detected servers can return a bare URL or the locale from their first launch.
+  // Carry the current choice on every local editor handoff without losing other state.
+  try {
+    const target = new URL(url);
+    if (["http:", "https:"].includes(target.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)) {
+      target.searchParams.set("lang", state.langPreference);
+      url = target.href;
+    }
+  } catch { /* Let the normal bridge reject an invalid URL. */ }
   const result = await bridge("open_url", { url, editor: true });
   if (!result.ok) applyErrorResult(result);
 }
@@ -275,12 +284,7 @@ async function init() {
   state.config.zoomPercent = applyZoomPercent(state.config.zoomPercent);
   launcherRuntime.config = state.config;
   syncHtmlMenu();
-  state.lang = state.config.guiLang || systemLanguage();
-  if (!state.config.guiLang) {
-    const result = await bridge("save_prefs", { guiLang: state.lang });
-    if (result.ok) state.config.guiLang = state.lang;
-    else appendLog(`[init: language] ${result.error || result.detail || "failed to save system language"}`);
-  }
+  refreshLanguagePreference(state.config.guiLang);
   fillSelect("provider", state.config.providers, state.config.providerId || "qwen");
   applyProvider(false);
   $("workspaceId").value = state.config.workspaceId || "";

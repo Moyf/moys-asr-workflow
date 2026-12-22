@@ -107,6 +107,19 @@ Editor 跨模块通信使用静态 import 与工厂注入。共享工具、i18n 
 
 重构阶段的审计方式与已验证范围见 [日志索引](https://github.com/Moyf/moys-asr-workflow/blob/main/docs/logs/INDEX.md)中的职责拆分、状态与命令重构账本。不要把早期机械拆分的 AST 一致性结论用于后续行为变更。所有重构工具应通过装配清单枚举源码。
 
+## 界面语言
+
+启动器与编辑器支持 `zh`（简体中文）、`zh-TW`（繁體中文）、`ja` 和 `en`。
+`system` 是保存的偏好，不是翻译目录：按 WebView 或浏览器报告的首选语言顺序选择支持的语言，
+可识别中文的 Hans/Hant 与地区别名，列表无匹配时使用英文。启动器传给编辑器的 `?lang=`
+只在该次打开时使用，不写入编辑器持久设置；手动切换后保存的是用户选择，而非当前解析结果。
+
+新增界面文案应进入所属模块的目录，保留占位符、快捷键、路径、扩展名、型号及状态代码。
+独立翻译完整提示，不拼接词序依赖语言的片段。只有产品控制的文本可翻译；
+不得翻译用户字幕、媒体与工程文件名、轨道名、模型 ID 或上游日志。
+翻译界面不迁移现有工程，不重命名 `_maw`、`备份`、`backups` 或改动识别/翻译目标语言。
+Windows/macOS 原生对话框的系统按钮由操作系统语言控制，不由 MAW 字典覆盖。
+
 ## 开发检查
 
 Agent 调试与测试使用[有界输出与分层调试](https://github.com/Moyf/moys-asr-workflow/blob/main/docs/engineering/DEBUG_WORKFLOW.md)中的入口：默认按模块依赖与功能选择消费者，完整日志落盘并保留退出码。维护目标和验收准则见[2.0dev 测试治理](https://github.com/Moyf/moys-asr-workflow/blob/2.0dev/docs/engineering/TEST_GOVERNANCE.md)。

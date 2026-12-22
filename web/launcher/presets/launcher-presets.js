@@ -100,7 +100,7 @@ $("languageReset").addEventListener("click", () => { presetLanguage = null; rend
 
 function presetDate(seconds) {
   if (!seconds) return "";
-  try { return new Intl.DateTimeFormat(state.lang === "zh" ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(seconds * 1000)); }
+  try { return new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" }).format(new Date(seconds * 1000)); }
   catch { return ""; }
 }
 const PRESET_PREVIEW_FIELDS = [

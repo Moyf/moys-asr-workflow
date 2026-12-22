@@ -2134,3 +2134,16 @@ Object.assign(STRINGS.en, {
   "workbench_project": "I already have subtitles or a project",
   "workbench_project_desc": "Continue in the editor without transcribing again."
 });
+
+Object.assign(STRINGS.zh, { lang_system: "跟随系统" });
+Object.assign(STRINGS.en, { lang_system: "Follow system" });
+
+Object.assign(STRINGS["zh"], {
+  "alignment_note_qwen": "文本与音频对齐，生成字词时间码，与 Qwen Local 共用 Hugging Face 缓存。",
+  "alignment_note_firered": "sherpa-onnx int8 CTC；可独立运行，也可将识别 token 与已有稿件对齐。"
+});
+
+Object.assign(STRINGS["en"], {
+  "alignment_note_qwen": "Align text with audio to generate word/character timings; shares the Hugging Face cache with Qwen Local.",
+  "alignment_note_firered": "sherpa-onnx int8 CTC. Runs independently or aligns recognized tokens to an existing script."
+});

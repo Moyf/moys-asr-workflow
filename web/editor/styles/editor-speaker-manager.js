@@ -7,7 +7,7 @@ export let MaweSpeakerManager;
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
 export function initMaweSpeakerManager() {
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   const colorsZh = ['黄', '绿', '红', '紫', '蓝', '橙', '青', '紫红', '灰'];
   let controls, panel, list, empty, toggle, extended, newName, newColor, slotList;
   const rows = new Map();

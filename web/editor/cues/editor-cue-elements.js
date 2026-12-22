@@ -141,7 +141,7 @@ export function initMaweCueElements() {
 
 
 
-  function speakerUi(zh, en) { return MAWE_I18N?.language === 'en' ? en : zh; }
+  function speakerUi(zh, en) { return MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh); }
 
   function speakerName(speaker) {
     return speaker ? (speaker.name || speakerUi('未命名说话人', 'Unnamed speaker'))

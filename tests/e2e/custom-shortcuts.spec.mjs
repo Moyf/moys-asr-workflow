@@ -299,7 +299,7 @@ test('palette remapped to Space leaves native keyboard activation and palette in
   const settings = page.locator('#editor-settings-toggle');
   await record(page, 'command-palette', 'Space');
   await page.getByRole('button', { name: '解除并分配' }).click();
-  await expect(keyButton(page, 'command-palette')).toHaveText('Space');
+  await expect(keyButton(page, 'command-palette')).toHaveText('空格');
   await page.keyboard.press('Escape');
   await expect(settings).toHaveAttribute('aria-expanded', 'false');
 
@@ -898,14 +898,14 @@ test('only customized or cleared shortcuts show an individual reset button', asy
   await expect(page.locator('[data-shortcut-id="play"][data-shortcut-control="reset"]')).toBeVisible();
   await page.locator('[data-shortcut-id="play"][data-shortcut-control="reset"]').click();
   await expect(reset).toHaveCount(0);
-  await expect(keyButton(page, 'play')).toHaveText('Space');
+  await expect(keyButton(page, 'play')).toHaveText('空格');
   await expect(page.locator('.shortcut-settings-customized')).toHaveCount(0);
   await page.locator('[data-shortcut-id="play"][data-shortcut-control="clear"]').click();
   await expect(keyButton(page, 'play')).toHaveText('未分配');
   await expect(reset).toHaveCount(1);
   await page.locator('[data-shortcut-id="play"][data-shortcut-control="reset"]').click();
   await expect(reset).toHaveCount(0);
-  await expect(keyButton(page, 'play')).toHaveText('Space');
+  await expect(keyButton(page, 'play')).toHaveText('空格');
 });
 
 for (const modalKind of ['native', 'split']) {

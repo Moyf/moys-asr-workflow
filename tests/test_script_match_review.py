@@ -293,12 +293,14 @@ class ScriptMatchReviewTests(unittest.TestCase):
         api = LauncherApi()
         self.assertEqual(api.read_script_preview(payload)["preview"], "甲乙。")
         self.assertEqual(api.preview_script_match(payload)["preview"], "1. 甲乙。")
-        with patch("maw.gui_web._open_script_match_review") as open_review:
-            self.assertEqual(api.open_script_match_review(payload), {"ok": True})
-            _root, review = open_review.call_args.args
-        self.assertEqual(review.data()["script"], "Direct input")
-        self.assertEqual(review.data()["groups"][0]["candidates"], ["甲乙。"])
-        self.assertEqual(list(self.directory.iterdir()), [source])
+        for locale, direct in (("en", "Direct input"), ("zh-TW", "直接輸入"), ("ja", "直接入力")):
+            with self.subTest(locale=locale), patch("maw.gui_web._open_script_match_review") as open_review:
+                self.assertEqual(api.open_script_match_review({**payload, "lang": locale}), {"ok": True})
+                _root, review = open_review.call_args.args
+                self.assertEqual(review.data()["lang"], locale)
+                self.assertEqual(review.data()["script"], direct)
+                self.assertEqual(review.data()["groups"][0]["candidates"], ["甲乙。"])
+                self.assertEqual(list(self.directory.iterdir()), [source])
 
         rejected = api.run_script_match({**payload, "scriptText": " \n"})
         self.assertEqual(rejected["code"], "script_invalid")

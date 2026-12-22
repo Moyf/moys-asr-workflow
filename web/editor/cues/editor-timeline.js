@@ -388,7 +388,7 @@ export function initMaweTimeline() {
 
 
   function timelineUiText(zh, en) {
-    return MAWE_I18N?.language === 'en' ? en : zh;
+    return MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
   }
 
 

@@ -98,7 +98,7 @@ function initializeLauncherProjects() {
       if (!entry.exists) time.textContent = t("redesign_project_missing");
       else if (!Number.isNaN(date.getTime())) {
         const today = date.toDateString() === new Date().toDateString();
-        const locale = state.lang === "zh" ? "zh-CN" : "en";
+        const locale = document.documentElement.lang;
         time.textContent = today ? date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(locale);
         time.title = date.toLocaleString(locale);
       }
