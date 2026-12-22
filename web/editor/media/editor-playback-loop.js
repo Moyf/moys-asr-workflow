@@ -160,6 +160,11 @@ function updatePlaybackFrame() {
 
 
 function refreshSubtitlePreview(tMs = MaweMediaPlayback.timelineTimeMs(), idx = findActive(tMs)) {
+  if (refreshHtmlSubtitlePreview(tMs)) {
+    MaweAssFrame?.syncPreview();
+    MaweStickerOverlay.renderStickerOverlay(tMs);
+    return;
+  }
   // 编辑字幕文本时只刷新播放器预览，避免每输入一个字都触发字幕列表的自动滚动。
   const sourceSegment = idx >= 0 ? AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[idx] : null;
   const seg = sourceSegment
@@ -448,3 +453,4 @@ export const MawePlaybackLoop = {
   updateWithoutCueListAutoScroll
 };
 Object.freeze(MawePlaybackLoop);
+import { refreshHtmlSubtitlePreview } from '../styles/editor-html-subtitles.js';
