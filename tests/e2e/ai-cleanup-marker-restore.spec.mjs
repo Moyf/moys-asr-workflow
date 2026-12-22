@@ -187,13 +187,14 @@ test('partial and edited regions use current coverage; existing actions and meas
   await page.locator('.markers-item[data-marker-id="review"] .markers-item-edit').click();
   await expect(page.locator('.markers-item[data-marker-id="review"] .markers-ai-review-mute-toggle')).toHaveText('设静音');
   await page.locator('#markers-manage').click();
-  const switchLanguage = async () => {
+  const switchLanguage = async language => {
     await openSettingsPage(page, 'interface');
-    await page.locator('#language-toggle').click();
+    await page.locator('#language-toggle').selectOption(language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language === 'zh' ? 'zh-CN' : language);
     await page.locator('#editor-settings-close').click();
   };
   for (const language of ['zh', 'en']) {
-    if (language === 'en') await switchLanguage();
+    if (language === 'en') await switchLanguage('en');
     await openPopup(page);
     await expect(action).toHaveText(language === 'zh' ? '移除' : 'Remove');
     const geometry = await popup.evaluate(element => {
@@ -218,7 +219,7 @@ test('partial and edited regions use current coverage; existing actions and meas
   }
   await page.mouse.move(0, 0);
   await popup.screenshot({ path: test.info().outputPath('auto-marker-popup-en.png') });
-  await switchLanguage();
+  await switchLanguage('zh');
   await page.evaluate(() => MaweMarkerEditing.updateMarkerFields('auto', { start: 1800, end: 2400 }));
   await openPopup(page);
   await expect(action).toHaveText('恢复');
