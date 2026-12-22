@@ -276,9 +276,9 @@ export function createUtilsModule(dependencies) {
     const outputDurationMs = keptIntervals.reduce((sum, interval) => sum + interval.end - interval.start, 0);
     if (outputDurationMs <= 0) throw new Error('export has no kept media');
     const frameProfile = resolveExportFrameProfile(options.fps ?? 30, options.dropFrame === true);
-    const mapSourceToOutput = (sourceMs) => mode === 'source'
-      ? Math.max(0, Math.min(durationMs, Math.round(Number(sourceMs) || 0)))
-      : mapGapRemovedTime(sourceMs, gaps);
+    const mapSourceToOutput = mode === 'source'
+      ? (sourceMs) => Math.max(0, Math.min(durationMs, Math.round(Number(sourceMs) || 0)))
+      : gapRemoveCore.createGapTimeMapping(gaps).mapTime;
     const warnings = [];
     if (mode === 'gap_removed' && !gaps.some((gap) => gap.removed)) warnings.push({ code: 'no_removed_gaps' });
     const input = exportTrackInput(project);
@@ -332,7 +332,6 @@ export function createUtilsModule(dependencies) {
       overlay: projectCues(projectOverlaySegments, 'overlay'),
     };
     const stickers = [];
-    const stickerHeads = new Set();
     const stickerRoot = String(project.sticker_root || project.stickerRoot || '').trim().replace(/[\\/]$/, '');
     const resolveStickerPath = (sticker) => {
       const rawPath = String(sticker?.rel || sticker?.filename || sticker?.path || sticker?.url || '').trim();
@@ -343,7 +342,9 @@ export function createUtilsModule(dependencies) {
     const appendSticker = (source, rawStart, rawEnd, track, index, output) => {
       const start = Math.min(durationMs, Math.max(0, rawStart));
       const end = Math.min(durationMs, Math.max(start, rawEnd));
-      if (end <= start || mapSourceToOutput(end) <= mapSourceToOutput(start)) {
+      const startMs = mapSourceToOutput(start);
+      const endMs = mapSourceToOutput(end);
+      if (end <= start || endMs <= startMs) {
         warnings.push({ code: 'fully_removed_sticker', track, index });
         return;
       }
@@ -356,7 +357,7 @@ export function createUtilsModule(dependencies) {
       output.push({ headIndex: index, track, name: String(source.name || ''), path: resolvedStickerPath,
         width: Number.isInteger(source.width) ? source.width : 720,
         height: Number.isInteger(source.height) ? source.height : 480,
-        sourceStartMs: start, sourceEndMs: end, startMs: mapSourceToOutput(start), endMs: mapSourceToOutput(end) });
+        sourceStartMs: start, sourceEndMs: end, startMs, endMs });
     };
     // 收集一条轨的表情包：ref 在所在轨数组内解析 head（叠加轨的 ref 只引用
     // 叠加轨自身段）。track 用于区分主轨 stickers 与叠加轨 overlayStickers。
@@ -419,7 +420,7 @@ export function createUtilsModule(dependencies) {
       subtitleFontFamily: premiereFontFamily(project.preview?.subtitle?.font_family),
     };
     Object.defineProperties(plan, {
-      mapSourceToOutput: { value: (sourceMs) => mapExportTime(plan.mapping, sourceMs), enumerable: false },
+      mapSourceToOutput: { value: (sourceMs) => Math.min(outputDurationMs, mapSourceToOutput(sourceMs)), enumerable: false },
       frameForMs: { value: (ms, rounding = 'floor') => exportMsToFrames(ms, frameProfile, rounding), enumerable: false },
     });
     return freezeExportValue(plan);
