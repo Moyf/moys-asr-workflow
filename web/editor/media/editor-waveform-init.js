@@ -96,10 +96,14 @@ function initWaveformEditor() {
     getBindingMarkerTargets: MaweMultiSubtitleCore.getBindingMarkerTargets,
     multiSubtitleVisible: () => MaweMultiSubtitleCore.multiSubtitleVisible(),
     // 波形上已经选中的块不会再次调用 selectCue；单独提供激活回调，
-    // 避免联动选中主副字幕后点击另一条字幕时编辑区不切换。
-    activateCue: (idx) => setCurrentCuePanelIndex(idx),
+    // 保留当前选区，同时让编辑面板和下一次 Shift 扩选跟随实际点击。
+    activateCue: (idx) => {
+      setCurrentCuePanelIndex(idx);
+      MaweSelection.lastClickedIdx = idx;
+    },
     activateExtensionCue: (idx) => {
       setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
+      MaweSelection.lastClickedExtensionIdx = idx;
     },
     selectOverlayCue: (idx) => {
       selectOverlayCueRow(idx);
@@ -285,16 +289,8 @@ function initWaveformEditor() {
       MaweSelection.toggleExtensionSelection(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
       MaweSelection.lastClickedExtensionIdx = idx;
     },
-    selectExtensionRange: (idx) => {
-      if (MaweSelection.lastClickedExtensionIdx >= 0) MaweSelection.selectExtensionRange(MaweSelection.lastClickedExtensionIdx, idx);
-      else MaweSelection.selectOnlyExtension(idx);
-      MaweSelection.lastClickedExtensionIdx = idx;
-    },
-    selectCueRange: (idx) => {
-      if (MaweSelection.lastClickedIdx >= 0) MaweSelection.selectRange(MaweSelection.lastClickedIdx, idx);
-      else MaweSelection.selectOnly(idx);
-      MaweSelection.lastClickedIdx = idx;
-    },
+    selectExtensionRange: (idx) => MaweSelection.extendCueSelection('extension', idx),
+    selectCueRange: (idx) => MaweSelection.extendCueSelection('main', idx),
     // 波形 Shift+框选：把命中的一批下标追加进当前多选（追加语义，不改 Shift 锚点）。
     // 批量入口只做一次列表类刷新/计数/面板切换，避免几千条框选逐条全表扫描。
     addCueSelection: (idxs) => {
