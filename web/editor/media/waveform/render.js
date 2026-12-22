@@ -5,6 +5,31 @@ export function createWaveformModule(dependencies) {
   'use strict';
   const { MULTI_ROW_BUFFER, ROW_GAP, clamp, computeGroupBadges, formatCompact } = dependencies;
 
+  /** @param {import('./waveform-types.js').WaveformInstance} editor */
+  function clearTimelineRows(editor) {
+    const popup = editor.markerQuickEdit?.element;
+    if (!popup) return editor.content.replaceChildren();
+    // Reattaching an input would blur it and commit an unfinished marker name.
+    for (const child of Array.from(editor.content.children)) {
+      if (child !== popup) child.remove();
+    }
+  }
+
+  /** @param {import('./waveform-types.js').WaveformInstance} editor */
+  function reanchorMarker(editor) {
+    const edit = editor.markerQuickEdit;
+    if (!edit) return;
+    const rect = editor.content.getBoundingClientRect();
+    const boxes = Array.from(editor.content.querySelectorAll(`.waveform-marker-item[data-marker-id="${CSS.escape(edit.markerId)}"]`),
+      element => element.getBoundingClientRect());
+    if (!boxes.length) return editor.closeMarkerQuickEdit();
+    const distance = box => Math.abs(box.top - rect.top - edit.anchor.top);
+    const box = boxes.reduce((nearest, candidate) => distance(candidate) < distance(nearest) ? candidate : nearest);
+    edit.anchor = { left: box.left - rect.left, top: box.top - rect.top, height: box.height };
+    editor.syncMarkerQuickEdit();
+    editor.positionMarkerQuickEdit();
+  }
+
   class WaveformMethods {
 
 
@@ -98,6 +123,7 @@ export function createWaveformModule(dependencies) {
       this.applyLayout();
       if (!this.mediaAvailable) this.updateTimelineStatus();
       if (this.durationMs <= 0) {
+        this.closeMarkerQuickEdit?.();
         this.content.replaceChildren();
         this.content.style.height = '';
         this.renderedRows = [];
@@ -227,13 +253,14 @@ export function createWaveformModule(dependencies) {
         this.appendMarkerTrack(row, this.basicWindowStartMs, endMs);
         this.refreshPointerLine(pointerGeometry);
       } else {
-        this.content.replaceChildren();
+        clearTimelineRows(this);
         this.content.style.height = '100%';
         row = this.createRow(this.basicWindowStartMs, endMs, -1, true, groupBadges);
         this.appendTimelineRow(row, true);
       }
       this.renderedRows = [row];
       this.drawRow(row, { measure: !reused });
+      if (this.markerQuickEdit) reanchorMarker(this);
       this.syncThumbnailView();
       this.updatePlayback(false);
     }
@@ -377,7 +404,7 @@ export function createWaveformModule(dependencies) {
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
       const existing = new Set();
       if (force) {
-        this.content.replaceChildren();
+        clearTimelineRows(this);
       } else {
         // 滚动时保留仍在可视范围内的行和画布。
         for (const row of this.renderedRows) {
@@ -397,6 +424,7 @@ export function createWaveformModule(dependencies) {
       if (created.length) this.measureCanvasRows(created);
       const thumbnailView = this.measureThumbnailView();
       for (const row of created) this.drawRow(row, { measure: false });
+      if (force && this.markerQuickEdit) reanchorMarker(this);
       this.syncThumbnailView(thumbnailView);
       this.updatePlayback(false);
     }

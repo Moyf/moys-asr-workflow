@@ -227,3 +227,20 @@ test('partial and edited regions use current coverage; existing actions and meas
   await action.click();
   expect(await removedRanges(page)).toEqual([{ start: 1800, end: 2400 }]);
 });
+
+test('waveform redraw retains an in-progress marker name only in its own project', async ({ page }) => {
+  await seed(page);
+  const popup = await openPopup(page);
+  const name = popup.locator('input');
+  await name.fill('unfinished');
+  await page.evaluate(() => MaweCoreState.waveformEditor.render());
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('unfinished');
+  await page.evaluate(() => {
+    const other = structuredClone(MaweBoot.DATA);
+    other.markers.find(marker => marker.id === 'auto').name = 'Other project';
+    MaweProjectLoad.applyCanonicalProject(other, 'other.mosp');
+  });
+  await expect(popup).toHaveCount(0);
+  expect(await page.evaluate(() => MaweMarkerEditing.findMarker('auto').name)).toBe('Other project');
+});
