@@ -99,6 +99,27 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 desktop.save_project(original, "separate.mosp")
                 browser.save_project(edited)  # Its own previous write is the new baseline.
 
+    def test_unreadable_history_cannot_interrupt_project_loading_or_switching(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "settings.json"
+            paths = [root / name for name in ("first.mosp", "second.mosp")]
+            for project in paths:
+                project.write_text(json.dumps(server_editor.make_project([])), encoding="utf-8")
+            loaded = server_editor.load_project(paths[0], None, None, no_waveform=True, peaks_per_second=1)
+            for invalid in (b"invalid", b"[]"):
+                with self.subTest(invalid=invalid), server_editor.EditorServer(
+                    ("127.0.0.1", 0), server_editor.load_blank_project(None), settings_path=path,
+                ) as server:
+                    server.settings = server_editor.remember_project(server.settings, paths[1])
+                    path.write_bytes(invalid)
+                    server._load_initial_project(lambda progress: loaded)
+                    self.assertEqual(server.startup_status, "ready")
+                    self.assertEqual(server.project.json_path, paths[0])
+                    server.open_recent_project(str(paths[1]))
+                    self.assertEqual(server.project.json_path, paths[1])
+                    self.assertEqual(path.read_bytes(), invalid)
+
     def test_edit_does_not_replace_settings_that_cannot_be_read(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"

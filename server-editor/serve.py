@@ -2723,8 +2723,13 @@ class EditorServer(ThreadingHTTPServer):
             self._remember_project_locked(project_path, opened=True)
 
     def _remember_project_locked(self, project_path: Path, *, opened: bool = False) -> None:
-        with self._edit_settings_locked():
-            self.settings = remember_project(self.settings, project_path)
+        try:
+            with self._edit_settings_locked():
+                self.settings = remember_project(self.settings, project_path)
+        except (OSError, ValueError):
+            if not opened:
+                raise  # The save receipt reports the optional history failure.
+            print("[settings] 无法更新最近工程，已保留原设置。", file=sys.stderr)
         if opened and self.launcher_history is not None:
             try:
                 self.launcher_history.update({"action": "remember", "path": str(project_path)})
