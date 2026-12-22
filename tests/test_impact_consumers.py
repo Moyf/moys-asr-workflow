@@ -141,10 +141,17 @@ class ConsumerSelectionTests(unittest.TestCase):
         plan = impact.select_packs(['web/editor/io/editor-project-save.js'])
         self.assertIn('tests/test_project_save_state.mjs', plan['node_tests'])
         self.assertIn('tests/test_editor_recovery_save.mjs', plan['node_tests'])
-        self.assertIn('tests/e2e/editor-transactions.spec.mjs', plan['e2e_specs'])
-        self.assertIn('tests/e2e/project-async-lifecycle.spec.mjs', plan['e2e_specs'])
+        self.assertEqual(plan['mode'], 'targeted')
         self.assertNotIn('tests/e2e/filmstrip-real.spec.mjs', plan['e2e_specs'])
-        self.assertLess(len(plan['e2e_specs']), 16)
+        # Check identities so unrelated coverage cannot replace a real save path.
+        consumers = (
+            'ass-cue-position', 'audio-processing', 'editor-i18n-save', 'editor-session-state',
+            'editor-transactions', 'launcher-sample-project', 'modal-save-investigation', 'open-project-attach',
+            'pr239-view-save-integration', 'project-async-lifecycle', 'project-boundary',
+            'project-font-check', 'timed-text-save-shortcuts', 'v2-color-merge-save',
+            'v2-migration-save', 'waveform-drag-save',
+        )
+        self.assertCountEqual(plan['e2e_specs'], [f'tests/e2e/{name}.spec.mjs' for name in consumers])
 
     def test_thumbnail_endpoint_and_function_local_test_import(self):
         plan = impact.select_packs(['maw/thumbnail_jobs.py'])
