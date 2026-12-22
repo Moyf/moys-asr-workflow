@@ -18,6 +18,8 @@ export function initMaweShortcutSettingsWiring() {
   const filter = document.getElementById('shortcuts-filter');
   const keySearch = document.getElementById('shortcuts-key-search');
   const translate = text => MAWE_I18N.translateText(text);
+  // Keep the stored chord stable and localize only the label on the keycap.
+  const displayChord = value => MaweShortcuts.displayChord(value).replace(/\bSpace$/, () => translate('空格'));
   const savedWarnings = MaweShortcuts.takeSavedBindingWarnings();
   if (savedWarnings.length) {
     const template = translate('已忽略无效的已保存快捷键设置：{label}（{chord}）：{reason}{detail}；其余有效自定义快捷键已保留。');
@@ -51,7 +53,7 @@ export function initMaweShortcutSettingsWiring() {
   }
   function keyTitle(entry) {
     return entry.id === 'edit' ? translate('裸 Enter 固定用于激活字幕编辑区')
-      : translate('默认：') + entry.defaults.map(MaweShortcuts.displayChord).join(' / ');
+      : translate('默认：') + entry.defaults.map(displayChord).join(' / ');
   }
   function focusKey(id) {
     const key = list.querySelector(`[data-shortcut-id="${id}"][data-shortcut-control="key"]`);
@@ -141,7 +143,7 @@ export function initMaweShortcutSettingsWiring() {
     const question = document.createElement('p');
     question.id = 'shortcut-settings-transfer-label';
     const fields = {
-      chord: MaweShortcuts.displayChord(pending.value),
+      chord: displayChord(pending.value),
       actions: pending.occupants.map(translate).join(' / '),
       target: translate(entry.label),
     };
@@ -149,7 +151,7 @@ export function initMaweShortcutSettingsWiring() {
       .replace(/\{(chord|actions|target)\}/g, (_, key) => fields[key]);
     if (pending.released.some(entry => entry.chords.some(chord => chord !== pending.value))) {
       const released = pending.released.map(entry => translate(entry.label) + '：'
-        + entry.chords.map(MaweShortcuts.displayChord).join(' / ')).join('；');
+        + entry.chords.map(displayChord).join(' / ')).join('；');
       question.textContent += ' ' + translate('将实际解除：{bindings}。').replace('{bindings}', released);
     }
     const actions = document.createElement('div');
@@ -176,7 +178,7 @@ export function initMaweShortcutSettingsWiring() {
     const values = MaweShortcuts.effectiveBindings(entry).map(binding => binding.chord);
     if (keyFilter !== null) return values.includes(keyFilter);
     const query = filter.value.trim().toLocaleLowerCase();
-    return !query || [entry.label, translate(entry.label), ...values.map(MaweShortcuts.displayChord)]
+    return !query || [entry.label, translate(entry.label), ...values.map(displayChord), ...values.map(MaweShortcuts.displayChord)]
       .some(value => value.toLocaleLowerCase().includes(query));
   }
   function render() {
@@ -235,7 +237,7 @@ export function initMaweShortcutSettingsWiring() {
         const controls = document.createElement('div');
         controls.className = 'shortcut-settings-controls';
         for (const [kind, title, action] of [
-          ['key', MaweShortcuts.bindings(entry).map(MaweShortcuts.displayChord).join(' / ') || translate('未分配'), () => {
+          ['key', MaweShortcuts.bindings(entry).map(displayChord).join(' / ') || translate('未分配'), () => {
             removeProposal();
             recording = entry.id;
             render();
@@ -291,7 +293,7 @@ export function initMaweShortcutSettingsWiring() {
       const value = MaweShortcuts.chord(event);
       if (!value) return;
       keyFilter = value;
-      filter.value = MaweShortcuts.displayChord(value);
+      filter.value = displayChord(value);
       cancel();
       message('已按当前绑定过滤');
       return;

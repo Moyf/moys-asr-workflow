@@ -63,7 +63,7 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   await button.click();
   await expect(field).toHaveValue('D:/Demo/my-existing-project.mosp');
   await expect.poll(() => page.evaluate(() => window.sampleCalls.at(-1))).toEqual([
-    'open_url', { url: 'http://127.0.0.1:8250/?lang=zh', editor: true },
+    'open_url', { url: 'http://127.0.0.1:8250/?lang=system', editor: true },
   ]);
   const gap = await page.locator('#pageProjects').evaluate(card => {
     const header = card.querySelector('.project-toolbar');

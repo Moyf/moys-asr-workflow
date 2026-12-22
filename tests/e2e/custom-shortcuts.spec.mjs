@@ -862,6 +862,18 @@ test('grouped layout uses smaller labels, collapses and preserves expanded group
   await page.locator('#shortcuts-filter').fill('split');
   expect(await displayedIds(page)).toEqual(['split']);
 });
+test('space keycap follows UI language while search also matches the stored chord', async ({ page }) => {
+  const filter = page.locator('#shortcuts-filter');
+  for (const [locale, label] of [['zh', '空格'], ['ja', 'スペース'], ['zh-TW', '空格'], ['en', 'Space']]) {
+    await filter.fill('');
+    await page.evaluate(lang => MAWE_I18N.applyLanguage(lang), locale);
+    for (const term of [label, 'Space']) {
+      await filter.fill(term);
+      await expect(keyButton(page, 'play')).toHaveText(label);
+    }
+  }
+});
+
 test('key search matches current chords exactly, cancels safely and never executes a command', async ({ page }) => {
   await searchByKey(page, 'b');
   expect(await displayedIds(page)).toEqual(['split']);

@@ -77,7 +77,7 @@ test('opt-in opens the selected project in desktop mode instead of starting the 
   await fillRecent(page, 0);
   await page.locator('#projectOpenSelected').click();
   await expect.poll(() => page.evaluate(() => window.__webviewOpens)).toEqual([
-    expect.objectContaining({jsonPath: projects[0].path, guiLang: 'zh', blank: false}),
+    expect.objectContaining({jsonPath: projects[0].path, guiLang: 'system', uiLocale: 'zh', blank: false}),
   ]);
   const requestStatus = page.locator('#projectWebviewStatus');
   await expect(requestStatus).toBeVisible();
