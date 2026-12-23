@@ -310,11 +310,19 @@ export function shouldUseMainSplitTimestamps(segment) {
 
 
 
+let splitTimestampWarning = null;
+
+function clearSplitTimestampWarning() {
+  if (splitTimestampWarning?.isConnected) MaweHint.dismissHintCard(splitTimestampWarning, { animate: false });
+  splitTimestampWarning = null;
+}
+
 export function notifyMainSplitTimestampFallback(segment) {
   if (!MaweSettings.EDITOR_SETTINGS.splitUseWordTimestamps
       || AsrEditorUtils.hasUsableSplitTimestamps(segment)) return;
   const message = '已勾选“主字幕自动使用时间码拆分”，但当前主字幕没有可用的字词时间码，本次设置不生效，已改用拆分面板。';
-  MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+  clearSplitTimestampWarning();
+  splitTimestampWarning = MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
 }
 
 
@@ -1688,6 +1696,7 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
 
 
 export function closeLinkedSplitModal() {
+  clearSplitTimestampWarning();
   MaweDom.multiSubtitleSplitModal?.classList.remove('show');
   [MaweDom.multiSubtitleSplitMainText, MaweDom.multiSubtitleSplitText].forEach((textEl) => {
     textEl?.classList.remove('locked');
@@ -2068,6 +2077,7 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
         ? '已按同一绝对时间切点联动拆分，并保留两侧原文'
         : '已按同一绝对时间切点联动拆分',
       'success',
+      { position: 'bottom-right', passive: true },
     );
     state.onQuickEditSplitComplete?.(mainIndex + 1);
   }, { captureView: true });

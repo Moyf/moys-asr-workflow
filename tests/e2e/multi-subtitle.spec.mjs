@@ -4798,7 +4798,13 @@ test('uses the split dialog for SRT-style main subtitles without word timestamps
   await expect(page.locator('#multi-subtitle-split-title')).toHaveText('选择主字幕拆分点');
   await expect(page.locator('#multi-subtitle-split-main-lane')).toBeVisible();
   await expect(page.locator('#multi-subtitle-split-preview')).toContainText(' / ');
+  await page.evaluate(() => {
+    MaweHint.flashHint('Unrelated persistent notice', 'info', { durationMs: 0, passive: true });
+  });
   await page.locator('#multi-subtitle-split-confirm').click();
+  const hintsAfterClosing = await page.locator('#hint-stack').textContent();
+  expect(hintsAfterClosing).not.toContain('没有可用的字词时间码，本次设置不生效');
+  expect(hintsAfterClosing).toContain('Unrelated persistent notice');
   await expect(page.locator('#cues-container > .cue')).toHaveCount(2);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('#cues-container > .cue')).toHaveCount(1);
