@@ -391,8 +391,7 @@ def _run_llm_postprocess(
     degraded_warnings: list[str] = []
     degraded_batches = 0
     degraded_source_ids: set[str] = set()
-    proofread_review_ids: set[str] = set()
-    proofread_review_reasons: set[str] = set()
+    proofread_reasons_by_id: dict[str, set[str]] = {}
     for index, batch in enumerate(batches, 1):
         _raise_if_cancelled(is_cancelled)
         _notify_status(on_status, "toolbox_status_llm_batch", current=index, total=len(batches))
@@ -413,8 +412,8 @@ def _run_llm_postprocess(
                 )
                 response_mode = "cues"
                 if signals:
-                    proofread_review_ids.update(str(cue["id"]) for cue in batch)
-                    proofread_review_reasons.update(signals)
+                    for cue in batch:
+                        proofread_reasons_by_id[str(cue["id"])] = signals
             else:
                 response = complete(system_prompt, batch)
                 clean_response, batch_skipped, batch_warnings, response_mode = _sanitize_llm_response(
@@ -507,7 +506,8 @@ def _run_llm_postprocess(
         warnings = (*response_warnings, *warnings)
     if degraded_warnings:
         warnings = (*degraded_warnings, *warnings)
-    if proofread_review_reasons:
+    if proofread_reasons_by_id:
+        proofread_review_reasons = {reason for reasons in proofread_reasons_by_id.values() for reason in reasons}
         warnings = (f"校对需人工核查：{'、'.join(sorted(proofread_review_reasons))}；已拆批重试或保留原文。", *warnings)
     if preserved_blank_source_ids:
         warnings = (
@@ -526,8 +526,8 @@ def _run_llm_postprocess(
     task_annotations = list(response.get("annotations", []))
     for source_id in sorted(degraded_source_ids):
         task_annotations.append({"source_ids": [source_id], "kind": "review", "message": "网络/服务请求失败，本段保留原文，需重试处理。"})
-    for source_id in sorted(proofread_review_ids):
-        task_annotations.append({"source_ids": [source_id], "kind": "review", "message": f"校对异常信号：{'、'.join(sorted(proofread_review_reasons))}；请核查本批字幕。"})
+    for source_id, reasons in sorted(proofread_reasons_by_id.items()):
+        task_annotations.append({"source_ids": [source_id], "kind": "review", "message": f"校对异常信号：{'、'.join(sorted(reasons))}；请核查本批字幕。"})
     note_warnings = write_annotations(processed, sources_for_notes, task_annotations, request.operation)
     warnings = (*warnings, *note_warnings)
     translation_snapshot = copy.deepcopy(processed) if strict_translation else None

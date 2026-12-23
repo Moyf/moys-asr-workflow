@@ -5,6 +5,7 @@ from __future__ import annotations
 import difflib
 import unicodedata
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 
 
 def _normalized(value: object) -> str:
@@ -24,10 +25,11 @@ def review_signals(response: Mapping, batch: Sequence[Mapping], context: Sequenc
     positions = {str(c["id"]): i for i, c in enumerate(context)}
     sources = [_normalized(c.get("text")) for c in context]
     signals: set[str] = set()
-    for group in response.get("groups", []):
-        ids = group["source_ids"]
+    # The sanitizer permits consecutive one-ID groups for a split. Score their
+    # combined text against its source; keep the original groups for timing.
+    for ids, parts in groupby(response.get("groups", []), key=lambda group: group["source_ids"]):
         start, end = positions[ids[0]], positions[ids[-1]]
-        candidate = _normalized(group["text"])
+        candidate = "".join(_normalized(part["text"]) for part in parts)
         own = "".join(sources[start:end + 1])
         if not own or not candidate:
             continue

@@ -40,6 +40,57 @@ class ProofreadDriftGuardTests(CompactContainerAssertions, unittest.TestCase):
             self.assertTrue(all(m["review"]["status"] == "pending" for m in result["markers"]["items"]))
             self.assertIn("空结果", artifact.comparison_path.read_text(encoding="utf-8"))
 
+    def test_lossless_three_way_split_preserves_output_and_time_windows(self):
+        parts = ["先把原始工程备份，", "再检查校对结果，", "最后保存到新文件。"]
+        calls = []
+
+        def complete(_prompt, cues):
+            calls.append(len(cues))
+            return {"groups": [{"source_ids": [cues[0]["id"]], "text": part} for part in parts]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.mosp"
+            path.write_text(json.dumps({"segments": [{"start": 0, "end": 3000, "text": "".join(parts)}]}),
+                            encoding="utf-8")
+            artifact = run_llm_postprocess(
+                LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""), complete=complete)
+            result = read_project(artifact.project_path)
+            self.assertEqual(calls, [1])
+            self.assertEqual([(row["text"], row["start"], row["end"]) for row in result["segments"]],
+                             [(part, i * 1000, (i + 1) * 1000) for i, part in enumerate(parts)])
+            self.assertFalse(result.get("markers", {}).get("items"))
+
+    def test_review_markers_keep_their_batch_reasons(self):
+        texts = [f"这是字幕第{i:02d}条" for i in range(41)]
+        calls = []
+
+        def complete(_prompt, cues):
+            calls.append(len(cues))
+            rows = [{"source_ids": [cue["id"]], "text": cue["text"]} for cue in cues]
+            if len(cues) == 40:  # First top-level batch misses one; both halves retry cleanly.
+                rows.pop()
+            elif len(cues) == 1:  # Second top-level batch has unrelated length/drift signals.
+                rows[0]["text"] *= 4
+            return {"groups": rows}
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "source.mosp"
+            path.write_text(json.dumps({"segments": [{"start": i * 1000, "end": (i + 1) * 1000, "text": t}
+                                                     for i, t in enumerate(texts)]}), encoding="utf-8")
+            artifact = run_llm_postprocess(
+                LlmPostprocessRequest(path, None, OutputMode.JSON, "proofread", ""), complete=complete)
+            result = read_project(artifact.project_path)
+            self.assertEqual(calls, [40, 20, 20, 1])
+            self.assertEqual([s["text"] for s in result["segments"]], texts)
+            markers = result["markers"]["items"]
+            self.assertEqual(len(markers), 41)
+            for i, marker in enumerate(markers):
+                self.assertEqual((marker["start"], marker["end"]), (i * 1000, (i + 1) * 1000))
+                reason = marker["review"]["reason"]
+                self.assertEqual("空结果" in reason, i < 40)
+                self.assertEqual("长度异常" in reason, i == 40)
+                self.assertEqual("疑似 ID 漂移" in reason, i == 40)
+
     def test_permanent_missing_result_preserves_original(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "source.mosp"
