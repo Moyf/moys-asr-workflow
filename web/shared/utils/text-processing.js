@@ -359,15 +359,51 @@ export function createUtilsModule(dependencies) {
   }
 
 
+  // Inline links delimit the destination explicitly: punctuation before the
+  // closing delimiter is data, not prose. The visible label stays editable.
+  function markdownDestination(source, start) {
+    const angled = source[start - 1] === '<';
+    let open = start - (angled ? 2 : 1);
+    while (open >= 0 && /[ \t]/u.test(source[open])) open--;
+    if (source[open] !== '(' || source[open - 1] !== ']') return null;
+    let end = start;
+    let depth = 0;
+    for (; end < source.length; end++) {
+      const char = source[end];
+      if (source.startsWith('{\\', end) || /[\r\n]/u.test(char)) return null;
+      if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(end + 1))) { end++; continue; }
+      if (angled) {
+        if (char === '>') { end++; break; }
+        if (char === '<') return null;
+      } else {
+        if (/\s/u.test(char) || (char === ')' && !depth)) break;
+        if (char === '(') depth++;
+        if (char === ')') depth--;
+      }
+    }
+    if (depth || (angled && source[end - 1] !== '>')) return null;
+    // Only protect complete syntax, including an optional link title.
+    const close = /(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^)\\\r\n])*\)))?[ \t]*\)/y;
+    close.lastIndex = end;
+    if (!close.test(source)) return null;
+    return [open, close.lastIndex];
+  }
+
   function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
     const source = String(text == null ? '' : text);
     // Match the address first. A path/query can contain Chinese punctuation
     // verbatim; a closing parenthesis belongs outside only if it has no opener.
-    const protectedPart = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
+    const protectedPart = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>{}/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
     const ranges = [...protectedRanges];
     for (let match; (match = protectedPart.exec(source));) {
       let end = protectedPart.lastIndex;
       if (match[1]) {
+        const destination = markdownDestination(source, match.index);
+        if (destination) {
+          ranges.push(destination);
+          protectedPart.lastIndex = destination[1];
+          continue;
+        }
         if (/[/?#]/u.test(source.charAt(end))) {
           const closers = [];
           const quote = source[match.index - 1];
@@ -375,7 +411,7 @@ export function createUtilsModule(dependencies) {
           const pairs = new Map([['(', ')'], ['（', '）'], ['“', '”'], ['「', '」'], ['『', '』'], ['《', '》']]);
           while (end < source.length && !/[\s<>]/u.test(source[end])) {
             const char = source[end];
-            if (char === '"' || char === quoteEnd) break;
+            if (source.startsWith('{\\', end) || char === '"' || char === quoteEnd) break;
             if (pairs.has(char)) closers.push(pairs.get(char));
             if (')）”」』》'.includes(char)) {
               if (closers.pop() !== char) break;
