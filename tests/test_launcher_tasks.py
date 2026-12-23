@@ -15,6 +15,7 @@ import wave
 from unittest import mock
 
 from maw import gui_platform
+from maw import postprocess_llm as llm
 from maw import postprocess_pipeline as pipeline
 from maw import task_publication as publication
 from maw.gui_web import LauncherApi, LauncherPaths
@@ -524,7 +525,20 @@ os._exit(9)
     def test_old_manifest_cannot_replay_a_skipped_paid_step(self):
         self._check_paid_step_rollback(skip=True)
 
-    def _check_paid_step_rollback(self, *, skip):
+    def test_invalid_provider_response_still_requires_confirmation(self):
+        self._check_paid_step_rollback(skip=True, failure="protocol")
+
+    def test_stream_error_after_partial_output_still_requires_confirmation(self):
+        self._check_paid_step_rollback(skip=True, failure="provider_response")
+
+    def test_local_validation_after_paid_response_still_requires_confirmation(self):
+        self._check_paid_step_rollback(skip=True, failure="validation")
+
+    def test_local_validation_before_transport_does_not_require_confirmation(self):
+        self._check_paid_step_rollback(skip=True, failure="predispatch")
+
+    def _check_paid_step_rollback(self, *, skip, failure="network"):
+        uncertain = skip and failure != "predispatch"
         task = self.claim()
         plan = {"enabled": True, "steps": [{"id": "cleanup", "enabled": True},
                                            {"id": "replace", "enabled": True, "conversion": "simplified"}]}
@@ -543,7 +557,25 @@ os._exit(9)
         def step(row, **kwargs):
             calls.append(row["id"])
             if row["id"] == "cleanup" and skip:
-                raise ValueError("synthetic paid step was skipped")
+                if failure == "network":
+                    raise pipeline.PostprocessStepError("synthetic timeout", category="network")
+                if failure == "predispatch":
+                    raise ValueError("invalid local input, no completion requested")
+                settings = llm.LlmSettings("custom", "", "https://fixture.invalid", "fixture")
+                response = mock.Mock()
+                response.json.return_value = {}
+                response.iter_lines.return_value = [
+                    b'data: {"choices":[{"delta":{"content":"partial"}}]}', b"",
+                    b'data: {"error":{"message":"synthetic"}}' if failure == "provider_response" else b"data: invalid",
+                    b"",
+                ]
+                with mock.patch.object(llm.requests.Session, "post", return_value=response) as post:
+                    try:
+                        llm._request_completion_once(settings, "", [], json_format=None,
+                            on_delta=None if failure == "validation" else lambda *_: None)
+                    finally:
+                        post.assert_called_once()
+                raise ValueError("synthetic post-response validation")
             if calls == ["cleanup", "replace"]:
                 raise OSError("synthetic local interruption")
             result = emit_result(kwargs["output_directory"] / f"step-{len(calls)}.srt", self.media)
@@ -558,6 +590,14 @@ os._exit(9)
                     cancel_event=task.cancel, managed=output)
             task.finish_if_active("failed")
             task.close()
+            # A fresh launcher may retry the local replace checkpoint but must
+            # not silently submit the same media as a new paid task.
+            self.ledger = TaskLedger(self.ledger.directory)
+            self.ledger.recover()
+            self.assertTrue(self.ledger.snapshot(task.id)["canResume"])
+            if uncertain:
+                with self.assertRaises(TaskReviewBilling):
+                    self.ledger.claim("batch", media=(self.media,), confirmed=False)
             current = target.read_bytes()
             target.write_bytes(first[0])  # genuine earlier version of this very same task
             api, rejected = self._resume_in_launcher(task, plan)
@@ -568,6 +608,15 @@ os._exit(9)
             _, recovered = self._resume_in_launcher(task, plan)
             self.assertEqual(calls, ["cleanup", "replace", "replace"])
             self.assertEqual(recovered["state"], "partial" if skip else "succeeded")
+            self.assertEqual(recovered["billingUnknown"], uncertain)
+            self.assertTrue(recovered["result"]["completionManifestPath"])
+            self.ledger = TaskLedger(self.ledger.directory)
+            self.ledger.recover()
+            if uncertain:
+                with self.assertRaises(TaskReviewBilling):
+                    self.ledger.claim("transcription", media=(self.media,), confirmed=False)
+                self.claim(media=(self.root / "other.wav",)).close()
+            self.claim(media=(self.media,), confirmed=uncertain).close()
 
     def test_pipeline_resume_replays_local_failed_step_only(self):
         task = self.claim()

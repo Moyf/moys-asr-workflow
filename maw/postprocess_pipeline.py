@@ -45,6 +45,7 @@ from maw.postprocess_llm import (
     LlmSettings,
     LlmClientError,
     complete_subtitle_groups,
+    CompletionDispatch,
     normalize_reasoning_mode,
     preset_by_id,
     postprocess_api_key_required,
@@ -795,20 +796,21 @@ def run_postprocess_pipeline(
             translation_intermediate_srt: Path | None = None
             translation_before = (translation_target, bilingual_output, embed_output)
             try:
-                artifact = _run_step(
-                    step,
-                    project_path=current_project,
-                    srt_path=current_srt,
-                    media_path=current_media,
-                    env_path=env_path,
-                    ffmpeg_path=ffmpeg_path,
-                    ocr_runtime_root=ocr_runtime_root,
-                    output_directory=run_directory,
-                    cancel_event=cancel_event,
-                    on_event=on_event,
-                    llm_settings=llm_settings,
-                    **({"managed_output": True} if managed is not None else {}),
-                )
+                with CompletionDispatch() as dispatched:
+                    artifact = _run_step(
+                        step,
+                        project_path=current_project,
+                        srt_path=current_srt,
+                        media_path=current_media,
+                        env_path=env_path,
+                        ffmpeg_path=ffmpeg_path,
+                        ocr_runtime_root=ocr_runtime_root,
+                        output_directory=run_directory,
+                        cancel_event=cancel_event,
+                        on_event=on_event,
+                        llm_settings=llm_settings,
+                        **({"managed_output": True} if managed is not None else {}),
+                    )
                 if step_id == "translate":
                     translation_target = str(step.get("target") or "zh")
                     bilingual_output = bool(step.get("mergeBilingual"))
@@ -931,10 +933,14 @@ def run_postprocess_pipeline(
                                                          srtSha256=file_digest(current_srt))
                     _write_manifest(run_directory, manifest)
                     if managed is not None:
-                        # Explicitly skipped means never rerun this item on a
-                        # later resume, even if its provider charged the call.
+                        # A resume skips this call; a NEW paid run might repeat it.
+                        checkpoint = {"nextStage": index}
+                        if dispatched.is_set() or getattr(error, "category", "") in {
+                            "network", "protocol", "provider_response",
+                        }:
+                            checkpoint["skippedBillingUnknown"] = True
                         managed.task.update("postprocess", billing_unknown=False, resumable=True,
-                                            details={"nextStage": index})
+                                            details=checkpoint)
                     _emit(on_event, {"stage": "step_skipped", "index": index, "total": len(steps), "step": step_id, "warning": warning})
                     continue
                 raise PostprocessPipelineError(

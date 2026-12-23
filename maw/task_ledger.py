@@ -36,7 +36,7 @@ _PATHS = {"mediaPath", "jsonPath", "srtPath", "videoPath", "translatedSrtPath", 
           "sourceSrtPath", "outputPath", "publishPath", "workDirectory", "alignmentModelPath", "batchTarget"}
 _NUMBERS = {"index", "total", "done", "failed", "cancelled", "partial", "mediaSize", "mediaMtime", "nextStage"}
 _HASHES = {"mediaDigest", "planDigest", "sourceProjectDigest", "sourceSrtDigest", "receiptDigest"}
-_FLAGS = {"srtOnly", "partialResult", "batchItem", "pendingAlignment"}
+_FLAGS = {"srtOnly", "partialResult", "batchItem", "pendingAlignment", "skippedBillingUnknown"}
 
 
 class TaskBusy(RuntimeError):
@@ -198,7 +198,9 @@ class TaskLedger:
                 if resume_id is None:
                     if media and not confirmed:
                         paths = {os.path.normcase(str(path.resolve())) for path in media}
-                        for prior in db.execute("SELECT details FROM tasks WHERE billing_unknown"):
+                        for prior in db.execute(
+                            "SELECT details FROM tasks WHERE billing_unknown OR json_extract(details, '$.skippedBillingUnknown') = 1"
+                        ):
                             if os.path.normcase(str(json.loads(prior["details"]).get("mediaPath", ""))) in paths:
                                 raise TaskReviewBilling("The provider may already have billed this media.")
                     task_id = uuid.uuid4().hex
@@ -253,7 +255,7 @@ class TaskLedger:
             if row["stage"] == "complete" and details.get("manifestPath"):
                 result["manifestPath"] = details["manifestPath"]
         return dict(taskId=row["id"], kind=row["kind"], parentTaskId=row["parent"], state=row["state"],
-                    stage=row["stage"], updatedAt=row["updated"], billingUnknown=bool(row["billing_unknown"]),
+                    stage=row["stage"], updatedAt=row["updated"], billingUnknown=bool(row["billing_unknown"] or details.get("skippedBillingUnknown")),
                     mediaName=Path(str(details["mediaPath"])).name if "mediaPath" in details else "",
                     canResume=_can_resume(row, details), result=result)
 
