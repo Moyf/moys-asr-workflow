@@ -111,6 +111,10 @@ for (const mode of ['progressive', 'duplicate']) {
       }, mode);
       if (path !== 'timed') {
         await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
+        if (path === 'untimed') {
+          // Replay a media load that finishes just before confirming the split.
+          await page.evaluate(() => MaweHint.flashMediaSuccessHint('已加载媒体：synthetic.wav'));
+        }
         await page.locator('#multi-subtitle-split-confirm').click();
       }
       const result = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
@@ -126,6 +130,16 @@ for (const mode of ['progressive', 'duplicate']) {
       }
       if (mode === 'duplicate') expect(result[0].items).toBeNull();
       else if (path === 'timed') expect(result[0].items.map(i => i.text)).toEqual(['甲', '乙']);
+      if (path === 'untimed') {
+        const feedback = page.locator('#hint-stack-bottom-right .hint-card.hint-success', { hasText: '拆分' }).last();
+        expect(await feedback.isVisible()).toBe(true);
+        expect(await feedback.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none');
+        expect(await page.locator('#hint-stack').textContent()).not.toContain('已加载媒体：synthetic.wav');
+        expect(await page.locator('#undo-btn').evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })).toBe(true);
+      }
       await page.locator('#undo-btn').click();
       expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text))).toEqual(['甲乙丙丁']);
     });
