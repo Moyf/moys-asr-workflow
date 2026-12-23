@@ -355,10 +355,14 @@ for (const [direction, original, expected, suffix = ''] of [
     await step.getByRole('combobox', { name: '转换方向' }).selectOption(direction);
     await expect(page.locator('#text-process-preview .replace-preview-after')).toHaveText('处理后：' + expected);
     await page.locator('#text-process-confirm').click();
-    const text = () => page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text);
-    expect(await text()).toBe(expected);
+    const cue = () => page.evaluate(() => {
+      const { id, start, end, text } = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+      return { id, start, end, text };
+    });
+    const unchanged = { id: 'main-1', start: 1000, end: 5000 };
+    expect(await cue()).toEqual({ ...unchanged, text: expected });
     await page.locator('#undo-btn').click();
-    expect(await text()).toBe(original);
+    expect(await cue()).toEqual({ ...unchanged, text: original });
   });
 }
 
