@@ -359,6 +359,36 @@ export function createUtilsModule(dependencies) {
   }
 
 
+  // Inline links delimit the destination explicitly: punctuation before the
+  // closing delimiter is data, not prose. The visible label stays editable.
+  function markdownDestination(source, start) {
+    const angled = source[start - 1] === '<';
+    let open = start - (angled ? 2 : 1);
+    while (open >= 0 && /[ \t]/u.test(source[open])) open--;
+    if (source[open] !== '(' || source[open - 1] !== ']') return null;
+    let end = start;
+    let depth = 0;
+    for (; end < source.length; end++) {
+      const char = source[end];
+      if (source.startsWith('{\\', end) || /[\r\n]/u.test(char)) return null;
+      if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(end + 1))) { end++; continue; }
+      if (angled) {
+        if (char === '>') { end++; break; }
+        if (char === '<') return null;
+      } else {
+        if (/\s/u.test(char) || (char === ')' && !depth)) break;
+        if (char === '(') depth++;
+        if (char === ')') depth--;
+      }
+    }
+    if (depth || (angled && source[end - 1] !== '>')) return null;
+    // Only protect complete syntax, including an optional link title.
+    const close = /(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^)\\\r\n])*\)))?[ \t]*\)/y;
+    close.lastIndex = end;
+    if (!close.test(source)) return null;
+    return [open, close.lastIndex];
+  }
+
   function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
     const source = String(text == null ? '' : text);
     // Hosts stop before Chinese sentence punctuation. Paths, queries and fragments
@@ -373,6 +403,12 @@ export function createUtilsModule(dependencies) {
     for (let match; (match = protectedPart.exec(source)) !== null;) {
       let token = match[0];
       if (/^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]|$))/i.test(token)) {
+        const destination = markdownDestination(source, match.index);
+        if (destination) {
+          ranges.push(destination);
+          protectedPart.lastIndex = destination[1];
+          continue;
+        }
         // Stop at an unmatched closing delimiter even when more text follows it.
         let ascii = 0;
         let wide = 0;

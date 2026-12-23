@@ -2431,6 +2431,23 @@ test('punctuation conversion preserves Chinese URL paths and shake markers', () 
   assert.equal(full(wrapped), '!!你好，世界!!');
 });
 
+test('punctuation conversion respects explicit Markdown destinations and their delimiters', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(half('[docs](https://example.com/惊喜！)。'), '[docs](https://example.com/惊喜！).');
+  assert.equal(full('[docs!](https://example.com/a(b)!),好!'), '[docs！](https://example.com/a(b)!)，好！');
+  assert.equal(full('[图!](https://example.com/a! (说明))!'), '[图！](https://example.com/a! (说明))！');
+  assert.equal(half('[图](<https://example.com/甲，乙！>)！'), '[图](<https://example.com/甲，乙！>)!');
+});
+
+test('a separate ASS override ends both URL host and path protection', () => {
+  for (const address of ['https://example.com', 'https://example.com/甲，乙']) {
+    const input = address + '{\\i1}中文test！';
+    assert.equal(helpers.applyTextProcessing(input, { spaceChineseEnglish: { letters: true }, punctuationWidth: 'half' }),
+      address + '{\\i1}中文 test!');
+  }
+});
+
 test('searches subtitle lines with literal and case-sensitive matching', () => {
   const insensitive = helpers.collectTextSearchMatches(['Moy moy', 'Moy'], 'moy');
   assert.equal(insensitive.error, null);

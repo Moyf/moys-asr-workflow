@@ -97,6 +97,20 @@ class StarlightPackagingTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("[UninstallDelete]", fixture)
         self.assertNotIn("[Run]", fixture)
 
+    def test_manual_and_automatic_preview_stage_the_same_portable_zip(self) -> None:
+        commands = [
+            r"Rename-Item -LiteralPath 'dist\MAW\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'",
+            r"Rename-Item -LiteralPath 'dist\MAW' -NewName 'MAW-Starlight-Lite'",
+            r"& ./scripts/packaging/compress-windows-archive.ps1 -Source 'dist\MAW-Starlight-Lite' -Destination $Archive",
+        ]
+        for name in ("windows-full-manual.yml", "pr-release-windows.yml"):
+            with self.subTest(workflow=name):
+                workflow = (package.ROOT / ".github/workflows" / name).read_text("utf-8")
+                block = workflow.split("- name: Create MAW-lite release preview archive", 1)[1].split("- name:", 1)[0]
+                actual = [line.strip() for line in block.splitlines() if line.strip().startswith(("Rename-Item ", "& "))]
+                self.assertEqual(actual, commands)
+                self.assertLess(workflow.index("scripts/packaging/smoke_editor.py"), workflow.index(commands[0]))
+
     def test_hosted_checks_do_not_publish_or_sign_with_production_material(self) -> None:
         workflow = (package.ROOT / ".github/workflows/starlight-preview.yml").read_text("utf-8")
         for required in ("contents: read", "macos-15", "windows-2022", "branches: [2.0dev]",
