@@ -361,11 +361,8 @@ export function createUtilsModule(dependencies) {
 
   // Inline links delimit the destination explicitly: punctuation before the
   // closing delimiter is data, not prose. The visible label stays editable.
-  function markdownDestination(source, start) {
+  function markdownDestination(source, open, start) {
     const angled = source[start - 1] === '<';
-    let open = start - (angled ? 2 : 1);
-    while (open >= 0 && /[ \t]/u.test(source[open])) open--;
-    if (source[open] !== '(' || source[open - 1] !== ']') return null;
     let end = start;
     let depth = 0;
     for (; end < source.length; end++) {
@@ -393,17 +390,21 @@ export function createUtilsModule(dependencies) {
     const source = String(text == null ? '' : text);
     // Match the address first. A path/query can contain Chinese punctuation
     // verbatim; a closing parenthesis belongs outside only if it has no opener.
-    const protectedPart = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>{}/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
+    const protectedPart = /<[a-z][a-z\d+.-]{1,31}:[^\s<>]*>|[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>{}/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
     const ranges = [...protectedRanges];
+    // The link syntax also delimits relative paths, fragments and mailto links
+    // with no URL host. Keep their bytes intact for spacing and width changes.
+    const inline = /\]\([ \t]*<?/gu;
+    for (let match; (match = inline.exec(source));) {
+      const destination = markdownDestination(source, match.index + 1, inline.lastIndex);
+      if (destination) {
+        ranges.push(destination);
+        inline.lastIndex = destination[1];
+      }
+    }
     for (let match; (match = protectedPart.exec(source));) {
       let end = protectedPart.lastIndex;
       if (match[1]) {
-        const destination = markdownDestination(source, match.index);
-        if (destination) {
-          ranges.push(destination);
-          protectedPart.lastIndex = destination[1];
-          continue;
-        }
         if (/[/?#]/u.test(source.charAt(end))) {
           const closers = [];
           const quote = source[match.index - 1];
