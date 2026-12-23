@@ -261,7 +261,22 @@ function errText(code, detail, context = {}) {
   if (["postprocess_connection_failed", "postprocess_models_failed"].includes(code)) {
     if (context.connectionHint) {
       const explanation = t("llm_test_hint_" + context.connectionHint);
-      if (explanation && explanation !== "llm_test_hint_" + context.connectionHint) return explanation;
+      if (explanation && explanation !== "llm_test_hint_" + context.connectionHint) {
+        const status = context.httpStatus;
+        const param = context.connectionParam;
+        let hint = explanation;
+        if (context.connectionHint === "parameters" && param) {
+          const key = ["reasoning_effort", "thinking", "enable_thinking"].includes(param)
+            ? "llm_test_hint_reasoning"
+            : ["max_tokens", "max_completion_tokens"].includes(param)
+              ? "llm_test_hint_tokens" : "llm_test_hint_chat";
+          hint = t(key).replace("{param}", param);
+        }
+        return [
+          Number.isInteger(status) && status >= 100 && status <= 599 ? "HTTP " + status : "",
+          context.connectionCode, hint,
+        ].filter(Boolean).join(" · ");
+      }
     }
     const guidance = llmHttpErrorText(context?.httpStatus, context);
     if (guidance) return [guidance, builtInGuidance].filter(Boolean).join(" ");

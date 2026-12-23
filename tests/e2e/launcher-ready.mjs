@@ -9,6 +9,8 @@ export async function openLauncherStorageFixture(page, fixtureUrl) {
     'web/launcher/index.html', 'web/launcher/launcher.css',
     'web/shared/new-feats/startup.js', 'web/shared/new-feats/gallery.css',
     'assets/show.webp', 'assets/support-qr.png',
+    'web/launcher/artwork/ready.webp', 'web/launcher/artwork/dictation-1.webp', 'web/launcher/artwork/dictation-2.webp',
+    'web/launcher/artwork/failed.webp', 'web/launcher/artwork/done.webp',
   ].map(name => [`/${name}`, new URL(`../../${name}`, import.meta.url)]));
   files.set('/web/launcher/boot/launcher-bundle.js', new URL('launcher-fixture.js', fixtureUrl));
   await page.route(`${origin}/**`, route => {

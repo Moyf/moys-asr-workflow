@@ -874,7 +874,10 @@ for (const route of ['browser drop zone', 'native media field', 'native mixed dr
     const project = 'D:\\Demo\\incoming.MOSP';
     const files = route === 'native mixed drop' ? [project, 'D:\\Demo\\other.wav'] : [project];
     if (route === 'batch drop zone') await page.locator('#navBatch').click();
-    if (route === 'project field') await page.locator('#navProjects').click();
+    if (route === 'project field') {
+      await page.locator('#navProjects').click();
+      await page.locator('#projectChoose').click();
+    }
     const target = route === 'project field' ? '#jsonPath'
       : route === 'batch drop zone' ? '#batchDropZone'
         : route.startsWith('native') ? '#mediaPath' : '#dropZone';
@@ -1361,6 +1364,7 @@ test('cancelling a transcription stays quiet', async ({ page }) => {
   await page.locator('#start').click();
   await page.locator('#stop').click();
   await expect(page.locator('#status')).toHaveText('转写已停止。');
+  expect(await page.locator('.workflow-footer-status').getAttribute('data-state')).not.toBe('failed');
   await page.waitForTimeout(1_000);
 
   await expect.poll(() => page.evaluate(() => window.__mockNotifications || [])).toEqual([]);
@@ -1571,7 +1575,7 @@ test('Launcher keeps the length limit backend-only', async ({ page }) => {
   await expect(page.locator('#lengthLimit')).toHaveCount(0);
   await page.locator('#recognitionExpand').click();
   await page.locator('#testRun').check();
-  await expect(page.locator('#status')).toBeVisible();
+  await expect(page.locator('#workflowReadiness')).toBeVisible();
 });
 
 test('segmentation settings live under Processing and validation opens that tab', async ({ page }) => {
@@ -1780,6 +1784,24 @@ test('LLM settings refill the saved key and save only after a successful connect
   await expect(page.locator('#llmApiKey')).toHaveValue('sk-entered-for-test');
 });
 
+test('Get models reports invalid key format beside the key without a bridge traceback', async ({ page }) => {
+  await openLauncher(page);
+  await page.locator('#toolboxLlmTab').click();
+  await page.locator('#openLlmSettings').click();
+  await page.evaluate(() => {
+    window.MAWLauncher.callBackend = async (method) => (
+      method === 'get_postprocess_models'
+        ? { ok: false, field: 'postprocessApiKey', code: 'api_key_invalid_format' }
+        : { ok: true }
+    );
+  });
+  await page.locator('#llmApiKey').fill('sk-demo中文');
+  await page.locator('#getLlmModels').click();
+  await expect(page.locator('#llmApiKeyError')).toContainText('API Key 格式不正确');
+  await expect(page.locator('#llmSettingsSaveStatus')).toBeHidden();
+  await expect(page.locator('#getLlmModels')).toBeEnabled();
+});
+
 test('Custom provider labels and missing-key errors follow the selected language', async ({ page }) => {
   await openLauncher(page);
 
@@ -1826,6 +1848,86 @@ test('Custom provider labels and missing-key errors follow the selected language
   await expect(page.locator('#llmApiKey')).not.toHaveClass(/invalid/);
 });
 
+test('adaptive reasoning follows host, catalog and model changes without a paid probe', async ({ page }, info) => {
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  const provider = page.locator('#llmProvider');
+  const url = page.locator('#llmBaseUrl');
+  const model = page.locator('#llmModel');
+  const select = page.locator('#llmReasoningMode');
+  const levels = () => select.evaluate(el => [...el.options].filter(o => !o.disabled && !o.hidden).map(o => o.value));
+  await provider.selectOption('deepseek');
+  await model.fill('deepseek-flash');
+  expect(await levels()).toEqual(['off', 'auto', 'low', 'high', 'max']);
+  await provider.selectOption('custom');
+  await url.fill('https://api.openai.com/v1');
+  await model.fill('gpt-6.3-astra');
+  expect(await levels()).toEqual(['auto', 'low', 'medium', 'high', 'xhigh']);
+  await select.selectOption('xhigh');
+  await select.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('reasoning.png') });
+  await model.fill('gpt-4o');
+  expect(await levels()).toEqual(['auto']);
+  await expect(select).toHaveValue('auto');
+  await url.fill('https://openrouter.ai/api/v1');
+  await expect(page.locator('#llmReasoningHint')).toContainText('未确认');
+  await page.evaluate(() => {
+    window.probes = 0;
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'get_postprocess_models') return {
+        ok: true, models: ['vendor/chat', 'vendor/base'],
+        reasoningEfforts: { 'vendor/chat': ['low', 'max'], 'vendor/base': [] },
+      };
+      if (method === 'test_postprocess_connection') window.probes++;
+      if (method === 'save_postprocess_settings') {
+        window.savedLevel = payload.reasoningMode;
+        return { ok: true, ...payload };
+      }
+      return original(method, payload);
+    };
+  });
+  await page.locator('#getLlmModels').click();
+  await page.locator('#llmModelChoicesToggle').click();
+  await page.locator('#llmModelOptions').getByText('vendor/chat').click();
+  expect(await levels()).toEqual(['auto', 'low', 'max']);
+  await expect(page.locator('#llmReasoningHint')).toContainText('接口返回');
+  await select.selectOption('max');
+  await page.locator('#saveLlmSettings').click();
+  await expect.poll(() => page.evaluate(() => window.savedLevel)).toBe('max');
+  await model.fill('vendor/base');
+  expect(await levels()).toEqual(['auto']);
+  await url.fill('https://another.example/v1');
+  await expect(page.locator('#llmReasoningHint')).toContainText('未确认');
+  await expect(page.locator('#llmModelChoicesToggle')).toBeHidden();
+  expect(await page.evaluate(() => window.probes)).toBe(0);
+});
+
+test('adaptive reasoning ignores a late model catalog after editing the URL', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  await page.locator('#llmProvider').selectOption('custom');
+  await page.locator('#llmBaseUrl').fill('https://openrouter.ai/api/v1');
+  await page.locator('#llmModel').fill('gpt-6.3-astra');
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = (method, payload) => method === 'get_postprocess_models'
+      ? new Promise(resolve => { window.resolveModels = resolve; }) : original(method, payload);
+  });
+  await page.locator('#getLlmModels').click();
+  await page.waitForFunction(() => !!window.resolveModels);
+  await page.locator('#llmBaseUrl').fill('https://api.openai.com/v1');
+  await page.evaluate(() => window.resolveModels({
+    ok: true, models: ['gpt-6.3-astra'], reasoningEfforts: { 'gpt-6.3-astra': ['max'] },
+  }));
+  await expect(page.locator('#getLlmModels')).toBeEnabled();
+  await expect(page.locator('#llmSettingsSaveStatus')).toHaveText('');
+  await expect(page.locator('#llmReasoningMode')).toHaveAttribute('data-reasoning-source', 'model');
+  await expect(page.locator('#llmModelChoicesToggle')).toBeHidden();
+});
+
 test('LLM tests beside the key explain provider failures and open only official docs', async ({ page }, testInfo) => {
   await gotoLauncher(page);
   await page.locator('#settingsButton').click();
@@ -1862,10 +1964,30 @@ test('LLM tests beside the key explain provider failures and open only official 
   });
   await testButton.click();
   await expect(page.locator('#llmSettingsSaveStatus')).toContainText('账户余额不足');
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('HTTP 429');
   await expect(page.locator('#llmSettingsSaveStatus')).not.toContainText('not for display');
   await page.locator('#llmTestDocs').click();
   expect(await page.evaluate(() => window.__openedDocs)).toEqual(['https://docs.bigmodel.cn/cn/api/api-code']);
   await page.screenshot({ path: testInfo.outputPath('llm-test-and-save.png') });
+  for (const status of [400, 422]) {
+    await page.evaluate((httpStatus) => {
+      window.MAWLauncher.callBackend = async () => ({
+        ok: false, code: 'postprocess_connection_failed', httpStatus, connectionHint: 'parameters',
+      });
+    }, status);
+    await testButton.click();
+    await expect(page.locator('#llmSettingsSaveStatus')).toContainText(`HTTP ${status}`);
+    await expect(page.locator('#llmSettingsSaveStatus')).toContainText('接口拒绝了请求参数');
+  }
+  await page.evaluate(() => {
+    window.MAWLauncher.callBackend = async () => ({
+      ok: false, code: 'postprocess_connection_failed', httpStatus: 400, connectionHint: 'parameters',
+      connectionCode: 'unsupported_value', connectionParam: 'reasoning_effort', detail: 'not for display',
+    });
+  });
+  await testButton.click();
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('HTTP 400 · unsupported_value · 接口拒绝了思考参数 reasoning_effort');
+  await expect(page.locator('#llmSettingsSaveStatus')).not.toContainText('not for display');
   await page.locator('#llmProvider').selectOption('custom2');
   await expect(page.locator('#llmTestDocs')).toBeHidden();
 });
@@ -1895,7 +2017,7 @@ test('LLM native bridge failure does not echo a candidate key into status or log
   await page.addInitScript((initialConfig) => {
     window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async (payload) => {
       if (method === 'get_config') return initialConfig;
-      if (method === 'test_postprocess_connection') throw new Error('native exception: ' + payload.apiKey);
+      if (['test_postprocess_connection', 'get_postprocess_models'].includes(method)) throw new Error('native exception: ' + payload.apiKey);
       return { ok: true };
     } }) };
   }, config);
@@ -1906,6 +2028,9 @@ test('LLM native bridge failure does not echo a candidate key into status or log
   await page.locator('#llmApiKey').fill('dummy-sensitive-candidate');
   await page.locator('#testLlmConnection').click();
   await expect(page.locator('#llmSettingsSaveStatus')).toContainText('没有收到 Launcher 的测试结果');
+  await page.locator('#getLlmModels').click();
+  await expect(page.locator('#llmSettingsSaveStatus')).toContainText('未能获取模型列表');
+  await expect(page.locator('#status')).not.toContainText('get_postprocess_models');
   await expect(page.locator('body')).not.toContainText('dummy-sensitive-candidate');
   await expect(page.locator('#log')).not.toContainText('native exception');
 });
@@ -1983,8 +2108,8 @@ test('LLM HTTP failures give provider-aware actions without showing the key', as
 
 test('runtime errors show an actionable notice outside the log', async ({ page }) => {
   await gotoLauncher(page);
-  await expect(page.locator('#status')).toBeVisible();
-  await expect(page.locator('#status')).toHaveText('就绪');
+  await expect(page.locator('#workflowReadiness')).toBeVisible();
+  await expect(page.locator('#status')).toBeHidden();
 
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({
     type: 'error',
@@ -2265,7 +2390,7 @@ test('launcher points to the required project instead of opening an empty editor
 
   await input.fill('D:/Demo/clip.mosp');
   await expect(error).toBeHidden();
-  await openProject.click();
+  await page.locator('#projectOpenSelected').click();
   await expect.poll(() => page.evaluate(() => window.__openUrlCalls.length)).toBe(1);
 });
 
@@ -2284,8 +2409,9 @@ test('launcher reports a server disconnect without manual refresh', async ({ pag
     };
   });
 
+  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');
-  await page.locator('#projectOpenEditor').click();
+  await page.locator('#projectOpenSelected').click();
   await expect(page.locator('#status')).toContainText('字幕编辑服务器已断开', { timeout: 10_000 });
   await expect(page.locator('#projectServerState')).toHaveText('编辑器服务未启动');
   await expect(page.locator('#projectStopServer')).toBeHidden();
@@ -2348,8 +2474,9 @@ test('restarting after a server disconnect does not reopen the editor page', asy
   // 先让服务器上线，使监控启动并处于 connected 状态。
   const openProject = page.locator('#projectOpenEditor');
   const serverState = page.locator('#projectServerState');
+  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:/Demo/clip.mosp');
-  await openProject.click();
+  await page.locator('#projectOpenSelected').click();
   await expect(serverState).toContainText('编辑器服务运行中');
   await page.waitForFunction(() => window.__openUrlCalls.length === 1);
 
@@ -2476,6 +2603,7 @@ test('server media accepts a dropped file even when batch mode is selected', asy
   await page.locator('#navBatch').click();
   await expect(page.locator('#batchMode')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#navProjects').click();
+  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\missing-media.mosp');
   await page.locator('#serverMediaField').evaluate((element) => element.classList.remove('hidden'));
 

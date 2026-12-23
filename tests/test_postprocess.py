@@ -1324,6 +1324,49 @@ class PostprocessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _ = normalize_reasoning_mode("maximum")
 
+    def test_reasoning_effort_uses_service_dialect_and_preserves_model_default(self) -> None:
+        for host, model, mode, expected in (
+            ("api.openai.com", "gpt-6.3-astra", "xhigh", {"reasoning_effort": "xhigh"}),
+            ("api.openai.com", "gpt-5.4", "none", {"reasoning_effort": "none"}),
+            ("api.openai.com", "gpt-5", "minimal", {"reasoning_effort": "minimal"}),
+            ("openrouter.ai", "vendor/model", "max", {"reasoning": {"effort": "max"}}),
+            ("openrouter.ai", "vendor/model", "auto", {}),
+            ("openrouter.ai.invalid", "vendor/model", "high", {"reasoning_effort": "high"}),
+            ("api.deepseek.com", "deepseek-flash", "low", {"thinking": {"type": "enabled"}, "reasoning_effort": "low"}),
+            ("api.deepseek.com", "deepseek-v4-pro", "max", {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}),
+            ("api.deepseek.com", "deepseek-v4-pro", "medium", {"thinking": {"type": "enabled"}, "reasoning_effort": "high"}),
+            ("dashscope.aliyuncs.com", "qwen3.8-max", "xhigh", {"enable_thinking": True, "reasoning_effort": "xhigh"}),
+            ("dashscope.aliyuncs.com", "qwen3.8-max", "high", {"enable_thinking": True, "reasoning_effort": "xhigh"}),
+            ("dashscope.aliyuncs.com", "qwen4-max", "high", {"enable_thinking": True, "reasoning_effort": "high"}),
+            ("open.bigmodel.cn", "glm-5.3-flash", "off", {}),
+            ("open.bigmodel.cn", "glm-5.2", "max", {"thinking": {"type": "enabled"}, "reasoning_effort": "max"}),
+        ):
+            with self.subTest(host=host, model=model, mode=mode):
+                settings = LlmSettings("custom", "test-only", f"https://{host}/v1", model, mode)
+                self.assertEqual(_reasoning_parameters(settings), expected)
+
+    def test_reasoning_endpoint_overrides_the_original_slot_for_service_aliases(self) -> None:
+        settings = LlmSettings("deepseek", "test-only", "https://maas.aliyuncs.com/v1", "qwen3.8-max", "xhigh")
+        self.assertEqual(_reasoning_parameters(settings), {"enable_thinking": True, "reasoning_effort": "xhigh"})
+
+    def test_llm_model_list_extracts_only_declared_reasoning_efforts(self) -> None:
+        settings = LlmSettings("custom", "test-only", "https://openrouter.ai/api/v1", "vendor/chat")
+        efforts = {}
+        with mock.patch("maw.postprocess_llm.requests.Session") as factory:
+            response = factory.return_value.__enter__.return_value.get.return_value
+            response.json.return_value = {"data": [
+                {"id": "a", "reasoning": {"supported_efforts": ["low", "max", "low", "secret", {}, None]}},
+                {"id": "b", "supported_parameters": ["reasoning"]},
+                {"id": "c", "reasoning": {"supported_efforts": []}},
+                {"id": "d", "reasoning": {"supported_efforts": "high"}},
+                {"id": "e", "reasoning": {"supported_efforts": ["unknown"]}},
+                {"id": "f", "reasoning": {"supported_efforts": ["none", "minimal", "xhigh"]}},
+                "plain",
+            ]}
+            models = list_llm_models(settings, reasoning_efforts=efforts)
+        self.assertEqual(models, ["a", "b", "c", "d", "e", "f", "plain"])
+        self.assertEqual(efforts, {"a": ["low", "max"], "c": [], "f": ["none", "minimal", "xhigh"]})
+
     def test_llm_completion_retries_invalid_json_once(self) -> None:
         settings = LlmSettings(
             provider_id="custom",
@@ -1689,6 +1732,29 @@ class PostprocessTests(unittest.TestCase):
                 worker.join(timeout=1)
                 self.assertFalse(worker.is_alive())
 
+    def test_openai_chat_probe_and_subtitle_request_use_compatible_parameters(self) -> None:
+        for host, model, official in (
+            ("api.openai.com", "gpt-6.3-astra", True),
+            ("api.openai.com", "gpt-4o", True),
+            ("api.openai.com.example.com", "gpt-6.3-astra", False),
+        ):
+            with self.subTest(host=host, model=model):
+                settings = LlmSettings("custom", "test-only", f"https://{host}/v1", model, "auto")
+                with mock.patch("maw.postprocess_llm.requests.Session") as factory:
+                    factory.return_value.__enter__.return_value = factory.return_value
+                    post = factory.return_value.post
+                    post.return_value.status_code = 200
+                    post.return_value.json.return_value = {
+                        "choices": [{"message": {"content": '{"groups":[{"id":"c1","text":"OK"}]}'}}]
+                    }
+                    check_llm_connection(settings)
+                    complete_subtitle_groups(settings, "Return JSON.", [{"id": "c1", "text": "OK"}])
+                probe, task = [call.kwargs["json"] for call in post.call_args_list]
+                self.assertEqual(probe["max_completion_tokens" if official else "max_tokens"], 1)
+                self.assertNotIn("max_tokens" if official else "max_completion_tokens", probe)
+                self.assertNotIn("reasoning_effort", probe)
+                self.assertEqual(task.get("temperature"), None if official and model == "gpt-6.3-astra" else 0.1)
+
     def test_llm_connection_sends_minimal_request(self) -> None:
         settings = LlmSettings(
             provider_id="custom",
@@ -1806,6 +1872,16 @@ class PostprocessTests(unittest.TestCase):
                 self.assertIn(f"HTTP {status_code}", str(context.exception))
                 self.assertNotIn("test-only-key", str(context.exception))
                 self.assertNotIn("https://example.com", str(context.exception))
+
+    def test_invalid_llm_key_never_reaches_http_headers(self) -> None:
+        settings = LlmSettings("custom", "sk-demo中文", "https://example.com/v1", "demo")
+        with mock.patch("maw.postprocess_llm.requests.Session") as session:
+            for action in (list_llm_models, check_llm_connection):
+                with self.assertRaises(LlmClientError) as caught:
+                    action(settings)
+                self.assertNotIn(settings.api_key, str(caught.exception))
+            session.return_value.__enter__.return_value.get.assert_not_called()
+            session.return_value.__enter__.return_value.post.assert_not_called()
 
     def test_llm_model_listing_accepts_models_name_shape_and_rejects_empty(self) -> None:
         settings = LlmSettings("custom", "sk-test", "https://example.com/v1/chat/completions", "manual-model")

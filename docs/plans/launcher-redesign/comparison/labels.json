@@ -1,0 +1,54 @@
+{
+ "workspace_ai": [
+  "AI 工作台",
+  "AI workspace"
+ ],
+ "workspace_model": [
+  "AI 模型",
+  "AI model"
+ ],
+ "workspace_settings": [
+  "配置",
+  "Configure"
+ ],
+ "workspace_readonly": [
+  "只读",
+  "Read only"
+ ],
+ "workspace_builtin": [
+  "内置提示词",
+  "Built-in prompt"
+ ],
+ "workspace_pin_hint": [
+  "在转写页显示此步骤。关闭会同时停用此步骤。",
+  "Show this step on the Transcribe page. Hiding it also disables it."
+ ],
+ "workspace_cleanup": [
+  "整理重录、重复和句内磕巴，保留原文并标出待核查片段。",
+  "Review retakes, repetitions and hesitations while preserving the source text."
+ ],
+ "workspace_proofread": [
+  "校对错别字、漏字和明显的识别错误，保留原有分段和时间码。",
+  "Correct recognition errors without changing segmentation or timing."
+ ],
+ "workspace_resegment": [
+  "按语义重新断句，使用已有的字词时间码定位切点。",
+  "Resegment the original text using its word timestamps."
+ ],
+ "workspace_translate": [
+  "按目标语言翻译字幕，可生成双语字幕或直接回填译文。",
+  "Translate subtitles, create bilingual output or replace the source text."
+ ],
+ "workspace_custom": [
+  "根据自定义提示词处理字幕。",
+  "Process subtitles using your own prompt."
+ ],
+ "workspace_ocr_example": [
+  "示意画面 · 可拖动边框",
+  "Example · Drag the edges"
+ ],
+ "workspace_ocr_subtitle": [
+  "我们沿着海岸一直走",
+  "We walked along the coast."
+ ]
+}

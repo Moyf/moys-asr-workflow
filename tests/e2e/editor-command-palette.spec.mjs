@@ -139,6 +139,144 @@ function commandRecent(page, id) {
   return page.evaluate(id => window.MaweCommandPalette.list().find(row => row.command.id === id).recent >= 0, id);
 }
 
+test('color and speaker searches open the matching settings tab in either language', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  const search = page.locator('#command-palette').getByRole('combobox');
+  const first = page.locator('#command-palette').getByRole('option').first();
+  for (const [query, label, tab] of [
+    ['颜色', '颜色与说话人', 'project-color'],
+    ['说话', '颜色与说话人', 'project-color'],
+    ['调色板', '调色板', 'subtitle-color'],
+    ['speaker', 'Colors and speakers', 'project-color'],
+    ['说话', 'Colors and speakers', 'project-color'],
+    ['custom colors', 'Palette', 'subtitle-color'],
+  ]) {
+    if (query === 'speaker') await page.evaluate(() => window.MAWE_I18N.applyLanguage('en', false));
+    await page.keyboard.press('Control+k');
+    await expect(search).toBeFocused();
+    await search.fill(query);
+    await expect(first).toContainText(label);
+    await search.press('Enter');
+    await expect(page.locator('#editor-settings-tab-' + tab)).toHaveAttribute('aria-selected', 'true');
+    const panel = page.locator('#editor-settings-page-' + tab);
+    await expect(panel).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+  }
+});
+
+async function runCommand(page, query, label) {
+  await page.keyboard.press('Control+k');
+  const root = page.locator('#command-palette');
+  const search = root.getByRole('combobox');
+  await expect(search).toBeFocused();
+  await search.fill(query);
+  await expect(root.getByRole('option').first()).toContainText(label);
+  await search.press('Enter');
+  await expect(root).toBeHidden();
+}
+
+test('palette expansion opens settings, workspaces, help and search', async ({ page }, info) => {
+  await disableOnboarding(page);
+  await page.goto(server.url);
+  for (const [query, label, id] of [
+    ['fps', '时间与语言', 'editor-settings-page-timebase'],
+    ['字号', '字幕样式', 'editor-settings-page-subtitle-style'],
+    ['自动保存', '保存与备份', 'editor-settings-page-save'],
+    ['改键', '快捷键设置', 'editor-settings-page-shortcuts'],
+    ['批量操作', '批量操作', 'help-tab-panel-batch'],
+  ]) {
+    await runCommand(page, query, label);
+    await expect(page.locator('#' + id)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#' + id)).toBeHidden();
+  }
+  await runCommand(page, 'cinema', '大荧幕布局');
+  await expect(page.locator('#workspace-preset')).toHaveValue('cinema');
+  await runCommand(page, 'classic', '字幕列表编辑');
+  await expect(page.locator('#workspace-preset')).toHaveValue('classic');
+  await runCommand(page, '搜索字幕', '过滤字幕');
+  await expect(page.locator('#search')).toBeFocused();
+  await page.keyboard.press('Control+k');
+  await page.locator('#command-palette-query').fill('导出');
+  await page.locator('#command-palette').screenshot({ path: info.outputPath('palette-export.png') });
+});
+
+test('palette expansion uses custom key bindings and opens regional settings by mouse', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.addInitScript(() => localStorage.setItem('moy.asr.editor.shortcuts.v1',
+    JSON.stringify({ 'save-as': ['Mod+Shift+u'] })));
+  await page.goto(server.url);
+  await page.keyboard.press('Control+k');
+  const search = page.locator('#command-palette-query');
+  const first = page.locator('#command-palette').getByRole('option').first();
+  await search.fill('Ctrl+Shift+U');
+  await expect(first).toContainText('另存为');
+  await expect(first.locator('kbd')).toHaveText(/(Ctrl|Cmd)\+Shift\+U/);
+  await search.fill('字幕列表设置');
+  await first.click();
+  await expect(page.locator('#cue-list-settings-panel')).toBeVisible();
+});
+
+test('palette expansion respects selection, undo, redo and export cancellation', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+  await page.goto(server.url);
+  const chooser = await chooseFromPalette(page, '导入字幕');
+  await chooser.setFiles({ name: 'palette.srt', mimeType: 'text/plain',
+    buffer: Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nFirst\n\n2\n00:00:02,500 --> 00:00:03,500\nSecond\n') });
+  await expect(page.locator('.cue').first()).toContainText('First');
+  await runCommand(page, '全选', '选中所有字幕');
+  const offsetAvailable = () => page.evaluate(() => window.MaweCommandPalette.list()
+    .some(r => r.command.id === 'edit.offset'));
+  expect(await offsetAvailable()).toBe(false);
+  const audio = join(directory, 'palette-timing.wav');
+  generateWav(audio, 5);
+  const media = await chooseFromPalette(page, '导入媒体');
+  await media.setFiles(audio);
+  await expect(page.locator('#media-name')).toHaveText('palette-timing.wav');
+  await runCommand(page, '全选', '选中所有字幕');
+  await expect.poll(offsetAvailable).toBe(true);
+  await runCommand(page, '多行波形', '多行波形');
+  const rowLength = page.locator('#waveform-seconds-per-row');
+  const originalLength = await rowLength.inputValue();
+  await runCommand(page, '放大波形', '放大时间轴');
+  expect(Number(await rowLength.inputValue())).toBeLessThan(Number(originalLength));
+  await runCommand(page, '缩小波形', '缩小时间轴');
+  await expect(rowLength).toHaveValue(originalLength);
+  await runCommand(page, '单行波形', '单行波形');
+  const zoom = page.locator('#waveform-window-label');
+  const originalZoom = await zoom.textContent();
+  await runCommand(page, '放大波形', '放大时间轴');
+  await expect(zoom).not.toHaveText(originalZoom);
+  await runCommand(page, '整体平移', '调整主字幕时间');
+  await page.locator('#subtitle-time-offset-ms').fill('-300');
+  await page.locator('#subtitle-time-offset-apply').click();
+  const times = () => page.evaluate(() => window.MaweBoot.DATA.tracks[0].segments.map(s => s.start));
+  const shifted = await times();
+  expect(shifted).toEqual([700, 2200]);
+  await runCommand(page, '撤销', '撤销');
+  expect(await times()).toEqual([1000, 2500]);
+  await runCommand(page, '重做', '重做');
+  expect(await times()).toEqual(shifted);
+  await runCommand(page, '全选', '选中所有字幕');
+  await runCommand(page, '取消选择', '取消选择');
+  expect(await offsetAvailable()).toBe(false);
+  await page.evaluate(() => {
+    window.picked = [];
+    window.showSaveFilePicker = async options => {
+      window.picked.push(options.suggestedName);
+      throw new DOMException('Cancel', 'AbortError');
+    };
+  });
+  for (const type of ['srt', 'ass', 'txt']) {
+    await runCommand(page, '导出 ' + type, type.toUpperCase());
+    await expect.poll(() => page.evaluate(() => window.picked.at(-1))).toMatch(new RegExp('\\.' + type + '$'));
+    expect(await commandRecent(page, 'export.' + type)).toBe(false);
+  }
+});
+
 test('File picker commands are not recent while waiting or after cancellation', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
