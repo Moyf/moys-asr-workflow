@@ -437,6 +437,8 @@ jobs:
           Rename-Item -LiteralPath 'dist\MAW\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'
           Rename-Item -LiteralPath 'dist\MAW' -NewName 'MAW-Starlight-Lite'
           & ./scripts/packaging/compress-windows-archive.ps1 -Source 'dist\MAW-Starlight-Lite' -Destination $Archive
+          python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).getinfo('MAW-Starlight-Lite/MAW-Starlight-Portable.exe')" $Archive
+          if ($LASTEXITCODE -ne 0) { throw 'Portable launcher missing from Windows preview ZIP.' }
 
       - name: Upload MAW-lite release preview
         if: ${{ !cancelled() && steps.archive.outcome == 'success' }}
