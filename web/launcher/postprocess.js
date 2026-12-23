@@ -1459,7 +1459,11 @@ export function initLauncherPostprocess(launcherRuntime) {
         try {
           do {
             await new Promise(resolve => setTimeout(resolve, 400));
-            prepared = await bridge("recording_review_status");
+            prepared = await bridge("recording_review_status", recordingTaskId ? { taskId: recordingTaskId } : {});
+            if (!prepared?.ok || (recordingTaskId && prepared.taskId !== recordingTaskId)) {
+              setResult(postprocessErrorText(prepared?.ok ? { code: "background_task_unavailable" } : prepared), "error");
+              return;
+            }
             setResult(prepared.message || "", "info");
           } while (prepared.status === "running");
         } finally { $("cancelRecordingPreparation").classList.add("hidden"); recordingTaskId = ""; }

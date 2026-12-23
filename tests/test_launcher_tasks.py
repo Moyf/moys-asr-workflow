@@ -181,6 +181,28 @@ os._exit(9)
         api.pump = mock.Mock()
         return api
 
+    def test_recording_bridge_polls_only_its_admitted_preparation(self):
+        api = self._launcher()
+        self.assertEqual(api.recording_review_status({})["status"], "idle")
+        request = {"scriptText": "Sample line", "transcription": {}}
+        with (mock.patch("maw.gui_web._request_from_payload", return_value=self.request),
+              mock.patch("maw.gui_web._frozen_ffmpeg_preflight", return_value=None),
+              mock.patch("maw.recording_preparation.run_transcription", self.transcribe)):
+            accepted = api.start_recording_review(request)
+            self.assertTrue(accepted["ok"], accepted)
+            self.addCleanup(api._recording_manuscript.cleanup)
+            api.worker.join(timeout=5)
+            self.assertFalse(api.worker.is_alive())
+        task_id = accepted["taskId"]
+        status = api.recording_review_status({"taskId": task_id})
+        self.assertEqual(status["status"], "ready")
+        self.assertEqual(status["taskId"], task_id)
+        self.assertEqual(status["projectPath"], self.ledger.snapshot(task_id)["result"]["jsonPath"])
+        self.assertTrue(Path(status["projectPath"]).is_file())
+        stale = api.recording_review_status({"taskId": "f" * 32 if task_id[0] != "f" else "e" * 32})
+        self.assertFalse(stale["ok"])
+        self.assertNotIn("projectPath", stale)
+
     def test_remote_cancel_cannot_slip_through_poll_cache_before_recognition_or_a_paid_step(self):
         for batch in (False, True):
             for before_asr in (True, False):

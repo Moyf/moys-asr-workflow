@@ -12,12 +12,12 @@ function rememberTask(kind, response) {
 }
 
 async function startBackgroundTask(method, payload) {
-  const result = await bridge(method, payload);
+  const result = await launcherRuntime.callBackend(method, payload);
   if (result?.code !== "background_billing_unknown") return result;
   if (!await confirmAction(t("background_confirm_new"))) return {
     ok: false, code: "background_billing_unknown",
   };
-  return bridge(method, { ...payload, confirmNewRecognition: true });
+  return launcherRuntime.callBackend(method, { ...payload, confirmNewRecognition: true });
 }
 
 // A fast worker may finish before the bridge returns its admitted id.

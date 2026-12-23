@@ -3235,9 +3235,13 @@ class LauncherApi:
                 temporary.cleanup()
         return {"ok": True, **job.snapshot()}
 
-    def recording_review_status(self) -> dict[str, object]:
+    def recording_review_status(self, payload: Mapping[str, object] | None = None) -> dict[str, object]:
         job = self._recording_preparation
-        return {"ok": True, **job.snapshot()} if job else {"ok": True, "status": "idle"}
+        status = job.snapshot() if job else {"status": "idle"}
+        if payload is not None and (not isinstance(payload, Mapping)
+                                    or payload.get("taskId") != status.get("taskId")):
+            return {"ok": False, "code": "background_task_unavailable"}
+        return {"ok": True, **status}
 
     def cancel_recording_review(self, payload=None) -> dict[str, object]:
         job = self._recording_preparation

@@ -116,8 +116,14 @@ test('Launcher recording mode reuses selected ASR settings and opens its raw pro
   await page.evaluate(()=>{
     const original=window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend=async(method,payload)=>{
-      if(method==='start_recording_review'){window.recordingPayload=payload;return {ok:true,status:'running'};}
-      if(method==='recording_review_status')return {ok:true,status:'ready',projectPath:'/tmp/raw.mosp',scriptPath:'/tmp/script.txt',mediaPath:'/tmp/audio.wav'};
+      if(method==='start_recording_review'){
+        window.recordingPayload=payload;
+        return {ok:true,status:'running',taskId:'a'.repeat(32)};
+      }
+      if(method==='recording_review_status'){
+        window.recordingPoll=payload;
+        return {ok:true,status:'ready',taskId:payload.taskId,projectPath:'/tmp/raw.mosp',scriptPath:'/tmp/script.txt',mediaPath:'/tmp/audio.wav'};
+      }
       if(method==='start_alignment_server'){window.recordingServerPayload=payload;return {ok:true,url:'http://127.0.0.1:8260/'};}
       if(method==='open_url')return {ok:true};
       return original(method,payload);
@@ -125,6 +131,7 @@ test('Launcher recording mode reuses selected ASR settings and opens its raw pro
   });
   await page.locator('#runToolboxAlignment').click();
   await expect(page.locator('#toolboxAlignmentProjectPath')).toHaveValue('/tmp/raw.mosp');
+  expect(await page.evaluate(()=>window.recordingPoll)).toEqual({taskId:'a'.repeat(32)});
   expect(await page.evaluate(()=>window.recordingPayload.scriptPath)).toBe('/tmp/script.txt');
   expect(await page.evaluate(()=>window.recordingPayload.transcription.providerId)).toBeTruthy();
   expect(await page.evaluate(()=>window.recordingServerPayload.projectPath)).toBe('/tmp/raw.mosp');
