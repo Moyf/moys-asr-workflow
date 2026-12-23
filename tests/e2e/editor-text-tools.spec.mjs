@@ -327,11 +327,13 @@ test('text processing converts clear Chinese numbers with surrounding spaces', a
   await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText(' 186 ，等三两分钟，八九不离十');
 });
 
-for (const [direction, original, expected] of [
+for (const [direction, original, expected, suffix = ''] of [
   ['half', '访问 https://example.com/甲，乙/字幕 结束！', '访问 https://example.com/甲，乙/字幕 结束!'],
   ['full', '!!你好!!!', '!!你好！!!'],
+  ['half', '[docs](https://example.com/惊喜！)。', '[docs](https://example.com/惊喜！).', ' Markdown link'],
+  ['full', '[图!](https://example.com/a(b)!),好!', '[图！](https://example.com/a(b)!)，好！', ' Markdown link'],
 ]) {
-  test(`punctuation ${direction} preserves protected text through preview, apply and undo`, async ({ page }) => {
+  test(`punctuation ${direction}${suffix} preserves protected text through preview, apply and undo`, async ({ page }) => {
     await seed(page, { text: original, timed: false });
     await page.locator('#text-process-btn').click();
     await removeTextProcessPrefill(page);

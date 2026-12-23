@@ -97,6 +97,19 @@ class StarlightPackagingTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("[UninstallDelete]", fixture)
         self.assertNotIn("[Run]", fixture)
 
+    def test_windows_previews_ship_the_same_portable_layout_after_smoke(self) -> None:
+        for name in ("pr-release-windows.yml", "windows-full-manual.yml"):
+            with self.subTest(workflow=name):
+                workflow = (package.ROOT / ".github/workflows" / name).read_text("utf-8")
+                steps = [
+                    "scripts/packaging/smoke_editor.py $ExePath",
+                    r"Rename-Item -LiteralPath 'dist\MAW\MAW.exe' -NewName 'MAW-Starlight-Portable.exe'",
+                    r"Rename-Item -LiteralPath 'dist\MAW' -NewName 'MAW-Starlight-Lite'",
+                    r"compress-windows-archive.ps1 -Source 'dist\MAW-Starlight-Lite' -Destination $Archive",
+                ]
+                positions = [workflow.index(step) for step in steps]
+                self.assertEqual(positions, sorted(positions))
+
     def test_hosted_checks_do_not_publish_or_sign_with_production_material(self) -> None:
         workflow = (package.ROOT / ".github/workflows/starlight-preview.yml").read_text("utf-8")
         for required in ("contents: read", "macos-15", "windows-2022", "branches: [2.0dev]",
