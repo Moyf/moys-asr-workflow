@@ -2431,6 +2431,43 @@ test('punctuation conversion preserves Chinese URL paths and shake markers', () 
   assert.equal(full(wrapped), '!!你好，世界!!');
 });
 
+test('punctuation conversion distinguishes internal URL punctuation from surrounding prose', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  assert.equal(half('访问 https://example.com/甲，乙/字幕 结束！'), '访问 https://example.com/甲，乙/字幕 结束!');
+  assert.equal(half('（example.com/甲（乙），丙），结束！'), '(example.com/甲（乙），丙),结束!');
+  assert.equal(half('请看“https://example.com/甲”，结束！'), '请看“https://example.com/甲”,结束!');
+  assert.equal(half('请看「https://example.com」，结束！'), '请看「https://example.com」,结束!');
+  assert.equal(helpers.applyTextProcessing('“https://example.com/a”,然后!', { punctuationWidth: 'full' }),
+    '“https://example.com/a”，然后！');
+  assert.equal(half('https://example.com/甲“乙，丙”/丁 结束！'), 'https://example.com/甲“乙，丙”/丁 结束!');
+});
+
+test('punctuation conversion respects explicit Markdown destinations and their delimiters', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(half('[docs](https://example.com/惊喜！)。'), '[docs](https://example.com/惊喜！).');
+  assert.equal(full('[docs!](https://example.com/a(b)!),好!'), '[docs！](https://example.com/a(b)!)，好！');
+  assert.equal(full('[图!](https://example.com/a! (说明))!'), '[图！](https://example.com/a! (说明))！');
+  assert.equal(half('[图](<https://example.com/甲，乙！>)！'), '[图](<https://example.com/甲，乙！>)!');
+});
+
+test('a separate ASS override ends both URL host and path protection', () => {
+  for (const address of ['https://example.com', 'https://example.com/甲，乙']) {
+    const input = address + '{\\i1}中文test！';
+    assert.equal(helpers.applyTextProcessing(input, { spaceChineseEnglish: { letters: true }, punctuationWidth: 'half' }),
+      address + '{\\i1}中文 test!');
+  }
+});
+
+test('full-width conversion changes the sentence body without dropping its shake effect', () => {
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  for (const [input, expected] of [['!!你好!!!', '!!你好！!!'], ['++!!你好!!!++', '++!!你好！!!++']]) {
+    assert.equal(full(input), expected);
+    assert.equal(helpers.parseSentenceShakeMarkers(full(input)).shake, true);
+    assert.equal(full(expected), expected);
+  }
+});
+
 test('searches subtitle lines with literal and case-sensitive matching', () => {
   const insensitive = helpers.collectTextSearchMatches(['Moy moy', 'Moy'], 'moy');
   assert.equal(insensitive.error, null);

@@ -359,37 +359,75 @@ export function createUtilsModule(dependencies) {
   }
 
 
+  // Inline links delimit the destination explicitly: punctuation before the
+  // closing delimiter is data, not prose. The visible label stays editable.
+  function markdownDestination(source, start) {
+    const angled = source[start - 1] === '<';
+    let open = start - (angled ? 2 : 1);
+    while (open >= 0 && /[ \t]/u.test(source[open])) open--;
+    if (source[open] !== '(' || source[open - 1] !== ']') return null;
+    let end = start;
+    let depth = 0;
+    for (; end < source.length; end++) {
+      const char = source[end];
+      if (source.startsWith('{\\', end) || /[\r\n]/u.test(char)) return null;
+      if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(end + 1))) { end++; continue; }
+      if (angled) {
+        if (char === '>') { end++; break; }
+        if (char === '<') return null;
+      } else {
+        if (/\s/u.test(char) || (char === ')' && !depth)) break;
+        if (char === '(') depth++;
+        if (char === ')') depth--;
+      }
+    }
+    if (depth || (angled && source[end - 1] !== '>')) return null;
+    // Only protect complete syntax, including an optional link title.
+    const close = /(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^)\\\r\n])*\)))?[ \t]*\)/y;
+    close.lastIndex = end;
+    if (!close.test(source)) return null;
+    return [open, close.lastIndex];
+  }
+
   function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
     const source = String(text == null ? '' : text);
-    // Hosts stop before Chinese sentence punctuation. Paths, queries and fragments
-    // may contain the same characters literally, including matching parentheses.
-    const protectedPart = /(?:https?:\/\/|www\.)[^\s<>{}，。！？、；：（）/?#]+(?:[/?#][^\s<>{}]*)?|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#][^\s<>{}]*)?|\{\\[^}]*\}/giu;
+    // Match the address first. A path/query can contain Chinese punctuation
+    // verbatim; a closing parenthesis belongs outside only if it has no opener.
+    const protectedPart = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>{}/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
     const ranges = [...protectedRanges];
+    for (let match; (match = protectedPart.exec(source));) {
+      let end = protectedPart.lastIndex;
+      if (match[1]) {
+        const destination = markdownDestination(source, match.index);
+        if (destination) {
+          ranges.push(destination);
+          protectedPart.lastIndex = destination[1];
+          continue;
+        }
+        if (/[/?#]/u.test(source.charAt(end))) {
+          const closers = [];
+          const quote = source[match.index - 1];
+          const quoteEnd = quote === "'" ? "'" : quote === '‘' ? '’' : null;
+          const pairs = new Map([['(', ')'], ['（', '）'], ['“', '”'], ['「', '」'], ['『', '』'], ['《', '》']]);
+          while (end < source.length && !/[\s<>]/u.test(source[end])) {
+            const char = source[end];
+            if (source.startsWith('{\\', end) || char === '"' || char === quoteEnd) break;
+            if (pairs.has(char)) closers.push(pairs.get(char));
+            if (')）”」』》'.includes(char)) {
+              if (closers.pop() !== char) break;
+            }
+            end++;
+          }
+          protectedPart.lastIndex = end;
+        }
+        while (end > match.index && /[.,!?;:，。！？、；：]/u.test(source[end - 1])) end--;
+      }
+      ranges.push([match.index, end]);
+    }
     if (protectNumbers) {
       for (const match of source.matchAll(/[0-9０-９]+(?:[.．:：][0-9０-９]+)+/gu)) {
         ranges.push([match.index, match.index + match[0].length]);
       }
-    }
-    for (let match; (match = protectedPart.exec(source)) !== null;) {
-      let token = match[0];
-      if (/^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]|$))/i.test(token)) {
-        // Stop at an unmatched closing delimiter even when more text follows it.
-        let ascii = 0;
-        let wide = 0;
-        for (let index = 0; index < token.length; index++) {
-          if (token[index] === '(') ascii++;
-          if (token[index] === '（') wide++;
-          if (token[index] === ')') ascii--;
-          if (token[index] === '）') wide--;
-          if (ascii < 0 || wide < 0) {
-            token = token.slice(0, index);
-            protectedPart.lastIndex = match.index + index;
-            break;
-          }
-        }
-        token = token.replace(/[.,!?;:，。！？、；：]+$/u, '');
-      }
-      if (token) ranges.push([match.index, match.index + token.length]);
     }
     ranges.sort((a, b) => a[0] - b[0]);
     let result = '';
@@ -413,18 +451,19 @@ export function createUtilsModule(dependencies) {
   }
 
   function punctuationWidth(text, direction) {
-    // Parse sentence effects before treating the remaining exclamation marks as punctuation.
+    // Use the same whole-sentence shells as the ASS exporter, even if body
+    // punctuation touches a delimiter. Keep inline pairs protected as before.
     const { body: source, shells } = sentenceShells(text);
     const markers = assMarkedRanges(source, '!!').flatMap(({ start, end, width }) => [[start, start + width], [end, end + width]]);
     const half = ',.!?;:()';
     const full = '，。！？；：（）';
     const from = direction === 'full' ? half : full;
     const to = direction === 'full' ? full : half;
-    const converted = mapUnprotected(source, (part) => Array.from(part, (char) => {
+    const body = mapUnprotected(source, (part) => Array.from(part, (char) => {
       const index = from.indexOf(char);
       return index < 0 ? char : to[index];
     }).join(''), true, markers);
-    return rebuildShells(converted, shells);
+    return rebuildShells(body, shells);
   }
 
   // Preview and apply share this order: Markdown -> trim -> capitalization ->
