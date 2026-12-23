@@ -2198,13 +2198,13 @@
     return null;
   }
 
-  function translateText(value, lang = language) {
+  function translateText(value, lang = language, englishFallback) {
     const text = String(value ?? '');
     if (lang === JA) {
       if (Object.hasOwn(JAPANESE_TEXT, text)) return formatModifierLabels(JAPANESE_TEXT[text]);
       // Keep recognized but not-yet-translated UI strings readable. Paths
       // and project text still follow the existing exclusion rules.
-      return translateJapaneseFeedback(text) ?? translateText(text, EN);
+      return translateJapaneseFeedback(text) ?? englishFallback ?? translateText(text, EN);
     }
     const translation = EN_TEXT[text] || EN_ATTR[text];
     if (typeof translation === 'string') return formatModifierLabels(lang === EN ? translation : text);

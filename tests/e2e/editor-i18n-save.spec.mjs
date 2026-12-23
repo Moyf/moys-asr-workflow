@@ -736,3 +736,21 @@ test('shows a persistent warning when the server connection is lost and clears a
   await page.unroute('**/api/startup-status');
   await expect(banner).toBeHidden({ timeout: 7000 });
 });
+
+shellTest('manual waveform gap tooltip and accessible name follow the editor language', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await disableFeatureTips(page);
+  await page.goto(shellServerUrl + '?lang=ja');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await page.evaluate(() => MaweGapRemoveUi.applyManualGapRange(50, 250, true));
+  const gap = page.locator('.waveform-gap-block').first();
+  const check = async (label) => {
+    await expect(gap).toHaveAttribute('aria-label', label);
+    await expect.poll(() => gap.evaluate(node => node.getAttribute('data-title') || node.title)).toBe(label);
+  };
+  await check('Skip gap (manually created)');
+  for (const [lang, label] of [['zh', '跳过空隙（手动创建）'], ['en', 'Skip gap (manually created)'], ['ja', 'Skip gap (manually created)']]) {
+    await page.evaluate(lang => window.MAWE_I18N.applyLanguage(lang, false), lang);
+    await check(label);
+  }
+});
