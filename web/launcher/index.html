@@ -643,6 +643,15 @@
       </div>
     </section>
 
+    <details id="backgroundTaskHistory" class="card task-history">
+      <summary data-i18n="background_tasks">后台任务</summary>
+      <div class="task-history-actions">
+        <span id="backgroundTaskStatus" role="status"></span>
+        <button id="refreshBackgroundTasks" class="ghost small" type="button" data-i18n="background_refresh">刷新</button>
+      </div>
+      <ul id="backgroundTaskList" class="task-history-list"></ul>
+    </details>
+
     <section id="logCard" class="card hidden" aria-labelledby="logTitle">
       <h2 id="logTitle"><svg class="keycap" aria-hidden="true"><use href="#keycap-4"></use></svg><span data-i18n="logs">日志</span></h2>
       <div id="progress" class="progress hidden" aria-hidden="true"><span></span></div>

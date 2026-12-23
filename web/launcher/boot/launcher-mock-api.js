@@ -342,6 +342,7 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     open_file: async ({ path }) => ({ ok: Boolean(path) }),
     open_containing_folder: async ({ path }) => ({ ok: Boolean(path) }),
     retry_postprocess: async () => ({ ok: false, error: "No failed automatic post-processing run." }),
+    get_background_tasks: async () => ({ ok: true, tasks: [] }),
     run_script_match: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "match", "D:\\Demo\\clip.match.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "match", "D:\\Demo\\clip.match.srt"), warnings: [] }),
      run_ocr_dedup: async ({ projectPath, srtPath, outputMode, report }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.srt"), reportPath: report ? "D:\\Demo\\clip.ocr-dedup.csv" : "", warnings: ["OCR 字幕去重完成：新增禁用 1 条，已有禁用 0 条，实际 OCR 1 条，跳过 0 条。"] }),
      run_timestamp_alignment: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "timestamps", "D:\\Demo\\clip.timestamps.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "timestamps", "D:\\Demo\\clip.timestamps.srt"), warnings: [] }),
@@ -383,6 +384,7 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     },
     cancel_batch_transcription: async () => { setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true }), 120); return { ok: true }; },
     open_output_folder: async () => ({ ok: true }),
+    open_postprocess_folder: async ({ directory }) => ({ ok: Boolean(directory) }),
     open_log_folder: async () => ({ ok: true }),
     open_html: async () => ({ ok: true }),
     open_faq: async () => ({ ok: true })

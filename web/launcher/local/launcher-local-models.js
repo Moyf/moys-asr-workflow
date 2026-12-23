@@ -633,19 +633,31 @@ function finishDownload(kind, settled = false) {
     && state.errorReport.downloadTarget === downloadTasks[kind].target) hideErrorNotice();
   clearDownloadWait(kind);
   downloadTasks[kind].target = undefined;
+  downloadTasks[kind].admission = null;
   downloadTasks[kind].cancelling = false;
 }
 function startDownload(kind) {
   finishDownload(kind);
   downloadTasks[kind].target = downloadTarget(kind);
 }
+function submitDownload(kind, method, payload) {
+  const admission = bridge(method, payload);
+  downloadTasks[kind].admission = admission;
+  return admission;
+}
 async function stopDownload(kind, method, render) {
+  if (planJob?.stage?.action === kind) return cancelPreparePlan(planJob);
   const task = downloadTasks[kind];
   if (task.cancelling) return;
   task.cancelling = true;
   clearDownloadWait(kind);
   render();
-  const result = await bridge(method);
+  // A fast second click can arrive before the backend has returned its id.
+  const admission = task.admission;
+  const accepted = await admission;
+  if (admission !== task.admission || !task.cancelling) return;
+  const result = await bridge(method, { taskId: accepted?.taskId || "" });
+  if (admission !== task.admission) return;
   if (!result.ok || result.cancelling === false) {
     task.cancelling = false;
     if (!result.ok) applyErrorResult(result);

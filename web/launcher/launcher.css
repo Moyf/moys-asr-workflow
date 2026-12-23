@@ -3932,6 +3932,7 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .transcription-mascot img { width: 100%; height: 100%; object-fit: contain; }
 .transcription-artwork[data-state="failed"] { color: var(--red); }
 .transcription-artwork[data-state="failed"] .mascot-failed,
+.transcription-artwork[data-state="partial"] .mascot-done,
 .transcription-artwork[data-state="done"] .mascot-done { display: block; }
 .transcription-artwork[data-state="running"] .dictation-strip { display: flex; width: 200%; height: 100%; }
 .dictation-strip img { flex: none; width: 50%; }
@@ -4848,3 +4849,11 @@ button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margi
 .workbench-summary > div { min-width: 0; }
 .workbench-summary .hint { margin: 8px 0 0; overflow-wrap: anywhere; }
 @media (max-width: 580px) { .workbench-grid { grid-template-columns: 1fr; } }
+
+.task-history summary { cursor: pointer; font-weight: 600; }
+.task-history-actions, .task-history-list { margin: 10px 0 0; }
+.task-history-actions, .task-history-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.task-history-actions { justify-content: space-between; }
+.task-history-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.task-history-copy { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.task-history-meta { display: block; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }

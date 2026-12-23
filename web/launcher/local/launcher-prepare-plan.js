@@ -105,6 +105,7 @@ function onPreparePlanEvent(event) {
     if (stage.wake) stage.wake();
   }
   const [, , done, cancelled, failed] = preparePlanSteps[stage.action];
+  if (event.taskId && stage.taskId && event.taskId !== stage.taskId) return;
   if (event.modelId && event.modelId !== stage.target) return;
   if (event.type === done) finish("done");
   if (event.type === cancelled || (event.type === "error" && event.code === "local_runtime_cancelled" && stage.action === "runtime")) finish("cancel");
@@ -133,7 +134,7 @@ async function cancelPreparePlan(job) {
   $("localPlanRun").disabled = true;
   $("localPlanRun").textContent = t("plan_stop");
   if (!job.stage?.accepted) return;
-  await bridge(preparePlanSteps[job.stage.action][1]);
+  await bridge(preparePlanSteps[job.stage.action][1], { taskId: job.stage.taskId });
 }
 async function runPreparePlan() {
   if (planJob) return cancelPreparePlan(planJob);
@@ -167,6 +168,7 @@ async function runPreparePlan() {
       const reply = await bridge(preparePlanSteps[action][0], args);
       if (reply.code === "plan_changed") { invalidatePreparePlanCache(); break; }
       if (!reply.ok) { final = reply.detail || reply.error || t("plan_incomplete"); break; }
+      job.stage.taskId = reply.taskId || "";
       job.stage.accepted = true;
       if (job.cancelled && !reply.alreadyInstalled) await cancelPreparePlan(job);
       if (!reply.alreadyInstalled) {
