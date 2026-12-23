@@ -2451,6 +2451,19 @@ test('punctuation conversion respects explicit Markdown destinations and their d
   assert.equal(half('[图](<https://example.com/甲，乙！>)！'), '[图](<https://example.com/甲，乙！>)!');
 });
 
+test('explicit links protect relative, mail, fragment and autolink targets without freezing the label', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(half('<https://example.com/惊喜！>。'), '<https://example.com/惊喜！>.');
+  assert.equal(half('[图！](./惊喜！)。'), '[图!](./惊喜！).');
+  assert.equal(full('[docs](mailto:hi@example.com)!'), '[docs](mailto:hi@example.com)！');
+  assert.equal(full('[docs](//example.com/doc!)!'), '[docs](//example.com/doc!)！');
+  assert.equal(full('[go!](#part-1!) [link](../doc(a).md "title!")!'), '[go！](#part-1!) [link](../doc(a).md "title!")！');
+  assert.equal(half('[图！](未完成！'), '[图!](未完成!');
+  assert.equal(helpers.applyTextProcessing('[图A](./图A)和B', { spaceChineseEnglish: { letters: true } }),
+    '[图 A](./图A)和 B');
+});
+
 test('a separate ASS override ends both URL host and path protection', () => {
   for (const address of ['https://example.com', 'https://example.com/甲，乙']) {
     const input = address + '{\\i1}中文test！';

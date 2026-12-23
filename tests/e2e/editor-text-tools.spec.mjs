@@ -330,8 +330,8 @@ test('text processing converts clear Chinese numbers with surrounding spaces', a
 for (const [direction, original, expected, suffix = ''] of [
   ['half', '访问 https://example.com/甲，乙/字幕 结束！', '访问 https://example.com/甲，乙/字幕 结束!'],
   ['full', '!!你好!!!', '!!你好！!!'],
-  ['half', '[docs](https://example.com/惊喜！)。', '[docs](https://example.com/惊喜！).', ' Markdown link'],
-  ['full', '[图!](https://example.com/a(b)!),好!', '[图！](https://example.com/a(b)!)，好！', ' Markdown link'],
+  ['half', '[docs](https://example.com/惊喜！)。<https://example.com/图！>。', '[docs](https://example.com/惊喜！).<https://example.com/图！>.', ' Markdown link'],
+  ['full', '[图!](https://example.com/a(b)!),[页](./a!)!', '[图！](https://example.com/a(b)!)，[页](./a!)！', ' Markdown link'],
 ]) {
   test(`punctuation ${direction}${suffix} preserves protected text through preview, apply and undo`, async ({ page }) => {
     await seed(page, { text: original, timed: false });
