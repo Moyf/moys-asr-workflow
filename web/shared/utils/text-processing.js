@@ -361,18 +361,37 @@ export function createUtilsModule(dependencies) {
 
   function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
     const source = String(text == null ? '' : text);
-    const protectedPart = protectNumbers
-      ? /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}|[0-9０-９]+(?:[.．:：][0-9０-９]+)+/giu
-      : /(?:https?:\/\/|www\.)[^\s<>，。！？、；：（）]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>，。！？、；：（）]*)?|\{\\[^}]*\}/giu;
+    // Match the address first. A path/query can contain Chinese punctuation
+    // verbatim; a closing parenthesis belongs outside only if it has no opener.
+    const protectedPart = /[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
     const ranges = [...protectedRanges];
-    for (const match of source.matchAll(protectedPart)) {
-      let token = match[0];
-      if (/^(?:https?:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/|$))/i.test(token)) {
-        // Sentence punctuation and unmatched closing parentheses belong outside the URL.
-        token = token.replace(/[.,!?;:]+$/u, '');
-        while (token.endsWith(')') && (token.match(/\)/g) || []).length > (token.match(/\(/g) || []).length) token = token.slice(0, -1);
+    for (let match; (match = protectedPart.exec(source));) {
+      let end = protectedPart.lastIndex;
+      if (match[1]) {
+        if (/[/?#]/u.test(source.charAt(end))) {
+          const closers = [];
+          const quote = source[match.index - 1];
+          const quoteEnd = quote === "'" ? "'" : quote === '‘' ? '’' : null;
+          const pairs = new Map([['(', ')'], ['（', '）'], ['“', '”'], ['「', '」'], ['『', '』'], ['《', '》']]);
+          while (end < source.length && !/[\s<>]/u.test(source[end])) {
+            const char = source[end];
+            if (char === '"' || char === quoteEnd) break;
+            if (pairs.has(char)) closers.push(pairs.get(char));
+            if (')）”」』》'.includes(char)) {
+              if (closers.pop() !== char) break;
+            }
+            end++;
+          }
+          protectedPart.lastIndex = end;
+        }
+        while (end > match.index && /[.,!?;:，。！？、；：]/u.test(source[end - 1])) end--;
       }
-      if (token) ranges.push([match.index, match.index + token.length]);
+      ranges.push([match.index, end]);
+    }
+    if (protectNumbers) {
+      for (const match of source.matchAll(/[0-9０-９]+(?:[.．:：][0-9０-９]+)+/gu)) {
+        ranges.push([match.index, match.index + match[0].length]);
+      }
     }
     ranges.sort((a, b) => a[0] - b[0]);
     let result = '';
@@ -396,16 +415,19 @@ export function createUtilsModule(dependencies) {
   }
 
   function punctuationWidth(text, direction) {
-    const source = String(text == null ? '' : text);
+    // Use the same whole-sentence shells as the ASS exporter, even if body
+    // punctuation touches a delimiter. Keep inline pairs protected as before.
+    const { body: source, shells } = sentenceShells(text);
     const markers = assMarkedRanges(source, '!!').flatMap(({ start, end, width }) => [[start, start + width], [end, end + width]]);
     const half = ',.!?;:()';
     const full = '，。！？；：（）';
     const from = direction === 'full' ? half : full;
     const to = direction === 'full' ? full : half;
-    return mapUnprotected(source, (part) => Array.from(part, (char) => {
+    const body = mapUnprotected(source, (part) => Array.from(part, (char) => {
       const index = from.indexOf(char);
       return index < 0 ? char : to[index];
     }).join(''), true, markers);
+    return rebuildShells(body, shells);
   }
 
   // Preview and apply share this order: Markdown -> trim -> capitalization ->

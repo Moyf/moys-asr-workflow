@@ -2415,6 +2415,26 @@ test('punctuation conversion preserves Chinese URL paths and shake markers', () 
   assert.equal(full(wrapped), '!!你好，世界!!');
 });
 
+test('punctuation conversion distinguishes internal URL punctuation from surrounding prose', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  assert.equal(half('访问 https://example.com/甲，乙/字幕 结束！'), '访问 https://example.com/甲，乙/字幕 结束!');
+  assert.equal(half('（example.com/甲（乙），丙），结束！'), '(example.com/甲（乙），丙),结束!');
+  assert.equal(half('请看“https://example.com/甲”，结束！'), '请看“https://example.com/甲”,结束!');
+  assert.equal(half('请看「https://example.com」，结束！'), '请看「https://example.com」,结束!');
+  assert.equal(helpers.applyTextProcessing('“https://example.com/a”,然后!', { punctuationWidth: 'full' }),
+    '“https://example.com/a”，然后！');
+  assert.equal(half('https://example.com/甲“乙，丙”/丁 结束！'), 'https://example.com/甲“乙，丙”/丁 结束!');
+});
+
+test('full-width conversion changes the sentence body without dropping its shake effect', () => {
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  for (const [input, expected] of [['!!你好!!!', '!!你好！!!'], ['++!!你好!!!++', '++!!你好！!!++']]) {
+    assert.equal(full(input), expected);
+    assert.equal(helpers.parseSentenceShakeMarkers(full(input)).shake, true);
+    assert.equal(full(expected), expected);
+  }
+});
+
 test('searches subtitle lines with literal and case-sensitive matching', () => {
   const insensitive = helpers.collectTextSearchMatches(['Moy moy', 'Moy'], 'moy');
   assert.equal(insensitive.error, null);
