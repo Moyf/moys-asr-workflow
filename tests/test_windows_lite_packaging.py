@@ -80,6 +80,24 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
             with self.subTest(version=invalid), self.assertRaises(ValueError):
                 build.windows_version(invalid)
 
+    def test_manifest_keeps_unicode_names_after_multiple_read_buffers(self):
+        for i in range(70):
+            (self.bundle / "_internal" / f"000-{i}.txt").write_bytes(b"fixture")
+        name = "FAQ-常见问题.txt"
+        for parent in (self.bundle, self.bundle / "_internal"):
+            (parent / name).write_bytes(b"faq")
+        build.prepare(self.bundle, build.project_version(), self.stage)
+        raw = (self.stage / "payload.sha256").read_bytes()
+        self.assertTrue(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertTrue(raw.endswith(b"\n"))
+        self.assertGreater(raw.index(("_internal\\" + name).encode("utf-8")), 4096)
+        rows = raw.decode("utf-8-sig").removesuffix("\n").split("\n")
+        self.assertCountEqual([row[65:] for row in rows if name in row], ["_internal\\" + name, name])
+        setup = (build.ROOT / "scripts/packaging/windows_lite.iss").read_text("utf-8")
+        self.assertIn("UTF8Decode(ManifestBytes)", setup)
+        self.assertIn("Extracted <> GetArrayLength(Manifest)", setup)
+        self.assertIn("GetSHA256OfFile(FileName)", setup)
+
     def test_marker_matches_runtime_and_is_not_backfilled_into_the_zip(self):
         version = build.project_version()
         sample = self.bundle / "docs/常见问题.txt"

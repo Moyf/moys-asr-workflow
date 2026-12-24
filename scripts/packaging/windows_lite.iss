@@ -356,6 +356,8 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Prefix: String;
   Extracted: Integer;
+  ManifestBytes: AnsiString;
+  ManifestText: String;
 begin
   ReleaseVersions(False);
   Result := ValidateTarget(False, False);
@@ -364,10 +366,20 @@ begin
   Result := 'MAW Lite could not verify the installer. Download it again and retry.';
   try
     ExtractTemporaryFile('payload.sha256');
-    if not LoadStringsFromFile(ExpandConstant('{tmp}\payload.sha256'), Manifest) then begin
+    { prepare writes one UTF-8 BOM and LF-delimited rows. Decode the whole
+      byte stream before splitting so non-ASCII paths survive every line. }
+    if not LoadStringFromFile(ExpandConstant('{tmp}\payload.sha256'), ManifestBytes) then begin
       Log('MAW-LITE-CHECK: unreadable');
       Exit;
     end;
+    ManifestText := UTF8Decode(ManifestBytes);
+    if (Length(ManifestText) < 2) or (Ord(ManifestText[1]) <> $FEFF)
+      or (ManifestText[Length(ManifestText)] <> #10) then begin
+      Log('MAW-LITE-CHECK: unreadable');
+      Exit;
+    end;
+    Delete(ManifestText, 1, 1);
+    Manifest := StringSplit(ManifestText, [#10], stExcludeLastEmpty);
     Prefix := '{app}\{#Version}';
     Extracted := ExtractTemporaryFiles(Prefix + '\*');
     if Extracted <> GetArrayLength(Manifest) then begin
