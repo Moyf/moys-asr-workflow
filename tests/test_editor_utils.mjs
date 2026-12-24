@@ -2448,6 +2448,30 @@ test('explicit links protect relative, mail, fragment and autolink targets witho
     '[图 A](./图A)和 B');
 });
 
+test('only balanced unescaped Markdown labels protect link destinations from typography', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  const cases = [
+    ['匹配 ](失败！) 后继续。', '匹配 ](失败!) 后继续.'],
+    [String.raw`匹配 \[字面](失败！) 后继续。`, String.raw`匹配 \[字面](失败!) 后继续.`],
+    [String.raw`[字面\](失败！)。`, String.raw`[字面\](失败!).`],
+    ['[已闭合] ](失败！)。', '[已闭合] ](失败!).'],
+    ['[图](./失败！)。', '[图](./失败！).'],
+    ['[外[内]](#失败！)。', '[外[内]](#失败！).'],
+    [String.raw`[图\]例](./失败！)。`, String.raw`[图\]例](./失败！).`],
+    [String.raw`\\[图](./失败！)。`, String.raw`\\[图](./失败！).`],
+    ['<https://example.com/失败！>。', '<https://example.com/失败！>.'],
+    ['[图](./a[b) ](失败！)。', '[图](./a[b) ](失败!).'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(half(input), expected, input);
+    assert.equal(half(expected), expected, input);
+  }
+  assert.equal(full('匹配 ](失败!) 后继续.'), '匹配 ]（失败！） 后继续。');
+  assert.equal(helpers.applyTextProcessing('匹配 ](失败A) 后继续', { spaceChineseEnglish: { letters: true } }),
+    '匹配 ](失败 A) 后继续');
+});
+
 test('a separate ASS override ends both URL host and path protection', () => {
   for (const address of ['https://example.com', 'https://example.com/甲，乙']) {
     const input = address + '{\\i1}中文test！';
