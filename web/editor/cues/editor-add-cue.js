@@ -29,7 +29,9 @@ export function addExtensionRangeFromWaveform(
   clickX,
   clickY,
   track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
+  { initialText = null } = {},
 ) {
+  if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
   if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
   if (!track?.segments) { MaweHint.flashHint('当前没有可用的副字幕轨', 'invalid'); return; }
@@ -54,20 +56,21 @@ export function addExtensionRangeFromWaveform(
   }
   commitCuePanelEdit();
   return MaweCommands.run('新增副字幕', (command) => {
-    track.segments.splice(index, 0, {
+    const segment = {
       id: AsrEditorUtils.uniqueStableSegmentId(
         AsrEditorUtils.subtitleGroupTracks(MaweBoot.DATA).flatMap(t => t.segments), `${track.id}-${index + 1}`, 'extension'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: initialText ?? '',
       items: [],
       _dirty: true,
-    });
+    };
+    track.segments.splice(index, 0, segment);
     // 副轨 color_ref 是数组下标引用：插入点及其后的 head 右移一位。
     AsrEditorUtils.shiftGroupReferenceIndices(track.segments, index, 1);
     MaweMultiSubtitleCore.markMultiSubtitleDirty();
     clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    if (!command.commit({ cueList: true, preserveCueListScroll: false })) return;
     selectOnlyExtension(index, track);
     const extensionText = MaweCoreState.container.querySelector(
       `.multi-extension-cue[data-ext-idx="${index}"] .multi-cue-column.extension, `
@@ -81,22 +84,24 @@ export function addExtensionRangeFromWaveform(
     // 视线自然落在「新建条目 → 直接打字」的路径上；打不开时回退聚焦
     // 下方副字幕编辑区。
     setCurrentCuePanelExtensionIndex(index, track);
-    editNewCue('extension', index, () => focusCuePanelText(index, 'extension'));
+    if (initialText === null) editNewCue('extension', index, () => focusCuePanelText(index, 'extension'));
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
     MaweHint.flashHint(`已新增第 ${index + 1} 条副字幕`, 'success');
+    return { track_id: track.id, segment_id: segment.id };
   });
 }
 
 
 
-export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, track = 'main') {
+// 批准提交后返回工程内稳定 CueRef；传入文稿时在同一条命令内写入，不再弹空白编辑框。
+export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, track = 'main', options = {}) {
+  const { initialText = null } = options;
+  if (initialText !== null && (typeof initialText !== 'string' || !initialText.trim())) return;
   if (track === 'extension') {
-    addExtensionRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY);
-    return;
+    return addExtensionRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, undefined, options);
   }
   if (track === 'overlay') {
-    addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY);
-    return;
+    return addOverlayRangeFromWaveform(requestedStart, requestedEnd, clickX, clickY, options);
   }
   const duration = MaweCoreState.waveformEditor?.durationMs || (Number.isFinite(MaweCoreState.player.duration) ? MaweCoreState.player.duration * 1000 : 0);
   if (!duration) { MaweHint.flashHint('媒体时长尚未加载', 'invalid'); return; }
@@ -123,27 +128,30 @@ export function addCueRangeFromWaveform(requestedStart, requestedEnd, clickX, cl
   }
   commitCuePanelEdit();
   return MaweCommands.run('新增字幕', (command) => {
-    AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.splice(index, 0, {
+    const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
+    const segment = {
       id: AsrEditorUtils.uniqueStableSegmentId(
         AsrEditorUtils.subtitleGroupTracks(MaweBoot.DATA).flatMap(t => t.segments), `main-${index + 1}`, 'main'),
       start: safeStart,
       end: safeEnd,
-      text: '',
+      text: initialText ?? '',
       items: [],
       _dirty: true,
-    });
+    };
+    main.segments.splice(index, 0, segment);
     AsrEditorUtils.shiftGroupReferenceIndices(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, index, 1);
     clearSelection({ silent: true });
-    command.commit({ cueList: true, preserveCueListScroll: false });
+    if (!command.commit({ cueList: true, preserveCueListScroll: false })) return;
     selectOnly(index);
     const cue = MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`);
     if (cue) {
       scrollCueToCenter(cue);
     }
     // 新字幕块上方弹出快速编辑气泡（块渲染是异步的，内部带重试与回退）。
-    editNewCue('main', index, () => focusCuePanelText(index));
+    if (initialText === null) editNewCue('main', index, () => focusCuePanelText(index));
     MaweCoreState.waveformEditor?.revealTime(safeStart, true);
     MaweHint.flashHint(`已新增第 ${index + 1} 条字幕`, 'success');
+    return { track_id: main.id, segment_id: segment.id };
   });
 }
 
