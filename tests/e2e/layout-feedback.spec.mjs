@@ -1,4 +1,5 @@
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
+import { disableLauncherStartupCard } from './launcher-ready.mjs';
 import { expect, test } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -13,6 +14,7 @@ const launcherUrl = launcherFixtureUrl();
 
 
 async function openLauncher(page) {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
 }
@@ -132,7 +134,8 @@ test('shows the installed OCR settings hint and highlights video drops', async (
     const hintText = Array.from(hint?.childNodes || []).map((node) => node.nodeName === 'BR' ? '\n' : node.textContent || '').join('');
     const pathLink = hint?.querySelector('.runtime-path-link');
     return {
-      settingsHint: document.getElementById('openOcrSettings')?.textContent || '',
+      settingsLabel: document.getElementById('openOcrSettings')?.textContent.trim(),
+      settingsHint: document.getElementById('openOcrSettings')?.dataset.title,
       status: document.getElementById('ocrModelStatus')?.textContent || '',
       runtimeHint: hintText,
       runtimePath: pathLink?.textContent || '',
@@ -142,7 +145,8 @@ test('shows the installed OCR settings hint and highlights video drops', async (
     };
   });
 
-  expect(state.settingsHint).toBe('在 ⚙️ 设置中查看');
+  expect(state.settingsLabel).toBe('OCR 设置');
+  expect(state.settingsHint).toBe('在设置中查看 OCR 支持');
   expect(state.status).toBe('已安装，可直接使用');
   expect(state.runtimeHint).toBe('OCR 模型已安装，可以在工具箱中使用。\nOCR 运行环境目录: D:\\Demo\\ocr-runtime');
   expect(state.runtimePath).toBe('D:\\Demo\\ocr-runtime');
