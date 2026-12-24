@@ -80,7 +80,7 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
             with self.subTest(version=invalid), self.assertRaises(ValueError):
                 build.windows_version(invalid)
 
-    def test_manifest_keeps_unicode_names_after_multiple_read_buffers(self):
+    def test_manifest_preserves_unicode_paths_in_both_directories(self):
         for i in range(70):
             (self.bundle / "_internal" / f"000-{i}.txt").write_bytes(b"fixture")
         name = "FAQ-常见问题.txt"
@@ -94,7 +94,9 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
         rows = raw.decode("utf-8-sig").removesuffix("\n").split("\n")
         self.assertCountEqual([row[65:] for row in rows if name in row], ["_internal\\" + name, name])
         setup = (build.ROOT / "scripts/packaging/windows_lite.iss").read_text("utf-8")
-        self.assertIn("UTF8Decode(ManifestBytes)", setup)
+        self.assertNotIn("Copy(Manifest[I], 66", setup)
+        self.assertIn("FileName := Manifest[I];", setup)
+        self.assertIn("Delete(FileName, 1, 65);", setup)
         self.assertIn("Extracted <> GetArrayLength(Manifest)", setup)
         self.assertIn("GetSHA256OfFile(FileName)", setup)
 

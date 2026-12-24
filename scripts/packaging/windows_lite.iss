@@ -335,7 +335,11 @@ begin
     Exit;
   end;
   for I := 0 to GetArrayLength(Manifest) - 1 do begin
-    FileName := Directory + '\' + Copy(Manifest[I], 66, Length(Manifest[I]));
+    { Copy on an indexed array element can take the ANSI path in Pascal
+      Script. Remove the digest and space from a Unicode string instead. }
+    FileName := Manifest[I];
+    Delete(FileName, 1, 65);
+    FileName := Directory + '\' + FileName;
     if not FileExists(FileName) then begin
       Log('MAW-LITE-CHECK: missing ' + IntToStr(I + 1));
       Exit;
@@ -356,8 +360,6 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Prefix: String;
   Extracted: Integer;
-  ManifestBytes: AnsiString;
-  ManifestText: String;
 begin
   ReleaseVersions(False);
   Result := ValidateTarget(False, False);
@@ -366,20 +368,10 @@ begin
   Result := 'MAW Lite could not verify the installer. Download it again and retry.';
   try
     ExtractTemporaryFile('payload.sha256');
-    { prepare writes one UTF-8 BOM and LF-delimited rows. Decode the whole
-      byte stream before splitting so non-ASCII paths survive every line. }
-    if not LoadStringFromFile(ExpandConstant('{tmp}\payload.sha256'), ManifestBytes) then begin
+    if not LoadStringsFromFile(ExpandConstant('{tmp}\payload.sha256'), Manifest) then begin
       Log('MAW-LITE-CHECK: unreadable');
       Exit;
     end;
-    ManifestText := UTF8Decode(ManifestBytes);
-    if (Length(ManifestText) < 2) or (Ord(ManifestText[1]) <> $FEFF)
-      or (ManifestText[Length(ManifestText)] <> #10) then begin
-      Log('MAW-LITE-CHECK: unreadable');
-      Exit;
-    end;
-    Delete(ManifestText, 1, 1);
-    Manifest := StringSplit(ManifestText, [#10], stExcludeLastEmpty);
     Prefix := '{app}\{#Version}';
     Extracted := ExtractTemporaryFiles(Prefix + '\*');
     if Extracted <> GetArrayLength(Manifest) then begin
