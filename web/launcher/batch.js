@@ -214,6 +214,7 @@ export function initLauncherBatch(launcherRuntime) {
   }
 
   function lockControls(locked) {
+    if (!locked) launcherRuntime.reviewWorkbench?.watch("batch", false);
     ["mediaCard", "recognitionCard", "autoPostprocessCard", "batchQueueCard"].forEach((id) => {
       $(id).querySelectorAll("button, input, select, textarea").forEach((control) => {
         control.disabled = locked;

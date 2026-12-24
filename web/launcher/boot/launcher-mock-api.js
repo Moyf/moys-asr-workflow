@@ -1,6 +1,86 @@
 // 无 pywebview 后端时的 mock API（浏览器直接打开页面用）。
 
 function mockApi() {
+  // Browser demo uses the same one-shot handoff as the desktop bridge.
+  const reviews = [];
+  const spellingPairs = new Map();
+  const mockTerms = () => ({ ok: true, terms: Array.from(spellingPairs, ([source, target]) => ({ source, target })) });
+  let reviewSerial = 0;
+  function mockReview(operation, owner, comboOptions) {
+    const row = (text, start, end, bold = []) => ({ text, start, end, bold, colors: [] });
+    const translating = operation.startsWith("translate_");
+    const groups = [
+      { id: "g1", start: 1200, end: 5400, speaker: "A", changed: true, kinds: ["text", "break", "style"],
+        source: [row("录音以经准备好了我们开始吧", 1200, 5400)],
+        suggested: [row("录音已经准备好了", 1200, 3400, [[2, 4]]), row("我们开始吧", 3400, 5400)] },
+      { id: "g2", start: 5600, end: 7700, speaker: "B", changed: true, kinds: ["number"],
+        source: [row("还有 15 分钟", 5600, 7700)], suggested: [row("还有 50 分钟", 5600, 7700)] },
+      { id: "g3", start: 7900, end: 9600, speaker: "A", changed: false, kinds: [],
+        source: [row("好，开始吧", 7900, 9600)], suggested: [row("好，开始吧", 7900, 9600)] },
+    ];
+    if (operation === "ai_cleanup") {
+      Object.assign(groups[0], { locked: false, kinds: ["cut", "filler"], notes: [t("review_cut_mock_filler")],
+        source: [row("今天嗯我们开始吧", 1200, 5400)], suggested: [row("今天我们开始吧", 1200, 5400)] });
+      Object.assign(groups[1], { locked: false, kinds: ["cut"], notes: [t("review_cut_mock_take")],
+        source: [row("这句重来一次", 5600, 7700)], suggested: [] });
+      Object.assign(groups[2], { locked: true, kinds: ["review"], notes: [t("review_cut_mock_review")],
+        source: [row("嗯", 7900, 9600)], suggested: [row("嗯", 7900, 9600)] });
+    }
+    if (operation === "resegment" || (operation === "combo" && comboOptions?.resegment)) {
+      groups[0].locked = false;
+      groups[0].alternatives = [
+        { id: "s1", type: "shift", reason: t("review_mock_pause"), rows: [row("录音已经准备好了", 1200, 3200, [[2, 4]]), row("我们开始吧", 3650, 5400)] },
+        { id: "j1", type: "join", reason: t("review_mock_join"), rows: [row("录音已经准备好了我们开始吧", 1200, 5400, [[2, 4]])] },
+      ];
+    }
+    if (translating) groups.forEach((group, i) => {
+      const english = [row(["Ready to record. Let's start.", "15 minutes left.", "Okay, let's start."][i], group.start, group.end)];
+      if (operation === "translate_zh") {
+        group.suggested = group.source;
+        group.source = english;
+      } else group.suggested = english;
+      group.changed = true;
+      group.kinds = ["text"];
+    });
+    return new Promise(resolve => {
+      reviews.push({ owner, reviewId: "demo-" + ++reviewSerial, view: { operation, groups }, resolve });
+      launcherRuntime.onBackendEvent({ type: "ai_review_ready" });
+    });
+  }
+  function stopReview(owner) {
+    const index = reviews.findIndex(item => item.owner === owner);
+    if (index < 0) return false;
+    reviews.splice(index, 1)[0].resolve(false);
+    return true;
+  }
+  function mockSteps(plan) {
+    const steps = plan.steps.filter(step => step.enabled);
+    const source = steps.filter(step => ["proofread", "resegment"].includes(step.id));
+    const compatible = source.length && source.every((step, i) =>
+      steps[steps.indexOf(source[0]) + i] === step && step.providerId === source[0].providerId
+      && step.customPrompt === source[0].customPrompt);
+    if (!compatible && plan.reviewBold) return null;
+    const operations = compatible && (source.length > 1 || plan.reviewBold)
+      ? [{ id: "combo", comboOptions: { proofread: source[0].id === "proofread",
+        resegment: source.at(-1).id === "resegment", bold: plan.reviewBold } }] : source;
+    const translation = steps.find(step => step.id === "translate");
+    if (translation) operations.push({ id: "translate", operation: "translate_" + translation.target });
+    return operations;
+  }
+  async function mockPlan(plan, owner) {
+    const steps = mockSteps(plan);
+    if (!steps) return false;
+    if (owner === "single" && plan.steps.some(step => step.enabled && step.id === "cleanup")) {
+      steps.unshift({ id: "cleanup", operation: "ai_cleanup" });
+    }
+    for (const { id, operation, comboOptions } of steps) {
+      const event = { type: "postprocess_pipeline", step: id, comboOptions };
+      launcherRuntime.onBackendEvent({ ...event, stage: "step_start" });
+      if (!await mockReview(operation || id, owner, comboOptions)) return false;
+      launcherRuntime.onBackendEvent({ ...event, stage: "step_done" });
+    }
+    return true;
+  }
   let recentHistory = { enabled: true, entries: [] };
   try { const raw = JSON.parse(localStorage.getItem("maw.launcher.mock.recent_projects")); if (raw && Array.isArray(raw.entries)) recentHistory = raw; } catch (_) { /* 默认空记录。 */ }
   const recentPayload = () => ({ ok: true, enabled: recentHistory.enabled !== false, entries: recentHistory.entries.map((entry) => ({ ...entry, exists: true })), limit: 30 });
@@ -9,6 +89,10 @@ function mockApi() {
     ? path.replace(/(\.[^.\\/]+)$/u, `.${operation}$1`)
     : fallback;
   const postprocessSettings = {};
+  const comboKey = "maw.launcher.mock.ai-workflows";
+  const readCombo = () => { try { const value = JSON.parse(localStorage.getItem(comboKey) || "[]"); return Array.isArray(value) ? value : null; } catch { return null; } };
+  const writeCombo = (items) => { localStorage.setItem(comboKey, JSON.stringify(items)); };
+  const validComboName = (name) => typeof name === "string" && Boolean(name.trim()) && name.length <= 120 && !/[<>:"/\\|?*\u0000-\u001f]/u.test(name) && !/[. ]$/u.test(name) && !/\.json$/iu.test(name) && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name) && !["__proto__", "constructor", "prototype", ".", ".."].includes(name.toLowerCase());
   const apiKeyRequired = (id, baseUrl) => {
     if (!isCustomSlotId(id)) return true;
     try {
@@ -337,7 +421,25 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
       ok: false, code: "postprocess_connection_failed", connectionHint: "demo",
     }),
     save_postprocess_plan: async ({ plan }) => { saved.postprocessAutoPlan = plan; return { ok: true, plan }; },
-    validate_postprocess_plan: async ({ plan }) => ({ ok: true, plan, errors: [] }),
+    list_combo_presets: async () => { const items = readCombo(); return items ? { ok: true, presets: items.map(({ name }) => ({ name, valid: true })) } : { ok: false }; },
+    get_combo_preset: async ({ name }) => { const found = readCombo()?.find((item) => item.name === name); return found ? { ok: true, parameters: { ...found.parameters } } : { ok: false }; },
+    save_combo_preset: async ({ name, parameters, overwrite = false }) => {
+      const items = readCombo();
+      if (!items || !validComboName(name) || typeof overwrite !== "boolean") return { ok: false };
+      const index = items.findIndex((item) => item.name.toLowerCase() === String(name).toLowerCase());
+      if (index >= 0 && !overwrite) return { ok: false, code: "combo_preset_exists" };
+      if (index < 0 && overwrite) return { ok: false };
+      if (!parameters || Object.keys(parameters).length !== 6 || !["proofread", "resegment", "bold", "generateComparison"].every((key) => typeof parameters[key] === "boolean") || !(parameters.proofread || parameters.resegment || parameters.bold) || !Number.isInteger(parameters.maxChars) || parameters.maxChars < 0 || parameters.maxChars > 500 || typeof parameters.customPrompt !== "string") return { ok: false };
+      const fields = ["proofread", "resegment", "bold", "maxChars", "customPrompt", "generateComparison"];
+      const entry = { name: index < 0 ? name : items[index].name, parameters: Object.fromEntries(fields.map((key) => [key, parameters[key]])) };
+      if (index < 0) items.push(entry); else items[index] = entry;
+      writeCombo(items); return { ok: true, name: entry.name };
+    },
+    rename_combo_preset: async ({ oldName, newName }) => { const items = readCombo(); if (!items || !validComboName(newName)) return { ok: false }; const item = items.find((entry) => entry.name === oldName); if (!item || items.some((entry) => entry.name.toLowerCase() === newName.toLowerCase())) return { ok: false }; item.name = newName; writeCombo(items); return { ok: true, name: newName }; },
+    delete_combo_preset: async ({ name, confirmed }) => { if (confirmed !== true) return { ok: false }; const items = readCombo(); if (!items || !items.some((entry) => entry.name === name)) return { ok: false }; writeCombo(items.filter((entry) => entry.name !== name)); return { ok: true }; },
+    validate_postprocess_plan: async ({ plan }) => plan?.manualReview && plan.reviewBold && !mockSteps(plan)
+      ? { ok: false, errors: [{ step: "combo", field: "autoReviewBold", message: t("review_incompatible") }] }
+      : { ok: true, plan, errors: [] },
     get_postprocess_models: async ({ providerId }) => ({ ok: true, providerId, models: providerId === "qwen" ? ["qwen-plus", "qwen3-max"] : (providerId === "zhipu" ? ["glm-5.2", "glm-4.5"] : (providerId === "custom" ? ["local-model"] : ["deepseek-flash", "deepseek-v4-pro"])) }),
     open_file: async ({ path }) => ({ ok: Boolean(path) }),
     open_containing_folder: async ({ path }) => ({ ok: Boolean(path) }),
@@ -346,7 +448,48 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     run_script_match: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "match", "D:\\Demo\\clip.match.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "match", "D:\\Demo\\clip.match.srt"), warnings: [] }),
      run_ocr_dedup: async ({ projectPath, srtPath, outputMode, report }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "ocr-dedup", "D:\\Demo\\clip.ocr-dedup.srt"), reportPath: report ? "D:\\Demo\\clip.ocr-dedup.csv" : "", warnings: ["OCR 字幕去重完成：新增禁用 1 条，已有禁用 0 条，实际 OCR 1 条，跳过 0 条。"] }),
      run_timestamp_alignment: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "timestamps", "D:\\Demo\\clip.timestamps.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "timestamps", "D:\\Demo\\clip.timestamps.srt"), warnings: [] }),
-    run_llm_postprocess: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "llm", "D:\\Demo\\clip.llm.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "llm", "D:\\Demo\\clip.llm.srt"), warnings: [] }),
+    list_review_terms: async () => mockTerms(),
+    save_review_term: async ({ source, target, overwrite, previous }) => {
+      if (overwrite && (!previous || spellingPairs.get(source) !== previous)) return { ok: false, code: "stale" };
+      if (!overwrite && spellingPairs.has(source)) return { ok: false, code: "duplicate" };
+      if (!overwrite && spellingPairs.size >= 250) return { ok: false, code: "limit" };
+      for (let word = target; word; word = spellingPairs.get(word)) {
+        if (word === source) return { ok: false, code: "cycle" };
+      }
+      spellingPairs.set(source, target);
+      return mockTerms();
+    },
+    delete_review_term: async ({ source, target, confirmed }) => {
+      if (!confirmed || spellingPairs.get(source) !== target) return { ok: false, code: "stale" };
+      spellingPairs.delete(source);
+      return mockTerms();
+    },
+    get_ai_review: async (payload = {}) => {
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)
+        || (Object.keys(payload).length && (Object.keys(payload).length !== 1
+          || typeof payload.knownReviewId !== "string" || !/^[a-zA-Z0-9_-]+$/u.test(payload.knownReviewId)))) {
+        return { ok: false, code: "invalid_review" };
+      }
+      if (!reviews.length) return { ok: true, pending: false };
+      const { reviewId, view } = reviews[0];
+      if (payload.knownReviewId === reviewId) return { ok: true, pending: true, reviewId, unchanged: true };
+      return { ok: true, pending: true, reviewId, view };
+    },
+    submit_ai_review: async ({ reviewId, answer }) => {
+      if (!reviews.length || reviews[0].reviewId !== reviewId) return { ok: false, code: "stale_review" };
+      reviews.shift().resolve(answer.action !== "cancel");
+      return { ok: true };
+    },
+    cancel_postprocess: async ({ operationId }) => ({ ok: stopReview(operationId) }),
+    run_ai_cleanup: async ({ projectPath, srtPath, manualReview, operationId }) => {
+      if (manualReview && !await mockReview("ai_cleanup", operationId)) return { ok: false, code: "postprocess_cancelled" };
+      return { ok: true, projectPath: chainedPath(projectPath, "cleanup", "demo.cleanup.mosp"),
+        srtPath: chainedPath(srtPath, "cleanup", "demo.cleanup.srt"), warnings: [] };
+    },
+    run_llm_postprocess: async ({ projectPath, srtPath, outputMode, operation, comboOptions, manualReview, operationId }) => {
+      if (manualReview && !await mockReview(operation, operationId, comboOptions)) return { ok: false, code: "postprocess_cancelled" };
+      return { ok: true, projectPath: outputMode === "srt" && !(operation === "combo" && comboOptions?.bold) ? "" : chainedPath(projectPath, "llm", "D:\\Demo\\clip.llm.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "llm", "D:\\Demo\\clip.llm.srt"), warnings: [], ...(operation === "combo" ? { stats: { batches: 1, successful: 1, failed: 0, unattempted: 0, requests: 1 } } : {}) };
+    },
     run_fixed_process: async ({ projectPath, srtPath, outputMode }) => ({ ok: true, projectPath: outputMode === "srt" ? "" : chainedPath(projectPath, "fixed", "D:\\Demo\\clip.fixed.mosp"), srtPath: outputMode === "json" ? "" : chainedPath(srtPath, "fixed", "D:\\Demo\\clip.fixed.srt"), warnings: [] }),
     send_notification: async () => ({ ok: true, sent: false }),
     run_fixed_replacement: async (payload) => launcherRuntime.callBackend("run_fixed_process", payload),
@@ -370,9 +513,32 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
       { path: "D:\\Demo\\archived\\old-project.mosp", name: "old-project.mosp", exists: false },
     ] }),
     stop_server: async () => ({ ok: true }),
-     start_transcription: async () => { setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] 上传完成" }), 250); setTimeout(() => launcherRuntime.onBackendEvent({ type: "done", result: { srtPath: "D:\\Demo\\clip.srt", jsonPath: "D:\\Demo\\clip.json", htmlPath: "D:\\Demo\\clip.edit.html" } }), 900); return { ok: true }; },
-     cancel_transcription: async () => { setTimeout(() => launcherRuntime.onBackendEvent({ type: "error", code: "transcription_cancelled", detail: "Transcription cancelled" }), 120); return { ok: true }; },
-    start_batch_transcription: async ({ items }) => {
+    start_transcription: async ({ autoPostprocess } = {}) => {
+      if (autoPostprocess?.enabled && autoPostprocess.manualReview) {
+        void mockPlan(autoPostprocess, "single").then(ok => launcherRuntime.onBackendEvent(ok
+          ? { type: "done", result: { srtPath: "demo.srt", jsonPath: "demo.mosp" } }
+          : { type: "error", code: "transcription_cancelled" }));
+        return { ok: true };
+      }
+      setTimeout(() => launcherRuntime.onBackendEvent({ type: "log", message: "[mock] 上传完成" }), 250); setTimeout(() => launcherRuntime.onBackendEvent({ type: "done", result: { srtPath: "D:\\Demo\\clip.srt", jsonPath: "D:\\Demo\\clip.json", htmlPath: "D:\\Demo\\clip.edit.html" } }), 900); return { ok: true }; },
+    cancel_transcription: async () => {
+      if (stopReview("single")) return { ok: true };
+      setTimeout(() => launcherRuntime.onBackendEvent({ type: "error", code: "transcription_cancelled", detail: "Transcription cancelled" }), 120); return { ok: true }; },
+    start_batch_transcription: async ({ items, settings }) => {
+      if (settings?.autoPostprocess?.enabled && settings.autoPostprocess.manualReview) {
+        launcherRuntime.onBackendEvent({ type: "batchStarted", total: items.length });
+        void (async () => {
+          for (const [index, item] of items.entries()) {
+            if (!await mockPlan(settings.autoPostprocess, "batch")) {
+              launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true });
+              return;
+            }
+            launcherRuntime.onBackendEvent({ type: "batchItem", itemId: item.id, index, mediaPath: item.mediaPath, status: "done", result: { srtPath: "demo.srt", jsonPath: "demo.mosp" } });
+          }
+          launcherRuntime.onBackendEvent({ type: "batchDone", total: items.length, cancelled: false });
+        })();
+        return { ok: true };
+      }
       launcherRuntime.onBackendEvent({ type: "batchStarted", total: items.length });
       items.forEach((item, index) => {
         setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchItem", itemId: item.id, index, mediaPath: item.mediaPath, status: "running" }), index * 650 + 100);
@@ -382,7 +548,9 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
       setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchDone", total: items.length, cancelled: false }), items.length * 650 + 600);
       return { ok: true };
     },
-    cancel_batch_transcription: async () => { setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true }), 120); return { ok: true }; },
+    cancel_batch_transcription: async () => {
+      if (stopReview("batch")) return { ok: true };
+      setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true }), 120); return { ok: true }; },
     open_output_folder: async () => ({ ok: true }),
     open_postprocess_folder: async ({ directory }) => ({ ok: Boolean(directory) }),
     open_log_folder: async () => ({ ok: true }),

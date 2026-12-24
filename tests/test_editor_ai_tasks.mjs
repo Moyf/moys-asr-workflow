@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { TextDecoder, TextEncoder } from 'node:util';
+import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
 import { invokedInitModuleSource } from './helpers/init-module-source.mjs';
 
@@ -14,6 +16,10 @@ const aiTasksSource = invokedInitModuleSource('editor/ai/editor-ai-tasks.js', 'i
 const aiTextTasksSource = invokedInitModuleSource('editor/ai/editor-ai-text-tasks.js', 'initMaweAiTextTasks');
 const aiStructureTasksSource = invokedInitModuleSource('editor/ai/editor-ai-structure-tasks.js', 'initMaweAiStructureTasks');
 const aiSettingsSource = invokedInitModuleSource('editor/ai/editor-ai-settings.js', 'initMaweAiSettings');
+const factorySource = (file, tail) => readFileSync(new URL(`../web/editor/ai/${file}`, import.meta.url), 'utf8')
+  .replace(/^import .*$/gm, '').replace(/^export (?=(?:function|const|let)\b)/gm, '').split(tail)[0];
+const operationsSource = factorySource('editor-ai-operations.js', 'const operations = createEditorAiOperations');
+const batchSource = factorySource('editor-ai-batch.js', 'const controller = createAiBatchController');
 
 function flush() {
   // 两次 setImmediate：让 vm 内的 async fetch/poll 链走完
@@ -74,19 +80,21 @@ function createCoreAdapters(win) {
 
 function createContext({ elements = {}, storedPrompts = null } = {}) {
   const context = {
-    TextDecoder, TextEncoder, Uint8Array, AbortController,
+    TextDecoder, TextEncoder, Uint8Array, AbortController, crypto: webcrypto,
     MAWE_I18N: undefined, MaweProjectMediaInputs: undefined, MaweProjectLoad: undefined,
     MaweDom: undefined, MaweInlineEdit: undefined, MaweCuePanelState: undefined,
     commitCuePanelEdit: () => context.MaweCuePanel?.commitCuePanelEdit(),
   };
   context.window = context; // 与浏览器一致：window 即全局对象
-  const state = { hints: [], timers: [], responses: [], fetches: [], beginCalls: [], listeners: {} };
+  const state = { hints: [], timers: [], responses: [], fetches: [], beginCalls: [], listeners: {}, internalReview: true, otherReview: false, batchRuns: 0 };
+  context.hasAiReview = () => state.otherReview;
+  context.aiReviewEnabled = () => state.internalReview;
   context.document = { getElementById: (id) => elements[id] || null,
     addEventListener(type, callback) { state.listeners[type] = callback; } };
   context.MaweState = { markProjectDirty() {} };
   context.MaweSettings = { EDITOR_SETTINGS: {} };
   context.MaweHistory = { updateUndoRedoButtons() {} };
-  context.MaweCommands = { run(label, fn) { fn({ commit() {} }); } };
+  context.MaweCommands = { run(label, fn, options) { if (options?.aiBatch) state.batchRuns++; fn({ commit() {} }); } };
   context.MaweHint = {
     flashHint(message, tone) { state.hints.push({ message, tone }); },
   };
@@ -122,6 +130,20 @@ function createContext({ elements = {}, storedPrompts = null } = {}) {
     },
   };
   win.MaweMultiSubtitleCore = createCoreAdapters(win);
+  Object.defineProperty(context.MaweState, 'project', { get: () => win.MaweBoot.DATA });
+  context.MaweHistory.onAiBatchHistory = () => () => {};
+  const createOperations = vm.runInNewContext(`(() => { ${operationsSource}\nreturn createEditorAiOperations; })()`, context);
+  const ops = createOperations(() => context.MaweState, () => win.AsrEditorUtils,
+    () => ({ boot: {}, colors: {}, root: {}, overlay: {} }));
+  context.captureCue = (...args) => { state.captureCalls = (state.captureCalls || 0) + 1; return ops.captureCue(...args); };
+  context.createCueReader = () => { state.readerCalls = (state.readerCalls || 0) + 1; return ops.createCueReader(); };
+  context.inspectOperation = ops.inspectOperation;
+  const createBatch = vm.runInNewContext(`(() => { ${batchSource}\nreturn createAiBatchController; })()`, context);
+  const batch = createBatch({ state: () => context.MaweState, history: () => context.MaweHistory,
+    commands: () => context.MaweCommands, readCurrentCue: ops.readCurrentCue, inspectOperation: ops.inspectOperation,
+    applyOperation: ops.applyOperation, showReview: () => false, closeReview() {}, notify() {} });
+  context.submitAiBatch = batch.submitAiBatch;
+  state.aiRecords = batch.getAiRecords;
   vm.runInNewContext(aiTasksSource, context, { filename: 'editor-ai-tasks.js' });
   vm.runInNewContext(aiTextTasksSource, context, { filename: 'editor-ai-text-tasks.js' });
   vm.runInNewContext(aiStructureTasksSource, context, { filename: 'editor-ai-structure-tasks.js' });
@@ -735,6 +757,272 @@ test('默认 Emoji 保留原文并接受组合表情，拒绝普通文字前缀'
   win.MaweAiTextTasks.runTextTask('ai-emoji', [0, 1, 2, 3]);
   await flush();
   assert.deepEqual(segments.map(segment => segment.text), ['🇨🇳 原文', '👩🏽‍💻 原文', '1️⃣ 原文', '原文']);
+});
+
+test('关闭内置核对时超过 100 项经同一批次直接应用并产生回执', async () => {
+  const { win, state } = createContext(); state.internalReview = false;
+  const segments = Array.from({ length: 125 }, (_, index) => makeSegment(`s${index}`, `word ${index}`, index * 1000, (index + 1) * 1000));
+  win.MaweBoot.DATA = makeProject(segments);
+  win.MaweAiTasks = { begin: async () => ({ texts: Object.fromEntries(segments.map(s => [s.id, `**${s.text}**`])) }) };
+  win.MaweAiTextTasks.runTextTask('ai-bold', segments.map((_, index) => index));
+  await flush();
+  assert.equal(state.preview, undefined);
+  assert.equal(state.batchRuns, 1);
+  assert.equal(segments.filter(segment => segment.text.startsWith('**')).length, 125);
+  assert.equal(state.aiRecords()[0].results.length, 125);
+  assert.equal(state.aiRecords()[0].status, 'applied');
+});
+
+test('内置请求发起和返回时任一开启核对都不直接应用', async () => {
+  for (const start of [true, false]) {
+    const { win, state } = createContext();
+    const cue = makeSegment('a', 'word', 0, 1000);
+    win.MaweBoot.DATA = makeProject([cue]);
+    win.MaweAiPreview = { present(preview) { state.preview = preview; return true; } };
+    const resolve = stubDeferredBegin(win, state);
+    state.internalReview = start;
+    win.MaweAiTextTasks.runTextTask('ai-bold', [0]);
+    state.internalReview = !start;
+    resolve({ texts: { a: '**word**' } }); await flush();
+    assert.ok(state.preview);
+    assert.equal(cue.text, 'word');
+  }
+});
+
+test('内置核对和直接模式逐项排除超长建议与清理冲突', async () => {
+  for (const review of [true, false]) {
+    const { win, state } = createContext({ storedPrompts: { 'ai-bold': '改写' } });
+    const cues = ['a', 'b', 'c'].map((id, i) => makeSegment(id, id, i * 1000, i * 1000 + 900));
+    win.MaweBoot.DATA = makeProject(cues);
+    win.MaweBoot.DATA.gap_remove = { provenance: { sources: { ai_cleanup: [{ cleanup_scope: { segment_id: 'b' } }] } } };
+    state.internalReview = review;
+    win.MaweAiPreview = { present(preview) { state.preview = preview; return true; } };
+    win.MaweAiTasks = { begin: async () => ({ texts: { a: 'x'.repeat(4001), b: 'bad', c: 'ok' } }) };
+    win.MaweAiTextTasks.runTextTask('ai-bold', [0, 1, 2]); await flush();
+    if (review) {
+      const rows = state.preview.refresh(state.preview.rows);
+      assert.match(rows[0].reason, /4000/);
+      assert.match(rows[1].reason, /清理/);
+      assert.equal(state.preview.refresh([{ ...rows[0], after: 'short' }])[0].conflict, false);
+      await state.preview.apply(rows);
+    }
+    assert.deepEqual(cues.map(cue => cue.text), ['a', 'b', 'ok']);
+  }
+});
+
+test('内置任务发起时以一个 reader 同步采样所有字幕', () => {
+  const { win, state } = createContext();
+  const segments = Array.from({ length: 20 }, (_, i) => makeSegment(`s${i}`, 'text', i * 1000, (i + 1) * 1000));
+  win.MaweBoot.DATA = makeProject(segments);
+  win.MaweAiTasks = { begin: () => new Promise(() => {}) };
+  win.MaweAiTextTasks.runTextTask('ai-bold', segments.map((_, i) => i));
+  assert.equal(state.captureCalls || 0, 0);
+  assert.equal(state.readerCalls || 0, 1);
+});
+
+test('旧核对窗确认超过 100 条也只使用一个批次', async () => {
+  const { win, state } = createContext();
+  const segments = Array.from({ length: 110 }, (_, index) => makeSegment(`s${index}`, `word ${index}`, index * 1000, (index + 1) * 1000));
+  win.MaweBoot.DATA = makeProject(segments);
+  win.MaweAiPreview = { hasPending: () => false, present(preview) { state.preview = preview; return true; } };
+  win.MaweAiTasks = { begin: async () => ({ texts: Object.fromEntries(segments.map(s => [s.id, `**${s.text}**`])) }) };
+  win.MaweAiTextTasks.runTextTask('ai-bold', segments.map((_, index) => index)); await flush();
+  assert.equal((await state.preview.apply(state.preview.rows)).length, 110);
+  assert.equal(state.batchRuns, 1); assert.equal(state.aiRecords()[0].results.length, 110);
+});
+
+test('旧核对窗编辑建议后仅应用选中项，其余建议可继续应用', async () => {
+  const { win, state } = createContext();
+  const segments = [makeSegment('a', 'one', 0, 1000), makeSegment('b', 'two', 1000, 2000)];
+  win.MaweBoot.DATA = makeProject(segments);
+  win.MaweAiPreview = { hasPending: () => false, present(preview) { state.preview = preview; return true; } };
+  win.MaweAiTasks = { begin: async () => ({ texts: { a: '**one**', b: '**two**' } }) };
+  win.MaweAiTextTasks.runTextTask('ai-bold', [0, 1]); await flush();
+  const first = { ...state.preview.rows[0], after: 'o**ne**' };
+  assert.deepEqual([...await state.preview.apply([first])], ['a']);
+  assert.equal(segments[0].text, 'o**ne**'); assert.equal(segments[1].text, 'two');
+  assert.deepEqual([...await state.preview.apply([state.preview.rows[1]])], ['b']);
+  assert.equal(state.aiRecords().length, 2);
+});
+
+function openSuggestionDialog(preview) {
+  class Element {
+    children = [];
+    classList = { toggle() {} };
+    setAttribute() {}
+    addEventListener(type, fn) { this[type] = fn; }
+    append(...nodes) { this.children.push(...nodes); }
+    appendChild(node) { this.append(node); }
+    replaceChildren() { this.children = []; }
+    get childElementCount() { return this.children.length; }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    find(tag) { return this.tag === tag ? this : this.children.map(node => node.find(tag)).find(Boolean); }
+  }
+  const elements = new Map();
+  const document = {
+    getElementById(id) {
+      if (!id.startsWith('ai-preview-')) return null;
+      if (!elements.has(id)) elements.set(id, new Element());
+      return elements.get(id);
+    },
+    createElement: tag => Object.assign(new Element(), { tag }),
+    createTextNode: () => new Element(), addEventListener() {},
+  };
+  const context = { window: {}, document, hasAiReview: () => false, HTMLDetailsElement: class {},
+    MAWE_I18N: { language: 'en' }, MaweSplitCore: {}, MaweCueElements: {}, AsrEditorUtils: {} };
+  vm.runInNewContext(invokedInitModuleSource('editor/ai/editor-ai-preview.js', 'initMaweAiPreview'), context);
+  const api = context.window.MaweAiPreview;
+  assert.ok(api.present(preview));
+  assert.ok(api.open());
+  const element = id => document.getElementById('ai-preview-' + id);
+  return { api, element, find: tag => element('rows').find(tag) };
+}
+
+for (const [kind, suggestion, invalid, valid] of [
+  ['ai-bold', 'a **bold** **word**', '**a** bold word', '**a** **bold** word'],
+  ['ai-emoji', '🎯 a **bold** word', '🎯🎬 a **bold** word', '👩‍💻 a **bold** word'],
+]) {
+  test(kind + ' 核对允许修正格式，重开保留草稿与勾选，应用复查原文', async () => {
+    const { win, state } = createContext();
+    const cue = makeSegment('a', 'a **bold** word', 0, 1000);
+    win.MaweBoot.DATA = makeProject([cue]);
+    win.MaweAiPreview = { hasPending: () => false, present(preview) { state.preview = preview; return true; } };
+    win.MaweAiTasks = { begin: async () => ({ texts: { a: suggestion } }) };
+    win.MaweAiTextTasks.runTextTask(kind, [0]); await flush();
+    const { api, find, element } = openSuggestionDialog(state.preview);
+    const edit = value => { const editor = find('textarea'); editor.value = value; editor.input(); };
+    assert.equal(find('textarea').readOnly, false);
+    edit(invalid);
+    assert.ok(find('input').disabled && element('apply').disabled);
+    api.close(); api.open();
+    assert.equal(find('textarea').value, invalid);
+    assert.ok(find('input').disabled);
+    assert.deepEqual([...await state.preview.apply([{ ...state.preview.rows[0], after: invalid }])], []);
+    edit(valid);
+    assert.ok(find('input').checked && !element('apply').disabled);
+    find('input').checked = false; find('input').change();
+    edit('rewritten'); edit(valid);
+    api.close(); api.open();
+    assert.equal(find('textarea').value, valid);
+    assert.equal(find('input').checked, false);
+    const original = cue.text;
+    cue.text = 'manual';
+    edit(suggestion);
+    assert.ok(find('input').disabled);
+    assert.deepEqual([...await state.preview.apply(state.preview.rows)], []);
+    assert.equal(cue.text, 'manual');
+    cue.text = original;
+    edit(valid);
+    assert.equal(find('input').checked, false);
+    find('input').checked = true; find('input').change();
+    await element('apply').click();
+    assert.equal(cue.text, valid);
+    assert.equal(api.hasPending(), false);
+  });
+}
+
+test('面板忙碌时保留内置核对草稿并提示重试', async () => {
+  const { element, api, find } = openSuggestionDialog({
+    rows: [{ id: 'a', before: 'old', after: 'new', editable: true }],
+    apply: () => false,
+  });
+  await element('apply').click();
+  assert.equal(api.hasPending(), true);
+  assert.equal(find('textarea').value, 'new');
+  assert.match(element('status').textContent, /Finish editing in the panel/);
+});
+
+test('结构建议只读，翻译保留编辑能力', () => {
+  for (const translation of [false, true]) {
+    const { find } = openSuggestionDialog({ rows: [{ id: 'a', before: 'old', after: 'new', translation }], apply() {} });
+    assert.equal(find('textarea').readOnly, !translation);
+  }
+});
+
+test('关闭核对仍拒绝任务期间变化且保留其他有效项', async () => {
+  const { win, state } = createContext(); state.internalReview = false;
+  const segments = [makeSegment('a', 'one', 0, 1000), makeSegment('b', 'two', 1000, 2000)];
+  win.MaweBoot.DATA = makeProject(segments);
+  const resolve = stubDeferredBegin(win, state);
+  win.MaweAiTextTasks.runTextTask('ai-emoji', [0, 1]);
+  segments[0].text = 'human'; resolve({ texts: { a: '😀 one', b: '😀 two' } });
+  await flush();
+  assert.equal(segments[0].text, 'human'); assert.equal(segments[1].text, '😀 two');
+  assert.equal(state.batchRuns, 1);
+});
+
+test('内部文字时间码警告不阻止既有加粗行为并提示', async () => {
+  const { win, state } = createContext(); state.internalReview = false;
+  const segment = makeSegment('a', 'hello world', 0, 1000);
+  segment.items = [{ text: 'hello', start: 0, end: 500 }, { text: 'world', start: 500, end: 1000 }];
+  win.MaweBoot.DATA = makeProject([segment]);
+  win.AsrEditorUtils.planWordTimingTextSync = () => ({ warn: true });
+  win.MaweAiTasks = { begin: async () => ({ texts: { a: '**hello world**' } }) };
+  win.MaweAiTextTasks.runTextTask('ai-bold', [0]); await flush();
+  assert.equal(segment.text, '**hello world**');
+  assert.ok(state.hints.some(hint => hint.message.includes('字词时间码')));
+});
+
+test('外部建议待核对时拒绝启动内置任务', async () => {
+  const { win, state } = createContext(); state.otherReview = true;
+  await assert.rejects(win.MaweAiTasks.begin('ai-bold'), /已有的 AI 建议/);
+  assert.equal(state.fetches.length, 0);
+});
+
+test('旧预览入口拒绝覆盖外部待核对建议', () => {
+  const dialog = {};
+  const context = { window: {}, hasAiReview: () => true,
+    document: { getElementById: id => id === 'ai-preview-dialog' ? dialog : null, addEventListener() {} } };
+  vm.runInNewContext(invokedInitModuleSource('editor/ai/editor-ai-preview.js', 'initMaweAiPreview'), context);
+  const preview = context.window.MaweAiPreview;
+  assert.equal(preview.present({ rows: [{ id: 'a' }], apply() {} }), false);
+  assert.equal(preview.hasPending(), false);
+  context.hasAiReview = () => false;
+  assert.equal(preview.present({ rows: [{ id: 'a' }], apply() {} }), true);
+});
+
+test('任务运行期间出现外部核对时等待并保留完成的建议', async () => {
+  const { win, state } = createContext();
+  win.MaweBoot.DATA = makeProject([makeSegment('a', 'one', 0, 1000)]);
+  const resolve = stubDeferredBegin(win, state);
+  win.MaweAiPreview = { hasPending: () => false, present(preview) { state.preview = preview; return true; } };
+  win.setTimeout = callback => { state.resumeReviewWait = callback; return 1; };
+  win.MaweAiTextTasks.runTextTask('ai-bold', [0]); state.otherReview = true;
+  resolve({ texts: { a: '**one**' } }); await flush();
+  assert.equal(state.preview, undefined); assert.equal(typeof state.resumeReviewWait, 'function');
+  state.otherReview = false; state.resumeReviewWait(); await flush();
+  assert.equal(state.preview.rows[0].after, '**one**');
+});
+
+test('等待外部核对期间取消内置任务不会在后续写入', async () => {
+  const { win, state } = createContext(); state.internalReview = false;
+  const segment = makeSegment('a', 'one', 0, 1000); win.MaweBoot.DATA = makeProject([segment]);
+  let active = true, release;
+  const gate = new Promise(resolve => { release = resolve; });
+  win.setTimeout = callback => { state.resumeReviewWait = callback; return 1; };
+  win.MaweAiTasks = { begin: async (_kind, _payload, _label, options) => {
+    await gate;
+    const result = { texts: { a: '**one**' } };
+    if (!await options.beforeComplete(() => active, result, () => {})) throw Error('cancelled');
+    return result;
+  } };
+  win.MaweAiTextTasks.runTextTask('ai-bold', [0]); state.otherReview = true; release(); await flush();
+  active = false; state.otherReview = false; state.resumeReviewWait(); await flush();
+  assert.equal(segment.text, 'one'); assert.equal(state.batchRuns, 0);
+});
+
+test('原文不变但字词时间码发生并发修改时保留用户内容', async () => {
+  const { win, state } = createContext(); state.internalReview = false;
+  const segment = makeSegment('a', 'one', 0, 1000);
+  segment.items = [{ text: 'one', start: 0, end: 1000 }];
+  win.MaweBoot.DATA = makeProject([segment]);
+  const resolve = stubDeferredBegin(win, state);
+  win.MaweAiTextTasks.runTextTask('ai-bold', [0]);
+  segment.items[0].end = 900;
+  resolve({ texts: { a: '**one**' } }); await flush();
+  assert.equal(segment.text, 'one'); assert.equal(segment.items[0].end, 900);
+  assert.equal(state.aiRecords()[0].results[0].status, 'skipped');
 });
 
 test('双语关闭但副轨仍在时更新译文并重新启用副轨（#2 边界）', async () => {

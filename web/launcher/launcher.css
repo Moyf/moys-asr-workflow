@@ -4351,6 +4351,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #projectMenuActions { display: grid; gap: 8px; margin-top: 18px; }
 #projectMenuActions button { height: auto; min-height: 40px; justify-content: flex-start; padding: 10px 12px; font-size: 14px; }
 .project-dialog .project-open-actions { justify-content: flex-end; margin-top: 18px; }
+#projectDialog .project-open-actions button { max-width: 100%; min-height: 34px; height: auto; padding-block: 6px; overflow-wrap: anywhere; }
 #projectOpenPortable { margin-top: 14px; }
 #projectDialog .field { margin-top: 16px; }
 #projectDialog .field-error:not(:empty) { margin-top: 8px; }
@@ -4857,3 +4858,9 @@ button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margi
 .task-history-list { display: grid; gap: 8px; padding: 0; list-style: none; }
 .task-history-copy { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
 .task-history-meta { display: block; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
+
+.combo-tasks { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; color: var(--text-primary); }
+.combo-tasks legend { padding: 0; }
+.combo-task-options { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.combo-task-options .check-field { min-width: 0; height: auto; min-height: 30px; white-space: normal; }
+.combo-task-options .check-field span { overflow-wrap: anywhere; }

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFile } from 'node:fs/promises';
+import { createUtilsModule as createAssUtils } from '../web/shared/utils/ass-style.js';
+import { createUtilsModule as createTrackUtils } from '../web/shared/utils/track-styles.js';
 
-const load = async path => import(`data:text/javascript;base64,${(await readFile(new URL(path, import.meta.url))).toString('base64')}`);
-const ass = (await load('../web/shared/utils/ass-style.js')).createUtilsModule({ getNavigator: () => ({}), cloneJsonValue: value => JSON.parse(JSON.stringify(value)) });
-const h = { ...ass, ...(await load('../web/shared/utils/track-styles.js')).createUtilsModule(ass) };
+const ass = createAssUtils({ getNavigator: () => ({}), cloneJsonValue: value => JSON.parse(JSON.stringify(value)) });
+const h = { ...ass, ...createTrackUtils(ass) };
 const copy = value => JSON.parse(JSON.stringify(value));
 const fixture = () => ({ tracks: [{ id: 'main', role: 'main', segments: [] },
   { id: 'secondary', role: 'secondary', segments: [] }] });

@@ -10,6 +10,8 @@ function initializeLauncherWorkflow() {
   let taskMedia = null;
   let taskErrorNode = null;
   let activeStep = "";
+  let activeCombo;
+  const stepLabel = (id, options) => id === "combo" ? launcherRuntime.autoStepLabel(id, options) : t("auto_step_" + id);
   let progress = null;
   let timer = null;
   const stageLabel = key => t("task_progress_" + key);
@@ -73,13 +75,13 @@ function initializeLauncherWorkflow() {
       const state = key === "waveform" && progress.waveformSkipped ? "skipped"
         : stages.indexOf(key) < stages.indexOf(current) ? "done"
         : key === current ? "active" : "waiting";
-      add(key, key === "post" && activeStep ? t("auto_step_" + activeStep) : label(key), state);
+      add(key, key === "post" && activeStep ? stepLabel(activeStep, activeCombo) : label(key), state);
     }
     // Frame caching can run concurrently with alignment or post-processing.
     if (frames) add("frames", stageLabel(exact ? "frames" : "keyframes"), frameState);
     steps.replaceChildren(fragment);
     const message = detail === "asr" ? stageLabel(local ? "local_asr" : "server_asr")
-      : current === "post" && activeStep ? t("auto_step_" + activeStep)
+      : current === "post" && activeStep ? stepLabel(activeStep, activeCombo)
       : label(detail);
     if ($("taskProgressDetail").textContent !== message) $("taskProgressDetail").textContent = message;
   }
@@ -284,7 +286,7 @@ function initializeLauncherWorkflow() {
     renderProgress();
     const stage = $("workflowStages");
     stage.classList.toggle("hidden", batchPage || !state.running || !activeStep);
-    if (activeStep) stage.textContent = t("redesign_stage_recognition_done") + " › " + t("auto_step_" + activeStep);
+    if (activeStep) stage.textContent = t("redesign_stage_recognition_done") + " › " + stepLabel(activeStep, activeCombo);
     $("transcriptionArtwork").dataset.state = phase;
     const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", partial: "background_status_partial", failed: "redesign_state_failed" }[phase];
     $("transcriptionArtworkLabel").textContent = t(artworkKey);
@@ -337,7 +339,9 @@ function initializeLauncherWorkflow() {
     });
     const chain = $("transcriptionResultChain"); chain.replaceChildren();
     artifacts.forEach((artifact) => {
-      const item = document.createElement("span"); item.textContent = t(`auto_step_${artifact.step}`); chain.append(item);
+      const item = document.createElement("span");
+      item.textContent = [stepLabel(artifact.step, artifact.comboOptions), artifact.aiSummary?.(t)].filter(Boolean).join(" · ");
+      chain.append(item);
       item.title = [artifact.projectName, artifact.srtName].filter(Boolean).join(" · ");
     });
     const directory = lastResult.postprocessRunDirectory;
@@ -375,12 +379,16 @@ function initializeLauncherWorkflow() {
       refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
       activeStep = event.step;
+      activeCombo = event.comboOptions;
       if (progress) {
         progress.postprocess = true;
         progress.current = progress.detail = "post";
       }
       refresh();
-      if (event.stage === "step_done") artifacts.push({ step: event.step, projectName: event.projectName, srtName: event.srtName });
+      if (event.stage === "step_done") artifacts.push({
+        step: event.step, comboOptions: event.comboOptions, projectName: event.projectName, srtName: event.srtName,
+        aiSummary: launcherRuntime.aiStepSummary?.(event),
+      });
     }
   }
   const route = () => {

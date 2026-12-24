@@ -1,4 +1,5 @@
 // ass-style: private helpers; dependencies are injected by editor-utils.js.
+import { applyInlineBold } from './inline-bold.js';
 export function createUtilsModule(dependencies) {
   'use strict';
   const { getNavigator, cloneJsonValue } = dependencies;
@@ -130,12 +131,15 @@ export function createUtilsModule(dependencies) {
     }
     const runs = [];
     let content = '';
+    let contentStart = 0;
+    let contentEnd = 0;
     const active = { emphasized: 0, underlined: 0, struck: 0, small: 0, large: 0, comment: 0, italic: 0 };
     const flush = () => {
       if (content) runs.push({ text: content, emphasized: active.emphasized > 0,
         underlined: active.underlined > 0, struck: active.struck > 0,
         size: active.large > 0 ? 'large' : active.small > 0 ? 'small' : null,
-        comment: active.comment > 0, italic: active.italic > 0 });
+        comment: active.comment > 0, italic: active.italic > 0,
+        ...(options.includeSourceRanges ? { sourceStart: contentStart, sourceEnd: contentEnd } : {}) });
       content = '';
     };
     for (let cursor = 0; cursor < source.length;) {
@@ -145,8 +149,10 @@ export function createUtilsModule(dependencies) {
         active[marker.field] += marker.active ? 1 : -1;
         cursor += marker.width;
       } else {
+        if (!content) contentStart = cursor;
         content += source[cursor];
         cursor += 1;
+        contentEnd = cursor;
       }
     }
     flush();
@@ -816,5 +822,5 @@ export function createUtilsModule(dependencies) {
 
   // assMarkedRanges 同时供 text-processing 的 MASS 成对检测复用（strip /
   // 拆分补齐 / 合并折叠 / 字词块归位同一套配对语义），故从这里导出。
-  return Object.freeze({ ASS_COLOR_STYLE_NAMES, ASS_DEFAULT_ANIMATIONS, ASS_DEFAULT_ASS_STYLE, ASS_DEFAULT_COLOR, ASS_DEFAULT_EXTENSION_STYLE, ASS_DEFAULT_PLAY_RES_X, ASS_DEFAULT_PLAY_RES_Y, ASS_DEFAULT_PROFILE, ASS_DEFAULT_STYLE, ASS_EVENT_FORMAT, ASS_FALLBACK_COLOR_PALETTE, ASS_REFERENCE_PLAY_RES_Y, ASS_STYLE_FORMAT, ASS_STYLE_LIBRARY_SCHEMA, assAlphaFromOpacity, assColorFromHex, assCssColorWithOpacity, assDefaultFontFamily, assEmphasisRuns, assFontFamilyAliasChainCss, assInlineStyleRuns, assMarkedRanges, assOverrideColorFromHex, assPreviewStyleAt, assProfileForId, assStyleForId, assStyleLine, assStyleSnapshotKey, assTransformStyleTargets, defaultAssStyleLibrary, escapeAssText, formatAssTime, normalizeAssAnimations, normalizeAssColorStyle, normalizeAssFontFamily, normalizeAssFontSize, normalizeAssLibraryColor, normalizeAssPlayResolution, normalizeAssProfile, normalizeAssStyle, normalizeAssStyleLibrary, normalizeAssTimeMs, resolveAssFontSize });
+  return Object.freeze({ ASS_COLOR_STYLE_NAMES, ASS_DEFAULT_ANIMATIONS, ASS_DEFAULT_ASS_STYLE, ASS_DEFAULT_COLOR, ASS_DEFAULT_EXTENSION_STYLE, ASS_DEFAULT_PLAY_RES_X, ASS_DEFAULT_PLAY_RES_Y, ASS_DEFAULT_PROFILE, ASS_DEFAULT_STYLE, ASS_EVENT_FORMAT, ASS_FALLBACK_COLOR_PALETTE, ASS_REFERENCE_PLAY_RES_Y, ASS_STYLE_FORMAT, ASS_STYLE_LIBRARY_SCHEMA, applyInlineBold, assAlphaFromOpacity, assColorFromHex, assCssColorWithOpacity, assDefaultFontFamily, assEmphasisRuns, assFontFamilyAliasChainCss, assInlineStyleRuns, assMarkedRanges, assOverrideColorFromHex, assPreviewStyleAt, assProfileForId, assStyleForId, assStyleLine, assStyleSnapshotKey, assTransformStyleTargets, defaultAssStyleLibrary, escapeAssText, formatAssTime, normalizeAssAnimations, normalizeAssColorStyle, normalizeAssFontFamily, normalizeAssFontSize, normalizeAssLibraryColor, normalizeAssPlayResolution, normalizeAssProfile, normalizeAssStyle, normalizeAssStyleLibrary, normalizeAssTimeMs, resolveAssFontSize });
 }

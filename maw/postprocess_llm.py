@@ -391,6 +391,7 @@ def _request_completion(
     return _unconstrained_completion(
         settings, system_prompt, cues, on_delta=on_delta,
         is_cancelled=is_cancelled, on_response=on_response,
+        record_capability=use_json_format is not False,
     )
 
 
@@ -414,8 +415,10 @@ def _unconstrained_completion(
     on_delta: LlmDelta | None,
     is_cancelled: Callable[[], bool] | None = None,
     on_response: LlmResponseObserver | None = None,
+    record_capability: bool = True,
 ) -> dict[str, JsonValue]:
-    _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
+    if record_capability:
+        _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
     if on_delta is not None:
         on_delta("reset", "")
     body = _request_completion_once(

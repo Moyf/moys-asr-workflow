@@ -9,7 +9,8 @@ import os
 import re
 import tempfile
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from hashlib import file_digest
 from pathlib import Path
 
 from maw.file_errors import file_write_operation
@@ -39,6 +40,30 @@ class SubtitleArtifact:
     # Validated translation before track composition; carried between pipeline
     # steps in memory, never serialized as a second project source of truth.
     translation_project: JsonDict | None = None
+    # Bounded, host-only completion data. Never part of MOSP or the manifest.
+    ai_receipt: Mapping[str, object] | None = None
+    # Bind final composition to the source read before translation. Memory only.
+    translation_source_digest: str | None = field(default=None, repr=False, compare=False)
+
+
+class SourceChangedError(ValueError):
+    """A changed input is no longer safe to publish, even as a skipped step."""
+
+
+def source_digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return file_digest(stream, "sha256").hexdigest()
+
+
+def verify_source(path: Path, expected: str | None) -> None:
+    if expected is None:
+        return
+    try:
+        if source_digest(path) == expected:
+            return
+    except OSError as error:
+        raise SourceChangedError("源文件已不可读取，未写出结果。") from error
+    raise SourceChangedError("源文件在处理期间发生变化，未写出结果。")
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,8 +164,10 @@ def write_artifacts(
     comparison_source: Mapping[str, object] | None = None,
     comparison_rows: list[Mapping[str, object]] | None = None,
     comparison_translation: Mapping[str, object] | None = None,
+    reviewed_translation: bool = False,
     bilingual_line_order: str = "",
     srt_project: JsonDict | None = None,
+    expected_source_digest: str | None = None,
 ) -> SubtitleArtifact:
     normalized = normalize_project(project)
     raw_media = normalized.get("media")
@@ -160,16 +187,21 @@ def write_artifacts(
     comparison_html = None
     if comparison_source is not None:
         from maw.postprocess_comparison import comparison_data, render_comparison
-        comparison_html = render_comparison(comparison_data(comparison_source, normalized, operation, comparison_rows or [], translation=comparison_translation, line_order=bilingual_line_order, download_name=f"{base.stem}.核对后.mosp"))
+        comparison_html = render_comparison(comparison_data(comparison_source, normalized, operation, comparison_rows or [], translation=comparison_translation, reviewed_translation=reviewed_translation, line_order=bilingual_line_order, download_name=f"{base.stem}.核对后.mosp"))
     srt_content = None
     if srt_path is not None:
         export_project = normalize_project(srt_project) if srt_project is not None else normalized
         srt_content = _render_normalized_srt(export_project, mode="main")
+    project_content = None
     if project_path is not None:
         from maw.project_io import rebase_project_media, serialize_mosp
 
         portable = rebase_project_media(normalized, project_path, source_project_path=base)
-        _atomic_write(project_path, serialize_mosp(portable))
+        project_content = serialize_mosp(portable)
+    # Rendering/serialization may take time. Verify just before the first write.
+    verify_source(base, expected_source_digest)
+    if project_path is not None and project_content is not None:
+        _atomic_write(project_path, project_content)
     if srt_path is not None:
         _atomic_write(srt_path, srt_content)
     if comparison_path is not None and comparison_html is not None:
@@ -183,6 +215,10 @@ def write_artifacts(
         stats=stats,
         comparison_path=comparison_path,
     )
+
+
+def srt_cue_text(text: str) -> str:
+    return re.sub(r"\r?\n\s*\r?\n+", "\n", text.strip())
 
 
 def render_srt(project: JsonDict, *, mode: str = "main") -> str:
@@ -209,8 +245,7 @@ def _render_normalized_srt(project: JsonDict, *, mode: str) -> str:
         end = segment.get("end")
         text = segment.get("text")
         if type(start) is int and type(end) is int and isinstance(text, str) and text.strip():
-            safe_text = re.sub(r"\r?\n\s*\r?\n+", "\n", text.strip())
-            safe_text = labelled_export_text(project, segment, safe_text)
+            safe_text = labelled_export_text(project, segment, srt_cue_text(text))
             blocks.append(f"{output_index}\n{_format_srt_time(start)} --> {_format_srt_time(end)}\n{safe_text}\n")
     return "\n".join(blocks)
 

@@ -25,7 +25,9 @@ from maw.gui_workflow import (
     run_transcription,
 )
 from maw.output_naming import format_elapsed
-from maw.postprocess_pipeline import PostprocessCancelled, PostprocessPipelineError, enabled_steps
+from maw.postprocess_pipeline import (
+    _REVIEW_STEPS, PostprocessCancelled, PostprocessPipelineError, enabled_steps, review_requires_project,
+)
 from maw.task_publication import PublicationCancelled
 
 
@@ -130,6 +132,8 @@ def run_batch(
             record(index, outcome)
             continue
         _emit(on_event, {"type": "batch_item", "id": item.item_id, "index": index, "status": "running"})
+        reviewing = False
+        pipeline_result = None
         try:
             request = replace(item.request, srt_path=_batch_unique_output_path(item.request.srt_path, reserved, item.request.media_path))
             reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
@@ -148,24 +152,24 @@ def run_batch(
             if request.postprocess_plan:
                 assert postprocess is not None
                 sanitized_plan = _batch_postprocess_plan(request.postprocess_plan)
-                if enabled_steps(sanitized_plan):
-                    pipeline_result = postprocess(
-                    sanitized_plan,
-                    media_path=request.media_path,
-                    project_path=result.json_path,
-                    srt_path=result.srt_path,
-                    env_path=env_path or default_env_path(),
-                    ffmpeg_path=ffmpeg_path,
-                    ocr_runtime_root=ocr_runtime_root,
-                    cancel_event=cancel_event,
-                    llm_settings=request.postprocess_llm_settings,
-                    on_event=lambda event: _emit_item_log(on_event, item, index, event),
-                    **({"managed": managed} if managed is not None else {}),
+                active = enabled_steps(sanitized_plan)
+                if active:
+                    reviewing = sanitized_plan.get("manualReview") is True and any(
+                        step["id"] in _REVIEW_STEPS for step in active
                     )
-                else:
-                    pipeline_result = None
-            else:
-                pipeline_result = None
+                    pipeline_result = postprocess(
+                        sanitized_plan,
+                        media_path=request.media_path,
+                        project_path=result.json_path,
+                        srt_path=result.srt_path,
+                        env_path=env_path or default_env_path(),
+                        ffmpeg_path=ffmpeg_path,
+                        ocr_runtime_root=ocr_runtime_root,
+                        cancel_event=cancel_event,
+                        llm_settings=request.postprocess_llm_settings,
+                        on_event=lambda event: _emit_item_log(on_event, item, index, event),
+                        **({"managed": managed} if managed is not None else {}),
+                    )
             final_srt = getattr(pipeline_result, "srt_path", result.srt_path)
             final_json: Path | None = getattr(pipeline_result, "project_path", result.json_path)
             final_html: Path | None = getattr(pipeline_result, "html_path", result.html_path)
@@ -188,11 +192,11 @@ def run_batch(
                     **delivery["result"],
                 }
             elif request.srt_only:
-                if final_json is not None:
+                if final_json is not None and not (reviewing and review_requires_project(result.json_path, final_json)):
                     final_json.unlink(missing_ok=True)
+                    final_json = None
                 if final_html:
                     Path(final_html).unlink(missing_ok=True)
-                final_json = None
                 final_html = None
             if managed is None:
                 outcome = {
@@ -215,6 +219,12 @@ def run_batch(
             TranscriptionProcessError,
             ValueError,
         ) as error:
+            if reviewing and pipeline_result is None and (
+                isinstance(error, ValueError)
+                or isinstance(error, PostprocessPipelineError) and error.failed_step in _REVIEW_STEPS
+            ):
+                # Do not start a new recognition after an unapproved review.
+                cancel_event.set()
             outcome = {
                 "id": item.item_id,
                 "status": "failed",

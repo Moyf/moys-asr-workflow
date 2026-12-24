@@ -105,6 +105,10 @@ function handleBackendEvents(events) {
 }
 
 function handleBackendEvent(event) {
+  if (["ai_review", "ai_review_ready", "aiReviewReady"].includes(event.type)) {
+    void launcherRuntime.reviewWorkbench?.poll();
+    return;
+  }
   if (deferOrIgnoreTaskTerminal(event)) return;
   if (event.type === "dropMediaBatch") {
     if (!state.dropTarget || state.dropTarget === "media") {

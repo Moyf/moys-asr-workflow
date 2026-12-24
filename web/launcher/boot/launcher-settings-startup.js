@@ -96,8 +96,8 @@ function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
-async function openServerEditor({ allowBlank = false } = {}) {
-  if (state.serverStarting) return;
+async function openServerEditor({ allowBlank = false, agentPairing = false } = {}) {
+  if (state.serverStarting || (agentPairing && state.serverStopping)) return;
   clearErrors();
   $("htmlMenu").classList.add("hidden");
   const projectInput = $("jsonPath");
@@ -118,7 +118,12 @@ async function openServerEditor({ allowBlank = false } = {}) {
     }
     return;
   }
-  const webviewEditor = state.config?.webviewEditor === true;
+  if (agentPairing && (state.serverRunning || state.detectedServerUrl)) {
+    showPage("projects");
+    showErrorNotice(t("agent_pairing_running"));
+    return;
+  }
+  const webviewEditor = !agentPairing && state.config?.webviewEditor === true;
   if (!webviewEditor) {
     const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8350"}/?lang=${state.langPreference}`;
     if (!requestedPayload.mediaPath && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
@@ -171,7 +176,22 @@ async function openServerEditor({ allowBlank = false } = {}) {
       return;
     }
     serverStatusRequest += 1;
-    const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);
+    const payload = allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload;
+    const result = agentPairing ? await bridge("start_server_with_agent", payload) : await bridge("start_server", payload);
+    if (agentPairing && (result.agentPairingError || result.serverAlreadyRunning)) {
+      if (result.agentPairingError === "cancelled") return;
+      showPage("projects");
+      if (result.serverAlreadyRunning || result.agentPairingError === "running") {
+        showErrorNotice(t("agent_pairing_running"));
+        return;
+      }
+      showErrorNotice(t(result.agentPairingError === "display_failed" ? "agent_pairing_display_failed" : "agent_pairing_unavailable"));
+      if (!result.ok) return;
+    }
+    if (agentPairing && result.ok && !result.url) {
+      showErrorNotice(t("server_start_failed_hint"));
+      return;
+    }
     if (result.ok) {
       $("serverMediaPath").value = "";
       serverRestartProjectPath = null;
@@ -183,7 +203,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
       renderServerButton();
       // HTTP 可用时工程仍可能在后台加载；由状态监控在 ready 后刷新最近工程。
       if (result.url) {
-        if (restartProjectPath !== null && projectPath === restartProjectPath) {
+        if (!agentPairing && restartProjectPath !== null && projectPath === restartProjectPath) {
           // 断线重启：编辑器页面通常还开着且 URL 不变，不重复打开新页面，
           // 只更新提示；用户刷新原页面即可继续编辑（未保存内容仍在页面里）。
           startServerStatusMonitor();
@@ -237,7 +257,8 @@ async function openEditorInBrowser(url) {
     }
   } catch { /* Let the normal bridge reject an invalid URL. */ }
   const result = await bridge("open_url", { url, editor: true });
-  if (!result.ok) applyErrorResult(result);
+  if (result.code === "editor_browser_failed") showErrorNotice(t("editor_browser_failed"));
+  else if (!result.ok) applyErrorResult(result);
 }
 
 function refreshStartupState() {

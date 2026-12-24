@@ -12,6 +12,7 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweExportSrt } from './editor-export-srt.js';
 import { MaweProjectLoad } from './editor-project-load.js';
 import { MaweStickerBurnPlan } from './editor-sticker-burn-plan.js';
+import { stickerRevisionFields, stickerRevisionError } from './editor-sticker-revision.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 export let MaweBurnVideoExport;
 let activeBurnVideoTask;
@@ -432,6 +433,7 @@ async function runBurnVideoJob({
     if (request) {
       htmlLayers = request.htmlLayers;
       delete request.htmlLayers;
+      Object.assign(request, stickerRevisionFields(config, !!request.stickers?.placements?.length));
       request.audioGainDb = audioGainDb;
       if (encoding) request.encoding = encoding;
     }
@@ -664,7 +666,7 @@ async function runBurnVideoJob({
       signal: task.controller.signal,
     }));
     let state = await raceStop(admission.json());
-    if (!admission.ok) throw burnResponseError(state.error, admission.status, state.code);
+    if (!admission.ok) throw burnResponseError(stickerRevisionError(state.error, MAWE_I18N?.language) || state.error, admission.status, state.code);
     if (typeof state.jobId !== 'string' || !state.jobId) throw new Error(tr('导出状态异常，请重试'));
     task.id = state.jobId;
     if (htmlLayers) {

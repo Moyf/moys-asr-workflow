@@ -2,9 +2,14 @@
 
 Developer preview (2.0dev): launch the Editor Server with
 MAW_EDITOR_AGENT_APPROVAL set in the server process environment to a fresh
-random base64url string of at least 32 characters (e.g. secrets.token_urlsafe(32)).
+random base64url string of 32–128 characters (e.g. secrets.token_urlsafe(32)).
 Open the server's 127.0.0.1 URL in the shared editor. In that window's command
-palette, choose “外部 Agent 只读配对”, enter the approval code, and approve.
+palette, choose “外部 Agent 连接与配对” and enter the local approval code.
+For a read-only credential, leave every write and notification permission
+unchecked. Choose “当前授权轨道的全部字幕” for the default full-track read
+or select cues before pairing and choose “仅限当前选中的字幕（授权时固定）”.
+The latter fixes the allowed cue IDs at authorization, even if you change
+the selection later. Click “授权此窗口” and check the scope and permissions.
 
 Give the resulting pairing JSON to the trusted Orca client through stdin,
 or paste it at the hidden prompt:

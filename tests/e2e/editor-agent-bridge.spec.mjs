@@ -248,7 +248,7 @@ test('lost replacement pairing response clears old credential and a new pairing 
   await openEditor(page, '?lang=en');
   const old = await pair(page, { keepOpen: true });
   const dialog = page.locator('#agent-bridge-dialog');
-  await expect(dialog.getByRole('heading')).toHaveText('External agent read-only pairing');
+  await expect(dialog.getByRole('heading')).toHaveText('External AI connection');
   await expect(dialog.getByText('Local approval code', { exact: true })).toBeVisible();
   await expect(dialog.getByText(/read the main and overlay tracks/)).toBeVisible();
   await expect(dialog.getByText(/Canceling Open Project before choosing a file keeps access/)).toBeVisible();

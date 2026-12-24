@@ -28,6 +28,11 @@ source: "docs/INDEX.md"
 
 [MAW 命令行与自动化](../cli/)
 
+<a name="user-external-ai"></a>
+### 编辑器外部 AI 协作
+
+[本机配对、发送任务与核对建议](../external-ai/)
+
 <a name="user-mcp"></a>
 ### 用户 MCP 指南（规划中）
 
@@ -96,6 +101,11 @@ source: "docs/INDEX.md"
 [打开正文](../workflow/)
 
 ## 工程说明
+
+<a name="engineering-editor-agent"></a>
+### 编辑器外部 AI 协议
+
+[窗口授权、命令与批次回执](../editor-agent-protocol/)
 
 <a name="engineering-pr-tracker"></a>
 ### 用一个 Issue 跟踪开放 PR
