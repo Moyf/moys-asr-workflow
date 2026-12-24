@@ -78,11 +78,11 @@ jobs:
       - name: Build MAW bundle
         shell: pwsh
         run: .\scripts\build-windows.ps1 -SkipTests
-      - name: Verify bundled FAQ and runtime requirements
+      - name: Verify bundled user documentation and runtime requirements
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $Required = @('FAQ-常见问题.txt', '_internal\local-runtime\requirements-local.txt', '_internal\ocr-runtime\requirements-ocr.txt', '_internal\moss-runtime\requirements-moss.txt')
+          $Required = @('docs\FAQ-常见问题.txt', 'docs\user\CLI.md', 'docs\skills\maw-subtitle-pipeline\SKILL.md', '_internal\local-runtime\requirements-local.txt', '_internal\ocr-runtime\requirements-ocr.txt', '_internal\moss-runtime\requirements-moss.txt')
           foreach ($Relative in $Required) {
             if (-not (Test-Path -LiteralPath (Join-Path 'dist\MAW' $Relative) -PathType Leaf)) {
               throw "Missing bundled input: $Relative"

@@ -279,6 +279,7 @@ def _llm_values(env_path: Path, provider_id: str) -> dict[str, str]:
         "apiKey": api_key,
         "baseUrl": os.environ.get(f"{prefix}_BASE_URL") or values.get(f"{prefix}_BASE_URL", "") or preset.base_url,
         "model": os.environ.get(f"{prefix}_MODEL") or values.get(f"{prefix}_MODEL", "") or preset.model,
+        "reasoningMode": os.environ.get(f"{prefix}_REASONING_MODE") or values.get(f"{prefix}_REASONING_MODE", DEFAULT_REASONING_MODE),
     }
 
 
@@ -289,6 +290,10 @@ def _llm_fingerprint(provider_id: str, values: Mapping[str, str]) -> str:
         "baseUrl": values.get("baseUrl", ""),
         "model": values.get("model", ""),
     }
+    # Keep existing verification records for the original default setting.
+    mode = values.get("reasoningMode") or DEFAULT_REASONING_MODE
+    if mode != DEFAULT_REASONING_MODE:
+        payload["reasoningMode"] = mode
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
@@ -352,17 +357,12 @@ def snapshot_postprocess_llm_settings(
         if provider_id in snapshot:
             continue
         values = _llm_values(env_path, provider_id)
-        preset = preset_by_id(provider_id)
-        env_values = load_env(env_path)
         snapshot[provider_id] = {
             "apiKey": values["apiKey"],
             "baseUrl": values["baseUrl"],
             "model": values["model"],
             "verified": "1" if is_llm_verified(env_path, provider_id) else "",
-            "reasoningMode": normalize_reasoning_mode(
-                os.environ.get(f"{preset.env_prefix}_REASONING_MODE")
-                or env_values.get(f"{preset.env_prefix}_REASONING_MODE", DEFAULT_REASONING_MODE)
-            ),
+            "reasoningMode": normalize_reasoning_mode(values["reasoningMode"]),
         }
     return snapshot
 
