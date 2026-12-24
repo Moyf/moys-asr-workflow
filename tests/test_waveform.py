@@ -550,8 +550,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         for settings_section in ('interface', 'general', 'subtitle-preview', 'subtitle-style', 'subtitle-color', 'timebase', 'split-merge', 'shortcuts', 'export', 'save', 'sticker', 'ai', 'easter-eggs', 'about'):
             self.assertIn(f'id="editor-settings-tab-{settings_section}"', page)
             self.assertIn(f'id="editor-settings-page-{settings_section}"', page)
-        # 全局设置 15 页、工程设置 6 页；帮助导航复用该类，另有 13 页。
-        self.assertEqual(page.count('class="editor-settings-nav-tab"'), 34)
+        # 全局设置 16 页、工程设置 6 页；帮助导航复用该类，另有 13 页。
+        self.assertEqual(page.count('class="editor-settings-nav-tab"'), 35)
         for help_section in ('quick-edit', 'word-timing'):
             self.assertEqual(page.count(f'id="help-tab-{help_section}"'), 1)
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
@@ -559,13 +559,14 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(page.count(f'id="help-tab-{help_section}"'), 1)
             self.assertEqual(page.count(f'id="help-tab-panel-{help_section}"'), 1)
             self.assertIn(f'data-help-tab-target="{help_section}"', page)
-        self.assertEqual(page.count('class="editor-settings-page"'), 21)
+        self.assertEqual(page.count('class="editor-settings-page"'), 22)
         self.assertEqual(page.count('class="editor-settings-nav-group-label"'), 9)
         for group_label in ('基础', '播放预览', '编辑', '保存导出', '扩展功能', '关于'):
             self.assertIn(f'class="editor-settings-nav-group-label" aria-hidden="true">{group_label}</div>', page)
         self.assertIn('id="editor-settings-tab-about" role="tab" data-settings-tab="about"', page)
         self.assertIn(f'<strong id="editor-about-version">v{edit.get_app_version()}</strong>', page)
-        self.assertIn(f'href="{edit.get_app_release_url()}"', page)
+        self.assertIn('href="https://moyf.github.io/moys-asr-workflow/releases/"', page)
+        self.assertIn('href="https://moyf.github.io/moys-asr-workflow/"', page)
         self.assertIn('href="https://moyf.github.io/moys-asr-workflow/docs/"', page)
         self.assertIn('href="https://www.bilibili.com/video/BV1S9bZ6pEHg"', page)
         self.assertIn('href="https://github.com/Moyf/moys-asr-workflow"', page)
@@ -1182,7 +1183,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('class="gap-remove-operation-section"', page)
         self.assertIn('空隙编辑', page)
         self.assertIn('id="gap-remove-operation-mode"', page)
-        self.assertIn('id="gap-remove-clear-all" class="danger">全部清理</button>', page)
+        self.assertIn('id="gap-remove-clear-all" class="danger" data-tooltip-on-focus ', page)
+        self.assertIn('title="将所有的空隙（包括恢复的）全部移除，完全清空">全部清理</button>', page)
         self.assertIn('确定要清理全部 ${state.gaps.length} 个空隙区段吗？', source)
         self.assertIn("message.className = 'gap-remove-total';", source)
         self.assertIn('class="gap-remove-parameters-heading"', page)
@@ -1232,7 +1234,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("schema: 'moy.asr.gap_removed_keep_regions.v1'", source)
         self.assertIn('waveform-gap-block', page)
         self.assertIn('waveform-gap-handle', page)
-        self.assertIn("addItem('添加空隙', '', () => MaweGapRemoveUi.addGapAtWaveformTime(timeMs));", source)
+        self.assertIn('MaweGapRemoveUi.addGapAtWaveformTime(timeMs)', source)
+        self.assertIn('MaweGapRemoveUi.fillEntireMediaGap()', source)
         self.assertIn('function addGapAtWaveformTime(timeMs)', source)
         self.assertIn('moveGapRemoveRange', page)
         self.assertIn('copyGapRemoveRange', page)

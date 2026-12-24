@@ -123,7 +123,7 @@ function setServerMedia(path) {
   return setDroppedPath("serverMediaPath", value);
 }
 function resetServerMediaSelection() { $("serverMediaPath").value = ""; $("serverRememberMedia").checked = true; $("serverMediaField").classList.add("hidden"); setError("serverMediaPath", ""); syncFlvHints(); }
-function setJsonPath(path) { if ($("jsonPath").value !== path) resetServerMediaSelection(); $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); launcherRuntime?.onProjectPathChanged?.(); }
+function setJsonPath(path) { if ($("jsonPath").value !== path) resetServerMediaSelection(); $("jsonPath").value = path; setError("jsonPath", ""); if (path !== state.serverProjectPath) $("openMawe").classList.add("attention"); refreshServerMedia(); launcherProjects?.renderServer(); launcherRuntime?.onProjectPathChanged?.(); }
 function applyErrorResult(result, logDetail = true, noticeOptions) {
   const detail = result.detail || result.error || "";
   const diagnostics = diagnosticText(result.diagnostics);
@@ -133,7 +133,8 @@ function applyErrorResult(result, logDetail = true, noticeOptions) {
     if ($(result.field)?.closest("#singleMediaFields")) launcherWorkflow?.revealMediaFields();
     setError(result.field, fieldMessage);
   }
-  if (result.field === "port" || result.field === "serverMediaPath" || result.field === "jsonPath") expandServer();
+  if (result.field === "port") showPage("projects");
+  if (result.field === "serverMediaPath" || result.field === "jsonPath") expandServer(result.field);
   if (result.postprocessStep) launcherRuntime?.openAutoPostprocessStep?.(result.postprocessStep, result.field);
   else if (result.field === "autoPostprocessEnabled") $("autoPostprocessCard")?.scrollIntoView({ behavior: "smooth", block: "start" });
   setStatus(message);
@@ -165,4 +166,9 @@ function setupScrollbarFlash() {
   else bind(window, document.documentElement);
   document.querySelectorAll(".batch-queue, .batch-details pre, .llm-model-options, .script-preview pre, .replace-rule-preview pre, .log, .modal-card, .settings-scroll, .toolbox-content, .toolbox-chain-list, .toolbox-result, .toolbox-stream-text, select[multiple], textarea").forEach((el) => bind(el, el));
 }
-function expandServer() { $("serverCard").classList.remove("collapsed"); renderChevron("serverCard"); showPage("projects"); }
+function expandServer(field = "jsonPath") {
+  showPage("projects");
+  const panel = $("projectDialog");
+  if (!panel.open) panel.showModal();
+  $(field).focus();
+}

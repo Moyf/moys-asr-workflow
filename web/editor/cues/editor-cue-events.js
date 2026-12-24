@@ -41,8 +41,9 @@ export function bindCueEvents(el, idx) {
     // Shift / Ctrl 多选
     if (event.shiftKey) {
       event.preventDefault();
-      if (MaweSelection.lastClickedIdx >= 0) selectRange(MaweSelection.lastClickedIdx, idx);
-      else selectOnly(idx);
+      if (MaweSelection.lastClickedIdx >= 0) {
+        selectRange(MaweSelection.lastClickedIdx, idx, { onlyVisibleListRows: true });
+      } else selectOnly(idx);
       MaweSelection.lastClickedIdx = idx;
       return 'shift';
     }

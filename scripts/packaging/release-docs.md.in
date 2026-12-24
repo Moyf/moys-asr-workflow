@@ -1,0 +1,7 @@
+# MAW 离线文档
+
+- **让 Agent 调用 MAW**：先读[字幕流水线技能](skills/maw-subtitle-pipeline/SKILL.md)，再按[命令行指南](user/CLI.md)核对本版公开参数。
+- **编辑与转写**：从[工作流程](user/WORKFLOW.md)、[启动器指南](user/LAUNCHER_GUIDE.md)或[编辑器指南](user/EDITOR_GUIDE.md)开始。
+- **遇到问题**：查看[纯文本常见问题](FAQ-常见问题.txt)或[详细 FAQ](user/FAQ.md)。
+
+本目录包含本版用户指南的 Markdown 原文。指南中引用的开发文档、官网配图和源码工具未随包分发，可在[项目仓库](https://github.com/Moyf/moys-asr-workflow)切到对应版本查看。
