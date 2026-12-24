@@ -3310,6 +3310,71 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 thread.join(timeout=2)
 
 
+    def test_desktop_drop_binds_only_the_dropped_subtitle_project(self) -> None:
+        data = make_project([{"id": "a", "start": 0, "end": 900, "text": "字幕"}])
+        chosen = self.root / "subfolder" / "同名.mosp"
+        chosen.parent.mkdir()
+        other = self.root / chosen.name
+        for path in (chosen, other):
+            path.write_text(json.dumps(data), encoding="utf-8")
+        original = other.read_bytes()
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=self.root / "settings.json", no_waveform=True,
+        ) as server:
+            def attach(ticket, name=chosen.name, project=data):
+                binding = dict(server.project_binding_payload(), dropTicket=ticket)
+                return server.attach_project(name, project, binding=binding)
+
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(str(chosen))
+            with self.assertRaises(server_editor.AttachProjectError):
+                server.stage_project_drop(Path("relative.mosp"), None)
+            with self.assertRaises(server_editor.AttachProjectError):
+                server.stage_project_drop(chosen, other)
+            old = server.stage_project_drop(other, None)
+            current = server.stage_project_drop(chosen, None)
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(old)
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(current, "wrong.mosp")
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(server.stage_project_drop(chosen, None), project=make_project([]))
+            self.assertIsNone(server.project.json_path)
+
+            ticket = server.stage_project_drop(chosen, None)
+            project = attach(ticket)
+            self.assertEqual(project.json_path, chosen)
+            self.assertIsNone(project.media_path)
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(ticket)
+            edited = json.loads(json.dumps(project.data))
+            get_main_track(edited)["segments"][0]["text"] = "保存回原工程"
+            server.save_project(edited)
+            saved = json.loads(chosen.read_text(encoding="utf-8"))
+            self.assertEqual(get_main_track(saved)["segments"][0]["text"], "保存回原工程")
+            self.assertEqual(other.read_bytes(), original)
+
+    def test_desktop_drop_resolves_relative_or_paired_media_without_overwriting_legacy(self) -> None:
+        path = self.root / "old.json"
+        legacy = {"media": self.media.name, "segments": [{"start": 0, "end": 900, "text": "原字幕"}]}
+        original = json.dumps(legacy)
+        path.write_text(original, encoding="utf-8")
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=self.root / "settings.json", no_waveform=True,
+        ) as server:
+            for paired in (None, self.other_media):
+                with self.subTest(paired=paired is not None):
+                    ticket = server.stage_project_drop(path, paired)
+                    binding = dict(server.project_binding_payload(), dropTicket=ticket)
+                    project = server.attach_project(path.name, normalize_project(legacy), binding=binding)
+                    self.assertEqual(project.source_media_path, paired or self.media)
+                    self.assertTrue(project.requires_migration_save_as)
+                    with self.assertRaises(server_editor.SaveProjectError):
+                        server.save_project(project.data)
+                    self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_attach_endpoint_binds_browser_opened_project_and_enables_save(self) -> None:
         blank_project = server_editor.load_blank_project(str(self.stickers))
         settings_path = self.root / "server-editor-settings.json"

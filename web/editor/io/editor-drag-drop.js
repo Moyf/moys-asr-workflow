@@ -69,11 +69,8 @@ export function initDragDropModule() {
       return;
     }
     // 工程与媒体一起拖入时，媒体随工程自动加载，不再弹窗要求重选。
-    const opened = await MaweMultiImport.openProjectFile(jsonFile, { suppressMediaPrompt: Boolean(mediaFile) });
-    if (opened && mediaFile) {
-      finishLoading();
-      await MaweMediaLoad.loadMediaFile(mediaFile);
-    }
+    finishLoading();
+    await MaweMultiImport.openProjectFile(jsonFile, { dropped: true, mediaFile });
     return;
   }
   if (reapeaksFile && !mediaFile && !subtitleFile) {

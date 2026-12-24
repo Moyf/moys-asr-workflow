@@ -483,7 +483,31 @@ export function initMaweServerSave() {
   }
   if (typeof MaweState !== 'undefined') MaweState.observeProjectLoad?.(notifyProjectSwitch);
 
-  function queueServerProjectSwitch(url, payload, isCurrent) {
+  // WebView2 transfers real file objects to the window. Only the single-use
+  // ticket crosses back to the editor. The switch queue serializes the replies.
+  function requestDropTicket(files) {
+    const host = window.chrome.webview;
+    return new Promise(resolve => {
+      const finish = ticket => {
+        clearTimeout(timer);
+        host.removeEventListener('message', received);
+        resolve(ticket);
+      };
+      const received = ({ data }) => {
+        if (data?.type === 'mawe-project-drop' && data.name === files[0].name
+            && typeof data.ticket === 'string') finish(data.ticket);
+      };
+      const timer = setTimeout(() => finish(null), 2000);
+      host.addEventListener('message', received);
+      try {
+        host.postMessageWithAdditionalObjects('FilesDropped', files);
+      } catch {
+        finish(null);
+      }
+    });
+  }
+
+  function queueServerProjectSwitch(url, payload, isCurrent, droppedFiles = null) {
     const intent = serverSwitchIntent || notifyProjectSwitch();
     const task = serverSwitchQueue.then(async () => {
       if (!isCurrent()) return null;
@@ -500,6 +524,11 @@ export function initMaweServerSave() {
         serverBinding = { bindingGeneration: binding.bindingGeneration, sourceMediaId: binding.sourceMediaId };
         serverBindingUnknown = false;
         if (!isCurrent()) return null;
+      }
+      if (droppedFiles) {
+        const dropTicket = await requestDropTicket(droppedFiles);
+        if (!dropTicket || !isCurrent()) return null;
+        payload = { ...payload, dropTicket };
       }
       serverBindingUnknown = true;
       const response = await MaweHost.server.fetch(url, {
@@ -600,7 +629,7 @@ export function initMaweServerSave() {
   // 把工程名与内容交给服务器，由它定位同目录同名工程并接管：
   // 成功后整页刷新，由服务器渲染出自动加载媒体且可直接保存的状态。
   // 任何失败都静默回退为「手动选择媒体」的便携流程。
-  /** @param {{isCurrent?: () => boolean}} [options] */
+  /** @param {{isCurrent?: () => boolean, droppedFiles?: File[]}} [options] */
   async function attachProjectToServer(fileName, projectData, options = {}) {
     const { isCurrent } = options;
     const epoch = MaweProjectLoad.projectBindingEpoch;
@@ -608,7 +637,7 @@ export function initMaweServerSave() {
     const current = isCurrent || (() => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration);
     try {
       const outcome = await MaweState.waitForProjectLoad(
-        queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, { fileName, project: projectData }, current), generation);
+        queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, { fileName, project: projectData }, current, options.droppedFiles), generation);
       if (!outcome || !current()) return false;
       const { response, result } = outcome;
       if (!response.ok || !result.ok) return false;

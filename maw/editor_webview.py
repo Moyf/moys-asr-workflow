@@ -175,6 +175,32 @@ def editor_instance(path: Path) -> Iterator[None]:
         yield
 
 
+def _bind_project_drop(view, server, allowed_pages, guarded):
+    """Receive WebView2's native File objects, never a path supplied by page script."""
+    def receive(_sender, args):
+        try:
+            # pywebview uses this message for WebView2 drops. Read the original
+            # objects, not its process-wide cache of paths matched by basename.
+            if not guarded.is_set() or args.get_WebMessageAsJson() != '"FilesDropped"':
+                return
+            if str(args.Source) not in allowed_pages or str(view.Source) not in allowed_pages:
+                return
+            files = list(args.get_AdditionalObjects() or ())
+            if len(files) not in (1, 2) or any(type(item).__name__ != "CoreWebView2File" for item in files):
+                return
+            project = Path(files[0].Path)
+            media = Path(files[1].Path) if len(files) == 2 else None
+            ticket = server.stage_project_drop(project, media)
+            view.CoreWebView2.PostWebMessageAsJson(json.dumps({
+                "type": "mawe-project-drop", "name": project.name, "ticket": ticket,
+            }))
+        except Exception:
+            # Unavailable native file support must not disable browser imports.
+            return
+
+    view.WebMessageReceived += receive
+
+
 def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: bool = False) -> None:
     import webview
 
@@ -287,6 +313,12 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: 
             guarded.clear()
             window.confirm_close = True
             restore_settings()
+            return
+        try:
+            _bind_project_drop(window.native.webview, server, allowed_pages, guarded)
+        except (AttributeError, TypeError):
+            # The navigation guard and close confirmation work independently.
+            pass
 
     window.events.before_show += configure_navigation
     def closing():

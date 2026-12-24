@@ -2206,6 +2206,7 @@ class EditorServer(ThreadingHTTPServer):
         self.settings_lock = threading.Lock()
         # Same-page intent ordering is independent of the published binding.
         self.project_switch_generations: dict[str, int] = {}
+        self._project_drop: tuple[str, Path, Path | None] | None = None
         self.binding_generation = 1
         self.last_save_receipt: tuple[str, str, dict] | None = None
         self.project_write_generation = 0
@@ -2312,6 +2313,7 @@ class EditorServer(ThreadingHTTPServer):
             self.native_burn.targets.clear()
         self.project = project
         self.binding_generation += 1
+        self._project_drop = None
         self.last_save_receipt = None
         self.source_media_id = secrets.token_urlsafe(24)
         self.preview_audio.bind((self.binding_generation, self.source_media_id))
@@ -2867,25 +2869,20 @@ class EditorServer(ThreadingHTTPServer):
         self.start_deferred_reapeaks_load()
         return project
 
-    def attach_project(self, file_name: str, browser_project: dict, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
-        """Bind a project opened through the browser to its on-disk file.
-
-        Browser file pickers never reveal real paths, but a MAW project records
-        its media as an absolute path. When the same-named project file sits next
-        to that media and its segments match the browser copy, the server takes
-        over: media auto-loads and Ctrl+S saves back to the project file.
-        """
+    def stage_project_drop(self, path: Path, media: Path | None) -> str:
+        """Only the desktop host can register paths. A newer drop replaces the pending one."""
+        if not path.is_absolute() or path.suffix.lower() not in {".mosp", ".json"}:
+            raise AttachProjectError("拖入的工程路径无效")
+        if media is not None and (not media.is_absolute() or media.suffix.lower() not in MEDIA_EXTENSIONS):
+            raise AttachProjectError("拖入的媒体路径无效")
+        ticket = secrets.token_urlsafe(24)
         with self.settings_lock:
-            self._check_project_switch_locked(switch_intent)
-            self._check_project_binding_locked(binding)
-        candidate = Path(file_name)
-        if (
-            not file_name
-            or candidate.name != file_name
-            or candidate.suffix.lower() not in {".json", ".mosp"}
-            or file_name in {".", ".."}
-        ):
-            raise AttachProjectError("工程文件名不正确")
+            self._project_drop = (ticket, path, media)
+        return ticket
+
+    @staticmethod
+    def _browser_project_paths(candidate: Path, browser_project: dict) -> tuple[Path, Path]:
+        # A browser File only has a basename. Retain the existing sibling-file checks.
         media_value = browser_project.get("media")
         if not isinstance(media_value, str) or not media_value.strip():
             raise AttachProjectError("工程没有记录媒体路径，无法由服务器接管")
@@ -2901,6 +2898,39 @@ class EditorServer(ThreadingHTTPServer):
         project_path = media_path.parent / candidate.name
         if not project_path.is_file():
             raise AttachProjectError("媒体同目录下没有同名工程文件，无法绑定保存")
+        return project_path, media_path
+
+    def attach_project(self, file_name: str, browser_project: dict, *, binding: dict | None = None, binding_result: dict | None = None, switch_intent: dict | None = None) -> ServerProject:
+        """Bind a project opened through the browser to its on-disk file.
+
+        A desktop drop identifies the actual file even for a subtitle-only
+        project. Ordinary browsers must locate it through the recorded media.
+        """
+        drop = None
+        with self.settings_lock:
+            self._check_project_switch_locked(switch_intent)
+            self._check_project_binding_locked(binding)
+            if binding is not None and "dropTicket" in binding:
+                drop = self._project_drop
+                if drop is None or binding["dropTicket"] != drop[0]:
+                    raise AttachProjectError("拖入的工程已过期，请重新拖入")
+                self._project_drop = None
+        candidate = Path(file_name)
+        if (
+            not file_name
+            or candidate.name != file_name
+            or candidate.suffix.lower() not in {".json", ".mosp"}
+            or file_name in {".", ".."}
+        ):
+            raise AttachProjectError("工程文件名不正确")
+        if drop is not None:
+            _, project_path, media_path = drop
+            if file_name != project_path.name:
+                raise AttachProjectError("拖入的工程文件名不一致")
+            if media_path is not None:
+                media_path = media_path.resolve(strict=True)
+        else:
+            project_path, media_path = self._browser_project_paths(candidate, browser_project)
 
         # 防止同目录同名旧文件掉包：段落内容与浏览器打开的副本一致才接管。
         browser_data = copy.deepcopy(browser_project)
@@ -2910,7 +2940,7 @@ class EditorServer(ThreadingHTTPServer):
             raise AttachProjectError(f"打开的工程内容无效：{error}") from error
         project = load_project(
             project_path,
-            None,
+            str(media_path) if drop is not None and media_path is not None else None,
             self.stickers_dir,
             no_waveform=self.no_waveform,
             load_reapeaks=not self.defer_reapeaks,
@@ -2922,7 +2952,8 @@ class EditorServer(ThreadingHTTPServer):
             project = without_deferred_reapeaks(project)
         browser_metadata = normalized_browser.get("media_metadata") or {}
         server_metadata = project.data.get("media_metadata") or {}
-        if (browser_metadata.get("source_confirmation_required") or project.source_media_path != media_path
+        if (browser_metadata.get("source_confirmation_required")
+                or (media_path is not None and project.source_media_path != media_path)
                 or any(key in browser_metadata and browser_metadata[key] != server_metadata.get(key)
                        for key in ("source_fingerprint", "selected_audio_track"))):
             raise AttachProjectError("同名工程的原片或处理音轨不同，未接管")

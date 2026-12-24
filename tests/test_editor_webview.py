@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import maw_gui
-from maw.editor_webview import EditorAlreadyOpenError, _CloseController, editor_instance, run_editor_window
+from maw.editor_webview import EditorAlreadyOpenError, _bind_project_drop, _CloseController, editor_instance, run_editor_window
 from maw.gui_web import LauncherApi, LauncherPaths
 from maw.launcher_recent import RecentProjects
 from tests.compact_assertions import CompactContainerAssertions
@@ -21,6 +21,48 @@ from tests.test_local_editor_server import server_editor
 
 
 class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
+    def test_project_drop_only_accepts_native_files_from_the_guarded_editor(self) -> None:
+        class WebMessages:
+            def __iadd__(self, handler):
+                self.receive = handler
+                return self
+
+        class CoreWebView2File:
+            def __init__(self, path):
+                self.Path = str(path)
+
+        url = "http://127.0.0.1:1234/?maw-webview=1"
+        other = "http://127.0.0.1:1234/other"
+        view = SimpleNamespace(Source=url, CoreWebView2=mock.Mock(), WebMessageReceived=WebMessages())
+        server = mock.Mock()
+        server.stage_project_drop.return_value = "once"
+        guarded = threading.Event()
+        _bind_project_drop(view, server, {url}, guarded)
+        dispatch = view.WebMessageReceived.receive
+        post = view.CoreWebView2.PostWebMessageAsJson
+        project = Path.cwd() / "访谈 10% & 版本.mosp"
+        media = Path.cwd() / "原片.mp4"
+        files = [CoreWebView2File(project), CoreWebView2File(media)]
+        args = SimpleNamespace(Source=url, get_WebMessageAsJson=lambda: '"FilesDropped"',
+                               get_AdditionalObjects=lambda: files)
+        dispatch(view, args)
+        guarded.set()
+        args.Source = other
+        dispatch(view, args)
+        args.Source, view.Source = url, other
+        dispatch(view, args)
+        view.Source = url
+        files[:] = [SimpleNamespace(Path=str(project))]
+        dispatch(view, args)
+        server.stage_project_drop.assert_not_called()
+        post.assert_not_called()
+        files[:] = [CoreWebView2File(project), CoreWebView2File(media)]
+        dispatch(view, args)
+        server.stage_project_drop.assert_called_once_with(project, media)
+        self.assertEqual(json.loads(post.call_args.args[0]), {
+            "type": "mawe-project-drop", "name": project.name, "ticket": "once",
+        })
+
     def test_recovery_http_rejects_cross_origin_bad_token_and_client_paths(self) -> None:
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"MAW_APP_DATA_ROOT": directory}):
             blank = server_editor.load_blank_project(None)
