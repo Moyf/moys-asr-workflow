@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
 import {
   cleanupTempDir,
+  disableOnboarding,
   findFreePort,
   buildBrowserEditorFixture,
   generateProjectJson,
@@ -20,6 +21,8 @@ let server;
 let projectPath;
 let mediaPath;
 const { getExtensionTrack } = createUtilsModule();
+
+test.beforeEach(async ({ page }) => disableOnboarding(page));
 
 test.beforeAll(async () => {
   tempDir = makeTempDir('opendrop');

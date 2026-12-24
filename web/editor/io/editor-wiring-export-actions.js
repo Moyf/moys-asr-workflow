@@ -291,16 +291,17 @@ document.getElementById('download-bilingual-srt')?.addEventListener('click', asy
     desc: '双语整合字幕 SRT', types: { 'text/plain': ['.srt'] },
   });
 });
-document.getElementById('download-full-srt')?.addEventListener('click', async () => {
-  if (subtitleExportBlocked()) return;
+async function exportSrt() {
+  if (subtitleExportBlocked()) return false;
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   const gap = useGapExport();
   const payload = gap ? MaweExportSrt.buildGapRemovedSrt() : MaweExportSrt.buildSrt();
-  if (!payload) return;
-  await MaweExportTimeline.downloadFile(payload, `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
+  if (!payload) return false;
+  return MaweExportTimeline.downloadFile(payload, `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}.srt`, 'text/plain', {
     desc: 'SRT 字幕文件', types: { 'text/plain': ['.srt'] }
   });
-});
+}
+document.getElementById('download-full-srt')?.addEventListener('click', exportSrt);
 // ASS 导出里的 Fontname 可能被本机字体别名表改写（libass 只按 nameID1 匹配）：
 // 在捕获窗口内构建，导出后用 flashHint 提示一次替换结果。
 function buildAssWithFontAliasCapture(build) {
@@ -336,7 +337,7 @@ async function downloadPreparedAss(build, filename, desc) {
       handle = await MaweHost.files.pickSaveFile({ suggestedName: filename,
         types: [{ description: desc, accept: accept.types }] });
     } catch (error) {
-      if (error?.name === 'AbortError') return;
+      if (error?.name === 'AbortError') return false;
       // Preserve the existing non-cancellation fallback for an unavailable
       // picker, but never cause that fallback by consuming user activation.
     }
@@ -348,37 +349,40 @@ async function downloadPreparedAss(build, filename, desc) {
   }
   const payload = buildAssWithFontAliasCapture(build);
   announceAssFontAliasReplacements();
-  if (!payload) return;
+  if (!payload) return false;
   if (handle) {
     await MaweHost.files.writeBlob(handle, () => new Blob([payload], { type: 'text/plain;charset=utf-8' }));
-    return;
+    return true;
   }
-  await MaweExportTimeline.downloadFile(payload, filename, 'text/plain', accept,
+  return MaweExportTimeline.downloadFile(payload, filename, 'text/plain', accept,
     { usePicker: !pickerAttempted });
 }
-document.getElementById('download-full-ass')?.addEventListener('click', async () => {
+async function exportAss() {
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   try {
     const gap = useGapExport();
-    if (gap && !MaweGapRemoveData.getRemovedGapRanges().length) return;
-    await downloadPreparedAss(gap ? MaweExportSrt.buildGapRemovedAss : MaweExportSrt.buildAss,
+    if (gap && !MaweGapRemoveData.getRemovedGapRanges().length) return false;
+    return await downloadPreparedAss(gap ? MaweExportSrt.buildGapRemovedAss : MaweExportSrt.buildAss,
       `${gap ? gapExportBasename() : MaweBoot.FILENAME_BASE}.ass`, gap ? '去空隙带样式 ASS 字幕' : '完整 ASS 字幕文件');
   } catch (error) {
     MaweHint.flashHint(`ASS 导出失败：${error.message || error}`, 'warning', { error });
+    return false;
   }
-});
+}
+document.getElementById('download-full-ass')?.addEventListener('click', exportAss);
 document.getElementById('download-color-srt')?.addEventListener('click', () => MaweExportSrt.downloadColorSrts(useGapExport()));
-document.getElementById('download-plain-text')?.addEventListener('click', async () => {
+async function exportPlainText() {
   if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
   const main = AsrEditorUtils.getMainTrack(MaweBoot.DATA);
   const segments = AsrEditorUtils.TrackPolicy.isTrackEnabled(main, 'export') ? MaweExportSrt.cleanupMainSegments() : [];
-  await MaweExportTimeline.downloadFile(AsrEditorUtils.buildPlainTextPayload(segments, {
+  return MaweExportTimeline.downloadFile(AsrEditorUtils.buildPlainTextPayload(segments, {
     ...MaweSpeakerLabels.speakerLabelExportOptions(),
     assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
   }), `${MaweBoot.FILENAME_BASE}.txt`, 'text/plain', {
     desc: '纯文本字幕文件', types: { 'text/plain': ['.txt'] }
   });
-});
+}
+document.getElementById('download-plain-text')?.addEventListener('click', exportPlainText);
 document.getElementById('download-json')?.addEventListener('click', () => MaweProjectSave.exportProjectToFile());
 MaweDom.saveProjectButton?.addEventListener('click', () => MaweProjectSave.saveCurrentProject());
 MaweDom.saveProjectAsButton?.addEventListener('click', () => MaweProjectSave.saveProjectAsToFile());
@@ -1232,4 +1236,5 @@ MaweExportTimeline.updateStickerExportButtons();
 MaweExportTimeline.updateTimelineOtiozExportButtons();
 MaweDynamicExports.updateLottieExportButton();
 MaweDynamicExports.updateOgrafExportButton();
+return { exportSrt, exportAss, exportPlainText };
 }

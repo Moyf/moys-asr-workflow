@@ -126,16 +126,6 @@ def get_app_version() -> str:
     return match.group(1) if match else BUNDLED_EDITOR_VERSION
 
 
-def get_app_release_url() -> str:
-    """Use the matching tag for a versioned build and the release list for dev builds."""
-    version = get_app_version().strip()
-    is_version = re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version)
-    is_dev_version = re.search(r"(?:^|[.-])(?:dev|local|dirty|unknown)(?:[.-]|$)", version, re.IGNORECASE)
-    if not is_version or is_dev_version:
-        return "https://github.com/Moyf/moys-asr-workflow/releases"
-    return f"https://github.com/Moyf/moys-asr-workflow/releases/tag/v{version}"
-
-
 def media_tag(media_path: Path, media_url: str) -> str:
     ext = media_path.suffix.lower()
     if ext in VIDEO_EXTS:
@@ -240,6 +230,7 @@ def render_editor_page(**context: str) -> str:
         ),
         "__WAVEFORM_CSS__": read_web_asset("waveform.css").rstrip(),
         "__EDITOR_SCRIPTS_JS__": build_editor_scripts(),
+        "__NEW_FEATURES_STARTUP_JS__": read_web_asset("shared/new-feats/startup.js").rstrip(),
         "__PALETTE_JSON__": build_palette_json(),
         "__TITLE__": context["title"],
         "__MEDIA_HTML__": context["media_html"],
@@ -253,13 +244,13 @@ def render_editor_page(**context: str) -> str:
         "__NINJA_SFX_BASE_URL_JSON__": context.get("ninja_sfx_base_url_json", '"web/sfx/"'),
         "__UI_LANGUAGE_JSON__": context.get("ui_language_json", "null"),
         "__APP_VERSION__": context["app_version"],
+        "__MAW_ICON_BASE64__": base64.b64encode((WEB_DIR.parent / "assets/show.webp").read_bytes()).decode("ascii"),
         "__ABOUT_GIF_URL__": "assets/moi_dancing.gif"
         if context.get("server_config_json", "null") != "null"
         else "data:image/gif;base64," + base64.b64encode((WEB_DIR / "assets/moi_dancing.gif").read_bytes()).decode("ascii"),
-        "__RELEASE_URL__": context.get(
-            "release_url",
-            html.escape(get_app_release_url(), quote=True),
-        ),
+        "__FEATURE_MASCOT_URL__": "assets/moy_pride.png"
+        if context.get("server_config_json", "null") != "null"
+        else "data:image/png;base64," + base64.b64encode((WEB_DIR / "assets/moy_pride.png").read_bytes()).decode("ascii"),
         "__JSON_DISPLAY__": context["json_display"],
         "__JSON_NAME_CLASS__": context["json_name_class"],
         "__MEDIA_NAME_DISPLAY__": context["media_name_display"],

@@ -29,6 +29,10 @@ def _read(connection: sqlite3.Connection, surface: str) -> dict:
         or not isinstance(prefs.get("seen"), list)
         or not all(isinstance(item, str) for item in prefs["seen"])
         or not isinstance(prefs.get("recent"), str)
+        or ("reviewed" in prefs and (
+            not isinstance(prefs["reviewed"], list)
+            or not all(isinstance(item, str) for item in prefs["reviewed"])
+        ))
     ):
         raise ValueError("Invalid stored feature preferences")
     return prefs
@@ -45,12 +49,21 @@ def read_preferences(surface: str) -> dict:
 
 
 def update_preferences(surface: str, patch: object) -> dict:
-    if not isinstance(patch, dict) or not patch or patch.keys() - {"viewed", "enabled"}:
+    allowed = {"viewed", "enabled", "resetHistory"}
+    if surface == "editor":
+        allowed.add("reviewed")
+    if not isinstance(patch, dict) or not patch or patch.keys() - allowed:
         raise ValueError("Invalid feature preference update")
+    if "resetHistory" in patch and (patch["resetHistory"] is not True or len(patch) != 1):
+        raise ValueError("History reset must be a standalone operation")
     viewed = patch.get("viewed")
+    reviewed = patch.get("reviewed")
     enabled = patch.get("enabled")
-    if "viewed" in patch and (not isinstance(viewed, str) or not re.fullmatch(r"[a-z0-9-]{1,80}", viewed)):
-        raise ValueError("Invalid feature ID")
+    for key, feature_id in (("viewed", viewed), ("reviewed", reviewed)):
+        if key in patch and (not isinstance(feature_id, str) or not re.fullmatch(r"[a-z0-9-]{1,80}", feature_id)):
+            raise ValueError("Invalid feature ID")
+    if reviewed is not None and reviewed != viewed:
+        raise ValueError("Reviewed card must match viewed card")
     if "enabled" in patch and not isinstance(enabled, bool):
         raise ValueError("Invalid automatic preference")
 
@@ -62,11 +75,18 @@ def update_preferences(surface: str, patch: object) -> dict:
         # individual operation under a write lock rather than replacing a stale snapshot.
         connection.execute("BEGIN IMMEDIATE")
         prefs = _read(connection, surface)
+        if patch.get("resetHistory"):
+            prefs.update(seen=[], recent="")
+            prefs.pop("reviewed", None)
         if enabled is not None:
             prefs["enabled"] = enabled
         if viewed is not None:
             if viewed not in prefs["seen"]:
                 prefs["seen"].append(viewed)
             prefs["recent"] = viewed
+        if reviewed is not None:
+            reviews = prefs.setdefault("reviewed", [])
+            if reviewed not in reviews:
+                reviews.append(reviewed)
         connection.execute("INSERT OR REPLACE INTO preferences VALUES (?, ?)", (surface, json.dumps(prefs)))
     return prefs

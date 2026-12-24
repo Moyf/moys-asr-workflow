@@ -8,7 +8,10 @@ import { buildLauncherBrowserFixture } from '../helpers/launcher-browser-fixture
 export default async function setupEditorFixture() {
   const fixture = await buildEditor(undefined, {
     transform: (file, source) => /\.[cm]?js$/.test(file)
-      ? publishFixtureBindings(source, undefined, { liveFacadeBindings: true, file }).toString()
+      ? publishFixtureBindings(file === 'editor/ui/editor-new-features.js'
+          ? source.replace('    version: runtimeVersion,\n    runtimeVersion,',
+            '    version: runtimeVersion, runtimeVersion, ...window.__catalogVersion,')
+          : source, undefined, { liveFacadeBindings: true, file }).toString()
       : source,
   });
   const directory = mkdtempSync(join(tmpdir(), 'maw-editor-fixture-'));
