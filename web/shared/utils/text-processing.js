@@ -394,12 +394,22 @@ export function createUtilsModule(dependencies) {
     const ranges = [...protectedRanges];
     // The link syntax also delimits relative paths, fragments and mailto links
     // with no URL host. Keep their bytes intact for spacing and width changes.
-    const inline = /\]\([ \t]*<?/gu;
-    for (let match; (match = inline.exec(source));) {
-      const destination = markdownDestination(source, match.index + 1, inline.lastIndex);
+    // Require a real label before the destination; a bare or escaped bracket
+    // in ordinary subtitle text must not suppress typography changes.
+    const inline = /\([ \t]*<?/y;
+    let labelDepth = 0;
+    for (let index = 0; index < source.length; index++) {
+      const char = source[index];
+      if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(index + 1))) { index++; continue; }
+      if (char === '[') labelDepth++;
+      if (char !== ']' || !labelDepth) continue;
+      labelDepth--;
+      inline.lastIndex = index + 1;
+      if (!inline.test(source)) continue;
+      const destination = markdownDestination(source, index + 1, inline.lastIndex);
       if (destination) {
         ranges.push(destination);
-        inline.lastIndex = destination[1];
+        index = destination[1] - 1;
       }
     }
     for (let match; (match = protectedPart.exec(source));) {

@@ -346,6 +346,8 @@ for (const [direction, original, expected, suffix = ''] of [
   ['full', '!!你好!!!', '!!你好！!!'],
   ['half', '[docs](https://example.com/惊喜！)。<https://example.com/图！>。', '[docs](https://example.com/惊喜！).<https://example.com/图！>.', ' Markdown link'],
   ['full', '[图!](https://example.com/a(b)!),[页](./a!)!', '[图！](https://example.com/a(b)!)，[页](./a!)！', ' Markdown link'],
+  ['half', String.raw`匹配 ](失败！)，\[字面](失败！)，[外[内]](#失败！)。<https://example.com/失败！>。`,
+    String.raw`匹配 ](失败!),\[字面](失败!),[外[内]](#失败！).<https://example.com/失败！>.`, ' literal vs Markdown'],
 ]) {
   test(`punctuation ${direction}${suffix} preserves protected text through preview, apply and undo`, async ({ page }) => {
     await seed(page, { text: original, timed: false });
