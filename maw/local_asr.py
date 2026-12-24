@@ -2583,6 +2583,7 @@ def write_local_outputs(
             cache_media_path or input_path,
             **cache_kwargs,
         ).project
+    print("[输出] 正在写入工程文件...")
     write_mosp(
         json_path,
         project,

@@ -25,6 +25,13 @@ test('HTTP starts the editor once per page and preserves project/export/undo beh
   });
   await page.goto(server.url);
   await page.waitForFunction(() => Boolean(window.MaweCoreState?.waveformEditor));
+  const iconWidth = await page.locator('link[rel="icon"]').evaluate(async link => {
+    const image = new Image();
+    image.src = link.href;
+    await image.decode();
+    return image.naturalWidth;
+  });
+  expect(iconWidth).toBeGreaterThanOrEqual(32);
   expect(await page.evaluate(() => typeof window.MAWE)).toBe('undefined');
   expect(await page.evaluate(() => [
     window.MaweBoot, window.MaweState, window.MaweInlineEdit, window.MaweHost,
