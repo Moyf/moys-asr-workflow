@@ -738,7 +738,9 @@ test('grouped layout uses smaller labels, collapses and preserves expanded group
   const groups = page.locator('.shortcut-settings-group');
   await expect(groups).toHaveCount(7);
   expect(await groups.evaluateAll(els => els.filter(el => el.open).map(el => el.dataset.shortcutGroup))).toEqual(['playback', 'navigation', 'timing', 'editing', 'bilingual', 'appearance', 'project']);
-  expect(await groups.evaluateAll(els => els.reduce((count, el) => count + el.querySelectorAll('.shortcut-settings-row').length, 0))).toBe(65);
+  const ids = await displayedIds(page);
+  expect(ids).toHaveLength(68);
+  expect(ids.filter(id => id.startsWith('format-'))).toEqual(['format-emphasis', 'format-italic', 'format-muted']);
   await expect(page.locator('.shortcut-settings-label').first()).toHaveCSS('font-size', '13px');
   const metrics = await page.locator('[data-shortcut-group="playback"]').evaluate(group => {
     const summary = group.querySelector('summary').getBoundingClientRect();

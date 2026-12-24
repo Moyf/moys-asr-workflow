@@ -38,11 +38,23 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(json.loads(encoded), data)
         self.assertNotIn("<", encoded)
 
+    def test_editor_favicon_uses_the_launcher_icon(self) -> None:
+        page = edit.render_empty_editor_page()
+        match = re.search(r'<link rel="icon" type="image/webp" href="data:image/webp;base64,([^"]+)"', page)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (ROOT / 'assets/show.webp').read_bytes())
+
     def test_local_editor_about_gif_is_self_contained(self) -> None:
         page = edit.render_empty_editor_page()
         match = re.search(r'src="data:image/gif;base64,([^"]+)"', page)
         self.assertIsNotNone(match)
         self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moi_dancing.gif').read_bytes())
+
+    def test_feature_mascot_uses_the_packaged_png(self) -> None:
+        page = edit.render_empty_editor_page()
+        match = re.search(r'data-mascot-url="data:image/png;base64,([^"]+)"', page)
+        self.assertIsNotNone(match)
+        self.assertEqual(base64.b64decode(match.group(1)), (edit.WEB_DIR / 'assets/moy_pride.png').read_bytes())
 
     def test_command_palette_entry_and_list_are_rendered(self) -> None:
         page = edit.render_empty_editor_page()

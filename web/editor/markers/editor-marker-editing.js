@@ -78,9 +78,10 @@ export function addMarkerAt(startMs, { name = '', color = null } = {}) {
   const utils = markerUtils();
   const start = Math.max(0, Math.round(Number(startMs)));
   if (!Number.isFinite(start)) return null;
+    const id = utils.nextMarkerId(getMarkers());
   commitMarkerChange('添加标记', (list) => {
     list.push({
-      id: utils.nextMarkerId(list),
+        id,
       start,
       name: typeof name === 'string' ? name : '',
       color: color || utils.MARKER_DEFAULT_COLOR,
@@ -88,7 +89,7 @@ export function addMarkerAt(startMs, { name = '', color = null } = {}) {
     });
   });
   MaweHint.flashHint(`已在 ${formatMarkerSeconds(start)} 添加标记`, 'success');
-  return getMarkers();
+    return findMarker(id);
 }
 
 

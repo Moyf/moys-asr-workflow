@@ -15,6 +15,7 @@ import {
   generateWaveformPayload,
   generateWav,
   makeTempDir,
+  openSettingsPage,
   startServer,
 } from './helpers.mjs';
 
@@ -145,7 +146,7 @@ test('manual merge quick edit defaults on and stays off after reloading the sett
     await page.locator('#editor-settings-tab-split-merge').click();
   };
   await openSettings();
-  const setting = page.getByRole('checkbox', { name: '合并后显示快捷弹窗' });
+  const setting = page.getByRole('checkbox', { name: '合并后自动打开快捷编辑' });
   await expect(setting).toBeChecked();
   const gap = await setting.evaluate(input => {
     const row = input.closest('label');
@@ -157,7 +158,7 @@ test('manual merge quick edit defaults on and stays off after reloading the sett
   await page.evaluate(() => localStorage.setItem('mawe.language', 'en'));
   await openEditor(page);
   await openSettings();
-  await expect(page.getByRole('checkbox', { name: 'Show quick edit after merging subtitles' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Automatically open quick edit after merging subtitles' })).not.toBeChecked();
   await page.locator('#editor-settings-close').click();
   await selectMergePair(page);
   await page.keyboard.press('c');
@@ -165,6 +166,8 @@ test('manual merge quick edit defaults on and stays off after reloading the sett
   await expect(page.locator('.waveform-cue-quick-edit')).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('.cue[data-idx="1"] .text')).toHaveText('跨行长句需要分片显示');
+  await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().dblclick();
+  await expect(page.locator('.waveform-cue-quick-edit textarea')).toBeFocused();
 });
 
 test('rejected manual merge and a direct merge do not open quick edit', async ({ page }) => {
@@ -390,6 +393,8 @@ test('Ctrl+Enter 在句首提交修改，快捷编辑帮助仍跟随设置', asy
 
 for (const track of ['main', 'extension', 'overlay']) {
   test(`${track} quick edit merges the adjacent cue and preserves the draft`, async ({ page }) => {
+    // The warning after a failed merge can keep Undo busy long enough for an idle tip to open.
+    await page.route('**/api/new-features', route => route.fulfill({ json: { enabled: false, seen: [], recent: '' } }));
     await openEditor(page);
     await page.evaluate(() => {
       const segments = [
@@ -906,6 +911,218 @@ test('滚动后贴近视口顶部的块：气泡翻到下方且完整可见，Ct
   await expect.poll(() => readFileSync(projectPath, 'utf8'), { timeout: 10_000 })
     .toContain('滚动后已改');
 });
+
+test('merge forge sparks follow the last selected edge across a gap, and settings persist', async ({ page }) => {
+  await openEditor(page);
+  await expect(page.locator('#ninja-mode')).toBeChecked();
+  await expect(page.locator('#merge-forge-effect')).toBeChecked();
+  const cues = page.locator('#cues-container .cue[data-idx]');
+  const sfx = await page.request.get(new URL('/sfx/sfx_katana_slash_01.opus', server.url).href);
+  expect(sfx.ok()).toBe(true);
+  expect((await sfx.body()).subarray(0, 4).toString()).toBe('OggS');
+  for (const [last, both] of [[0, true], [1, true], [0, false], [1, false]]) {
+    // Fit the two distinct, non-touching edges in the first visible waveform row.
+    await page.evaluate(() => {
+      Object.assign(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[1], { start: 6800, end: 8600 });
+      MaweCuePanel.renderAll({ waveform: 'full' });
+    });
+    if (both) await cues.nth(1 - last).click();
+    await cues.nth(last).click({ modifiers: both ? ['ControlOrMeta'] : [] });
+    const expected = await page.evaluate(last => {
+      const point = MaweCoreState.waveformEditor.getSplitPointAtTime(last ? 6800 : 5000, 'main', last ? 'start' : 'end');
+      window.__forgePoint = null;
+      const observer = new MutationObserver(() => {
+        const effect = document.querySelector('.merge-forge-sparks');
+        if (!effect) return;
+        window.__forgePoint = [parseFloat(effect.style.left), parseFloat(effect.style.top)];
+        observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true });
+      return [point.clientX, point.clientY];
+    }, last);
+    await page.keyboard.press(both ? 'c' : last ? 'ControlOrMeta+Shift+a' : 'ControlOrMeta+Shift+d');
+    await expect(cues).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => window.__forgePoint)).not.toBeNull();
+    const actual = await page.evaluate(() => window.__forgePoint);
+    expect(Math.abs(actual[0] - expected[0])).toBeLessThan(3);
+    expect(Math.abs(actual[1] - expected[1])).toBeLessThan(3);
+    await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(cues).toHaveCount(2);
+  }
+  await page.evaluate(() => MaweSettingsPanels.openEditorSettingsAtTab('editor-settings-tab-easter-eggs'));
+  await page.locator('#merge-forge-effect').uncheck();
+  await page.locator('#ninja-mode').uncheck();
+  await page.reload();
+  await expect(page.locator('#merge-forge-effect')).not.toBeChecked();
+  await expect(page.locator('#ninja-mode')).not.toBeChecked();
+  const sounds = [];
+  page.on('request', request => { if (request.url().includes('sfx_katana_slash_01')) sounds.push(request.url()); });
+  await cues.first().click();
+  await page.keyboard.press('ControlOrMeta+Shift+d');
+  await expect(cues).toHaveCount(1);
+  await expect(page.locator('.merge-forge-sparks')).toHaveCount(0);
+  expect(sounds).toEqual([]);
+});
+
+test('selected cue text toggles the existing markers in the panel and quick editor', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('.cue[data-idx="0"]').click();
+  const panel = page.locator('#cue-panel-text');
+  await panel.focus();
+  await panel.evaluate(el => el.setSelectionRange(0, 2));
+  await panel.press('Control+b');
+  await expect(panel).toHaveValue('**第一**句原文');
+  await expect.poll(() => page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('**第一**句原文');
+  await panel.press('Control+b');
+  await expect(panel).toHaveValue('第一句原文');
+  await panel.press('Control+i');
+  await expect(panel).toHaveValue('//第一//句原文');
+  await panel.press('Control+z');
+  await expect(panel).toHaveValue('第一句原文');
+
+  await page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first().dblclick();
+  const input = page.locator('.waveform-cue-quick-edit textarea');
+  await input.evaluate(el => el.setSelectionRange(2, 5));
+  await input.press('Control+Slash');
+  await expect(input).toHaveValue('第一%%句原文%%');
+  await input.press('Control+Slash');
+  await expect(input).toHaveValue('第一句原文');
+  await input.press('Control+Slash');
+  await input.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe('第一%%句原文%%');
+  expect(await page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].items.map(({ start, end }) => [start, end])))
+    .toEqual([[1000, 2500], [2500, 5000]]);
+});
+
+test('inline cue formatting preserves line breaks and supports removing existing formatting', async ({ page }) => {
+  await openEditor(page);
+  const editor = page.locator('.cue[data-idx="0"] .text');
+  await editor.dblclick();
+  await expect(editor).toHaveAttribute('contenteditable', 'plaintext-only');
+  await editor.fill('第一\n第二');
+  await editor.press('Control+a');
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一\n第二**');
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('第一\n第二');
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('第一\n第二');
+  await editor.press('Control+End');
+  await editor.press('Shift+Home');
+  await editor.press('Control+i');
+  await expect.poll(() => editor.innerText()).toBe('第一\n//第二//');
+
+  await editor.fill('**第一句原文**');
+  await editor.evaluate(el => window.getSelection().setBaseAndExtent(el.firstChild, 4, el.firstChild, 5));
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一**句**原文**');
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('句');
+  await editor.press('Control+z');
+  await expect.poll(() => editor.innerText()).toBe('**第一句原文**');
+
+  await editor.fill('**第一**句原文');
+  await editor.evaluate(el => window.getSelection().setBaseAndExtent(el.firstChild, 3, el.firstChild, 7));
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一句**原文');
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('一句');
+  await editor.press('End');
+  await editor.press('Control+b');
+  await expect.poll(() => editor.innerText()).toBe('**第一句**原文');
+});
+
+test('partial unformat preserves literal markers in the cue and plain SRT', async ({ page }) => {
+  await openEditor(page);
+  await page.locator('.cue[data-idx="0"]').click();
+  const panel = page.locator('#cue-panel-text');
+  for (const [marker, key] of [['**', 'b'], ['//', 'i'], ['%%', 'Slash']]) {
+    for (const body of ['甲' + marker[0] + '乙丙', '甲乙' + marker[0] + '丙', '甲乙丙']) {
+      const original = marker + body + marker;
+      const expected = body === '甲乙丙' ? marker + '甲' + marker + '乙' + marker + '丙' + marker : original;
+      await panel.fill(original);
+      await panel.evaluate(el => {
+        const i = el.value.indexOf('乙');
+        el.setSelectionRange(i, i + 1);
+      });
+      await panel.press('Control+' + key);
+      expect(await panel.inputValue()).toBe(expected);
+      if (expected === original) {
+        await expect(page.locator('.hint-card').last()).toContainText('已保留原文');
+      }
+      expect(await panel.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('乙');
+      await expect.poll(() => page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(expected);
+      expect(await page.evaluate(() => window.MaweExportSrt.buildSrt().split('\n')[2])).toBe(body);
+    }
+  }
+});
+
+const fullUnformatCases = [
+  ['URL slashes', 'b', 'https:/**/one.example** and https://two.example', '/one.example',
+    'https://one.example and https://two.example'],
+  ['italic delimiters', 'Slash', '甲/%%/乙%% and //丙', '%%/乙%%', '甲//乙 and //丙'],
+];
+
+for (const [name, key, original, selected, plain] of fullUnformatCases) {
+  test(`full unformat preserves ${name} in the cue and plain SRT`, async ({ page }) => {
+    await openEditor(page);
+    await page.locator('.cue[data-idx="0"]').click();
+    const panel = page.locator('#cue-panel-text');
+    const srtText = () => page.evaluate(() => window.MaweExportSrt.buildSrt().split('\n')[2]);
+    await panel.fill(original);
+    await expect.poll(srtText).toBe(plain);
+    await panel.evaluate((el, value) => {
+      const start = el.value.indexOf(value);
+      el.setSelectionRange(start, start + value.length);
+    }, selected);
+    await panel.press('Control+' + key);
+
+    await expect.poll(srtText).toBe(plain);
+    await expect(panel).toHaveValue(original);
+    expect(await panel.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(selected);
+    expect(await page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(original);
+    await expect(page.locator('.hint-card').last()).toContainText('已保留原文');
+  });
+}
+
+const addFormatSentenceCases = [
+  ['fade-in', 'b', '>>甲乙<<', '>>甲', '甲', '>>**甲**乙<<'],
+  ['pop', 'i', '{{甲乙}}', '乙}}', '乙', '{{甲//乙//}}'],
+  ['single-symbol fade', 'Slash', '>甲乙<', '>甲', '甲', '>%%甲%%乙<'],
+  ['shake', 'b', '!!甲乙!!', '!!甲', '甲', '!!**甲**乙!!'],
+];
+
+for (const [name, key, original, selected, bodySelection, safelyFormatted] of addFormatSentenceCases) {
+  test(`adding a cue format preserves sentence ${name} and plain SRT`, async ({ page }) => {
+    await openEditor(page);
+    await page.locator('.cue[data-idx="0"]').click();
+    const panel = page.locator('#cue-panel-text');
+    const srtText = () => page.evaluate(() => window.MaweExportSrt.buildSrt().split('\n')[2]);
+    const select = text => panel.evaluate((el, value) => {
+      const start = el.value.indexOf(value);
+      el.setSelectionRange(start, start + value.length);
+    }, text);
+
+    await panel.fill(original);
+    await expect.poll(srtText).toBe('甲乙');
+    await select(selected);
+    await panel.press('Control+' + key);
+    expect(await panel.inputValue()).toBe(original);
+    expect(await panel.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(selected);
+    expect(await page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(original);
+    expect(await srtText()).toBe('甲乙');
+    await expect(page.locator('.hint-card').last()).toContainText('已保留原文');
+
+    await select(bodySelection);
+    await panel.press('Control+' + key);
+    await expect(panel).toHaveValue(safelyFormatted);
+    await expect.poll(() => page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(safelyFormatted);
+    expect(await srtText()).toBe('甲乙');
+    await panel.press('Control+' + key);
+    await expect(panel).toHaveValue(original);
+    await expect.poll(() => page.evaluate(() => window.AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0].text)).toBe(original);
+    expect(await srtText()).toBe('甲乙');
+  });
+}
 
 test('manual merge popup saves the edited junction to the project file', async ({ page }) => {
   await openEditor(page);

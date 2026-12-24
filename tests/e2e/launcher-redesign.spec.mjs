@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard, openLauncherStorageFixture } from './launcher-ready.mjs';
 
 const productionUrl = new URL('../../web/launcher/index.html', import.meta.url).href;
+test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
+
 async function open(page) {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
@@ -43,6 +45,23 @@ test('production toolbox availability toggles once and re-pin does not re-enable
 });
 
 test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
+  // Only a desktop bridge can verify a provider. Keep the production bundle
+  // and exercise the actual test-and-save button before opening the drawer.
+  await open(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    window.pywebview = { api: {
+      get_config: async () => initial,
+      new_feature_preferences: async () => ({ ok: true, preferences: { enabled: false, seen: [], recent: '' } }),
+      save_prefs: async () => ({ ok: true }),
+      test_postprocess_connection: async payload => {
+        const provider = initial.postprocessProviders.find(item => item.id === payload.providerId);
+        if (!provider || !payload.save || payload.apiKey !== 'demo-key') return { ok: false };
+        Object.assign(provider, { verified: true, hasApiKey: true, maskedApiKey: 'demo…' });
+        return { ok: true, saved: true, verified: true, maskedApiKey: provider.maskedApiKey };
+      },
+    } };
+  }, config);
   await openProduction(page);
   await page.locator('#settingsButton').click();
   await page.locator('#settingsLlmTab').click();
@@ -90,7 +109,8 @@ test('configuration drawer moves the same form, traps focus and restores it on E
 });
 
 test('hiding an automatic step disables execution and survives reload', async ({ page }) => {
-  await open(page);
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher?.rememberRecentProject);
   await toolbox(page, 'toolboxReplaceTab');
   await page.locator('#postprocessReplacements').fill('old => new');
   await page.locator('#navTranscribe').click();
@@ -100,7 +120,13 @@ test('hiding an automatic step disables execution and survives reload', async ({
   await page.locator('#toolboxAutoAvailable').uncheck();
   const plan = await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload());
   expect(plan.steps.find(step => step.id === 'replace').enabled).toBe(false);
+  const visibleSteps = () => page.evaluate(() => JSON.parse(localStorage.getItem('maw.launcher.postprocess.visible_steps')));
+  const saved = await visibleSteps();
+  expect(saved).toContain('translate');
+  expect(saved).not.toContain('replace');
   await page.reload();
+  expect(await visibleSteps()).toEqual(saved);
+  await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   await page.locator('#autoPostprocessEnabled').check();
   await expect(page.locator('[data-auto-step-row="replace"]')).toBeHidden();
@@ -283,7 +309,7 @@ for (const retry of [false, true]) {
     await page.addInitScript(initialConfig => {
       window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
         if (method === 'get_config') return initialConfig;
-        if (method === 'default_output') return { ok: true, path: payload.mediaPath.replace(/\.wav$/, '.srt') };
+        if (method === 'default_output') return { ok: true, path: payload.mediaPath.replace(/\.(wav|mp4)$/, '.srt') };
         if (method === 'get_audio_tracks') return { ok: true, tracks: [{ index: 0 }] };
         if (method === 'get_recent_projects' || method === 'update_recent_projects') {
           if (payload.path) window.recentPath = payload.path;
@@ -295,13 +321,15 @@ for (const retry of [false, true]) {
     }, config);
     await page.reload();
     await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
-    await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
+    await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.mp4' }));
     await page.locator('#recognitionExpand').click();
     await page.locator('#apiKey').fill('test-key');
     await page.locator('#start').click();
     await page.waitForFunction(() => typeof window.finishStart === 'function');
     await page.evaluate(() => {
       window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\two.wav' });
+      window.MAWLauncher.onBackendEvent({ type: 'transcription_stage', runId: 'one', stage: 'prepare', frames: true });
+      window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'queued' });
       window.finishStart({ ok: true, outputPath: 'D:\\Demo\\one.srt' });
     });
     if (retry) {
@@ -310,6 +338,9 @@ for (const retry of [false, true]) {
         originalProjectPath: 'D:\\Demo\\one.mosp',
       }));
       await page.locator('#retryPostprocess').click();
+      await expect(page.locator('#taskProgress [aria-current="step"]')).toHaveText('后处理');
+      await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'running' }));
+      await expect(page.locator('#taskProgress [data-step="frames"]')).toContainText('后台生成');
     }
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'done', result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
@@ -333,6 +364,7 @@ test('recent projects can search, fill Toolbox, disable recording and clear with
   await page.locator('#recentProjectSearch').fill('unmatched');
   await expect(page.locator('.recent-project-row')).toHaveCount(0);
   await page.locator('#recentProjectSearch').fill('subtitle');
+  await page.locator('.project-more').click();
   await page.getByRole('button', { name: '用作工具箱输入', exact: true }).click();
   await expect(page.locator('#toolboxInputPath')).toHaveValue('D:\\Demo\\subtitle.mosp');
   await page.locator('#settingsButton').click();
@@ -343,6 +375,29 @@ test('recent projects can search, fill Toolbox, disable recording and clear with
   await page.locator('#batchConfirmYes').click();
   await page.locator('#navProjects').click();
   await expect(page.locator('.recent-project-row')).toHaveCount(0);
+});
+
+test('settings button toggles back to the previous Launcher page', async ({ page }) => {
+  await openProduction(page);
+  const settings = page.locator('#settingsButton');
+  for (const name of ['Transcribe', 'Batch', 'Toolbox', 'Projects']) {
+    const nav = page.locator('#nav' + name);
+    await nav.click();
+    if (name === 'Toolbox') await page.locator('#toolboxReplaceTab').click();
+    await settings.click();
+    await expect(page.locator('#pageSettings')).toBeVisible();
+    await expect(settings).toHaveAttribute('aria-current', 'page');
+    await page.locator('#settingsAboutTab').click();
+    await settings.click();
+    await expect(page.locator('#pageSettings')).toBeHidden({ timeout: 2000 });
+    await expect(page.locator('#page' + name)).toBeVisible();
+    await expect(nav).toHaveAttribute('aria-current', 'page');
+    if (name === 'Toolbox') await expect(page.locator('#toolboxReplacePanel')).toBeVisible();
+  }
+  await settings.press('Enter');
+  await expect(page.locator('#pageSettings')).toBeVisible();
+  await settings.press('Space');
+  await expect(page.locator('#pageProjects')).toBeVisible();
 });
 
 test('new layouts have measurable spacing, no overflow, and readable themes', async ({ page }) => {
@@ -361,4 +416,278 @@ test('new layouts have measurable spacing, no overflow, and readable themes', as
   expect(spacing.padding).toBeGreaterThanOrEqual(8);
   await page.locator('#themeToggle').click();
   await expect(page.locator('#toolboxReplacePanel')).toBeVisible();
+});
+
+async function prepareFooterTask(page) {
+  await open(page);
+  await page.evaluate(() => {
+    // This test supplies its own outcome. Ignore the demo's scheduled completion.
+    const runtime = window.MAWLauncher;
+    const dispatch = runtime.onBackendEvent;
+    runtime.onBackendEvent = event => {
+      if (event.type !== 'done' || event.result?.jsonPath !== 'D:\\Demo\\clip.json') dispatch(event);
+    };
+    runtime.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
+  });
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#apiKey').fill('test-key');
+}
+
+test('completed transcription replaces the stages, opens the output directory and stays dismissed', async ({ page }, info) => {
+  await prepareFooterTask(page);
+  const send = event => page.evaluate(data => window.MAWLauncher.onBackendEvent(data), event);
+  await page.locator('#settingsButton').click();
+  await page.locator('#themeDark').click();
+  await page.locator('#navTranscribe').click();
+  await send({ type: 'dropMedia', path: 'D:\\Demo\\interview.mp4' });
+  const panel = page.locator('#taskProgress');
+  const close = panel.locator('#closeTranscriptionResult');
+  await page.locator('#start').click();
+  await expect(close).toBeHidden();
+  await send({ type: 'transcription_stage', runId: 'video', stage: 'prepare', frames: true, exact: true });
+  await send({ type: 'transcription_frames', runId: 'video', status: 'queued' });
+  await page.evaluate(() => {
+    const runtime = window.MAWLauncher;
+    const original = runtime.callBackend;
+    runtime.callBackend = (method, payload) => {
+      if (method !== 'open_containing_folder') return original(method, payload);
+      window.folderPath = payload.path;
+      return Promise.resolve({ ok: true });
+    };
+    runtime.onBackendEvent({ type: 'done', result: {
+      jsonPath: 'D:\\Output\\interview-2026-final-edit-with-a-long-name-and-two-speakers.qwen-audio.mosp',
+      srtPath: 'D:\\Output\\interview-2026-final-edit-with-a-long-name-and-two-speakers.qwen-audio.srt',
+      segmentCount: 42,
+    } });
+  });
+  await expect(panel.locator('#transcriptionResult')).toBeVisible();
+  await expect(page.locator('.shell-scroll #transcriptionResult')).toHaveCount(0);
+  await expect(panel.locator('#taskProgressSteps')).toBeHidden();
+  await expect(panel).toContainText('42 条字幕');
+  await expect(panel).toContainText('后台排队');
+  await expect(close).toHaveAccessibleName('关闭转写结果');
+  await expect(page.locator('#openFolder')).toBeHidden();
+  await panel.locator('#openResultFolder').click();
+  expect(await page.evaluate(() => window.folderPath)).toBe('D:\\Output\\interview-2026-final-edit-with-a-long-name-and-two-speakers.qwen-audio.srt');
+  for (const width of [1080, 720, 420]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#reviewTranscription')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#start')).toBeInViewport({ ratio: 1 });
+    const metrics = await panel.evaluate(el => {
+      const rect = id => el.querySelector(id).getBoundingClientRect();
+      return {
+        overflow: el.scrollWidth - el.clientWidth,
+        buttons: rect('#reviewTranscription').left - rect('#openResultFolder').right,
+        files: rect('#transcriptionResultFiles').top - rect('.result-heading').bottom,
+      };
+    });
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(metrics.buttons).toBeGreaterThanOrEqual(8);
+    expect(metrics.files).toBeGreaterThanOrEqual(8);
+    expect(await panel.locator('.result-file').evaluateAll(nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+    await page.screenshot({ path: info.outputPath('completed-' + width + '.png') });
+  }
+  await page.locator('#settingsButton').click();
+  await page.locator('#langEn').click();
+  await page.locator('#navTranscribe').click();
+  await expect(close).toHaveAccessibleName('Close transcription result');
+  await expect(panel.locator('#openResultFolder')).toHaveText('Open folder');
+  await close.click();
+  await expect(panel).toBeHidden();
+  await expect(page.locator('#start')).toBeFocused();
+  await send({ type: 'transcription_frames', runId: 'video', status: 'running' });
+  await send({ type: 'transcription_frames', runId: 'video', status: 'done' });
+  await expect(panel).toBeHidden();
+  await expect(page.locator('#jsonPath')).toHaveValue('D:\\Output\\interview-2026-final-edit-with-a-long-name-and-two-speakers.qwen-audio.mosp');
+  await page.locator('#start').click();
+  await expect(panel.locator('#taskProgressSteps')).toBeVisible();
+  await expect(close).toBeHidden();
+  await send({ type: 'done', result: { jsonPath: 'demo.mosp', srtPath: 'demo.srt' } });
+  await expect(close).toBeVisible();
+});
+
+test('transcription stages stay visible with logs, follow background frames and ignore stale jobs', async ({ page }, info) => {
+  await prepareFooterTask(page);
+  const send = event => page.evaluate(data => window.MAWLauncher.onBackendEvent(data), event);
+  await send({ type: 'dropMedia', path: 'D:\\Demo\\one.mp4' });
+  await page.locator('#settingsButton').click();
+  await page.locator('#themeDark').click();
+  await page.locator('#navTranscribe').click();
+  const panel = page.locator('#taskProgress');
+  const row = key => panel.locator('[data-step="' + key + '"]');
+  const step = stage => send({ type: 'transcription_stage', runId: 'first', stage });
+  await expect(panel).toBeHidden();
+  await page.locator('#start').click();
+  await expect(row('prepare')).toHaveAttribute('aria-current', 'step');
+  await send({ type: 'transcription_stage', runId: 'first', stage: 'prepare', frames: true, exact: true, postprocess: true });
+  await step('upload');
+  await expect(row('server')).toHaveAttribute('data-state', 'active');
+  await expect(panel).toContainText('上传音频');
+  await step('queued');
+  await expect(panel).toContainText('等待服务端处理');
+  await step('asr');
+  await expect(row('server')).toHaveAttribute('data-state', 'done');
+  await expect(row('asr')).toHaveAttribute('data-state', 'active');
+  await expect(row('waveform')).toHaveAttribute('data-state', 'waiting');
+  await expect(row('frames')).toHaveText('缩略图');
+  await send({ type: 'log', message: '[filetrans] 任务状态: RUNNING' });
+  await page.locator('#toggleTaskLog').click();
+  await expect(page.locator('#log')).toBeInViewport();
+  for (const width of [1080, 720, 420]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('#stop')).toBeInViewport({ ratio: 1 });
+    const metrics = await panel.evaluate(el => {
+      const steps = el.querySelector('ol');
+      return {
+        gap: steps.getBoundingClientRect().top - el.querySelector('h2').getBoundingClientRect().bottom,
+        overflow: el.scrollWidth - el.clientWidth,
+        footer: document.querySelector('footer.actions').getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+      };
+    });
+    expect(metrics.gap).toBeGreaterThanOrEqual(8);
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(metrics.footer).toBeGreaterThanOrEqual(-1);
+    await page.screenshot({ path: info.outputPath('task-stages-' + width + '.png') });
+  }
+  await page.setViewportSize({ width: 1080, height: 760 });
+  await page.locator('#toggleTaskLog').click();
+  await expect(page.locator('#logCard')).toBeHidden();
+  await step('parse');
+  await step('waveform');
+  await expect(row('waveform')).toHaveAttribute('aria-current', 'step');
+  await step('write');
+  await send({ type: 'transcription_frames', runId: 'first', status: 'running' });
+  await send({ type: 'postprocess_pipeline', stage: 'step_start', step: 'translate' });
+  await expect(row('post')).toHaveText('翻译');
+  await send({ type: 'postprocess_pipeline', stage: 'step_done', step: 'translate' });
+  await expect(row('frames')).toContainText('后台生成');
+  await send({ type: 'done', result: { jsonPath: 'demo.mosp', srtPath: 'demo.srt' } });
+  await expect(panel).toContainText('字幕已准备好');
+  await expect(panel.locator('#transcriptionResultFrames')).toHaveText('缩略图 · 后台生成');
+  await expect(page.locator('#start')).toBeEnabled();
+  await send({ type: 'transcription_frames', runId: 'earlier', status: 'done' });
+  await expect(panel.locator('#transcriptionResultFrames')).toBeVisible();
+  await send({ type: 'transcription_frames', runId: 'first', status: 'done' });
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('#transcriptionResultFrames')).toBeHidden();
+  await expect(panel.locator('#transcriptionResultChain')).toContainText('翻译');
+});
+
+test('transcription stages omit audio thumbnails, handle local ASR, language and cancellation', async ({ page }) => {
+  await prepareFooterTask(page);
+  const send = event => page.evaluate(data => window.MAWLauncher.onBackendEvent(data), event);
+  const panel = page.locator('#taskProgress');
+  await page.locator('#start').click();
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'prepare', local: true, align: 'before_cache', frames: true });
+  await expect(panel).toContainText('加载模型');
+  await expect(panel).not.toContainText('缩略图');
+  await expect(panel).not.toContainText('后处理');
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
+  await expect(panel.locator('[aria-current="step"]')).toHaveText('时间码对齐');
+  await page.locator('#settingsButton').click();
+  await page.locator('#langEn').click();
+  await page.locator('#navTranscribe').click();
+  await expect(panel).toContainText('Alignment');
+  await expect(panel.locator('[data-step="waveform"]')).toHaveAttribute('data-state', 'waiting');
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'waveform_skipped' });
+  await send({ type: 'transcription_stage', runId: 'local', stage: 'write' });
+  await expect(panel.locator('[data-step="waveform"]')).toContainText('Skipped');
+  await expect(panel.locator('[aria-current="step"]')).toHaveText('Save project');
+  await send({ type: 'error', code: 'transcription_cancelled' });
+  await expect(panel).toBeHidden();
+  await page.locator('#start').click();
+  await send({ type: 'transcription_stage', runId: 'second', stage: 'prepare', frames: false });
+  await send({ type: 'transcription_frames', runId: 'local', status: 'running' });
+  await expect(panel.locator('[aria-current="step"]')).toHaveText('Media');
+  await send({ type: 'error', code: 'transcription_failed', detail: 'test failure' });
+  await expect(panel).toBeHidden();
+});
+
+test('workflow footer aligns actions and keeps the log readable across window sizes', async ({ page }, info) => {
+  await prepareFooterTask(page);
+  await expect(page.locator('#start')).toBeEnabled();
+  await expect(page.locator('#openMenu')).toBeHidden();
+  await expect(page.locator('#status')).toBeHidden();
+  await page.locator('#settingsButton').click();
+  await page.locator('#themeDark').click();
+  await page.locator('#navTranscribe').click();
+  const footer = page.locator('footer.actions');
+  for (const width of [1080, 720, 420]) {
+    await page.setViewportSize({ width, height: 780 });
+    const layout = await footer.evaluate(el => {
+      const box = id => el.querySelector(id).getBoundingClientRect();
+      const start = box('#start'), editor = box('#openMawe');
+      return {
+        height: editor.height, startHeight: start.height, gap: editor.left - start.right,
+        offset: Math.abs(editor.y - start.y), overflow: el.scrollWidth - el.clientWidth,
+        radius: parseFloat(getComputedStyle(el.querySelector('#openMawe')).borderTopRightRadius),
+      };
+    });
+    expect(layout.height).toBe(layout.startHeight);
+    expect(layout.radius).toBeGreaterThan(0);
+    expect(layout.gap).toBeGreaterThanOrEqual(8);
+    expect(layout.offset).toBeLessThan(1);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+    await footer.screenshot({ path: info.outputPath('footer-' + width + '.png') });
+  }
+  await page.setViewportSize({ width: 1080, height: 780 });
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeVisible();
+  await expect(page.locator('#workflowStages')).toBeHidden();
+  await footer.screenshot({ path: info.outputPath('running.png') });
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'postprocess_pipeline', step: 'translate', stage: 'step_start' }));
+  await expect(page.locator('#workflowStages')).toContainText('翻译');
+  expect((await page.locator('#stop').boundingBox()).height).toBe((await page.locator('#openMawe').boundingBox()).height);
+  await page.evaluate(() => {
+    for (let i = 0; i < 60; i++) window.MAWLauncher.onBackendEvent({ type: 'log', message: 'example ' + i });
+  });
+  const toggle = page.locator('#toggleTaskLog'), log = page.locator('#log');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(log).toBeInViewport();
+  expect(await log.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+  await log.evaluate(el => { el.scrollTop = 0; });
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'log', message: 'new entry' }));
+  await expect(log).toContainText('new entry');
+  expect(await log.evaluate(el => el.scrollTop)).toBe(0);
+  await page.locator('#logCard').screenshot({ path: info.outputPath('logs.png') });
+  await page.locator('#jumpToLatestLog').click();
+  await expect(page.locator('#jumpToLatestLog')).toBeHidden();
+  await expect(log).toBeFocused();
+  expect(await log.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(page.locator('#logCard')).toBeHidden();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'done', result: { jsonPath: 'demo.mosp', srtPath: 'demo.srt' } }));
+  await expect(page.locator('#openResultFolder')).toBeVisible();
+  await expect(page.locator('#status')).toBeHidden();
+  await footer.screenshot({ path: info.outputPath('done.png') });
+  await page.locator('#settingsButton').click();
+  await page.locator('#themeLight').click();
+  await page.locator('#langEn').click();
+  await page.locator('#navTranscribe').click();
+  await expect(page.locator('#status')).toBeHidden();
+  for (const width of [880, 420]) {
+    await page.setViewportSize({ width, height: 760 });
+    expect(await footer.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await footer.screenshot({ path: info.outputPath('english-' + width + '.png') });
+  }
+  await page.locator('#navBatch').click();
+  await expect(page.locator('#openMawe')).toBeHidden();
+  await expect(page.locator('#startBatch')).toBeVisible();
+  await footer.screenshot({ path: info.outputPath('batch.png') });
+});
+
+test('workflow footer clears only the failed task detail when media changes manually', async ({ page }) => {
+  await prepareFooterTask(page);
+  await page.locator('#start').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', detail: 'old task failure' }));
+  await expect(page.locator('#status')).toContainText('old task failure');
+  await expect(page.locator('.workflow-footer-status')).toHaveAttribute('data-state', 'failed');
+  await page.locator('#mediaPath').fill('D:\\Demo\\two.wav');
+  await expect(page.locator('#status')).not.toContainText('old task failure');
+  await expect(page.locator('#log')).toContainText('old task failure');
+  await expect(page.locator('.workflow-footer-status')).not.toHaveAttribute('data-state', 'failed');
 });
