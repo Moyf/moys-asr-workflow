@@ -3,10 +3,11 @@ import hashlib
 import json
 import runpy
 import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from maw import windows_lite_install as runtime
 from scripts.packaging import smoke_editor, windows_lite as build
@@ -23,6 +24,41 @@ class WindowsLitePackageTests(CompactContainerAssertions, unittest.TestCase):
             path = self.bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(name.encode("utf-8"))
+
+    def test_upgrade_probe_distinguishes_sharing_violations_from_other_errors(self):
+        with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
+            probe = runpy.run_path(str(build.ROOT / "scripts/packaging/smoke_windows_lite.py"))["read_blocked_by_lock"]
+        sample = self.bundle / "MAW.exe"
+        api = Mock()
+        with patch.dict("sys.modules", {"_winapi": api}):
+            for code in (32, 5):
+                error = PermissionError()
+                error.winerror = code
+                api.CreateFile.side_effect = error
+                if code == 32:
+                    self.assertTrue(probe(sample))
+                else:
+                    with self.assertRaises(PermissionError):
+                        probe(sample)
+            api.CloseHandle.assert_not_called()
+            api.CreateFile.side_effect = None
+            self.assertFalse(probe(sample))
+            api.CloseHandle.assert_called_once_with(api.CreateFile.return_value)
+
+        if sys.platform != "win32":
+            return
+        import _winapi
+
+        self.assertFalse(probe(sample))
+        # Mirror HoldVersion in windows_lite.iss, including FILE_SHARE_DELETE.
+        handle = _winapi.CreateFile(str(sample), 0xC0000000, 4, 0, 3, 0x80, 0)
+        try:
+            self.assertTrue(probe(sample))
+        finally:
+            _winapi.CloseHandle(handle)
+        self.assertFalse(probe(sample))
+        with self.assertRaises(FileNotFoundError):
+            probe(self.stage / "missing")
 
     def test_smoke_reports_only_safe_payload_diagnostics_and_checks_the_block_reason(self):
         with patch.dict("sys.modules", {"smoke_editor": smoke_editor, "windows_lite": build}):
