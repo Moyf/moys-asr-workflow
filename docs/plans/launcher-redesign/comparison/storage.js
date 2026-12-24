@@ -1,18 +1,14 @@
-(()=>{
- const stash=new Map([['MAW_GUI_THEME','dark'],['maw.new-features.launcher.v1',JSON.stringify({enabled:false,seen:[],recent:''})]]);
- for(const k of ['localStorage','sessionStorage'])Object.defineProperty(window,k,{value:{getItem:k=>stash.get(k)??null,setItem:(k,v)=>stash.set(k,String(v)),removeItem:k=>stash.delete(k),clear:()=>stash.clear(),key:i=>Array.from(stash.keys())[i],get length(){return stash.size}}});
- Object.defineProperty(navigator,'language',{value:'zh-CN'});
- document.documentElement.classList.add('revised');
- window.addEventListener('message',e=>{
-  if(e.source!==parent||typeof e.data?.revised!=='boolean')return;
-  document.documentElement.classList.toggle('revised',e.data.revised);
-  window.dispatchEvent(new Event('reviewchange'));
- });
- window.addEventListener('mawlauncherready',()=>setTimeout(()=>{
-  if(!document.documentElement.hasAttribute('data-welcome')){
-    document.getElementById('navToolbox').click();
-    document.getElementById('toolboxProofreadTab').click();
+(() => {
+  const options=window.reviewOptions;
+  for (const name of ["localStorage","sessionStorage"]) {
+    const values=new Map([["MAW_GUI_THEME",options.theme],["maw.new-features.launcher.v1",'{"enabled":false,"seen":[],"recent":""}']]);
+    Object.defineProperty(window,name,{value:{
+      getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,String(value)),
+      removeItem:key=>values.delete(key),clear:()=>values.clear(),key:index=>[...values.keys()][index],
+      get length(){return values.size}
+    }});
   }
-  parent.postMessage('ready','*');
- },50));
+  Object.defineProperty(navigator,"language",{value:"zh-CN"});
+  document.documentElement.classList.toggle("revised",options.version==="integrated");
+  window.addEventListener("load",()=>window.dispatchEvent(new Event("pywebviewready")));
 })();

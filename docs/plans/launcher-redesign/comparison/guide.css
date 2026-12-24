@@ -65,7 +65,7 @@
 .guide-provider span{font-size:13px;color:var(--text-muted);overflow-wrap:anywhere}
 .guide-key-row{margin:8px 0 0}
 .guide-key-row input{margin:0;flex:1;min-width:0}
-.guide-key-row button{height:39px;flex:none;font-size:13px}
+.revised .guide-key-row button.ghost{height:39px;flex:none;font-size:13px}
 .guide-key :is(.guide-help,.inline-link){margin-block:0}
 .guide-key .guide-help{margin-top:10px}
 #guideStatus{min-height:22px;margin-top:10px;line-height:1.55;font-size:13px;color:var(--green)}

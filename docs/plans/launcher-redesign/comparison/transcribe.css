@@ -1,0 +1,85 @@
+/* P1 review components use the Launcher theme tokens and native controls. */
+/* Match the prototype's 760px stack and keep the other cards aligned. */
+@media(min-width:761px){
+  .revised #pageTranscribe > .shell-scroll {padding-inline:max(24px,calc((100% - 760px)/2))}
+}
+.revised #mediaCard.review-complete {
+  --accent:#ff8f3f;--control-border:#4a4a52;--control-ring:rgba(255,143,63,.22);
+  font:14px/1.55 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+}
+.revised[data-theme=light] #mediaCard.review-complete {
+  --accent:#c8322f;--control-border:#d2d2d7;--control-ring:rgba(200,50,47,.16);
+}
+.review-complete #mediaTitle .keycap {display:none}
+.review-complete #mediaTitle::before {
+  content:"✓";color:white;background:var(--green);font-size:12px;font-weight:700;
+  width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none
+}
+.revised #selectedMediaSummary {padding:12px 14px;gap:12px}
+.review-thumb {
+  display:grid;place-items:center;flex:none;width:44px;height:44px;border-radius:9px;
+  background:var(--bg-panel);border:1px solid var(--border-subtle)
+}
+.review-complete svg.i {width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.review-media-info {flex:1;min-width:0}
+.review-media-name {display:block;max-width:100%;padding:0;background:none;border:none;text-align:left;color:inherit}
+.review-media-name:hover {text-decoration:underline}
+.revised #selectedMediaName {display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.review-media-meta {display:flex;flex-wrap:wrap;gap:0 10px;color:var(--text-muted);font-size:13px}
+.review-media-meta span {white-space:nowrap}
+.revised #replaceMedia,.revised #clearMedia {
+  display:grid;place-items:center;flex:none;background:none;color:var(--text-secondary);text-decoration:none;
+  padding:0;width:32px;height:32px;border:none;border-radius:8px
+}
+.revised #replaceMedia {width:auto;height:30px;font-weight:550;padding:0 10px;border:1px solid transparent;border-radius:9px}
+.revised #clearMedia svg {color:inherit}
+.revised #replaceMedia:hover,.revised #clearMedia:hover {color:var(--text-primary);background:var(--bg-panel)}
+.revised #singleMediaFields.review-selected {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;align-items:start;padding-top:12px}
+.revised #singleMediaFields.review-selected .field {margin:0;min-width:0;grid-template-columns:minmax(0,1fr);gap:6px}
+.revised #reviewMediaPath,.revised #singleMediaFields #audioTrackField.hidden + .field {grid-column:1/-1}
+.revised #reviewMediaPath[hidden],.review-media-meta[hidden] {display:none}
+.revised #audioTrackField {border:0;background:none;padding:0}
+.revised #audioTrackHint {margin:0;font-size:13px;color:var(--text-muted)}
+.revised .review-selected .field label {font-size:13px;font-weight:500;color:var(--text-secondary);margin:0}
+.review-media-control {position:relative;min-width:0}
+.review-media-control > svg,.review-media-control > button {position:absolute;right:12px;top:10px;pointer-events:none}
+.review-media-control > button {
+  top:1px;right:1px;width:38px;height:34px;display:grid;place-items:center;color:var(--text-muted);pointer-events:auto
+}
+.review-media-control > button:hover {color:var(--accent)}
+.review-media-control :is(#audioTrack,#srtPath) {
+  height:36px;font-size:13.5px;padding:0 36px 0 11px;text-overflow:ellipsis;
+  background:var(--bg-panel);border:1px solid var(--control-border);border-radius:9px
+}
+.review-media-control #srtPath {font:13px/1.55 ui-monospace,"Cascadia Mono",Consolas,monospace;padding-bottom:2px}
+.review-media-control :is(#audioTrack,#srtPath):is(:hover,:focus) {border-color:var(--accent);box-shadow:0 0 0 3px var(--control-ring)}
+.review-media-control #srtPath.invalid {border-color:var(--red)}
+.revised .auto-step-row {padding-block:8px;min-height:46px}
+.revised #backgroundTaskHistory > summary {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  list-style:none;padding-right:4px;border-radius:4px
+}
+.revised #backgroundTaskHistory > summary::-webkit-details-marker {display:none}
+.revised #backgroundTaskHistory > summary::after {
+  content:"";flex:none;width:7px;height:7px;border:solid currentColor;border-width:0 1.5px 1.5px 0;
+  color:var(--text-muted);transform:translateY(-2px) rotate(45deg)
+}
+.revised #backgroundTaskHistory[open] > summary::after {transform:translateY(2px) rotate(225deg)}
+.revised #backgroundTaskHistory > summary:is(:hover,:focus-visible)::after {color:var(--text-primary)}
+@media(prefers-reduced-motion:no-preference){
+  .revised #backgroundTaskHistory > summary::after {transition:transform .16s ease}
+}
+.review-pipeline {font-size:13px;overflow-wrap:anywhere}
+.revised #transcriptionResultFiles button[data-role]::before {content:attr(data-role);margin-right:8px;color:var(--muted);font-size:13px}
+.revised #pageTranscribe:has(#transcriptionResult:not(.hidden)) .actions .split-wrap,
+.revised #pageTranscribe:has(#taskProgressLive:not(.hidden)) .actions .split-wrap {display:none}
+.revised #pageTranscribe .review-pipeline:not([hidden])::before {content:"执行顺序 · ";color:var(--muted)}
+@media(max-width:680px){.revised #singleMediaFields.review-selected{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:530px){
+  .revised #selectedMediaSummary {display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;padding:10px}
+  .review-media-info {display:contents}
+  .review-thumb {grid-row:1}
+  .review-media-meta {grid-row:2;grid-column:1/3}
+  .revised #clearMedia {grid-row:1;grid-column:3}
+  .revised #replaceMedia {grid-row:2;grid-column:3;padding:0}
+}

@@ -1,100 +1,27 @@
 <!doctype html>
-<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Launcher · 交互对照</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#17171a;color:#edebea;font:14px "Segoe UI","Microsoft YaHei",sans-serif}
-header{display:flex;align-items:center;padding:0 16px;gap:16px;height:52px;border-bottom:1px solid #37373d;white-space:nowrap}
-header small{color:#b9b7bf;flex:1}
-section{display:flex;gap:3px;background:#26262b;border-radius:10px;padding:3px;margin-left:auto}
-button{font:inherit;background:none;border:none;color:#c9c6cc;cursor:pointer;padding:5px 13px;border-radius:7px;transition:background .12s,color .12s}
-button:hover{background:#38383d;color:white}
-button[aria-pressed=true]{background:#503a28;color:#ffb261}
-button:focus-visible{outline:2px solid #fcab61}
-#notes{padding:5px 7px}
-iframe{width:100%;height:calc(100dvh - 52px);border:0;display:block}
-[hidden]{display:none!important}
-dialog{color:inherit;background:#25252a;border-radius:15px;padding:23px 26px;border:1px solid #424248;width:min(510px,95%);line-height:1.65}
-dialog::backdrop{background:#08080999}
-h2{font-size:18px;margin:0}
-p,li{color:#d1cfd4}
-ul{padding-left:20px}li+li{margin-top:8px}
-dialog button{float:right;background:#40342c;color:#ffae64}
-code{color:#c4c0b9}
-@media(max-width:785px){header b{display:none}header{gap:9px;padding-inline:11px}}
-@media(max-width:535px){header small{display:none}section{margin-left:0}#notes{margin-left:auto}}
-@media(max-width:420px){header{padding-inline:5px;gap:3px;font-size:13px}button{padding-inline:8px}}
-</style>
-<header><b>Launcher 交互对照</b><small>本地预览 · 模拟后端</small>
-<section role="group" aria-label="对照版本"><button aria-pressed="false" disabled>当前版</button><button aria-pressed="false" disabled>之前的设计稿</button><button aria-pressed="true" disabled>整合后</button></section><button id="notes">改动说明</button></header>
-<iframe id="live" aria-label="Launcher" sandbox="allow-scripts"></iframe>
-<iframe id="previous" aria-label="之前的设计稿" sandbox="allow-scripts allow-downloads" hidden></iframe>
-<dialog><h2>三个版本怎么对照</h2>
-<p><b>当前版</b>和<b>整合后</b>共用本地 Launcher 的表单和设置。当前版以构建时的工作区为准。</p>
-<p><b>之前的设计稿</b>来自独立的旧稿模板。它有独立的样例和交互状态。切换时尽量跟随同一个任务，旧稿里的预设、修改预览和虚构工程不会进入整合版。</p>
-<h2>整合后 · 本次评审</h2>
-<ul><li>帮助 → 新手引导。<button type="button" id="firstLaunch" style="float:none;padding:2px 8px">体验首次打开</button></li><li>独立的 AI 导航、工具目录与对比入口、自动后处理开关和书签。</li><li>模型设置、内置提示词折叠栏、右侧开关、文件选择、分段按钮和悬停反馈。</li><li>OCR 三种区域实时预览、自定义选框拖动与缩放、相似度阈值判定示例。保留绿幕模式原有的媒体禁用逻辑。</li></ul>
-<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rejectProbe">下一次在新手引导中模拟密钥验证失败</label><p>上方对照栏只用于评审。真实页面使用项目的浏览器模拟后端，不连接桌面服务。请勿输入密钥。刷新会清空临时状态。</p>
-<code>REVISION</code><button autofocus>关闭</button></dialog>
-<script>
-const live=document.querySelector('#live'),prev=document.querySelector('#previous'),buttons=[...document.querySelectorAll('section button')],d=document.querySelector('dialog');
-document.querySelector('#notes').onclick=()=>d.showModal();d.querySelector('button[autofocus]').onclick=()=>d.close();
-const rejectProbe=document.querySelector('#rejectProbe');
-rejectProbe.onchange=()=>live.contentWindow.postMessage({rejectProbe:rejectProbe.checked},'*');
-const welcome=()=>live.contentWindow.postMessage({firstLaunch:true},'*');
-document.querySelector('#firstLaunch').onclick=()=>{
-  d.close();
-  if(selected!==2){
-    show(2);
-    live.contentWindow.postMessage({revised:true},'*');
-  }
-  welcome();
-};
-window.addEventListener('hashchange',()=>{
- if(location.hash==='#onboarding') document.querySelector('#firstLaunch').click();
- if(location.hash==='#ocr'){
-   show(2);
-   live.contentWindow.postMessage({revised:true},'*');
-   live.contentWindow.postMessage({navigate:'ocr'},'*');
- }
-});
-let outside=false;function backdrop(e){const r=d.getBoundingClientRect();return e.target===d&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)}
-d.onpointerdown=e=>outside=backdrop(e);d.onpointerup=e=>{if(outside&&backdrop(e))d.close();outside=false};
-let selected=2,loaded=false;
-const show=i=>{
- selected=i;
- buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
- live.hidden=i===1;prev.hidden=!live.hidden;
- document.querySelector('header small').textContent=i===1?'旧稿参考 · 独立样例':'本地预览 · 模拟后端';
-};
-window.onmessage=e=>{
- if(e.source===live.contentWindow&&e.data==='ready'){
-   buttons.forEach(b=>b.disabled=false);
-   if (location.hash==='#ocr') live.contentWindow.postMessage({navigate:'ocr'},'*');
-   if(rejectProbe.checked)rejectProbe.onchange();
- }
- if(e.source===live.contentWindow&&e.data==='guide-rejected')rejectProbe.checked=false;
- if(e.source!==live.contentWindow&&e.source!==prev.contentWindow)return;
- const {from,route}=e.data||{};
- if(typeof route!=='string')return;
- if(from==='live'&&selected===1){
-   if(!loaded){
-    loaded=true;
-    prev.srcdoc=previousHTML.replace('/*INITIAL_ROUTE*/',()=>JSON.stringify(route));
-   }else prev.contentWindow.postMessage({navigate:route},'*');
- }else if(from==='prev'&&selected!==1)live.contentWindow.postMessage({navigate:route},'*');
-};
-buttons.forEach((b,i)=>b.onclick=()=>{
- if(i===selected)return;
- const wasPrev=selected===1;
- if(i===1)live.contentWindow.postMessage({readRoute:true},'*');
- else {
-   live.contentWindow.postMessage({revised:i===2},'*');
-   if(wasPrev)prev.contentWindow.postMessage({readRoute:true},'*');
- }
- show(i)
-});
-const previousHTML=PREVIOUS_HTML;
-const liveHTML=APP_HTML;
-live.srcdoc=location.hash==='#onboarding'?liveHTML.replace('<html lang=', '<html data-welcome lang='):liveHTML;
-</script></html>
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:#18191c;color:#f1f1f3;font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif}
+header,.controls,nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px}header,.controls{padding:8px 16px;border-bottom:1px solid #3c3d42;background:#242529}
+header strong{margin-right:auto;font-size:16px}nav{gap:3px;padding:3px;background:#17181b;border-radius:9px}
+button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #56575d;border-radius:6px;background:#303137;padding:4px 9px}
+nav button{border:0;background:none;color:#c8c8cd}button:hover{background:#44454c}button[aria-pressed=true]{background:#513d31;color:#ffc08a}
+:focus-visible{outline:2px solid #ffbc82;outline-offset:2px}.controls{gap:8px 16px;color:#dedee2;font-size:13px}.controls label{display:inline-flex;align-items:center;gap:8px}
+main{flex:1;min-height:0;width:100%;margin:auto;position:relative}iframe{display:block;width:100%;height:100%;border:0;background:#222}
+[hidden]{display:none!important}dialog{color:inherit;background:#292a2f;border:1px solid #515259;border-radius:12px;padding:20px;width:min(660px,96vw)}dialog::backdrop{background:#101114aa}
+h2{margin:0;font-size:18px}table{width:100%;border-collapse:collapse}td{padding:9px 5px;border-top:1px solid #47484e}td:last-child{min-width:84px;color:#ffd2aa}
+footer{margin-top:16px;display:flex;align-items:center;justify-content:space-between;color:#babac1}#fallback{padding:24px}#choices{display:flex;flex-wrap:wrap;gap:8px}
+</style></head><body>
+<header><strong>Launcher 交互对照</strong><nav aria-label="版本">
+<button data-version="current">当前 Launcher</button><button data-version="early">早期原型</button>
+<button data-version="previous">之前的设计稿</button><button data-version="integrated">整合后</button></nav>
+<button id="notes">改动说明</button><button id="progress">实施进度</button></header>
+<div class="controls"><label>场景<select id="scene"></select></label><button id="replay">重置场景</button>
+<label>主题<select id="theme"><option value="light">浅色</option><option value="dark">深色</option></select><span id="fixedTheme" hidden>深色 · 原稿</span></label>
+<label>宽度<select id="width"><option value="">跟随窗口</option><option value="884px">桌面 · 884 px</option><option value="660px">紧凑 · 660 px</option><option value="390px">窄屏 · 390 px</option></select></label></div>
+<main id="stage"><section id="fallback" hidden><h2>此稿可对照的场景</h2><p>此版本未设计当前场景，可选择下列页面继续查看。</p><div id="choices"></div></section></main>
+<dialog id="info"><h2 id="infoTitle"></h2><p id="description"></p><table id="ledger" aria-label="分批实施清单"></table>
+<label id="probeRow" hidden><input id="rejectProbe" type="checkbox">下次模拟密钥验证失败</label>
+<footer><small>离线模拟 · 请使用演示数据 · REVISION</small><button id="dismiss">关闭</button></footer></dialog>
+<script>/* REVIEW_SCRIPT */</script></body></html>
