@@ -43,7 +43,7 @@ function openSettings(sectionId = "", focusId = "") {
   showPage("settings");
   const settings = $("pageSettings");
   const notice = $("errorNotice");
-  const reportScroll = state.errorReport?.localRuntimeInstall && !notice.classList.contains("hidden")
+  const reportScroll = (state.errorReport?.localRuntimeInstall || state.errorReport?.downloadKind) && !notice.classList.contains("hidden")
     ? placeErrorNoticeInSettings(notice) : null;
   if (reportScroll) reportScroll.scrollTop = 0;
   refreshFfmpeg();
@@ -136,7 +136,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
       if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
-        expandServer();
+        expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
     }
@@ -167,6 +167,30 @@ async function openServerEditor({ allowBlank = false } = {}) {
     } else {
       applyErrorResult(result);
     }
+  } finally {
+    state.serverStarting = false;
+    renderServerButton();
+  }
+}
+
+async function openSampleProject() {
+  if (state.serverStarting || state.serverStopping) return;
+  hideErrorNotice();
+  state.serverStarting = true;
+  renderServerButton();
+  try {
+    const result = await bridge("start_sample_project", { port: currentServerPort(), guiLang: state.lang });
+    if (!result.ok) return applyErrorResult(result);
+    serverStatusRequest += 1;
+    serverRestartProjectPath = null;
+    state.serverRunning = true;
+    state.serverProjectPath = result.projectPath;
+    state.detectedServerUrl = "";
+    setJsonPath(result.projectPath);
+    $("openMawe").classList.remove("attention");
+    setServerStatus(result.url);
+    startServerStatusMonitor();
+    await openEditorInBrowser(result.url);
   } finally {
     state.serverStarting = false;
     renderServerButton();
@@ -236,10 +260,11 @@ async function init() {
   $("maxLen").value = state.config.maxLen || "";
   $("minWords").value = state.config.minWords || "";
   $("maxWords").value = state.config.maxWords || "";
-  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderChevron("serverCard"); renderLanguage();
+  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage();
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
   revealLauncher();
+  initializeLauncherOnboarding();
   window.dispatchEvent(new CustomEvent("mawlauncherready"));
   initializeLauncherWorkflow();
   initializeLauncherProjects();

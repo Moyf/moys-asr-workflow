@@ -50,7 +50,7 @@ NINJA_SFX_NAMES = frozenset(
 )
 # 界面静态资源（如关于页装饰图）：只允许白名单内的文件名，不开放任意读取。
 EDITOR_ASSET_ROOT = ROOT / "web" / "assets"
-EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif"})
+EDITOR_ASSET_NAMES = frozenset({"moi_dancing.gif", "moy_pride.png"})
 mimetypes.add_type("audio/ogg", ".opus")
 
 import edit  # noqa: E402
@@ -1901,10 +1901,6 @@ def build_server_page(
             "onboardingStatus": settings.onboarding_status,
         }, ensure_ascii=False),
         app_version=html.escape(f"v{edit.get_app_version()}"),
-        release_url=html.escape(
-            edit.get_app_release_url(),
-            quote=True,
-        ),
         json_display=html.escape(json_display),
         json_name_class=json_class,
         media_name_display=html.escape(media_display),
@@ -2497,6 +2493,8 @@ class EditorServer(ThreadingHTTPServer):
         if not isinstance(status, str) or status not in ONBOARDING_STATUSES:
             raise ValueError("新手引导状态不正确")
         with self.settings_lock:
+            if status == "skipped" and self.settings.onboarding_status == "completed":
+                return
             self.settings = replace(self.settings, onboarding_status=status)
             self.persist_settings()
 
@@ -4402,7 +4400,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             provider_id = request.get("providerId")
             if provider_id is not None and not isinstance(provider_id, str):
                 raise ValueError("providerId 必须是字符串")
-            models = list_models(DEFAULT_ENV_PATH, provider_id or None)
+            efforts: dict[str, list[str]] = {}
+            models = list_models(DEFAULT_ENV_PATH, provider_id or None, reasoning_efforts=efforts)
         except PermissionError as error:
             self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": str(error)})
             return
@@ -4412,7 +4411,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, OSError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
             return
-        self.send_json(HTTPStatus.OK, {"ok": True, "models": models})
+        self.send_json(HTTPStatus.OK, {"ok": True, "models": models, "reasoningEfforts": efforts})
 
     def update_ass_styles(self) -> None:
         """Persist the shared user-level style library used by Editor and Launcher."""
