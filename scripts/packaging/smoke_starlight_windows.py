@@ -17,7 +17,7 @@ from zipfile import ZipFile
 
 from starlight_windows import INSTALL_MARKER, PRODUCT_ID, PROGRAM, PROG_ID, ROOT, build
 
-FIXTURE = "071fbc443f012cb02176c37dbb59209247847642"
+FIXTURE = "671df20c8d894892f2a62203789e4da78d3d2d72"
 CLASSES = r"Software\Classes"
 OPEN_WITH = CLASSES + r"\.mosp\OpenWithProgids"
 UNINSTALL = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{" + PRODUCT_ID + "}_is1"

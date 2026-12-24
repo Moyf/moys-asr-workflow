@@ -84,7 +84,7 @@ class StarlightPackagingTests(CompactContainerAssertions, unittest.TestCase):
         workflow = (package.ROOT / ".github/workflows/starlight-preview.yml").read_text("utf-8")
         harness = (package.ROOT / "scripts/packaging/smoke_starlight_windows.py").read_text("utf-8")
         fixture = (package.ROOT / "tests/fixtures/starlight_1x.iss").read_text("utf-8")
-        self.assertEqual(workflow.count("071fbc443f012cb02176c37dbb59209247847642"), 2)
+        self.assertEqual(workflow.count("671df20c8d894892f2a62203789e4da78d3d2d72"), 2)
         self.assertIn("legacy-installer:", workflow)
         self.assertIn("smoke_starlight_windows.py --check-1x", workflow)
         self.assertNotIn("continue-on-error", workflow)
