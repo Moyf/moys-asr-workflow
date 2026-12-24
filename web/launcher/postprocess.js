@@ -1,3 +1,6 @@
+import { createOcrPreview } from "./forms/launcher-ocr-preview.js";
+import { reasoningChoices, syncReasoningSelect } from "../shared/llm-reasoning.js";
+
 export function initLauncherPostprocess(launcherRuntime) {
   "use strict";
 
@@ -47,6 +50,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let pendingAutoStepRequest = null;
   const autoStepCheckRequests = new Map();
   let llmSettingsRequest = 0;
+  let llmActionPending = false;
   const providerSettingsRequests = new Map();
   let providerStatusRequest = 0;
   let providerStatusApplied = 0;
@@ -67,6 +71,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let alignmentRunning = false;
   let activeToolboxSection = "postprocess";
   let ocrVideoManual = false;
+  const ocrPreview = createOcrPreview($, t);
   let saveStatusTimer = 0;
   let modelChoices = [];
   let modelChoicesOpen = false;
@@ -665,6 +670,18 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   }
 
+  function syncReasoning(saved, modelChanged = false) {
+    const id = $("llmProvider").value;
+    const url = $("llmBaseUrl").value.trim();
+    const item = provider(id);
+    const catalog = item.modelsUrl === url ? item.reasoningEfforts : null;
+    const choices = reasoningChoices(id, url, $("llmModel").value, catalog);
+    syncReasoningSelect($("llmReasoningMode"), choices, saved, modelChanged);
+    const hint = $("llmReasoningHint");
+    hint.dataset.i18n = "llm_reasoning_" + choices.source;
+    hint.textContent = t(hint.dataset.i18n);
+  }
+
   function renderModelChoiceList(query = "") {
     const list = $("llmModelOptions");
     const normalizedQuery = String(query || "").trim().toLocaleLowerCase();
@@ -681,7 +698,9 @@ export function initLauncherPostprocess(launcherRuntime) {
       option.textContent = model;
       option.addEventListener("mousedown", (event) => event.preventDefault());
       option.addEventListener("click", () => {
+        const changed = $("llmModel").value.trim() !== model;
         $("llmModel").value = model;
+        syncReasoning(undefined, changed);
         setFieldError("llmModel", "");
         setModelChoicesOpen(false);
         $("llmModel").focus();
@@ -741,7 +760,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     const name = $("toolboxInputName");
     const hasPath = Boolean(path);
     name.textContent = hasPath ? fileName(path) : t("toolbox_input_empty");
-    name.title = path;
+    name.dataset.title = path;
+    name.classList.toggle("same-as-input", name.textContent === $("toolboxInputPath").value.trim());
     name.classList.toggle("empty", !hasPath);
     renderChainSource(comparisonByInput.get(path)?.sourcePath);
   }
@@ -833,7 +853,14 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function renderOcrRegion() {
-    $("ocrCustomRegion").classList.toggle("hidden", $("ocrRegionMode").value !== "custom_region");
+    ocrPreview.render();
+    renderOcrSource();
+  }
+
+  function renderOcrSource() {
+    $("ocrVideoSource").textContent = t(ocrVideoManual ? "ocr_selected_video" : "ocr_project_video");
+    $("pickOcrVideo").dataset.title = t("ocr_select_video");
+    $("pickToolboxInput").dataset.title = t("ocr_select_file");
   }
 
   function renderOcrModel() {
@@ -857,9 +884,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     const ready = Boolean(runtime.ready && model.installed);
     $("ocrModelStatus").textContent = ready ? t("toolbox_ocr_model_ready") : t("toolbox_ocr_model_missing");
     $("ocrModelStatus").classList.toggle("error", !ready);
-    const settingsButton = $("openOcrSettings");
-    settingsButton.dataset.i18n = ready ? "toolbox_ocr_view_settings" : "toolbox_ocr_open_settings";
-    settingsButton.textContent = t(settingsButton.dataset.i18n);
+    $("ocrModelHint").textContent = t(model.id === "pp-ocrv6-small" ? "ocr_small_info" : "ocr_tiny_info");
+    $("ocrModelStatus").classList.toggle("ocr-sr-only", ready);
+    $("openOcrSettings").dataset.title = t(ready ? "toolbox_ocr_view_settings" : "toolbox_ocr_open_settings");
     $("runOcrDedup").disabled = busy || !ready;
   }
 
@@ -920,8 +947,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("llmProvider").value = item.id;
     $("llmBaseUrl").value = item.baseUrl || "";
     $("llmModel").value = item.model || "";
-    renderModelChoices(item.availableModels || []);
-    $("llmReasoningMode").value = item.reasoningMode || "off";
+    renderModelChoices(item.modelsUrl === $("llmBaseUrl").value.trim() ? item.availableModels : []);
+    syncReasoning(item.reasoningMode || "off");
     $("llmApiKey").value = "";
     $("llmApiKey").placeholder = "";
     $("llmCustomDisplayNameField").classList.toggle("hidden", !isCustomSlot(item));
@@ -1240,6 +1267,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   function setSettingsSaveStatus(message, kind = "", timeoutMs = 2400) {
     const status = $("llmSettingsSaveStatus");
     if (!status) return;
+    $("llmTestDocs").classList.add("hidden");
     window.clearTimeout(saveStatusTimer);
     status.textContent = message;
     status.classList.toggle("success", kind === "success");
@@ -1265,9 +1293,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("toolboxProgress").classList.toggle("hidden", !busy);
     ["toolboxScriptAlignmentModel", "runScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["toolboxTimestampScriptPath", "toolboxTimestampScriptText", "toolboxTimestampScriptModeText", "toolboxTimestampScriptModeFile", "pickToolboxTimestampScript", "toolboxTimestampLanguage", "toolboxTimestampSilenceMs", "toolboxTimestampSilenceDb", "toolboxTimestampAnchorsPath", "pickToolboxTimestampAnchors", "toolboxTimestampAudioTrack", "toolboxTimestampOutputDirectory", "pickToolboxTimestampOutput", "checkScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
-    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrReport", "postprocessConversion"].forEach((id) => {
+    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
       $(id).disabled = busy;
     });
+    syncLlmActionButtons();
     syncUtilityMediaFieldState();
     renderOcrModel();
     renderTimestampModel();
@@ -1686,6 +1715,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   async function openCompareTool(tool, button) {
     if (button.disabled) return;
+    if (activeToolboxSection !== "postprocess") selectTool("match");
     const paths = comparisonPreloadPaths();
     if (!paths.length) {
       setFieldError("toolboxInputPath", t("toolbox_need_source"));
@@ -2021,15 +2051,9 @@ export function initLauncherPostprocess(launcherRuntime) {
       const ocrModel = (Array.isArray(config.ocrModels) ? config.ocrModels : [])
         .find((item) => item.id === $("ocrModel").value);
       if (!config.ocrRuntime?.ready || !ocrModel?.installed) return false;
-      const threshold = Number($("ocrThreshold").value);
+      const threshold = $("ocrThreshold").valueAsNumber;
       const video = $("ocrVideoPath").value.trim() || autoOcrVideoPath();
-      if (!video || !VIDEO_EXTS.has(extension(video)) || !Number.isFinite(threshold) || threshold < 0 || threshold > 1) return false;
-      if ($("ocrRegionMode").value === "custom_region") {
-        const x1 = Number($("ocrRegionX1").value); const y1 = Number($("ocrRegionY1").value);
-        const x2 = Number($("ocrRegionX2").value); const y2 = Number($("ocrRegionY2").value);
-        if (![x1, y1, x2, y2].every((value) => Number.isFinite(value) && value >= 0 && value <= 100) || x2 <= x1 || y2 <= y1) return false;
-      }
-      return true;
+      return Boolean(video && VIDEO_EXTS.has(extension(video)) && threshold >= 0 && threshold <= 1 && !ocrPreview.invalidRegion());
     }
     if (stepId === "burn") {
       // 媒体文件不必预先填写：自动流程执行时直接使用转写的原始媒体；
@@ -2141,15 +2165,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (stepId !== "ocr") return "";
     const video = $("ocrVideoPath").value.trim() || autoOcrVideoPath();
     if (!video || !VIDEO_EXTS.has(extension(video))) return "ocrVideoPath";
-    if ($("ocrRegionMode").value === "custom_region") {
-      const x1 = Number($("ocrRegionX1").value); const y1 = Number($("ocrRegionY1").value);
-      const x2 = Number($("ocrRegionX2").value); const y2 = Number($("ocrRegionY2").value);
-      if (!Number.isFinite(x1) || x1 < 0 || x1 > 100) return "ocrRegionX1";
-      if (!Number.isFinite(y1) || y1 < 0 || y1 > 100) return "ocrRegionY1";
-      if (!Number.isFinite(x2) || x2 < 0 || x2 > 100 || x2 <= x1) return "ocrRegionX2";
-      if (!Number.isFinite(y2) || y2 < 0 || y2 > 100 || y2 <= y1) return "ocrRegionY2";
-    }
-    return "ocrThreshold";
+    return ocrPreview.invalidRegion() || "ocrThreshold";
   }
 
   function openAutoStep(stepId, invalidField = "", { highlightConnection = false } = {}) {
@@ -2481,7 +2497,13 @@ export function initLauncherPostprocess(launcherRuntime) {
   async function runOcrDedup() {
     const paths = resolveInputPaths();
     if (!paths) return;
-    const threshold = Number($("ocrThreshold").value);
+    const invalid = ocrPreview.invalidRegion();
+    if (invalid) {
+      $(invalid).focus();
+      setResult(t("ocr_region_invalid"), "error");
+      return;
+    }
+    const threshold = $("ocrThreshold").valueAsNumber;
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
       const message = t("toolbox_ocr_threshold_invalid");
       setFieldError("ocrThreshold", message);
@@ -2547,6 +2569,24 @@ export function initLauncherPostprocess(launcherRuntime) {
       renderAutoPostprocessState();
     }
     return false;
+  }
+
+  function syncLlmActionButtons() {
+    for (const id of ["saveLlmSettings", "testLlmConnection", "getLlmModels"]) {
+      $(id).disabled = busy || llmActionPending;
+    }
+  }
+
+  async function runLlmAction(action) {
+    if (llmActionPending || busy) return;
+    llmActionPending = true;
+    syncLlmActionButtons();
+    try {
+      await action();
+    } finally {
+      llmActionPending = false;
+      syncLlmActionButtons();
+    }
   }
 
   async function saveSettings() {
@@ -2632,11 +2672,26 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
       else {
         renderSettingsError(result);
+        const docs = {
+          deepseek: "https://api-docs.deepseek.com/quick_start/error_codes/",
+          qwen: "https://help.aliyun.com/zh/model-studio/error-code",
+          zhipu: "https://docs.bigmodel.cn/cn/api/api-code",
+          openai: "https://developers.openai.com/api/docs/guides/error-codes",
+          openrouter: "https://learn.openrouter.ai/courses/first-request/when-a-request-fails",
+        };
+        if (Object.hasOwn(docs, result.connectionService) || (result.connectionService === "" && isCustomSlot(item))) {
+          const button = $("llmTestDocs");
+          const known = Object.hasOwn(docs, result.connectionService);
+          button.textContent = t(known ? "llm_test_docs" : "key_probe_protocol_docs");
+          const url = known ? docs[result.connectionService] : docs.openai;
+          button.onclick = () => void bridge("open_url", { url });
+          button.classList.remove("hidden");
+        }
       }
       return result;
-    } catch (error) {
+    } catch {
       if (settingsRequest === llmSettingsRequest && settingsState === llmSettingsState()) {
-        setSettingsSaveStatus(String(error?.message || error || t("failed")), "error", 0);
+        setSettingsSaveStatus(t("llm_test_hint_bridge"), "error", 0);
       }
     } finally {
       $("testLlmConnection").disabled = busy;
@@ -2648,14 +2703,17 @@ export function initLauncherPostprocess(launcherRuntime) {
     setSettingsSaveStatus(t("llm_models_loading"), "", 0);
     $("testLlmConnection").disabled = true;
     $("getLlmModels").disabled = true;
+    const item = provider($("llmProvider").value);
+    const url = $("llmBaseUrl").value.trim();
+    const current = () => $("llmProvider").value === item.id && $("llmBaseUrl").value.trim() === url;
     try {
-      const item = provider($("llmProvider").value);
       const result = await bridge("get_postprocess_models", {
         providerId: item.id,
         apiKey: $("llmApiKey").value.trim(),
-        baseUrl: $("llmBaseUrl").value.trim(),
+        baseUrl: url,
         model: $("llmModel").value.trim(),
       });
+      if (!current()) return;
       if (!result.ok) {
         renderSettingsError(result);
         return;
@@ -2664,6 +2722,9 @@ export function initLauncherPostprocess(launcherRuntime) {
       const models = Array.isArray(result.models)
         ? result.models.map((value) => String(value || "").trim()).filter(Boolean)
         : [];
+      item.modelsUrl = url;
+      item.reasoningEfforts = result.reasoningEfforts || {};
+      syncReasoning();
       if (!models.length) {
         item.availableModels = [];
         renderModelChoices([]);
@@ -2674,8 +2735,9 @@ export function initLauncherPostprocess(launcherRuntime) {
       renderModelChoices(models);
       setSettingsSaveStatus(t("llm_models_loaded").replace("{count}", String(models.length)), "success", 4200);
     } catch (error) {
-      setSettingsSaveStatus(String(error?.message || error || t("failed")), "error", 0);
+      if (current()) setSettingsSaveStatus(String(error?.message || error || t("failed")), "error", 0);
     } finally {
+      if (!current()) setSettingsSaveStatus("");
       $("testLlmConnection").disabled = busy;
       $("getLlmModels").disabled = busy;
     }
@@ -2718,8 +2780,8 @@ export function initLauncherPostprocess(launcherRuntime) {
         maxChars: operation === "resegment" ? $("postprocessResegmentMaxChars").value.trim() : 0,
         generateComparison: Boolean($("postprocessGenerateComparison")?.checked),
         customPrompt,
+        // Read the saved effort alongside this provider's model on the backend.
         providerId: item.id,
-        reasoningMode: $("llmReasoningMode").value,
         mergeBilingual: Boolean($("postprocessMergeBilingual")?.checked),
         embedTranslations: Boolean($("postprocessBackfill")?.checked),
         bilingualLineOrder: $("postprocessBilingualOrder")?.value || "",
@@ -3054,9 +3116,9 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("postprocessProvider").addEventListener("change", () => { renderProvider(); rememberProviderForTask($("postprocessOperation").value, $("postprocessProvider").value); renderAutoPostprocessState(); persistAutoPlanSoon(); });
   $("postprocessOperation").addEventListener("change", () => switchLlmOperation($("postprocessOperation").value));
   $("llmProvider").addEventListener("change", () => { renderProvider($("llmProvider").value, { syncToolbox: false }); });
-  $("saveLlmSettings").addEventListener("click", () => { void saveSettings(); });
-  $("testLlmConnection").addEventListener("click", testConnection);
-  $("getLlmModels").addEventListener("click", getModels);
+  $("saveLlmSettings").addEventListener("click", () => { void runLlmAction(saveSettings); });
+  $("testLlmConnection").addEventListener("click", () => void runLlmAction(testConnection));
+  $("getLlmModels").addEventListener("click", () => void runLlmAction(getModels));
   $("llmModelChoicesToggle").addEventListener("mousedown", (event) => event.preventDefault());
   $("llmModelChoicesToggle").addEventListener("click", () => setModelChoicesOpen(!modelChoicesOpen));
   $("generateWaveform").addEventListener("click", () => { void generateWaveformProject(false); });
@@ -3228,10 +3290,10 @@ export function initLauncherPostprocess(launcherRuntime) {
   alignmentAutoMarkSilence();
   $("ocrVideoPath").addEventListener("input", () => {
     ocrVideoManual = Boolean($("ocrVideoPath").value.trim());
+    renderOcrSource();
     setFieldError("ocrVideoPath", "");
   });
   $("ocrRegionMode").addEventListener("change", renderOcrRegion);
-  $("ocrThreshold").addEventListener("input", () => setFieldError("ocrThreshold", ""));
   $("openLlmSettings").addEventListener("click", () => { renderProvider(); launcherRuntime.openSettings("llmSettingsSection", "llmApiKey"); });
   $("postprocessPrompt").addEventListener("input", () => {
     persistLlmPrompt();
@@ -3244,7 +3306,13 @@ export function initLauncherPostprocess(launcherRuntime) {
     setFieldError("llmCustomDisplayName", "");
   });
   $("llmModel").addEventListener("focus", () => setModelChoicesOpen(true));
+  $("llmBaseUrl").addEventListener("input", () => {
+    const item = provider($("llmProvider").value);
+    renderModelChoices(item.modelsUrl === $("llmBaseUrl").value.trim() ? item.availableModels : []);
+    syncReasoning(undefined, true);
+  });
   $("llmModel").addEventListener("input", () => {
+    syncReasoning(undefined, true);
     setFieldError("llmModel", "");
     if (modelChoices.length) setModelChoicesOpen(true, $("llmModel").value);
   });
@@ -3424,16 +3492,25 @@ export function initLauncherPostprocess(launcherRuntime) {
     setOpen(true);
     selectTool("llm");
   };
-  launcherRuntime.openToolbox = () => {
+  launcherRuntime.openToolbox = (projectPath) => {
     redesignUI.close({ focus: false });
     toolboxOpenMode = "manual";
     setOpen(true);
+    if (typeof projectPath === "string" && projectPath) {
+      if (activeToolboxSection !== "postprocess") selectTool("match");
+      $("toolboxInputPath").value = projectPath;
+      $("toolboxInputPath").dispatchEvent(new Event("input", { bubbles: true }));
+      $("toolboxInputPath").focus();
+    }
   };
   launcherRuntime.onLanguageChanged = () => {
+    syncInputName();
+    syncUtilityMediaName();
     clearScriptAlignmentCheck();
     syncProviderOptionLabels();
     if (launcherRuntime.config?.postprocessProviders?.length) renderProviderKeyStatus(provider());
     renderOcrModel();
+    renderOcrRegion();
     renderTimestampModel();
     document.querySelectorAll(".toolbox-chain-file, .toolbox-chain-source").forEach(renderArtifactButton);
     syncBurnSubtitleName();
@@ -3454,6 +3531,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   launcherRuntime.onMediaPathChanged = ({ refreshOcrVideo = false } = {}) => {
     if (refreshOcrVideo) {
       ocrVideoManual = false;
+      renderOcrSource();
       $("ocrVideoPath").value = autoOcrVideoPath();
     }
     syncPaths();
