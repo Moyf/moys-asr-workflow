@@ -2,6 +2,7 @@
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
 // window.MaweContextMenus 冻结门面访问（可变状态为访问器属性，赋值语义不变）。
 // 清单位置在 editor.js 之前；editor.js 全局仅在延迟执行的回调中访问。
+import { appendSubtitleRoleActions } from '../cues/selected-subtitle-roles.js';
 import {
   getOverlayTrack,
   addOverlayAtWaveformTime,
@@ -43,7 +44,7 @@ export function initMaweContextMenus() {
   MaweDom.ctxmenu.innerHTML = '';
   // 空白波形按鼠标实际落入的 lane 决定创建轨道；但拆分动作按时间点上
   // 实际存在的两条轨道分别展示，避免用户为了拆副字幕必须先点到副轨空白。
-  const effectiveTrack = track === 'extension' ? 'extension' : 'main';
+  const effectiveTrack = track === 'extension' && MaweMultiSubtitleCore.multiSubtitleVisible() ? 'extension' : 'main';
   function addItem(label, kbd, fn, disabled = false) {
     const it = document.createElement('div');
     it.className = `item${disabled ? ' disabled' : ''}`;
@@ -427,10 +428,10 @@ export function initMaweContextMenus() {
     const stickersEnabled = MaweSettings.EDITOR_SETTINGS.stickersEnabled !== false;
     if (stickersEnabled) addItem('分配表情包…', 'T', () => MaweStickerPicker.openStickerPicker([idx], false));
     if (stickersEnabled && (MaweBoot.DATA.segments[idx].sticker || MaweBoot.DATA.segments[idx].sticker_ref)) {
-      addItem('删除表情包', '', () => {
+      addItem('移除表情包', '', () => {
         MaweStickerPicker.removeStickerCascade(idx);
         MaweCuePanel.renderAll();
-        MaweHint.flashHint('已删除', 'success');
+        MaweHint.flashHint('已移除表情包', 'success');
       }, { danger: true });
     }
     addColorSubmenu(targetIdxs);
@@ -447,7 +448,7 @@ export function initMaweContextMenus() {
     addItem('删除字幕', 'Delete', () => {
       MaweSegmentOps.deleteSegments([idx]);
     }, { danger: true });
-    if (MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
+    if (MaweMultiSubtitleCore.multiSubtitleVisible() && MaweMultiSubtitleCore.bindingForMainIndex(idx)) {
       addItem('解绑', 'Shift+G', () => {
         MaweSelection.selectOnly(idx);
         MaweBindingAlign.unbindSelectedSubtitlePair();
@@ -491,6 +492,8 @@ export function initMaweContextMenus() {
     addAdvancedOverlayConvert(targetIdxs);
   }
 
+  appendSubtitleRoleActions(targetIdxs, [...MaweSelection.selectedExtensionIdxs],
+    MaweMultiSubtitleCore.getActiveExtensionTrack(), 'main', addSep);
   if (MaweWordTiming.enabled) advancedList.appendChild(convertWords);
   // 「左右添加字符」与「高级操作」同组不加分隔线（账本 #31）；组前的
   // 分隔线已由上方各分支在 addWrapCharsSubmenu 之前画好。
@@ -508,6 +511,7 @@ export function initMaweContextMenus() {
 
 
   function showExtensionContextMenu(x, y, index, timeMs = null, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+    if (!MaweMultiSubtitleCore.multiSubtitleVisible()) return;
     const segment = track?.segments?.[index];
     if (!segment) return;
     MaweDom.ctxmenu.innerHTML = '';
@@ -530,6 +534,11 @@ export function initMaweContextMenus() {
       });
       MaweDom.ctxmenu.appendChild(item);
     };
+    const addSep = () => {
+      const separator = document.createElement('div');
+      separator.className = 'sep';
+      MaweDom.ctxmenu.appendChild(separator);
+    };
     const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
     addItem('在鼠标位置拆分', () => MaweSplitCore.openExtensionSplitModal(index, timeMs, track), false, false, 'B');
     const extensionSelectionOnly = MaweSelection.selectedExtensionIdxs.size > 1
@@ -551,6 +560,11 @@ export function initMaweContextMenus() {
     const deleteIndices = extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index];
     addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
+    // 被动联选只提示绑定关系。右键该行时，换轨和配对操作只处理点中的副字幕。
+    const isPassive = (idx) => MaweState.selection.isPassiveExtension?.(idx) === true;
+    const roleBatch = MaweSelection.selectedExtensionIdxs.has(index) && !isPassive(index);
+    appendSubtitleRoleActions(roleBatch ? MaweSelection.activeMainIndices() : [],
+      roleBatch ? deleteIndices.filter((idx) => !isPassive(idx)) : [index], track, 'extension', addSep);
     if (binding) addItem('对齐主字幕时间范围', () => MaweBindingAlign.alignExtensionToMainTimeRange(index, track), false, false, 'H');
     if (binding) addItem('解绑', () => {
       MaweSelection.selectOnlyExtension(index);

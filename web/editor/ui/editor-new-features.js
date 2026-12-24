@@ -28,6 +28,13 @@
   };
   const coachCopy = {
     zh: {
+      forge: ['字幕铁匠', '用这个开关控制手动合并字幕时的火花和音效。'],
+      trim: ['其他符号', '在这里输入用空格隔开的标点。下方会预览拆分时会移除哪些符号。'],
+      timing: ['文本打轴', '打开工具，粘贴文稿。点「开始连续输入」后，在波形上拖出每句话的时间范围。'],
+      audio: ['预览音轨', '在这里选择要试听的音轨。切换不会改变工程选轨。'],
+      audioProject: ['先打开多音轨工程', '选择关联多音轨媒体的工程，再到播放器音量旁选择「预览音轨」。'],
+      overlay: ['重叠', '开启后，单选一条叠加字幕，用 Z 和 X 调整起止点。'],
+      markers: ['标记', '开启标记后，双击标记轨的空白处添加标记，输入名称后按 Enter。'],
       help: ['回看新功能', '点这里打开新功能卡片。'],
       command: ['搜索命令', () => `点击这里，或按 ${window.AsrEditorUtils.modKeyLabel()}+K，搜索要用的功能或设置。`],
       safe: ['显示安全区参考线', '打开后，视频预览里会显示 5% 和 10% 安全区参考线。'],
@@ -37,6 +44,13 @@
       import: ['先导入媒体', '导入音频或视频后，再标记要从导出中移除的空隙。'],
     },
     en: {
+      forge: ['Subtitle Blacksmith', 'Use this switch to control sparks and sound effects when you merge cues manually.'],
+      trim: ['Other symbols', 'Enter symbols here and check the preview below. Leave out any punctuation you want to keep.'],
+      timing: ['Text timing', 'Open this tool and paste a script. Choose Start continuous input, then drag on the waveform for each cue.'],
+      audio: ['Preview audio track', 'Choose a track to audition here. The project track stays the same.'],
+      audioProject: ['Open a multi-track project', 'Choose a project linked to media with multiple audio tracks, then look beside the volume control.'],
+      overlay: ['Overlap', 'With Overlap on, select one overlay cue and use Z and X to adjust its start and end.'],
+      markers: ['Markers', 'With marker editing on, double-click an empty spot in the marker lane, type a name and press Enter.'],
       help: ['Revisit What’s New', 'Click here to open the new feature cards.'],
       command: ['Search commands', () => `Click here or press ${window.AsrEditorUtils.modKeyLabel()}+K to find an action or setting.`],
       safe: ['Show safe area guides', 'Turn this on to see the 5% and 10% guides in the video preview.'],
@@ -59,6 +73,17 @@
       message: typeof message === 'function' ? message() : message,
       dismissLabel: english ? 'Got it' : '知道了', delayMs: 280 });
   };
+  const toolbarAction = (id, coach) => ({
+    available: () => gallery.visible(document.getElementById(id)),
+    run() {
+      MaweHelpPanel.helpFloatingPanel.close();
+      const target = document.getElementById(id);
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      focusAndFlash(target, coach);
+    },
+  });
+  const previewAudio = () => document.getElementById('media-preview-audio-track');
+  const multiTrackProject = toolbarAction('open-project', 'audioProject');
   const settingsAction = (name, id, coach) => {
     const tabId = `editor-settings-tab-${name}`;
     const target = () => {
@@ -105,6 +130,22 @@
     languageEvent: 'mawe:languagechange',
     modKeyLabel: window.AsrEditorUtils.modKeyLabel,
     actions: {
+      textTimingEntry: toolbarAction('text-timing-manage', 'timing'),
+      markerEntry: toolbarAction('markers-quick-toggle', 'markers'),
+      overlayEntry: toolbarAction('overlay-quick-toggle', 'overlay'),
+      previewAudioEntry: {
+        available: () => Boolean(config?.previewAudioUrl && previewAudio()
+          && (gallery.visible(previewAudio()) || multiTrackProject.available())),
+        run() {
+          const menu = previewAudio();
+          if (!gallery.visible(menu)) return multiTrackProject.run();
+          MaweHelpPanel.helpFloatingPanel.close();
+          menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          focusAndFlash(menu, 'audio', menu.parentElement);
+        },
+      },
+      splitTrimSettings: settingsAction('split-merge', 'split-trim-extra-symbols', 'trim'),
+      mergeForgeSettings: settingsAction('easter-eggs', 'merge-forge-effect', 'forge'),
       safeAreaSettings: settingsAction('subtitle-preview', 'safe-area-guides-toggle', 'safe'),
       diagnosticsSettings: settingsAction('developer', 'editor-performance-diagnostics', 'diagnostics'),
       helpEntry: {

@@ -187,8 +187,10 @@
     "确认标记、删除标记和修改空隙是不同操作；确认复核状态不会实际剪切媒体。导出前检查保留区间。": "Confirming a marker, deleting it and modifying gaps are separate operations. Confirming review status does not cut the media. Check the retained ranges before export.",
     "FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。": "FFmpeg will re-encode the source video with current subtitles; long videos may take a while.",
     "将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。": "Burn current subtitles into the source video as MP4; with ASS mode off, use the library’s assigned SRT burn style.",
+    '逐句 ASS 定位': 'ASS cue positioning',
     '主字幕 ASS 定位': 'Main ASS cue positioning',
     '副字幕 ASS 定位': 'Secondary ASS cue positioning',
+    '叠加字幕 ASS 定位': 'Overlay ASS cue positioning',
     '选择副字幕，选中后拖动 ASS 位置': 'Select the secondary cue, then drag its ASS position',
     '烧录编码设置': 'Burn encoding settings',
     '画质 CRF': 'Quality CRF',
@@ -378,6 +380,7 @@
     '消息提示': 'Notifications',
     '消息提示显示位置': 'Notification display position',
     '上方': 'Top center',
+    '正上方': 'Top center',
     '右上方': 'Top right',
     '右下方': 'Bottom right',
     '消息提示位置已更新': 'Notification position updated',
@@ -566,7 +569,9 @@
     '保留版本数': 'Versions to keep',
     '开启后定时备份，手动保存也创建带时间戳的版本；超出上限清理最早版本。备份位于工程对应的 _maw/备份（英文界面为 backups）。': 'Create scheduled and manual-save snapshots; remove the oldest versions above the limit. Backups are stored in the project’s _maw/backups folder.',
     '工程备份需要本地 Server 绑定工程；浏览器另存为的文件不支持目录备份。': 'Project backups require a project bound to the local server. Files selected with browser Save As do not support directory backups.',
-    '撤销': 'Undo', '重做': 'Redo',
+    '撤销': 'Undo', '重做': 'Redo', '撤销失败': 'Could not undo',
+    '已添加中间空格': 'Inserted a space at the join', '已添加中间字符': 'Inserted a separator at the join',
+    '移除合并分隔': 'Remove merge separator',
     '新建工程': 'New project', '创建并保存一个空白工程': 'Create and save a blank project',
     '当前有未保存的改动，是否确定新建工程？将丢失未保存内容。': 'There are unsaved changes. Create a new project and discard them?',
     '打开工程': 'Open project',
@@ -902,6 +907,11 @@
     '查看诊断详情': 'View diagnostic details',
     '复制诊断': 'Copy diagnostics',
     '已复制': 'Copied',
+    '已复制诊断报告': 'Diagnostic report copied',
+    '已停止播放': 'Playback stopped',
+    '已移除表情包': 'Sticker removed',
+    '移除表情包': 'Remove sticker',
+    '移除': 'Remove',
     '复制失败，请手动选中诊断文字': 'Could not copy diagnostics. Select and copy the text manually',
     '当前环境无法直接打开已保存的文件或文件夹，请在保存位置手动打开。': 'This environment cannot open the saved file or folder directly. Open it manually from the save location.',
     '打开文件': 'Open file',
@@ -1347,6 +1357,8 @@
     '保存工作区': 'Save workspace', '另存为工作区': 'Save workspace as', '删除工作区': 'Delete workspace',
     '工作区配置 ▾': 'Workspace configuration ▾', '导出工作区配置': 'Export workspace configuration', '导入工作区配置': 'Import workspace configuration',
     '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold {alt} to temporarily separate them. When disabled, they adjust independently by default; hold {alt} to temporarily link them.',
+    '允许拖动字幕覆盖': 'Allow subtitle drag overlap',
+    '开启后，直接拖动字幕块可越过同轨相邻字幕的边界，并缩短被覆盖的部分；不改变手柄或 Shift 换轨。': 'When enabled, drag subtitle blocks directly past neighboring cues on the same track and shorten the covered portions. Handles and Shift track switching are unchanged.',
     '关闭后默认独立调整相邻字幕；按住 {alt} 临时反转为联动。开启后默认吸附联动；按住 {alt} 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold {alt} to temporarily link them. When enabled, linking is the default; hold {alt} to temporarily separate them.',
     '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。': 'Auto-snap between adjacent subtitles is on. Hold {alt} to temporarily disable it.',
     '当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。': 'Auto-snap between adjacent subtitles is off. Hold {alt} to temporarily enable it.',
@@ -1690,6 +1702,9 @@
     '删除预设': 'Delete preset', '导出库': 'Export library', '导入库': 'Import library',
     '替换规则（按顺序执行，之后执行下方操作）': 'Replacement rules (run in order before the operations below)',
     '添加规则': 'Add rule', '启用': 'Enabled', '正则': 'Regex', '上移': 'Move up', '下移': 'Move down',
+    '多种样式': 'Mixed styles', '不支持': 'N/A',
+    '部分字幕无法定位，请检查 ASS 预览后重试': 'Could not position all cues. Check ASS preview and retry.',
+    '选中的字幕没有可调整的位置': 'The selected cues have no positions to adjust.',
     '单句 ASS 样式': 'Cue ASS style', '继承默认样式': 'Inherit default style',
     '（工程内保存）': ' (saved in project)',
     '工程内句子的样式与样式库不一致': 'Cue styles in the project differ from the style library',
@@ -1800,6 +1815,7 @@
     '按文字位置拆分': 'Split at text position', '跳转到字幕并播放': 'Seek to subtitle and play',
     '渐进拆分': 'Progressive split', '复制拆分': 'Duplicate split',
     '分配表情包…': 'Assign sticker…', '删除表情包': 'Remove sticker',
+    '已清除叠加字幕表情包': 'Removed overlay subtitle sticker',
     '标记颜色': 'Mark color', '清除颜色': 'Clear color',
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
@@ -1956,7 +1972,7 @@
     '拆分已完成。需要回退时按': 'The split is complete. To roll it back, press',
     '完成！': 'Done!', '已掌握基础操作。': 'You have learned the basics.',
     '打开完整帮助': 'Open full help', '结束引导': 'Finish guide',
-    '连续字幕已合并': 'Adjacent subtitles merged', '第一条字幕': 'First subtitle', '第二条字幕': 'Second subtitle', '第三条字幕': 'Third subtitle',
+    '连续字幕已合并': 'Adjacent subtitles merged', '已合并两条字幕': 'Merged two subtitles', '示例工程不会保存，请使用另存为保留修改': 'The sample project is temporary. Use Save as to keep your changes.', '第一条字幕': 'First subtitle', '第二条字幕': 'Second subtitle', '第三条字幕': 'Third subtitle',
     '拆分完成': 'Split complete',
     '高亮字幕': 'Highlighted subtitle', '真实拆分': 'Real split', '以后想回退？': 'Need to go back later?',
     '今天的天气很好': 'The weather is nice today', '我们去散步吧': 'Let’s go for a walk',
@@ -2377,6 +2393,8 @@
     if (match) return `Media loaded: ${match[1]}`;
     match = /^已复制：(.+)$/.exec(text);
     if (match) return `Copied: ${match[1]}`;
+    match = /^已分配表情包「(.+)」$/.exec(text);
+    if (match) return `Sticker assigned: ${match[1]}`;
     match = /^已复制媒体名：(.+)$/.exec(text);
     if (match) return `Media name copied: ${match[1]}`;
     match = /^已应用纯文本编辑：(\d+) 条字幕(?:，移除 (\d+) 条空字幕行)?(?:，(\d+) 条字词时间码已清除)?$/.exec(text);
@@ -2418,6 +2436,21 @@
     if (match) return `Batch-aligned ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? `; skipped ${match[2]} unbound` : ''}`;
     match = /^将影响 (\d+) 条字幕$/.exec(text);
     if (match) return `Will affect ${match[1]} subtitles`;
+    match = /^已移动 (\d+) 条字幕(?:，(.+))?$/.exec(text);
+    if (match) {
+      const [, count, details] = match;
+      const message = `Moved ${count} subtitle${count === '1' ? '' : 's'}`;
+      return details ? `${message}, ${details.split('，').map(detail => translateText(detail, EN)).join(', ')}` : message;
+    }
+    match = /^ASS 样式 · (\d+) 条(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) return `ASS style · ${match[1]} cues` + (match[2] ? `, ${match[2]} skipped` : '');
+    match = /^已修改 (\d+) 条字幕的 ASS (样式|位置|大小)(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) {
+      const field = { 样式: 'style', 位置: 'position', 大小: 'scale' }[match[2]];
+      return `Updated ASS ${field} for ${match[1]} cue${match[1] === '1' ? '' : 's'}` + (match[3] ? `, ${match[3]} skipped` : '');
+    }
+    match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
+    if (match) return `Cleared color from ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已(裁短|移除|解绑) (\d+) 条副字幕$/.exec(text);
     if (match) {
       const action = { 裁短: 'Shortened', 移除: 'Removed', 解绑: 'Unbound' }[match[1]];
@@ -2471,6 +2504,8 @@
     if (match) return `Created overlay subtitle ${match[1]}`;
     match = /^删除\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return `Delete ${match[1]} subtitles`;
+    match = /^已删除\s+(\d+)\s+条字幕$/.exec(text);
+    if (match) return `Deleted ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已将关联字幕统一设为「(.+)」$/.exec(text);
     if (match) return `All linked subtitles set to ${translateText(match[1])}`;
     match = /^已将字幕设为「(.+)」$/.exec(text);

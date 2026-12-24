@@ -197,8 +197,9 @@
 
   function show(element) {
     pendingTarget = null;
-    if (!element.isConnected || element.closest('[data-maw-coach-target]')
-      || element.querySelector('[data-maw-coach-target]')) return;
+    // Closing a feature card can put a different button under the stationary
+    // pointer. Let the active coach speak alone until its target is dismissed.
+    if (!element.isConnected || document.querySelector('[data-maw-coach-target]')) return;
     const text = currentTitleText(element);
     target = null;
     if (!text) return;
