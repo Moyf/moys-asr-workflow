@@ -61,7 +61,9 @@
       }
     }
     for(const box of checkboxesInPanels){
-      const role=split?"switch":originalRoles.get(box);
+      const inDrawer=!!box.closest("#postprocessSheetBody");
+      box.classList.toggle("auto-head-switch",inDrawer);
+      const role=split||inDrawer?"switch":originalRoles.get(box);
       if(role)box.setAttribute("role",role);else box.removeAttribute("role");
     }
     if(split){
@@ -87,6 +89,6 @@
       modelIcon.remove();
       pinToggle.removeAttribute("aria-description");
       if(info.nextElementSibling!==holder)holder.before(info);
-      info.textContent=tr("toolbox_llm_hint");
+      info.textContent=tr(currentStep && llm ? "workspace_"+(llmCopy[currentOperation]||"custom") : "toolbox_llm_hint");
     }
   }

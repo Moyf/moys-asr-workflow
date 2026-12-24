@@ -1,7 +1,10 @@
   const revised = () => document.documentElement.classList.contains("revised");
   const toolbox = $("navToolbox"), ai = document.createElement("button");
   ai.type="button"; ai.id="navAI"; ai.className="nav-item";
-  ai.innerHTML='<svg class="i" aria-hidden="true"><use href="#i-spark"></use></svg><span data-i18n="redesign_ai_group"></span>';
+  ai.innerHTML='<svg class="i" viewBox="0 0 24 24" aria-hidden="true">'+
+    '<path d="M10 5C11.3 10.7 12.3 11.7 18 13C12.3 14.3 11.3 15.3 10 21C8.7 15.3 7.7 14.3 2 13C7.7 11.7 8.7 10.7 10 5Z"/>'+
+    '<path d="M19 2v6m-3-3h6"/></svg><span data-i18n="workspace_nav_ai"></span>';
+  ai.setAttribute("data-tooltip-on-focus","");
   toolbox.after(ai);
   let lastTool = $("toolboxMatchTab"), lastAI = $("toolboxProofreadTab");
   function highlight(){
@@ -51,7 +54,8 @@
     const split=revised(), llm=currentTool==="llm";
     const current=nav.querySelector(".toolbox-tab.active");
     if(current&&!currentStep){if(llm)lastAI=current;else lastTool=current}
-    ai.classList.toggle("hidden",!split);ai.querySelector("span").textContent=tr("redesign_ai_group");
+    ai.classList.toggle("hidden",!split);
+    ai.dataset.title=ai.querySelector("span").textContent=tr("workspace_nav_ai");
     nav.querySelectorAll("h3,.toolbox-tab").forEach(el=>{
       const isAI=el.dataset.tool==="llm"||el.dataset.i18n==="redesign_ai_group";
       el.classList.toggle("off-workspace",split&&isAI!==llm);

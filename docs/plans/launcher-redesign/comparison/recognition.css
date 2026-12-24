@@ -7,12 +7,7 @@
 .review-title,.review-preset-controls,.review-title h2,.review-title button {
   display:flex;align-items:center;flex-wrap:wrap;gap:8px
 }
-.review-title h2 {font-size:15px;font-weight:650;gap:10px;margin:0 auto 0 0}
-.review-title h2 .keycap {display:none}
-.review-title h2::before {
-  content:"2";width:20px;height:20px;display:grid;place-items:center;border-radius:50%;
-  background:var(--accent-tint);font-size:12px;font-weight:700;color:var(--accent)
-}
+.review-title h2 {margin:0 auto 0 0}
 .review-preset-controls {min-width:0;flex-wrap:nowrap;max-width:100%}
 #reviewPresetChoice {
   flex-wrap:nowrap;gap:8px;max-width:min(220px,45cqw);min-width:0;height:32px;padding:0 11px;
@@ -45,8 +40,13 @@
 #recognitionCard .recognition-summary-row {margin-top:14px;padding-bottom:12px}
 .review-task-row {border-top:1px solid var(--border-subtle);padding-top:12px}
 #recognitionCard :is(.recognition-summary-row,.review-task-row)>strong {font-weight:600}
-.review-task-overview {color:var(--text-muted);font-size:13px;overflow-wrap:anywhere}
-.review-limited {color:var(--amber)}
+.review-task-overview {display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--text-muted);font-size:13px}
+.review-task-overview span {white-space:nowrap}
+@container (min-width:480px){
+  .review-task-overview {column-gap:0}
+  .review-task-overview span+span::before {content:" · ";white-space:pre}
+}
+.review-limited,#recognitionCard #recognitionSummary .summary-chip.review-limited {color:var(--amber)}
 #recognitionCard .recognition-summary-row button {margin-top:0}
 #recognitionCard #recognitionSummary {min-width:0;gap:8px;align-items:center}
 #recognitionCard #recognitionSummary .summary-chip {
@@ -123,7 +123,7 @@
 #reviewSaveDialog h2 {margin:0 0 8px;font-size:16px}
 #reviewSaveDialog label {display:grid;gap:6px;font-size:13px;margin-top:16px}
 #reviewSaveDialog footer {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-@container (max-width:540px){
+@container (max-width:479px){
   #recognitionCard :is(.recognition-summary-row,.review-task-row) {grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
   #recognitionCard #recognitionSummary,.review-task-overview {grid-row:2;grid-column:1/-1}
 }
@@ -135,50 +135,61 @@
   #asrPresetModal .asr-preset-list-header .hint {display:none}
   #asrPresetModal .asr-preset-modal-card {height:calc(100dvh - 16px)}
 }
-.revised :is(#reviewModelSheet,#postprocessSheet) {
+.revised :is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) {
   inset:0 auto 0 0;width:clamp(320px,100vw - 180px,640px);max-width:100vw;
   border:0;border-right:1px solid var(--border)
 }
 .revised #postprocessSheet:not(.open) {transform:translateX(-105%)}
-#reviewModelSheet {
+:is(#reviewModelSheet,#reviewApiSheet) {
   position:fixed;margin:0;padding:0;flex-direction:column;
   height:100dvh;max-height:none;line-height:1.55;
   color:var(--text-primary);background:var(--bg-panel);box-shadow:var(--shadow-3)
 }
-#reviewModelSheet[open] {display:flex}
-#reviewModelSheet::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
+:is(#reviewModelSheet,#reviewApiSheet)[open] {display:flex}
+:is(#reviewModelSheet,#reviewApiSheet)::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
 @media(prefers-reduced-motion:no-preference){
   /* 关闭原生 dialog 后，保留顶层和遮罩直到滑出结束。 */
-  #reviewModelSheet {
+  :is(#reviewModelSheet,#reviewApiSheet) {
     transform:translateX(-105%);
     transition:transform .22s cubic-bezier(.2,.8,.2,1),display .22s allow-discrete,overlay .22s allow-discrete
   }
-  #reviewModelSheet::backdrop {
+  :is(#reviewModelSheet,#reviewApiSheet)::backdrop {
     opacity:0;
     transition:opacity .2s ease,display .22s allow-discrete,overlay .22s allow-discrete
   }
-  #reviewModelSheet[open] {transform:none}
-  #reviewModelSheet[open]::backdrop {opacity:1}
-  #reviewModelSheet:not([open]),#reviewModelSheet:not([open])::backdrop {pointer-events:none}
+  :is(#reviewModelSheet,#reviewApiSheet)[open] {transform:none}
+  :is(#reviewModelSheet,#reviewApiSheet)[open]::backdrop {opacity:1}
+  :is(#reviewModelSheet,#reviewApiSheet):not([open]),:is(#reviewModelSheet,#reviewApiSheet):not([open])::backdrop {pointer-events:none}
   @starting-style {
-    #reviewModelSheet[open] {transform:translateX(-105%)}
-    #reviewModelSheet[open]::backdrop {opacity:0}
+    :is(#reviewModelSheet,#reviewApiSheet)[open] {transform:translateX(-105%)}
+    :is(#reviewModelSheet,#reviewApiSheet)[open]::backdrop {opacity:0}
   }
 }
 @media(prefers-reduced-motion:reduce){
   .revised :is(#postprocessSheet,#postprocessScrim) {transition:none}
 }
-#reviewModelSheet .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
-#reviewModelSheet header button {font-size:20px;background:none;border:0;color:var(--text-secondary);width:32px;padding:0}
+/* 配置抽屉共用标题栏、导航和滚动行为。未启用的步骤仍可选中和配置。 */
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-head {line-height:1.55}
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-head button {
+  display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;
+  font-size:20px;line-height:1;color:var(--text-secondary);background:none
+}
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-head button:is(:hover,:focus-visible) {
+  color:var(--text-primary);background:var(--bg-raised)
+}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail {
+  gap:8px;line-height:1.55;scroll-padding:8px;overscroll-behavior:contain;scrollbar-width:thin
+}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button {
+  min-height:38px;border-radius:9px;color:var(--text-secondary)
+}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button:is(:hover,:focus-visible) {background:var(--bg-panel)}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail .active {color:var(--accent);font-weight:600}
 #reviewModelSheet footer {justify-content:space-between}
 #reviewModelSheet footer button {flex:none}
 #reviewModelSheet .provider-row {display:none}
-#reviewModelSheet .postprocess-step-rail {gap:8px}
 #reviewModelSheet .postprocess-step-rail[inert] {opacity:.6}
-:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button {border-radius:9px}
-#reviewModelSheet .postprocess-step-rail button {min-height:38px;color:var(--text-secondary)}
-#reviewModelSheet .postprocess-step-rail button:hover {background:var(--bg-panel)}
-#reviewModelSheet .postprocess-step-rail .active {color:var(--accent);font-weight:600}
 .revised #postprocessSheetSteps .step-dot {display:none}
 .revised #postprocessSheetSteps button:has(> .step-dot:not(.on)) {color:var(--text-muted)}
 #reviewModelSheet .postprocess-sheet-body>h3 {margin:0;font-size:16px}
@@ -254,7 +265,7 @@
 @media(max-width:740px){
   :is(#reviewModelSheet,#postprocessSheet) .postprocess-sheet-main {flex-direction:column}
   :is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail {width:100%;flex-direction:row;overflow:auto;padding:8px;border:0;border-bottom:1px solid var(--border-subtle)}
-  :is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button {padding:6px 10px;white-space:nowrap;flex:none}
+  :is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button {padding:6px 10px;gap:8px;white-space:nowrap;flex:none}
   #postprocessSheet .postprocess-sheet-pane {min-height:0}
   #postprocessSheet .postprocess-sheet-foot {flex-wrap:wrap}
 }

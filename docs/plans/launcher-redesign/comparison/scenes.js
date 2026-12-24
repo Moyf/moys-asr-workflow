@@ -3,6 +3,17 @@ const reviewMedia = "D:\\Videos\\访谈\\访谈-第三期-完整版.mp4";
 const reviewDemoKey = "sk-" + "x".repeat(28) + "demo";
 window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   const { scene, theme, version } = window.reviewOptions;
+  const postDemo=scene==="postprocess" && version==="integrated";
+  const doneDemo=scene==="done" && version==="integrated";
+  const reviewResult=(srtPath,stepTotal,keep,request)=>({
+    srtPath,jsonPath:srtPath.replace(/\.srt$/i,".mosp"),segmentCount:412,
+    ...(version==="integrated" && {reviewStepTotal:stepTotal,reviewAsrEstimate:reviewAsrEstimate(request,reviewDashScopeRate)}),
+    ...(version==="integrated" && keep && stepTotal>0 && {
+      postprocessRunDirectory:srtPath.replace(/\.srt$/i,"_中间结果"),
+      completionManifestPath:srtPath.replace(/\.srt$/i,"_中间结果\\manifest.json")
+    })
+  });
+  let skipToPost=postDemo;
   const media = version==="integrated" && scene!=="queue" ? reviewMedia : "D:\\Demo\\访谈-第三期.mp4";
   if (version==="integrated") {
     const tracks = api.get_audio_tracks, output = api.default_output;
@@ -16,6 +27,7 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     api.default_output = async request => {
       const result = await output(request);
       if (isInterview(request.mediaPath)) result.path=result.path.replace("\\_maw\\","\\");
+      if (doneDemo && isInterview(request.mediaPath)) result.path=result.path.replace(/-完整版(?=\.)/,"");
       return result;
     };
   }
@@ -50,11 +62,15 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     stage("write");
     if (align === "after_write") stage("align");
     frames("done");
-    for (const {id} of steps) {
+    if(version==="integrated"){
+      if(skipToPost)for(const entry of timeline)entry[0]=0;
+      launcherRuntime.reviewStepProgress.prepare(steps,runId,timeline,skipToPost);
+      skipToPost=false;
+    } else for (const {id} of steps) {
       timeline.push([3, {type:"postprocess_pipeline", stage:"step_start", step:id}]);
       timeline.push([0, {type:"postprocess_pipeline", stage:"step_done", step:id}]);
     }
-    timeline.push([0, {type:"done", result:{srtPath, jsonPath:srtPath.replace(/\.srt$/i,".mosp"), segmentCount:412}}]);
+    timeline.push([0, {type:"done", result:reviewResult(srtPath,steps.length,autoPostprocess?.retainIntermediate,payload)}]);
     function advance() {
       while (timeline.length) {
         const [seconds, event] = timeline.shift();
@@ -66,20 +82,22 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     return {ok:true};
   };
   setTheme(theme);
-  if (["ready", "nokey", "running", "done", "sheet"].includes(scene)) {
+  const reviewBatch = version==="integrated" && ["batch","queue"].includes(scene);
+  if (["ready", "nokey", "running", "done", "sheet"].includes(scene) || reviewBatch || postDemo) {
     setMedia(media);
     if (scene !== "nokey") $("apiKey").value = version==="integrated" ? reviewDemoKey : "sk-" + "x".repeat(32);
     launcherWorkflow.refresh();
   }
-  if (scene === "sheet") {
+  const reviewSheet=scene==="sheet" && version==="integrated";
+  if (scene === "sheet" && !reviewSheet) {
     $("autoPostprocessEnabled").click();
     $("configureAutoReplace").click();
-  } else if (scene === "done") {
+  } else if (scene === "done" && !doneDemo) {
     setRunning(true, media);
     emit({type:"done", result:{
       jsonPath:media.replace(/\.mp4$/,".mosp"), srtPath:media.replace(/\.mp4$/,".srt"), segmentCount:412
     }});
-  } else if (scene === "queue") {
+  } else if (scene === "queue" && !reviewBatch) {
     emit({type:"dropMediaBatch", paths:[media, "D:\\Demo\\访谈-第四期.mp4", "D:\\Demo\\片尾.wav"]});
     emit({type:"batchStarted",total:3});
     ["done","running"].forEach((status,index)=>emit({type:"batchItem",index,itemId:"batch-"+(index+1),status,
@@ -93,21 +111,36 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     $("navToolbox").click();
     $(routes[scene]).click();
   } else if (["projects","workbench","batch"].includes(scene)) navigateTo(scene);
-  if (scene==="ready" || scene==="running") {
+  if (scene==="ready" || scene==="running" || reviewSheet || reviewBatch || postDemo || doneDemo) {
     $("postprocessReplacements").value="m o s e => MOSE";
     $("postprocessReplacements").dispatchEvent(new Event("input",{bubbles:true}));
     if (!$("autoPostprocessEnabled").checked) $("autoPostprocessEnabled").click();
-    if (!$("autoStepReplace").checked) $("autoStepReplace").click();
-    if (scene==="running") requestAnimationFrame(()=>$("start").click());
+    const configured=postDemo || doneDemo?["Replace","Proofread","Resegment"]:["Replace"];
+    if(postDemo)configured.push("Translate");
+    for(const id of configured) {
+      const step=$("autoStep"+id);
+      if(step.checked)continue;
+      step.checked=true;
+      step.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    if (reviewSheet) $("configureAutoReplace").click();
+    if (doneDemo) {
+      const srt=media.replace(/-完整版\.mp4$/,".srt");
+      setRunning(true,media);
+      for(const id of configured)emit({type:"postprocess_pipeline",stage:"step_done",step:id.toLowerCase()});
+      emit({type:"done",result:{...reviewResult(srt,configured.length,true,formPayload()),reviewElapsedSeconds:98}});
+    }
+    if (scene==="running" || postDemo) requestAnimationFrame(()=>$("start").click());
   }
   parent.postMessage({reviewReady:true},"*");
   function reportScene() {
     let next=reviewRoute();
     if(next==="transcribe"){
       if($("postprocessSheet").classList.contains("open")) next="sheet";
-      else if(state.running) next="running";
+      else if(state.running) next=postDemo?"postprocess":"running";
       else if(!$("transcriptionResult").classList.contains("hidden")) next="done";
       else if(!$("mediaPath").value) next="empty";
+      else if(version==="integrated" && provider().requiresApiKey===false) next="ready";
       else next=$("start").disabled && !$("apiKey").value && !isLocalProvider()?"nokey":"ready";
     } else if(next==="settings") {
       next=document.querySelector(".settings-tab.active")?.dataset.settingsTab;
@@ -121,6 +154,8 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   for (const id of ["taskProgressLive","transcriptionResult"]) {
     observer.observe($(id),{attributes:true,attributeFilter:["class"]});
   }
+  // Esc 关闭抽屉不触发 click，场景选择器也要跟着回到转写页。
+  if(version==="integrated")observer.observe($("postprocessSheet"),{attributes:true,attributeFilter:["class"]});
 }));
 window.addEventListener("message",event=>{
   if(event.source===parent && ["dark","light"].includes(event.data?.theme)) setTheme(event.data.theme);

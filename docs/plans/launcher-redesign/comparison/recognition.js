@@ -222,7 +222,7 @@ function setupReviewRecognition({make,button,icon}) {
     setCurrentAsrPreset(name,options);
     showAsrPresetStatus("");
   }
-  if (["ready","running","done"].includes(window.reviewOptions.scene)) setCurrentAsrPreset("口播默认",base);
+  if (["ready","running","postprocess","done","sheet"].includes(window.reviewOptions.scene)) setCurrentAsrPreset("口播默认",base);
 
   const modal=$("asrPresetModal");
   const hint=make("p","绑定模型的预设会同时切换识别服务和模型。密钥由各服务单独管理。");
@@ -380,6 +380,9 @@ function setupReviewRecognition({make,button,icon}) {
   const keyInput=$("apiKey");
   const asrKey=setupKeyControl(keyInput);
   const llmKey=setupKeyControl($("llmApiKey"));
+  $("reviewApiSheet").addEventListener("beforetoggle",event=>{
+    if(event.newState==="closed")llmKey.hide();
+  });
   $("llmProvider").addEventListener("change",llmKey.hide);
   $("llmModel").addEventListener("input",llmKey.hide);
   $("llmModelOptions").addEventListener("click",llmKey.hide);
@@ -476,6 +479,7 @@ function setupReviewRecognition({make,button,icon}) {
     item.dataset.provider=option.value;
     item.className="";
     item.onclick=()=>{
+      item.scrollIntoView({block:"nearest",inline:"nearest"});
       if(picker.value===option.value)return;
       models.set(picker.value,$("model").value);
       picker.value=option.value;
@@ -532,7 +536,15 @@ function setupReviewRecognition({make,button,icon}) {
   }
   if (window.reviewOptions.open==="models") requestAnimationFrame(()=>keyLink.click());
   if (window.reviewOptions.open==="terms") requestAnimationFrame(()=>openSheet(true));
-  if (window.reviewOptions.open==="presets") requestAnimationFrame(()=>manage.click());
+  if (window.reviewOptions.open==="presets") {
+    requestAnimationFrame(()=>manage.click());
+    // 直达时若浏览器阻止搜索框自动聚焦，第一次按键仍由预设窗口处理。
+    document.addEventListener("keydown",event=>{
+      if (event.target!==document.body || modal.classList.contains("hidden"))return;
+      if (event.key==="Escape") {event.preventDefault();closeAsrPresetManager();}
+      if (event.key==="Tab") {event.preventDefault();$("asrPresetSearch").focus();}
+    });
+  }
   if (["options","config"].includes(window.reviewOptions.open)) requestAnimationFrame(()=>{
     if (window.reviewOptions.open==="options") rail.querySelector('[data-provider="bcut"]').click();
     expand.click();
@@ -582,7 +594,10 @@ function setupReviewRecognition({make,button,icon}) {
     if($("debugRaw").checked)details.push("调试模式");
     const detail=details.join(" · ");
     overview.hidden=!detail;
-    if(overview.textContent!==detail)overview.textContent=detail;
+    if(overview.getAttribute("aria-label")!==detail){
+      overview.setAttribute("aria-label",detail);
+      overview.replaceChildren(...details.map(text=>make("span",text)));
+    }
     overview.classList.toggle("review-limited",$("testRun").checked);
   };
 }

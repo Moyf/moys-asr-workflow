@@ -1,3 +1,20 @@
+// Use one duration for the media label and this job's offline estimate.
+const reviewMediaSamples = new Map([
+  [audioTrackPathKey(reviewMedia),[reviewQueueMedia.get(reviewMedia),"1920×1080","486 MB"]],
+  [audioTrackPathKey("D:\\Demo\\clip.mp4"),[reviewQueueMedia.get("D:\\Demo\\clip.mp4"),"1280×720","32 MB"]],
+  [audioTrackPathKey("D:\\Demo\\片尾.wav"),[30,"48 kHz","5.5 MB","1 条音轨"]]
+]);
+
+function reviewAsrEstimate({providerId,modelId,mediaPath,region,testRun,lengthLimit},rate) {
+  // Only the time-based, CNY-priced sample models have sufficient usage data.
+  if(providerId!=="qwen" || region!=="beijing" || (lengthLimit && !testRun) ||
+     !["qwen-audio-3.0-asr-flash-filetrans","qwen3-asr-flash-filetrans","fun-asr"].includes(modelId))return;
+  const duration=reviewMediaSamples.get(audioTrackPathKey(mediaPath))?.[0] ?? reviewQueueMedia.get(mediaPath);
+  if(!Number.isFinite(duration) || duration<=0 || !Number.isFinite(rate) || rate<=0)return;
+  const seconds=testRun?Math.min(duration,120):duration;
+  return {seconds,yuan:seconds*rate};
+}
+
 window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   const make = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
   const button = text => Object.assign(make("button",text),{type:"button",className:"inline-link"});
@@ -26,16 +43,12 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   const meta = make("div","");
   meta.className = "review-media-meta";
   // 离线样例只提供已知属性。视频音轨数来自与音轨下拉框相同的探测结果。
-  const samples = new Map([
-    [audioTrackPathKey(reviewMedia),["23:41","1920×1080","486 MB"]],
-    [audioTrackPathKey("D:\\Demo\\clip.mp4"),["01:26","1280×720","32 MB"]],
-    [audioTrackPathKey("D:\\Demo\\片尾.wav"),["00:30","48 kHz","5.5 MB","1 条音轨"]]
-  ]);
   let lastMeta;
   function renderMediaMeta(media) {
     const key=audioTrackPathKey(media);
     const format=ext(media);
-    const items=samples.get(key) || (MEDIA_EXTS.has(format)?[format.slice(1).toUpperCase()]:[]);
+    const sample=reviewMediaSamples.get(key);
+    const items=sample?[reviewDuration(sample[0]),...sample.slice(1)]:(MEDIA_EXTS.has(format)?[format.slice(1).toUpperCase()]:[]);
     const count=state.audioTrackCount;
     const values=VIDEO_EXTS.has(format) && state.audioTrackPath===key && Number.isInteger(count)
       ? [...items,count+" 条音轨"] : items;
@@ -85,6 +98,35 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   };
   wrapControl(output,folder);
   const syncRecognition = setupReviewRecognition({make,button,icon});
+  setupReviewBatch({make,button,icon});
+  setupReviewProjects({make,button,icon});
+  launcherRuntime.reviewStepProgress=setupReviewStepProgress({make,button,icon});
+  launcherRuntime.reviewTaskPanel=setupReviewTaskPanel({make,button,icon});
+  launcherRuntime.reviewEditor=setupReviewEditor({make,button,icon});
+  launcherWorkflow.refresh();
+  if (window.reviewOptions.open==="api") requestAnimationFrame(()=>$("autoStepProofread").click());
+  // 窄窗口下两列导航变成横排，调整窗口宽度后保持选中项可见。
+  const railSize = new ResizeObserver(entries=>{
+    for(const {target} of entries) {
+      if (target.closest("dialog[open],.postprocess-sheet.open"))
+        target.querySelector(".active")?.scrollIntoView({block:"nearest",inline:"nearest"});
+    }
+  });
+  for(const rail of document.querySelectorAll(":is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail")){
+    railSize.observe(rail);
+    rail.addEventListener("keydown",event=>{
+      if(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)return;
+      const horizontal=getComputedStyle(rail).flexDirection==="row";
+      const prev=horizontal?"ArrowLeft":"ArrowUp",next=horizontal?"ArrowRight":"ArrowDown";
+      if(![prev,next,"Home","End"].includes(event.key))return;
+      const item=event.target.closest("button");
+      if(!item)return;
+      event.preventDefault();
+      const target=event.key==="Home"?rail.firstElementChild:event.key==="End"?rail.lastElementChild
+        :event.key===prev?item.previousElementSibling:item.nextElementSibling;
+      target?.focus();
+    });
+  }
   const pipeline = make("div","");
   pipeline.className="review-pipeline";
   $("workflowReadiness").after(pipeline);
@@ -98,13 +140,11 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     else if (!selected && document.activeElement!==$("mediaPath")) showPath(false);
     $("mediaCard").classList.toggle("review-complete",selected);
     syncRecognition();
-    for (const file of $("transcriptionResultFiles").children) {
-      const name=file.getAttribute("aria-label")||"";
-      file.dataset.role=/\.mosp$|\.json$/i.test(name)?"工程":/\.srt$/i.test(name)?"字幕":"产物";
-    }
-    const enabled = [...document.querySelectorAll("[data-auto-step-row]")].filter(row=>row.querySelector(".auto-step-switch").checked);
+    const rows=[...$("autoPostprocessSteps").querySelectorAll("[data-auto-step-row]")];
+    $("autoPostprocessHiddenCount").hidden=!rows.some(row=>row.classList.contains("hidden"));
+    const enabled=rows.filter(row=>row.querySelector(".auto-step-switch").checked);
     pipeline.textContent = selected && !state.running && $("autoPostprocessEnabled").checked && enabled.length
-      ? enabled.map(row=>row.querySelector("label").textContent.trim()).join(" → ") : "";
+      ? enabled.map(row=>row.querySelector(".auto-step-name [data-i18n]").textContent.trim()).join(" → ") : "";
     pipeline.hidden=!pipeline.textContent || !$("transcriptionResult").classList.contains("hidden");
   };
   let frame=0;

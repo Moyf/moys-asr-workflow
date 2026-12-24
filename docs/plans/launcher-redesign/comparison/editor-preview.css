@@ -1,0 +1,73 @@
+/* Match the two neighbouring editor/generate actions across idle, retry and batch. */
+.revised :is(#pageTranscribe,#pageBatch) > .actions:not(.review-task-finished,.review-task-merged) {
+  & :is(#start,#startBatch,.split-wrap) {flex:0 0 136px;width:136px;min-width:0}
+  & #openMawe {flex:1;min-width:0}
+  & :is(#toggleTaskLog,#openMawe,#start,#startBatch,#stopServer,#stopBatch) {
+    height:42px;padding-inline:12px;font-size:14px;white-space:nowrap;gap:8px
+  }
+  @media(max-width:760px) {
+    & :is(#start,#startBatch,.split-wrap) {flex:1 1 42%;width:auto}
+  }
+  @media(max-width:520px) {
+    & :is(#toggleTaskLog,#openMawe,#start,#startBatch,#stopServer,#stopBatch) {font-size:13px;padding-inline:8px;height:36px}
+  }
+}
+.revised #recentProjectsSettings .check-field {display:flex;width:fit-content;align-items:center;gap:8px;cursor:pointer}
+.revised #recentProjectsSettings .check-field:has(:disabled) {color:var(--text-muted);cursor:not-allowed}
+.revised #recentProjectsSettings .check-field:has(#reviewReopenLast) {
+  width:100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);border-radius:0
+}
+.revised #recentProjectsSettings .check-field + .hint {margin-top:8px;padding-inline-start:27px}
+
+#reviewEditor {
+  color:var(--text-primary);background:var(--bg-panel);border:1px solid var(--border);padding:0;margin:auto;
+  border-radius:var(--radius-lg);box-shadow:var(--shadow-3);width:min(520px,calc(100% - 28px));
+  max-height:calc(100dvh - 32px);overflow:auto;font-size:14px
+}
+#reviewEditor::backdrop {background:rgba(12,13,18,.38)}
+#reviewEditor :is(header,footer),.review-editor-file,#reviewEditorDrop,.review-editor-recent-row {
+  display:flex;align-items:center;gap:10px
+}
+#reviewEditor :is(header,footer) {padding:12px 18px}
+#reviewEditor header {border-bottom:1px solid var(--border-subtle)}
+#reviewEditor header>.i {color:var(--accent);width:17px;height:17px}
+#reviewEditor h2,#reviewEditor h3,#reviewEditor p {margin:0;line-height:1.5}
+#reviewEditor h2 {font-size:15px;font-weight:650}
+#reviewEditor header small {font-size:12px;color:var(--text-secondary);background:var(--bg-raised);border-radius:12px;padding:2px 8px}
+#reviewCloseEditor {
+  display:grid;place-items:center;width:30px;height:30px;padding:0;margin-inline-start:auto;border:0;background:none;
+  border-radius:8px;color:var(--text-secondary);cursor:pointer
+}
+#reviewCloseEditor:hover {background:var(--bg-raised);color:var(--text-primary)}
+.review-editor-content {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:20px}
+.review-editor-file {gap:12px}
+.review-editor-file>div {min-width:0;overflow-wrap:anywhere}
+.review-editor-file strong {font-size:16px;font-weight:650}
+.review-editor-file .review-file-thumb {height:44px;width:44px;border-radius:10px;background:var(--bg-raised)}
+#reviewEditor .review-editor-file p {margin-top:4px;color:var(--text-secondary);font-size:13px}
+#reviewEditorDrop {
+  justify-content:center;border:1px dashed var(--border-strong);border-radius:12px;cursor:pointer;
+  padding:16px 10px;background:var(--bg-raised);color:var(--text-secondary);min-height:86px;font-size:14px;gap:6px
+}
+#reviewEditorDrop :is(.i,span:last-child){color:var(--accent-strong)}
+#reviewEditorDrop span:last-child {text-decoration:underline;text-underline-offset:3px}
+#reviewEditorDrop:is(:hover,.drag-over) {border-color:var(--accent);background:var(--accent-tint-strong)}
+#reviewEditorDrop:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#reviewEditor [role=alert] {color:var(--red);font-size:13px}
+#reviewEditor [role=alert]:empty,#reviewEditor [hidden] {display:none}
+#reviewEditor h3 {margin-bottom:8px;font-size:13px;font-weight:600;color:var(--text-secondary)}
+#reviewEditor .review-editor-recent-row {
+  width:100%;padding:0 8px;border:0;min-height:40px;color:var(--text-primary);font-size:14px;
+  background:none;border-radius:8px;cursor:pointer
+}
+#reviewEditor .review-editor-recent-row:hover {background:var(--bg-raised)}
+.review-editor-recent-row .i {color:var(--text-muted)}
+.review-editor-recent-row span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.review-editor-recent-row small {margin-inline-start:auto;color:var(--accent-strong);font-size:13px;white-space:nowrap}
+#reviewEditor footer {justify-content:space-between;gap:12px;border-top:1px solid var(--border-subtle);color:var(--text-muted);font-size:13px}
+#reviewEditorSettings {min-height:28px;white-space:nowrap}
+@media(max-width:520px) {
+  .review-editor-content {padding:14px}
+  #reviewEditor :is(header,footer) {padding:10px 14px}
+  #reviewEditor h2,#reviewEditorDrop {font-size:13px}
+}
