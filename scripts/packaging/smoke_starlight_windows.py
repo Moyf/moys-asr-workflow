@@ -111,6 +111,10 @@ def setup_diagnostic(path: Path) -> str:
         "preparation": "preparing to install",
         "installation": "installation process starting",
         "rollback": "rolling back changes",
+        "uninstall started": "original uninstall exe:",
+        "uninstall data cleanup": "deleting uninstall data files.",
+        "uninstall aborted": "initializeuninstall returned false",
+        "uninstall handler exception": "curuninstallstepchanged raised an exception",
     }
     seen = [name for name, phrase in events.items() if phrase in log]
     return ", ".join(seen) or "no recognized event"
@@ -189,7 +193,21 @@ def main() -> None:
         run_setup(old)
         legacy.check_active(old_root, old_link, legacy.OLD)
         run_setup(old_uninstall)
-        assert legacy.registry() is None and not old_link.exists()
+        # Wait for deferred cleanup just as in the standalone 1.x rehearsal.
+        deadline = time.monotonic() + 12
+        while True:
+            registered = legacy.registry() is not None
+            shortcut = old_link.exists()
+            if not registered and not shortcut and not old_root.exists():
+                break
+            if time.monotonic() < deadline:
+                time.sleep(0.25)
+                continue
+            raise RuntimeError(
+                f"1.x uninstall incomplete: registered={registered}, shortcut={shortcut}, "
+                f"root={old_root.exists()}, uninstaller={old_uninstall.exists()}, "
+                f"selector={(old_root / 'MAW-Lite.exe').exists()}"
+            )
         print("PASS: unmodified 1.x fixture installed and removed")
         return
 
