@@ -74,21 +74,19 @@ test('Launcher artwork follows transcription state, frame order and reduced moti
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true' && window.MAWLauncher);
   const card = page.locator('#mediaCard');
-  const art = card.locator('#transcriptionArtwork');
+  const art = page.locator('#transcriptionArtwork');
   const send = data => page.evaluate(event => window.MAWLauncher.onBackendEvent(event), data);
-  const capture = name => card.screenshot({ path: info.outputPath(name + '.png') });
-  await expect(card.locator('.media-drop-art, .transcription-mascot img')).toHaveCount(5);
-  await card.locator('.media-drop-art, .transcription-mascot img').evaluateAll(images => Promise.all(images.map(image => image.decode())));
+  const capture = name => page.screenshot({ path: info.outputPath(name + '.png') });
+  const artwork = page.locator('#mediaCard .media-drop-art, #transcriptionArtwork .transcription-mascot img');
+  await expect(artwork).toHaveCount(5);
+  await artwork.evaluateAll(images => Promise.all(images.map(image => image.decode())));
   await expect(card.locator('#dropZone img[src="artwork/ready.webp"]')).toBeVisible();
   await capture('ready');
   await page.locator('#settingsButton').click();
   await page.locator('#themeDark').click();
   await page.locator('#navTranscribe').click();
   await capture('ready-dark');
-  const logo = page.locator('.nav-logo');
-  await expect(logo).toHaveAttribute('src', '../../assets/show.webp');
-  const icon = await logo.evaluate(img => img.src);
-  expect(await page.locator('link[rel="icon"]').evaluate(link => link.href)).toBe(icon);
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '../../assets/show.webp');
   await page.screenshot({ path: info.outputPath('launcher-icon.png') });
   await page.locator('#settingsButton').click();
   await page.locator('#settingsAboutTab').click();
@@ -109,8 +107,9 @@ test('Launcher artwork follows transcription state, frame order and reduced moti
     };
   });
   await send({ type: 'dropMedia', path: 'D:\\Demo\\voice.wav' });
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#start').click();
   await expect(art).toHaveAttribute('data-state', 'running');
   const strip = art.locator('.dictation-strip');
@@ -173,21 +172,24 @@ test('new transcription resets only media and output, including after closing th
   await page.locator('#navTranscribe').click();
   await send({ type: 'dropMedia', path: 'D:\\Demo\\clip.mp4' });
   await page.locator('#recognitionExpand').click();
+  await page.locator('#toggleMediaPath').click();
   await expect(page.locator('#audioTrack')).toBeVisible();
   const metrics = await page.evaluate(() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();
     return {
       mediaGap: box('label[for="mediaPath"]').top - box('#selectedMediaSummary').bottom,
-      providerGap: box('label[for="provider"]').top - box('.recognition-summary-row').bottom,
+      optionsGap: box('#recognitionSettingsBody').top - box('.asr-task-row').bottom,
       border: getComputedStyle(document.querySelector('#recognitionSettingsBody')).borderTopWidth,
     };
   });
   await info.attach('input-spacing', { body: JSON.stringify(metrics), contentType: 'application/json' });
-  expect(metrics.mediaGap).toBeGreaterThanOrEqual(14);
-  expect(metrics.providerGap).toBeGreaterThanOrEqual(14);
+  expect(metrics.mediaGap).toBeGreaterThanOrEqual(8);
+  expect(metrics.optionsGap).toBeGreaterThanOrEqual(12);
   expect(metrics.border).toBe('0px');
   await page.screenshot({ path: info.outputPath('media-spacing.png') });
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#srtPath').fill('D:\\Output\\manual.srt');
   const model = await page.locator('#model').inputValue();
   const finish = async () => {
@@ -289,7 +291,7 @@ test('media card remains usable in both themes and narrow windows', async ({ pag
           headerItemsOverlap: title.getBoundingClientRect().right > batch.getBoundingClientRect().left && title.getBoundingClientRect().bottom > batch.getBoundingClientRect().top,
         };
       });
-      if (width === 1080) expect(layout.cardWidth).toBe(800);
+      if (width === 1080) expect(layout.cardWidth).toBe(760);
       if (width >= 700) expect(layout.inset).toBeLessThanOrEqual(32);
       expect(layout.bubbleGap).toBeGreaterThanOrEqual(8);
       expect(layout.copyGap).toBeGreaterThanOrEqual(8);

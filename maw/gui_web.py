@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import platform
 import sqlite3
 import re
+import secrets
 import shlex
 import shutil
 import socket
@@ -82,6 +84,7 @@ from maw.sample_project import SampleSession, render_sample_media
 from maw.gui_platform import SUBPROCESS_LEASE, apply_dark_title_bar, asset_path, creationflags, popen_process_tree, process_group_kwargs, release_process_tree, restore_host_library_path, startupinfo, terminate_process_tree
 from maw.gui_workflow import TEST_RUN_LENGTH_LIMIT, TranscriptionCancelledError, TranscriptionProcessError, TranscriptionRequest, TranscriptionResult, _child_environment, _ffmpeg_search_path, build_alignment_serve_command, build_output_paths, build_serve_command, default_srt_path, raw_response_path, run_transcription, unique_output_path, with_test_suffix
 from maw.launcher_batch import BatchItem, run_batch
+from maw.launcher_review import OPERATIONS as REVIEW_OPERATIONS, LauncherReview, ReviewGate, ReviewInputs
 from maw.launcher_task_workflow import ManagedOutput, may_bill, plan_digest
 from maw.task_ledger import TASK, TaskBusy, TaskLedger, TaskReviewBilling, TaskRun, TaskUnavailable
 from maw.task_publication import PublicationCancelled, artifact_stem, directory_identity, raw_filename, result_directory
@@ -124,7 +127,7 @@ from maw.native_burn_host import BurnDialogBusy, BurnHost
 from maw.native_burn_output import BurnDestination
 from maw.notify import send_system_notification
 from maw.postprocess import FixedProcessRequest, LlmPostprocessRequest, OutputMode, PostprocessStepError, Replacement, run_fixed_process as process_fixed_process, run_llm_postprocess as process_llm_postprocess
-from maw.postprocess_io import PostprocessFileError, read_project, read_srt
+from maw.postprocess_io import PostprocessFileError, SourceChangedError, read_project, read_srt
 from maw.project_io import write_mosp
 from maw.project import ProjectValidationFailed, normalize_project
 from maw.recent_projects import load_recent_projects, workbench_history_enabled
@@ -503,6 +506,72 @@ def default_paths() -> LauncherPaths:
     return LauncherPaths(root=root, env_path=DEFAULT_ENV_PATH, launcher_html=root / "web" / "launcher" / "index.html")
 
 
+def _copy_agent_approval_windows(window: object, value: str) -> None:
+    """Use only the confirmed Launcher's WinForms HWND as clipboard owner."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        form = window.native
+        if not form.IsHandleCreated:
+            raise OSError("Launcher window unavailable")
+        hwnd = form.Handle.ToInt64()
+    except Exception:
+        raise OSError("Launcher window unavailable") from None
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    user = ctypes.WinDLL("user32")
+    user.IsWindow.argtypes = [wintypes.HWND]
+    user.IsWindow.restype = wintypes.BOOL
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.GetWindowThreadProcessId.restype = wintypes.DWORD
+    pid = wintypes.DWORD()
+    if (not hwnd or not user.IsWindow(hwnd)
+            or not user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or pid.value != os.getpid()):
+        raise OSError("Invalid Launcher window")
+    kernel.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel.GlobalLock.restype = ctypes.c_void_p
+    kernel.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalUnlock.restype = wintypes.BOOL
+    kernel.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalFree.restype = wintypes.HGLOBAL
+    user.OpenClipboard.argtypes = [wintypes.HWND]
+    user.OpenClipboard.restype = wintypes.BOOL
+    user.EmptyClipboard.argtypes = []
+    user.EmptyClipboard.restype = wintypes.BOOL
+    user.CloseClipboard.argtypes = []
+    user.CloseClipboard.restype = wintypes.BOOL
+    user.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user.SetClipboardData.restype = wintypes.HANDLE
+    data = (value + "\0").encode("utf-16-le")
+    handle = kernel.GlobalAlloc(2, len(data))
+    if not handle:
+        raise OSError("Clipboard allocation failed")
+    try:
+        pointer = kernel.GlobalLock(handle)
+        if not pointer:
+            raise OSError("Clipboard lock failed")
+        try:
+            ctypes.memmove(pointer, data, len(data))
+        finally:
+            # A final unlock returns zero with NO_ERROR.
+            if kernel.GlobalUnlock(handle) or ctypes.get_last_error():
+                raise OSError("Clipboard unlock failed")
+        if not user.OpenClipboard(hwnd):
+            raise OSError("Clipboard unavailable")
+        try:
+            if not user.EmptyClipboard() or not user.SetClipboardData(13, handle):
+                raise OSError("Clipboard write failed")
+            handle = None  # Clipboard now owns the allocation.
+        finally:
+            if not user.CloseClipboard():
+                raise OSError("Clipboard close failed")
+    finally:
+        if handle:
+            kernel.GlobalFree(handle)
+
+
 def _independent_app_child_environment() -> dict[str, str]:
     """为独立运行的 MAW 子进程构建环境。
 
@@ -511,6 +580,7 @@ def _independent_app_child_environment() -> dict[str, str]:
     和外部 Python 解释器维持原行为。
     """
     environment = _child_environment(os.environ, "", provider="")
+    environment.pop("MAW_EDITOR_AGENT_APPROVAL", None)
     if getattr(sys, "frozen", False):
         environment["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     return environment
@@ -648,9 +718,77 @@ class LauncherApi:
         self._last_media_tool_log_at = 0.0
         self._postprocess_operations_lock = Lock()
         self._postprocess_operations: dict[str, _PostprocessOperation] = {}
+        self._ai_review = LauncherReview()
         self.pump = EventPump(window_getter=self.window_getter)
         self.thumbnail_queue = LauncherThumbnailQueue(lambda message: self._emit({"type": "log", "message": message}))
         _sync_local_runtime_root(self.paths.env_path)
+
+    def _review_available(self) -> bool:
+        return not self._ai_review.closed.is_set() and self._is_trusted_launcher_source()
+
+    def get_ai_review(self, payload: Mapping[str, object]) -> dict[str, object]:
+        result = self._ai_review.poll(payload)
+        if result.get("pending") and not self._review_available():
+            self._ai_review.close()
+            return {"ok": True, "pending": False}
+        return result
+
+    def submit_ai_review(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._review_available():
+            return {"ok": False, "code": "review_unavailable", "detail": "核验会话不可用。"}
+        return self._ai_review.submit(payload)
+
+    def _review_terms(self, method: str, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._review_available():
+            return {"ok": False, "code": "review_unavailable", "detail": "核验词库不可用。"}
+        if not isinstance(payload, Mapping):
+            return {"ok": False, "code": "invalid_review_terms", "detail": "核验词库请求无效。"}
+        try:
+            from maw.review_terms import review_terms
+
+            return review_terms(default_app_data_root(), method, payload)
+        except Exception:  # Never expose local paths or terms through a bridge traceback.
+            return {"ok": False, "code": "review_terms_failed", "detail": "无法访问本机核验词库。"}
+
+    def list_review_terms(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._review_terms("list_review_terms", payload)
+
+    def save_review_term(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._review_terms("save_review_term", payload)
+
+    def delete_review_term(self, payload: Mapping[str, object]) -> dict[str, object]:
+        return self._review_terms("delete_review_term", payload)
+
+    def _review_preflight(self, plan: object) -> dict[str, object] | None:
+        if not isinstance(plan, Mapping):
+            return None
+        if any(not isinstance(plan.get(key, False), bool) for key in ("manualReview", "reviewBold")):
+            return _error_result("manualReview", "invalid_review", "核验开关必须为布尔值。")
+        if plan.get("enabled") and plan.get("manualReview") and not self._review_available():
+            return _error_result("manualReview", "review_unavailable", "人工核验需要可交互的启动器窗口。")
+        return None
+
+    def _run_launcher_pipeline(self, plan, *, cancel_event: Event, **kwargs):
+        if plan.get("manualReview") is True:
+            if not self._review_available():
+                cancel_event.set()
+                raise PostprocessCancelled("核验会话不可用，后处理已取消。")
+            kwargs["review"] = partial(self._ai_review.wait, cancel=cancel_event)
+        return run_postprocess_pipeline(plan, cancel_event=cancel_event, **kwargs)
+
+    def _run_reviewed_batch_item(self, plan, *, cancel_event: Event, **kwargs):
+        try:
+            return self._run_launcher_pipeline(plan, cancel_event=cancel_event, **kwargs)
+        except SourceChangedError:
+            if plan.get("manualReview"):
+                cancel_event.set()
+            raise
+        except PostprocessPipelineError as error:
+            # Batch normally isolates item failures. Keep this item's failure,
+            # but do not start another paid item after an unapproved step.
+            if plan.get("manualReview") and error.failed_step in {"cleanup", "proofread", "resegment", "combo", "translate"}:
+                cancel_event.set()
+            raise
 
     def _begin_postprocess_operation(
         self, payload: Mapping[str, object]
@@ -1170,11 +1308,56 @@ class LauncherApi:
             return _error_result("autoPostprocess", "config_save_failed", str(error))
         return {"ok": True, "plan": plan}
 
+    def list_combo_presets(self, _payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.combo_presets import list_presets
+        try:
+            return {"ok": True, "presets": list_presets(default_app_data_root() / "ai-workflows")}
+        except (OSError, ValueError):
+            return _error_result("comboPreset", "combo_preset_failed", "Unable to read workflow storage.")
+
+    def get_combo_preset(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.combo_presets import read_preset
+        try:
+            return {"ok": True, "parameters": read_preset(default_app_data_root() / "ai-workflows", payload.get("name"))}
+        except (OSError, UnicodeError, ValueError):
+            return _error_result("comboPreset", "combo_preset_failed", "Workflow is missing or invalid.")
+
+    def save_combo_preset(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.combo_presets import save_preset
+        try:
+            name = save_preset(default_app_data_root() / "ai-workflows", payload.get("name"), payload.get("parameters"), overwrite=payload.get("overwrite", False))
+        except FileExistsError:
+            return _error_result("comboPreset", "combo_preset_exists", "Workflow name already exists; confirm replacement.")
+        except (OSError, UnicodeError, ValueError):
+            return _error_result("comboPreset", "combo_preset_failed", "Workflow parameters or storage are invalid.")
+        return {"ok": True, "name": name}
+
+    def delete_combo_preset(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.combo_presets import delete_preset
+        try:
+            delete_preset(default_app_data_root() / "ai-workflows", payload.get("name"), confirmed=payload.get("confirmed") is True)
+        except (OSError, UnicodeError, ValueError):
+            return _error_result("comboPreset", "combo_preset_failed", "Workflow deletion was not confirmed or failed.")
+        return {"ok": True}
+
+    def rename_combo_preset(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.combo_presets import rename_preset
+        try:
+            name = rename_preset(default_app_data_root() / "ai-workflows", payload.get("oldName"), payload.get("newName"))
+        except FileExistsError:
+            return _error_result("comboPreset", "combo_preset_exists", "Workflow name already exists.")
+        except (OSError, UnicodeError, ValueError):
+            return _error_result("comboPreset", "combo_preset_failed", "Workflow rename failed; check the workflow list.")
+        return {"ok": True, "name": name}
+
     def validate_postprocess_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
         media = Path(str(payload.get("mediaPath") or "")).expanduser()
         plan = payload.get("plan", default_postprocess_plan())
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
-        normalized, errors = validate_plan(plan, env_path=self.paths.env_path, media_path=media, ffmpeg_path=ffmpeg)
+        try:
+            normalized, errors = validate_plan(plan, env_path=self.paths.env_path, media_path=media, ffmpeg_path=ffmpeg)
+        except ValueError as error:
+            return {"ok": False, "errors": [{"step": "", "field": "manualReview", "message": str(error)}]}
         return {"ok": not errors, "plan": normalized, "errors": list(errors)}
 
     def test_postprocess_connection(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -1519,9 +1702,23 @@ class LauncherApi:
             return {"ok": False, "field": field, "code": "script_invalid" if inline is not None else (file_error_code(error) or "toolbox_failed"), "detail": str(error), "error": str(error)}
         return _subtitle_artifact_result(result)
 
+    def _toolbox_review_gate(self, payload: Mapping[str, object], cancel: Event, operation: str,
+                             *, combo_resegment: bool = False) -> ReviewGate | None:
+        if payload.get("manualReview") is not True:
+            return None
+        inputs = ReviewInputs()
+        for key in ("projectPath", "srtPath"):
+            path = _optional_path(payload.get(key))
+            if path is not None:
+                inputs.bind(path)
+        return ReviewGate(partial(self._ai_review.wait, cancel=cancel), cancel, operation,
+                          combo_resegment=combo_resegment, inputs=inputs)
+
     def run_ai_cleanup(self, payload: Mapping[str, object]) -> dict[str, object]:
         """Recording-first AI spoken-word cleanup behind the toolbox toggle."""
 
+        if error := self._review_preflight({"enabled": True, "manualReview": payload.get("manualReview", False)}):
+            return error
         return self._run_postprocess_operation(
             payload,
             run=lambda operation: self._run_ai_cleanup(payload, operation),
@@ -1582,6 +1779,7 @@ class LauncherApi:
         self._emit_postprocess_status("toolbox_status_reading")
         try:
             emit_status("toolbox_status_ai_cleanup")
+            gate = self._toolbox_review_gate(payload, operation.cancel_event, "ai_cleanup")
             result = process_ai_cleanup(
                 AiCleanupRequest(
                     project_path=project_path,
@@ -1593,12 +1791,15 @@ class LauncherApi:
                     notes=str(payload.get("notes") or "").strip(),
                     generate_comparison=bool(payload.get("generateComparison")),
                     review_enabled=bool(payload.get("reviewEnabled", False)),
+                    **({"review": gate} if gate is not None else {}),
                 ),
                 complete=complete,
                 on_status=emit_status,
                 is_cancelled=operation.cancel_event.is_set,
-                begin_commit=operation.begin_commit,
+                begin_commit=operation.begin_commit if gate is None else lambda: gate.begin_commit() and operation.begin_commit(),
             )
+            if gate is not None:
+                gate.begin_commit()
             if operation.cancel_event.is_set():
                 return {"ok": False, "code": "postprocess_cancelled", "detail": "AI cleanup was cancelled."}
             emit_status("toolbox_status_writing")
@@ -1664,6 +1865,10 @@ class LauncherApi:
         return {"ok": True, **result}
 
     def run_llm_postprocess(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if error := self._review_preflight({"enabled": True, "manualReview": payload.get("manualReview", False)}):
+            return error
+        if payload.get("manualReview") and str(payload.get("operation") or "proofread") not in REVIEW_OPERATIONS - {"ai_cleanup"}:
+            return _error_result("manualReview", "review_unavailable", "此操作不支持人工核验。")
         return self._run_postprocess_operation(
             payload,
             run=lambda operation: self._run_llm_postprocess(payload, operation),
@@ -1677,9 +1882,23 @@ class LauncherApi:
         operation = str(payload.get("operation") or "proofread")
         from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
         try:
-            max_chars = normalize_max_chars(payload.get("maxChars")) if operation == "resegment" else 0
+            combo_raw = payload.get("comboOptions")
+            use_maximum = operation == "resegment" or (operation == "combo" and isinstance(combo_raw, dict) and combo_raw.get("resegment") is True)
+            max_chars = normalize_max_chars(payload.get("maxChars")) if use_maximum else 0
         except ValueError as error:
             return _error_result("postprocessResegmentMaxChars", "invalid_max_chars", str(error))
+        combo_options = None
+        if operation == "combo":
+            from maw.combo_presets import validate_parameters
+            from maw.postprocess_combo import Options
+            raw = payload.get("comboOptions")
+            if not isinstance(raw, dict) or set(raw) != {"proofread", "resegment", "bold"}:
+                return _error_result("postprocessInput", "invalid_combo_options", "Invalid workflow switches.")
+            try:
+                values = validate_parameters({**raw, "maxChars": max_chars, "customPrompt": payload.get("customPrompt", ""), "generateComparison": payload.get("generateComparison", False)})
+            except ValueError as error:
+                return _error_result("postprocessInput", "invalid_combo_options", str(error))
+            combo_options = Options(values["proofread"], values["resegment"], values["bold"])
         custom_prompt = str(payload.get("customPrompt") or "").strip()
         if operation == "custom" and not custom_prompt:
             return _error_result("postprocessPrompt", "custom_prompt_required")
@@ -1705,7 +1924,7 @@ class LauncherApi:
 
         def emit_status(key: str, details: Mapping[str, int] | None = None) -> None:
             nonlocal batch_number, request_attempt
-            if operation == "resegment" and key == "toolbox_status_llm_batch" and details:
+            if operation in {"resegment", "combo"} and key == "toolbox_status_llm_batch" and details:
                 batch_number = int(details.get("current", 0))
                 request_attempt = int(details.get("attempt", 1))
             self._emit_postprocess_status(key, details, operation_id=operation_state.operation_id)
@@ -1736,8 +1955,13 @@ class LauncherApi:
 
         try:
             emit_status("toolbox_status_reading")
-            result = process_llm_postprocess(
-                LlmPostprocessRequest(
+            gate = self._toolbox_review_gate(payload, operation_state.cancel_event, operation,
+                                             combo_resegment=bool(combo_options and combo_options.resegment))
+
+            def begin_commit() -> bool:
+                return (gate is None or gate.begin_commit()) and operation_state.begin_commit()
+
+            request = LlmPostprocessRequest(
                     project_path=_optional_path(payload.get("projectPath")),
                     srt_path=_optional_path(payload.get("srtPath")),
                     output_mode=_output_mode(payload.get("outputMode")),
@@ -1751,20 +1975,32 @@ class LauncherApi:
                     skip_target_language=payload.get("skipTargetLanguage") is not False,
                     generate_comparison=bool(payload.get("generateComparison")),
                     max_chars=max_chars,
-                ),
-                complete=complete,
-                on_status=emit_status,
-                is_cancelled=operation_state.cancel_event.is_set,
-                begin_commit=operation_state.begin_commit,
-            )
+                    **({"review": gate} if gate is not None else {}),
+                )
+            if operation == "combo":
+                from maw.postprocess_combo import run_file
+                result = run_file(request, combo_options, settings, on_status=emit_status,
+                                  is_cancelled=operation_state.cancel_event.is_set, begin_commit=begin_commit,
+                                  on_delta=lambda kind, text: emit_delta(kind, text, batch_number), on_response=operation_state.observe_response)
+            else:
+                result = process_llm_postprocess(request, complete=complete, on_status=emit_status,
+                                                 is_cancelled=operation_state.cancel_event.is_set, begin_commit=begin_commit)
+            if gate is not None:
+                gate.begin_commit()
             if operation_state.cancel_event.is_set():
                 return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
         except (LlmClientError, PostprocessStepError) as error:
             if error.category == "cancelled" or operation_state.cancel_event.is_set():
                 return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
-            return _llm_error_result("postprocessInput", "toolbox_failed", error)
+            result = _llm_error_result("postprocessInput", "toolbox_failed", error)
+            if operation == "combo" and isinstance(getattr(error, "stats", None), Mapping):
+                result["stats"] = dict(error.stats)
+            return result
         except (OSError, UnicodeError, ValueError, RuntimeError) as error:
-            return {"ok": False, "field": "postprocessInput", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            result = {"ok": False, "field": "postprocessInput", "code": file_error_code(error) or "toolbox_failed", "detail": str(error), "error": str(error)}
+            if operation == "combo" and isinstance(getattr(error, "stats", None), Mapping):
+                result["stats"] = dict(error.stats)
+            return result
         return _subtitle_artifact_result(result)
 
     def run_ffconcat_rebuild(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2413,7 +2649,14 @@ class LauncherApi:
                 except PermissionError:
                     return _error_result("port", "server_stop_pending")
                 url = parts._replace(fragment=f"maw-burn-host={grant}").geturl()
-        _open_external(url)
+        try:
+            opened = _open_external(url)
+        except (OSError, webbrowser.Error):
+            if payload.get("editor") is not True:
+                raise
+            opened = False
+        if opened is False and payload.get("editor") is True:
+            return {"ok": False, "code": "editor_browser_failed"}
         return {"ok": True}
 
     def open_file(self, payload: Mapping[str, object]) -> dict[str, object]:
@@ -2572,7 +2815,68 @@ class LauncherApi:
                 return _error_result("port", "server_stop_pending")
             return self._start_server(payload)
 
-    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, sample_session: bool = False) -> dict[str, object]:
+    def start_server_with_agent(self, payload: Mapping[str, object]) -> dict[str, object]:
+        """Require a native confirmation; never return the approval code to JavaScript."""
+        if not isinstance(payload, Mapping) or not self._is_trusted_launcher_source():
+            return {"ok": False, "agentPairingError": "unavailable"}
+        if self.server_process is not None and self.server_process.poll() is None:
+            return {"ok": False, "agentPairingError": "running"}
+        en = _gui_lang(payload) == "en"
+        title = "External AI pairing" if en else "外部 AI 配对"
+        prompt = ("Start a new editor with external AI pairing enabled? Only approve agents you trust."
+                  if en else "为新启动的编辑器启用外部 AI 配对？请只授权你信任的 Agent。")
+        try:
+            window = self.window_getter()
+            confirm = window.create_confirmation_dialog
+            accepted = confirm(title, prompt)
+        except Exception:
+            return {"ok": False, "agentPairingError": "unavailable"}
+        if accepted is not True:
+            return {"ok": False, "agentPairingError": "cancelled"}
+        if not self._is_trusted_launcher_source():
+            return {"ok": False, "agentPairingError": "unavailable"}
+        approval = secrets.token_urlsafe(32)
+        with self._server_start_lock:
+            if self._editor_closing:
+                return _error_result("port", "server_stop_pending")
+            result = self._start_server(payload, replace_running=False, agent_approval=approval)
+        if not result.get("ok"):
+            return result
+        if result.get("serverAlreadyRunning"):
+            return {"ok": False, "agentPairingError": "running"}
+        if not self._is_trusted_launcher_source():
+            return {**result, "agentPairingError": "display_failed"}
+
+        grouped = " ".join(approval[i:i + 4] for i in range(0, len(approval), 4))
+        message = (f"Approval code (case-sensitive, omit spaces):\n{grouped}\nFor manual entry, write it down before closing."
+                   if en else f"批准码（区分大小写，输入时去掉空格）：\n{grouped}\n如需手动输入，请在关闭前记录。")
+        try:
+            if sys.platform != "win32":
+                if type(confirm(title, message)) is not bool:
+                    return {**result, "agentPairingError": "display_failed"}
+                return result
+            question = ("OK copies the code to the clipboard. Cancel keeps pairing enabled without copying."
+                        if en else "确定将批准码复制到剪贴板。取消则不复制，仍可手动输入。")
+            while True:
+                decision = confirm(title, f"{message}\n{question}")
+                if decision is False:
+                    break
+                if decision is not True:
+                    return {**result, "agentPairingError": "display_failed"}
+                if not self._is_trusted_launcher_source():
+                    return {**result, "agentPairingError": "display_failed"}
+                try:
+                    _copy_agent_approval_windows(window, approval)
+                    break
+                except Exception:
+                    question = ("Copy failed. OK retries. Cancel closes without retrying."
+                                if en else "复制失败。确定重试，取消关闭此窗口。")
+        except Exception:
+            # A native exception may include the complete dialog text.
+            return {**result, "agentPairingError": "display_failed"}
+        return result
+
+    def _start_server(self, payload: Mapping[str, object], *, replace_running: bool = True, sample_session: bool = False, agent_approval: str | None = None) -> dict[str, object]:
         json_text = str(payload.get("jsonPath") or "").strip()
         if not json_text and payload.get("allowBlank") is not True:
             return _error_result("jsonPath", "server_project_required")
@@ -2581,6 +2885,8 @@ class LauncherApi:
         launch_url = f"{url}?lang={_launch_ui_preference(payload)}"
 
         owned_server_running = self.server_process is not None and self.server_process.poll() is None
+        if agent_approval is not None and owned_server_running:
+            return {"ok": False, "agentPairingError": "running"}
         if _wait_for_server(
             url,
             timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
@@ -2588,6 +2894,8 @@ class LauncherApi:
             probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
             retry=False,
         ):
+            if agent_approval is not None:
+                return {"ok": False, "agentPairingError": "running"}
             if not _is_editor_listener(url, port):
                 return _error_result("port", "server_port_occupied", url)
             if not replace_running:
@@ -2620,31 +2928,36 @@ class LauncherApi:
             if self._stop_owned_server() is None:
                 return _error_result("port", "server_stop_pending")
         elif self.server_process is not None:
-            # The sample action must not end a working editor session, even
-            # if a normal Editor launch arrives while staging the sample.
+            # A normal Editor launch may have arrived during preparation.
             if self.server_process.poll() is None:
+                if agent_approval is not None:
+                    return {"ok": False, "agentPairingError": "running"}
                 return _error_result("", "sample_project_editor_active")
             if self._stop_owned_server() is None:
                 return _error_result("port", "server_stop_pending")
-        self.server_log_file = tempfile.TemporaryFile(mode="w+b")
+        # Never forward a paired child's startup output to JS or persisted diagnostics.
+        self.server_log_file = tempfile.TemporaryFile(mode="w+b") if agent_approval is None else None
         try:
             environment = _independent_app_child_environment()
+            if agent_approval is not None:
+                environment["MAW_EDITOR_AGENT_APPROVAL"] = agent_approval
             picker = self._native_burn_picker
             if picker is not None:
                 self._native_burn_host = BurnHost(picker)
                 self._native_burn_port = port
                 environment.update(self._native_burn_host.environment())
-            self.server_process = popen_process_tree(
+            launched_process = popen_process_tree(
                 command,
-                stdout=self.server_log_file,
+                stdout=self.server_log_file if self.server_log_file is not None else subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
                 text=True,
                 env=environment,
                 cwd=str(self.paths.root),
                 **process_group_kwargs(),
             )
+            self.server_process = launched_process
             if self._native_burn_host is not None:
-                process, host = self.server_process, self._native_burn_host
+                process, host = launched_process, self._native_burn_host
 
                 def close_burn_host_after_exit() -> None:
                     process.wait()
@@ -2653,15 +2966,18 @@ class LauncherApi:
                 threading.Thread(target=close_burn_host_after_exit, name="maw-burn-host-watch", daemon=True).start()
         except OSError as error:
             _ = self._stop_owned_server()
-            detail = f"{url} | {error}"
+            detail = f"{url} | {error}" if agent_approval is None else url
             context = self._persist_start_failure("server_start_failed", detail)
             return _error_result("port", "server_start_failed", detail, context=context)
-        if not _wait_for_server(
+        responding = _wait_for_server(
             url,
             timeout=SERVER_START_TIMEOUT,
             probe_path=EDITOR_HEALTH_PROBE_PATH,
             probe_timeout=EDITOR_HEALTH_PROBE_TIMEOUT,
-        ):
+        )
+        if agent_approval is not None and self.server_process is not launched_process:
+            return _error_result("port", "server_start_failed", url)
+        if not responding:
             exit_code = self.server_process.poll() if self.server_process else None
             if exit_code is not None:
                 detail = redact_sensitive_text(self._read_server_log())
@@ -2683,6 +2999,12 @@ class LauncherApi:
             result = _error_result("port", "server_no_response", url, context=context)
             result["diagnostics"] = diagnostics
             return result
+        if agent_approval is not None and (
+            self.server_process is None or self.server_process.poll() is not None
+            or (self._native_burn_host is not None and not self._native_burn_host.owns_editor(port))
+        ):
+            self._stop_owned_server()
+            return _error_result("port", "server_start_failed", url)
         if not _is_editor_listener(url, port):
             self._stop_owned_server()
             return _error_result("port", "server_port_occupied", url)
@@ -3278,6 +3600,8 @@ class LauncherApi:
     def start_transcription(self, payload: Mapping[str, object]) -> dict[str, object]:
         if conflict := self._asr_start_conflict():
             return conflict
+        if error := self._review_preflight(payload.get("autoPostprocess")):
+            return error
         try:
             request = _request_from_payload(payload, self.paths.env_path)
         except PreflightError as error:
@@ -3331,6 +3655,8 @@ class LauncherApi:
             return {"ok": False, "field": "items", "code": "batch_items_required", "error": "Batch items are required."}
         shared = payload.get("settings")
         settings = dict(shared) if isinstance(shared, Mapping) else {key: value for key, value in payload.items() if key != "items"}
+        if error := self._review_preflight(settings.get("autoPostprocess")):
+            return error
         items: list[BatchItem] = []
         reserved: set[Path] = set()
         for index, raw_item in enumerate(raw_items):
@@ -3452,6 +3778,9 @@ class LauncherApi:
                 cancel_event=cancel_event,
                 on_event=self._emit,
                 transcribe=self._transcribe_with_background_thumbnails,
+                **({"postprocess": self._run_reviewed_batch_item} if any(
+                    item.request and (item.request.postprocess_plan or {}).get("manualReview") for item in items
+                ) else {}),
                 env_path=self.paths.env_path,
                 ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path),
                 ocr_runtime_root=self._ocr_runtime_status().path,
@@ -3968,6 +4297,8 @@ class LauncherApi:
             context = self.postprocess_retry_context
             if not context:
                 return {"ok": False, "error": "没有可恢复的自动后处理任务。"}
+            if error := self._review_preflight(context.get("plan")):
+                return error
             self.cancel_event = Event()
             self._last_postprocess_progress_at = 0.0
             self.pump.start()
@@ -4039,7 +4370,7 @@ class LauncherApi:
                     plan = load_postprocess_plan(self.paths.env_path)
                     if task.kind == "batch-item":
                         plan = _batch_postprocess_plan(plan)
-                    if plan_digest(plan) != saved["planDigest"]:
+                    if not _matches_plan_digest(plan, saved["planDigest"]):
                         raise TaskUnavailable("Restore the original post-processing plan before resuming.")
                     checkpoint = Path(str(saved["runDirectory"])) if saved.get("runDirectory") else None
                     if checkpoint is not None and (checkpoint != output.work / "postprocess"
@@ -4050,7 +4381,7 @@ class LauncherApi:
                     # Never let it replay a completed or explicitly skipped paid step.
                     if resume.get("resume_from", 0) < saved.get("nextStage", 0):
                         raise TaskUnavailable("Post-processing checkpoint is older than the task record.")
-                    run_postprocess_pipeline(
+                    self._run_launcher_pipeline(
                         plan, media_path=media, project_path=project, srt_path=srt,
                         env_path=self.paths.env_path, ffmpeg_path=_postprocess_ffmpeg(self.paths.env_path),
                         ocr_runtime_root=self._ocr_runtime_status().path, cancel_event=cancel_event,
@@ -4219,6 +4550,7 @@ class LauncherApi:
             self._server_start_lock.release()
         # closing runs on the GUI thread. Stop UI delivery before cancellation
         # wakes workers. Joining a worker here could block the GUI thread.
+        self._ai_review.close()
         self.pump.shutdown()
         self.thumbnail_queue.close()
         if self._recording_preparation:
@@ -4384,7 +4716,7 @@ class LauncherApi:
         auto_run_directory: Path | None = None
         if request.postprocess_plan:
             try:
-                auto_result = run_postprocess_pipeline(
+                auto_result = self._run_launcher_pipeline(
                     request.postprocess_plan,
                     media_path=request.media_path,
                     project_path=result.json_path,
@@ -4416,7 +4748,7 @@ class LauncherApi:
                 self.pump.flush()
                 return
             except PostprocessPipelineError as error:
-                self.postprocess_retry_context = None if managed is not None else {
+                self.postprocess_retry_context = None if managed is not None or error.review_completed else {
                     "plan": request.postprocess_plan,
                     "mediaPath": str(request.media_path),
                     "sourceProjectPath": str(result.json_path),
@@ -4431,7 +4763,7 @@ class LauncherApi:
                     error,
                     original_project_path=result.json_path,
                     original_srt_path=result.srt_path,
-                    can_retry=managed is None,
+                    can_retry=self.postprocess_retry_context is not None,
                 ))
                 if self.worker is threading.current_thread():
                     self.worker = None
@@ -4573,7 +4905,7 @@ class LauncherApi:
             self.pump.flush()
             return
         try:
-            auto_result = run_postprocess_pipeline(
+            auto_result = self._run_launcher_pipeline(
                 context.get("plan") if isinstance(context.get("plan"), Mapping) else default_postprocess_plan(),
                 media_path=Path(str(context.get("mediaPath") or "")),
                 project_path=Path(str(context.get("sourceProjectPath") or result.json_path)),
@@ -4603,7 +4935,7 @@ class LauncherApi:
             self.pump.flush()
             return
         except PostprocessPipelineError as error:
-            self.postprocess_retry_context = {
+            self.postprocess_retry_context = None if error.review_completed else {
                 **dict(context),
                 "runDirectory": str(error.run_directory),
                 "failedIndex": error.failed_index,
@@ -4614,7 +4946,7 @@ class LauncherApi:
                 error,
                 original_project_path=Path(str(context.get("sourceProjectPath") or result.json_path)),
                 original_srt_path=Path(str(context.get("sourceSrtPath") or result.srt_path)),
-                can_retry=True,
+                can_retry=self.postprocess_retry_context is not None,
             ))
             if self.worker is threading.current_thread():
                 self.worker = None
@@ -4695,6 +5027,7 @@ class LauncherApi:
             "replace": "固定替换",
             "proofread": "LLM 校对",
             "resegment": "重新断句",
+            "combo": "AI 组合处理",
             "ocr": "OCR 字幕去重",
             "translate": "翻译",
             "burn": "烧录字幕",
@@ -4991,7 +5324,11 @@ class LauncherApi:
                 event = {**event, "canRetry": False}
             event = {**event, "errorContext": error_context(event.get("errorContext"))}
         if self._log_sink is not None:
-            self._log_sink.append(event)
+            # Step receipts belong to the live result, not the flattened daily log.
+            if event.get("type") == "postprocess_pipeline" and "aiReceipt" in event:
+                self._log_sink.append({k: v for k, v in event.items() if k != "aiReceipt"})
+            else:
+                self._log_sink.append(event)
         self.pump.enqueue(event)
 
     def handle_drop_paths(
@@ -5198,6 +5535,8 @@ def run_app(
         text_select=True,
     )
     if window is not None:
+        # Keep native pairing prompts bound to the same window as the URL check.
+        api.window_getter = lambda: window
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
         window.events.closing += lambda: api.shutdown()
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
@@ -5596,7 +5935,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
         )
         if bool(candidate_plan.get("enabled")):
             active_auto_steps = enabled_steps(candidate_plan)
-            if plan_errors and active_auto_steps:
+            if plan_errors and (active_auto_steps or plan_errors[0].get("field") == "autoReviewBold"):
                 first_error = plan_errors[0]
                 raise PreflightError(
                     str(first_error.get("field") or "autoPostprocess"),
@@ -5753,6 +6092,21 @@ def _unique_batch_manifest_path(directory: Path) -> Path:
         candidate = directory / f"maw-batch-manifest-{counter}.json"
         counter += 1
     return candidate
+
+
+def _matches_plan_digest(plan: Mapping[str, object], expected: object) -> bool:
+    if plan_digest(plan) == expected:
+        return True
+    # Existing task records predate both switches. Never downgrade a manual task.
+    if plan.get("manualReview") or plan.get("reviewBold"):
+        return False
+    from maw.postprocess_pipeline import normalize_plan
+
+    legacy = normalize_plan(plan)
+    legacy.pop("manualReview")
+    legacy.pop("reviewBold")
+    encoded = json.dumps(legacy, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest() == expected
 
 
 def _batch_postprocess_plan(plan: Mapping[str, object]) -> dict[str, object]:
@@ -6061,8 +6415,10 @@ def _postprocess_provider_payloads(env_path: Path) -> list[dict[str, object]]:
 
 def _subtitle_artifact_result(result: object) -> dict[str, object]:
     stats = getattr(result, "stats", None)
+    receipt = getattr(result, "ai_receipt", None)
     return {
         "ok": True,
+        **({"aiReceipt": receipt} if receipt is not None else {}),
         "sourceProjectPath": str(getattr(result, "source_project_path", None) or ""),
         "sourceSrtPath": str(getattr(result, "source_srt_path", None) or ""),
         "projectPath": str(getattr(result, "project_path", None) or ""),
@@ -6276,12 +6632,12 @@ def _stop_external_maw_server(port: int) -> bool:
     return _request_server_shutdown(port)
 
 
-def _open_external(target: str) -> None:
+def _open_external(target: str) -> bool:
     if sys.platform == "linux" and getattr(sys, "frozen", False):
         env = restore_host_library_path(os.environ.copy())
         subprocess.Popen(["xdg-open", target], env=env)
-    else:
-        webbrowser.open(target)
+        return True
+    return webbrowser.open(target)
 
 
 def _open_existing_path(path: Path) -> dict[str, object]:

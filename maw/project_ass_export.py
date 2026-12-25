@@ -28,6 +28,8 @@ from maw.ass_styles import (
     default_ass_font_name,
 )
 from maw.colors import COLOR_PALETTE, COLOR_PALETTE_ALL
+from maw.inline_bold import valid_inline_bold
+from maw.inline_color import valid_inline_color
 from maw.speaker_export import export_speaker_name, speaker_display_color, speaker_label_separator
 from maw.postprocess_ai_cleanup_items import cleaned_srt_segments
 from maw.project import normalize_project, ProjectValidationFailed
@@ -162,17 +164,36 @@ def _stroke_base_style(family: str, size: int, color: str) -> dict[str, object]:
 
 
 def _event_text(project: Mapping[str, object], segment: Mapping[str, object], groups: Mapping[str, object],
-                *, color_style: str, base_color: str) -> tuple[str, str]:
+                *, color_style: str, base_color: str, base_bold: bool) -> tuple[str, str]:
     name = export_speaker_name(project, segment)
-    text = escape_ass_text(segment.get("text"))
+    source = str(segment.get("text") or "")
+
+    def override(value: str) -> str:
+        return f"&H{value[5:7]}{value[3:5]}{value[1:3]}&".upper()
+
+    # Bold and foreground change independently, including crossing ranges.
+    changes: dict[int, list[str]] = {}
+    if not base_bold:
+        for start, end in valid_inline_bold(segment):
+            changes.setdefault(start, []).append(r"{\b1}")
+            changes.setdefault(end, []).append(r"{\b0}")
+    for start, end, color in valid_inline_color(segment):
+        changes.setdefault(start, []).append(r"{\1c" + override(color) + "}")
+        changes.setdefault(end, []).append(r"{\1c" + override(base_color) + "}")
+    parts = []
+    cursor = 0
+    for offset, tags in sorted(changes.items()):
+        parts.append(escape_ass_text(source[cursor:offset]))
+        parts.extend(tags)
+        cursor = offset
+    parts.append(escape_ass_text(source[cursor:]))
+    text = "".join(parts)
     if name:
         prefix = escape_ass_text(name + speaker_label_separator(project))
         color = speaker_display_color(project, segment, groups)
         if color_style == "speaker" and color:
             # Only the prefix is coloured. All user-controlled text is escaped
             # before adding trusted ASS override tags.
-            def override(value):
-                return f"&H{value[5:7]}{value[3:5]}{value[1:3]}&".upper()
             prefix = f"{{\\c{override(color)}}}{prefix}{{\\c{override(base_color)}}}"
         text = prefix + text
     # ASS's Name column is comma-delimited; do not let a display name shift fields.
@@ -224,6 +245,7 @@ def render_project_ass(
     identity_mode = project.get("annotation_mode") == "speaker"
     if identity_mode:
         variants.extend((speaker_styles[speaker["id"]], speaker["color"]) for speaker in project["speakers"])
+    variant_colors = dict(variants)
     tint_field = {"text": "primaryColor", "stroke": "outlineColor"}.get(color_style)
     snapshot_scale = play_res_y / ASS_REFERENCE_PLAY_RES_Y
     style_lines = []
@@ -292,6 +314,7 @@ def render_project_ass(
                 continue
             event_style = default_name
             body_color = base["primaryColor"]
+            body_bold = bool(base.get("bold")) if not (is_main and track_snapshot is None) else False
             if cue_snapshot is not None:
                 cue_style = _normalize_style(cue_snapshot, DEFAULT_ASS_STYLE, style_id="cue")
                 if is_overlay:
@@ -300,6 +323,7 @@ def render_project_ass(
                 if tint:
                     cue_style[tint_field] = tint
                 body_color = cue_style["primaryColor"]
+                body_bold = bool(cue_style.get("bold"))
                 event_style = f"Cue_{len(cue_style_lines)}"
                 cue_style_lines.append(ass_style_line(cue_style, name=event_style, font_size_scale=snapshot_scale))
             elif tint_field:
@@ -310,7 +334,11 @@ def render_project_ass(
                     variant = category.upper() if category in ASS_COLOR_STYLE_NAMES else None
                 if variant:
                     event_style = prefix + variant
-            name, text = _event_text(project, segment, groups, color_style=color_style, base_color=body_color)
+                    if color_style == "text":
+                        body_color = variant_colors[variant]
+                    if is_main and track_snapshot is None and color_style == "stroke":
+                        body_bold = bool(base.get("bold"))
+            name, text = _event_text(project, segment, groups, color_style=color_style, base_color=body_color, base_bold=body_bold)
             if is_overlay and collision_stack:
                 # Same-layer libass collision detection uses actual font metrics.
                 # Restart an overlay event when a main cue begins so a later main

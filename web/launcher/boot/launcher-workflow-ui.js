@@ -18,6 +18,8 @@ function initializeLauncherWorkflow() {
   let taskMedia = null;
   let taskErrorNode = null;
   let activeStep = "";
+  let activeCombo;
+  const stepLabel = (id, options) => id === "combo" ? launcherRuntime.autoStepLabel(id, options) : t("auto_step_" + id);
   let progress = null;
   let timer = null;
   const stageLabel = key => t("task_progress_" + key);
@@ -77,18 +79,19 @@ function initializeLauncherWorkflow() {
       fragment.append(row);
     }
     const stages = mainStages();
+    const postLabel = activeStep === "combo" ? t("toolbox_combo") : activeStep && stepLabel(activeStep);
     for (const key of stages) {
       const state = key === "waveform" && progress.waveformSkipped ? "skipped"
         : stages.indexOf(key) < stages.indexOf(current) ? "done"
         : key === current ? "active" : "waiting";
-      add(key, label(key), state);
+      add(key, key === "post" && postLabel ? postLabel : label(key), state);
     }
     // Frame caching can run concurrently with alignment or post-processing.
     taskPanel.renderStages(fragment.children, local, frames && !["waiting", "done"].includes(frameState)
       ? stageLabel(exact ? "frames" : "keyframes") + " · " + stageLabel(frameState) : "");
     steps.replaceChildren(fragment);
     const message = detail === "asr" ? stageLabel(local ? "local_asr" : "server_asr")
-      : current === "post" && activeStep ? t("auto_step_" + activeStep)
+      : current === "post" && activeStep ? stepLabel(activeStep, activeCombo)
       : label(detail);
     if ($("taskProgressDetail").textContent !== message) $("taskProgressDetail").textContent = message;
   }
@@ -293,7 +296,7 @@ function initializeLauncherWorkflow() {
     renderProgress();
     const stage = $("workflowStages");
     stage.classList.toggle("hidden", batchPage || !state.running || !activeStep);
-    if (activeStep) stage.textContent = t("redesign_stage_recognition_done") + " › " + t("auto_step_" + activeStep);
+    if (activeStep) stage.textContent = t("redesign_stage_recognition_done") + " › " + stepLabel(activeStep, activeCombo);
     $("transcriptionArtwork").dataset.state = phase;
     const artworkKey = { empty: "redesign_state_empty", ready: "redesign_state_ready", running: "redesign_state_running", done: "redesign_state_done", partial: "background_status_partial", failed: "redesign_state_failed" }[phase];
     $("transcriptionArtworkLabel").textContent = t(artworkKey);
@@ -390,7 +393,9 @@ function initializeLauncherWorkflow() {
     });
     const chain = $("transcriptionResultChain"); chain.replaceChildren();
     artifacts.forEach((artifact) => {
-      const item = document.createElement("span"); item.textContent = t(`auto_step_${artifact.step}`); chain.append(item);
+      const item = document.createElement("span");
+      item.textContent = [stepLabel(artifact.step, artifact.comboOptions), artifact.aiSummary?.(t)].filter(Boolean).join(" · ");
+      chain.append(item);
       item.title = [artifact.projectName, artifact.srtName].filter(Boolean).join(" · ");
     });
     const directory = lastResult.postprocessRunDirectory;
@@ -436,14 +441,20 @@ function initializeLauncherWorkflow() {
       phase = cancelled ? "ready" : "failed";
       refresh();
     } else if (event.type === "postprocess_pipeline" && phase === "running") {
-      if (event.step) activeStep = event.step;
+      if (event.step) {
+        if (activeStep !== event.step || event.comboOptions) activeCombo = event.comboOptions;
+        activeStep = event.step;
+      }
       if (event.stage !== "detail" && Number.isInteger(event.total)) stepTotal = event.total;
       if (progress) {
         progress.postprocess = true;
         progress.current = progress.detail = "post";
       }
       refresh();
-      if (event.stage === "step_done") artifacts.push({ step: event.step, projectName: event.projectName, srtName: event.srtName });
+      if (event.stage === "step_done") artifacts.push({
+        step: event.step, comboOptions: event.comboOptions, projectName: event.projectName, srtName: event.srtName,
+        aiSummary: launcherRuntime.aiStepSummary?.(event),
+      });
     }
   }
   const route = () => {

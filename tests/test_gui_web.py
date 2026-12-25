@@ -6452,7 +6452,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         launcher_script = launcher_sources_text(ROOT)
 
         self.assertIn('auto_summary_empty: "请在下方「处理步骤」中勾选需要的工序。"', launcher_script)
-        self.assertIn('summary.textContent = t("auto_summary_empty")', script)
+        self.assertIn('"asr_summary_empty": "请选择处理步骤"', launcher_script)
+        self.assertIn('summary.textContent = t(batchMode ? "auto_summary_empty" : "asr_summary_empty")', script)
         self.assertIn('if ($("autoPostprocessEnabled").checked) setAutoStepsExpanded(true);', script)
         self.assertIn('if (plan.enabled && !AUTO_STEP_ORDER.some((stepId) => $(AUTO_STEP_CHECKBOXES[stepId]).checked)) setAutoStepsExpanded(true);', script)
 
@@ -6668,12 +6669,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("cleanMarkdownSymbols: Boolean($(\"postprocessCleanMarkdownSymbols\")?.checked)", script)
         self.assertIn('$("postprocessCleanMarkdownSymbols").addEventListener("input"', script)
 
-    def test_launcher_nav_shows_the_bundled_brand_icon(self) -> None:
+    def test_launcher_uses_bundled_favicon_and_workbench_navigation(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
-        stylesheet = (ROOT / "web" / "launcher" / "launcher.css").read_text(encoding="utf-8")
 
-        self.assertIn('<img class="nav-logo" src="../../assets/show.webp"', page)
-        self.assertIn(".nav-logo {\n  width: 42px;\n  height: 42px;", stylesheet)
+        self.assertIn('<link rel="icon" href="../../assets/show.webp"', page)
+        self.assertTrue((ROOT / "assets" / "show.webp").is_file())
+        self.assertIn('<use href="#i-workbench">', page[page.index('id="navWorkbench"'):page.index('id="navTranscribe"')])
         self.assertNotIn('class="hero', page)
 
     def test_launcher_reports_media_drop_rejection_and_output_collision(self) -> None:
@@ -6722,7 +6723,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="generateSpectralField"', page)
         self.assertIn('id="generateThumbnails" type="checkbox"', page)
         self.assertIn('id="generateThumbnailsField"', page)
-        self.assertIn('id="generateKeyframes" type="checkbox" checked', page)
+        self.assertRegex(page, r'id="generateKeyframes" type="checkbox"[^>]*\bchecked\b')
         self.assertIn('id="generateKeyframesField"', page)
         self.assertLess(page.index('id="generateKeyframesField"'), page.index('id="generateThumbnailsField"'),
             "基础缩略图开关位于高精度开关之前，级联隐藏时保持视觉顺序")
@@ -6743,7 +6744,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(page.index('id="minWords"'), page.index('id="maxWords"'))
         self.assertLess(page.index('id="settingsProcessingPanel"'), page.index('id="segmentationSettingsSection"'))
         self.assertLess(page.index('id="segmentationSettingsSection"'), page.index('id="punctuationSettingsSection"'))
-        self.assertNotIn('id="segmentationField"', page[page.index('id="advancedCard"'):page.index('id="pageSettings"')])
+        self.assertNotIn('id="segmentationField"', page[page.index('id="recognitionCard"'):page.index('id="pageSettings"')])
         self.assertIn('maxLen: $("maxLen").value.trim()', script)
         self.assertIn('minLen: $("minLen").value.trim()', script)
         self.assertIn('maxWords: $("maxWords").value.trim()', script)
@@ -6753,7 +6754,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('generateKeyframes: $("generateKeyframes").checked', script)
         self.assertIn('generateThumbnails: $("generateThumbnails").checked', script)
         self.assertIn('$("generateKeyframes").addEventListener("change", syncThumbnailFields)', script)
-        self.assertIn('$("generateThumbnailsField").classList.toggle("hidden", !baseOn)', script)
+        self.assertIn('$("generateThumbnailsField").classList.toggle("hidden", audioOnly || !baseOn)', script)
         self.assertIn('syncDefaultOutput(); syncThumbnailFields(); scheduleAudioTrackProbe(', script,
             "mediaPath 输入联动：手输路径即时切换缩略图开关禁用态")
         self.assertIn('syncDefaultOutput(); syncThumbnailFields(); void refreshAudioTracks(path)', script,
@@ -6808,11 +6809,13 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn('id="generateHtml" type="checkbox"', page)
         self.assertIn('id="debugRaw" type="checkbox"', page)
-        self.assertIn('data-i18n-title="debug_raw_title"', page)
+        self.assertIn('aria-describedby="debugRawHint"', page)
+        self.assertIn('id="debugRawHint" class="hint" data-i18n="asr_debug_hint"', page)
         self.assertIn('data-i18n="test_run">快速测试', page)
-        self.assertIn('data-i18n="test_run_override">快速测试模式：只转写前 2 分钟内容', page)
+        self.assertIn('aria-describedby="testRunHint"', page)
+        self.assertIn('data-i18n="asr_test_hint">只转写媒体的前2分钟', page)
         self.assertGreater(page.index('id="debugRaw"'), page.index('id="speakerColorsField"'))
-        self.assertGreater(page.index('id="debugRawField"'), page.index('id="advancedCard"'))
+        self.assertGreater(page.index('id="debugRawField"'), page.index('id="advancedOptionsGrid"'))
         self.assertIn('data-i18n-title="generate_html_title"', page)
         self.assertIn('id="openHtml" class="hidden"', page)
         self.assertIn('generateHtml: $("generateHtml").checked', script)
@@ -7137,8 +7140,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("syncAdvancedParamsGroup();", script)
         self.assertIn('id="qwenAudioOptions" class="adv-group qwen-audio-options hidden"', page)
         self.assertIn('id="sonioxContextOptions" class="adv-group soniox-context-options hidden"', page)
-        self.assertIn('data-i18n="advanced_params"', page)
-        self.assertIn('data-i18n="advanced_misc"', page)
+        self.assertIn('data-i18n="asr_local"', page)
+        self.assertIn('role="group" data-i18n-aria-label="asr_options"', page)
         self.assertIn('data-i18n="qwen_audio_options_title"', page)
         self.assertIn('id="maxLen" type="number"', page)
         self.assertIn('placeholder="18"', page)
@@ -7384,7 +7387,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('data-i18n="settings_local_runtime"', page)
         self.assertIn('id="localRuntimeCheckField"', page)
         self.assertLess(page.index('class="provider-row"'), page.index('id="localRuntimeCheckField"'))
-        self.assertLess(page.index('id="localRuntimeCheckField"'), page.index('id="modelField"'))
+        self.assertLess(page.index('id="modelField"'), page.index('id="localRuntimeCheckField"'))
+        self.assertLess(page.index('id="localRuntimeCheckField"'), page.index('id="asrContext"'))
         self.assertIn('data-i18n="settings_local_asr_models"', page)
         self.assertIn('data-i18n="settings_alignment_models"', page)
         self.assertIn('settings_alignment_models: "对齐模型"', script)
@@ -7470,7 +7474,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="recognitionAlignmentModel"', page)
         self.assertIn('data-i18n="recognition_alignment_model_hint"', page)
         self.assertIn('data-i18n="recognition_alignment_model"', page)
-        self.assertLess(page.index('id="advancedCard"'), page.index('id="recognitionAlignmentModelField"'))
+        self.assertLess(page.index('id="asrModelSheet"'), page.index('id="recognitionAlignmentModelField"'))
         self.assertIn('id="localAlignmentModelList"', page)
         self.assertIn('id="localAlignmentModelDetails"', page)
         self.assertIn('class="local-model-list"', alignment_section_html)

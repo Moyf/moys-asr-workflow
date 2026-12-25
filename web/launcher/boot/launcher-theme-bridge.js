@@ -21,6 +21,10 @@ async function bridge(method, payload = {}) {
   try {
     return await api[method](method === "choose_file" ? { ...payload, uiLocale: state.lang } : payload);
   } catch (error) {
+    if (method === "get_ai_review" || method === "submit_ai_review") return { ok: false, code: "review_bridge" };
+    if (["list_review_terms", "save_review_term", "delete_review_term"].includes(method)) {
+      return { ok: false, code: "storage_error" };
+    }
     // A native exception could echo a caller’s API key, URL or request headers.
     if (method === "test_postprocess_connection") {
       return { ok: false, code: "postprocess_connection_failed", connectionHint: "bridge" };
@@ -45,4 +49,14 @@ function waitForBackend(timeoutMs = 1800) {
   });
 }
 
-function setRunning(running, mediaPath, payload) { state.running = running; $("progress").classList.toggle("hidden", !running); $("start").classList.toggle("hidden", running); $("stop").classList.toggle("hidden", !running); $("start").disabled = running; $("stop").disabled = !running; setStatus(running ? t("running") : t("ready")); launcherWorkflow?.setRunning(running, mediaPath, payload); }
+function setRunning(running, mediaPath, payload) {
+  if (!running) launcherRuntime.reviewWorkbench?.watch("single", false);
+  state.running = running;
+  $("progress").classList.toggle("hidden", !running);
+  $("start").classList.toggle("hidden", running);
+  $("stop").classList.toggle("hidden", !running);
+  $("start").disabled = running;
+  $("stop").disabled = !running;
+  setStatus(running ? t("running") : t("ready"));
+  launcherWorkflow?.setRunning(running, mediaPath, payload);
+}

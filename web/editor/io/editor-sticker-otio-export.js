@@ -4,6 +4,8 @@ import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MaweExportTimeline } from './editor-export-timeline.js';
+import { stickerRevisionFields, timelineHasSticker, stickerRevisionError } from './editor-sticker-revision.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 export let MaweStickerOtioExport;
 export function initStickerOtioExportModule() {
   // 表情包 OTIO 导出：便携模式同步与导出入口。
@@ -34,6 +36,8 @@ export function initStickerOtioExportModule() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return;
+    const timeline = JSON.parse(payload);
+    const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (stickerOtioExportMode?.value !== 'portable') {
       await MaweExportTimeline.downloadFile(payload, filename, 'application/vnd.opentimelineio+json', {
         desc: description, types: { 'application/vnd.opentimelineio+json': ['.otio'] }
@@ -52,11 +56,12 @@ export function initStickerOtioExportModule() {
         body: JSON.stringify({
           requestToken: MaweBoot.SERVER_CONFIG.requestToken,
           kind,
-          timeline: JSON.parse(payload),
+          timeline,
+          ...revision,
         }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) throw new Error(result.error || `服务器返回 ${response.status}`);
+      if (!response.ok || !result.ok) throw new Error(stickerRevisionError(result.error, MAWE_I18N?.language) || result.error || `服务器返回 ${response.status}`);
       MaweHint.flashHint(`已生成 ${result.folderPath}，复制 ${result.stickerCount} 张表情包`, 'success');
     } catch (error) {
       MaweHint.flashHint(`便携表情包 OTIO 导出失败：${error.message || error}`, 'warning', { error });

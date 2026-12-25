@@ -34,6 +34,7 @@
   </style>
   <link rel="stylesheet" href="launcher.css">
   <link rel="stylesheet" href="transcription.css">
+  <link rel="stylesheet" href="workbench.css">
   <link rel="stylesheet" href="../shared/new-feats/gallery.css">
 </head>
 <body>
@@ -261,6 +262,7 @@
           <input id="batchSrtOnly" type="checkbox">
           <span data-i18n="batch_srt_only">只生成字幕</span>
         </label>
+        <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
       </div>
     </section>
 
@@ -466,6 +468,17 @@
                 <p class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</p>
               </div>
             </div>
+            <div class="review-options">
+              <label class="check-field" for="autoManualReview">
+                <input id="autoManualReview" type="checkbox" aria-describedby="autoManualReviewHint">
+                <span data-i18n="review_manual">人工核验</span>
+              </label>
+              <p id="autoManualReviewHint" class="hint" data-i18n="review_auto_hint">口播整理、校对、断句后暂停，兼容步骤合并核验。翻译单独确认。</p>
+              <label class="check-field hidden" id="autoReviewBoldField" for="autoReviewBold">
+                <input id="autoReviewBold" type="checkbox">
+                <span data-i18n="review_bold">同时建议重点加粗</span>
+              </label>
+            </div>
             <div class="auto-retain-row">
               <div class="auto-retain-copy">
                 <label class="auto-retain-label" for="autoPostprocessRetain" data-i18n="auto_retain_intermediate">保留中间文件</label>
@@ -604,7 +617,7 @@
       <p id="recentProjectEmpty" class="hint" data-i18n="redesign_no_recent_projects">还没有最近工程。</p>
       <div class="recent-projects-note"><span class="hint" data-i18n="project_local">仅在本机记录，最多保留 30 条。</span><button type="button" id="manageHistory" class="inline-link" data-i18n="project_manage">管理记录</button></div>
     </section>
-    <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button><button id="serviceSettings" type="button" class="ghost small" data-i18n="project_service">服务设置</button></section>
+    <section class="card project-server-strip"><span id="projectServerState" class="hint" aria-live="polite"></span><button id="projectStopServer" class="ghost small hidden" type="button" data-i18n="server_stop">停止服务器</button><button id="projectOpenEditor" class="ghost" type="button" data-i18n="open_editor">打开编辑器</button><button id="projectOpenAgentEditor" class="ghost" type="button" data-i18n="agent_open_editor">启用外部 AI 配对并打开</button><button id="serviceSettings" type="button" class="ghost small" data-i18n="project_service">服务设置</button></section>
     <dialog id="serviceDialog" class="project-dialog" closedby="any" aria-labelledby="serviceTitle">
       <div class="server-card-heading"><h2 id="serviceTitle" data-i18n="project_service">服务设置</h2><button class="project-close ghost small" type="button" data-i18n-aria-label="project_close" aria-label="关闭"><svg class="i" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
       <div class="field"><label for="port" data-i18n="port">端口</label><div class="port-row"><input id="port" type="number" min="1" max="65535" value="8350"><button id="refreshServerStatus" class="ghost small" type="button" data-i18n="server_refresh" title="刷新当前端口的服务器状态">刷新</button></div><p id="portError" class="field-error"></p></div>
@@ -645,7 +658,10 @@
           <p class="hint" style="margin-top: 8px" data-i18n="server_remember_media_hint">默认仅本次使用。勾选后，加载成功时更新媒体关联并保留备份。</p>
           <p id="serverMediaPathError" class="field-error"></p>
         </div>
-        <div class="project-open-actions"><button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button></div>
+        <div class="project-open-actions">
+          <button id="projectOpenSelected" class="primary" type="button" data-i18n="redesign_open_selected">打开所选工程</button>
+          <button id="projectOpenSelectedAgent" class="ghost" type="button" data-i18n="agent_open_editor" disabled>启用外部 AI 配对并打开</button>
+        </div>
       </div>
     </section>
     </dialog>
@@ -1261,9 +1277,43 @@
                   <option value="ai_cleanup" data-i18n="toolbox_ai_cleanup_task">口播整理</option>
                   <option value="proofread" data-i18n="toolbox_proofread">校对文本</option>
                   <option value="resegment" data-i18n="toolbox_resegment">重新断句</option>
+                  <option value="combo" data-i18n="toolbox_combo">AI 组合处理</option>
                   <option value="custom" data-i18n="toolbox_custom">自定义</option>
             </select>
           </div>
+        </div>
+        <div id="postprocessComboOptions" class="hidden" style="margin-top: 16px;">
+          <div class="field">
+            <label for="comboPresetSelect" data-i18n="combo_preset">工作流预设</label>
+            <select id="comboPresetSelect" style="display: block; margin-top: 8px; max-width: 100%;"><option value="" data-i18n="combo_preset_choose">不加载预设</option></select>
+          </div>
+          <div class="field" style="margin-top: 12px;">
+            <label for="comboPresetName" data-i18n="combo_preset_name">工作流名称</label>
+            <input id="comboPresetName" type="text" maxlength="120" autocomplete="off" style="display: block; margin-top: 8px; max-width: 100%;">
+          </div>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px;">
+            <button id="comboPresetSaveAs" class="ghost small" type="button" data-i18n="combo_save_as">新建／另存</button>
+            <button id="comboPresetUpdate" class="ghost small" type="button" data-i18n="combo_update">更新</button>
+            <button id="comboPresetRename" class="ghost small" type="button" data-i18n="combo_rename">改名</button>
+            <button id="comboPresetDelete" class="ghost small" type="button" data-i18n="combo_delete">删除</button>
+          </div>
+          <p class="hint" style="margin-top: 8px;" data-i18n="combo_preset_hint">仅参数保存在本机；更新和删除作用于所选预设，另存使用输入的名称。</p>
+          <p id="comboPresetStatus" class="hint" role="status" style="margin-top: 8px;"></p>
+          <fieldset class="combo-tasks">
+            <legend data-i18n="combo_tasks">组合任务</legend>
+            <div class="combo-task-options">
+              <label class="check-field"><input id="comboProofread" type="checkbox" checked><span data-i18n="combo_proofread">AI 校对</span></label>
+              <label class="check-field"><input id="comboResegment" type="checkbox" checked><span data-i18n="combo_resegment">重新断句</span></label>
+              <label class="check-field"><input id="comboBold" type="checkbox"><span data-i18n="combo_bold">加粗关键词</span></label>
+            </div>
+          </fieldset>
+          <p id="comboBoldHint" class="hint" style="margin-top: 8px;" data-i18n="combo_bold_hint" hidden>整行已加粗时，关键词的差别可能不明显。</p>
+          <div class="field" style="margin-top: 12px;">
+            <label for="comboMaxChars" data-i18n="toolbox_resegment_max_chars">每条字幕最大字数（可选）</label>
+            <input id="comboMaxChars" type="number" min="1" max="500" step="1" inputmode="numeric" style="display: block; margin-top: 8px; width: 160px; max-width: 100%;">
+            <p id="comboMaxCharsError" class="field-error"></p>
+          </div>
+          <p class="hint" style="margin-top: 8px;" data-i18n="combo_hint">正常每批请求一次，追加要求会发给模型，请勿填写敏感信息；粗体用于 ASS，SRT 为纯文本。</p>
         </div>
         <div id="postprocessCleanupOptions" class="hidden" style="margin-top: 16px;">
           <label for="postprocessCleanupScriptPath" data-i18n="toolbox_cleanup_reference">参考文稿（可选）</label>
@@ -1286,6 +1336,13 @@
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_resegment_max_hint">留空按自然语义断句；中文、英文和标点逐字符计数，空白不计。无法安全拆分的超长词项或缺时间码段会保留并提示。</p>
         </div>
         <div style="margin-top: 16px;">
+          <div id="toolboxReviewOptions" class="review-options">
+            <label class="check-field" for="postprocessManualReview">
+              <input id="postprocessManualReview" type="checkbox" aria-describedby="toolboxReviewHint">
+              <span data-i18n="review_manual">人工核验</span>
+            </label>
+            <p id="toolboxReviewHint" class="hint" data-i18n="review_hint">生成建议后暂停，确认后再输出。</p>
+          </div>
           <label class="check-field" for="postprocessGenerateComparison">
             <input id="postprocessGenerateComparison" type="checkbox" aria-describedby="postprocessGenerateComparisonHint">
             <span data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
@@ -2197,6 +2254,71 @@
       </div>
     </section>
   </div>
+  <button hidden type="button" class="primary" id="reviewReturn" data-i18n="review_return">任务已暂停 · 返回核验</button>
+  <dialog id="aiReview" aria-labelledby="reviewTitle">
+    <header>
+      <h2 id="reviewTitle"></h2>
+      <button type="button" class="ghost small" id="reviewToolsToggle" aria-expanded="false" aria-controls="reviewTools" data-i18n="review_tools">工具</button>
+      <button type="button" class="ghost small" id="reviewAll" data-i18n="review_all">全部</button>
+      <button type="button" class="ghost small" id="reviewChanged" data-i18n="review_changed">只看变化</button>
+      <button type="button" class="ghost small" id="reviewRisk" data-i18n="review_number_changes">数字或单位变化</button>
+      <select id="reviewInspect" data-i18n-aria-label="review_inspect" aria-label="专项查看">
+        <option value="" data-i18n="review_inspect">专项查看</option>
+        <option value="numbers" data-i18n="review_numbers">全部数值</option>
+        <option value="breaks" data-i18n="review_breaks">断句和停顿</option>
+      </select>
+      <select id="reviewSpeaker" data-i18n-aria-label="review_speaker" aria-label="所有角色"></select>
+      <button type="button" class="ghost small" id="reviewCollapse" data-i18n="review_collapse">收起</button>
+    </header>
+    <div class="review-tools" id="reviewTools">
+      <input type="search" id="reviewSearch" data-i18n-placeholder="review_search" data-i18n-aria-label="review_search" placeholder="搜索原文或建议" autocomplete="off">
+      <button type="button" class="ghost small" id="reviewUndo" data-i18n="review_undo">撤销</button>
+      <button type="button" class="ghost small" id="reviewRedo" data-i18n="review_redo">重做</button>
+      <button type="button" class="ghost small" id="reviewBulk" data-i18n="review_bulk">采用全部低风险建议</button>
+      <button type="button" class="ghost small" id="reviewReset" data-i18n="review_reset">还原未改写组</button>
+      <span id="reviewCount" role="status"></span>
+    </div>
+    <div class="review-body">
+      <div id="reviewManuscript"></div>
+      <section class="review-focus">
+        <div class="review-audio">
+          <input type="file" hidden id="reviewMedia" accept="audio/*,video/*">
+          <button type="button" class="ghost small" id="reviewPickMedia" data-i18n="review_media">选择本机媒体</button>
+          <button type="button" class="ghost small" id="reviewPlay" disabled data-i18n="review_play">复听本组</button>
+          <button type="button" class="ghost small" id="reviewStop" disabled data-i18n="review_stop">停止</button>
+          <span id="reviewAudioStatus" role="status"></span>
+        </div>
+        <div id="reviewDetail"></div>
+        <div class="review-actions">
+          <button type="button" class="ghost small" id="reviewPrevious" data-i18n="review_previous">上一组</button>
+          <button type="button" class="ghost small" id="reviewNext" data-i18n="review_next">下一组</button>
+          <label id="reviewCutField" class="check-field" hidden>
+            <input id="reviewCutSelect" type="checkbox">
+            <span id="reviewCutLabel"></span>
+          </label>
+          <button type="button" class="ghost small" id="reviewKeep" data-i18n="review_keep">保留原文</button>
+          <button type="button" class="ghost small" id="reviewAccept" data-i18n="review_accept">采用建议</button>
+          <button type="button" class="ghost small" id="reviewEdit" data-i18n="review_edit">改写</button>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <button type="button" class="ghost small" id="reviewCancel" data-i18n="review_cancel">停止任务</button>
+      <span hidden id="reviewOutputHint" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</span>
+      <span role="alert" id="reviewError"></span>
+      <button type="button" class="ghost small" id="reviewMarkers" data-i18n="review_markers">只标疑点</button>
+      <button type="button" class="primary small" id="reviewApply" data-i18n="review_apply">确认并继续</button>
+    </footer>
+  </dialog>
+  <dialog id="reviewCutConfirm" aria-labelledby="reviewCutTitle" aria-describedby="reviewCutSummary">
+    <h2 id="reviewCutTitle" data-i18n="review_cut_confirm">确认移除所选口播内容？</h2>
+    <p id="reviewCutSummary"></p>
+    <div id="reviewCutList" tabindex="0"></div>
+    <footer>
+      <button id="reviewCutBack" type="button" class="ghost" autofocus data-i18n="review_cut_back">取消并返回核验</button>
+      <button id="reviewConfirmCuts" type="button" class="primary" data-i18n="review_cut_apply">确认移除并继续</button>
+    </footer>
+  </dialog>
   <script src="boot/launcher-bundle.js"></script>
 </body>
 </html>

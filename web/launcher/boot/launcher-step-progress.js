@@ -75,6 +75,32 @@ function setupPostprocessProgress({make,button,icon}) {
       previous=name;
     }
   }
+  // The backend decides whether the selected steps can share one review.
+  // Only fold the progress rows, leaving next run's settings untouched.
+  function combine(options) {
+    const ids = ["proofread", "resegment"].filter(id => options?.[id] && rows.has(id));
+    const item = rows.get(ids[0]);
+    if (!item) return;
+    for (const id of ids.slice(1)) {
+      rows.get(id).view.remove();
+      rows.delete(id);
+    }
+    item.name = t("toolbox_combo");
+    item.line.querySelector("strong").textContent = item.name;
+    item.source = ["proofread", "resegment", "bold"].filter(id => options[id]).map(id => t("combo_" + id)).join(" + ");
+    item.info.textContent = item.source;
+    let index = 0, previous = "";
+    for (const row of rows.values()) {
+      index++;
+      if (row.view.dataset.phase === "waiting") {
+        row.mark.textContent = String(index);
+        if (previous) row.description.textContent = t("asr_after_step").replace("{step}", previous);
+      }
+      previous = row.name;
+    }
+    run.combo = item;
+    run.total = rows.size;
+  }
   function tick(){
     if(active?.view.dataset.phase==="active")active.elapsed.textContent=duration((performance.now()-active.started)/1000);
   }
@@ -143,7 +169,8 @@ function setupPostprocessProgress({make,button,icon}) {
     if(!run)return;
     if(["done","error","background_task_finished"].includes(event.type))return reset();
     if(event.type!=="postprocess_pipeline")return;
-    const item=rows.get(event.step)||(!event.step && active);
+    if(event.step==="combo" && event.stage==="step_start")combine(event.comboOptions);
+    const item=event.step==="combo" ? run.combo : rows.get(event.step)||(!event.step && active);
     if(event.stage==="done") {
       count.textContent=t("asr_processing_done");
       count.removeAttribute("aria-label");

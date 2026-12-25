@@ -7,7 +7,9 @@ import tempfile
 import threading
 import time
 import unittest
+from contextlib import closing
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -23,7 +25,12 @@ def _canonical_test_path(value: str | os.PathLike[str]) -> str:
 from maw.gui_web import LauncherApi, LauncherPaths  # noqa: E402
 from maw.gui_workflow import TranscriptionRequest, TranscriptionResult  # noqa: E402
 from maw.launcher_batch import BatchItem, manifest_payload, run_batch  # noqa: E402
-from maw.postprocess_pipeline import PostprocessCancelled  # noqa: E402
+from maw.inline_bold import make_inline_bold  # noqa: E402
+from maw.launcher_task_workflow import ManagedOutput  # noqa: E402
+from maw.postprocess_io import read_project, render_srt  # noqa: E402
+from maw.postprocess_pipeline import PostprocessCancelled, run_postprocess_pipeline  # noqa: E402
+from maw.project_tracks import get_main_track, make_project  # noqa: E402
+from maw.task_ledger import TaskLedger  # noqa: E402
 
 
 class BatchRunnerTests(unittest.TestCase):
@@ -250,6 +257,112 @@ class BatchRunnerTests(unittest.TestCase):
         self.assertEqual([item["status"] for item in result["outcomes"]], ["cancelled", "cancelled", "cancelled"])
         item_events = [event for event in events if event["type"] == "batch_item" and event.get("status") == "cancelled"]
         self.assertEqual([event["id"] for event in item_events], ["0", "1", "2"])
+
+    def _srt_review_batch(self, actions, *, task=None, manual=True):
+        items = []
+        for item, action in zip(self._items(len(actions)), actions, strict=True):
+            step = "cleanup" if action == "cut" else "proofread"
+            plan = {"enabled": True, "manualReview": manual, "steps": [{"id": step, "enabled": True}]}
+            items.append(replace(item, request=replace(
+                item.request, srt_only=True, postprocess_plan=plan,
+                postprocess_llm_settings={"deepseek": {"apiKey": "", "model": "offline", "baseUrl": ""}},
+            )))
+        self.order = []
+
+        def transcribe(request, **kwargs):
+            self.order.append("asr")
+            cue = dict(id="line", start=0, end=1000, text="今天开始")
+            action = actions[self.order.count("asr") - 1]
+            if action == "clear":
+                cue["inline_bold"] = make_inline_bold(cue["text"], [[0, 2]])
+            elif action == "cut":
+                cue["text"] = "我们嗯今天开始"
+                cue["items"] = [dict(text=c, start=i * 113, end=i * 113 + 81) for i, c in enumerate(cue["text"])]
+            data = make_project([cue])
+            project = request.srt_path.with_suffix(".mosp")
+            project.write_text(json.dumps(data), encoding="utf-8")
+            request.srt_path.write_text(render_srt(data), encoding="utf-8")
+            return TranscriptionResult(request.srt_path, project, None)
+
+        def review(view):
+            self.order.append("review")
+            action = actions[self.order.count("review") - 1]
+            if action in ("cancel", "markers"):
+                return {"action": action}
+            decision = {"id": view["groups"][0]["id"], "choice": "accept"}
+            if action == "cut":
+                return {"action": "apply", "decisions": [decision], "confirmCuts": True}
+            if action in ("style", "clear"):
+                decision.update(choice="edit", rows=[{
+                    "text": "今天开始", "bold": [[0, 2]] if action == "style" else [],
+                }])
+            if action == "invalid":
+                decision["id"] = "unknown"
+            return {"action": "apply", "decisions": [decision]}
+
+        def complete(*args, **kwargs):
+            self.order.append("model")
+            if actions[self.order.count("model") - 1] == "cut":
+                return {"timeline": "[c001] 我们~~嗯~~今天开始"}
+            return {"groups": [{"source_ids": ["c0001"], "text": "今天开场"}]}
+
+        with (mock.patch("maw.postprocess_pipeline._llm_provider_error", return_value=None),
+              mock.patch("maw.postprocess_pipeline.llm_complete", return_value=complete),
+              mock.patch("maw.postprocess_pipeline.complete_subtitle_groups", side_effect=complete)):
+            return run_batch(
+                items, settings={}, manifest_path=self.root / ("managed.json" if task else "legacy.json"),
+                cancel_event=task.cancel if task else threading.Event(), task=task, transcribe=transcribe,
+                postprocess=partial(run_postprocess_pipeline, review=review), env_path=self.root / "unused",
+            )
+
+    def test_srt_only_batch_keeps_project_only_for_review_state(self):
+        for managed in (False, True):
+            with self.subTest(managed=managed):
+                task = TaskLedger(self.root / "ledger").claim("batch") if managed else None
+                try:
+                    result = self._srt_review_batch(["plain", "style", "clear", "markers", "cut"], task=task)
+                finally:
+                    if task:
+                        task.close()
+                self.assertEqual(self.order, ["asr", "model", "review"] * 5)
+                plain, styled, cleared, marked, cut = result["outcomes"]
+                self.assertTrue(all(row["status"] == "done" for row in result["outcomes"]))
+                self.assertFalse(plain.get("jsonPath"))
+                self.assertIn("今天开场", Path(plain["srtPath"]).read_text(encoding="utf-8-sig"))
+                for item in (styled, cleared, marked, cut):
+                    self.assertTrue(Path(item["jsonPath"]).is_file())
+                    self.assertFalse(item.get("htmlPath"))
+                self.assertIn("inline_bold", get_main_track(read_project(Path(styled["jsonPath"])))["segments"][0])
+                self.assertNotIn("inline_bold", get_main_track(read_project(Path(cleared["jsonPath"])))["segments"][0])
+                self.assertTrue(read_project(Path(marked["jsonPath"]))["markers"]["items"])
+                self.assertTrue(read_project(Path(cut["jsonPath"]))["gap_remove"]["gaps"])
+                self.assertIn("我们今天开始", Path(cut["srtPath"]).read_text(encoding="utf-8-sig"))
+        automatic = self._srt_review_batch(["clear"], manual=False)
+        self.assertEqual(self.order, ["asr", "model"])
+        self.assertFalse(automatic["outcomes"][0].get("jsonPath"))
+
+    def test_review_cancellation_or_invalid_choice_stops_next_recognition(self):
+        for action, expected in (("cancel", "cancelled"), ("invalid", "failed")):
+            with self.subTest(action=action):
+                result = self._srt_review_batch([action, "plain"])
+                self.assertEqual(self.order, ["asr", "model", "review"])
+                self.assertEqual([item["status"] for item in result["outcomes"]], [expected, "cancelled"])
+
+    def test_review_project_publication_resume_reuses_approved_inventory(self):
+        ledger = TaskLedger(self.root / "ledger")
+        with (closing(ledger.claim("batch")) as task,
+              mock.patch("maw.launcher_task_workflow.publish", side_effect=PermissionError("interrupted"))):
+            result = self._srt_review_batch(["style"], task=task)
+        item, = result["outcomes"]
+        self.assertEqual(item["status"], "failed")
+        with closing(ledger.claim("batch-item", resume_id=item["taskId"])) as resumed:
+            output, stage, data = ManagedOutput.reopen(resumed)
+            self.assertEqual(stage, "publish")
+            self.assertEqual(set(data["artifactDigests"]), {"srtPath", "jsonPath"})
+            delivered = output.resume_publication(data)
+        self.assertEqual(self.order, ["asr", "model", "review"])
+        saved = read_project(Path(delivered["jsonPath"]))
+        self.assertIn("inline_bold", get_main_track(saved)["segments"][0])
 
     def test_batch_allocates_duplicate_requested_outputs(self) -> None:
         requested = self.root / "same.srt"

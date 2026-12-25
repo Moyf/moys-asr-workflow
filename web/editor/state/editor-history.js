@@ -9,6 +9,7 @@ import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
 import { MaweAudioProcessing } from '../media/editor-audio-processing.js';
+import { MaweGapPlayback } from '../media/editor-gap-playback.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MawePreviewGeometry } from '../media/editor-preview-geometry.js';
 import { MaweAppearance } from '../styles/editor-appearance.js';
@@ -48,6 +49,22 @@ export function initMaweHistory() {
 
 
   const editorHistory = AsrEditorUtils.createHistoryStack(UNDO_LIMIT);
+  let nextAiBatchId = 0;
+  const aiBatchListeners = new Set();
+  // IDs are local to this editor session; retain them across undo/redo mirrors.
+  // Subscribers receive { id, state: 'applied' | 'undone' | 'redone' }.
+  function onAiBatchHistory(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Expected a history listener');
+    aiBatchListeners.add(listener);
+    return () => aiBatchListeners.delete(listener);
+  }
+  function notifyAiBatch(record, state) {
+    if (record.kind !== 'ai_batch') return;
+    for (const listener of aiBatchListeners) {
+      try { listener({ id: record.id, state }); } catch (error) { console.error('AI history listener failed', error); }
+    }
+  }
+  const cloneValue = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 
 
 
@@ -138,9 +155,39 @@ export function initMaweHistory() {
     delete record.fields;
   }
 
+  /** @param {string} label @param {{onSerialized?: (json: string) => void}} [options] */
+  function captureAiBatchRecord(label, { onSerialized } = {}) {
+    const record = captureSegmentsRecord(label, { captureView: true, onSerialized });
+    record.kind = 'ai_batch';
+    record.id = ++nextAiBatchId;
+    record.markers = cloneValue(MaweBoot.DATA.markers);
+    record.gapRemove = cloneValue(MaweBoot.DATA.gap_remove);
+    record.hasMarkers = Object.hasOwn(MaweBoot.DATA, 'markers');
+    record.hasGapRemove = Object.hasOwn(MaweBoot.DATA, 'gap_remove');
+    record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty,
+      markersDirty: MaweState.changes.markersDirty, gapRemoveDirty: MaweState.changes.gapRemoveDirty };
+    return record;
+  }
+
+  function refreshAiBatchViews() {
+    const hadMarkers = Object.hasOwn(MaweBoot.DATA, 'markers');
+    const markers = MaweBoot.DATA.markers;
+    afterExternalMarkersChange();
+    if (!Array.isArray(markers)) {
+      if (hadMarkers) MaweBoot.DATA.markers = markers;
+      else delete MaweBoot.DATA.markers;
+    }
+    MaweGapRemoveUi.updateGapRemoveUi();
+    MaweGapPlayback?.refresh();
+    MawePlaybackLoop.refreshSubtitlePreview();
+  }
+
   function commitRecord(record) {
     editorHistory.push(record);
-    updateUndoRedoButtons();
+    // A UI or subscriber error must not turn a published record into a failed
+    // transaction. History remains authoritative once pushed.
+    try { updateUndoRedoButtons(); } catch (error) { console.error('History buttons failed', error); }
+    notifyAiBatch(record, 'applied');
     return record;
   }
 
@@ -229,6 +276,11 @@ export function initMaweHistory() {
       const target = panelTarget(sourceRecord);
       return target && panelRecord(label, target.index);
     }
+    if (kind === 'ai_batch') {
+      const current = captureAiBatchRecord(label);
+      current.id = sourceRecord.id;
+      return current;
+    }
     if (kind === 'audio_processing') {
       return { kind, label, audioProcessing: MaweAudioProcessing.settings() };
     }
@@ -283,6 +335,16 @@ export function initMaweHistory() {
 
   function applyHistoryRecord(record) {
   MaweWordTiming.clearSelection();
+  if (record.kind === 'ai_batch') {
+    if (record.hasMarkers) MaweBoot.DATA.markers = cloneValue(record.markers);
+    else delete MaweBoot.DATA.markers;
+    if (record.hasGapRemove) MaweBoot.DATA.gap_remove = cloneValue(record.gapRemove);
+    else delete MaweBoot.DATA.gap_remove;
+    // Apply the segment snapshot through the same path as ordinary edits.
+    applyHistoryRecord({ ...record, kind: 'segments' });
+    refreshAiBatchViews();
+    return true;
+  }
   if (record.kind === 'audio_processing') {
     MaweAudioProcessing.change(record.audioProcessing, { recordHistory: false });
     return true;
@@ -461,6 +523,7 @@ export function initMaweHistory() {
     if (!record) return;
     applyHistoryRecord(record);
     if (record.textTiming) MaweTextTiming?.restore(record.textTiming, 'undo');
+    notifyAiBatch(record, 'undone');
     // 撤销可能变脏也可能变清洁，两种方向都立即刷新指示器（事件回调整体重算）。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success', { passive: true });
@@ -483,6 +546,7 @@ export function initMaweHistory() {
     if (!record) return;
     applyHistoryRecord(record);
     if (record.textTiming) MaweTextTiming?.restore(record.textTiming, 'redo');
+    notifyAiBatch(record, 'redone');
     // 与撤销一致：重做两个方向都立即刷新指示器。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已重做：${record.label}（剩 ${editorHistory.redoLength()} 步）`, 'success', { passive: true });
@@ -526,6 +590,9 @@ export function initMaweHistory() {
     panelRecord, panelTarget, expandPanelRecord, snapshotSegments,
     snapshotEditorSelection,
     captureSegmentsRecord,
+    captureAiBatchRecord,
+    refreshAiBatchViews,
+    onAiBatchHistory,
     commitRecord,
     pushLayoutUndo,
     pushGapRemoveUndo,

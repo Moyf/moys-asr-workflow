@@ -1,0 +1,587 @@
+{
+  "task": {
+    "taskId": "task_1",
+    "snapshotId": "s-1",
+    "host": "editor",
+    "source": "internal",
+    "trigger": "direct",
+    "policy": "partial",
+    "targets": [
+      {"track_id": "主轨🪄", "segment_id": "甲"},
+      {"track_id": "主轨🪄", "segment_id": "乙"},
+      {"track_id": "主轨🪄", "segment_id": "丙"}
+    ]
+  },
+  "cases": [
+    {
+      "name": "Launcher 内置处理可单独提交句内颜色",
+      "fields": {"host": "launcher", "trigger": "pipeline"},
+      "candidates": [{"id": "color", "action": "inline_color", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {"policy": "partial", "acceptedIds": ["color"], "results": [{"id": "color", "status": "pending"}]},
+      "appliedIds": ["color"],
+      "receipt": {"batchId": "batch", "status": "applied", "results": [{"id": "color", "status": "applied"}]}
+    },
+    {
+      "name": "Launcher 外部来源不得使用句内颜色",
+      "fields": {"host": "launcher", "source": "external"},
+      "candidates": [{"id": "color", "action": "inline_color", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {"policy": "partial", "acceptedIds": [], "results": [{"id": "color", "status": "skipped", "reason": "unsupported_action"}]},
+      "appliedIds": [],
+      "receipt": {"batchId": "batch", "status": "skipped", "results": [{"id": "color", "status": "skipped", "reason": "unsupported_action"}]}
+    },
+    {
+      "name": "编辑器内置处理不得借用 Launcher 句内颜色动作",
+      "fields": {},
+      "candidates": [{"id": "color", "action": "inline_color", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {"policy": "partial", "acceptedIds": [], "results": [{"id": "color", "status": "skipped", "reason": "unsupported_action"}]},
+      "appliedIds": [],
+      "receipt": {"batchId": "batch", "status": "skipped", "results": [{"id": "color", "status": "skipped", "reason": "unsupported_action"}]}
+    },
+    {
+      "name": "只改中间一句，前后保留",
+      "fields": {},
+      "candidates": [{"id": "fix", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}}],
+      "plan": {"policy": "partial", "acceptedIds": ["fix"], "results": [{"id": "fix", "status": "pending"}]},
+      "appliedIds": ["fix"],
+      "receipt": {"batchId": "batch", "status": "applied", "results": [{"id": "fix", "status": "applied"}]}
+    },
+    {
+      "name": "整轨翻译按提交集合确认，回执沿用提议顺序",
+      "fields": {
+        "host": "launcher",
+        "trigger": "pipeline",
+        "policy": "atomic",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [
+        {"id": "a", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "b", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "乙"}}
+      ],
+      "plan": {
+        "policy": "atomic",
+        "acceptedIds": ["a", "b"],
+        "results": [{"id": "a", "status": "pending"}, {"id": "b", "status": "pending"}]
+      },
+      "appliedIds": ["b", "a"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [{"id": "a", "status": "applied"}, {"id": "b", "status": "applied"}]
+      }
+    },
+    {
+      "name": "整轨翻译缺项",
+      "fields": {
+        "host": "launcher",
+        "trigger": "pipeline",
+        "policy": "atomic",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [{"id": "a", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {
+        "policy": "atomic",
+        "acceptedIds": [],
+        "results": [{"id": "a", "status": "skipped", "reason": "atomic_incomplete"}]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [{"id": "a", "status": "skipped", "reason": "atomic_incomplete"}]
+      }
+    },
+    {
+      "name": "整轨复核失败",
+      "fields": {
+        "host": "launcher",
+        "trigger": "pipeline",
+        "policy": "atomic",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [
+        {"id": "a", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {
+          "id": "b",
+          "action": "translate",
+          "target": {"track_id": "主轨🪄", "segment_id": "乙"},
+          "reason": "target_changed"
+        }
+      ],
+      "plan": {
+        "policy": "atomic",
+        "acceptedIds": [],
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "atomic_incomplete"},
+          {"id": "b", "status": "skipped", "reason": "target_changed"}
+        ]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "atomic_incomplete"},
+          {"id": "b", "status": "skipped", "reason": "target_changed"}
+        ]
+      }
+    },
+    {
+      "name": "整轨重复目标",
+      "fields": {
+        "host": "launcher",
+        "trigger": "pipeline",
+        "policy": "atomic",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [
+        {"id": "a", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "b", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}
+      ],
+      "plan": {
+        "policy": "atomic",
+        "acceptedIds": [],
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "atomic_incomplete"},
+          {"id": "b", "status": "skipped", "reason": "duplicate_operation"}
+        ]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "atomic_incomplete"},
+          {"id": "b", "status": "skipped", "reason": "duplicate_operation"}
+        ]
+      }
+    },
+    {
+      "name": "整轨回滚",
+      "fields": {
+        "host": "launcher",
+        "trigger": "pipeline",
+        "policy": "atomic",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "b", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}}
+      ],
+      "plan": {
+        "policy": "atomic",
+        "acceptedIds": ["a", "b"],
+        "results": [{"id": "a", "status": "pending"}, {"id": "b", "status": "pending"}]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "not_applied"},
+          {"id": "b", "status": "skipped", "reason": "not_applied"}
+        ]
+      }
+    },
+    {
+      "name": "拒绝部分整轨回执",
+      "fields": {
+        "host": "launcher",
+        "trigger": "pipeline",
+        "policy": "atomic",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "b", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}}
+      ],
+      "plan": {
+        "policy": "atomic",
+        "acceptedIds": ["a", "b"],
+        "results": [{"id": "a", "status": "pending"}, {"id": "b", "status": "pending"}]
+      },
+      "appliedIds": ["a"],
+      "finishError": "atomic_incomplete"
+    },
+    {
+      "name": "主动外部建议只接受六种动作",
+      "fields": {"source": "external"},
+      "candidates": [
+        {"id": "i0", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i1", "action": "set_color", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i2", "action": "add_review", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i3", "action": "add_marker", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i4", "action": "add_gap", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i5", "action": "bind_sticker", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i6", "action": "inline_bold", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "i7", "action": "constructor", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["i0", "i1", "i2", "i3", "i4", "i5"],
+        "results": [
+          {"id": "i0", "status": "pending"},
+          {"id": "i1", "status": "pending"},
+          {"id": "i2", "status": "pending"},
+          {"id": "i3", "status": "pending"},
+          {"id": "i4", "status": "pending"},
+          {"id": "i5", "status": "pending"},
+          {"id": "i6", "status": "skipped", "reason": "unsupported_action"},
+          {"id": "i7", "status": "skipped", "reason": "unsupported_action"}
+        ]
+      },
+      "appliedIds": ["i2"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [
+          {"id": "i0", "status": "skipped", "reason": "not_applied"},
+          {"id": "i1", "status": "skipped", "reason": "not_applied"},
+          {"id": "i2", "status": "applied"},
+          {"id": "i3", "status": "skipped", "reason": "not_applied"},
+          {"id": "i4", "status": "skipped", "reason": "not_applied"},
+          {"id": "i5", "status": "skipped", "reason": "not_applied"},
+          {"id": "i6", "status": "skipped", "reason": "unsupported_action"},
+          {"id": "i7", "status": "skipped", "reason": "unsupported_action"}
+        ]
+      }
+    },
+    {
+      "name": "编辑器发起的外部任务，跨轨同句 ID 和只读上下文",
+      "fields": {
+        "source": "external",
+        "trigger": "pipeline",
+        "targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "副轨", "segment_id": "甲"}],
+        "context": [{"track_id": "主轨🪄", "segment_id": "乙"}]
+      },
+      "candidates": [
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "d", "action": "replace_text", "target": {"track_id": "副轨", "segment_id": "甲"}},
+        {"id": "ctx", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}},
+        {"id": "out", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "丙"}}
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["a", "d"],
+        "results": [
+          {"id": "a", "status": "pending"},
+          {"id": "d", "status": "pending"},
+          {"id": "ctx", "status": "skipped", "reason": "outside_scope"},
+          {"id": "out", "status": "skipped", "reason": "outside_scope"}
+        ]
+      },
+      "appliedIds": ["d"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "not_applied"},
+          {"id": "d", "status": "applied"},
+          {"id": "ctx", "status": "skipped", "reason": "outside_scope"},
+          {"id": "out", "status": "skipped", "reason": "outside_scope"}
+        ]
+      }
+    },
+    {
+      "name": "Launcher 手动结构与字重",
+      "fields": {"host": "launcher"},
+      "candidates": [
+        {"id": "a", "action": "resegment", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "b", "action": "inline_bold", "target": {"track_id": "主轨🪄", "segment_id": "乙"}, "reason": ""},
+        {"id": "dup", "action": "resegment", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["a", "b"],
+        "results": [
+          {"id": "a", "status": "pending"},
+          {"id": "b", "status": "pending"},
+          {"id": "dup", "status": "skipped", "reason": "duplicate_operation"}
+        ]
+      },
+      "appliedIds": ["b"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "not_applied"},
+          {"id": "b", "status": "applied"},
+          {"id": "dup", "status": "skipped", "reason": "duplicate_operation"}
+        ]
+      }
+    },
+    {
+      "name": "外部来源不能借用本地扩展",
+      "fields": {"host": "launcher", "trigger": "pipeline", "source": "external"},
+      "candidates": [{"id": "tr", "action": "translate", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": [],
+        "results": [{"id": "tr", "status": "skipped", "reason": "unsupported_action"}]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [{"id": "tr", "status": "skipped", "reason": "unsupported_action"}]
+      }
+    },
+    {
+      "name": "未提交不得报成功，禁止回显任意原因",
+      "fields": {},
+      "candidates": [
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "b", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}, "reason": "私密正文"},
+        {
+          "id": "c",
+          "action": "add_marker",
+          "target": {"track_id": "主轨🪄", "segment_id": "丙"},
+          "reason": "not_selected"
+        }
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["a"],
+        "results": [
+          {"id": "a", "status": "pending"},
+          {"id": "b", "status": "skipped", "reason": "invalid_operation"},
+          {"id": "c", "status": "skipped", "reason": "not_selected"}
+        ]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [
+          {"id": "a", "status": "skipped", "reason": "not_applied"},
+          {"id": "b", "status": "skipped", "reason": "invalid_operation"},
+          {"id": "c", "status": "skipped", "reason": "not_selected"}
+        ]
+      }
+    },
+    {
+      "name": "原型字段只当作数据",
+      "fields": {"__proto__": {"policy": "atomic"}, "constructor": 123},
+      "candidates": [
+        {"id": "__proto__", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "constructor", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}},
+        {"id": "toString", "action": "__proto__", "target": {"track_id": "主轨🪄", "segment_id": "丙"}}
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["__proto__", "constructor"],
+        "results": [
+          {"id": "__proto__", "status": "pending"},
+          {"id": "constructor", "status": "pending"},
+          {"id": "toString", "status": "skipped", "reason": "unsupported_action"}
+        ]
+      },
+      "appliedIds": ["constructor"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [
+          {"id": "__proto__", "status": "skipped", "reason": "not_applied"},
+          {"id": "constructor", "status": "applied"},
+          {"id": "toString", "status": "skipped", "reason": "unsupported_action"}
+        ]
+      }
+    },
+    {
+      "name": "空任务",
+      "fields": {"targets": []},
+      "candidates": [],
+      "plan": {"policy": "partial", "acceptedIds": [], "results": []},
+      "appliedIds": [],
+      "receipt": {"batchId": "batch", "status": "skipped", "results": []}
+    },
+    {
+      "name": "无修改的已领取任务",
+      "fields": {"source": "external"},
+      "candidates": [],
+      "plan": {"policy": "partial", "acceptedIds": [], "results": []},
+      "appliedIds": [],
+      "receipt": {"batchId": "batch", "status": "skipped", "results": []}
+    },
+    {
+      "name": "目标为空不可越权",
+      "fields": {"targets": []},
+      "candidates": [{"id": "x", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": [],
+        "results": [{"id": "x", "status": "skipped", "reason": "outside_scope"}]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [{"id": "x", "status": "skipped", "reason": "outside_scope"}]
+      }
+    },
+    {
+      "name": "多数目标均可修改",
+      "fields": {"host": "launcher", "trigger": "pipeline"},
+      "candidates": [
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "c", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "丙"}}
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["a", "c"],
+        "results": [{"id": "a", "status": "pending"}, {"id": "c", "status": "pending"}]
+      },
+      "appliedIds": ["a", "c"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [{"id": "a", "status": "applied"}, {"id": "c", "status": "applied"}]
+      }
+    },
+    {
+      "name": "同一轨句拼接不能碰撞",
+      "fields": {"targets": [{"track_id": "a:b", "segment_id": "c"}]},
+      "candidates": [{"id": "a", "action": "replace_text", "target": {"track_id": "a", "segment_id": "b:c"}}],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": [],
+        "results": [{"id": "a", "status": "skipped", "reason": "outside_scope"}]
+      },
+      "appliedIds": [],
+      "receipt": {
+        "batchId": "batch",
+        "status": "skipped",
+        "results": [{"id": "a", "status": "skipped", "reason": "outside_scope"}]
+      }
+    },
+    {
+      "name": "UTF-16 160 与操作 64 边界",
+      "fields": {
+        "taskId": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+        "targets": [
+          {
+            "track_id": "t",
+            "segment_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+          }
+        ]
+      },
+      "candidates": [
+        {
+          "id": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "action": "replace_text",
+          "target": {
+            "track_id": "t",
+            "segment_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+          }
+        }
+      ],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": ["zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"],
+        "results": [{"id": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "status": "pending"}]
+      },
+      "appliedIds": ["zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"],
+      "receipt": {
+        "batchId": "batch",
+        "status": "applied",
+        "results": [{"id": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "status": "applied"}]
+      }
+    },
+    {
+      "name": "拒绝未批准回执",
+      "fields": {},
+      "candidates": [{"id": "a", "action": "replace_text", "target": {"track_id": "副轨", "segment_id": "甲"}}],
+      "plan": {
+        "policy": "partial",
+        "acceptedIds": [],
+        "results": [{"id": "a", "status": "skipped", "reason": "outside_scope"}]
+      },
+      "appliedIds": ["a"],
+      "finishError": "unapproved_id"
+    },
+    {
+      "name": "拒绝重复提交回执",
+      "fields": {},
+      "candidates": [{"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "plan": {"policy": "partial", "acceptedIds": ["a"], "results": [{"id": "a", "status": "pending"}]},
+      "appliedIds": ["a", "a"],
+      "finishError": "duplicate_id"
+    },
+    {
+      "name": "重复操作 ID",
+      "fields": {},
+      "candidates": [
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}},
+        {"id": "a", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "乙"}}
+      ],
+      "error": "duplicate_id"
+    },
+    {
+      "name": "超长操作 ID",
+      "fields": {},
+      "candidates": [
+        {
+          "id": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "action": "replace_text",
+          "target": {"track_id": "主轨🪄", "segment_id": "甲"}
+        }
+      ],
+      "error": "invalid_id"
+    },
+    {
+      "name": "空操作 ID",
+      "fields": {},
+      "candidates": [{"id": "", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "error": "invalid_id"
+    },
+    {
+      "name": "非 ASCII 操作 ID",
+      "fields": {},
+      "candidates": [{"id": "中文", "action": "replace_text", "target": {"track_id": "主轨🪄", "segment_id": "甲"}}],
+      "error": "invalid_id"
+    },
+    {"name": "空快照", "fields": {"snapshotId": ""}, "error": "invalid_id"},
+    {
+      "name": "任务 ID 超限",
+      "fields": {
+        "taskId": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzx"
+      },
+      "error": "invalid_id"
+    },
+    {"name": "宿主非法", "fields": {"host": "constructor"}, "error": "invalid_task"},
+    {"name": "非约定策略", "fields": {"policy": "all"}, "error": "invalid_task"},
+    {"name": "来源缺失", "fields": {"source": null}, "error": "invalid_task"},
+    {"name": "触发非法", "fields": {"trigger": ""}, "error": "invalid_task"},
+    {"name": "无目标列表", "fields": {"targets": null}, "error": "invalid_task"},
+    {"name": "上下文非列表", "fields": {"context": {}}, "error": "invalid_task"},
+    {
+      "name": "重复目标",
+      "fields": {"targets": [{"track_id": "主轨🪄", "segment_id": "甲"}, {"track_id": "主轨🪄", "segment_id": "甲"}]},
+      "error": "duplicate_ref"
+    },
+    {"name": "上下文和目标重叠", "fields": {"context": [{"track_id": "主轨🪄", "segment_id": "甲"}]}, "error": "duplicate_ref"},
+    {
+      "name": "上下文重复",
+      "fields": {"context": [{"track_id": "副轨", "segment_id": "甲"}, {"track_id": "副轨", "segment_id": "甲"}]},
+      "error": "duplicate_ref"
+    },
+    {"name": "空轨道", "fields": {"targets": [{"track_id": "", "segment_id": "甲"}]}, "error": "invalid_ref"},
+    {"name": "缺少句 ID", "fields": {"targets": [{"track_id": "main"}]}, "error": "invalid_ref"},
+    {
+      "name": "纯空白上下文 ID",
+      "fields": {"context": [{"track_id": "主轨🪄", "segment_id": "　\ufeff"}]},
+      "error": "invalid_ref"
+    },
+    {
+      "name": "超长引用需别名",
+      "fields": {
+        "targets": [
+          {
+            "track_id": "t",
+            "segment_id": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀a"
+          }
+        ]
+      },
+      "error": "invalid_ref"
+    }
+  ]
+}

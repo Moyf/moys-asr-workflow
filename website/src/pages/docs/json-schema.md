@@ -59,6 +59,8 @@ source: "docs/engineering/JSON_SCHEMA.md"
 
 组表不存范围副本。删除或转轨保留剩余字幕的组成员关系；清除最后一个成员后删除空组。Resolve 使用 `moy.asr_subtitle_editor.resolve.v2` 按组区间输出；OTIO 按组的连续区间输出。普通 SRT 包含主轨和启用的叠加轨，新增 overlay 变体默认不进入主 SRT。
 
+Launcher 人工核验后生成双轨翻译工程时，主轨保留剪辑前的原文和字词时间。对已停用或剪后完全隐藏的主句，仅保留它与当前副轨原有的绑定和对应译文，将该译文设为 `disabled: true`。没有原绑定时不新增。实际回填则移除副轨和绑定。投影和回执见 [LLM 字幕后处理协议](../llm-postprocess/#4-本地时间映射)。
+
 ### 旧格式迁移
 
 | 旧字段 | v2 位置 |
@@ -472,9 +474,9 @@ Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换�
 
 - `detector` 固定为 `audio_gate`：扫描波形峰值包络，声音高于 `threshold_db` 时打开 gate，低于 `threshold_db - hysteresis_db` 后才关闭；不会用字幕之间的时间差推断空隙。
 - `gaps[*].source` 和 `gaps[*].origins` 是根据 `provenance` 派生的可读字段：`source` 表示唯一的初始自动来源；`origins` 列出当前区间的全部贡献来源。多个自动来源重叠时 `source` 为 `null`；只有人工覆盖时才为 `manual`。它们不是来源真源，旧客户端可以忽略。
-- `provenance` 是可选的来源真源，当前来源层为 `script_alignment`、`ai_cleanup`、`ai_cleanup_review`、`text_cut`、`audio_gate` 与 `manual_overrides`；`legacy` 是兼容读取字段，启用的旧范围会迁入 `audio_gate`，旧的 `removed: false` 范围会迁入 `manual_overrides`，规范化输出中的 `legacy` 为空数组。支持它的新客户端据此分层重扫和重建最终 `gaps`。`ai_cleanup` 层由 AI 口播整理（Launcher 工具箱 / match 步骤的「使用 AI 整理」模式）写入，与 `script_alignment` 一样始终为移除区间；在编辑器中按层恢复或重扫时，其余来源层保持不变。`ai_cleanup_review` 是独立来源层，由用户在编辑器中对待复核 AI 标记选择「静音区段」时写入；它不属于 AI 自动整理结果，始终作为移除区间，并且不会被 `ai_cleanup` 自动整理层的重建或恢复覆盖。
+- `provenance` 是可选的来源真源，当前来源层为 `script_alignment`、`ai_cleanup`、`ai_cleanup_review`、`text_cut`、`audio_gate` 与 `manual_overrides`；`legacy` 是兼容读取字段，启用的旧范围会迁入 `audio_gate`，旧的 `removed: false` 范围会迁入 `manual_overrides`，规范化输出中的 `legacy` 为空数组。支持它的新客户端据此分层重扫和重建最终 `gaps`。AI 口播整理（Launcher 工具箱 / match 步骤的「使用 AI 整理」模式）写入 `ai_cleanup` 层。用户在 MAWE 核对并确认外部 AI 的 `add_gap` 建议后，编辑器也写入这一层。该层与 `script_alignment` 一样始终为移除区间；在编辑器中按层恢复或重扫时，其余来源层保持不变。`ai_cleanup_review` 是独立来源层，由用户在编辑器中对待复核 AI 标记选择「静音区段」时写入；它不属于 AI 自动整理结果，始终作为移除区间，并且不会被 `ai_cleanup` 自动整理层的重建或恢复覆盖。
 - `ai_cleanup_review` 范围可带可选的 `review_marker_id`，指向对应的 `markers[*].id`，使区间与触发该静音操作的待复核标记保持关联。旧记录缺少该字段时，编辑器以来源范围的 `id` 补齐。范围被裁剪或拆分时，拆出的范围可以有各自的 `id`，但保留同一个 `review_marker_id`。取消该标记的静音会按此关联移除对应来源范围。
-- `ai_cleanup` 的可靠局部移除范围可带 `cleanup_scope`：`{ "segment_id": "main-001", "item_start": 0, "item_end": 2, "text": "啊，我这……" }`。索引是源主字幕 `items` 的零基连续区间，`item_end` 不含末项，`text` 是所选项的精确拼接；起止时间直接复制首末项边界。它仅由 cleanup 局部安全校验通过后写入；旧整段 AI 范围不带此字段。Python 与浏览器的来源规范化均保留合法字段。
+- `ai_cleanup` 的可靠局部移除范围可带 `cleanup_scope`：`{ "segment_id": "main-001", "item_start": 0, "item_end": 2, "text": "啊，我这……" }`。索引是源主字幕 `items` 的零基连续区间，`item_end` 不含末项，`text` 是所选项的精确拼接；起止时间直接复制首末项边界。口播整理和 MAWE 的 `add_gap` 均在局部安全校验通过后按此格式写入 `cleanup_scope`，沿用相同的校验与导出投影规则。旧整段 AI 范围不带此字段。Python 与浏览器的来源规范化均保留合法字段。
 - `text_cut` 为编辑器确认的「按词剪切」范围，使用同样的 `cleanup_scope` 字词签名（源字幕 ID、连续 item 索引、精确文本与首末端点）。其移除范围与其他来源取并集，优先服从手工恢复；单独重扫静音或清除文字剪切不覆盖其他来源。该来源的文本投影仅用于去空隙导出，普通导出及原字幕保留原文。
 - 局部移除保留源字幕的稳定 ID、原文、全部 `items` 和 enabled 状态。SRT、ASS、TXT、动态字幕、OTIO 字幕标记和 FCP/XML 导出使用保留内容投影：只认仍存在的 `ai_cleanup.cleanup_scope`，核对主轨 ID、连续索引、精确拼接文字和真实端点，并仅隐藏完全被当前生效 gap 覆盖的所选 item。普通静音、旧整段 AI、`ai_cleanup_review` 或副/叠加轨不能单独授权剪字。普通导出保留源时轴，去空隙导出在投影后统一压缩时间；副轨译文与叠加轨仍保留其独立内容。人工恢复范围或清除自动 AI 来源后，投影恢复相应源字词；后续编辑使映射失配时，保守保留原文，不猜位置。
 - 编辑器源列表保留完整原文，CSS/ASS Canvas 实际播放与导出共享保留内容投影；缓存比较保留字词边界，范围恢复后立即重建。内建标点规整仅迁移规整前已精确核验的 scope 拼接文字；原失配 scope 及普通用户编辑不自动修复。
@@ -809,6 +811,8 @@ v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.sty
 | `start_frame` | `int` | 否 | 与 `end_frame` 成对出现的帧起始编号；`timebase.unit` 为 `frames` 时由编辑器使用 |
 | `end_frame` | `int` | 否 | 与 `start_frame` 成对出现的帧结束编号，要求 `end_frame > start_frame` |
 | `text` | `string` | **必填** | 字幕显示文本。可含 `\n` 表示换行（在编辑器里渲染为 `<br>`） |
+| `inline_color` | `object` | 否 | 绑定当前文字的句内前景色范围，可与纯粗体叠加，独立于整句色和说话人 |
+| `inline_bold` | `object` | 否 | 可选句内纯粗体范围，绑定当前文字；契约见下方，ASS 模式预览和导出使用 |
 | `items` | `array<object>` | 推荐填 | 字级时间戳数组。用于「双击拆分时按字分配时间」。可填 `[]`，此时拆分会按字符比例估算时间点 |
 | `disabled` | `bool` | 否 | 禁用该字幕；预览、隐藏禁用项和默认导出会跳过它 |
 | `cue_style_id` | `string` | 否 | 主、副及叠加轨共用的工程单句样式 ID，必须指向根表 `cue_styles` 中的一项。缺省继承轨道样式 |
@@ -819,6 +823,21 @@ v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.sty
 | `color` | `object\|null` | 否 | 颜色标记 head。见第四节 |
 | `color_ref` | `object\|null` | 否 | 引用上方 head 的颜色 |
 | `_dirty` | `bool` | 否 | 旧会话高亮字段；加载时忽略，所有保存入口剥除。新工程不写入 |
+
+### 句内纯粗体范围（可选）
+
+`inline_bold` 示例：`{"schema":"maw.inline-bold.v1","text_crc32":"<text 的 UTF-8 CRC-32 八位小写十六进制>","ranges":[[0,2],[4,6]]}`。CRC-32 仅用于检测文字变化，不是安全校验；范围使用 `text` 的 Unicode 码点偏移，左闭右开，按起点递增、非空且互不重叠。相邻范围先合并，再保守拒绝切开组合标记、变体选择符、肤色修饰符、零宽连接序列和国旗对；此检查不宣称覆盖完整 Unicode 字素规则。消费者须验证 schema、文字指纹、所有范围及最终可见文字边界；任何校验或映射失败均忽略整个字段，不猜测位置。纯粗体只改变字重，不改变颜色或字号；文字编辑后旧指纹不匹配，范围不再生效。ASS 模式预览和 ASS 导出消费该字段，SRT 和 TXT 保持纯文本。
+
+工具箱 AI 组合处理可将有效范围写入主轨句子，输出前另存并保留源工程。范围对应校对和断句后的最终文字；无可靠映射、已有格式或受副轨绑定保护的段保留并提示。离线对比页验证文字指纹后显示粗体变化；页面是独立快照，不回写工程。工作流预设为本机独立配置，不属于 MOSP，只包含用户明确选择的任务开关、最大字数、追加要求和对比页开关。
+
+### 句内前景色范围（可选）
+
+`tracks[*].segments[*].inline_color` 示例为 `{"schema":"maw.inline-color.v1","text_crc32":"<当前 text 的 UTF-8 CRC-32 八位小写十六进制>","ranges":[[0,2,"#008080"],[2,4,"#AA3366"]]}`。
+
+- 每项为 `[start,end,"#RRGGBB"]`。前两项按当前句子文字的 Unicode 码点从零计数，须为整数，左闭右开，非空且不越界。它们不代表时间或 UTF-16 代码单元。
+- 六位十六进制颜色统一为大写。按位置排序、去掉完全重复项、合并同色相邻范围。其余重叠均无效，异色相接处也必须通过与 `inline_bold` 相同的可见字符边界检查。
+- 指纹只检测文字变化。版本、指纹、范围或显示文字映射有误时，忽略整份句内颜色，不影响独立有效的粗体。改字后按最终文字重新绑定，不把旧范围直接套到新字上。
+- ASS 预览与导出使用句内前景色，SRT、TXT 保持纯文本。字段随各轨字幕保存，不写入整句颜色组。核验草稿、会话 ID、本机词库和步骤回执均不属于工程字段。
 
 ### 逐句 ASS 定位与缩放（可选）
 

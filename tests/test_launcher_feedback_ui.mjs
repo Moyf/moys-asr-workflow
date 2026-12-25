@@ -86,12 +86,15 @@ function aiLifecycleHarness() {
     }
     return elements.get(id);
   }
+  element("postprocessManualReview").checked = false;
+  const watches = [];
   const runs = [];
   const cancels = [];
   let sequence = 0;
   let cancelResult = { ok: true, active: true, cancelled: true };
   const context = vm.createContext({
     $: element, busy: false, activeToolId: "llm", runningToolId: "", toolboxResultTool: "", toolboxStreamTool: "",
+    launcherRuntime: { reviewWorkbench: { watch: (task, enabled) => watches.push([task, enabled]) } },
     activePostprocessOperationId: "",
     displayedPostprocessOperationId: "", postprocessOperationReady: false,
     postprocessOperationSequence: 0, postprocessCancelling: false,
@@ -131,7 +134,7 @@ function aiLifecycleHarness() {
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   return {
-    runs, cancels, element,
+    runs, cancels, element, watches,
     switchTool(tool) { context.activeToolId = tool; context.syncSharedOutputVisibility(); },
     run: (entry) => entry === "cleanup" ? context.runAiCleanup({ projectPath: "source.mosp" }, "script.txt") : context.runLlm(),
     admit: (operationId) => context.renderPostprocessStatus({ stage: "admitted", key: "toolbox_status_starting", operationId }),
@@ -144,6 +147,34 @@ function aiLifecycleHarness() {
     },
   };
 }
+
+test("spoken cleanup human review watches the operation independently of extra model review", async () => {
+  for (const manualReview of [false, true]) {
+    const ui = aiLifecycleHarness();
+    ui.element("postprocessManualReview").checked = manualReview;
+    ui.element("postprocessCleanupReviewEnabled").checked = !manualReview;
+    const done = ui.run("cleanup");
+    assert.equal(ui.runs.length, 1);
+    assert.equal(ui.runs[0].method, "run_ai_cleanup");
+    assert.equal(ui.runs[0].payload.manualReview, manualReview);
+    assert.equal(ui.runs[0].payload.reviewEnabled, !manualReview);
+    assert.deepEqual(ui.watches, manualReview ? [["toolbox", true]] : []);
+    ui.runs[0].resolve({ ok: false, code: "postprocess_cancelled" });
+    await done;
+    assert.deepEqual(ui.watches.at(-1), ["toolbox", false]);
+  }
+});
+
+test("manual toolbox review watches the admitted operation until its promise settles", async () => {
+  const ui = aiLifecycleHarness();
+  ui.element("postprocessManualReview").checked = true;
+  const done = ui.run("llm");
+  assert.equal(ui.runs[0].payload.manualReview, true);
+  assert.deepEqual(ui.watches, [["toolbox", true]]);
+  ui.runs[0].resolve({ ok: false, code: "postprocess_cancelled" });
+  await done;
+  assert.deepEqual(ui.watches, [["toolbox", true], ["toolbox", false]]);
+});
 
 test("toolbox requests use the saved provider effort, never another open settings form", async () => {
   const ui = aiLifecycleHarness();
@@ -268,9 +299,9 @@ test("provider key status prefers a loaded key, then local no-key, then missing"
   const context = vm.createContext({ t: (key) => key });
   vm.runInContext(launcherFunction("providerKeyStatusText"), context);
   const status = context.providerKeyStatusText;
-  assert.equal(status({ maskedApiKey: "sk-…1", apiKeyRequired: true }), "toolbox_key_loaded");
+  assert.equal(status({ maskedApiKey: "sk-…1", apiKeyRequired: true }), "redesign_key_ready");
   assert.equal(status({ maskedApiKey: "", apiKeyRequired: false }), "toolbox_key_not_required");
-  assert.equal(status({ maskedApiKey: "", apiKeyRequired: true }), "toolbox_key_empty");
+  assert.equal(status({ maskedApiKey: "", apiKeyRequired: true }), "redesign_key_missing");
   assert.match(strings, /toolbox_key_not_required:\s*"本地服务，无需密钥"/);
   assert.match(strings, /toolbox_key_not_required:\s*"Local service; no API key needed"/);
 });
@@ -330,7 +361,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     reasoningChoices, syncReasoningSelect,
     renderModelChoices: noop, clearSettingsErrors: noop, setSettingsSaveStatus: noop,
     AUTO_STEP_ORDER: ["match", "cleanup"], AUTO_STEP_CHECKBOXES: { match: "autoStepMatch", cleanup: "autoStepCleanup" },
-    llmPrompts: {}, activeLlmOperation: "", ocrVideoManual: false, redesignUI: null,
+    llmPrompts: {}, activeLlmOperation: "", otherComparison: false, ocrVideoManual: false, redesignUI: null,
     defaultAutoPlan: () => ({ enabled: false, steps: [] }),
     renderAiCleanupMode: noop, validateMatchPunctuation: noop, refreshScriptPreview: noop,
     syncReplacementSeparator: noop, renderReplacementPreview: noop,
@@ -347,7 +378,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
     "renderProviderKeyStatus", "loadPostprocessApiKey",
     "updateCustomDisplayName", "syncReasoning", "renderProvider", "knownProviderId", "llmTaskGroup",
-    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoPlanFromControls",
+    "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoComparison", "autoPlanFromControls",
   ];
   vm.runInContext(functions.map(launcherFunction).join("\n"), context);
   context.fillProviderSelects("deepseek");
@@ -390,7 +421,7 @@ test("editing an unconfigured settings slot preserves the toolbox provider and l
   await new Promise(setImmediate);
   assert.equal(ui.element("llmApiKey").value, "test-second-slot-key");
   assert.match(ui.element("postprocessProviderStatus").textContent, /DeepSeek/);
-  assert.match(ui.element("llmKeyStatus").textContent, /toolbox_key_loaded/);
+  assert.equal(ui.element("llmKeyStatus").textContent, "redesign_key_ready");
 });
 
 test("late settings key responses cannot replace another settings slot", async () => {

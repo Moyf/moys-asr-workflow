@@ -12,6 +12,21 @@ function rememberTask(kind, response) {
 }
 
 async function startBackgroundTask(method, payload) {
+  const plan = (payload.settings || payload).autoPostprocess;
+  if (plan?.enabled && plan.manualReview && plan.reviewBold) {
+    const check = await launcherRuntime.callBackend("validate_postprocess_plan", {
+      plan, mediaPath: payload.mediaPath || payload.items?.[0]?.mediaPath || "",
+    });
+    const issue = check?.errors?.find(error => ["autoReviewBold", "manualReview"].includes(error.field));
+    if (issue || (!check?.ok && !check?.errors?.length)) {
+      const detail = issue?.message || check?.detail || t("review_incompatible");
+      return { ok: false, field: "autoReviewBold", code: "invalid_review", detail, error: detail };
+    }
+  }
+  if (plan?.enabled && plan.manualReview) {
+    const batch = method === "start_batch_transcription";
+    launcherRuntime.reviewWorkbench?.watch(batch ? "batch" : "single", true, batch && payload.settings?.batchSrtOnly ? "srt" : undefined);
+  }
   const result = await launcherRuntime.callBackend(method, payload);
   if (result?.code !== "background_billing_unknown") return result;
   if (!await confirmAction(t("background_confirm_new"))) return {
@@ -38,6 +53,8 @@ async function submitLauncherTask(mediaPath, submit, payload) {
   serverStatusRequest += 1;
   launcherTaskIds.delete("transcription");
   setRunning(true, mediaPath, payload);
+  // A resumed task uses its recorded plan, independent of the current form.
+  if (mediaPath == null) launcherRuntime.reviewWorkbench?.watch("single", true);
   $("stop").disabled = true;
   const pending = new Map();
   pendingTaskTerminals = pending;

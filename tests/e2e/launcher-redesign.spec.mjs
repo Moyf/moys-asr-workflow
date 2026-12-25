@@ -19,6 +19,11 @@ async function toolbox(page, id) {
   await page.locator('#navToolbox').click();
   await page.locator(`#${id}`).click();
 }
+async function setFixtureKey(page) {
+  await page.locator('#asrConfigure').click();
+  await page.locator('#apiKey').fill('test-key');
+  await page.locator('#asrModelDone').click();
+}
 
 test('production toolbox availability toggles once and re-pin does not re-enable execution', async ({ page }) => {
   await openProduction(page);
@@ -27,6 +32,7 @@ test('production toolbox availability toggles once and re-pin does not re-enable
   await page.locator('#navTranscribe').click();
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepReplace').check();
+  await page.locator('#postprocessSheetDone').click();
 
   await toolbox(page, 'toolboxReplaceTab');
   const pin = page.locator('#toolboxAutoAvailable');
@@ -116,6 +122,7 @@ test('hiding an automatic step disables execution and survives reload', async ({
   await page.locator('#navTranscribe').click();
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepReplace').check();
+  await page.locator('#postprocessSheetDone').click();
   await toolbox(page, 'toolboxReplaceTab');
   await page.locator('#toolboxAutoAvailable').uncheck();
   const plan = await page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload());
@@ -189,7 +196,7 @@ test('batch has a separate page, multi-file drop routes there and completed rows
   await page.locator('#batchEditSettings').click();
   await expect(page.locator('#pageTranscribe')).toBeVisible();
   await expect(page.locator('#recognitionSettingsBody')).toBeVisible();
-  await page.locator('#apiKey').fill('test-key');
+  await setFixtureKey(page);
   await page.locator('#navBatch').click();
   await page.locator('#startBatch').click();
   await expect(page.locator('#navBatchCount')).toBeVisible();
@@ -222,9 +229,10 @@ test('summary chips show bare names; parenthetical notes move to tooltips', asyn
   await expect(providerChip).toHaveText('阿里云百炼');
   // 共享 tooltip 会把 title 转存为 data-title。
   expect(await providerChip.getAttribute('data-title')).toBe('阿里云百炼（千问）');
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('openai');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="openai"]').click();
   await page.locator('#model').selectOption('gpt-4o-transcribe-diarize');
+  await page.locator('#asrModelDone').click();
   const modelChip = page.locator('#recognitionSummary .summary-chip').nth(1);
   await expect(modelChip).toHaveText('gpt-4o-transcribe-diarize');
   expect(await modelChip.getAttribute('data-title')).toBe('gpt-4o-transcribe-diarize（说话人分离）');
@@ -232,22 +240,22 @@ test('summary chips show bare names; parenthetical notes move to tooltips', asyn
   expect(payload.modelId).toBe('gpt-4o-transcribe-diarize');
 });
 
-test('unconfigured AI step switch goes to settings instead of flashing the prompt field', async ({ page }) => {
+test('unconfigured AI step offers inline verification before enabling execution', async ({ page }) => {
   await open(page);
   await page.locator('#autoPostprocessEnabled').check();
-  // 未配置供应商时开关不允许保持勾选：点击后弹回并打开设置页定位密钥。
   await page.locator('#autoStepTranslate').click();
   await expect(page.locator('#postprocessSheet')).toBeHidden();
-  await expect(page.locator('#pageSettings')).toBeVisible();
+  await page.locator('#asrApiPrompt button').click();
+  await expect(page.locator('#asrApiSheet')).toBeVisible();
   await expect(page.locator('#llmApiKey')).toBeFocused();
   await expect(page.locator('#autoStepTranslate')).not.toBeChecked();
 });
 
 test('the automatic post-processing card mirrors the prototype layout', async ({ page }, testInfo) => {
   await open(page);
-  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toContainText('自动处理未启用');
+  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toHaveText('未启用');
   await page.locator('#autoPostprocessEnabled').check();
-  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toContainText('勾选需要的工序');
+  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toHaveText('请选择处理步骤');
   // 固定替换默认显示但未配置；先写入共享表单让它就绪，再勾选。
   await page.evaluate(() => {
     const el = document.getElementById('postprocessReplacements');
@@ -255,7 +263,8 @@ test('the automatic post-processing card mirrors the prototype layout', async ({
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await page.locator('#autoStepReplace').check();
-  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toContainText('按顺序执行 · 已启用 1 项');
+  await page.locator('#postprocessSheetDone').click();
+  await expect(page.locator('.auto-card-head #autoPostprocessSummary')).toHaveText('已启用 1 项');
   await expect(page.locator('[data-auto-step-row="translate"] > button')).toContainText('去配置');
   const rows = page.locator('#autoPostprocessSteps .auto-step-row:visible');
   const layout = await rows.first().evaluate(row => {
@@ -269,12 +278,11 @@ test('the automatic post-processing card mirrors the prototype layout', async ({
   expect(layout.columns).toBe(4);
   expect(layout.num).toBeCloseTo(22, 0);
   expect(layout.configureBeforeSwitch).toBe(true);
-  // LLM 徽章挂在 AI 步骤上；校对同时带「慎用」。
+  // LLM 徽章挂在 AI 步骤上。
   expect(await page.locator('[data-auto-step-row="translate"] .auto-step-badge').allTextContents()).toEqual(['LLM']);
-  expect(await page.locator('[data-auto-step-row="proofread"] .auto-step-badge').allTextContents()).toEqual(['LLM', '慎用']);
+  expect(await page.locator('[data-auto-step-row="proofread"] .auto-step-badge').allTextContents()).toEqual(['LLM']);
   await page.locator('#autoPostprocessCard').screenshot({ path: testInfo.outputPath('auto-card.png'), animations: 'disabled' });
   // 抽屉带滑入动效：打开后 transform 复位，关闭后回到屏外。
-  // （未配置的翻译入口此刻会去设置页，属于上一条用例的契约。）
   await page.locator('#configureAutoReplace').click();
   await expect(page.locator('#postprocessSheet')).toBeVisible();
   await expect(page.locator('#postprocessSheet')).toHaveClass(/open/);
@@ -288,8 +296,7 @@ test('transcription states show truthful results and invalidate them for new med
   await expect(page.locator('#start')).toBeDisabled();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
   await expect(page.locator('#selectedMediaName')).toHaveText('one.wav');
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#apiKey').fill('test-key');
+  await setFixtureKey(page);
   await expect(page.locator('#start')).toBeEnabled();
   await page.locator('#start').click();
   await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'running');
@@ -322,8 +329,7 @@ for (const retry of [false, true]) {
     await page.reload();
     await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.mp4' }));
-    await page.locator('#recognitionExpand').click();
-    await page.locator('#apiKey').fill('test-key');
+    await setFixtureKey(page);
     await page.locator('#start').click();
     await page.waitForFunction(() => typeof window.finishStart === 'function');
     await page.evaluate(() => {
@@ -338,9 +344,9 @@ for (const retry of [false, true]) {
         originalProjectPath: 'D:\\Demo\\one.mosp',
       }));
       await page.locator('#retryPostprocess').click();
-      await expect(page.locator('#taskProgress [aria-current="step"]')).toHaveText('后处理');
+      await expect(page.locator('#taskProgress [aria-current="step"] span:visible')).toHaveText('后处理');
       await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'transcription_frames', runId: 'one', status: 'running' }));
-      await expect(page.locator('#taskProgress [data-step="frames"]')).toContainText('后台生成');
+      await expect(page.locator('#asrFramesStatus')).toContainText('后台生成');
     }
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'done', result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
@@ -429,8 +435,7 @@ async function prepareFooterTask(page) {
     };
     runtime.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
   });
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#apiKey').fill('test-key');
+  await setFixtureKey(page);
 }
 
 test('completed transcription replaces the stages, opens the output directory and stays dismissed', async ({ page }, info) => {
@@ -476,10 +481,14 @@ test('completed transcription replaces the stages, opens the output directory an
     await expect(page.locator('#start')).toBeInViewport({ ratio: 1 });
     const metrics = await panel.evaluate(el => {
       const rect = id => el.querySelector(id).getBoundingClientRect();
+      const gap = (first, second) => {
+        const a = rect(first), b = rect(second);
+        return Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+      };
       return {
         overflow: el.scrollWidth - el.clientWidth,
-        buttons: rect('#reviewTranscription').left - rect('#openResultFolder').right,
-        files: rect('#transcriptionResultFiles').top - rect('.result-heading').bottom,
+        buttons: gap('#openResultFolder', '#reviewTranscription'),
+        files: gap('.result-heading', '#transcriptionResultFiles'),
       };
     });
     expect(metrics.overflow).toBeLessThanOrEqual(1);
@@ -530,7 +539,7 @@ test('transcription stages stay visible with logs, follow background frames and 
   await expect(row('server')).toHaveAttribute('data-state', 'done');
   await expect(row('asr')).toHaveAttribute('data-state', 'active');
   await expect(row('waveform')).toHaveAttribute('data-state', 'waiting');
-  await expect(row('frames')).toHaveText('缩略图');
+  await expect(page.locator('#asrFramesStatus')).toBeHidden();
   await send({ type: 'log', message: '[filetrans] 任务状态: RUNNING' });
   await page.locator('#toggleTaskLog').click();
   await expect(page.locator('#log')).toBeInViewport();
@@ -543,12 +552,13 @@ test('transcription stages stay visible with logs, follow background frames and 
       return {
         gap: steps.getBoundingClientRect().top - el.querySelector('h2').getBoundingClientRect().bottom,
         overflow: el.scrollWidth - el.clientWidth,
-        footer: document.querySelector('footer.actions').getBoundingClientRect().top - el.getBoundingClientRect().bottom,
+        controlsGap: el.querySelector('#stop').getBoundingClientRect().left - el.querySelector('#toggleTaskLog').getBoundingClientRect().right,
       };
     });
     expect(metrics.gap).toBeGreaterThanOrEqual(8);
     expect(metrics.overflow).toBeLessThanOrEqual(1);
-    expect(metrics.footer).toBeGreaterThanOrEqual(-1);
+    await expect(page.locator('footer.actions')).toBeHidden();
+    expect(metrics.controlsGap).toBeGreaterThanOrEqual(8);
     await page.screenshot({ path: info.outputPath('task-stages-' + width + '.png') });
   }
   await page.setViewportSize({ width: 1080, height: 760 });
@@ -560,11 +570,11 @@ test('transcription stages stay visible with logs, follow background frames and 
   await step('write');
   await send({ type: 'transcription_frames', runId: 'first', status: 'running' });
   await send({ type: 'postprocess_pipeline', stage: 'step_start', step: 'translate' });
-  await expect(row('post')).toHaveText('翻译');
+  await expect(row('post').locator('span:visible')).toHaveText('翻译');
   await send({ type: 'postprocess_pipeline', stage: 'step_done', step: 'translate' });
-  await expect(row('frames')).toContainText('后台生成');
+  await expect(page.locator('#asrFramesStatus')).toContainText('后台生成');
   await send({ type: 'done', result: { jsonPath: 'demo.mosp', srtPath: 'demo.srt' } });
-  await expect(panel).toContainText('字幕已准备好');
+  await expect(panel).toContainText('字幕已生成');
   await expect(panel.locator('#transcriptionResultFrames')).toHaveText('缩略图 · 后台生成');
   await expect(page.locator('#start')).toBeEnabled();
   await send({ type: 'transcription_frames', runId: 'earlier', status: 'done' });
@@ -585,7 +595,7 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await expect(panel).not.toContainText('缩略图');
   await expect(panel).not.toContainText('后处理');
   await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
-  await expect(panel.locator('[aria-current="step"]')).toHaveText('时间码对齐');
+  await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('时间码对齐');
   await page.locator('#settingsButton').click();
   await page.locator('#langEn').click();
   await page.locator('#navTranscribe').click();
@@ -594,13 +604,13 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await send({ type: 'transcription_stage', runId: 'local', stage: 'waveform_skipped' });
   await send({ type: 'transcription_stage', runId: 'local', stage: 'write' });
   await expect(panel.locator('[data-step="waveform"]')).toContainText('Skipped');
-  await expect(panel.locator('[aria-current="step"]')).toHaveText('Save project');
+  await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('Save project');
   await send({ type: 'error', code: 'transcription_cancelled' });
   await expect(panel).toBeHidden();
   await page.locator('#start').click();
   await send({ type: 'transcription_stage', runId: 'second', stage: 'prepare', frames: false });
   await send({ type: 'transcription_frames', runId: 'local', status: 'running' });
-  await expect(panel.locator('[aria-current="step"]')).toHaveText('Media');
+  await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('Media');
   await send({ type: 'error', code: 'transcription_failed', detail: 'test failure' });
   await expect(panel).toBeHidden();
 });
@@ -636,10 +646,12 @@ test('workflow footer aligns actions and keeps the log readable across window si
   await page.locator('#start').click();
   await expect(page.locator('#stop')).toBeVisible();
   await expect(page.locator('#workflowStages')).toBeHidden();
-  await footer.screenshot({ path: info.outputPath('running.png') });
+  const running = page.locator('#taskProgress');
+  await expect(footer).toBeHidden();
+  await running.screenshot({ path: info.outputPath('running.png') });
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'postprocess_pipeline', step: 'translate', stage: 'step_start' }));
   await expect(page.locator('#workflowStages')).toContainText('翻译');
-  expect((await page.locator('#stop').boundingBox()).height).toBe((await page.locator('#openMawe').boundingBox()).height);
+  expect((await running.locator('#stop').boundingBox()).height).toBe((await running.locator('#toggleTaskLog').boundingBox()).height);
   await page.evaluate(() => {
     for (let i = 0; i < 60; i++) window.MAWLauncher.onBackendEvent({ type: 'log', message: 'example ' + i });
   });
@@ -686,6 +698,7 @@ test('workflow footer clears only the failed task detail when media changes manu
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'error', detail: 'old task failure' }));
   await expect(page.locator('#status')).toContainText('old task failure');
   await expect(page.locator('.workflow-footer-status')).toHaveAttribute('data-state', 'failed');
+  await page.locator('#toggleMediaPath').click();
   await page.locator('#mediaPath').fill('D:\\Demo\\two.wav');
   await expect(page.locator('#status')).not.toContainText('old task failure');
   await expect(page.locator('#log')).toContainText('old task failure');

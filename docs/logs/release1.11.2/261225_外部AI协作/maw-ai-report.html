@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>把选中的字幕交给外部 AI · MAW 2.0 功能分支 · #511 Draft</title>
+  <style>
+    :root {
+      --ink: #182c32;
+      --muted: #50656a;
+      --rule: #c3cfcc;
+      --accent: #006856;
+      --cut: #a53726;
+      --mono: Consolas, Menlo, "Liberation Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #fafaf6;
+      font: 1rem/1.75 "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      overflow-wrap: anywhere;
+    }
+    main { width: min(68rem, 92%); margin: auto; padding: 2rem 0 3rem; }
+    h1, h2, p, figure, ol, dl, dd { margin: 0; }
+    .line, nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1.2rem; }
+    .line { justify-content: space-between; }
+    .mast {
+      border-bottom: 2px solid;
+      padding-bottom: .65rem;
+      font-size: .9rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .mast b { margin-right: auto; font-size: 1.05rem; }
+    .mast span, dt, summary, a { color: var(--accent); font-weight: 700; }
+    h1 { margin: .7em 0 .2em; font-size: clamp(1.8rem, 4vw, 3rem); line-height: 1.3; }
+    .lead { font-size: 1.1rem; text-wrap: pretty; }
+    figure { margin: 1.5rem 0 2rem; background: #fff; border-block: 1px solid var(--ink); }
+    figcaption, .cue { padding: .9rem 1.35rem; }
+    figcaption, .note, footer { color: var(--muted); font-size: .91rem; }
+    figcaption b { color: var(--ink); }
+    .cue {
+      display: grid;
+      align-items: center;
+      grid-template-columns: 8rem 1fr 1.5rem 1fr minmax(12rem, 1.2fr);
+      gap: .5rem;
+      border-top: 1px solid var(--rule);
+    }
+    .cue time { font: bold 1rem var(--mono); color: var(--accent); }
+    .cue span { font-size: 1.25rem; font-weight: 600; }
+    .cue small { font-size: .9rem; color: var(--muted); }
+    .arrow { color: var(--muted); }
+    del { color: var(--cut); background: #fae7df; text-decoration-thickness: 2px; }
+    ins { color: var(--accent); background: #d8f2e7; text-underline-offset: .15em; }
+    .columns { display: grid; grid-template-columns: 1.08fr 1fr; gap: 5%; }
+    .columns > * { min-width: 0; }
+    h2 { font-size: 1.35rem; line-height: 1.45; margin-bottom: .7rem; }
+    ol { list-style: decimal-leading-zero; padding-left: 2rem; }
+    li { padding-left: .35rem; }
+    li::marker { color: var(--accent); font: bold .96rem var(--mono); }
+    li + li, dt:not(:first-child) { margin-top: .9rem; }
+    details, .note, aside p { margin-top: .6rem; }
+    summary { width: fit-content; cursor: pointer; text-decoration: underline dotted; text-underline-offset: .3em; }
+    details p { margin-top: .45rem; }
+    code { font: .92em/1.55 var(--mono); }
+    pre { margin: .5rem 0; padding: .7rem .9rem; background: #e9efec; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+    pre code { font-size: .88rem; }
+    .policy dt { display: flex; flex-wrap: wrap; gap: .2rem 1rem; justify-content: space-between; align-items: baseline; }
+    .policy dt span { color: var(--muted); font-size: .9rem; }
+    .warning { color: var(--cut); }
+    aside section + section, footer { margin-top: 1.35rem; padding-top: 1.15rem; border-top: 1px solid var(--rule); }
+    .phases { display: grid; grid-template-columns: max-content 1fr; gap: .55rem .9rem; }
+    .phases dt { margin-top: 0; }
+    footer p + p { margin-top: .25rem; }
+    nav { margin-top: .75rem; }
+    a { text-underline-offset: .25em; }
+    a:hover, summary:hover { color: var(--cut); }
+    :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    @media screen and (max-width: 58rem) {
+      main { width: min(40rem, 90%); padding-top: 1.25rem; }
+      .columns { display: block; }
+      aside { margin-top: 1.75rem; }
+      .cue { grid-template-columns: 1fr auto 1fr; gap: .45rem; }
+      .cue time, .cue small { grid-column: 1 / -1; }
+      .cue span { font-size: clamp(1rem, 4.4vw, 1.25rem); }
+      .cue, figcaption { padding: .85rem 1rem; }
+      .mast b { flex-basis: 100%; }
+      .mast { gap: .15rem .75rem; }
+      ol { padding-left: 1.7rem; }
+      pre { padding-inline: .65rem; }
+    }
+    @media screen and (max-width: 24rem) {
+      .cue, figcaption { padding-inline: .65rem; }
+      .cue { gap: .25rem; }
+      .mast { font-size: .82rem; }
+    }
+    @page { size: A4 portrait; margin: 12mm; }
+    @media print {
+      :root { font-size: 9pt; }
+      body { background: white; line-height: 1.38; }
+      main { width: 100%; padding: 0; }
+      h1 { font-size: 21pt; margin-top: .35em; }
+      h2 { margin-bottom: .45rem; font-size: 1.2rem; }
+      figure { margin: .7rem 0 .9rem; }
+      .cue { grid-template-columns: 7rem 1fr 1.5rem 1fr 1.25fr; }
+      .cue span { font-size: 1.1rem; }
+      .cue, figcaption { padding: .35rem .65rem; }
+      .columns { gap: 3%; grid-template-columns: 1.16fr 1fr; }
+      details, .note, aside p, details p, nav { margin-top: .3rem; }
+      li + li, .policy dt:not(:first-child) { margin-top: .55rem; }
+      aside section + section, footer { margin-top: .8rem; padding-top: .75rem; }
+      summary { display: none; }
+      details:not([open])::details-content { content-visibility: visible; }
+      details, .note, footer { font-size: .9rem; }
+      pre { padding: .25rem .4rem; margin: .3rem 0; }
+      pre code { line-height: 1.25; }
+      li, figure, pre, footer { break-inside: avoid; }
+      a { color: inherit; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="line mast">
+        <b>MAW　字幕编辑器</b>
+        <span>面向 2.0 · #511 Draft</span>
+        <time datetime="2026-12-25">2026-12-25</time>
+      </div>
+      <h1>把选中的字幕交给外部 AI</h1>
+      <p class="lead">选两句交给本机客户端，回到编辑器挑选建议。整批改动可以一次撤销。</p>
+      <p class="note">仅限 #511 功能分支试用，尚未合入 2.0dev，未发布。</p>
+    </header>
+
+    <figure>
+      <figcaption class="line"><b>字幕校样 · 主轨两句</b><span>合成示例　原文 → 导出的字幕</span></figcaption>
+      <div class="cue">
+        <time datetime="PT3.2S">00:03.200</time>
+        <span><del>我</del>我想说奥卡</span><b class="arrow">→</b><span>我想说奥卡</span>
+        <small>导出时隐藏第一个「我」，原文保留</small>
+      </div>
+      <div class="cue">
+        <time datetime="PT5.6S">00:05.600</time>
+        <span>它能<del>较</del>对字幕</span><b class="arrow">→</b><span>它能<ins>校</ins>对字幕</span>
+        <small>把「较」改成「校」，写回第二句</small>
+      </div>
+    </figure>
+
+    <div class="columns">
+      <section>
+        <h2>用工程副本试一次</h2>
+        <ol>
+          <li>
+            <strong>开启配对。</strong>已有普通服务时，先保存并关闭工程，再停止服务。在启动器「工程」页点「打开工程…」，选好带字词时间的副本，点「启用外部 AI 配对并打开」，在系统窗口确认。
+            <p class="note">也可留空路径，在工程页点同名按钮，进入空白编辑器后再载入副本。「打开所选工程」和最近工程的普通「打开」都不会启用配对。</p>
+            <details>
+              <summary>怎样输入本机批准码？</summary>
+              <p>批准码每四个字符一组，手输时去掉空格，保留大小写。Windows 在批准码窗口点「确定」才会复制，失败可重试或取消复制、改用手输。macOS 和 Linux 需有可信的原生确认窗口，只能手输。</p>
+            </details>
+          </li>
+          <li>
+            <strong>只授权这两句。</strong>在编辑器选中两句，按 Ctrl+K 或 ⌘K 搜 <code>pair</code>，输入批准码。选「仅限当前选中的字幕（授权时固定）」，勾选「修改字幕文字」和「建议空隙」，点「授权此窗口」→「复制配对凭据」。
+            <p class="note">配对最长 10 分钟。改选不会扩大固定选区。删句重建后，即使沿用同一编号也要重新配对。整轨授权可读整轨，双语轨须另行允许并指定轨道 ID。</p>
+          </li>
+          <li>
+            <strong>启动监听。</strong>在同版源码根目录运行，保持终端开启。
+            <pre><code>python -X utf8 -u examples/orca_editor_agent.py --listen</code></pre>
+            <p class="warning">配对 JSON 只粘贴到可信客户端的隐藏输入处，别贴进聊天、日志或命令行参数。</p>
+          </li>
+          <li>
+            <strong>右键选「交给外部 AI…」。</strong>输入「第一句跳过第一个我，第二句把较对改成校对」，点「发送」。脚本轮询领取任务，由你或接入的 Agent 写回建议。脚本不会安装插件或自动调用模型。
+            <details>
+              <summary>手动试用时，怎样交回这两项？</summary>
+              <p>本机地址取自配对信息。收到 <code>task</code> 后，按实际字幕调整文字，替换任务、轨道、字幕和字词 ID。确认首个「我」是独立词项。把下面一行交回同一进程。</p>
+              <pre><code>{"taskId":"t1","operations":[{"id":"a","action":"add_gap","target":{"track_id":"main","segment_id":"s1"},"wordIds":["w0"]},{"id":"b","action":"replace_text","target":{"track_id":"main","segment_id":"s2"},"text":"它能校对字幕"}]}</code></pre>
+              <p>已领取的任务若无需修改，可回 <code>{"taskId":"t1","operations":[]}</code>，换成实际任务 ID。客户端主动提交时至少要有一项。</p>
+            </details>
+          </li>
+          <li>
+            <strong>核对再应用。</strong>看到 <code>pending</code>，回编辑器对照轨道和原文，勾选后点「应用已选 2 项」。看清跳过的时段再点「确认应用」。监听器自动查询逐项回执。两项都生效后，撤销一次就能还原，想保留则重做并保存。
+          </li>
+        </ol>
+      </section>
+
+      <aside>
+        <section>
+          <h2>哪些建议会停下来等你？</h2>
+          <dl class="policy">
+            <dt>改文字、加标记、加复核 <span>默认核对</span></dt>
+            <dd>文字可手调，标记落在句首，复核覆盖整句。「全局设置 → AI 功能」分别控制内置和外部核对。若一批仅含这三类，且发起和提交时「外部 AI 建议应用前核对」都关闭，有效项可直接应用。</dd>
+            <dt>改颜色、绑定贴纸 <span>必须先看预览</span></dt>
+            <dd>点「预览效果」逐项看示意。若有遗漏，点应用会先展示预览，看完再点应用。贴纸预览失败会排除该项。普通播放时副字幕仍用基础色，关闭颜色预览也只改标注。ASS 播放效果取决于样式。</dd>
+            <dt>移除间隙（Gap） <span>单独确认时段</span></dt>
+            <dd>只处理主轨一句内有可靠时间的连续完整字词。两个「我」用 <code>wordIds</code> 区分。原媒体不变，开启「播放时跳过空隙」才会跳过。普通字幕导出隐藏被完整覆盖的目标字词，保留原时轴。去空隙导出才压缩时间。</dd>
+          </dl>
+          <p><strong>为什么分两句？</strong>改字可能改变字词位置。同一句同时勾选改字和移除间隙时，编辑器会跳过间隙建议。</p>
+          <p class="note">颜色和贴纸只用 v2 工程现有色板和已加载素材，不连带修改同组其他字幕。「发送通知」需单独授权，只显示提示。</p>
+        </section>
+
+        <section>
+          <h2>中途改了字幕怎么办？</h2>
+          <p>点「稍后查看」，完成手动编辑后回核对窗口点「重新检查」。遇到 <code>busy</code>，先退出编辑框，再重启监听器重试。</p>
+          <p>失联先到连接窗口点「查看记录」，核实本次会话的结果，别重复提交。要停止等待，点「取消任务」。用完点「撤销授权」。</p>
+        </section>
+
+        <section>
+          <h2>这次改了什么</h2>
+          <dl class="phases">
+            <dt>第二阶段</dt>
+            <dd>内置「加粗关键词」「Emoji 点缀」也用逐项校验、核对和整批撤销。翻译和结构调整沿用原流程。</dd>
+            <dt>第三阶段</dt>
+            <dd>按窗口授权。客户端主动提交时，去掉 <code>--listen</code> 单独运行，先读授权内容，再用这次快照提建议，不填任务 ID。</dd>
+            <dt>第四阶段</dt>
+            <dd>右键发送选区，监听器交回建议，收到最终回执后继续等下一条。</dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <footer>
+      <p><strong>首轮实测</strong>　已跑通真实 Orca 会话监听、客户端主动请求和启动器创建服务子进程的流程。英文配对状态已通过复测。原生确认窗口和系统剪贴板使用测试替身。</p>
+      <p>浏览器已验证六项混合应用、撤销与重做、保存重开、字幕导出、手改冲突和草稿保护。首轮全量测试有失败和跳过项，修复后仍需复验。</p>
+      <nav aria-label="同版源码文档">
+        <a href="../../../user/EXTERNAL_AI.md">外部 AI 使用指南</a>
+        <a href="../../../../examples/orca_editor_agent.md">客户端示例</a>
+        <a href="../../../engineering/EDITOR_AGENT_PROTOCOL.md">协议与回执</a>
+        <a href="REVIEW_FINDINGS.md">审查与验证记录</a>
+      </nav>
+    </footer>
+  </main>
+</body>
+</html>

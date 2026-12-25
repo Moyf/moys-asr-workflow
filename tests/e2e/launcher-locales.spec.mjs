@@ -61,8 +61,9 @@ for (const [returned,expected] of [
 test('a language change retains uncommitted runtime, cache and model paths including empty inputs', async ({page}) => {
   await disableLauncherStartupCard(page);
   await mockLauncher(page);
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
+  await page.locator('#asrModelDone').click();
   const fields = ['localRuntimePath', 'ocrRuntimePath', 'localModelCachePath', 'localModelPath'];
   const retained = await page.evaluate(ids => {
     const config = window.MAWLauncher.config;

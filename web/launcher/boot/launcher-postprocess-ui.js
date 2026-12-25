@@ -17,13 +17,14 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   let movedPanel = null;
   let panelHome = null;
   const nav = $("toolboxToolNav");
-  const icons = { match: "doc", replace: "text", ocr: "eye", timestamps: "clock", scriptAlignment: "text", ai_cleanup: "spark", proofread: "check", resegment: "cut", translate: "language", custom: "text", burnSubtitle: "play", alignment: "mic", extractAudio: "music", waveform: "wave" };
+  const icons = { match: "doc", replace: "text", ocr: "eye", timestamps: "clock", scriptAlignment: "text", ai_cleanup: "spark", combo: "spark", proofread: "check", resegment: "cut", translate: "language", custom: "text", burnSubtitle: "play", alignment: "mic", extractAudio: "music", waveform: "wave" };
   const slot = $("toolboxPanelSlot");
   const toolItems = [
     ["match", "toolboxMatchTab", "toolbox_match"],
     ["replace", "toolboxReplaceTab", "auto_step_replace"],
     ["ocr", "toolboxOcrTab", "auto_step_ocr"],
     ["timestamps", "toolboxTimestampsTab", "toolbox_timestamps"],
+    ["llm", "toolboxComboTab", "toolbox_combo", "combo"],
     ["llm", "toolboxCleanupTab", "auto_step_cleanup", "ai_cleanup"],
     ["llm", "toolboxProofreadTab", "auto_step_proofread", "proofread"],
     ["llm", "toolboxResegmentTab", "auto_step_resegment", "resegment"],
@@ -36,9 +37,9 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     ["waveform", "toolboxWaveformTab", "toolbox_waveform"],
   ];
   toolItems.forEach(([tool, id, key, operation], index) => {
-    if ([0, 4, 9].includes(index)) {
+    if ([0, 4, 10].includes(index)) {
       const heading = document.createElement("h3");
-      heading.dataset.i18n = ["toolbox_group_postprocess", "redesign_ai_group", "toolbox_group_utilities"][[0, 4, 9].indexOf(index)];
+      heading.dataset.i18n = ["toolbox_group_postprocess", "redesign_ai_group", "toolbox_group_utilities"][[0, 4, 10].indexOf(index)];
       nav.append(heading);
     }
     const button = $(id) || document.createElement("button");
@@ -95,7 +96,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   const commonFooter = document.createElement("div"); commonFooter.className = "llm-common-footer";
   const comparison = document.querySelector('label[for="postprocessGenerateComparison"]');
   const comparisonHint = document.querySelector('[data-i18n="toolbox_generate_comparison_hint"]');
-  commonFooter.append(comparison, comparisonHint, llmPanel.querySelector(".toolbox-settings-hint"));
+  commonFooter.append($("toolboxReviewOptions"), comparison, comparisonHint, llmPanel.querySelector(".toolbox-settings-hint"));
   llmPanel.append(commonFooter);
   $("postprocessPrompt").closest(".adv-group").querySelector("h3").classList.add("hidden");
   // 追加要求在前，内置提示词折叠放在后；两个入口移动同一组控件。
@@ -288,7 +289,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       const container = ocr ? $("toolHeading").parentElement : $(panels[currentTool]);
       if (footer.parentElement !== container) container.append(footer);
     }
-    $("toolboxLlmTitle").textContent = currentOperation === "custom" ? tr("toolbox_custom") : label(({ ai_cleanup: "cleanup", translate_zh: "translate", translate_en: "translate" }[currentOperation] || currentOperation));
+    $("toolboxLlmTitle").textContent = currentOperation === "combo" ? tr("toolbox_combo") : currentOperation === "custom" ? tr("toolbox_custom") : label(({ ai_cleanup: "cleanup", translate_zh: "translate", translate_en: "translate" }[currentOperation] || currentOperation));
     $("toolboxTranslateTarget").value = $("autoTranslateTarget").value;
     summary.textContent = tr("redesign_builtin_prompt");
     footer.querySelector("span").textContent = tr(ocr ? "auto_postprocess_title" : "redesign_auto_available");

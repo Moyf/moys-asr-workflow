@@ -202,9 +202,10 @@ class ManagedOutput:
         return media, project, srt
 
     def commit(self, project: Path, srt: Path, *, translated=None, video=None, comparisons=(), partial=False,
-               hashes=None, receipt_digest=None) -> dict[str, str]:
+               hashes=None, receipt_digest=None, review_project=False) -> dict[str, str]:
         stem = artifact_stem(self.requested)
-        candidates = {"srtPath": srt, "jsonPath": project if not self.srt_only and self.include_project else None,
+        deliver_project = self.include_project and (not self.srt_only or review_project)
+        candidates = {"srtPath": srt, "jsonPath": project if deliver_project else None,
                       "translatedSrtPath": translated, "videoPath": video, "rawPath": self.raw}
         names = {"srtPath": stem + ".srt", "jsonPath": stem + ".mosp", "translatedSrtPath": stem + ".translated.srt",
                  "videoPath": stem + ".rendered" + (video.suffix if video else ""),
@@ -217,6 +218,10 @@ class ManagedOutput:
         # failed publication never needs to rerun recognition or a paid step.
         details = {key: str(path) for key, path in candidates.items() if path is not None}
         details["partialResult"] = partial
+        if self.srt_only and deliver_project:
+            # Reopen the same inventory on publication retry without rerunning
+            # review or trusting a client-supplied delivery override.
+            details["srtOnly"] = False
         if hashes is None:
             for path in candidates.values():
                 if path is not None:

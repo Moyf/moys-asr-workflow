@@ -248,6 +248,7 @@ function assStackInputRevision(tracks, identityTracks = tracks) {
     for (let index = 0; index < source.length; index += 1) {
       const cue = source[index] || {}, previous = snapshot[index];
       const identity = identityTracks[track]?.[index] || cue;
+      const inlineColor = cue.inline_color ? JSON.stringify(cue.inline_color) : undefined;
       const color = JSON.stringify(AsrEditorUtils.getSubtitleGroupValue(MaweBoot.DATA, cue, 'color'));
       // Locally projected cues are temporary objects. Keep raw identity stable,
       // but include retained item boundaries so equal repeated text cannot hide
@@ -258,9 +259,13 @@ function assStackInputRevision(tracks, identityTracks = tracks) {
         || previous[6] !== cue.speaker || previous[7] !== cue.id
         || previous[8] !== cue.color_ref?.headIdx || previous[9] !== cue.color_ref?.name
         || previous[10] !== retainedItems || previous[11] !== JSON.stringify(cue.assOverride)
-        || previous[12] !== (cue.cue_style_id || JSON.stringify(cue.assStyle))) {
+        || previous[12] !== (cue.cue_style_id || JSON.stringify(cue.assStyle))
+        || previous[13] !== JSON.stringify(cue.inline_bold)
+        || previous[14] !== inlineColor) {
         snapshot[index] = [identity, cue.start, cue.end, cue.text, cue.disabled, color, cue.speaker, cue.id,
-          cue.color_ref?.headIdx, cue.color_ref?.name, retainedItems, JSON.stringify(cue.assOverride), (cue.cue_style_id || JSON.stringify(cue.assStyle))]; changed = true;
+          cue.color_ref?.headIdx, cue.color_ref?.name, retainedItems, JSON.stringify(cue.assOverride), (cue.cue_style_id || JSON.stringify(cue.assStyle)),
+          JSON.stringify(cue.inline_bold), inlineColor];
+        changed = true;
       }
     }
   }
@@ -336,10 +341,11 @@ function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
       const targets = AsrEditorUtils.assTransformStyleTargets(profile.animations.t.tags);
       const shared = !item.legacy || item.sharedStackCue;
       const inlineItalic = item.runs.some(run => run.italic);
+      const inlineBold = item.runs.some(run => run.inlineBold);
       for (const key of ['bold', 'italic', 'underline', 'strikeOut']) {
         // Only the new inline italic path needs an immediate solo baseline;
         // keep other legacy decoration and numeric animation behavior intact.
-        if (targets[key] !== undefined && (shared || (key === 'italic' && inlineItalic))) {
+        if (targets[key] !== undefined && (shared || (key === 'italic' && inlineItalic) || (key === 'bold' && inlineBold))) {
           animated[key] = Boolean(targets[key]);
         }
       }

@@ -127,7 +127,7 @@ import { initMaweWaveformHintsWiring } from '../media/editor-wiring-waveform-hin
 import { initMaweServerEventsWiring } from '../io/editor-wiring-server-events.js';
 import { initMaweFileDropWiring } from '../io/editor-wiring-file-drop.js';
 import { initMaweStartup } from './editor-startup.js';
-import { initMaweCommandPalette } from '../ui/editor-command-palette.js';
+import { initMaweCommandPalette, MaweCommandPalette } from '../ui/editor-command-palette.js';
 import { initEditorAgentBridge } from '../io/editor-agent-bridge.js';
 import { initMaweOnboarding } from './editor-onboarding.js';
 
@@ -278,7 +278,7 @@ initializeEditorServices();
 const fileActions = bindEditorEvents();
 initMaweStartup();
 initMaweCommandPalette(fileActions);
-initEditorAgentBridge();
+initEditorAgentBridge(MaweCommandPalette);
 initMaweOnboarding();
 initEditorNewFeatures();
 initEditorProtocolLinks();

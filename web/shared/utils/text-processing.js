@@ -397,10 +397,29 @@ export function createUtilsModule(dependencies) {
     // Require a real label before the destination; a bare or escaped bracket
     // in ordinary subtitle text must not suppress typography changes.
     const inline = /\([ \t]*<?/y;
+    const singleLine = !/[\r\n]/u.test(source);
+    const ticks = /`+/g;
     let labelDepth = 0;
     for (let index = 0; index < source.length; index++) {
       const char = source[index];
       if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(index + 1))) { index++; continue; }
+      // A code span can contain either bracket literally. Only an equal-length
+      // backtick run closes it; an unmatched opener is ordinary label text.
+      // Backslashes inside a span do not escape its closing run. Keep this
+      // repair limited to single-line cues. Multiline block/code boundaries
+      // require a different parser; do not misread a closing tick as an opener.
+      if (singleLine && char === '`') {
+        ticks.lastIndex = index;
+        const opening = ticks.exec(source);
+        if (!opening) continue;
+        index = ticks.lastIndex - 1;
+        for (let closing; (closing = ticks.exec(source));) {
+          if (closing[0].length !== opening[0].length) continue;
+          index = ticks.lastIndex - 1;
+          break;
+        }
+        continue;
+      }
       if (char === '[') labelDepth++;
       if (char !== ']' || !labelDepth) continue;
       labelDepth--;

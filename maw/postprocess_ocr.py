@@ -15,8 +15,8 @@ from typing import Any, Final, TYPE_CHECKING
 from maw.project_tracks import get_main_track
 from maw.media import VIDEO_EXTENSIONS
 from maw.output_naming import operation_suffix
-from maw.postprocess import OutputMode
 from maw.postprocess_io import (
+    OutputMode,
     _atomic_write,
     read_project,
     read_srt,

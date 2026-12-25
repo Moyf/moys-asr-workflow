@@ -81,6 +81,18 @@ const documents = [
     description: '字幕编辑、波形操作、拆分合并、导出和工程文件的使用说明。',
   },
   {
+    source: 'docs/user/EXTERNAL_AI.md',
+    slug: 'external-ai',
+    title: '编辑器外部 AI 协作',
+    description: '在本机配对客户端，发送字幕任务，核对建议并撤销修改。',
+  },
+  {
+    source: 'docs/engineering/EDITOR_AGENT_PROTOCOL.md',
+    slug: 'editor-agent-protocol',
+    title: '编辑器外部 AI 协议',
+    description: '窗口授权、上下文裁剪、任务领取、操作字段及批次回执。',
+  },
+  {
     source: 'docs/user/CLI.md',
     slug: 'cli',
     title: '命令行 CLI',

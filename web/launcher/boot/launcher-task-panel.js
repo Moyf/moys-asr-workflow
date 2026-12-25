@@ -4,6 +4,7 @@ function setupTranscriptionPanel({make,button,icon}) {
   const panel=$("taskProgress"),live=$("taskProgressLive"),result=$("transcriptionResult");
   const footer=$("start").closest("footer"),art=$("transcriptionArtwork");
   const log=$("toggleTaskLog"),stop=$("stop"),next=$("nextTranscription");
+  const review=$("reviewReturn");
   const surface=make("div",""),controls=make("div","");
   surface.className="asr-task-surface";
   controls.className="asr-run-actions";
@@ -27,7 +28,7 @@ function setupTranscriptionPanel({make,button,icon}) {
   surface.append(art,live,result,controls,expand);
   $("reviewTranscription").prepend(icon("i-edit"));
   const home=new Map();
-  for(const node of [panel,log,stop,next]){
+  for(const node of [panel,log,stop,next,review]){
     const anchor=document.createComment(node.id);
     node.before(anchor);
     home.set(node,anchor);
@@ -46,6 +47,10 @@ function setupTranscriptionPanel({make,button,icon}) {
     panel.dataset.layout=compact?"compact":"bottom";
     // The batch page borrows this footer. Always give its controls back when leaving.
     const inlineProgress=running && compact;
+    // Keep the return action clear of Stop even when the panel is collapsed.
+    if (running) {
+      if (review.parentElement !== $("pageTranscribe")) home.get(panel).before(review);
+    } else place(review, null);
     place(panel,inlineProgress?footer:null);
     place(log,running && !compact?controls:null);
     place(stop,running && !compact?controls:null);

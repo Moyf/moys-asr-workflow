@@ -492,7 +492,7 @@
 #autoPostprocessCard.asr-progress-view #asrStepCount {
   display:block;color:var(--text-muted);font-size:13px;justify-self:end;font-variant-numeric:tabular-nums;white-space:nowrap
 }
-#autoPostprocessCard.asr-progress-view :is(#autoPostprocessSummary,#autoPostprocessEnabled,.auto-steps-manage,.auto-retain-row,.auto-translate-options),
+#autoPostprocessCard.asr-progress-view :is(#autoPostprocessSummary,#autoPostprocessEnabled,.auto-steps-manage,.auto-retain-row,.auto-translate-options,.review-options),
 #autoPostprocessCard.asr-progress-view #autoPostprocessSteps .auto-step-row>:not(.asr-step-run),
 #autoPostprocessCard.asr-progress-view #autoPostprocessSteps .auto-step-row:not(:has(.asr-step-run)) {display:none}
 #autoPostprocessCard.asr-progress-view #autoPostprocessOptions {display:block!important}
@@ -626,7 +626,12 @@
 }
 #taskProgress .result-file small {margin-inline:10px 14px}
 #taskProgress .result-chain {gap:4px 8px;font-size:13px;line-height:1.55;margin:0;min-width:0;min-height:24px}
-#taskProgress .result-chain :is(span,button){white-space:nowrap}
+#taskProgress .result-chain span {min-width:0;white-space:normal;overflow-wrap:anywhere}
+#taskProgress .result-chain button {white-space:nowrap}
+#pageTranscribe > #reviewReturn {
+  position:static;align-self:center;flex:none;margin-block:8px;max-width:calc(100% - 32px);
+  white-space:normal;box-shadow:none
+}
 #taskProgress .result-chain span+span::before {content:"→";margin-inline-end:8px}
 #taskProgress .result-chain button {margin-inline-start:4px;font-size:13px}
 #taskProgress .result-actions {

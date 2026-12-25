@@ -268,6 +268,12 @@ interface Window {
   showSaveFilePicker?: (options?: object) => Promise<FileSystemFileHandle>;
   queryLocalFonts?: () => Promise<Array<{ family: string; postscriptName: string; fullName: string; style: string }>>;
   webkitAudioContext?: typeof AudioContext;
+  /** WebView2 native file drop bridge; absent in ordinary browser windows. */
+  chrome?: { webview?: {
+    addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+    removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+    postMessageWithAdditionalObjects?: (message: string, additionalObjects: File[]) => void;
+  } };
 }
 
 interface Permissions {
