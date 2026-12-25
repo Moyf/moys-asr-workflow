@@ -283,17 +283,17 @@ def run_ffconcat_rebuild(
     return FfconcatResult(source_media_path=media, media_path=output, ffconcat_path=concat)
 
 
-def probe_audio_tracks(media_path: Path, *, ffprobe_path: Path) -> tuple[AudioTrack, ...]:
+def probe_audio_tracks(media_path: Path, *, ffprobe_path: Path, metadata: dict | None = None) -> tuple[AudioTrack, ...]:
     """Return the audio streams in display order, without decoding media."""
     media = _validated_media_path(media_path)
     command = [
         str(ffprobe_path),
         "-v",
         "error",
-        "-select_streams",
-        "a",
+        *([] if metadata is not None else ["-select_streams", "a"]),
         "-show_entries",
-        "stream=index,codec_name,channels,sample_rate:stream_tags=language,title,name,handler_name:stream_disposition=default",
+        "stream=index,codec_name,channels,sample_rate,codec_type,width,height,duration"
+        ":stream_tags=language,title,name,handler_name:stream_disposition=default,attached_pic:format=duration",
         "-of",
         "json",
         str(media),
@@ -324,6 +324,36 @@ def probe_audio_tracks(media_path: Path, *, ffprobe_path: Path) -> tuple[AudioTr
     streams = payload.get("streams") if isinstance(payload, Mapping) else None
     if not isinstance(streams, list):
         raise MediaToolError("ffprobe returned invalid audio-stream metadata")
+    if metadata is not None:
+        # The transcription card needs these alongside the track selector. Skip
+        # embedded album covers, and never count a video stream as audio.
+        if not all(isinstance(stream, Mapping) for stream in streams):
+            raise MediaToolError("ffprobe returned invalid stream metadata")
+        fmt = payload.get("format")
+        if isinstance(fmt, Mapping):
+            with suppress(ValueError, TypeError, OverflowError):
+                duration = float(fmt.get("duration"))
+                if math.isfinite(duration) and duration > 0:
+                    metadata["durationSeconds"] = duration
+        for stream in streams:
+            if stream.get("codec_type") != "video":
+                continue
+            flags = stream.get("disposition")
+            if isinstance(flags, Mapping) and _integer_or_none(flags.get("attached_pic")):
+                continue
+            width, height = (_integer_or_none(stream.get(k)) or 0 for k in ("width", "height"))
+            if width > 0 and height > 0:
+                metadata.update(width=width, height=height)
+                break
+        streams = [stream for stream in streams if stream.get("codec_type") == "audio"]
+        metadata["trackDurations"] = []
+        for stream in streams:
+            seconds = None
+            with suppress(ValueError, TypeError, OverflowError):
+                value = float(stream.get("duration"))
+                if math.isfinite(value) and value > 0:
+                    seconds = value
+            metadata["trackDurations"].append(seconds)
     tracks: list[AudioTrack] = []
     for audio_index, stream in enumerate(streams):
         if not isinstance(stream, Mapping):
@@ -345,6 +375,8 @@ def probe_audio_tracks(media_path: Path, *, ffprobe_path: Path) -> tuple[AudioTr
                 default=bool(_integer_or_none(disposition.get("default")) or 0),
             )
         )
+    if metadata is not None and tracks and tracks[0].sample_rate:
+        metadata["sampleRate"] = tracks[0].sample_rate
     return tuple(tracks)
 
 

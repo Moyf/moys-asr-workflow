@@ -1759,7 +1759,7 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         ):
             with self.subTest(argv=argv), mock.patch("maw.gui_web.run_app") as run_app:
                 self.assertEqual(maw_gui.main(argv), 0)
-                run_app.assert_called_once_with(**expected.kwargs)
+                run_app.assert_called_once_with(**expected.kwargs, server_port=None, webview_editor=True)
 
     def test_entrypoint_gui_failure_uses_friendly_startup_boundary(self) -> None:
         import maw_gui
@@ -1903,7 +1903,7 @@ class GuiWorkflowTests(CompactContainerAssertions, unittest.TestCase):
         with mock.patch("maw.gui_web.run_app") as run_app:
             self.assertEqual(maw_gui.main(["-dbg", "--port", "8258"]), 0)
 
-        run_app.assert_called_once_with(debug=True, devtools=False, server_port=8258)
+        run_app.assert_called_once_with(debug=True, devtools=False, server_port=8258, webview_editor=True)
 
     def test_entrypoint_help_subprocess_is_headless_safe(self) -> None:
         completed = subprocess.run(

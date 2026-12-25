@@ -113,5 +113,37 @@ function appendLog(text, { inline = false } = {}) {
 function appendRuntimeLogLines(messages) {
   appendLogText(messages.map(redactSensitive).join("\n") + "\n");
 }
-function confirmAction(message) { $("batchConfirmMessage").textContent = String(message || ""); $("batchConfirmModal").classList.remove("hidden"); $("batchConfirmYes").focus(); return new Promise((resolve) => { launcherRuntime.confirmResolve = resolve; }); }
-function finishConfirm(value) { const resolve = launcherRuntime.confirmResolve; launcherRuntime.confirmResolve = null; $("batchConfirmModal").classList.add("hidden"); resolve?.(value); }
+function confirmAction(message) {
+  const modal = $("batchConfirmModal");
+  $("batchConfirmMessage").textContent = String(message || "");
+  // A native model sheet makes the rest of the document inert. Keep the
+  // existing confirmation controls reachable for a billable sample request.
+  const sheet = document.querySelector("#asrModelSheet[open], #asrApiSheet[open]");
+  if (sheet) {
+    const home = document.createComment("confirmation");
+    modal.before(home);
+    const layer = document.createElement("dialog");
+    layer.className = "asr-confirmation";
+    layer.setAttribute("aria-labelledby", "batchConfirmTitle");
+    layer.append(modal);
+    document.body.append(layer);
+    layer.addEventListener("cancel", event => { event.preventDefault(); finishConfirm(false); });
+    layer.showModal();
+    launcherRuntime.closeConfirmation = () => {
+      layer.close();
+      home.replaceWith(modal);
+      layer.remove();
+    };
+  }
+  modal.classList.remove("hidden");
+  $("batchConfirmYes").focus();
+  return new Promise(resolve => { launcherRuntime.confirmResolve = resolve; });
+}
+function finishConfirm(value) {
+  const resolve = launcherRuntime.confirmResolve;
+  launcherRuntime.confirmResolve = null;
+  $("batchConfirmModal").classList.add("hidden");
+  launcherRuntime.closeConfirmation?.();
+  launcherRuntime.closeConfirmation = null;
+  resolve?.(value);
+}

@@ -634,15 +634,16 @@ export function initLauncherPostprocess(launcherRuntime) {
   /** 供应商的密钥状态文案：本地回环服务不需要密钥，用专门文案而不是「未保存」。 */
   function providerKeyStatusText(item) {
     return item.maskedApiKey
-      ? t("toolbox_key_loaded").replace("{key}", item.maskedApiKey)
+      ? t("redesign_key_ready")
       : item.apiKeyRequired === false
         ? t("toolbox_key_not_required")
-        : t("toolbox_key_empty");
+        : t("redesign_key_missing");
   }
 
   function renderProviderKeyStatus(item) {
     const keyStatus = providerKeyStatusText(item);
     $("llmKeyStatus").textContent = keyStatus;
+    $("llmKeyStatus").hidden = item.apiKeyRequired !== false || Boolean(item.maskedApiKey);
     const toolboxProvider = provider();
     $("postprocessProviderStatus").textContent = `${providerLabel(toolboxProvider)} · ${providerKeyStatusText(toolboxProvider)}`;
   }
@@ -2119,13 +2120,13 @@ export function initLauncherPostprocess(launcherRuntime) {
     const summary = $("autoPostprocessSummary");
     if (!summary) return;
     if (!enabled) {
-      summary.textContent = t("auto_summary_disabled");
+      summary.textContent = t(batchMode ? "auto_summary_disabled" : "asr_summary_disabled");
     } else if (!selected.length) {
-      summary.textContent = t("auto_summary_empty");
+      summary.textContent = t(batchMode ? "auto_summary_empty" : "asr_summary_empty");
     } else if (invalid.length) {
       summary.textContent = t("auto_summary_invalid").replace("{steps}", invalid.map(autoStepLabel).join(stateLangSeparator()));
     } else {
-      summary.textContent = t("auto_summary_steps").replace("{count}", String(selected.length)).replace("{steps}", selected.map(autoStepLabel).join(stateLangSeparator()));
+      summary.textContent = t(batchMode ? "auto_summary_steps" : "asr_summary_steps").replace("{count}", String(selected.length)).replace("{steps}", selected.map(autoStepLabel).join(stateLangSeparator()));
     }
   }
 
@@ -2179,8 +2180,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     pendingAutoStep = stepId;
     pendingAutoStepRequest = {};
     const llmStep = ["cleanup", "proofread", "resegment", "translate"].includes(stepId);
-    // LLM 步骤没有可用供应商时必须先去设置页补配置；
-    // 回落打开抽屉会把焦点错误地落在「追加要求」上。
+    // 先在对应开关旁说明缺少的配置，验证通过后再回到这一步。
     if (llmStep && !autoLlmReady(stepProviderId(stepId))) {
       // 弹窗展示并验证的就是门槛检查的供应商，避免「验证了 A、拦截的仍是 B」。
       const checkedProviderId = stepProviderId(stepId);
@@ -2195,7 +2195,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         const hasModel = item?.hasModel || item?.model || $("llmModel")?.value.trim();
         setTestConnectionAttention(Boolean(hasApiKey && hasBaseUrl && hasModel && !item?.verified));
       }
-      launcherRuntime.openSettings("llmSettingsSection", focusId);
+      autoApi.offer(stepId, focusId);
       return;
     }
     toolboxOpenMode = "auto-config";
@@ -2631,7 +2631,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
     renderProviderKeyStatus(item);
     renderAutoPostprocessState();
-    maybeEnablePendingAutoStep(pendingRequest);
+    if (!$("asrApiSheet").open) maybeEnablePendingAutoStep(pendingRequest);
     setSettingsSaveStatus(t("toolbox_saved"), "success");
     return result;
   }
@@ -2675,6 +2675,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         setSettingsSaveStatus(result.saved ? t("llm_connection_saved") : t("llm_connection_success"), "success");
         renderAutoPostprocessState();
         maybeEnablePendingAutoStep(pendingRequest);
+        autoApi.verified(pendingRequest);
       }
       else {
         renderSettingsError(result);
@@ -3071,6 +3072,122 @@ export function initLauncherPostprocess(launcherRuntime) {
     syncGreenScreenSizeFieldState();
   }
 
+  // 在自动后处理的作用域内复用同一套供应商配置、验证结果和步骤绑定。
+  const autoApi = (() => {
+    const prompt = document.createElement("div");
+    prompt.id = "asrApiPrompt";
+    prompt.popover = "auto";
+    prompt.setAttribute("role","group");
+    prompt.innerHTML = '<span data-i18n="asr_ai_before"></span> <button type="button" class="inline-link" data-i18n="asr_ai_verify"></button>';
+    const sheet = document.createElement("dialog");
+    sheet.id = "asrApiSheet";
+    sheet.setAttribute("aria-labelledby","asrApiTitle");
+    sheet.innerHTML = '<header class="postprocess-sheet-head"><div><p class="hint"></p><h2 id="asrApiTitle" data-i18n="asr_ai_title"></h2></div>'+
+      '<button type="button" class="ghost small" data-i18n-aria-label="close">×</button></header>'+
+      '<div class="postprocess-sheet-body"></div>'+
+      '<footer class="postprocess-sheet-foot"><span class="hint"></span><button class="ghost" type="button" data-i18n="cancel"></button></footer>';
+    document.body.append(prompt,sheet);
+    const content = sheet.querySelector(".postprocess-sheet-body");
+    const form = $("llmSettingsSection");
+    const home = document.createComment("AI 模型设置");
+    form.before(home);
+    let request, step, anchor, focusId;
+    function position(){
+      if (!prompt.matches(":popover-open")) return;
+      const r=anchor.getBoundingClientRect(), w=prompt.offsetWidth, h=prompt.offsetHeight;
+      const clip=anchor.closest(".shell-scroll")?.getBoundingClientRect();
+      if(!r.width || r.bottom<(clip?.top??0) || r.top>(clip?.bottom??innerHeight))return prompt.hidePopover();
+      const center=r.left+r.width/2;
+      const left=Math.max(8,Math.min(center-w/2,innerWidth-w-8));
+      const below=r.top<h+20;
+      prompt.classList.toggle("below",below);
+      prompt.style.left=left+"px";
+      prompt.style.top=(below?r.bottom+12:r.top-h-12)+"px";
+      prompt.style.setProperty("--tip",Math.max(14,Math.min(w-14,center-left))+"px");
+    }
+    function abandon(){
+      if(request===pendingAutoStepRequest) cancelPendingAutoStep();
+      request=null;
+    }
+    prompt.addEventListener("beforetoggle",event=>{
+      if(event.newState!=="closed") return;
+      anchor.removeAttribute("aria-expanded");
+      anchor.removeAttribute("aria-controls");
+      if(!sheet.open)abandon();
+    });
+    window.addEventListener("resize",position);
+    document.addEventListener("scroll",position,true);
+    window.addEventListener("mawpagechange",()=>{
+      if(prompt.matches(":popover-open"))prompt.hidePopover();
+      if(sheet.open)sheet.close();
+    });
+    prompt.addEventListener("keydown",event=>{
+      if(event.key==="Escape"){
+        event.preventDefault(); event.stopPropagation();
+        prompt.hidePopover(); anchor.focus({preventScroll:true});
+      }
+    });
+    function offer(id,field){
+      if(prompt.matches(":popover-open"))prompt.hidePopover();
+      step=id;
+      request=pendingAutoStepRequest;
+      focusId=field;
+      anchor=$("postprocessSheet").classList.contains("open")?$("postprocessSheetEnabled"):$(AUTO_STEP_CHECKBOXES[id]);
+      const box=anchor.closest(".shell-scroll")?.getBoundingClientRect(), rect=anchor.getBoundingClientRect();
+      if(box && (rect.bottom>box.bottom || rect.top<box.top+60))anchor.scrollIntoView({block:"center",behavior:"instant"});
+      anchor.setAttribute("aria-controls",prompt.id);
+      anchor.setAttribute("aria-expanded","true");
+      prompt.setAttribute("aria-label",autoStepLabel(id));
+      prompt.showPopover();
+      position();
+      prompt.querySelector("button").focus({preventScroll:true});
+    }
+    prompt.querySelector("button").onclick=()=>{
+      if(request!==pendingAutoStepRequest)return prompt.hidePopover();
+      sheet.querySelector("header p").textContent=t("auto_postprocess_title")+" · "+autoStepLabel(step);
+      sheet.querySelector("footer span").textContent=t("asr_ai_next").replace("{step}", autoStepLabel(step));
+      clearSettingsErrors();
+      setSettingsSaveStatus("");
+      content.append(form);
+      sheet.returnValue = "";
+      sheet.showModal();
+      if(prompt.matches(":popover-open"))prompt.hidePopover();
+      content.scrollTop=0;
+      $(focusId).focus({preventScroll:true});
+      $(focusId).scrollIntoView({block:"nearest"});
+    };
+    sheet.querySelector("header button").onclick=sheet.querySelector("footer button").onclick=()=>sheet.close();
+    sheet.addEventListener("click",event=>{
+      if(event.target===sheet && event.clientX>=sheet.getBoundingClientRect().right)sheet.close();
+    });
+    sheet.addEventListener("keydown",event=>{
+      if(event.key==="Escape" || event.key==="Tab")event.stopPropagation();
+    });
+    sheet.addEventListener("beforetoggle",event=>{
+      if(event.newState!=="closed")return;
+      // A delayed validation response must not validate a cancelled or reopened drawer.
+      llmSettingsRequest++;
+      if(sheet.returnValue!=="verified")abandon();
+    });
+    sheet.addEventListener("close",async ()=>{
+      const completed=sheet.returnValue==="verified";
+      sheet.returnValue="";
+      const id=step, trigger=anchor;
+      await Promise.allSettled(sheet.getAnimations().map(a=>a.finished));
+      if(sheet.open || step!==id)return;
+      home.after(form);
+      if(launcherRuntime.getActivePage()!=="transcribe")return;
+      if (trigger?.isConnected) trigger.focus({preventScroll:true});
+      if(completed && !$("postprocessSheet").classList.contains("open"))openAutoStep(id);
+    });
+    function verified(token){
+      if(!sheet.open || !token || token!==request || !autoLlmReady(stepProviderId(step)))return;
+      request=null;
+      sheet.close("verified");
+    }
+    return {offer,verified};
+  })();
+
   redesignUI = launcherRuntime.createPostprocessUI({
     steps: AUTO_STEP_ORDER, checkboxes: AUTO_STEP_CHECKBOXES, tools: AUTO_STEP_TOOLS, panels,
     label: autoStepLabel, ready: autoStepReady, selectTool, switchOperation: switchLlmOperation,
@@ -3388,9 +3505,12 @@ export function initLauncherPostprocess(launcherRuntime) {
   });
   AUTO_STEP_ORDER.forEach((stepId) => {
     const checkbox = $(AUTO_STEP_CHECKBOXES[stepId]);
-    checkbox.addEventListener("change", () => {
+    checkbox.addEventListener("change", event => {
       autoStepCheckRequests.delete(stepId);
       if (!checkbox.checked && pendingAutoStep === stepId) cancelPendingAutoStep();
+      if (event.isTrusted && checkbox.checked && autoStepReady(stepId) && !$("postprocessSheet").classList.contains("open")) {
+        openAutoStep(stepId);
+      }
       if (checkbox.checked && !autoStepReady(stepId)) {
         void confirmAutoStepCheck(stepId, checkbox);
         return;

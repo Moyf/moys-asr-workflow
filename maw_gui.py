@@ -48,6 +48,7 @@ _TRANSCRIPTION_FLAGS = frozenset(
 _GUI_DEBUG_FLAGS = frozenset({"-dbg", "--debug", "-dt", "--devtools"})
 _DESKTOP_EDITOR_FLAG = "--desktop-editor"
 _WEBVIEW_LAUNCHER_FLAG = "--webview-editor"
+_BROWSER_LAUNCHER_FLAG = "--browser-editor"
 _WINDOWS_BLOCKED_RUNTIME_MARKERS = (
     "python.runtime.loader.initialize",
     "python.runtime.dll",
@@ -182,12 +183,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             if sys.platform == "win32":
                 import ctypes
 
-                ctypes.windll.user32.MessageBoxW(None, str(error), "MAW Editor", 0x30)
+                ctypes.windll.user32.MessageBoxW(None, str(error), "MAWE", 0x30)
             else:
                 print(str(error), file=sys.stderr)
             return 1
-    webview_editor = bool(raw_argv and raw_argv[0] == _WEBVIEW_LAUNCHER_FLAG)
-    if webview_editor:
+    webview_editor = raw_argv[:1] != [_BROWSER_LAUNCHER_FLAG]
+    if raw_argv and raw_argv[0] in {_WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG}:
         raw_argv = raw_argv[1:]
     if raw_argv and not _is_gui_debug_invocation(raw_argv) and raw_argv[0] not in _INTERNAL_FLAGS:
         from maw.cli import main as cli_main
@@ -222,15 +223,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _run_launcher(*, debug: bool = False, devtools: bool = False, server_port: int | None = None,
-                  webview_editor: bool = False) -> int:
+                  webview_editor: bool = True) -> int:
     from maw.gui_web import run_app
 
-    if webview_editor:
-        run_app(debug=debug, devtools=devtools, server_port=server_port, webview_editor=True)
-    elif server_port is None:
-        run_app(debug=debug, devtools=devtools)
-    else:
-        run_app(debug=debug, devtools=devtools, server_port=server_port)
+    run_app(debug=debug, devtools=devtools, server_port=server_port, webview_editor=webview_editor)
     return 0
 
 
@@ -270,7 +266,7 @@ def run_entrypoint(argv: Sequence[str] | None = None) -> int:
 def _is_gui_invocation(argv: Sequence[str]) -> bool:
     return (
         not argv
-        or argv[0] in {_DESKTOP_EDITOR_FLAG, _WEBVIEW_LAUNCHER_FLAG}
+        or argv[0] in {_DESKTOP_EDITOR_FLAG, _WEBVIEW_LAUNCHER_FLAG, _BROWSER_LAUNCHER_FLAG}
         or _is_gui_debug_invocation(argv)
         or (
             len(argv) == 2 and argv[0] == "--protocol-uri"

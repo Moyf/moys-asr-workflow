@@ -182,12 +182,7 @@ button:disabled {
   border-right: 1px solid var(--border-subtle);
 }
 
-.nav-logo {
-  width: 42px;
-  height: 42px;
-  margin-bottom: 14px;
-  object-fit: contain;
-}
+
 
 .nav-item {
   position: relative;
@@ -395,10 +390,7 @@ svg.i {
   .app-nav {
     flex-basis: 56px;
   }
-  .nav-logo {
-    width: 36px;
-    height: 36px;
-  }
+
   .nav-item {
     width: 44px;
     padding: 10px 0;
@@ -1333,11 +1325,6 @@ body:not(.launcher-ready) .shell {
 }
 
 /* 平时不建议开启的步骤：灰斜体并带悬浮说明（见 data-i18n-title）。 */
-.auto-step-row.auto-step-caution .check-field {
-  color: var(--text-muted);
-  font-style: italic;
-}
-
 .auto-step-status.ready {
   color: #8ecf9b;
 }
@@ -3868,7 +3855,6 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 #autoPostprocessSteps .auto-step-row > button.needs-config { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
 #autoPostprocessSteps .auto-step-row.batch-unavailable .auto-step-hint { color: var(--text-muted); }
 .auto-step-badge { padding: 0 5px; border-radius: 5px; font-size: 12px; line-height: 18px; color: var(--accent); background: var(--accent-tint); font-weight: 600; }
-.auto-step-badge.caution { color: var(--amber); background: var(--amber-soft); }
 .auto-retain-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 .auto-retain-label { font-weight: 600; font-size: 14px; cursor: pointer; }
 .auto-retain-row .hint { margin-top: 6px; }

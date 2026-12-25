@@ -39,9 +39,13 @@ class RecognitionPresetTests(unittest.TestCase):
                     self.ids.add(dict(attrs).get("id"))
 
         html = (Path(__file__).resolve().parents[1] / "web/launcher/index.html").read_text(encoding="utf-8")
-        advanced = html.split('id="advancedCard"', 1)[1].split("</section>", 1)[0]
+        options = html.split('id="advancedOptionsGrid"', 1)[1].split("</section>", 1)[0]
+        sheet = html.split('id="asrModelSheet"', 1)[1].split("</dialog>", 1)[0]
         parser = Inputs()
-        parser.feed(advanced)
+        parser.feed(options + sheet)
+        # Service details are kept outside the shared preset options.
+        self.assertTrue({"apiKey", "provider", "model", "openaiModel", "openaiBaseUrl"} <= parser.ids)
+        parser.ids -= {"apiKey", "provider", "model", "openaiModel", "openaiBaseUrl"}
         self.assertFalse(parser.ids - set(TEXT_FIELDS + BOOL_FIELDS + ("openaiPrompt", "qwenAudioContext", "sonioxContextText")))
         self.assertIn("promptContext", TEXT_FIELDS)
 
@@ -99,6 +103,24 @@ class RecognitionPresetTests(unittest.TestCase):
         restored = read_preset(path)
         self.assertEqual(restored["promptContext"], "领域背景\nSoniox 补充说明")
         self.assertNotIn("sonioxContextText", restored)
+
+    def test_optional_model_binding_round_trip_and_credential_exclusion(self):
+        invoke = self.api.recognition_presets
+        model = {"providerId": "openai", "modelId": "custom", "custom": "org/transcribe-v2"}
+        create = {"action": "create", "name": "随模型", "options": self.options}
+        for field in ("apiKey", "baseUrl", "region", "workspaceId", "headers"):
+            with self.subTest(field=field):
+                self.assertFalse(invoke({**create, "binding": {**model, field: "not allowed"}})["ok"])
+        self.assertTrue(invoke({**create, "binding": model})["ok"])
+        self.assertEqual(invoke({"action": "load", "name": "随模型"})["binding"], model)
+        self.assertTrue(invoke({"action": "save_info", "name": "随模型", "newName": "改名"})["ok"])
+        self.assertTrue(invoke({"action": "update", "name": "改名", "options": self.options})["ok"])
+        self.assertTrue(invoke({"action": "copy", "name": "改名", "newName": "副本"})["ok"])
+        self.assertEqual(invoke({"action": "preview", "name": "副本"})["binding"], model)
+        self.assertTrue(invoke({"action": "bind", "name": "改名", "binding": None})["ok"])
+        self.assertIsNone(invoke({"action": "load", "name": "改名"})["binding"])
+        self.assertNotIn("binding", json.loads((self.library / "改名.json").read_text(encoding="utf-8")))
+        self.assertEqual(invoke({"action": "load", "name": "副本"})["options"], self.options)
 
     def test_crud_keeps_metadata_separate_from_options_and_copy_uses_saved_data(self):
         created = self.api.recognition_presets({

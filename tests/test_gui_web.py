@@ -6123,6 +6123,16 @@ class LauncherRuntimeTests(unittest.TestCase):
             install_tee.assert_called_once_with(api_sink)
             fake_webview.reset_mock()
 
+    def test_launcher_title_tracks_resolved_ui_locale(self) -> None:
+        window = mock.Mock()
+        api = LauncherApi(window_getter=lambda: window)
+        for locale, title in (("zh", "MAW 启动器"), ("zh-TW", "MAW 啟動器"),
+                              ("ja", "MAW ランチャー"), ("en", "MAW Launcher")):
+            api.launcher_title_locale(locale)
+            window.set_title.assert_called_with(title)
+        api.launcher_title_locale("arbitrary text")
+        self.assertEqual(window.set_title.call_count, 4)
+
     def test_run_app_loads_launcher_directly_without_boot_page(self) -> None:
         paths = LauncherPaths(
             root=Path("launcher-root"),

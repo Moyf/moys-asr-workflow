@@ -130,6 +130,21 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   }
   function close({ focus = true } = {}) {
     if (!currentStep) return;
+    const sheet = $("postprocessSheet");
+    sheet.classList.remove("open");
+    $("postprocessScrim").classList.remove("open");
+    const slide = focus && sheet.getAnimations().find(a => a.transitionProperty === "transform");
+    if (!slide) return finishClose({focus});
+    if (sheet.inert) return;
+    sheet.inert = true;
+    const finish = () => {
+      sheet.inert = false;
+      if (!sheet.classList.contains("open")) finishClose({focus});
+    };
+    slide.finished.then(finish, finish);
+  }
+  function finishClose({focus}) {
+    if (!currentStep) return;
     restorePanel();
     currentStep = "";
     // class 切换而不是 display，让滑出动画可播完。
@@ -151,8 +166,8 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       button.setAttribute("aria-current", id === currentStep ? "step" : "false");
       const n = document.createElement("span"); n.className = "step-number"; n.textContent = String(index + 1);
       const text = document.createElement("span"); text.textContent = label(id);
-      const dot = document.createElement("span"); dot.className = `step-dot${$(checkboxes[id]).checked ? " on" : ""}`;
-      button.append(n, text, dot);
+      button.classList.toggle("inactive", !$(checkboxes[id]).checked);
+      button.append(n, text);
       button.addEventListener("click", () => open(id));
       rail.append(button);
     });
@@ -182,7 +197,11 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     document.querySelector("main.shell").inert = true;
     render();
     renderSheet();
-    $("postprocessSheetClose").focus({ preventScroll: true });
+    const active = $("postprocessSheetSteps").querySelector(".active");
+    active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (![$("postprocessSheetPrev"), $("postprocessSheetNext")].includes(document.activeElement)) {
+      active.focus({ preventScroll: true });
+    }
     $("postprocessSheetBody").scrollTop = 0;
   }
   pinToggle.addEventListener("change", () => {
@@ -214,7 +233,7 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   });
   $("autoPostprocessManage").addEventListener("click", () => { launcherRuntime.openToolbox(); selectTool("match"); });
   document.addEventListener("keydown", (event) => {
-    if (!currentStep) return;
+    if (!currentStep || $("asrApiSheet")?.open) return;
     if (event.key === "Escape") { event.preventDefault(); close(); return; }
     if (event.key !== "Tab") return;
     const controls = [...$("postprocessSheet").querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex="0"]')].filter((node) => node.getClientRects().length);
@@ -236,10 +255,6 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       if (["cleanup", "proofread", "resegment", "translate"].includes(id) && name && !row.querySelector(".auto-step-badge")) {
         const badge = document.createElement("span"); badge.className = "auto-step-badge"; badge.textContent = "LLM";
         name.append(badge);
-        if (row.classList.contains("auto-step-caution")) {
-          const caution = document.createElement("span"); caution.className = "auto-step-badge caution"; caution.textContent = tr("redesign_caution");
-          name.append(caution);
-        }
       }
       const configure = row.querySelector("button");
       configure.textContent = tr(ready(id) ? "auto_configure" : "redesign_go_configure");

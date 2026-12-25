@@ -110,6 +110,7 @@ datas = [
     (str(ROOT / "THIRD_PARTY_NOTICES.md"), "."),
     (str(ROOT / "docs" / "user" / "FAQ-常见问题.txt"), "."),
     (str(ROOT / "assets" / "maw.ico"), "assets"),
+    (str(ROOT / "assets" / "mose.ico"), "assets"),
     (str(ROOT / "assets" / "show.webp"), "assets"),
     (str(ROOT / "assets" / "support-qr.png"), "assets"),
     (str(ROOT / "maw" / "asr" / "__init__.py"), "local-runtime/maw/asr"),

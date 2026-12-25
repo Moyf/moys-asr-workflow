@@ -298,7 +298,7 @@ async function init() {
   $("maxLen").value = state.config.maxLen || "";
   $("minWords").value = state.config.minWords || "";
   $("maxWords").value = state.config.maxWords || "";
-  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage({ syncPaths: true });
+  syncTestRun(); syncThumbnailFields(); renderLanguage({ syncPaths: true });
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
   revealLauncher();

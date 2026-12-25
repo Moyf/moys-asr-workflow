@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 export async function openLauncherStorageFixture(page, fixtureUrl) {
   const origin = 'http://127.0.0.1:39834';
   const files = new Map([
-    'web/launcher/index.html', 'web/launcher/launcher.css',
+    'web/launcher/index.html', 'web/launcher/launcher.css', 'web/launcher/transcription.css',
     'web/shared/new-feats/startup.js', 'web/shared/new-feats/gallery.css',
     'assets/show.webp', 'assets/support-qr.png',
     'web/launcher/artwork/ready.webp', 'web/launcher/artwork/dictation-1.webp', 'web/launcher/artwork/dictation-2.webp',

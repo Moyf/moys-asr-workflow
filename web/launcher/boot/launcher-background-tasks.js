@@ -33,11 +33,11 @@ function deferOrIgnoreTaskTerminal(event) {
   return !state.running || event.taskId !== launcherTaskIds.get("transcription");
 }
 
-async function submitLauncherTask(mediaPath, submit) {
+async function submitLauncherTask(mediaPath, submit, payload) {
   // Ignore any pending editor-status probe from the previous result.
   serverStatusRequest += 1;
   launcherTaskIds.delete("transcription");
-  setRunning(true, mediaPath);
+  setRunning(true, mediaPath, payload);
   $("stop").disabled = true;
   const pending = new Map();
   pendingTaskTerminals = pending;

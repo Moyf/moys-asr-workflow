@@ -89,7 +89,7 @@ from maw.launcher_release_feed import fetch_release_json
 from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
 from maw.thumbnail_jobs import LauncherThumbnailQueue
 from maw.launcher_recent import RecentProjects
-from maw.output_naming import format_elapsed, maw_root
+from maw.output_naming import DASHSCOPE_PRICE_PER_SECOND, format_elapsed, maw_root
 from maw.ui_locale import UI_LOCALES, normalize_ui_preference, ui_message
 from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, install_stdio_tee, redact_sensitive_text
 from maw.diagnostics import app_version, error_context
@@ -182,7 +182,6 @@ OPEN_DIALOG = 10
 SAVE_DIALOG = 30
 FOLDER_DIALOG = 20
 _FILE_DIALOG_LOCK = Lock()
-WINDOW_TITLE = "MAW Launcher"
 MEDIA_EXTS: Final = frozenset({".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v", ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"})
 # 服务端先监听再在后台准备工程；这里的窗口只负责兜底探测进程是否已响应。
 SERVER_START_TIMEOUT: Final = 30.0
@@ -525,6 +524,13 @@ def _alignment_server_child_environment() -> dict[str, str]:
     return environment
 
 
+def _launcher_title(lang: str) -> str:
+    return ui_message(
+        lang, zh="MAW 启动器", traditional="MAW 啟動器",
+        ja="MAW ランチャー", en="MAW Launcher",
+    )
+
+
 def _launcher_icon_path() -> Path:
     """返回当前平台的 Launcher 图标，避免 macOS 使用 Windows ICO。"""
 
@@ -847,6 +853,7 @@ class LauncherApi:
             "includeBetaUpdates": config.include_beta_updates,
             "standaloneEditorSupported": standalone_editor_supported(),
             "asrPresetRoot": str(asr_preset_root),
+            "dashscopePricePerSecond": DASHSCOPE_PRICE_PER_SECOND,
             "asrPresetRootConfigured": asr_preset_root_configured,
             "stickerDir": config.sticker_dir,
             "showRareLangs": config.show_rare_langs,
@@ -1002,6 +1009,13 @@ class LauncherApi:
         except new_features.STORAGE_ERRORS:
             return {"ok": False}
         return {"ok": True, "preferences": result}
+
+    def launcher_title_locale(self, locale: str) -> None:
+        language = normalize_ui_preference(locale)
+        if language in UI_LOCALES:
+            window = self.window_getter()
+            if window is not None:
+                window.set_title(_launcher_title(language))
 
     def save_prefs(self, payload: Mapping[str, object]) -> dict[str, object]:
         updates: dict[str, str] = {}
@@ -1803,12 +1817,18 @@ class LauncherApi:
         if tools.ffprobe is None:
             return _error_result("mediaPath", "ffmpeg_missing", "FFprobe was not found.")
         try:
-            tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe)
+            metadata = {}
+            if payload.get("includeMetadata") is True:
+                metadata["sizeBytes"] = media_path.stat().st_size
+                tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe, metadata=metadata)
+            else:
+                tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe)
         except (MediaToolError, OSError, RuntimeError, ValueError) as error:
             return _error_result("mediaPath", "audio_tracks_unavailable", str(error))
         return {
             "ok": True,
             "mediaPath": str(media_path),
+            **({"metadata": metadata} if metadata else {}),
             "tracks": [_audio_track_payload(track) for track in tracks],
         }
 
@@ -2124,12 +2144,13 @@ class LauncherApi:
             action = str(payload.get("action") or "")
             name = payload.get("name")
             if action == "create":
-                safe_name = create_preset(root, name, payload.get("options"), payload.get("description", ""))
+                safe_name = create_preset(root, name, payload.get("options"), payload.get("description", ""),
+                                          binding=payload.get("binding"))
                 return {"ok": True, "name": safe_name}
             if action == "preview":
                 path = preset_path(root, name)
                 document = read_preset_document(path)
-                return {"ok": True, "name": path.stem, "options": document["options"]}
+                return {"ok": True, "name": path.stem, "options": document["options"], "binding": document["binding"]}
             if action == "load":
                 path = preset_path(root, name)
                 document = read_preset_document(path)
@@ -2139,10 +2160,11 @@ class LauncherApi:
                     "ok": True,
                     "name": path.stem,
                     "description": document["description"],
+                    "binding": document["binding"],
                     "options": options,
                     "missingHotwords": bool(hotwords and not Path(hotwords).is_file()),
                 }
-            if action in {"save_info", "update", "copy", "delete"}:
+            if action in {"save_info", "update", "bind", "copy", "delete"}:
                 path = preset_path(root, name)
                 if action == "delete":
                     send2trash(str(path))
@@ -2151,14 +2173,15 @@ class LauncherApi:
                 if action == "save_info":
                     safe_name = rename_preset(root, name, payload.get("newName"), payload.get("description", ""))
                     return {"ok": True, "name": safe_name}
-                if action == "update":
-                    options = validate_options(payload.get("options"))
-                    write_preset(path, options, document["description"])
+                if action in {"bind", "update"}:
+                    options = document["options"] if action == "bind" else validate_options(payload.get("options"))
+                    binding = payload.get("binding", document["binding"])
+                    write_preset(path, options, document["description"], binding=binding)
                     return {"ok": True, "name": path.stem}
                 if action == "copy":
                     requested_name = payload.get("newName")
                     if requested_name:
-                        safe_name = create_preset(root, requested_name, document["options"], document["description"])
+                        safe_name = create_preset(root, requested_name, document["options"], document["description"], binding=document["binding"])
                     else:
                         suffix = str(payload.get("suffix") or "copy")
                         if suffix not in {"copy", "副本"}:
@@ -2169,7 +2192,7 @@ class LauncherApi:
                         while not safe_name:
                             candidate = base if counter == 1 else f"{base[:MAX_NAME_LENGTH - len(f' ({counter})')].rstrip()} ({counter})"
                             if not any(item.name.casefold() == f"{candidate}.json".casefold() for item in root.iterdir()):
-                                safe_name = create_preset(root, candidate, document["options"], document["description"])
+                                safe_name = create_preset(root, candidate, document["options"], document["description"], binding=document["binding"])
                             else:
                                 counter += 1
                     return {"ok": True, "name": safe_name}
@@ -2434,6 +2457,11 @@ class LauncherApi:
 
         command = [sys.executable]
         if not getattr(sys, "frozen", False):
+            # A Windows venv launcher can spawn a second, console-enabled interpreter.
+            if os.name == "nt" and Path(sys.executable).name.lower() == "python.exe":
+                pythonw = Path(sys.executable).with_name("pythonw.exe")
+                if pythonw.is_file():
+                    command[0] = str(pythonw)
             command.append(str(self.paths.root / "maw_gui.py"))
         command.append("--desktop-editor")
         if normalize_ui_preference(payload.get("guiLang")) == "system":
@@ -2462,7 +2490,7 @@ class LauncherApi:
                     stderr=subprocess.DEVNULL,
                     # The Editor must survive the Launcher; don't register it as an owned worker.
                     creationflags=(
-                        subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS if os.name == "nt" else 0
+                        subprocess.CREATE_NEW_PROCESS_GROUP | creationflags() if os.name == "nt" else 0
                     ),
                     start_new_session=os.name != "nt",
                 )
@@ -4931,6 +4959,11 @@ class LauncherApi:
             self.pump.flush()
 
     def _emit(self, event: Mapping[str, object]) -> None:
+        result = event.get("result")
+        if event.get("type") == "done" and isinstance(result, Mapping):
+            count = _delivered_cue_count(result.get("srtPath"))
+            if count is not None:
+                event = {**event, "result": {**result, "segmentCount": count}}
         if task := TASK.get():
             kind = event.get("type")
             if kind in {"localRuntimeReady", "ocrRuntimeReady", "modelPrepared", "alignmentModelPrepared"}:
@@ -5153,8 +5186,9 @@ def run_app(
     api = LauncherApi(paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor, task_ledger=ledger)
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
+    title = _launcher_title(effective_config(paths.env_path).gui_lang)
     window = webview.create_window(
-        WINDOW_TITLE,
+        title,
         url=launcher_url,
         js_api=api,
         width=1080,
@@ -5167,7 +5201,7 @@ def run_app(
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
         window.events.closing += lambda: api.shutdown()
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
-        window.events.shown += lambda: apply_dark_title_bar(WINDOW_TITLE)
+        window.events.shown += lambda: apply_dark_title_bar(title)
 
         def _on_loaded() -> None:
             api.pump.start()
@@ -6293,6 +6327,23 @@ def _postprocess_ffmpeg_tools(env_path: Path) -> FfmpegTools:
         platform=sys.platform,
         search_path=_ffmpeg_search_path() or "",
     )
+
+
+def _delivered_cue_count(output: object) -> int | None:
+    """Count timing lines in the final generated SRT, including postprocessing edits."""
+    if not isinstance(output, str) or not output.lower().endswith(".srt"):
+        return None
+    path = Path(output)
+    try:
+        # Cosmetic metadata must never hold up delivery or reopen a large project.
+        if not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+            return None
+        timing = re.compile(rb"^\d{2,}:\d\d:\d\d,\d{3} --> \d{2,}:\d\d:\d\d,\d{3}\s*$")
+        with path.open("rb") as lines:
+            count = sum(1 for line in lines if timing.match(line))
+        return count or None
+    except (OSError, ValueError):
+        return None
 
 
 def _audio_track_payload(track: object) -> dict[str, object]:

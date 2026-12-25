@@ -78,7 +78,7 @@ class ProtocolUriTests(unittest.TestCase):
     def test_launcher_protocol_uses_normal_launcher_entry(self, run_app, show_message, platform):
         platform.platform = "win32"
         self.assertEqual(maw_gui.main(["--protocol-uri", "maw://launcher"]), 0)
-        run_app.assert_called_once_with(debug=False, devtools=False)
+        run_app.assert_called_once_with(debug=False, devtools=False, server_port=None, webview_editor=True)
         show_message.assert_not_called()
 
     @patch("maw.editor_protocol._show_message")

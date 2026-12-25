@@ -335,6 +335,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("maw.bcut", spec)
         self.assertIn("assets", spec)
         self.assertIn("maw.ico", spec)
+        self.assertIn('(str(ROOT / "assets" / "mose.ico"), "assets")', spec)
         self.assertIn("show.webp", spec)
         self.assertIn("support-qr.png", spec)
         self.assertIn("icon=str(ROOT / 'assets' / 'maw.ico')", spec)

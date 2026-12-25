@@ -1,5 +1,48 @@
 // 无 pywebview 后端时的 mock API（浏览器直接打开页面用）。
 
+// 与浏览器演示的设置一样，预设仅在当前页面内有效。
+function mockAsrPresets(presets = new Map()) {
+  function save(name, description, options, binding) {
+    presets.set(name, {
+      name, description, options: copyPresetOptions(options), binding: binding || null,
+      modified: Math.floor(Date.now() / 1000), valid: true,
+    });
+    return { ok: true, name };
+  }
+  return {
+    asr_preset_library: async () => ({ ok: true, items: Array.from(presets.values()) }),
+    recognition_presets: async ({ action, name, newName, description, options, suffix, binding }) => {
+      const item = presets.get(name);
+      if (action !== "create" && !item) return { ok: false, detail: "preset not found" };
+      const exists = value => Array.from(presets.keys()).some(key =>
+        key.toLowerCase() === value.toLowerCase() && (action === "create" || key !== name));
+      switch (action) {
+        case "load": case "preview":
+          return { ok: true, name, options: copyPresetOptions(item.options), binding: item.binding };
+        case "delete":
+          presets.delete(name);
+          return { ok: true };
+        case "bind": return save(name, item.description, item.options, binding);
+        case "update": return save(name, item.description, options, binding);
+        case "copy": {
+          const stem = name + " " + suffix.trim();
+          let copy = stem;
+          for (let i = 2; exists(copy); i++) copy = stem + " " + i;
+          return save(copy, item.description, item.options, item.binding);
+        }
+        case "create": case "save_info": {
+          const target = newName ?? name;
+          if (!target.trim() || /[\\/:*?"<>|]/.test(target)) return { ok: false, detail: "preset name contains invalid characters" };
+          if (exists(target)) return { ok: false, detail: "name already exists" };
+          if (newName && name !== newName) presets.delete(name);
+          return save(target, description, options ?? item.options, binding ?? item?.binding);
+        }
+        default: return { ok: false, detail: "invalid preset action" };
+      }
+    },
+  };
+}
+
 function mockApi() {
   let recentHistory = { enabled: true, entries: [] };
   try { const raw = JSON.parse(localStorage.getItem("maw.launcher.mock.recent_projects")); if (raw && Array.isArray(raw.entries)) recentHistory = raw; } catch (_) { /* 默认空记录。 */ }
@@ -43,6 +86,7 @@ function mockApi() {
     { id: "firered-asr2-ctc", modelId: "firered-asr2-ctc", engine: "firered", modelRef: "sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25", label: "FireRedASR2-CTC", note: "已知稿对齐；中英及多方言；CPU 可运行；字词时间码", runtimePackages: ["sherpa_onnx", "soundfile"], estimatedSize: "0.9G", deviceSupport: "cpu", resourceLevel: "low", supportsWordTimestamps: true, installed: false, status: "missing", runtimeAvailable: false, detail: "" },
   ];
   return {
+    ...mockAsrPresets(),
     get_recent_projects: async () => recentPayload(),
     update_recent_projects: async (payload) => {
       if (payload.action === "clear") recentHistory.entries = [];
@@ -132,6 +176,7 @@ function mockApi() {
       ],
        ocrModelId: "pp-ocrv6-tiny",
        alignmentModels: alignmentModels.map((model) => ({ ...model, runtimeAvailable: Boolean(state.config?.localRuntime?.ready) })),
+      asrPresetRootConfigured: true,
       providers: [
         {
           id: "qwen",
@@ -290,11 +335,13 @@ function mockApi() {
       }
       return { ok: true, path };
     },
-    get_audio_tracks: async ({ mediaPath = "" } = {}) => VIDEO_EXTS.has(ext(mediaPath)) ? ({ ok: true, tracks: [
+    get_audio_tracks: async ({ mediaPath = "" } = {}) => VIDEO_EXTS.has(ext(mediaPath)) ? ({ ok: true,
+      metadata: { durationSeconds: 1421, width: 1920, height: 1080, sizeBytes: 509607936 },
+      tracks: [
       { audioIndex: 0, streamIndex: 1, title: "Mix", channels: 2, sampleRate: 48000, default: true },
       { audioIndex: 1, streamIndex: 2, title: "Voice", channels: 2, sampleRate: 48000, default: false },
       { audioIndex: 2, streamIndex: 3, title: "OriginSound", channels: 2, sampleRate: 48000, default: false },
-    ] }) : ({ ok: true, tracks: [] }),
+    ] }) : ({ ok: true, tracks: [], metadata: { durationSeconds: 180, sampleRate: 48000 } }),
     choose_file: async ({ kind }) => ({ ok: true, path: kind === "json" ? "D:\\Demo\\project.json" : (kind === "subtitle" ? "D:\\Demo\\project.mosp" : (kind === "subtitle-burn" ? "D:\\Demo\\clip.srt" : (kind === "video" ? "D:\\Demo\\clip.mp4" : (kind === "ffconcat" ? "D:\\Demo\\clip.ffconcat" : (kind === "script" ? "D:\\Demo\\script.txt" : (kind === "hotwords" ? "D:\\Demo\\hotwords.txt" : "D:\\Demo\\clip.mp4")))))) }),
     read_script_preview: async () => ({ ok: true, path: "D:\\Demo\\script.txt", preview: "第一行\n第二行", truncated: false }),
     read_hotword_file: async () => ({ ok: true, path: "D:\\Demo\\hotwords.txt", text: "张三\n阿里云百炼\n专业术语\n" }),
