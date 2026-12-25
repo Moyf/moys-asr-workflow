@@ -1,32 +1,172 @@
 /* P2 · reuse the desktop Launcher theme and control sizes. */
-#toolboxPanel .p2-away, #toolboxInputDropZone > .toolbox-input-heading,
+#toolboxPanel .p2-away,
 #toolboxPanel:not(.p2-editing) #toolboxInputDropZone > .path-row { display:none }
-.p2-source, .p2-actions {
-  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
-}
+.revised #pageToolbox #toolboxInputDropZone > .toolbox-input-heading { display:none }
 #toolboxPanel .workspace-title { flex-wrap:wrap }
-#toolboxPanel #toolboxInputDropZone { background:var(--bg-base); padding:12px; border-radius:var(--radius-md); margin:0 0 16px }
-.p2-source select, #p2Model { flex:1 1 160px; min-width:0; max-width:100% }
-#toolboxPanel #toolboxLlmPanel .llm-title-row { flex-wrap:wrap }
-#toolboxPanel #toolboxLlmPanel #postprocessProviderStatus { flex-basis:130px }
-#toolboxPanel .combo-task-options { display:grid; gap:10px }
-.p2-source svg { color:var(--accent) }
-#p2Hint, #p2Result small, #p2Output, #p2Meta {
-  color:var(--text-muted); font-size:13px; line-height:1.6;
+
+/* 标题与书签：书签降为次级控件，突出当前工具名。 */
+.revised #pageToolbox .toolbox-page .workspace-title { align-items:center; min-height:34px; margin-bottom:14px; }
+.revised #pageToolbox #toolHeading { font-size:20px; font-weight:650; letter-spacing:0; }
+.revised #pageToolbox .toolbox-pin-footer { background:transparent; padding:5px 6px; border-radius:8px; gap:8px; font-size:13px; color:var(--text-secondary); }
+.revised #pageToolbox .toolbox-pin-footer:hover { background:var(--bg-raised); color:var(--text-primary); }
+
+/* 共享字幕卡片：沿用转写页的灰底摘要卡，提示行缩进对齐。 */
+.revised #pageToolbox #toolboxInputDropZone { background:var(--bg-raised); border:0; border-radius:12px; padding:10px 12px; margin:0 0 16px; }
+.revised #pageToolbox #toolboxInputDropZone.drag-over { outline:2px dashed var(--accent); outline-offset:2px; }
+.p2-source, .p2-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-width:0; }
+.p2-source > svg.i { box-sizing:border-box; flex:none; width:32px; height:32px; padding:7px; border-radius:9px; background:var(--bg-panel); color:var(--accent); }
+.p2-source label { flex:none; margin:0; font-size:13px; font-weight:550; color:var(--text-secondary); }
+.p2-source select { flex:1 1 180px; min-width:0; max-width:100%; height:34px; min-height:34px; margin:0; font-size:14px; font-weight:550; border-radius:9px; }
+.p2-source #p2Edit { flex:none; height:34px; min-height:34px; margin:0; padding:0 12px; border-radius:9px; font-size:13px; }
+#p2Hint { margin:7px 0 0 42px; color:var(--text-muted); font-size:12.5px; line-height:1.5; }
+.revised #pageToolbox .p2-editing #toolboxInputDropZone .path-row { margin:10px 0 0; }
+
+/* 媒体工具的输入卡与共享字幕卡片保持同一底色和圆角。 */
+.revised #pageToolbox .toolbox-page .toolbox-input:not(#toolboxInputDropZone) { background:var(--bg-raised); border:0; border-radius:12px; padding:10px 12px; }
+.revised #pageToolbox .toolbox-input:not(#toolboxInputDropZone) .toolbox-input-heading { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:0 0 8px; }
+.revised #pageToolbox .toolbox-input-heading label { font-size:13px; font-weight:550; color:var(--text-secondary); }
+.revised #pageToolbox .toolbox-input-name { font-size:12.5px; color:var(--text-muted); }
+
+/* 工具说明与分组标题。 */
+.revised #pageToolbox .toolbox-panel .toolbox-panel-hint { margin:0 0 2px; color:var(--text-secondary); font-size:13.5px; line-height:1.6; }
+.revised #pageToolbox .toolbox-panel .adv-group { gap:12px; margin-top:16px; }
+.revised #pageToolbox .toolbox-panel .adv-group > h3 { color:var(--text-primary); font-size:14px; font-weight:600; letter-spacing:0; text-transform:none; }
+.revised #pageToolbox .toolbox-panel .hint { font-size:13px; line-height:1.55; }
+.revised #pageToolbox .toolbox-panel .field > label:not(.check-field) { font-size:14px; font-weight:550; }
+
+/* AI 模型：和转写页「转写模型」一致，只显示一次服务名，密钥单独用状态胶囊。 */
+.revised #pageToolbox #toolboxLlmPanel .llm-title-row {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-height:0; height:auto;
+  margin:2px 0 18px; padding:0; border:0; border-radius:0; background:transparent;
 }
-#p2Hint, .p2-editing #toolboxInputDropZone .path-row { margin:8px 0 0 }
-.p2-source label { font-weight:600; font-size:13px }
+.revised #pageToolbox #toolboxLlmPanel .llm-title-row > svg,
+.revised #pageToolbox #toolboxLlmPanel #postprocessProviderStatus { display:none; }
+.revised #pageToolbox #toolboxLlmPanel .llm-title-row > .model-heading { flex:none; margin:0; font-size:14px; font-weight:600; line-height:1.5; color:var(--text-primary); white-space:nowrap; }
+.revised #pageToolbox #p2Model { flex:1 1 220px; width:auto; min-width:0; max-width:340px; height:36px; min-height:36px; margin:0; font-size:13.5px; font-weight:550; border-radius:9px; }
+.p2-key-pill { display:inline-flex; align-items:center; gap:6px; flex:none; padding:3px 10px; border-radius:999px; font-size:13px; font-weight:500; line-height:1.5; white-space:nowrap; background:var(--amber-soft); color:var(--amber); }
+.p2-key-pill::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
+.p2-key-pill[data-state=ready] { background:color-mix(in srgb, var(--green) 15%, transparent); color:var(--green); }
+.p2-key-pill[data-state=none] { background:var(--bg-raised); color:var(--text-secondary); }
+.p2-key-pill[data-state=none]::before { background:var(--text-muted); }
+.revised #pageToolbox #toolboxLlmPanel #openLlmSettings { flex:none; height:36px; min-height:36px; margin-left:auto; padding:0 12px; gap:6px; border-radius:9px; font-size:13px; font-weight:550; }
+.revised #pageToolbox #toolboxLlmPanel #openLlmSettings .i { width:16px; height:16px; }
+
+/* 处理选项：灰底圆角组，行内依次为名称 | 说明 | 开关。 */
+.revised #pageToolbox .p2-group { margin-top:14px; padding:0 14px; border-radius:12px; background:var(--bg-raised); }
+.revised #pageToolbox .p2-option {
+  display:grid; grid-template-columns:176px minmax(0, 1fr) auto; align-items:center;
+  column-gap:14px; row-gap:2px; min-width:0; min-height:46px; margin:0; padding:9px 0;
+}
+.revised #pageToolbox .p2-group > .p2-option + .p2-option { border-top:1px solid var(--border-subtle); }
+.revised #pageToolbox .p2-option > label {
+  grid-column:1; grid-row:1; display:block; width:auto; min-width:0; height:auto; min-height:0;
+  margin:0; padding:0; border:0; background:none; cursor:pointer; white-space:normal;
+  font-size:14px; font-weight:550; line-height:1.45; color:var(--text-primary);
+}
+.revised #pageToolbox .p2-option > .hint,
+.revised #pageToolbox .p2-option > p.hint { grid-column:2; grid-row:1; min-width:0; margin:0 !important; color:var(--text-muted); font-size:13px; line-height:1.5; }
+.revised #pageToolbox .p2-option > input.p2-switch { grid-column:3; grid-row:1; justify-self:end; align-self:center; margin:0; width:32px; height:18px; min-width:32px; min-height:18px; padding:0; }
+.revised #pageToolbox .p2-merge-option > #postprocessBilingualOrder { grid-column:2; grid-row:1; justify-self:start; width:auto; min-width:132px; max-width:100%; height:34px; min-height:34px; margin:0; font-size:13px; }
+.revised #pageToolbox .p2-merge-option:has(#postprocessBilingualOrder:not(.hidden)) > .hint { grid-column:2 / -1; grid-row:2; }
+
+/* 追加要求与内置提示词：文本框更紧凑，内置提示词改为轻量展开行。 */
+.revised #pageToolbox .p2-prompt { gap:8px; }
+.revised #pageToolbox .p2-prompt .field { margin:0; }
+.revised #pageToolbox #toolboxLlmPanel #postprocessPrompt { min-height:78px; margin-top:8px; padding:9px 12px; border-radius:10px; line-height:1.55; font-size:14px; background:var(--bg-raised); border-color:transparent; }
+.revised #pageToolbox #toolboxLlmPanel #postprocessPrompt:focus { background:var(--bg-panel); border-color:var(--border); }
+.revised #pageToolbox #toolboxLlmPanel details.builtin-prompt { margin:4px 0 0; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }
+.revised #pageToolbox #toolboxLlmPanel .builtin-prompt > summary { display:flex; align-items:center; gap:8px; min-height:36px; margin:0; padding:6px 2px; font-size:13px; font-weight:550; color:var(--text-secondary); border-radius:8px; }
+.revised #pageToolbox #toolboxLlmPanel .builtin-prompt > summary:hover { background:transparent; color:var(--text-primary); }
+.revised #pageToolbox #toolboxLlmPanel .builtin-prompt > summary svg { width:16px; height:16px; color:var(--text-muted); }
+.revised #pageToolbox #toolboxLlmPanel .builtin-prompt > summary small { color:var(--text-muted); font-weight:400; }
+.revised #pageToolbox #toolboxLlmPanel .builtin-prompt > summary::after { color:var(--text-muted); }
+.revised #pageToolbox #toolboxLlmPanel .builtin-prompt .preset-collapsible { margin:4px 0 0; padding:12px 14px; border:1px solid var(--border-subtle); border-radius:10px; background:var(--bg-raised); }
+.revised #pageToolbox #toolboxLlmPanel #postprocessTaskPrompt { max-height:180px; }
+
+/* AI 组合处理：预设名与预设列表并排，组合任务放进灰底组。 */
+.revised #pageToolbox #postprocessComboOptions.p2-combo { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:16px; row-gap:10px; align-items:start; }
+.revised #pageToolbox #postprocessComboOptions.p2-combo > * { grid-column:1 / -1; min-width:0; margin-top:0 !important; }
+.revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetSelect) { grid-column:1; }
+.revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetName) { grid-column:2; }
+.revised #pageToolbox #postprocessComboOptions .field select,
+.revised #pageToolbox #postprocessComboOptions .field input { max-width:100%; }
+.revised #pageToolbox #postprocessComboOptions > div:has(> #comboPresetSaveAs) button { height:32px; min-height:32px; padding:0 12px; border-radius:9px; }
+.revised #pageToolbox #postprocessComboOptions #comboPresetSaveAs { border-color:var(--border-strong); color:var(--text-primary); }
+.revised #pageToolbox #postprocessComboOptions .combo-tasks { margin:2px 0 0; padding:8px 14px 4px; border:0; border-radius:12px; background:var(--bg-raised); min-width:0; }
+.revised #pageToolbox #postprocessComboOptions .combo-tasks > legend { padding:0; font-size:12px; font-weight:600; color:var(--text-muted); }
+.revised #pageToolbox #postprocessComboOptions .combo-task-options { display:grid; gap:0; margin-top:2px; }
+.revised #pageToolbox #postprocessComboOptions .combo-task-options .check-field { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; padding:8px 0; font-size:14px; font-weight:550; color:var(--text-primary); }
+.revised #pageToolbox #postprocessComboOptions .combo-task-options .check-field + .check-field { border-top:1px solid var(--border-subtle); }
+
+/* 底栏：输出方式与主按钮同高。 */
+.revised #pageToolbox .toolbox-page > .toolbox-footer { align-items:center; gap:12px; padding-block:12px; }
+.revised #pageToolbox .toolbox-output-field > label { font-size:13px; color:var(--text-secondary); }
+.revised #pageToolbox .toolbox-output-field select { height:38px; min-height:38px; min-width:120px; font-size:13.5px; border-radius:9px; }
+.revised #pageToolbox .toolbox-action-slot > button.primary { height:38px; min-height:38px; padding:0 18px; border-radius:10px; font-weight:600; }
+.revised #pageToolbox .toolbox-action-slot > button.ghost { height:38px; min-height:38px; }
+
+/* 处理选项：同一张灰底卡片，分段控件不再占满整行，设置入口改为次级链接。 */
+.revised #pageToolbox #matchOptions.tune { margin:16px 0 18px; padding:0 14px; border:0; border-radius:12px; background:var(--bg-raised); }
+.revised #pageToolbox #matchOptions > summary { padding:11px 0; min-height:46px; font-size:14px; font-weight:600; color:var(--text-primary); border-radius:0; }
+.revised #pageToolbox #matchOptions > summary:hover { background:transparent; }
+.revised #pageToolbox #matchOptions > summary svg { width:16px; height:16px; color:var(--text-muted); }
+.revised #pageToolbox #matchOptions > summary small { font-size:12.5px; color:var(--text-muted); }
+.revised #pageToolbox #matchOptions > summary::after { color:var(--text-muted); }
+.revised #pageToolbox #matchOptions .tune-body { margin:0; padding:12px 0 14px; border-top:1px solid var(--border-subtle); }
+.revised #pageToolbox #matchOptions .tune-body > .field:first-child { margin:0; }
+.revised #pageToolbox #matchOptions #matchModeTitle { font-size:14px; font-weight:550; }
+.revised #pageToolbox #matchOptions #postprocessMatchModeField .choices { max-width:340px; }
+.revised #pageToolbox #matchOptions .p2-option { margin-top:12px; padding:12px 0 0; min-height:0; border-top:1px solid var(--border-subtle); }
+.revised #pageToolbox #postprocessPunctHint { margin:12px 0 0; }
+.revised #pageToolbox #openPunctSettings.inline-link { display:inline-flex; align-items:center; gap:6px; padding:0; font-size:13px; font-weight:500; color:var(--text-secondary); }
+.revised #pageToolbox #openPunctSettings.inline-link:hover { color:var(--accent); text-decoration:none; }
+.revised #pageToolbox #openPunctSettings .p2-link-icon { width:15px; height:15px; flex:none; }
+
+/* 试跑结果：原文与改文对照，改动处高亮。 */
 #p2Result {
-  width:min(460px,94vw); padding:22px; background:var(--bg-panel); color:var(--text-primary);
-  border:1px solid var(--border); border-radius:var(--radius-lg); box-shadow:var(--shadow-3); overflow-wrap:anywhere;
+  width:min(540px, 94vw); padding:0; background:var(--bg-panel); color:var(--text-primary);
+  border:1px solid var(--border-subtle); border-radius:16px; box-shadow:var(--shadow-3); overflow:hidden; overflow-wrap:anywhere;
 }
-#p2Result::backdrop { background:color-mix(in srgb,var(--text-primary) 22%,transparent) }
-#p2Result h2 { margin:0; font-size:18px }
-.p2-example { background:var(--bg-base); padding:16px; border-radius:var(--radius-md) }
-.p2-example p { margin:8px 0 16px }
-.p2-example #p2After { margin-bottom:0; font-weight:600; white-space:pre-line }
-.p2-actions { justify-content:flex-end; margin-top:20px }
-@media(max-width:660px) {
-  .p2-source select, #p2Model { order:1; flex-basis:100% }
-  .p2-source button { margin-left:auto }
+#p2Result::backdrop { background:color-mix(in srgb, var(--text-primary) 26%, transparent); }
+.p2-result-head { padding:20px 22px 0; }
+.p2-result-kind { display:inline-flex; margin-bottom:8px; padding:2px 8px; border-radius:999px; background:var(--bg-raised); color:var(--text-muted); font-size:12px; font-weight:550; line-height:1.5; }
+#p2Result h2 { margin:0; font-size:18px; font-weight:650; line-height:1.4; }
+#p2Meta { margin:6px 0 0; color:var(--text-muted); font-size:13px; line-height:1.5; }
+#p2Result .p2-example { margin:16px 22px 0; padding:0 16px; border-radius:12px; background:var(--bg-raised); }
+.p2-example > div { padding:12px 0; }
+.p2-example > .p2-after { border-top:1px solid var(--border-subtle); }
+.p2-example small { display:block; margin-bottom:4px; color:var(--text-muted); font-size:12px; line-height:1.5; }
+.p2-example p { margin:0; font-size:15px; line-height:1.65; }
+.p2-before p { color:var(--text-secondary); }
+.p2-after p, #p2After { font-weight:600; white-space:pre-line; }
+.p2-change { padding:0 2px; border-radius:4px; background:var(--amber-soft); color:inherit; font-weight:inherit; }
+.p2-change-del { color:var(--text-muted); text-decoration:line-through; }
+#p2Output { margin:12px 22px 0; color:var(--text-muted); font-size:13px; line-height:1.55; }
+.p2-actions { justify-content:flex-end; gap:10px; margin:0; padding:18px 22px 20px; }
+.p2-actions button { height:36px; min-height:36px; padding:0 16px; border-radius:10px; }
+
+@media (max-width:560px) {
+  .revised #pageToolbox .p2-option { grid-template-columns:minmax(0, 1fr) auto; align-items:start; padding:10px 0; }
+  .revised #pageToolbox #matchOptions .p2-option { padding-bottom:0; }
+  .revised #pageToolbox .p2-option > input.p2-switch { grid-column:2; grid-row:1; margin-top:2px; }
+  .revised #pageToolbox .p2-option > .hint,
+  .revised #pageToolbox .p2-option > p.hint { grid-column:1 / -1; grid-row:2; }
+  .revised #pageToolbox .p2-merge-option > #postprocessBilingualOrder { grid-column:1 / -1; grid-row:2; }
+  .revised #pageToolbox .p2-merge-option:has(#postprocessBilingualOrder:not(.hidden)) > .hint { grid-column:1 / -1; grid-row:3; }
+  .revised #pageToolbox #postprocessComboOptions.p2-combo { grid-template-columns:minmax(0, 1fr); }
+  .revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetSelect),
+  .revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetName) { grid-column:1 / -1; }
+  .p2-source label { flex:1 1 auto; }
+  .p2-source select { order:3; flex-basis:100%; }
+  .p2-source #p2Edit { order:2; }
+  #p2Hint { margin-left:0; }
+}
+@media (max-width:480px) {
+  .revised #pageToolbox .toolbox-page .toolbox-input:not(#toolboxInputDropZone) { padding:9px 8px; }
+  .revised #pageToolbox #toolboxLlmPanel .llm-title-row > .model-heading { flex-basis:100%; }
+  .revised #pageToolbox #p2Model { flex:1 1 100%; max-width:none; }
+  .p2-result-head { padding:18px 18px 0; }
+  #p2Result .p2-example { margin:14px 18px 0; }
+  #p2Output { margin:10px 18px 0; }
+  .p2-actions { padding:14px 18px 18px; }
 }

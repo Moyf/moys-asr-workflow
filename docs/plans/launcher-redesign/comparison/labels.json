@@ -55,6 +55,7 @@
   "内置提示词",
   "Built-in prompt"
  ],
+ "workspace_key_not_required": ["无需密钥", "No key needed"],
  "workspace_pin_hint": [
   "在转写页显示此步骤。关闭会同时停用此步骤。",
   "Show this step on the Transcribe page. Hiding it also disables it."
