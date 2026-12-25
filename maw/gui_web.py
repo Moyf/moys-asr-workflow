@@ -88,7 +88,7 @@ from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, instal
 from maw.diagnostics import app_version, error_context
 from maw.file_errors import file_error_code
 from maw.local_debug import local_debug_manifest_path
-from maw.alignment_models import ALIGNMENT_MODELS, alignment_model_by_id, alignment_models_payload, inspect_alignment_model, normalize_alignment_model_id
+from maw.alignment_models import configured_alignment_model_paths, QWEN_FORCED_ALIGNER_MODEL_ID, FIRERED_ASR2_CTC_MODEL_ID, ALIGNMENT_MODELS, alignment_model_by_id, alignment_models_payload, inspect_alignment_model, normalize_alignment_model_id
 from maw.local_runtime import (
     LocalRuntimeCancelled,
     LocalRuntimeError,
@@ -785,6 +785,7 @@ class LauncherApi:
                 "resourceLevel": model.resource_level,
                 "supportsWordTimestamps": model.supports_word_timestamps,
                 "languages": list(model.languages),
+                "customPath": _alignment_model_paths_config(self.paths.env_path).get(model.id, ""),
                 "status": "checking",
                 "runtimeAvailable": False,
                 "installed": False,
@@ -840,6 +841,7 @@ class LauncherApi:
             "alignmentModels": alignment_models,
             "modelCacheRoot": config.model_cache_root,
             "localModelPaths": _local_model_paths_config(self.paths.env_path),
+            "alignmentModelPaths": _alignment_model_paths_config(self.paths.env_path),
             "models": [
                 _model_payload(
                     item,
@@ -975,6 +977,16 @@ class LauncherApi:
 
     def save_prefs(self, payload: Mapping[str, object]) -> dict[str, object]:
         updates: dict[str, str] = {}
+        if "alignmentModelPaths" in payload:
+            paths = payload["alignmentModelPaths"]
+            valid_ids = {model.id for model in ALIGNMENT_MODELS}
+            if not isinstance(paths, dict) or any(
+                key not in valid_ids or not isinstance(value, str) or any(c in value for c in "\x00\n\r")
+                for key, value in paths.items()
+            ):
+                return _error_result("alignmentModelPath", "config_save_failed", "Invalid alignment model paths")
+            updates["MAW_GUI_ALIGNMENT_MODEL_PATHS"] = json.dumps(
+                {key: value.strip() for key, value in paths.items() if value.strip()}, ensure_ascii=False)
         if "localModelPaths" in payload:
             paths = payload["localModelPaths"]
             valid_ids = {model.id for model in provider_by_id("local").models}
@@ -1320,9 +1332,10 @@ class LauncherApi:
                 return _error_result(script_field, "alignment_failed", "文稿驱动对齐需要文稿与媒体文件。")
         model_cache_root = effective_config(self.paths.env_path).model_cache_root
         runtime = self._local_runtime_status(model_cache_root)
+        chosen_model_path = _alignment_path(payload, self.paths.env_path, model.id)
         status = inspect_alignment_model(
             model.id,
-            str(payload.get("modelPath") or "").strip(),
+            chosen_model_path,
             model_cache_root=model_cache_root,
             runtime_available=True if runtime.ready else None,
             runtime_source="managed" if runtime.ready else "current",
@@ -1341,7 +1354,7 @@ class LauncherApi:
             # 字词时间码只存在于工程 items；SRT 没有字词字段，产出内容与
             # 输入完全相同。时间码工具固定只更新工程，忽略共享输出选择。
             output_mode = OutputMode.JSON.value
-            requested_model_path = _optional_path(payload.get("modelPath"))
+            requested_model_path = _optional_path(chosen_model_path)
             script_options = {}
             output_directory = _optional_path(payload.get("outputDirectory"))
             if script_mode:
@@ -3226,7 +3239,7 @@ class LauncherApi:
             return _error_result("model", "local_model_missing")
         root = effective_config(self.paths.env_path).model_cache_root
         try:
-            plan = model_prepare_plan(model, payload, root, self._local_runtime_status)
+            plan = model_prepare_plan(model, {**payload, "alignmentModelPaths": _alignment_model_paths_config(self.paths.env_path)}, root, self._local_runtime_status)
         except (ValueError, OSError) as error:
             return _error_result("model", "local_prepare_failed", str(error))
         return plan | self.get_prepare_plan_busy()
@@ -3249,6 +3262,11 @@ class LauncherApi:
         selected_id = str((payload or {}).get("modelId") or "")
         selected_path = str((payload or {}).get("modelPath") or "").strip()
         saved_paths = _local_model_paths_config(self.paths.env_path)
+        shared_ctc = _alignment_model_paths_config(self.paths.env_path).get(FIRERED_ASR2_CTC_MODEL_ID, "")
+        if shared_ctc:
+            for item in provider.models:
+                if item.engine == "firered":
+                    saved_paths.setdefault(item.id, shared_ctc)
         requested_paths = (payload or {}).get("modelPaths")
         if isinstance(requested_paths, dict):
             valid_ids = {model.id for model in provider.models}
@@ -3269,9 +3287,10 @@ class LauncherApi:
             "models": [
                 _model_payload(
                     model,
-                    model_path=selected_path if model.id == selected_id else saved_paths.get(model.id, ""),
+                    model_path=(selected_path or (shared_ctc if model.engine == "firered" else "")) if model.id == selected_id else saved_paths.get(model.id, ""),
                     model_cache_root=model_cache_root,
                     runtime_status=runtime_by_engine[model.engine],
+                    alignment_model_paths=_alignment_model_paths_config(self.paths.env_path),
                 )
                 for model in visible_models
             ],
@@ -3306,6 +3325,7 @@ class LauncherApi:
             "modelCacheRoot": model_cache_root,
             "models": alignment_models_payload(
                 model_cache_root,
+                model_paths=_alignment_model_paths_config(self.paths.env_path),
                 runtime_available=True if use_managed else None,
                 runtime_source="managed" if use_managed else "current",
                 runtime_python=runtime.python_path if use_managed else "",
@@ -3377,14 +3397,14 @@ class LauncherApi:
         if model_cache_root is None:
             return _error_result("localModelCachePath", "plan_changed")
         runtime = self._local_runtime_status(model_cache_root)
-        model_path = str(payload.get("modelPath") or "").strip()
+        model_path = _alignment_path(payload, self.paths.env_path, model.id)
         key = ("alignment", model.id, str(model_cache_root), model_path)
         busy = self._model_prepare_inflight(key, "alignmentModel", "alignment_prepare_running")
         if busy is not None:
             return busy
         status = inspect_alignment_model(
             model.id,
-            str(payload.get("modelPath") or "").strip(),
+            model_path,
             model_cache_root=model_cache_root,
             runtime_available=True if runtime.ready else None,
             runtime_source="managed" if runtime.ready else "current",
@@ -3560,12 +3580,19 @@ class LauncherApi:
         requested_model = str(payload.get("modelId") or "")
         model = next((item for item in provider.models if requested_model in (item.id, item.label)), provider.models[0])
         model_path = str(payload.get("modelPath") or "").strip()
+        try:
+            forced_aligner = _qwen_aligner_path(payload, self.paths.env_path) if model.engine in {"qwen", "qwen-asr", "qwen3-asr"} else ""
+        except PreflightError as error:
+            return _error_result(error.field, error.code, str(error))
+        if model.engine == "firered" and not model_path:
+            model_path = _alignment_model_paths_config(self.paths.env_path).get(FIRERED_ASR2_CTC_MODEL_ID, "")
         key = ("local", model.id, str(model_cache_root), model_path, str(payload.get("device") or "auto"),
-               str(payload.get("forcedAligner") or "").strip(), str(payload.get("fireredPunc") or ""))
+               forced_aligner, str(payload.get("fireredPunc") or ""))
         busy = self._model_prepare_inflight(key, "model", "local_prepare_running")
         if busy is not None:
             return busy
-        status = inspect_local_model(model, model_path, model_cache_root=model_cache_root)
+        status = inspect_local_model(model, model_path, model_cache_root=model_cache_root,
+                                     alignment_model_paths=_alignment_model_paths_config(self.paths.env_path))
         if status.status == "runtime_missing":
             return _error_result("model", "local_runtime_missing", status.detail)
         if status.status == "path_invalid":
@@ -3590,7 +3617,7 @@ class LauncherApi:
         return self._launch_model_prepare(
             key, model, model_cache_root, model_path, "model", self._local_prepare_main,
             model, model_path, str(payload.get("device") or "auto"),
-            str(payload.get("forcedAligner") or "").strip(), model_cache_root,
+            forced_aligner, model_cache_root,
         )
 
     def cancel_transcription(self, _payload: Mapping[str, object] | None = None) -> dict[str, object]:
@@ -4343,7 +4370,8 @@ class LauncherApi:
             self._emit({
                 "type": "modelPrepared",
                 "modelId": model.id,
-                "status": local_model_payload(model, model_path, model_cache_root=model_cache_root) | {"status": status.status},
+                "status": local_model_payload(model, model_path, model_cache_root=model_cache_root,
+                                              alignment_model_paths={QWEN_FORCED_ALIGNER_MODEL_ID: forced_aligner} if forced_aligner and Path(forced_aligner).is_dir() else None) | {"status": status.status},
             })
         # Optional runtime setup failures are converted into a user-facing status.
         except Exception as error:  # noqa: BLE001
@@ -4888,6 +4916,8 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
     local_model_path = str(payload.get("localModelPath") or "").strip()
     device = str(payload.get("device") or "auto").strip().lower()
     model_cache_root = ""
+    if provider.kind == "local" and model.engine == "firered" and not local_model_path:
+        local_model_path = _alignment_model_paths_config(env_path).get(FIRERED_ASR2_CTC_MODEL_ID, "")
     firered_punc = "ct-punc"
     if provider.kind == "local" and model.engine == "firered":
         firered_punc = (
@@ -4901,6 +4931,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
             model,
             local_model_path,
             model_cache_root=model_cache_root,
+            alignment_model_paths=_alignment_model_paths_config(env_path),
         )
         if local_status.status == "path_invalid":
             raise PreflightError("localModelPath", "local_model_path_invalid", local_status.detail)
@@ -4943,6 +4974,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
     if provider.kind == "local":
         alignment_model = normalize_alignment_model_id(str(payload.get("alignmentModel") or ""))
         if alignment_model:
+            alignment_model_path = _alignment_path(payload, env_path, alignment_model, "alignmentModelPath")
             # MOSS has a deliberately isolated runtime.  Alignment status must
             # be checked against the shared local runtime (or this process),
             # never against MOSS's Transformers 5.x environment.
@@ -5076,7 +5108,7 @@ def _request_from_payload(payload: Mapping[str, object], env_path: Path) -> Tran
         model_path=local_model_path if provider.kind == "local" else "",
         model_cache_root=model_cache_root,
         device=device,
-        forced_aligner=str(payload.get("forcedAligner") or "").strip(),
+        forced_aligner=_qwen_aligner_path(payload, env_path) if provider.kind == "local" and model.engine in {"qwen", "qwen-asr", "qwen3-asr"} else str(payload.get("forcedAligner") or "").strip(),
         alignment_model=alignment_model,
         alignment_model_path=alignment_model_path,
         base_url=custom_base_url,
@@ -5764,6 +5796,31 @@ def effective_config_value(env_path: Path, key: str) -> str:
     return os.environ.get(key) or load_env(env_path).get(key, "")
 
 
+def _alignment_model_paths_config(env_path: Path) -> dict[str, str]:
+    return configured_alignment_model_paths(env_path)
+
+
+def _alignment_path(payload: Mapping[str, object], env_path: Path, model_id: str,
+                    field: str = "modelPath") -> str:
+    # Explicit empty paths restore automatic discovery for this operation.
+    if field in payload:
+        return str(payload.get(field) or "").strip()
+    return _alignment_model_paths_config(env_path).get(model_id, "")
+
+
+def _qwen_aligner_path(payload: Mapping[str, object], env_path: Path) -> str:
+    explicit = str(payload.get("forcedAligner") or "").strip()
+    if explicit:
+        return explicit
+    path = _alignment_model_paths_config(env_path).get(QWEN_FORCED_ALIGNER_MODEL_ID, "")
+    if path:
+        status = inspect_alignment_model(QWEN_FORCED_ALIGNER_MODEL_ID, path, runtime_available=True)
+        if status.status == "path_invalid":
+            raise PreflightError("alignmentModelPath", "alignment_model_path_invalid", status.detail)
+        return status.path
+    return ""
+
+
 def _local_model_paths_config(env_path: Path) -> dict[str, str]:
     try:
         saved = json.loads(effective_config_value(env_path, "MAW_GUI_LOCAL_MODEL_PATHS") or "{}")
@@ -5836,6 +5893,7 @@ def _model_payload(
     model_cache_root: str = "",
     include_local_status: bool = True,
     runtime_status: LocalRuntimeStatus | None = None,
+    alignment_model_paths: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     payload: dict[str, object] = {
         "id": model.id,
@@ -5872,6 +5930,7 @@ def _model_payload(
                 model_path,
                 model_cache_root=model_cache_root,
                 runtime_status=runtime_status,
+                alignment_model_paths=alignment_model_paths,
             )
         else:
             payload["localStatus"] = {

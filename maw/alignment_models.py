@@ -10,6 +10,7 @@ particular transcription provider.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import tarfile
@@ -173,18 +174,34 @@ def normalize_alignment_model_id(model_id: str) -> str:
     return aliases.get(value, value)
 
 
+def configured_alignment_model_paths(env_path: Path) -> dict[str, str]:
+    """Read the shared Launcher/Editor manual directories; CLI flags stay explicit."""
+    from maw.gui_config import load_env
+    try:
+        saved = json.loads(os.environ.get("MAW_GUI_ALIGNMENT_MODEL_PATHS")
+                           or load_env(env_path).get("MAW_GUI_ALIGNMENT_MODEL_PATHS", "{}"))
+    except (TypeError, ValueError):
+        return {}
+    valid = {model.id for model in ALIGNMENT_MODELS}
+    return {key: value.strip() for key, value in saved.items()
+            if key in valid and isinstance(value, str) and value.strip()
+            and not any(c in value for c in "\x00\n\r")} if isinstance(saved, dict) else {}
+
+
 def alignment_models_payload(
     model_cache_root: str | Path | None = None,
     *,
     runtime_available: bool | None = None,
     runtime_source: str = "current",
     runtime_python: str = "",
+    model_paths: Mapping[str, str] | None = None,
 ) -> list[dict[str, object]]:
     payload: list[dict[str, object]] = []
     for model in ALIGNMENT_MODELS:
         item: dict[str, object] = {
             "id": model.id,
             "modelId": model.id,
+            "customPath": (model_paths or {}).get(model.id, ""),
             "engine": model.engine,
             "modelRef": model.model_ref,
             "label": model.label,
@@ -199,6 +216,7 @@ def alignment_models_payload(
         item.update(
             inspect_alignment_model(
                 model.id,
+                (model_paths or {}).get(model.id, ""),
                 model_cache_root=model_cache_root,
                 runtime_available=runtime_available,
                 runtime_source=runtime_source,
@@ -225,8 +243,9 @@ def inspect_alignment_model(
     if explicit is not None and not explicit.is_dir():
         return _status(model, "path_invalid", runtime_available, False, explicit, "所选对齐模型目录不存在，或不是文件夹。", runtime_source, runtime_python)
     if explicit is not None:
-        if not _model_files_present(model, explicit):
-            return _status(model, "path_invalid", runtime_available, False, explicit, "对齐模型目录缺少有效模型文件。", runtime_source, runtime_python)
+        problem = manual_alignment_directory_error(model, explicit)
+        if problem:
+            return _status(model, "path_invalid", runtime_available, False, explicit, problem, runtime_source, runtime_python)
         found = explicit
     else:
         found = find_alignment_model_path(model.id, model_cache_root=model_cache_root)
@@ -276,8 +295,9 @@ def resolve_alignment_model_path(
     model = alignment_model_by_id(model_id)
     explicit = _normalise_path(model_path)
     if explicit is not None:
-        if not _model_files_present(model, explicit):
-            raise FileNotFoundError(f"对齐模型目录缺少有效模型文件：{explicit}")
+        problem = manual_alignment_directory_error(model, explicit)
+        if problem:
+            raise FileNotFoundError(problem)
         return explicit
     found = find_alignment_model_path(model.id, model_cache_root=model_cache_root)
     if found is not None:
@@ -300,8 +320,12 @@ def prepare_alignment_model(
 ) -> AlignmentModelStatus:
     """Download one alignment model and return its freshly scanned status."""
     model = alignment_model_by_id(model_id)
+    if on_progress:
+        on_progress({"kind": "phase", "phase": "check_cache", "component": model.label, "message": "正在检查对齐模型目录与缓存……"})
     status = inspect_alignment_model(model.id, model_path, model_cache_root=model_cache_root)
     if status.status == "installed":
+        if on_progress:
+            on_progress({"kind": "phase", "phase": "cached", "component": model.label, "message": "已复用本地对齐模型。"})
         return status
     if status.status in {"runtime_missing", "path_invalid"}:
         raise RuntimeError(status.detail)
@@ -397,6 +421,8 @@ def _download_firered(
     archive_path = archive_dir / FIRERED_ASR2_CTC_ARCHIVE
     partial = archive_path.with_suffix(archive_path.suffix + ".part")
     emit(f"[aligner] 正在下载 FireRedASR2-CTC：{FIRERED_ASR2_CTC_URL}")
+    if on_progress:
+        on_progress({"kind": "phase", "phase": "connect", "source": "GitHub", "component": "FireRedASR2-CTC", "message": "正在连接 GitHub 下载源……"})
     request = Request(FIRERED_ASR2_CTC_URL, headers={"User-Agent": "MAW/aligner"})
     downloaded = 0
     last_report = 0.0
@@ -592,6 +618,42 @@ def _huggingface_cache_roots(model_cache_root: str | Path | None) -> list[Path]:
     roots.extend((Path(cache_env["HF_HUB_CACHE"]), resolve_model_cache_root(model_cache_root)))
     roots.append(Path.home() / ".cache" / "huggingface" / "hub")
     return _unique_paths(roots)
+
+
+def manual_alignment_directory_error(model: AlignmentModelConfig, path: Path) -> str:
+    """Check the supported model layout, without loading weights or claiming hash verification."""
+    def present(name: str) -> bool:
+        file = path / name
+        return file.is_file() and file.stat().st_size > 0
+
+    try:
+        required = ((FIRERED_ASR2_CTC_MODEL_FILE, FIRERED_ASR2_CTC_TOKENS_FILE)
+                    if model.engine == "firered" else
+                    ("config.json", "preprocessor_config.json", "tokenizer_config.json"))
+        missing = [name for name in required if not present(name)]
+        if missing:
+            return "对齐模型目录缺少或文件为空：" + "、".join(missing)
+        if model.engine == "firered":
+            return ""
+        for name in required:
+            if not isinstance(json.loads((path / name).read_text(encoding="utf-8")), dict):
+                return "对齐模型配置格式无效：" + name
+        if not (present("tokenizer.json") or (present("vocab.json") and present("merges.txt"))):
+            return "对齐模型目录缺少分词文件：tokenizer.json，或 vocab.json 与 merges.txt。"
+        if not _model_files_present(model, path):
+            return "对齐模型目录缺少非空模型权重（例如 model.safetensors）。"
+        for index in path.glob("*.index.json"):
+            weights = json.loads(index.read_text(encoding="utf-8")).get("weight_map", {})
+            if not isinstance(weights, dict) or not weights:
+                return "对齐模型权重索引格式无效：" + index.name
+            for name in weights.values():
+                if not isinstance(name, str) or Path(name).is_absolute() or ".." in Path(name).parts:
+                    return "对齐模型权重索引包含无效文件路径。"
+                if not present(name):
+                    return "对齐模型目录缺少或分片为空：" + name
+        return ""
+    except (OSError, ValueError, TypeError, AttributeError):
+        return "对齐模型配置无法读取或 JSON 格式无效。"
 
 
 def _model_files_present(model: AlignmentModelConfig, path: Path) -> bool:

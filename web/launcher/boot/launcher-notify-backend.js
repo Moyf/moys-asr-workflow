@@ -169,7 +169,11 @@ function handleBackendEvent(event) {
     if (!state.alignmentPreparing) return;
     if (downloadTasks.alignment.cancelling) return;
     observeDownload("alignment", event);
-    state.alignmentProgressMessage = formatModelProgress(event);
+    if (event.kind !== "cache") {
+      state.alignmentProgress = event;
+      state.alignmentProgressMessage = formatModelProgress(event);
+    }
+    renderAlignmentModelProgress();
     // Do not rebuild selection buttons or steal focus for every progress tick.
     const model = (state.config?.alignmentModels || []).find(item => item.id === state.alignmentPreparing);
     if (model) {
@@ -578,10 +582,10 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
   }
   startDownload("alignment");
   state.alignmentPreparing = modelId;
-  state.alignmentProgressMessage = t("alignment_model_downloading");
+  state.alignmentProgressMessage = t("alignment_model_preparing");
   renderLocalAlignmentModel();
-  appendLog(t("alignment_model_downloading"));
-  const result = await bridge("prepare_alignment_model", { modelId });
+  appendLog(t("alignment_model_preparing"));
+  const result = await bridge("prepare_alignment_model", { modelId, modelPath: state.alignmentModelPaths[modelId] || "" });
   if (!result.ok) {
     finishDownload("alignment");
     state.alignmentPreparing = "";
@@ -604,3 +608,38 @@ $("pickStickerDir").addEventListener("click", async () => { const result = await
 $("stickerDir").addEventListener("change", async () => { const path = $("stickerDir").value.trim(); if (path) await saveStickerDirectory(path); });
 $("stickerCurrent").addEventListener("click", async () => { const result = await bridge("open_sticker_folder"); if (!result.ok) setStatus(errText(result.code, result.detail || result.error)); });
 $("showRareLangs").addEventListener("change", async () => { state.config.showRareLangs = $("showRareLangs").checked; applyProviderLanguages(provider(), selectedModel()); const result = await bridge("save_prefs", { showRareLangs: state.config.showRareLangs }); if (result.ok) setStatus(t("saved")); else applyErrorResult(result); });
+
+async function saveAlignmentModelPath(modelId, path) {
+  if (!modelId || state.alignmentPreparing || state.alignmentPathSaving) return;
+  const previous = state.alignmentModelPaths[modelId] || "";
+  state.alignmentModelPaths[modelId] = path;
+  state.alignmentPathSaving = true;
+  renderLocalAlignmentModel();
+  try {
+    const result = await savePrefsNow({ alignmentModelPaths: { ...state.alignmentModelPaths } });
+    if (!result.ok) {
+      if (state.alignmentModelPaths[modelId] === path) state.alignmentModelPaths[modelId] = previous;
+      applyErrorResult(result);
+    } else {
+      await refreshAlignmentModels();
+      if (typeof refreshLocalModels === "function") await refreshLocalModels();
+      if (typeof queuePreparePlanRefresh === "function") queuePreparePlanRefresh();
+    }
+  } finally {
+    state.alignmentPathSaving = false;
+    renderLocalAlignmentModel();
+  }
+}
+$("pickAlignmentModelPath").addEventListener("click", async () => {
+  const modelId = state.alignmentModelManagementId;
+  const result = await bridge("choose_folder", { kind: "model" });
+  if (result.ok && result.path) await saveAlignmentModelPath(modelId, result.path);
+});
+$("alignmentModelPath").addEventListener("change", () => saveAlignmentModelPath(state.alignmentModelManagementId, $("alignmentModelPath").value.trim()));
+$("clearAlignmentModelPath").addEventListener("click", () => saveAlignmentModelPath(state.alignmentModelManagementId, ""));
+$("refreshAlignmentModels").addEventListener("click", () => refreshAlignmentModels());
+
+$("openAlignmentModelCache").addEventListener("click", async () => {
+  const result = await bridge("open_runtime_folder", { kind: "model-cache" });
+  if (!result.ok) setStatus(errText(result.code, result.detail || result.error));
+});
