@@ -485,6 +485,7 @@
                 <input id="autoReviewBold" class="auto-head-switch" type="checkbox" role="switch">
                 <span data-i18n="review_bold">同时建议重点加粗</span>
               </label>
+              <p id="autoExecutionPreview" class="hint" role="status" hidden></p>
             </div>
             <div class="auto-retain-row">
               <div class="auto-retain-copy">
@@ -761,6 +762,7 @@
       <div id="toolboxProgress" class="progress hidden" aria-hidden="true"><span></span></div>
       <div id="toolboxResult" class="toolbox-result hidden" aria-live="polite" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <span id="toolboxResultText" style="flex:1 1 160px;min-width:0"></span>
+        <button id="retryCombo" class="ghost hidden" type="button" data-i18n="combo_retry">仅重试未完成部分</button>
         <div style="display:flex;align-items:center;gap:8px;flex:0 0 auto">
           <button id="toolboxPostprocessSettings" class="ghost hidden" type="button" data-i18n="toolbox_open_ai_settings">打开 AI 设置</button>
           <button id="stopToolboxPostprocess" class="ghost hidden" type="button" data-i18n="toolbox_stop_ai">停止字幕处理</button>
@@ -2294,6 +2296,11 @@
       <button type="button" class="ghost small" id="reviewRedo" data-i18n="review_redo">重做</button>
       <button type="button" class="ghost small" id="reviewBulk" data-i18n="review_bulk">采用全部低风险建议</button>
       <button type="button" class="ghost small" id="reviewReset" data-i18n="review_reset">还原未改写组</button>
+      <label class="check-field" for="reviewAutosave">
+        <input type="checkbox" id="reviewAutosave" aria-describedby="reviewDraftStatus">
+        <span data-i18n="review_draft_auto">自动保存本机草稿</span>
+      </label>
+      <span id="reviewDraftStatus" class="review-context" role="status"></span>
       <span id="reviewCount" role="status"></span>
     </div>
     <div class="review-body">

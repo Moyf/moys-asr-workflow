@@ -11,6 +11,54 @@ test.beforeEach(async ({ page }) => {
   await page.locator('#toolboxComboTab').click();
 });
 
+test('partial output offers retry against the original source and clears it on success', async ({ page }, info) => {
+  await page.locator('#toolboxInputPath').fill('source.srt');
+  await page.evaluate(() => {
+    const runtime = window.MAWLauncher, original = runtime.callBackend;
+    window.comboCalls = [];
+    runtime.callBackend = async (method, payload) => {
+      if (method !== 'run_llm_postprocess') return original(method, payload);
+      window.comboCalls.push(payload);
+      return payload.retryId ? { ok: true, projectPath: 'complete.mosp' }
+        : { ok: true, projectPath: 'partial.mosp', comboPartial: { completed: 40, total: 84, pending: 44, retryId: 'ticket' } };
+    };
+  });
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#toolboxResult.partial')).toContainText('40/84');
+  await expect(page.locator('#toolboxInputPath')).toHaveValue('partial.mosp');
+  await expect(page.locator('#toolboxResult')).toHaveCSS('gap', '8px');
+  await page.locator('#toolboxResult').screenshot({ path: info.outputPath('partial.png') });
+  await page.locator('#retryCombo').click();
+  await expect(page.locator('#retryCombo')).toBeHidden();
+  await expect(page.locator('#toolboxInputPath')).toHaveValue('complete.mosp');
+  expect(await page.evaluate(() => window.comboCalls[1])).toMatchObject({ srtPath: 'source.srt', retryId: 'ticket' });
+});
+
+test('a matching draft requires confirmation and never falls back to a new paid run', async ({ page }) => {
+  await page.locator('#toolboxInputPath').fill('source.srt');
+  await page.locator('#postprocessManualReview').check();
+  await page.evaluate(() => {
+    const runtime = window.MAWLauncher, original = runtime.callBackend;
+    window.comboCalls = [];
+    runtime.confirm = async () => window.allowRecovery === true;
+    runtime.callBackend = async (method, payload) => {
+      if (method !== 'run_llm_postprocess') return original(method, payload);
+      window.comboCalls.push(payload);
+      return payload.restoreDraft ? { ok: false, code: 'postprocess_cancelled' }
+        : { ok: false, code: 'review_draft_available' };
+    };
+  });
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#toolboxResultText')).toContainText('草稿已保留');
+  expect(await page.evaluate(() => window.comboCalls.length)).toBe(1);
+  await page.evaluate(() => { window.allowRecovery = true; });
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#runLlmPostprocess')).toBeEnabled();
+  const calls = await page.evaluate(() => window.comboCalls);
+  expect(calls).toHaveLength(3);
+  expect(calls[2]).toEqual({ ...calls[1], restoreDraft: true });
+});
+
 test('visible navigation sends one combined call and preserves single-task settings', async ({ page }) => {
   await expect(page.locator('#toolboxComboTab')).toBeVisible();
   await expect(page.locator('#comboProofread')).toBeChecked();

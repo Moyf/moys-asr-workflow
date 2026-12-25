@@ -100,6 +100,8 @@ export function initLauncherPostprocess(launcherRuntime) {
   let redesignUI = null;
   let comboPresets = null;
   let comboComparison = false;
+  let comboRetry = null;
+  let previewTimer, previewVersion = 0;
   let otherComparison = false;
   let otherProvider = "";
   let comboPrompt = "";
@@ -1171,6 +1173,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
 
   function renderPostprocessResultActions() {
+    $("retryCombo").classList.toggle("hidden", busy || !comboRetry || comboRetry.input !== $("toolboxInputPath").value);
     const stop = $("stopToolboxPostprocess");
     const settings = $("toolboxPostprocessSettings");
     if (stop) {
@@ -1189,6 +1192,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("toolboxResultText").textContent = message;
     postprocessSettingsActionVisible = Boolean(options.showAiSettings);
     result.classList.toggle("success", kind === "success");
+    result.classList.toggle("partial", kind === "partial");
     result.classList.toggle("error", kind === "error");
     renderPostprocessResultActions();
     if (kind === "error" || options.revealWarning === true) {
@@ -1935,8 +1939,11 @@ export function initLauncherPostprocess(launcherRuntime) {
     const stats = chain?.operation === "combo" && result.stats ? `\n${comboStatsText(result.stats)}` : "";
     const summary = chain?.kind === "llm" && (result.projectPath || result.srtPath)
       ? aiReceiptSummary(result.aiReceipt, chain.operation, "direct", Boolean(result.projectPath)) : null;
-    setResult([`${t("toolbox_done")}${stats}`, ...(summary ? [summary(t)] : []), ...warnings].join("\n"),
-      "success", { revealWarning: warnings.length > 0 });
+    const partial = chain?.operation === "combo" && result.comboPartial;
+    const headline = partial ? t("combo_partial").replace("{completed}", partial.completed)
+      .replace("{total}", partial.total).replace("{pending}", partial.pending) : t("toolbox_done");
+    setResult([`${headline}${stats}`, ...(summary ? [summary(t)] : []), ...warnings].join("\n"),
+      partial ? "partial" : "success", { revealWarning: Boolean(partial) || warnings.length > 0 });
   }
 
   // AI 整理统计：五个分项计数；有待复核时只陈述事实并提示确认，不宣称已完成人工校对。
@@ -2210,6 +2217,31 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("batchReviewSrtHint")?.classList.toggle("hidden", !reviewSrt);
   }
 
+  function previewExecution(enabled) {
+    const node = $("autoExecutionPreview");
+    const version = ++previewVersion;
+    clearTimeout(previewTimer);
+    node.hidden = true;
+    if (!enabled) return;
+    previewTimer = setTimeout(async () => {
+      const plan = autoPlanFromControls();
+      // The compiler needs only merge criteria. Do not send script text or paths.
+      plan.steps = plan.steps.filter(step => step.enabled && !(batchMode && ["match", "cleanup"].includes(step.id)))
+        .map(({ id, providerId, customPrompt }) => ({ id, enabled: true, providerId, customPrompt }));
+      if (!plan.steps.some(s => ["cleanup", "proofread", "resegment", "translate"].includes(s.id))) return;
+      const result = await bridge("preview_postprocess_plan", { plan });
+      if (version !== previewVersion) return;
+      if (!result?.ok && result?.code !== "incompatible_plan") return;
+      const flow = result.steps?.flatMap(({ id, comboOptions, review }) => {
+        const name = id === "combo" ? ["proofread", "resegment", "bold"].filter(k => comboOptions[k])
+          .map(k => t("combo_" + k)).join(" + ") : autoStepLabel(id);
+        return review ? [name, t("review_manual")] : [name];
+      });
+      node.textContent = result.ok ? t("review_flow").replace("{steps}", flow.join(" → ")) : t("review_incompatible");
+      node.hidden = false;
+    }, 120);
+  }
+
   function renderAutoPostprocessState() {
     const selected = [];
     const invalid = [];
@@ -2246,6 +2278,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("autoPostprocessOptions")?.classList.toggle("hidden", !enabled);
     const canBold = selected.some(id => ["proofread", "resegment"].includes(id) && (!redesignUI || redesignUI.isVisible(id)));
     $("autoReviewBoldField").classList.toggle("hidden", !canBold || !$("autoManualReview").checked);
+    previewExecution(enabled && selected.length > 0);
     renderBatchReviewHint();
     const translateEnabled = Boolean($("autoStepTranslate")?.checked);
     const mergeBilingual = Boolean($("autoTranslateMergeBilingual")?.checked);
@@ -2895,8 +2928,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   }
 
-  async function runLlm() {
-    const paths = resolveInputPaths();
+  async function runLlm(retry = null) {
+    if (busy || (retry && (retry !== comboRetry || retry.input !== $("toolboxInputPath").value
+      || $("postprocessOperation").value !== "combo"))) return;
+    const paths = retry?.paths || resolveInputPaths();
     if (!paths) return;
     const item = provider();
     const operation = $("postprocessOperation").value;
@@ -2929,6 +2964,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       setResult(message, "error");
       return;
     }
+    if (!retry) comboRetry = null;
     const operationId = beginAiPostprocessOperation();
     beginStreamOutput();
     setBusy(true, "toolbox_status_starting");
@@ -2937,7 +2973,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     try {
       const manualReview = $("postprocessManualReview").checked;
       if (manualReview) launcherRuntime.reviewWorkbench.watch("toolbox", true, paths.outputMode);
-      const result = await bridge("run_llm_postprocess", {
+      const payload = {
+        ...(retry ? { retryId: retry.retryId } : {}),
         manualReview,
         ...paths,
         operationId,
@@ -2953,9 +2990,21 @@ export function initLauncherPostprocess(launcherRuntime) {
         embedTranslations: Boolean($("postprocessBackfill")?.checked),
         bilingualLineOrder: $("postprocessBilingualOrder")?.value || "",
         skipTargetLanguage: $("postprocessSkipTarget").checked,
-      });
+      };
+      let result = await bridge("run_llm_postprocess", payload);
+      if (result.code === "review_draft_available") {
+        if (!await launcherRuntime.confirm(t("review_draft_resume"))) {
+          setResult(t("review_draft_kept"));
+          return;
+        }
+        result = await bridge("run_llm_postprocess", { ...payload, restoreDraft: true });
+      }
       cancelled = result.code === "postprocess_cancelled";
-      if (result.ok) applySubtitleResult(result, { kind: "llm", operation }, paths);
+      if (result.ok) {
+        applySubtitleResult(result, { kind: "llm", operation }, paths);
+        comboRetry = result.comboPartial?.retryId
+          ? { paths, input: $("toolboxInputPath").value, retryId: result.comboPartial.retryId } : null;
+      }
       else if (result.code === "postprocess_cancelled") setResult(t("toolbox_ai_cancelled"));
       else {
         const message = result.code === "custom_prompt_required"
@@ -3454,7 +3503,8 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("ocrModel").addEventListener("change", renderOcrModel);
   $("openOcrSettings").addEventListener("click", () => launcherRuntime.openSettings("ocrSettingsSection"));
   $("openPunctSettings").addEventListener("click", () => launcherRuntime.openSettings("punctuationSettingsSection"));
-  $("runLlmPostprocess").addEventListener("click", runLlm);
+  $("runLlmPostprocess").addEventListener("click", () => runLlm());
+  $("retryCombo").addEventListener("click", () => { if (comboRetry) void runLlm(comboRetry); });
   $("stopToolboxPostprocess").addEventListener("click", () => { void cancelAiPostprocess(); });
   $("toolboxPostprocessSettings").addEventListener("click", () => {
     const providerId = $("postprocessProvider").value;
@@ -3557,6 +3607,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   });
   $("toolboxInputPath").addEventListener("input", () => {
+    if (comboRetry && comboRetry.input !== $("toolboxInputPath").value) {
+      comboRetry = null;
+      renderPostprocessResultActions();
+    }
     clearChainSelection();
     inputManual = Boolean($("toolboxInputPath").value.trim());
     setFieldError("toolboxInputPath", "");

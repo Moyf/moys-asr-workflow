@@ -2972,6 +2972,12 @@ textarea::placeholder {
   background: var(--accent-tint);
 }
 
+.toolbox-result.partial {
+  border-color: var(--amber);
+  color: var(--text-primary);
+  background: var(--amber-soft);
+}
+
 .toolbox-result.error {
   border-color: var(--red);
   color: var(--text-primary);

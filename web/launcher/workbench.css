@@ -202,7 +202,9 @@
 }
 .review-terms { margin-top: 10px; }
 .review-terms :empty:is(div, b) { display: none; }
-.review-terms input, .review-terms select { min-width: 0; width: 100%; }
+.review-terms input:not([type="checkbox"]), .review-terms select { min-width: 0; width: 100%; }
+#reviewTermMatches button { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+#reviewDraftStatus:empty { display: none; }
 .review-term-confirm { padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-md); }
 #reviewTermStatus { color: var(--text-primary); }
 #reviewTermApply, .review-term-result { color: var(--accent); }
@@ -222,7 +224,7 @@
 }
 .review-term-hit b { font-size: 12px; color: var(--text-muted); }
 .review-term-locations { max-height: 36dvh; overflow: auto; }
-.review-style-actions, .review-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.review-style-actions, .review-colors, .review-term-matches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #aiReview .review-swatch {
   display: grid;
   place-items: center;

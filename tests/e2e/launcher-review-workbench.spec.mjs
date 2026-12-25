@@ -30,6 +30,30 @@ async function start(page, tab = 'toolboxComboTab', outputMode) {
   await expect(page.locator('#aiReview')).toBeVisible();
 }
 
+test('autosaved edits reopen without applying, and opting out clears the checkpoint', async ({ page }, info) => {
+  await start(page);
+  await page.locator('#reviewAutosave').check();
+  await page.locator('#reviewEdit').click();
+  await page.locator('.review-input').last().fill('保留这次手改');
+  await expect(page.locator('#reviewDraftStatus')).toContainText('已保存');
+  await page.locator('#reviewCancel').click();
+  await expect(page.locator('#aiReview')).toBeHidden();
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#reviewDraftStatus')).toContainText('已恢复');
+  await expect(page.locator('.review-input').last()).toHaveValue('保留这次手改');
+  await expect(page.locator('#reviewAutosave')).toBeChecked();
+  await expect(page.locator('#reviewTools')).toHaveCSS('gap', '8px');
+  await page.screenshot({ path: info.outputPath('restored.png') });
+  await page.locator('#reviewAutosave').uncheck();
+  await expect(page.locator('#reviewDraftStatus')).toBeEmpty();
+  await page.locator('#reviewCancel').click();
+  await expect(page.locator('#aiReview')).toBeHidden();
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#aiReview')).toBeVisible();
+  await expect(page.locator('#reviewAutosave')).not.toBeChecked();
+  await expect(page.locator('.review-input')).toHaveCount(0);
+});
+
 test('review is independent of comparison, survives Escape and submits unfiltered decisions once', async ({ page }) => {
   await start(page);
   expect(await page.evaluate(() => window.requested)).toEqual([true, false]);
@@ -410,6 +434,28 @@ async function startTerms(page) {
   });
   await start(page);
 }
+
+test('a saved spelling is offered across reviews and applied only after preview', async ({ page }, info) => {
+  await startTerms(page);
+  await page.locator('#reviewTerms summary').click();
+  await page.locator('#reviewTermSource').fill('阿莫');
+  await page.locator('#reviewTermTarget').fill('阿墨');
+  await page.locator('#reviewTermSave').click();
+  await page.locator('#reviewTermAuto').check();
+  await page.locator('#reviewCancel').click();
+  await expect(page.locator('#aiReview')).toBeHidden();
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#reviewTerms summary')).toContainText('匹配 1 对');
+  await page.locator('#reviewTerms summary').click();
+  await expect(page.locator('#reviewTermMatches button')).toContainText('阿莫 → 阿墨 ×3');
+  await page.locator('#reviewTermMatches button').click();
+  await expect(page.locator('#reviewManuscript')).not.toContainText('阿墨');
+  await expect(page.locator('.review-terms')).toHaveCSS('gap', '8px');
+  await page.locator('#reviewTerms').screenshot({ path: info.outputPath('term-hits.png') });
+  await page.locator('#reviewTermApply').click();
+  await expect(page.locator('#reviewManuscript')).toContainText('阿墨');
+  await expect(page.locator('#reviewManuscript [data-group=g3]')).toContainText('阿莫');
+});
 
 test('an edited name plus punctuation cannot offer the discarded model spelling', async ({ page }) => {
   await page.evaluate(() => {
@@ -989,6 +1035,7 @@ test('one combined review occupies one progress row and preserves both switches'
     if (id.startsWith('autoStep')) await page.locator('#postprocessSheetDone').click();
   }
   const options = page.locator('#autoPostprocessCard .review-options');
+  await expect(page.locator('#autoExecutionPreview')).toContainText('AI 校对 + 重新断句 + 加粗关键词 → 人工核验');
   const gaps = await options.evaluate(el => [...el.children].slice(1).map(item =>
     item.getBoundingClientRect().top - item.previousElementSibling.getBoundingClientRect().bottom));
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);

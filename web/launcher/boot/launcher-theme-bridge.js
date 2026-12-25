@@ -21,7 +21,7 @@ async function bridge(method, payload = {}) {
   try {
     return await api[method](method === "choose_file" ? { ...payload, uiLocale: state.lang } : payload);
   } catch (error) {
-    if (method === "get_ai_review" || method === "submit_ai_review") return { ok: false, code: "review_bridge" };
+    if (["get_ai_review", "submit_ai_review", "review_draft", "preview_postprocess_plan"].includes(method)) return { ok: false, code: "review_bridge" };
     if (["list_review_terms", "save_review_term", "delete_review_term"].includes(method)) {
       return { ok: false, code: "storage_error" };
     }

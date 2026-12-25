@@ -46,6 +46,7 @@ function mockAsrPresets(presets = new Map()) {
 function mockApi() {
   // Browser demo uses the same one-shot handoff as the desktop bridge.
   const reviews = [];
+  const drafts = new Map();
   const spellingPairs = new Map();
   const mockTerms = () => ({ ok: true, terms: Array.from(spellingPairs, ([source, target]) => ({ source, target })) });
   let reviewSerial = 0;
@@ -484,6 +485,18 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
     },
     rename_combo_preset: async ({ oldName, newName }) => { const items = readCombo(); if (!items || !validComboName(newName)) return { ok: false }; const item = items.find((entry) => entry.name === oldName); if (!item || items.some((entry) => entry.name.toLowerCase() === newName.toLowerCase())) return { ok: false }; item.name = newName; writeCombo(items); return { ok: true, name: newName }; },
     delete_combo_preset: async ({ name, confirmed }) => { if (confirmed !== true) return { ok: false }; const items = readCombo(); if (!items || !items.some((entry) => entry.name === name)) return { ok: false }; writeCombo(items.filter((entry) => entry.name !== name)); return { ok: true }; },
+    preview_postprocess_plan: async ({ plan }) => {
+      const operations = plan.manualReview ? mockSteps(plan) : [];
+      if (!operations) return { ok: false, code: "incompatible_plan" };
+      const combo = operations.find(step => step.id === "combo");
+      const steps = [];
+      for (const step of plan.steps.filter(s => s.enabled)) {
+        if (combo && ["proofread", "resegment"].includes(step.id)) {
+          if (!steps.some(s => s.id === "combo")) steps.push({ ...combo, review: true });
+        } else steps.push({ id: step.id, review: plan.manualReview && ["cleanup", "proofread", "resegment", "translate"].includes(step.id) });
+      }
+      return { ok: true, steps };
+    },
     validate_postprocess_plan: async ({ plan }) => plan?.manualReview && plan.reviewBold && !mockSteps(plan)
       ? { ok: false, errors: [{ step: "combo", field: "autoReviewBold", message: t("review_incompatible") }] }
       : { ok: true, plan, errors: [] },
@@ -522,8 +535,16 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
       if (payload.knownReviewId === reviewId) return { ok: true, pending: true, reviewId, unchanged: true };
       return { ok: true, pending: true, reviewId, view };
     },
+    review_draft: async ({ reviewId, action, state }) => {
+      if (reviews[0]?.reviewId !== reviewId) return { ok: false };
+      const key = JSON.stringify(reviews[0].view);
+      if (action === "save") drafts.set(key, JSON.parse(JSON.stringify(state)));
+      if (action === "delete") drafts.delete(key);
+      return { ok: true, state: drafts.get(key) };
+    },
     submit_ai_review: async ({ reviewId, answer }) => {
       if (!reviews.length || reviews[0].reviewId !== reviewId) return { ok: false, code: "stale_review" };
+      if (answer.action !== "cancel") drafts.delete(JSON.stringify(reviews[0].view));
       reviews.shift().resolve(answer.action !== "cancel");
       return { ok: true };
     },

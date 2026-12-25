@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { editError, firstMarkup, restoreBreaks, selectedRange, editableRow, previewBackground } from '../web/launcher/review-format.js';
-import { reviewTermCandidate, reviewTermLists } from '../web/launcher/review-term-panel.js';
+import { matchingTerms, reviewTermCandidate, reviewTermLists } from '../web/launcher/review-term-panel.js';
 import { planTerm, sameReviewQuantities, termCandidate, termIssue } from '../web/launcher/review-terms.js';
 import { reviewDraft, reviewSnapshot } from '../web/launcher/workbench.js';
 
@@ -17,6 +17,23 @@ const groups = [
 
 const termGroup = (id, text, extra = {}) => ({
   id, start: 120, end: 980, changed: false, locked: false, kinds: [], source: [row(text)], suggested: [row(text)], ...extra,
+});
+
+test('draft roundtrip preserves explicit keeps, style edits, location and term eligibility', () => {
+  const view = { operation: 'proofread', groups: [termGroup('1', '欧卡欧卡'), termGroup('2', '欧卡'),
+    termGroup('3', '欧卡'), termGroup('4', '欧卡', { locked: true })] };
+  const terms = [{ source: '欧卡', target: 'Orca' }, { source: '无关', target: 'Other' }];
+  const draft = reviewDraft(view);
+  draft.select(1, 'keep');
+  draft.select(2, 'edit');
+  draft.edit(2, 0, '手改');
+  draft.format(2, 0, 0, 1, 'bold');
+  const next = reviewDraft(view);
+  assert.equal(next.restore(JSON.parse(JSON.stringify(draft.checkpoint(2)))), 2);
+  assert.deepEqual(next.decisions(), draft.decisions());
+  assert.deepEqual(matchingTerms(next, terms, [0, 1, 2, 3]), [{ pair: terms[0], count: 2 }]);
+  assert.deepEqual(matchingTerms(next, terms, [1, 2, 3]), []);
+  assert.equal(next.resultRows(0)[0].text, '欧卡欧卡');
 });
 
 test('only explicit, well-formed inactive pairs are eligible for deletion and never for spelling', () => {
