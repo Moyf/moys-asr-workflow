@@ -18,6 +18,7 @@ from pathlib import Path
 
 from maw.gui_config import ModelConfig
 from maw.alignment_models import (
+    QWEN_FORCED_ALIGNER_MODEL_ID, inspect_alignment_model, normalize_alignment_model_id,
     FIRERED_ASR2_CTC_MODEL_FILE,
     FIRERED_ASR2_CTC_MODEL_ID,
     FIRERED_ASR2_CTC_TOKENS_FILE,
@@ -75,6 +76,7 @@ def inspect_local_model(
     *,
     model_cache_root: str | Path | None = None,
     runtime_status: LocalRuntimeStatus | None = None,
+    alignment_model_paths: Mapping[str, str] | None = None,
 ) -> LocalModelStatus:
     """Return a UI-safe status without loading an optional model runtime."""
     if model.kind != "local":
@@ -231,7 +233,7 @@ def inspect_local_model(
             _installed_model_size(resolved),
         )
 
-    paths = _find_model_paths(model, model_cache_root)
+    paths = _find_model_paths(model, model_cache_root, alignment_model_paths)
     if not paths:
         return LocalModelStatus(
             model.id,
@@ -302,12 +304,14 @@ def local_model_payload(
     *,
     model_cache_root: str | Path | None = None,
     runtime_status: LocalRuntimeStatus | None = None,
+    alignment_model_paths: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
     status = inspect_local_model(
         model,
         model_path,
         model_cache_root=model_cache_root,
         runtime_status=runtime_status,
+        alignment_model_paths=alignment_model_paths,
     )
     ctc_ready, punc_ready = firered_components_ready(
         model,
@@ -356,7 +360,8 @@ def prepare_local_model(
     会在后续尝试中复用，取消终止子加载进程，不承诺单个临时文件的
     字节级续传。
     """
-    status = inspect_local_model(model, model_path, model_cache_root=model_cache_root)
+    status = inspect_local_model(model, model_path, model_cache_root=model_cache_root,
+                                 alignment_model_paths={QWEN_FORCED_ALIGNER_MODEL_ID: forced_aligner} if forced_aligner and Path(forced_aligner).is_dir() else None)
     if status.status == "path_invalid":
         raise ValueError(status.detail)
     if not status.runtime_available:
@@ -431,7 +436,8 @@ def prepare_local_model(
         stop_heartbeat.set()
         heartbeat.join(timeout=1.0)
     emit(f"[local] 模型准备调用已返回，用时 {_format_elapsed(time.monotonic() - started)}。正在重新扫描缓存。")
-    return inspect_local_model(model, model_path, model_cache_root=model_cache_root)
+    return inspect_local_model(model, model_path, model_cache_root=model_cache_root,
+                               alignment_model_paths={QWEN_FORCED_ALIGNER_MODEL_ID: forced_aligner} if forced_aligner and Path(forced_aligner).is_dir() else None)
 
 
 def _prepare_in_managed_runtime(
@@ -475,7 +481,8 @@ def _prepare_in_managed_runtime(
         stop_heartbeat.set()
         heartbeat.join(timeout=1.0)
     emit(f"[local] 模型准备调用已返回，用时 {_format_elapsed(time.monotonic() - started)}。正在重新扫描缓存。")
-    return inspect_local_model(model, model_path, model_cache_root=model_cache_root)
+    return inspect_local_model(model, model_path, model_cache_root=model_cache_root,
+                               alignment_model_paths={QWEN_FORCED_ALIGNER_MODEL_ID: forced_aligner} if forced_aligner and Path(forced_aligner).is_dir() else None)
 
 
 def _prepare_alignment_in_managed_runtime(
@@ -871,6 +878,7 @@ def _explicit_model_dir_with_marker(engine: str, path: Path) -> Path | None:
 def _find_model_paths(
     model: ModelConfig,
     model_cache_root: str | Path | None = None,
+    alignment_model_paths: Mapping[str, str] | None = None,
 ) -> tuple[Path, list[str]] | None:
     if model.engine == "firered":
         ctc_path = find_alignment_model_path(FIRERED_ASR2_CTC_MODEL_ID, model_cache_root=model_cache_root)
@@ -889,10 +897,15 @@ def _find_model_paths(
         main = _find_hub_model(model.model_ref, model_cache_root)
         if main is None:
             return None
-        missing = [
-            ref for ref in model.required_model_refs
-            if _find_hub_model(ref, model_cache_root) is None
-        ]
+        missing = []
+        for ref in model.required_model_refs:
+            key = normalize_alignment_model_id(ref)
+            custom = (alignment_model_paths or {}).get(key, "")
+            if custom:
+                if not inspect_alignment_model(key, custom, runtime_available=True).installed:
+                    missing.append(ref)
+            elif _find_hub_model(ref, model_cache_root) is None:
+                missing.append(ref)
         return main, missing
     if model.engine in {"funasr", "fun-asr"}:
         for ref in (model.model_ref, *model.cache_refs):

@@ -1696,3 +1696,31 @@ Object.assign(STRINGS.en, {
   release_download: 'Go to download', release_later: 'Later', release_loading: 'Loading release notes…',
   release_notes_failed: 'The release notes could not be loaded. You can view them on GitHub.', release_notes_empty: 'No release notes were provided.',
 });
+
+
+Object.assign(STRINGS.zh, {
+  download_phase_check_cache: "正在检查本地模型缓存",
+  download_phase_connect: "正在连接，等待下载响应",
+  download_phase_cached: "复用本地模型缓存",
+  alignment_model_preparing: "正在准备对齐模型……",
+  alignment_manual_download: "自行下载模型",
+  alignment_open_cache: "打开缓存目录",
+  alignment_manual_qwen: "从 Hugging Face 或 ModelScope 下载完整模型目录（含配置、分词器和权重），然后在上方选择该目录。自动下载优先 Hugging Face，失败时尝试 ModelScope。",
+  alignment_manual_firered: "从官方 GitHub 下载压缩包并解压，再选择含 model.int8.onnx 和 tokens.txt 的目录。",
+  alignment_location: "使用位置",
+  alignment_cache_location: "自动缓存位置",
+  alignment_waiting: "已 30 秒未收到新的阶段或下载进度，MAW 仍在等待返回。可查看日志，或取消后自行下载；这不代表下载已失败。",
+});
+Object.assign(STRINGS.en, {
+  download_phase_check_cache: "Checking local model cache",
+  download_phase_connect: "Connecting; waiting for download response",
+  download_phase_cached: "Reusing local model cache",
+  alignment_model_preparing: "Preparing alignment model…",
+  alignment_manual_download: "Download the model yourself",
+  alignment_open_cache: "Open model cache",
+  alignment_manual_qwen: "Download the complete model directory (configuration, tokenizer and weights) from Hugging Face or ModelScope, then select it above. Automatic downloads try Hugging Face first, then ModelScope on failure.",
+  alignment_manual_firered: "Download and extract the official GitHub archive, then select the directory containing model.int8.onnx and tokens.txt.",
+  alignment_location: "Model location",
+  alignment_cache_location: "Automatic cache location",
+  alignment_waiting: "No new stage or download progress for 30 seconds. MAW is still waiting for a response. Check the log, or cancel and download manually; this does not mean the download has failed.",
+});

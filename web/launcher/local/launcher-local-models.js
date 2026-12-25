@@ -603,7 +603,7 @@ const downloadFailureKinds = {
 function downloadTarget(kind) {
   const cache = state.config?.modelCacheRoot || "";
   if (kind === "model") return JSON.stringify([$("provider").value, $("model").value, $("localModelPath").value.trim(), $("localDevice").value, cache]);
-  if (kind === "alignment") return JSON.stringify([state.alignmentModelManagementId, cache]);
+  if (kind === "alignment") return JSON.stringify([state.alignmentModelManagementId, state.alignmentModelPaths?.[state.alignmentModelManagementId] || "", cache]);
   if (kind === "runtime") return JSON.stringify([localRuntimeModelId(), $("localRuntimePath").value.trim(), cache]);
   return $("ocrRuntimePath").value.trim();
 }
@@ -616,15 +616,15 @@ function clearDownloadWait(kind) {
 function observeDownload(kind, event) {
   const task = downloadTasks[kind];
   if (task.cancelling || event.kind === "cache") return;
-  const measured = ["file", "files", "transfer"].includes(event.kind) || event.stage === "download";
+  const measured = kind === "alignment" || ["file", "files", "transfer"].includes(event.kind) || event.stage === "download";
   if (!measured) { clearDownloadWait(kind); return; }
-  const activity = JSON.stringify([event.kind, event.source, event.component, event.currentBytes, event.filesReady, event.message]);
+  const activity = JSON.stringify([event.kind, event.phase, event.source, event.component, event.currentBytes, event.filesReady, event.message]);
   if (task.activity === activity) return;
   clearDownloadWait(kind);
   task.activity = activity;
   task.timer = setTimeout(() => {
     const hint = $(task.button + "Wait");
-    hint.textContent = t("download_wait_hint");
+    hint.textContent = t(kind === "alignment" ? "alignment_waiting" : "download_wait_hint");
     hint.classList.remove("hidden");
   }, 30000);
 }
@@ -632,12 +632,20 @@ function finishDownload(kind, settled = false) {
   if (settled && state.errorReport?.downloadKind === kind && downloadTasks[kind].target !== undefined
     && state.errorReport.downloadTarget === downloadTasks[kind].target) hideErrorNotice();
   clearDownloadWait(kind);
+  clearInterval(downloadTasks[kind].elapsedTimer);
+  downloadTasks[kind].started = undefined;
+  if (kind === "alignment") state.alignmentProgress = null;
   downloadTasks[kind].target = undefined;
   downloadTasks[kind].cancelling = false;
 }
 function startDownload(kind) {
   finishDownload(kind);
   downloadTasks[kind].target = downloadTarget(kind);
+  if (kind === "alignment") {
+    downloadTasks[kind].started = Date.now();
+    downloadTasks[kind].elapsedTimer = setInterval(renderAlignmentModelProgress, 1000);
+    observeDownload(kind, { kind: "phase", phase: "starting" });
+  }
 }
 async function stopDownload(kind, method, render) {
   const task = downloadTasks[kind];
@@ -648,6 +656,7 @@ async function stopDownload(kind, method, render) {
   const result = await bridge(method);
   if (!result.ok || result.cancelling === false) {
     task.cancelling = false;
+    if (kind === "alignment") observeDownload(kind, state.alignmentProgress || {kind: "phase", phase: "waiting"});
     if (!result.ok) applyErrorResult(result);
     render();
   }
@@ -696,7 +705,7 @@ function formatModelProgress(event) {
       + (percent === null ? "" : ` / ${modelProgressSize(event.totalBytes)} (${Math.floor(percent)}%)`)
       + (Number.isSafeInteger(event.bytesPerSecond) && event.bytesPerSecond > 0 ? ` · ${modelProgressSize(event.bytesPerSecond)}/s` : "");
   }
-  if (event.kind === "phase" && ["fallback", "extract", "verify"].includes(event.phase)) {
+  if (event.kind === "phase" && ["fallback", "extract", "verify", "connect", "check_cache", "cached"].includes(event.phase)) {
     return [t("download_phase_" + event.phase), prefix].filter(Boolean).join(" · ");
   }
   if (event.kind === "file") return `${event.source} · ${t("model_progress_file")} ${event.component}`;
@@ -779,8 +788,8 @@ function alignmentModelStatus(model) {
     ? packageStates.some((component) => !component.installed)
     : !runtimeReady;
   const statusKey = preparing
-    ? "alignment_model_downloading"
-    : (model.installed === true ? "alignment_model_ready" : alignmentModelMissing(model) ? "alignment_model_missing" : "alignment_model_checking");
+    ? "alignment_model_preparing"
+    : (model.installed === true ? "alignment_model_ready" : model.status === "path_invalid" ? "alignment_model_missing" : alignmentModelMissing(model) ? "alignment_model_missing" : "alignment_model_checking");
   return { preparing, runtimeReady, dependenciesMissing, statusKey };
 }
 
@@ -799,10 +808,11 @@ function appendAlignmentModelDependencyStatus(target) {
 
 function renderAlignmentModelStatus(target, model, status) {
   target.replaceChildren();
-  const statusText = status.preparing && state.alignmentProgressMessage
+  const statusText = target.id !== "localAlignmentModelStatus" && status.preparing && state.alignmentProgressMessage
     ? state.alignmentProgressMessage
     : t(status.statusKey);
   target.append(document.createTextNode(statusText));
+  if (!status.preparing && model.status === "path_invalid" && model.detail) target.append(document.createTextNode(` · ${model.detail}`));
   if (!status.preparing && model.status !== "checking" && status.dependenciesMissing) {
     appendAlignmentModelDependencyStatus(target);
   }
@@ -913,6 +923,7 @@ function renderLocalAlignmentModel() {
   renderLocalAlignmentModelList(models);
   const model = models.find((item) => item.id === selected);
   if (!model) {
+    $("localAlignmentModelDetails").classList.add("hidden");
     statusTarget.textContent = "";
     statusTarget.className = "local-status warn";
     button.disabled = true;
@@ -924,10 +935,13 @@ function renderLocalAlignmentModel() {
   const { preparing, runtimeReady } = status;
   renderAlignmentModelStatus(statusTarget, model, status);
   statusTarget.className = `local-status ${model.installed && runtimeReady && !preparing ? "ready" : "warn"}`;
+  $("localAlignmentModelDetails").classList.remove("hidden");
   const missing = alignmentModelMissing(model);
   button.classList.toggle("hidden", !preparing && !missing);
-  button.disabled = !preparing && (!runtimeReady || !missing || savingModelCache);
+  button.disabled = !preparing && (!runtimeReady || !missing || savingModelCache || state.alignmentPathSaving);
   button.textContent = t(preparing ? "alignment_model_cancel" : "alignment_model_download");
+  renderAlignmentModelDetails(model);
+  renderAlignmentModelProgress();
   renderStopping("alignment");
   renderRecognitionAlignmentModel(models);
 }
@@ -1034,4 +1048,43 @@ async function persistLocalModelCache(path) {
   setError("localModelCachePath", "");
   setStatus(t("saved"));
   return result;
+}
+
+function renderAlignmentModelProgress() {
+  const active = Boolean(state.alignmentPreparing);
+  $("alignmentModelProgress").classList.toggle("hidden", !active);
+  if (!active) return;
+  const percent = transferPercent(state.alignmentProgress || {});
+  const track = $("alignmentModelProgressTrack");
+  track.classList.toggle("indeterminate", percent === null);
+  if (percent === null) track.removeAttribute("aria-valuenow");
+  else track.setAttribute("aria-valuenow", String(Math.floor(percent)));
+  $("alignmentModelProgressBar").style.width = percent === null ? "" : `${percent}%`;
+  $("alignmentModelProgressMessage").textContent = state.alignmentProgressMessage;
+  const seconds = Math.max(0, Math.floor((Date.now() - (downloadTasks.alignment.started || Date.now())) / 1000));
+  $("alignmentModelElapsed").textContent = `${t("model_progress_elapsed")} ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function renderAlignmentModelDetails(model) {
+  const paths = state.alignmentModelPaths || {};
+  const busy = Boolean(state.alignmentPreparing || state.alignmentPathSaving);
+  const input = $("alignmentModelPath");
+  if (document.activeElement !== input) input.value = paths[model.id] || "";
+  for (const id of ["alignmentModelPath", "pickAlignmentModelPath", "refreshAlignmentModels"]) $(id).disabled = busy;
+  $("clearAlignmentModelPath").disabled = busy || !paths[model.id];
+  const location = model.path || paths[model.id] || state.config?.modelCacheRoot || "";
+  $("alignmentModelLocation").textContent = location ? `${t(model.path || paths[model.id] ? "alignment_location" : "alignment_cache_location")}: ${location}` : "";
+  const qwen = model.id === "qwen3-forced-aligner-0.6b";
+  $("alignmentModelInstructions").textContent = t(qwen ? "alignment_manual_qwen" : "alignment_manual_firered");
+  const links = qwen ? [
+    ["Hugging Face", "https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/tree/main"],
+    ["ModelScope", "https://www.modelscope.cn/models/qwen/Qwen3-ForcedAligner-0.6B"],
+  ] : [["GitHub", "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-fire-red-asr2-ctc-zh_en-int8-2026-02-25.tar.bz2"]];
+  $("alignmentModelDownloadLinks").replaceChildren();
+  for (const [label, url] of links) {
+    const link = document.createElement("button");
+    link.type = "button"; link.className = "inline-link"; link.textContent = label;
+    link.addEventListener("click", () => bridge("open_url", { url }));
+    $("alignmentModelDownloadLinks").append(link);
+  }
 }

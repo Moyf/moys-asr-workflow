@@ -3281,3 +3281,41 @@ test('alignment cache keeps installed models and downloads only verified missing
     expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
   }
 });
+
+
+test('alignment progress shows honest stages, manual sources and fits a compact window', async ({page}, testInfo) => {
+  await mockLocalRuntimeBackend(page);
+  await page.setViewportSize({width:760,height:760});
+  await page.clock.install();
+  await page.evaluate(() => {
+    for (const model of window.MAWLauncher.config.alignmentModels) {model.runtimeAvailable=true;model.status='missing';}
+    window.MAWLauncher.openSettings('alignmentModelSettingsSection','prepareAlignmentModel');
+    window.MAWLauncher.onBackendEvent({type:'alignmentPrepareCancelled'});
+  });
+  await page.locator('#localAlignmentModelList [data-model-id="qwen3-forced-aligner-0.6b"]').click();
+  await page.locator('.alignment-model-download-help summary').click();
+  await expect(page.locator('#alignmentModelDownloadLinks')).toContainText('Hugging Face');
+  await expect(page.locator('#alignmentModelInstructions')).toContainText('完整模型目录');
+  await page.locator('#prepareAlignmentModel').click();
+  await expect(page.locator('#alignmentModelPath')).toBeDisabled();
+  await page.clock.fastForward(30001);
+  await expect(page.locator('#prepareAlignmentModelWait')).toContainText('MAW 仍在等待返回');
+  const send=event=>page.evaluate(e=>window.MAWLauncher.onBackendEvent(e),{type:'alignmentModelProgress',...event});
+  await send({kind:'phase',phase:'connect',source:'Hugging Face'});
+  await expect(page.locator('#prepareAlignmentModelWait')).toBeHidden();
+  await expect(page.locator('#alignmentModelProgressMessage')).toContainText('Hugging Face');
+  await send({kind:'files',filesReady:1,totalFiles:5,source:'Hugging Face',component:'Qwen'});
+  await expect(page.locator('#alignmentModelProgressTrack')).not.toHaveAttribute('aria-valuenow');
+  await send({kind:'transfer',currentBytes:50,totalBytes:100,source:'GitHub'});
+  await expect(page.locator('#alignmentModelProgressTrack')).toHaveAttribute('aria-valuenow','50');
+  await send({kind:'phase',phase:'extract',source:'GitHub'});
+  await expect(page.locator('#alignmentModelProgressTrack')).not.toHaveAttribute('aria-valuenow');
+  const spacing=await page.locator('.alignment-model-actions').first().evaluate(el=>({gap:parseFloat(getComputedStyle(el).gap),overflow:el.scrollWidth>el.clientWidth}));
+  expect(spacing.gap).toBeGreaterThanOrEqual(8);expect(spacing.overflow).toBe(false);
+  await page.locator('#alignmentModelSettingsSection').screenshot({path:testInfo.outputPath('alignment-progress-760.png')});
+  await page.locator('#prepareAlignmentModel').click();
+  await expect(page.locator('#prepareAlignmentModel')).toBeDisabled();
+  await page.evaluate(()=>window.MAWLauncher.onBackendEvent({type:'alignmentPrepareCancelled'}));
+  await expect(page.locator('#alignmentModelProgress')).toBeHidden();
+  await expect(page.locator('#alignmentModelPath')).toBeEnabled();
+});
