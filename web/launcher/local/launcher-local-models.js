@@ -634,6 +634,7 @@ function finishDownload(kind, settled = false) {
   clearDownloadWait(kind);
   clearInterval(downloadTasks[kind].elapsedTimer);
   downloadTasks[kind].started = undefined;
+  downloadTasks[kind].alignmentRun = undefined;
   if (kind === "alignment") state.alignmentProgress = null;
   downloadTasks[kind].target = undefined;
   downloadTasks[kind].cancelling = false;
@@ -642,6 +643,7 @@ function startDownload(kind) {
   finishDownload(kind);
   downloadTasks[kind].target = downloadTarget(kind);
   if (kind === "alignment") {
+    downloadTasks[kind].alignmentRun = Symbol();
     downloadTasks[kind].started = Date.now();
     downloadTasks[kind].elapsedTimer = setInterval(renderAlignmentModelProgress, 1000);
     observeDownload(kind, { kind: "phase", phase: "starting" });
@@ -650,10 +652,12 @@ function startDownload(kind) {
 async function stopDownload(kind, method, render) {
   const task = downloadTasks[kind];
   if (task.cancelling) return;
+  const alignmentRun = task.alignmentRun;
   task.cancelling = true;
   clearDownloadWait(kind);
   render();
   const result = await bridge(method);
+  if (kind === "alignment" && (!alignmentRun || alignmentRun !== task.alignmentRun || !state.alignmentPreparing)) return;
   if (!result.ok || result.cancelling === false) {
     task.cancelling = false;
     if (kind === "alignment") observeDownload(kind, state.alignmentProgress || {kind: "phase", phase: "waiting"});

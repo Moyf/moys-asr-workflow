@@ -20,7 +20,7 @@ function fixture() {
   });
   vm.runInContext(readFileSync(new URL('../web/launcher/local/launcher-local-models.js', import.meta.url), 'utf8'),context);
   const run = text => vm.runInContext(text,context);
-  return {state,$,run,timers};
+  return {state,$,run,timers,context};
 }
 
 test('alignment wait starts at click, cache heartbeats do not hide it, phase change restarts wait', () => {
@@ -55,6 +55,39 @@ test('source and real stage remain visible and cancellation does not restart wai
   assert.equal(run('formatModelProgress({kind:"phase",phase:"connect",source:"Hugging Face"})'),'download_phase_connect · Hugging Face');
   run('startDownload("alignment");downloadTasks.alignment.cancelling=true;clearDownloadWait("alignment");observeDownload("alignment",{kind:"files",filesReady:2})');
   assert.equal(timers.size,0);
+});
+
+test('late cancellation receipt cannot restart a completed alignment wait', async () => {
+  const {run,state,timers,context}=fixture();
+  let reply;
+  context.bridge=()=>new Promise(resolve=>{reply=resolve;});
+  run('startDownload("alignment")');
+  state.alignmentPreparing=state.alignmentModelManagementId;
+  const stopping=run('stopDownload("alignment","cancel_alignment_model",()=>{})');
+  run('finishDownload("alignment",true)');
+  state.alignmentPreparing='';
+  reply({ok:true,cancelling:false});
+  await stopping;
+  assert.equal(timers.size,0);
+});
+
+test('late cancellation receipt cannot affect a new alignment of the same model', async () => {
+  const {run,state,timers,context}=fixture();
+  const replies=[];
+  context.bridge=()=>new Promise(resolve=>{replies.push(resolve);});
+  run('startDownload("alignment")');
+  state.alignmentPreparing=state.alignmentModelManagementId;
+  const first=run('stopDownload("alignment","cancel_alignment_model",()=>{})');
+  run('finishDownload("alignment",true);startDownload("alignment")');
+  const second=run('stopDownload("alignment","cancel_alignment_model",()=>{})');
+  replies[0]({ok:true,cancelling:false});
+  await first;
+  assert.equal(run('downloadTasks.alignment.cancelling'),true);
+  assert.equal(timers.size,0);
+  replies[1]({ok:true,cancelling:false});
+  await second;
+  assert.equal(run('downloadTasks.alignment.cancelling'),false);
+  assert.equal(timers.size,1);
 });
 
 function pathFixture() {

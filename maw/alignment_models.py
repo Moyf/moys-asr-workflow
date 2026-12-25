@@ -175,7 +175,7 @@ def normalize_alignment_model_id(model_id: str) -> str:
 
 
 def configured_alignment_model_paths(env_path: Path) -> dict[str, str]:
-    """Read the shared Launcher/Editor manual directories; CLI flags stay explicit."""
+    """Read saved manual alignment-model directories."""
     from maw.gui_config import load_env
     try:
         saved = json.loads(os.environ.get("MAW_GUI_ALIGNMENT_MODEL_PATHS")
@@ -621,7 +621,7 @@ def _huggingface_cache_roots(model_cache_root: str | Path | None) -> list[Path]:
 
 
 def manual_alignment_directory_error(model: AlignmentModelConfig, path: Path) -> str:
-    """Check the supported model layout, without loading weights or claiming hash verification."""
+    """Validate required configuration, tokenizer files, and weight shards."""
     def present(name: str) -> bool:
         file = path / name
         return file.is_file() and file.stat().st_size > 0
