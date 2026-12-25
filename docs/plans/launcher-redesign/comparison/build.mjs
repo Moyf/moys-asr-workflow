@@ -4,19 +4,32 @@ import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-const dir='docs/plans/launcher-redesign/comparison/', base='web/launcher/', read=p=>readFileSync(p,'utf8'), local=p=>read(dir+p).replaceAll('\r\n','\n');
+const dir='docs/plans/launcher-redesign/comparison/', read=p=>readFileSync(p,'utf8'), local=p=>read(dir+p).replaceAll('\r\n','\n');
 const out='.artifacts/launcher-comparison/';
 mkdirSync(out,{recursive:true});
 const write=(file,t)=>writeFileSync(out+file,t.replaceAll('\r\n','\n'));
 const replace=(s,key,x)=>{if(s.split(key).length!==2)throw Error(key);return s.replace(key,()=>x)};
-const original=read(base+'index.html'), css=read(base+'launcher.css');
+// P1 的历史对照依赖迁移前的 DOM。只提取当时的构建输入，不切换工作树。
+const snapshot=out+'p1-097ffe9aa';
+mkdirSync(snapshot,{recursive:true});
+const archive=execFileSync('git',['archive','097ffe9aa1c725995df5830db24137f959482896',
+ 'web/launcher','web/shared','web/launcher-scripts.txt','web/launcher-modules.json',
+ 'scripts/build-launcher.mjs','scripts/build-shared.mjs','package.json','pnpm-lock.yaml'],{maxBuffer:32*1024*1024});
+execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
+const historical=p=>read(p.startsWith('web/')?resolve(snapshot,p):p);
 const prototype=read(dir+'../prototype.html');
-async function launcherPage(integrated) {
-const {code}=await buildLauncher(process.cwd(),{transform(file,s){
+// Only the historical snapshot needs the old navigation and choice adapters.
+const workspaceStyles=['choices','navigation','changes'].map(name=>local(name+'.css')).join('\n');
+async function launcherPage(variant) {
+const integrated=variant==='integrated', p2=variant==='p2';
+const root=integrated?snapshot:process.cwd();
+const base=resolve(root,'web/launcher');
+const original=read(resolve(base,'index.html'));
+const {code}=await buildLauncher(root,{transform(file,s){
  if(file==='launcher/boot/launcher-wiring.js'){
   if(integrated)s=replace(s,'$("openMawe").addEventListener("click", openServerEditor);',
     '$("openMawe").addEventListener("click", () => launcherRuntime.reviewEditor.open());');
-  const extras=integrated?['recognition.js','batch-preview.js','projects-preview.js','step-progress.js','task-panel.js','editor-preview.js','transcribe.js']:[];
+  const extras=integrated?['recognition.js','batch-preview.js','projects-preview.js','step-progress.js','task-panel.js','editor-preview.js','transcribe.js']:p2?['p2.js']:[];
   let scenes=local('scenes.js');
   if(integrated){
     const rate=execFileSync(process.argv[2]||'python',['-c',
@@ -24,6 +37,23 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
     scenes='const reviewDashScopeRate='+JSON.stringify(Number(rate))+';\n'+scenes;
   }
   return [s,scenes,...extras.map(local)].join('\n');
+ }
+  if(!integrated && !p2)return s;
+  if(file==='launcher/i18n/launcher-strings.js'){
+   const words=JSON.parse(local('labels.json'));
+   for(const [i,label] of ['查看内置提示词','View built-in prompt'].entries()){
+    const marker='redesign_builtin_prompt: "' +label+ '",';
+    s=replace(s,marker,marker+'\n  '+Object.entries(words).map(([k,v])=>k+': '+JSON.stringify(v[i])+',').join('\n  '));
+   }
+  }
+  if(file==='launcher/boot/launcher-postprocess-ui.js'){
+   const workspaceScript=[...(integrated?['choices','workspace']:[]),'controls','frame-navigation'].map(name=>local(name+'.js')).join('\n');
+   s=replace(s,'  function refresh() {',workspaceScript+'\n  function refresh() {');
+   const target='targetField.querySelector("label").textContent = tr("auto_translate_target");';
+   s=replace(s,target,target+(integrated?'\n    renderWorkspace();':'\n    renderControls(!currentStep,ai);\n    launcherRuntime.reviewToolbox?.refresh();'));
+  }
+  if(integrated && file==='launcher/postprocess.js'){
+   s=replace(s,'.toolbox-tab:not(.hidden):not(:disabled)', '.toolbox-tab:not(.hidden):not(.off-workspace):not(:disabled)');
  }
  if(!integrated)return s;
  if(file==='launcher/batch.js'){
@@ -170,11 +200,6 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
   s=replace(s,'Open recognition settings to configure the API key','Configure the API key in Transcription model');
   s=replace(s,'另有 {count} 个步骤未显示（在工具箱中开启）','另有 {count} 个步骤未显示');
   s=replace(s,'保留每一步的结果文件；失败时总会保留','保留各步结果，失败时始终保留。');
-  const words=JSON.parse(local('labels.json'));
-  for(const [i,label] of ['查看内置提示词','View built-in prompt'].entries()){
-   const marker='redesign_builtin_prompt: "' +label+ '",';
-   s=replace(s,marker,marker+'\n  '+Object.entries(words).map(([k,v])=>k+': '+JSON.stringify(v[i])+',').join('\n  '));
-  }
  }
  if(file==='launcher/postprocess.js'){
   const init='  redesignUI = launcherRuntime.createPostprocessUI({';
@@ -199,7 +224,6 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
   s=replace(s,'t("toolbox_key_empty")','t("redesign_key_missing")');
   const keyStatus='$("llmKeyStatus").textContent = keyStatus;';
   s=replace(s,keyStatus,keyStatus+'\n    $("llmKeyStatus").hidden = item.apiKeyRequired !== false || !!item.maskedApiKey;');
-  s=replace(s,'.toolbox-tab:not(.hidden):not(:disabled)', '.toolbox-tab:not(.hidden):not(.off-workspace):not(:disabled)');
  }
  if(file==='launcher/boot/launcher-postprocess-ui.js'){
   // 导航重绘后，定位到当前步骤。连续使用上一步或下一步时保留按钮焦点。
@@ -225,14 +249,11 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
     slide.finished.then(finish, finish);
   }
   function finishClose({focus}) {`);
-  s=replace(s,'  function refresh() {',local('controls.js')+'\n'+local('workspace.js')+'\n  function refresh() {');
-  s=replace(s,'targetField.querySelector("label").textContent = tr("auto_translate_target");','targetField.querySelector("label").textContent = tr("auto_translate_target");\n    renderWorkspace();');
  }
  return s;
 }});
-const styles=css.slice(css.indexOf('.tune .choices {'),css.indexOf('}',css.indexOf('.tune .choices button[aria-pressed=true]'))+1).replaceAll('.tune .choices','.revised #pageToolbox .choices').replace('var(--accent-soft)','var(--accent-tint)');
-const rules=integrated?[styles,...['changes','guide','transcribe','recognition','ai-drawer','library','step-progress','task-panel','editor-preview'].map(name=>local(name+'.css'))].join('\n'):'';
-const startup=local('storage.js')+'\n'+local('live-bridge.js');
+const rules=integrated?[workspaceStyles,...['guide','transcribe','recognition','ai-drawer','library','step-progress','task-panel','editor-preview'].map(name=>local(name+'.css'))].join('\n'):p2?local('changes.css')+'\n'+local('p2.css'):'';
+const startup=(p2?'window.p2Preview=true;\n':'')+local('storage.js')+'\n'+local('live-bridge.js');
 // The sandbox blocks page-load autofocus. expandServer focuses this field on opening the dialog.
 let app=original.replace('id="jsonPath" autofocus','id="jsonPath"').replace('<head>','<head><script>'+startup+'</script>').replace(/<link rel="stylesheet" href="([^"]+)">/g,(_,path)=>'<style>'+read(resolve(base,path))+'</style>').replace('</head>',()=>'<style>'+rules+'</style></head>').replace(/<script src="([^"]+)"([^>]*)><\/script>/g,(_,path,attrs)=>'<script'+attrs+'>'+(path.includes('bundle')?code:read(resolve(base,path))).replace(/<\/script/gi,'<\\/script')+'</script>').replaceAll('../../assets/show.webp','data:image/webp;base64,'+readFileSync('assets/show.webp').toString('base64')).replaceAll('../../assets/support-qr.png','data:image/png;base64,'+readFileSync('assets/support-qr.png').toString('base64'));
 if(integrated){
@@ -261,13 +282,14 @@ const early=prototype
  .replace(/src="\.\.\/\.\.\/\.\.\/assets\/([^"]+)"/g,(_,name)=>'src="data:image/'+name.split('.').pop()+';base64,'+readFileSync(resolve('assets',name)).toString('base64')+'"')
  .replace('<script src="prototype.js"></script>',()=>'<script>'+read(resolve(earlyDir,'prototype.js'))+'</script><script>'+local('early-bridge.js')+'</script>')
  .replace('</head>','<style>body{padding:0;display:block}.proto-bar,.titlebar,.note{display:none}.window{width:100%;height:100dvh;border-radius:0;box-shadow:none}#page-transcribe .actionbar>.btn{height:42px;min-width:130px;padding-inline:14px;font-size:14px}</style></head>');
-const pages={current:await launcherPage(false),early,previous:await buildPrevious(read,local,replace),integrated:await launcherPage(true)};
+const pages={current:await launcherPage('current'),early,previous:await buildPrevious(historical,local,replace,snapshot),integrated:await launcherPage('integrated'),p2:await launcherPage('p2')};
 const revision=execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim();
 const json=JSON.stringify(pages).replaceAll('<','\\u003c');
 const shell=local('review.html').replace('/* REVIEW_SCRIPT */',()=>local('review.js'));
 const hash=createHash('sha256').update(json).update(shell).digest('hex').slice(0,9);
 const ui=shell.replace('REVIEW_PAGES',()=>json).replace('REVISION',revision+' · '+hash);
 write('launcher-review.html',ui);
+write('launcher-p2.html','<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=launcher-review.html#ai5"><a href="launcher-review.html#ai5">P2 · AI 校对</a>');
 write('launcher-welcome.html','<!doctype html><meta charset="utf-8"><title>MAW · 新手引导</title><meta http-equiv="refresh" content="0;url=launcher-review.html#onboarding"><a href="launcher-review.html#onboarding">打开新手引导</a>\n'.trimEnd());
 write('launcher-ocr.html',local('ocr.html.in'));
 console.log(out+'launcher-review.html',revision,hash)

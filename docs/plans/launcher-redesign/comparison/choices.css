@@ -1,0 +1,32 @@
+/* Only the historical P1 frame needs this adapter. */
+.revised #pageToolbox .choices {
+  display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr);
+  gap:4px; padding:4px; border-radius:10px; background:var(--bg-base);
+}
+.revised #pageToolbox .choices button {
+  min-width:0; padding:8px; font-size:13px; font-weight:400;
+  white-space:normal; overflow-wrap:anywhere; box-shadow:none;
+  border:none; border-radius:7px; color:var(--text-secondary); background:transparent;
+}
+.revised #pageToolbox .choices button[aria-pressed=true] {
+  color:var(--accent); background:var(--accent-tint);
+}
+.revised #pageToolbox .choices button[aria-pressed=false]:enabled:hover {
+  background:var(--btn-bg-hover); color:var(--text-primary);
+}
+.revised #pageToolbox .segmented.choices {
+  padding:3px; border:0; gap:2px; width:max-content; max-width:100%;
+}
+.revised #pageToolbox .segmented.choices button {
+  height:24px; padding:3px 10px; line-height:18px; white-space:nowrap; border-radius:5px;
+}
+.revised[data-theme="light"] #pageToolbox .choices {
+  gap:0; padding:2px; border:1px solid var(--border-subtle); border-radius:9px; background:var(--bg-raised);
+}
+.revised[data-theme="light"] #pageToolbox .choices button {
+  height:auto; padding:3px 12px; line-height:1.55; border-radius:7px; white-space:normal;
+}
+.revised[data-theme="light"] #pageToolbox .choices button[aria-pressed=true] {
+  color:var(--text-primary); font-weight:600; background:var(--bg-panel); box-shadow:0 1px 2px rgb(0 0 0 / 12%);
+}
+.revised .toolbox-page .toolbox-input>.choices { margin-top:9px }

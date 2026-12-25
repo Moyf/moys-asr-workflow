@@ -16,7 +16,8 @@ async function openProduction(page) {
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
 }
 async function toolbox(page, id) {
-  await page.locator('#navToolbox').click();
+  const ai = await page.locator(`#${id}`).getAttribute('data-operation');
+  await page.locator(ai ? '#navAI' : '#navToolbox').click();
   await page.locator(`#${id}`).click();
 }
 async function setFixtureKey(page) {
@@ -36,18 +37,131 @@ test('production toolbox availability toggles once and re-pin does not re-enable
 
   await toolbox(page, 'toolboxReplaceTab');
   const pin = page.locator('#toolboxAutoAvailable');
+  const bookmark = page.locator('#toolboxReplaceTab .step-bookmark');
   await expect(pin).toBeChecked();
+  await expect(bookmark).toBeVisible();
+  const mark = () => pin.evaluate(input => getComputedStyle(input.parentElement, '::after').clipPath);
+  const filled = await mark();
+  expect(filled).toMatch(/^polygon/);
   await pin.click();
   await expect(pin).not.toBeChecked();
+  await expect(bookmark).toBeHidden();
+  expect(await mark()).toMatch(/^polygon/);
+  expect(await mark()).not.toBe(filled);
   await page.locator('#navTranscribe').click();
   const step = page.locator('[data-auto-step-row="replace"]');
   await expect(step).toBeHidden();
   await toolbox(page, 'toolboxReplaceTab');
   await pin.click();
   await expect(pin).toBeChecked();
+  await expect(bookmark).toBeVisible();
+  expect(await mark()).toBe(filled);
   await page.locator('#navTranscribe').click();
   await expect(step).toBeVisible();
   await expect(page.locator('#autoStepReplace')).not.toBeChecked();
+});
+
+test('production AI and Toolbox remember separate selections and keep keyboard focus in the current directory', async ({ page }) => {
+  await openProduction(page);
+  const tabs = page.locator('#toolboxToolNav .toolbox-tab:visible');
+  const ai = page.locator('#navAI');
+  await toolbox(page, 'toolboxTimestampsTab');
+  await expect(tabs).toHaveCount(9);
+  await page.locator('#toolboxTimestampsTab').press('ArrowDown');
+  await expect(page.locator('#toolboxScriptAlignmentTab')).toBeFocused();
+  await ai.click();
+  await expect(ai).toHaveText('AI');
+  await expect(ai.locator('svg path')).toHaveCount(2);
+  await expect(tabs).toHaveCount(6);
+  await expect(page.locator('#toolboxProofreadTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#openTranscriptCompare')).toBeHidden();
+  await page.locator('#toolboxProofreadTab').press('Home');
+  await expect(page.locator('#toolboxComboTab')).toBeFocused();
+  await page.locator('#toolboxComboTab').press('ArrowUp');
+  await expect(page.locator('#toolboxCustomTab')).toBeFocused();
+  await page.locator('#postprocessPrompt').fill('Keep this draft');
+  await page.setViewportSize({ width: 390, height: 840 });
+  await page.locator('#navToolbox').click();
+  await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#toolboxScriptAlignmentTab')).toBeInViewport({ ratio: 0.99 });
+  await expect(page.locator('#openTranscriptCompare')).toBeVisible();
+  await ai.click();
+  await expect(page.locator('#toolboxCustomTab')).toBeInViewport({ ratio: 0.99 });
+  await page.locator('#openLlmSettings').click();
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#appNav [aria-current=page]')).toHaveId('navAI');
+  await expect(page.locator('#toolboxCustomTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#postprocessPrompt')).toHaveValue('Keep this draft');
+});
+
+test('production review and trim switches use the whole row and keep state when the panel moves', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#autoPostprocessEnabled').check();
+  async function toggle(id) {
+    const input = page.locator('#' + id);
+    await expect(input).toHaveRole('switch');
+    const before = await input.isChecked();
+    const box = await input.evaluate(el => {
+      const row = el.closest('label').getBoundingClientRect(), rect = el.getBoundingClientRect();
+      return { width: rect.width, height: rect.height, offset: Math.abs(row.right - rect.right) };
+    });
+    expect(box.width).toBeCloseTo(32, 2);
+    expect(box.height).toBeCloseTo(18, 2);
+    expect(box.offset).toBeLessThan(0.5);
+    await page.locator(`label[for="${id}"] span`).click();
+    await expect(input).toBeChecked({ checked: !before });
+  }
+  await toggle('autoManualReview');
+  const hintGap = await page.locator('#autoManualReview').evaluate(el =>
+    document.getElementById('autoManualReviewHint').getBoundingClientRect().top - el.parentElement.getBoundingClientRect().bottom
+  );
+  expect(hintGap).toBeGreaterThanOrEqual(8);
+  await page.locator('#configureAutoReplace').click();
+  await toggle('postprocessReplacementTrim');
+  await page.locator('#postprocessSheetToolbox').click();
+  await expect(page.locator('#toolboxPanelSlot #postprocessReplacementTrim')).not.toBeChecked();
+  await page.locator('#navTranscribe').click();
+  await expect(page.locator('#autoManualReview')).toBeChecked();
+});
+
+for (const theme of ['light', 'dark']) test(`production toolbox choices share selected styling and follow the recording input mode (${theme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme: theme });
+  await openProduction(page);
+  await expect(page.locator('html[data-theme="light"]')).toHaveCount(theme === 'light' ? 1 : 0);
+  await page.locator('#navToolbox').click();
+  await page.locator('#matchOptions summary').click();
+  const groups = page.locator('#pageToolbox .choices');
+  await expect(groups).toHaveCount(5);
+  for (const tool of ['Match', 'ScriptAlignment', 'Alignment']) {
+    await page.locator(`#toolbox${tool}Tab`).click();
+    const visible = page.locator('#pageToolbox .choices:visible');
+    await expect(visible).toHaveCount(tool === 'ScriptAlignment' ? 1 : 2);
+    for (const group of await visible.all()) {
+      await expect(group).toHaveCSS('display', 'grid');
+      for (const index of [1, 0]) {
+        const choice = group.locator('button').nth(index);
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        await expect(group.locator('[aria-pressed=true]')).toHaveCount(1);
+        const idle = group.locator('[aria-pressed=false]');
+        await expect(idle).toHaveCSS('box-shadow', 'none');
+        if (theme === 'light') {
+          await expect(group).toHaveCSS('background-color', 'rgb(246, 246, 247)');
+          await expect(group).toHaveCSS('border', '1px solid rgb(230, 230, 233)');
+          await expect(choice).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+          await expect(choice).toHaveCSS('color', 'rgb(29, 29, 32)');
+          await expect(choice).toHaveCSS('font-weight', '600');
+          await expect(choice).toHaveCSS('box-shadow', 'rgba(0, 0, 0, 0.12) 0px 1px 2px 0px');
+        } else {
+          await expect(choice).toHaveCSS('background-color', 'rgba(240, 154, 80, 0.12)');
+          await expect(choice).toHaveCSS('box-shadow', 'none');
+        }
+        if (await choice.getAttribute('data-recording-mode')) {
+          await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeVisible({ visible: !index });
+        }
+      }
+    }
+  }
 });
 
 test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {
@@ -91,6 +205,8 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await expect(sheet.locator('#postprocessBilingualOrder')).toBeVisible();
 
   await sheet.locator('#postprocessSheetToolbox').click();
+  await expect(page.locator('#navAI')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#toolboxLlmTab')).toBeFocused();
   await expect(page.locator('#pageToolbox #postprocessMergeBilingual')).toBeChecked();
   await expect(page.locator('#pageToolbox #postprocessBackfill')).not.toBeChecked();
 });
@@ -410,16 +526,24 @@ test('new layouts have measurable spacing, no overflow, and readable themes', as
   await open(page);
   for (const width of [1000, 700, 414, 375, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    for (const nav of ['navTranscribe', 'navBatch', 'navToolbox', 'navProjects', 'settingsButton']) {
+    for (const nav of ['navTranscribe', 'navBatch', 'navToolbox', 'navAI', 'navProjects', 'settingsButton']) {
       await page.locator(`#${nav}`).click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (nav === 'navAI' || nav === 'navToolbox') {
+        await expect(page.locator('#toolboxToolNav')).toHaveAttribute('aria-orientation', width <= 660 ? 'horizontal' : 'vertical');
+        expect(await page.locator('.topbar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await expect(page.locator('#toolboxPanelSlot .check-field input:visible:not([role=switch])')).toHaveCount(0);
+      }
     }
   }
   await page.setViewportSize({ width: 1000, height: 900 });
   await toolbox(page, 'toolboxReplaceTab');
-  const spacing = await page.locator('.toolbox-pin-footer').evaluate(node => ({ margin: parseFloat(getComputedStyle(node).marginTop), padding: parseFloat(getComputedStyle(node).paddingTop) }));
-  expect(spacing.margin).toBeGreaterThanOrEqual(8);
-  expect(spacing.padding).toBeGreaterThanOrEqual(8);
+  const spacing = await page.locator('.tool-heading-row').evaluate(row => ({
+    headingGap: row.lastElementChild.getBoundingClientRect().left - row.firstElementChild.getBoundingClientRect().right,
+    switchGap: parseFloat(getComputedStyle(row.lastElementChild).gap),
+    inputGap: document.getElementById('toolboxInputDropZone').getBoundingClientRect().top - row.getBoundingClientRect().bottom,
+  }));
+  for (const gap of Object.values(spacing)) expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#themeToggle').click();
   await expect(page.locator('#toolboxReplacePanel')).toBeVisible();
 });

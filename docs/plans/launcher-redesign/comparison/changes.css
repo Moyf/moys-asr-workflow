@@ -15,15 +15,6 @@
 .workspace-title{display:contents}
 .revised .workspace-title{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
 .revised .workspace-title #toolHeading{margin:0}
-.workspace-title .toolbox-pin-footer{display:flex;flex-direction:row-reverse;align-items:center;gap:9px;flex:none;border:0;padding:5px 9px;margin:0;background:var(--bg-raised);border-radius:8px;cursor:pointer}
-.revised #toolboxToolNav .step-dot{display:none}
-.revised #toolboxToolNav .step-dot.on,.workspace-title .toolbox-pin-footer::after{content:"";display:block;clip-path:polygon(0 0,100% 0,100% 100%,50% 77%,0 100%);background:var(--accent);width:9px;height:12px;border:0;border-radius:1px}
-.workspace-title .toolbox-pin-footer:not(:has(:checked))::after{background:var(--text-muted);clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%,0 0,14% 10%,14% 82%,50% 65%,86% 82%,86% 10%,14% 10%)}
-.revised #pageToolbox .choices{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);background:var(--bg-base,#1e1e22)}
-.revised #pageToolbox .choices button{white-space:normal;overflow-wrap:anywhere;box-shadow:none;font-weight:400}
-.revised #pageToolbox .segmented.choices{padding:3px;border:0;gap:2px;width:max-content}
-.revised #pageToolbox .segmented.choices button{height:24px;padding:3px 10px;line-height:18px;white-space:nowrap;border-radius:5px}
-.revised #pageToolbox .choices button[aria-pressed=false]:enabled:hover{background:var(--btn-bg-hover);color:var(--text-primary)}
 
 
 /* The review rail is outside the app. These rules affect only the integrated view. */
@@ -39,6 +30,12 @@
  .revised .topbar .wordmark{min-width:0;overflow:hidden;text-overflow:ellipsis}
  .revised .topbar .demo-badge{font-size:11px;padding:2px 5px}
  .revised .topbar .topbar-link{font-size:12px}
+}
+@media(max-width:435px){
+ .revised .topbar{flex-wrap:wrap;flex-basis:auto;gap:4px 8px;padding:6px 10px}
+ .revised .topbar .wordmark{flex:1 1 145px}
+ .revised .topbar .topbar-spacer{flex:1 0 100%;height:0}
+ .revised .topbar .topbar-icon{margin-left:auto}
 }
 .revised .toolbox-page{width:min(930px,100% - 44px);grid-template-columns:186px minmax(0,1fr);column-gap:22px}
 .revised .toolbox-directory{padding:5px 10px 14px 0;scrollbar-width:thin}
@@ -64,7 +61,7 @@
 .revised .toolbox-page #toolHeading{font-weight:650;line-height:1.45}
 .revised .toolbox-page .toolbox-input{margin-top:0;margin-bottom:17px}
 .revised .toolbox-page .toolbox-input-heading{align-items:center}
-.revised #pageToolbox .toolbox-page .toolbox-input>.hint,.revised .toolbox-page .toolbox-input>.choices,.revised .toolbox-page .toolbox-input>.input-source:has(textarea){margin-top:9px}
+.revised #pageToolbox .toolbox-page .toolbox-input>.hint,.revised .toolbox-page .toolbox-input>.input-source:has(textarea){margin-top:9px}
 .revised .toolbox-page #toolboxAlignmentInputs{gap:0}
 .revised .toolbox-page .toolbox-panel .adv-group .toolbox-input{margin-bottom:0}
 .revised .toolbox-page #toolboxAlignmentGapSettings{margin-top:0}
@@ -154,6 +151,6 @@
  .revised .toolbox-page .toolbox-action-slot{flex-wrap:wrap}
  .revised .toolbox-page>.toolbox-content{overflow:visible}
 }
-.revised #toolboxLlmPanel .adv-group:has(#postprocessProvider):not(:has(:is(#postprocessCleanupOptions,#postprocessResegmentOptions,#postprocessTranslationOptions):not(.hidden))){display:none}
+.revised #toolboxLlmPanel .adv-group:has(#postprocessProvider):not(:has(:is(#postprocessComboOptions,#postprocessCleanupOptions,#postprocessResegmentOptions,#postprocessTranslationOptions):not(.hidden))){display:none}
 .revised #toolboxLlmPanel .field:has(>#postprocessPrompt),.revised #toolboxLlmPanel .adv-group:has(#postprocessPrompt),.revised .toolbox-page .field.toolbox-input{gap:0}
 .revised .toolbox-page>:is(.toolbox-sticky,.toolbox-content){scrollbar-gutter:stable;scrollbar-width:thin}

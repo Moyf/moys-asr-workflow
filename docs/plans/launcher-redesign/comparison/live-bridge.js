@@ -1,4 +1,5 @@
 const routes={
+ combo:'toolboxComboTab',
  match:'toolboxMatchTab',replace:'toolboxReplaceTab',ocr:'toolboxOcrTab',timestamps:'toolboxTimestampsTab',
  ai4:'toolboxCleanupTab',ai5:'toolboxProofreadTab',ai6:'toolboxResegmentTab',ai7:'toolboxLlmTab',ai8:'toolboxCustomTab',
  script:'toolboxScriptAlignmentTab',burn:'toolboxBurnSubtitleTab',takes:'toolboxAlignmentTab',audio:'toolboxExtractAudioTab',wave:'toolboxWaveformTab'

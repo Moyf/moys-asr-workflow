@@ -170,7 +170,7 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
   // 默认关闭也必须显式发给后端，避免后端的兼容默认值误标静音。
   await expect(page.locator('#toolboxAlignmentAutoSilence')).not.toBeChecked();
   await expect(page.locator('#toolboxAlignmentGapParameters')).toBeHidden();
-  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await page.locator('[data-recording-mode="recording"]').click();
   await page.locator('#runToolboxAlignment').click();
   await expect(page.locator('#toolboxResultText')).toContainText('口播对齐 Server 已启动');
   const calls = await page.evaluate(() => window.inlineCalls);

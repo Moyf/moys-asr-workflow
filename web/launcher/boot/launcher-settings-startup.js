@@ -40,7 +40,7 @@ function moveSettingsFocus(event) {
 }
 function openSettings(sectionId = "", focusId = "") {
   selectSettingsTab(settingsTabForSection(sectionId) || activeSettingsTab);
-  if (activePage !== "settings") settingsReturnPage = activePage;
+  if (activePage !== "settings") settingsReturnPage = currentNavPage();
   showPage("settings");
   const settings = $("pageSettings");
   const notice = $("errorNotice");

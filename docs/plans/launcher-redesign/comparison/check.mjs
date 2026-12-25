@@ -1,0 +1,223 @@
+// Run after build.mjs. Exercise the same sandboxed, offline HTML the reviewer opens.
+import assert from 'node:assert/strict';
+import {mkdirSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {chromium} from 'playwright';
+
+const dir = '.artifacts/launcher-comparison/';
+const url = pathToFileURL(dir + 'launcher-review.html').href;
+mkdirSync(dir + 'checks', {recursive:true});
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({viewport:{width:1130,height:960}});
+  page.setDefaultTimeout(4000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (/^https?:/.test(request.url())) errors.push('Unexpected network request');
+  });
+  const frame = page.frameLocator('iframe:visible');
+  const $ = selector => frame.locator(selector);
+  const tab = name => $('#toolbox' + name + 'Tab');
+  const screenshot = name => page.screenshot({path:dir+'checks/'+name+'.png'});
+  const open = async scene => {
+    await page.goto(url + '#' + scene);
+    await $('#toolboxPanel').waitFor();
+    await $('#p2File').waitFor({state:'attached'});
+  };
+  // Compare the rendered light theme against the original target-language control.
+  const choiceStyle = async node => {
+    await Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished));
+    const group = getComputedStyle(node);
+    const selected = getComputedStyle(node.querySelector('button.on,button[aria-pressed=true]'));
+    const idle = getComputedStyle(node.querySelector('button:not(.on,[aria-pressed=true])'));
+    return {
+      group:[group.backgroundColor, group.border, group.borderRadius, group.padding],
+      selected:[selected.backgroundColor, selected.color, selected.fontWeight, selected.boxShadow,
+        selected.borderRadius, selected.padding, selected.fontSize, selected.lineHeight],
+      idle:[idle.backgroundColor, idle.color, idle.fontWeight, idle.boxShadow],
+    };
+  };
+  await page.goto(url+'#ai5');
+  await page.locator('[data-version=early]').click();
+  await $('#tbNav [data-tool=translate]').click();
+  const original = $('[data-pane=translate] .seg').first();
+  await original.waitFor();
+  const lightStyle = await original.evaluate(choiceStyle);
+  const verifyChoices = async selector => {
+    const group = $(selector);
+    await group.waitFor();
+    const buttons = group.locator('button');
+    assert.equal(await buttons.count(), 2, selector);
+    for (const i of [1,0]) {
+      await buttons.nth(i).click();
+      assert.deepEqual(await group.evaluate(choiceStyle),lightStyle,selector);
+      const result = await group.evaluate(node => {
+        const items = [...node.querySelectorAll('button')];
+        return {
+          pressed:items.map(b=>b.getAttribute('aria-pressed')),
+          grid:getComputedStyle(node).display,
+          widths:items.map(b=>b.offsetWidth),
+        };
+      });
+      assert.deepEqual(result.pressed, [String(i===0),String(i===1)],selector);
+      assert.equal(result.grid,'grid',selector);
+      assert.ok(result.widths[0]>0 && Math.abs(result.widths[0]-result.widths[1])<=1,selector);
+    }
+  };
+  await open('match');
+  assert.equal(await page.locator('#theme').inputValue(),'light');
+  await $('#matchOptions summary').click();
+  await verifyChoices('#matchOptions .choices');
+  await verifyChoices('.choices:has(#postprocessScriptModeText)');
+  assert.ok(await $('#postprocessScriptText').isVisible());
+  await $('#postprocessScriptModeFile').click();
+  await $('#pickPostprocessScript svg use[href="#i-folder"]').waitFor({state:'attached'});
+  assert.ok(await $('#pickPostprocessScript').getAttribute('aria-label'));
+  await $('#p2Edit').click();
+  await $('#toolboxInputPath').fill('');
+  await $('#toolboxInputPath').blur();
+  await $('#pickToolboxInput').click();
+  await $('#p2Edit').click();
+  assert.equal(await $('#p2File').inputValue(),await $('#toolboxInputPath').inputValue());
+  await screenshot('match');
+  await tab('ScriptAlignment').click();
+  await verifyChoices('.choices:has(#toolboxTimestampScriptModeText)');
+  await tab('Alignment').click();
+  await verifyChoices('#toolboxRecordingInputMode + .choices');
+  await verifyChoices('.choices:has(#toolboxAlignmentScriptModeText)');
+  console.log('Five choice groups: both states');
+
+  await $('#navAI').click();
+  assert.equal(await $('#navAI').innerText(),'AI');
+  assert.equal(await $('#navAI svg path').count(),2);
+  await tab('Proofread').click();
+  await tab('Proofread').press('Home');
+  assert.equal(await tab('Combo').getAttribute('aria-selected'),'true');
+  await $('#comboPresetSelect').waitFor();
+  await $('#comboBold').click();
+  assert.equal(await $('#comboBold').getAttribute('role'),'switch');
+  await tab('Combo').press('End');
+  assert.equal(await tab('Custom').getAttribute('aria-selected'),'true');
+  await tab('Proofread').click();
+  await $('#openLlmSettings').waitFor();
+  await $('#toolboxLlmPanel .builtin-prompt summary').click();
+  await $('#postprocessTaskPrompt').waitFor();
+  await $('#toolboxLlmPanel .builtin-prompt summary').click();
+  await $('#p2Model').selectOption('qwen');
+  assert.equal(await $('#postprocessProvider').inputValue(),'qwen');
+  await $('#openLlmSettings').click();
+  await $('#llmProvider').waitFor();
+  assert.equal(await $('#llmProvider').inputValue(),'qwen');
+  await $('#navAI').click();
+  assert.equal(await tab('Proofread').getAttribute('aria-selected'),'true');
+  await $('#p2File').selectOption({index:1});
+  const source = await $('#p2File').inputValue();
+  await $('#p2Run').click();
+  assert.ok((await $('#p2Meta').innerText()).includes('qwen-plus'));
+  await $('#p2Close').click();
+  assert.equal(await $('#toolboxInputPath').inputValue(),source);
+  await $('#p2Run').click();
+  await $('#p2Next').click();
+  assert.equal(await tab('Llm').getAttribute('aria-selected'),'true');
+  await $('#postprocessMergeBilingual').check();
+  await $('#postprocessBilingualOrder').selectOption('original_first');
+  await $('#p2Run').click();
+  assert.equal((await $('#p2After').textContent()).split('\n').length,2);
+  await page.keyboard.press('Escape');
+  await $('#p2Result').waitFor({state:'hidden'});
+  const result = await $('#p2File').inputValue();
+  assert.notEqual(result,source);
+  await $('#navToolbox').click();
+  await tab('Replace').click();
+  assert.equal(await $('#toolboxInputPath').inputValue(),result);
+  await $('#navAI').click();
+  assert.equal(await $('#p2File').inputValue(),result);
+  assert.equal(await tab('Llm').getAttribute('aria-selected'),'true');
+  console.log('Model settings, prompt, AI navigation and result handoff');
+
+  await $('#toolboxAutoAvailable').uncheck();
+  await $('#navTranscribe').click();
+  await $('#pageTranscribe').waitFor();
+  await $('[data-auto-step-row="translate"].hidden').waitFor({state:'attached'});
+  await $('#navAI').click();
+  await $('#p2Model').waitFor();
+  assert.equal(await $('#p2File').inputValue(),result);
+  assert.equal(await tab('Llm').getAttribute('aria-selected'),'true');
+  assert.equal(await $('#toolboxAutoAvailable').isChecked(),false);
+  await $('#toolboxAutoAvailable').check();
+  await $('#navTranscribe').click();
+  await $('[data-auto-step-row="translate"]:not(.hidden)').waitFor({state:'attached'});
+  await $('#navToolbox').click();
+  await $('#p2File').waitFor();
+  assert.equal(await tab('Replace').getAttribute('aria-selected'),'true');
+  console.log('P1 ↔ P2: retained input, selected tool and bookmarks');
+
+  const groups = {
+    navToolbox:['Match','Replace','Ocr','Timestamps','ScriptAlignment','BurnSubtitle','Alignment','ExtractAudio','Waveform'],
+    navAI:['Combo','Cleanup','Proofread','Resegment','Llm','Custom']
+  };
+  const pinned = new Set(['Match','Replace','Ocr','BurnSubtitle','Cleanup','Proofread','Resegment','Llm']);
+  for (const [width,theme] of [[1040,'light'],[884,'dark'],[660,'light'],[390,'dark'],[320,'light']]) {
+    await page.setViewportSize({width,height:960});
+    await page.selectOption('#theme',theme);
+    for (const [nav,items] of Object.entries(groups)) {
+      await $('#'+nav).click();
+      assert.equal(await $('#toolboxToolNav .toolbox-tab:visible').count(),items.length);
+      for (const name of items) {
+        const key = width + ' / ' + name;
+        await tab(name).click();
+        assert.equal(await $('#appNav .nav-item.active').count(),1,key);
+        assert.equal(await $('#'+nav).getAttribute('aria-current'),'page',key);
+        assert.equal(await tab(name).getAttribute('aria-selected'),'true',key);
+        const panel = await tab(name).getAttribute('aria-controls');
+        assert.ok(await $('#'+panel).isVisible(),key);
+        assert.equal(await $('#toolboxPanelSlot .check-field input[type=checkbox]:visible:not([role=switch])').count(),0,key);
+        assert.equal(await $('#p2File').isVisible(),nav==='navAI'||['Match','Replace','Ocr','Timestamps'].includes(name),key);
+        assert.equal(await $('.toolbox-action-slot button.primary:visible').count(),1,key);
+        const overflows = await $('body').evaluate(body => [
+          body.ownerDocument.documentElement,body,...body.querySelectorAll('.topbar,#pageToolbox,.toolbox-sticky,.toolbox-content,.toolbox-footer,.toolbox-panel,.p2-source,.llm-title-row')
+        ].filter(el => el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>el.id||el.className||el.nodeName));
+        assert.deepEqual(overflows,[],key);
+        if (width === 1040 || width === 390) await screenshot(`${width}-${name}`);
+        const pin = $('#toolboxAutoAvailable');
+        assert.equal(await pin.isVisible(),pinned.has(name),key);
+        if (pinned.has(name) && [1040,390].includes(width)) {
+          for (const checked of [true,false,true]) {
+            if (await pin.isChecked() !== checked) await $('.toolbox-pin-footer').click();
+            assert.equal(await pin.isChecked(),checked,key);
+            assert.equal(await tab(name).locator('.step-bookmark').isVisible(),checked,key);
+            const mark = await pin.evaluate(el=>getComputedStyle(el.parentElement,'::after').clipPath);
+            assert.ok(mark.startsWith('polygon('),key);
+            assert.equal(mark.includes('14%'),!checked,key);
+          }
+        }
+      }
+    }
+    console.log(`15 tools · ${width}px · ${theme}`);
+  }
+  // 切换评审版本应跟随当前工具，试跑控件只属于整合稿。
+  await tab('Custom').click();
+  await page.waitForFunction(() => document.querySelector('#scene').value === 'ai8');
+  for (const version of ['current', 'integrated']) {
+    await page.locator(`[data-version="${version}"]`).click();
+    await $('#toolboxCustomTab[aria-selected=true]').waitFor();
+    assert.equal(await $('#navAI').count(),1);
+    assert.equal(await $('#toolboxAutoAvailable').count(),1);
+    assert.equal(await $('#pageToolbox .choices').count(),5);
+    assert.equal(await $('#p2Run').count(),version==='current'?0:1);
+    await $('#navToolbox').click();
+    await tab('Match').click();
+    await $('#navAI').click();
+    assert.equal(await tab('Custom').getAttribute('aria-selected'),'true');
+    assert.ok(await tab('Custom').evaluate(el => {
+      const tab = el.getBoundingClientRect(), nav = el.closest('.toolbox-directory').getBoundingClientRect();
+      return tab.left >= nav.left-1 && tab.right <= nav.right+1;
+    }),version);
+    await page.waitForFunction(() => document.querySelector('#scene').value === 'ai8');
+  }
+  console.log('Current ↔ integrated: same tool, one set of controls, narrow selection visible');
+  assert.deepEqual(errors,[]);
+} finally {
+  await browser.close();
+}

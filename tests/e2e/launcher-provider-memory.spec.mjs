@@ -40,9 +40,8 @@ test('startup migrates legacy cleanup memory, preserves newer choices and restor
   await expect(page.locator('#toolboxLlmPanel > .toolbox-panel-hint')).toHaveText('调用大语言模型，对字幕进行翻译、校对等操作，支持自定义提示词。');
   const gap = await page.locator('#postprocessGenerateComparisonHint').evaluate(hint =>
     hint.getBoundingClientRect().top - hint.previousElementSibling.getBoundingClientRect().bottom);
-  expect(gap).toBeGreaterThan(0);
-  expect(gap).toBeLessThan(8);
-  console.log(`Comparison checkbox → hint spacing: ${gap}px`);
+  expect(gap).toBe(8);
+  console.log(`Comparison switch → hint spacing: ${gap}px`);
   await page.locator('#toolboxLlmPanel').screenshot({ path: testInfo.outputPath('ai-processing-copy.png') });
   await page.locator('#postprocessGenerateComparisonHint').locator('xpath=..').screenshot({
     path: testInfo.outputPath('ai-processing-comparison-hint.png'),
@@ -122,10 +121,11 @@ test('DeepSeek links to AI Processing and translation restores its own provider'
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('deepseek');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="deepseek"]').click();
   await expect(page.locator('#start')).toBeDisabled();
   await page.locator('#providerNote button').click();
+  await expect(page.locator('#navAI')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('#pageToolbox')).toBeVisible();
   await expect(page.locator('#toolboxLlmTab')).toHaveAttribute('aria-selected', 'true');
   await page.locator('#toolboxLlmTab').click();

@@ -1,20 +1,29 @@
 const pages=REVIEW_PAGES;
 const $=id=>document.getElementById(id);
+const toolScenes=[
+  ["match","文稿修正"],["replace","固定替换"],["ocr","OCR 去重"],["timestamps","生成时间码"],
+  ["combo","AI 组合处理"],["ai4","口播整理"],["ai5","AI 校对"],["ai6","重新断句"],["ai7","翻译"],["ai8","自定义"],
+  ["script","文稿匹配"],["burn","烧录字幕"],["takes","口播对齐"],["audio","提取音频"],["wave","生成波形"]
+];
 const scenes=[
   ["empty","未选择文件"],["ready","已选择文件"],["nokey","缺少密钥"],["sheet","配置处理步骤"],
   ["running","转写中"],["postprocess","后处理中"],["done","已完成"],["batch","批量队列"],["queue","批量处理中"],
-  ["ai5","AI 校对"],["ocr","OCR 去重"],["burn","烧录字幕"],["settings","通用设置"],
+  ...toolScenes,["settings","通用设置"],
   ["runtime","运行环境"],["llm","AI 模型设置"],["projects","工程"],["workbench","工作台"],["onboarding","新手引导"]
 ];
 const batches=[
  ["P0","评审工具","四版切换、场景直达、明暗主题和窗口宽度。","本地工具"],
- ["P1","转写","评审媒体摘要、预设、步骤顺序、底栏及状态切换。","设计待确认"],
- ["P2","工具箱与 AI 处理","沿用已有交互样稿，评审共享输入、模型配置与书签。","部分已有样稿"],
+ ["P1","转写","转写页和任务进度已进入正式源码（d764e95d4）。已补齐固定替换、人工核验开关，仍待整体验收。","已实现，待验收"],
+ ["P2","工具箱与 AI 处理","正式入口已拆分工具箱和 AI，接入书签与五组选项。共享字幕选择、本次模型和结果接续仍在评审。","部分已实现"],
  ["P3","设置中心","主题预览、偏好开关、模型与运行环境列表。","待设计"],
  ["P4","批量与任务","队列、预设、进度与结果交付。","部分已有样稿"],
  ["P5","工作台与工程","首次使用、素材分流、最近工程与继续编辑。","已有功能待评审"]
 ];
 const notes={
+ ai5:"切换输入或模型，试跑校对，再用校对稿继续翻译。关闭「在转写页显示」也会停用该自动步骤。所有文件和结果均为示例。",
+ replace:"在工具箱和 AI 处理之间切换，核对所选字幕是否保留。媒体工具使用单独的输入。",
+ combo:"沿用当前组合处理表单，检查步骤选择和模型入口。此轮只模拟校对与翻译的结果。",
+ ai7:"切换目标语言后试跑翻译。可选择原稿或本次校对生成的示例稿。",
  empty:"空态沿用拖放入口和吉祥物。选好媒体后核对音轨及 SRT 输出。",
  ready:"在「整合后」点击「转写模型」右侧的「配置」，可切换服务、模型和语言，调整热词或上下文。展开「转写配置」可调整预览、频谱、说话人配色，或开启快速测试和调试模式。修改后可更新预设或另存。",
  nokey:"在「整合后」点击「转写模型」右侧的「配置」会打开模型侧栏并聚焦密钥输入框。仅使用虚构值。",
@@ -31,21 +40,23 @@ const notes={
 const previousScenes=new Set(["empty","ready","done","batch","projects","ocr","ai5","burn"]);
 let version="integrated";
 const cached=new Map();
+let parkedDraft=null;
 let reopenLast=true;
 for(const [id,label] of scenes)$("scene").add(new Option(label,id));
 const linkedPanel=()=>["#models","#presets","#options","#config","#terms","#api","#subtitles","#editor","#blank","#editor-settings"].includes(location.hash)?location.hash.slice(1):"";
 const linkedScene=()=>{
  if(linkedPanel())return ({subtitles:"projects",blank:"projects",editor:"empty","editor-settings":"settings"})[linkedPanel()]||"ready";
  const hash=location.hash.replace(/^(#(?:running|postprocess|done))-(?:top|compact|bottom)$/,"$1");
- return ["#onboarding","#ocr","#empty","#ready","#nokey","#sheet","#running","#postprocess","#done","#batch","#queue","#projects"].includes(hash)?hash.slice(1):"";
+ return scenes.some(([id])=>hash==="#"+id)?hash.slice(1):"";
 };
 $("scene").value=linkedScene()||"ready";
 function supported(v,scene){
+ if(toolScenes.some(([id])=>scene===id) && !previousScenes.has(scene))return ["current","integrated"].includes(v);
  if(scene==="postprocess")return v==="integrated";
  if(v==="previous")return previousScenes.has(scene);
  return v!=="early"||!["onboarding","workbench"].includes(scene);
 }
-function render(force=false,open=""){
+function render(force=false,open="",resume=null){
  const scene=$("scene").value,theme=$("theme").value;
  $("theme").disabled=version==="previous";
  $("theme").hidden=version==="previous";
@@ -63,6 +74,10 @@ function render(force=false,open=""){
    return;
  }
  let entry=cached.get(version);
+ if(version==="integrated" && !resume && (force || entry?.scene!==scene)){
+   parkedDraft?.frame.remove();
+   parkedDraft=null;
+ }
  if(entry && (entry.scene!==scene || force)){
    entry.frame.remove();cached.delete(version);entry=null;
  }
@@ -72,17 +87,30 @@ function render(force=false,open=""){
    frame.setAttribute("sandbox",version==="previous"?"allow-scripts allow-downloads":"allow-scripts");
    const opensPanel=version==="integrated" && (scene==="sheet" || ["models","terms","presets","api","editor","blank"].includes(open));
    frame.addEventListener("load",()=>frame.contentWindow.postMessage({theme:$("theme").value},"*"));
-   $("stage").append(frame);entry={frame,opensPanel};cached.set(version,entry);
+   $("stage").append(frame);entry={frame,opensPanel,resume};cached.set(version,entry);
  }
  entry.frame.hidden=false;
  if(entry.scene!==scene || force){
    const compact=location.hash==="#"+scene+"-compact";
    const options=JSON.stringify({scene,theme,version,open,compact,reopenLast});
    const initial=scene==="empty"?"transcribe":scene;
-   entry.frame.srcdoc=pages[version].replace("<head>",()=>"<head><script>window.reviewOptions="+options+"<\/script>")
+    const toolDemo=version==="integrated" && toolScenes.some(([id])=>scene===id);
+    let source=toolDemo?pages.p2:pages[version];
+    // The current Launcher already ships its AI navigation.
+    if(version==="integrated" && !toolDemo){
+      source=source.replace(/<button id="navToolbox"[^>]*>.*?<\/button>/,button=>button+`
+        <button id="navAI" type="button" class="nav-item">
+          <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 5C11.3 10.7 12.3 11.7 18 13C12.3 14.3 11.3 15.3 10 21C8.7 15.3 7.7 14.3 2 13C7.7 11.7 8.7 10.7 10 5Z"/>
+            <path d="M19 2v6m-3-3h6"/>
+          </svg>
+          <span data-i18n="workspace_nav_ai">AI</span>
+        </button>`);
+    }
+    entry.frame.srcdoc=source.replace("<head>",()=>"<head><script>window.reviewOptions="+options+"<\/script>")
     .replace("/*INITIAL_ROUTE*/",()=>JSON.stringify(initial));
    entry.scene=scene;
- }else entry.frame.contentWindow.postMessage({theme},"*");
+ }else entry.frame.contentWindow.postMessage({theme,...resume},"*");
 }
 document.querySelectorAll("[data-version]").forEach(button=>button.onclick=()=>{version=button.dataset.version;render()});
 $("scene").onchange=()=>render(true);
@@ -107,11 +135,26 @@ $("rejectProbe").onchange=()=>cached.get("integrated")?.frame.contentWindow.post
 window.addEventListener("message",event=>{
  // A hidden preview can finish while the other version is on screen.
  const entry=[...cached.values()].find(item=>event.source===item.frame.contentWindow);
+ if(entry && entry===cached.get("integrated") && !entry.frame.hidden && event.data?.reviewNav){
+   const {reviewNav,scene,visibleSteps}=event.data;
+   if(!scenes.some(([id])=>id===scene) || !Array.isArray(visibleSteps))return;
+   entry.frame.hidden=true;
+   cached.delete("integrated");
+   if(parkedDraft)cached.set("integrated",parkedDraft);
+   $("scene").value=parkedDraft?.scene || scene;
+   parkedDraft=entry;
+   render(false,"",{reviewNav,visibleSteps});
+   return;
+ }
  if(entry && scenes.some(([id])=>id===event.data?.observedScene)){
    entry.scene=event.data.observedScene;
    if(entry===cached.get(version) && !entry.frame.hidden)$("scene").value=entry.scene;
  }
  if(event.source!==cached.get("integrated")?.frame.contentWindow)return;
+ if(event.data?.reviewReady && entry.resume){
+   entry.frame.contentWindow.postMessage(entry.resume,"*");
+   entry.resume=null;
+ }
  if(typeof event.data?.reviewReopenLast==="boolean")reopenLast=event.data.reviewReopenLast;
  // 沙箱会阻止弹层自动聚焦。等内容就绪后把键盘交给页面，支持直接按 Esc。
  if(event.data?.reviewReady && entry?.opensPanel && !entry.frame.hidden)entry.frame.contentWindow.focus();

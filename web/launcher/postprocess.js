@@ -1034,7 +1034,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   // 工具箱是独立页面：打开即切到工具箱页，关闭回到转写页。
   // 「仅配置」模式（自动后处理的「配置」按钮）显示「返回转写」入口。
-  function setOpen(open) {
+  function setOpen(open, tool = activeToolId) {
     if (!open) {
       toolboxOpenMode = "manual";
       cancelPendingAutoStep();
@@ -1043,9 +1043,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     syncPaths();
     if (open) {
       launcherRuntime.showPage("toolbox");
-      const activeTab = activeToolboxView().querySelector(".toolbox-tab.active:not(.hidden)")
-        || activeToolboxView().querySelector(".toolbox-tab:not(.hidden)");
-      if (activeTab) selectTool(activeTab.dataset.tool);
+      selectTool(tool || redesignUI.lastTool());
     } else if (launcherRuntime.getActivePage() === "toolbox") {
       launcherRuntime.navigateTo("transcribe");
     }
@@ -1155,7 +1153,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function moveToolFocus(event) {
-    const tools = [...event.currentTarget.closest('[role="tablist"]').querySelectorAll(".toolbox-tab:not(.hidden):not(:disabled)")];
+    const tools = [...event.currentTarget.closest('[role="tablist"]').querySelectorAll(".toolbox-tab:not(.hidden,.off-workspace,:disabled)")];
     const currentIndex = tools.indexOf(event.currentTarget);
     if (currentIndex < 0) return;
     const offset = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
@@ -1365,6 +1363,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       runningToolId = "";
     }
     $("toolboxProgress").classList.toggle("hidden", !busy);
+    recordingChoices.forEach(button => { button.disabled = busy; });
     ["toolboxScriptAlignmentModel", "runScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["toolboxTimestampScriptPath", "toolboxTimestampScriptText", "toolboxTimestampScriptModeText", "toolboxTimestampScriptModeFile", "pickToolboxTimestampScript", "toolboxTimestampLanguage", "toolboxTimestampSilenceMs", "toolboxTimestampSilenceDb", "toolboxTimestampAnchorsPath", "pickToolboxTimestampAnchors", "toolboxTimestampAudioTrack", "toolboxTimestampOutputDirectory", "pickToolboxTimestampOutput", "checkScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "postprocessManualReview", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
@@ -3415,8 +3414,15 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("llmModelChoicesToggle").addEventListener("click", () => setModelChoicesOpen(!modelChoicesOpen));
   $("generateWaveform").addEventListener("click", () => { void generateWaveformProject(false); });
   $("runWaveform").addEventListener("click", () => { void generateWaveformProject(true); });
-  $("toolboxRecordingInputMode").addEventListener("change", () => {
-    $("toolboxAlignmentProjectDropZone").classList.toggle("hidden", $("toolboxRecordingInputMode").value === "recording");
+  const recordingMode = $("toolboxRecordingInputMode");
+  const recordingChoices = document.querySelectorAll("[data-recording-mode]");
+  recordingChoices.forEach(button => button.addEventListener("click", () => {
+    recordingMode.value = button.dataset.recordingMode;
+    recordingMode.dispatchEvent(new Event("change", { bubbles: true }));
+  }));
+  recordingMode.addEventListener("change", () => {
+    recordingChoices.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.recordingMode === recordingMode.value)));
+    $("toolboxAlignmentProjectDropZone").classList.toggle("hidden", recordingMode.value === "recording");
   });
   $("cancelRecordingPreparation").addEventListener("click", () => { void bridge("cancel_recording_review", { taskId: recordingTaskId }); });
   $("runToolboxAlignment").addEventListener("click", () => { void runToolboxAlignment(); });
@@ -3817,10 +3823,16 @@ export function initLauncherPostprocess(launcherRuntime) {
       $("toolboxAlignmentTab").focus();
     }
   };
-  launcherRuntime.openToolbox = (projectPath) => {
+  launcherRuntime.openToolbox = (projectPath, workspace = "toolbox") => {
     redesignUI.close({ focus: false });
     toolboxOpenMode = "manual";
-    setOpen(true);
+    if (workspace === "ai") {
+      const operation = redesignUI.lastAI();
+      setOpen(true, "llm");
+      if (activeLlmOperation !== operation) switchLlmOperation(operation);
+      return;
+    }
+    setOpen(true, redesignUI.lastTool());
     if (typeof projectPath === "string" && projectPath) {
       if (activeToolboxSection !== "postprocess") selectTool("match");
       $("toolboxInputPath").value = projectPath;

@@ -13,6 +13,8 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   let currentStep = "";
   let currentTool = "match";
   let currentOperation = "translate_zh";
+  let lastTool = "match";
+  let lastAI = "proofread";
   let returnFocus = null;
   let movedPanel = null;
   let panelHome = null;
@@ -36,10 +38,10 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     ["extractAudio", "toolboxExtractAudioTab", "toolbox_extract_audio"],
     ["waveform", "toolboxWaveformTab", "toolbox_waveform"],
   ];
-  toolItems.forEach(([tool, id, key, operation], index) => {
-    if ([0, 4, 10].includes(index)) {
+  toolItems.forEach(([tool, id, key, operation]) => {
+    if (tool === "match" || tool === "scriptAlignment") {
       const heading = document.createElement("h3");
-      heading.dataset.i18n = ["toolbox_group_postprocess", "redesign_ai_group", "toolbox_group_utilities"][[0, 4, 10].indexOf(index)];
+      heading.dataset.i18n = tool === "match" ? "toolbox_group_postprocess" : "toolbox_group_utilities";
       nav.append(heading);
     }
     const button = $(id) || document.createElement("button");
@@ -69,10 +71,10 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
   }));
   mode.addEventListener("change", renderMatchOptions);
   clean.addEventListener("input", renderMatchOptions);
-  const legend = document.createElement("p");
-  legend.className = "toolbox-nav-legend";
-  legend.dataset.i18n = "redesign_pin_legend";
-  nav.append(legend);
+  const compactNav = window.matchMedia("(max-width: 660px)");
+  const orientNav = () => nav.setAttribute("aria-orientation", compactNav.matches ? "horizontal" : "vertical");
+  compactNav.addEventListener("change", orientNav);
+  orientNav();
   Object.values(panels).forEach((id) => slot.append($(id)));
   slot.before($("toolboxAudioTrackField"));
   // AI 模型供应商在设置页配置；保留原 select 作为协议与任务记忆桥。
@@ -110,11 +112,8 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     $("autoTranslateTarget").dispatchEvent(new Event("change", { bubbles: true }));
     switchOperation(`translate_${$("toolboxTranslateTarget").value}`);
   });
-  const footer = document.createElement("label");
-  footer.className = "toolbox-pin-footer check-field";
-  footer.innerHTML = '<input id="toolboxAutoAvailable" type="checkbox"><span data-i18n="redesign_auto_available"></span>';
-  slot.append(footer);
-  const pinToggle = footer.querySelector("input");
+  const pinToggle = $("toolboxAutoAvailable");
+  const footer = pinToggle.closest("label");
   const stepForTool = () => currentTool === "llm"
     ? ({ ai_cleanup: "cleanup", proofread: "proofread", resegment: "resegment", translate_zh: "translate", translate_en: "translate" }[currentOperation] || "")
     : ({ burnSubtitle: "burn" }[currentTool] || (steps.includes(currentTool) ? currentTool : ""));
@@ -232,7 +231,10 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
     if (tool === "llm") switchOperation(operation);
     nav.querySelector(".toolbox-tab.active")?.focus();
   });
-  $("autoPostprocessManage").addEventListener("click", () => { launcherRuntime.openToolbox(); selectTool("match"); });
+  $("autoPostprocessManage").addEventListener("click", () => {
+    launcherRuntime.openToolbox();
+    selectTool($("toolboxMatchTab").disabled ? "replace" : "match");
+  });
   document.addEventListener("keydown", (event) => {
     if (!currentStep || $("asrApiSheet")?.open) return;
     if (event.key === "Escape") { event.preventDefault(); close(); return; }
@@ -262,9 +264,15 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       configure.classList.toggle("needs-config", !ready(id));
     });
     renderMatchOptions();
+    const ai = currentTool === "llm";
+    $("toolboxPanel").classList.toggle("ai-active", ai);
+    $("workspaceHeading").textContent = tr(ai ? "ai_workspace" : "toolbox_title");
+    nav.parentElement.querySelector(".toolbox-compare-row").classList.toggle("hidden", ai);
+    syncNavHighlight();
     nav.querySelectorAll("[data-i18n]").forEach((node) => { node.textContent = tr(node.dataset.i18n); });
     nav.querySelectorAll(".toolbox-tab").forEach((button) => {
       const operation = button.dataset.operation;
+      button.classList.toggle("off-workspace", Boolean(operation) !== ai);
       const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       icon.classList.add("i"); icon.setAttribute("aria-hidden", "true");
       const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
@@ -275,31 +283,26 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       button.tabIndex = active ? 0 : -1;
       if (active) $("toolHeading").textContent = tr(button.dataset.i18n);
       const id = operation ? ({ ai_cleanup: "cleanup", translate: "translate" }[operation] || operation) : ({ burnSubtitle: "burn" }[button.dataset.tool] || button.dataset.tool);
-      if (steps.includes(id)) {
-        const dot = document.createElement("span"); dot.className = `step-dot${pins.has(id) ? " on" : ""}`; button.append(dot);
+      if (steps.includes(id) && pins.has(id)) {
+        const mark = document.createElement("span");
+        mark.className = "step-bookmark";
+        mark.setAttribute("aria-hidden", "true");
+        button.append(mark);
+        button.setAttribute("aria-description", tr("redesign_auto_available"));
+      } else {
+        button.removeAttribute("aria-description");
       }
     });
     $("autoPostprocessHiddenCount").textContent = tr("redesign_hidden_steps").replace("{count}", String(steps.length - visible.length));
     const id = stepForTool();
     footer.classList.toggle("hidden", !id || Boolean(currentStep));
     pinToggle.checked = pins.has(id);
-    const ocr = currentTool === "ocr";
-    $("toolboxPanel").classList.toggle("ocr-active", ocr);
-    if (!currentStep && panels[currentTool]) {
-      const container = ocr ? $("toolHeading").parentElement : $(panels[currentTool]);
-      if (footer.parentElement !== container) container.append(footer);
-    }
+    $("toolboxPanel").classList.toggle("ocr-active", currentTool === "ocr");
     $("toolboxLlmTitle").textContent = currentOperation === "combo" ? tr("toolbox_combo") : currentOperation === "custom" ? tr("toolbox_custom") : label(({ ai_cleanup: "cleanup", translate_zh: "translate", translate_en: "translate" }[currentOperation] || currentOperation));
     $("toolboxTranslateTarget").value = $("autoTranslateTarget").value;
     summary.textContent = tr("redesign_builtin_prompt");
-    footer.querySelector("span").textContent = tr(ocr ? "auto_postprocess_title" : "redesign_auto_available");
-    if (ocr) {
-      footer.dataset.title = tr("redesign_auto_available");
-      pinToggle.dataset.title = footer.dataset.title;
-    } else {
-      delete footer.dataset.title;
-      delete pinToggle.dataset.title;
-    }
+    footer.dataset.title = pinToggle.dataset.title = tr("auto_visibility_hint");
+    pinToggle.setAttribute("aria-description", footer.dataset.title);
     targetField.querySelector("label").textContent = tr("auto_translate_target");
     targetField.querySelectorAll("option").forEach((node) => { node.textContent = tr(node.dataset.i18n); });
     if (currentStep) renderSheet();
@@ -313,6 +316,22 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       steps.forEach((id) => { if (!pins.has(id)) $(checkboxes[id]).checked = false; });
       refresh();
     },
-    select(tool, operation) { currentTool = tool; currentOperation = operation; refresh(); },
+    lastTool: () => lastTool === "match" && $("toolboxMatchTab").disabled ? "replace" : lastTool,
+    // 翻译方向与转写抽屉共用，返回时按当前方向恢复对应的模型和提示词。
+    lastAI: () => lastAI.startsWith("translate_") ? `translate_${$("autoTranslateTarget").value}` : lastAI,
+    select(tool, operation) {
+      currentTool = tool;
+      currentOperation = operation;
+      // 配置抽屉复用真实面板，浏览步骤时不覆盖主导航的选择。
+      if (!currentStep && launcherRuntime.getActivePage() === "toolbox") {
+        if (tool === "llm") lastAI = operation;
+        else lastTool = tool;
+      }
+      refresh();
+      // 窄屏两组工具共用横向滚动条，切回时让已选项重新进入视口。
+      if (compactNav.matches && !currentStep && launcherRuntime.getActivePage() === "toolbox") {
+        nav.querySelector(".toolbox-tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      }
+    },
   };
 }

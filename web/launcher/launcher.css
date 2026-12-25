@@ -170,7 +170,7 @@ button:disabled {
   display: flex;
 }
 
-/* 左侧窄导航（改版阶段 2）：上方页面，底部帮助与设置；窄窗口只显示图标。 */
+/* 主导航：短标签随图标显示，低窗口保留帮助和设置入口。 */
 .app-nav {
   flex: 0 0 72px;
   display: flex;
@@ -205,6 +205,9 @@ button:disabled {
   width: 20px;
   height: 20px;
 }
+.nav-item > span[data-i18n] { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.app-nav:lang(en) { flex-basis: 84px; }
+.app-nav:lang(en) .nav-item { width: 76px; }
 
 .nav-item:hover:not(:disabled),
 .nav-item.open {
@@ -298,6 +301,9 @@ button:disabled {
 }
 
 .topbar .wordmark {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 17px;
   letter-spacing: 0;
   font-weight: 650;
@@ -307,6 +313,7 @@ button:disabled {
 .topbar-spacer {
   flex: 1 1 auto;
 }
+.topbar :is(.demo-badge, .topbar-link, .topbar-icon) { flex-shrink: 0; white-space: nowrap; }
 
 .topbar-link,
 .topbar-icon {
@@ -387,25 +394,31 @@ svg.i {
 }
 
 @media (max-width: 760px) {
-  .app-nav {
-    flex-basis: 56px;
-  }
-
-  .nav-item {
-    width: 44px;
-    padding: 10px 0;
-  }
-  .nav-item > span[data-i18n] {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
-  .topbar {
-    padding: 0 16px;
-  }
+  .app-nav { flex-basis: 64px; padding-block: 8px; }
+  .nav-item { width: 56px; padding: 6px 0; }
+  .topbar { padding-inline: 13px; gap: 6px; }
+  .topbar-link { padding-inline: 5px; }
+  .topbar .wordmark { font-size: 16px; }
+}
+@media (max-width: 670px) {
+  .topbar .version { display: none; }
+}
+@media (max-width: 555px) {
+  .topbar { flex-wrap: wrap; flex-basis: auto; gap: 4px 8px; padding: 6px 10px; }
+  .topbar .wordmark { flex: 1 1 135px; }
+  .topbar .demo-badge { font-size: 11px; padding: 2px 5px; }
+  .topbar .topbar-spacer { flex: 1 0 100%; height: 0; }
+  .topbar-link { font-size: 12px; }
+  .topbar-icon { margin-left: auto; }
+}
+@media (max-height: 600px) {
+  .app-nav { padding-block: 6px; gap: 2px; }
+  .nav-item { padding-block: 4px; gap: 2px; }
+}
+@media (max-height: 430px) {
+  .app-nav { overflow-y: auto; scrollbar-width: thin; }
+  .nav-item { flex-shrink: 0; }
+  .app-nav .help-menu { position: fixed; inset: auto auto 8px 72px; max-height: calc(100dvh - 16px); overflow-y: auto; }
 }
 
 body:not(.launcher-ready) .shell {
@@ -1379,20 +1392,14 @@ body:not(.launcher-ready) .shell {
   margin: 0;
 }
 
-/* 双语行序与「合并字幕」勾选项同行；勾选后才出现。 */
+/* 启用双语字幕后，在开关下方显示行序。 */
 .toolbox-merge-row {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   min-width: 0;
 }
 
-.toolbox-merge-row .check-field {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.toolbox-merge-row select,
 #autoTranslateBilingualOrder {
   flex: 0 1 170px;
   min-width: 0;
@@ -4124,19 +4131,22 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .toolbox-panel .check-field, .postprocess-pane-head .check-field { border: 0; background: transparent; padding: 0; }
 .auto-step-row.batch-unavailable .check-field { font-style: normal; }
 .auto-step-row .check-field { border: 0; background: transparent; padding: 0; }
-.toolbox-panel .toolbox-pin-footer { padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.review-options .check-field, .toolbox-panel .check-field:has(.auto-head-switch) {
+  flex-direction: row-reverse; justify-content: space-between; width: 100%; height: auto;
+  min-height: 26px; border: 0; padding: 0; gap: 12px; font-size: 14px; white-space: normal; cursor: pointer;
+}
+.check-field input.auto-head-switch { width: 32px; height: 18px; margin: 0; padding: 0; }
+.check-field:has(.auto-head-switch:disabled) { cursor: not-allowed; }
+.check-field input:is(.auto-head-switch, #toolboxAutoAvailable):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .toolbox-page {
   display: grid;
-  width: min(880px, calc(100% - 32px));
-  grid-template-columns: 182px minmax(0, 1fr);
+  width: min(930px, calc(100% - 44px));
+  grid-template-columns: 186px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
-  column-gap: 18px;
+  column-gap: 22px;
 }
 .toolbox-tool-nav { grid-row: 1 / -1; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; min-height: 0; padding-bottom: 14px; }
-.toolbox-tool-nav h3 { margin: 14px 10px 8px; color: var(--text-muted); font-size: 13px; font-weight: 600; }
-.toolbox-tool-nav .toolbox-tab { display: flex; align-items: center; gap: 8px; text-align: left; border: 0; padding: 8px 10px; background: transparent; font-size: 13px; min-height: 36px; }
-.toolbox-tool-nav .toolbox-tab.active { color: var(--accent); background: var(--bg-panel); box-shadow: var(--shadow-1); }
-.toolbox-nav-legend { margin: 12px 8px 0; color: var(--text-muted); font-size: 13px; line-height: 1.6; }
+.toolbox-tool-nav .off-workspace, .ai-active .toolbox-tool-nav h3 { display: none !important; }
 .toolbox-page > .toolbox-sticky, .toolbox-page > .toolbox-content, .toolbox-page > .toolbox-footer { grid-column: 2; min-width: 0; }
 .toolbox-page .toolbox-header { display: none; }
 #toolboxPostprocessTabList, #toolboxUtilitiesTabList { display: none; }
@@ -4145,12 +4155,24 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 #toolboxPanelSlot > .toolbox-panel { padding: 18px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--bg-panel); }
 #toolboxPanelSlot:empty { display: none; }
 #toolboxLlmTitle { margin: 0 0 14px; font-size: 15px; }
-.toolbox-pin-footer { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-secondary); }
+.toolbox-pin-footer {
+  flex-direction: row-reverse; flex: none; gap: 9px;
+  border: 0; padding: 5px 9px; margin: 0; background: var(--bg-raised);
+  border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--text-secondary);
+}
 .toolbox-panel details { margin-top: 14px; }
 .toolbox-panel details > summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
 .preset-collapsible > .toolbox-preset-label { display: none; }
-.step-dot { width: 7px; height: 7px; flex: none; border: 1px solid var(--border-strong); border-radius: 50%; margin-left: auto; }
-.step-dot.on { background: var(--accent); border-color: var(--accent); }
+.step-bookmark { margin-left: auto; }
+.step-bookmark, .toolbox-pin-footer::after {
+  content: ""; display: block; flex: none; width: 9px; height: 12px;
+  border-radius: 1px; background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 77%, 0 100%);
+}
+.toolbox-pin-footer:not(:has(:checked))::after {
+  background: var(--text-muted);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%, 0 0, 14% 10%, 14% 82%, 50% 65%, 86% 82%, 86% 10%, 14% 10%);
+}
 .step-number { width: 22px; height: 22px; display: grid; place-items: center; flex: none; border-radius: 6px; background: var(--bg-raised); color: var(--text-muted); font-size: 12px; }
 .auto-step-row { grid-template-columns: 22px minmax(100px, 1fr) auto auto; padding: 12px 4px; border: 0; border-radius: 0; gap: 8px 12px; }
 .auto-step-row + .auto-step-row { border-top: 1px solid var(--border-subtle); }
@@ -4189,9 +4211,6 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
   .postprocess-sheet-foot { flex-wrap: wrap; }
 }
 @media (max-width: 480px) {
-  .toolbox-page { grid-template-columns: minmax(0, 1fr); overflow-y: auto; display: block; }
-  .toolbox-tool-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 240px; }
-  .toolbox-tool-nav h3, .toolbox-nav-legend { grid-column: 1 / -1; }
   .postprocess-step-rail { width: 106px; }
   .postprocess-step-rail .step-number { display: none; }
   .postprocess-sheet-body, .postprocess-pane-head { padding-left: 12px; padding-right: 12px; }
@@ -4343,16 +4362,26 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #projectDialog .field-error:not(:empty) { margin-top: 8px; }
 
 /* 工具目录和当前任务共享一条稳定的分界线。 */
-.toolbox-directory { grid-row: 1 / -1; min-height: 0; overflow-y: auto; padding: 0 14px 16px 0; border-right: 1px solid var(--border-subtle); }
+.toolbox-directory { grid-row: 1 / -1; min-height: 0; overflow-y: auto; padding: 5px 10px 14px 0; border-right: 1px solid var(--border-subtle); scrollbar-width: thin; }
+.workspace-heading { margin: 0 0 16px 10px; font-size: 20px; line-height: 1.45; }
 .toolbox-directory .toolbox-tool-nav { overflow: visible; padding: 0; }
-.toolbox-directory .toolbox-tab.active { color: var(--accent); background: var(--accent-tint); box-shadow: none; }
-.toolbox-directory .toolbox-compare-row { display: grid; gap: 4px; margin-top: 16px; }
-.toolbox-directory .toolbox-chain-heading { margin: 0 10px 4px; color: var(--text-muted); font-size: 13px; }
-.toolbox-directory .toolbox-compare-row .ghost { text-align: left; color: var(--info); background: transparent; border: 0; padding: 8px 10px; font-size: 13px; }
-.toolbox-directory .toolbox-compare-row .ghost:hover { background: var(--bg-raised); }
+.toolbox-directory :is(h3, .toolbox-chain-heading) { margin: 12px 10px 5px; color: var(--text-muted); font-size: 14px; font-weight: 600; line-height: 21px; }
+.toolbox-tool-nav h3:first-child { margin-top: 0; }
+.toolbox-directory .toolbox-compare-row { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 2px 0 0; }
+.toolbox-directory :is(.toolbox-tab, .toolbox-compare-row .ghost) {
+  display: flex; flex: none; align-items: center; justify-content: flex-start; gap: 10px; width: 100%;
+  min-height: 34px; height: auto; padding: 6px 11px; border: 0; border-radius: 9px;
+  color: var(--text-secondary); background: transparent; box-shadow: none;
+  font-size: 14px; line-height: 1.45; font-weight: 400; white-space: normal; text-align: left;
+}
+.toolbox-directory svg.i { width: 17px; height: 17px; flex: none; color: var(--text-muted); }
+.toolbox-directory :is(.toolbox-tab, .toolbox-compare-row .ghost):enabled:not(.active):hover { background: var(--bg-raised); color: var(--text-primary); }
+.toolbox-directory .toolbox-tab.active, .nav-item.active:hover { color: var(--accent); background: var(--accent-tint); font-weight: 600; }
+.toolbox-directory .toolbox-tab.active svg.i { color: inherit; }
 .toolbox-page > .toolbox-sticky, .toolbox-page > .toolbox-content, .toolbox-page > .toolbox-footer { background: var(--bg-panel); padding-inline: 22px; }
 .toolbox-page > .toolbox-sticky { border-radius: 14px 14px 0 0; padding-top: 18px; max-height: 40vh; overflow-y: auto; }
-#toolHeading { margin: 0 0 14px; font-size: 20px; }
+.tool-heading-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; margin-bottom: 17px; }
+#toolHeading { margin: 0; font-size: 20px; font-weight: 650; line-height: 1.45; }
 #toolboxPanelSlot #toolboxLlmTitle { display: none; }
 .toolbox-page > .toolbox-footer { margin: 0; padding-block: 14px; }
 .toolbox-page #toolboxPanelSlot > .toolbox-panel { padding: 0; border: 0; }
@@ -4405,16 +4434,21 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   text-align: right;
 }
 .tune-body { margin: 0 16px; padding: 16px 0; border-top: 1px solid var(--border); }
-.tune .choices {
-  display: flex;
+.toolbox-panel .choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
   border-radius: 10px;
   background: var(--bg-base);
   padding: 4px;
 }
-.tune .choices button {
+.toolbox-panel .choices button {
   min-width: 0;
-  flex: 1;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: none;
   font-size: 13px;
   padding: 8px;
   border: none;
@@ -4422,7 +4456,31 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   color: var(--text-secondary);
   background: transparent;
 }
-.tune .choices button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.toolbox-panel .choices button[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
+.toolbox-panel .choices button[aria-pressed=false]:enabled:hover { background: var(--btn-bg-hover); color: var(--text-primary); }
+.toolbox-panel .segmented.choices { padding: 3px; border: 0; gap: 2px; }
+.toolbox-panel .segmented.choices button { min-height: 24px; height: auto; padding: 3px 10px; line-height: 18px; border-radius: 5px; }
+/* 亮色沿用早期原型「目标语言」的 .seg，保留工具箱的等宽与换行。 */
+[data-theme="light"] .toolbox-panel .choices {
+  gap: 0;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-raised);
+}
+[data-theme="light"] .toolbox-panel .choices button {
+  padding: 3px 12px;
+  line-height: 1.55;
+  border-radius: 7px;
+}
+[data-theme="light"] .toolbox-panel .choices button[aria-pressed=true] {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--bg-panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.toolbox-panel .choices button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.toolbox-input > .choices, #toolboxRecordingInputMode + .choices { margin-top: 9px; }
 .tune .flip {
   display: flex;
   align-items: center;
@@ -4463,9 +4521,17 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   .toolbox-directory { padding-right: 8px; }
   .tune summary small { white-space: normal; }
 }
+@media (max-width: 660px) {
+  .toolbox-page { display: block; width: calc(100% - 22px); overflow: auto; }
+  .toolbox-directory { display: flex; overflow-x: auto; padding: 0 0 8px; border: 0; gap: 2px; }
+  .toolbox-directory :is(.workspace-heading, h3, .toolbox-chain-heading) { display: none; }
+  .toolbox-directory :is(.toolbox-tool-nav, .toolbox-compare-row) { flex-direction: row; flex: none; margin: 0; }
+  .toolbox-directory :is(.toolbox-tab, .toolbox-compare-row .ghost) { width: auto; white-space: nowrap; }
+  .toolbox-page > .toolbox-sticky { max-height: none; overflow: visible; }
+  .toolbox-page > .toolbox-content { overflow: visible; }
+  .toolbox-page .toolbox-footer, .toolbox-page .toolbox-action-slot { flex-wrap: wrap; }
+}
 @media (max-width: 600px) {
-  .toolbox-directory { max-height: 200px; margin-bottom: 14px; border: none; }
-  .toolbox-directory .toolbox-tool-nav { max-height: none; }
   .project-toolbar { gap: 8px; }
   .toolbox-page > .toolbox-sticky { max-height: none; }
   .tune summary small { display: none; }
@@ -4474,35 +4540,11 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 /* OCR 工作区与自动后处理抽屉共用同一组选区控件。 */
 .ocr-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .ocr-intro, .ocr-path-icon, .ocr-folder-icon, #ocrReportHint { display: none; }
-.ocr-active .tool-heading-row, #toolboxOcrPanel .ocr-row {
+#toolboxOcrPanel .ocr-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-}
-.ocr-active #toolHeading { margin: 0; }
-.ocr-active .toolbox-pin-footer {
-  display: inline-flex;
-  align-items: center;
-  flex-direction: row-reverse;
-  gap: 10px;
-  margin: 0;
-  border: none;
-  border-radius: 9px;
-  padding: 8px 10px;
-  background: var(--bg-input);
-  cursor: pointer;
-}
-.ocr-active .toolbox-pin-footer::after {
-  content: "";
-  width: 10px;
-  height: 14px;
-  background: var(--text-muted);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%, 0 0, 14% 10%, 14% 82%, 50% 65%, 86% 82%, 86% 10%, 14% 10%);
-}
-.ocr-active .toolbox-pin-footer:has(:checked)::after {
-  background: var(--accent);
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
 }
 .ocr-active .ocr-intro { display: block; margin: 8px 0 18px; font-size: 14px; }
 .ocr-active #toolboxInputDropZone { margin: 0 0 18px; }
@@ -4847,6 +4889,6 @@ button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margi
 
 .combo-tasks { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; color: var(--text-primary); }
 .combo-tasks legend { padding: 0; }
-.combo-task-options { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.combo-task-options { display: grid; gap: 10px; margin-top: 8px; }
 .combo-task-options .check-field { min-width: 0; height: auto; min-height: 30px; white-space: normal; }
 .combo-task-options .check-field span { overflow-wrap: anywhere; }

@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxComboTab').click();
 });
 
@@ -146,7 +146,7 @@ test('disabled resegment ignores old invalid maximum and requirements stay out o
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxComboTab').click();
   const initial = await page.evaluate(() => JSON.parse(localStorage.getItem('maw.launcher.llm.prompts')));
   expect(initial.proofread).toBe('旧要求');

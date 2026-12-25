@@ -1,0 +1,32 @@
+/* P2 · reuse the desktop Launcher theme and control sizes. */
+#toolboxPanel .p2-away, #toolboxInputDropZone > .toolbox-input-heading,
+#toolboxPanel:not(.p2-editing) #toolboxInputDropZone > .path-row { display:none }
+.p2-source, .p2-actions {
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+}
+#toolboxPanel .workspace-title { flex-wrap:wrap }
+#toolboxPanel #toolboxInputDropZone { background:var(--bg-base); padding:12px; border-radius:var(--radius-md); margin:0 0 16px }
+.p2-source select, #p2Model { flex:1 1 160px; min-width:0; max-width:100% }
+#toolboxPanel #toolboxLlmPanel .llm-title-row { flex-wrap:wrap }
+#toolboxPanel #toolboxLlmPanel #postprocessProviderStatus { flex-basis:130px }
+#toolboxPanel .combo-task-options { display:grid; gap:10px }
+.p2-source svg { color:var(--accent) }
+#p2Hint, #p2Result small, #p2Output, #p2Meta {
+  color:var(--text-muted); font-size:13px; line-height:1.6;
+}
+#p2Hint, .p2-editing #toolboxInputDropZone .path-row { margin:8px 0 0 }
+.p2-source label { font-weight:600; font-size:13px }
+#p2Result {
+  width:min(460px,94vw); padding:22px; background:var(--bg-panel); color:var(--text-primary);
+  border:1px solid var(--border); border-radius:var(--radius-lg); box-shadow:var(--shadow-3); overflow-wrap:anywhere;
+}
+#p2Result::backdrop { background:color-mix(in srgb,var(--text-primary) 22%,transparent) }
+#p2Result h2 { margin:0; font-size:18px }
+.p2-example { background:var(--bg-base); padding:16px; border-radius:var(--radius-md) }
+.p2-example p { margin:8px 0 16px }
+.p2-example #p2After { margin-bottom:0; font-weight:600; white-space:pre-line }
+.p2-actions { justify-content:flex-end; margin-top:20px }
+@media(max-width:660px) {
+  .p2-source select, #p2Model { order:1; flex-basis:100% }
+  .p2-source button { margin-left:auto }
+}

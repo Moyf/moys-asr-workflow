@@ -1,12 +1,12 @@
   // Keep the real Launcher controls, handlers and translated strings.
-  const directory=nav.parentElement, heading=document.createElement("h2");
+  const directory=nav.parentElement, heading=$("workspaceHeading")||document.createElement("h2");
   heading.className="workspace-heading";
   directory.prepend(heading);
   const settingsLink=$("openLlmSettings"), settingsHome=settingsLink.parentElement;
-  const compareButtons=[$("openTranscriptCompare"),$("openTimestampCompare")];
+  const compareButtons=window.p2Preview?[]:[$("openTranscriptCompare"),$("openTimestampCompare")];
   const fieldRows=Array.from($("toolboxPanel").querySelectorAll('button[id^="pick"]')).filter(b=>b.closest('.path-row,.input-action-row'));
   const originalPicker = $("pickToolboxInput").cloneNode(true);
-  const checkboxesInPanels=Array.from(slot.querySelectorAll('label.check-field > input[type="checkbox"]')).filter(el=>el!==pinToggle);
+  const checkboxesInPanels=window.p2Preview?[]:Array.from(slot.querySelectorAll('label.check-field > input[type="checkbox"]')).filter(el=>el!==pinToggle);
   const originalRoles=new Map(checkboxesInPanels.map(el=>[el,el.getAttribute("role")]));
   const panelSymbol=id=>{
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -20,7 +20,7 @@
   const modelIcon=panelSymbol("brain");
   const info=llmPanel.querySelector(".toolbox-panel-hint");
   const holder=info.nextElementSibling;
-  const llmCopy={ai_cleanup:"cleanup",proofread:"proofread",resegment:"resegment",translate_en:"translate",translate_zh:"translate",custom:"custom"};
+  const llmCopy={combo:"combo",ai_cleanup:"cleanup",proofread:"proofread",resegment:"resegment",translate_en:"translate",translate_zh:"translate",custom:"custom"};
   function renderControls(split,llm){
     heading.hidden=!split;
     modelLabel.hidden=!split;

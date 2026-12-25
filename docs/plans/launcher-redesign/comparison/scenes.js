@@ -2,7 +2,10 @@
 const reviewMedia = "D:\\Videos\\访谈\\访谈-第三期-完整版.mp4";
 const reviewDemoKey = "sk-" + "x".repeat(28) + "demo";
 window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
-  const { scene, theme, version } = window.reviewOptions;
+  const { scene, theme } = window.reviewOptions;
+  // P2 uses the working tree's progress renderer. Only P1 has the synthetic
+  // step timeline, estimate helpers and batch preview installed.
+  const version = window.p2Preview ? "current" : window.reviewOptions.version;
   const postDemo=scene==="postprocess" && version==="integrated";
   const doneDemo=scene==="done" && version==="integrated";
   const reviewResult=(srtPath,stepTotal,keep,request)=>({
@@ -149,6 +152,9 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
     parent.postMessage({observedScene:next},"*");
   }
   document.addEventListener("click",()=>requestAnimationFrame(reportScene));
+  document.addEventListener("keydown",event=>{
+    if(event.target.closest?.("#toolboxToolNav"))requestAnimationFrame(reportScene);
+  });
   window.addEventListener("mawpagechange",()=>requestAnimationFrame(reportScene));
   const observer = new MutationObserver(reportScene);
   for (const id of ["taskProgressLive","transcriptionResult"]) {

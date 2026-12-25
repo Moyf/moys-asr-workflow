@@ -95,6 +95,13 @@
       <button id="navTranscribe" class="nav-item active" type="button" data-nav-page="transcribe" aria-current="page"><svg class="i" aria-hidden="true"><use href="#i-mic"></use></svg><span data-i18n="nav_transcribe">转写</span></button>
       <button id="navBatch" class="nav-item" type="button" data-nav-page="batch"><svg class="i" aria-hidden="true"><use href="#i-stack"></use></svg><span data-i18n="nav_batch">批量</span><span id="navBatchCount" class="nav-badge hidden" aria-live="polite"></span></button>
       <button id="navToolbox" class="nav-item" type="button" data-nav-page="toolbox"><svg class="i" aria-hidden="true"><use href="#i-tool"></use></svg><span data-i18n="nav_toolbox">工具箱</span></button>
+      <button id="navAI" class="nav-item" type="button" data-nav-page="ai" data-i18n-title="redesign_ai_group">
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 5C11.3 10.7 12.3 11.7 18 13C12.3 14.3 11.3 15.3 10 21C8.7 15.3 7.7 14.3 2 13C7.7 11.7 8.7 10.7 10 5Z"/>
+          <path d="M19 2v6m-3-3h6"/>
+        </svg>
+        <span data-i18n="nav_ai">AI</span>
+      </button>
       <button id="navProjects" class="nav-item" type="button" data-nav-page="projects"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="nav_projects">工程</span></button>
       <div class="nav-spacer"></div>
       <div class="help-wrap">
@@ -470,12 +477,12 @@
             </div>
             <div class="review-options">
               <label class="check-field" for="autoManualReview">
-                <input id="autoManualReview" type="checkbox" aria-describedby="autoManualReviewHint">
+                <input id="autoManualReview" class="auto-head-switch" type="checkbox" role="switch" aria-describedby="autoManualReviewHint">
                 <span data-i18n="review_manual">人工核验</span>
               </label>
               <p id="autoManualReviewHint" class="hint" data-i18n="review_auto_hint">口播整理、校对、断句后暂停，兼容步骤合并核验。翻译单独确认。</p>
               <label class="check-field hidden" id="autoReviewBoldField" for="autoReviewBold">
-                <input id="autoReviewBold" type="checkbox">
+                <input id="autoReviewBold" class="auto-head-switch" type="checkbox" role="switch">
                 <span data-i18n="review_bold">同时建议重点加粗</span>
               </label>
             </div>
@@ -667,18 +674,25 @@
     </dialog>
     </div>
     </section>
-    <section id="pageToolbox" class="page hidden" data-page="toolbox" aria-labelledby="toolboxTitle">
+    <section id="pageToolbox" class="page hidden" data-page="toolbox" aria-labelledby="workspaceHeading">
   <div id="toolboxPanel" class="toolbox-page">
     <div class="toolbox-directory">
-      <nav id="toolboxToolNav" class="toolbox-tool-nav" role="tablist" aria-label="工具" data-i18n-aria-label="toolbox_title" aria-orientation="vertical"></nav>
+      <h2 id="workspaceHeading" class="workspace-heading"></h2>
+      <nav id="toolboxToolNav" class="toolbox-tool-nav" role="tablist" aria-labelledby="workspaceHeading" aria-orientation="vertical"></nav>
           <div class="toolbox-compare-row">
             <span class="toolbox-chain-heading" data-i18n="toolbox_compare_heading">对比工具</span>
-            <button id="openTranscriptCompare" class="ghost" type="button" data-i18n="toolbox_open_transcript_compare">转写对比</button>
-            <button id="openTimestampCompare" class="ghost" type="button" data-i18n="toolbox_open_timestamp_compare">时间码对比</button>
+            <button id="openTranscriptCompare" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="toolbox_open_transcript_compare">转写对比</span></button>
+            <button id="openTimestampCompare" class="ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-clock"></use></svg><span data-i18n="toolbox_open_timestamp_compare">时间码对比</span></button>
           </div>
     </div>
     <div class="toolbox-sticky">
-      <div class="tool-heading-row"><h2 id="toolHeading"></h2></div>
+      <div class="tool-heading-row workspace-title">
+        <h2 id="toolHeading"></h2>
+        <label class="toolbox-pin-footer check-field hidden">
+          <input id="toolboxAutoAvailable" type="checkbox" role="switch" data-tooltip-on-focus>
+          <span data-i18n="redesign_auto_available">在转写页显示</span>
+        </label>
+      </div>
       <p class="hint ocr-intro" data-i18n="toolbox_ocr_hint">识别视频里的文字，禁用与画面重复的字幕。原文和时间码保持不变。</p>
       <header class="toolbox-header">
         <h2 id="toolboxTitle" data-i18n="toolbox_title">工具箱</h2>
@@ -778,7 +792,7 @@
         <p class="hint toolbox-panel-hint" data-i18n="toolbox_waveform_hint">仅使用上方媒体生成带内嵌波形的媒体工程，不需要字幕或转写。</p>
         <div class="field toolbox-waveform-spectral-field">
           <label class="check-field" for="toolboxGenerateSpectral" data-i18n-title="generate_spectral_title">
-            <input id="toolboxGenerateSpectral" type="checkbox">
+            <input id="toolboxGenerateSpectral" class="auto-head-switch" type="checkbox" role="switch">
             <span data-i18n="generate_spectral">生成频谱数据</span>
           </label>
           <p class="hint" data-i18n="generate_spectral_hint">默认只生成 reapeaks 波形层；勾选后会额外计算频谱，耗时和文件体积都会增加。</p>
@@ -804,7 +818,7 @@
         <div class="field toolbox-input manuscript-source">
           <label id="toolboxTimestampScriptLabel" for="toolboxTimestampScriptPath" data-i18n="toolbox_script_alignment_script">准确文稿</label>
           <input type="hidden" id="toolboxTimestampScriptMode" value="file">
-          <div class="segmented" role="group" aria-labelledby="toolboxTimestampScriptLabel">
+          <div class="segmented choices" role="group" aria-labelledby="toolboxTimestampScriptLabel">
             <button type="button" class="segment" id="toolboxTimestampScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
             <button type="button" class="segment active" id="toolboxTimestampScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
           </div>
@@ -870,11 +884,15 @@
       <section id="toolboxAlignmentPanel" class="toolbox-panel hidden toolbox-utility-panel" role="tabpanel" aria-labelledby="toolboxAlignmentTab">
         <p class="hint toolbox-panel-hint" data-i18n="toolbox_alignment_hint">适合初版 ASR 中有口吃、重录、重复或顺序混乱的口播；需要 MAW 工程和校对文稿，人工选择 take 后导出新工程。</p>
         <div class="field" style="margin-bottom:12px">
-          <label for="toolboxRecordingInputMode" data-i18n="toolbox_recording_input_mode">输入方式</label>
-          <select id="toolboxRecordingInputMode">
+          <label id="recordingInputLabel" data-i18n="toolbox_recording_input_mode">输入方式</label>
+          <select id="toolboxRecordingInputMode" class="hidden" aria-labelledby="recordingInputLabel">
             <option value="project" data-i18n="toolbox_recording_input_project">使用已有原始 ASR 工程</option>
             <option value="recording" data-i18n="toolbox_recording_input_audio">从录音开始</option>
           </select>
+          <div class="choices" role="group" aria-labelledby="recordingInputLabel">
+            <button type="button" data-recording-mode="project" aria-pressed="true" data-i18n="toolbox_recording_input_project">使用已有原始 ASR 工程</button>
+            <button type="button" data-recording-mode="recording" aria-pressed="false" data-i18n="toolbox_recording_input_audio">从录音开始</button>
+          </div>
           <p class="hint" style="margin-top:10px" data-i18n="toolbox_recording_input_hint">从录音开始会使用主界面当前 ASR 提供者、模型、音轨和输出位置；不执行文稿替换或 AI 自动后处理。额外内容默认保留。</p>
           <button id="cancelRecordingPreparation" class="ghost hidden" type="button" style="margin-top:10px" data-i18n="toolbox_recording_stop">停止转写</button>
         </div>
@@ -897,7 +915,7 @@
               <span id="toolboxAlignmentScriptName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
             </div>
             <input type="hidden" id="toolboxAlignmentScriptMode" value="file">
-            <div class="segmented" role="group" aria-labelledby="toolboxAlignmentScriptLabel">
+            <div class="segmented choices" role="group" aria-labelledby="toolboxAlignmentScriptLabel">
               <button type="button" class="segment" id="toolboxAlignmentScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
               <button type="button" class="segment active" id="toolboxAlignmentScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
             </div>
@@ -917,7 +935,7 @@
         </div>
         <div id="toolboxAlignmentGapSettings" class="adv-group toolbox-alignment-gap-settings">
           <label class="check-field" for="toolboxAlignmentAutoSilence">
-            <input id="toolboxAlignmentAutoSilence" type="checkbox" aria-controls="toolboxAlignmentGapParameters">
+            <input id="toolboxAlignmentAutoSilence" class="auto-head-switch" type="checkbox" role="switch" aria-controls="toolboxAlignmentGapParameters">
             <span data-i18n="toolbox_alignment_gap_heading">自动标记静音</span>
           </label>
           <div id="toolboxAlignmentGapParameters" class="hidden">
@@ -977,8 +995,8 @@
         </div>
         <div class="toolbox-green-screen-option">
           <div class="toolbox-green-screen-checks">
-            <label class="check-field" for="toolboxGreenScreen"><input id="toolboxGreenScreen" type="checkbox"><span data-i18n="toolbox_green_screen">生成绿幕视频</span></label>
-            <label id="toolboxGreenScreenAudioField" class="check-field hidden" for="toolboxGreenScreenIncludeAudio"><input id="toolboxGreenScreenIncludeAudio" type="checkbox"><span data-i18n="toolbox_green_screen_include_audio">附带音轨</span></label>
+            <label class="check-field" for="toolboxGreenScreen"><input id="toolboxGreenScreen" class="auto-head-switch" type="checkbox" role="switch"><span data-i18n="toolbox_green_screen">生成绿幕视频</span></label>
+            <label id="toolboxGreenScreenAudioField" class="check-field hidden" for="toolboxGreenScreenIncludeAudio"><input id="toolboxGreenScreenIncludeAudio" class="auto-head-switch" type="checkbox" role="switch"><span data-i18n="toolbox_green_screen_include_audio">附带音轨</span></label>
           </div>
           <div id="toolboxGreenScreenSizeField" class="field hidden">
             <label for="toolboxGreenScreenSize" data-i18n="toolbox_green_screen_size">视频尺寸</label>
@@ -1065,7 +1083,7 @@
         <div class="field manuscript-source">
           <label id="postprocessScriptLabel" for="postprocessScriptPath" data-i18n="toolbox_manuscript">文稿</label>
           <input type="hidden" id="postprocessScriptMode" value="file">
-          <div class="segmented" role="group" aria-labelledby="postprocessScriptLabel">
+          <div class="segmented choices" role="group" aria-labelledby="postprocessScriptLabel">
             <button type="button" class="segment" id="postprocessScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
             <button type="button" class="segment active" id="postprocessScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
           </div>
@@ -1302,9 +1320,9 @@
           <fieldset class="combo-tasks">
             <legend data-i18n="combo_tasks">组合任务</legend>
             <div class="combo-task-options">
-              <label class="check-field"><input id="comboProofread" type="checkbox" checked><span data-i18n="combo_proofread">AI 校对</span></label>
-              <label class="check-field"><input id="comboResegment" type="checkbox" checked><span data-i18n="combo_resegment">重新断句</span></label>
-              <label class="check-field"><input id="comboBold" type="checkbox"><span data-i18n="combo_bold">加粗关键词</span></label>
+              <label class="check-field"><input id="comboProofread" class="auto-head-switch" type="checkbox" role="switch" checked><span data-i18n="combo_proofread">AI 校对</span></label>
+              <label class="check-field"><input id="comboResegment" class="auto-head-switch" type="checkbox" role="switch" checked><span data-i18n="combo_resegment">重新断句</span></label>
+              <label class="check-field"><input id="comboBold" class="auto-head-switch" type="checkbox" role="switch"><span data-i18n="combo_bold">加粗关键词</span></label>
             </div>
           </fieldset>
           <p id="comboBoldHint" class="hint" style="margin-top: 8px;" data-i18n="combo_bold_hint" hidden>整行已加粗时，关键词的差别可能不明显。</p>
@@ -1324,7 +1342,7 @@
           <p id="postprocessCleanupScriptPathError" class="field-error"></p>
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_task_hint">整理重录、真重复与句内磕巴，保留原始文字；删除写为空隙，存疑写为待核查区段。</p>
           <label class="check-field" for="postprocessCleanupReviewEnabled" style="margin-top: 12px;">
-            <input id="postprocessCleanupReviewEnabled" type="checkbox">
+            <input id="postprocessCleanupReviewEnabled" class="auto-head-switch" type="checkbox" role="switch">
             <span data-i18n="toolbox_cleanup_review">追加 AI 复查</span>
           </label>
           <p class="hint" style="margin-top: 8px;" data-i18n="toolbox_cleanup_review_hint">默认关闭。开启后追加漏清扫描与剪后安全审计，会增加请求次数；每个阶段均保存本地记录。</p>
@@ -1338,21 +1356,21 @@
         <div style="margin-top: 16px;">
           <div id="toolboxReviewOptions" class="review-options">
             <label class="check-field" for="postprocessManualReview">
-              <input id="postprocessManualReview" type="checkbox" aria-describedby="toolboxReviewHint">
+              <input id="postprocessManualReview" class="auto-head-switch" type="checkbox" role="switch" aria-describedby="toolboxReviewHint">
               <span data-i18n="review_manual">人工核验</span>
             </label>
             <p id="toolboxReviewHint" class="hint" data-i18n="review_hint">生成建议后暂停，确认后再输出。</p>
           </div>
           <label class="check-field" for="postprocessGenerateComparison">
-            <input id="postprocessGenerateComparison" type="checkbox" aria-describedby="postprocessGenerateComparisonHint">
+            <input id="postprocessGenerateComparison" class="auto-head-switch" type="checkbox" role="switch" aria-describedby="postprocessGenerateComparisonHint">
             <span data-i18n="toolbox_generate_comparison">生成处理前后对比结果</span>
           </label>
-          <p id="postprocessGenerateComparisonHint" class="hint" style="margin-top: 3px;" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</p>
+          <p id="postprocessGenerateComparisonHint" class="hint" style="margin-top: 8px;" data-i18n="toolbox_generate_comparison_hint">同时生成本地 HTML，可查看原文、处理结果及待核查原因。</p>
         </div>
         <div id="postprocessTranslationOptions" class="toolbox-translation-options hidden">
           <div class="toolbox-merge-row">
             <label class="check-field" for="postprocessMergeBilingual">
-              <input id="postprocessMergeBilingual" type="checkbox">
+              <input id="postprocessMergeBilingual" class="auto-head-switch" type="checkbox" role="switch">
               <span data-i18n="toolbox_merge_bilingual">合并双语字幕</span>
             </label>
             <select id="postprocessBilingualOrder" class="hidden">
@@ -1362,13 +1380,13 @@
           </div>
           <p class="hint" data-i18n="merge_bilingual_hint">SRT 将原文与译文上下合并；MOSP 始终保留可编辑的主副双轨。</p>
           <label class="check-field" for="postprocessBackfill">
-            <input id="postprocessBackfill" type="checkbox">
+            <input id="postprocessBackfill" class="auto-head-switch" type="checkbox" role="switch">
             <span data-i18n="toolbox_backfill_subtitles">只翻译外文语句</span>
           </label>
           <p class="hint" data-i18n="backfill_subtitles_hint">适用于仅有少量语音需要翻译的情况，将翻译后文本直接回填替换。例如7句中文+3句英文，选择「翻译成中文」并启用回填，将得到10句中文字幕。</p>
           <div class="translation-skip-target">
             <label class="check-field" for="postprocessSkipTarget">
-              <input id="postprocessSkipTarget" type="checkbox" checked>
+              <input id="postprocessSkipTarget" class="auto-head-switch" type="checkbox" role="switch" checked>
               <span data-i18n="translation_skip_target">跳过已是目标语言的字幕</span>
             </label>
             <p class="hint" data-i18n="translation_skip_target_hint">关闭后将所有非空字幕交给模型翻译；遇到误判时可关闭。</p>
@@ -1415,7 +1433,7 @@
             </div>
           </div>
           <label class="check-field" for="postprocessReplacementTrim">
-            <input id="postprocessReplacementTrim" type="checkbox" checked>
+            <input id="postprocessReplacementTrim" class="auto-head-switch" type="checkbox" role="switch" checked>
             <span data-i18n="toolbox_replace_trim">自动去除前后空白</span>
           </label>
           <div class="replace-rule-preview">

@@ -2,8 +2,8 @@ import {buildLauncher} from '../../../../scripts/build-launcher.mjs';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 
-export async function buildPrevious(read, local, replace) {
-  const {code}=await buildLauncher(undefined,{transform(path,src){
+export async function buildPrevious(read, local, replace, root) {
+  const {code}=await buildLauncher(root,{transform(path,src){
    if(path.endsWith('launcher-settings-startup.js'))return src.replace('await waitForBackend()','null');
    if(path.endsWith('launcher-postprocess-ui.js'))return src.replace('const visibleSteps =', 'window.setPreviewPins = ids => { pins = new Set(ids); hasPreference=true; }; const visibleSteps =');
    if(path.endsWith('launcher-mock-api.js'))return src

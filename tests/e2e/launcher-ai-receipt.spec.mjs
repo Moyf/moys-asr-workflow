@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function runTool(page, tab, response) {
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator(tab).click();
   await page.locator('#toolboxInputPath').fill('source.mosp');
   await page.evaluate(data => {

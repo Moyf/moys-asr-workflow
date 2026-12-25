@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function start(page, tab = 'toolboxComboTab', outputMode) {
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#' + tab).click();
   await page.locator('#toolboxInputPath').fill('source.srt');
   if (outputMode) await page.locator('#postprocessOutputMode').selectOption(outputMode);

@@ -1,0 +1,38 @@
+/* Both integrated previews use the same automatic-step bookmarks. */
+.revised .tool-heading-row .toolbox-pin-footer {
+  display:flex; flex-direction:row-reverse; align-items:center; gap:9px;
+  border:0; padding:5px 9px; margin:0; background:var(--bg-raised);
+  border-radius:8px; cursor:pointer;
+}
+.revised #toolboxToolNav .step-dot:not(.on) { display:none }
+.revised #toolboxToolNav .step-dot.on,
+.revised .tool-heading-row .toolbox-pin-footer::after {
+  content:""; display:block; flex:none; width:9px; height:12px;
+  border:0; border-radius:1px; background:var(--accent);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 77%,0 100%);
+}
+.revised .tool-heading-row .toolbox-pin-footer:not(:has(:checked))::after {
+  background:var(--text-muted);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%,0 0,14% 10%,14% 82%,50% 65%,86% 82%,86% 10%,14% 10%);
+}
+
+/* Keep labels visible inside the review frame, including split views. */
+#appNav .nav-item > span[data-i18n] {
+  position:static; width:auto; height:auto; max-width:100%;
+  clip:auto; overflow:visible; white-space:normal; overflow-wrap:anywhere;
+}
+@media (max-width:760px) {
+  #appNav { flex-basis:64px; padding-block:8px }
+  #appNav .nav-item { width:56px; padding:6px 0 }
+}
+#appNav:lang(en) { flex-basis:84px }
+#appNav:lang(en) .nav-item { width:76px }
+@media (max-height:600px) {
+  #appNav { padding-block:6px; gap:2px }
+  #appNav .nav-item { padding-block:4px; gap:2px }
+}
+@media (max-height:430px) {
+  #appNav { overflow-y:auto; scrollbar-width:thin }
+  #appNav .nav-item { flex-shrink:0 }
+  #appNav .help-menu { position:fixed; inset:auto auto 8px 72px; max-height:calc(100dvh - 16px); overflow-y:auto }
+}

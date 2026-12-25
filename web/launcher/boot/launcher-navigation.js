@@ -26,9 +26,14 @@ function showPage(page) {
   if (section === "transcribe") syncFixedFooterClearance();
   if (previous !== page) window.dispatchEvent(new CustomEvent("mawpagechange", { detail: { page, previous } }));
 }
+// 两个导航入口共用工具面板、输入文件和任务状态。
+function currentNavPage() {
+  return activePage === "toolbox" && $("toolboxPanel").classList.contains("ai-active") ? "ai" : activePage;
+}
 function syncNavHighlight() {
+  const page = currentNavPage();
   document.querySelectorAll("[data-nav-page]").forEach((item) => {
-    const active = item.dataset.navPage === activePage;
+    const active = item.dataset.navPage === page;
     item.classList.toggle("active", active);
     if (active) item.setAttribute("aria-current", "page");
     else item.removeAttribute("aria-current");
@@ -36,6 +41,7 @@ function syncNavHighlight() {
 }
 function navigateTo(page) {
   if (page === "settings") { openSettings(); return; }
+  if (page === "ai") { launcherRuntime?.openToolbox?.(undefined, "ai"); return; }
   if (page === "toolbox" && launcherRuntime?.openToolbox) { launcherRuntime.openToolbox(); return; }
   if (page === "transcribe" || page === "batch") {
     launcherRuntime?.setTranscribeMode?.(page === "batch" ? "batch" : "single");
