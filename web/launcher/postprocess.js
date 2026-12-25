@@ -87,6 +87,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let postprocessApiKeyRequest = 0;
   let alignmentGapRemove = null;
   let mediaToolRunning = false;
+  let mediaToolOperationId = "";
   let mediaToolCancelling = false;
   let mediaToolLogLines = [];
   let audioTracks = [];
@@ -1191,6 +1192,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function renderMediaToolLog(event) {
+    if (event?.operationId && (event.operationId !== mediaToolOperationId || mediaToolCancelling)) return;
     const message = String(event?.message || "").trim();
     const box = $("toolboxMediaLog");
     const text = $("toolboxMediaLogText");
@@ -1200,6 +1202,20 @@ export function initLauncherPostprocess(launcherRuntime) {
     text.textContent = mediaToolLogLines.join("\n");
     box.classList.remove("hidden");
     text.scrollTop = text.scrollHeight;
+  }
+
+  function renderMediaToolStage(event) {
+    if (!mediaToolRunning || mediaToolCancelling || event.operationId !== mediaToolOperationId) return;
+    const key = {
+      encoder_probe: "toolbox_stage_encoder_probe",
+      media_probe: "toolbox_stage_media_probe",
+      subtitle_prep: "toolbox_stage_subtitle_prep",
+      encoding: "toolbox_stage_encoding",
+      encoding_retry: "toolbox_stage_encoding_retry",
+      extracting: "toolbox_status_extracting",
+      output_commit: "toolbox_stage_output_commit",
+    }[event.stage];
+    if (key) setResult(t(key).replace("{encoder}", String(event.encoder || "").toUpperCase()));
   }
 
   function renderPostprocessStatus(event) {
@@ -2941,10 +2957,12 @@ export function initLauncherPostprocess(launcherRuntime) {
     setFieldError("toolboxBurnSubtitlePath", "");
     beginMediaToolLog();
     mediaToolRunning = true;
+    mediaToolOperationId = newPostprocessOperationId();
     mediaToolCancelling = false;
-    setBusy(true, "toolbox_status_burning");
+    setBusy(true, "toolbox_stage_waiting");
     try {
       const result = await bridge("run_burn_subtitles", {
+        operationId: mediaToolOperationId,
         mediaPath: greenScreen && !includeAudio ? "" : mediaPath,
         subtitlePath,
         greenScreen,
@@ -2972,6 +2990,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
     } finally {
       mediaToolRunning = false;
+      mediaToolOperationId = "";
       mediaToolCancelling = false;
       setBusy(false);
       renderMediaToolAction();
@@ -3002,10 +3021,11 @@ export function initLauncherPostprocess(launcherRuntime) {
     setFieldError("toolboxAudioTrack", "");
     beginMediaToolLog();
     mediaToolRunning = true;
+    mediaToolOperationId = newPostprocessOperationId();
     mediaToolCancelling = false;
-    setBusy(true, "toolbox_status_extracting");
+    setBusy(true, "toolbox_stage_waiting");
     try {
-      const result = await bridge("run_extract_audio", { mediaPath, audioIndex });
+      const result = await bridge("run_extract_audio", { mediaPath, audioIndex, operationId: mediaToolOperationId });
       if (result.ok) {
         utilityMediaManual = true;
         $("toolboxUtilityMediaPath").value = result.mediaPath;
@@ -3019,6 +3039,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
     } finally {
       mediaToolRunning = false;
+      mediaToolOperationId = "";
       mediaToolCancelling = false;
       setBusy(false);
       renderMediaToolAction();
@@ -3467,6 +3488,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   window.addEventListener("mawlauncherready", initialize, { once: true });
   launcherRuntime.onPostprocessStatus = renderPostprocessStatus;
   launcherRuntime.onMediaToolLog = renderMediaToolLog;
+  launcherRuntime.onMediaToolStage = renderMediaToolStage;
   launcherRuntime.onPostprocessStream = renderPostprocessStream;
   launcherRuntime.onPostprocessPipeline = (event) => {
     if (postprocessCancelling) return;

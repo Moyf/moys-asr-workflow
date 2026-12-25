@@ -1417,6 +1417,51 @@ test('FFmpeg media log stays above the utility notice and renders the latest pro
   ))).toBeTruthy();
 });
 
+test('toolbox burn displays actual stages without stale or premature success', async ({ page }) => {
+  await openLauncher(page);
+  await page.locator('#toolboxBurnSubtitleTab').click();
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'run_burn_subtitles') {
+        window.__mediaStageId = payload.operationId;
+        return new Promise(resolve => { window.__finishMedia = resolve; });
+      }
+      return original(method, payload);
+    };
+  });
+  await page.locator('#toolboxGreenScreen').check();
+  await page.locator('#toolboxBurnSubtitlePath').fill('D:/Demo/captions.ass');
+  await page.locator('#runBurnSubtitle').click();
+  await page.waitForFunction(() => window.__mediaStageId);
+  const result = page.locator('#toolboxResultText');
+  await expect(result).toContainText('等待媒体处理');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'media_tool_stage', operationId: window.__mediaStageId, stage: 'encoding_retry', encoder: 'cpu',
+  }));
+  await expect(result).toContainText('改用 CPU 重试');
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({
+      type: 'media_tool_stage', operationId: 'previous', stage: 'subtitle_prep',
+    });
+    window.MAWLauncher.onBackendEvent({
+      type: 'media_tool_log', operationId: window.__mediaStageId, message: 'time=00:00:01.00 speed=1.2x',
+    });
+  });
+  await expect(result).toContainText('改用 CPU 重试');
+  await expect(page.locator('#toolboxMediaLogText')).toContainText('speed=1.2x');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'media_tool_stage', operationId: window.__mediaStageId, stage: 'output_commit',
+  }));
+  await expect(result).toHaveText('正在写入最终输出文件……');
+  await page.evaluate(() => window.__finishMedia({ ok: true, mediaPath: 'D:/Demo/captions.green-screen.mp4' }));
+  await expect(result).toContainText('captions.green-screen.mp4');
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'media_tool_stage', operationId: window.__mediaStageId, stage: 'subtitle_prep',
+  }));
+  await expect(result).toContainText('captions.green-screen.mp4');
+});
+
 test('green-screen burn accepts subtitles without a video source and optional source audio', async ({ page }, testInfo) => {
   await openLauncher(page);
     await page.locator('#toolboxBurnSubtitleTab').click();

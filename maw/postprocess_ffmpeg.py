@@ -492,6 +492,7 @@ def run_burn_subtitles(
     cancel_event: Event | None = None,
     on_process: Callable[[subprocess.Popen[str]], None] | None = None,
     on_progress: Callable[[Mapping[str, str]], None] | None = None,
+    on_stage: Callable[[str, str], None] | None = None,
 ) -> BurnSubtitleResult:
     """Render SRT/ASS subtitles or an .mosp/.json project into a new H.264 MP4.
 
@@ -526,17 +527,23 @@ def run_burn_subtitles(
     )
     temporary = output.with_name(f"{output.stem}.part{output.suffix}")
     requested_encoder = normalize_video_encoder(request.video_encoder)
+    if on_stage and requested_encoder != "cpu":
+        on_stage("encoder_probe", "")
     attempts = _video_encoder_attempts(ffmpeg_path, requested_encoder)
     green_input: list[str] = []
     play_resolution: tuple[int, int] = ASS_FALLBACK_PLAY_RESOLUTION
     if green_screen:
         play_resolution = _green_screen_size_resolution(request.green_screen_size)
         if subtitle.suffix.lower() not in PROJECT_SUBTITLE_EXTENSIONS:
+            if on_stage:
+                on_stage("subtitle_prep", "")
             green_input, _ = _green_screen_input(subtitle, play_resolution)
     elif subtitle.suffix.lower() in {".srt", *PROJECT_SUBTITLE_EXTENSIONS}:
         # PlayRes 重写只发生在 SRT 转换与工程导出；ASS/SSA 沿用自身样式，跳过探测。
         # 探测前先看取消标记，避免取消请求时还要等一次 ffprobe。
         if cancel_event is None or not cancel_event.is_set():
+            if on_stage:
+                on_stage("media_probe", "")
             probe_tool = ffprobe_path if ffprobe_path is not None else resolve_ffmpeg_tool(
                 "ffprobe", configured_path=ffmpeg_path,
             )
@@ -547,6 +554,8 @@ def run_burn_subtitles(
     font_warnings: list[str] = []
     last_error: MediaToolError | None = None
     try:
+        if on_stage:
+            on_stage("subtitle_prep", "")
         if subtitle.suffix.lower() == ".srt":
             converted_subtitle = convert_srt_to_ass(
                 subtitle,
@@ -612,6 +621,8 @@ def run_burn_subtitles(
             if duration_match is not None:
                 green_duration = duration_match.group(1)
         for encoder in attempts:
+            if on_stage:
+                on_stage("encoding_retry" if last_error else "encoding", encoder)
             temporary.unlink(missing_ok=True)
             command = [
                 *common_command,
@@ -642,6 +653,8 @@ def run_burn_subtitles(
                 if requested_encoder != "auto" or encoder == "cpu":
                     raise
                 continue
+            if on_stage:
+                on_stage("output_commit", "")
             _replace_media_output(temporary, output)
             return BurnSubtitleResult(
                 source_media_path=media,
@@ -674,9 +687,12 @@ def run_extract_audio(
     cancel_event: Event | None = None,
     on_process: Callable[[subprocess.Popen[str]], None] | None = None,
     on_progress: Callable[[Mapping[str, str]], None] | None = None,
+    on_stage: Callable[[str, str], None] | None = None,
 ) -> ExtractAudioResult:
     """Extract one audio stream and encode it as a new AAC/M4A file."""
     media = _validated_media_path(request.media_path)
+    if on_stage:
+        on_stage("media_probe", "")
     tracks = probe_audio_tracks(media, ffprobe_path=ffprobe_path)
     if request.audio_index < 0 or request.audio_index >= len(tracks):
         raise MediaToolError("selected audio track does not exist")
@@ -708,6 +724,8 @@ def run_extract_audio(
         str(temporary),
     ]
     try:
+        if on_stage:
+            on_stage("extracting", "")
         _run_ffmpeg_process(
             command,
             cwd=media.parent,
@@ -715,6 +733,8 @@ def run_extract_audio(
             on_process=on_process,
             on_progress=on_progress,
         )
+        if on_stage:
+            on_stage("output_commit", "")
         _replace_media_output(temporary, output)
     except (MediaToolError, OSError):
         temporary.unlink(missing_ok=True)
