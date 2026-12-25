@@ -8,7 +8,6 @@ import re
 import unicodedata
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from enum import StrEnum
 from pathlib import Path
 from typing import Final
 
@@ -18,7 +17,7 @@ from maw.language import normalize_language_code
 from maw.launcher_ai_task import LauncherTask, translation_receipt
 from maw.output_naming import TRANSLATION_TARGET_NAMES, translation_marker_name
 from maw.postprocess_io import (
-    SourceChangedError, SubtitleArtifact, read_project, read_srt, source_digest, verify_source, write_artifacts,
+    OutputMode, SourceChangedError, SubtitleArtifact, read_project, read_srt, source_digest, verify_source, write_artifacts,
 )
 from maw.postprocess_annotations import ANNOTATION_PROMPT, validate_annotations, write_annotations
 from maw.postprocess_llm import LlmClientError
@@ -30,12 +29,6 @@ from maw.postprocess_translation import (
 from maw.project_preview import JsonDict, JsonValue
 from maw.text_conversion import TextConversion, apply_text_conversion
 from maw.speaker_identity import can_merge_speaker_segments
-
-
-class OutputMode(StrEnum):
-    JSON = "json"
-    SRT = "srt"
-    BOTH = "both"
 
 
 @dataclass(frozen=True, slots=True)

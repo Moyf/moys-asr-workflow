@@ -10,6 +10,7 @@ import re
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from hashlib import file_digest
 from pathlib import Path
 
@@ -21,6 +22,14 @@ from maw.track_output import select_export_tracks
 from maw.project_boundary import import_project
 from maw.project_preview import JsonDict, JsonValue
 from maw.speaker_export import labelled_export_text
+
+
+class OutputMode(StrEnum):
+    """Output format shared by post-processing and standalone workers."""
+
+    JSON = "json"
+    SRT = "srt"
+    BOTH = "both"
 
 
 @dataclass(frozen=True, slots=True)

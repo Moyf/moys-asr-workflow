@@ -550,6 +550,13 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_spec_local_runtime_can_import_the_transcription_entrypoint(self) -> None:
         """Run the real entrypoint using only source files copied by the spec."""
+        self._assert_copied_runtime_entrypoint_help("local-runtime", "maw/asr/local.py")
+
+    def test_spec_ocr_runtime_can_import_the_worker_entrypoint(self) -> None:
+        """The separate OCR payload can start without the review workbench."""
+        self._assert_copied_runtime_entrypoint_help("ocr-runtime", "maw/ocr_runtime_worker.py")
+
+    def _assert_copied_runtime_entrypoint_help(self, runtime: str, entrypoint: str) -> None:
         tree = ast.parse(read_text("scripts/packaging/MAW.spec"))
         assignment = next(
             node for node in tree.body
@@ -566,14 +573,14 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             for source, destination in data_files:
-                if destination == "local-runtime" or destination.startswith("local-runtime/"):
+                if destination == runtime or destination.startswith(runtime + "/"):
                     target = root / destination / Path(source).name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, target)
             environment = dict(os.environ)
             environment.pop("PYTHONPATH", None)
             result = subprocess.run(
-                [sys.executable, "-I", str(root / "local-runtime" / "maw" / "asr" / "local.py"), "--help"],
+                [sys.executable, "-I", str(root / runtime / entrypoint), "--help"],
                 cwd=root,
                 env=environment,
                 capture_output=True,
@@ -636,6 +643,15 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             parts = Path(relative_path).parts
             expression = " / ".join(["ROOT", *(f'"{part}"' for part in parts)])
             self.assertIn(f'(str({expression}), "ocr-runtime/maw")', spec)
+
+    def test_ocr_runtime_stays_out_of_the_ai_workbench(self) -> None:
+        """Selecting an output format must not import launcher-only review code."""
+        graph = _ocr_runtime_import_graph()
+        self.assertIn("maw.postprocess_io", graph)
+        self.assertNotIn("maw.postprocess", graph)
+        self.assertNotIn("maw.launcher_ai_task", graph)
+        self.assertNotIn("maw.postprocess_combo", graph)
+        self.assertNotIn("maw.review_workbench", graph)
 
     def test_media_job_runtime_copies_include_local_import_dependencies(self) -> None:
         """Given copied media jobs, When either runtime imports them, Then local dependencies are present."""
