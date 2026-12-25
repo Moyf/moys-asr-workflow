@@ -1741,7 +1741,7 @@ class LauncherApi:
         cancel_event = self._begin_media_tool()
         if cancel_event is None:
             return _error_result("toolboxBurnSubtitlePath", "media_tool_busy", "Another media operation is already running.")
-        self._emit_postprocess_status("toolbox_status_burning")
+        operation_id = str(payload.get("operationId") or "")
         try:
             style_library = load_ass_style_library()
             assignments = style_library.get("assignments")
@@ -1764,7 +1764,8 @@ class LauncherApi:
                 ffprobe_path=tools.ffprobe,
                 cancel_event=cancel_event,
                 on_process=self._set_media_tool_process,
-                on_progress=lambda details: self._emit_media_tool_progress("toolbox_status_burning", details),
+                on_progress=lambda details: self._emit_media_tool_log(details, operation_id=operation_id),
+                on_stage=lambda stage, encoder: self._emit_media_tool_stage(cancel_event, operation_id, stage, encoder),
             )
         except MediaToolCancelled as error:
             return _error_result("toolboxBurnSubtitlePath", "media_tool_cancelled", str(error))
@@ -1834,7 +1835,7 @@ class LauncherApi:
         cancel_event = self._begin_media_tool()
         if cancel_event is None:
             return _error_result("toolboxAudioTrack", "media_tool_busy", "Another media operation is already running.")
-        self._emit_postprocess_status("toolbox_status_extracting")
+        operation_id = str(payload.get("operationId") or "")
         try:
             result = process_extract_audio(
                 ExtractAudioRequest(
@@ -1845,7 +1846,8 @@ class LauncherApi:
                 ffprobe_path=tools.ffprobe,
                 cancel_event=cancel_event,
                 on_process=self._set_media_tool_process,
-                on_progress=lambda details: self._emit_media_tool_progress("toolbox_status_extracting", details),
+                on_progress=lambda details: self._emit_media_tool_log(details, operation_id=operation_id),
+                on_stage=lambda stage, encoder: self._emit_media_tool_stage(cancel_event, operation_id, stage, encoder),
             )
         except MediaToolCancelled as error:
             return _error_result("toolboxAudioTrack", "media_tool_cancelled", str(error))
@@ -1917,21 +1919,20 @@ class LauncherApi:
                 self.media_tool_cancel_event = None
                 self.media_tool_process = None
 
-    def _emit_media_tool_progress(self, key: str, _details: Mapping[str, str]) -> None:
-        now = time.monotonic()
-        if now - self._last_postprocess_progress_at >= 0.8:
-            self._last_postprocess_progress_at = now
-            self._emit_postprocess_status(key)
-        self._emit_media_tool_log(_details)
+    def _emit_media_tool_stage(self, cancel_event: Event, operation_id: str, stage: str, encoder: str) -> None:
+        if cancel_event.is_set():
+            return
+        self.pump.start()
+        self._emit({"type": "media_tool_stage", "operationId": operation_id, "stage": stage, "encoder": encoder})
 
-    def _emit_media_tool_log(self, details: Mapping[str, object]) -> None:
+    def _emit_media_tool_log(self, details: Mapping[str, object], *, operation_id: str = "") -> None:
         now = time.monotonic()
         if now - self._last_media_tool_log_at < 0.8 and str(details.get("progress") or "") != "end":
             return
         self._last_media_tool_log_at = now
         message = _format_media_tool_progress(details)
         if message:
-            self._emit({"type": "media_tool_log", "message": message})
+            self._emit({"type": "media_tool_log", "message": message, **({"operationId": operation_id} if operation_id else {})})
 
     def _active_asr_preset_root(self, *, create_default: bool = False) -> Path:
         root, configured = _asr_preset_directory(self.paths.env_path)

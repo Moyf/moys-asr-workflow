@@ -3062,7 +3062,15 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             with mock.patch("maw.gui_web._postprocess_ffmpeg_tools", return_value=FfmpegTools(ffmpeg=ffmpeg, ffprobe=None)):
                 with mock.patch("maw.gui_web.process_burn_subtitles") as burn:
                     burn.return_value = SimpleNamespace(source_media_path=media.resolve(), subtitle_path=subtitle.resolve(), media_path=output.resolve(), video_encoder="auto")
-                    result = self.api.run_burn_subtitles({"mediaPath": str(media), "subtitlePath": str(subtitle)})
+                    def simulated_burn(*args, **kwargs):
+                        kwargs["on_stage"]("encoding", "cpu")
+                        kwargs["cancel_event"].set()
+                        kwargs["on_stage"]("output_commit", "")
+                        return burn.return_value
+                    burn.side_effect = simulated_burn
+                    with mock.patch.object(self.api, "_emit") as emit:
+                        result = self.api.run_burn_subtitles({"mediaPath": str(media), "subtitlePath": str(subtitle), "operationId": "burn-1"})
+                    emit.assert_called_once_with({"type": "media_tool_stage", "operationId": "burn-1", "stage": "encoding", "encoder": "cpu"})
 
         self.assertTrue(result["ok"])
         self.assertEqual(burn.call_args.kwargs["ffmpeg_path"], ffmpeg)
