@@ -309,18 +309,21 @@ export function initMaweServerSave() {
 
   function configureServerSaveControls() {
     const hasServer = !!(MaweBoot.SERVER_CONFIG && MaweBoot.SERVER_CONFIG.saveUrl);
-    // 浏览器持有工程句柄时同样显示保存控件；服务器绑定优先于句柄。
+    const draftOnly = Boolean(MaweBoot.SERVER_CONFIG?.recoveryDraftUrl && projectCheckpointed
+      && !projectFileHandle && !serverProjectSavingEnabled() && !MaweState.projectLoadPending);
+    const enabled = draftOnly || projectSaveTargetEnabled();
     if (MaweDom.saveProjectDropdown) MaweDom.saveProjectDropdown.hidden = !(hasServer || projectFileHandle !== null);
     [MaweDom.saveProjectButton, document.getElementById('save-project-menu-btn')].forEach((button) => {
       if (!button) return;
-      button.disabled = !projectSaveTargetEnabled();
-       if (!projectSaveTargetEnabled()) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
+      button.disabled = !enabled;
+      if (!enabled) button.title = '当前服务器未绑定工程；请先导出 .mosp，再重新打开该文件';
     });
-    if (MaweDom.saveProjectButton && projectSaveTargetEnabled()) {
-      MaweDom.saveProjectButton.title = requiresMigrationSaveAs
+    if (MaweDom.saveProjectButton && enabled) {
+      MaweDom.saveProjectButton.title = draftOnly ? '记录恢复草稿；工程文件不会被覆盖' : requiresMigrationSaveAs
         ? '旧工程需要另存为 v2，原文件将保留（{mod}+S）'
         : '保存回当前工程文件（{mod}+S）';
     }
+    MaweProjectSave?.refreshRecoveryStatus?.();
     // 另存为走系统文件对话框，不依赖服务器绑定，始终可用。
     if (MaweDom.saveProjectAsButton) {
       MaweDom.saveProjectAsButton.title = '另存为工程文件（{mod}+Shift+S）';
@@ -338,6 +341,7 @@ export function initMaweServerSave() {
 
 
   let projectSaveInFlight = false;
+  let windowClosePending = false;
 
 
   const EDIT_SAVE_DEBOUNCE_MS = 400;
@@ -349,9 +353,9 @@ export function initMaweServerSave() {
       window.clearInterval(autoSaveTimer);
       autoSaveTimer = null;
     }
-    if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
+    if ((MaweBoot.SERVER_CONFIG?.sampleSession && !projectFileHandle) || !projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveTimer = window.setInterval(() => {
-      if (hasUnsavedProjectChanges() && !projectSaveInFlight && !projectCheckpointInFlight) {
+      if (!windowClosePending && hasUnsavedProjectChanges() && !projectSaveInFlight && !projectCheckpointInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
       }
     }, MaweSettings.EDITOR_SETTINGS.autoSaveIntervalSeconds * 1000);
@@ -404,7 +408,7 @@ export function initMaweServerSave() {
       window.clearTimeout(autoSaveFlushTimer);
       autoSaveFlushTimer = null;
     }
-    if (!projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
+    if ((MaweBoot.SERVER_CONFIG?.sampleSession && !projectFileHandle) || !projectSaveTargetEnabled() || !MaweSettings.EDITOR_SETTINGS.autoSaveProject) return;
     autoSaveFlushTimer = window.setTimeout(() => {
       autoSaveFlushTimer = null;
       // Avoid recomputing the entire v2 project fingerprint on every retry
@@ -413,7 +417,7 @@ export function initMaweServerSave() {
         scheduleAutoSaveFlush();
         return;
       }
-      if (hasUnsavedProjectChanges() && !projectSaveInFlight) {
+      if (!windowClosePending && hasUnsavedProjectChanges() && !projectSaveInFlight) {
         void MaweProjectSave.saveCurrentProject({ silent: true });
       }
     }, EDIT_SAVE_DEBOUNCE_MS);
@@ -430,6 +434,25 @@ export function initMaweServerSave() {
   let serverSwitchQueue = Promise.resolve();
   let serverBindingUnknown = false;
   let serverSwitchIntent = null;
+  function acceptSavedMediaDetach(receipt) {
+    const config = MaweBoot.SERVER_CONFIG;
+    const previous = receipt.previousBinding;
+    if (!config || config.bindingGeneration !== previous.bindingGeneration
+        || config.sourceMediaId !== previous.sourceMediaId || config.contentRevision !== previous.contentRevision) return false;
+    serverBinding = { bindingGeneration: receipt.bindingGeneration, sourceMediaId: receipt.sourceMediaId };
+    serverBindingUnknown = false;
+    Object.assign(config, serverBinding, { thumbnailBinding: '', thumbnailBaseReady: false, thumbnailAutoPending: false,
+      canBurnVideoExport: false, canGreenScreenExport: false, burnVideoSourceName: null, burnVideoJobsUrl: null });
+    return true;
+  }
+
+  function adoptServerProjectBinding(result) {
+    if (!Number.isInteger(result.bindingGeneration) || typeof result.sourceMediaId !== 'string') {
+      throw new Error('工程绑定响应无效，请重新打开页面');
+    }
+    serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
+    serverBindingUnknown = false;
+  }
   function notifyProjectSwitch() {
     if (!MaweBoot.SERVER_CONFIG?.projectSwitchPageId) return null;
     const generation = MaweState.projectLoadGeneration;
@@ -460,7 +483,31 @@ export function initMaweServerSave() {
   }
   if (typeof MaweState !== 'undefined') MaweState.observeProjectLoad?.(notifyProjectSwitch);
 
-  function queueServerProjectSwitch(url, payload, isCurrent) {
+  // WebView2 transfers real file objects to the window. Only the single-use
+  // ticket crosses back to the editor. The switch queue serializes the replies.
+  function requestDropTicket(files) {
+    const host = window.chrome.webview;
+    return new Promise(resolve => {
+      const finish = ticket => {
+        clearTimeout(timer);
+        host.removeEventListener('message', received);
+        resolve(ticket);
+      };
+      const received = ({ data }) => {
+        if (data?.type === 'mawe-project-drop' && data.name === files[0].name
+            && typeof data.ticket === 'string') finish(data.ticket);
+      };
+      const timer = setTimeout(() => finish(null), 2000);
+      host.addEventListener('message', received);
+      try {
+        host.postMessageWithAdditionalObjects('FilesDropped', files);
+      } catch {
+        finish(null);
+      }
+    });
+  }
+
+  function queueServerProjectSwitch(url, payload, isCurrent, droppedFiles = null) {
     const intent = serverSwitchIntent || notifyProjectSwitch();
     const task = serverSwitchQueue.then(async () => {
       if (!isCurrent()) return null;
@@ -478,6 +525,11 @@ export function initMaweServerSave() {
         serverBindingUnknown = false;
         if (!isCurrent()) return null;
       }
+      if (droppedFiles) {
+        const dropTicket = await requestDropTicket(droppedFiles);
+        if (!dropTicket || !isCurrent()) return null;
+        payload = { ...payload, dropTicket };
+      }
       serverBindingUnknown = true;
       const response = await MaweHost.server.fetch(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -485,11 +537,7 @@ export function initMaweServerSave() {
       });
       const result = await response.json().catch(() => ({}));
       if (response.ok && result.ok) {
-        if (!Number.isInteger(result.bindingGeneration) || typeof result.sourceMediaId !== 'string') {
-          throw new Error('工程绑定响应无效，请重新打开页面');
-        }
-        serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
-        serverBindingUnknown = false;
+        adoptServerProjectBinding(result);
       }
       return { response, result };
     });
@@ -527,13 +575,61 @@ export function initMaweServerSave() {
     }
   }
 
+  async function openProtocolProject(requestId) {
+    const generation = MaweState.beginProjectLoad();
+    const current = () => generation === MaweState.projectLoadGeneration;
+    const intent = serverSwitchIntent?.payload;
+    const requestToken = MaweBoot.SERVER_CONFIG.requestToken;
+    try {
+      let outcome;
+      try {
+        outcome = await MaweState.waitForProjectLoad(queueServerProjectSwitch(
+          '/api/project/protocol-link', { action: 'open', requestId, requestToken }, current,
+        ), generation);
+        if (outcome && (!outcome.response.ok || !outcome.result.ok)) {
+          throw new Error(outcome.result.error || '无法打开 MAW 链接');
+        }
+      } catch (error) {
+        if (!current()) return null;
+        let result;
+        try {
+          const response = await MaweHost.server.fetch('/api/project/protocol-link', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'result', requestId, requestToken, ...intent }),
+          });
+          if (response.ok) result = await response.json();
+        } catch {
+          // Retain the visible project even if reconciliation fails.
+        }
+        if (!current()) return null;
+        if (result?.ok && result.applied && Number.isInteger(result.bindingGeneration)
+            && typeof result.sourceMediaId === 'string') {
+          serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
+          serverBindingUnknown = false;
+          return result;
+        }
+        if (result?.ok && result.bindingGeneration === serverBinding.bindingGeneration
+            && result.sourceMediaId === serverBinding.sourceMediaId) {
+          serverBindingUnknown = false;
+          throw error;
+        }
+        MaweProjectLoad.detachServerProjectSaving();
+        throw new Error('无法确认工程是否已切换。当前页面已保留，请先另存当前工程，再刷新页面。');
+      }
+      if (!outcome || !current()) return null;
+      return outcome.result;
+    } finally {
+      MaweState.finishProjectLoad(generation);
+    }
+  }
+
 
 
   // 浏览器文件选择器拿不到工程的真实路径，但 MAW 工程记录的媒体是绝对路径。
   // 把工程名与内容交给服务器，由它定位同目录同名工程并接管：
   // 成功后整页刷新，由服务器渲染出自动加载媒体且可直接保存的状态。
   // 任何失败都静默回退为「手动选择媒体」的便携流程。
-  /** @param {{isCurrent?: () => boolean}} [options] */
+  /** @param {{isCurrent?: () => boolean, droppedFiles?: File[]}} [options] */
   async function attachProjectToServer(fileName, projectData, options = {}) {
     const { isCurrent } = options;
     const epoch = MaweProjectLoad.projectBindingEpoch;
@@ -541,7 +637,7 @@ export function initMaweServerSave() {
     const current = isCurrent || (() => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration);
     try {
       const outcome = await MaweState.waitForProjectLoad(
-        queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, { fileName, project: projectData }, current), generation);
+        queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, { fileName, project: projectData }, current, options.droppedFiles), generation);
       if (!outcome || !current()) return false;
       const { response, result } = outcome;
       if (!response.ok || !result.ok) return false;
@@ -686,18 +782,23 @@ export function initMaweServerSave() {
     focusProjectValidationTarget,
     showProjectSaveError,
     configureServerSaveControls,
+    adoptServerProjectBinding,
     get autoSaveTimer() { return autoSaveTimer; },
     set autoSaveTimer(v) { autoSaveTimer = v; },
     get autoSaveFlushTimer() { return autoSaveFlushTimer; },
     set autoSaveFlushTimer(v) { autoSaveFlushTimer = v; },
     get projectSaveInFlight() { return projectSaveInFlight; },
     set projectSaveInFlight(v) { projectSaveInFlight = v; },
+    get windowClosePending() { return windowClosePending; },
+    set windowClosePending(v) { windowClosePending = v; },
     EDIT_SAVE_DEBOUNCE_MS,
     scheduleAutoSave,
     configureServerAutoSave,
     hasUnsavedProjectChanges,
     scheduleAutoSaveFlush,
     openRecentProject,
+    acceptSavedMediaDetach,
+    openProtocolProject,
     attachProjectToServer,
     renderMissingRecentProjectItem,
     markRecentProjectMissing,

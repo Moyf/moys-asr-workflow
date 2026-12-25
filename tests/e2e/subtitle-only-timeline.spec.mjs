@@ -65,7 +65,8 @@ async function addMarkerAtPlayhead(page) {
 
 test('SRT import exposes the main and overlay tracks for editing and exporting without media', async ({ page }, testInfo) => {
   const folder = makeTempDir('subtitle-only-srt');
-  let server;
+  let server, releaseReceipt;
+  const holdReceipt = new Promise(resolve => { releaseReceipt = resolve; });
   try {
     server = await startBlankServer(await findFreePort(), folder);
     await page.goto(server.url);
@@ -73,6 +74,12 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
     await expect(page.locator('#waveform-empty')).toBeVisible();
     await expect(page.locator('#player-empty')).toBeVisible();
     await expect(page.locator('#media-play-toggle')).toBeDisabled();
+    // Deliver the automatic recovery receipt between two interactions with
+    // the same cue. A layout jump here used to replace the entire row.
+    await page.route('**/api/project/recovery', async route => {
+      if (route.request().postDataJSON().action === 'save') await holdReceipt;
+      await route.continue();
+    });
     await page.locator('.player-stage').evaluate((stage, srt) => {
       const dataTransfer = new DataTransfer();
       dataTransfer.items.add(new File([srt], 'captions.srt', { type: 'text/plain' }));
@@ -95,7 +102,14 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
     await expect(page.locator('#now')).toHaveText('00:01.000');
     await expect(page.locator('#overlay-main-text')).toHaveText('First line');
     await expect(page.locator('#overlay-main-text')).toBeVisible();
+    const pane = page.locator('#waveform-pane');
+    const pendingHeight = await pane.evaluate(node => node.clientHeight);
+    const pendingCue = await cueBlock(page, 'main').elementHandle();
+    releaseReceipt();
+    await expect(page.locator('#recovery-draft-status')).toContainText('已记录恢复快照');
+    expect(await pane.evaluate(node => node.clientHeight)).toBe(pendingHeight);
     await page.locator('.player-wrap').screenshot({ path: testInfo.outputPath('subtitle-only-preview.png') });
+    expect(await pendingCue.evaluate(node => node.isConnected)).toBe(true);
     await expect(row(page).locator('.waveform-playhead')).toBeVisible();
     expect(await page.locator('#player').evaluate(player => [player.currentSrc, player.currentTime])).toEqual(['', 0]);
     const layout = await row(page).evaluate(element => {
@@ -170,6 +184,7 @@ test('SRT import exposes the main and overlay tracks for editing and exporting w
     await expect(cueBlock(page, 'extension')).toHaveCount(0);
     await expect(row(page)).toHaveAttribute('data-end-ms', '14000');
   } finally {
+    releaseReceipt();
     await server?.stop();
     cleanupTempDir(folder);
   }

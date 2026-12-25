@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { cleanupTempDir, disableOnboarding, findFreePort, makeTempDir, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, downloadProjectCopy, findFreePort, getMainTrack,
+  makeTempDir, mockBoundProjectWrite, startBlankServer } from './helpers.mjs';
 
 const legacy = JSON.parse(readFileSync(new URL('../fixtures/project-tracks/legacy-three-tracks.input.json', import.meta.url), 'utf8'));
 const canonical = JSON.parse(readFileSync(new URL('../fixtures/project-tracks/legacy-three-tracks.expected.json', import.meta.url), 'utf8'));
@@ -110,6 +111,7 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   const overlay = page.locator('.overlay-track-cue[data-overlay-idx="0"]');
   await overlay.click();
   const sameOverlayRows = await rememberCueRows(page);
+  const beforeOverlay = await projectContent(page);
   await text.fill('叠加修改');
   await text.press('Tab');
   await sameOverlayRows();
@@ -117,8 +119,65 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   expect((await projectContent(page)).tracks[1].segments[0]).toMatchObject({
     id: 'overlay-1', start: 1200, end: 1800, text: '叠加修改',
   });
+  const saved = await page.evaluate(async () => {
+    let content;
+    window.showSaveFilePicker = async () => ({ name: 'overlay.mosp',
+      createWritable: async () => ({ write: async blob => { content = await blob.text(); }, close: async () => {} }) });
+    await MaweProjectSave.saveProjectAsToFile();
+    return JSON.parse(content);
+  });
+  const tracks = structuredClone(beforeOverlay.tracks);
+  tracks[1].segments[0].text = '叠加修改';
+  expect(saved.tracks).toEqual(tracks);
+  expect(saved.bindings).toEqual(beforeOverlay.bindings);
+  const dirty = () => page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges());
+  expect(await dirty()).toBe(false);
+  await page.locator('#undo-btn').click();
+  expect((await projectContent(page)).tracks).toEqual(beforeOverlay.tracks);
+  expect(await dirty()).toBe(true);
+  await page.locator('#redo-btn').click();
+  expect(await dirty()).toBe(false);
+  expect(await install(page, saved, 'overlay.mosp')).toBe(true);
+  const reopened = await projectContent(page);
+  expect(reopened.tracks).toEqual(tracks);
+  expect(reopened.bindings).toEqual(beforeOverlay.bindings);
+  await expect(overlay.locator('.text')).toHaveText('叠加修改');
+  await expect(page.locator('#undo-btn')).toBeDisabled();
 });
 
+
+test('color export menu ignores group names inherited from Object', async ({ page }) => {
+  const project = structuredClone(canonical);
+  Object.assign(project.subtitle_groups.color[0].value, { name: 'constructor', value: '#ff0000' });
+  expect(await install(page, project)).toBe(true);
+  const colors = await page.evaluate(() => {
+    MaweExportSrt.updateSubtitleExportUi();
+    return MaweExportSrt.usedSubtitleColors().map(color => color.name);
+  });
+  expect(colors.filter(name => name !== 'default')).toEqual([]);
+  await expect(page.locator('#download-color-srt')).toHaveJSProperty('hidden', true);
+});
+
+test('text-only commits refresh automatic split modes on both tracks', async ({ page }) => {
+  const project = structuredClone(canonical);
+  delete project.tracks[0].split_mode_override;
+  delete project.tracks[2].split_mode;
+  expect(await install(page, project)).toBe(true);
+  const row = page.locator('.multi-dual-cue[data-main-idx="0"]');
+  const panel = page.locator('#cue-panel-text');
+  const main = page.locator('#multi-subtitle-main-language-mode');
+  const secondary = page.locator('#multi-subtitle-extension-language-mode');
+  await expect(main).toHaveValue('continuous');
+  await expect(secondary).toHaveValue('word');
+  await row.locator('.multi-cue-column.main').click();
+  await panel.fill('hello');
+  await panel.press('Tab');
+  await expect(main).toHaveValue('word');
+  await row.locator('.multi-cue-column.extension').click();
+  await panel.fill('你好');
+  await panel.press('Tab');
+  await expect(secondary).toHaveValue('continuous');
+});
 
 test('main cue typing uses the acknowledged text while other project changes still count', async ({ page }) => {
   const project = structuredClone(canonical);
@@ -145,27 +204,26 @@ test('main cue typing uses the acknowledged text while other project changes sti
   await field.press('Tab');
   expect(await page.evaluate(() => MaweHistory.editorHistory.undoLength())).toBe(0);
 
+  let release;
+  let payload;
+  const held = new Promise(resolve => { release = resolve; });
+  await mockBoundProjectWrite(page, async ({ project }) => {
+    payload = project;
+    await held;
+  });
   await page.evaluate(() => {
-    MaweServerSave.projectFileHandle = {
-      name: 'main-cue-ack.mosp',
-      async createWritable() {
-        return { async write(blob) {
-          window.__mainCueSent = JSON.parse(await blob.text());
-          await new Promise(resolve => { window.__mainCueAck = resolve; });
-        }, async close() {} };
-      },
-    };
+    MaweBoot.SERVER_CONFIG.canSave = true; // The mock acknowledges the bound project bytes.
     MaweSettings.updateEditorSettings({ autoSaveProject: true });
   });
   await field.fill('甲丙');
-  await page.waitForFunction(() => typeof window.__mainCueAck === 'function');
-  const sent = await page.evaluate(() => AsrEditorUtils.getMainTrack(window.__mainCueSent).segments[0]);
+  await expect.poll(() => payload).toBeTruthy();
+  const sent = getMainTrack(payload).segments[0];
   expect([sent.text, sent.items[0].text]).toEqual(['甲丙', '甲丙']);
   await expect(field).toBeFocused();
   await page.evaluate(() => MaweSettings.updateEditorSettings({ autoSaveProject: false }));
   await field.fill('甲丁');
-  await page.evaluate(() => window.__mainCueAck());
-  await expect(name).toHaveText('main-cue-ack.mosp');
+  release();
+  await expect(name).toHaveText('saved.mosp');
   expect(await dirty()).toBe(true);
   await field.fill('甲丙');
   expect(await dirty()).toBe(false);
@@ -234,13 +292,7 @@ test('preview extension fields survive edits, undo, redo, save and reopen', asyn
   await page.evaluate(() => MaweHistory.performRedo());
   expect((await projectContent(page)).preview).toEqual(edited.preview);
 
-  const saved = await page.evaluate(async () => {
-    window.previewSave = '';
-    window.showSaveFilePicker = async () => ({ name: 'preview.mosp',
-      createWritable: async () => ({ write: async blob => { window.previewSave = await blob.text(); }, close: async () => {} }) });
-    await MaweProjectSave.saveProjectAsToFile();
-    return JSON.parse(window.previewSave);
-  });
+  const saved = await downloadProjectCopy(page);
   expect(saved.preview).toEqual(edited.preview);
   expect(await install(page, saved, 'preview-reopened.mosp')).toBe(true);
   const reopened = await projectContent(page);

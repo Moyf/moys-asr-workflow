@@ -405,6 +405,11 @@ class ParallelCommandTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(allowed_platform_skip(identity, reason))
         self.assertFalse(allowed_platform_skip(identity, 'dependency missing'))
         self.assertFalse(allowed_platform_skip(identity.replace('GuiWebBridgeTests', 'OtherTests'), reason))
+        archive_test = ('tests.test_packaging_contract.PackagingContractTests.'
+                        'test_windows_zip_preserves_non_ascii_filenames_for_standard_extractors')
+        self.assertEqual(allowed_platform_skip(archive_test, 'Windows archive build'), os.name != 'nt')
+        self.assertFalse(allowed_platform_skip(archive_test, 'pwsh missing'))
+        self.assertFalse(allowed_platform_skip(archive_test + '_other', 'Windows archive build'))
 
     def test_pack_keeps_dynamic_imported_hooks_and_load_errors(self):
         with tempfile.TemporaryDirectory() as temporary:

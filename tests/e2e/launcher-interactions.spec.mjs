@@ -9,6 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function gotoLauncher(page, { reload = false, realTimeStartup = false } = {}) {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   if (reload) await page.reload();
   else await page.goto(launcherFixtureUrl());
   if (!realTimeStartup) {
@@ -40,8 +41,10 @@ async function mockLauncherUpdateHost(page) {
         state.opened.push(payload.url);
         return { ok: true };
       }
-      if (method !== 'release_update_json') return { ok: true };
-      state.requests.push(payload.url);
+       if (method !== 'release_update_json') return { ok: true };
+       state.requests.push(payload.url);
+       if (payload.url.startsWith('https://api.github.com/') && state.rateLimit) return { ok: false, code: 'github_rate_limit' };
+       if (payload.url.startsWith('https://api.github.com/') && state.forbidden) return { ok: false, code: 'github_unavailable' };
       if (state.offline) return { ok: false };
       if (payload.url === releases + 'index.json') return { ok: true, data: {
         schema_version: 1, latest_stable: state.latest, releases: [{ version: state.latest, date: '2026-11-25', downloads: [
@@ -127,6 +130,14 @@ test('Launcher persists update settings, checks Beta only after opt-in, and hand
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toContainText(/失败|无法|重试/);
   await page.evaluate(() => { window.testUpdateHost.offline = false; });
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; });
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(page.locator('#launcherUpdateStatus')).toHaveText('GitHub 请求次数已达上限，请稍后重试。');
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = false; });
+  await page.evaluate(() => { window.testUpdateHost.forbidden = true; });
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(page.locator('#launcherUpdateStatus')).toHaveText('无法读取 GitHub 发布信息，请稍后重试。');
+  await page.evaluate(() => { window.testUpdateHost.forbidden = false; });
   await page.locator('#launcherIncludeBeta').uncheck();
   await page.locator('#launcherCheckUpdates').click();
   await expect(badge).toContainText('1.13.0');
@@ -201,6 +212,76 @@ test('model preparation keeps measured file bytes separate from the cache heartb
   await expect(page.locator('#localModelProgress')).toBeHidden();
   await send({ kind: 'cache', cacheBytes: 1, elapsed: '01:00' });
   await expect(page.locator('#localModelProgress')).toBeHidden();
+});
+
+test('Launcher background history resumes a saved task only after consent', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1093, height: 614 });
+  await gotoLauncher(page);
+  const initial = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    const tasks = [
+      { taskId: "a".repeat(32), kind: "transcription", state: "interrupted", mediaName: "first-coffee.wav", canResume: true, result: {} },
+      { taskId: "b".repeat(32), kind: "transcription", state: "needs_attention", mediaName: "prior-cloud.wav", billingUnknown: true, result: {} },
+      { taskId: "c".repeat(32), kind: "batch", state: "partial", result: { total: 2, done: 1 } },
+    ];
+    const calls = window.__taskCalls = [];
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === "then" ? undefined : async payload => {
+      if (method === "get_config") return config;
+      if (method === "get_background_tasks") return { ok: true, tasks };
+      if (method === "resume_background_task") {
+        calls.push([method, payload]);
+        tasks[0].state = "running";
+        tasks[0].canResume = false;
+        return { ok: true, taskId: tasks[0].taskId };
+      }
+      if (method === "cancel_transcription" || method === "cancel_background_task") {
+        calls.push([method, payload]);
+        return { ok: true, cancelling: true };
+      }
+      return { ok: true, running: false };
+    } }) };
+  }, initial);
+  await gotoLauncher(page, { reload: true });
+  const panel = page.locator("#backgroundTaskHistory");
+  await panel.locator("summary").click();
+  await expect(panel.locator("li")).toHaveCount(3);
+  await expect(panel.getByText(/prior-cloud.wav.*计费状态待核对/)).toBeVisible();
+  await expect(panel.getByText(/部分完成.*1\/2/)).toBeVisible();
+  for (const [button, name, label] of [
+    ["langJa", "バックグラウンドタスク", "料金の確認が必要"],
+    ["langZhTw", "背景工作", "待確認計費狀態"],
+    ["langEn", "Background tasks", "Billing needs review"],
+    ["langZh", "后台任务", "计费状态待核对"],
+  ]) {
+    await page.locator("#" + button).evaluate(node => node.click());
+    await expect(panel.locator("summary")).toHaveText(name);
+    await expect(panel.locator("li").nth(1)).toContainText(label);
+    await expect(panel.locator("li").nth(1)).toContainText("prior-cloud.wav");
+  }
+  const resume = panel.getByRole("button", { name: "继续未完成步骤" });
+  await expect(resume).toHaveCount(1);
+  const spacing = await panel.evaluate(node => {
+    const summary = node.querySelector("summary").getBoundingClientRect();
+    const toolbar = node.querySelector(".task-history-actions").getBoundingClientRect();
+    const list = node.querySelector("ul").getBoundingClientRect();
+    return Math.min(toolbar.top - summary.bottom, list.top - toolbar.bottom);
+  });
+  expect(spacing).toBeGreaterThanOrEqual(8);
+  await panel.screenshot({ path: testInfo.outputPath("background-task-history.png") });
+  await resume.click();
+  await expect(page.locator("#batchConfirmMessage")).toContainText("不会重新提交转写");
+  await expect(page.locator("#batchConfirmMessage")).toContainText("first-coffee.wav");
+  await expect(page.locator("#batchConfirmMessage")).toContainText("aaaaaaaa");
+  await page.locator("#batchConfirmNo").click();
+  expect(await page.evaluate(() => window.__taskCalls)).toEqual([]);
+  await resume.click();
+  await page.locator("#batchConfirmYes").click();
+  await expect(panel.getByText(/first-coffee.wav.*运行中/)).toBeVisible();
+  await panel.getByRole("button", { name: "取消任务" }).click();
+  expect(await page.evaluate(() => window.__taskCalls)).toEqual([
+    ["resume_background_task", { taskId: "a".repeat(32), confirmed: true }],
+    ["cancel_background_task", { taskId: "a".repeat(32) }],
+  ]);
 });
 
 async function runReplacement(page, { outputMode = 'both' } = {}) {
@@ -282,16 +363,28 @@ async function mockLocalRuntimeBackend(page) {
     window.__runtimeRequests = [];
     window.__installCalls = [];
     window.__runtimeReports = [];
+    window.__cancelledDownloads = [];
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async (text) => window.__runtimeReports.push(text) },
     });
     window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async (payload) => {
+      if (method === 'send_notification') (window.__taskNotifications ??= []).push(payload);
+      if (method === 'cancel_transcription') window.__cancelledTranscription = true;
       if (method === 'get_config') return initialConfig;
       if (method === 'get_local_runtime') {
         window.__runtimeRequests.push(payload);
         return { ok: true, ...window.__runtimeBackend };
       }
-      if (method === 'install_local_runtime') { window.__installCalls.push(payload); return window.__runtimeStartResult ?? { ok: true, installing: true }; }
+      if (method === 'install_local_runtime') {
+        window.__installCalls.push(payload);
+        return window.__runtimeStartResult ?? { ok: true, installing: true, taskId: String(window.__installCalls.length).repeat(32) };
+      }
+      if (method === 'install_ocr_runtime') return { ok: true, installing: true, taskId: 'd'.repeat(32) };
+      if (method === 'prepare_alignment_model') return { ok: true, preparing: true, taskId: 'e'.repeat(32) };
+      if (['cancel_local_runtime', 'cancel_ocr_runtime', 'cancel_alignment_model'].includes(method)) {
+        window.__cancelledDownloads.push([method, payload]);
+        return { ok: true, cancelling: true };
+      }
       if (method === 'get_alignment_models') return { ok: true, models: initialConfig.alignmentModels };
       return { ok: true };
     } }) };
@@ -303,6 +396,31 @@ async function mockLocalRuntimeBackend(page) {
 async function openRuntimeSettings(page) {
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
+}
+
+for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
+  test('concurrent OCR event leaves transcription active and cancellable: ' + code, async ({ page }) => {
+    await mockLocalRuntimeBackend(page);
+    await page.evaluate(() => { window.MAWLauncher.config.notifyOnComplete = true; });
+    await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
+    await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+    await page.locator('#recognitionExpand').click();
+    await page.locator('#apiKey').fill('sk-mock-key');
+    await page.locator('#start').click();
+    await expect(page.locator('#stop')).toBeEnabled();
+    await openRuntimeSettings(page);
+    const install = page.locator('#installOcrRuntime');
+    await install.click();
+    await expect(install).toHaveText('取消安装');
+    await page.evaluate(code => window.MAWLauncher.onBackendEvent({ type: 'error', code, detail: 'OCR only' }), code);
+    await expect(install).not.toHaveText('取消安装');
+    if (code.endsWith('_failed')) await expect(page.locator('#errorNotice')).toBeVisible();
+    await page.locator('#navTranscribe').click();
+    await expect(page.locator('#stop')).toBeVisible();
+    expect(await page.evaluate(() => window.__taskNotifications || [])).toEqual([]);
+    await page.locator('#stop').click();
+    await expect.poll(() => page.evaluate(() => window.__cancelledTranscription)).toBe(true);
+  });
 }
 
 test('a stalled download reports silence, retries the same target and allows an acknowledged cancel', async ({ page }) => {
@@ -336,6 +454,9 @@ test('a stalled download reports silence, retries the same target and allows an 
   await install.click();
   await expect(install).toBeDisabled();
   await expect(install).toHaveText('正在取消……');
+  expect(await page.evaluate(() => window.__cancelledDownloads)).toEqual([
+    ['cancel_local_runtime', { taskId: '2'.repeat(32) }],
+  ]);
   await send({ type: 'localRuntimeCancelled' });
   await expect(page.locator('#errorNotice')).toBeHidden();
   await expect(page.locator('#status')).toContainText('已取消');
@@ -382,6 +503,10 @@ test('alignment download and OCR install both expose Cancel in place until their
   await expect(align).toHaveText('取消下载');
   await align.click();
   await expect(align).toBeDisabled();
+  expect(await page.evaluate(() => window.__cancelledDownloads)).toEqual([
+    ['cancel_ocr_runtime', { taskId: 'd'.repeat(32) }],
+    ['cancel_alignment_model', { taskId: 'e'.repeat(32) }],
+  ]);
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'alignmentPrepareCancelled' }));
   await expect(page.locator('#errorNotice')).toBeHidden();
   await expect(align).not.toHaveText('正在取消……');
@@ -1349,6 +1474,247 @@ test('batch failure notifications summarize outcomes', async ({ page }) => {
   ]);
 });
 
+async function openManagedTranscription(page, predictDelivery = false) {
+  await gotoLauncher(page);
+  const initial = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(({ config, predictDelivery }) => {
+    window.__stopped = [];
+    let starts = 0;
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async payload => {
+      if (method === 'get_config') return config;
+      if (method === 'open_containing_folder' || method === 'open_postprocess_folder') {
+        window.__openedResult = [method, payload];
+        return { ok: true };
+      }
+      if (method === 'get_server_status' && window.__holdStatus) {
+        window.__holdStatus = false;
+        await new Promise(resolve => { window.__releaseStatus = resolve; });
+        return { ok: true, running: false };
+      }
+      if (method === 'start_transcription') {
+        const taskId = (starts++ ? 'e' : 'f').repeat(32);
+        (window.__requestedOutputs ??= []).push(payload.srtPath);
+        if (window.__refuseStart) {
+          window.MAWLauncher.onBackendEvent({
+            type: 'done', taskId: 'f'.repeat(32), result: { srtPath: 'D:\\Other\\denied.srt' },
+          });
+          return { ok: false, code: 'background_task_busy' };
+        }
+        if (window.__earlyCompletion) {
+          window.MAWLauncher.onBackendEvent({
+            type: 'done', taskId, result: { jsonPath: 'D:\\Demo\\final.mosp', srtPath: 'D:\\Demo\\final.srt' },
+          });
+          window.MAWLauncher.onBackendEvent({ type: 'error', taskId: 'f'.repeat(32), code: 'postprocess_failed' });
+          return { ok: true, taskId, outputPath: 'D:\\Demo\\predicted.srt' };
+        }
+        if (predictDelivery) return { ok: true, taskId, outputPath: 'D:\\Demo\\one-MAW-' + taskId + '\\one.srt' };
+        return { ok: true, taskId };
+      }
+      if (method === 'cancel_transcription') window.__stopped.push(payload);
+      if (method === 'get_background_tasks') return { ok: true, tasks: [
+        { taskId: 'b'.repeat(32), kind: 'transcription', state: 'interrupted', mediaName: 'one.wav', canResume: true },
+        { taskId: 'c'.repeat(32), kind: 'batch', state: 'partial', canResume: true },
+      ] };
+      if (method === 'resume_background_task') {
+        window.__resumed = payload;
+        return { ok: true, taskId: payload.taskId };
+      }
+      return { ok: true, running: false };
+    } }) };
+  }, { config: initial, predictDelivery });
+  await gotoLauncher(page, { reload: true });
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' }));
+  await page.locator('#srtPath').fill('D:\\Demo\\one.srt');
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#apiKey').fill('sk-mock-key');
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#start').click();
+}
+
+test('generating again keeps sibling delivery folders and honours an edited output', async ({ page }) => {
+  await openManagedTranscription(page, true);
+  for (const letter of ['f', 'e']) {
+    await page.evaluate(char => {
+      const taskId = char.repeat(32);
+      const folder = 'D:\\Demo\\one-MAW-' + taskId + '\\';
+      window.MAWLauncher.onBackendEvent({
+        type: 'done', taskId, taskState: 'succeeded',
+        result: { jsonPath: folder + 'one.mosp', srtPath: folder + 'one.srt', completionManifestPath: folder + 'completion.json' },
+      });
+    }, letter);
+    await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one-MAW-' + letter.repeat(32) + '\\one.srt');
+    if (letter === 'e') await page.locator('#srtPath').fill('D:\\Demo\\edited.srt');
+    await page.locator('#start').click();
+  }
+  expect(await page.evaluate(() => window.__requestedOutputs)).toEqual([
+    'D:\\Demo\\one.srt', 'D:\\Demo\\one.srt', 'D:\\Demo\\edited.srt',
+  ]);
+});
+
+test('Launcher targets the admitted transcription ID and distinguishes partial delivery', async ({ page }, testInfo) => {
+  await openManagedTranscription(page);
+  await page.locator('#stop').click();
+  expect(await page.evaluate(() => window.__stopped)).toEqual([{ taskId: 'f'.repeat(32) }]);
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'error', code: 'transcription_cancelled', taskId: 'f'.repeat(32),
+  }));
+  await page.locator('#start').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskState: 'partial', taskId: 'e'.repeat(32),
+    result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+  }));
+  await expect(page.locator('#status')).toHaveText(/^部分完成(?:，|$)/u);
+  await page.locator('#mediaCard').screenshot({ path: testInfo.outputPath('partial-result.png') });
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'partial');
+  await expect(page.getByRole('img', { name: '部分完成' })).toBeVisible();
+  await expect(page.locator('#workflowReadiness')).toHaveText('部分完成');
+  await expect(page.locator('#transcriptionResultTitle')).toHaveText('部分完成');
+  await expect(page.locator('#transcriptionResultFiles')).toContainText('one.mosp');
+  await expect(page.locator('#openResultFolder')).toBeVisible();
+  await page.locator('#closeTranscriptionResult').click();
+  await expect(page.locator('#taskProgress')).toBeHidden();
+});
+
+test('the accepted task owns its terminal event even when the bridge responds last', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => {
+    for (const type of ['done', 'error', 'background_task_finished']) {
+      window.MAWLauncher.onBackendEvent({
+        type, taskId: 'a'.repeat(32), taskState: 'partial', result: { srtPath: 'D:\\Other\\stale.srt' },
+      });
+    }
+  });
+  await expect(page.locator('#stop')).toBeVisible();
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one.srt');
+  await page.locator('#stop').click();
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'transcription_cancelled', taskId: 'f'.repeat(32) });
+    window.__earlyCompletion = true;
+  });
+  await page.locator('#start').click();
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\final.srt');
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'done');
+  await expect(page.locator('#stop')).toBeHidden();
+});
+
+test('a late server check from a partial result cannot replace the next running status', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => {
+    window.__holdStatus = true;
+    window.MAWLauncher.onBackendEvent({
+      type: 'done', taskState: 'partial', taskId: 'f'.repeat(32),
+      result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+    });
+  });
+  await page.waitForFunction(() => typeof window.__releaseStatus === 'function');
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeEnabled();
+  const running = await page.locator('#status').innerText();
+  await page.evaluate(async () => {
+    window.__releaseStatus();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(page.locator('#status')).toHaveText(running);
+  await expect(page.locator('#stop')).toBeVisible();
+});
+
+test('a rejected admission cannot replay a previous worker result', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'transcription_cancelled', taskId: 'f'.repeat(32) });
+    window.__refuseStart = true;
+  });
+  await page.locator('#start').click();
+  await expect(page.locator('#stop')).toBeHidden();
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one.srt');
+  await expect(page.locator('#transcriptionResult')).toBeHidden();
+  await expect(page.locator('#errorNotice')).toBeVisible();
+});
+
+test('managed results separate reports, debug output and retained steps', async ({ page }, testInfo) => {
+  await openManagedTranscription(page);
+  const files = page.locator('#transcriptionResultFiles');
+  const result = { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt',
+    comparisonPath2: 'D:\\Demo\\one.comparison-02.html', comparisonPath: 'D:\\Demo\\one.comparison-01.html',
+    rawPath: 'D:\\Demo\\one.local-debug.json', postprocessRunDirectory: 'D:\\Stage\\postprocess',
+    completionManifestPath: 'D:\\Demo\\completion.json' };
+  await page.evaluate(value => {
+    window.MAWLauncher.onBackendEvent({ type: 'postprocess_pipeline', stage: 'step_done', step: 'cleanup' });
+    window.MAWLauncher.onBackendEvent({ type: 'done', taskState: 'succeeded', taskId: 'f'.repeat(32), result: value });
+  }, result);
+  const intermediate = page.getByRole('button', { name: '打开中间文件夹' });
+  await expect(intermediate).toBeVisible();
+  await expect(files.locator('.result-file')).toHaveText(['one.mosp', 'one.srt', 'one.local-debug.json',
+    'one.comparison-01.html', 'one.comparison-02.html']);
+  await files.getByRole('button', { name: 'one.comparison-01.html' }).click();
+  expect(await page.evaluate(() => window.__openedResult)).toEqual(['open_containing_folder', { path: result.comparisonPath }]);
+  await intermediate.click();
+  expect(await page.evaluate(() => window.__openedResult)).toEqual(['open_postprocess_folder', { directory: result.postprocessRunDirectory }]);
+  await page.locator('#openResultFolder').click();
+  expect(await page.evaluate(() => window.__openedResult)).toEqual(['open_containing_folder', { path: result.srtPath }]);
+  for (const width of [1120, 760]) {
+    await page.setViewportSize({ width, height: 800 });
+    const panel = page.locator('#transcriptionResult');
+    await expect.poll(() => panel.evaluate(node => {
+      const links = Array.from(node.querySelectorAll('.result-file')).map(link => link.getBoundingClientRect());
+      const chain = node.querySelector('#transcriptionResultChain').getBoundingClientRect();
+      return node.scrollWidth <= node.clientWidth + 1 && links.every((box, i) => !i || box.top - links[i - 1].bottom >= 8)
+        && chain.top - links.at(-1).bottom >= 8;
+    })).toBe(true);
+    await panel.screenshot({ path: testInfo.outputPath('managed-result-' + width + '.png') });
+  }
+  await page.locator('#start').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskId: 'e'.repeat(32), result: { srtPath: 'D:\\Demo\\new.srt' },
+  }));
+  await expect(intermediate).toHaveCount(0);
+  await expect(files.locator('.result-file')).toHaveText(['new.srt']);
+});
+
+test('a failed managed run retries only the identified task after confirmation', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'error', code: 'postprocess_failed', canRetry: true, taskId: 'f'.repeat(32),
+    originalSrtPath: 'D:\\Demo\\one.srt',
+  }));
+  await page.locator('#retryPostprocess').click();
+  await expect(page.locator('#batchConfirmYes')).toBeVisible();
+  expect(await page.evaluate(() => window.__resumed)).toBeUndefined();
+  await page.locator('#batchConfirmYes').click();
+  await expect(page.locator('#taskProgress [aria-current="step"]')).toHaveText('后处理');
+  expect(await page.evaluate(() => window.__resumed)).toEqual({ taskId: 'f'.repeat(32), confirmed: true });
+});
+
+test('resuming a different task with the same filename leaves the selected media outputs alone', async ({ page }) => {
+  await openManagedTranscription(page);
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskState: 'succeeded', taskId: 'f'.repeat(32),
+    result: { jsonPath: 'D:\\Demo\\one.mosp', srtPath: 'D:\\Demo\\one.srt' },
+  }));
+  const history = page.locator('#backgroundTaskHistory');
+  await history.locator('summary').click();
+  const resume = history.getByRole('button', { name: '继续未完成步骤' });
+  await resume.first().click();
+  await page.locator('#batchConfirmYes').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'done', taskState: 'succeeded', taskId: 'b'.repeat(32),
+    result: { jsonPath: 'D:\\Other\\one.mosp', srtPath: 'D:\\Other\\one.srt' },
+  }));
+  await expect(page.locator('#srtPath')).toHaveValue('D:\\Demo\\one.srt');
+  await expect(page.locator('#jsonPath')).toHaveValue('D:\\Demo\\one.mosp');
+  await expect(page.locator('#transcriptionResult')).toBeHidden();
+  await expect(page.locator('#openFolder')).toBeHidden();
+
+  await resume.last().click();
+  await page.locator('#batchConfirmYes').click();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'background_task_finished', taskId: 'c'.repeat(32), taskState: 'partial',
+  }));
+  await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('#workflowStages')).toBeHidden();
+  await expect(page.locator('#status')).toHaveText('部分完成');
+});
+
 test('cancelling a transcription stays quiet', async ({ page }) => {
   await gotoLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
@@ -1543,7 +1909,8 @@ test('Launcher settings switch between accessible tabs and deep links', async ({
   expect(tabLayout.overflow).toBe(false);
 });
 
-test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }) => {
+test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }, testInfo) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   await gotoLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
 
@@ -1557,14 +1924,24 @@ test('Qwen regional settings use a narrow advanced link and live at the bottom o
     return { gridColumnStart: style.gridColumnStart, gridColumnEnd: style.gridColumnEnd };
   })).toEqual({ gridColumnStart: '1', gridColumnEnd: '-1' });
   await expect(regionalHint.locator('button')).toHaveCount(1);
-  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → 运行环境');
-  await expect(regionalHint).toContainText('配置阿里云百炼地域。');
+  await expect(regionalHint.locator('button')).toHaveText('⚙️ 设置 → AI 模型');
+  await expect(regionalHint).toContainText('配置服务地域。');
+  await expect(page.locator('#dashscopeRegionOptions')).not.toHaveAttribute('open');
   await page.locator('#openDashscopeRegionSettings').click();
   await expect(page.locator('#pageSettings')).toBeVisible();
   await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#settingsRuntimeTab')).toHaveAttribute('aria-selected', 'false');
   await expect(page.locator('#dashscopeRegionPanel')).toBeVisible();
   await expect(page.locator('#dashscopeRegionPanel h3')).toHaveText('阿里云百炼 地域设置');
+  await expect(page.locator('#region')).toHaveValue('beijing');
+  await expect(page.locator('#dashscopeRegionOptions')).toContainText('现有密钥可能无法使用');
+  await page.locator('#region').selectOption('singapore');
+  expect(await page.locator('#dashscopeRegionOptions').evaluate(el => {
+    const top = el.querySelector('summary').getBoundingClientRect().bottom;
+    return el.querySelector('[data-i18n="region_warning"]').getBoundingClientRect().top - top;
+  })).toBeGreaterThanOrEqual(8);
+  await page.locator('#dashscopeRegionPanel').screenshot({path: testInfo.outputPath('region.png')});
+  await page.locator('#region').selectOption('beijing');
   expect(await page.locator('#dashscopeRegionPanel').evaluate((element) => element.parentElement?.id)).toBe('settingsLlmPanel');
 });
 
@@ -1687,6 +2064,79 @@ test('keeps local runtime events working after the page learns that installation
 
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeReady' }));
   await expect(page.locator('#status')).toHaveText('本地模型支持已安装完成');
+});
+
+test('alignment refresh preserves the independently installed local MOSS runtime', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    const runtime = { ok: true, ready: true, status: 'ready', path: 'moss-runtime' };
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return { ...initial, localRuntime: runtime };
+      if (method === 'get_local_runtime') return runtime;
+      if (method === 'get_local_models') return { ok: true, runtime, models: [] };
+      if (method === 'get_alignment_models') return { ok: true,
+        models: initial.alignmentModels.map(model => ({ ...model, runtimeAvailable: false, status: 'missing' })),
+        runtime: { ready: false, path: 'default-runtime' }, modelCacheRoot: '/alignment-scanned' };
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#recognitionExpand').click();
+  await page.locator('#provider').selectOption('local');
+  await page.locator('#model').selectOption('moss-transcribe-diarize-local');
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.localRuntime.path)).toBe('moss-runtime');
+  await page.evaluate(() => {
+    window.MAWLauncher.config.modelCacheRoot = '/before-refresh';
+    window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+  });
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('/alignment-scanned');
+  expect(await page.evaluate(() => window.MAWLauncher.config.localRuntime)).toMatchObject({ ready: true, path: 'moss-runtime' });
+});
+
+test('runtime rescan retains inventory during delayed success and failure', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    localStorage.setItem('maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' }));
+    const state = window.scanTest = { pending: false, version: '1.0', fail: false };
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return initial;
+      if (method === 'get_local_runtime') return { ok: true, status: 'ready', ready: true };
+      if (method === 'get_local_runtime_inventory') {
+        if (state.pending) await new Promise(resolve => { state.release = resolve; });
+        return state.fail ? { ok: false, error: 'scan failed' } : {
+          ok: true, inventory: { status: 'ready', runtimeVersionInstalled: state.version,
+            components: [{ name: 'torch', installed: true }] },
+        };
+      }
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsRuntimeTab').click();
+  await page.locator('#toggleLocalRuntimeInventory').click();
+  const inventory = page.locator('#localRuntimeInventory');
+  await expect(inventory).toContainText('1.0');
+  await page.evaluate(() => { window.scanTest.pending = true; window.scanTest.version = '2.0'; });
+  const settingsScroll = page.locator('.settings-scroll');
+  await page.locator('#refreshLocalRuntime').click();
+  await expect.poll(() => page.evaluate(() => typeof window.scanTest.release)).toBe('function');
+  const scrollBefore = await settingsScroll.evaluate(node => node.scrollTop);
+  await expect(inventory).toContainText('1.0');
+  await expect(page.locator('#toggleLocalRuntimeInventory')).toHaveAttribute('aria-expanded', 'true');
+  expect(await settingsScroll.evaluate(node => node.scrollTop)).toBe(scrollBefore);
+  await page.evaluate(() => window.scanTest.release());
+  await expect(inventory).toContainText('2.0');
+  await page.evaluate(() => { window.scanTest.release = null; window.scanTest.fail = true; });
+  await page.locator('#refreshLocalRuntime').click();
+  await expect.poll(() => page.evaluate(() => typeof window.scanTest.release)).toBe('function');
+  await expect(inventory).toContainText('2.0');
+  await page.evaluate(() => window.scanTest.release());
+  await expect(inventory).toContainText('scan failed');
+  await expect(inventory.locator('.field-error')).toBeVisible();
+  await expect(inventory).toContainText('2.0');
 });
 
 test('local runtime check sits above the local model settings entry and deep-links to the Runtime tab top', async ({ page }) => {
@@ -2107,6 +2557,7 @@ test('LLM HTTP failures give provider-aware actions without showing the key', as
 });
 
 test('runtime errors show an actionable notice outside the log', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
   await gotoLauncher(page);
   await expect(page.locator('#workflowReadiness')).toBeVisible();
   await expect(page.locator('#status')).toBeHidden();
@@ -2262,6 +2713,7 @@ test('error notice and status remain above the fixed footer at desktop and narro
 });
 
 test('error reports copy safe details and support file URL fallback', async ({ page }) => {
+  await page.addLocatorHandler(page.locator('.maw-feature-dialog[open]'), () => page.keyboard.press('Escape'));
   await gotoLauncher(page);
   await page.locator("#recognitionExpand").click();
   await page.locator('#apiKey').fill('sk-secret-test-key');
@@ -2492,7 +2944,7 @@ test('restarting after a server disconnect does not reopen the editor page', asy
   await expect(serverState).toContainText('编辑器服务运行中');
   await expect(page.locator('#projectStopServer')).toBeVisible();
   await page.waitForFunction(() => window.__openUrlCalls.length === 1, undefined, { timeout: 5_000 });
-  expect(await page.evaluate(() => window.__openUrlCalls[0])).toBe('http://127.0.0.1:8250/');
+  expect(await page.evaluate(() => window.__openUrlCalls[0])).toBe('http://127.0.0.1:8350/?lang=system');
 });
 
 test('unknown errors stay generic and do not expose FFmpeg actions', async ({ page }) => {
@@ -2825,6 +3277,60 @@ test('batch mode disables manuscript matching without changing its saved single-
   await expect(match).toBeEnabled();
 });
 
+test('batch stop waits for admission and cannot relock a finished queue', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.locator('#navBatch').click();
+  await page.evaluate(() => {
+    const api = window.MAWLauncher;
+    api.validateApiKey = () => true;
+    api.addBatchPaths(['D:\\Demo\\first.mp3']);
+    api.startBackgroundTask = () => new Promise(resolve => { window.admitBatch = resolve; });
+    api.callBackend = (method, payload) => {
+      if (method !== 'cancel_batch_transcription') return Promise.resolve({ ok: true });
+      window.stopPayload = payload;
+      return new Promise(resolve => { window.finishStop = resolve; });
+    };
+  });
+  const stop = page.locator('#stopBatch'), start = page.locator('#startBatch');
+  await start.click();
+  await expect(stop).toBeDisabled();
+  await page.evaluate(() => window.admitBatch({ ok: true, taskId: 'c'.repeat(32) }));
+  await stop.click();
+  expect(await page.evaluate(() => window.stopPayload)).toEqual({ taskId: 'c'.repeat(32) });
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({ type: 'batch_done', taskId: 'c'.repeat(32), status: 'cancelled', outcomes: [] });
+    window.finishStop({ ok: false, error: 'obsolete' });
+  });
+  await expect(start).toBeVisible();
+  await expect(start).toBeEnabled();
+  await expect(stop).toBeHidden();
+  await expect(page.locator('#status')).not.toContainText('obsolete');
+});
+
+test('batch notifications count partial outputs and never announce a missing report as complete', async ({ page }) => {
+  await gotoLauncher(page);
+  await page.evaluate(() => {
+    document.getElementById('langZh').click();
+    window.MAWLauncher.config.notifyOnComplete = true;
+    window.__mockNotifications = [];
+    const event = data => window.MAWLauncher.onBackendEvent(data);
+    event({ type: 'batch_started', total: 2 });
+    event({ type: 'batch_done', status: 'partial', outcomes: [{ status: 'done' }, { status: 'partial' }] });
+    event({ type: 'batch_started', total: 1 });
+    event({ type: 'batch_item', itemId: 'x', status: 'done' });
+    event({ type: 'batch_item', itemId: 'x', status: 'partial' });
+    event({ type: 'batch_done', status: 'partial', outcomes: [] });
+    event({ type: 'batch_started', total: 1 });
+    event({ type: 'batch_done', status: 'partial', code: 'background_batch_manifest_failed', outcomes: [{ status: 'done' }] });
+  });
+  await expect.poll(() => page.evaluate(() => window.__mockNotifications.length)).toBe(3);
+  const results = await page.evaluate(() => window.__mockNotifications);
+  expect(results[0].message).toContain('成功 1 个，部分完成 1 个，失败 0 个');
+  expect(results[1].message).toContain('成功 0 个，部分完成 1 个，失败 0 个');
+  expect(results[2].message).toContain('未能交付批量报告');
+  expect(results.every(note => !note.message.includes('全部完成'))).toBe(true);
+});
+
 test('batch start delegates output allocation and batchDone reconciles every terminal outcome', async ({ page }) => {
   // Given: three queued files and a bridge spy that leaves allocation to the batch backend.
   await gotoLauncher(page);
@@ -2833,10 +3339,12 @@ test('batch start delegates output allocation and batchDone reconciles every ter
     window.__batchCalls = [];
     // mock 环境没有 API Key：#208 起 startBatch 会先做 Key 校验，桩掉它以免静默早退。
     window.MAWLauncher.validateApiKey = () => true;
-    window.MAWLauncher.callBackend = async (method, payload) => {
+    const spy = async (method, payload) => {
       window.__batchCalls.push({ method, payload });
-      return { ok: true };
+      return { ok: true, taskId: 'd'.repeat(32) };
     };
+    window.MAWLauncher.startBackgroundTask = spy;
+    window.MAWLauncher.callBackend = spy;
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', {
       value: { files: [{ path: 'D:\\Demo\\first.mp3' }, { path: 'D:\\Demo\\second.mp3' }, { path: 'D:\\Demo\\third.mp3' }] },
@@ -2844,8 +3352,9 @@ test('batch start delegates output allocation and batchDone reconciles every ter
     document.getElementById('mediaCard').dispatchEvent(drop);
   });
 
-  // When: the run starts and the backend reports one completed and one cancelled item.
+  // When: stop targets the admitted batch, then the backend reports one completed and one cancelled item.
   await page.locator('#startBatch').click();
+  await page.locator('#stopBatch').click();
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({
     type: 'batch_done',
     status: 'cancelled',
@@ -2857,7 +3366,8 @@ test('batch start delegates output allocation and batchDone reconciles every ter
 
   // Then: no preallocation call occurred and the single-file paths stay out of the shared settings.
   const calls = await page.evaluate(() => window.__batchCalls);
-  expect(calls.map(({ method }) => method)).toEqual(['start_batch_transcription']);
+  expect(calls.map(({ method }) => method)).toEqual(['start_batch_transcription', 'cancel_batch_transcription']);
+  expect(calls[1].payload).toEqual({ taskId: 'd'.repeat(32) });
   expect(calls[0].payload.items).toEqual([
     { id: 'batch-1', mediaPath: 'D:\\Demo\\first.mp3' },
     { id: 'batch-2', mediaPath: 'D:\\Demo\\second.mp3' },
@@ -2886,7 +3396,7 @@ test('batchDone fails rows that never reported when the batch was not cancelled'
   await page.evaluate(() => {
     // mock 环境没有 API Key：#208 起 startBatch 会先做 Key 校验，桩掉它以免静默早退。
     window.MAWLauncher.validateApiKey = () => true;
-    window.MAWLauncher.callBackend = async () => ({ ok: true });
+    window.MAWLauncher.startBackgroundTask = async () => ({ ok: true, taskId: 'e'.repeat(32) });
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', {
       value: { files: [{ path: 'D:\\Demo\\first.mp3' }, { path: 'D:\\Demo\\second.mp3' }] },
@@ -3219,3 +3729,114 @@ for (const entry of ['cleanup', 'llm']) {
     await expect(page.locator('#toolboxModelOutput')).toHaveText('pending result saved');
   });
 }
+
+test('alignment cache keeps installed models and downloads only verified missing models', async ({page}, testInfo) => {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(config => {
+    window.requests = [];
+    window.states = ['installed', 'installed'];
+    window.pywebview = {api: new Proxy({}, {get: (_, method) => method === 'then' ? undefined : async payload => {
+      // Like the native bridge, return a copy: UI refreshes must not mutate the backend catalog.
+      if (method === 'get_config') return structuredClone(config);
+      if (method === 'save_settings' && payload.modelCacheRoot) {
+        window.root = payload.modelCacheRoot;
+        return {ok:true, modelCacheRoot:window.root};
+      }
+      if (method === 'choose_folder') {
+        window.cancelled = true;
+        return {ok:false, cancelled:true};
+      }
+      if (method === 'get_alignment_models' && window.root) {
+        if (window.root.endsWith('empty')) return {ok:true, models:[]};
+        return {ok:false};
+      }
+      if (method === 'get_alignment_models' && window.delay) {
+        window.delay = false;
+        return new Promise(resolve => {
+          window.releases.push(() => resolve({ok:true, modelCacheRoot:'D:/Demo/cache',
+            models:config.alignmentModels.map(m => ({...m, installed:true,status:'installed'}))}));
+        });
+      }
+      if (method === 'get_alignment_models') return {ok:true, modelCacheRoot:'D:/Demo/cache',
+        models: config.alignmentModels.map((m,i) => ({...m, runtimeAvailable:true, status:window.states[i], installed:window.states[i] === 'installed'})).filter(m => m.id !== window.omitModel)};
+      if (method === 'prepare_alignment_model') {
+        window.requests.push(payload.modelId);
+        if (window.requests.length === 1) return {ok:false, code:'alignment_prepare_failed'};
+        window.states[1] = 'installed';
+        return {ok:true, alreadyInstalled:true};
+      }
+      return {ok:true};
+    }})};
+  }, config);
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  const open = async states => {
+    await page.evaluate(states => {
+      window.states = states;
+      window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+    }, states);
+  };
+  const button = page.locator('#prepareAlignmentModel');
+  await open(['installed','installed']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(2);
+  await expect(button).toBeHidden();
+  await page.locator('#alignmentModelSettingsSection').screenshot({path:testInfo.outputPath('installed.png')});
+  await open(['unknown','checking']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(0);
+  await expect(button).toBeHidden();
+  await open(['missing','missing']);
+  await expect(button).toBeEnabled();
+  await open(['installed','missing']);
+  await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(1);
+  const installed = page.locator('#localAlignmentModelList button.ready');
+  await installed.click();
+  await installed.evaluate(el => { window.manualRow = el; });
+  await page.locator('#settingsLlmTab').click();
+  // Wait for the new list, not the pre-refresh state, before checking the selection.
+  await expect.poll(() => installed.evaluate(el => el === window.manualRow)).toBe(false);
+  await expect(installed).toHaveAttribute('aria-pressed', 'true');
+  await expect(button).toBeHidden();
+  // Removing the selected model restores the missing-model fallback.
+  await page.evaluate(id => { window.omitModel = id; }, config.alignmentModels[0].id);
+  await page.locator('#settingsLlmTab').click();
+  await expect(installed).toHaveCount(0);
+  await expect(page.locator('#localAlignmentModelList [aria-pressed=true]')).toHaveAttribute('data-model-id', config.alignmentModels[1].id);
+  await page.evaluate(() => { window.omitModel = null; });
+  await button.click();
+  await expect(page.locator('#errorNotice')).toBeVisible();
+  await expect(page.locator('#pageSettings #errorNotice')).toBeVisible();
+  await page.locator('#errorNoticeAction').click();
+  await expect.poll(() => page.evaluate(() => window.requests)).toEqual([config.alignmentModels[1].id, config.alignmentModels[1].id]);
+  await expect(button).toBeHidden();
+  await page.locator('#navTranscribe').click();
+  await open(['installed','installed']);
+  await expect(button).toBeHidden();
+  await open(['installed','missing']);
+  await expect(button).toBeEnabled();
+  await page.locator('#pickLocalModelCachePath').evaluate(el => el.click());
+  await page.waitForFunction(() => window.cancelled);
+  await expect(button).toBeEnabled();
+  expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/cache');
+  await page.evaluate(() => { window.releases = []; });
+  for (const count of [1, 2]) {
+    await page.evaluate(() => {
+      window.delay = true;
+      window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+    });
+    await page.waitForFunction(count => window.releases.length === count, count);
+  }
+  for (const name of ['failed', 'empty']) {
+    await page.locator('#localModelCachePath').evaluate((input, name) => {
+      input.value = 'D:/Demo/' + name;
+      input.dispatchEvent(new Event('change', { bubbles:true }));
+    }, name);
+    await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
+    await expect(page.locator('#localModelCachePath')).toBeEnabled();
+    await page.evaluate(() => window.releases.pop()());
+    await expect(page.locator('#localAlignmentModelList button.ready')).toHaveCount(0);
+    await expect(button).toBeHidden();
+    expect(await page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('D:/Demo/' + name);
+  }
+});

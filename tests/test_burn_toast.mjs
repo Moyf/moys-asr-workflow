@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { initModuleSource } from './helpers/init-module-source.mjs';
 import { fixtureImports } from './helpers/editor-fixture-imports.mjs';
 import { publishFixtureBindings } from './helpers/editor-fixture-bindings.mjs';
+import { stickerRevisionFields, stickerRevisionError } from '../web/editor/io/editor-sticker-revision.js';
 
 function fixture() {
   let now = 0, next = 0;
@@ -28,7 +29,8 @@ function fixture() {
     querySelectorAll: selector => selector === '.hint-burn-open'
       ? allElements(body).filter(element => element.className === 'hint-burn-open') : [] };
   const window = { document, performance: { now: () => now }, addEventListener() {}, removeEventListener() {} };
-  const context = vm.createContext({ window, document, Node: Element, performance: window.performance, console, Number, String,
+  const context = vm.createContext({ window, document, Node: Element, performance: window.performance, console, Number, String, stickerRevisionFields, stickerRevisionError,
+    htmlSubtitleEnabled: () => false,
     createConsoleMirrorModule: () => ({mirrorFeedback() {}}),
     setTimeout(fn, ms) { const id = ++next; timers.set(id, { fn, at: now + ms }); return id; },
     clearTimeout(id) { timers.delete(id); },

@@ -14,7 +14,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
   const canSaveAs = () => !editor.MaweState.projectLoadPending && !editor.MaweServerSave.projectSaveInFlight
     && !editor.MaweServerSave.projectCheckpointInFlight;
   const canSave = () => canSaveAs() && (editor.MaweServerSave.requiresMigrationSaveAs
-    || editor.MaweServerSave.projectSaveTargetEnabled());
+    || editor.MaweServerSave.projectSaveTargetEnabled() || usable(byId('save-project')()));
   const settings = tab => () => editor.MaweSettingsPanels.openEditorSettingsAtTab(`editor-settings-tab-${tab}`);
   const hasCues = () => !!editor.MaweBoot?.DATA?.tracks?.some(track => track.segments?.length);
   const hasSelection = () => ['main', 'extension', 'overlay'].some(track =>
@@ -101,6 +101,7 @@ export function registerBuiltinCommands(palette, editor, doc, fileActions = {}) 
     ['panel.markers', '标记与区段', click('markers-manage')],
     ['panel.merge', '拼合字幕', click('auto-merge-manage')],
     ['panel.extend', '延长字幕', click('subtitle-extend-manage')],
+    ['panel.text-timing', '文本打轴', click('text-timing-manage')],
     ['panel.volume', '工程音量', click('audio-processing-toggle')],
     ['panel.plain-text', '纯文本编辑', click('timed-text-edit-btn')],
     ['panel.text-process', '字幕处理', click('text-process-btn')],

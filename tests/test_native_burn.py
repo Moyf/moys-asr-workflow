@@ -466,15 +466,22 @@ class NativeBurnSystemOpenTests(unittest.TestCase):
         startfile.assert_called_once_with(str(path), "open")
 
 
+def _launcher_for_native_shutdown():
+    from maw.gui_web import LauncherApi
+
+    api = LauncherApi.__new__(LauncherApi)
+    api._stop_server_lock = threading.Lock()
+    api._server_start_lock = threading.Lock()
+    api._sample_session_dir = None
+    api.server_log_file = None
+    return api
+
+
 class NativeBurnLauncherStopTests(unittest.TestCase):
     def test_stop_timeout_keeps_owned_process_and_does_not_close_launcher(self):
-        from maw.gui_web import LauncherApi
-
-        api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.Lock()
+        api = _launcher_for_native_shutdown()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
-        api.server_log_file = None
         api.server_process = process = mock.Mock()
         api._emit = mock.Mock()
         process.poll.return_value = None
@@ -501,13 +508,9 @@ class NativeBurnLauncherStopTests(unittest.TestCase):
             release.assert_called_once_with(process)
 
     def test_failed_start_without_any_native_grant_can_still_stop(self):
-        from maw.gui_web import LauncherApi
-
-        api = LauncherApi.__new__(LauncherApi)
-        api._stop_server_lock = threading.Lock()
+        api = _launcher_for_native_shutdown()
         api._native_burn_host = host = mock.Mock()
         api._native_burn_port = 9876
-        api.server_log_file = None
         api.server_process = process = mock.Mock()
         process.poll.return_value = None
         host.stop_issuing_grants.return_value = False
@@ -622,9 +625,9 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 # Match the CLI's bodyless POST. Shutdown rejects these headers
                 # before reading a body; unread bytes can reset the reply on Windows.
                 self.assertEqual(request("", method="POST", from_origin="https://example.test",
-                                         full_path="/api/shutdown")[0], 403)
+                                         full_path="/api/starlight/shutdown")[0], 403)
                 self.assertEqual(request("", method="POST", from_origin=None, host_header="example.test",
-                                         full_path="/api/shutdown")[0], 403)
+                                         full_path="/api/starlight/shutdown")[0], 403)
                 # The cross-origin guard must reject before parsing any payload.
                 self.assertEqual(request("/native-session", method="POST", from_origin="https://example.test")[0], 403)
                 status, data = request("/native-session", {"launchGrant": grant})
@@ -786,10 +789,8 @@ class NativeBurnHTTPTests(unittest.TestCase):
                 self.assertEqual(status, 202, job)
                 shutdown_url = "/" + job["jobId"]
                 wait_ready(shutdown_url, session["nativeSession"])
-                owned = LauncherApi.__new__(LauncherApi)
+                owned = _launcher_for_native_shutdown()
                 owned.server_process, owned._native_burn_host, owned._native_burn_port = process, host, port
-                owned._stop_server_lock = threading.Lock()
-                owned.server_log_file = None
                 with ThreadPoolExecutor(max_workers=1) as pool:
                     save = pool.submit(request, shutdown_url + "/native-save", session)
                     for _ in range(200):
@@ -889,7 +890,7 @@ def _editor_process(root: Path) -> None:
     send_json = server_module.EditorRequestHandler.send_json
 
     def simulate_lost_shutdown_ack(handler, status, payload, **options):
-        if payload.get("service") == "maw-editor" and (root / "drop-shutdown-ack").exists():
+        if payload.get("service") == "maw-starlight-editor" and "status" not in payload and (root / "drop-shutdown-ack").exists():
             (root / "shutdown-ack-dropped").touch()
             handler.close_connection = True
             raise BrokenPipeError("fixture disconnected before shutdown response")

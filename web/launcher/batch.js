@@ -3,7 +3,10 @@ export function initLauncherBatch(launcherRuntime) {
 
   const $ = (id) => document.getElementById(id);
   const MEDIA_EXTENSIONS = new Set([".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v", ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"]);
-  const state = { mode: "single", running: false, cancelling: false, items: [], nextId: 1, progress: { total: 0, finished: 0, done: 0, failed: 0 } };
+  const state = { mode: "single", running: false, cancelling: false, taskId: "", items: [], nextId: 1, progress: { total: 0, finished: 0, done: 0, failed: 0 } };
+
+  let runNumber = 0;
+  let admitting = false;
 
   function t(key) {
     return launcherRuntime.translate(key);
@@ -60,13 +63,13 @@ export function initLauncherBatch(launcherRuntime) {
     const previousStatus = item.status;
     item.status = status || item.status;
     setItemDetail(item, detail, code);
-    if ((previousStatus === "running" || previousStatus === "queued") && ["done", "failed", "cancelled", "skipped"].includes(item.status)) {
+    if ((previousStatus === "running" || previousStatus === "queued") && ["done", "partial", "failed", "cancelled", "skipped"].includes(item.status)) {
       state.progress.finished += 1;
       if (item.status === "done") state.progress.done += 1;
       if (item.status === "failed") state.progress.failed += 1;
       const index = item.index + 1;
       const name = fileName(item.mediaPath);
-      const key = item.status === "done" ? "batch_item_done" : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
+      const key = item.status === "done" ? "batch_item_done" : item.status === "partial" ? "batch_item_partial" : item.status === "failed" ? "batch_item_failed" : "batch_item_cancelled";
       const message = t(key).replace("{index}", String(index)).replace("{name}", name);
       launcherRuntime.appendLog?.(message);
     }
@@ -78,6 +81,7 @@ export function initLauncherBatch(launcherRuntime) {
       queued: "batch_status_queued",
       running: "batch_status_running",
       done: "batch_status_done",
+      partial: "background_status_partial",
       failed: "batch_status_failed",
       cancelled: "batch_status_cancelled",
       skipped: "batch_status_skipped",
@@ -210,6 +214,7 @@ export function initLauncherBatch(launcherRuntime) {
   }
 
   function lockControls(locked) {
+    if (!locked) launcherRuntime.reviewWorkbench?.watch("batch", false);
     ["mediaCard", "recognitionCard", "autoPostprocessCard", "batchQueueCard"].forEach((id) => {
       $(id).querySelectorAll("button, input, select, textarea").forEach((control) => {
         control.disabled = locked;
@@ -217,7 +222,7 @@ export function initLauncherBatch(launcherRuntime) {
     });
     $("startBatch").classList.toggle("hidden", state.mode !== "batch" || locked);
     $("stopBatch").classList.toggle("hidden", state.mode !== "batch" || !locked);
-    $("stopBatch").disabled = state.cancelling;
+    $("stopBatch").disabled = state.cancelling || admitting;
     $("progress").classList.toggle("hidden", !locked);
     renderQueue();
     // 解锁后恢复模式相关禁用态（如批量模式下的文稿匹配），上面的批量解锁不能覆盖它们。
@@ -263,7 +268,10 @@ export function initLauncherBatch(launcherRuntime) {
     }
     itemsToRun.forEach((item) => { item.status = "queued"; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; });
     state.progress = { total: itemsToRun.length, finished: 0, done: 0, failed: 0 };
+    const run = ++runNumber;
     state.running = true;
+    admitting = true;
+    state.taskId = "";
     state.cancelling = false;
     launcherRuntime.onBatchStart?.();
     lockControls(true);
@@ -274,7 +282,11 @@ export function initLauncherBatch(launcherRuntime) {
     settings.batchSrtOnly = Boolean($("batchSrtOnly")?.checked);
     const items = itemsToRun.map((item) => ({ id: item.id, mediaPath: item.mediaPath }));
     const payload = { items, settings };
-    const result = await launcherRuntime.callBackend("start_batch_transcription", payload);
+    const result = await (launcherRuntime.startBackgroundTask || launcherRuntime.callBackend)("start_batch_transcription", payload);
+    if (run !== runNumber || !state.running) return;
+    admitting = false;
+    if (result.ok && result.taskId) state.taskId = result.taskId;
+    $("stopBatch").disabled = state.cancelling;
     if (!result.ok) {
       state.running = false;
       lockControls(false);
@@ -291,11 +303,14 @@ export function initLauncherBatch(launcherRuntime) {
   }
 
   async function stopBatch() {
-    if (!state.running || state.cancelling) return;
+    if (!state.running || state.cancelling || admitting) return;
+    const run = runNumber;
+    const taskId = state.taskId;
     state.cancelling = true;
     lockControls(true);
     $("status").textContent = t("batch_stopping");
-    const result = await launcherRuntime.callBackend("cancel_batch_transcription");
+    const result = await launcherRuntime.callBackend("cancel_batch_transcription", { taskId });
+    if (!state.running || run !== runNumber || state.taskId !== taskId) return;
     if (!result.ok) {
       state.cancelling = false;
       lockControls(true);
@@ -306,6 +321,10 @@ export function initLauncherBatch(launcherRuntime) {
   function handleBatchEvent(event) {
     event = normalizeEvent(event);
     if (event.type === "batchStarted") {
+      if (event.taskId) {
+        state.taskId = event.taskId;
+        admitting = false;
+      }
       state.running = true;
       state.progress.total = Number(event.total) || state.progress.total || state.items.length;
       lockControls(true);
@@ -334,7 +353,7 @@ export function initLauncherBatch(launcherRuntime) {
       const detail = event.error || event.detail || nested.error || nested.detail || "";
       const code = event.code || nested.code || "";
       const nextStatus = event.status || nested.status || (item.result ? "done" : item.status);
-      if (nextStatus === "done" && item.result?.jsonPath) launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
+      if (["done", "partial"].includes(nextStatus) && item.result?.jsonPath) launcherRuntime.rememberRecentProject?.(item.result.jsonPath);
       if (nextStatus === "running") {
         $("status").textContent = t("batch_progress").replace("{current}", String(item.index + 1)).replace("{total}", String(state.progress.total)).replace("{name}", fileName(item.mediaPath));
         launcherRuntime.appendLog?.($("status").textContent);
@@ -368,11 +387,21 @@ export function initLauncherBatch(launcherRuntime) {
       });
       state.running = false;
       state.cancelling = false;
+      admitting = false;
+      state.taskId = "";
       lockControls(false);
-      if (!cancelled) {
+      if (event.code === "background_batch_manifest_failed") {
+        $("status").textContent = launcherRuntime.errorText(event.code);
+        launcherRuntime.appendLog?.($("status").textContent);
+      } else if (event.code === "background_task_unavailable") {
+        $("status").textContent = launcherRuntime.errorText(event.code);
+      } else if (!cancelled) {
         state.progress.done = state.items.filter((item) => item.status === "done").length;
         state.progress.failed = state.items.filter((item) => item.status === "failed").length;
-        $("status").textContent = t("batch_progress_done").replace("{done}", String(state.progress.done)).replace("{failed}", String(state.progress.failed));
+        const partial = state.items.filter((item) => item.status === "partial").length;
+        $("status").textContent = t(partial ? "batch_progress_partial" : "batch_progress_done")
+          .replace("{done}", String(state.progress.done)).replace("{failed}", String(state.progress.failed))
+          .replace("{partial}", String(partial));
         launcherRuntime.appendLog?.($("status").textContent);
       } else {
         $("status").textContent = t("batch_cancelled");
@@ -414,6 +443,11 @@ export function initLauncherBatch(launcherRuntime) {
     };
     launcherRuntime.onBatchDrop = (path) => {
       if (state.mode !== "batch" || state.running || !path) return false;
+      if (launcherRuntime.getActivePage?.() === "workbench") {
+        // The static drop listener sees project files too; leave them to the project router.
+        if (!MEDIA_EXTENSIONS.has(extension(path))) return false;
+        launcherRuntime.showPage("batch");
+      }
       addPaths([path]);
       return true;
     };

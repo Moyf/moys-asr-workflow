@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import {
   cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson,
-  generateWav, makeTempDir, startServer,
+  generateWav, makeTempDir, openSettingsPage, startServer,
 } from './helpers.mjs';
 
 let tempDir;
@@ -187,10 +187,14 @@ test('partial and edited regions use current coverage; existing actions and meas
   await page.locator('.markers-item[data-marker-id="review"] .markers-item-edit').click();
   await expect(page.locator('.markers-item[data-marker-id="review"] .markers-ai-review-mute-toggle')).toHaveText('设静音');
   await page.locator('#markers-manage').click();
+  const switchLanguage = async language => {
+    await openSettingsPage(page, 'interface');
+    await page.locator('#language-toggle').selectOption(language);
+    await expect(page.locator('html')).toHaveAttribute('lang', language === 'zh' ? 'zh-CN' : language);
+    await page.locator('#editor-settings-close').click();
+  };
   for (const language of ['zh', 'en']) {
-    // Locale changes can redraw the waveform. Open the popup after choosing
-    // the language, as when changing it in the settings window.
-    await page.evaluate(language => MAWE_I18N.applyLanguage(language), language);
+    if (language === 'en') await switchLanguage('en');
     await openPopup(page);
     await expect(action).toHaveText(language === 'zh' ? '移除' : 'Remove');
     const geometry = await popup.evaluate(element => {
@@ -215,14 +219,29 @@ test('partial and edited regions use current coverage; existing actions and meas
   }
   await page.mouse.move(0, 0);
   await popup.screenshot({ path: test.info().outputPath('auto-marker-popup-en.png') });
-  await page.evaluate(() => {
-    MAWE_I18N.applyLanguage('zh');
-    MaweMarkerEditing.updateMarkerFields('auto', { start: 1800, end: 2400 });
-  });
+  await switchLanguage('zh');
+  await page.evaluate(() => MaweMarkerEditing.updateMarkerFields('auto', { start: 1800, end: 2400 }));
   await openPopup(page);
   await expect(action).toHaveText('恢复');
   await action.click();
   expect(await removedRanges(page)).toEqual([]);
   await action.click();
   expect(await removedRanges(page)).toEqual([{ start: 1800, end: 2400 }]);
+});
+
+test('waveform redraw retains an in-progress marker name only in its own project', async ({ page }) => {
+  await seed(page);
+  const popup = await openPopup(page);
+  const name = popup.locator('input');
+  await name.fill('unfinished');
+  await page.evaluate(() => MaweCoreState.waveformEditor.render());
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('unfinished');
+  await page.evaluate(() => {
+    const other = structuredClone(MaweBoot.DATA);
+    other.markers.find(marker => marker.id === 'auto').name = 'Other project';
+    MaweProjectLoad.applyCanonicalProject(other, 'other.mosp');
+  });
+  await expect(popup).toHaveCount(0);
+  expect(await page.evaluate(() => MaweMarkerEditing.findMarker('auto').name)).toBe('Other project');
 });

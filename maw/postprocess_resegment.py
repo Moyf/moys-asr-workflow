@@ -14,7 +14,10 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from maw.postprocess_ai_cleanup_items import item_text_spans, scoped_item_ranges, verified_scope_indices
-from maw.postprocess_io import SubtitleArtifact
+from maw.launcher_ai_task import LauncherTask
+from maw.inline_bold import SCHEMA as BOLD_SCHEMA, text_crc32
+from maw.inline_color import SCHEMA as COLOR_SCHEMA
+from maw.postprocess_io import SubtitleArtifact, source_digest, verify_source
 from maw.postprocess_draft import draft_lines
 from maw.postprocess_resegment_diagnostics import ResegmentTrace
 from maw.postprocess_llm import (
@@ -30,6 +33,41 @@ from maw.project_preview import JsonDict, JsonValue
 if TYPE_CHECKING:
     from maw.postprocess import LlmComplete, LlmPostprocessRequest, LlmStatus
     from collections.abc import Callable
+
+
+def _stale_known_style(segment: Mapping[str, object], field: str, schema: str) -> bool:
+    """Only retire an unextended, well-formed v1 record with a stale digest."""
+    data, text = segment.get(field), segment.get("text")
+    if (not isinstance(data, dict) or set(data) != {"schema", "text_crc32", "ranges"}
+            or data.get("schema") != schema or not isinstance(text, str)):
+        return False
+    digest, ranges = data.get("text_crc32"), data.get("ranges")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{8}", digest) or not isinstance(ranges, list):
+        return False
+    color = field == "inline_color"
+    previous = 0
+    for span in ranges:
+        if not isinstance(span, list) or len(span) != (3 if color else 2) or any(type(v) is not int for v in span[:2]):
+            return False
+        if color and (not isinstance(span[2], str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", span[2])):
+            return False
+        start, end = span[:2]
+        if start < previous or start < 0 or end <= start:
+            return False
+        previous = end
+    try:
+        return digest != text_crc32(text)
+    except UnicodeEncodeError:
+        return False
+
+
+def protected_inline_style(segment: Mapping[str, object]) -> bool:
+    """Never split a styled cue or discard unknown style extensions."""
+    return (
+        "inline_colors" in segment
+        or ("inline_bold" in segment and not _stale_known_style(segment, "inline_bold", BOLD_SCHEMA))
+        or ("inline_color" in segment and not _stale_known_style(segment, "inline_color", COLOR_SCHEMA))
+    )
 
 
 def normalize_max_chars(value: object) -> int:
@@ -468,7 +506,8 @@ def run_resegment(
 ) -> SubtitleArtifact:
     from maw.postprocess import PostprocessStepError, _postprocess_step_error
 
-    trace = ResegmentTrace(request.project_path or request.srt_path, request.output_directory)
+    base = None if request.review is not None else request.project_path or request.srt_path
+    trace = ResegmentTrace(base, request.output_directory)
     try:
         artifact = _run_resegment(request, complete=complete, on_status=on_status, is_cancelled=is_cancelled, begin_commit=begin_commit, trace=trace)
     except Exception as error:
@@ -506,7 +545,9 @@ def _run_resegment(
         _postprocess_step_error,
         _raise_if_cancelled,
         _segments,
+        _review_result,
         _unique_derived_segment_id,
+        OutputMode,
         _write,
         PostprocessStepError,
         SAFE_SCALARS,
@@ -515,14 +556,23 @@ def _run_resegment(
     maximum = normalize_max_chars(request.max_chars)
     _raise_if_cancelled(is_cancelled)
     _notify_status(on_status, "toolbox_status_reading")
-    project, source_project, source_srt = _load_input(
-        request.project_path, request.srt_path
-    )
+    source = request.project_path or request.srt_path
+    before = None
+    if request.review is not None and source is not None:
+        source = source.expanduser().resolve()
+        before = source_digest(source)
+    try:
+        project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
+    finally:
+        if source is not None:
+            verify_source(source, before)
     sources = _segments(project)
+    task = LauncherTask(sources, trigger=request.trigger, srt_only=request.output_mode == OutputMode.SRT) if request.review is not None else None
     by_source = {index: source_units(s, index) for index, s in enumerate(sources)}
     bindings = project.get("bindings", [])
     bound_ids = {main_id for binding in bindings for main_id in [binding["source"]["segment_id"]]}
     preserved_bound = []
+    preserved_styles = []
     rows: list[dict[str, JsonValue]] = []
     blocks = []
     previous_index = None
@@ -530,7 +580,10 @@ def _run_resegment(
         bound = segment.get("id") in bound_ids
         if bound:
             preserved_bound.append(index)
-        if bound or segment.get("disabled") or not str(segment.get("text") or "").strip():
+        styled = protected_inline_style(segment)
+        if styled and not bound:
+            preserved_styles.append(index)
+        if bound or styled or segment.get("disabled") or not str(segment.get("text") or "").strip():
             if rows:
                 blocks.append(rows)
             rows, previous_index = [], None
@@ -563,6 +616,7 @@ def _run_resegment(
         + (f"该段超过最大 {maximum} 字，需先解除绑定后人工处理。" if maximum and char_count(str(sources[index]["text"])) > maximum else "")
         for index in preserved_bound
     ]
+    warnings.extend(f"第 {i + 1} 条字幕含句内样式，已保留原文和断句。" for i in preserved_styles)
     annotations = []
     failed = 0
     for number, batch in enumerate(batches, 1):
@@ -610,6 +664,8 @@ def _run_resegment(
                     f"第 {number} 批重新断句失败：{error}", error
                 ) from error
             failed += 1
+            if task is not None:
+                task.locked.update({str(row["id"]): "not_processed" for row in batch})
             warnings.append(f"第 {number} 批网络/服务请求失败，保留原文与时间。")
             if maximum and any(
                 char_count(str(sources[i]["text"])) > maximum for i in indexes
@@ -656,6 +712,9 @@ def _run_resegment(
             continue
         part_number += 1
         segment = _copy_common_metadata([sources[i] for i in source_indexes])
+        # Only stale, unextended records can reach a changed group.
+        segment.pop("inline_bold", None)
+        segment.pop("inline_color", None)
         segment.update(
             {
                 "id": original["id"] if original["id"] not in retained_source_ids else _unique_derived_segment_id(
@@ -665,6 +724,12 @@ def _run_resegment(
                 "end": group[-1].end,
             }
         )
+        if task is not None:
+            # Keep the outer cue edges even when the first/last word has padding.
+            if group[0] == by_source[group[0].source][0]:
+                segment["start"] = original["start"]
+            if group[-1] == by_source[group[-1].source][-1]:
+                segment["end"] = sources[group[-1].source]["end"]
         retained_source_ids.add(original["id"])
         for key in SAFE_SCALARS:
             if key in original and all(
@@ -680,23 +745,35 @@ def _run_resegment(
     remap_cleanup_scopes(processed, sources, rebuilt, output_groups, by_source)
     from maw.postprocess_annotations import write_annotations
     warnings.extend(write_annotations(processed, {f"c{i + 1:04d}": s for i, s in enumerate(sources)}, annotations, "resegment"))
-    warnings.append(
-        "已按字词时间码的合法边界重新断句，原文、标点与词级时间保留；无词级时间段只沿现有段边界处理。"
-    )
+    mode = request.output_mode
+    if task is not None:
+        assert source is not None and before is not None
+        task.locked.update({f"c{i + 1:04d}": "protected" for i in range(len(sources)) if i not in covered})
+        processed, mode, review_warnings = _review_result(
+            request, task, project, processed, source, before, is_cancelled,
+        )
+        warnings.extend(review_warnings)
+    else:
+        warnings.append(
+            "已按字词时间码的合法边界重新断句，原文、标点与词级时间保留；无词级时间段只沿现有段边界处理。"
+        )
     _raise_if_cancelled(is_cancelled)
     if begin_commit is not None and not begin_commit():
         raise LlmClientError(
             "操作已取消。", category="cancelled", operation="resegment"
         )
     _notify_status(on_status, "toolbox_status_writing")
-    return _write(
+    _raise_if_cancelled(is_cancelled)
+    artifact = _write(
         processed,
         source_project,
         source_srt,
         "resegment",
-        request.output_mode,
+        mode,
+        expected_source_digest=before,
         warnings=tuple(warnings),
         output_directory=request.output_directory,
         media_path=request.media_path,
         comparison_source=project if request.generate_comparison else None,
     )
+    return replace(artifact, ai_receipt=task.committed()) if task is not None else artifact

@@ -426,15 +426,16 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('<option value="self">内置波形</option>', template)
         self.assertNotIn('<option value="self" selected>', template)
         self.assertIn(
-            "const useReapeaks = shapeSource === 'reapeaks' && this.reapeaksPayload && this.reapeaksPeaks;",
+            "const useReapeaks = reapeaks && reapeaksPeaks && (shapeSource === 'reapeaks' || !base || !peaks);",
             waveform,
         )
         # 选取只有一个入口：绘制与音量门限检测共用 activeWaveShape()，
         # 否则会出现"看着一条曲线、按另一条曲线判断"的错位。
         self.assertEqual(waveform.count("shapeSource === 'reapeaks'"), 1)
-        detection_start = waveform.index("getGapRemoveDetectionData()")
+        self.assertIn("const matching = payload => payload && (payload.audio_track ?? 0) === track", waveform)
+        detection_start = waveform.index("getGapRemoveDetectionData(project = null)")
         detection = waveform[detection_start:waveform.index("async processFile", detection_start)]
-        self.assertIn("this.activeWaveShape()", detection)
+        self.assertIn("this.activeWaveShape(project)", detection)
         self.assertIn("peaks: shape.peaks", detection)
         self.assertNotIn("peaks: this.peaks", detection)
 
@@ -525,7 +526,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('layout-insert-preview', page)
         self.assertIn('insertLayoutModuleAtEdge', page)
         self.assertIn('const dockHandle = MaweCoreState.container.querySelector', source)
-        self.assertIn("const cueElements = MaweCoreState.container.querySelectorAll(':scope > .cue');", source)
+        self.assertIn("const cueElements = MaweCoreState.container.querySelectorAll('.cue');", source)
         self.assertIn('onLayoutUndo: (label, snapshot) => MaweHistory.pushLayoutUndo(label, snapshot)', source)
         self.assertIn("this.cues = document.getElementById('cues-container')", source)
         self.assertIn('flex-direction: column;', page)
@@ -661,7 +662,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             + page.count('class="editor-settings-group subtitle-preview-style-group"')
             + page.count('class="editor-settings-group subtitle-color-settings-group"')
             + page.count('class="editor-settings-group subtitle-speaker-settings-group"'),
-            38,  # 2.0 的既有分组及「关于」临时性能诊断。
+            39,  # 2.0 的既有分组、「关于」临时性能诊断及 HTML 字幕设置。
         )
         self.assertEqual(page.count('aria-labelledby="export-green-screen-title"'), 1)
         self.assertIn('<span class="editor-settings-group-heading" id="export-green-screen-title">绿幕视频导出</span>', page)
@@ -781,6 +782,8 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
             'class="editor-settings-group subtitle-preview-style-group" role="group" aria-labelledby="subtitle-preview-style-title"',
             video_preview_page,
         )
+        self.assertIn('class="editor-settings-group" id="html-subtitle-style"', subtitle_style_page)
+        self.assertIn('<input type="checkbox" id="html-subtitle-enabled"> HTML 字幕模式', subtitle_style_page)
         self.assertIn(
             'class="editor-settings-group subtitle-preview-style-group" id="main-subtitle-preview-settings" role="group" aria-labelledby="subtitle-preview-style-title"',
             subtitle_style_page,
@@ -887,7 +890,7 @@ class EditorAssetTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('AsrEditorUtils.normalizeFrameItemTimingRanges(segment);', source)
         self.assertRegex(
             edit.read_web_asset("editor/io/editor-json-repair.js"),
-            r'function buildJson\(\{ forFileExport = false \} = \{\}\) \{\s+'
+            r'function prepareSaveFields\(\{ forFileExport = false \} = \{\}\) \{\s+'
             r'MaweTimeline\.syncProjectTimebaseAndBindingOffsets\(MaweBoot\.DATA, \{ preferFrames: false \}\);',
         )
         self.assertIn('id="help-media-seek-step"', page)

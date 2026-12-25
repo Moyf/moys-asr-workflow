@@ -101,6 +101,7 @@ export function initServerConnectionModule() {
       reading_project: '正在读取工程…',
       validating_project: '正在校验工程…',
       preparing_media: '正在准备媒体…',
+      verifying_media: '正在核对原片内容…',
       loading_waveform_cache: '正在读取波形缓存…',
       generating_waveform: '未找到可用缓存，正在生成波形…',
       waveform_ready: '波形已就绪…',
@@ -119,6 +120,7 @@ export function initServerConnectionModule() {
       reading_project: 'Reading project…',
       validating_project: 'Validating project…',
       preparing_media: 'Preparing media…',
+      verifying_media: 'Verifying source media…',
       loading_waveform_cache: 'Reading waveform cache…',
       generating_waveform: 'No usable cache found; generating waveform…',
       waveform_ready: 'Waveform ready…',
@@ -138,7 +140,8 @@ export function initServerConnectionModule() {
 
   function serverStartupLabel(stage) {
     const language = MAWE_I18N?.language === 'en' ? 'en' : 'zh';
-    return SERVER_STARTUP_LABELS[language][stage] || SERVER_STARTUP_LABELS[language].preparing;
+    const source = SERVER_STARTUP_LABELS[language][stage] || SERVER_STARTUP_LABELS[language].preparing;
+    return language === 'en' ? source : (MAWE_I18N?.translateText?.(source) ?? source);
   }
 
 

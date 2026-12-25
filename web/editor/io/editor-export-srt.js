@@ -1,3 +1,5 @@
+import { MaweMediaPlayback } from '../media/editor-media-playback.js';
+import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
@@ -34,23 +36,45 @@ export function initMaweExportSrt() {
     createExportProjector: AsrEditorUtils.createAiCleanupProjector,
   });
 
-  function cleanupPreviewSegment(segment) {
-    return cleanupProjection.retainedCue(segment, MaweBoot.DATA.gap_remove);
+  const textCutPlaybackProjection = AsrEditorUtils.createCleanupProjectionCache({
+    createRetainedProjector: (gapRemove) => AsrGapRemoveCore.createCleanupRetainedProjector(gapRemove, { includeTextCuts: true }),
+    createExportProjector: (gapRemove) => AsrEditorUtils.createAiCleanupProjector(gapRemove, { includeTextCuts: true }),
+    sources: ['ai_cleanup', 'text_cut'],
+  });
+
+  function previewCleanupCache() {
+    const state = MaweBoot.DATA.gap_remove;
+    return state?.skip_playback && !MaweMediaPlayback.isAuditioning && state.provenance?.sources?.text_cut?.length
+      ? textCutPlaybackProjection : cleanupProjection;
   }
 
-  function setCleanupProjectionCacheEnabled(enabled) { cleanupProjection.setEnabled(enabled); }
+  function cleanupPreviewSegment(segment) {
+    return previewCleanupCache().retainedCue(segment, MaweBoot.DATA.gap_remove);
+  }
+
+  function cleanupPreviewSegments(segments) {
+    return previewCleanupCache().exportSegments(segments, MaweBoot.DATA.gap_remove);
+  }
+
+  function setCleanupProjectionCacheEnabled(enabled) {
+    cleanupProjection.setEnabled(enabled);
+    textCutPlaybackProjection.setEnabled(enabled);
+  }
   function isCleanupProjectionCacheEnabled() { return cleanupProjection.isEnabled(); }
 
-  function cleanupSegments(segments) {
+  function cleanupSegments(segments, { includeTextCuts = false } = {}) {
+    if (includeTextCuts && MaweBoot.DATA.gap_remove?.provenance?.sources?.text_cut?.length) {
+      return AsrEditorUtils.createAiCleanupProjector(MaweBoot.DATA.gap_remove, { includeTextCuts })(segments);
+    }
     return cleanupProjection.exportSegments(segments, MaweBoot.DATA.gap_remove);
   }
 
-  function cleanupMainSegments() {
-    return cleanupSegments(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
+  function cleanupMainSegments(options = {}) {
+    return cleanupSegments(AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, options);
   }
 
-  function cleanupMergedExportSegments() {
-    const merged = MaweExportContext.mergedExportSegments(cleanupSegments);
+  function cleanupMergedExportSegments(options = {}) {
+    const merged = MaweExportContext.mergedExportSegments((segments) => cleanupSegments(segments, options));
     return { ...merged, segments: [...merged.segments].sort((left, right) => left.start - right.start) };
   }
 
@@ -77,7 +101,7 @@ export function initMaweExportSrt() {
   // than the independent, millisecond-precise gap-removed SRT preference.
   function captureVideoSrt() {
     AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA);
-    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
+    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: true });
     const options = {
       colorContextResolver: MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments),
       ...MaweSpeakerLabels.speakerLabelExportOptions(),
@@ -147,8 +171,9 @@ export function initMaweExportSrt() {
     MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
     return;
   }
-  const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
-  const keptSegments = gapRemoved ? filterSegmentsInsideRemovedGaps(segments, removed) : segments;
+  const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: gapRemoved });
+  const mapping = gapRemoved ? AsrGapRemoveCore.createGapTimeMapping(removed) : null;
+  const keptSegments = gapRemoved ? filterSegmentsInsideRemovedGaps(segments, mapping) : segments;
   const firstEnabledIndex = AsrEditorUtils.getSrtExportFirstIndex(
     keptSegments,
     MaweSettings.EDITOR_SETTINGS.exportStartAtZero,
@@ -161,9 +186,7 @@ export function initMaweExportSrt() {
     alignFirstStart: MaweSettings.EDITOR_SETTINGS.exportStartAtZero,
     firstEnabledIndex,
     colorContextResolver: MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments),
-    mapTime: gapRemoved
-      ? (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed)
-      : undefined,
+    mapTime: mapping?.mapTime,
     ensurePositiveDuration: gapRemoved,
     ...MaweSpeakerLabels.speakerLabelExportOptions(),
     assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
@@ -209,7 +232,8 @@ export function initMaweExportSrt() {
       return null;
     }
     const waveform = MaweCoreState.waveformEditor;
-    const mediaDuration = Number(MaweCoreState.player?.duration);
+    const preview = MawePreviewAudio;
+    const mediaDuration = preview?.originalDurationMs / 1000 || Number(MaweCoreState.player?.duration);
     const config = MaweBoot.SERVER_CONFIG;
     const metadata = MaweBoot.DATA.media_metadata;
     let selectedTrackDurationMs = 0;
@@ -218,7 +242,11 @@ export function initMaweExportSrt() {
       const audioTrack = metadata.selected_audio_track
         ?? metadata.audio_tracks.find((track) => track.default)?.audio_index
         ?? config.gapRemovedMediaAudioTrack ?? 0;
-      selectedTrackDurationMs = waveform?.getPayload(audioTrack)?.duration_ms || 0;
+      const payload = preview?.active
+        ? [MaweBoot.DATA.waveform, MaweBoot.DATA.waveform_reapeaks].find((value) =>
+          value && (value.audio_track ?? 0) === audioTrack && value.duration_ms > 0)
+        : waveform?.getPayload(audioTrack);
+      selectedTrackDurationMs = payload?.duration_ms || 0;
     }
     // For ordinary media the actual duration wins over any partial peak bucket.
     const durationMs = selectedTrackDurationMs || (Number.isFinite(mediaDuration) && mediaDuration > 0
@@ -237,12 +265,12 @@ export function initMaweExportSrt() {
 
   function buildDynamicCaptionExportData(segments, gapRemoved) {
     const colorContext = Array.isArray(segments) ? segments : [];
-    const projected = cleanupSegments(colorContext);
+    const projected = cleanupSegments(colorContext, { includeTextCuts: gapRemoved });
     const source = projected.map((segment) => ({
       ...segment,
       text: MaweSpeakerLabels.subtitleExportText(segment, colorContext),
     }));
-    const sourceDurationMs = MaweCoreState.waveformEditor?.sourceDurationMs
+    const sourceDurationMs = MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs
       || Math.round(Number(MaweCoreState.player?.duration) * 1000)
       || MaweBoot.DATA.waveform?.duration_ms
       || 0;
@@ -340,6 +368,7 @@ export function initMaweExportSrt() {
     assStyle,
     assExtensionStyle,
     assOverlayStyle,
+    cueStyles: MaweBoot.DATA.cue_styles,
     assEmphasisSyntax: MaweSettings.EDITOR_SETTINGS.assEmphasisSyntax,
     assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
     assUnderlineEnabled: MaweSettings.EDITOR_SETTINGS.assUnderlineEnabled,
@@ -369,12 +398,13 @@ export function initMaweExportSrt() {
   const overlaySegments = policy.isTrackEnabled(overlay, surface) ? overlay.segments : [];
   const extensionSegments = policy.isTrackEnabled(extension, surface) && (!preview || MaweDom.extensionOverlayToggle?.checked)
     ? cleanupSegments(extension.segments) : [];
+  const projectedMain = preview ? cleanupPreviewSegments(main.segments) : cleanupMainSegments();
   const firstEnabledIndex = AsrEditorUtils.getSrtExportFirstIndex(
-    cleanupMainSegments(),
+    projectedMain,
     alignFirstStart,
   );
   return AsrEditorUtils.buildAssPayload(!policy.isTrackEnabled(main, surface) || (preview && !MaweDom.overlayToggle.checked)
-    ? [] : cleanupMainSegments(), {
+    ? [] : projectedMain, {
     ...assExportOptions(),
     pngEventNames,
     onAssPlan,
@@ -394,11 +424,12 @@ export function initMaweExportSrt() {
 
   function buildExtensionSrt(track = MaweMultiSubtitleCore.getActiveExtensionTrack(), removed = []) {
     const gapRemoved = Array.isArray(removed) && removed.length > 0;
+    const mapping = gapRemoved ? AsrGapRemoveCore.createGapTimeMapping(removed) : null;
     const segments = cleanupSegments(AsrEditorUtils.TrackPolicy.isTrackEnabled(track, 'export') ? track.segments : []);
-    return AsrEditorUtils.buildSrtPayload(gapRemoved ? filterSegmentsInsideRemovedGaps(segments, removed) : segments, {
+    return AsrEditorUtils.buildSrtPayload(gapRemoved ? filterSegmentsInsideRemovedGaps(segments, mapping) : segments, {
       ...MaweSpeakerLabels.speakerLabelExportOptions(),
       assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
-      mapTime: gapRemoved ? (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed) : undefined,
+      mapTime: mapping?.mapTime,
       ensurePositiveDuration: gapRemoved,
       formatTime: MaweCueElements.fmtSrtTime,
     });
@@ -407,17 +438,18 @@ export function initMaweExportSrt() {
   function buildBilingualSrt(removed = []) {
     AsrEditorUtils.TrackPolicy.assertExportable(MaweBoot.DATA, 'main_and_extension');
     if (!AsrEditorUtils.TrackPolicy.isTrackEnabled(MaweMultiSubtitleCore.getActiveExtensionTrack(), 'export')) return '';
-    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
     const gapRemoved = Array.isArray(removed) && removed.length > 0;
+    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: gapRemoved });
+    const mapping = gapRemoved ? AsrGapRemoveCore.createGapTimeMapping(removed) : null;
     const secondary = cleanupSegments(MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments || []);
     return AsrEditorUtils.buildBilingualSrtPayload(
-      gapRemoved ? filterSegmentsInsideRemovedGaps(segments, removed) : segments,
-      gapRemoved ? filterSegmentsInsideRemovedGaps(secondary, removed) : secondary, {
+      gapRemoved ? filterSegmentsInsideRemovedGaps(segments, mapping) : segments,
+      gapRemoved ? filterSegmentsInsideRemovedGaps(secondary, mapping) : secondary, {
         alignFirstStart: MaweSettings.EDITOR_SETTINGS.exportStartAtZero,
         colorContextResolver: MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments),
         ...MaweSpeakerLabels.speakerLabelExportOptions(),
         assSpecialSymbolRule: MaweSettings.EDITOR_SETTINGS.assSpecialSymbolRule,
-        mapTime: gapRemoved ? (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed) : undefined,
+        mapTime: mapping?.mapTime,
         ensurePositiveDuration: gapRemoved,
         formatTime: MaweCueElements.fmtSrtTime,
       });
@@ -428,10 +460,10 @@ export function initMaweExportSrt() {
   // 完全位于已移除空隙内的字幕会被 mapGapRemovedTime 映射到同一时刻（开头
   // 空隙即输出第一帧堆叠），去空隙导出/烧录前整体丢弃；跨越切点的字幕维持
   // 原映射规则。
-  function filterSegmentsInsideRemovedGaps(segments, removed) {
+  function filterSegmentsInsideRemovedGaps(segments, mapping) {
     return (Array.isArray(segments) ? segments : [])
       .filter((segment) => segment
-        && !AsrEditorUtils.isRangeInsideRemovedGap(segment.start, segment.end, removed));
+        && !mapping.containsRange(segment.start, segment.end));
   }
 
   function buildGapRemovedSrt({ alignFirstStart = MaweSettings.EDITOR_SETTINGS.exportStartAtZero } = {}) {
@@ -441,8 +473,9 @@ export function initMaweExportSrt() {
     MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
     return null;
   }
-  const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
-  const keptSegments = filterSegmentsInsideRemovedGaps(segments, removed);
+  const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments({ includeTextCuts: true });
+  const mapping = AsrGapRemoveCore.createGapTimeMapping(removed);
+  const keptSegments = filterSegmentsInsideRemovedGaps(segments, mapping);
   const firstEnabledIndex = AsrEditorUtils.getSrtExportFirstIndex(
     keptSegments,
     alignFirstStart,
@@ -450,7 +483,7 @@ export function initMaweExportSrt() {
   return AsrEditorUtils.buildSrtPayload(keptSegments, {
     alignFirstStart,
     firstEnabledIndex,
-    mapTime: (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed),
+    mapTime: mapping.mapTime,
     ensurePositiveDuration: true,
     colorContextResolver: MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments),
     ...MaweSpeakerLabels.speakerLabelExportOptions(),
@@ -469,7 +502,8 @@ export function initMaweExportSrt() {
     MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
     return null;
   }
-  const mainSegments = filterSegmentsInsideRemovedGaps(AsrEditorUtils.TrackPolicy.isTrackEnabled(AsrEditorUtils.getMainTrack(MaweBoot.DATA), 'export') ? cleanupMainSegments() : [], removed);
+  const mapping = AsrGapRemoveCore.createGapTimeMapping(removed);
+  const mainSegments = filterSegmentsInsideRemovedGaps(AsrEditorUtils.TrackPolicy.isTrackEnabled(AsrEditorUtils.getMainTrack(MaweBoot.DATA), 'export') ? cleanupMainSegments({ includeTextCuts: true }) : [], mapping);
   const firstEnabledIndex = AsrEditorUtils.getSrtExportFirstIndex(
     mainSegments,
     alignFirstStart,
@@ -486,9 +520,9 @@ export function initMaweExportSrt() {
     pngEventNames,
     alignFirstStart,
     firstEnabledIndex,
-    overlaySegments: filterSegmentsInsideRemovedGaps(overlaySegments, removed),
-    extensionSegments: filterSegmentsInsideRemovedGaps(extensionSegments, removed),
-    mapTime: (timeMs) => AsrEditorUtils.mapGapRemovedTime(timeMs, removed),
+    overlaySegments: filterSegmentsInsideRemovedGaps(overlaySegments, mapping),
+    extensionSegments: filterSegmentsInsideRemovedGaps(extensionSegments, mapping),
+    mapTime: mapping.mapTime,
     onAssPlan,
     ...MaweSpeakerLabels.speakerLabelExportOptions(),
   });
@@ -522,6 +556,18 @@ export function initMaweExportSrt() {
 
 
 
+  // The menu needs presence only. Stop at the first exportable color.
+  function hasSubtitleColors() {
+    const { segments, overlaySet, overlaySegments } = cleanupMergedExportSegments();
+    const resolveColor = MaweExportContext.exportColorContextResolver(overlaySet, overlaySegments);
+    return segments.some(segment => {
+      if (segment.disabled) return false;
+      const color = AsrEditorUtils.effectiveSegmentColor(MaweBoot.DATA, segment, resolveColor(segment));
+      return MaweBoot.DATA.annotation_mode === 'speaker' ? Boolean(color?.value)
+        : Boolean(color?.name && color.name !== 'default' && Object.hasOwn(MaweColors.COLOR_BY_NAME, color.name));
+    });
+  }
+
   function updateSubtitleExportUi() {
     const bilingual = AsrEditorUtils.TrackPolicy.isTrackEnabled(MaweMultiSubtitleCore.getActiveExtensionTrack(), 'export');
     const hasSecondary = MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments
@@ -529,7 +575,7 @@ export function initMaweExportSrt() {
     const mainItem = document.getElementById('download-full-srt');
     if (mainItem) mainItem.textContent = MAWE_I18N?.translateText?.(bilingual ? '主字幕 SRT' : 'SRT')
       || (bilingual ? '主字幕 SRT' : 'SRT');
-    const hasColors = usedSubtitleColors().some((color) => color.name !== 'default');
+    const hasColors = hasSubtitleColors();
     if (MaweDom.downloadColorSrtItem) MaweDom.downloadColorSrtItem.hidden = !hasColors;
     if (MaweDom.subtitleExportSeparator) MaweDom.subtitleExportSeparator.hidden = !(hasColors || bilingual);
     if (MaweDom.downloadGapRemovedColorSrtItem) MaweDom.downloadGapRemovedColorSrtItem.hidden = !hasColors;
@@ -575,6 +621,7 @@ export function initMaweExportSrt() {
     cleanupSegments,
     cleanupMainSegments,
     cleanupPreviewSegment,
+    cleanupPreviewSegments,
     setCleanupProjectionCacheEnabled,
     isCleanupProjectionCacheEnabled,
     currentAssVideoResolution,

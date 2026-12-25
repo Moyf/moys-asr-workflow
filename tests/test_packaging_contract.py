@@ -14,6 +14,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from pathlib import Path
 
 from tests.launcher_sources import launcher_sources_text
@@ -512,7 +513,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         local_dependencies = set(project["dependency-groups"]["local"])
         self.assertIn("jieba>=0.42", local_dependencies)
         self.assertIn("requests>=2.28", local_dependencies)
-        self.assertIn("quapeaks>=2026.0.0", local_dependencies)
+        self.assertIn("quapeaks>=2026.0.1", dependencies)
+        self.assertIn("quapeaks>=2026.0.1", local_dependencies)
         self.assertIn("sherpa-onnx==1.13.8", local_dependencies)
         self.assertIn("sherpa-onnx-core==1.13.8", local_dependencies)
         self.assertIn("soundfile>=0.12", local_dependencies)
@@ -548,6 +550,13 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_spec_local_runtime_can_import_the_transcription_entrypoint(self) -> None:
         """Run the real entrypoint using only source files copied by the spec."""
+        self._assert_copied_runtime_entrypoint_help("local-runtime", "maw/asr/local.py")
+
+    def test_spec_ocr_runtime_can_import_the_worker_entrypoint(self) -> None:
+        """The separate OCR payload can start without the review workbench."""
+        self._assert_copied_runtime_entrypoint_help("ocr-runtime", "maw/ocr_runtime_worker.py")
+
+    def _assert_copied_runtime_entrypoint_help(self, runtime: str, entrypoint: str) -> None:
         tree = ast.parse(read_text("scripts/packaging/MAW.spec"))
         assignment = next(
             node for node in tree.body
@@ -564,14 +573,14 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             for source, destination in data_files:
-                if destination == "local-runtime" or destination.startswith("local-runtime/"):
+                if destination == runtime or destination.startswith(runtime + "/"):
                     target = root / destination / Path(source).name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, target)
             environment = dict(os.environ)
             environment.pop("PYTHONPATH", None)
             result = subprocess.run(
-                [sys.executable, "-I", str(root / "local-runtime" / "maw" / "asr" / "local.py"), "--help"],
+                [sys.executable, "-I", str(root / runtime / entrypoint), "--help"],
                 cwd=root,
                 env=environment,
                 capture_output=True,
@@ -635,6 +644,15 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             expression = " / ".join(["ROOT", *(f'"{part}"' for part in parts)])
             self.assertIn(f'(str({expression}), "ocr-runtime/maw")', spec)
 
+    def test_ocr_runtime_stays_out_of_the_ai_workbench(self) -> None:
+        """Selecting an output format must not import launcher-only review code."""
+        graph = _ocr_runtime_import_graph()
+        self.assertIn("maw.postprocess_io", graph)
+        self.assertNotIn("maw.postprocess", graph)
+        self.assertNotIn("maw.launcher_ai_task", graph)
+        self.assertNotIn("maw.postprocess_combo", graph)
+        self.assertNotIn("maw.review_workbench", graph)
+
     def test_media_job_runtime_copies_include_local_import_dependencies(self) -> None:
         """Given copied media jobs, When either runtime imports them, Then local dependencies are present."""
         spec = read_text("scripts/packaging/MAW.spec")
@@ -691,8 +709,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
 
         self.assertIn("os: macos-15", workflow)
         self.assertIn("arch: arm64", workflow)
-        self.assertIn("https://www.osxexperts.net/ffmpeg81arm.zip", workflow)
-        self.assertIn("https://www.osxexperts.net/ffprobe81arm.zip", workflow)
+        self.assertNotIn("osxexperts.net", workflow)
         self.assertNotIn("MOSE", workflow)
         self.assertNotIn("actions/setup-node@v4", workflow)
         self.assertNotIn("dtolnay/rust-toolchain@stable", workflow)
@@ -719,9 +736,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         # macOS-specific assertions
         macos_workflow = read_text(".github/workflows/release.yml")
         self.assertNotIn("tauri.macos.conf.json", macos_workflow)
-        self.assertIn("ebb82529562b71170807bbc6b0e7eb4f0b13af8cbb0e085bb9e8f6fe709598ad", macos_workflow)
-        self.assertIn("a6640a77d38a6f0527c5b597e599cb36a3427a6931444ed80bc62542421950a1", macos_workflow)
-        self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", macos_workflow)
+        self.assertIn("MAW.app/Contents/MacOS/ffmpeg/bin", read_text("scripts/packaging/starlight_macos.sh"))
         self.assertIn("codesign --force --deep --sign - dist/MAW.app", macos_workflow)
         self.assertIn("MAW-macOS-arm64-${Version}.zip", macos_workflow)
         self.assertIn("MAW-lite-macOS-arm64-${Version}.zip", macos_workflow)
@@ -729,8 +744,8 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("scripts/sync_launcher_version.py --check", macos_workflow)
         self.assertIn('StandardStage="build/release/standard"', macos_workflow)
         self.assertIn('LiteStage="build/release/lite"', macos_workflow)
-        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW.app', macos_workflow)
-        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-lite.app', macos_workflow)
+        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$StandardArchive" MAW-Starlight.app', macos_workflow)
+        self.assertIn('zip -qry "$GITHUB_WORKSPACE/$LiteArchive" MAW-Starlight-Lite.app', macos_workflow)
         self.assertIn('FAQ-常见问题.txt', macos_workflow)
         self.assertNotIn("MOSE.app", macos_workflow)
         self.assertIn("MAW-lite-macOS-arm64-*.zip", macos_workflow)
@@ -759,15 +774,57 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertLess(macos_install, tests_at)
         self.assertLess(linux_install, tests_at)
         self.assertLess(linux_media_ffmpeg, tests_at)
-        self.assertIn('"ebb82529562b71170807bbc6b0e7eb4f0b13af8cbb0e085bb9e8f6fe709598ad"', workflow[macos_install:tests_at])
-        self.assertIn('"9a08d61f9328e8164ba560ee7a79958e357307fcfeea6fe626b7d66cdc287028"', workflow[macos_install:tests_at])
-        self.assertIn('--http1.1 --retry-all-errors --retry 5', workflow[macos_install:tests_at])
+        macos_setup = workflow[macos_install:linux_install]
+        self.assertIn("if: matrix.platform == 'macos'", macos_setup)
+        self.assertIn("bash scripts/prepare_macos_ffmpeg.sh build/macos-ffmpeg-downloads build/macos-ffmpeg-tools", macos_setup)
+        self.assertIn('echo "$PWD/build/macos-ffmpeg-tools/bin" >> "$GITHUB_PATH"', macos_setup)
         self.assertIn("if: matrix.platform == 'linux'", workflow[linux_install:tests_at])
         self.assertIn("ffmpeg squashfs-tools", workflow[linux_install:tests_at])
         linux_media_setup = workflow[linux_media_ffmpeg:tests_at]
         self.assertIn('bash scripts/prepare_linux_ffmpeg.sh build/linux-ffmpeg-cache build/linux-ffmpeg-tools', linux_media_setup)
         self.assertIn('echo "$PWD/build/linux-ffmpeg-tools/bin" >> "$GITHUB_PATH"', linux_media_setup)
         self.assertNotIn('/releases/latest', linux_media_setup)
+
+    def test_macos_release_reuses_verified_media_tools_in_full_bundle(self) -> None:
+        workflow = read_text(".github/workflows/release.yml")
+        start = workflow.index("- name: Create MAW-lite app bundle")
+        finish = workflow.index("- name: Create release archives", start)
+        self.assertIn("bash scripts/packaging/starlight_macos.sh", workflow[start:finish])
+        bundle = read_text("scripts/packaging/starlight_macos.sh")
+        self.assertLess(
+            bundle.index("cp -R dist/MAW.app dist/MAW-lite.app"),
+            bundle.index('cp "build/macos-ffmpeg-tools/bin/$tool" dist/MAW.app/Contents/MacOS/ffmpeg/bin/'),
+        )
+        self.assertIn('cp "build/macos-ffmpeg-tools/$notice" dist/MAW.app/Contents/Resources/ffmpeg/', bundle)
+        self.assertNotIn("cp -R build/macos-ffmpeg-tools dist/MAW.app/Contents/MacOS", bundle)
+        hosted = read_text(".github/workflows/starlight-preview.yml")
+        self.assertIn('cmp "$GITHUB_WORKSPACE/build/macos-ffmpeg-tools/$notice" "$app/Contents/Resources/ffmpeg/$notice"', hosted)
+        self.assertLess(hosted.index("ditto -x -k full.zip out"), hosted.index('codesign --verify --deep --strict "$app"'))
+        self.assertNotIn("curl ", bundle)
+        self.assertIn("codesign --verify --deep --strict", bundle)
+        self.assertIn("dist/MAW.app/Contents/MacOS/MAW --smoke-import", bundle)
+        smoke = bundle[bundle.index("# Smoke SRT burn with bundled macOS FFmpeg"):]
+        self.assertIn('Tools="$PWD/dist/MAW.app/Contents/MacOS/ffmpeg/bin"', smoke)
+        self.assertIn("-vf 'subtitles=smoke.srt'", smoke)
+        self.assertIn('"$Tools/ffprobe"', smoke)
+        self.assertIn("h264,160,96", smoke)
+        self.assertIn("-frames:v 1 -pix_fmt gray -f rawvideo cue.luma", smoke)
+        self.assertIn("did not render visible SRT glyphs", smoke)
+
+    def test_macos_ffmpeg_has_pinned_archives_binaries_and_distribution_checks(self) -> None:
+        prepare = read_text("scripts/prepare_macos_ffmpeg.sh")
+        self.assertIn("version=8.1.3", prepare)
+        self.assertIn('release="$version-2"', prepare)
+        for variable in ("archive_sha", "ffmpeg_binary_sha", "ffprobe_binary_sha"):
+            self.assertRegex(prepare, rf"(?m)^{variable}=[0-9a-f]{{64}}$")
+        self.assertLess(prepare.index('"$archive_sha" "$archive" | shasum'), prepare.index('tar -xJf'))
+        self.assertLess(prepare.index('"$binary_sha" "$binary" | shasum'), prepare.index('lipo -archs'))
+        self.assertIn("otool -L", prepare)
+        self.assertIn('codesign --verify --strict "$binary"', prepare)
+        self.assertIn('libx264 libx265 libwebp aac libopus libmp3lame', prepare)
+        self.assertIn("COPYING.GPLv3", prepare)
+        self.assertIn("Corresponding source archive:", prepare)
+        self.assertIn("Dependency sources and revisions:", prepare)
 
     def test_release_workflow_verifies_esm_payload_in_all_three_platform_packages(self) -> None:
         """Given release packages for Windows/macOS/Linux, When CI completes, Then each package's ESM bundle and source hashes are checked."""
@@ -858,6 +915,24 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
             "bootstrap 下载步骤必须在调用 build-windows.ps1 之前",
         )
 
+    @unittest.skipUnless(sys.platform == "win32", "Windows archive build")
+    def test_windows_zip_preserves_non_ascii_filenames_for_standard_extractors(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "MAW"
+            source.mkdir()
+            name = "常见问题 FAQ.txt"
+            (source / name).write_bytes(b"FAQ")
+            archive = root / "release.zip"
+            subprocess.run([
+                "pwsh", "-NoProfile", "-File", str(ROOT / "scripts/packaging/compress-windows-archive.ps1"),
+                "-Source", str(source), "-Destination", str(archive),
+            ], check=True, capture_output=True, timeout=30)
+            with zipfile.ZipFile(archive) as package:
+                member = package.getinfo(f"MAW/{name}")
+                self.assertTrue(member.flag_bits & 0x800, "ZIP must declare UTF-8 member names")
+                self.assertEqual(package.read(member), b"FAQ")
+
     def test_release_workflow_is_tag_triggered_and_publishes_both_windows_packages(self) -> None:
         """Given a v* tag push, When workflow is read, Then it releases MAW and MAW-lite builds."""
         workflow = read_text(".github/workflows/release.yml")
@@ -874,7 +949,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("PYTHONUTF8: '1'", workflow)
         self.assertIn("dist\\MAW\\MAW.exe", workflow)
         self.assertNotIn("MOSE", workflow)
-        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("scripts/packaging/compress-windows-archive.ps1", workflow)
         self.assertIn("Get-FileHash", workflow)
         self.assertIn("$FfmpegVersion = '8.1.2'", workflow)
         self.assertIn("ffmpeg-$FfmpegVersion-essentials_build.zip", workflow)
@@ -930,7 +1005,7 @@ class PackagingContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("dist\\MAW\\MAW.exe", workflow)
         self.assertNotIn("MOSE", workflow)
         self.assertIn("Verify no FFmpeg is bundled", workflow)
-        self.assertIn("Compress-Archive", workflow)
+        self.assertIn("scripts/packaging/compress-windows-archive.ps1", workflow)
         self.assertIn("actions/upload-artifact@v6", workflow)
         self.assertIn("retention-days: 14", workflow)
         self.assertIn("MAW-lite-Windows-x64-pr-", workflow)

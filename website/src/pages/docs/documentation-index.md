@@ -9,6 +9,8 @@ source: "docs/INDEX.md"
 
 按任务找到正文。主题 ID 是通用引用入口；正文路径可以迁移，ID 保持稳定。分类与维护见[文档约定](https://github.com/Moyf/moys-asr-workflow/blob/main/docs/README.md#doc-policy)。
 
+[2.0 单句 ASS 样式引用草案](https://github.com/Moyf/moys-asr-workflow/blob/main/docs/plans/CUE_STYLE_REFERENCES.md)
+
 ## 用户指南
 
 <a name="user-alignment-features"></a>
@@ -25,6 +27,11 @@ source: "docs/INDEX.md"
 ### 用户 CLI 指南
 
 [MAW 命令行与自动化](../cli/)
+
+<a name="user-external-ai"></a>
+### 编辑器外部 AI 协作
+
+[本机配对、发送任务与核对建议](../external-ai/)
 
 <a name="user-mcp"></a>
 ### 用户 MCP 指南（规划中）
@@ -94,6 +101,11 @@ source: "docs/INDEX.md"
 [打开正文](../workflow/)
 
 ## 工程说明
+
+<a name="engineering-editor-agent"></a>
+### 编辑器外部 AI 协议
+
+[窗口授权、命令与批次回执](../editor-agent-protocol/)
 
 <a name="engineering-pr-tracker"></a>
 ### 用一个 Issue 跟踪开放 PR

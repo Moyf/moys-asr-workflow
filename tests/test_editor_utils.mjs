@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { marked } from 'marked';
 import { TextDecoder, TextEncoder } from 'node:util';
 import vm from 'node:vm';
 import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
@@ -2379,8 +2380,187 @@ test('preserves approximate adjacent digits and repeated idioms without changing
     assert.equal(helpers.convertChineseNumbers(text), text, text);
   }
   assert.equal(helpers.convertChineseNumbers('二〇二六年'), ' 2026 年');
+  assert.equal(helpers.convertChineseNumbers('二十五分钟'), ' 25 分钟');
   assert.equal(helpers.convertChineseNumbers('零八号'), ' 08 号');
   assert.equal(helpers.convertChineseNumbers('一三八零零'), ' 13800 ');
+});
+
+test('spaces Chinese English boundaries without touching addresses or existing spaces', () => {
+  const input = '用AI处理，已有 OK 空格；访问https://example.com/abc和www.example.com，邮件a@example.com。{\\i1}中文test';
+  const expected = '用 AI 处理，已有 OK 空格；访问https://example.com/abc和www.example.com，邮件a@example.com。{\\i1}中文 test';
+  const process = (text) => helpers.applyTextProcessing(text, { spaceChineseEnglish: { letters: true, numbers: false } });
+  assert.equal(process(input), expected);
+  assert.equal(process(expected), expected);
+});
+
+test('spacing options and punctuation width protect numeric expressions and line breaks', () => {
+  const process = (text, options) => helpers.applyTextProcessing(text, options);
+  const input = '用GPT-4处理3.14秒，时间12:30。\n访问https://example.com/a  好!';
+  const spaced = '用 GPT-4 处理 3.14 秒，时间 12:30。\n访问https://example.com/a 好!';
+  assert.equal(process(input, { spaceChineseEnglish: { letters: true, numbers: true }, collapseSpaces: true }), spaced);
+  assert.equal(process('中文3个AI', { spaceChineseEnglish: { letters: false, numbers: true } }), '中文 3 个AI');
+  assert.equal(process('价格3.14,时间12:30!访问https://example.com/a', { punctuationWidth: 'full' }), '价格3.14，时间12:30！访问https://example.com/a');
+  assert.equal(process('价格３．１４，时间12：30！', { punctuationWidth: 'half' }), '价格３．１４,时间12：30!');
+  const twice = process(spaced, { punctuationWidth: 'full' });
+  assert.equal(process(twice, { punctuationWidth: 'full' }), twice);
+});
+
+test('width conversion keeps full-width punctuation inside URL paths and queries', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  assert.equal(half('访问 https://example.com/甲，乙/字幕 结束！'), '访问 https://example.com/甲，乙/字幕 结束!');
+  assert.equal(half('（www.example.com/甲（乙）/字幕?q=一：二）！'), '(www.example.com/甲（乙）/字幕?q=一：二)!');
+  assert.equal(half('链接 example.com/甲，乙。'), '链接 example.com/甲，乙.');
+  assert.equal(half('https://example.com，注意！'), 'https://example.com,注意!');
+});
+
+test('width conversion leaves the actual sentence shake shell intact', () => {
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(full('!!你好!!!'), '!!你好！!!');
+  assert.equal(full('>>!!你好!!!<<'), '>>!!你好！!!<<');
+  assert.equal(full('!!你好!!!'), full(full('!!你好!!!')));
+  assert.equal(full('你好!!!'), '你好！！！');
+});
+
+test('punctuation conversion preserves Chinese URL paths and shake markers', () => {
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(full('访问(https://example.com/搜索?q=1)，结束!'), '访问（https://example.com/搜索?q=1），结束！');
+  assert.equal(full('访问(example.com/搜索?q=1)!'), '访问（example.com/搜索?q=1）！');
+  assert.equal(helpers.applyTextProcessing('访问（https://example.com/搜索?q=1）！', { punctuationWidth: 'half' }),
+    '访问(https://example.com/搜索?q=1)!');
+  assert.equal(full('!!你好,世界!你!!'), '!!你好，世界！你!!');
+  const wrapped = helpers.applyTextProcessing('你好,世界', { addWrapChars: true, wrapPairs: [{ left: '!!', right: '!!' }] });
+  assert.equal(full(wrapped), '!!你好，世界!!');
+});
+
+test('punctuation conversion distinguishes internal URL punctuation from surrounding prose', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  assert.equal(half('访问 https://example.com/甲，乙/字幕 结束！'), '访问 https://example.com/甲，乙/字幕 结束!');
+  assert.equal(half('（example.com/甲（乙），丙），结束！'), '(example.com/甲（乙），丙),结束!');
+  assert.equal(half('请看“https://example.com/甲”，结束！'), '请看“https://example.com/甲”,结束!');
+  assert.equal(half('请看「https://example.com」，结束！'), '请看「https://example.com」,结束!');
+  assert.equal(helpers.applyTextProcessing('“https://example.com/a”,然后!', { punctuationWidth: 'full' }),
+    '“https://example.com/a”，然后！');
+  assert.equal(half('https://example.com/甲“乙，丙”/丁 结束！'), 'https://example.com/甲“乙，丙”/丁 结束!');
+});
+
+test('punctuation conversion respects explicit Markdown destinations and their delimiters', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(half('[docs](https://example.com/惊喜！)。'), '[docs](https://example.com/惊喜！).');
+  assert.equal(full('[docs!](https://example.com/a(b)!),好!'), '[docs！](https://example.com/a(b)!)，好！');
+  assert.equal(full('[图!](https://example.com/a! (说明))!'), '[图！](https://example.com/a! (说明))！');
+  assert.equal(half('[图](<https://example.com/甲，乙！>)！'), '[图](<https://example.com/甲，乙！>)!');
+});
+
+test('explicit links protect relative, mail, fragment and autolink targets without freezing the label', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  assert.equal(half('<https://example.com/惊喜！>。'), '<https://example.com/惊喜！>.');
+  assert.equal(half('[图！](./惊喜！)。'), '[图!](./惊喜！).');
+  assert.equal(full('[docs](mailto:hi@example.com)!'), '[docs](mailto:hi@example.com)！');
+  assert.equal(full('[docs](//example.com/doc!)!'), '[docs](//example.com/doc!)！');
+  assert.equal(full('[go!](#part-1!) [link](../doc(a).md "title!")!'), '[go！](#part-1!) [link](../doc(a).md "title!")！');
+  assert.equal(half('[图！](未完成！'), '[图!](未完成!');
+  assert.equal(helpers.applyTextProcessing('[图A](./图A)和B', { spaceChineseEnglish: { letters: true } }),
+    '[图 A](./图A)和 B');
+});
+
+test('only balanced unescaped Markdown labels protect link destinations from typography', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  const cases = [
+    ['匹配 ](失败！) 后继续。', '匹配 ](失败!) 后继续.'],
+    [String.raw`匹配 \[字面](失败！) 后继续。`, String.raw`匹配 \[字面](失败!) 后继续.`],
+    [String.raw`[字面\](失败！)。`, String.raw`[字面\](失败!).`],
+    ['[已闭合] ](失败！)。', '[已闭合] ](失败!).'],
+    ['[图](./失败！)。', '[图](./失败！).'],
+    ['[外[内]](#失败！)。', '[外[内]](#失败！).'],
+    [String.raw`[图\]例](./失败！)。`, String.raw`[图\]例](./失败！).`],
+    [String.raw`\\[图](./失败！)。`, String.raw`\\[图](./失败！).`],
+    ['<https://example.com/失败！>。', '<https://example.com/失败！>.'],
+    ['[图](./a[b) ](失败！)。', '[图](./a[b) ](失败!).'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(half(input), expected, input);
+    assert.equal(half(expected), expected, input);
+  }
+  assert.equal(full('匹配 ](失败!) 后继续.'), '匹配 ]（失败！） 后继续。');
+  assert.equal(helpers.applyTextProcessing('匹配 ](失败A) 后继续', { spaceChineseEnglish: { letters: true } }),
+    '匹配 ](失败 A) 后继续');
+});
+
+test('Markdown code-span brackets do not terminate or open link labels', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  const hrefs = (text) => Array.from(marked.parseInline(text).matchAll(/<a href="([^"]*)"/gu), (match) => match[1]);
+  const cases = [
+    ['[键 `]`](./失败！)。', '[键 `]`](./失败！).'],
+    ['[键 `[`](./失败！)。', '[键 `[`](./失败！).'],
+    ['[键 ``] ` ``](./失败！)。', '[键 ``] ` ``](./失败！).'],
+    ['[键 ````` ` [ ] `` ``` `````](./失败！)。', '[键 ````` ` [ ] `` ``` `````](./失败！).'],
+    ['[键 `]\\`](./失败！)。', '[键 `]\\`](./失败！).'],
+    ['[键 \\`](./失败！)。', '[键 \\`](./失败！).'],
+    ['[键 \\``]`](./失败！)。', '[键 \\``]`](./失败！).'],
+    ['[键 `` `](./失败！)。', '[键 `` `](./失败！).'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(half(input), expected, input);
+    assert.equal(half(expected), expected, input);
+    assert.deepEqual(hrefs(input), ['./%E5%A4%B1%E8%B4%A5%EF%BC%81'], input);
+    assert.deepEqual(hrefs(half(input)), hrefs(input), input);
+  }
+  const additionalLinks = [
+    ['[键 ``]``](<./图 A！>)。', '[键 ``]``](<./图 A！>).', './%E5%9B%BE%20A%EF%BC%81'],
+    ['[键 `]`](mailto:邮箱！@example.com)。', '[键 `]`](mailto:邮箱！@example.com).', 'mailto:%E9%82%AE%E7%AE%B1%EF%BC%81@example.com'],
+  ];
+  for (const [input, expected, href] of additionalLinks) {
+    assert.equal(half(input), expected, input);
+    assert.equal(half(expected), expected, input);
+    assert.deepEqual(hrefs(input), [href], input);
+    assert.deepEqual(hrefs(half(input)), [href], input);
+  }
+  assert.equal(half('`[`匹配 ](失败！)。'), '`[`匹配 ](失败!).');
+  assert.equal(half('匹配 `` ](失败！)。'), '匹配 `` ](失败!).');
+  // A matched code span outside a label is visible text, not a link.
+  assert.equal(half('`[假](失败！)`。'), '`[假](失败!)`.');
+  assert.deepEqual(hrefs(half('`[假](失败！)`。')), []);
+  assert.equal(full('[图! `]`](./失败!)!'), '[图！ `]`](./失败!)！');
+  assert.equal(helpers.applyTextProcessing('[图A `]`](./图A)和B', { spaceChineseEnglish: { letters: true } }),
+    '[图 A `]`](./图A)和 B');
+});
+
+test('an unmatched backtick run must not swallow a link on a later subtitle line', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const hrefs = (text) => Array.from(marked.parse(text).matchAll(/<a href="([^"]*)"/gu), (match) => match[1]);
+  for (const input of [
+    '`未闭\n\n[图](./失败！) `文字。',
+    '[外 `未闭\n\n[图](./失败！) `尾。',
+    '`未闭\n### [图](./失败！) `文字。',
+    '`未闭\n- [图](./失败！) `文字。',
+    '`未闭\r\n\r\n[图](./失败！) `文字。',
+    '`a\n`[图](./失败！)`b\n`。',
+  ]) {
+    assert.equal(half(input), input.slice(0, -1) + '.', input);
+    assert.deepEqual(hrefs(input), ['./%E5%A4%B1%E8%B4%A5%EF%BC%81'], input);
+    assert.deepEqual(hrefs(half(input)), hrefs(input), input);
+  }
+});
+
+test('a separate ASS override ends both URL host and path protection', () => {
+  for (const address of ['https://example.com', 'https://example.com/甲，乙']) {
+    const input = address + '{\\i1}中文test！';
+    assert.equal(helpers.applyTextProcessing(input, { spaceChineseEnglish: { letters: true }, punctuationWidth: 'half' }),
+      address + '{\\i1}中文 test!');
+  }
+});
+
+test('full-width conversion changes the sentence body without dropping its shake effect', () => {
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  for (const [input, expected] of [['!!你好!!!', '!!你好！!!'], ['++!!你好!!!++', '++!!你好！!!++']]) {
+    assert.equal(full(input), expected);
+    assert.equal(helpers.parseSentenceShakeMarkers(full(input)).shake, true);
+    assert.equal(full(expected), expected);
+  }
 });
 
 test('searches subtitle lines with literal and case-sensitive matching', () => {
@@ -3563,6 +3743,21 @@ test('applies forward snaps by extending the earlier subtitle end later', () => 
   const changed = helpers.applyAutoMergeSnaps(segments, [{ index: 0, edge: 'end', time: 1150 }]);
   assert.equal(changed, 1);
   assert.deepEqual([segments[0].start, segments[0].end], [0, 1150]);
+});
+
+test('whole-track offsets still check bounds and partial offsets keep disabled obstacles', () => {
+  const segments = [
+    { start: 0, end: 400 }, { start: 500, end: 900, disabled: true }, { start: 1000, end: 1400 },
+  ];
+  const selected = [2, '1', 0, 1];
+  const all = helpers.planSubtitleTimeOffset(segments, selected, 600, 2000);
+  assert.equal(all.ok, true);
+  assert.deepEqual(Array.from(all.changes, cue => cue.start), [600, 1100, 1600]);
+  assert.equal(helpers.planSubtitleTimeOffset(segments, selected, 601, 2000).reason, 'media_bounds');
+  assert.equal(helpers.planSubtitleTimeOffset(segments, [2, 0, 2], 101, 2000).reason, 'overlap');
+  const plan = helpers.planSubtitleExtension(segments, [2, '0', 0, -1, 4], { backwardMs: 50 });
+  assert.deepEqual(Array.from(plan.indices), [0, 2]);
+  assert.deepEqual(Array.from(helpers.planSubtitleExtension(segments, [-1]).indices), []);
 });
 
 test('extends all subtitles in two phases and keeps items at absolute times', () => {
@@ -5580,6 +5775,22 @@ test('dragging a gap boundary partially covering the next gap trims that gap', (
 });
 
 
+test('gap mapping snapshots merged cuts and preserves endpoints in arbitrary query order', () => {
+  const gaps = [
+    { start: 800, end: 900 }, { start: 300, end: 500 }, { start: 100, end: 350 },
+    { start: 0, end: 100 }, { start: 500, end: 800, removed: false },
+  ];
+  const { mapTime, containsRange } = gapCore.createGapTimeMapping(gaps);
+  gaps[0].removed = false;
+  assert.deepEqual([999, 0, 500, 600, 800, 900, 350, 810].map(mapTime), [399, 0, 0, 100, 300, 300, 0, 300]);
+  assert.equal(containsRange(0, 500), true);
+  assert.equal(containsRange(500, 800), false);
+  assert.equal(containsRange(799, 900), false);
+  assert.equal(containsRange(800, 900), true);
+  assert.equal(containsRange(800, 800), false);
+  assert.equal(gapCore.createGapTimeMapping(gaps).mapTime(999), 499);
+});
+
 test('maps source time and media intervals after restored gaps are excluded', () => {
   const gaps = [
     { start: 1000, end: 1600, removed: true },
@@ -6921,10 +7132,10 @@ test('translates every project-export option, outcome, and warning key in both l
     '导出 XML', 'FCP 7 XML 已保存', 'FCP 7 XML 下载已发起',
     'FCP 7 XML 保存已取消', 'FCP 7 XML 保存失败', 'FCP 7 XML 导出失败',
   ];
-  assert.equal(JSON.stringify(i18n.validateTranslationKeys(keys)), JSON.stringify({ zh: [], en: [] }));
+  assert.equal(JSON.stringify(i18n.validateTranslationKeys(keys)), JSON.stringify({ zh: [], en: [], 'zh-TW': [], ja: [] }));
   for (const key of keys) assert.equal(i18n.translateText(key, 'zh'), key);
   assert.equal(JSON.stringify(i18n.validateTranslationKeys([...keys, '不存在的 Todo 3 key'])), JSON.stringify({
-    zh: ['不存在的 Todo 3 key'], en: ['不存在的 Todo 3 key'],
+    zh: ['不存在的 Todo 3 key'], en: ['不存在的 Todo 3 key'], 'zh-TW': ['不存在的 Todo 3 key'], ja: ['不存在的 Todo 3 key'],
   }));
 });
 

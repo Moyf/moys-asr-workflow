@@ -12,5 +12,19 @@
    if(e.data?.readRoute)parent.postMessage({from:'prev',route:page()},'*');
    if(e.data?.navigate)navigate(e.data.navigate);
  });
- navigate(/*INITIAL_ROUTE*/);
+ const initialRoute=/*INITIAL_ROUTE*/;
+ if(initialRoute==="done")stage(2);
+ else if(initialRoute==="ready"){
+   go(0);
+   function selectMedia(event){
+     if(event.source!==frame?.contentWindow || event.data?.studio!=="ready")return;
+     frame.contentWindow.postMessage({selectReviewMedia:true},"*");
+     window.removeEventListener("message",selectMedia);
+   }
+   window.addEventListener("message",selectMedia);
+ }else navigate(initialRoute);
+ document.addEventListener('click',()=>requestAnimationFrame(()=>{
+   const route=page();
+   parent.postMessage({observedScene:route==='transcribe'?'empty':route},'*');
+ }));
 })();

@@ -1,4 +1,5 @@
 import io
+from http.client import HTTPMessage
 import json
 import unittest
 from types import SimpleNamespace
@@ -27,12 +28,18 @@ class GitHubStarIntegrationTests(unittest.TestCase):
             star.assert_called_once_with()
 
     def request(self, endpoint="/api/github-star", *, origin="http://127.0.0.1:1234",
-                host="127.0.0.1:1234", payload=None):
+                host="127.0.0.1:1234", payload=None, authorizations=()):
         body = json.dumps({"requestToken": "test-token"} if payload is None else payload).encode()
         handler = object.__new__(server_editor.EditorRequestHandler)
         handler.server = SimpleNamespace(server_address=("127.0.0.1", 1234), request_token="test-token")
         handler.path = endpoint
-        handler.headers = {"Host": host, "Origin": origin, "Content-Length": str(len(body))}
+        handler.headers = HTTPMessage()
+        handler.headers["Host"] = host
+        if origin is not None:
+            handler.headers["Origin"] = origin
+        handler.headers["Content-Length"] = str(len(body))
+        for value in authorizations:
+            handler.headers["Authorization"] = value
         handler.rfile = io.BytesIO(body)
         handler.send_json = Mock()
         handler.do_POST()
@@ -47,6 +54,12 @@ class GitHubStarIntegrationTests(unittest.TestCase):
             self.assertEqual(self.request(), (200, {"starred": True}))
             self.assertEqual(self.request(), (200, {"starred": None}))
             self.assertEqual(star.call_count, 2)
+
+    def test_bridge_credential_is_rejected_in_a_later_authorization_header(self):
+        with patch.object(server_editor, "star_maw") as star:
+            status, _ = self.request(authorizations=("Bearer arbitrary", "Bearer maw-agent-synthetic"))
+            self.assertEqual(status, 403)
+            star.assert_not_called()
 
     def test_editor_rejects_untrusted_source_or_extra_fields(self):
         with patch.object(server_editor, "star_maw") as star:

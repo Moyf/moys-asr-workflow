@@ -1,6 +1,6 @@
 // 常量与状态：扩展名集合、存储键、state/dragState 及模块级可变句柄。
 
-const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…" };
+const SERVER_STARTING_TEXT = { zh: "启动中……", "zh-TW": "啟動中……", ja: "起動中…", en: "Starting…" };
 // 界面暂不开放时长上限，底层参数保留。
 const SHOW_LENGTH_LIMIT_FIELD = false;
 
@@ -11,6 +11,12 @@ const PROJECT_EXTS = new Set([".mosp", ".json"]);
 const SCRIPT_EXTS = new Set([".txt", ".md", ".markdown"]);
 const ERROR_TEXT = {
   zh: {
+    background_task_busy: "有后台任务正在运行。请先完成或取消它。",
+    background_task_unavailable: "无法访问该后台任务，或该步骤无法安全继续。",
+    background_checkpoint_unavailable: "无法继续。请检查原媒体、已保存文件和原来的后处理方案；未重新提交转写。",
+    background_billing_unknown: "上次云端请求可能已被受理或计费。未自动重发，请先核对供应商账单。",
+    background_output_exists: "目标已经存在，未覆盖。",
+    background_batch_manifest_failed: "条目结果已保留，但未能交付批量报告。请在后台任务中继续交付报告。",
     json_not_found: "工程文件不存在，请检查路径。",
     media_not_found: "媒体文件不存在，请重新选择。",
     server_project_required: "请先选择或拖入工程文件，再打开编辑器。",
@@ -19,6 +25,8 @@ const ERROR_TEXT = {
     sample_project_editor_active: "当前编辑器仍在运行。请先保存工作并停止服务器，再打开示例工程。",
     sample_project_mock: "请在桌面 Launcher 中打开内置示例工程。",
     server_media_missing: "工程无可用媒体，请手动选择媒体文件。",
+    webview_editor_already_open: "WebView 编辑器已打开。请保存并关闭当前窗口后再打开另一个工程。",
+    webview_editor_exited: (code) => `WebView 编辑器异常退出（退出码 ${code}）。请查看日志；也可按常规方式启动 Launcher，使用浏览器编辑器。`,
     server_media_busy: "该端口已有其他编辑器实例，无法打开所选工程或应用新的媒体关联；请关闭该实例或更换端口。",
     server_port_occupied: "该端口已被其他服务占用，请更换端口后重试。",
     server_stop_not_maw: "当前端口上的进程不是 MAW 字幕编辑服务器，未执行停止。",
@@ -114,6 +122,12 @@ const ERROR_TEXT = {
     invalid_reasoning_mode: (detail) => `推理模式设置无效：${detail || "请检查后处理配置。"}`,
   },
   en: {
+    background_task_busy: "A background task is active. Finish or cancel it first.",
+    background_task_unavailable: "This task is unavailable or cannot safely resume.",
+    background_checkpoint_unavailable: "Couldn't resume. Check the original media, saved files, and original post-processing plan. Recognition was not resubmitted.",
+    background_billing_unknown: "The provider may already have accepted or billed the request. It was not resubmitted. Check your provider's bill.",
+    background_output_exists: "The destination already exists. Nothing was overwritten.",
+    background_batch_manifest_failed: "Item results were kept, but the batch report wasn't published. Retry publishing it from Background tasks.",
     json_not_found: "Project file does not exist. Check the path.",
     media_not_found: "Media file does not exist. Choose it again.",
     server_project_required: "Choose or drop a project file before opening the editor.",
@@ -122,6 +136,8 @@ const ERROR_TEXT = {
     sample_project_editor_active: "The editor is still running. Save your work and stop its server before opening the sample project.",
     sample_project_mock: "Open the bundled sample project in the desktop Launcher.",
     server_media_missing: "The project has no usable media. Choose the media file manually.",
+    webview_editor_already_open: "Save and close the current WebView editor before opening another project.",
+    webview_editor_exited: (code) => `The WebView editor exited unexpectedly (exit code ${code}). Check the logs, or start the Launcher normally to use the browser editor.`,
     server_media_busy: "Another editor is using this port. Close it or choose another port to open the selected project or apply the new media association.",
     server_port_occupied: "Another service is using this port. Choose another port and try again.",
     server_stop_not_maw: "The current port is not used by a MAW subtitle editor server, so it was not stopped.",
@@ -340,7 +356,7 @@ const OPENAI_ASR_CUSTOM_MODEL_ID = "custom-asr";
 const OPENAI_ASR_OFFICIAL_MODEL_IDS = new Set(["whisper-1", "gpt-transcribe", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "gpt-4o-transcribe-diarize", "whisper-large-v3-turbo", "whisper-large-v3"]);
 const SERVER_STATUS_MONITOR_INTERVAL_MS = 2000;
 const SERVER_STATUS_MONITOR_FAILURE_THRESHOLD = 2;
-const state = { lang: "zh", serverRunning: false, serverStarting: false, serverStopping: false, serverProjectPath: "", running: false, localPreparing: false, localProgressMessage: "", localProgress: null, localModelId: "", localModelPaths: {}, alignmentPreparing: "", alignmentProgressMessage: "", alignmentModelSelection: "", alignmentModelManagementId: "", localRuntimeInstalling: false, localRuntimeProgress: null, localRuntimeProgressMessage: "", localRuntimeInventoryOpen: false, localRuntimeInventory: null, localRuntimeInventoryError: "", ocrRuntimeInstalling: false, ocrRuntimeProgress: null, ocrRuntimeProgressMessage: "", result: null, errorReport: null, errorCopyTimer: 0, config: null, srtAuto: true, testSuffixAdded: false, serverMediaOk: false, detectedServerUrl: "", dropTarget: "", theme: "system", toolboxBusy: false, toolboxOpen: false, audioTracks: [], audioTrackCount: null, audioTrack: null, audioTrackPath: "", audioTrackProbeToken: 0, audioTrackProbeTimer: 0, batchNotification: null };
+const state = { lang: "zh", langPreference: "system", serverRunning: false, serverStarting: false, serverStopping: false, serverProjectPath: "", running: false, localPreparing: false, localProgressMessage: "", localProgress: null, localModelId: "", localModelPaths: {}, alignmentPreparing: "", alignmentProgressMessage: "", alignmentModelSelection: "", alignmentModelManagementId: "", localRuntimeInstalling: false, localRuntimeProgress: null, localRuntimeProgressMessage: "", localRuntimeInventoryOpen: false, localRuntimeInventory: null, localRuntimeInventoryError: "", ocrRuntimeInstalling: false, ocrRuntimeProgress: null, ocrRuntimeProgressMessage: "", result: null, errorReport: null, errorCopyTimer: 0, config: null, srtAuto: true, testSuffixAdded: false, serverMediaOk: false, detectedServerUrl: "", dropTarget: "", theme: "system", toolboxBusy: false, toolboxOpen: false, audioTracks: [], audioTrackCount: null, audioTrack: null, audioTrackPath: "", audioTrackProbeToken: 0, audioTrackProbeTimer: 0, batchNotification: null };
 const dragState = { depth: 0 };
 let api = null;
 let prefsTimer = 0;

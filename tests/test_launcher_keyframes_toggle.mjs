@@ -28,7 +28,7 @@ function fixture() {
   };
   const context = vm.createContext({
     document: {getElementById: control},
-    window: {},
+    window: {addEventListener() {}},
     launcherWorkflow: {refresh() { workflowRefreshes.push(true); }},
     launcherRuntime: {},
     clearTimeout() {}, setTimeout() {},
@@ -38,10 +38,12 @@ function fixture() {
     state: null, // launcher-state.js 以 const state 声明，这里仅占位校验冲突。
   });
   delete context.state;
+  vm.runInContext(readFileSync(new URL('../web/shared/maw-ui-locale.js', import.meta.url), 'utf8'), context);
   for (const file of [
     'i18n/launcher-strings.js',
     'boot/launcher-state.js',
     'forms/launcher-form-base.js',
+    'forms/launcher-provider-language.js',
     'forms/launcher-form-sync.js',
     'forms/launcher-media-form.js',
   ]) {
@@ -56,6 +58,7 @@ function fixture() {
     syncTestRun = () => {};
     isLocalProvider = () => false;
     isFireRedModel = () => false;
+    refreshLanguagePreference('zh-TW');
     languageValue = () => 'zh';
     t = key => key;
     bridge = async () => new Promise(() => {});
@@ -118,6 +121,8 @@ test('payload keeps reporting the preserved check while the switch is disabled',
   checkbox(fx).checked = true;
   vm.runInContext(`setMedia('D:\\\\Demo\\\\song.mp3')`, fx.context);
   const payloadAudio = await vm.runInContext('formPayload()', fx.context);
+  assert.equal(payloadAudio.guiLang, 'zh-TW');
+  assert.equal(payloadAudio.uiLocale, 'zh-TW');
   assert.equal(payloadAudio.generateKeyframes, true, '音频 + 禁用 + 原勾选：payload 保持 true');
   checkbox(fx).checked = false;
   const payloadUnchecked = await vm.runInContext('formPayload()', fx.context);

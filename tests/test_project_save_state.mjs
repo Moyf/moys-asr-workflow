@@ -1,3 +1,4 @@
+import { saveReceipt } from './helpers/editor-save-receipt.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -14,7 +15,7 @@ function fixture() {
   const data = runtimeProject([{ id: 'one', text: 'saved', items: [] }]);
   const context = {
     Blob, AsrEditorUtils: projectModel, document: { getElementById: () => null },
-    MaweBoot: { DATA: data, SERVER_CONFIG: { saveUrl: '/api/project' }, PROJECT_NAME: 'old', FILENAME_BASE: 'old' },
+    MaweBoot: { DATA: data, SERVER_CONFIG: { saveUrl: '/api/project', contentRevision: 'initial' }, PROJECT_NAME: 'old', FILENAME_BASE: 'old' },
     MaweInlineEdit: {}, MaweDom: {}, MaweCuePanel: { commitCuePanelEdit() {} },
     MaweCoreState: {}, MaweHint: { flashHint() {} },
     MaweProjectLoad: { projectBindingEpoch: 0 },
@@ -28,10 +29,14 @@ function fixture() {
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
   context.MaweState.beginProjectSession();
   context.MaweState.establishProjectCheckpoint();
-  context.MaweJsonRepair = { buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)) };
+  context.MaweJsonRepair = {
+    buildServerProject: () => context.MaweState.persistenceSnapshot(data),
+    buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)),
+  };
   return context;
 }
-const ok = filename => ({ ok: true, json: async () => ({ ok: true, filename }) });
+const ok = (filename, backupOnly = false) => ({ ok: true,
+  json: async () => saveReceipt({ contentRevision: 'initial', backupOnly }, filename) });
 
 test('audio settings participate in content checkpoints and in-flight save confirmation', async () => {
   const c = fixture(), response = deferred();
@@ -85,13 +90,31 @@ test('pending project loading blocks all three save destinations', async () => {
   assert.equal(await c.MaweProjectSave.saveProjectAsToFile(), false);
 });
 
+test('server backup posts a snapshot without export formatting or a save checkpoint', async () => {
+  const c = fixture();
+  const cue = projectModel.getMainTrack(c.MaweBoot.DATA).segments[0];
+  cue.text = 'changed';
+  c.MaweJsonRepair.buildJson = () => assert.fail('backup must not format file JSON');
+  c.MaweState = { ...c.MaweState, projectFingerprint: () => assert.fail('backup has no receipt'),
+    projectCheckpoint: () => assert.fail('backup has no checkpoint') };
+  let posted;
+  c.MaweHost.server.fetch = async (_url, options) => {
+    posted = JSON.parse(options.body);
+    return ok('backup.mosp', true);
+  };
+  assert.equal(await c.MaweProjectSave.saveProjectToServer({ backupOnly: true }), true);
+  assert.equal(posted.backupOnly, true);
+  assert.equal(projectModel.getMainTrack(posted.project).segments[0].text, 'changed');
+  assert.equal(c.MaweState.hasProjectChanges(), true);
+});
+
 test('server failure and backup do not advance the saved checkpoint', async () => {
   const c = fixture();
   projectModel.getMainTrack(c.MaweBoot.DATA).segments[0].text = 'changed';
   c.MaweHost.server.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: 'write failure' }) });
   assert.equal(await c.MaweProjectSave.saveCurrentProject(), false);
   assert.equal(c.MaweState.hasProjectChanges(), true);
-  c.MaweHost.server.fetch = async () => ok('backup.mosp');
+  c.MaweHost.server.fetch = async () => ok('backup.mosp', true);
   assert.equal(await c.MaweProjectSave.saveProjectToServer({ backupOnly: true }), true);
   assert.equal(c.MaweState.hasProjectChanges(), true);
   assert.equal(c.MaweBoot.PROJECT_NAME, 'old');
@@ -151,8 +174,11 @@ test('save-as pending picker is exclusive and cannot write a newly switched proj
   assert.equal(await c.MaweProjectSave.saveCurrentProject(), false);
   c.MaweState.beginProjectSession();
   c.MaweBoot.PROJECT_NAME = 'new';
+  let commits = 0;
+  c.MaweAssCuePosition = { dragging: true, commitDrag() { commits++; } };
   picker.resolve({ name: 'picked.mosp' });
   assert.equal(await saving, false);
+  assert.equal(commits, 0, "stale save-as must not settle the new project's ASS edit");
   assert.equal(writes, 0);
   assert.equal(c.MaweServerSave.projectSaveInFlight, false);
   assert.equal(c.MaweBoot.PROJECT_NAME, 'new');
@@ -224,7 +250,7 @@ for (const destination of ['server', 'handle', 'save-as']) {
 test('view-only failed writes, cancelled save-as and backup-only preserve the saved preference', async () => {
   const c = fixture();
   c.MaweBoot.DATA.timed_text_edit_view = 'single';
-  c.MaweHost.server.fetch = async () => ok('backup.mosp');
+  c.MaweHost.server.fetch = async () => ok('backup.mosp', true);
   assert.equal(await c.MaweProjectSave.saveProjectToServer({ backupOnly: true }), true);
   assert.equal(c.MaweState.hasProjectChanges(), true);
   c.MaweHost.files.pickSaveFile = async () => { throw Object.assign(new Error('cancelled'), { name: 'AbortError' }); };

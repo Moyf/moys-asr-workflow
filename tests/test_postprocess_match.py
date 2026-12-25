@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from maw.postprocess import OutputMode
+from maw.postprocess_match import _map_boundary
 from maw.postprocess_io import read_project
 from maw.postprocess_match import DEFAULT_EXTRA_SPLIT_PUNCTUATION, DEFAULT_PRESERVE_PUNCTUATION, MatchCoverageError, ScriptMatchRequest, SubtitleMatchError, prepare_script_text, processed_script_text, run_script_match
 from scripts.mosp_match_text import clean_markdown_inline_symbols
@@ -23,6 +24,14 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
+
+    def test_boundary_interpolation_keeps_first_interior_and_last_terminal_point(self) -> None:
+        points = ((0, 0), (0, 1), (2, 3), (2, 5), (4, 5), (6, 8), (6, 9))
+        self.assertEqual([_map_boundary(i, points) for i in range(7)], [0, 2, 3, 5, 5, 7, 9])
+        self.assertEqual(
+            [_map_boundary(i, points, reverse=True) for i in range(10)],
+            [0, 0, 1, 2, 2, 2, 5, 5, 6, 6],
+        )
 
     def test_match_uses_script_text_and_preserves_source_time_slots(self) -> None:
         self.project_path.write_text(
@@ -153,6 +162,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(segments[1]["text"], "错字正确")
 
     def test_disabled_segments_with_items_stay_untouched_during_character_matching(self) -> None:
+        style = {"fontName": "Arial", "fontSize": 64}
         self.project_path.write_text(
             json.dumps(
                 {
@@ -168,6 +178,7 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
                             "start": 1000,
                             "end": 2000,
                             "text": "错字",
+                            "assStyle": style,
                             "items": [
                                 {"start": 1000, "end": 1500, "text": "错"},
                                 {"start": 1500, "end": 2000, "text": "字"},
@@ -186,11 +197,16 @@ class ScriptMatchTests(CompactContainerAssertions, unittest.TestCase):
         )
 
         assert result.project_path is not None
-        segments = main_segments(read_project(result.project_path))
+        project = read_project(result.project_path)
+        segments = main_segments(project)
         self.assertEqual(segments[0]["text"], "保留")
         self.assertEqual(segments[0]["items"][0]["text"], "保留")
         self.assertEqual(segments[1]["text"], "错。")
         self.assertEqual(segments[2]["text"], "字")
+        self.assertEqual(len(project["cue_styles"]), 1)
+        self.assertEqual(project["cue_styles"][0]["style"], style)
+        self.assertEqual([cue.get("cue_style_id") for cue in segments],
+                         [None, project["cue_styles"][0]["id"], project["cue_styles"][0]["id"]])
         self.assertEqual(
             [(item["start"], item["end"]) for item in segments[1]["items"]],
             [(1000, 1500)],

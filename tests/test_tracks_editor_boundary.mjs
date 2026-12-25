@@ -25,6 +25,7 @@ test('invalid import is rejected before retiring the current media or file bindi
   const context = { AsrEditorUtils: tracks, MaweBoot: { DATA: current }, effects: 0 };
   context.window = context;
   context.MaweState = { beginProjectLoad() { context.effects++; } };
+  context.MaweCoreState = { waveformEditor: { discardMarkerQuickEdit() { context.effects++; } } };
   vm.createContext(exposeWindowGlobals(context));
   run(context, 'io/editor-project-load');
   for (const invalid of [
@@ -37,6 +38,47 @@ test('invalid import is rejected before retiring the current media or file bindi
     assert.strictEqual(context.MaweBoot.DATA, current);
     assert.deepEqual(plain(context.MaweBoot.DATA), canonical());
   }
+});
+
+test('accepted project replacement retires marker editor before any load teardown', () => {
+  const current = canonical();
+  const events = [];
+  const stop = new Error('stop after retirement');
+  const context = {
+    AsrEditorUtils: tracks, MaweBoot: { DATA: current },
+    MaweTimeline: { normalizeTimelineTimebase: value => value || { unit: 'milliseconds', fps: 30 } },
+    MaweCoreState: { waveformEditor: {
+      discardCueQuickEdit() { events.push('cue'); },
+      discardMarkerQuickEdit() { events.push('marker'); },
+    } },
+    MaweState: { beginProjectLoad() { events.push('load'); throw stop; } },
+  };
+  context.window = context;
+  vm.createContext(exposeWindowGlobals(context));
+  run(context, 'io/editor-project-load');
+  assert.throws(() => context.MaweProjectLoad.applyCanonicalProject(canonical(), 'next.mosp'), error => error === stop);
+  assert.deepEqual(events, ['cue', 'marker', 'load']);
+  assert.strictEqual(context.MaweBoot.DATA, current);
+});
+
+test('cancelling the new-project picker preserves the current marker draft', async () => {
+  const current = canonical();
+  let retired = 0;
+  let generation = 0;
+  const cancelled = new Error('cancelled'); cancelled.name = 'AbortError';
+  const context = {
+    AsrEditorUtils: tracks, MaweBoot: { DATA: current, SERVER_CONFIG: {} },
+    MaweCoreState: { waveformEditor: { discardMarkerQuickEdit() { retired++; } } },
+    MaweState: { beginProjectLoad() { return ++generation; }, get projectLoadGeneration() { return generation; }, finishProjectLoad() {} },
+    MaweServerSave: { projectCheckpointInFlight: false, projectSaveInFlight: false, configureServerSaveControls() {}, scheduleAutoSave() {} },
+    MaweHost: { files: { hasSavePicker: () => true, pickSaveFile: async () => { throw cancelled; } }, runtime: { hasUserActivation: () => true } },
+  };
+  context.window = context;
+  vm.createContext(exposeWindowGlobals(context));
+  run(context, 'io/editor-project-load');
+  assert.equal(await context.MaweProjectLoad.createProjectCheckpoint(canonical(), 'new.mosp'), false);
+  assert.equal(retired, 0);
+  assert.strictEqual(context.MaweBoot.DATA, current);
 });
 
 test('the real editor projection preserves every track and extension field without mutating DATA', () => {

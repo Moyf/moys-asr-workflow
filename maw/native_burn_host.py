@@ -13,7 +13,9 @@ from collections.abc import Callable, MutableMapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from maw.app_paths import EDITOR_SHUTDOWN_ROUTE
 from maw.native_burn_output import BurnDestination
+from maw.ui_locale import UI_LOCALES
 
 HOST_ENV = "_MAW_NATIVE_BURN_HOST"
 BURN_JOBS = "/api/exports/burned-video/jobs"
@@ -87,7 +89,7 @@ class BurnHost:
                         return
                     name = validate_suggested_name(data["name"])
                     language = data["language"]
-                    if language not in ("zh", "en"):
+                    if not isinstance(language, str) or language not in UI_LOCALES:
                         raise ValueError("Invalid language")
                     source = Path(data["source"])
                     if not source.is_absolute():
@@ -181,7 +183,7 @@ class BurnHost:
             return False
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=1)
         try:
-            connection.request("POST", "/api/shutdown")
+            connection.request("POST", EDITOR_SHUTDOWN_ROUTE)
             response = connection.getresponse()
             response.read(4096)
             return response.status == 200

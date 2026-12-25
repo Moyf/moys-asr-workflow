@@ -1,4 +1,20 @@
 {
+ "review_summary_disabled": [
+  "未启用",
+  "Off"
+ ],
+ "review_summary_empty": [
+  "请选择处理步骤",
+  "Choose steps"
+ ],
+ "review_summary_steps": [
+  "已启用 {count} 项",
+  "{count} enabled"
+ ],
+ "workspace_nav_ai": [
+  "AI",
+  "AI"
+ ],
  "workspace_ai": [
   "AI 工作台",
   "AI workspace"

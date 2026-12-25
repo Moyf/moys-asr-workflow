@@ -111,6 +111,10 @@ for (const mode of ['progressive', 'duplicate']) {
       }, mode);
       if (path !== 'timed') {
         await expect(page.locator('#multi-subtitle-split-modal')).toHaveClass(/show/);
+        if (path === 'untimed') {
+          // Replay a media load that finishes just before confirming the split.
+          await page.evaluate(() => MaweHint.flashMediaSuccessHint('已加载媒体：synthetic.wav'));
+        }
         await page.locator('#multi-subtitle-split-confirm').click();
       }
       const result = await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments);
@@ -126,6 +130,16 @@ for (const mode of ['progressive', 'duplicate']) {
       }
       if (mode === 'duplicate') expect(result[0].items).toBeNull();
       else if (path === 'timed') expect(result[0].items.map(i => i.text)).toEqual(['甲', '乙']);
+      if (path === 'untimed') {
+        const feedback = page.locator('#hint-stack-bottom-right .hint-card.hint-success', { hasText: '拆分' }).last();
+        expect(await feedback.isVisible()).toBe(true);
+        expect(await feedback.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none');
+        expect(await page.locator('#hint-stack').textContent()).not.toContain('已加载媒体：synthetic.wav');
+        expect(await page.locator('#undo-btn').evaluate(node => {
+          const rect = node.getBoundingClientRect();
+          return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })).toBe(true);
+      }
       await page.locator('#undo-btn').click();
       expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.map(s => s.text))).toEqual(['甲乙丙丁']);
     });
@@ -325,6 +339,86 @@ test('text processing converts clear Chinese numbers with surrounding spaces', a
   await expect(page.locator('#text-process-preview')).toContainText('处理后： 186 ，等三两分钟，八九不离十');
   await page.locator('#text-process-confirm').click();
   await expect(page.locator('.cue[data-idx="0"] .text')).toHaveText(' 186 ，等三两分钟，八九不离十');
+});
+
+for (const [direction, original, expected, suffix = ''] of [
+  ['half', '访问 https://example.com/甲，乙/字幕 结束！', '访问 https://example.com/甲，乙/字幕 结束!'],
+  ['full', '!!你好!!!', '!!你好！!!'],
+  ['half', '[docs](https://example.com/惊喜！)。<https://example.com/图！>。', '[docs](https://example.com/惊喜！).<https://example.com/图！>.', ' Markdown link'],
+  ['full', '[图!](https://example.com/a(b)!),[页](./a!)!', '[图！](https://example.com/a(b)!)，[页](./a!)！', ' Markdown link'],
+  ['half', String.raw`匹配 ](失败！)，\[字面](失败！)，[外[内]](#失败！)。<https://example.com/失败！>。`,
+    String.raw`匹配 ](失败!),\[字面](失败!),[外[内]](#失败！).<https://example.com/失败！>.`, ' literal vs Markdown'],
+  ['half', '[键 `]`](./失败！)。', '[键 `]`](./失败！).', ' code span bracket'],
+  ['half', '[键 ``] ` ``](./失败！)。 `[假](失败！)`。', '[键 ``] ` ``](./失败！). `[假](失败!)`.', ' equal-length code spans'],
+  ['full', '[图! `]`](./失败!)!', '[图！ `]`](./失败!)！', ' code span bracket'],
+]) {
+  test(`punctuation ${direction}${suffix} preserves protected text through preview, apply and undo`, async ({ page }) => {
+    await seed(page, { text: original, timed: false });
+    await page.locator('#text-process-btn').click();
+    await removeTextProcessPrefill(page);
+    const step = await addTextProcessStep(page, 'punctuationWidth');
+    await step.getByRole('combobox', { name: '转换方向' }).selectOption(direction);
+    await expect(page.locator('#text-process-preview .replace-preview-after')).toHaveText('处理后：' + expected);
+    await page.locator('#text-process-confirm').click();
+    const cue = () => page.evaluate(() => {
+      const { id, start, end, text } = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+      return { id, start, end, text };
+    });
+    const unchanged = { id: 'main-1', start: 1000, end: 5000 };
+    expect(await cue()).toEqual({ ...unchanged, text: expected });
+    await page.locator('#undo-btn').click();
+    expect(await cue()).toEqual({ ...unchanged, text: original });
+  });
+}
+
+test('ordered typography steps retain preset choices, preview, repeat and undo', async ({ page }, testInfo) => {
+  const original = '用AI处理3.14秒,  时间12:30!';
+  await seed(page, { text: original, timed: false });
+  await page.locator('#text-process-btn').click();
+  await removeTextProcessPrefill(page);
+  const step = await addTextProcessStep(page, 'spaceChineseEnglish');
+  await expect(step.getByRole('checkbox', { name: '英文左右加空格' })).toBeChecked();
+  await expect(step.getByRole('checkbox', { name: '数字左右加空格' })).not.toBeChecked();
+  await step.getByRole('checkbox', { name: '英文左右加空格' }).uncheck();
+  await step.getByRole('checkbox', { name: '数字左右加空格' }).check();
+  await addTextProcessStep(page, 'collapseSpaces');
+  const punctuation = await addTextProcessStep(page, 'punctuationWidth');
+  await punctuation.getByRole('combobox', { name: '转换方向' }).selectOption('half');
+  await punctuation.getByRole('button', { name: '上移' }).click();
+  page.once('dialog', (dialog) => dialog.accept('排版测试'));
+  await page.locator('#text-preset-save-as').click();
+  await page.locator('#text-process-cancel').click();
+  await page.locator('#text-process-btn').click();
+  await page.locator('#text-preset-select').selectOption({ label: '排版测试' });
+  await expect(page.getByRole('checkbox', { name: '英文左右加空格' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: '数字左右加空格' })).toBeChecked();
+  await expect(page.getByRole('combobox', { name: '转换方向' })).toHaveValue('half');
+  await page.getByRole('checkbox', { name: '英文左右加空格' }).check();
+  await page.getByRole('combobox', { name: '转换方向' }).selectOption('full');
+  const gaps = await page.locator('#text-preset-rules > li').nth(1).evaluate((row) => {
+    const fields = row.querySelectorAll(':scope > .processing-controls');
+    const hint = row.querySelector(':scope > .modal-hint');
+    return [fields[1].getBoundingClientRect().top - fields[0].getBoundingClientRect().bottom,
+      hint.getBoundingClientRect().top - fields[1].getBoundingClientRect().bottom];
+  });
+  expect(gaps.every((gap) => gap >= 8)).toBe(true);
+  await page.locator('#text-process-modal .modal').screenshot({ path: testInfo.outputPath('typography.png') });
+  const expected = '用 AI 处理 3.14 秒， 时间 12:30！';
+  await expect(page.locator('#text-process-preview .replace-preview-after')).toHaveText('处理后：' + expected);
+  await page.locator('#text-process-confirm').click();
+  const cue = () => page.evaluate(() => {
+    const { start, end, text } = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments[0];
+    return { start, end, text };
+  });
+  expect(await cue()).toEqual({ start: 1000, end: 5000, text: expected });
+  await page.locator('#text-process-btn').click();
+  await removeTextProcessPrefill(page);
+  const again = await addTextProcessStep(page, 'spaceChineseEnglish');
+  await again.getByRole('checkbox', { name: '数字左右加空格' }).check();
+  await expect(page.locator('#text-process-confirm')).toBeDisabled();
+  await page.locator('#text-process-cancel').click();
+  await page.locator('#undo-btn').click();
+  expect(await cue()).toEqual({ start: 1000, end: 5000, text: original });
 });
 
 for (const gesture of ['Shift+B', 'Control+Shift+B', 'Meta+Shift+B']) {

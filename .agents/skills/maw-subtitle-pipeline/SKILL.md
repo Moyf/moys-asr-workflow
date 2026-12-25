@@ -9,7 +9,7 @@ description: 在 MAW 执行长视频切分、Qwen 转写和硬字幕烧录，支
 
 ## 在发布包中运行
 
-发布包不用安装源码或 uv。把 Step 3（以及只转写第 0 条音轨时的 Step 2）命令开头的 `uv run --no-sync python maw_gui.py` 替换为本版可执行文件（例如 PowerShell 的 `.\MAW.exe`、macOS 的 `./MAW.app/Contents/MacOS/MAW` 或 Linux 的 AppImage 路径）。先用 `--help` 核对参数；其他 Python 模块命令只适用于源码版。要转写第 1 条及之后的音轨，**在 Launcher 里选中「声音轨道」，并在 Launcher 内完成转写**。该选择不会传给另开的公开 CLI。用 Launcher 生成的 SRT 和原始切分片段继续 Step 3；不要用公开 CLI 重跑 Step 2。先在 Launcher 配置服务商和 Key，不要向聊天发送 Key。公开参数与配置位置见发布包的 `docs/user/CLI.md`、`docs/user/PROVIDERS.md`。探测和切分需要可调用的 ffprobe / ffmpeg；若不在 PATH，请指定实际工具路径。
+发布包不用安装源码或 uv。把 Step 3（以及只转写第 0 条音轨时的 Step 2）命令开头的 `uv run --no-sync python maw_gui.py` 替换为本版可执行文件（例如 PowerShell 的 `.\MAW-Starlight-Portable.exe`、macOS 的 `./MAW-Starlight.app/Contents/MacOS/MAW` 或 Linux 的 AppImage 路径）。先用 `--help` 核对参数；其他 Python 模块命令只适用于源码版。要转写第 1 条及之后的音轨，**在 Launcher 里选中「声音轨道」，并在 Launcher 内完成转写**。该选择不会传给另开的公开 CLI。用 Launcher 生成的 SRT 和原始切分片段继续 Step 3；不要用公开 CLI 重跑 Step 2。先在 Launcher 配置服务商和 Key，不要向聊天发送 Key。公开参数与配置位置见发布包的 `docs/user/CLI.md`、`docs/user/PROVIDERS.md`。探测和切分需要可调用的 ffprobe / ffmpeg；若不在 PATH，请指定实际工具路径。
 
 ## 首次配置（源码环境）
 

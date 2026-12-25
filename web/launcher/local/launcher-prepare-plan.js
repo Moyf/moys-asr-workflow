@@ -27,11 +27,57 @@ function invalidatePreparePlanCache() {
 }
 function drawPreparePlan(result) {
   displayedPlanRoot = result.cacheRoot || "";
-  $("localPlanRows").replaceChildren(...(result.rows || []).map(row => {
+  const selection = { ...preparePlanSelection(), expectedCacheRoot: displayedPlanRoot };
+  $("localPlanRows").replaceChildren(...(result.rows || []).map((row, resourceIndex) => {
     const li = document.createElement("li");
     const source = ["current", "custom"].includes(row.source) ? t("plan_" + row.source) : row.source;
-    li.textContent = [t(row.ready ? "plan_present" : "plan_missing") + " · " + t("plan_" + row.kind), row.label,
-      source && (t("plan_source") + ": " + source), row.path, row.estimate && (row.estimate + " (" + t("plan_estimate") + ")")].filter(Boolean).join(" · ");
+    const badge = document.createElement("span");
+    badge.className = `plan-badge ${row.ready ? "ready" : "missing"}`;
+    badge.textContent = t(row.ready ? "plan_present" : "plan_missing");
+    const item = document.createElement("span");
+    const name = document.createElement("code");
+    name.textContent = row.label || "";
+    item.append(t("plan_" + row.kind) + "： ", name);
+    li.append(badge, item);
+    if (source) {
+      const sourceItem = document.createElement("span");
+      const code = document.createElement("code");
+      code.textContent = source;
+      sourceItem.append(t("plan_source") + ": ", code);
+      li.append(sourceItem);
+    }
+    if (row.ready && row.path) {
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "inline-link plan-path";
+      link.textContent = t("plan_local_path");
+      const wrap = document.createElement("span");
+      wrap.className = "plan-path-wrap";
+      const hint = document.createElement("span");
+      hint.className = "plan-path-tooltip";
+      hint.id = `plan-path-tooltip-${resourceIndex}`;
+      hint.setAttribute("role", "tooltip");
+      hint.textContent = row.path;
+      link.setAttribute("aria-describedby", hint.id);
+      link.addEventListener("click", async () => {
+        link.disabled = true;
+        const opened = await bridge("open_local_prepare_resource", { ...selection, resourceIndex, kind: row.kind, label: row.label });
+        if (!opened.ok) $("localPlanStatus").textContent = t("plan_open_failed");
+        link.disabled = false;
+      });
+      wrap.append(link, hint);
+      li.append(wrap);
+    } else if (row.path) {
+      // Pending rows still show which directory the user is about to prepare.
+      const path = document.createElement("span");
+      path.textContent = t("plan_local_path") + ": " + row.path;
+      li.append(path);
+    }
+    if (row.estimate) {
+      const estimate = document.createElement("span");
+      estimate.textContent = row.estimate + " (" + t("plan_estimate") + ")";
+      li.append(estimate);
+    }
     return li;
   }));
   const button = $("localPlanRun");
@@ -59,6 +105,7 @@ function onPreparePlanEvent(event) {
     if (stage.wake) stage.wake();
   }
   const [, , done, cancelled, failed] = preparePlanSteps[stage.action];
+  if (event.taskId && stage.taskId && event.taskId !== stage.taskId) return;
   if (event.modelId && event.modelId !== stage.target) return;
   if (event.type === done) finish("done");
   if (event.type === cancelled || (event.type === "error" && event.code === "local_runtime_cancelled" && stage.action === "runtime")) finish("cancel");
@@ -87,7 +134,7 @@ async function cancelPreparePlan(job) {
   $("localPlanRun").disabled = true;
   $("localPlanRun").textContent = t("plan_stop");
   if (!job.stage?.accepted) return;
-  await bridge(preparePlanSteps[job.stage.action][1]);
+  await bridge(preparePlanSteps[job.stage.action][1], { taskId: job.stage.taskId });
 }
 async function runPreparePlan() {
   if (planJob) return cancelPreparePlan(planJob);
@@ -121,6 +168,7 @@ async function runPreparePlan() {
       const reply = await bridge(preparePlanSteps[action][0], args);
       if (reply.code === "plan_changed") { invalidatePreparePlanCache(); break; }
       if (!reply.ok) { final = reply.detail || reply.error || t("plan_incomplete"); break; }
+      job.stage.taskId = reply.taskId || "";
       job.stage.accepted = true;
       if (job.cancelled && !reply.alreadyInstalled) await cancelPreparePlan(job);
       if (!reply.alreadyInstalled) {

@@ -34,6 +34,7 @@ interface ProjectSegment {
   assOverride?: AssCueOverride;
   color_group_id?: string;
   sticker_group_id?: string;
+  cue_style_id?: string;
   assStyle?: Record<string, any>;
   _dirty?: boolean;
   items?: ProjectSegmentItem[];
@@ -65,6 +66,7 @@ interface ProjectBinding {
 }
 
 interface ProjectMediaMetadata {
+  source_fingerprint?: string;
   video_fps?: number;
   video_fps_ratio?: string;
   video_width?: number;
@@ -74,6 +76,7 @@ interface ProjectMediaMetadata {
 }
 
 interface ProjectWaveformInfo {
+  audio_track?: number;
   duration_ms?: number;
   [key: string]: unknown;
 }
@@ -95,6 +98,7 @@ interface ProjectData {
   speaker_shortcuts?: Record<string, string>;
   tracks: ProjectTrack[];
   styles?: Array<Record<string, unknown>>;
+  cue_styles?: Array<{ id: string; library_id?: string; style: Record<string, any> }>;
   bindings: ProjectBinding[];
   bilingual: { display_mode: string; active_track_id?: string };
   subtitle_groups?: {
@@ -109,6 +113,7 @@ interface ProjectData {
   timebase?: Record<string, unknown>;
   sticker_root?: string;
   waveform?: ProjectWaveformInfo;
+  waveform_reapeaks?: ProjectWaveformInfo;
   gap_remove?: unknown;
   script_alignment?: unknown;
   workspace?: unknown;
@@ -169,7 +174,7 @@ interface MaweHostApi {
   files: {
     hasSavePicker(): boolean;
     pickSaveFile(options: object): Promise<FileSystemFileHandle>;
-    writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob): Promise<void>;
+    writeBlob(handle: FileSystemFileHandle, buildBlob: () => Blob, options?: { projectMode: 'new' | 'bound' }): Promise<void>;
     downloadBlob(blob: Blob, filename: string): void;
   };
   server: { fetch(url: string | URL, options?: RequestInit): Promise<Response> };
@@ -222,6 +227,7 @@ interface MaweStateApi {
   readonly projectEpoch: number;
   readonly projectLoadGeneration: number;
   readonly projectLoadPending: boolean;
+  projectCheckpoint(value?: any): string;
   projectFingerprint(value?: any): string;
   persistenceSnapshot(value: any): any;
   setSnapshotReader(reader: () => any): void;
@@ -246,12 +252,13 @@ interface ViewInvalidation {
   preview?: false | 'update' | 'refresh'; save?: boolean;
 }
 interface EditorTransaction {
+  expandPanelText?(): void;
   commit(invalidation?: ViewInvalidation): boolean;
   cancel(): boolean;
   discard(): void;
 }
 interface MaweCommandsApi {
-  begin(label: string, options?: { captureView?: boolean }): EditorTransaction;
+  begin(label: string, options?: { captureView?: boolean; panelTextIndex?: number }): EditorTransaction;
   run<T>(label: string, mutate: (command: EditorTransaction) => T,
     options?: { captureView?: boolean; invalidate?: ViewInvalidation }): T;
   onBeforeBegin(listener: (label: string, options: { captureView?: boolean }) => void): () => boolean;
@@ -261,6 +268,12 @@ interface Window {
   showSaveFilePicker?: (options?: object) => Promise<FileSystemFileHandle>;
   queryLocalFonts?: () => Promise<Array<{ family: string; postscriptName: string; fullName: string; style: string }>>;
   webkitAudioContext?: typeof AudioContext;
+  /** WebView2 native file drop bridge; absent in ordinary browser windows. */
+  chrome?: { webview?: {
+    addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+    removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+    postMessageWithAdditionalObjects?: (message: string, additionalObjects: File[]) => void;
+  } };
 }
 
 interface Permissions {

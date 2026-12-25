@@ -53,7 +53,7 @@ __WAVEFORM_CSS__
   </div>
 </div>
 <div class="toolbar row-actions">
-  <button type="button" id="new-project" title="创建并保存一个空白工程">新建工程</button>
+  <button type="button" id="new-project" title="创建一个空白工程">新建工程</button>
   <button id="open-project" title="单独打开工程；浏览器无法自动读取关联媒体时会提示选择">打开工程</button>
   <span class="dropdown" id="import-dropdown">
     <button type="button" id="import-btn" title="导入媒体 / 字幕 / 歌词" aria-expanded="false" aria-controls="import-menu" aria-haspopup="menu">导入 ▾</button>
@@ -81,6 +81,7 @@ __WAVEFORM_CSS__
       <div class="dropdown-item" id="save-project-as" role="menuitem" tabindex="0">另存为…</div>
     </div>
   </span>
+  <button type="button" id="recovery-drafts" hidden>恢复草稿</button>
   <span class="sep"></span>
   <span class="undo-redo-group" role="group" aria-label="撤销重做">
     <button type="button" id="undo-btn" aria-label="撤销" aria-keyshortcuts="Control+Z" data-mod-shortcuts data-tooltip-on-focus title="撤销 ({mod}+Z)" disabled>
@@ -93,6 +94,7 @@ __WAVEFORM_CSS__
 
 
   <span class="right-group">
+    <button id="export-workbench-btn" type="button" aria-haspopup="dialog">导出工作台</button>
     <span class="dropdown" id="subtitle-export-dropdown">
       <button id="subtitle-export-btn" title="导出 SRT/ASS 字幕，或按颜色拆分导出" aria-expanded="false" aria-controls="subtitle-export-menu" aria-haspopup="menu">导出字幕 ▾</button>
       <div class="dropdown-menu" id="subtitle-export-menu" role="menu">
@@ -171,6 +173,45 @@ __WAVEFORM_CSS__
   </span>
 </div>
 
+<div class="editor-status-row">
+  <aside id="recovery-draft-banner" class="recovery-draft-banner" hidden>
+    <div id="recovery-draft-policy"></div>
+    <div id="recovery-draft-status" role="status"></div>
+    <div id="recovery-project-copy" class="recovery-project-copy" hidden>
+      <label id="recovery-project-copy-label" for="recovery-project-copy-path"></label>
+      <div class="recovery-project-copy-controls">
+        <input id="recovery-project-copy-path" type="text" aria-describedby="recovery-project-copy-help" readonly>
+        <button id="recovery-project-copy-button" type="button"></button>
+      </div>
+      <div id="recovery-project-copy-help"></div>
+    </div>
+  </aside>
+  <div class="ai-task-tray">
+    <div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
+      <div class="ai-task-progress-header">
+        <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
+        <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
+        <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
+      </div>
+      <div class="ai-task-progress-row">
+        <progress id="ai-task-progress-bar" max="100" value="0"></progress>
+        <span id="ai-task-progress-percent">0%</span>
+      </div>
+    </div>
+    <div class="ai-preview-entry" id="ai-preview-entry" hidden>
+      <span id="ai-preview-ready" role="status" aria-live="polite"></span>
+      <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
+    </div>
+  </div>
+</div>
+<dialog id="recovery-drafts-dialog" class="recovery-drafts-dialog" aria-labelledby="recovery-drafts-title">
+  <h2 id="recovery-drafts-title">恢复草稿</h2>
+  <p id="recovery-drafts-policy"></p>
+  <p id="recovery-drafts-feedback" role="status"></p>
+  <ul id="recovery-drafts-list"></ul>
+  <button id="recovery-drafts-close" type="button" autofocus>关闭</button>
+</dialog>
+
 <div class="toolbar main-toolbar">
   <span class="waveform-tool-switch" role="group" aria-label="波形工具">
     <button type="button" data-waveform-tool="select" class="active" title="选择工具（V，默认）：点击选中、拖动移动、拖动边界调整；{mod}/Shift 多选，Shift+空白拖拽框选，{alt} 临时反转相邻字幕联动，{alt}+点击切换禁用">
@@ -229,6 +270,45 @@ __WAVEFORM_CSS__
       <span><kbd>Esc</kbd> <span>关闭</span></span>
     </footer>
   </div>
+</dialog>
+
+<dialog class="modal" id="agent-bridge-dialog" aria-labelledby="agent-bridge-title">
+  <form id="agent-bridge-form">
+    <h3 id="agent-bridge-title" data-agent-en="External AI connection" data-agent-zh="外部 AI 连接">外部 AI 连接</h3>
+    <p data-agent-en="Allow a local agent to read the main and overlay tracks and their selection in this window, and send read-only probes, for up to 10 minutes. Reading and actions are limited to the chosen scope; writing and notifications require separate authorization." data-agent-zh="允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。">允许本机 Agent 读取此窗口的主轨、拓展轨及其选区并发送只读探测，有效期 10 分钟。读取和操作受所选范围限制；写入与通知须分别授权。</p>
+    <p data-agent-en="Start a new editor with external AI pairing from the Launcher and enter its local approval code here." data-agent-zh="在启动器中选择启用外部 AI 配对并打开新编辑器，然后在此输入本机批准码。">在启动器中选择启用外部 AI 配对并打开新编辑器，然后在此输入本机批准码。</p>
+    <p data-agent-en="Canceling Open Project before choosing a file keeps access. Once loading begins (even if it fails or is canceled), or when this window closes or reloads, it stops replying and requests revocation." data-agent-zh="打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。">打开工程时，没选文件就取消会保留授权。进入工程加载后（即使失败或取消）、关闭或刷新时，本窗口会停发回执并请求撤销。</p>
+    <details>
+      <summary data-agent-en="About revocation and delivery" data-agent-zh="撤销与传输说明">撤销与传输说明</summary>
+      <p data-agent-en="The server rejects the old grant once revocation takes effect or the lease expires. While revocation is unconfirmed, requests already sent can still be processed. The server waits up to 5 seconds for valid delivery confirmation, not for end-to-end delivery. Revocation confirmation waits for the server to finish writing or fail; the client may still be reading. Data already handed to the transport cannot be recalled." data-agent-zh="撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。">撤销生效或租约到期后，服务端才拒绝原授权；撤销未确认时，已发出的请求仍可能被处理。服务端最多等待 5 秒接收有效交付确认，这不是端到端时限。撤销确认会等待服务端写入完成或失败，不代表客户端已读完；已交给传输的内容无法收回。</p>
+    </details>
+    <label><span data-agent-en="Local approval code" data-agent-zh="本机批准码">本机批准码</span> <input id="agent-bridge-approval" type="password" autocomplete="off" maxlength="256" required></label>
+    <label class="modal-check-row"><input id="agent-bridge-secondary" type="checkbox"><span data-agent-en="Allow the bilingual track named in each request, even if hidden or disabled" data-agent-zh="允许读取每次请求指定的双语轨（即使隐藏或停用）">允许读取每次请求指定的双语轨（即使隐藏或停用）</span></label>
+    <label><span data-agent-en="Scope for reading and actions" data-agent-zh="读取和操作范围">读取和操作范围</span> <select id="agent-bridge-scope"><option value="tracks" data-agent-en="All subtitles in authorized tracks" data-agent-zh="当前授权轨道的全部字幕">当前授权轨道的全部字幕</option><option value="selection" data-agent-en="Only currently selected subtitles (fixed at authorization)" data-agent-zh="仅限当前选中的字幕（授权时固定）">仅限当前选中的字幕（授权时固定）</option></select></label>
+    <fieldset class="agent-bridge-permissions"><legend data-agent-en="Allowed actions (optional)" data-agent-zh="允许的操作（可不选）">允许的操作（可不选）</legend>
+      <label><input type="checkbox" value="replace_text"> <span data-agent-zh="修改字幕文字" data-agent-en="Edit subtitle text">修改字幕文字</span></label><label><input type="checkbox" value="set_color"> <span data-agent-zh="设置颜色" data-agent-en="Set color">设置颜色</span></label><label><input type="checkbox" value="add_review"> <span data-agent-zh="添加复核标记" data-agent-en="Add review marker">添加复核标记</span></label><label><input type="checkbox" value="add_marker"> <span data-agent-zh="添加标记" data-agent-en="Add marker">添加标记</span></label><label><input type="checkbox" value="add_gap"> <span data-agent-zh="建议空隙" data-agent-en="Suggest gap">建议空隙</span></label><label><input type="checkbox" value="bind_sticker"> <span data-agent-zh="绑定表情包" data-agent-en="Bind sticker">绑定表情包</span></label><label><input type="checkbox" value="notify"> <span data-agent-zh="发送通知" data-agent-en="Send notifications">发送通知</span></label>
+    </fieldset>
+    <div class="actions">
+      <button type="submit" class="primary" data-agent-en="Authorize this window" data-agent-zh="授权此窗口">授权此窗口</button>
+      <button type="button" id="agent-bridge-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button>
+    </div>
+  </form>
+  <p id="agent-bridge-status" role="status"></p>
+  <p id="agent-bridge-task-status" role="status"></p>
+  <div class="actions"><button type="button" id="agent-bridge-task-open" disabled data-agent-en="Send task" data-agent-zh="发送任务">发送任务</button><button type="button" id="agent-bridge-task-cancel" disabled data-agent-en="Cancel task" data-agent-zh="取消任务">取消任务</button><button type="button" id="agent-bridge-records" data-agent-en="Show records" data-agent-zh="查看记录">查看记录</button></div>
+  <div id="agent-bridge-record-list"></div>
+  <div class="actions"><button type="button" id="agent-bridge-retry" hidden data-agent-en="Retry revocation" data-agent-zh="重试撤销">重试撤销</button></div>
+  <div id="agent-bridge-grant" hidden>
+    <p id="agent-bridge-grant-summary"></p>
+    <label><span data-agent-en="Pairing credential (share only with a trusted agent)" data-agent-zh="配对凭据（仅提供给你信任的 Agent）">配对凭据（仅提供给你信任的 Agent）</span>
+      <textarea id="agent-bridge-pairing" readonly rows="3" spellcheck="false"></textarea>
+    </label>
+    <div class="actions"><button type="button" id="agent-bridge-copy" data-agent-en="Copy credential" data-agent-zh="复制配对凭据">复制配对凭据</button><button type="button" id="agent-bridge-revoke" data-agent-en="Revoke access" data-agent-zh="撤销授权">撤销授权</button></div>
+  </div>
+</dialog>
+<div class="agent-bridge-notice" hidden><strong id="agent-bridge-notice-source"></strong><span id="agent-bridge-notification" role="status" aria-live="polite"></span><button type="button" id="agent-bridge-dismiss" data-agent-en="Dismiss" data-agent-zh="关闭">关闭</button></div>
+<dialog class="modal agent-bridge-task" id="agent-bridge-task-dialog">
+  <form id="agent-bridge-task-form"><h3 data-agent-en="Send selected subtitles to external AI" data-agent-zh="将选中字幕交给外部 AI">将选中字幕交给外部 AI</h3><label><span data-agent-en="Instructions" data-agent-zh="任务要求">任务要求</span><textarea id="agent-bridge-prompt" maxlength="2000" required></textarea></label><p id="agent-bridge-task-error" role="status"></p><div class="actions"><button type="submit" data-agent-en="Send" data-agent-zh="发送">发送</button><button type="button" id="agent-bridge-task-close" data-agent-en="Close" data-agent-zh="关闭">关闭</button></div></form>
 </dialog>
 
 <!-- 可拖动的非模态静音空隙工具窗 -->
@@ -340,6 +420,11 @@ __WAVEFORM_CSS__
       <span>扫描静音</span>
       <small>只替换静音检测结果，保留对齐和手工调整</small>
     </button>
+    <div class="gap-remove-inline-action text-cut-entry">
+      <button type="button" id="text-cut-manage" class="gap-remove-inline-button" aria-haspopup="dialog"
+        aria-controls="text-cut-panel" aria-expanded="false">按词剪切</button>
+      <small>查找填充词或自定义词语</small>
+    </div>
     <div class="gap-remove-list" id="gap-remove-list" aria-live="polite">尚未扫描空隙。</div>
     <footer class="gap-remove-panel-footer">
       <button type="button" id="gap-remove-fill-entire">填满空隙</button>
@@ -349,6 +434,49 @@ __WAVEFORM_CSS__
       </div>
     </footer>
   </div>
+</aside>
+
+<!-- 独立的非模态文字剪切窗口；与静音空隙共用投影但不是其子节点。 -->
+<aside class="gap-remove-panel text-cut-panel" id="text-cut-panel" role="dialog" aria-modal="false"
+  aria-hidden="true" aria-labelledby="text-cut-title">
+  <header class="gap-remove-panel-header" id="text-cut-drag-handle">
+    <div class="gap-remove-heading">
+      <span class="gap-remove-eyebrow">波形处理</span>
+      <h3 id="text-cut-title">按词剪切</h3>
+    </div>
+    <button type="button" id="text-cut-close" class="gap-remove-close" title="关闭（Esc）" aria-label="关闭（Esc）">×</button>
+  </header>
+  <div class="text-cut-search">
+    <div class="text-cut-preset-bar">
+      <label class="text-cut-preset"><input id="text-cut-preset" type="checkbox" checked aria-describedby="text-cut-preset-terms"> 使用填充词预设</label>
+      <small id="text-cut-preset-terms" data-word-project-content></small>
+    </div>
+    <label for="text-cut-custom">自定义词语（用逗号分隔）</label>
+    <div class="text-cut-search-bar">
+      <input id="text-cut-custom" type="text" placeholder="例如：这个，怎么说" maxlength="1000">
+      <button type="button" id="text-cut-scan" class="gap-remove-inline-button">查找候选</button>
+    </div>
+  </div>
+  <div class="text-cut-matches">
+    <div class="text-cut-matches-heading">
+      <span>文字剪切候选</span>
+      <span>仅处理勾选的词</span>
+    </div>
+    <div class="text-cut-scroll">
+      <p id="text-cut-empty">查找后，可逐处定位、试听，再选择要剪切的词。</p>
+      <div id="text-cut-results" aria-label="文字剪切候选"></div>
+    </div>
+  </div>
+  <footer class="text-cut-footer">
+    <div class="text-cut-summary">
+      <p id="text-cut-status" role="status"></p>
+      <p id="text-cut-selected" aria-live="polite"></p>
+    </div>
+    <div class="text-cut-actions">
+      <button id="text-cut-clear" type="button" class="gap-remove-inline-button" disabled>仅清除文字剪切</button>
+      <button id="text-cut-apply" type="button" class="gap-remove-inline-button" disabled>为选中词创建空隙</button>
+    </div>
+  </footer>
 </aside>
 
 <aside id="audio-processing-panel" class="gap-remove-panel audio-processing-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="audio-processing-title">
@@ -448,6 +576,71 @@ __WAVEFORM_CSS__
     </footer>
   </div>
 </aside>
+
+<aside class="gap-remove-panel text-timing-panel" id="text-timing-panel" data-state="empty" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="text-timing-title">
+  <header class="gap-remove-panel-header" id="text-timing-header">
+    <div class="gap-remove-heading text-timing-heading">
+      <span class="gap-remove-eyebrow">波形打轴</span>
+      <div class="text-timing-title-row">
+        <h3 id="text-timing-title">文本打轴</h3>
+        <span id="text-timing-badge" class="text-timing-badge">待粘贴</span>
+      </div>
+    </div>
+    <button type="button" id="text-timing-close" class="gap-remove-close" title="关闭（Esc）" aria-label="关闭文本打轴工具窗">×</button>
+  </header>
+  <div class="gap-remove-panel-body text-timing-body">
+    <section class="text-timing-stage" aria-label="当前待上屏字幕">
+      <div class="text-timing-stage-meta">
+        <span id="text-timing-stage-label" class="text-timing-stage-label">准备文稿</span>
+        <span id="text-timing-status" class="text-timing-status" aria-live="polite"></span>
+      </div>
+      <div id="text-timing-next-text" class="text-timing-stage-text"></div>
+      <div class="text-timing-progress-track" aria-hidden="true">
+        <div id="text-timing-progress-fill" class="text-timing-progress-fill"></div>
+      </div>
+    </section>
+
+    <section class="text-timing-queue">
+      <div class="text-timing-section-head">
+        <div class="text-timing-section-lead">
+          <label class="text-timing-section-title" for="text-timing-input">待打轴队列</label>
+          <span id="text-timing-queue-hint" class="text-timing-section-meta">空行自动跳过</span>
+        </div>
+        <button type="button" id="text-timing-split" class="text-timing-inline-btn" title="使用「拆分时移除的标点符号」设置转换待打轴文本">标点换行</button>
+      </div>
+      <textarea id="text-timing-input" rows="4" placeholder="粘贴多行文稿，每行一条字幕…" aria-label="待打轴文本"></textarea>
+    </section>
+
+    <div class="text-timing-actions">
+      <button type="button" id="text-timing-toggle" class="text-timing-toggle" aria-pressed="false">
+        <span class="text-timing-toggle-icon" aria-hidden="true">
+          <svg class="text-timing-icon-play" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M4.2 2.8a.9.9 0 0 1 1.36-.77l8.2 5.2a.9.9 0 0 1 0 1.54l-8.2 5.2A.9.9 0 0 1 4.2 13.2V2.8Z"/></svg>
+          <svg class="text-timing-icon-pause" viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/></svg>
+        </span>
+        <span class="text-timing-toggle-copy">
+          <span id="text-timing-toggle-label" class="text-timing-toggle-label">开始连续输入</span>
+          <small id="text-timing-toggle-hint" class="text-timing-toggle-hint">在波形上左键拖动划出时间</small>
+        </span>
+      </button>
+    </div>
+
+    <section class="text-timing-history" aria-labelledby="text-timing-history-title">
+      <div class="text-timing-section-head">
+        <h4 id="text-timing-history-title" class="text-timing-section-title">最近上屏</h4>
+        <span class="text-timing-section-meta">最多 3 句</span>
+      </div>
+      <div class="text-timing-history-box">
+        <ol id="text-timing-history" aria-live="polite"></ol>
+        <p class="text-timing-history-empty">拖动波形上屏后，最近 3 句会显示在这里</p>
+      </div>
+    </section>
+
+    <footer class="gap-remove-panel-footer text-timing-footer">
+      <span></span>
+    </footer>
+  </div>
+</aside>
+<div id="text-timing-pointer" class="text-timing-pointer" aria-hidden="true" hidden></div>
 
 <!-- 可拖动的非模态拼合字幕工具窗 -->
 <aside class="gap-remove-panel auto-merge-panel" id="auto-merge-panel" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="auto-merge-panel-title">
@@ -1167,6 +1360,33 @@ __WAVEFORM_CSS__
 </div></div>
 <div class="editor-settings-page" id="editor-settings-page-subtitle-style" role="tabpanel" aria-labelledby="editor-settings-tab-subtitle-style" hidden>
 
+  <div class="editor-settings-group" id="html-subtitle-style">
+    <label class="toggle editor-settings-item"><input type="checkbox" id="html-subtitle-enabled"> HTML 字幕模式</label>
+    <fieldset disabled>
+      <legend>HTML 字幕样式</legend>
+      <div class="html-subtitle-style-grid">
+        <label>套用预设 <select name="preset"><option value="">选择预设</option></select></label>
+        <label>字体 <input type="text" data-html-style="font" maxlength="128" placeholder="系统默认"></label>
+        <label>字号（1080p） <input type="number" data-html-style="size" step="1"></label>
+        <label>文本对齐 <select data-html-style="align"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></label>
+        <label>水平中心（%） <input type="number" data-html-style="x" step="1"></label>
+        <label>底边位置（%） <input type="number" data-html-style="y" step="1"></label>
+        <label>字幕框宽度（%） <input type="number" data-html-style="width" step="1"></label>
+        <label>背景圆角（1080p） <input type="number" data-html-style="radius" step="1"></label>
+        <label>文字颜色 <input type="color" data-html-style="color"></label>
+        <label>背景颜色 <input type="color" data-html-style="background"></label>
+        <label>背景不透明度（%） <input type="number" data-html-style="opacity" step="1"></label>
+        <label class="toggle"><input type="checkbox" data-html-style="bold"> 粗体</label>
+      </div>
+      <label class="html-subtitle-image">导入背景图 <input type="file" accept="image/png,image/jpeg,image/webp"></label>
+      <output aria-live="polite"></output>
+      <div class="html-subtitle-actions">
+        <button type="button" data-remove-image disabled>移除背景图</button>
+        <button type="button" data-export-png>导出当前字幕 PNG</button>
+      </div>
+    </fieldset>
+  </div>
+
   <span class="editor-settings-group-heading" id="ass-preview-mode-title">ASS 字幕模式</span>
   <div class="editor-settings-group ass-preview-mode-group" role="group" aria-labelledby="ass-preview-mode-title">
     <div class="editor-settings-sub-group">
@@ -1474,8 +1694,14 @@ __WAVEFORM_CSS__
   <div class="editor-settings-group" role="group" aria-labelledby="interface-language-title">
     <div class="editor-settings-sub-group">
       <div class="editor-settings-item interface-language-row">
-        <span>显示语言</span>
-        <button type="button" id="language-toggle" class="language-toggle" title="Switch to English">🌐English</button>
+        <label for="language-toggle">显示语言</label>
+        <select id="language-toggle" class="language-toggle">
+          <option value="system">跟随系统</option>
+          <option value="zh" lang="zh-CN">简体中文</option>
+          <option value="zh-TW" lang="zh-TW">繁體中文</option>
+          <option value="en" lang="en">English</option>
+          <option value="ja" lang="ja">日本語</option>
+        </select>
       </div>
     </div>
   </div>
@@ -1877,8 +2103,8 @@ __WAVEFORM_CSS__
 <span class="editor-settings-group-heading" id="default-sticker-root-title">默认文件夹</span>
 <div class="editor-settings-group" role="group" aria-labelledby="default-sticker-root-title"><div class="editor-settings-sub-group"><label class="editor-settings-item" for="sticker-root-input">默认目录</label><div class="sticker-root-controls"><input type="text" id="sticker-root-input" placeholder="输入绝对路径" autocomplete="off" aria-describedby="sticker-root-status"><button type="button" id="sticker-root-read">应用</button></div><p class="editor-settings-hint" id="sticker-root-status" role="status" aria-live="polite"></p><small class="editor-settings-hint">工程设置中的覆盖目录优先；清空覆盖后恢复使用默认目录。</small></div></div>
 </div>
-  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
-<div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后，右键菜单提供「AI 处理」入口；关闭时所有 AI 入口隐藏"><input type="checkbox" id="ai-feature-toggle"> 启用 AI 功能</label>
+  <div class="editor-settings-page" id="editor-settings-page-ai" role="tabpanel" aria-labelledby="editor-settings-tab-ai" hidden><div class="editor-settings-group agent-bridge-preferences"><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-internal"> <span data-agent-en="Review internal AI suggestions before applying" data-agent-zh="内置 AI 建议应用前核对">内置 AI 建议应用前核对</span></label><label class="toggle editor-settings-item"><input type="checkbox" id="agent-bridge-review-external"> <span data-agent-en="Review external AI suggestions before applying" data-agent-zh="外部 AI 建议应用前核对">外部 AI 建议应用前核对</span></label></div><span class="editor-settings-group-heading" id="ai-feature-title">AI 辅助</span>
+<p class="editor-settings-hint" data-agent-en="Color and sticker changes still require preview, and gaps still require confirmation even when review is off. Internal review applies only to supported tasks." data-agent-zh="关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。">关闭核对后，颜色和表情包仍须预览，空隙仍须确认；内置 AI 核对仅对已支持的任务生效。</p><div class="editor-settings-group" role="group" aria-labelledby="ai-feature-title"><div class="editor-settings-sub-group"><label class="toggle editor-settings-item" title="开启后显示内置 AI 处理入口；关闭不影响外部 AI 连接，停止外部访问请撤销授权"><input type="checkbox" id="ai-feature-toggle"> 启用内置 AI 功能</label>
 <small class="editor-settings-hint">供应商、模型与密钥与 Launcher 工具箱共享同一份配置，改一处两边同步；密钥保存在本机 .env，不会上传。</small></div></div>
 <span class="editor-settings-group-heading" id="ai-provider-title">供应商与模型</span>
 <div class="editor-settings-group" role="group" aria-labelledby="ai-provider-title"><div class="editor-settings-sub-group">
@@ -2187,8 +2413,8 @@ __WAVEFORM_CSS__
   <footer class="ass-style-window-footer">
     <div class="ass-style-library-notes">
       <span id="ass-style-library-path-hint">样式库将根据打开方式保存。</span>
-      <span id="ass-style-project-hint" role="status" hidden>工程内修改，未同步到用户级配置</span>
-        <button type="button" id="ass-style-project-update" hidden>用样式库更新</button>
+      <span id="ass-style-project-hint" role="status" hidden></span>
+      <button type="button" id="ass-style-project-update" hidden>用样式库更新</button>
     </div>
     <div class="ass-style-library-actions">
       <button type="button" id="ass-style-export-library">导出样式库</button>
@@ -2253,6 +2479,7 @@ __WAVEFORM_CSS__
   <div class="player-wrap">
     <div class="player-stage">
       __MEDIA_HTML__
+      <canvas id="html-subtitle-layer" aria-hidden="true" hidden></canvas>
       <img id="ass-stage-frame" class="ass-stage-frame" alt="ASS 暂停实际画面" hidden>
       <span id="ass-stage-status" class="ass-stage-status" hidden></span>
           <div class="player-empty" id="player-empty">拖入工程、媒体或 SRT/LRC 字幕开始编辑</div>
@@ -2269,6 +2496,11 @@ __WAVEFORM_CSS__
       <span class="media-clock"><span id="media-current-time">00:00</span> / <span id="media-duration">00:00</span></span>
       <input type="range" id="media-seek" min="0" max="0" step="0.01" value="0" aria-label="媒体进度">
       <button type="button" id="audio-processing-toggle" aria-expanded="false" aria-controls="audio-processing-panel" aria-label="工程音量" title="工程音量">📣</button>
+      <div class="media-preview-audio-control" id="media-preview-audio-control" hidden>
+        <span id="media-preview-audio-label" aria-hidden="true"></span>
+        <select id="media-preview-audio-track" aria-label="预览音轨" title="预览音轨"></select>
+      </div>
+      <span id="media-preview-audio-status" role="status"></span>
       <label class="media-rate-control" title="播放速度">速度
         <select id="media-playback-rate" aria-label="播放速度">
           <option value="0.5">0.5×</option>
@@ -2477,6 +2709,7 @@ __WAVEFORM_CSS__
       <span class="sep"></span>
       <button type="button" id="auto-merge-manage" title="将间隔过短的前后字幕直接吸附在一起，去除中间的短暂空白（可直接吸收短字幕）" aria-expanded="false" aria-controls="auto-merge-panel">拼合字幕</button>
       <button type="button" id="subtitle-extend-manage" title="打开可拖动的延长字幕工具窗" aria-expanded="false" aria-controls="subtitle-extend-panel">延长字幕</button>
+      <button type="button" id="text-timing-manage" aria-expanded="false" aria-controls="text-timing-panel">文本打轴</button>
       <span class="sep"></span>
 
       <span class="multi-subtitle-controls multi-subtitle-waveform-controls" id="multi-subtitle-waveform-controls" hidden>
@@ -2778,6 +3011,9 @@ __WAVEFORM_CSS__
             <option value="trim">修剪前后空白</option>
             <option value="wrap">左右添加字符</option>
             <option value="convertChineseNumbers">文字转数字</option>
+            <option value="spaceChineseEnglish">中西文间距</option>
+            <option value="collapseSpaces">合并多余空格</option>
+            <option value="punctuationWidth">统一全角／半角标点</option>
             <option value="capitalize">首字母大写</option>
             <option value="stripMarkdown">去除格式符号</option>
           </select>
@@ -2874,6 +3110,17 @@ __WAVEFORM_CSS__
     </div>
   </div>
 </div>
+
+<dialog id="protocol-link-dialog" class="modal protocol-link-dialog" aria-labelledby="protocol-link-title"
+        aria-describedby="protocol-link-message protocol-link-file">
+  <h3 id="protocol-link-title">MAW 工程链接</h3>
+  <p id="protocol-link-message" class="modal-desc" role="status"></p>
+  <code id="protocol-link-file"></code>
+  <div class="actions">
+    <button type="button" id="protocol-link-cancel" autofocus>取消</button>
+    <button type="button" id="protocol-link-open" class="primary">打开工程</button>
+  </div>
+</dialog>
 
 <!-- 支持调整字幕行结构并预览字词时间码映射的纯文本编辑 MVP。 -->
 <dialog id="subtitle-time-offset-dialog" class="subtitle-time-offset-dialog" aria-labelledby="subtitle-time-offset-title">
@@ -3108,25 +3355,6 @@ __WAVEFORM_CSS__
       <span id="editor-loading-progress-value">0%</span>
     </div>
   </div>
-</div>
-
-<!-- AI 后台任务进度：非阻塞浮条，任务进行中不阻碍继续编辑；完成后自动收起 -->
-<div class="ai-task-tray">
-<div class="ai-task-progress" id="ai-task-progress" hidden role="status" aria-live="polite">
-  <div class="ai-task-progress-header">
-    <span class="ai-task-progress-label" id="ai-task-progress-label">AI 任务…</span>
-    <button type="button" class="ai-task-progress-retry" id="ai-task-progress-retry" hidden>重新连接</button>
-    <button type="button" class="ai-task-progress-cancel" id="ai-task-progress-cancel" title="取消此 AI 任务" aria-label="取消此 AI 任务">✕</button>
-  </div>
-  <div class="ai-task-progress-row">
-    <progress id="ai-task-progress-bar" max="100" value="0"></progress>
-    <span id="ai-task-progress-percent">0%</span>
-  </div>
-</div>
-<div class="ai-preview-entry" id="ai-preview-entry" hidden>
-  <span id="ai-preview-ready" role="status" aria-live="polite"></span>
-  <button type="button" id="ai-preview-open" aria-haspopup="dialog" aria-controls="ai-preview-dialog">查看建议</button>
-</div>
 </div>
 
 <dialog class="modal ai-preview-dialog" id="ai-preview-dialog" aria-labelledby="ai-preview-title" aria-describedby="ai-preview-hint">

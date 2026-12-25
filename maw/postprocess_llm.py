@@ -8,6 +8,7 @@ import ipaddress
 import json
 import re
 from collections.abc import Callable, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 from typing import Final
@@ -21,6 +22,19 @@ from maw.project_preview import JsonValue
 
 
 DEFAULT_REASONING_MODE: Final[str] = "off"
+_completion_dispatch: ContextVar[Event | None] = ContextVar("completion_dispatch", default=None)
+
+
+class CompletionDispatch:
+    """Observe transport attempts in just this pipeline step, including retries."""
+
+    def __enter__(self) -> Event:
+        dispatched = Event()
+        self._token = _completion_dispatch.set(dispatched)
+        return dispatched
+
+    def __exit__(self, *_exc) -> None:
+        _completion_dispatch.reset(self._token)
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,6 +391,7 @@ def _request_completion(
     return _unconstrained_completion(
         settings, system_prompt, cues, on_delta=on_delta,
         is_cancelled=is_cancelled, on_response=on_response,
+        record_capability=use_json_format is not False,
     )
 
 
@@ -400,8 +415,10 @@ def _unconstrained_completion(
     on_delta: LlmDelta | None,
     is_cancelled: Callable[[], bool] | None = None,
     on_response: LlmResponseObserver | None = None,
+    record_capability: bool = True,
 ) -> dict[str, JsonValue]:
-    _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
+    if record_capability:
+        _record_json_constraint_mode(settings, JSON_CONSTRAINT_NONE)
     if on_delta is not None:
         on_delta("reset", "")
     body = _request_completion_once(
@@ -710,10 +727,15 @@ def _post_completion_request(
     streaming: bool,
     is_cancelled: Callable[[], bool] | None,
 ) -> _CompletionResponseLease:
+    # Capture on the calling thread; cancellable sends run on a worker.
+    dispatched = _completion_dispatch.get()
+
     def post() -> _CompletionResponseLease:
         _raise_if_cancelled(is_cancelled)
         session = requests.Session()
         try:
+            if dispatched is not None:
+                dispatched.set()
             response = session.post(
                 endpoint,
                 headers=dict(headers),

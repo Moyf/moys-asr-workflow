@@ -37,6 +37,46 @@ function fixture(transport) {
     detached: () => detached, reloads: () => reloads };
 }
 
+test('a desktop project drop sends only its matching ticket to the local server', async () => {
+  const f = fixture(async url => response(url.endsWith('/attach') ? { bindingGeneration: 2, sourceMediaId: 'opened' } : {}));
+  const files = [{ name: '无媒体.mosp' }];
+  const host = new EventTarget();
+  const posts = [];
+  Object.assign(f.context, { setTimeout, clearTimeout });
+  f.context.window.chrome = { webview: host };
+  host.postMessageWithAdditionalObjects = (event, objects) => {
+    posts.push([event, objects]);
+    for (const name of ['another.mosp', files[0].name]) {
+      host.dispatchEvent(new MessageEvent('message', { data: { type: 'mawe-project-drop', name, ticket: name + '-ticket' } }));
+    }
+  };
+  f.state.beginProjectLoad();
+  assert.equal(await f.api.attachProjectToServer(files[0].name, {}, { droppedFiles: files }), true);
+  assert.deepEqual(posts, [['FilesDropped', files]]);
+  const body = f.calls.at(-1).body;
+  assert.equal(body.dropTicket, '无媒体.mosp-ticket');
+  assert.equal('droppedFiles' in body, false);
+  assert.equal(f.reloads(), 1);
+});
+
+test('a superseded desktop drop cannot attach after a later project load', async () => {
+  const sent = deferred();
+  const f = fixture(async () => response({}));
+  const host = new EventTarget();
+  host.postMessageWithAdditionalObjects = () => sent.resolve();
+  Object.assign(f.context, { setTimeout, clearTimeout });
+  f.context.window.chrome = { webview: host };
+  f.state.beginProjectLoad();
+  const old = f.api.attachProjectToServer('a.mosp', {}, { droppedFiles: [{ name: 'a.mosp' }] });
+  await sent.promise;
+  f.state.beginProjectLoad();
+  host.dispatchEvent(new MessageEvent('message', { data: { type: 'mawe-project-drop', name: 'a.mosp', ticket: 'late' } }));
+  assert.equal(await old, false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.calls.some(call => call.url.endsWith('/attach')), false);
+  assert.equal(f.reloads(), 0);
+});
+
 test('local-only loads notify immediately while an older attach is still blocked', async () => {
   const entered = deferred(), release = deferred();
   const f = fixture(async url => {

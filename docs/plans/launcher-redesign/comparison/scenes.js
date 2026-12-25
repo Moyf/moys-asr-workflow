@@ -1,0 +1,162 @@
+// Compiled alongside the real Launcher. Only the sandboxed review frames load this file.
+const reviewMedia = "D:\\Videos\\访谈\\访谈-第三期-完整版.mp4";
+const reviewDemoKey = "sk-" + "x".repeat(28) + "demo";
+window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
+  const { scene, theme, version } = window.reviewOptions;
+  const postDemo=scene==="postprocess" && version==="integrated";
+  const doneDemo=scene==="done" && version==="integrated";
+  const reviewResult=(srtPath,stepTotal,keep,request)=>({
+    srtPath,jsonPath:srtPath.replace(/\.srt$/i,".mosp"),segmentCount:412,
+    ...(version==="integrated" && {reviewStepTotal:stepTotal,reviewAsrEstimate:reviewAsrEstimate(request,reviewDashScopeRate)}),
+    ...(version==="integrated" && keep && stepTotal>0 && {
+      postprocessRunDirectory:srtPath.replace(/\.srt$/i,"_中间结果"),
+      completionManifestPath:srtPath.replace(/\.srt$/i,"_中间结果\\manifest.json")
+    })
+  });
+  let skipToPost=postDemo;
+  const media = version==="integrated" && scene!=="queue" ? reviewMedia : "D:\\Demo\\访谈-第三期.mp4";
+  if (version==="integrated") {
+    const tracks = api.get_audio_tracks, output = api.default_output;
+    const isInterview = path => audioTrackPathKey(path)===audioTrackPathKey(reviewMedia);
+    api.get_audio_tracks = async request => !isInterview(request.mediaPath) ? tracks(request) : {
+      ok:true, tracks:["中文","英文"].map((language,i)=>({
+        audioIndex:i, streamIndex:i+1, default:i===0, channels:2, sampleRate:48000,
+        reviewLabel:"#"+(i+1)+" "+language+" · AAC 48 kHz 立体声"
+      }))
+    };
+    api.default_output = async request => {
+      const result = await output(request);
+      if (isInterview(request.mediaPath)) result.path=result.path.replace("\\_maw\\","\\");
+      if (doneDemo && isInterview(request.mediaPath)) result.path=result.path.replace(/-完整版(?=\.)/,"");
+      return result;
+    };
+  }
+  const emit = event => launcherRuntime.onBackendEvent(event);
+  // Both Launcher frames use the same paced mock and the real progress renderer.
+  let timer;
+  const cancel = api.cancel_transcription;
+  api.cancel_transcription = payload => {
+    clearTimeout(timer);
+    return cancel(payload);
+  };
+  api.start_transcription = async payload => {
+    clearTimeout(timer);
+    const {providerId, modelId, alignmentModel, autoPostprocess, srtPath} = payload;
+    const local = providerId === "local";
+    const align = !alignmentModel ? "" : modelId.includes("moss") ? "after_write" : "before_cache";
+    const steps = autoPostprocess?.enabled ? autoPostprocess.steps.filter(step => step.enabled) : [];
+    const runId = String(performance.now());
+    const timeline = [];
+    const stage = (stage, seconds = 3) => timeline.push([seconds, {type:"transcription_stage", runId, stage}]);
+    const frames = status => timeline.push([0, {type:"transcription_frames", runId, status}]);
+    timeline.push([3, {type:"transcription_stage", runId, stage:"prepare", local, align,
+      frames:payload.generateKeyframes, exact:payload.generateThumbnails, postprocess:steps.length > 0}]);
+    if (local) stage("server");
+    else { stage("upload"); stage("queued"); }
+    stage("asr", 7);
+    stage("parse");
+    if (align === "before_cache") stage("align");
+    frames("queued");
+    stage("waveform");
+    frames("running");
+    stage("write");
+    if (align === "after_write") stage("align");
+    frames("done");
+    if(version==="integrated"){
+      if(skipToPost)for(const entry of timeline)entry[0]=0;
+      launcherRuntime.reviewStepProgress.prepare(steps,runId,timeline,skipToPost);
+      skipToPost=false;
+    } else for (const {id} of steps) {
+      timeline.push([3, {type:"postprocess_pipeline", stage:"step_start", step:id}]);
+      timeline.push([0, {type:"postprocess_pipeline", stage:"step_done", step:id}]);
+    }
+    timeline.push([0, {type:"done", result:reviewResult(srtPath,steps.length,autoPostprocess?.retainIntermediate,payload)}]);
+    function advance() {
+      while (timeline.length) {
+        const [seconds, event] = timeline.shift();
+        emit(event);
+        if (seconds) { timer = setTimeout(advance, seconds * 1000); return; }
+      }
+    }
+    advance();
+    return {ok:true};
+  };
+  setTheme(theme);
+  const reviewBatch = version==="integrated" && ["batch","queue"].includes(scene);
+  if (["ready", "nokey", "running", "done", "sheet"].includes(scene) || reviewBatch || postDemo) {
+    setMedia(media);
+    if (scene !== "nokey") $("apiKey").value = version==="integrated" ? reviewDemoKey : "sk-" + "x".repeat(32);
+    launcherWorkflow.refresh();
+  }
+  const reviewSheet=scene==="sheet" && version==="integrated";
+  if (scene === "sheet" && !reviewSheet) {
+    $("autoPostprocessEnabled").click();
+    $("configureAutoReplace").click();
+  } else if (scene === "done" && !doneDemo) {
+    setRunning(true, media);
+    emit({type:"done", result:{
+      jsonPath:media.replace(/\.mp4$/,".mosp"), srtPath:media.replace(/\.mp4$/,".srt"), segmentCount:412
+    }});
+  } else if (scene === "queue" && !reviewBatch) {
+    emit({type:"dropMediaBatch", paths:[media, "D:\\Demo\\访谈-第四期.mp4", "D:\\Demo\\片尾.wav"]});
+    emit({type:"batchStarted",total:3});
+    ["done","running"].forEach((status,index)=>emit({type:"batchItem",index,itemId:"batch-"+(index+1),status,
+      result:status==="done"?{srtPath:"D:\\Demo\\访谈-第三期.srt"}:undefined}));
+  } else if (scene === "onboarding") {
+    $("helpOnboarding").click();
+  } else if (["settings", "runtime", "llm"].includes(scene)) {
+    $("settingsButton").click();
+    if (scene !== "settings") $(scene==="runtime"?"settingsRuntimeTab":"settingsLlmTab").click();
+  } else if (Object.hasOwn(routes,scene)) {
+    $("navToolbox").click();
+    $(routes[scene]).click();
+  } else if (["projects","workbench","batch"].includes(scene)) navigateTo(scene);
+  if (scene==="ready" || scene==="running" || reviewSheet || reviewBatch || postDemo || doneDemo) {
+    $("postprocessReplacements").value="m o s e => MOSE";
+    $("postprocessReplacements").dispatchEvent(new Event("input",{bubbles:true}));
+    if (!$("autoPostprocessEnabled").checked) $("autoPostprocessEnabled").click();
+    const configured=postDemo || doneDemo?["Replace","Proofread","Resegment"]:["Replace"];
+    if(postDemo)configured.push("Translate");
+    for(const id of configured) {
+      const step=$("autoStep"+id);
+      if(step.checked)continue;
+      step.checked=true;
+      step.dispatchEvent(new Event("change",{bubbles:true}));
+    }
+    if (reviewSheet) $("configureAutoReplace").click();
+    if (doneDemo) {
+      const srt=media.replace(/-完整版\.mp4$/,".srt");
+      setRunning(true,media);
+      for(const id of configured)emit({type:"postprocess_pipeline",stage:"step_done",step:id.toLowerCase()});
+      emit({type:"done",result:{...reviewResult(srt,configured.length,true,formPayload()),reviewElapsedSeconds:98}});
+    }
+    if (scene==="running" || postDemo) requestAnimationFrame(()=>$("start").click());
+  }
+  parent.postMessage({reviewReady:true},"*");
+  function reportScene() {
+    let next=reviewRoute();
+    if(next==="transcribe"){
+      if($("postprocessSheet").classList.contains("open")) next="sheet";
+      else if(state.running) next=postDemo?"postprocess":"running";
+      else if(!$("transcriptionResult").classList.contains("hidden")) next="done";
+      else if(!$("mediaPath").value) next="empty";
+      else if(version==="integrated" && provider().requiresApiKey===false) next="ready";
+      else next=$("start").disabled && !$("apiKey").value && !isLocalProvider()?"nokey":"ready";
+    } else if(next==="settings") {
+      next=document.querySelector(".settings-tab.active")?.dataset.settingsTab;
+      if(!["llm","runtime"].includes(next))next="settings";
+    } else if(next==="batch" && document.querySelector(".batch-row.running")) next="queue";
+    parent.postMessage({observedScene:next},"*");
+  }
+  document.addEventListener("click",()=>requestAnimationFrame(reportScene));
+  window.addEventListener("mawpagechange",()=>requestAnimationFrame(reportScene));
+  const observer = new MutationObserver(reportScene);
+  for (const id of ["taskProgressLive","transcriptionResult"]) {
+    observer.observe($(id),{attributes:true,attributeFilter:["class"]});
+  }
+  // Esc 关闭抽屉不触发 click，场景选择器也要跟着回到转写页。
+  if(version==="integrated")observer.observe($("postprocessSheet"),{attributes:true,attributeFilter:["class"]});
+}));
+window.addEventListener("message",event=>{
+  if(event.source===parent && ["dark","light"].includes(event.data?.theme)) setTheme(event.data.theme);
+});

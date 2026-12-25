@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 import sys
+import shutil
+import tempfile
 from pathlib import Path
 
 try:
@@ -80,7 +82,6 @@ if sys.platform == "linux":
             # ubuntu 等发行版只提供 .so.0，需复制一份无版本名。
             unversioned = Path(libxcb_cursor).with_name("libxcb-cursor.so")
             if not unversioned.exists():
-                import shutil
                 import tempfile
 
                 tmpdir = tempfile.mkdtemp(prefix="maw-spec-")
@@ -125,6 +126,7 @@ datas = [
     (str(ROOT / "maw" / "thumbnail_jobs.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "output_naming.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "gui_config.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "ui_locale.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "asr_errors.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "audio_diagnostics.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "__init__.py"), "local-runtime/maw"),
@@ -161,6 +163,9 @@ datas = [
     (str(ROOT / "maw" / "track_output.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "track_policy.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_annotations.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "inline_bold.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "inline_color.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "postprocess_translation.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_translation_review.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_comparison.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_ai_cleanup_items.py"), "local-runtime/maw"),
@@ -170,6 +175,7 @@ datas = [
     (str(ROOT / "maw" / "script_recording_workflow.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "script_alignment.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "media.py"), "local-runtime/maw"),
+    (str(ROOT / "maw" / "media_identity.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "project_io.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "ffmpeg.py"), "local-runtime/maw"),
     (str(ROOT / "maw" / "media_jobs.py"), "local-runtime/maw"),
@@ -196,12 +202,15 @@ datas = [
     (str(ROOT / "maw" / "console.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "gui_platform.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "media_identity.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "ffmpeg.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media_jobs.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "native_burn_output.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "burn_diagnostics.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "media_export_audio.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "inline_bold.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "inline_color.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_translation.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_resegment.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "postprocess_resegment_diagnostics.py"), "ocr-runtime/maw"),
@@ -236,6 +245,7 @@ datas = [
     (str(ROOT / "maw" / "project_preview.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "output_naming.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "gui_config.py"), "ocr-runtime/maw"),
+    (str(ROOT / "maw" / "ui_locale.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "asr_errors.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "audio_diagnostics.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "app_paths.py"), "ocr-runtime/maw"),
@@ -247,6 +257,17 @@ datas = [
     (str(ROOT / "maw" / "script_alignment.py"), "ocr-runtime/maw"),
     (str(ROOT / "maw" / "waveform.py"), "ocr-runtime/maw"),
 ]
+# Build a self-contained tutorial before splitting the full and lite packages.
+# Source-only development builds may lack FFmpeg and can render it at runtime.
+_sample_ffmpeg = shutil.which("ffmpeg")
+if _sample_ffmpeg:
+    from maw.sample_project import render_sample_media
+
+    _sample_build = tempfile.TemporaryDirectory(prefix="maw-sample-build-")
+    _sample_media = Path(_sample_build.name) / "sample.mp4"
+    render_sample_media(_sample_ffmpeg, _sample_media)
+    datas.append((str(_sample_media), "assets/sample-project"))
+
 if standalone_editor_supported():
     datas.append((str(ROOT / "blank-editor.html"), "."))
 
@@ -374,6 +395,19 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+# MAW uses jieba.cut and posseg.cut under CPython. Keyword extraction
+# (analyse) and Paddle (lac_small) are optional; the finalseg/posseg pickle
+# data are Jython-only duplicates of probability modules already in the PYZ.
+def include_data(destination):
+    path = Path(destination)
+    if "__pycache__" in path.parts:
+        return False
+    if path.parent.as_posix() in {"jieba/finalseg", "jieba/posseg"} and path.suffix == ".p":
+        return False
+    return path.as_posix() != "jieba/analyse/idf.txt" and not path.as_posix().startswith("jieba/lac_small/")
+
+
+a.datas = [entry for entry in a.datas if include_data(entry[0])]
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -409,5 +443,11 @@ if sys.platform == 'darwin':
         coll,
         name='MAW.app',
         icon=str(ROOT / 'assets' / 'maw.icns'),
-        bundle_identifier='com.moy.mawsasrworkflow',
+        bundle_identifier='com.moy.mawsasrworkflow.starlight',
+        info_plist={
+            'CFBundleName': 'MAW Starlight',
+            'CFBundleDisplayName': 'MAW Starlight',
+            'MAWReleaseChannel': 'starlight-preview',
+            'MAWAutoInstallUpdates': False,
+        },
     )

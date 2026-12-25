@@ -78,11 +78,35 @@ class ReleasePublicationTests(CompactContainerAssertions, unittest.TestCase):
         release = (root / '.github/workflows/release.yml').read_text(encoding='utf-8')
         pages = (root / '.github/workflows/deploy-editor-pages.yml').read_text(encoding='utf-8')
         self.assertIn('uses: ./.github/workflows/deploy-editor-pages.yml', release)
-        self.assertIn('needs: publish', release)
+        refresh = release.split('  refresh-website:', 1)[1]
+        self.assertIn('needs: publish', refresh)
+        self.assertIn("!cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v')", refresh)
+        self.assertIn("(!contains(github.ref_name, '-') || contains(github.ref_name, '-beta.'))", refresh)
+        self.assertIn('expected_tag: ${{ github.ref_name }}', refresh)
         self.assertIn('workflow_call:', pages)
         self.assertIn('cancel-in-progress: false', pages)
         self.assertIn('ref: main', pages)
         self.assertIn('--expected-tag "$EXPECTED_TAG"', pages)
+        # A retry of a superseded beta verifies the latest complete build in the deployed artifact.
+        verify = pages.split("id: verify_site", 1)[1].split("python scripts/run_check.py", 1)[0]
+        self.assertIn('if [[ "$EXPECTED_TAG" == *-beta.* ]]', verify)
+        self.assertIn("website/public/releases/index.json", verify)
+        self.assertIn("['beta_channel']['latest']['version']", verify)
+        self.assertNotIn("replace vVERSION with the published stable tag", pages)
+
+    def test_pages_uses_legacy_editor_only_on_a_one_x_checkout_without_the_policy_script(self):
+        root = Path(__file__).resolve().parents[1]
+        pages = (root / '.github/workflows/deploy-editor-pages.yml').read_text(encoding='utf-8')
+        step = pages.split('- name: Add portable editor page', 1)[1].split('- name:', 1)[0]
+        primary, fallback = step.split('elif ', 1)
+        self.assertIn('if [[ -f scripts/prepare_editor_pages.py ]]', primary)
+        self.assertIn('uv run --no-sync python scripts/prepare_editor_pages.py --output website/dist', primary)
+        legacy, unsupported = fallback.split('else\n', 1)
+        self.assertIn('tomllib', legacy)
+        self.assertIn('["project"]["version"].startswith("1.")', legacy)
+        self.assertIn('uv run --no-sync python edit.py --blank -o website/dist/editor/index.html', legacy)
+        self.assertIn('touch website/dist/.nojekyll', legacy)
+        self.assertIn('exit 1', unsupported)
 
     def test_deployed_verifier_has_bounded_wait_and_recovery_evidence(self):
         root = Path(__file__).resolve().parents[1]

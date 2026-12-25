@@ -1,9 +1,11 @@
-import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
+import { cueStyleWriter } from '../../shared/utils/cue-styles.js';
 // 多重字幕导入：导入选择弹窗、预览渲染与主副轨交换。
 import { MaweProjectValidation } from '../../shared/utils/project-validation.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCueElements } from '../cues/editor-cue-elements.js';
+import { commitCuePanelEdit } from '../cues/editor-cue-panel.js';
 import { MaweSelection } from '../cues/editor-selection.js';
+import { MaweMediaLoad } from '../media/editor-media-load.js';
 import { MaweCommands } from '../state/editor-commands.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweState } from '../state/editor-state.js';
@@ -223,6 +225,13 @@ export function initMaweMultiImport() {
     segments: extensionSegments,
   };
   return MaweCommands.run(replacing ? '替换副字幕' : '导入双语字幕', (command) => {
+    if (pending.segments.cueStyles?.length) {
+      const store = cueStyleWriter(MaweBoot.DATA);
+      const used = new Set(extensionSegments.map(cue => cue.cue_style_id));
+      const ids = new Map(pending.segments.cueStyles.filter(entry => used.has(entry.id))
+        .map(({ id, ...definition }) => [id, store(definition)]));
+      for (const cue of extensionSegments) if (cue.cue_style_id) cue.cue_style_id = ids.get(cue.cue_style_id);
+    }
     MaweBoot.DATA.speakers = importedIdentities.speakers;
     if (replacing) {
       const oldIds = new Set(oldTrack?.segments?.map((segment) => segment.id) || []);
@@ -343,7 +352,7 @@ export function initMaweMultiImport() {
     const generation = MaweState.beginProjectLoad();
     let applied = false;
     const current = () => generation === MaweState.projectLoadGeneration;
-    const suppressMediaPrompt = options.suppressMediaPrompt === true;
+    const suppressMediaPrompt = options.suppressMediaPrompt === true || Boolean(options.mediaFile);
     const finishLoading = MaweLoadingProgress.beginEditorLoading(`正在读取工程 ${file.name}…`, 5);
     try {
       const text = await MaweState.waitForProjectLoad(MaweLoadingProgress.readFileTextWithProgress(file), generation);
@@ -355,17 +364,18 @@ export function initMaweMultiImport() {
       const data = imported.project;
       MaweJsonRepair.noteImportReport(imported.changes);
 MaweProjectLoad.applyCanonicalProject(data, file.name, { loadGeneration: generation, repaired: imported.changes.length > 0,
-  requiresMigrationSaveAs: rawProject.schema !== AsrEditorUtils.PROJECT_TRACKS_SCHEMA || !Array.isArray(rawProject.speakers) });
+  requiresMigrationSaveAs: AsrEditorUtils.requiresProjectMigrationSaveAs(rawProject) });
       applied = true;
 // 工程可能携带新 sticker_root；刷新表情包导出按钮的互斥灰显状态
 MaweExportTimeline.updateStickerExportButtons();
 const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
-      // 服务器版：浏览器拿不到工程真实路径，但工程记录的媒体是绝对路径。
-      // 先让服务器按它定位同目录同名工程并接管（自动加载媒体、允许 Ctrl(Cmd)+S 保存）；
-      // 接管失败（媒体已移动 / 同名工程缺失 / 内容不一致）再回退为手动选择媒体。
-      if (expectedName && MaweBoot.SERVER_CONFIG?.attachUrl) {
+      // 只有确认「打开工程」才交给桌面窗口。导入副字幕不切换保存目标。
+      const nativeDrop = options.dropped && new URLSearchParams(window.location.search).get('maw-webview') === '1'
+        && window.chrome?.webview?.postMessageWithAdditionalObjects;
+      if ((expectedName || nativeDrop) && MaweBoot.SERVER_CONFIG?.attachUrl) {
         MaweLoadingProgress.updateEditorLoading(85, '正在连接本地编辑器服务器…');
-        if (await MaweServerSave.attachProjectToServer(file.name, data, { isCurrent: current })) return true;
+        const droppedFiles = nativeDrop ? [file, options.mediaFile].filter(Boolean) : null;
+        if (await MaweServerSave.attachProjectToServer(file.name, data, { isCurrent: current, droppedFiles })) return true;
         if (!current()) return false;
       }
       // 工程未被服务器接管（无媒体可定位 / 接管失败）：服务器仍绑定旧工程，
@@ -378,7 +388,6 @@ const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
       MaweHint.flashHint(expectedName
         ? `已加载工程：${file.name}（${suppressMediaPrompt ? '正在加载关联媒体' : `等待选择关联媒体：${expectedName}`}）`
         : `已加载工程：${file.name}（${AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length} 条字幕）`);
-      return true;
     } catch (error) {
       if (!current()) return false;
       MaweProjectMediaInputs.pendingProjectMediaSelection = null;
@@ -393,6 +402,9 @@ const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
       if (current()) MaweServerSave.configureServerSaveControls();
       finishLoading();
     }
+    // 服务器接管时已经加载配对的媒体，只有本地导入才另读 File。
+    if (options.mediaFile && current()) await MaweMediaLoad.loadMediaFile(options.mediaFile);
+    return current();
   }
 
   MaweMultiImport = Object.freeze({

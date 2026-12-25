@@ -35,7 +35,10 @@ function fixture() {
   vm.runInContext(invokedInitModuleSource('editor/io/editor-project-save.js', 'initMaweProjectSave'), context);
   context.MaweState.beginProjectSession();
   context.MaweState.establishProjectCheckpoint({ repaired: true });
-  context.MaweJsonRepair = { buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)) };
+  context.MaweJsonRepair = {
+    buildServerProject: () => context.MaweState.persistenceSnapshot(data),
+    buildJson: () => JSON.stringify(context.MaweState.persistenceSnapshot(data)),
+  };
   return { context, calls };
 }
 
@@ -65,6 +68,21 @@ test('migration refuses a non-empty selected file without modifying it', async (
   assert.equal(c.MaweServerSave.requiresMigrationSaveAs, true);
   assert.equal(c.MaweState.hasProjectChanges(), true);
   assert.equal(calls.hints.length, 1);
+});
+
+test('WebView without a save picker cannot migrate by downloading over the legacy source', async () => {
+  const { context: c, calls } = fixture();
+  c.URLSearchParams = URLSearchParams;
+  c.location = { search: '?maw-webview=1' };
+  c.MAWE_I18N = { language: 'en' };
+  c.MaweHost.files.hasSavePicker = () => false;
+  c.MaweServerSave.serverProjectSavingEnabled = () => false;
+  c.MaweExportTimeline = { downloadFile: () => assert.fail('Unsafe migration download') };
+  assert.equal(await c.MaweProjectSave.saveCurrentProject(), false);
+  assert.equal(await c.MaweProjectSave.exportProjectToFile(), false);
+  assert.equal(c.MaweServerSave.requiresMigrationSaveAs, true);
+  assert.equal(calls.writes.length, 0);
+  assert.match(calls.hints[0][0], /cannot safely save/);
 });
 
 test('successful migration saves a v2 file and later saves use its handle', async () => {

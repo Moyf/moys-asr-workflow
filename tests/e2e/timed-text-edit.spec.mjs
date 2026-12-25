@@ -723,26 +723,23 @@ test('legacy view preference requires migration save-as without overwriting its 
   const legacyServer = await startServer(legacyProjectPath, join(tempDir, 'synthetic.wav'), await findFreePort());
   try {
     await page.addInitScript(() => localStorage.setItem('moy.asr.editor.onboarding.v1', 'completed'));
-    await page.goto(legacyServer.url);
+    await page.goto(new URL('?maw-webview=1', legacyServer.url).href);
     expect(await page.evaluate(() => MaweServerSave.requiresMigrationSaveAs)).toBe(true);
     await page.locator('#timed-text-edit-btn').click();
     await page.locator('#timed-text-edit-view [data-view="single"]').click();
     await page.evaluate(() => {
-      window.__migrationWrites = [];
-      window.__migrationNames = [];
-      window.showSaveFilePicker = async options => {
-        window.__migrationNames.push(options.suggestedName);
-        return { name: 'timed-text-legacy_v2.mosp', getFile: async () => ({ size: 0 }),
-          createWritable: async () => ({ write: async blob => window.__migrationWrites.push(JSON.parse(await blob.text())), close: async () => {} }) };
+      window.prompt = (_message, suggested) => {
+        window.__migrationName = suggested;
+        return suggested;
       };
     });
     expect(await page.evaluate(() => MaweProjectSave.saveProjectToServer())).toBe(true);
-    const saved = await page.evaluate(() => ({ names: window.__migrationNames, writes: window.__migrationWrites,
+    const saved = await page.evaluate(() => ({ name: window.__migrationName,
       pending: MaweServerSave.requiresMigrationSaveAs, dirty: MaweServerSave.hasUnsavedProjectChanges() }));
-    expect(saved.names).toEqual(['timed-text-legacy_v2.mosp']);
-    expect(saved.writes).toHaveLength(1);
-    expect(saved.writes[0].schema).toBe('moy.asr.project.v2');
-    expect(saved.writes[0].timed_text_edit_view).toBe('single');
+    expect(saved.name).toBe('timed-text-legacy_v2.mosp');
+    const file = JSON.parse(readFileSync(join(tempDir, saved.name), 'utf8'));
+    expect(file.schema).toBe('moy.asr.project.v2');
+    expect(file.timed_text_edit_view).toBe('single');
     expect(saved.pending).toBe(false);
     expect(saved.dirty).toBe(false);
     expect(readFileSync(legacyProjectPath)).toEqual(source);

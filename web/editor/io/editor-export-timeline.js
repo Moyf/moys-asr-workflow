@@ -1,4 +1,6 @@
+import { MawePreviewAudio } from '../media/editor-preview-audio.js';
 import { AsrGapRemoveCore } from '../../shared/gap-remove-core.js';
+import { stickerRevisionFields, timelineHasSticker, stickerRevisionError } from './editor-sticker-revision.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweHost } from '../boot/editor-host.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
@@ -175,7 +177,7 @@ export function initExportTimelineModule() {
 
 
 
-  function buildGapRemovedSubtitleMarkers(interval, sourceStartFrame = 0, segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, colorContext = segments) {
+  function buildGapRemovedSubtitleMarkers(interval, sourceStartFrame = 0, segments = AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments, colorContext = segments, gapRemoved = false) {
   const intervalStartMs = Math.max(0, Math.round(Number(interval?.start) || 0));
   const intervalEndMs = Math.max(
     intervalStartMs,
@@ -187,17 +189,19 @@ export function initExportTimelineModule() {
 
   if (segments === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments
       && !AsrEditorUtils.TrackPolicy.isTrackEnabled(AsrEditorUtils.getMainTrack(MaweBoot.DATA), 'export')) return [];
+  const projectRetained = segments === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments
+    ? AsrGapRemoveCore.createCleanupRetainedProjector(MaweBoot.DATA.gap_remove, { includeTextCuts: gapRemoved })
+    : null;
   return segments.flatMap((segment) => {
     if (!segment || segment.disabled) return [];
     const segmentStartMs = Number(segment.start);
     const segmentEndMs = Number(segment.end);
     if (!Number.isFinite(segmentStartMs) || !Number.isFinite(segmentEndMs)
-        || segmentEndMs <= segmentStartMs) {
+        || segmentEndMs <= segmentStartMs
+        || segmentEndMs <= intervalStartMs || segmentStartMs >= intervalEndMs) {
       return [];
     }
-    const projected = segments === AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments
-      ? AsrGapRemoveCore.projectCleanupRetainedSegments([segment], MaweBoot.DATA.gap_remove)[0]
-      : segment;
+    const projected = projectRetained ? projectRetained([segment])[0] : segment;
     if (projected.disabled) return [];
     const startMs = Math.max(intervalStartMs, Number(projected.start));
     const endMs = Math.min(intervalEndMs, Number(projected.end));
@@ -348,7 +352,7 @@ export function initExportTimelineModule() {
       effects: [],
       markers: [
         ...(includeSubtitleMarkers
-          ? buildGapRemovedSubtitleMarkers(interval, sourceStartFrame)
+          ? buildGapRemovedSubtitleMarkers(interval, sourceStartFrame, undefined, undefined, gapRemoved)
           : []),
         ...(includeMarkerRegions
           ? buildMarkerFieldMarkers(interval, sourceStartFrame)
@@ -383,7 +387,7 @@ export function initExportTimelineModule() {
     MaweHint.flashHint('没有已移除的静音空隙；请先在「静音空隙」中扫描', 'invalid');
     return null;
   }
-   const durationMs = MaweCoreState.waveformEditor?.sourceDurationMs || Math.round(Number(MaweCoreState.player?.duration) * 1000) || 0;
+   const durationMs = MawePreviewAudio?.originalDurationMs || MaweCoreState.waveformEditor?.sourceDurationMs || Math.round(Number(MaweCoreState.player?.duration) * 1000) || 0;
   if (!durationMs) {
     MaweHint.flashHint('媒体时长尚不可用；请先导入媒体再导出 OTIO', 'invalid');
     return null;
@@ -601,6 +605,7 @@ export function initExportTimelineModule() {
   segments = AsrEditorUtils.subtitleGroupRanges(MaweBoot.DATA, 'sticker', { trackIds: AsrEditorUtils.TrackPolicy.selectTracks(MaweBoot.DATA, 'all', 'export').map(track => track.id) })
     .filter(range => range.enabled && (allGroups || range.track === role))
     .map(range => ({ start: range.start, end: range.end, sticker: range.source }));
+  const mapTime = removed.length ? AsrGapRemoveCore.createGapTimeMapping(removed).mapTime : null;
   const entries = [];
   for (let idx = 0; idx < segments.length; idx++) {
     const seg = segments[idx];
@@ -615,12 +620,8 @@ export function initExportTimelineModule() {
     const origStart = seg.start;
     const origEnd = seg.end;
     if (origEnd <= origStart) continue;
-    const startMs = removed.length
-      ? AsrEditorUtils.mapGapRemovedTime(origStart, removed)
-      : origStart;
-    const endMs = removed.length
-      ? AsrEditorUtils.mapGapRemovedTime(origEnd, removed)
-      : origEnd;
+    const startMs = mapTime ? mapTime(origStart) : origStart;
+    const endMs = mapTime ? mapTime(origEnd) : origEnd;
     // 映射后归零说明整张表情包都在被移除的空隙内，丢弃
     if (endMs <= startMs) continue;
     entries.push({
@@ -695,6 +696,8 @@ export function initExportTimelineModule() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return;
+    const timeline = JSON.parse(payload);
+    const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (!MaweBoot.SERVER_CONFIG?.canOtozStickerExport || !MaweBoot.SERVER_CONFIG?.otiozStickerExportUrl) {
       MaweHint.flashHint(tr('当前工程无法导出表情包 OTIOZ（需要以 server-editor 打开并绑定工程文件）'), 'warning');
       return;
@@ -707,12 +710,13 @@ export function initExportTimelineModule() {
         body: JSON.stringify({
           requestToken: MaweBoot.SERVER_CONFIG.requestToken,
           kind,
-          timeline: JSON.parse(payload),
+          timeline,
+          ...revision,
         }),
       });
       if (!response.ok) {
         const err = await response.json().catch(() => ({}));
-        throw new Error(err.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(err.error, MAWE_I18N?.language) || err.error || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(tr('OTIOZ 已生成，图片已打包进 zip'), 'success');
@@ -731,6 +735,8 @@ export function initExportTimelineModule() {
     if (MaweInlineEdit.editingState) MaweInlineEdit.finishEdit(true);
     const payload = buildTimeline();
     if (!payload) return false;
+    const timeline = JSON.parse(payload);
+    const revision = stickerRevisionFields(MaweBoot.SERVER_CONFIG, timelineHasSticker(timeline));
     if (!MaweBoot.SERVER_CONFIG?.canOtozTimelineExport || !MaweBoot.SERVER_CONFIG?.otiozTimelineExportUrl) {
       MaweHint.flashHint(tr('当前工程无法导出时间线 OTIOZ（需要以 server-editor 打开并绑定工程文件）'), 'warning');
       return false;
@@ -743,12 +749,13 @@ export function initExportTimelineModule() {
         body: JSON.stringify({
           requestToken: MaweBoot.SERVER_CONFIG.requestToken,
           kind,
-          timeline: JSON.parse(payload),
+          timeline,
+          ...revision,
         }),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
-        throw new Error(error.error || `服务器返回 ${response.status}`);
+        throw new Error(stickerRevisionError(error.error, MAWE_I18N?.language) || error.error || `服务器返回 ${response.status}`);
       }
       const blob = await response.blob();
       MaweHint.flashHint(tr('时间线 OTIOZ 已生成，媒体已打包进 zip'), 'success');
@@ -826,7 +833,7 @@ export function initExportTimelineModule() {
 
 
 
-  async function downloadFile(content, filename, mime, accept, { usePicker = true, detailed = false, separateFrame = false } = {}) {
+  async function downloadFile(content, filename, mime, accept, { usePicker = true, detailed = false, separateFrame = false, projectCopy = false, beforeWrite = null } = {}) {
     const isSrt = filename.toLowerCase().endsWith('.srt');
     const fileContent = isSrt
       ? new Uint8Array([0xEF, 0xBB, 0xBF, ...new TextEncoder().encode(String(content))])
@@ -838,16 +845,25 @@ export function initExportTimelineModule() {
           suggestedName: filename,
           types: accept ? [{ description: accept.desc, accept: accept.types }] : undefined,
         });
-        await MaweHost.files.writeBlob(handle, () => new Blob([fileContent], { type: mime + ';charset=utf-8' }));
+        if (beforeWrite && !await beforeWrite()) return detailed ? { status: 'stale' } : false;
+        await MaweHost.files.writeBlob(handle, () => new Blob([fileContent], { type: mime + ';charset=utf-8' }),
+          projectCopy ? { projectMode: 'new' } : undefined);
         return detailed ? { status: 'saved' } : true;
       } catch (e) {
         // 用户取消保存对话框 — 静默退出，不回退
         if (e && e.name === 'AbortError') return detailed ? { status: 'cancelled' } : false;
         if (detailed) return { status: 'failed' };
+        if (projectCopy) {
+          // Never turn an explicit file conflict into a different download.
+          const message = e?.message || '写入失败，工程未保存。';
+          MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+          return false;
+        }
         // 其他错误（如安全限制、unsupported 文件类型）：回退到 anchor 下载
       }
     }
     // 兜底：传统 anchor 下载（不弹路径选择）
+    if (beforeWrite && !await beforeWrite()) return detailed ? { status: 'stale' } : false;
     const blob = new Blob([fileContent], { type: mime + ';charset=utf-8' });
     MaweHost.files.downloadBlob(blob, filename, { separateFrame });
     return detailed ? { status: 'dispatched' } : true;

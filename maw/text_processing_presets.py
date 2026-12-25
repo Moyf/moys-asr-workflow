@@ -20,7 +20,7 @@ LEGACY_SCHEMA = "moy.asr.text_processing_presets.v1"
 SCHEMA = "moy.asr.text_processing_presets.v2"
 LIBRARY_FILENAME = "editor-processing.json"
 LEGACY_FILENAME = "text-processing-presets.json"
-SIMPLE_STEPS = {"trim", "capitalize", "convertChineseNumbers", "stripMarkdown"}
+SIMPLE_STEPS = {"trim", "capitalize", "convertChineseNumbers", "stripMarkdown", "collapseSpaces"}
 WRAP_IDS = {
     "emphasis", "large", "comment", "small", "italic", "strike", "underline",
     "fade", "shake", "pop", "note", "music", "bracket", "custom",
@@ -61,6 +61,12 @@ def normalize_steps(raw: object) -> list[dict]:
         enabled = _flag(step.get("enabled", True))
         if kind in SIMPLE_STEPS:
             steps.append({"type": kind, "enabled": enabled})
+        elif kind == "spaceChineseEnglish":
+            steps.append({"type": kind, "enabled": enabled, "letters": _flag(step.get("letters")), "numbers": _flag(step.get("numbers"))})
+        elif kind == "punctuationWidth":
+            if step.get("direction") not in ("full", "half"):
+                raise ValueError("Invalid punctuation direction.")
+            steps.append({"type": kind, "enabled": enabled, "direction": step["direction"]})
         elif kind == "replace":
             find = _text(step.get("find"))
             steps.append({

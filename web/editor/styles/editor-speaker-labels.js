@@ -19,7 +19,7 @@ import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
 export function initMaweSpeakerLabels() {
   const global = typeof window !== 'undefined' ? window : globalThis;
-  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : zh;
+  const ui = (zh, en) => MAWE_I18N?.language === 'en' ? en : (MAWE_I18N?.translateText?.(zh) ?? zh);
 
 
   const speakerLabelUndoColors = new Set();

@@ -4,6 +4,7 @@
     "checkJs": true,
     "noEmit": true,
     "target": "es2022",
+    "module": "esnext",
     "strict": false
   },
   "include": [
@@ -15,6 +16,7 @@
     "editor/state/editor-state.js",
     "editor/state/editor-view-updates.js",
     "editor/state/editor-commands.js",
-    "editor/io/editor-export-srt.js"
+    "editor/io/editor-export-srt.js",
+    "editor/ui/editor-export-workbench.js"
   ]
 }

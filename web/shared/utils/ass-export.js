@@ -1,5 +1,7 @@
 // ass-export: private helpers; dependencies are injected by editor-utils.js.
 import { ASR_EDITOR_PALETTE } from '../editor-palette.js';
+import { applyInlineBold } from './inline-bold.js';
+import { applyInlineColor } from './inline-color.js';
 export function createUtilsModule(dependencies) {
   'use strict';
   const { ASS_COLOR_STYLE_NAMES, ASS_DEFAULT_ASS_STYLE, ASS_DEFAULT_COLOR, ASS_DEFAULT_EXTENSION_STYLE, ASS_EVENT_FORMAT, ASS_FALLBACK_COLOR_PALETTE, ASS_REFERENCE_PLAY_RES_Y, ASS_STYLE_FORMAT, DEFAULT_SPEAKER_LABEL_SEPARATOR, assAnimationOverrideTags, assColorFromHex, assInlineStyleRuns, assOverrideColorFromHex, assSentenceAnimationTags, parseSentenceShakeMarkers, assStyleLine, effectiveColorName, effectiveSegmentColor, getProject, escapeAssText, formatAssTime, formatSpeakerLabelledText, getSrtExportFirstIndex, getWordTimingEntries, normalizeAssColorStyle, normalizeAssFontFamily, normalizeAssFontSize, normalizeAssLibraryColor, normalizeAssPlayResolution, normalizeAssProfile, normalizeAssStyle, normalizeAssTimeMs, normalizeSpeakerLabelSeparator, normalizeSpeakerLabels, resolveAssFontSize, speakerLabelForSegment } = dependencies;
@@ -176,6 +178,8 @@ export function createUtilsModule(dependencies) {
     // when creating legacy originalText too, without rewriting its clocks.
     const italic = inlineOptions?.italicTransformTarget === undefined
       ? style.italic : Boolean(inlineOptions.italicTransformTarget);
+    const bold = inlineOptions?.boldTransformTarget === undefined
+      ? style.bold : Boolean(inlineOptions.boldTransformTarget);
     const runs = resolveFontRuns(sourceRuns, { ...style, italic });
     // KTV：每个词只在其顺序上首个碎片发射一次 \k（字体解析可能把同一词
     // 切成多个碎片，按 word id 去重）。时长按片偏移重定基：已唱为 0，未唱
@@ -204,6 +208,10 @@ export function createUtilsModule(dependencies) {
           && safeName(run.fontName) && safeName(style.fontName)) {
         startTags += `\\fn${run.fontName}`;
         endTags += `\\fn${style.fontName}`;
+      }
+      if (run.inlineColor) {
+        startTags += '\\1c' + assOverrideColorFromHex(run.inlineColor);
+        endTags += '\\1c' + assOverrideColorFromHex(style.primaryColor);
       }
       if (run.speakerColor) {
         startTags += `\\1c${assOverrideColorFromHex(run.speakerColor)}`;
@@ -249,6 +257,10 @@ export function createUtilsModule(dependencies) {
         startTags += '\\i1';
         endTags += '\\i0';
       }
+      if (run.inlineBold && !bold) {
+        startTags += '\\b1';
+        endTags += '\\b0';
+      }
       return karaokePrefix + (startTags ? `{${startTags}}${content}{${endTags}}` : content);
     }).join('');
   }
@@ -257,8 +269,10 @@ export function createUtilsModule(dependencies) {
   function assEventText({ segment, text, speakerName, speakerLabelSeparator, colorName,
     colorStyles, style, fontSize, colorStyle, speakerLabels, assMode, emphasisSyntax, inlineOptions }) {
     const content = String(text ?? '');
-    if (!speakerLabels || !speakerName) return assMode
-      ? assEmphasizedText(content, style, fontSize, emphasisSyntax, inlineOptions) : escapeAssText(content);
+    const runs = inlineCueRuns(segment, content, emphasisSyntax, inlineOptions, assMode);
+    const render = () => assEmphasizedText(content, style, fontSize, emphasisSyntax, { ...inlineOptions, preparedRuns: runs });
+    const styled = runs.some(run => run.inlineBold || run.inlineColor);
+    if (!speakerLabels || !speakerName) return assMode || styled ? render() : escapeAssText(content);
     const paletteSpeakerColor = colorStyles.find((item) => item.name === colorName)?.value
       || style.primaryColor;
     // ASS can reproduce the existing text-colour mapping and stroke-colour
@@ -273,8 +287,19 @@ export function createUtilsModule(dependencies) {
     // speaker label.
     const eventTextColor = style.primaryColor;
     const label = `${speakerName}${speakerLabelSeparator}`;
-    if (!assMode) return escapeAssText(`${label}${content}`);
-    return `{\\c${assOverrideColorFromHex(speakerColor)}}${assEmphasizedText('', style, fontSize, emphasisSyntax, { ...inlineOptions, preparedRuns: [{ text: label }] })}{\\c${assOverrideColorFromHex(eventTextColor)}}${assEmphasizedText(content, style, fontSize, emphasisSyntax, inlineOptions)}`;
+    if (!assMode) return styled ? escapeAssText(label) + render() : escapeAssText(`${label}${content}`);
+    return `{\\c${assOverrideColorFromHex(speakerColor)}}${assEmphasizedText('', style, fontSize, emphasisSyntax, { ...inlineOptions, preparedRuns: [{ text: label }] })}{\\c${assOverrideColorFromHex(eventTextColor)}}${render()}`;
+  }
+
+  function inlineCueRuns(segment, text, syntax, options, assMode) {
+    if ((!segment?.inline_bold && !segment?.inline_color) || segment.text !== text) {
+      return assMode ? assInlineStyleRuns(text, syntax, options) : [{ text }];
+    }
+    const runOptions = segment.inline_bold ? { ...options, includeSourceRanges: true } : options;
+    const runs = assMode ? assInlineStyleRuns(text, syntax, runOptions) : [{ text }];
+    const weighted = applyInlineBold(text, runs, segment.inline_bold);
+    // A static reset would erase the animated foreground for the rest of the event.
+    return options.colorTransformTarget ? weighted : applyInlineColor(text, weighted, segment.inline_color);
   }
 
 
@@ -349,6 +374,7 @@ export function createUtilsModule(dependencies) {
       : normalizeAssFontSize(baseStyle.fontSize);
     const title = normalizeAssHeaderValue(options.title ?? options.projectName);
     const speakerProject = options.speakerProject ?? getProject?.();
+    const cueStyles = new Map((options.cueStyles || speakerProject?.cue_styles || []).map(entry => [entry.id, entry.style]));
     const availableColorStyles = normalizeAssColorStyles(options.colorStyles);
     // Keep legacy five-color ASS byte-stable. A collapsed palette still exports
     // any extra color that an actual cue uses, without emitting unused variants.
@@ -377,9 +403,10 @@ export function createUtilsModule(dependencies) {
     const karaokeEnabled = assMode && profile.animations.karaoke.enabled === true;
     const keepSecondary = karaokeEnabled;
     const emphasisSyntax = options.assEmphasisSyntax === 'none' ? 'none' : 'both';
+    const transformTargets = profile?.animations.t.enabled ? dependencies.assTransformStyleTargets(profile.animations.t.tags) : {};
     /** @type {Record<string, any>} */
-    const inlineOptions = { ...options, italicTransformTarget: profile?.animations.t.enabled
-      ? dependencies.assTransformStyleTargets(profile.animations.t.tags).italic : undefined };
+    const inlineOptions = { ...options, italicTransformTarget: transformTargets.italic,
+      boldTransformTarget: transformTargets.bold, colorTransformTarget: transformTargets.primaryColor };
     const numericTimeOffset = Number(options.timeOffset);
     const timeOffset = Number.isFinite(numericTimeOffset)
       ? Math.max(0, Math.round(numericTimeOffset)) : 0;
@@ -405,8 +432,9 @@ export function createUtilsModule(dependencies) {
     const stackItems = [];
     const addStackItem = (role, segment, index, context, start, end, style, size, styleName, speakerName, fade, originalText, shake = false, karaoke = null) => {
       const colorName = colorNameFor(segment, context);
-      if (segment.assStyle && typeof segment.assStyle === 'object' && !Array.isArray(segment.assStyle)) {
-        style = normalizeAssStyle(segment.assStyle, ASS_DEFAULT_ASS_STYLE, 'cue');
+      const snapshot = cueStyles.get(segment.cue_style_id) || segment.assStyle;
+      if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) {
+        style = normalizeAssStyle(snapshot, ASS_DEFAULT_ASS_STYLE, 'cue');
         style.fontName = canonicalizeAssFontName(style.fontName);
         if (assColorGroupsSupported && knownColor(colorName)) {
           style = assStyleVariant(style, colorStyles.find(entry => entry.name === colorName)?.value || '#ffffff', colorStyle, keepSecondary);
@@ -425,7 +453,7 @@ export function createUtilsModule(dependencies) {
       }
       const speakerColor = colorStyle === 'text' || colorStyle === 'speaker'
         ? colorStyles.find(entry => entry.name === colorName)?.value || style.primaryColor : style.primaryColor;
-      let runs = assInlineStyleRuns(fade.text, emphasisSyntax, inlineOptions);
+      let runs = inlineCueRuns(segment, fade.text, emphasisSyntax, inlineOptions, true);
       // KTV：先在 runs 实际携带的文本（MASS 标记已剥除）上求翻转计划，再按
       // 字词边界切 runs；计划失败（无字词时间码/文本失配）时该句静默回落。
       let karaokeApplied = false;
@@ -479,9 +507,11 @@ export function createUtilsModule(dependencies) {
       const colorName = colorNameFor(segment, source);
       const styleName = assColorGroupsSupported && knownColor(colorName)
         ? colorName.toUpperCase() : 'Default';
-      const styleForEvent = assMode && styleName !== 'Default'
+      const variant = styleName !== 'Default'
         ? assStyleVariant(baseStyle, colorStyles.find((item) => item.name === colorName)?.value || '#ffffff', colorStyle, keepSecondary)
         : baseStyle;
+      const styleForEvent = assMode ? variant
+        : { ...variant, bold: colorStyle === 'stroke' && styleName !== 'Default' && Boolean(ASS_DEFAULT_ASS_STYLE.bold) };
       const eventText = assEventText({
         segment,
         text: speakerLabels ? shakeText : text,
@@ -624,10 +654,10 @@ export function createUtilsModule(dependencies) {
       // 叠加字幕同样跟随「字幕显示说话人前缀」：映射按叠加轨自身数组解析。
       const overlaySpeakerName = speakerLabels
         ? speakerLabelForSegment(segment, overlaySource, speakerLabels, speakerProject) : '';
-      const overlayContent = assMode
+      const overlayContent = assMode || segment.inline_color
         ? assEventText({
           segment,
-          text: overlayFade.text,
+          text: overlayFade?.text ?? String(segment.text ?? ''),
           speakerName: overlaySpeakerName,
           speakerLabelSeparator,
           colorName: overlayColorName,
@@ -675,8 +705,6 @@ export function createUtilsModule(dependencies) {
           const scale = groupScale * item.cueScale;
           const scaledStyle = { ...item.style, spacing: item.style.spacing * scale,
             outline: item.style.outline * scale, shadow: item.style.shadow * scale };
-          const transformTargets = profile.animations.t.enabled
-            ? dependencies.assTransformStyleTargets(profile.animations.t.tags) : {};
           const sharedDecorations = (!slice.legacy || item.sharedStackCue)
             && (transformTargets.underline !== undefined || transformTargets.strikeOut !== undefined
               || transformTargets.italic !== undefined);

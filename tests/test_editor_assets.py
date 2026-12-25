@@ -326,7 +326,7 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("MaweBoot.STICKERS.splice(0, MaweBoot.STICKERS.length, ...result.stickers)", script)
         self.assertIn('id="project-sticker-root-override"', template)
         self.assertIn('id="project-sticker-root-input"', template)
-        self.assertIn("function activateProjectRoot()", sticker_root)
+        self.assertIn("function activateProjectRoot(", sticker_root)
         self.assertIn("generation !== epoch", sticker_root)
         self.assertIn("path: root, activate", sticker_root)
         self.assertIn(".sticker-root-controls", styles)
@@ -354,7 +354,8 @@ class EditorAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("MaweBoot.SERVER_CONFIG?.portableStickerExportUrl", sticker_otio)
         self.assertIn("'stickers', MaweExportTimeline.buildStickerOtio", script)
         self.assertIn("'gap-removed-stickers', MaweExportTimeline.buildGapRemovedStickerOtio", script)
-        self.assertIn("timeline: JSON.parse(payload)", edit.read_web_asset("editor/io/editor-sticker-otio-export.js"))
+        self.assertIn("const timeline = JSON.parse(payload)", sticker_otio)
+        self.assertIn("          timeline,\n          ...revision,", sticker_otio)
 
     def test_portable_sticker_export_capability_syncs_after_project_binding(self) -> None:
         script = self.source_contract_text()

@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_tag:
-        description: Published stable tag to verify (optional)
+        description: Published release tag to verify (vX.Y.Z or vX.Y.Z-beta.N, optional)
         required: false
         type: string
   workflow_call:
@@ -116,8 +116,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # 1.x only. At 2.0+ this fails on stale /editor/ output and emits no editor.
-          uv run --no-sync python scripts/prepare_editor_pages.py --output website/dist
+          # A tagged workflow checks out main, which may still predate the policy script.
+          if [[ -f scripts/prepare_editor_pages.py ]]; then
+            uv run --no-sync python scripts/prepare_editor_pages.py --output website/dist
+          elif python -c 'import sys, tomllib; sys.exit(not tomllib.load(open("pyproject.toml", "rb"))["project"]["version"].startswith("1."))'; then
+            mkdir -p website/dist/editor
+            uv run --no-sync python edit.py --blank -o website/dist/editor/index.html
+            touch website/dist/.nojekyll
+          else
+            echo "Missing editor retirement policy on a non-1.x checkout" >&2
+            exit 1
+          fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v6
@@ -137,7 +146,11 @@ jobs:
         id: verify_site
         env:
           EXPECTED_TAG: ${{ inputs.expected_tag || '' }}
-        run: python scripts/run_check.py --timeout 360 -- python scripts/verify_release_site.py --base-url "${SITE_URL}${BASE_PATH}" --expected-tag "$EXPECTED_TAG" --timeout 300 --retry-interval 10
+        run: |
+          if [[ "$EXPECTED_TAG" == *-beta.* ]]; then
+            EXPECTED_TAG="$(python -c "import json; print('v' + json.load(open('website/public/releases/index.json', encoding='utf-8'))['beta_channel']['latest']['version'])")"
+          fi
+          python scripts/run_check.py --timeout 360 -- python scripts/verify_release_site.py --base-url "${SITE_URL}${BASE_PATH}" --expected-tag "$EXPECTED_TAG" --timeout 300 --retry-interval 10
 
       - name: Report website synchronization failure and recovery
         if: failure() && steps.verify_site.outcome == 'failure'
@@ -157,8 +170,8 @@ jobs:
               echo 'Website verification failed. This Pages run does not establish whether installation packages are published.'
             fi
             echo 'The public index, notes or detail page did not verify within the bounded wait; inspect the verification artifact for the last error.'
-            echo 'Retry only the Pages workflow from Actions → Deploy MAW website to GitHub Pages → Run workflow (main), entering the published stable expected_tag.'
-            echo 'CLI alternative (replace vVERSION with the published stable tag):'
+            echo 'Retry only the Pages workflow from Actions → Deploy MAW website to GitHub Pages → Run workflow (main), entering the published expected_tag.'
+            echo 'CLI alternative (replace vVERSION with the published tag):'
             echo '```sh'
             printf 'gh workflow run deploy-editor-pages.yml --ref main -f expected_tag=%q\n' "${EXPECTED_TAG:-vVERSION}"
             echo '```'

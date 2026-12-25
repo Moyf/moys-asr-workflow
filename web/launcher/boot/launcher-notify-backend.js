@@ -3,32 +3,35 @@
 function completionNotificationsEnabled() { return state.config?.notifyOnComplete === true; }
 function baseName(path) { const value = String(path || ""); return value.split(/[\\/]/u).pop() || value; }
 function resetBatchNotification(total = 0) {
-  state.batchNotification = { total: Number(total) || 0, done: 0, failed: 0, statuses: new Map() };
+  state.batchNotification = { total: Number(total) || 0, done: 0, partial: 0, failed: 0, statuses: new Map() };
 }
 function sendSystemNotification(title, message) {
   if (!completionNotificationsEnabled()) return;
   void bridge("send_notification", { title, message });
 }
-function notifySingleComplete(result) {
+function notifySingleComplete(result, taskState) {
   if (!state.running) return;
   const name = baseName(result?.srtPath || result?.jsonPath || "");
-  sendSystemNotification(t("notify_single_title"), t("notify_single_body").replace("{name}", name || "-"));
+  if (taskState === "partial") sendSystemNotification(t("background_status_partial"), name || "-");
+  else sendSystemNotification(t("notify_single_title"), t("notify_single_body").replace("{name}", name || "-"));
 }
 function rememberBatchNotificationEvent(event) {
   const notification = state.batchNotification;
   if (!notification) return;
   const nested = event.item && typeof event.item === "object" ? event.item : {};
   const status = event.status || nested.status || "";
-  if (!["done", "failed", "cancelled", "skipped"].includes(status)) return;
+  if (!["done", "partial", "failed", "cancelled", "skipped"].includes(status)) return;
   const key = String(event.itemId ?? event.id ?? nested.itemId ?? nested.id ?? (event.index ?? nested.index ?? ""));
   if (!key) return;
   const previous = notification.statuses.get(key);
   if (previous === status) return;
   if (previous === "done") notification.done -= 1;
   if (previous === "failed") notification.failed -= 1;
+  if (previous === "partial") notification.partial -= 1;
   notification.statuses.set(key, status);
   if (status === "done") notification.done += 1;
   if (status === "failed") notification.failed += 1;
+  if (status === "partial") notification.partial += 1;
 }
 function notifyBatchComplete(event) {
   if (!state.batchNotification) return;
@@ -37,36 +40,29 @@ function notifyBatchComplete(event) {
     state.batchNotification = null;
     return;
   }
+  const { total: expected, ...counts } = state.batchNotification;
+  const total = Number(event.total) || expected;
   const outcomes = Array.isArray(event.outcomes) ? event.outcomes : [];
-  let done = 0;
-  let failed = 0;
-  outcomes.forEach((outcome) => {
-    if (!outcome || typeof outcome !== "object") return;
-    if (outcome.status === "done") done += 1;
-    else if (outcome.status === "failed") failed += 1;
-  });
-  if (!outcomes.length) {
-    // worker 异常可能没有产出 outcomes；沿用已收到的逐条事件，并把
-    // 尚未落到终态的当前批次条目按失败计入，不能误报为「全部完成」。
-    const total = Number(event.total) || Number(state.batchNotification?.total) || 0;
-    done = Number(state.batchNotification?.done) || 0;
-    failed = Number(state.batchNotification?.failed) || 0;
-    if (event.status === "failed") {
-      failed += Math.max(0, total - done - failed);
-      if (!failed && !done) failed = 1;
-    } else if (!done && !failed) {
-      // 静态演示模式没有逐条结果。
-      done = total;
-    }
-  } else if (event.status === "failed") {
-    const total = Number(event.total) || Number(state.batchNotification?.total) || 0;
-    failed += Math.max(0, total - done - failed);
-    if (!failed && !done) failed = 1;
+  let { done, partial, failed } = counts;
+  if (outcomes.length) {
+    done = outcomes.filter(item => item?.status === "done").length;
+    partial = outcomes.filter(item => item?.status === "partial").length;
+    failed = outcomes.filter(item => item?.status === "failed").length;
   }
-  const body = failed > 0
-    ? t("notify_batch_body").replace("{done}", String(done)).replace("{failed}", String(failed))
-    : t("notify_batch_body_all").replace("{done}", String(done));
-  sendSystemNotification(failed > 0 || event.status === "failed" ? t("notify_batch_failed_title") : t("notify_batch_title"), body);
+  if (event.status === "failed" || event.status === "partial") {
+    failed += Math.max(0, total - done - partial - failed);
+    if (!done && !failed && !partial) failed = 1;
+  } else if (!outcomes.length && !done && !partial && !failed) {
+    // Static demo mode has no per-item results.
+    done = total;
+  }
+  const reportFailed = event.code === "background_batch_manifest_failed";
+  const incomplete = partial > 0 || event.status === "partial";
+  const title = failed > 0 || event.status === "failed" ? "notify_batch_failed_title"
+    : incomplete || reportFailed ? "background_status_partial" : "notify_batch_title";
+  const summary = t(incomplete ? "batch_progress_partial" : failed ? "notify_batch_body" : "notify_batch_body_all")
+    .replace("{done}", String(done)).replace("{partial}", String(partial)).replace("{failed}", String(failed));
+  sendSystemNotification(t(title), reportFailed ? errText(event.code) : summary);
   state.batchNotification = null;
 }
 
@@ -109,6 +105,11 @@ function handleBackendEvents(events) {
 }
 
 function handleBackendEvent(event) {
+  if (["ai_review", "ai_review_ready", "aiReviewReady"].includes(event.type)) {
+    void launcherRuntime.reviewWorkbench?.poll();
+    return;
+  }
+  if (deferOrIgnoreTaskTerminal(event)) return;
   if (event.type === "dropMediaBatch") {
     if (!state.dropTarget || state.dropTarget === "media") {
       clearDropState(); launcherRuntime.addBatchPaths?.(event.paths || []);
@@ -116,17 +117,29 @@ function handleBackendEvent(event) {
     return;
   }
   onPreparePlanEvent(event);
+  if (event.taskId && ["batch_done", "batchDone", "modelPrepared", "localPrepareCancelled", "alignmentModelPrepared",
+    "alignmentPrepareCancelled", "localRuntimeReady", "localRuntimeCancelled", "ocrRuntimeReady", "ocrRuntimeCancelled"].includes(event.type)) {
+    void refreshLauncherTasks();
+  }
   if (event.type === "editorShutdownPending") {
     setStatus(errText("server_stop_pending"));
+    return;
+  }
+  if (event.type === "webviewEditorExited") {
+    if (event.requestId !== webviewEditorRequestId) {
+      if (event.requestId && event.requestId === pendingPreviousWebviewRequestId) previousWebviewExit = event;
+      return;
+    }
+    $("projectWebviewStatus").classList.add("hidden");
+    applyErrorResult({ code: "webview_editor_exited", detail: String(event.exitCode) });
     return;
   }
   if (event.type === "batch_started" || event.type === "batchStarted") {
     resetBatchNotification(event.total);
   }
   if (event.type === "batch_item" || event.type === "batchItem") rememberBatchNotificationEvent(event);
-  if (event.type === "done") notifySingleComplete(event.result);
+  if (event.type === "done") notifySingleComplete(event.result, event.taskState);
   if (event.type === "batch_done" || event.type === "batchDone") notifyBatchComplete(event);
-  if (event.type === "error") notifySingleFailure(event);
   if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) launcherRuntime?.onBatchEvent?.(event);
   if (event.type === "log") appendLog(event.message);
   if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
@@ -336,12 +349,18 @@ function handleBackendEvent(event) {
     }
   }
   if (event.type === "error") {
-    setRunning(false);
-    $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
-    if (launcherWorkflow?.taskMatchesSelection() !== false) {
-      if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
-      if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
-      if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+    if (event.taskId) void refreshLauncherTasks();
+    // Downloads can fail while a separate transcription still owns the Stop button.
+    if (!downloadKind) {
+      launcherResumeTask = event.canRetry ? event.taskId || "" : "";
+      notifySingleFailure(event);
+      setRunning(false);
+      $("retryPostprocess")?.classList.toggle("hidden", !event.canRetry);
+      if (launcherWorkflow?.taskMatchesSelection() !== false) {
+        if (event.originalSrtPath) $("srtPath").value = String(event.originalSrtPath);
+        if (event.originalProjectPath) $("jsonPath").value = String(event.originalProjectPath);
+        if (event.originalSrtPath || event.originalProjectPath) $("openFolder")?.classList.remove("hidden");
+      }
     }
     const detail = redactSensitive(event.detail || event.message || "");
     const diagnostics = diagnosticText(event.diagnostics);
@@ -349,7 +368,7 @@ function handleBackendEvent(event) {
     const hint = downloadKind ? event.downloadHint : null;
     const guidance = hint?.reason === "disk" ? t("download_disk_help") + (hint.path ? "\n" + t("download_disk_path") + redactSensitive(hint.path) : "")
       : hint?.reason === "network" ? t("download_network_help") : "";
-    const message = [baseMessage, guidance].filter(Boolean).join("\n");
+    const message = [baseMessage, guidance, event.billingUnknown && errText("background_billing_unknown")].filter(Boolean).join("\n");
     // 友好提示归错误卡片与 status；复制报告同时保留 detail 和诊断信息。
     setStatus(message);
     if (detail) appendLog(`[detail] ${detail}`);
@@ -360,7 +379,13 @@ function handleBackendEvent(event) {
     });
     renderLocalModelStatus();
   }
+  if (event.type === "background_task_finished") {
+    setRunning(false);
+    setStatus(t("background_status_" + event.taskState));
+    void refreshLauncherTasks();
+  }
   if (event.type === "done") {
+    if (event.taskId) void refreshLauncherTasks();
     launcherProjects?.remember(event.result?.jsonPath);
     setRunning(false);
     hideErrorNotice();
@@ -374,23 +399,26 @@ function handleBackendEvent(event) {
       $("openFolder").classList.add("hidden");
       syncHtmlMenu();
     }
-    appendLog(t("done"));
+    const completionLabel = event.taskState === "partial" ? "background_status_partial" : "done";
+    appendLog(t(completionLabel));
     if (event.result?.videoPath) appendLog(`${t("toolbox_burn_done")}\n${event.result.videoPath}`);
-    void checkExistingServer(t(matches ? "done" : "ready"));
+    void checkExistingServer(t(matches ? completionLabel : "ready"));
   }
-  launcherWorkflow?.onEvent(event);
+  if (!downloadKind) launcherWorkflow?.onEvent(event);
   if (event.type === "dropMedia" && !state.dropTarget && launcherRuntime?.onBatchDrop?.(event.path || "")) return;
   if (event.type === "dropReject" && !state.dropTarget && launcherRuntime?.onBatchDropReject?.(event.path || "")) return;
   if (event.type === "dropMedia" || event.type === "dropJson" || event.type === "dropSubtitle" || event.type === "dropHotwordFile" || event.type === "dropFfconcat" || event.type === "dropReject") handleRoutedDrop(event.path || "", event.fileCount, event.targetId);
 }
-const launcherRuntime = { backend: "pending", config: null, callBackend: bridge, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, showPage, navigateTo, getActivePage: () => activePage, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, setInputSourceMode, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents: handleBackendEvents, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {}, onTranscribeModeChanged };
+const launcherRuntime = { backend: "pending", config: null, languagePayload, taskPrompt: (key) => STRINGS[state.lang === "en" ? "en" : "zh"][key] || "", callBackend: bridge, startBackgroundTask, translate: t, errorText: errText, revealFeedback: revealLauncherFeedback, viewportPixelsToPage, openSettings, closeSettings, showPage, navigateTo, getActivePage: () => activePage, setJsonPath, openServerEditor, getAudioTrackForMedia, getTranscriptionPayload: formPayload, setInputSourceMode, validateApiKey, appendLog, confirm: confirmAction, confirmResolve: null, onBackendEvent: handleBackendEvent, onBackendEvents: handleBackendEvents, onBatchStart() { hideErrorNotice(); resetBatchNotification(); }, onBatchError: (result) => { state.batchNotification = null; applyErrorResult(result, false); }, onLanguageChanged() {}, onProjectPathChanged() {}, onAlignmentModelsChanged() {}, onMediaPathChanged() {}, onTranscribeModeChanged };
 launcherRuntime.createPostprocessUI = createLauncherPostprocessUI;
 document.addEventListener("maw:backend-events", event => {
   if (Array.isArray(event.detail)) handleBackendEvents(event.detail);
 });
 
-$("langZh").addEventListener("click", () => setLanguage("zh"));
-$("langEn").addEventListener("click", () => setLanguage("en"));
+document.querySelectorAll("[data-ui-language]").forEach((button) => {
+  button.addEventListener("click", () => setLanguage(button.dataset.uiLanguage));
+});
+
 $("themeLight").addEventListener("click", () => setTheme("light")); $("themeDark").addEventListener("click", () => setTheme("dark")); $("themeSystem").addEventListener("click", () => setTheme("system"));
 document.querySelectorAll("[data-settings-tab]").forEach((tab) => {
   tab.addEventListener("click", () => selectSettingsTab(tab.dataset.settingsTab));
@@ -421,6 +449,7 @@ $("errorNoticeFaq").addEventListener("click", () => { void openErrorFaq(); });
 $("errorNoticeIssue").addEventListener("click", () => { void openErrorIssue(); });
 $("errorNoticeAction").addEventListener("click", () => {
   const action = $("errorNotice").dataset.action;
+  if (action === "log-folder") void bridge("open_log_folder");
   if (action === "download-retry") { retryDownload(state.errorReport); return; }
   if (action === "ffmpeg-settings") openSettings("ffmpegSettingsSection", "ffmpegPath");
   if (action === "api-key") {
@@ -467,7 +496,7 @@ $("pickLocalRuntimePath").addEventListener("click", async () => { const result =
 $("localRuntimePath").addEventListener("input", () => setError("localRuntimePath", ""));
 $("localRuntimePath").addEventListener("change", async () => { await saveLocalRuntimePath($("localRuntimePath").value); });
 $("refreshOcrRuntime").addEventListener("click", async () => { $("refreshOcrRuntime").disabled = true; try { await refreshOcrRuntime(); } finally { $("refreshOcrRuntime").disabled = false; } });
-$("installOcrRuntime").addEventListener("click", async () => { const runtime = state.config?.ocrRuntime || {}; if (state.ocrRuntimeInstalling || runtime.status === "installing") { await stopDownload("ocr", "cancel_ocr_runtime", renderOcrRuntime); return; } startDownload("ocr"); state.ocrRuntimeInstalling = true; state.ocrRuntimeProgress = null; state.ocrRuntimeProgressMessage = t("ocr_runtime_installing"); renderOcrRuntime(); appendLog(t("ocr_runtime_installing")); const result = await bridge("install_ocr_runtime", { repair: state.config.ocrRuntime?.status === "broken" }); if (!result.ok) { finishDownload("ocr"); state.ocrRuntimeInstalling = false; state.ocrRuntimeProgressMessage = ""; applyErrorResult(result); renderOcrRuntime(); } });
+$("installOcrRuntime").addEventListener("click", async () => { const runtime = state.config?.ocrRuntime || {}; if (state.ocrRuntimeInstalling || runtime.status === "installing") { await stopDownload("ocr", "cancel_ocr_runtime", renderOcrRuntime); return; } startDownload("ocr"); state.ocrRuntimeInstalling = true; state.ocrRuntimeProgress = null; state.ocrRuntimeProgressMessage = t("ocr_runtime_installing"); renderOcrRuntime(); appendLog(t("ocr_runtime_installing")); const result = await submitDownload("ocr", "install_ocr_runtime", { repair: state.config.ocrRuntime?.status === "broken" }); if (!result.ok) { finishDownload("ocr"); state.ocrRuntimeInstalling = false; state.ocrRuntimeProgressMessage = ""; applyErrorResult(result); renderOcrRuntime(); } });
 $("localModelPath").addEventListener("input", () => {
   setError("localModelPath", "");
   if (!isLocalProvider()) return;
@@ -507,14 +536,13 @@ for (const [buttonId, modelId] of [
   $(buttonId).addEventListener("click", () => {
     const selectedId = $(modelId).value;
     if (state.config.alignmentModels?.some((model) => model.id === selectedId)) {
-      state.alignmentModelManagementId = selectedId;
+      selectAlignmentModelForManagement(selectedId);
     }
     renderLocalAlignmentModel();
     openSettings("alignmentModelSettingsSection", "prepareAlignmentModel");
-    void refreshAlignmentModels();
   });
 }
-$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));
+$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });
 $("openLanguageSettings").addEventListener("click", () => openSettings("settingsLanguageSection"));
 $("saveDashscopeRegionSettings").addEventListener("click", async () => {
   const payload = { ...formPayload(), apiKey: provider().apiKey || "" };
@@ -533,7 +561,7 @@ $("installLocalRuntime").addEventListener("click", async () => {
   state.localRuntimeProgressMessage = t("local_runtime_installing");
   renderLocalRuntime();
   appendLog(t("local_runtime_installing"));
-  const result = await bridge("install_local_runtime", { modelId: localRuntimeModelId(), repair: Boolean(runtime.status && runtime.status !== "missing") });
+  const result = await submitDownload("runtime", "install_local_runtime", { modelId: localRuntimeModelId(), repair: Boolean(runtime.status && runtime.status !== "missing") });
   if (!result.ok) {
     finishDownload("runtime");
     state.localRuntimeInstalling = false;
@@ -553,7 +581,7 @@ $("prepareLocalModel").addEventListener("click", async () => {
   state.localCacheProgressMessage = "";
   renderLocalModelStatus();
   appendLog(t("local_prepare_running"));
-  const result = await bridge("prepare_local_model", {
+  const result = await submitDownload("model", "prepare_local_model", {
     modelId: $("model").value, modelPath: $("localModelPath").value.trim(), device: $("localDevice").value,
   });
   if (!result.ok || result.alreadyInstalled) {
@@ -576,18 +604,22 @@ $("prepareAlignmentModel").addEventListener("click", async () => {
     await stopDownload("alignment", "cancel_alignment_model", renderLocalAlignmentModel);
     return;
   }
+  const selected = state.config.alignmentModels?.find(item => item.id === modelId);
+  if (savingModelCache || !alignmentModelMissing(selected)) return;
   startDownload("alignment");
   state.alignmentPreparing = modelId;
   state.alignmentProgressMessage = t("alignment_model_downloading");
   renderLocalAlignmentModel();
   appendLog(t("alignment_model_downloading"));
-  const result = await bridge("prepare_alignment_model", { modelId });
+  const result = await submitDownload("alignment", "prepare_alignment_model", { modelId });
   if (!result.ok) {
+    const failedTarget = downloadTasks.alignment.target;
     finishDownload("alignment");
     state.alignmentPreparing = "";
     state.alignmentProgressMessage = "";
-    applyErrorResult(result);
+    applyErrorResult(result, true, { downloadKind: "alignment", downloadTarget: failedTarget });
     renderLocalAlignmentModel();
+    await refreshAlignmentModels();
   } else if (result.alreadyInstalled) {
     finishDownload("alignment");
     state.alignmentPreparing = "";

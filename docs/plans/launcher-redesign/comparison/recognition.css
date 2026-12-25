@@ -1,0 +1,281 @@
+.revised #recognitionCard {
+  padding:18px 20px;line-height:1.55;container-type:inline-size;
+  --accent:#ff8f3f;--key-bg:rgba(87,201,147,.13);--warn-bg:rgba(242,189,92,.13);
+}
+.revised[data-theme=light] #recognitionCard {--accent:#c8322f;--key-bg:rgba(29,138,87,.09);--warn-bg:rgba(217,154,30,.13)}
+#recognitionCard [hidden],#asrPresetModal [hidden],#recognitionCard #testRunHint {display:none!important}
+.review-title,.review-preset-controls,.review-title h2,.review-title button {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px
+}
+.review-title h2 {margin:0 auto 0 0}
+.review-preset-controls {min-width:0;flex-wrap:nowrap;max-width:100%}
+#reviewPresetChoice {
+  flex-wrap:nowrap;gap:8px;max-width:min(220px,45cqw);min-width:0;height:32px;padding:0 11px;
+  background:var(--bg-panel);color:var(--text-primary);font-size:13px;border:1px solid var(--border);border-radius:9px
+}
+#reviewPresetChoice:hover,#reviewPresetChoice:focus-visible {border-color:var(--accent)}
+#reviewPresetChoice span:first-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#reviewPresetChoice::after {content:"";flex:none;width:6px;height:6px;transform:translateY(-2px) rotate(45deg);border:solid var(--text-muted);border-width:0 1.5px 1.5px 0}
+.review-dirty {width:7px;height:7px;border-radius:50%;background:var(--amber);flex:none}
+#reviewPresetMenu {
+  position:fixed;inset:auto;margin:0;width:min(230px,100vw - 16px);padding:6px;
+  border:1px solid var(--border-subtle);border-radius:12px;box-shadow:var(--shadow-3);
+  background:var(--bg-panel);color:var(--text-primary);overflow-y:auto;overscroll-behavior:contain
+}
+#reviewPresetMenu>div {border-bottom:1px solid var(--border-subtle);padding-bottom:5px;margin-bottom:5px}
+#reviewPresetMenu button {
+  width:100%;min-height:34px;height:auto;justify-content:space-between;flex-wrap:nowrap;
+  text-align:left;padding:7px 10px;white-space:normal;overflow-wrap:anywhere;font-size:13px;
+  font-weight:400;border:0;border-radius:7px;background:none;color:var(--text-primary)
+}
+#reviewPresetMenu button:hover,#reviewPresetMenu button:focus-visible {background:var(--bg-raised);outline-offset:-2px}
+#reviewPresetMenu button[aria-pressed=true],#reviewPresetMenu #updateCurrentAsrPreset {color:var(--accent);font-weight:600}
+#reviewPresetMenu button[aria-pressed=true]::after {content:"✓"}
+.review-title button:is(.ghost,.inline-link) {min-height:30px;height:auto;padding:0 8px;font-size:13px;color:var(--text-secondary);border:0;background:none;font-weight:550}
+.review-title button:hover {background:var(--bg-raised);color:var(--text-primary);text-decoration:none}
+.revised #asrPresetStatus:not(.hidden) {margin-top:8px;color:var(--green)}
+#recognitionCard :is(.recognition-summary-row,.review-task-row) {
+  display:grid;grid-template-columns:96px minmax(0,1fr) auto;align-items:center;gap:8px 16px;font-size:14px
+}
+#recognitionCard .recognition-summary-row {margin-top:14px;padding-bottom:12px}
+.review-task-row {border-top:1px solid var(--border-subtle);padding-top:12px}
+#recognitionCard :is(.recognition-summary-row,.review-task-row)>strong {font-weight:600}
+.review-task-overview {display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--text-muted);font-size:13px}
+.review-task-overview span {white-space:nowrap}
+@container (min-width:480px){
+  .review-task-overview {column-gap:0}
+  .review-task-overview span+span::before {content:" · ";white-space:pre}
+}
+.review-limited,#recognitionCard #recognitionSummary .summary-chip.review-limited {color:var(--amber)}
+#recognitionCard .recognition-summary-row button {margin-top:0}
+#recognitionCard #recognitionSummary {min-width:0;gap:8px;align-items:center}
+#recognitionCard #recognitionSummary .summary-chip {
+  padding:0;border:0;border-radius:0;background:none;font-size:13px;color:var(--text-secondary);max-width:100%;overflow-wrap:anywhere
+}
+#recognitionCard #recognitionSummary .summary-chip:first-child {color:var(--text-primary);font-weight:400}
+#recognitionCard .review-service-pair {display:flex;align-items:baseline;gap:8px;min-width:0;max-width:100%}
+#recognitionCard .review-service-pair .summary-chip:first-child {flex:none}
+#recognitionCard #recognitionSummary .review-service-pair .summary-chip:first-child::after {
+  content:"/";margin-left:8px;color:var(--border);font-weight:400
+}
+#recognitionCard #recognitionSummary .review-service-pair .summary-chip:nth-child(2) {
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;
+  white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis
+}
+#recognitionCard #recognitionSummary:not([data-key-state=none]) > .summary-chip:last-child {
+  display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--warn-bg);color:var(--amber);border:1px solid transparent;font-weight:500
+}
+#recognitionCard #recognitionSummary[data-key-state=configured] > .summary-chip:last-child {background:var(--key-bg);color:var(--green)}
+#recognitionCard #recognitionSummary:not([data-key-state=none]) > .summary-chip:last-child::before {content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.revised #pageTranscribe {--drawer-accent:var(--accent)}
+#recognitionCard #reviewKeyLink {
+  grid-column:-2;grid-row:1;border:1px solid var(--border);border-radius:8px;padding:5px 10px;
+  font-size:13px;line-height:normal;color:var(--text-secondary);background:transparent;white-space:nowrap
+}
+#recognitionCard #reviewKeyLink:is(:hover,:focus-visible) {color:var(--drawer-accent);border-color:currentColor}
+.review-task-row.review-disclosure {cursor:pointer}
+.review-task-row.review-disclosure:hover #recognitionExpand {color:var(--text-primary)}
+.revised #recognitionExpand {grid-column:-2;grid-row:1;display:inline-flex;align-items:center;gap:6px;padding:4px 2px 4px 8px;color:var(--text-secondary);font-weight:550}
+#recognitionExpand::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#recognitionExpand[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+#recognitionExpand:hover {text-decoration:none;color:var(--text-primary)}
+#recognitionCard #recognitionSettingsBody {margin-top:12px}
+.asr-preset-details small,.asr-preset-modal-card footer {font-size:13px;color:var(--text-muted)}
+#recognitionSettingsBody .auto-head-switch:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+#recognitionSettingsBody .auto-head-switch {height:18px;width:32px;padding:0}
+#recognitionCard .review-output {border:0;padding:0;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#recognitionCard .misc-options-grid {grid-template-columns:minmax(0,1fr);background:var(--bg-raised);border-radius:12px}
+#recognitionCard .misc-option {position:relative;border:0;padding:10px 14px;min-height:44px;gap:16px;cursor:pointer}
+#recognitionCard .misc-option+.misc-option::before {
+  content:"";position:absolute;inset:0 14px auto;height:1px;background:var(--border-subtle)
+}
+#recognitionCard .misc-option:has(input:disabled) {cursor:not-allowed}
+#recognitionCard .misc-option :is(label,input,.hint) {cursor:inherit}
+#recognitionCard #speakerColorsField:has(input:disabled) {opacity:.55;filter:grayscale(1)}
+#recognitionCard #speakerColorsField:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#recognitionCard .misc-option-copy {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 16px}
+#recognitionCard .misc-option-label {font-weight:550;min-width:96px}
+#recognitionCard .misc-option .hint {margin:0;flex:1 1 240px;font-size:13px;line-height:1.55}
+@container (max-width:410px){
+  #reviewPresetChoice {max-width:calc(100cqw - 152px);padding:0 8px}
+  #recognitionCard .review-service-pair {display:contents}
+  #recognitionCard #recognitionSummary .review-service-pair .summary-chip:first-child::after {content:none}
+  #recognitionCard #recognitionSummary .review-service-pair .summary-chip:nth-child(2) {order:1;flex-basis:100%}
+  #recognitionCard .review-title button {padding-inline:6px}
+}
+#reviewSaveDialog .review-bind {display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#reviewSaveDialog .review-bind input {width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.review-bind small,.review-binding span {font-size:13px;color:var(--text-muted);overflow-wrap:anywhere}
+.review-binding {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0;border-block:1px solid var(--border-subtle)}
+.review-binding span {flex:1 1 100%}
+.review-binding button {text-align:left}
+#asrPresetModal .review-preset-scope {margin:0 0 14px;line-height:1.55}
+#asrPresetModal #loadAsrPreset {margin-left:auto}
+#asrPresetModal .asr-preset-item[aria-selected=true] {background:var(--accent-tint)}
+#asrPresetModal .asr-preset-item-name {font-size:14px}
+#asrPresetModal .asr-preset-modal-card {height:min(650px,calc(100dvh - 36px))}
+#asrPresetModal .asr-preset-details textarea {min-height:54px}
+#asrPresetModal .asr-preset-toolbar input {width:0}
+#asrPresetModal #asrPresetManagerStatus:empty {min-height:0}
+.revised #batchConfirmModal {z-index:5000}
+#reviewSaveDialog {width:min(420px,94vw);padding:20px;border:1px solid var(--border-subtle);border-radius:14px;background:var(--bg-panel);color:var(--text-primary);box-shadow:var(--shadow-3)}
+#reviewSaveDialog::backdrop {background:rgba(0,0,0,.36)}
+#reviewSaveDialog h2 {margin:0 0 8px;font-size:16px}
+#reviewSaveDialog label {display:grid;gap:6px;font-size:13px;margin-top:16px}
+#reviewSaveDialog footer {display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+@container (max-width:479px){
+  #recognitionCard :is(.recognition-summary-row,.review-task-row) {grid-template-columns:minmax(0,1fr) auto;column-gap:8px}
+  #recognitionCard #recognitionSummary,.review-task-overview {grid-row:2;grid-column:1/-1}
+}
+@media(max-width:620px){
+  .revised #recognitionCard {padding:16px}
+  #asrPresetModal .asr-preset-manager-grid {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(110px,36%) minmax(0,1fr)}
+  #asrPresetModal .asr-preset-modal-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #asrPresetModal #loadAsrPreset {margin:0}
+  #asrPresetModal .asr-preset-list-header .hint {display:none}
+  #asrPresetModal .asr-preset-modal-card {height:calc(100dvh - 16px)}
+}
+.revised :is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) {
+  inset:0 auto 0 0;width:clamp(320px,100vw - 180px,640px);max-width:100vw;
+  border:0;border-right:1px solid var(--border)
+}
+.revised #postprocessSheet:not(.open) {transform:translateX(-105%)}
+:is(#reviewModelSheet,#reviewApiSheet) {
+  position:fixed;margin:0;padding:0;flex-direction:column;
+  height:100dvh;max-height:none;line-height:1.55;
+  color:var(--text-primary);background:var(--bg-panel);box-shadow:var(--shadow-3)
+}
+:is(#reviewModelSheet,#reviewApiSheet)[open] {display:flex}
+:is(#reviewModelSheet,#reviewApiSheet)::backdrop {background:color-mix(in srgb,var(--bg-base) 35%,transparent);backdrop-filter:brightness(.7)}
+@media(prefers-reduced-motion:no-preference){
+  /* 关闭原生 dialog 后，保留顶层和遮罩直到滑出结束。 */
+  :is(#reviewModelSheet,#reviewApiSheet) {
+    transform:translateX(-105%);
+    transition:transform .22s cubic-bezier(.2,.8,.2,1),display .22s allow-discrete,overlay .22s allow-discrete
+  }
+  :is(#reviewModelSheet,#reviewApiSheet)::backdrop {
+    opacity:0;
+    transition:opacity .2s ease,display .22s allow-discrete,overlay .22s allow-discrete
+  }
+  :is(#reviewModelSheet,#reviewApiSheet)[open] {transform:none}
+  :is(#reviewModelSheet,#reviewApiSheet)[open]::backdrop {opacity:1}
+  :is(#reviewModelSheet,#reviewApiSheet):not([open]),:is(#reviewModelSheet,#reviewApiSheet):not([open])::backdrop {pointer-events:none}
+  @starting-style {
+    :is(#reviewModelSheet,#reviewApiSheet)[open] {transform:translateX(-105%)}
+    :is(#reviewModelSheet,#reviewApiSheet)[open]::backdrop {opacity:0}
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .revised :is(#postprocessSheet,#postprocessScrim) {transition:none}
+}
+/* 配置抽屉共用标题栏、导航和滚动行为。未启用的步骤仍可选中和配置。 */
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-body {min-width:0;overscroll-behavior:contain;scrollbar-width:thin}
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-head {line-height:1.55}
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-head button {
+  display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;
+  font-size:20px;line-height:1;color:var(--text-secondary);background:none
+}
+:is(#reviewModelSheet,#postprocessSheet,#reviewApiSheet) .postprocess-sheet-head button:is(:hover,:focus-visible) {
+  color:var(--text-primary);background:var(--bg-raised)
+}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail {
+  gap:8px;line-height:1.55;scroll-padding:8px;overscroll-behavior:contain;scrollbar-width:thin
+}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button {
+  min-height:38px;border-radius:9px;color:var(--text-secondary)
+}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button:is(:hover,:focus-visible) {background:var(--bg-panel)}
+:is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail .active {color:var(--accent);font-weight:600}
+#reviewModelSheet footer {justify-content:space-between}
+#reviewModelSheet footer button {flex:none}
+#reviewModelSheet .provider-row {display:none}
+#reviewModelSheet .postprocess-step-rail[inert] {opacity:.6}
+.revised #postprocessSheetSteps .step-dot {display:none}
+.revised #postprocessSheetSteps button:has(> .step-dot:not(.on)) {color:var(--text-muted)}
+#reviewModelSheet .postprocess-sheet-body>h3 {margin:0;font-size:16px}
+#reviewModelSheet .review-connection>:is(.field,.hint,.adv-group) {margin-top:18px}
+.review-model-tabs {
+  position:sticky;top:-16px;z-index:2;background:var(--bg-panel);display:flex;gap:20px;
+  border-bottom:1px solid var(--border-subtle);padding-top:8px
+}
+#reviewModelSheet .review-model-tabs button {border-bottom:2px solid transparent;padding:8px 0;color:var(--text-muted);text-decoration:none}
+#reviewModelSheet .review-model-tabs [aria-pressed=true] {color:var(--accent);font-weight:600;border-color:currentColor}
+#reviewModelSheet .review-context .adv-group {padding:16px 0 0;border:none;gap:14px;grid-template-columns:minmax(0,1fr)}
+#reviewModelSheet .review-context .adv-group>h3 {display:none}
+#reviewModelSheet .review-context :is(.qwen-audio-options-grid,.soniox-context-options-grid) {grid-template-columns:minmax(0,1fr)}
+#reviewModelSheet .review-context textarea {min-height:88px;resize:vertical}
+#reviewModelSheet .review-context .hint {font-size:13px;line-height:1.55}
+#reviewModelSheet #qwenAudioHotwordsSection>h3 {font-size:14px;margin:0 0 8px}
+#reviewModelSheet #qwenAudioHotwordsSection {border:none;margin:0;padding:0}
+#reviewModelSheet :is(select,input) {min-width:0;font-size:13.5px}
+#reviewModelSheet .field {min-width:0;grid-template-columns:minmax(0,1fr)}
+#reviewModelSheet #languageGroup {grid-template-columns:minmax(0,1fr);gap:8px;padding:0;border:0}
+#reviewModelSheet #languageGroupTitle {font-size:14px;font-weight:400;letter-spacing:0;color:var(--text-primary)}
+#reviewModelSheet #language {background-color:var(--bg-panel)}
+#reviewModelSheet :is(.language-layout,.language-side) {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#reviewModelSheet .lang-actions:has(#languageReset.hidden),
+#reviewModelSheet .language-side:not(:has(.hint:not(.hidden),#languageReset:not(.hidden))) {display:none}
+#reviewModelSheet #languageGroup .hint {margin:0;padding:0}
+#reviewModelSheet .key-row {display:flex;flex-wrap:wrap;gap:8px}
+.revised .review-key-input {
+  --key-border:#4a4a52;--key-ring:rgba(255,143,63,.22);--key-muted:#7c7873;--key-accent:#ff8f3f;
+  position:relative;flex:1 1 180px;min-width:0;display:flex;align-items:center
+}
+.revised[data-theme=light] .review-key-input {
+  --key-border:#d2d2d7;--key-ring:rgba(200,50,47,.16);--key-muted:#a1a1a8;--key-accent:#c8322f
+}
+.revised .review-key-input svg {
+  width:16px;height:16px;pointer-events:none;
+  stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round
+}
+.revised .review-key-input > svg {position:absolute;left:12px;color:var(--text-muted)}
+.review-key-input :is(#apiKey,#llmApiKey) {
+  width:100%;height:36px;font-size:13.5px;padding:0 36px;border-radius:9px;
+  background:var(--bg-panel);border:1px solid var(--key-border)
+}
+.review-key-input :is(#apiKey,#llmApiKey)::-ms-reveal {display:none}
+.review-key-input :is(#apiKey,#llmApiKey)[type=text] {font-size:12.5px}
+.review-key-input :is(#apiKey,#llmApiKey):is(:hover,:focus):enabled {
+  border-color:var(--key-accent);box-shadow:0 0 0 3px var(--key-ring)
+}
+.review-key-input :is(#apiKey,#llmApiKey).invalid {border-color:var(--red)}
+.review-key-input :is(#apiKey,#llmApiKey)::placeholder {color:var(--key-muted)}
+.revised .review-key-input span {
+  position:absolute;left:36px;right:36px;pointer-events:none;white-space:nowrap;overflow:hidden;
+  font-size:13.5px;color:var(--key-muted)
+}
+.review-key-input :is(#apiKey,#llmApiKey):is(:focus,[type=text]) + span {display:none}
+.review-key-input :is(#apiKey,#llmApiKey)[type=password]:not(:focus):has(+ span:not([hidden])) {color:transparent}
+#reviewModelSheet .key-row > button {height:36px;border-radius:9px}
+.revised .review-key-visibility {
+  position:absolute;right:4px;display:grid;place-items:center;width:28px;height:28px;
+  border:0;border-radius:6px;padding:0;color:var(--text-muted);background:transparent
+}
+.revised .review-key-visibility:is(:hover,:focus-visible):enabled {
+  color:var(--text-primary);background:var(--bg-raised)
+}
+.review-key-input :is(#apiKey,#llmApiKey)[type=text] ~ .review-key-visibility::after {
+  content:"";position:absolute;width:18px;height:1.5px;background:currentColor;
+  transform:rotate(45deg);border-radius:1px
+}
+#reviewModelSheet .review-key-demo {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#reviewModelSheet #advancedParamsGroup {padding:0;border:none;background:none}
+#reviewModelSheet #advancedParamsGroup h3 {margin-bottom:10px}
+#reviewModelSheet #keyStatus[hidden],#reviewModelSheet [hidden] {display:none}
+@media(max-width:740px){
+  :is(#reviewModelSheet,#postprocessSheet) .postprocess-sheet-main {flex-direction:column}
+  :is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail {width:100%;flex-direction:row;overflow:auto;padding:8px;border:0;border-bottom:1px solid var(--border-subtle)}
+  :is(#reviewModelSheet,#postprocessSheet) .postprocess-step-rail button {padding:6px 10px;gap:8px;white-space:nowrap;flex:none}
+  #postprocessSheet .postprocess-sheet-pane {min-height:0}
+  #postprocessSheet .postprocess-sheet-foot {flex-wrap:wrap}
+}
+@media(max-width:600px){
+  #reviewModelSheet footer .hint {flex:1;min-width:0}
+  #postprocessSheet .postprocess-sheet-foot {display:grid;grid-template-columns:auto 1fr auto}
+  #postprocessSheetToolbox {grid-row:2;grid-column:1/3;margin:0;justify-self:start}
+  #postprocessSheetNext {justify-self:start}
+  #postprocessSheetDone {grid-row:2;grid-column:3}
+}
+@media(max-width:560px){
+  #reviewModelSheet .review-key-input {flex-basis:100%}
+}

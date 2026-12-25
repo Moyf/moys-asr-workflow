@@ -22,6 +22,30 @@ import card8En from './cards/en/editor-performance-report.md';
 import card9En from './cards/en/launcher-new-feats-hub.md';
 import card10En from './cards/en/transcript-comparison.md';
 
+import card0Tw from './cards/zh-TW/new-feats-hub.md';
+import card1Tw from './cards/zh-TW/export-without-gaps.md';
+import card2Tw from './cards/zh-TW/subtitle-only-timeline.md';
+import card3Tw from './cards/zh-TW/command-palette.md';
+import card4Tw from './cards/zh-TW/subtitle-boundary-keys.md';
+import card5Tw from './cards/zh-TW/restore-part-of-gap.md';
+import card6Tw from './cards/zh-TW/preview-safe-areas.md';
+import card7Tw from './cards/zh-TW/multi-track-drag-preview.md';
+import card8Tw from './cards/zh-TW/editor-performance-report.md';
+import card9Tw from './cards/zh-TW/launcher-new-feats-hub.md';
+import card10Tw from './cards/zh-TW/transcript-comparison.md';
+
+import card0Ja from './cards/ja/new-feats-hub.md';
+import card1Ja from './cards/ja/export-without-gaps.md';
+import card2Ja from './cards/ja/subtitle-only-timeline.md';
+import card3Ja from './cards/ja/command-palette.md';
+import card4Ja from './cards/ja/subtitle-boundary-keys.md';
+import card5Ja from './cards/ja/restore-part-of-gap.md';
+import card6Ja from './cards/ja/preview-safe-areas.md';
+import card7Ja from './cards/ja/multi-track-drag-preview.md';
+import card8Ja from './cards/ja/editor-performance-report.md';
+import card9Ja from './cards/ja/launcher-new-feats-hub.md';
+import card10Ja from './cards/ja/transcript-comparison.md';
+
 export const cardContent = {
   zh: {
     editorHub: card0Zh,
@@ -48,5 +72,31 @@ export const cardContent = {
     editorPerformanceReport: card8En,
     launcherHub: card9En,
     transcriptComparison: card10En,
+  },
+  'zh-TW': {
+    editorHub: card0Tw,
+    gaps: card1Tw,
+    subtitleOnlyTimeline: card2Tw,
+    commandPalette: card3Tw,
+    subtitleBoundaryKeys: card4Tw,
+    restorePartOfGap: card5Tw,
+    previewSafeAreas: card6Tw,
+    multiTrackDragPreview: card7Tw,
+    editorPerformanceReport: card8Tw,
+    launcherHub: card9Tw,
+    transcriptComparison: card10Tw,
+  },
+  ja: {
+    editorHub: card0Ja,
+    gaps: card1Ja,
+    subtitleOnlyTimeline: card2Ja,
+    commandPalette: card3Ja,
+    subtitleBoundaryKeys: card4Ja,
+    restorePartOfGap: card5Ja,
+    previewSafeAreas: card6Ja,
+    multiTrackDragPreview: card7Ja,
+    editorPerformanceReport: card8Ja,
+    launcherHub: card9Ja,
+    transcriptComparison: card10Ja,
   },
 };

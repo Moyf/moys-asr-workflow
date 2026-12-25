@@ -67,12 +67,17 @@ class GapRemovedBindingTests(unittest.TestCase):
         self.assertGreater(self.server.binding_generation, current["bindingGeneration"])
 
     def test_autosave_keeps_binding_but_save_as_rotates_it(self):
-        old = self.server.project_binding_payload()
-        with mock.patch.object(server_editor, "write_project_json", return_value=None):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bound.mosp"
+            path.write_bytes(json.dumps(make_project([])).encode())
+            self.rebind(server_editor.load_project(path, None, directory, no_waveform=True, peaks_per_second=100))
+            old = self.server.project_binding_payload()
             self.server.save_project(make_project([]))
-            self.assertEqual(self.server.project_binding_payload(), old)
+            current = self.server.project_binding_payload()
+            self.assertNotEqual(current["contentRevision"], old["contentRevision"])
+            self.assertEqual(current, {**old, "contentRevision": current["contentRevision"]})
             self.server.save_project(make_project([]), filename="renamed.mosp")
-        self.assertGreater(self.server.binding_generation, old["bindingGeneration"])
+            self.assertGreater(self.server.binding_generation, old["bindingGeneration"])
 
     def test_browser_attach_rotates_binding_even_for_same_source(self):
         with tempfile.TemporaryDirectory() as directory:

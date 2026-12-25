@@ -310,11 +310,19 @@ export function shouldUseMainSplitTimestamps(segment) {
 
 
 
+let splitTimestampWarning = null;
+
+function clearSplitTimestampWarning() {
+  if (splitTimestampWarning?.isConnected) MaweHint.dismissHintCard(splitTimestampWarning, { animate: false });
+  splitTimestampWarning = null;
+}
+
 export function notifyMainSplitTimestampFallback(segment) {
   if (!MaweSettings.EDITOR_SETTINGS.splitUseWordTimestamps
       || AsrEditorUtils.hasUsableSplitTimestamps(segment)) return;
   const message = '已勾选“主字幕自动使用时间码拆分”，但当前主字幕没有可用的字词时间码，本次设置不生效，已改用拆分面板。';
-  MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
+  clearSplitTimestampWarning();
+  splitTimestampWarning = MaweHint.flashHint(MAWE_I18N?.translateText?.(message) || message, 'warning');
 }
 
 
@@ -1688,6 +1696,7 @@ export function updateLinkedSplitPreview(offset, lane = 'extension') {
 
 
 export function closeLinkedSplitModal() {
+  clearSplitTimestampWarning();
   MaweDom.multiSubtitleSplitModal?.classList.remove('show');
   [MaweDom.multiSubtitleSplitMainText, MaweDom.multiSubtitleSplitText].forEach((textEl) => {
     textEl?.classList.remove('locked');
@@ -1735,6 +1744,13 @@ export function openExtensionSplitModal(
 }
 
 
+
+function flashSplitSuccess(message) {
+  if (!message) return;
+  // 关闭拆分弹窗后，刚加载完媒体的提示也可能挡住「撤销」。
+  MaweHint.clearMediaSuccessHint();
+  MaweHint.flashHint(message, 'success', { position: 'bottom-right', passive: true });
+}
 
 export function commitMainWaveformSplit(
   state,
@@ -1803,7 +1819,7 @@ export function commitMainWaveformSplit(
 
     // 弹窗提交的刀光位置由唤起来源决定：列表唤起留在列表，其余落在波形最终切点。
     MaweNinja.triggerNinjaSplitFeedback(MaweNinja.ninjaModalSplitPoint(state, splitMs, 'main'));
-    if (successMessage) MaweHint.flashHint(successMessage, 'success');
+    flashSplitSuccess(successMessage);
     state.onQuickEditSplitComplete?.(mainIndex + 1);
     return true;
   }, { captureView: true });
@@ -1906,11 +1922,10 @@ export function commitExtensionSplit(
     });
     // 弹窗提交的刀光位置由唤起来源决定：列表唤起留在列表，其余落在波形最终切点。
     MaweNinja.triggerNinjaSplitFeedback(MaweNinja.ninjaModalSplitPoint(state, splitMs, 'extension'));
-    MaweHint.flashHint(
+    flashSplitSuccess(
       successMessage || (wasBound
         ? '已独立拆分副字幕并解除原绑定'
         : '已按选择的断点拆分副字幕'),
-      'success',
     );
     state.onQuickEditSplitComplete?.(extensionIndex + 1);
     return true;
@@ -2063,11 +2078,10 @@ export function confirmLinkedSplit({ duplicateText = false } = {}) {
     });
     // 联动拆分刀光位置由唤起来源决定：列表唤起留在列表，其余落在主轨波形切点。
     MaweNinja.triggerNinjaSplitFeedback(MaweNinja.ninjaModalSplitPoint(state, sharedCutMs, 'main'));
-    MaweHint.flashHint(
+    flashSplitSuccess(
       duplicateText
         ? '已按同一绝对时间切点联动拆分，并保留两侧原文'
         : '已按同一绝对时间切点联动拆分',
-      'success',
     );
     state.onQuickEditSplitComplete?.(mainIndex + 1);
   }, { captureView: true });
@@ -2561,7 +2575,7 @@ function commitOverlaySplit(
       listFeedback: false,
     });
     MaweNinja.triggerNinjaSplitFeedback(MaweNinja.ninjaModalSplitPoint(state, splitMs, 'overlay'));
-    if (successMessage) MaweHint.flashHint(successMessage, 'success');
+    flashSplitSuccess(successMessage);
     state.onQuickEditSplitComplete?.(overlayIndex + 1);
     return true;
   }, { captureView: true });

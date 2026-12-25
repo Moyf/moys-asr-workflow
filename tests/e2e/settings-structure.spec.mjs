@@ -125,7 +125,7 @@ test('word timing help stays concise and translates when switching language', as
   await page.locator('#help-panel').screenshot({ path: testInfo.outputPath('word-timing-help-zh.png') });
   await page.locator('#help-close').click();
   await settings(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await page.locator('#help-toggle').click();
   await page.locator('#help-tab-word-timing').click();
   await expect(panel.getByText(/Q toggles main subtitle word timings/i)).toBeVisible();
@@ -705,7 +705,7 @@ test('renamed tabs restore old keys and the English index fits a narrow window',
     await expect(page.locator(`#editor-settings-tab-${key}`)).toHaveAttribute('aria-selected', 'true');
   }
   await settings(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('en');
   await expect(page.locator('#editor-settings-tab-subtitle-preview')).toHaveText('Playback & preview');
   await expect(page.locator('#editor-settings-tab-subtitle-color')).toHaveText('Palette');
   await page.setViewportSize({ width: 760, height: 700 });
@@ -788,10 +788,13 @@ test('project ASS and speaker exports are undoable, reloadable and isolated from
 });
 test('default sticker directory and project override are independently validated and restored', async ({ page }) => {
   const roots = Object.fromEntries(['default-a', 'default-b', 'override'].map(key => [key, join(tempDir, key).replaceAll('\\', '/')]));
+  const firstCue = await page.locator('#cues-container > .cue').first().elementHandle();
   await settings(page, 'sticker');
   await page.locator('#sticker-root-input').fill(roots['default-a']);
   await page.locator('#sticker-root-read').click();
   await expect(page.locator('#sticker-root-status')).toContainText('读取 1 张');
+  // Changing an unassigned library must preserve the row the user was editing.
+  expect(await firstCue.evaluate(row => row.isConnected)).toBe(true);
   expect(await page.evaluate(() => JSON.parse(MaweJsonRepair.buildJson()).sticker_root)).toBe('');
   await page.locator('#editor-settings-close').click();
   await projectSettings(page, 'project-sticker');
@@ -988,4 +991,20 @@ test('enabling the sticker feature auto-checks the preview toggle without overri
   await settings(page, 'subtitle-preview');
   await expect(page.locator('#sticker-overlay-toggle')).toBeEnabled();
   await expect(page.locator('#sticker-overlay-toggle')).not.toBeChecked();
+});
+
+test('project settings open clear of toolbar history controls even after wrapping', async ({ page }, info) => {
+  for (const [width, height] of [[1280, 800], [1024, 720], [1536, 864]]) {
+    await page.setViewportSize({width, height});
+    await projectSettings(page, 'subtitle-style');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const metrics = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { panel: rect('#project-settings-panel'), redo: rect('#redo-btn'), anchor: rect('#project-settings-toggle') };
+    });
+    await page.screenshot({path: info.outputPath('project-settings-' + width + '.png')});
+    expect(metrics.panel.top - Math.max(metrics.redo.bottom, metrics.anchor.bottom), JSON.stringify(metrics)).toBeGreaterThanOrEqual(8);
+    expect(metrics.panel.bottom).toBeLessThanOrEqual(height);
+    await page.locator('#project-settings-close').click();
+  }
 });

@@ -1,3 +1,4 @@
+import { saveReceipt } from '../helpers/editor-save-receipt.mjs';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -353,7 +354,7 @@ shellTest('English locale covers the editor shell and recent-project setting sta
   await expect(page.locator('[data-editor-accent="orange"]')).toHaveText('Orange');
   await expect(page.locator('[data-editor-accent="custom"]')).toHaveText('Custom');
   await expect(page.locator('#editor-settings-page-interface')).toContainText('Accent Color');
-  await expect(page.locator('#language-toggle')).toHaveText('🌐中文');
+  await expect(page.locator('#language-toggle')).toHaveValue('en');
   await page.locator('#editor-settings-close').click();
   await page.evaluate(() => {
     MaweBoot.DATA.gap_remove = { gaps: [{ start: 2000, end: 2300, removed: true }, { start: 2400, end: 2500, removed: false }] };
@@ -378,7 +379,7 @@ shellTest('English locale covers the editor shell and recent-project setting sta
   const shellText = await page.locator('body').innerText();
   const untranslatedShellLines = shellText.split('\n')
     .map((line) => line.trim())
-    .filter((line) => /[\u3400-\u9fff]/u.test(line) && line !== '🌐中文');
+    .filter((line) => /[\u3400-\u9fff]/u.test(line) && !['简体中文', '繁體中文', '日本語', 'Follow system (简体中文)'].includes(line));
   expect(untranslatedShellLines).toEqual([]);
   const untranslatedUiStrings = await page.evaluate(() => {
     const skip = '.cue .text, .multi-cue-column .text, #cue-panel-text, #overlay, #sticker-overlay-layer, #media-name, #json-name, #sticker-grid, #language-toggle, script, style';
@@ -413,7 +414,7 @@ shellTest('English locale covers the editor shell and recent-project setting sta
   await expect(page.locator('#editor-settings-panel')).toHaveClass(/show/);
 
   await openSettingsPage(page, 'interface');
-  await page.locator('#language-toggle').click();
+  await page.locator('#language-toggle').selectOption('zh');
   await expect(page.locator('#save-project')).toHaveText('保存工程');
   await expect(page.locator('#search')).toHaveAttribute('placeholder', '过滤字幕');
   await expect(page.locator('#cue-panel-text')).toHaveAttribute('placeholder', '选择一条字幕开始编辑…');
@@ -523,17 +524,17 @@ test('Interface settings applies preset and custom accent colors', async ({ page
   expect(stored.accentColorCustom).toBe('#25a7db');
 });
 
-test('GUI launch language overrides the saved editor language once and persists it', async ({ page }) => {
+test('GUI launch language overrides the saved editor language for this launch only', async ({ page }) => {
   await page.goto(server.url);
   await page.evaluate(() => localStorage.setItem('mawe.language', 'zh'));
   await page.goto(`${server.url}?lang=en`);
 
   await expect(page.locator('#save-project')).toHaveText('Save project');
-  expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('en');
+  expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('zh');
   expect(new URL(page.url()).searchParams.has('lang')).toBe(false);
 
   await page.reload();
-  await expect(page.locator('#save-project')).toHaveText('Save project');
+  await expect(page.locator('#save-project')).toHaveText('保存工程');
 });
 
 test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
@@ -570,6 +571,31 @@ test('Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
   const saveAsCapture = await page.evaluate(() => window.__saveAsCapture);
   expect(saveAsCapture.suggestedName).toBe('project.mosp');
   expect(getMainTrack(JSON.parse(saveAsCapture.content)).segments).toHaveLength(6);
+});
+
+test('WebView Ctrl+S saves and Ctrl+Shift+S invokes save as', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('mawe.language', 'en'));
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+
+  const saveResponse = page.waitForResponse((response) => (
+    response.url().endsWith('/api/project') && response.request().method() === 'POST'
+  ));
+  await page.keyboard.press('Control+s');
+  expect((await saveResponse).ok()).toBe(true);
+  await expect(page.locator('.hint-card').last()).toContainText('Saved!');
+  await expect(page.locator('.hint-card').last()).toHaveClass(/hint-success/);
+
+  const config = await page.evaluate(() => MaweBoot.SERVER_CONFIG);
+  let write;
+  await page.route(new URL(config.saveUrl, server.url).href, async route => {
+    write = route.request().postDataJSON();
+    await route.fulfill({ json: saveReceipt(write, 'project.mosp') });
+  });
+  await page.evaluate(() => { window.prompt = (_message, suggested) => suggested; });
+  await page.keyboard.press('Control+Shift+s');
+  await expect(page.locator('#json-name')).toHaveText('project_copy.mosp');
+  expect(write).toMatchObject({ filename: 'project_copy.mosp', createNew: true });
+  expect(getMainTrack(write.project).segments).toHaveLength(6);
 });
 
 test('validation save error previews the item and jumps to its subtitle', async ({ page }) => {
@@ -693,7 +719,7 @@ test('a disconnected save endpoint offers a JSON fallback download', async ({ pa
   page.once('dialog', (dialog) => dialog.accept());
   const download = page.waitForEvent('download');
   await page.keyboard.press('Control+s');
-  expect((await download).suggestedFilename()).toBe('project.mosp');
+  expect((await download).suggestedFilename()).toBe('project_copy.mosp');
 });
 
 test('shows a persistent warning when the server connection is lost and clears after recovery', async ({ page }) => {
@@ -707,4 +733,118 @@ test('shows a persistent warning when the server connection is lost and clears a
 
   await page.unroute('**/api/startup-status');
   await expect(banner).toBeHidden({ timeout: 7000 });
+});
+
+shellTest('all four editor locales update in place, protect project text and follow system changes', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['fr-FR', 'zh-Hant-HK'] }));
+  await page.goto(shellServerUrl + '?lang=system');
+  await openSettingsPage(page, 'interface');
+  const picker = page.locator('#language-toggle');
+  const open = page.locator('#open-project');
+  await expect(picker).toHaveValue('system');
+  await expect(open).toHaveText('開啟專案');
+  await page.evaluate(() => {
+    const json = document.querySelector('#json-name');
+    json.classList.add('empty');
+    json.textContent = '未加载工程';
+    // A real filename is never a UI string, even when it exactly matches one.
+    const media = document.querySelector('#media-name');
+    media.classList.remove('empty');
+    media.textContent = '未导入媒体';
+    const a = document.createElement('input');
+    a.id = 'locale-attribute-fixture';
+    for (const attr of ['title','data-title','placeholder','aria-label']) a.setAttribute(attr, '过滤字幕');
+    a.value = '示例 {take}.mp4';
+    document.body.append(a);
+    const literal = document.createElement('span');
+    literal.dataset.wordProjectContent = 'true';
+    literal.textContent = '打开工程';
+    document.body.append(literal);
+  });
+  const item = page.locator('#locale-attribute-fixture');
+  for (const [value, html, name] of [
+    ['zh','zh-CN','打开工程'], ['en','en','Open project'],
+    ['ja','ja','プロジェクトを開く'], ['zh-TW','zh-TW','開啟專案'], ['en','en','Open project'], ['zh','zh-CN','打开工程'],
+  ]) {
+    await picker.selectOption(value);
+    await expect(page.locator('html')).toHaveAttribute('lang', html);
+    await expect(open).toHaveText(name);
+    const translated = await page.evaluate(() => MAWE_I18N.translateText('过滤字幕'));
+    for (const attr of ['placeholder','aria-label','data-title']) await expect(item).toHaveAttribute(attr, translated);
+    await expect(item).toHaveValue('示例 {take}.mp4');
+    await expect(page.locator('#media-name')).toHaveText('未导入媒体');
+    await expect(page.locator('#json-name')).toHaveText(await page.evaluate(() => MAWE_I18N.translateText('未加载工程')));
+    await expect(page.locator('span[data-word-project-content=true]').last()).toHaveText('打开工程');
+  }
+  await picker.selectOption('system');
+  await expect(open).toHaveText('開啟專案');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'languages', {get: () => ['ja-JP']});
+    window.dispatchEvent(new Event('languagechange'));
+  });
+  await expect(open).toHaveText('プロジェクトを開く');
+  expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('system');
+});
+
+shellTest('saved workspace names stay literal through interface language changes', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await page.goto(shellServerUrl + '?lang=zh');
+  const workspace = page.locator('#workspace-preset');
+  await page.locator('#layout-edit-toggle').click();
+  page.once('dialog', dialog => dialog.accept('Settings'));
+  await page.locator('#workspace-save-as').click();
+  await expect(workspace).toHaveValue('saved:Settings');
+  const saved = workspace.locator('option[value="saved:Settings"]');
+  await expect(saved).toHaveText('Settings');
+
+  await openSettingsPage(page, 'interface');
+  const picker = page.locator('#language-toggle');
+  const builtin = workspace.locator('option[value="wave-right"]');
+  const chineseLabel = await builtin.textContent();
+  await picker.selectOption('en');
+  await expect(builtin).not.toHaveText(chineseLabel);
+  await expect(saved).toHaveText('Settings');
+  await picker.selectOption('zh');
+  await expect(builtin).toHaveText(chineseLabel);
+  await expect(saved).toHaveText('Settings');
+  await expect(workspace).toHaveValue('saved:Settings');
+});
+
+shellTest('literal project and ASS names survive language changes without translating user text', async ({ page, shellServerUrl }) => {
+  await disableOnboarding(page);
+  await disableFeatureTips(page);
+  await page.route('**/api/ass-styles', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const library = await response.json();
+    library.styles.push({ ...library.styles[0], id: 'test-style', name: '设置', builtin: false });
+    library.assProfiles.push({ ...library.assProfiles[0], id: 'test-profile', name: 'Settings', builtin: false });
+    await route.fulfill({ response, json: library });
+  });
+  await page.goto(shellServerUrl + '?lang=zh');
+  await page.evaluate(() => {
+    MaweBoot.SERVER_CONFIG.recentProjects = [
+      { name: 'Settings', path: 'example.mosp', exists: true },
+      { name: '未加载：测试.mosp', path: 'missing.mosp', exists: false },
+    ];
+    MaweServerSave.configureRecentProjects();
+  });
+  await openSettingsPage(page, 'interface');
+  await page.locator('#language-toggle').selectOption('ja');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-style-manager-open').click();
+  const style = page.locator('#ass-style-list [data-ass-selection-id="test-style"]');
+  const profile = page.locator('#ass-profile-list [data-ass-selection-id="test-profile"]');
+  await style.click();
+  await expect(page.locator('#ass-style-form-title')).toHaveText('设置', { timeout: 2000 });
+  await profile.click();
+  await expect(page.locator('#ass-profile-form-title')).toHaveText('Settings');
+  await expect(style.locator('.ass-style-list-label')).toHaveText('设置');
+  await expect(profile.locator('.ass-style-list-label')).toHaveText('Settings');
+  await expect(page.locator('#ass-srt-default-style [value="test-style"]')).toHaveText('设置');
+  await expect(page.locator('#ass-ass-default-profile [value="test-profile"]')).toHaveText('Settings');
+  await expect(page.locator('.recent-project-name')).toHaveText(['Settings', '未加载：测试.mosp']);
+  await expect(page.locator('.recent-project-badge').first()).not.toHaveText('上次打开');
 });

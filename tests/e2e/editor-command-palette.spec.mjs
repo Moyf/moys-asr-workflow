@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createUtilsModule } from '../../web/shared/utils/project-tracks.js';
-import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempDir, startBlankServer } from './helpers.mjs';
+import { cleanupTempDir, disableOnboarding, downloadProjectCopy, findFreePort, generateWav,
+  makeTempDir, mockBoundProjectWrite, startBlankServer } from './helpers.mjs';
 
 let directory, server;
 const projectFile = {
@@ -330,6 +332,55 @@ test('New Project is recent only after creating a project, not after cancelling'
   await expect.poll(() => commandRecent(page, 'file.new')).toBe(true);
 });
 
+test('WebView New Project is recent only after creating a project, not after cancelling', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await page.locator('#open-project-file').setInputFiles({
+    ...projectFile,
+    buffer: Buffer.from(JSON.stringify(createUtilsModule().makeProject([
+      { id: 'cue', start: 0, end: 1000, text: 'Original subtitle' },
+    ]))),
+  });
+  await expect(page.locator('#json-name')).toHaveText(projectFile.name);
+  const cue = page.locator('.cue[data-idx="0"]');
+  await cue.click();
+  await page.locator('#cue-panel-text').fill('Unsaved subtitle edit');
+  await expect(cue).toContainText('Unsaved subtitle edit');
+  await page.evaluate(() => {
+    window.newProjectPickerCalls = 0;
+    window.showSaveFilePicker = async () => {
+      window.newProjectPickerCalls++;
+      throw new DOMException('Save picker cancelled', 'AbortError');
+    };
+  });
+  const entry = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  const newProject = palette.getByRole('option', { name: /新建工程/ });
+  const confirmations = [];
+  page.once('dialog', dialog => {
+    confirmations.push(dialog.type());
+    return dialog.dismiss();
+  });
+  await entry.click();
+  await newProject.click();
+  await expect(palette).not.toBeVisible();
+  await expect(page.locator('#json-name')).toHaveText(projectFile.name);
+  await expect(cue).toContainText('Unsaved subtitle edit');
+  expect(await commandRecent(page, 'file.new')).toBe(false);
+
+  page.once('dialog', dialog => {
+    confirmations.push(dialog.type());
+    return dialog.accept();
+  });
+  await entry.click();
+  await newProject.click();
+  await expect(page.locator('#json-name')).toHaveText('untitled.mosp');
+  await expect(cue).toHaveCount(0);
+  expect(confirmations).toEqual(['confirm', 'confirm']);
+  expect(await page.evaluate(() => window.newProjectPickerCalls)).toBe(0);
+  await expect.poll(() => commandRecent(page, 'file.new')).toBe(true);
+});
+
 test('Failed Open Project and subsequent toolbar open do not record a command recent', async ({ page }) => {
   await disableOnboarding(page);
   await page.goto(server.url);
@@ -587,7 +638,47 @@ test('Save As is recent only after a successful write, not after cancelling', as
   await expect(recentSaveAs).toBeVisible();
 });
 
-test('Save As is recent after a fallback download without a save picker', async ({ page }) => {
+test('WebView Save As is recent only after a successful write, not after cancelling', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await page.evaluate(() => {
+    MaweBoot.SERVER_CONFIG.canSave = true;
+    window.saveAsPrompts = 0;
+    window.prompt = () => {
+      window.saveAsPrompts++;
+      return null;
+    };
+  });
+
+  const entry = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  const saveAs = palette.getByRole('option', { name: /另存为/ });
+  const recentSaveAs = saveAs.getByText('最近使用', { exact: true });
+  const runSaveAs = async () => {
+    await entry.click();
+    await palette.getByRole('combobox').fill('另存为');
+    await saveAs.click();
+    await expect(palette).not.toBeVisible();
+  };
+
+  await runSaveAs();
+  expect(await page.evaluate(() => window.saveAsPrompts)).toBe(1);
+  await entry.click();
+  await expect(saveAs).toBeVisible();
+  await expect(recentSaveAs).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  let savedProject;
+  await mockBoundProjectWrite(page, ({ project }) => { savedProject = project; });
+  await page.evaluate(() => { window.prompt = () => 'palette-save.mosp'; });
+  await runSaveAs();
+  await expect(page.locator('#json-name')).toHaveText('palette-save.mosp');
+  expect(savedProject).toBeTruthy();
+  await entry.click();
+  await expect(recentSaveAs).toBeVisible();
+});
+
+test('Save As is recent after an unbound project copy download', async ({ page }) => {
   await disableOnboarding(page);
   await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
   await page.goto(server.url);
@@ -655,6 +746,45 @@ test('Export project records recent only after a download, and button shares exp
   const result = await page.evaluate(() => ({ projects: window.exportedProjects, options: window.exportPickerOptions }));
   expect(result.projects[1]).toEqual(result.projects[0]);
   expect(result.options.suggestedName).toMatch(/\.mosp$/);
+});
+
+test('WebView Export project records recent only after a download, and button shares export behavior', async ({ page }) => {
+  await disableOnboarding(page);
+  await page.goto(new URL('?maw-webview=1', server.url).href);
+  await page.evaluate(() => {
+    const create = URL.createObjectURL;
+    window.restoreProjectDownload = () => { URL.createObjectURL = create; };
+    URL.createObjectURL = blob => {
+      if (blob.type.startsWith('application/json')) throw new Error('Download unavailable');
+      return create(blob);
+    };
+  });
+
+  const entry = page.locator('#command-palette-open');
+  const palette = page.locator('#command-palette');
+  const exportProject = palette.getByRole('option', { name: /导出工程/ });
+  const recent = exportProject.getByText('最近使用', { exact: true });
+  const runExport = async () => {
+    await entry.click();
+    await palette.getByRole('combobox').fill('导出工程');
+    await exportProject.click();
+    await expect(palette).not.toBeVisible();
+  };
+
+  await runExport();
+  await expect(page.locator('#hint-stack')).toContainText('Download unavailable');
+  await entry.click();
+  await expect(recent).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.evaluate(() => window.restoreProjectDownload());
+  const [download] = await Promise.all([page.waitForEvent('download'), runExport()]);
+  const exported = JSON.parse(readFileSync(await download.path(), 'utf8'));
+  await entry.click();
+  await expect(recent).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  expect(await downloadProjectCopy(page)).toEqual(exported);
 });
 
 

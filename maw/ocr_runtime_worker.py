@@ -14,7 +14,7 @@ if str(_BUNDLE_ROOT) not in sys.path:
 
 from maw.console import configure_utf8_stdio  # noqa: E402
 from maw.ocr_scan import OcrScanRequest, clamp_fps, run_ocr_scan  # noqa: E402
-from maw.postprocess import OutputMode  # noqa: E402
+from maw.postprocess_io import OutputMode  # noqa: E402
 from maw.postprocess_ocr import OcrDedupRequest, OcrRegion, run_ocr_dedup  # noqa: E402
 
 

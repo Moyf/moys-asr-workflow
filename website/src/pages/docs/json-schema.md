@@ -59,6 +59,8 @@ source: "docs/engineering/JSON_SCHEMA.md"
 
 组表不存范围副本。删除或转轨保留剩余字幕的组成员关系；清除最后一个成员后删除空组。Resolve 使用 `moy.asr_subtitle_editor.resolve.v2` 按组区间输出；OTIO 按组的连续区间输出。普通 SRT 包含主轨和启用的叠加轨，新增 overlay 变体默认不进入主 SRT。
 
+Launcher 人工核验后生成双轨翻译工程时，主轨保留剪辑前的原文和字词时间。对已停用或剪后完全隐藏的主句，仅保留它与当前副轨原有的绑定和对应译文，将该译文设为 `disabled: true`。没有原绑定时不新增。实际回填则移除副轨和绑定。投影和回执见 [LLM 字幕后处理协议](../llm-postprocess/#4-本地时间映射)。
+
 ### 旧格式迁移
 
 | 旧字段 | v2 位置 |
@@ -196,6 +198,14 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 | `workspace` | `object` | 否 | 编辑器工作区：四个功能区的窗口布局与显示状态；不影响字幕和波形缓存。服务器版也可使用独立的本机命名工作区库跨工程复用 |
 | `preview` | `object` | 否 | 预览呈现设置。含 `preview.subtitle`（主字幕预览框与样式）、可选的 `preview.extension_subtitle`（副字幕样式）和 `preview.sticker`（表情包预览层）。不影响字幕时间与文本 |
 | `overlay_track` | `object` | 否 | 独立的叠加字幕轨。它的段可以与主轨重叠，但轨内保持时间顺序；用于保存导入 SRT 时出现的双层字幕 |
+
+`media_metadata.source_fingerprint` 是可选的原片全内容摘要：`content-v1:` 加 64 个小写十六进制字符。按顺序将每 4 MiB（尾块按实际长度）的 SHA-256 原始 32 字节结果，接在文件大小（8 字节无符号大端）之后，再计算一次 SHA-256。浏览器与本机算法相同，所有原片字节都参与，播放代理和试听轨不参与。`sample-v1` 等历史抽样结果不能作为自动重连的凭据。
+
+工程 `media` 始终指原片。优先解析工程相对路径；有摘要时，即使原路径仍存在也须核对。旧工程未记摘要时仍可用明确且存在的原路径，但不能自动认领同名候选。原路径失效后，只有同扩展名且全内容相符的本地候选可自动重连。浏览器换片时若无法计算摘要，`media_metadata.source_confirmation_required: true` 使旧关联失效，需手动重连。打开不会自动修改磁盘文件；保存或明确记住关联时记录新证据，旧格式无须提前升级。
+
+Launcher 只预检大文件，Editor 后台逐块核对，关闭服务或切换请求可取消未完成的读取。本机仅在本进程内对未变的文件对象复用核对结果；对象、大小、修改时间或系统变更时间变化时失效。不能确认变更时间时不复用。FLV 播放缓存分别核对原片和代理摘要；试听轨、试听波形与缓存地址不写入工程，不改 `selected_audio_track`、静音扫描或导出选轨规则。
+
+换源或重定位后 `media_metadata.cache_policy: "content-v1"` 表示不要读写仅按原路径和时间认领的旧波形、频谱与响度缓存。清理旧内联数据，按核对后的原片、处理轨和采样密度重新提取并在进程内有限复用；旧 `.mopeaks`、`.quapeaks` 和 `.ReaPeaks` 留在原处。缺少已核对的缓存时，对齐工具不自行开始 FFmpeg 扫描。
 
 `media_metadata.video_fps` 是生成工程时从源视频读取的媒体 FPS，仅作为编辑器切入帧模式时的默认值；它不替代编辑器自己的 `timebase.fps`，用户仍可在项目设置中修改。旧工程没有 `media_metadata` 时继续使用编辑器原有默认值。`video_fps_ratio` 用于保留 `30000/1001` 这类非整数帧率的原始比例。
 
@@ -393,7 +403,7 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 
 工程只保存明确设置的覆盖。缺少 `text` 或 `join` 时分别继承用户默认。用户预设、默认预设 ID 和用户拼合默认值存放在 MAW 用户数据目录的 `editor-processing.json`。新版库缺失时会读取旧 `text-processing-presets.json`，之后首次保存写入新文件。便携页面使用浏览器存储。
 
-- `text` 是有序步骤的副本，空数组表示本工程不预填。步骤用 `type` 区分，`enabled` 为 false 时跳过。`trim`、`capitalize`、`convertChineseNumbers`、`stripMarkdown` 只有类型。`replace` 另含 `find`、`replacement`、`regex`、`caseSensitive`。`wrap` 包含有序的 `wraps`，每项以 `id` 标识，自定义项 `custom` 还包含 `left` 和 `right`。
+- `text` 是有序步骤的副本，空数组表示本工程不预填。步骤用 `type` 区分，`enabled` 为 false 时跳过。`trim`、`capitalize`、`convertChineseNumbers`、`stripMarkdown`、`collapseSpaces` 只有类型。`spaceChineseEnglish` 包含布尔值 `letters`、`numbers`；`punctuationWidth` 的 `direction` 为 `full` 或 `half`。`replace` 另含 `find`、`replacement`、`regex`、`caseSensitive`。`wrap` 包含有序的 `wraps`，每项以 `id` 标识，自定义项 `custom` 还包含 `left` 和 `right`。
 - `join` 是整组拼合参数，包括 `gapMs`（0–10000）、`snapDirection`（`backward` / `forward`）、`absorbShort`、`shortCount`（1–20）、`absorbDirection`（`previous` / `next`）。
 
 ### 1.3 gap_remove 空隙移除
@@ -464,9 +474,10 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 
 - `detector` 固定为 `audio_gate`：扫描波形峰值包络，声音高于 `threshold_db` 时打开 gate，低于 `threshold_db - hysteresis_db` 后才关闭；不会用字幕之间的时间差推断空隙。
 - `gaps[*].source` 和 `gaps[*].origins` 是根据 `provenance` 派生的可读字段：`source` 表示唯一的初始自动来源；`origins` 列出当前区间的全部贡献来源。多个自动来源重叠时 `source` 为 `null`；只有人工覆盖时才为 `manual`。它们不是来源真源，旧客户端可以忽略。
-- `provenance` 是可选的来源真源，当前来源层为 `script_alignment`、`ai_cleanup`、`ai_cleanup_review`、`audio_gate` 与 `manual_overrides`；`legacy` 是兼容读取字段，启用的旧范围会迁入 `audio_gate`，旧的 `removed: false` 范围会迁入 `manual_overrides`，规范化输出中的 `legacy` 为空数组。支持它的新客户端据此分层重扫和重建最终 `gaps`。`ai_cleanup` 层由 AI 口播整理（Launcher 工具箱 / match 步骤的「使用 AI 整理」模式）写入，与 `script_alignment` 一样始终为移除区间；在编辑器中按层恢复或重扫时，其余来源层保持不变。`ai_cleanup_review` 是独立来源层，由用户在编辑器中对待复核 AI 标记选择「静音区段」时写入；它不属于 AI 自动整理结果，始终作为移除区间，并且不会被 `ai_cleanup` 自动整理层的重建或恢复覆盖。
+- `provenance` 是可选的来源真源，当前来源层为 `script_alignment`、`ai_cleanup`、`ai_cleanup_review`、`text_cut`、`audio_gate` 与 `manual_overrides`；`legacy` 是兼容读取字段，启用的旧范围会迁入 `audio_gate`，旧的 `removed: false` 范围会迁入 `manual_overrides`，规范化输出中的 `legacy` 为空数组。支持它的新客户端据此分层重扫和重建最终 `gaps`。AI 口播整理（Launcher 工具箱 / match 步骤的「使用 AI 整理」模式）写入 `ai_cleanup` 层。用户在 MAWE 核对并确认外部 AI 的 `add_gap` 建议后，编辑器也写入这一层。该层与 `script_alignment` 一样始终为移除区间；在编辑器中按层恢复或重扫时，其余来源层保持不变。`ai_cleanup_review` 是独立来源层，由用户在编辑器中对待复核 AI 标记选择「静音区段」时写入；它不属于 AI 自动整理结果，始终作为移除区间，并且不会被 `ai_cleanup` 自动整理层的重建或恢复覆盖。
 - `ai_cleanup_review` 范围可带可选的 `review_marker_id`，指向对应的 `markers[*].id`，使区间与触发该静音操作的待复核标记保持关联。旧记录缺少该字段时，编辑器以来源范围的 `id` 补齐。范围被裁剪或拆分时，拆出的范围可以有各自的 `id`，但保留同一个 `review_marker_id`。取消该标记的静音会按此关联移除对应来源范围。
-- `ai_cleanup` 的可靠局部移除范围可带 `cleanup_scope`：`{ "segment_id": "main-001", "item_start": 0, "item_end": 2, "text": "啊，我这……" }`。索引是源主字幕 `items` 的零基连续区间，`item_end` 不含末项，`text` 是所选项的精确拼接；起止时间直接复制首末项边界。它仅由 cleanup 局部安全校验通过后写入；旧整段 AI 范围不带此字段。Python 与浏览器的来源规范化均保留合法字段。
+- `ai_cleanup` 的可靠局部移除范围可带 `cleanup_scope`：`{ "segment_id": "main-001", "item_start": 0, "item_end": 2, "text": "啊，我这……" }`。索引是源主字幕 `items` 的零基连续区间，`item_end` 不含末项，`text` 是所选项的精确拼接；起止时间直接复制首末项边界。口播整理和 MAWE 的 `add_gap` 均在局部安全校验通过后按此格式写入 `cleanup_scope`，沿用相同的校验与导出投影规则。旧整段 AI 范围不带此字段。Python 与浏览器的来源规范化均保留合法字段。
+- `text_cut` 为编辑器确认的「按词剪切」范围，使用同样的 `cleanup_scope` 字词签名（源字幕 ID、连续 item 索引、精确文本与首末端点）。其移除范围与其他来源取并集，优先服从手工恢复；单独重扫静音或清除文字剪切不覆盖其他来源。该来源的文本投影仅用于去空隙导出，普通导出及原字幕保留原文。
 - 局部移除保留源字幕的稳定 ID、原文、全部 `items` 和 enabled 状态。SRT、ASS、TXT、动态字幕、OTIO 字幕标记和 FCP/XML 导出使用保留内容投影：只认仍存在的 `ai_cleanup.cleanup_scope`，核对主轨 ID、连续索引、精确拼接文字和真实端点，并仅隐藏完全被当前生效 gap 覆盖的所选 item。普通静音、旧整段 AI、`ai_cleanup_review` 或副/叠加轨不能单独授权剪字。普通导出保留源时轴，去空隙导出在投影后统一压缩时间；副轨译文与叠加轨仍保留其独立内容。人工恢复范围或清除自动 AI 来源后，投影恢复相应源字词；后续编辑使映射失配时，保守保留原文，不猜位置。
 - 编辑器源列表保留完整原文，CSS/ASS Canvas 实际播放与导出共享保留内容投影；缓存比较保留字词边界，范围恢复后立即重建。内建标点规整仅迁移规整前已精确核验的 scope 拼接文字；原失配 scope 及普通用户编辑不自动修复。
 - cleanup 专属临时 LLM 协议保留 `keep/review/discard` 整段响应兼容。请求可带 `items` JSON 字符串，解码后仅有临时 `{id,text}`，不发送时间码、路径或工程稳定 ID；保持传输层 `dict[str,str]` 约定。`discard` 可选 `removeItemIds: ["c001:i001", "c001:i002"]`，或多局部 `removeItemRanges: [["c001:i001"], ["c001:i004"]]`，两字段不得同时出现。每组非空、有序、连续、无重复，组间递增且不重叠；`evidence` 必须精确等于所有所选组按原序拼接的原文，不用 `altTakeId`。不存在、乱序、缺可靠时间/文字、数字/限定条件、不能覆盖文稿信息或没有有效剩余，整项降为待复核。每组独立写范围和同范围标记，第二道通读以 `proposed: partial`、`retainedText`、`removedText` 检查真实正文；复核该片段恢复本次所有局部组。
@@ -563,6 +574,18 @@ v1.5 是历史输入，使用顶层 `segments`、`overlay_track`、`multi_subtit
 ### 1.4 preview 预览呈现
 
 `preview.ass_mode` 为可选布尔值，记录当前工程是否启用 ASS 字幕模式；缺失时为 `false`，不会从另一工程或浏览器旧偏好继承。字幕样式与颜色呈现继续保存于工程，ASS 样式库与特殊文本规则仍是可复用的本机配置。
+
+`preview.html_style` 为 2.0 可选工程样式快照。缺失或 `enabled` 不是布尔值 `true` 时沿用原有预览模式。编辑器切换模式时只启用一种样式。
+
+| 字段 | 读取约定 |
+| --- | --- |
+| `x` / `y` / `width` | 数值，分别为字幕框水平中心、底边位置和框宽，单位为画面百分比，范围分别为 0–100、5–100、15–100 |
+| `size` / `radius` | 以 1080p 高度为基准的字号与圆角，范围分别为 12–150、0–100，按画面高度缩放 |
+| `font` / `bold` / `align` | 本机字体名、粗体和 `left` / `center` / `right` 对齐。字体名为空时使用浏览器的中文字体回退 |
+| `color` / `background` / `opacity` | 文字与背景颜色为 `#RRGGBB`。背景不透明度为 0–100，适用于纯色或图片背景 |
+| `imageName` / `imageData` | 可选导入文件名和 `data:image/png;base64,…` 内嵌图片，图片最大 1024×1024，数据 URI 上限 4 MiB。文件名仅供显示 |
+
+读取时，数字取整并限制在支持范围内，缺省或无效样式字段采用内置默认值。带文件名但图片数据缺失或损坏时仍可打开工程和预览纯色底板。重新导入或移除背景图后可继续导出。文本按字面绘制，保存快照时保留原始字幕时间与内容。
 
 `preview.subtitle.speaker_labels.export_enabled` 为可选布尔值，记录是否在字幕导出时附加映射的说话人名称；缺失时为 `false`。它与标签预览的 `enabled` 独立，随工程保存。
 
@@ -757,7 +780,9 @@ v1 输入的 `multi_subtitle` 是可选双语结构；v2 将副轨迁移为 `sec
 
 ## 二、segment 对象
 
-v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.style_id` 必须引用其中的样式；`style.forked` 表示与本机样式库分离。可选布尔字段 `style.font_default` 标记自动建立的系统默认轨道字体；用户选择轨道样式或编辑字体后移除此标记。自动初始化时若本机样式库使用了自定义字体，该字体不是默认值，保存后重开会检查可用性。单句 `assStyle` 独立于轨道样式。工程只记录字体名和样式参数，不包含字体文件。
+v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.style_id` 必须引用其中的样式；`style.forked` 表示与本机样式库分离。可选布尔字段 `style.font_default` 标记自动建立的系统默认轨道字体；用户选择轨道样式或编辑字体后移除此标记。自动初始化时若本机样式库使用了自定义字体，该字体不是默认值，保存后重开会检查可用性。单句使用独立的 `cue_styles` 表。工程只记录字体名和样式参数，不包含字体文件。
+
+可选根字段 `cue_styles` 是数组。条目示例为 `{"id":"cue-style-1","library_id":"ass","style":{"id":"ass","fontSize":64}}`。工程内 ID 唯一，区分大小写；三个轨道角色共用。渲染使用条目的 `style` 对象，保留旧快照中的扩展字段。`library_id` 保存跟随的库 ID，省略即固定。同一参数和跟随状态可共享条目，固定一条字幕不会改变其他句子。加载时双字段 `assStyle` 与 `cue_style_id` 并存、引用悬空或条目 ID 重复均报路径错误。带内联单句样式的旧 v2 文件首次保存时也须另存。
 
 `segments[i]` 的字段定义：
 
@@ -786,9 +811,11 @@ v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.sty
 | `start_frame` | `int` | 否 | 与 `end_frame` 成对出现的帧起始编号；`timebase.unit` 为 `frames` 时由编辑器使用 |
 | `end_frame` | `int` | 否 | 与 `start_frame` 成对出现的帧结束编号，要求 `end_frame > start_frame` |
 | `text` | `string` | **必填** | 字幕显示文本。可含 `\n` 表示换行（在编辑器里渲染为 `<br>`） |
+| `inline_color` | `object` | 否 | 绑定当前文字的句内前景色范围，可与纯粗体叠加，独立于整句色和说话人 |
+| `inline_bold` | `object` | 否 | 可选句内纯粗体范围，绑定当前文字；契约见下方，ASS 模式预览和导出使用 |
 | `items` | `array<object>` | 推荐填 | 字级时间戳数组。用于「双击拆分时按字分配时间」。可填 `[]`，此时拆分会按字符比例估算时间点 |
 | `disabled` | `bool` | 否 | 禁用该字幕；预览、隐藏禁用项和默认导出会跳过它 |
-| `assStyle` | `object` | 否 | 主、副或叠加字幕的独立 ASS 样式快照；缺省继承当前默认样式，不依赖外部样式库 |
+| `cue_style_id` | `string` | 否 | 主、副及叠加轨共用的工程单句样式 ID，必须指向根表 `cue_styles` 中的一项。缺省继承轨道样式 |
 | `assOverride` | `object` | 否 | 主、副和叠加字幕的逐句 ASS 覆盖：可独立保存 PlayRes 坐标与整体缩放；见下方契约 |
 | `speaker` | `string` | 否 | 说话人标签（非空字符串）。保存供应商返回的 opaque ID（如 Soniox 的 `"1"`/`"2"`），不转换为整数或姓名。仅当该段所有带语音 items 都是同一 speaker 时才写入；缺少该字段的旧工程继续有效 |
 | `sticker` | `object\|null` | 否 | 表情包 head 信息。见第四节 |
@@ -796,6 +823,21 @@ v2 工程可在根字段 `styles` 保存 ASS 样式快照，轨道的 `style.sty
 | `color` | `object\|null` | 否 | 颜色标记 head。见第四节 |
 | `color_ref` | `object\|null` | 否 | 引用上方 head 的颜色 |
 | `_dirty` | `bool` | 否 | 旧会话高亮字段；加载时忽略，所有保存入口剥除。新工程不写入 |
+
+### 句内纯粗体范围（可选）
+
+`inline_bold` 示例：`{"schema":"maw.inline-bold.v1","text_crc32":"<text 的 UTF-8 CRC-32 八位小写十六进制>","ranges":[[0,2],[4,6]]}`。CRC-32 仅用于检测文字变化，不是安全校验；范围使用 `text` 的 Unicode 码点偏移，左闭右开，按起点递增、非空且互不重叠。相邻范围先合并，再保守拒绝切开组合标记、变体选择符、肤色修饰符、零宽连接序列和国旗对；此检查不宣称覆盖完整 Unicode 字素规则。消费者须验证 schema、文字指纹、所有范围及最终可见文字边界；任何校验或映射失败均忽略整个字段，不猜测位置。纯粗体只改变字重，不改变颜色或字号；文字编辑后旧指纹不匹配，范围不再生效。ASS 模式预览和 ASS 导出消费该字段，SRT 和 TXT 保持纯文本。
+
+工具箱 AI 组合处理可将有效范围写入主轨句子，输出前另存并保留源工程。范围对应校对和断句后的最终文字；无可靠映射、已有格式或受副轨绑定保护的段保留并提示。离线对比页验证文字指纹后显示粗体变化；页面是独立快照，不回写工程。工作流预设为本机独立配置，不属于 MOSP，只包含用户明确选择的任务开关、最大字数、追加要求和对比页开关。
+
+### 句内前景色范围（可选）
+
+`tracks[*].segments[*].inline_color` 示例为 `{"schema":"maw.inline-color.v1","text_crc32":"<当前 text 的 UTF-8 CRC-32 八位小写十六进制>","ranges":[[0,2,"#008080"],[2,4,"#AA3366"]]}`。
+
+- 每项为 `[start,end,"#RRGGBB"]`。前两项按当前句子文字的 Unicode 码点从零计数，须为整数，左闭右开，非空且不越界。它们不代表时间或 UTF-16 代码单元。
+- 六位十六进制颜色统一为大写。按位置排序、去掉完全重复项、合并同色相邻范围。其余重叠均无效，异色相接处也必须通过与 `inline_bold` 相同的可见字符边界检查。
+- 指纹只检测文字变化。版本、指纹、范围或显示文字映射有误时，忽略整份句内颜色，不影响独立有效的粗体。改字后按最终文字重新绑定，不把旧范围直接套到新字上。
+- ASS 预览与导出使用句内前景色，SRT、TXT 保持纯文本。字段随各轨字幕保存，不写入整句颜色组。核验草稿、会话 ID、本机词库和步骤回执均不属于工程字段。
 
 ### 逐句 ASS 定位与缩放（可选）
 
@@ -1064,7 +1106,7 @@ uv run --no-sync python server-editor/serve.py your_generated.mosp
 | `segments[i].items[k].end_frame` | int | ❌ | 帧编号，与 `start_frame` 成对 |
 | `segments[i].items[k].speaker` | string | ❌ | 说话人 opaque ID |
 | `segments[i].assOverride` | object | ❌ | 可选逐句 ASS 覆盖：`scale` 为 0.10–5.00 的两位倍率，`pos` 为有限 PlayRes x/y 坐标，字段独立且使用该句有效样式锚点；空对象归一化为省略。主、副和叠加字幕均应用该字段 |
-| `segments[i].assStyle` | object | ❌ | 单句 ASS 样式快照；主、副和叠加字幕可保存，缺省使用对应默认样式 |
+| `tracks[*].segments[i].cue_style_id` | string | ❌ | 引用根表 `cue_styles`；读取旧内联 `assStyle` 时按完整内容去重并转为固定引用 |
 | `segments[i].speaker` | string | ❌ | 段内统一说话人才写入 |
 | `segments[i].sticker` | object\|null | ❌ | 表情包 head |
 | `segments[i].sticker_ref` | object\|null | ❌ | `{name, headIdx}` |

@@ -9,6 +9,8 @@ from pathlib import Path
 import tempfile
 from threading import Lock
 
+from maw.file_mutex import file_mutex
+
 
 class RecentProjects:
     LIMIT = 30
@@ -99,11 +101,13 @@ class RecentProjects:
             return self._payload(value, self._editor_entries() if value["enabled"] else {})
 
     def update(self, payload: dict) -> dict:
-        with self.lock:
+        with self.lock, file_mutex(self.path.with_suffix(".lock"), timeout=5):
             value = self._load()
             action = payload.get("action")
             editor = self._editor_entries()
-            hidden = set(value.get("hiddenEditor", [])).intersection(editor)
+            # A detached desktop Editor does not load the Launcher's merged
+            # history. Its empty view must not erase tombstones owned by Launcher.
+            hidden = set(value.get("hiddenEditor", []))
             if action == "enabled":
                 if not isinstance(payload.get("enabled"), bool):
                     raise ValueError("enabled must be a boolean")
@@ -142,6 +146,6 @@ class RecentProjects:
                         value["entries"] = value["entries"][:self.LIMIT]
             else:
                 raise ValueError("Unknown recent project action")
-            value["hiddenEditor"] = sorted(hidden.intersection(editor))
+            value["hiddenEditor"] = sorted(hidden.intersection(editor) if self.editor_history else hidden)
             self._save(value)
             return self._payload(value, editor)

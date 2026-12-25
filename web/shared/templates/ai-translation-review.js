@@ -29,6 +29,57 @@ export const translationReview = (() => {
     return project.tracks;
   }
   function mainTrack(project) { return project.tracks.find(track => track.role === 'main'); }
+  // Reconstruct display text only from source-owned word positions and active
+  // cleanup ranges. An ambiguous projection remains readable but cannot export.
+  function visibleText(cue, gap) {
+    const cuts = gap?.provenance?.sources?.ai_cleanup;
+    if (cue.disabled || !Array.isArray(cuts)) return cue.text;
+    const removed = new Set();
+    for (const cut of cuts) {
+      const scope = cut.cleanup_scope;
+      if (!scope || scope.segment_id !== cue.id) continue;
+      const first = scope.item_start, last = scope.item_end, items = cue.items;
+      if (!Array.isArray(items) || !Number.isInteger(first) || !Number.isInteger(last)
+          || first < 0 || first >= last || last > items.length || cut.start !== items[first].start
+          || cut.end !== items[last - 1].end || scope.text !== items.slice(first, last).map(w => w.text).join('')) {
+        throw new Error('剪辑与原词项不一致，只能查看，不能导出。');
+      }
+      for (let i = first; i < last; i++) {
+        const word = items[i];
+        if (gap.gaps?.some(g => g.removed !== false && g.start <= word.start && word.end <= g.end)) removed.add(i);
+      }
+    }
+    if (!removed.size) return cue.text;
+    let cursor = 0, text = '', end = cue.start;
+    for (const [i, word] of cue.items.entries()) {
+      let token = word.text;
+      if (!i && !/^\s/u.test(cue.text)) token = token.trimStart();
+      if (i === cue.items.length - 1 && !/\s$/u.test(cue.text)) token = token.trimEnd();
+      const at = cue.text.indexOf(token, cursor);
+      if (!token || at < 0 || /[\p{L}\p{N}]/u.test(cue.text.slice(cursor, at))
+          || !Number.isInteger(word.start) || !Number.isInteger(word.end)
+          || word.start < end || word.end <= word.start || word.end > cue.end) {
+        throw new Error('剪辑原文或时间无法核实，只能查看，不能导出。');
+      }
+      text += cue.text.slice(cursor, at) + (removed.has(i) ? '' : token);
+      cursor = at + token.length;
+      end = word.end;
+    }
+    if (/[\p{L}\p{N}]/u.test(cue.text.slice(cursor))) throw new Error('原文词项不完整，只能查看，不能导出。');
+    return (text + cue.text.slice(cursor)).trim();
+  }
+  function boundCues(project, track) {
+    const links = new Map(), ids = new Set(), targets = new Set();
+    for (const link of project.bindings) {
+      if (link.target.track_id !== track.id) continue;
+      if (!link.id || ids.has(link.id) || link.source.track_id !== mainTrack(project).id
+          || links.has(link.source.segment_id) || targets.has(link.target.segment_id)) throw new Error('译文绑定无效。');
+      ids.add(link.id);
+      links.set(link.source.segment_id, link);
+      targets.add(link.target.segment_id);
+    }
+    return links;
+  }
   async function readPacket(review) {
     if (typeof review?.snapshot !== 'string' || !/^[a-f0-9]{64}$/.test(review.sha256)) throw new Error('核对快照或指纹无效。');
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(review.snapshot));
@@ -46,25 +97,52 @@ export const translationReview = (() => {
     const target = new Map(resultSegments.map(cue => [cue.id, cue]));
     const track = packet.mode === 'tracks' ? translationTrack(packet.result, packet.translationTrackId) : null;
     const extensions = new Map((track?.segments || []).map(cue => [cue.id, cue]));
+    const reviewed = packet.reviewed === true;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (reviewed && (mainTrack(packet.source).id !== mainTrack(packet.result).id
+        || !same(packet.source.gap_remove, packet.result.gap_remove)
+        || (track && packet.result.bilingual.active_track_id !== track.id))) throw new Error('主轨、剪辑或副轨不一致。');
+    const links = reviewed && track ? boundCues(packet.result, track) : null;
+    const oldLinks = links && boundCues(packet.source, track);
+    const oldTrack = links && packet.source.tracks.find(t => t.id === track.id && t.role === 'secondary');
+    const oldCues = new Map((oldTrack?.segments || []).map(cue => [cue.id, cue]));
+    if (links && links.size !== extensions.size) throw new Error('译文绑定不完整。');
     const seenTargets = new Set();
     const seen = new Set();
     const expected = sourceSegments.filter(cue => target.has(cue.id)).map(cue => cue.id);
     if (target.size !== expected.length || packet.entries.length !== expected.length) throw new Error('源工程与结果映射不完整。');
     for (const [index, entry] of packet.entries.entries()) {
       const left = source.get(entry.id), right = target.get(entry.id);
-      if (!left || !right || seen.has(entry.id) || entry.id !== expected[index]
-          || entry.source !== left.text || typeof entry.translation !== 'string'
+      const shown = reviewed && left ? visibleText(left, packet.source.gap_remove) : left?.text;
+      const locked = reviewed && (left?.disabled || (!shown && left?.text.trim()));
+      if (!left || !right || seen.has(entry.id) || entry.id !== expected[index] || (reviewed && resultSegments[index].id !== entry.id)
+          || entry.source !== shown || typeof entry.translation !== 'string' || (locked && entry.translation !== shown)
+          || (reviewed && shown.trim() && !entry.translation.trim())
           || entry.start !== left.start || entry.end !== left.end
           || right.start !== left.start || right.end !== left.end
-          || entry.editable !== (!left.disabled && Boolean(left.text.trim()) && (!track || entry.targetId !== null))) throw new Error('字幕映射、原文或时间不一致。');
+          || entry.editable !== (!left.disabled && Boolean(shown.trim()) && (!track || entry.targetId !== null))) throw new Error('字幕映射、原文或时间不一致。');
       if (track) {
         const extension = extensions.get(entry.targetId);
-        if (right.text !== left.text || (entry.targetId === null
-          ? entry.translation.trim() !== left.text.trim()
+        const link = links?.get(entry.id);
+        if (right.text !== left.text || (reviewed && (!same(left, right)
+            || (link?.target.segment_id ?? null) !== entry.targetId))) throw new Error('主副字幕绑定不一致。');
+        if (locked) {
+          const old = oldCues.get(entry.targetId);
+          if (!same(link, oldLinks.get(entry.id)) || (link && (!old || !same(extension, { ...old, disabled: true })))) {
+            throw new Error('停用字幕或原有绑定已变化。');
+          }
+        } else if (entry.targetId === null
+          ? entry.translation.trim() !== shown.trim()
           : !extension || seenTargets.has(entry.targetId) || extension.start !== left.start
-            || extension.end !== left.end || extension.text !== entry.translation)) throw new Error('主副字幕映射不一致。');
+            || extension.end !== left.end || extension.text !== entry.translation
+            || (link && (link.start_offset_ms !== 0 || link.end_offset_ms !== 0))) throw new Error('主副字幕映射不一致。');
         if (entry.targetId !== null) seenTargets.add(entry.targetId);
-      } else if (compose(entry, entry.translation, packet) !== right.text) throw new Error('字幕映射、原文或时间不一致。');
+      } else {
+        const clipped = reviewed && packet.mode === 'backfill' && shown !== left.text;
+        const preserved = clipped && entry.translation === shown;
+        if (clipped && !same(right.items, preserved ? left.items : undefined)) throw new Error('回填词项与核准的可见译文不一致。');
+        if ((preserved ? left.text : compose(entry, entry.translation, packet)) !== right.text) throw new Error('字幕映射、原文或时间不一致。');
+      }
       seen.add(entry.id);
     }
     if (sourceSegments.some(cue => !target.has(cue.id) && cue.text.trim())) throw new Error('结果漏掉非空字幕。');
@@ -89,6 +167,8 @@ export const translationReview = (() => {
     const seen = new Set(), result = JSON.parse(JSON.stringify(packet.result));
     const track = packet.mode === 'tracks' ? translationTrack(result, packet.translationTrackId) : null;
     const targets = new Map((track ? track.segments : mainTrack(result).segments).map(cue => [cue.id, cue]));
+    const originals = packet.reviewed === true && packet.mode === 'backfill'
+      ? new Map(mainTrack(packet.source).segments.map(cue => [cue.id, cue])) : null;
     let changed = 0;
     for (const edit of edits) {
       const entry = entries.get(edit?.id);
@@ -100,9 +180,19 @@ export const translationReview = (() => {
       if (text === entry.translation) continue;
       const cue = targets.get(track ? entry.targetId : edit.id);
       const assembled = compose(entry, text, packet);
-      if (assembled !== cue.text) {
-        cue.text = assembled;
-        delete cue.items;
+      const original = originals?.get(edit.id);
+      const clipped = original && original.text !== entry.source;
+      if (assembled !== cue.text || clipped) {
+        // Only the original visible wording can reuse the pre-cut word timings.
+        const restore = clipped && text === entry.source;
+        cue.text = restore ? original.text : assembled;
+        if (restore) cue.items = original.items;
+        else delete cue.items;
+        for (const [field, schema] of [['inline_bold', 'maw.inline-bold.v1'], ['inline_color', 'maw.inline-color.v1']]) {
+          const style = cue[field];
+          if (style?.schema === schema && Object.keys(style).length === 3 && /^[0-9a-f]{8}$/.test(style.text_crc32)
+              && Array.isArray(style.ranges)) delete cue[field];
+        }
         cue._dirty = true;
       }
       changed += 1;

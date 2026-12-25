@@ -25,7 +25,10 @@ from maw.gui_workflow import (
     run_transcription,
 )
 from maw.output_naming import format_elapsed
-from maw.postprocess_pipeline import PostprocessCancelled, PostprocessPipelineError, enabled_steps
+from maw.postprocess_pipeline import (
+    _REVIEW_STEPS, PostprocessCancelled, PostprocessPipelineError, enabled_steps, review_requires_project,
+)
+from maw.task_publication import PublicationCancelled
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,18 +73,44 @@ def run_batch(
     env_path: Path | None = None,
     ffmpeg_path: Path | None = None,
     ocr_runtime_root: Path | None = None,
+    task=None,
 ) -> dict[str, object]:
     """Run items FIFO, never overlapping workers, and isolate item failures."""
-    manifest = manifest_payload(items, settings)
+    # Managed tasks use the private ledger during the run. Publish the batch
+    # completion manifest once; never replace a user's selected existing file.
+    manifest = manifest_payload(items, settings if task is None else {})
+    manifest_target = manifest_path if task is None else None
     if postprocess is None:
         from maw.postprocess_pipeline import run_postprocess_pipeline
 
         postprocess = run_postprocess_pipeline
-    _write_manifest(manifest_path, manifest)
-    _emit(on_event, {"type": "batch_started", "total": len(items), "manifestPath": str(manifest_path)})
+    if task is None:
+        _write_manifest(manifest_path, manifest)
+    else:
+        if os.path.lexists(manifest_path):
+            raise FileExistsError("The batch completion manifest already exists.")
+        task.update("items", details={"total": len(items)})
+        manifest["taskId"] = task.id
+    _emit(on_event, {"type": "batch_started", "total": len(items), **({"manifestPath": str(manifest_path)} if task is None else {})})
     outcomes: list[dict[str, object]] = []
+    counts = dict.fromkeys(("done", "partial", "failed", "cancelled"), 0)
     reserved: set[Path] = set()
+
+    def record(index, outcome):
+        outcomes.append(outcome)
+        counts[outcome["status"]] += 1
+        # Provider diagnostics belong only to the live UI, including when
+        # outcome fields are projected into the per-item manifest rows.
+        stored = outcome if task is None else {key: value for key, value in outcome.items() if key != "error"}
+        _update_manifest(manifest, index, stored, manifest_target)
+        if task is not None:
+            task.update("items", details=counts)
+        _emit(on_event, {"type": "batch_item", **outcome})
+
     for index, item in enumerate(items):
+        child = task.child() if task is not None else None
+        if child is not None:
+            child.update("items", details={"index": index, "mediaPath": str(item.request.media_path) if item.request else ""})
         if item.preflight_error or item.request is None:
             outcome = {
                 "id": item.item_id,
@@ -90,43 +119,57 @@ def run_batch(
                 "code": item.preflight_code or "batch_item_invalid",
                 "error": item.preflight_error or "Batch item is invalid.",
             }
-            outcomes.append(outcome)
-            _update_manifest(manifest, index, outcome, manifest_path)
-            _emit(on_event, {"type": "batch_item", **outcome})
+            if child is not None:
+                child.finish_if_active("failed")
+                outcome["taskId"] = child.id
+            record(index, outcome)
             continue
         if cancel_event.is_set():
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
-            outcomes.append(outcome)
-            _update_manifest(manifest, index, outcome, manifest_path)
-            _emit(on_event, {"type": "batch_item", **outcome})
+            if child is not None:
+                child.finish_if_active("cancelled")
+                outcome["taskId"] = child.id
+            record(index, outcome)
             continue
         _emit(on_event, {"type": "batch_item", "id": item.item_id, "index": index, "status": "running"})
+        reviewing = False
+        pipeline_result = None
         try:
             request = replace(item.request, srt_path=_batch_unique_output_path(item.request.srt_path, reserved, item.request.media_path))
             reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
             item_t0 = time.perf_counter()
-            result = transcribe(request, cancel_event=cancel_event)
+            managed = None
+            if child is not None:
+                from maw.launcher_task_workflow import ManagedOutput
+
+                request = replace(request, postprocess_plan=_batch_postprocess_plan(request.postprocess_plan)
+                                  if request.postprocess_plan else None)
+                managed = ManagedOutput.create(child, request)
+                managed, result = managed.recognize(request, transcribe)
+            else:
+                result = transcribe(request, cancel_event=cancel_event)
             transcription_elapsed = time.perf_counter() - item_t0
             if request.postprocess_plan:
                 assert postprocess is not None
                 sanitized_plan = _batch_postprocess_plan(request.postprocess_plan)
-                if enabled_steps(sanitized_plan):
-                    pipeline_result = postprocess(
-                    sanitized_plan,
-                    media_path=request.media_path,
-                    project_path=result.json_path,
-                    srt_path=result.srt_path,
-                    env_path=env_path or default_env_path(),
-                    ffmpeg_path=ffmpeg_path,
-                    ocr_runtime_root=ocr_runtime_root,
-                    cancel_event=cancel_event,
-                    llm_settings=request.postprocess_llm_settings,
-                    on_event=lambda event: _emit_item_log(on_event, item, index, event),
+                active = enabled_steps(sanitized_plan)
+                if active:
+                    reviewing = sanitized_plan.get("manualReview") is True and any(
+                        step["id"] in _REVIEW_STEPS for step in active
                     )
-                else:
-                    pipeline_result = None
-            else:
-                pipeline_result = None
+                    pipeline_result = postprocess(
+                        sanitized_plan,
+                        media_path=request.media_path,
+                        project_path=result.json_path,
+                        srt_path=result.srt_path,
+                        env_path=env_path or default_env_path(),
+                        ffmpeg_path=ffmpeg_path,
+                        ocr_runtime_root=ocr_runtime_root,
+                        cancel_event=cancel_event,
+                        llm_settings=request.postprocess_llm_settings,
+                        on_event=lambda event: _emit_item_log(on_event, item, index, event),
+                        **({"managed": managed} if managed is not None else {}),
+                    )
             final_srt = getattr(pipeline_result, "srt_path", result.srt_path)
             final_json: Path | None = getattr(pipeline_result, "project_path", result.json_path)
             final_html: Path | None = getattr(pipeline_result, "html_path", result.html_path)
@@ -139,23 +182,33 @@ def run_batch(
                 postprocess_elapsed=(item_total_elapsed - transcription_elapsed) if pipeline_result is not None else None,
                 media_duration=media_duration_seconds(request.media_path, ffprobe_path=ffmpeg_path),
             )
-            if request.srt_only:
-                if final_json is not None:
+            if managed is not None:
+                if pipeline_result is None:
+                    managed.commit(result.json_path, result.srt_path)
+                delivery = child.ledger.snapshot(child.id)
+                outcome = {
+                    "id": item.item_id, "taskId": child.id, "index": index,
+                    "status": "partial" if delivery["state"] == "partial" else "done",
+                    **delivery["result"],
+                }
+            elif request.srt_only:
+                if final_json is not None and not (reviewing and review_requires_project(result.json_path, final_json)):
                     final_json.unlink(missing_ok=True)
+                    final_json = None
                 if final_html:
                     Path(final_html).unlink(missing_ok=True)
-                final_json = None
                 final_html = None
-            outcome = {
-                "id": item.item_id,
-                "status": "done",
-                "index": index,
-                "srtPath": str(final_srt),
-                "jsonPath": str(final_json or ""),
-                "htmlPath": str(final_html or ""),
-                "videoPath": str(final_video or ""),
-            }
-        except (TranscriptionCancelledError, PostprocessCancelled):
+            if managed is None:
+                outcome = {
+                    "id": item.item_id,
+                    "status": "done",
+                    "index": index,
+                    "srtPath": str(final_srt),
+                    "jsonPath": str(final_json or ""),
+                    "htmlPath": str(final_html or ""),
+                    "videoPath": str(final_video or ""),
+                }
+        except (TranscriptionCancelledError, PostprocessCancelled, PublicationCancelled):
             outcome = {"id": item.item_id, "status": "cancelled", "index": index}
             cancel_event.set()
         except (
@@ -166,6 +219,12 @@ def run_batch(
             TranscriptionProcessError,
             ValueError,
         ) as error:
+            if reviewing and pipeline_result is None and (
+                isinstance(error, ValueError)
+                or isinstance(error, PostprocessPipelineError) and error.failed_step in _REVIEW_STEPS
+            ):
+                # Do not start a new recognition after an unapproved review.
+                cancel_event.set()
             outcome = {
                 "id": item.item_id,
                 "status": "failed",
@@ -173,21 +232,50 @@ def run_batch(
                 "code": file_error_code(error) or ("postprocess_failed" if isinstance(error, PostprocessPipelineError) else (asr_error_code(error, provider=item.request.provider) or "transcription_failed")),
                 "error": redact_asr_text(error, item.request.api_key),
             }
-        outcomes.append(outcome)
-        _update_manifest(manifest, index, outcome, manifest_path)
-        _emit(on_event, {"type": "batch_item", **outcome})
+        if child is not None:
+            if outcome["status"] not in {"done", "partial"}:
+                child.finish_if_active(str(outcome["status"]))
+            outcome["taskId"] = child.id
+        record(index, outcome)
         if outcome["status"] == "cancelled":
             for remaining_index in range(index + 1, len(items)):
                 remaining = items[remaining_index]
                 remaining_outcome = {"id": remaining.item_id, "status": "cancelled", "index": remaining_index}
-                outcomes.append(remaining_outcome)
-                _update_manifest(manifest, remaining_index, remaining_outcome, manifest_path)
-                _emit(on_event, {"type": "batch_item", **remaining_outcome})
+                if task is not None:
+                    pending = task.child()
+                    pending.update("items", state="cancelled", details={"index": remaining_index,
+                                   "mediaPath": str(remaining.request.media_path) if remaining.request else ""})
+                    remaining_outcome["taskId"] = pending.id
+                record(remaining_index, remaining_outcome)
             break
     status = "cancelled" if cancel_event.is_set() else "done"
+    if task is not None:
+        status = ("cancelled" if counts["cancelled"]
+                  else "partial" if counts["partial"] or (counts["failed"] and counts["done"])
+                  else "failed" if counts["failed"] else "done")
     manifest["status"] = status
-    manifest["outcomes"] = outcomes
-    _write_manifest(manifest_path, manifest)
+    manifest["outcomes"] = (
+        [{key: value for key, value in outcome.items() if key != "error"} for outcome in outcomes]
+        if task is not None else outcomes
+    )
+    if task is None:
+        _write_manifest(manifest_path, manifest)
+    else:
+        from maw.task_batch_receipt import publish_batch_intent, save_batch_intent
+
+        prepared = False
+        try:
+            intent = save_batch_intent(task, manifest_path, manifest, counts)
+            prepared = True
+            publish_batch_intent(task, intent)
+        except (OSError, ValueError):
+            status = "partial" if counts["done"] or counts["partial"] else ("cancelled" if status == "cancelled" else "failed")
+            task.update("batch-publish" if prepared else "items", state=status, resumable=prepared, details=counts)
+            _emit(on_event, {"type": "batch_done", "status": status, "outcomes": outcomes,
+                             "code": "background_batch_manifest_failed", "manifestPath": ""})
+            return {"status": status, "manifestPath": "", "outcomes": outcomes}
+        task.update("complete", state="succeeded" if status == "done" else status,
+                    details={"manifestPath": str(manifest_path), **counts}, resumable=False)
     _emit(on_event, {"type": "batch_done", "status": status, "outcomes": outcomes, "manifestPath": str(manifest_path)})
     return {"status": status, "manifestPath": str(manifest_path), "outcomes": outcomes}
 
@@ -220,11 +308,12 @@ def _batch_unique_output_path(path: Path, reserved: set[Path], media_path: Path 
     return candidate
 
 
-def _update_manifest(manifest: dict[str, object], index: int, outcome: Mapping[str, object], path: Path) -> None:
+def _update_manifest(manifest: dict[str, object], index: int, outcome: Mapping[str, object], path: Path | None) -> None:
     raw_items = manifest["items"]
     assert isinstance(raw_items, list)
     raw_items[index] = {**raw_items[index], **dict(outcome)}
-    _write_manifest(path, manifest)
+    if path is not None:
+        _write_manifest(path, manifest)
 
 
 def _write_manifest(path: Path, manifest: Mapping[str, object]) -> None:

@@ -70,13 +70,15 @@ function initializeLauncherProjects() {
     $("projectStopServer").disabled = state.serverStarting || state.serverStopping;
     $("projectOpenEditor").classList.toggle("hidden", !running && !$("jsonPath").value.trim());
     $("projectOpenEditor").disabled = state.serverStarting;
+    $("projectOpenAgentEditor").disabled = state.serverStarting || state.serverStopping;
     $("projectOpenSelected").disabled = state.serverStarting || !$("jsonPath").value.trim();
+    $("projectOpenSelectedAgent").disabled = $("projectOpenSelected").disabled || state.serverStopping;
     $("projectOpenPortable").classList.toggle("hidden", state.config?.standaloneEditorSupported === false);
   }
-  async function openProject(path) {
+  async function openProject(path, options) {
     if (state.serverStarting) return;
     setJsonPath(path);
-    await openServerEditor({ allowBlank: !path });
+    await openServerEditor(options);
   }
   function render() {
     const query = $("recentProjectSearch").value.trim().toLocaleLowerCase();
@@ -98,7 +100,7 @@ function initializeLauncherProjects() {
       if (!entry.exists) time.textContent = t("redesign_project_missing");
       else if (!Number.isNaN(date.getTime())) {
         const today = date.toDateString() === new Date().toDateString();
-        const locale = state.lang === "zh" ? "zh-CN" : "en";
+        const locale = document.documentElement.lang;
         time.textContent = today ? date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }) : date.toLocaleDateString(locale);
         time.title = date.toLocaleString(locale);
       }
@@ -129,10 +131,16 @@ function initializeLauncherProjects() {
     $("clearRecentProjects").disabled = updating || !history.entries.length;
     renderServer();
   }
+  function syncWorkbench(result) {
+    if (typeof renderWorkbenchRecent === "function") {
+      renderWorkbenchRecent(result?.ok && result.enabled !== false && Array.isArray(result.entries) ? result.entries : []);
+    }
+  }
   async function load() {
     const token = ++request;
-    const result = await bridge("get_recent_projects");
+    const result = await bridge("get_recent_projects").catch(() => ({ ok: false }));
     if (token !== request) return result;
+    syncWorkbench(result);
     if (result.ok && Array.isArray(result.entries)) history = result;
     else $("recentProjectStatus").textContent = t("redesign_recent_error");
     updating = false; render();
@@ -141,8 +149,9 @@ function initializeLauncherProjects() {
   async function update(payload) {
     const token = ++request;
     updating = true; render();
-    const result = await bridge("update_recent_projects", payload);
+    const result = await bridge("update_recent_projects", payload).catch(() => ({ ok: false }));
     if (token !== request) return result;
+    syncWorkbench(result);
     updating = false;
     if (result.ok && Array.isArray(result.entries)) { history = result; $("recentProjectStatus").textContent = ""; }
     else $("recentProjectStatus").textContent = t("redesign_recent_error");
@@ -151,15 +160,19 @@ function initializeLauncherProjects() {
   $("recentProjectSearch").addEventListener("input", render);
   $("recordRecentProjects").addEventListener("change", () => { void update({ action: "enabled", enabled: $("recordRecentProjects").checked }); });
   $("clearRecentProjects").addEventListener("click", async () => { if (await confirmAction(t("redesign_clear_recent_confirm"))) await update({ action: "clear" }); });
-  $("projectOpenEditor").addEventListener("click", () => { void openServerEditor(); });
+  $("projectOpenEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: state.serverRunning || Boolean(state.detectedServerUrl) }); });
+  $("projectOpenAgentEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: true, agentPairing: true }); });
   $("projectStopServer").addEventListener("click", () => { void stopEditorServer(); });
   // Let Open perform the media check. A blur check on pointer-down can resize
   // the dialog and move the button away before the click is delivered.
-  $("projectOpenSelected").addEventListener("mousedown", (event) => {
-    if (event.button === 0 && document.activeElement === $("jsonPath")) event.preventDefault();
-  });
+  for (const id of ["projectOpenSelected", "projectOpenSelectedAgent"]) {
+    $(id).addEventListener("mousedown", (event) => {
+      if (event.button === 0 && document.activeElement === $("jsonPath")) event.preventDefault();
+    });
+  }
   $("projectOpenSelected").addEventListener("click", () => { dialog.close(); void openProject($("jsonPath").value.trim()); });
-  $("projectOpenBlank").addEventListener("click", () => { void openProject(""); });
+  $("projectOpenSelectedAgent").addEventListener("click", () => { dialog.close(); void openServerEditor({ agentPairing: true }); });
+  $("projectOpenBlank").addEventListener("click", () => { void openProject("", { allowBlank: true }); });
   $("projectOpenPortable").addEventListener("click", async () => {
     if (state.config?.standaloneEditorSupported === false) return;
     service.close();
@@ -173,6 +186,9 @@ function initializeLauncherProjects() {
   $("aboutGithub").addEventListener("click", () => $("homeLink").click());
   $("aboutGuide").addEventListener("click", () => $("helpGuide").click());
   window.addEventListener("mawpagechange", (event) => { if (["projects", "settings"].includes(event.detail.page)) void load(); });
+  if (state.config?.webviewEditor) {
+    window.addEventListener("focus", () => { if (activePage === "projects" && !updating) void load(); });
+  }
   const previousLanguageChanged = launcherRuntime.onLanguageChanged;
   launcherRuntime.onLanguageChanged = () => { previousLanguageChanged?.(); render(); };
   launcherProjects = { load, renderServer, remember(path) { if (path && history.enabled) void update({ action: "remember", path }); } };

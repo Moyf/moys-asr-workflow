@@ -35,12 +35,26 @@ export function initModuleSource(relativeWebPath, { isolate = true } = {}) {
   // 垫片（调用时经 window 门面解析），保持测试的 context mock 语义。
   const importLines = [...source.matchAll(/^import \{([^}]*)\} from '\.\/([\w-]+)\.js';/gm)];
   const shims = [];
+  if (relativeWebPath === 'shared/editor-i18n.js') {
+    shims.push('var startupStatus = window.MaweBoot?.SERVER_CONFIG?.startupStatus;');
+  }
+  // Load the real locale resolver and bundled JSON for the isolated classic
+  // VM exactly as the production ESM build does (without creating fake labels).
+  for (const statement of ast.body.filter(node => node.type === 'ImportDeclaration')) {
+    const file = path.resolve(webDir, path.dirname(relativeWebPath), statement.source.value);
+    if (statement.source.value.endsWith('.json') && statement.specifiers[0]?.type === 'ImportDefaultSpecifier') {
+      shims.push(`var ${statement.specifiers[0].local.name} = ${fs.readFileSync(file, 'utf8')};`);
+    } else if (statement.source.value === './maw-ui-locale.js' && !statement.specifiers.length) {
+      shims.push(fs.readFileSync(file, 'utf8'));
+    }
+  }
   for (const [, names, target] of importLines) {
     const targetSrc = fs.readFileSync(
       path.resolve(webDir, path.dirname(relativeWebPath), `${target}.js`), 'utf8');
     for (const raw of names.split(',')) {
       const [name, localName = name] = raw.trim().split(/\s+as\s+/);
       if (!name) continue;
+      if (target === 'editor-sticker-revision') continue; // supplied as real pure functions by the fixture
       if (privateFixtureFacadeForExport(targetSrc, name, path.posix.join(path.posix.dirname(relativeWebPath), `${target}.js`))) continue;
       const facade = fixtureFacadeForExport(targetSrc, name);
       if (facade) shims.push(`var ${localName} = (...args) => (globalThis.${facade} ?? window.${facade}).${name}(...args);`);

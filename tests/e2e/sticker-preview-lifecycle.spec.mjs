@@ -21,15 +21,15 @@ test.beforeAll(() => {
     "from PIL import Image; import sys; Image.new('RGB',(24,24),'red').save(sys.argv[1]); Image.new('RGB',(24,24),'blue').save(sys.argv[2])",
     ...roots.map(root => join(root, 'demo.png'))]);
   project = join(directory, 'legacy.mosp');
+});
+
+test.beforeEach(async ({ page }) => {
   writeFileSync(project, JSON.stringify({ media: 'synthetic.mp4', sticker_root: roots[0],
     segments: [
       { start: 0, end: 1000, text: '第一句',
         sticker: { name: 'demo', filename: 'demo.png', rel: 'demo.png', start: 0, end: 1000 } },
       { start: 1000, end: 2600, text: '第二句', sticker_ref: { name: 'demo', headIdx: 0 } },
     ], waveform: generateWaveformPayload(4000) }));
-});
-
-test.beforeEach(async ({ page }) => {
   server = await startServer(project, media, await findFreePort());
   await disableOnboarding(page);
   await page.addInitScript(() => {
@@ -50,11 +50,19 @@ async function seek(page, seconds) {
 }
 
 async function openFrame(page) {
-  await openSettingsPage(page, 'subtitle-style');
-  await page.locator('#ass-mode-toggle').check();
-  await closeSettingsPanels(page);
-  await seek(page, 0.5);
-  await page.locator('#ass-frame-quick-open').click();
+  const [frame] = await Promise.all([
+    page.waitForResponse('**/api/ass-frame', { timeout: 45_000 }),
+    page.waitForRequest('**/api/ass-font-coverage', { timeout: 30_000 }),
+    (async () => {
+      await openSettingsPage(page, 'subtitle-style');
+      await page.locator('#ass-mode-toggle').check();
+      await closeSettingsPanels(page);
+      await seek(page, 0.5);
+      await page.locator('#ass-frame-quick-open').click();
+    })(),
+  ]);
+  expect(frame.ok()).toBe(true);
+  expect(await page.evaluate(() => window.MaweAssFontAliases.pending())).toBe(false);
   await expect(page.locator('#ass-frame-caption')).toContainText('00:00.500');
   await expect(page.locator('#ass-frame-sticker-layer')).toBeVisible();
 }

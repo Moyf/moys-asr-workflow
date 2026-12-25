@@ -25,7 +25,10 @@ from dataclasses import replace
 from functools import cache
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
+from maw.media_identity import source_fingerprint
+from maw.editor_protocol import EditorProtocolInbox
 from maw.project import normalize_project
 from maw.project_tracks import get_main_track, make_project
 import edit
@@ -75,6 +78,78 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         # The first read uses the real builder; class cleanup restores it.
         # Bundle mutation/rebuild regressions live in test_web_build.
         cls.enterClassContext(mock.patch.object(edit, "build_editor_scripts", new=cache(edit.build_editor_scripts)))
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows protocol paths and file locks")
+    def test_protocol_link_requires_same_origin_token_and_pending_request(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / name for name in ("original.mosp", "新工程 & 1.mosp", "broken.mosp")]
+            original, target, broken = paths
+            for path in paths[:2]:
+                path.write_text(json.dumps(make_project([{"start": 10, "end": 700, "text": path.stem}])),
+                                encoding="utf-8")
+            broken.write_text("invalid project", encoding="utf-8")
+
+            project = server_editor.load_project(
+                original, None, None, no_waveform=True, peaks_per_second=100,
+            )
+            with server_editor.EditorServer(("127.0.0.1", 0), project, no_waveform=True) as server:
+                inbox = EditorProtocolInbox(root / "test.lock")
+                server.protocol_inbox = inbox
+                port = server.server_address[1]
+                origin = f"http://127.0.0.1:{port}"
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+
+                def post(action, *, token=server.request_token, request_origin=origin, **fields):
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        connection.request("POST", "/api/project/protocol-link", json.dumps({
+                            "action": action, "requestToken": token, **fields,
+                        }), {"Origin": request_origin, "Content-Type": "application/json"})
+                        response = connection.getresponse()
+                        return response.status, json.loads(response.read())
+                    finally:
+                        connection.close()
+
+                def publish(path):
+                    inbox.publish(f"maw://editor?file={quote(str(path), safe='')}&time=400")
+                    return post("peek")[1]["link"]["id"]
+
+                try:
+                    request_id = publish(target)
+                    self.assertEqual(post("peek", request_origin="https://example.test")[0], 403)
+                    self.assertEqual(post("peek", token="bad")[0], 403)
+                    self.assertEqual(post("open", requestId=request_id, path=str(target))[0], 400)
+                    self.assertEqual(post("dismiss", requestId=request_id)[0], 200)
+                    self.assertEqual(post("peek")[1]["link"], None)
+                    self.assertEqual(server.project.json_path, original.resolve())
+
+                    scope = {**server.project_binding_payload(), "switchPageId": "test", "switchGeneration": 1}
+                    scope = {key: scope[key] for key in (
+                        "bindingGeneration", "sourceMediaId", "switchPageId", "switchGeneration",
+                    )}
+                    server.advance_project_switch(scope)
+                    self.assertEqual(post("open", requestId=publish(broken), **scope)[0], 400)
+                    self.assertEqual(server.project.json_path, original.resolve())
+                    request_id = publish(target)
+                    status, result = post("open", requestId=request_id, **scope)
+                    self.assertEqual((status, result["timeMs"]), (200, 400))
+                    self.assertEqual(server.project.json_path, target.resolve())
+                    self.assertEqual(post("peek")[1]["link"], None)
+                    self.assertEqual(post("open", requestId=request_id, **scope)[0], 409)
+                    inbox.publish("maw://editor?time=625")
+                    time_id = post("peek")[1]["link"]["id"]
+                    keys = ("bindingGeneration", "sourceMediaId")
+                    self.assertEqual(post("seek", requestId=time_id, **{key: scope[key] for key in keys})[0], 409)
+                    self.assertEqual(post("peek")[1]["link"]["id"], time_id)
+                    current = server.project_binding_payload()
+                    self.assertEqual(post("seek", requestId=time_id, **{key: current[key] for key in keys}),
+                                     (200, {"ok": True, "timeMs": 625}))
+                    self.assertIsNone(post("peek")[1]["link"])
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=5)
 
     def test_about_release_url_targets_the_website_release_list(self) -> None:
         project = server_editor.load_blank_project(str(self.stickers))
@@ -747,6 +822,46 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsInstance(warnings, list)
         self.assertNotEqual(png, plain.stdout)
 
+    def test_server_save_and_version_share_one_target_relative_snapshot(self) -> None:
+        target = self.root / "exports" / "字幕.mosp"
+        target.parent.mkdir()
+        initial = make_project([], project_fields={"media": "../clip.mp3"})
+        previous = json.dumps(initial, indent=4, sort_keys=True).replace("\n", "\r\n").encode("utf-8")
+        target.write_bytes(previous)
+        project = server_editor.load_project(target, None, None, no_waveform=True, peaks_per_second=100)
+        clean = make_project(
+            [{"start": 0, "end": 100, "text": "换行\n字幕", "vendor": {"_dirty": "keep"}}],
+            project_fields={"media": "../clip.mp3", "vendor": {"z": 1, "a": 2}},
+        )
+        with server_editor.EditorServer(("127.0.0.1", 0), project) as server:
+            binding = server.project_binding_payload()
+            for expected in (clean, dict(reversed(clean.items()))):
+                data = json.loads(json.dumps(expected))
+                data.update(media=str(self.media), _dirty=True, loudness={"runtime": True})
+                data["bilingual"]["_dirty"] = True
+                get_main_track(data)["_dirty"] = True
+                get_main_track(data)["segments"][0]["_dirty"] = True
+                before = json.dumps(data)
+                receipt = {}
+                with mock.patch.object(server_editor, "normalize_project", wraps=server_editor.normalize_project) as normalize:
+                    saved, version = server.save_project(data, backup_limit=2, binding=binding, binding_result=receipt)
+                normalize.assert_called_once_with(data)
+                self.assertEqual(saved, target)
+                self.assertNotEqual(receipt["contentRevision"], binding["contentRevision"])
+                self.assertEqual(receipt["bindingGeneration"], binding["bindingGeneration"])
+                binding = server.project_binding_payload()
+                self.assertEqual(receipt, {**binding, "ok": True, "committed": True, "warnings": [],
+                                           "filename": target.name, "backup": version.name})
+                self.assertEqual(json.dumps(data), before)
+                self.assertEqual(target.with_suffix(".mosp.bak").read_bytes(), previous)
+                expected = {**expected, "media_metadata": {"source_fingerprint": server_editor.source_fingerprint(self.media)}}
+                expected_bytes = (json.dumps(expected, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+                self.assertEqual(target.read_bytes(), expected_bytes)
+                self.assertNotEqual(version.parent, target.parent)
+                self.assertEqual(version.read_bytes(), expected_bytes)
+                self.assertEqual(server.project.data["media"], "../clip.mp3")
+                previous = expected_bytes
+
     def test_version_backup_does_not_save_or_remember_snapshot(self) -> None:
         self.project_path.write_text(json.dumps(normalize_project(json.loads(self.project_path.read_text(encoding='utf-8')))), encoding='utf-8')
         project = server_editor.load_project(
@@ -812,35 +927,33 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         ):
             self.assertEqual(
                 server_editor.default_settings_path(),
-                self.root / "LocalAppData" / "MAW" / "server-editor-settings.json",
+                self.root / "LocalAppData" / "MAW-Starlight" / "server-editor-settings.json",
             )
 
-    def test_default_settings_read_uses_legacy_file_only_when_new_file_is_absent(self) -> None:
-        primary = self.root / "MAW" / "server-editor-settings.json"
+    def test_default_settings_read_never_uses_legacy_file(self) -> None:
+        primary = self.root / "MAW-Starlight" / "server-editor-settings.json"
         legacy = self.root / "Moy" / "moys-asr-workflow" / "server-editor-settings.json"
         legacy.parent.mkdir(parents=True)
         legacy_settings = server_editor.replace(server_editor.ServerSettings(), auto_open_last_project=False)
         server_editor.write_server_settings(legacy, legacy_settings)
 
-        with mock.patch.object(server_editor, "default_settings_path", return_value=primary), mock.patch.object(
-            server_editor, "legacy_server_settings_path", return_value=legacy
-        ):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}), \
+                mock.patch.object(server_editor, "default_settings_path", return_value=primary):
             loaded = server_editor.load_default_server_settings()
 
-        self.assertFalse(loaded.auto_open_last_project)
+        self.assertTrue(loaded.auto_open_last_project)
         self.assertFalse(primary.exists())
 
     def test_default_settings_read_prefers_new_file_over_legacy_file(self) -> None:
-        primary = self.root / "MAW" / "server-editor-settings.json"
+        primary = self.root / "MAW-Starlight" / "server-editor-settings.json"
         legacy = self.root / "Moy" / "moys-asr-workflow" / "server-editor-settings.json"
         primary.parent.mkdir(parents=True)
         legacy.parent.mkdir(parents=True)
         server_editor.write_server_settings(primary, server_editor.replace(server_editor.ServerSettings(), auto_open_last_project=False))
         server_editor.write_server_settings(legacy, server_editor.replace(server_editor.ServerSettings(), auto_open_last_project=True))
 
-        with mock.patch.object(server_editor, "default_settings_path", return_value=primary), mock.patch.object(
-            server_editor, "legacy_server_settings_path", return_value=legacy
-        ):
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.root), "XDG_DATA_HOME": str(self.root)}), \
+                mock.patch.object(server_editor, "default_settings_path", return_value=primary):
             loaded = server_editor.load_default_server_settings()
 
         self.assertFalse(loaded.auto_open_last_project)
@@ -937,6 +1050,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 ("reading_project", 5),
                 ("validating_project", 20),
                 ("preparing_media", 35),
+                ("verifying_media", 35),
+                ("verifying_media", 40),
                 ("loading_waveform_cache", 40),
                 ("generating_waveform", 50),
                 ("waveform_ready", 60),
@@ -1225,7 +1340,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(project.media_path, media.resolve())
         self.assertEqual(project.data["media"], media.name)
 
-    def test_local_name_fallback_repairs_a_stale_relative_reference(self) -> None:
+    def test_local_name_fallback_needs_explicit_relink_for_legacy_source(self) -> None:
         media = self.root / "新名字.mp4"
         media.write_bytes(b"media")
         project_path = self.root / "新名字.mosp"
@@ -1234,14 +1349,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             encoding="utf-8",
         )
 
+        original = project_path.read_bytes()
+        with self.assertRaises(server_editor.MediaResolutionError):
+            server_editor.load_project(project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100)
         project = server_editor.load_project(
-            project_path,
-            None,
-            str(self.stickers),
-            no_waveform=True,
-            peaks_per_second=100,
+            project_path, str(media), str(self.stickers), no_waveform=True, peaks_per_second=100,
         )
-
+        self.assertEqual(project_path.read_bytes(), original)
         self.assertEqual(project.media_path, media.resolve())
         self.assertEqual(project.data["media"], media.name)
 
@@ -1301,14 +1415,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
             thread.start()
             base_url = f"http://127.0.0.1:{server.server_address[1]}"
+            old_request = urllib.request.Request(f"{base_url}/api/shutdown", method="POST")
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(old_request, timeout=2)
+            self.assertTrue(thread.is_alive())
             request = urllib.request.Request(
-                f"{base_url}/api/shutdown",
+                f"{base_url}/api/starlight/shutdown",
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
             with urllib.request.urlopen(request) as response:
                 self.assertEqual(response.status, 200)
-                self.assertEqual(json.loads(response.read()), {"ok": True, "service": "maw-editor"})
+                self.assertEqual(json.loads(response.read()), {"ok": True, "service": "maw-starlight-editor"})
             thread.join(timeout=2)
             self.assertFalse(thread.is_alive())
 
@@ -2359,7 +2477,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 project_path, None, str(self.stickers), no_waveform=True, peaks_per_second=100,
             )
 
-        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY)
+        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY, progress=mock.ANY)
+        self.assertTrue(callable(convert.call_args.kwargs["progress"]))
         self.assertEqual(project.media_path, converted)
         self.assertEqual(project.source_media_path, source.resolve())
         self.assertEqual(project.data["media"], source.name)
@@ -2383,8 +2502,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIsNotNone(project.data.get("spectral"))
         self.assertIsNotNone(project.data.get("waveform_reapeaks"))
 
-    def test_flv_paired_mp4_still_loads_source_reapeaks(self) -> None:
-        """flv 旁已有配对 mp4（resolve 会把 resolved_path 升级为 mp4）：仍按原始 flv 找 .ReaPeaks。"""
+    def test_flv_with_unrelated_mp4_uses_verified_proxy_and_source_reapeaks(self) -> None:
         source = self.root / "clip.flv"
         source.write_bytes(b"flv-content")
         _write_reapeaks_for(source)
@@ -2393,18 +2511,28 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
         project_path = self.root / "flv.json"
         project_path.write_text(json.dumps({"media": str(source), "segments": []}), encoding="utf-8")
 
-        project = server_editor.load_project(
-            project_path, None, str(self.stickers), no_waveform=False, peaks_per_second=100,
-        )
-
-        self.assertEqual(project.media_path, paired.resolve())
+        proxy = self.root / "verified.mp4"
+        proxy.write_bytes(b"verified")
+        with mock.patch.object(server_editor, "convert_media_for_browser", return_value=proxy) as convert:
+            project = server_editor.load_project(
+                project_path, None, str(self.stickers), no_waveform=False, peaks_per_second=100,
+            )
+        convert.assert_called_once_with(source.resolve(), ffmpeg_path=mock.ANY, progress=mock.ANY)
+        self.assertTrue(callable(convert.call_args.kwargs["progress"]))
+        self.assertEqual(project.media_path, proxy)
+        self.assertEqual(project.source_media_path, source.resolve())
+        self.assertEqual(project.data["media"], source.name)
+        self.assertEqual(paired.read_bytes(), b"mp4-adjacent")
         self.assertIsNotNone(project.data.get("spectral"))
         self.assertIsNotNone(project.data.get("waveform_reapeaks"))
 
     def test_mosp_save_backup_keeps_mosp_extension(self) -> None:
         target = self.root / "copy.mosp"
         target.write_text('{"segments": []}\n', encoding="utf-8")
-        backup = server_editor.write_project_json(target, {"segments": [{"start": 0, "end": 1, "text": "x"}]})
+        _, revision = server_editor.read_project_snapshot(target)
+        backup = server_editor.write_project_json(
+            target, {"segments": [{"start": 0, "end": 1, "text": "x"}]}, expected_revision=revision,
+        ).backup
 
         self.assertIsNotNone(backup)
         self.assertEqual(backup.name, "copy.mosp.bak")
@@ -2945,7 +3073,7 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     try:
                         with urllib.request.urlopen(request) as response:
                             result = json.loads(response.read())
-                            client_binding.update({key: result[key] for key in ("bindingGeneration", "sourceMediaId")})
+                            client_binding.update({key: result[key] for key in ("bindingGeneration", "sourceMediaId", "contentRevision")})
                             return response.status, result
                     except urllib.error.HTTPError as error:
                         return error.code, json.loads(error.read())
@@ -2962,7 +3090,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 normalized_saved_project = make_project(
                     [{"id": "main-cue-1", "start": 0, "end": 1000, "text": "保存后的字幕"}],
                     main_fields={"preview_visible": True, "variant": "plain", "export": {"enabled": True}},
-                    project_fields={"media": self.media.name},
+                    project_fields={"media": self.media.name,
+                                    "media_metadata": {"source_fingerprint": source_fingerprint(self.media)}},
                 )
                 status, result = post({"project": saved_project, "filename": None})
                 self.assertEqual(status, 200)
@@ -3181,6 +3310,71 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 thread.join(timeout=2)
 
 
+    def test_desktop_drop_binds_only_the_dropped_subtitle_project(self) -> None:
+        data = make_project([{"id": "a", "start": 0, "end": 900, "text": "字幕"}])
+        chosen = self.root / "subfolder" / "同名.mosp"
+        chosen.parent.mkdir()
+        other = self.root / chosen.name
+        for path in (chosen, other):
+            path.write_text(json.dumps(data), encoding="utf-8")
+        original = other.read_bytes()
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=self.root / "settings.json", no_waveform=True,
+        ) as server:
+            def attach(ticket, name=chosen.name, project=data):
+                binding = dict(server.project_binding_payload(), dropTicket=ticket)
+                return server.attach_project(name, project, binding=binding)
+
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(str(chosen))
+            with self.assertRaises(server_editor.AttachProjectError):
+                server.stage_project_drop(Path("relative.mosp"), None)
+            with self.assertRaises(server_editor.AttachProjectError):
+                server.stage_project_drop(chosen, other)
+            old = server.stage_project_drop(other, None)
+            current = server.stage_project_drop(chosen, None)
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(old)
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(current, "wrong.mosp")
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(server.stage_project_drop(chosen, None), project=make_project([]))
+            self.assertIsNone(server.project.json_path)
+
+            ticket = server.stage_project_drop(chosen, None)
+            project = attach(ticket)
+            self.assertEqual(project.json_path, chosen)
+            self.assertIsNone(project.media_path)
+            with self.assertRaises(server_editor.AttachProjectError):
+                attach(ticket)
+            edited = json.loads(json.dumps(project.data))
+            get_main_track(edited)["segments"][0]["text"] = "保存回原工程"
+            server.save_project(edited)
+            saved = json.loads(chosen.read_text(encoding="utf-8"))
+            self.assertEqual(get_main_track(saved)["segments"][0]["text"], "保存回原工程")
+            self.assertEqual(other.read_bytes(), original)
+
+    def test_desktop_drop_resolves_relative_or_paired_media_without_overwriting_legacy(self) -> None:
+        path = self.root / "old.json"
+        legacy = {"media": self.media.name, "segments": [{"start": 0, "end": 900, "text": "原字幕"}]}
+        original = json.dumps(legacy)
+        path.write_text(original, encoding="utf-8")
+        with server_editor.EditorServer(
+            ("127.0.0.1", 0), server_editor.load_blank_project(str(self.stickers)),
+            settings_path=self.root / "settings.json", no_waveform=True,
+        ) as server:
+            for paired in (None, self.other_media):
+                with self.subTest(paired=paired is not None):
+                    ticket = server.stage_project_drop(path, paired)
+                    binding = dict(server.project_binding_payload(), dropTicket=ticket)
+                    project = server.attach_project(path.name, normalize_project(legacy), binding=binding)
+                    self.assertEqual(project.source_media_path, paired or self.media)
+                    self.assertTrue(project.requires_migration_save_as)
+                    with self.assertRaises(server_editor.SaveProjectError):
+                        server.save_project(project.data)
+                    self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_attach_endpoint_binds_browser_opened_project_and_enables_save(self) -> None:
         blank_project = server_editor.load_blank_project(str(self.stickers))
         settings_path = self.root / "server-editor-settings.json"
@@ -3215,13 +3409,18 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
                 legacy_project = {
                     "media": str(self.media),
-                    "segments": [{"start": 0, "end": 1000, "text": "浏览器打开的字幕"}],
+                    "segments": [
+                        {"start": 0, "end": 1000, "text": "浏览器打开的字幕", "assStyle": {"fontSize": 42}},
+                        {"start": 1000, "end": 2000, "text": "同一个样式", "assStyle": {"fontSize": 42.0}},
+                    ],
                 }
-                # The browser normalizes a legacy project before asking the
-                # server to take it over, while the on-disk copy still has no
-                # IDs. The server must apply the same deterministic migration to
-                # both copies before comparing their subtitle content.
-                browser_project = normalize_project(legacy_project)
+                # JSON.parse/stringify in the browser treats 42 and 42.0 as
+                # the same number, so the two cues share one migrated entry.
+                first, second = legacy_project["segments"]
+                browser_project = normalize_project({
+                    **legacy_project, "segments": [first, {**second, "assStyle": {"fontSize": 42}}],
+                })
+                self.assertEqual(len(browser_project["cue_styles"]), 1)
 
                 # 失败矩阵：任何一项不满足都不得绑定工程路径。
                 notes = self.root / "notes.txt"
@@ -3259,6 +3458,13 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
 
                 # 磁盘上的同名工程与浏览器副本一致：接管并恢复媒体与保存。
                 self.project_path.write_text(json.dumps(legacy_project), encoding="utf-8")
+                changed_style = {**browser_project["cue_styles"][0], "style": {"fontSize": 43}}
+                status, result = post("/api/project/attach", {
+                    "fileName": "clip.json", "project": {**browser_project, "cue_styles": [changed_style]},
+                })
+                self.assertEqual(status, 400)
+                self.assertIn("内容不一致", result["error"])
+                self.assertIsNone(server.project.json_path)
                 status, result = post("/api/project/attach", {"fileName": "clip.json", "project": browser_project})
                 self.assertEqual(status, 200)
                 self.assertTrue(result["ok"])
@@ -3286,7 +3492,8 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     make_project(
                         [{"id": "main-cue-1", "start": 0, "end": 1000, "text": "接管后保存"}],
                         main_fields={"preview_visible": True, "variant": "plain", "export": {"enabled": True}},
-                        project_fields={"media": self.media.name},
+                        project_fields={"media": self.media.name,
+                                        "media_metadata": {"source_fingerprint": source_fingerprint(self.media)}},
                     ),
                 )
             finally:

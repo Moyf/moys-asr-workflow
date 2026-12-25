@@ -112,6 +112,14 @@ for (const role of ['main', 'extension', 'overlay', 'linked']) {
       expect(segments[0].items[0].end).toBe(3000);
       expect(segments[1].items[0].start).toBe(3000);
     }
+    const toast = page.locator('#hint-stack-bottom-right .hint-card.hint-success').filter({ hasText: '拆分' }).last();
+    expect(await toast.isVisible()).toBe(true);
+    expect(await toast.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none');
+    expect(await page.locator('#undo-btn').evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    })).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`${role}-split-undo.png`) });
     await page.locator('#undo-btn').click();
     const restored = await page.evaluate((role) => (role === 'overlay' ? AsrEditorUtils.getOverlayTrack(MaweBoot.DATA).segments
       : role === 'extension' ? AsrEditorUtils.getExtensionTrack(MaweBoot.DATA).segments : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments), role);

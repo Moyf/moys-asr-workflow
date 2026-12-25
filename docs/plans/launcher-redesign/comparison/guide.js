@@ -286,8 +286,7 @@ function initializeLauncherOnboarding() {
     }
     if(action==="advanced"){
       $("navTranscribe").click();
-      if($("recognitionExpand").getAttribute("aria-expanded")!=="true")$("recognitionExpand").click();
-      $("provider").focus();
+      $("reviewKeyLink").click();
     }
     if(action==="obtain")obtain();
     if(action==="sample")sample();

@@ -8,7 +8,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    createRow(startMs, endMs, rowIndex, basic, groupBadges = null) {
+    createRow(startMs, endMs, rowIndex, basic, groupBadges = null, bindingMarkers = undefined) {
       const row = /** @type {import('./waveform-types.js').WaveformRow} */ (document.createElement('div'));
       row.className = 'waveform-row';
       const multiLane = this.options.multiSubtitleVisible?.() === true;
@@ -48,7 +48,7 @@ export function createWaveformModule(dependencies) {
       row.appendChild(splitFlash);
 
       this.appendGapBlocks(row, startMs, endMs);
-      this.appendCueBlocks(row, startMs, endMs, groupBadges || this.computeGroupBadgesCached(this.options.getSegments('main')));
+      this.appendCueBlocks(row, startMs, endMs, groupBadges || this.computeGroupBadgesCached(this.options.getSegments('main')), bindingMarkers);
       this.refreshCueDragImpactRanges(row);
       // 通用 Marker / Region 轨道：遵守标记编辑开关，启用时空轨也可添加标记。
       this.appendMarkerTrack(row, startMs, endMs);
@@ -75,13 +75,14 @@ export function createWaveformModule(dependencies) {
           this.beginGapRangeDrag(event, row, { removed: true });
           return;
         }
-        // Ctrl(Cmd)+左键拖动空白处：按拖动范围创建一条指定时长字幕。
+        // Ctrl(Cmd)+左键拖动空白处（文本打轴时可直接左键拖动）：按范围创建字幕。
         // 命中字幕块或静音空隙时保留各自已有的选择/边界操作。
         // 叠加轨启用时，主轨被占用的位置不再直接拒绝：改为把创建拖动转入
         // 叠加轨（叠加字幕允许与主字幕时间重叠）；叠加轨同轨仍不重叠。
+        const textTiming = event.ctrlKey || event.metaKey ? null : this.options.getTextTimingEntry?.();
         if (
           event.button === 0 &&
-          (event.ctrlKey || event.metaKey) &&
+          (event.ctrlKey || event.metaKey || textTiming) &&
           !event.shiftKey &&
           !event.altKey &&
           !(/** @type {Element | null} */ ((/** @type {HTMLElement} */ (event.target)).closest('.waveform-cue-block, .waveform-gap-block')))
@@ -104,7 +105,7 @@ export function createWaveformModule(dependencies) {
           }
           event.preventDefault();
           event.stopPropagation();
-          this.beginCreateCueDrag(event, row, track);
+          this.beginCreateCueDrag(event, row, track, textTiming);
           return;
         }
         // Shift+左键在空白处拖动：框选字幕块（追加进现有多选），
@@ -168,7 +169,7 @@ export function createWaveformModule(dependencies) {
         const wordQuickEdit = this._wordQuickEditDoubleClickTime && Date.now() - this._wordQuickEditDoubleClickTime <= 500;
         this._wordQuickEditDoubleClickTime = 0;
         if (wordQuickEdit || (/** @type {Element | null} */ ((/** @type {HTMLElement} */ (event.target)).closest('.waveform-cue-block, .waveform-gap-block, .waveform-word-block, .waveform-word-boundary')))) return;
-        if (event.ctrlKey || event.metaKey) return;
+        if (event.ctrlKey || event.metaKey || this.options.getTextTimingEntry?.()) return;
         event.preventDefault();
         this.options.togglePlayback();
       });
@@ -289,7 +290,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    appendCueBlocks(row, startMs, endMs, groupBadges = null) {
+    appendCueBlocks(row, startMs, endMs, groupBadges = null, bindingMarkerTargets = this.options.getBindingMarkerTargets?.() || {}) {
       // 传统模式沿用旧版系统光标（ew-resize）；原创边界光标只在
       const multiLane = this.options.multiSubtitleVisible?.() === true;
       // 单行波形始终上下等高分层（双语只增补底部译文格，不改变叠加轨与
@@ -299,7 +300,6 @@ export function createWaveformModule(dependencies) {
         this.options.wordTiming?.enabled, this.settings.mode, this.settings.rowHeight, multiLane);
       const segments = this.options.getSegments('main');
       const selected = this.options.getSelection('main');
-      const bindingMarkerTargets = this.options.getBindingMarkerTargets?.() || {};
       const mainBindingMarkers = bindingMarkerTargets.main;
       const now = this.currentTimeMs();
       const activeMainIndex = findActiveCueIndex(segments, now);
@@ -388,7 +388,7 @@ export function createWaveformModule(dependencies) {
         block.addEventListener('dblclick', (event) => {
           event.preventDefault();
           event.stopPropagation();
-          if (event.ctrlKey || event.metaKey) return;
+          if (event.ctrlKey || event.metaKey || this.options.getTextTimingEntry?.()) return;
           // 双击在点击的字幕块片段上方弹出快速编辑气泡（跨行字幕跟随
           // 鼠标点击位置）；不再聚焦底部字幕编辑面板。字词时间码模式下
           // 同样放行：气泡提交走 syncTextChange，句文本与字词文字保持同步。
@@ -497,6 +497,7 @@ export function createWaveformModule(dependencies) {
           block.addEventListener('dblclick', (event) => {
             event.preventDefault();
             event.stopPropagation();
+            if (this.options.getTextTimingEntry?.()) return;
             this.openCueQuickEdit('overlay', index, block, event);
           });
           row.appendChild(block);
@@ -545,7 +546,7 @@ export function createWaveformModule(dependencies) {
         block.addEventListener('dblclick', (event) => {
           event.preventDefault();
           event.stopPropagation();
-          if (event.ctrlKey || event.metaKey) return;
+          if (event.ctrlKey || event.metaKey || this.options.getTextTimingEntry?.()) return;
           this.openCueQuickEdit('extension', index, block, event);
         });
         row.appendChild(block);
@@ -898,6 +899,7 @@ export function createWaveformModule(dependencies) {
       const rows = [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
       if (!rows.length) return;
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
+      const bindingMarkers = this.options.getBindingMarkerTargets?.() || {};
       rows.forEach((row) => {
         // 绑定、解绑和字幕时间变化只影响覆盖层；保留已有行与 Canvas，
         // 避免重新采样/绘制波形导致操作出现一帧卡顿。
@@ -907,7 +909,7 @@ export function createWaveformModule(dependencies) {
           row,
           Number(row.dataset.startMs),
           Number(row.dataset.endMs),
-          groupBadges,
+          groupBadges, bindingMarkers,
         );
       });
       const drag = this.drag;
@@ -1158,7 +1160,12 @@ export function createWaveformModule(dependencies) {
       const segment = this.options.getSegments('main')[index];
       if (!segment) return;
       (/** @type {NodeListOf<HTMLElement>} */ (this.content.querySelectorAll(`.waveform-cue-block[data-track="main"][data-idx="${index}"] .waveform-cue-label`)))
-        .forEach((label) => { label.textContent = segment.text.replace(/\s+/g, ' '); });
+        .forEach((label) => {
+          label.textContent = segment.text.replace(/\s+/g, ' ');
+          if (this.settings.showCueTooltip === true && label.parentElement) {
+            label.parentElement.title = label.textContent;
+          }
+        });
     }
 
 

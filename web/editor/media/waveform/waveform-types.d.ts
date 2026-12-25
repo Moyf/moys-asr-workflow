@@ -16,8 +16,8 @@ type WaveformMethods =
   DescriptorValues<ReturnType<typeof import('./cue-drag-update.js').createWaveformModule>, 'moveCueDrag' | 'updateCueDragImpacts' | 'moveDragDelta' | 'applySelectedMoveDrag' | 'applyMoveDrag' | 'applyResizeDrag' | 'applyBoundaryDrag' | 'endCueDrag'> &
   DescriptorValues<ReturnType<typeof import('./cue-drag.js').createWaveformModule>, 'beginCueDrag' | 'isSharedBoundary' | 'beginIndependentEdgeDrag' | 'beginSharedBoundaryZoneDrag' | 'cueDragDurationMs' | 'cueTiming' | 'cueTimingDuration' | 'cueTimingValueFromMs' | 'cueTimingValueToMs' | 'formatCueTiming' | 'captureSelectedMoveTracks' | 'reindexSelectedMoveTracks' | 'restoreSelectedMoveDrag' | 'captureCueDragOriginals' | 'rebaseCueDragToTrack'> &
   DescriptorValues<ReturnType<typeof import('./gap-drag.js').createWaveformModule>, 'beginGapBoundaryDrag' | 'beginGapMoveDrag' | 'gapMoveTarget' | 'moveGapMoveDrag' | 'scheduleGapMovePreview' | 'clearGapMovePreview' | 'previewGapMoveDrag' | 'endGapMoveDrag' | 'refreshGapBlocks' | 'clearGapBoundaryPreview' | 'appendGapBoundaryPreview' | 'previewGapBoundaryDrag' | 'moveGapBoundaryDrag' | 'scheduleGapPreview' | 'endGapBoundaryDrag' | 'beginGapRangeDrag' | 'gapRangePointerTime' | 'clearGapRangePreviews' | 'layoutGapRangePreview' | 'moveGapRangeDrag' | 'endGapRangeDrag'> &
-  DescriptorValues<ReturnType<typeof import('./input.js').createWaveformModule>, 'seekFromPointer' | 'seekFromCue' | 'beginCreateCueDrag' | 'captureRowGeometry' | 'trackAtPoint' | 'isCueTimeOccupied' | 'clampCreateCueTime' | 'beginBlockedCueCreateDrag' | 'timeFromPointer' | 'timeFromPointerUnbounded' | 'flashSplitAtTime' | 'getSplitPointAtTime' | 'timeMsAtPoint' | 'beginPlayheadDrag' | 'beginMarqueeDrag' | 'handleWheel'> &
-  DescriptorValues<ReturnType<typeof import('./markers.js').createWaveformModule>, 'getMarkers' | 'appendMarkerTrack' | 'appendMarkerElement' | 'refreshMarkerOverlay' | 'openMarkerQuickEdit' | 'syncMarkerQuickEdit' | 'positionMarkerQuickEdit' | 'closeMarkerQuickEdit' | 'findMarkerRowAtClientY' | 'markerPointerGeometry' | 'markerPointerTimeMs' | '_beginMarkerPointerTracking' | '_teardownMarkerPointerTracking' | 'beginMarkerDrag' | 'beginMarkerCreateDrag' | 'moveMarkerDrag' | 'applyMarkerDragTime' | 'markerEdgeAutoScroll' | 'stopMarkerEdgeAutoScroll' | 'clearMarkerDragPreviews' | 'refreshMarkerDragPointerLine' | 'updateMarkerDragPreview' | 'endMarkerDrag'> &
+  DescriptorValues<ReturnType<typeof import('./input.js').createWaveformModule>, 'rowAtPointerY' | 'seekFromPointer' | 'seekFromCue' | 'beginCreateCueDrag' | 'captureRowGeometry' | 'trackAtPoint' | 'isCueTimeOccupied' | 'clampCreateCueTime' | 'beginBlockedCueCreateDrag' | 'timeFromPointer' | 'timeFromPointerUnbounded' | 'flashSplitAtTime' | 'getSplitPointAtTime' | 'timeMsAtPoint' | 'beginPlayheadDrag' | 'beginMarqueeDrag' | 'handleWheel'> &
+  DescriptorValues<ReturnType<typeof import('./markers.js').createWaveformModule>, 'getMarkers' | 'appendMarkerTrack' | 'appendMarkerElement' | 'refreshMarkerOverlay' | 'openMarkerQuickEdit' | 'syncMarkerQuickEdit' | 'positionMarkerQuickEdit' | 'closeMarkerQuickEdit' | 'discardMarkerQuickEdit' | 'findMarkerRowAtClientY' | 'markerPointerGeometry' | 'markerPointerTimeMs' | '_beginMarkerPointerTracking' | '_teardownMarkerPointerTracking' | 'beginMarkerDrag' | 'beginMarkerCreateDrag' | 'moveMarkerDrag' | 'applyMarkerDragTime' | 'markerEdgeAutoScroll' | 'stopMarkerEdgeAutoScroll' | 'clearMarkerDragPreviews' | 'refreshMarkerDragPointerLine' | 'updateMarkerDragPreview' | 'endMarkerDrag'> &
   DescriptorValues<ReturnType<typeof import('./media.js').createWaveformModule>, 'attachPlayer' | 'setMediaAvailable' | 'setPayload' | 'getPayload' | 'hasPayloadForFile' | 'setSpectralPayload' | 'setReapeaksWaveform' | 'activeWaveShape' | 'getGapRemoveDetectionData' | 'processFile' | 'waitForPlayerDuration' | 'updateTimelineStatus' | 'sourceDurationMs' | 'durationMs' | 'cueEditLimitMs' | 'currentTimeMs' | 'centerBasicOnCurrentTime'> &
   DescriptorValues<ReturnType<typeof import('./playback.js').createWaveformModule>, 'updatePlayback' | 'getNavigationSnapshot' | 'restoreNavigation' | 'positionPlayheads'> &
   DescriptorValues<ReturnType<typeof import('./pointer.js').createWaveformModule>, 'pointerTimeMs' | 'refreshPointerLine' | 'showPointerLine' | 'hidePointerLine' | 'isCueBoundaryDrag' | 'findVisibleWaveformRowAtPoint' | 'findVisibleWaveformRowAtY' | 'findVisibleWaveformRowForTime' | 'cueBoundaryDragTimeMs' | 'showDragPointerLineAtTime' | 'refreshBoundaryDragPointerLine' | 'restorePointerLineAfterBoundaryDrag' | 'scheduleHoverSeekPreview' | 'cancelHoverSeekPreview' | 'flushHoverSeekPreview'> &
@@ -104,8 +104,10 @@ export interface CueCreateState {
   pointerId: number; row: HTMLElement; geometry: RowGeometry; startMs: number;
   currentMs: number; startClientX: number; startClientY: number;
   lastEvent: PointerEvent; previews: Map<WaveformRow, HTMLDivElement>; frame: number;
-  finish: ((cancelled?: boolean) => void) | null;
+  textTiming: TextTimingEntry | null;
+  finish: ((commit: boolean) => void) | null;
 }
+export interface TextTimingEntry { session: number; index: number; text: string }
 export interface MarkerDragState {
   pointerId: number; mode: string; row: HTMLElement; captureTarget: HTMLElement;
   startClientX: number; startClientY: number; moved: boolean; frame: number;
@@ -210,9 +212,11 @@ export interface WaveformOptions {
   moveGap?(...args: unknown[]): void;
   applyGapRange?(...args: unknown[]): void;
   addCueRange?(startMs: number, endMs: number, x: number, y: number, track?: string,
-    options?: { initialText?: string | null }): { track_id: string, segment_id: string } | undefined;
+    options?: { initialText?: string | null; textTiming?: TextTimingEntry | null }): { track_id: string, segment_id: string } | undefined;
+  getTextTimingEntry?(): TextTimingEntry | null;
   onPlayheadDragStateChange?(...args: unknown[]): void;
   onMarkerQuickEditFields?(...args: unknown[]): void;
+  getProjectEpoch?(): number;
   onMarkerQuickEditDelete?(...args: unknown[]): void;
   onMarkerCreateRegion?(...args: unknown[]): void;
   onMarkerAdd?(startMs: number): Marker | null;
@@ -242,7 +246,7 @@ export interface WaveformState {
   basicWindowStartMs: number; manualFollowUntil: number; multiRange: number[];
   activeIndex: number; activeExtensionIndex: number; activeOverlayIndex: number;
   activeVisualHit: boolean; activeExtensionVisualHit: boolean; activeOverlayVisualHit: boolean;
-  drag: CueDragState | null; createCueDrag: CueCreateState | null;
+  drag: CueDragState | null; createCueDrag: CueCreateState | Pick<CueCreateState, 'textTiming' | 'finish'> | null;
   gapRangeDrag: GapDragState | null; gapBoundaryDrag: GapDragState | null; gapMoveDrag: GapDragState | null;
   gapMovePreviewFrame: number; gapPreviewFrame: number; suppressGapClickUntil: number;
   autoScrolling: boolean; autoScrollTarget: number | null; navigationRestoring: boolean;
@@ -272,9 +276,12 @@ export interface WaveformState {
   _gapRangeMove: (event: PointerEvent) => void; _gapRangeEnd: (event: PointerEvent) => void;
   markerQuickEdit: {
     markerId: string;
+    hasPendingName: () => boolean;
+    commitName: () => void;
     element: HTMLElement;
     anchor: {left: number; top: number; height: number};
     resizeObserver: ResizeObserver;
+    active: boolean;
   } | null;
   _markerQuickEditOutside: ((event: PointerEvent) => void) | null;
   _markerQuickEditKey: ((event: KeyboardEvent) => void) | null;

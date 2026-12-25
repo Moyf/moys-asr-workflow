@@ -798,29 +798,29 @@ for (const { timebase, startFrame } of [
 }
 
 test('saving focused cue panel text syncs word labels before resetting the edit snapshot', async ({ page }) => {
-  await page.evaluate(() => {
+  // Acquire a real, revision-bound file through Save As, not by assigning an
+  // uninitialized handle directly to the Editor's private state.
+  expect(await page.evaluate(async () => {
     MaweSettings.updateEditorSettings({ cueEditorCancelOnEscape: true });
-    const handle = {
-      name: 'word-label-save.mosp',
-      async getFile() { return { size: 0 }; },
-      async createWritable() {
-        return {
-          async write(blob) { window.__savedWordLabelProject = JSON.parse(await blob.text()); },
-          async close() {},
-        };
-      },
-    };
-    MaweServerSave.projectFileHandle = handle;
-    // This legacy fixture requires v2 Save As before the existing handle can be used.
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle('word-label-save.mosp', { create: true });
     window.showSaveFilePicker = async () => handle;
-  });
+    window.readSavedWordLabel = async () => {
+      const project = JSON.parse(await (await handle.getFile()).text());
+      return AsrEditorUtils.getMainTrack(project).segments[0];
+    };
+    return await MaweProjectSave.saveProjectAsToFile() && MaweServerSave.projectFileHandle === handle;
+  })).toBe(true);
   await page.locator('.cue[data-idx="0"]').click();
   const panel = page.locator('#cue-panel-text');
   await panel.fill('我最喜欢！');
   await panel.press('Control+s');
-  await expect.poll(() => page.evaluate(() => window.__savedWordLabelProject
-    ? AsrEditorUtils.getMainTrack(window.__savedWordLabelProject).segments[0].text : null)).toBe('我最喜欢！');
-  expect(await page.evaluate(() => AsrEditorUtils.getMainTrack(window.__savedWordLabelProject).segments[0].items.map(item => item.text)))
+  // Closing a writable replaces the prior OPFS snapshot. Read only after
+  // the keyboard save has acknowledged the edit and released that snapshot.
+  await expect.poll(() => page.evaluate(() => !MaweServerSave.projectSaveInFlight
+    && !MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+  expect(await page.evaluate(async () => (await window.readSavedWordLabel()).text)).toBe('我最喜欢！');
+  expect(await page.evaluate(async () => (await window.readSavedWordLabel()).items.map(item => item.text)))
     .toEqual(['我', '最喜欢！']);
   await expect(panel).toBeFocused();
   expect((await source(page)).items.map(item => item.text)).toEqual(['我', '最喜欢！']);

@@ -9,6 +9,7 @@ from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from maw.media import MediaStatus, project_media_reference, resolve_project_media
+from maw.media_identity import source_fingerprint
 from maw.project_io import rebase_project_media, write_mosp
 from tests.test_local_editor_server import server_editor
 from tests.compact_assertions import CompactContainerAssertions
@@ -55,6 +56,75 @@ class ProjectMediaReferenceTests(CompactContainerAssertions, unittest.TestCase):
         data = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual(resolve_project_media(target, data).resolved_path, moved / self.media.name)
 
+    def test_moves_across_path_styles_with_replaced_exact_file_and_unchanged_original(self) -> None:
+        identity = source_fingerprint(self.media)
+        impostor = self.output.parent / self.media.name
+        impostor.write_bytes(b"other")
+        self.assertEqual(impostor.stat().st_size, self.media.stat().st_size)
+        for reference in (self.media.name, "..\\" + self.media.name,
+                          "C:\\旧目录\\" + self.media.name, "/Volumes/旧目录/" + self.media.name):
+            with self.subTest(reference=reference):
+                project = {"media": reference, "media_metadata": {"source_fingerprint": identity}, "segments": []}
+                self.output.write_text(json.dumps(project), encoding="utf-8")
+                original = self.output.read_bytes()
+                loaded = server_editor.load_project(self.output, None, None, no_waveform=True, peaks_per_second=100)
+                self.assertEqual(loaded.source_media_path, self.media)
+                self.assertEqual(loaded.data["media"], "../" + self.media.name)
+                self.assertEqual(loaded.reapeaks_path, self.media)
+                self.assertEqual(self.output.read_bytes(), original)
+                self.assertFalse(self.output.with_suffix(".mosp.bak").exists())
+
+    def test_replacement_between_resolution_and_loading_is_not_accepted(self) -> None:
+        write_mosp(self.output, {"segments": []}, media_path=self.media)
+        original = self.output.read_bytes()
+
+        def resolve_and_replace(*args, **kwargs):
+            result = resolve_project_media(*args, **kwargs)
+            self.media.write_bytes(b"other")
+            return result
+
+        with mock.patch.object(server_editor, "resolve_project_media", side_effect=resolve_and_replace):
+            with self.assertRaisesRegex(ValueError, "原片已变化"):
+                server_editor.load_project(self.output, None, None, no_waveform=True, peaks_per_second=100)
+        self.assertEqual(self.output.read_bytes(), original)
+
+    def test_same_name_same_size_replacement_requires_explicit_relink_even_at_recorded_path(self) -> None:
+        metadata = {"selected_audio_track": 1, "vendor": {"keep": True}}
+        write_mosp(self.output, {"segments": [], "media_metadata": metadata}, media_path=self.media)
+        original = self.output.read_bytes()
+        original_id = source_fingerprint(self.media)
+        self.assertEqual(json.loads(original)["media_metadata"]["source_fingerprint"], original_id)
+        self.media.write_bytes(b"other")
+        with self.assertRaises(server_editor.MediaResolutionError):
+            server_editor.load_project(self.output, None, None, no_waveform=True, peaks_per_second=100)
+        temporary = self.load()
+        self.assertNotEqual(temporary.data["media_metadata"]["source_fingerprint"], original_id)
+        self.assertEqual(self.output.read_bytes(), original)
+        self.load(remember=True)
+        saved = json.loads(self.output.read_text(encoding="utf-8"))
+        self.assertEqual(saved["media_metadata"], {**metadata, "source_fingerprint": source_fingerprint(self.media), "cache_policy": "content-v1"})
+        self.assertEqual(self.output.with_suffix(".mosp.bak").read_bytes(), original)
+        self.assertEqual(resolve_project_media(self.output, saved).resolved_path, self.media)
+        self.load(remember=True)
+        self.assertEqual(self.output.with_suffix(".mosp.bak").read_bytes(), original)
+
+    def test_remember_cannot_bless_a_replacement_after_user_confirmed_other_bytes(self) -> None:
+        for phase in ("remember_project_media", "write_project_json", "publish_project"):
+            with self.subTest(phase=phase):
+                original = self.output.read_bytes()
+                self.media.write_bytes(b"first")
+                real = getattr(server_editor, phase)
+
+                def replace_before_write(*args, **kwargs):
+                    self.media.write_bytes(b"other")
+                    return real(*args, **kwargs)
+
+                with mock.patch.object(server_editor, phase, side_effect=replace_before_write):
+                    with self.assertRaisesRegex(ValueError, "原片已变化"):
+                        self.load(remember=True)
+                self.assertEqual(self.output.read_bytes(), original)
+                self.assertFalse(self.output.with_suffix(".mosp.bak").exists())
+
     def test_cross_drive_reference_falls_back_to_absolute(self) -> None:
         with mock.patch("maw.media.os.path.relpath", side_effect=ValueError("different drives")):
             self.assertEqual(project_media_reference(self.output, self.media), self.media.as_posix())
@@ -82,11 +152,16 @@ class ProjectMediaReferenceTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["media"], "../../" + self.media.name)
         self.assertEqual(project["media"], "../" + self.media.name)
 
-    def test_legacy_fallback_only_uses_exact_filename_in_maw_parent(self) -> None:
+    def test_legacy_parent_candidate_requires_evidence_or_relink(self) -> None:
         for folder in ("_maw", "clip_maw"):
             path = self.root / folder / "anything.mosp"
             result = resolve_project_media(path, {"media": self.media.name})
-            self.assertEqual(result.resolved_path, self.media)
+            self.assertEqual(result.status, MediaStatus.CONFLICT)
+            self.assertEqual(result.candidates, (self.media,))
+            verified = resolve_project_media(path, {
+                "media": self.media.name, "media_metadata": {"source_fingerprint": source_fingerprint(self.media)},
+            })
+            self.assertEqual(verified.resolved_path, self.media)
         for folder in ("ordinary", "_maw/deeper"):
             result = resolve_project_media(self.root / folder / "anything.mosp", {"media": self.media.name})
             self.assertEqual(result.status, MediaStatus.MISSING)
@@ -105,14 +180,17 @@ class ProjectMediaReferenceTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(self.output.read_bytes(), original)
         self.assertFalse(self.output.with_suffix(".mosp.bak").exists())
 
-    def test_remember_preserves_legacy_storage_and_backup_and_caches(self) -> None:
-        self.raw["waveform"] = {"legacy": "must stay during relink"}
+    def test_remember_preserves_legacy_storage_and_backup_but_drops_old_source_caches(self) -> None:
+        self.raw["waveform"] = {"legacy": "old media"}
         self.output.write_text(json.dumps(self.raw), encoding="utf-8")
         original = self.output.read_bytes()
         self.load(remember=True)
         saved = json.loads(self.output.read_text(encoding="utf-8"))
-        self.assertEqual(saved, {**self.raw, "media": "../" + self.media.name})
-        self.assertEqual(saved["waveform"], self.raw["waveform"])
+        self.assertEqual(saved, {"extra": self.raw["extra"], "segments": self.raw["segments"],
+                                 "media": "../" + self.media.name, "media_metadata": {
+                                     "source_fingerprint": source_fingerprint(self.media),
+                                     "cache_policy": "content-v1"}})
+        self.assertNotIn("waveform", saved)
         self.assertEqual(saved["extra"], self.raw["extra"])
         self.assertEqual(self.output.with_suffix(".mosp.bak").read_bytes(), original)
         self.assertNotIn(b"\r\n", self.output.read_bytes())
@@ -127,7 +205,9 @@ class ProjectMediaReferenceTests(CompactContainerAssertions, unittest.TestCase):
         project = self.load(remember=True)
         self.assertEqual(project.data["tracks"][0]["segments"][0]["end"], 100)
         saved = json.loads(self.output.read_text(encoding="utf-8"))
-        self.assertEqual(saved, {**self.raw, "media": "../" + self.media.name})
+        self.assertEqual(saved, {**self.raw, "media": "../" + self.media.name,
+                                 "media_metadata": {"source_fingerprint": source_fingerprint(self.media),
+                                                    "cache_policy": "content-v1"}})
         self.assertEqual(self.output.with_suffix(".mosp.bak").read_bytes(), original)
 
     def test_remember_media_rejects_invalid_structure_without_writing(self) -> None:

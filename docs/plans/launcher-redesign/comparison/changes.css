@@ -1,4 +1,17 @@
 .off-workspace{display:none!important}
+/* 同组操作按所在行定高，主次用颜色区分。 */
+.revised :where(.settings-actions,.port-row,.workbench-actions,.project-toolbar,.project-server-strip,
+  .about-launcher .project-open-actions,.asr-preset-modal-actions,.batch-confirm-card .modal-actions,
+  #reviewSaveDialog footer,.postprocess-sheet-foot) > button:is(.primary,.ghost) {
+  height:36px
+}
+.revised .release-dialog footer > button.small {height:30px}
+.revised .toolbox-action-slot > button.ghost {height:42px}
+.revised .guide-actions > button:is(.primary,.ghost) {height:40px}
+@media(max-width:620px){
+  .revised .path-row.llm-key-row {grid-template-columns:minmax(0,1fr)}
+  .revised .llm-key-row .settings-actions {flex-wrap:wrap}
+}
 .workspace-title{display:contents}
 .revised .workspace-title{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
 .revised .workspace-title #toolHeading{margin:0}

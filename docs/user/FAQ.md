@@ -8,7 +8,7 @@
 
 1. 在原始 ZIP 的属性中选择「解除锁定 / Unblock」。
 2. 将旧解压目录移走，再把已解除锁定的 ZIP 解压到新目录。
-3. 保留完整目录，从其中启动 `MAW.exe`，不要只复制可执行文件。
+3. 保留完整目录，从其中启动 `MAW-Starlight-Portable.exe`，不要只复制可执行文件。
 
 没有解除锁定选项时，可重新下载或换可靠解压软件。只有错误明确指向旧系统的 .NET Framework 时才检查 Framework 4.8，现代 .NET Runtime 不能直接替代它。
 
@@ -20,7 +20,7 @@ macOS 从 Finder 启动不一定继承终端 PATH。程序会尝试 Homebrew 路
 
 ## Key 已填写但提示未配置
 
-确认保存到了当前入口读取的 `.env`：源码在仓库根目录，打包版优先应用程序同目录，再回退用户数据目录。不是 `.env.example`，也没有被同名环境变量覆盖。不要为排错打印完整 Key。
+确认保存到了当前入口读取的 `.env`：源码默认在仓库根目录，Windows 安装版和 macOS 应用使用 2.0 的用户数据目录，Windows 便携版优先使用程序旁已有的密钥文件。详见[配置位置](PROVIDERS.md)。确认没有误用 `.env.example` 或被同名环境变量覆盖。不要为排错打印完整 Key。
 
 ## Qwen / Fun-ASR 返回 403，或任务上传失败
 
@@ -38,7 +38,7 @@ macOS 从 Finder 启动不一定继承终端 PATH。程序会尝试 Homebrew 路
 
 MAW 需要 `segments` / `words` 时间戳，纯 `{ "text": "..." }` 不足以生成可靠字幕。检查接口支持的 response_format、模型 ID 与增强参数。OpenRouter 的公开 CLI 模型名必须填完整前缀；其他服务使用其实际模型 ID。
 
-`MAW.exe` 不接受底层 OpenAI 脚本的 `--prompt`、`--keyword`、`--diarize`。参数边界见 [CLI](CLI.md)。
+`MAW-Starlight-Portable.exe` 不接受底层 OpenAI 脚本的 `--prompt`、`--keyword`、`--diarize`。参数边界见 [CLI](CLI.md)。
 
 ## 转写没有结果，或录屏选错音轨
 

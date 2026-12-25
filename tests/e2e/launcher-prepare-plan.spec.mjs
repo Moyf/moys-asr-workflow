@@ -13,6 +13,7 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
     config.modelCacheRoot = configuredRoot ?? cache;
     const done = new Set(), calls = window.planCalls = [];
     window.planStarts = [];
+    window.planOpened = [];
     const local = config.providers.find(p => p.id === 'local');
     window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
@@ -25,6 +26,10 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
       if (method === 'get_alignment_models') {
         // Production relays the configured spelling here, but runtime status returns a resolved path.
         return {ok:true,modelCacheRoot:configuredRoot ?? cache,models:config.alignmentModels || []};
+      }
+      if (method === 'open_local_prepare_resource') {
+        window.planOpened.push(payload);
+        return window.failPlanOpen ? {ok:false} : {ok:true};
       }
       if (method === 'get_prepare_plan_busy') {
         if (calls.length === 1 && !done.has('runtime') && mode.startsWith('probe-')) {
@@ -42,7 +47,7 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
           window.delayPlan = false;
           await new Promise(resolve => { window.releasePlan = resolve; });
         }
-        const rows = ['runtime', 'model'].map(a => ({kind:a === 'model' ? 'weights':a, label:a, ready:done.has(a),
+        const rows = ['runtime', 'model'].map(a => ({kind:a === 'model' ? 'weights':a, label:mode === 'long' && a === 'model' ? 'long-model-name-'.repeat(15) : a, ready:done.has(a),
           source:'ModelScope', path:root}));
         const action = ['runtime','model'].find(a => !done.has(a));
         return {ok:true,cacheRoot:root,modelId:payload.modelId, rows, ready:!action, nextStep: action && {action,target:payload.modelId}};
@@ -61,9 +66,10 @@ async function openPlan(page, mode, {configuredRoot, rootAfterRuntime} = {}) {
           window.MAWLauncher.onBackendEvent(step === 'runtime' ? {type:'localRuntimeReady',runtime:{ready:true,status:'ready'}} :
             {type:'modelPrepared', modelId:payload.modelId});
         }, 60);
-        return {ok:true};
+        return {ok:true,taskId:'a'.repeat(32)};
       }
       if (method === 'cancel_local_runtime') {
+        window.cancelledRuntime = payload;
         calls.push('cancel');
         setTimeout(() => window.MAWLauncher.onBackendEvent({type:'localRuntimeCancelled'}), 20);
       }
@@ -157,10 +163,41 @@ test('cancel leaves subsequent components untouched', async ({page}) => {
   await page.locator('#localPlanRun').click();
   await expect(page.locator('#localPlanStatus')).toHaveText('准备已停止');
   expect(await page.evaluate(() => window.planCalls)).toEqual(['runtime','cancel']);
+  expect(await page.evaluate(() => window.cancelledRuntime)).toEqual({taskId:'a'.repeat(32)});
 });
 test('a completed callback without verified readiness never loops or advertises ready', async ({page}) => {
   await openPlan(page, 'no-progress');
   await page.locator('#localPlanRun').click();
   await expect(page.locator('#localPlanStatus')).toContainText('验证未通过');
   expect(await page.evaluate(() => window.planCalls)).toEqual(['runtime']);
+});
+
+test('resource rows show status, code and accessible path actions', async ({ page }) => {
+  await page.setViewportSize({ width: 420, height: 760 });
+  await openPlan(page, 'long');
+  const rows = page.locator('#localPlanRows > li');
+  await expect(rows.first().locator('.plan-badge')).toHaveText('待准备');
+  await expect(rows.first().locator('.plan-path')).toHaveCount(0);
+  await page.locator('#localPlanRun').click();
+  await expect(page.locator('#localPlanStatus')).toContainText('可转写');
+  await expect(rows.first().locator('.plan-badge')).toHaveText('已就绪');
+  await expect(rows.nth(1)).toContainText('模型权重');
+  await expect(rows.nth(1).locator('code').first()).toContainText('long-model-name-');
+  await expect(rows.first().locator('code')).toHaveText(['runtime', 'ModelScope']);
+  const link = rows.first().getByRole('button', { name: '本地路径' });
+  expect(await rows.first().evaluate(first => first.nextElementSibling.getBoundingClientRect().top
+    - first.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(8);
+  await link.evaluate(el => el.scrollIntoView({block:'center'}));
+  await link.focus();
+  await expect(rows.first().getByRole('tooltip')).toHaveText('/tmp/maw-test-models');
+  await expect(rows.first().getByRole('tooltip')).toBeVisible();
+  await page.screenshot({ path: '.artifacts/qa16-resource-rows.png' });
+  await link.click();
+  expect(await page.evaluate(() => window.planOpened.at(-1))).toMatchObject({
+    resourceIndex: 0, kind: 'runtime', label: 'runtime',
+  });
+  await page.evaluate(() => { window.failPlanOpen = true; });
+  await link.click();
+  await expect(page.locator('#localPlanStatus')).toHaveText('无法打开资源目录，请重新检查资源。');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

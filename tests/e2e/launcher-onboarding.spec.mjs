@@ -14,9 +14,16 @@ async function desktop(page, overrides = {}) {
     window.prefs = [];
     window.pywebview = { api: new Proxy({}, { get(_, method) {
       if (method === 'then') return;
-      if (method === 'get_config') return async () => ({ ...config, firstLauncherRun: true, guiLang: '', ...overrides });
+      if (method === 'get_config') return async () => {
+        const guiLang = localStorage.getItem('test.firstLang') || '';
+        return { ...config, firstLauncherRun: !guiLang, guiLang, ...overrides };
+      };
       if (method === 'new_feature_preferences') return async () => ({ ok: true, preferences: { enabled: true, seen: [], recent: '' } });
-      if (method === 'save_prefs') return async payload => { window.prefs.push(payload); return { ok: true }; };
+      if (method === 'save_prefs') return async payload => {
+        window.prefs.push(payload);
+        if (payload.guiLang) localStorage.setItem('test.firstLang', payload.guiLang);
+        return { ok: true };
+      };
       if (method === 'test_and_save_asr_settings') return async payload => {
         window.calls.push(payload);
         if (payload.providerId === 'doubao' && !payload.allowSampleRequest) return { ok: false, errorCode: 'probe_consent' };
@@ -177,4 +184,48 @@ test('returning users choose the guide manually and can decline a billable test'
   await expect(page.locator('#pageBatch')).toBeVisible();
   await expect(page.locator('#provider')).toHaveValue('doubao');
   expect(await page.evaluate(() => window.calls.at(-1).allowSampleRequest)).toBe(true);
+});
+
+test('onboarding follows system language without changing the ASR choice or submitting a draft', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { configurable: true, get: () => window.guideLocale || ['ja-JP'] });
+  });
+  await page.setViewportSize({ width: 920, height: 820 });
+  await desktop(page);
+  const guide = page.locator('#pageOnboarding');
+  await expect(guide).toContainText('どこから始めますか？');
+  await guide.screenshot({ path: info.outputPath('guide-ja.png') });
+  await go(page, 'asr');
+  await page.locator('#guideLanguage').selectOption('zh');
+  await page.locator('#guideModel').selectOption('fun-asr');
+  await go(page, 'key');
+  const field = page.locator('#guideKey');
+  await field.fill('unsent input');
+  await page.evaluate(() => {
+    window.guideLocale = ['zh-Hant'];
+    window.dispatchEvent(new Event('languagechange'));
+  });
+  await expect(guide).toHaveAttribute('lang', 'zh-TW');
+  await expect(guide.locator('[data-go="probe"]')).toHaveText('測試並儲存');
+  await expect(field).toHaveValue('unsent input');
+  await field.clear();
+  await guide.screenshot({ path: info.outputPath('guide-hant.png') });
+  await go(page, 'asr');
+  await expect(page.locator('#guideLanguage')).toHaveValue('zh');
+  await expect(page.locator('#guideModel')).toHaveValue('fun-asr');
+  expect(await page.evaluate(() => window.calls)).toEqual([]);
+});
+
+test('skipping onboarding keeps system language without showing the guide at every launch', async ({ page }) => {
+  await desktop(page);
+  await go(page, 'skip');
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  await page.reload();
+  await completeStaticLauncherDiscovery(page);
+  await expect(page.locator('body.launcher-ready')).toBeVisible();
+  await expect(page.locator('#pageOnboarding')).toBeHidden({ timeout: 2500 });
+  await expect(page.locator('#pageTranscribe')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('test.firstLang'))).toBe('system');
+  await expect(page.locator('#langSystem')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.prefs)).toEqual([]);
 });

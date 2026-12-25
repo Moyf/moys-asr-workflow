@@ -332,6 +332,8 @@ for (const invalid of ['ReaPeaks', 'media candidate']) {
       });
       await expect(page.getByText(/无法解析 \.ReaPeaks/)).toBeVisible();
     } else {
+      // The first picker stays busy until its silent save, not the held waveform, finishes.
+      await expect.poll(() => page.evaluate(() => MaweServerSave.projectSaveInFlight)).toBe(false);
       await input.setInputFiles({ name: 'invalid.wav', mimeType: 'audio/wav', buffer: Buffer.from('invalid') });
       await expect(page.getByText(/无法播放 invalid\.wav/)).toBeVisible({ timeout: 11_000 });
     }
@@ -371,6 +373,8 @@ for (const next of ['invalid project', 'valid project', 'replacement media']) {
     expect(originalSrc).toMatch(/^blob:/);
 
     if (next === 'replacement media') {
+      // Reuse the picker only after the import save; the first decode is still pending.
+      await expect.poll(() => page.evaluate(() => MaweServerSave.projectSaveInFlight)).toBe(false);
       await mediaInput.setInputFiles(join(dir, 'b.wav'));
       await expect.poll(() => page.evaluate(() => MaweBoot.DATA.waveform?.source?.name)).toBe('b.wav');
     } else {
@@ -457,6 +461,54 @@ test('late waveform decode and late reapeaks reads cannot publish into a newer p
   expect(stale.wave).toBeFalsy();
 });
 test.afterEach(async () => { await server?.stop(); cleanupTempDir(dir); });
+
+test('opening and editing B while A’s disk-save reply is delayed leaves B unsaved', async ({ page }) => {
+  // A portable B stays in the same tab, so the real A response can arrive after switching.
+  const portableB = JSON.parse(readFileSync(bPath, 'utf8'));
+  portableB.media = '';
+  const originalB = JSON.stringify(portableB);
+  writeFileSync(bPath, originalB, 'utf8');
+
+  const release = deferred();
+  let writeStatus;
+  await page.route('**/api/project', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch(); // Real server, real disk write. Delay only the acknowledgement.
+    writeStatus = response.status();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  const cue = page.locator('.cue[data-idx="0"]');
+  const editor = page.locator('#cue-panel-text');
+  try {
+    await cue.click();
+    await editor.fill('Saved edit for A');
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => writeStatus).toBe(200);
+
+    page.once('dialog', dialog => dialog.accept());
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#open-project').click()]);
+    await chooser.setFiles(bPath);
+    await expect(page.locator('#json-name')).toHaveText('b.mosp');
+    await expect(cue).toContainText('project b');
+    await cue.click();
+    await editor.fill('Unsaved edit for B');
+    expect(await page.evaluate(() => MaweServerSave.projectSaveInFlight)).toBe(true);
+    release.resolve();
+    // The save handler clears this only in finally, after handling A's response.
+    await expect.poll(() => page.evaluate(() => MaweServerSave.projectSaveInFlight)).toBe(false);
+
+    await expect(page.locator('#json-name')).toHaveText('b.mosp');
+    await expect(editor).toHaveValue('Unsaved edit for B');
+    expect(await page.evaluate(() => MaweServerSave.hasUnsavedProjectChanges())).toBe(true);
+    const savedA = getMainTrack(JSON.parse(readFileSync(aPath, 'utf8'))).segments;
+    expect(savedA).toHaveLength(1);
+    expect(savedA[0]).toMatchObject({ id: 'a', start: 0, end: 1000, text: 'Saved edit for A' });
+    expect(readFileSync(bPath, 'utf8')).toBe(originalB);
+  } finally {
+    release.resolve();
+  }
+});
 
 test('pending project attach cannot save new content into the previous file', async ({ page }) => {
   const seen = deferred(), release = deferred();

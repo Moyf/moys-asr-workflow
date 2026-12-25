@@ -1,3 +1,5 @@
+import { MaweTextTiming } from './editor-text-timing.js';
+import { MawePreviewAudio } from './editor-preview-audio.js';
 import { AsrWaveform } from './waveform.js';
 import { mergeAdjacentSubtitle } from '../cues/editor-merge-adjacent.js';
 import { MaweProjectSave } from '../io/editor-project-save.js';
@@ -96,10 +98,14 @@ function initWaveformEditor() {
     getBindingMarkerTargets: MaweMultiSubtitleCore.getBindingMarkerTargets,
     multiSubtitleVisible: () => MaweMultiSubtitleCore.multiSubtitleVisible(),
     // 波形上已经选中的块不会再次调用 selectCue；单独提供激活回调，
-    // 避免联动选中主副字幕后点击另一条字幕时编辑区不切换。
-    activateCue: (idx) => setCurrentCuePanelIndex(idx),
+    // 保留当前选区，同时让编辑面板和下一次 Shift 扩选跟随实际点击。
+    activateCue: (idx) => {
+      setCurrentCuePanelIndex(idx);
+      MaweSelection.lastClickedIdx = idx;
+    },
     activateExtensionCue: (idx) => {
       setCurrentCuePanelExtensionIndex(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
+      MaweSelection.lastClickedExtensionIdx = idx;
     },
     selectOverlayCue: (idx) => {
       selectOverlayCueRow(idx);
@@ -285,16 +291,8 @@ function initWaveformEditor() {
       MaweSelection.toggleExtensionSelection(idx, MaweMultiSubtitleCore.getActiveExtensionTrack());
       MaweSelection.lastClickedExtensionIdx = idx;
     },
-    selectExtensionRange: (idx) => {
-      if (MaweSelection.lastClickedExtensionIdx >= 0) MaweSelection.selectExtensionRange(MaweSelection.lastClickedExtensionIdx, idx);
-      else MaweSelection.selectOnlyExtension(idx);
-      MaweSelection.lastClickedExtensionIdx = idx;
-    },
-    selectCueRange: (idx) => {
-      if (MaweSelection.lastClickedIdx >= 0) MaweSelection.selectRange(MaweSelection.lastClickedIdx, idx);
-      else MaweSelection.selectOnly(idx);
-      MaweSelection.lastClickedIdx = idx;
-    },
+    selectExtensionRange: (idx) => MaweSelection.extendCueSelection('extension', idx),
+    selectCueRange: (idx) => MaweSelection.extendCueSelection('main', idx),
     // 波形 Shift+框选：把命中的一批下标追加进当前多选（追加语义，不改 Shift 锚点）。
     // 批量入口只做一次列表类刷新/计数/面板切换，避免几千条框选逐条全表扫描。
     addCueSelection: (idxs) => {
@@ -329,6 +327,7 @@ function initWaveformEditor() {
     // 通用 Marker / Region：数据读取与全部变更都收敛在 MaweMarkerEditing，
     // 波形模块只负责手势与预览。
     getMarkers: () => markerEditing.getMarkers(),
+    getProjectEpoch: () => MaweState.projectEpoch,
     onMarkerAdd: (startMs) => markerEditing.addMarkerAt(startMs),
     onMarkerCreateRegion: (startMs, endMs) => markerEditing.createMarkerRegion(startMs, endMs),
     onMarkerMove: (markerId, deltaMs) => markerEditing.moveMarker(markerId, deltaMs),
@@ -341,9 +340,17 @@ function initWaveformEditor() {
     showContextMenu: (x, y, idx, timeMs, options) => MaweContextMenus.showContextMenu(x, y, idx, timeMs, options),
     showExtensionContextMenu: (x, y, idx, timeMs) => MaweContextMenus.showExtensionContextMenu(x, y, idx, timeMs),
     showBlankWaveformMenu: (timeMs, x, y, track, event) => MaweContextMenus.showWaveformBlankMenu(timeMs, x, y, track, event),
-    addCueRange: (startMs, endMs, x, y, track = 'main', options) => (
-      addCueRangeFromWaveform(startMs, endMs, x, y, track, options)
-    ),
+    getTextTimingEntry: () => MaweTextTiming?.current(),
+    addCueRange: (startMs, endMs, x, y, track = 'main', options) => {
+      const entry = options?.textTiming;
+      if (entry) {
+        const current = MaweTextTiming?.current();
+        if (current?.session !== entry.session || current.index !== entry.index) return;
+      }
+      const created = addCueRangeFromWaveform(startMs, endMs, x, y, track, options);
+      if (created && entry) MaweTextTiming.consume(entry);
+      return created;
+    },
     // 叠加轨启用（勾选「叠加字幕」）时，主轨占用位置按 Ctrl(Cmd)+拖动可
     // 直接创建叠加字幕；由波形侧改道创建轨道，这里只提供开关状态。
     getOverlayCreateEnabled: () => getOverlayTrack()?.enabled === true,
@@ -538,15 +545,19 @@ async function loadDeferredReapeaks() {
     if (result.status !== 'ready' || !(result.waveform || result.spectral || result.waveform_reapeaks || result.loudness)) return;
     if (result.waveform) {
       MaweBoot.DATA.waveform = result.waveform;
-      editor.setPayload(result.waveform, { render: false, preservePosition: true });
+      if (!MawePreviewAudio?.active) {
+        editor.setPayload(result.waveform, { render: false, preservePosition: true });
+      }
     }
     if (manualReapeaksEpoch !== epoch) {
       MaweBoot.DATA.spectral = result.spectral || null;
       MaweBoot.DATA.waveform_reapeaks = result.waveform_reapeaks || null;
       MaweBoot.DATA.loudness = result.loudness || null;
-      editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
-      editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
-      editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      if (!MawePreviewAudio?.active) {
+        editor.setSpectralPayload(MaweBoot.DATA.spectral, { render: false });
+        editor.setReapeaksWaveform(MaweBoot.DATA.waveform_reapeaks, { render: false });
+        editor.setLoudnessStats(MaweBoot.DATA.loudness, { render: false });
+      }
     }
     editor.redrawWaveformCanvases();
   } catch (_error) {

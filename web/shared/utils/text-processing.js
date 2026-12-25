@@ -359,6 +359,143 @@ export function createUtilsModule(dependencies) {
   }
 
 
+  // Inline links delimit the destination explicitly: punctuation before the
+  // closing delimiter is data, not prose. The visible label stays editable.
+  function markdownDestination(source, open, start) {
+    const angled = source[start - 1] === '<';
+    let end = start;
+    let depth = 0;
+    for (; end < source.length; end++) {
+      const char = source[end];
+      if (source.startsWith('{\\', end) || /[\r\n]/u.test(char)) return null;
+      if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(end + 1))) { end++; continue; }
+      if (angled) {
+        if (char === '>') { end++; break; }
+        if (char === '<') return null;
+      } else {
+        if (/\s/u.test(char) || (char === ')' && !depth)) break;
+        if (char === '(') depth++;
+        if (char === ')') depth--;
+      }
+    }
+    if (depth || (angled && source[end - 1] !== '>')) return null;
+    // Only protect complete syntax, including an optional link title.
+    const close = /(?:[ \t]+(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\((?:\\.|[^)\\\r\n])*\)))?[ \t]*\)/y;
+    close.lastIndex = end;
+    if (!close.test(source)) return null;
+    return [open, close.lastIndex];
+  }
+
+  function mapUnprotected(text, transform, protectNumbers = false, protectedRanges = []) {
+    const source = String(text == null ? '' : text);
+    // Match the address first. A path/query can contain Chinese punctuation
+    // verbatim; a closing parenthesis belongs outside only if it has no opener.
+    const protectedPart = /<[a-z][a-z\d+.-]{1,31}:[^\s<>]*>|[\w.+-]+@[\w.-]+\.[a-z]{2,}|((?:https?:\/\/|www\.)[^\s<>{}/?#，。！？、；：（）()"“”‘’「」『』《》']+|\b(?:[a-z0-9-]+\.)+[a-z]{2,})|\{\\[^}]*\}/giu;
+    const ranges = [...protectedRanges];
+    // The link syntax also delimits relative paths, fragments and mailto links
+    // with no URL host. Keep their bytes intact for spacing and width changes.
+    // Require a real label before the destination; a bare or escaped bracket
+    // in ordinary subtitle text must not suppress typography changes.
+    const inline = /\([ \t]*<?/y;
+    const singleLine = !/[\r\n]/u.test(source);
+    const ticks = /`+/g;
+    let labelDepth = 0;
+    for (let index = 0; index < source.length; index++) {
+      const char = source[index];
+      if (char === '\\' && /[!-/:-@\[-`{-~]/u.test(source.charAt(index + 1))) { index++; continue; }
+      // A code span can contain either bracket literally. Only an equal-length
+      // backtick run closes it; an unmatched opener is ordinary label text.
+      // Backslashes inside a span do not escape its closing run. Keep this
+      // repair limited to single-line cues. Multiline block/code boundaries
+      // require a different parser; do not misread a closing tick as an opener.
+      if (singleLine && char === '`') {
+        ticks.lastIndex = index;
+        const opening = ticks.exec(source);
+        if (!opening) continue;
+        index = ticks.lastIndex - 1;
+        for (let closing; (closing = ticks.exec(source));) {
+          if (closing[0].length !== opening[0].length) continue;
+          index = ticks.lastIndex - 1;
+          break;
+        }
+        continue;
+      }
+      if (char === '[') labelDepth++;
+      if (char !== ']' || !labelDepth) continue;
+      labelDepth--;
+      inline.lastIndex = index + 1;
+      if (!inline.test(source)) continue;
+      const destination = markdownDestination(source, index + 1, inline.lastIndex);
+      if (destination) {
+        ranges.push(destination);
+        index = destination[1] - 1;
+      }
+    }
+    for (let match; (match = protectedPart.exec(source));) {
+      let end = protectedPart.lastIndex;
+      if (match[1]) {
+        if (/[/?#]/u.test(source.charAt(end))) {
+          const closers = [];
+          const quote = source[match.index - 1];
+          const quoteEnd = quote === "'" ? "'" : quote === '‘' ? '’' : null;
+          const pairs = new Map([['(', ')'], ['（', '）'], ['“', '”'], ['「', '」'], ['『', '』'], ['《', '》']]);
+          while (end < source.length && !/[\s<>]/u.test(source[end])) {
+            const char = source[end];
+            if (source.startsWith('{\\', end) || char === '"' || char === quoteEnd) break;
+            if (pairs.has(char)) closers.push(pairs.get(char));
+            if (')）”」』》'.includes(char)) {
+              if (closers.pop() !== char) break;
+            }
+            end++;
+          }
+          protectedPart.lastIndex = end;
+        }
+        while (end > match.index && /[.,!?;:，。！？、；：]/u.test(source[end - 1])) end--;
+      }
+      ranges.push([match.index, end]);
+    }
+    if (protectNumbers) {
+      for (const match of source.matchAll(/[0-9０-９]+(?:[.．:：][0-9０-９]+)+/gu)) {
+        ranges.push([match.index, match.index + match[0].length]);
+      }
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    let result = '';
+    let cursor = 0;
+    for (const [start, end] of ranges) {
+      if (end <= cursor) continue;
+      if (start > cursor) result += transform(source.slice(cursor, start));
+      result += source.slice(Math.max(cursor, start), end);
+      cursor = end;
+    }
+    return result + transform(source.slice(cursor));
+  }
+
+  function spaceChineseEnglish(text, options) {
+    return mapUnprotected(text, (part) => {
+      let result = part;
+      if (options.letters) result = result.replace(/(\p{Script=Han})([a-zA-Z])/gu, '$1 $2').replace(/([a-zA-Z])(\p{Script=Han})/gu, '$1 $2');
+      if (options.numbers) result = result.replace(/(\p{Script=Han})([0-9])/gu, '$1 $2').replace(/([0-9])(\p{Script=Han})/gu, '$1 $2');
+      return result;
+    });
+  }
+
+  function punctuationWidth(text, direction) {
+    // Use the same whole-sentence shells as the ASS exporter, even if body
+    // punctuation touches a delimiter. Keep inline pairs protected as before.
+    const { body: source, shells } = sentenceShells(text);
+    const markers = assMarkedRanges(source, '!!').flatMap(({ start, end, width }) => [[start, start + width], [end, end + width]]);
+    const half = ',.!?;:()';
+    const full = '，。！？；：（）';
+    const from = direction === 'full' ? half : full;
+    const to = direction === 'full' ? full : half;
+    const body = mapUnprotected(source, (part) => Array.from(part, (char) => {
+      const index = from.indexOf(char);
+      return index < 0 ? char : to[index];
+    }).join(''), true, markers);
+    return rebuildShells(body, shells);
+  }
+
   // Preview and apply share this order: Markdown -> trim -> capitalization ->
   // number conversion -> character wrapping. Legacy prefix/suffix options stay
   // supported for existing integrations, but the editor now uses wrapLeft/right.
@@ -368,6 +505,9 @@ export function createUtilsModule(dependencies) {
     if (options.trim) result = result.trim();
     if (options.capitalize) result = capitalizeFirstLetter(result);
     if (options.convertChineseNumbers) result = convertChineseNumbers(result);
+    if (options.spaceChineseEnglish) result = spaceChineseEnglish(result, options.spaceChineseEnglish);
+    if (options.collapseSpaces) result = result.replace(/ {2,}/g, ' ');
+    if (options.punctuationWidth) result = punctuationWidth(result, options.punctuationWidth);
     if (options.addWrapChars) {
       const left = String(options.wrapLeft == null ? '' : options.wrapLeft);
       const right = String(options.wrapRight == null ? '' : options.wrapRight);

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -162,14 +163,21 @@ test('same-source recovery retains peaks and replacing that WAV with silent vide
     const peaks = Buffer.from(waveform.data, 'base64');
     peaks.fill(0, 400, 1200);
     waveform.data = peaks.toString('base64');
-    writeFileSync(project, JSON.stringify({ media: 'original.wav', waveform, segments: [cue] }));
+    // The recovered inline data is trusted only for this exact recording.
+    // The 12-second mono PCM fixture fits a single content-v1 block.
+    const length = Buffer.alloc(8);
+    length.writeBigUInt64BE(BigInt(size));
+    const block = createHash('sha256').update(readFileSync(media)).digest();
+    const media_metadata = { source_fingerprint: 'content-v1:' + createHash('sha256').update(length).update(block).digest('hex') };
+    const recovery = { media: 'original.wav', media_metadata, waveform, segments: [cue] };
+    writeFileSync(project, JSON.stringify(recovery));
     server = await startServer(project, media, await findFreePort());
     await openEditor(page, server.url, 'basic');
     await expect.poll(() => page.evaluate(() => MaweCoreState.waveformEditor.getGapRemoveDetectionData()?.duration_ms))
       .toBe(12_000);
     // Restore the exact source to a project whose media needs to be selected again.
     await page.evaluate(data => MaweProjectLoad.applyCanonicalProject(data, 'recovery.mosp'),
-      { media: 'original.wav', waveform, segments: [cue] });
+      recovery);
     await page.locator('#load-media-file').setInputFiles(media);
     await expect.poll(() => page.locator('#player').evaluate(player => player.currentSrc.startsWith('blob:'))).toBe(true);
     expect(await page.evaluate(() => MaweCoreState.waveformEditor.getPayload()?.data)).toBe(waveform.data);

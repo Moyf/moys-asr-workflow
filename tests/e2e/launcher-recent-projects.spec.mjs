@@ -1,7 +1,6 @@
 import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
 import {test, expect} from '@playwright/test';
-import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const launcherUrl = launcherFixtureUrl();
 const projects = [
@@ -9,7 +8,7 @@ const projects = [
   {path: 'D:/Demo/missing.mosp', name: '已移动工程.mosp', exists: false},
 ];
 
-async function openLauncher(page, entries = projects) {
+async function openLauncher(page, entries = projects, webviewEditor = false) {
   await disableLauncherStartupCard(page);
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
@@ -21,12 +20,19 @@ async function openLauncher(page, entries = projects) {
     window.__statusReads = 0;
     window.__projectReady = false;
     window.__serverStarted = false;
+    window.__recentUpdates = [];
+    window.__webviewOpens = [];
+    window.__browserOpens = [];
     window.__mediaChecks = [];
     window.pywebview = {api: new Proxy({}, {get: (_target, method) => method === 'then' ? undefined : async payload => {
       if (method === 'get_config') return config;
       if (method === 'get_recent_projects') {
         window.__recentReads++;
         return {ok: true, enabled: true, entries: window.__recentProjects.map(entry => ({exists:true, ...entry}))};
+      }
+      if (method === 'update_recent_projects') {
+        window.__recentUpdates.push(payload);
+        return {ok: true, enabled: true, entries: []};
       }
       if (method === 'check_server_media') {
         window.__mediaChecks.push(payload.jsonPath);
@@ -47,16 +53,135 @@ async function openLauncher(page, entries = projects) {
         window.__serverStarted = true;
         return {ok: true, url: 'http://127.0.0.1:8250/'};
       }
+      if (method === 'open_webview_editor') {
+        window.__webviewOpens.push(payload);
+        if (window.__holdWebviewRequest) return new Promise(resolve => {
+          window.__finishWebviewRequest = result => resolve(result || {ok: true});
+        });
+        return {ok: true};
+      }
+      if (method === 'open_log_folder') window.__openedLogFolder = true;
+      if (method === 'open_url' && payload.editor) window.__browserOpens.push(payload.url);
       return {ok: true};
     }})};
-  }, {config, entries});
+  }, {config: {...config, webviewEditor}, entries});
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.classList.contains('launcher-ready'));
   await page.locator('#navProjects').click();
   await page.waitForFunction(() => window.__recentReads > 0);
-  await page.locator('#navProjects').click();
 }
+
+test('opt-in opens the selected project in desktop mode instead of starting the browser server', async ({page}, testInfo) => {
+  await openLauncher(page, projects, true);
+  await fillRecent(page, 0);
+  await page.locator('#projectOpenSelected').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens)).toEqual([
+    expect.objectContaining({jsonPath: projects[0].path, guiLang: 'system', uiLocale: 'zh', blank: false}),
+  ]);
+  const requestStatus = page.locator('#projectWebviewStatus');
+  await expect(requestStatus).toBeVisible();
+  await expect(requestStatus).toHaveText('已请求打开独立 WebView 编辑器。');
+  const spacing = await requestStatus.evaluate(status => ({
+    above: status.getBoundingClientRect().top - status.previousElementSibling.getBoundingClientRect().bottom,
+    below: status.nextElementSibling.getBoundingClientRect().top - status.getBoundingClientRect().bottom,
+  }));
+  expect(spacing.above).toBeGreaterThanOrEqual(8);
+  expect(spacing.below).toBeGreaterThanOrEqual(8);
+  await page.locator('#pageProjects').screenshot({path: testInfo.outputPath('webview-project-request.png')});
+  expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
+  expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
+  expect(await page.evaluate(() => window.__recentUpdates)).toEqual([]);
+  const beforeRefresh = await page.evaluate(() => window.__recentReads);
+  await page.evaluate(path => {
+    // The child records it after its editor server loads the project.
+    window.__recentProjects = [{path, name: "current.mosp", openedAt: new Date().toISOString(), exists: true}];
+    window.dispatchEvent(new Event('focus'));
+  }, projects[0].path);
+  await page.waitForFunction(before => window.__recentReads > before, beforeRefresh);
+  await expect(page.locator('#recentProjectList')).toContainText('current.mosp');
+  await page.locator('#navTranscribe').click();
+  await expect(page.locator('#openMawe')).toHaveText('打开 WebView 编辑器');
+  await expect(page.locator('#status')).toContainText('已请求打开独立 WebView 编辑器');
+});
+
+test('explicitly opening a blank WebView does not request the selected project or last project', async ({page}) => {
+  await openLauncher(page, projects, true);
+  await fillRecent(page, 0);
+  await page.keyboard.press('Escape');
+  await page.locator('#projectOpenBlank').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens)).toEqual([
+    expect.objectContaining({jsonPath: '', mediaPath: '', blank: true}),
+  ]);
+});
+
+test('Workbench subtitle import opens a blank WebView without a selected project', async ({ page }) => {
+  await openLauncher(page, projects, true);
+  await fillRecent(page, 0);
+  await page.keyboard.press('Escape');
+  await page.locator('#navWorkbench').click();
+  await page.locator('#pageWorkbench [data-intent="project"]').click();
+  await page.locator('#workbenchImportCaptions').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens)).toEqual([
+    expect.objectContaining({jsonPath: '', mediaPath: '', blank: true}),
+  ]);
+  expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
+});
+
+test('a WebView startup exit stays visible even if it precedes the launch response', async ({page}) => {
+  await openLauncher(page, projects, true);
+  await page.locator('#settingsButton').click();
+  await page.locator('#langEn').click();
+  await page.keyboard.press('Escape');
+  const open = page.locator('#projectOpenBlank');
+  await open.click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(1);
+  await expect(open).toBeEnabled();
+  await page.evaluate(() => { window.__holdWebviewRequest = true; });
+  await open.click();
+  await page.waitForFunction(() => typeof window.__finishWebviewRequest === 'function');
+  await page.locator('#settingsButton').click();
+  const notice = page.locator('#webviewEditorFeedback #errorNotice');
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
+    detail: [{type: 'webviewEditorExited', exitCode: 1, requestId: window.__webviewOpens[0].requestId}],
+  })));
+  await expect(notice).toBeHidden();
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent('maw:backend-events', {
+    detail: [{type: 'webviewEditorExited', exitCode: 1, requestId: window.__webviewOpens[1].requestId}],
+  })));
+  await expect(notice).toBeVisible();
+  await expect(page.locator('#projectWebviewStatus')).toBeHidden();
+  await expect(page.locator('#settingsButton')).toHaveAttribute('aria-current', 'page');
+  await expect(notice.locator('#errorNoticeMessage')).toContainText('The WebView editor exited unexpectedly (exit code 1)');
+  await page.locator('#navToolbox').click();
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', {name: 'Open log folder'}).click();
+  await expect.poll(() => page.evaluate(() => window.__openedLogFolder)).toBe(true);
+  await page.evaluate(() => window.__finishWebviewRequest());
+  await page.locator('#navProjects').click();
+  await expect(open).toBeEnabled();
+  await expect(page.locator('#projectWebviewStatus')).toBeHidden();
+  await page.locator('#navTranscribe').click();
+  await expect(page.locator('#status')).toContainText('The WebView editor exited unexpectedly');
+  expect(await page.evaluate(() => window.__browserOpens)).toEqual([]);
+});
+
+test('previous WebView exit survives a rejected replacement request', async ({page}) => {
+  await openLauncher(page, projects, true);
+  await page.locator('#projectOpenBlank').click();
+  await expect.poll(() => page.evaluate(() => window.__webviewOpens.length)).toBe(1);
+  await expect(page.locator('#projectOpenBlank')).toBeEnabled();
+  await page.evaluate(() => { window.__holdWebviewRequest = true; });
+  await page.locator('#projectOpenBlank').click();
+  await page.waitForFunction(() => typeof window.__finishWebviewRequest === 'function');
+  await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent('maw:backend-events', {
+      detail: [{type: 'webviewEditorExited', exitCode: 7, requestId: window.__webviewOpens[0].requestId}],
+    }));
+  });
+  await page.evaluate(() => window.__finishWebviewRequest({ok: false, code: 'webview_editor_already_open'}));
+  await expect(page.locator('#errorNotice')).toContainText('7');
+});
 
 test('recent projects select paths, check media and translate missing badges', async ({page}, testInfo) => {
   await openLauncher(page);
@@ -118,31 +243,33 @@ test('project chooser routes MOSP drops on its folder button and dismisses only 
   await expect(page.locator('#projectChoose')).toBeFocused();
 });
 
-test('launcher distinguishes a missing project from missing project media', async ({page}) => {
-  await openLauncher(page);
-  const path = page.locator('#jsonPath');
-  const projectError = page.locator('#jsonPathError');
-  const mediaField = page.locator('#serverMediaField');
-  const mediaError = page.locator('#serverMediaPathError');
+for (const webviewEditor of [false, true]) {
+  test(`${webviewEditor ? 'WebView' : 'browser'} entry distinguishes project and media errors`, async ({page}) => {
+    await openLauncher(page, projects, webviewEditor);
+    const path = page.locator('#jsonPath');
+    const projectError = page.locator('#jsonPathError');
+    const mediaField = page.locator('#serverMediaField');
+    const mediaError = page.locator('#serverMediaPathError');
+    const launched = () => page.evaluate(() => window.__serverStarted || window.__webviewOpens.length > 0);
+    await page.locator('#projectChoose').click();
+    await expect(page.locator('#projectOpenSelected')).toBeDisabled();
+    expect(await launched()).toBe(false);
 
-  await page.locator('#projectChoose').click();
-  await expect(page.locator('#projectOpenSelected')).toBeDisabled();
-  expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
+    await path.fill('D:/Demo/missing.mosp');
+    await page.locator('#projectOpenSelected').click();
+    await expect(projectError).toHaveText('工程文件不存在，请检查路径。');
+    await expect(mediaField).toBeHidden();
+    await expect(mediaError).toBeEmpty();
+    expect(await launched()).toBe(false);
 
-  await path.fill('D:/Demo/missing.mosp');
-  await page.locator('#projectOpenSelected').click();
-  await expect(projectError).toHaveText('工程文件不存在，请检查路径。');
-  await expect(mediaField).toBeHidden();
-  await expect(mediaError).toBeEmpty();
-  expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
-
-  await path.fill('D:/Demo/moved-media.mosp');
-  await page.locator('#projectOpenSelected').click();
-  await expect(projectError).toBeHidden();
-  await expect(mediaField).toBeVisible();
-  await expect(mediaError).toHaveText('工程无可用媒体，请手动选择媒体文件。');
-  expect(await page.evaluate(() => window.__serverStarted)).toBe(false);
-});
+    await path.fill('D:/Demo/moved-media.mosp');
+    await page.locator('#projectOpenSelected').click();
+    await expect(projectError).toBeHidden();
+    await expect(mediaField).toBeVisible();
+    await expect(mediaError).toHaveText('工程无可用媒体，请手动选择媒体文件。');
+    expect(await launched()).toBe(false);
+  });
+}
 
 test('a toolbox-style project path update clears a previous project error', async ({page}) => {
   await openLauncher(page);

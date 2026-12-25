@@ -123,6 +123,42 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertIsInstance(errors[0], server_editor.ProjectBindingChangedError)
         self.assertEqual(self.server.project.json_path, self.paths["b"])
 
+    def test_reopening_same_path_cannot_publish_a_snapshot_read_before_save(self):
+        loaded, release = threading.Event(), threading.Event()
+        binding = self.server.project_binding_payload()
+        real_load = server_editor.load_project
+        errors = []
+        changed = self.load("a").data
+        changed["speakers"] = []
+        get_main_track(changed)["segments"][0]["text"] = "saved while reopening"
+
+        def delayed_load(*args, **kwargs):
+            project = real_load(*args, **kwargs)
+            loaded.set()
+            if not release.wait(5):
+                raise TimeoutError("test did not release the open")
+            return project
+
+        def reopen():
+            try:
+                self.server._switch_to_project(self.paths["a"], binding, {}, None)
+            except Exception as error:
+                errors.append(error)
+
+        with mock.patch.object(server_editor, "load_project", side_effect=delayed_load):
+            thread = threading.Thread(target=reopen)
+            thread.start()
+            try:
+                self.assertTrue(loaded.wait(5))
+                self.server.save_project(changed, binding=binding)
+            finally:
+                release.set()
+                thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], server_editor.ProjectBindingChangedError)
+        self.assertEqual(get_main_track(self.server.project.data)["segments"][0]["text"], "saved while reopening")
+
     def load_data(self, name):
         return json.loads(self.paths[name].read_text(encoding="utf8"))
 
@@ -216,7 +252,7 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
 
     def test_save_and_binding_publication_cannot_cross_destinations(self):
         started, release = threading.Event(), threading.Event()
-        real_write = server_editor.write_project_json
+        real_write = server_editor.publish_project
         errors = []
         data = self.load("a").data
         get_main_track(data)["segments"][0]["text"] = "saved a"
@@ -241,7 +277,7 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
             except Exception as error:
                 errors.append(error)
 
-        with mock.patch.object(server_editor, "write_project_json", side_effect=delayed_write):
+        with mock.patch.object(server_editor, "publish_project", side_effect=delayed_write):
             saving = threading.Thread(target=save)
             switching = threading.Thread(target=attach)
             saving.start()
@@ -363,6 +399,74 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
                 self.server.reapeaks_thread.join(5)
         self.assertFalse(original.is_alive() or self.server.reapeaks_thread.is_alive())
         self.assertEqual(self.server.reapeaks_status_payload()['status'], 'ready')
+
+    def test_same_basename_browser_replacement_detaches_previous_source_for_export_and_waveform(self):
+        binding = self.server.project_binding_payload()
+        current = self.server.project
+        self.assertIsNotNone(current.data["media_metadata"]["source_fingerprint"])
+        data = self.load_data("a")
+        data["media_metadata"] = {"source_fingerprint": "content-v1:" + "a" * 64}
+        self.server.save_project(data, binding=binding)
+        active = self.server.project_binding_payload()
+        self.assertGreater(active["bindingGeneration"], binding["bindingGeneration"])
+        self.assertIsNone(self.server.project.media_path)
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertIsNone(self.server.project.reapeaks_path)
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            self.server.gap_removed_media_source_snapshot(binding)
+        with self.assertRaises(server_editor.GapRemovedVideoExportError):
+            self.server.gap_removed_media_source_snapshot(active)
+        self.assertEqual(self.load_data("a")["media_metadata"], data["media_metadata"])
+
+    def test_switch_or_shutdown_cancels_source_verification_before_publication(self):
+        before = self.server.project_binding_payload()
+        old = self.server._switch_progress(before, self.http_intent)
+        old("verifying_media", 35)
+        self.server.advance_project_switch({**self.http_intent, "switchGeneration": 1})
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            old("verifying_media", 37)
+        self.server.server_close()
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            self.server.update_startup_progress("verifying_media", 38)
+        self.assertEqual(self.server.project_binding_payload(), before)
+
+    def test_unreliable_change_stamp_cannot_authorize_export(self):
+        with mock.patch("maw.media_identity._change_time", return_value=0):
+            weak = self.load("a")
+            with self.server.settings_lock:
+                self.server._bind_project_locked(weak)
+            binding = self.server.project_binding_payload()
+            source = weak.source_media_path
+            timestamp = source.stat()
+            source.write_bytes(source.read_bytes()[:-2] + bytes((1, 1)))
+            import os
+            os.utime(source, ns=(timestamp.st_atime_ns, timestamp.st_mtime_ns))
+            with self.assertRaises(server_editor.ProjectBindingChangedError):
+                self.server.gap_removed_media_source_snapshot(binding)
+
+    def test_local_replacement_without_webcrypto_is_not_an_older_client(self):
+        binding = self.server.project_binding_payload()
+        incoming = self.load_data("a")
+        incoming["media_metadata"] = {"source_confirmation_required": True, "cache_policy": "content-v1"}
+        self.server.project.data["waveform"] = {"old": True}
+        self.server.save_project(incoming, binding=binding)
+        self.assertIsNone(self.server.project.source_media_path)
+        self.assertNotIn("waveform", self.server.project.data)
+        self.assertEqual(self.load_data("a")["media_metadata"], incoming["media_metadata"])
+        with self.assertRaises(server_editor.ProjectBindingChangedError):
+            self.server.gap_removed_media_source_snapshot(binding)
+        with self.assertRaises(server_editor.MediaResolutionError):
+            self.load("a")
+
+    def test_same_name_browser_attach_rejects_mismatched_source_or_track(self):
+        binding = self.server.project_binding_payload()
+        for metadata in ({"source_fingerprint": "content-v1:" + "b" * 64}, {"selected_audio_track": 1},
+                         {"source_confirmation_required": True}):
+            browser = self.load_data("a")
+            browser["media_metadata"] = metadata
+            with self.assertRaises(server_editor.AttachProjectError):
+                self.server.attach_project("a.mosp", browser, binding=binding)
+            self.assertEqual(self.server.project_binding_payload(), binding)
 
     def test_same_path_save_rejects_pending_waveform_for_previous_audio_track(self):
         entered, release = threading.Event(), threading.Event()

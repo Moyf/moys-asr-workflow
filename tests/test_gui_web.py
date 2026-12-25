@@ -1346,6 +1346,22 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
             self.assertEqual(self.api.release_update_json({"url": url}), {"ok": True, "data": {}, "next": False})
             fetch.assert_called_once_with(url)
 
+    def test_system_ui_choice_is_saved_without_freezing_the_effective_locale(self) -> None:
+        for preference, effective in (("system", "ja"), ("zh-TW", "zh-TW"), ("ja", "ja")):
+            with self.subTest(preference=preference):
+                self.assertTrue(self.api.save_prefs({"guiLang": preference, "uiLocale": effective})["ok"])
+                self.assertEqual(self.api.get_config()["guiLang"], preference)
+                self.assertTrue(self.api.save_prefs({"uiLocale": "en"})["ok"])
+                self.assertEqual(self.api.get_config()["guiLang"], preference)
+
+    def test_native_file_picker_translates_labels_not_file_patterns(self) -> None:
+        with mock.patch("maw.gui_web._file_dialog", return_value=None) as picker:
+            self.api.choose_file({"kind": "subtitle-burn", "uiLocale": "ja"})
+            self.assertEqual(picker.call_args.kwargs["file_types"],
+                             ("字幕ファイル (*.srt;*.ass;*.ssa;*.mosp;*.json)", "すべてのファイル (*.*)"))
+            self.api.choose_file({"kind": "json", "uiLocale": "zh-TW"})
+            self.assertEqual(picker.call_args.kwargs["file_types"], ("MAW 專案 (*.mosp;*.json)",))
+
     def test_save_prefs_persists_file_output_flags_and_get_config_restores_them(self) -> None:
         """Given 文件输出 toggles, When saved, Then .env and bulk config reflect them."""
         for key in ("MAW_GUI_OUTPUT_SUBFOLDER", "MAW_GUI_PER_VIDEO_SUBFOLDER", "MAW_GUI_ATTACH_MODEL_NAME"):
@@ -3979,7 +3995,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.send_response(HTTPStatus.OK)
                 self.end_headers()
                 try:
-                    self.wfile.write(b'{"ok":true,"service":"maw-editor","status":"ready"}')
+                    self.wfile.write(b'{"ok":true,"service":"maw-starlight-editor","status":"ready"}')
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -4016,7 +4032,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                 self.send_response(HTTPStatus.OK)
                 self.end_headers()
                 try:
-                    self.wfile.write(b'{"ok":true,"service":"maw-editor","status":"loading"}')
+                    self.wfile.write(b'{"ok":true,"service":"maw-starlight-editor","status":"loading"}')
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     pass
 
@@ -4110,6 +4126,17 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertEqual(result["pid"], 4321)
         self.assertEqual(result["url"], "http://127.0.0.1:9876/")
 
+    def test_server_stop_keeps_start_lock_until_external_stop_completes(self) -> None:
+        def probe(*args, **kwargs):
+            self.assertTrue(self.api._server_start_lock.locked())
+            return True
+
+        with mock.patch("maw.gui_web._wait_for_server", side_effect=probe), \
+                mock.patch("maw.gui_web._stop_external_maw_server", side_effect=probe) as stop:
+            self.assertTrue(self.api.stop_server({"port": "9876"})["stopped"])
+        stop.assert_called_once_with(9876)
+        self.assertFalse(self.api._server_start_lock.locked())
+
     def test_stop_server_can_stop_a_verified_external_maw_process(self) -> None:
         with mock.patch("maw.gui_web._wait_for_server", return_value=True):
             with mock.patch("maw.gui_web._stop_external_maw_server", return_value=True) as stop_external:
@@ -4127,6 +4154,7 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                     mock.patch("maw.gui_web.urlopen") as request:
                 response = request.return_value.__enter__.return_value
                 response.read.return_value = json.dumps({"ok": True, "status": status, "stage": status,
+                                                         "service": "maw-starlight-editor",
                                                          "progress": 50, "error": ""}).encode()
                 result = self.api.get_server_status({"port": "9876"})
                 self.assertTrue(result["running"])
@@ -4159,12 +4187,12 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
                         self.assertEqual(result["code"], "server_port_occupied")
                         self.assertNotIn("url", result)
                         self.assertFalse(self.api.get_server_status(payload)["running"])
-                response_code, response_body = 200, b'{"ok":true,"service":"maw-editor","status":"loading"}'
+                response_code, response_body = 200, b'{"ok":true,"service":"maw-starlight-editor","status":"loading"}'
                 busy = self.api.start_server(payload)
                 self.assertFalse(busy["ok"])
                 self.assertEqual(busy["code"], "server_media_busy")
                 self.assertEqual(self.api.get_server_status(payload)["startupStatus"], "loading")
-                response_body = b'{"ok":true,"service":"maw-editor","status":"ready","stage":"ready","progress":100,"error":""}'
+                response_body = b'{"ok":true,"service":"maw-starlight-editor","status":"ready","stage":"ready","progress":100,"error":""}'
                 busy = self.api.start_server(payload)
                 self.assertFalse(busy["ok"])
                 self.assertEqual(busy["code"], "server_media_busy")
@@ -4200,13 +4228,13 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
 
     def test_maw_server_pid_verifies_the_frozen_serve_command(self) -> None:
         with mock.patch("maw.gui_web._listening_process_id", return_value=4321):
-            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW.exe" --serve --port 9876'):
+            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW-Starlight.exe" --serve --port 9876'):
                 from maw.gui_web import _maw_server_process_id
                 self.assertEqual(_maw_server_process_id(9876), 4321)
 
     def test_maw_server_pid_verifies_the_public_server_command(self) -> None:
         with mock.patch("maw.gui_web._listening_process_id", return_value=4321):
-            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW.exe" --server 9876'):
+            with mock.patch("maw.gui_web._process_command_line", return_value='"D:\\Tools\\MAW-Starlight.exe" --server 9876'):
                 from maw.gui_web import _maw_server_process_id
                 self.assertEqual(_maw_server_process_id(9876), 4321)
 
@@ -4216,8 +4244,26 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         for flag in ("--serve-alignment", "--server-other"):
             with self.subTest(flag=flag), \
                     mock.patch("maw.gui_web._listening_process_id", return_value=4321), \
-                    mock.patch("maw.gui_web._process_command_line", return_value=f'"D:\\Tools\\MAW.exe" {flag} --port 9876'):
+                    mock.patch("maw.gui_web._process_command_line", return_value=f'"D:\\Tools\\MAW-Starlight.exe" {flag} --port 9876'):
                 self.assertIsNone(_maw_server_process_id(9876))
+
+    def test_maw_server_pid_verifies_only_editor_protocol_invocations(self) -> None:
+        from maw.gui_web import _maw_server_process_id
+
+        for command, expected in (
+            (r'"D:\Apps\MAW-Starlight.exe" --protocol-uri "MAW://editor?time=625"', 4321),
+            (r'"D:\Apps\MAW-Starlight-Portable.exe" --protocol-uri "maw://editor"', 4321),
+            (r'"D:\Apps\MAW.exe" --protocol-uri "MAW://editor?time=625"', None),
+            (r'"D:\Tools\pythonw.exe" "D:\Source\maw_gui.py" --protocol-uri "maw://editor"', 4321),
+            (r'"D:\Apps\MAW-Starlight.exe" --protocol-uri "maw://launcher"', None),
+            (r'"D:\Apps\other.exe" --protocol-uri "maw://editor"', None),
+            (r'"D:\Tools\pythonw.exe" "D:\Source\other.py" --protocol-uri "maw://editor"', None),
+            (r'"D:\Apps\other.exe" "D:\Source\maw_gui.py" --protocol-uri "maw://editor"', None),
+        ):
+            with (self.subTest(command=command),
+                  mock.patch("maw.gui_web._listening_process_id", return_value=4321),
+                  mock.patch("maw.gui_web._process_command_line", return_value=command)):
+                self.assertEqual(_maw_server_process_id(9876), expected)
 
     def test_check_server_media_reports_existing_project_media(self) -> None:
         """Given JSON embeds existing media, When checked, Then media is usable."""
@@ -4231,6 +4277,19 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(result["hasMedia"])
         self.assertTrue(result["mediaExists"])
         self.assertEqual(Path(result["mediaPath"]).resolve(), media.resolve())
+
+    def test_check_server_media_leaves_large_sources_to_the_editor_worker(self) -> None:
+        media = self.root / "clip.mp4"
+        media.write_bytes(bytes(5 * 1024 * 1024))
+        project = self.root / "project.mosp"
+        project.write_text(json.dumps({"media": media.name, "segments": [],
+                           "media_metadata": {"source_fingerprint": "content-v1:" + "b" * 64}}), encoding="utf-8")
+        with mock.patch("maw.media.source_fingerprint", side_effect=AssertionError("UI must not hash a movie")):
+            result = self.api.check_server_media({"jsonPath": str(project)})
+        self.assertEqual(result["status"], "verification_needed")
+        self.assertTrue(result["hasMedia"])
+        self.assertFalse(result["mediaExists"])
+        self.assertFalse(result["ok"])
 
     def test_check_server_media_reports_missing_or_absent_media(self) -> None:
         """Given JSON lacks usable media, When checked, Then manual media is required."""
@@ -6299,7 +6358,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="toolboxModelOutput"', page)
         self.assertIn("function renderPostprocessStatus(event)", script)
         self.assertIn('event.kind === "reset"', script)
-        self.assertIn('taskPrompt: taskPromptText(operation)', script)
+        self.assertIn('taskPrompt: taskPromptText(operation, true)', script)
+        self.assertIn('const prompt = taskPromptText(operation)', script)
         self.assertIn('const customPrompt = $("postprocessPrompt").value.trim()', script)
         self.assertIn("const TASK_PROMPT_KEYS", script)
 
@@ -6332,7 +6392,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('let localModelsRequest = 0;', script)
         self.assertIn('statusRequestId !== localStatusRequest', script)
         self.assertIn('Promise.allSettled', script)
-        self.assertIn('revealLauncher();\ninitializeLauncherOnboarding();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\ninitializeLauncherWorkflow();\ninitializeLauncherProjects();\nrefreshStartupState();', launcher_sources_dedented(ROOT))
+        self.assertIn(
+            'revealLauncher();\ninitializeLauncherOnboarding();\nwindow.dispatchEvent(new CustomEvent("mawlauncherready"));\n'
+            'initializeLauncherWorkflow();\ninitializeLauncherProjects();\ninitializeLauncherWorkbench();\n'
+            'refreshStartupState();',
+            launcher_sources_dedented(ROOT),
+        )
         self.assertIn('void init().catch((error) => {', script)
 
     def test_custom_llm_task_requires_a_prompt(self) -> None:
@@ -6719,12 +6784,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("result.found === false", script)
         self.assertIn("if (!result.ok) { const message = ffmpegSaveError(result);", script)
 
-    def test_default_editor_port_is_8250(self) -> None:
+    def test_default_editor_port_is_8350(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
 
-        self.assertEqual(_port({}), 8250)
-        self.assertEqual(_port({"port": "invalid"}), 8250)
-        self.assertIn('id="port" type="number" min="1" max="65535" value="8250"', page)
+        self.assertEqual(_port({}), 8350)
+        self.assertEqual(_port({"port": "invalid"}), 8350)
+        self.assertIn('id="port" type="number" min="1" max="65535" value="8350"', page)
         self.assertIn('id="refreshServerStatus"', page)
 
     def test_single_file_editor_controls_are_opt_in_and_contextual(self) -> None:
@@ -6756,7 +6821,10 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="stop" class="ghost server-stop hidden"', page)
         self.assertIn('data-i18n="batch_start">开始批量生成', page)
         self.assertIn('id="batchSrtOnly" type="checkbox"', page)
-        self.assertIn('bridge("cancel_transcription")', script)
+        self.assertIn('bridge("cancel_transcription", taskPayload("transcription"))', script)
+        self.assertIn('const taskId = state.taskId;', batch_script)
+        self.assertIn('callBackend("cancel_batch_transcription", { taskId })', batch_script)
+        self.assertIn('state.taskId !== taskId', batch_script)
         self.assertIn('batchSrtOnly', batch_script)
         self.assertIn('launcherRuntime.confirm(t("batch_skip_completed_confirm"))', batch_script)
         self.assertIn('data-i18n="batch_confirm_yes">是', page)
@@ -6777,7 +6845,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('id="stopServer" class="ghost server-stop hidden"', page)
         self.assertIn('$("stopServer").addEventListener("click", stopEditorServer)', script)
         self.assertIn('bridge("stop_server", serverPayload())', script)
-        self.assertIn('void checkExistingServer(t(matches ? "done" : "ready"));', script)
+        self.assertIn('const completionLabel = event.taskState === "partial" ? "background_status_partial" : "done";', script)
+        self.assertIn('void checkExistingServer(t(matches ? completionLabel : "ready"));', script)
         self.assertIn('id="refreshServerStatus"', page)
         self.assertIn("SERVER_STATUS_MONITOR_INTERVAL_MS", script)
         self.assertIn("SERVER_STATUS_MONITOR_FAILURE_THRESHOLD", script)
@@ -6911,7 +6980,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn("openMose", script)
         self.assertNotIn("open_mose", script)
         self.assertFalse(hasattr(LauncherApi, 'open_mose'))
-        self.assertIn('function openServerEditor(', script)
+        self.assertIn('async function openServerEditor(', script)
         self.assertIn('bridge("start_server"', script)
 
     def _assert_retired_tauri_entrypoints_absent(self, root: Path) -> None:
@@ -7111,13 +7180,15 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("北京地域选填（推荐），新加坡地域必填。", page)
         self.assertIn('id="dashscopeRegionHint"', page)
         self.assertIn('id="openDashscopeRegionSettings"', page)
-        self.assertIn('data-i18n="dashscope_region_hint_prefix">如果你不是中国大陆地区的用户，请前往 </span>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → 运行环境</button>', page)
-        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置阿里云百炼地域。</span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_prefix">仅使用中国大陆以外的百炼服务时，才需前往 </span>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_link">⚙️ 设置 → AI 模型</button>', page)
+        self.assertIn('data-i18n="dashscope_region_hint_suffix"> 配置服务地域。</span>', page)
+        self.assertIn('<details id="dashscopeRegionOptions" class="field">', page)
+        self.assertIn('data-i18n="region_warning">切换地域后，现有密钥可能无法使用。中国大陆服务请选择北京（默认），再保存。</p>', page)
         self.assertNotIn('data-i18n="dashscope_region_hint_advanced"', page)
         self.assertIn('$("dashscopeRegionPanel").classList.toggle("hidden", current.id !== "qwen");', script)
         self.assertIn('$("dashscopeRegionHint").classList.toggle("hidden", current.id !== "qwen");', script)
-        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => openSettings("dashscopeRegionPanel"));', script)
+        self.assertIn('$("openDashscopeRegionSettings").addEventListener("click", () => { $("dashscopeRegionOptions").open = true; openSettings("dashscopeRegionPanel"); });', script)
         self.assertRegex(script, r'\$\("saveDashscopeRegionSettings"\)\.addEventListener\("click", async \(\) => \{\s*const payload = \{ \.\.\.formPayload\(\), apiKey: provider\(\)\.apiKey \|\| "" \};\s*await saveKeySettings\(payload,')
         self.assertNotIn("SHOW_REGIONAL_FIELDS", script)
         self.assertNotIn("syncWorkspace", script)
@@ -7140,16 +7211,12 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('id="langToggle"', page)
         self.assertIn('id="settingsButton" class="nav-item" type="button" data-nav-page="settings"', page)
         self.assertIn('data-i18n="nav_settings"', page)
-        self.assertIn('id="langZh"', page)
-        self.assertIn('id="langEn"', page)
-        self.assertIn('function systemLanguage()', script)
-        self.assertIn('state.lang = state.config.guiLang || systemLanguage();', script)
-        self.assertIn('if (!state.config.guiLang) {', script)
-        self.assertIn('await bridge("save_prefs", { guiLang: state.lang })', script)
-        self.assertIn('$("langZh").classList.toggle("active", state.lang === "zh");', script)
-        self.assertIn('$("langEn").classList.toggle("active", state.lang === "en");', script)
-        self.assertIn('$("langZh").addEventListener("click", () => setLanguage("zh"));', script)
-        self.assertIn('$("langEn").addEventListener("click", () => setLanguage("en"));', script)
+        for preference in ("system", "zh", "zh-TW", "ja", "en"):
+            self.assertIn(f'data-ui-language="{preference}"', page)
+        self.assertIn("refreshLanguagePreference(state.config.guiLang)", script)
+        self.assertIn('bridge("save_prefs", { guiLang: preference })', script)
+        self.assertNotIn('bridge("save_prefs", { guiLang: state.lang })', script)
+        self.assertIn("languagechange", script)
 
     def test_launcher_section_titles_share_emoji_numbering_and_size(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -7191,7 +7258,8 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
     def test_server_start_button_exposes_disabled_starting_state(self) -> None:
         script = launcher_sources_text(ROOT)
 
-        self.assertIn('const SERVER_STARTING_TEXT = { zh: "启动中……", en: "Starting…" };', script)
+        self.assertIn('const SERVER_STARTING_TEXT', script)
+        self.assertIn('SERVER_STARTING_TEXT[state.lang]', script)
         self.assertIn("button.disabled = state.serverStarting;", script)
         self.assertIn("state.serverStarting = true;", script)
         self.assertIn("state.serverStarting = false;", script)
@@ -7200,7 +7268,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn("state.serverStopping = true;", script)
         self.assertIn("state.serverStopping = false;", script)
         self.assertIn('$("stopServer").disabled = state.serverStarting || state.serverStopping;', script)
-        self.assertIn("guiLang: state.lang", script)
+        self.assertIn("guiLang: state.langPreference, uiLocale: state.lang", script)
 
     def test_launcher_log_and_server_notice_layout(self) -> None:
         page = (ROOT / "web" / "launcher" / "index.html").read_text(encoding="utf-8")
@@ -7472,7 +7540,7 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertIn('"": "Auto detect"', script)
         self.assertIn('function localizedSelectLabel(selectId, item)', script)
         self.assertIn('new Option(localizedSelectLabel(id, item), item.id)', script)
-        self.assertIn('function providerNoteText(providerItem)', script)
+        self.assertIn('function providerNoteText(', script)
         self.assertIn('function modelNoteText(modelItem)', script)
         self.assertIn('function renderModelNote()', script)
         self.assertIn('syncLocalModelPath(model); syncLocalDeviceOptions(model); renderModelNote();', script)

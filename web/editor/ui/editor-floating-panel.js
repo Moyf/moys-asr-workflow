@@ -146,9 +146,16 @@ export function initMaweFloatingPanel() {
     function positionNearAnchor() {
       if (!anchorButton) return false;
       const anchorRect = anchorButton.getBoundingClientRect();
-      const panelRect = panel.getBoundingClientRect();
       const margin = 6;
-      const gap = 6;
+      const belowToolbar = panel.classList.contains('editor-settings-window');
+      const gap = belowToolbar ? 8 : 6;
+      if (belowToolbar) {
+        // Wrapped toolbars can grow beyond the original 60 px reserve. Limit
+        // only automatic placement; an explicitly dragged position still wins.
+        const reserve = Math.ceil(anchorRect.bottom + gap + margin);
+        panel.style.setProperty('--settings-window-reserve', `${reserve}px`);
+      }
+      const panelRect = panel.getBoundingClientRect();
       let left = anchorRect.left;
       if (left + panelRect.width > window.innerWidth - margin) {
         left = anchorRect.right - panelRect.width;

@@ -15,13 +15,17 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
+from collections import OrderedDict
 from array import array
+from collections.abc import Sequence
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from maw.ffmpeg import resolve_ffmpeg_tool
+from maw.media_identity import source_fingerprint
 from maw.gui_platform import creationflags, startupinfo
 
 
@@ -178,17 +182,10 @@ def parse_ffmpeg_wav_header(header: bytes) -> tuple[int, int, int] | None:
     return None
 
 
-def _quantize_sample(value: int) -> int:
-    scaled = round(value * 127 / 32768)
-    return max(-127, min(127, scaled))
-
-
-def _append_bucket(output: bytearray, samples: array) -> None:
-    if not samples:
-        return
-    low = _quantize_sample(min(samples))
-    high = _quantize_sample(max(samples))
-    output.extend((low & 0xFF, high & 0xFF))
+def _append_bucket(output: bytearray, samples: Sequence[int]) -> None:
+    # The decoder supplies signed 16-bit PCM, so rounding already fits ±127.
+    output.append(round(min(samples) * 127 / 32768) & 0xFF)
+    output.append(round(max(samples) * 127 / 32768) & 0xFF)
 
 
 def extract_waveform(
@@ -292,6 +289,10 @@ def extract_waveform(
     bucket_samples = bucket_frames * channels
     actual_peaks_per_second = round(sample_rate / bucket_frames)
     frame_bytes = channels * 2
+    # The normal display bucket has ten frames. Decode those rows in C;
+    # a caller requesting large buckets can scan native views without a
+    # temporary Python integer object for every sample in the bucket.
+    small_bucket = struct.Struct(f"={bucket_samples}h") if bucket_samples <= 1024 else None
     encoded = bytearray()
     byte_carry = b""
     sample_carry = array("h")
@@ -315,8 +316,13 @@ def extract_waveform(
             sample_carry.extend(values)
             values = sample_carry
         complete_length = (len(values) // bucket_samples) * bucket_samples
-        for offset in range(0, complete_length, bucket_samples):
-            _append_bucket(encoded, values[offset : offset + bucket_samples])
+        view = memoryview(values)
+        if small_bucket is not None:
+            for samples in small_bucket.iter_unpack(view[:complete_length]):
+                _append_bucket(encoded, samples)
+        else:
+            for offset in range(0, complete_length, bucket_samples):
+                _append_bucket(encoded, view[offset : offset + bucket_samples])
         sample_carry = array("h", values[complete_length:])
         chunk = b""
 
@@ -372,6 +378,13 @@ def embed_waveform(
     return EmbeddedWaveformResult(project=embedded)
 
 
+# Relinked projects cannot prove the provenance of old name/mtime sidecars.
+# Keep only a small number of source + processing-track verified payloads,
+# without disturbing caches that still belong to the original project.
+_verified_waveforms: OrderedDict[tuple[str, int, int], dict[str, Any]] = OrderedDict()
+_verified_lock = threading.Lock()
+
+
 def load_or_extract_waveform(
     existing: Any,
     media_path: Path,
@@ -382,10 +395,35 @@ def load_or_extract_waveform(
     default_audio_track: int | None = None,
     on_progress: WaveformProgressCallback | None = None,
     on_process: WaveformProcessCallback | None = None,
+    source_identity: str | None = None,
 ) -> tuple[dict[str, Any], bool]:
     """Return cached peaks when valid, otherwise extract a fresh payload."""
     if not isinstance(audio_track, int) or isinstance(audio_track, bool) or audio_track < 0:
         raise ValueError("audio_track must be a non-negative integer")
+    if source_identity is not None:
+        if not source_identity or source_fingerprint(media_path) != source_identity:
+            raise WaveformError("原片已变化，请重新确认媒体")
+        key = (source_identity, audio_track, peaks_per_second)
+        with _verified_lock:
+            cached = _verified_waveforms.get(key)
+            if cached is not None:
+                _verified_waveforms.move_to_end(key)
+        if cached is not None:
+            return {**cached, "source": media_signature(media_path)}, False
+        if on_progress is not None:
+            on_progress("generating")
+        payload = extract_waveform(
+            media_path, peaks_per_second=peaks_per_second, ffmpeg_bin=ffmpeg_bin, audio_track=audio_track,
+            **({"on_process": on_process} if on_process is not None else {}),
+        )
+        if source_fingerprint(media_path) != source_identity:
+            raise WaveformError("原片已变化，请重新确认媒体")
+        if len(payload.get("data", "")) <= 2 * 1024 * 1024:
+            with _verified_lock:
+                _verified_waveforms[key] = dict(payload)
+                if len(_verified_waveforms) > 8:
+                    _verified_waveforms.popitem(last=False)
+        return payload, True
     if (
         waveform_matches_media(existing, media_path, audio_track=audio_track)
         and existing["peaks_per_second"] == peaks_per_second

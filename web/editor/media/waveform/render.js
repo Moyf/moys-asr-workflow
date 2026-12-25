@@ -5,6 +5,33 @@ export function createWaveformModule(dependencies) {
   'use strict';
   const { MULTI_ROW_BUFFER, ROW_GAP, clamp, computeGroupBadges, formatCompact } = dependencies;
 
+  /** @param {import('./waveform-types.js').WaveformInstance} editor */
+  function clearTimelineRows(editor) {
+    const popup = editor.markerQuickEdit?.element;
+    if (!popup) return editor.content.replaceChildren();
+    // Reattaching an input would blur it and commit an unfinished marker name.
+    for (const child of Array.from(editor.content.children)) {
+      if (child !== popup) child.remove();
+    }
+  }
+
+  /** @param {import('./waveform-types.js').WaveformInstance} editor */
+  function reanchorMarker(editor) {
+    const edit = editor.markerQuickEdit;
+    if (!edit) return;
+    const rect = editor.content.getBoundingClientRect();
+    const boxes = editor.renderedRows.flatMap(row =>
+      Array.from(row.querySelectorAll('.waveform-marker-item[data-marker-id]'))
+        .filter(element => /** @type {HTMLElement} */ (element).dataset.markerId === edit.markerId)
+        .map(element => element.getBoundingClientRect()));
+    if (!boxes.length) return editor.closeMarkerQuickEdit();
+    const distance = box => Math.abs(box.top - rect.top - edit.anchor.top);
+    const box = boxes.reduce((nearest, candidate) => distance(candidate) < distance(nearest) ? candidate : nearest);
+    edit.anchor = { left: box.left - rect.left, top: box.top - rect.top, height: box.height };
+    editor.syncMarkerQuickEdit?.();
+    editor.positionMarkerQuickEdit();
+  }
+
   class WaveformMethods {
 
 
@@ -90,13 +117,15 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     render() {
-      // 主题切换后令牌值变化：每次全量渲染前刷新画布颜色缓存，供 drawRow 读取。
-      this._readWaveColors();
+      // Read current theme tokens at paint, after the new geometry is measured.
+      // Reading here would flush styles before applyLayout changes the DOM.
+      this._waveColors = null;
       // 全量渲染可能来自数据变更（工程加载/撤销重做）：徽章缓存作废。
       this.invalidateGroupBadges();
       this.applyLayout();
       if (!this.mediaAvailable) this.updateTimelineStatus();
       if (this.durationMs <= 0) {
+        this.closeMarkerQuickEdit?.();
         this.content.replaceChildren();
         this.content.style.height = '';
         this.renderedRows = [];
@@ -145,8 +174,10 @@ export function createWaveformModule(dependencies) {
         this.render();
         return;
       }
-      this.renderedRows.forEach((row) => this.drawRow(row, { measure }));
-      this.syncThumbnailView();
+      if (measure) this.measureCanvasRows(this.renderedRows);
+      const thumbnailView = this.measureThumbnailView();
+      this.renderedRows.forEach(row => this.drawRow(row, { measure: false }));
+      this.syncThumbnailView(thumbnailView);
       this.updatePlayback(false);
     }
 
@@ -224,13 +255,14 @@ export function createWaveformModule(dependencies) {
         this.appendMarkerTrack(row, this.basicWindowStartMs, endMs);
         this.refreshPointerLine(pointerGeometry);
       } else {
-        this.content.replaceChildren();
+        clearTimelineRows(this);
         this.content.style.height = '100%';
         row = this.createRow(this.basicWindowStartMs, endMs, -1, true, groupBadges);
         this.appendTimelineRow(row, true);
       }
       this.renderedRows = [row];
       this.drawRow(row, { measure: !reused });
+      if (this.markerQuickEdit) reanchorMarker(this);
       this.syncThumbnailView();
       this.updatePlayback(false);
     }
@@ -374,7 +406,7 @@ export function createWaveformModule(dependencies) {
       const groupBadges = this.computeGroupBadgesCached(this.options.getSegments('main'));
       const existing = new Set();
       if (force) {
-        this.content.replaceChildren();
+        clearTimelineRows(this);
       } else {
         // 滚动时保留仍在可视范围内的行和画布。
         for (const row of this.renderedRows) {
@@ -384,25 +416,27 @@ export function createWaveformModule(dependencies) {
         }
       }
       const created = [];
+      const bindingMarkers = this.options.getBindingMarkerTargets?.() || {};
       for (let index = first; index <= last; index++) {
         if (existing.has(index)) continue;
-        created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges)));
+        created.push(this.appendTimelineRow(this.createMultiRow(index, rowDurationMs, groupBadges, bindingMarkers)));
       }
       this.renderedRows = force ? created : [...(/** @type {NodeListOf<import('./waveform-types.js').WaveformRow>} */ (this.content.querySelectorAll('.waveform-row')))];
       // 挂载后批量读取几何，再写入所有波形和缩略图 Canvas。
       if (created.length) this.measureCanvasRows(created);
       const thumbnailView = this.measureThumbnailView();
       for (const row of created) this.drawRow(row, { measure: false });
+      if (force && this.markerQuickEdit) reanchorMarker(this);
       this.syncThumbnailView(thumbnailView);
       this.updatePlayback(false);
     }
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    createMultiRow(index, rowDurationMs, groupBadges = null) {
+    createMultiRow(index, rowDurationMs, groupBadges = null, bindingMarkers = undefined) {
       const startMs = index * rowDurationMs;
       const endMs = Math.min(this.durationMs, startMs + rowDurationMs);
-      const row = this.createRow(startMs, endMs, index, false, groupBadges);
+      const row = this.createRow(startMs, endMs, index, false, groupBadges, bindingMarkers);
       row.style.top = `${index * (this.getTimelineRowHeight() + ROW_GAP)}px`;
       row.style.height = `${this.settings.rowHeight}px`;
       // 最后一行只代表媒体剩余的真实时长；缩短容器不会减少采样量，

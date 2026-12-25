@@ -14,6 +14,13 @@ function handleRoutedDrop(path, fileCount, targetId) {
   if (target === "toolboxUtilityMedia" && $("toolboxUtilityMediaPath").disabled) return;
   const value = String(path || "").trim();
   const suffix = ext(value);
+  // 工作台没有路径输入框。只为可接收的文件显示对应页面，不启动任务。
+  if (activePage === "workbench") {
+    if ((!target || target === "media") && MEDIA_EXTS.has(suffix)) {
+      navigateTo("transcribe");
+      if (activePage !== "transcribe") return; // 批量运行中不能切换，不能改写隐藏的单文件输入。
+    } else if ((!target || target === "json") && PROJECT_EXTS.has(suffix)) navigateTo("projects");
+  }
   if (droppedOnMedia && fileCount === 1 && suffix === ".mosp" && launcherRuntime.openDroppedMosp?.(value)) {
     setError("mediaPath", "");
     return;
@@ -138,6 +145,11 @@ async function refreshServerMedia() {
   if (requestId !== serverMediaRequest || jsonPath !== $("jsonPath").value.trim()) return result;
   state.serverMediaOk = Boolean(result.hasMedia && result.mediaExists);
   const projectError = result.field === "jsonPath";
+  const hint = $("serverMediaHint");
+  if (hint?.dataset) {
+    hint.dataset.i18n = result.status === "verification_needed" ? "server_media_verifying" : "server_media_missing";
+    hint.textContent = t(hint.dataset.i18n);
+  }
   $("serverMediaField").classList.toggle("hidden", state.serverMediaOk || projectError);
   if (projectError) setError("jsonPath", errText(result.code, result.detail));
   else if (result.ok || result.status) setError("jsonPath", "");

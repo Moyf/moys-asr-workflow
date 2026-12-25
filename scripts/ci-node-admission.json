@@ -1,10 +1,13 @@
 {
   "build": {
-    "files": ["tests/test_editor_entry.mjs"],
+    "files": ["tests/test_editor_entry.mjs", "tests/test_maw_ui_locale.mjs"],
     "names": [
       "the production Editor entry covers every Editor runtime source",
       "every imported production Editor initializer is called once",
-      "the production Editor bundle is fresh and runs as a classic script"
+      "the production Editor bundle is fresh and runs as a classic script",
+      "normalizes Chinese script and region without confusing Japanese with ASR settings",
+      "follows the first supported system language without overwriting an explicit override",
+      "shared feature gallery has every message in all supported locales"
     ]
   },
   "website": {
@@ -18,9 +21,14 @@
     ]
   },
   "editor": {
-    "files": ["tests/test_editor_recovery_save.mjs", "tests/test_project_save_state.mjs", "tests/test_v2_migration_save.mjs", "tests/test_editor_state.mjs", "tests/test_editor_commands.mjs"],
+    "files": ["tests/test_editor_recovery_save.mjs", "tests/test_project_save_state.mjs", "tests/test_v2_migration_save.mjs", "tests/test_editor_state.mjs", "tests/test_editor_commands.mjs", "tests/test_editor_locale_catalogs.mjs"],
     "names": [
+      "each Editor catalog has identical stable IDs, nonempty copy and all interpolation slots",
+      "translated onboarding and subtitle-format help retain their actionable syntax",
       "command fingerprints ignore nested dirty flags and preserve metadata key order",
+      "panel text changes keep undo snapshots and still compare unchanged text edits",
+      "panel history restores only edited text and labels and promotes timing edits",
+      "long list anchors preserve visible neighbors without measuring every cue",
       "a command without a saved view still captures selection for cancellation",
       "drag preview stages one record and publishes once at commit",
       "a drag returning to its origin preserves redo and restores dirty flags",
@@ -33,6 +41,7 @@
       "server silent save does not flush a held waveform drag",
       "handle silent save does not flush a held waveform drag",
       "backup silent save does not flush a held waveform drag",
+      "explicit export settles ASS but neither binds the copy nor marks the project saved",
       "current finishes a held waveform drag before flushing",
       "server finishes a held waveform drag before flushing",
       "handle finishes a held waveform drag before flushing",
@@ -80,9 +89,12 @@
       "markProjectDirty increments the epoch and notifies registered listeners exactly once",
       "onProjectDirtyChange dedupes repeat registration and ignores non-functions",
       "changes flag writes notify on dirty transitions only, and markSaved stays silent",
+      "a compact receipt compares same-length edits and ignores reordered object keys",
+      "checkpoints compare nested edits, reordered extension keys and literal __proto__ fields",
       "audio settings participate in content checkpoints and in-flight save confirmation",
       "an in-flight server save cannot confirm after a new load or binding intent",
       "pending project loading blocks all three save destinations",
+      "server backup posts a snapshot without export formatting or a save checkpoint",
       "server failure and backup do not advance the saved checkpoint",
       "successful request confirms sent content and keeps in-flight edits plus highlights",
       "pending inline text after a save remains unsaved even with identical project bytes",
@@ -97,6 +109,7 @@
       "an old server view save cannot acknowledge or rename a new project",
       "migration silent save does not write; cancelling the v2 picker leaves the project pending",
       "migration refuses a non-empty selected file without modifying it",
+      "WebView without a save picker cannot migrate by downloading over the legacy source",
       "successful migration saves a v2 file and later saves use its handle",
       "migration save commits the waveform quick edit before choosing and writing a new file",
       "migration download fallback includes the waveform quick edit and leaves the source pending",
@@ -104,7 +117,7 @@
     ]
   },
   "launcher": {
-    "files": ["tests/test_launcher_local_model_paths.mjs", "tests/test_launcher_recent_projects.mjs"],
+    "files": ["tests/test_launcher_local_model_paths.mjs", "tests/test_launcher_recent_projects.mjs", "tests/test_launcher_locale_catalog.mjs"],
     "names": [
       "a programmatically filled path is not written into the previous model entry",
       "clearing an entry then a refresh backfill survives a model switch",
@@ -113,7 +126,9 @@
       "a failed clear does not overwrite the path of a model selected during saving",
       "a failed clear does not overwrite a newer edit to the same model",
       "recent list refresh waits for project readiness, repeats after restart and retries a failed read",
-      "older recent-list responses cannot overwrite a newer refresh; bridge failures are contained"
+      "older recent-list responses cannot overwrite a newer refresh; bridge failures are contained",
+      "all Launcher locales cover every primary UI key with identical parameter names",
+      "all registered Launcher errors have translated text and preserve literal diagnostic detail slots"
     ]
   },
   "tools": {

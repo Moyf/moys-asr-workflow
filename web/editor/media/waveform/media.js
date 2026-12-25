@@ -135,14 +135,27 @@ export function createWaveformModule(dependencies) {
      * 拿它做静音门限会偏激进。
      */
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    activeWaveShape() {
+    activeWaveShape(project = null) {
+      let base = this.payload, peaks = this.peaks;
+      let reapeaks = this.reapeaksPayload, reapeaksPeaks = this.reapeaksPeaks;
+      if (project) {
+        // Audition swaps only the drawing. Scan the processing track as it
+        // exists now (including late canonical peaks), not the preview track.
+        const track = project.media_metadata?.selected_audio_track
+          ?? project.waveform?.audio_track ?? project.waveform_reapeaks?.audio_track ?? 0;
+        const matching = payload => payload && (payload.audio_track ?? 0) === track ? payload : null;
+        base = matching(project.waveform);
+        reapeaks = matching(project.waveform_reapeaks);
+        peaks = base && decodePayload(base);
+        reapeaksPeaks = reapeaks && decodePayload(reapeaks);
+      }
       const shapeSource = this.options.getWaveShapeSource?.() || 'reapeaks';
-      const useReapeaks = shapeSource === 'reapeaks' && this.reapeaksPayload && this.reapeaksPeaks;
-      const payload = useReapeaks ? this.reapeaksPayload : this.payload;
+      const useReapeaks = reapeaks && reapeaksPeaks && (shapeSource === 'reapeaks' || !base || !peaks);
+      const payload = useReapeaks ? reapeaks : base;
       if (!payload) return null;
       return {
         payload,
-        peaks: useReapeaks ? this.reapeaksPeaks : this.peaks,
+        peaks: useReapeaks ? reapeaksPeaks : peaks,
         // 两种来源的 bin 宽度不同（自研固定 10 ms，.ReaPeaks 是 sample_rate/division
         // 且多为分数），刻度必须随来源一起切换。
         peaksPerSecond: peaksRateOf(payload),
@@ -152,8 +165,8 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    getGapRemoveDetectionData() {
-      const shape = this.activeWaveShape();
+    getGapRemoveDetectionData(project = null) {
+      const shape = this.activeWaveShape(project);
       if (!shape || !shape.peaks) return null;
       return {
         peaks: shape.peaks,

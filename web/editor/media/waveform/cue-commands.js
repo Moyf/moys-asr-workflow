@@ -335,19 +335,20 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    cancelCueDrag() {
+    cancelCueDrag({ textTimingOnly = false } = {}) {
       const markerDrag = this.markerDrag || this.markerCreateDrag;
-      if (markerDrag) {
+      if (!textTimingOnly && markerDrag) {
         const position = markerDrag.lastEvent || { clientX: markerDrag.startClientX, clientY: markerDrag.startClientY };
         this.endMarkerDrag({ type: 'pointercancel', pointerId: markerDrag.pointerId,
           clientX: position.clientX, clientY: position.clientY });
         return true;
       }
-      if (this.createCueDrag?.finish) {
+      if (this.createCueDrag?.finish && (!textTimingOnly || this.createCueDrag.textTiming)) {
         this.createCueDrag.finish(false);
         this.setStatus('已取消新增字幕');
         return true;
       }
+      if (textTimingOnly) return false;
       const drag = this.drag;
       if (!drag) return false;
       const pointerPosition = drag.lastPointerPosition;

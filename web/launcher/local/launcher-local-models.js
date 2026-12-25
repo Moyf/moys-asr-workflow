@@ -208,14 +208,19 @@ function renderLocalRuntimeInventory() {
   button.textContent = t(open ? "local_runtime_inventory_hide" : "local_runtime_inventory");
   container.classList.toggle("hidden", !open);
   if (!open) return;
+  const signature = JSON.stringify([state.lang, state.localRuntimeInventory, state.localRuntimeInventoryError, state.config?.localRuntime]);
+  if (container.dataset.renderSignature === signature) return;
+  container.dataset.renderSignature = signature;
   container.replaceChildren();
   if (state.localRuntimeInventoryError) {
-    container.textContent = state.localRuntimeInventoryError;
-    return;
+    const error = document.createElement("p");
+    error.className = "field-error visible";
+    error.textContent = state.localRuntimeInventoryError;
+    container.append(error);
   }
   const inventory = state.localRuntimeInventory;
   if (!inventory) {
-    container.textContent = t("local_runtime_inventory_loading");
+    if (!state.localRuntimeInventoryError) container.textContent = t("local_runtime_inventory_loading");
     return;
   }
   const meta = document.createElement("dl");
@@ -243,7 +248,7 @@ function renderLocalRuntimeInventory() {
   const pythonValue = `${t("local_runtime_installed")}: ${inventory.pythonVersionInstalled || t("local_runtime_unknown")} · ${t("local_runtime_expected")}: ${inventory.pythonVersionExpected || t("local_runtime_unknown")}`;
   const installedAt = Number(inventory.installedAt || 0);
   const statusText = upgrade
-    ? `${t("local_runtime_upgrade_inventory")}${state.lang === "zh" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`
+    ? `${t("local_runtime_upgrade_inventory")}${state.lang !== "en" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`
     : t(statusKey);
   appendMeta("local_runtime_inventory_status", statusText);
   appendMeta("local_runtime_inventory_version", versionValue);
@@ -329,15 +334,18 @@ async function refreshLocalRuntimeInventory() {
   const button = $("toggleLocalRuntimeInventory");
   const requestId = (state.localRuntimeInventoryRequest || 0) + 1;
   state.localRuntimeInventoryRequest = requestId;
-  state.localRuntimeInventory = null;
-  state.localRuntimeInventoryError = "";
-  renderLocalRuntimeInventory();
+  if (!state.localRuntimeInventory) {
+    state.localRuntimeInventoryError = "";
+    renderLocalRuntimeInventory();
+  }
   button.disabled = true;
   const result = await bridge("get_local_runtime_inventory");
   if (requestId !== state.localRuntimeInventoryRequest) return result;
   if (!result.ok) state.localRuntimeInventoryError = result.detail || result.error || t("failed");
-  else state.localRuntimeInventory = result.inventory || null;
-  if (state.localRuntimeInventoryOpen) renderLocalRuntimeInventory();
+  else {
+    state.localRuntimeInventoryError = "";
+    state.localRuntimeInventory = result.inventory || null;
+  }
   button.disabled = false;
   renderLocalRuntime();
   if (Array.isArray(state.config?.alignmentModels)) renderLocalAlignmentModel();
@@ -417,7 +425,7 @@ function renderLocalRuntimeHint(runtime) {
   const detail = runtimeHintText(runtime, "local_runtime_ready_hint", "local_runtime_hint");
   if (detail) appendMessageText(container, detail);
 }
-function renderLocalRuntime() {
+function renderLocalRuntime({ syncPaths = true } = {}) {
   const runtime = state.config.localRuntime || {};
   const installing = state.localRuntimeInstalling || runtime.status === "installing";
   const upgrade = localRuntimeUpgradeInfo(runtime);
@@ -430,7 +438,7 @@ function renderLocalRuntime() {
   if (upgrade) {
     target.append(document.createTextNode("⚠️ "));
     const heading = document.createElement("strong");
-    heading.textContent = `${t("local_runtime_upgrade_required")}${state.lang === "zh" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`;
+    heading.textContent = `${t("local_runtime_upgrade_required")}${state.lang !== "en" ? "：" : ": "}${upgrade.installedVersion} → ${upgrade.expectedVersion}`;
     target.append(heading);
   } else {
     target.textContent = t(key);
@@ -441,8 +449,8 @@ function renderLocalRuntime() {
   checkStatus.textContent = target.textContent;
   checkStatus.className = target.className;
   renderLocalRuntimeHint(runtime);
-  $("localRuntimePath").value = runtime.path || $("localRuntimePath").value || "";
-  $("localModelCachePath").value = state.config.modelCacheRoot || runtime.modelCachePath || $("localModelCachePath").value || "";
+  if (syncPaths) $("localRuntimePath").value = runtime.path || $("localRuntimePath").value || "";
+  if (syncPaths) $("localModelCachePath").value = state.config.modelCacheRoot || runtime.modelCachePath || $("localModelCachePath").value || "";
   const button = $("installLocalRuntime");
   button.disabled = false;
   button.classList.toggle("hidden", !installing && runtime.status === "ready");
@@ -468,7 +476,7 @@ function renderLocalRuntimeProgress() {
   renderRuntimeProgressBar($("localRuntimeProgressBar"), state.localRuntimeProgress);
   $("localRuntimeProgressMessage").textContent = state.localRuntimeProgressMessage || "";
 }
-function renderOcrRuntime() {
+function renderOcrRuntime({ syncPaths = true } = {}) {
   const runtime = state.config?.ocrRuntime || {};
   const installing = state.ocrRuntimeInstalling || runtime.status === "installing";
   const key = installing ? "ocr_runtime_installing" : ({ ready: "ocr_runtime_ready", broken: "ocr_runtime_broken", missing: "ocr_runtime_missing", checking: "ocr_runtime_checking", installing: "ocr_runtime_installing" }[runtime.status] || "ocr_runtime_missing");
@@ -476,7 +484,7 @@ function renderOcrRuntime() {
   // 与 localRuntime 一致：状态行固定文案，实时流水只在进度条下方。
   target.textContent = t(key);
   target.className = `local-status ${installing ? "warn" : (runtime.ready ? "ready" : "warn")}`;
-  $("ocrRuntimePath").value = runtime.path || $("ocrRuntimePath").value || "";
+  if (syncPaths) $("ocrRuntimePath").value = runtime.path || $("ocrRuntimePath").value || "";
   renderOcrRuntimeHint(runtime);
   const button = $("installOcrRuntime");
   button.disabled = false;
@@ -534,7 +542,7 @@ async function saveLocalRuntimePath(path) {
   setStatus(t("saved"));
   return result;
 }
-function renderLocalModelStatus() {
+function renderLocalModelStatus({ syncPaths = true } = {}) {
   syncCacheInventorySelection();
   const entry = $("localModelSettingsEntry");
   const settingsSection = $("localAsrModelSettingsSection");
@@ -557,7 +565,7 @@ function renderLocalModelStatus() {
   const key = optionalFireRedPunc ? "local_firered_punc_optional" : (status.status === "installed" && status.path ? "local_path_selected" : ({ installed: "local_installed", partial: "local_partial", runtime_missing: "local_runtime_missing", path_invalid: "local_model_path_invalid", path_mismatch: "local_model_path_mismatch", missing: "local_missing", checking: "local_checking" }[status.status] || "local_missing"));
   // 目录类失败把后端的具体原因一并展示，帮助用户识别「选了 runtime 根目录」。
   const pathProblemDetail = !preparing && (status.status === "path_invalid" || status.status === "path_mismatch") && status.detail
-    ? `${state.lang === "zh" ? "：" : ": "}${status.detail}`
+    ? `${state.lang !== "en" ? "：" : ": "}${status.detail}`
     : "";
   // 与 runtime 面板一致：preparing 状态行固定"正在准备"文案，实时流水只在进度条下方。
   target.textContent = "";
@@ -567,7 +575,7 @@ function renderLocalModelStatus() {
     target.textContent = t(preparing ? "local_prepare_running" : key) + pathProblemDetail;
   }
   target.className = `local-status ${preparing ? "warn" : (status.status === "installed" ? "ready" : "warn")}`;
-  $("localModelPath").value = status.path || $("localModelPath").value || "";
+  if (syncPaths) $("localModelPath").value = status.path || $("localModelPath").value || "";
   const clearButton = $("clearLocalModelPath");
   if (clearButton) clearButton.disabled = !String((state.localModelPaths || {})[selectedModel()?.id] || "").trim();
   const canPrepare = Boolean(status.canPrepare) && !preparing;
@@ -625,19 +633,31 @@ function finishDownload(kind, settled = false) {
     && state.errorReport.downloadTarget === downloadTasks[kind].target) hideErrorNotice();
   clearDownloadWait(kind);
   downloadTasks[kind].target = undefined;
+  downloadTasks[kind].admission = null;
   downloadTasks[kind].cancelling = false;
 }
 function startDownload(kind) {
   finishDownload(kind);
   downloadTasks[kind].target = downloadTarget(kind);
 }
+function submitDownload(kind, method, payload) {
+  const admission = bridge(method, payload);
+  downloadTasks[kind].admission = admission;
+  return admission;
+}
 async function stopDownload(kind, method, render) {
+  if (planJob?.stage?.action === kind) return cancelPreparePlan(planJob);
   const task = downloadTasks[kind];
   if (task.cancelling) return;
   task.cancelling = true;
   clearDownloadWait(kind);
   render();
-  const result = await bridge(method);
+  // A fast second click can arrive before the backend has returned its id.
+  const admission = task.admission;
+  const accepted = await admission;
+  if (admission !== task.admission || !task.cancelling) return;
+  const result = await bridge(method, { taskId: accepted?.taskId || "" });
+  if (admission !== task.admission) return;
   if (!result.ok || result.cancelling === false) {
     task.cancelling = false;
     if (!result.ok) applyErrorResult(result);
@@ -715,7 +735,7 @@ function renderLocalModelProgress() {
 function renderLocalRuntimeMissingHint(target) {
   target.textContent = "";
   target.append(document.createTextNode(t("local_runtime_missing")));
-  target.append(document.createTextNode(state.lang === "zh" ? "，" : ", "));
+  target.append(document.createTextNode(state.lang !== "en" ? "，" : ", "));
   target.append(document.createTextNode(t("local_runtime_configure_prefix")));
   const configure = document.createElement("button");
   configure.type = "button";
@@ -731,7 +751,7 @@ function renderLocalRuntimeMissingHint(target) {
 
 function alignmentModelLabel(model) {
   const id = String(model?.id || model?.modelId || "");
-  if (state.lang === "en") {
+  if (state.lang !== "zh") {
     if (id === "qwen3-forced-aligner-0.6b") return "Qwen3-ForcedAligner 0.6B";
     if (id === "firered-asr2-ctc") return "FireRedASR2";
   }
@@ -753,6 +773,10 @@ function renderAlignmentModelOptions(select, models, selected) {
   select.value = selected;
 }
 
+function alignmentModelMissing(model) {
+  return model?.installed === false && ["missing", "runtime_missing"].includes(model.status);
+}
+
 function alignmentModelStatus(model) {
   const preparing = state.alignmentPreparing === model.id;
   const runtimeReady = model.runtimeAvailable === undefined
@@ -768,7 +792,7 @@ function alignmentModelStatus(model) {
     : !runtimeReady;
   const statusKey = preparing
     ? "alignment_model_downloading"
-    : (model.status === "checking" ? "alignment_model_checking" : (model.installed ? "alignment_model_ready" : "alignment_model_missing"));
+    : (model.installed === true ? "alignment_model_ready" : alignmentModelMissing(model) ? "alignment_model_missing" : "alignment_model_checking");
   return { preparing, runtimeReady, dependenciesMissing, statusKey };
 }
 
@@ -825,6 +849,14 @@ function renderRecognitionAlignmentModel(models) {
   statusTarget.className = `hint ${model.installed && runtimeReady && !preparing ? "success" : ""}`;
 }
 
+let explicitAlignmentModelId = "";
+function selectAlignmentModelForManagement(id) {
+  explicitAlignmentModelId = id;
+  if (state.alignmentModelManagementId === id) return false;
+  state.alignmentModelManagementId = id;
+  return true;
+}
+
 function renderLocalAlignmentModelList(models) {
   const container = $("localAlignmentModelList");
   if (!container) return;
@@ -852,7 +884,8 @@ function renderLocalAlignmentModelList(models) {
     label.textContent = alignmentModelLabel(model);
     main.append(label);
     appendLocalModelBadges(main, model);
-    const note = model.note || model.modelRef || "";
+    const noteKey = { "qwen3-forced-aligner-0.6b": "alignment_note_qwen", "firered-asr2-ctc": "alignment_note_firered" }[model.id];
+    const note = noteKey && state.lang !== "zh" ? t(noteKey) : model.note || model.modelRef || "";
     if (note) {
       button.title = note;
       const noteElement = document.createElement("span");
@@ -873,9 +906,7 @@ function renderLocalAlignmentModelList(models) {
     item.append(button);
     container.append(item);
     button.addEventListener("click", () => {
-      if (button.disabled || state.alignmentModelManagementId === model.id) return;
-      state.alignmentModelManagementId = model.id;
-      renderLocalAlignmentModel();
+      if (!button.disabled && selectAlignmentModelForManagement(model.id)) renderLocalAlignmentModel();
     });
   });
 }
@@ -889,8 +920,9 @@ function renderLocalAlignmentModel() {
   section?.classList.remove("hidden");
   const selected = models.some((model) => model.id === state.alignmentModelManagementId)
     ? state.alignmentModelManagementId
-    : models[0]?.id || "";
+    : (models.find(alignmentModelMissing) || models[0])?.id || "";
   state.alignmentModelManagementId = selected;
+  $("localModelCachePath").disabled = $("pickLocalModelCachePath").disabled = Boolean(state.alignmentPreparing || savingModelCache);
   renderLocalAlignmentModelList(models);
   const model = models.find((item) => item.id === selected);
   if (!model) {
@@ -901,13 +933,14 @@ function renderLocalAlignmentModel() {
     renderRecognitionAlignmentModel(models);
     return;
   }
-  button.classList.remove("hidden");
   const status = alignmentModelStatus(model);
   const { preparing, runtimeReady } = status;
   renderAlignmentModelStatus(statusTarget, model, status);
   statusTarget.className = `local-status ${model.installed && runtimeReady && !preparing ? "ready" : "warn"}`;
-  button.disabled = preparing ? false : (!runtimeReady || model.status === "checking");
-  button.textContent = preparing ? t("alignment_model_cancel") : (model.installed ? t("alignment_model_download_again") : t("alignment_model_download"));
+  const missing = alignmentModelMissing(model);
+  button.classList.toggle("hidden", !preparing && !missing);
+  button.disabled = !preparing && (!runtimeReady || !missing || savingModelCache);
+  button.textContent = t(preparing ? "alignment_model_cancel" : "alignment_model_download");
   renderStopping("alignment");
   renderRecognitionAlignmentModel(models);
 }
@@ -919,7 +952,6 @@ async function refreshLocalRuntime() {
   if (requestId !== localRuntimeRequest || statusRequestId !== localStatusRequest || localRuntimeModelId() !== modelId) return result;
   if (!result.ok) { applyErrorResult(result); return result; }
   state.config.localRuntime = result;
-  state.config.modelCacheRoot = result.modelCachePath || state.config.modelCacheRoot || "";
   renderLocalRuntime();
   renderLocalAlignmentModel();
   if (result.status === "broken") void refreshLocalRuntimeInventory();
@@ -937,7 +969,6 @@ async function refreshLocalModels() {
   if (!result.ok) { applyErrorResult(result); return result; }
   if (result.runtime) {
     state.config.localRuntime = result.runtime;
-    state.config.modelCacheRoot = result.runtime.modelCachePath || state.config.modelCacheRoot || "";
   }
   const models = result.models || [];
   models.forEach((item) => { const local = provider().models.find((model) => model.id === item.id); if (local && item.localStatus) local.localStatus = item.localStatus; });
@@ -956,9 +987,18 @@ async function refreshAlignmentModels() {
     appendLog(`[alignment models] ${result.detail || result.error || "failed to inspect models"}`);
     return result;
   }
-  if (Array.isArray(result.models)) state.config.alignmentModels = result.models;
-  if (result.modelCacheRoot) state.config.modelCacheRoot = result.modelCacheRoot;
-  if (result.runtime && typeof result.runtime === "object") state.config.localRuntime = result.runtime;
+  if (Array.isArray(result.models) && result.models.length) {
+    state.config.alignmentModels = result.models;
+    const missing = result.models.filter(alignmentModelMissing);
+    // 自动定位缺失项仅用于尚未手选的列表。异步回包也要尊重刚刚点击的条目。
+    if (!result.models.some(model => model.id === explicitAlignmentModelId)) {
+      explicitAlignmentModelId = "";
+      if (!state.alignmentPreparing && missing.length === 1) state.alignmentModelManagementId = missing[0].id;
+    }
+  }
+  if (typeof result.modelCacheRoot === "string") state.config.modelCacheRoot = result.modelCacheRoot;
+  // Alignment uses the default runtime. Its per-model runtimeAvailable must not
+  // replace the active recognizer's independent runtime (for example, MOSS).
   renderLocalAlignmentModel();
   launcherRuntime?.onAlignmentModelsChanged?.();
   return result;
@@ -971,16 +1011,38 @@ function syncLocalModelPath(model) {
   state.localModelId = model.id;
   setError("localModelPath", "");
 }
+let savingModelCache = false;
 async function saveLocalModelCache(path) {
+  if (savingModelCache || state.alignmentPreparing) return;
+  savingModelCache = true;
+  alignmentModelsRequest++;
+  localRuntimeRequest++;
+  localModelsRequest++;
+  renderLocalAlignmentModel();
+  try {
+    return await persistLocalModelCache(path);
+  } finally {
+    savingModelCache = false;
+    renderLocalAlignmentModel();
+  }
+}
+async function persistLocalModelCache(path) {
   const value = String(path || "").trim();
-  const result = await bridge("save_settings", { providerId: "local", modelId: $("model").value, apiKey: "", guiLang: state.lang, modelCacheRoot: value });
+  const result = await bridge("save_settings", { providerId: "local", modelId: $("model").value, apiKey: "", ...languagePayload(), modelCacheRoot: value });
   if (!result.ok) {
     applyErrorResult(result);
     setStatus(errText(result.code, result.detail || result.error));
     return result;
   }
-  state.config.modelCacheRoot = result.modelCacheRoot || value;
+  // 保存期间可能又启动了旧目录的查询，保存完成时也需使这些结果失效。
+  alignmentModelsRequest++;
+  state.config.modelCacheRoot = result.modelCacheRoot ?? value;
+  state.config.alignmentModels = (state.config.alignmentModels || []).map(model => ({
+    ...model, installed: false, status: "checking", path: "",
+  }));
   invalidatePreparePlanCache();
+  renderLocalAlignmentModel();
+  launcherRuntime?.onAlignmentModelsChanged?.();
   await refreshLocalModels();
   await refreshAlignmentModels();
   setError("localModelCachePath", "");

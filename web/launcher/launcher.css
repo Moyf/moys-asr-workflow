@@ -786,6 +786,10 @@ body:not(.launcher-ready) .shell {
   margin: 0;
 }
 
+#dashscopeRegionOptions > summary { cursor: pointer; }
+#dashscopeRegionOptions > .hint,
+#dashscopeRegionOptions > button { margin-top: 10px; }
+
 .hint {
   margin: 0;
   color: var(--text-muted);
@@ -2153,6 +2157,10 @@ textarea::placeholder {
   scroll-margin-bottom: calc(var(--launcher-footer-clearance, 116px) + 12px);
 }
 
+#webviewEditorFeedback > .error-notice {
+  margin: 8px 24px;
+}
+
 .error-notice-copy {
   min-width: 0;
   padding-right: 30px;
@@ -3313,6 +3321,8 @@ textarea::placeholder {
   font-size: 13px;
 }
 
+.settings-language-switch .segmented { flex-wrap: wrap; }
+
 .settings-language-switch {
   margin-bottom: 14px;
 }
@@ -3877,6 +3887,7 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 }
 .project-server-strip { display: flex; align-items: center; gap: 12px; }
 .project-server-strip > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#projectWebviewStatus { margin-bottom: 12px; }
 .recent-projects-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .recent-projects-heading h2 { margin: 0; }
 .recent-projects-heading input { width: 220px; min-width: 0; }
@@ -3921,6 +3932,7 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .transcription-mascot img { width: 100%; height: 100%; object-fit: contain; }
 .transcription-artwork[data-state="failed"] { color: var(--red); }
 .transcription-artwork[data-state="failed"] .mascot-failed,
+.transcription-artwork[data-state="partial"] .mascot-done,
 .transcription-artwork[data-state="done"] .mascot-done { display: block; }
 .transcription-artwork[data-state="running"] .dictation-strip { display: flex; width: 200%; height: 100%; }
 .dictation-strip img { flex: none; width: 50%; }
@@ -4294,8 +4306,23 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 /* Keep long cache paths inside the settings sheet and actions distinct. */
 #localPreparePlan { margin-block: 12px; }
 #localPreparePlan > summary { cursor: pointer; }
-#localPlanRows { margin: 8px 0; padding-inline-start: 1.4em; overflow-wrap: anywhere; }
-#localPlanRows > li + li { margin-top: 6px; }
+#localPlanRows { margin: 8px 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+#localPlanRows > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 10px; }
+#localPlanRows > li + li { margin-top: 8px; }
+#localPlanRows code { overflow-wrap: anywhere; }
+#localPlanRows .plan-badge { border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; white-space: nowrap; font-size: 12px; }
+#localPlanRows .plan-badge.ready { border-color: var(--green); color: var(--green); }
+#localPlanRows .plan-badge.missing { border-color: var(--accent); color: var(--accent); }
+#localPlanRows .plan-path-wrap { position: relative; }
+#localPlanRows .plan-path-tooltip {
+  position: absolute; z-index: 5; inset-inline-start: 0; inset-block-end: 100%;
+  width: max-content; max-width: min(24rem, 70vw); padding: 6px 10px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-panel); color: var(--text-primary, var(--text));
+  font-size: 12px; overflow-wrap: anywhere; visibility: hidden;
+}
+#localPlanRows .plan-path:is(:hover, :focus) + .plan-path-tooltip,
+#localPlanRows .plan-path-tooltip:hover { visibility: visible; }
 #localPreparePlan > .field { margin-top: 0; padding-top: 12px; }
 
 /* 工程页与文件操作 */
@@ -4324,6 +4351,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #projectMenuActions { display: grid; gap: 8px; margin-top: 18px; }
 #projectMenuActions button { height: auto; min-height: 40px; justify-content: flex-start; padding: 10px 12px; font-size: 14px; }
 .project-dialog .project-open-actions { justify-content: flex-end; margin-top: 18px; }
+#projectDialog .project-open-actions button { max-width: 100%; min-height: 34px; height: auto; padding-block: 6px; overflow-wrap: anywhere; }
 #projectOpenPortable { margin-top: 14px; }
 #projectDialog .field { margin-top: 16px; }
 #projectDialog .field-error:not(:empty) { margin-top: 8px; }
@@ -4811,3 +4839,28 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 @media (max-width: 590px) {
   .guide-panel { min-height: 0; }
 }
+
+/* Workbench reuses Launcher cards, colors and focus styling. */
+.workbench-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+button.workbench-tile { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 14px; text-align: start; }
+.workbench-tile strong, .workbench-tile small { display: block; overflow-wrap: anywhere; }
+.workbench-tile small { margin-top: 8px; color: var(--text-secondary); line-height: 1.4; }
+.workbench-tile:hover { border-color: var(--accent); }
+.workbench-summary, .workbench-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.workbench-summary > div { min-width: 0; }
+.workbench-summary .hint { margin: 8px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 580px) { .workbench-grid { grid-template-columns: 1fr; } }
+
+.task-history summary { cursor: pointer; font-weight: 600; }
+.task-history-actions, .task-history-list { margin: 10px 0 0; }
+.task-history-actions, .task-history-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.task-history-actions { justify-content: space-between; }
+.task-history-list { display: grid; gap: 8px; padding: 0; list-style: none; }
+.task-history-copy { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.task-history-meta { display: block; margin-top: 8px; color: var(--text-secondary); font-size: 12px; }
+
+.combo-tasks { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; color: var(--text-primary); }
+.combo-tasks legend { padding: 0; }
+.combo-task-options { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.combo-task-options .check-field { min-width: 0; height: auto; min-height: 30px; white-space: normal; }
+.combo-task-options .check-field span { overflow-wrap: anywhere; }

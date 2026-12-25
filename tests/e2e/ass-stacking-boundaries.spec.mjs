@@ -23,10 +23,15 @@ test.afterAll(async () => { await server?.stop(); cleanupTempDir(tempDir); });
 
 const cue = (id, text, start = 0, end = 4000) => ({ id, text, start, end });
 const cases = [
-  { name: 'independent cue style snapshots match Canvas and libass',
-    mainSegments: [{ ...cue('main', 'Main'), assStyle: { fontName: 'Arial', fontSize: 112, primaryColor: '#ff0000', alignment: 2, marginV: 180, outline: 0, shadow: 0 } }],
-    extensionSegments: [{ ...cue('secondary', 'Secondary'), assStyle: { fontName: 'Arial', fontSize: 68, primaryColor: '#00ff00', alignment: 2, marginV: 60, outline: 0, shadow: 0 } }],
-    overlaySegments: [{ ...cue('overlay', 'Overlay'), assStyle: { fontName: 'Arial', fontSize: 80, primaryColor: '#0000ff', alignment: 2, marginV: 180, outline: 0, shadow: 0 } }],
+  { name: 'independent cue style references match Canvas and libass',
+    cueStyles: [
+      { id: 'red', style: { fontName: 'Arial', fontSize: 112, primaryColor: '#ff0000', alignment: 2, marginV: 180, outline: 0, shadow: 0 } },
+      { id: 'green', style: { fontName: 'Arial', fontSize: 68, primaryColor: '#00ff00', alignment: 2, marginV: 60, outline: 0, shadow: 0 } },
+      { id: 'blue', style: { fontName: 'Arial', fontSize: 80, primaryColor: '#0000ff', alignment: 2, marginV: 180, outline: 0, shadow: 0 } },
+    ],
+    mainSegments: [{ ...cue('main', 'Main'), cue_style_id: 'red' }],
+    extensionSegments: [{ ...cue('secondary', 'Secondary'), cue_style_id: 'green' }],
+    overlaySegments: [{ ...cue('overlay', 'Overlay'), cue_style_id: 'blue' }],
     times: [1000] },
   { name: 'large italic overhang keeps complete glyph ink visible',
     main: '//ffff//', extension: '//ffff//', fontSize: 240, extensionFontSize: 180,
@@ -141,6 +146,7 @@ async function configure(page, fixture) {
       MaweBoot.DATA.bilingual = fixture.bilingual;
       MaweBoot.DATA.bindings = fixture.bindings.map(binding => ({ ...binding, source: { ...binding.source, track_id: main.id } }));
     }
+    if (f.cueStyles) MaweBoot.DATA.cue_styles = f.cueStyles;
     const overlay = AsrEditorUtils.ensureOverlayTrack(MaweBoot.DATA, { enabled: true });
     overlay.segments = f.overlaySegments || [{ id: 'overlay', start: 0, end: 4000, text: 'Overlay' }];
     // The renderer consumes project snapshots, not subsequent direct mutations
@@ -281,13 +287,14 @@ async function capture(page, timeMs) {
 // Per-test, source-content keyed reuse: a changed browser export cannot hit an
 // earlier sequence. Raw files are still materialized under each original label.
 const oracleSeries = new WeakMap();
-function libass(ass, timeMs, testInfo, label, times = [timeMs]) {
+function libass(ass, timeMs, testInfo, label, times = [timeMs], role = 'actual') {
   const path = testInfo.outputPath(`${label}.ass`);
   writeFileSync(path, ass);
   if (times.length > 1) {
     let cache = oracleSeries.get(testInfo);
     if (!cache) oracleSeries.set(testInfo, cache = new Map());
-    const key = JSON.stringify([ass, times]);
+    // Render controls independently even when their ASS matches the export byte for byte.
+    const key = JSON.stringify([role, ass, times]);
     let series = cache.get(key);
     if (!series) {
       const stem = join(tempDir, `oracle-series-${testInfo.testId}-${cache.size}`);
@@ -359,6 +366,9 @@ for (const fixture of cases) test(fixture.name, async ({ page }, testInfo) => {
   const frames = [];
   for (const time of fixture.times) {
     const frame = await capture(page, time);
+    if (fixture.cueStyles) {
+      expect(frame.ass.match(/^Style: Cue_\d+,/gm) || []).toHaveLength(fixture.cueStyles.length);
+    }
     const metrics = await evidence(frame, testInfo, `t${time}`);
     const pixels = libass(frame.ass, time, testInfo, `t${time}`, fixture.times);
     if (originalClock) {
@@ -496,11 +506,12 @@ for (const fixture of cases) test(fixture.name, async ({ page }, testInfo) => {
 
 test('solo inline italic and immediate targets agree before during and after the original transform clock', async ({ page }, testInfo) => {
   test.setTimeout(180_000); // Six frames from exported ASS and an explicit per-run reference.
+  const times = [50, 500, 1500];
   for (const target of [0, 1]) {
     await configure(page, { main: 'MAIN //MMMM// TAIL', extensionSegments: [], overlaySegments: [],
       animations: { t: { enabled: true, startMs: 100, endMs: 1100, tags: `\\i${target}` } } });
     await page.evaluate(value => { ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass').italic = !value; }, target);
-    for (const time of [50, 500, 1500]) {
+    for (const time of times) {
       const frame = await capture(page, time);
       const label = `solo-italic-${target}-${time}`;
       await evidence(frame, testInfo, label);
@@ -514,8 +525,8 @@ test('solo inline italic and immediate targets agree before during and after the
       expect(event).toContain(`\\t(100,1100,1,\\i${target})`);
       const expectedBody = target ? 'MAIN MMMM TAIL' : String.raw`MAIN {\i1}MMMM{\i0} TAIL`;
       const expected = frame.ass.replace(event, event.slice(0, event.indexOf('MAIN ')) + expectedBody);
-      const actualPixels = libass(frame.ass, time, testInfo, label);
-      const expectedPixels = libass(expected, time, testInfo, `${label}-expected`);
+      const actualPixels = libass(frame.ass, time, testInfo, label, times);
+      const expectedPixels = libass(expected, time, testInfo, `${label}-expected`, times, 'expected');
       expect(actualPixels.sha256, 'real libass matches the explicit per-run italic reference').toBe(expectedPixels.sha256);
     }
   }
@@ -903,10 +914,11 @@ test('exported layout slices preserve the original main cue nonlinear and fade c
     && Math.abs(actual.peak - expected.peak) <= 2
     && Math.abs(actual.painted - expected.painted) / expected.painted < 0.01;
   const rows = [];
-  for (const time of [750, 1750]) {
-    const grouped = libass(sources.grouped, time, testInfo, `candidate-clock-grouped-${time}`);
-    const original = libass(sources.standalone, time, testInfo, `candidate-clock-standalone-${time}`);
-    const broken = libass(restarted, time, testInfo, `candidate-clock-restarted-${time}`);
+  const times = [750, 1750];
+  for (const time of times) {
+    const grouped = libass(sources.grouped, time, testInfo, `candidate-clock-grouped-${time}`, times);
+    const original = libass(sources.standalone, time, testInfo, `candidate-clock-standalone-${time}`, times, 'standalone');
+    const broken = libass(restarted, time, testInfo, `candidate-clock-restarted-${time}`, times, 'restarted');
     const actual = grouped.tracks.main;
     const reference = original.tracks.main;
     rows.push({ time, grouped: actual, original: reference, restarted: broken.tracks.main });

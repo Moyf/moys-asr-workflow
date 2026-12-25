@@ -12,7 +12,9 @@ test('ASS positioning init shows secondary and overlay controls without exposing
     return elements.get(id);
   } };
   let current = { kind: 'extension', segment: { id: 'e', assOverride: { pos: { x: 100, y: 200 }, scale: 1.25 } } };
+  const stageListeners = [];
   const context = {
+    MaweDom: { playerStage: { addEventListener(event) { stageListeners.push(event); } } },
     document, addEventListener() {}, MaweCuePanel: { getCurrentCuePanelTarget: () => current },
     MaweSettings: { EDITOR_SETTINGS: { assMode: true } },
     MaweAssCanvas: { lastRender: null }, MaweCommands: { onBeforeBegin() {} },
@@ -20,6 +22,7 @@ test('ASS positioning init shows secondary and overlay controls without exposing
   context.window = context;
   vm.createContext(context);
   vm.runInContext(invokedInitModuleSource('editor/styles/editor-wiring-ass-cue-position.js', 'initWiringAssCuePositionModule'), context);
+  assert.deepEqual(stageListeners, ['wheel']);
   assert.equal(elements.get('ass-cue-position').hidden, false);
   assert.equal(elements.get('ass-cue-x').value, '100');
   assert.equal(elements.get('ass-cue-y').value, '200');

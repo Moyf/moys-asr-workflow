@@ -8,7 +8,7 @@ const errorContext = { version: '1.8.0-beta.1', occurredAt: '2026-10-03T23:59:59
 
 test.beforeEach(async ({ page }) => disableLauncherStartupCard(page));
 
-for (const [language, width] of [['zh', 900], ['en', 760]]) {
+for (const [language, width] of [['zh', 900], ['en', 760], ['en', 520]]) {
   test(`error context survives delayed copy (${language}, ${width})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 880 });
     await page.goto(launcherFixtureUrl());
@@ -39,9 +39,20 @@ for (const [language, width] of [['zh', 900], ['en', 760]]) {
     expect(report).toContain(errorContext.occurredAt);
     expect(report).toContain(language === 'en' ? 'Occurred at:' : '发生时间:');
     expect(report).not.toContain('2026-10-05');
-    const gap = await footer.evaluate((node) => node.getBoundingClientRect().top - document.querySelector('#errorNoticeActions').getBoundingClientRect().bottom);
-    expect(gap).toBeGreaterThanOrEqual(8);
-    await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath(`error-context-${language}.png`) });
+    const spacing = await footer.evaluate((node) => {
+      const context = node.getBoundingClientRect();
+      const actions = document.querySelector('#errorNoticeActions').getBoundingClientRect();
+      const row = node.parentElement;
+      return {
+        horizontal: actions.left - context.right,
+        vertical: actions.top - context.bottom,
+        overflow: row.scrollWidth - row.clientWidth,
+      };
+    });
+    expect(Math.max(spacing.horizontal, spacing.vertical)).toBeGreaterThanOrEqual(8);
+    expect(spacing.overflow).toBeLessThanOrEqual(1);
+    if (width === 520) expect(spacing.vertical).toBeGreaterThanOrEqual(8);
+    await page.locator('#errorNotice').screenshot({ path: testInfo.outputPath(`error-context-${language}-${width}.png`) });
   });
 }
 

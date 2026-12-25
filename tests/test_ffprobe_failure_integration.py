@@ -1,6 +1,7 @@
 """Real FFprobe failure compatibility; selected with the media gate."""
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -79,7 +80,11 @@ class FFprobeFailureIntegrationTests(CompactContainerAssertions, unittest.TestCa
         original_media = self.source.read_bytes()
         project = server_editor.load_project(
             project_path, None, str(self.root), no_waveform=True, peaks_per_second=100)
-        self.assertNotIn("media_metadata", project.data)
+        # A digest proves which bytes were opened, not that FFprobe decoded them.
+        block = hashlib.sha256(original_media).digest()
+        proof = hashlib.sha256(len(original_media).to_bytes(8, "big") + block).hexdigest()
+        identity_only = {"source_fingerprint": "content-v1:" + proof}
+        self.assertEqual(project.data.get("media_metadata"), identity_only)
         self.assertEqual(get_main_track(project.data)["segments"][0]["text"], "before")
         self.assert_failed_audio_and_video_probes()
 
@@ -97,6 +102,11 @@ class FFprobeFailureIntegrationTests(CompactContainerAssertions, unittest.TestCa
         self.addCleanup(stop)
         binding = server.project_binding_payload()
         self.assertFalse(binding["thumbnailBaseReady"])
+        key, source = server.preview_audio_source(binding)
+        prior_failures = len(self.failures)
+        with self.assertRaisesRegex(server_editor.PreviewAudioError, "FFprobe"):
+            server.preview_audio.list_tracks(key, source, self.ffprobe)
+        self.assertGreater(len(self.failures), prior_failures)
         incoming = normalize_project({"media": self.source.name, "segments": [
             {"start": 0, "end": 1000, "text": "after"}]})
         request = urllib.request.Request(
@@ -113,4 +123,4 @@ class FFprobeFailureIntegrationTests(CompactContainerAssertions, unittest.TestCa
         self.assertEqual(get_main_track(saved)["segments"][0]["text"], "after")
         self.assertEqual(get_main_track(server.project.data)["segments"][0]["text"], "after")
         self.assertEqual(self.source.read_bytes(), original_media)
-        self.assertNotIn("media_metadata", saved)
+        self.assertEqual(saved.get("media_metadata"), identity_only)

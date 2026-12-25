@@ -694,6 +694,8 @@ test('Editor card actions locate Help, locate the gap tool without modifying the
     await expect(editorEntry(page)).not.toHaveAttribute('data-unread');
     await expect(page.locator('#help-onboarding')).toHaveAttribute('data-unread', '');
     await expect(toolbarEntry).toBeHidden(); // Enabled, all cards deliberately read.
+    // The launch URL is a one-time override. Keep the English UI after reload.
+    await page.evaluate(() => MAWE_I18N.applyLanguage('en'));
     await page.reload();
     await expect.poll(() => page.evaluate(() => performance.now())).toBeGreaterThan(2100);
     await expect(dialog(page)).toBeHidden();
@@ -1076,10 +1078,15 @@ test('Editor preserves an unspent startup opportunity across the project-ready r
       }
       await route.fulfill({ response, body: html });
     });
-    await page.goto(`${server.url}?lang=zh`, { waitUntil: 'commit' });
+    await page.addInitScript(() => localStorage.setItem('mawe.language', 'zh'));
+    await page.goto(`${server.url}?lang=ja&maw-webview=1`, { waitUntil: 'commit' });
     await expect.poll(() => documents).toBe(2);
     await expect(dialog(page)).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ja', { timeout: 2000 });
+    await expect(page).toHaveURL(`${server.url}?maw-webview=1`);
+    expect(await page.evaluate(() => localStorage.getItem('mawe.language'))).toBe('zh');
     await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
     await expect(page.locator('.maw-feature-dialog')).toBeAttached();
     await page.waitForTimeout(1800);
     await expect(dialog(page)).toBeHidden();
@@ -1651,7 +1658,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(dialog(page)).toBeHidden();
   await expect(page.locator('#navToolbox')).toBeFocused();
   await expect(page.locator('#pageToolbox')).toBeHidden();
-  await expect(coach(page)).toContainText('After you process subtitles');
+  await expect(coach(page)).toContainText('Find Transcript compare and Timestamp compare under Comparison tools in Toolbox.');
   await coach(page).getByRole('button', { name: 'Got it' }).click();
   await expect(coach(page)).toBeHidden();
 });
@@ -1722,6 +1729,25 @@ async function holdLauncherFeatureRead(page) {
     });
   });
 }
+
+test('Launcher keeps the current feature card as the system language changes', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', {get: () => window.testLanguages || ['ja-JP']});
+  });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(title(page)).toHaveText('新機能を探す');
+  await expect(dialog(page)).toContainText('ランチャー上部');
+  await dialog(page).screenshot({ path: info.outputPath('lab-ja-card.png') });
+  await page.evaluate(() => {
+    window.testLanguages = ['zh-Hant'];
+    window.dispatchEvent(new Event('languagechange'));
+  });
+  await expect(title(page)).toHaveText('新功能，從這裡找');
+  await expect(dialog(page)).toContainText('啟動器');
+  await dialog(page).screenshot({ path: info.outputPath('lab-tw-card.png') });
+  await expect(dialog(page).locator('.maw-feature-primary')).toBeVisible();
+});
 
 test('Launcher closes the startup card from the backdrop without touching host controls', async ({ page }) => {
   const url = new URL('../../web/launcher/index.html', import.meta.url).href;
@@ -1833,7 +1859,7 @@ test('Playback retains a 24-card catalogue snapshot with a bounded adaptive page
       contentType: 'text/css',
       body: readFileSync(new URL('../../web/editor.css', import.meta.url), 'utf8'),
     });
-    if (/^cards\/(?:zh-CN|en)\/[a-z0-9-]+\.md$/.test(name)) {
+    if (/^cards\/(?:zh-CN|zh-TW|ja|en)\/[a-z0-9-]+\.md$/.test(name)) {
       const source = readFileSync(new URL(`../../web/shared/new-feats/${name}`, import.meta.url), 'utf8');
       return route.fulfill({
         contentType: 'text/javascript',

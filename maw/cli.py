@@ -10,10 +10,10 @@ import os
 import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
+from maw.app_paths import DEFAULT_EDITOR_PORT, EDITOR_SERVICE, EDITOR_SHUTDOWN_ROUTE
 from maw.editor_entry_policy import RETIREMENT_MESSAGE, standalone_editor_supported
 from maw.console import configure_utf8_stdio
 from maw.gui_config import DEFAULT_MODEL_ID
@@ -25,7 +25,7 @@ from maw.gui_workflow import (
 )
 
 
-DEFAULT_SERVER_PORT = 8250
+DEFAULT_SERVER_PORT = DEFAULT_EDITOR_PORT
 _WINDOWS_STD_OUTPUT = -11
 _WINDOWS_STD_ERROR = -12
 _INVALID_HANDLE_VALUE = -1
@@ -44,15 +44,18 @@ def _port_value(value: str) -> int:
 def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=prog or Path(sys.argv[0]).name,
-        description="MAW 命令行：转写媒体、烧录字幕、打开字幕对比，或管理本机字幕编辑器 Server。",
+        description="MAW 命令行：转写媒体、烧录字幕、打开字幕对比、处理字幕文件，或管理本机字幕编辑器 Server。",
         epilog=(
             "示例:\n"
-            "  MAW.exe -i \"clip.mp3\" -o \"clip.srt\" \"clip.mosp\"\n"
-            "  MAW.exe --provider soniox -i \"clip.mp4\" -o \"clip.srt\"\n"
-            "  MAW.exe --burn \"clip.srt\" -i \"clip.mp4\" --encoder amf\n"
-            "  MAW.exe --compare \"before.mosp\" \"after.srt\"\n"
-            "  MAW.exe --server 8250\n"
-            "  MAW.exe --stop-server 8250\n"
+            "  %(prog)s -i \"clip.mp3\" -o \"clip.srt\" \"clip.mosp\"\n"
+            "  %(prog)s --provider soniox -i \"clip.mp4\" -o \"clip.srt\"\n"
+            "  %(prog)s --burn \"clip.srt\" -i \"clip.mp4\" --encoder amf\n"
+            "  %(prog)s --compare \"before.mosp\" \"after.srt\"\n"
+            "  %(prog)s --inspect-subtitles \"clip.srt\"\n"
+            "  %(prog)s --shift-subtitles \"clip.srt\" --offset-ms -250 -o \"shifted.srt\"\n"
+            "  %(prog)s --upgrade-project \"old.mosp\" -o \"converted.mosp\"\n"
+            "  %(prog)s --server 8350\n"
+            "  %(prog)s --stop-server 8350\n"
             "\n"
             "API Key 仍从环境变量或 MAW 本机 .env 读取，不要把密钥写进命令行。"
         ),
@@ -65,14 +68,14 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         nargs="?",
         const="",
         metavar="PORT",
-        help="启动本机 Server；可写 --server 8250，省略端口时使用 8250",
+        help="启动本机 Server；可写 --server 8350，省略端口时使用 8350",
     )
     server_group.add_argument(
         "--stop-server",
         nargs="?",
         const="",
         metavar="PORT",
-        help="停止指定端口上的 MAW Server；省略端口时使用 8250",
+        help="停止指定端口上的 MAW Server；省略端口时使用 8350",
     )
     server_group.add_argument(
         "--burn",
@@ -85,6 +88,11 @@ def build_parser(prog: str | None = None) -> argparse.ArgumentParser:
         metavar="SUBTITLE",
         help="将最多 10 份 .mosp/.srt/.json 直接载入同一个转写对比窗口",
     )
+    server_group.add_argument("--inspect-subtitles", metavar="FILE", help="验证 SRT 或 MOSP/JSON，输出只读 JSON 摘要")
+    server_group.add_argument("--shift-subtitles", metavar="FILE", help="整份 SRT 或 v2 MOSP 字幕平移；保留原文件")
+    server_group.add_argument("--upgrade-project", metavar="FILE", help="将旧 MOSP/JSON 显式转换为 v2；保留原文件")
+    parser.add_argument("--offset-ms", type=int, help="仅用于字幕平移，有符号整数毫秒（正数变晚）")
+    parser.add_argument("--dry-run", action="store_true", help="用于字幕平移或工程转换；验证结果，不写文件，不使用 -o")
     parser.add_argument(
         "--encoder",
         choices=("auto", "cpu", "nvenc", "amf", "qsv"),
@@ -179,6 +187,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("[deprecated] " + RETIREMENT_MESSAGE, file=sys.stderr)
     if args.alignment_check and not args.align_script:
         parser.error("--alignment-check 需要 --align-script")
+    for path in (args.inspect_subtitles, args.shift_subtitles, args.upgrade_project):
+        if path is not None:
+            if not path.strip():
+                parser.error("字幕或工程文件路径不能为空")
+            return _run_subtitle_file(parser, args)
+    if args.offset_ms is not None or args.dry_run:
+        parser.error("--dry-run 仅用于字幕平移或工程转换；--offset-ms 仅用于字幕平移")
     if args.compare:
         return _run_compare(parser, args)
     if args.burn:
@@ -190,6 +205,41 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.stop_server is not None:
         return _run_stop_server(parser, args)
     return _run_transcription(parser, args)
+
+
+def _run_subtitle_file(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    from maw.cli_subtitles import MAX_TIME, run_subtitle_file
+
+    allowed = {"inspect_subtitles"}
+    if args.shift_subtitles:
+        allowed = {"shift_subtitles", "offset_ms", "outputs", "dry_run"}
+    if args.upgrade_project:
+        allowed = {"upgrade_project", "outputs", "dry_run"}
+    if any(name not in allowed and value != parser.get_default(name) for name, value in vars(args).items()):
+        parser.error("本地字幕文件命令不能与转写、对齐、烧录、Server 或其他参数混用")
+    if args.shift_subtitles:
+        if args.offset_ms is None or abs(args.offset_ms) > MAX_TIME:
+            parser.error("--shift-subtitles 需要可精确表示的整数 --offset-ms")
+    if args.shift_subtitles or args.upgrade_project:
+        if args.dry_run and args.outputs:
+            parser.error("--dry-run 不支持 -o")
+        if not args.dry_run and (not args.outputs or len(args.outputs) != 1):
+            parser.error("需要一个 -o 输出文件，或使用 --dry-run")
+    try:
+        result = run_subtitle_file(
+            Path(args.inspect_subtitles or args.shift_subtitles or args.upgrade_project),
+            offset_ms=args.offset_ms,
+            output=Path(args.outputs[0]) if args.outputs else None,
+            upgrade=bool(args.upgrade_project),
+        )
+    except OverflowError:
+        print("处理字幕文件失败：输入有超出可表示范围的数字", file=sys.stderr)
+        return 1
+    except (ValueError, OSError) as error:
+        print(f"处理字幕文件失败：{error}", file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
 
 
 def _run_compare(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
@@ -770,30 +820,28 @@ def _run_stop_server(parser: argparse.ArgumentParser, args: argparse.Namespace) 
     if _request_server_shutdown(port):
         print(f"已请求停止 MAW Server：127.0.0.1:{port}")
         return 0
-    try:
-        from maw.gui_web import _stop_external_maw_server
-
-        if _stop_external_maw_server(port):
-            print(f"已停止 MAW Server：127.0.0.1:{port}")
-            return 0
-    except (ImportError, OSError):
-        pass
     print(f"没有找到可安全停止的 MAW Server：127.0.0.1:{port}", file=sys.stderr)
     return 1
 
 
 def _request_server_shutdown(port: int) -> bool:
-    request = Request(
-        f"http://127.0.0.1:{port}/api/shutdown",
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urlopen(request, timeout=1.5) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (HTTPError, URLError, OSError, ValueError, TimeoutError):
-        return False
-    return response.status == 200 and payload.get("ok") is True and payload.get("service") == "maw-editor"
+    # A generic MAW.exe can be 1.x. Check before POST, use a distinct route
+    # even if the port changes owners, and never fall back to taskkill.
+    for method, route in (("GET", "/api/startup-status"), ("POST", EDITOR_SHUTDOWN_ROUTE)):
+        connection = HTTPConnection("127.0.0.1", port, timeout=1.5)
+        try:
+            connection.request(method, route, headers={"Content-Type": "application/json"})
+            response = connection.getresponse()
+            if response.status != 200:
+                return False
+            payload = json.loads(response.read(4096))
+            if not isinstance(payload, dict) or payload.get("ok") is not True or payload.get("service") != EDITOR_SERVICE:
+                return False
+        except (HTTPException, OSError, ValueError):
+            return False
+        finally:
+            connection.close()
+    return True
 
 
 @contextmanager

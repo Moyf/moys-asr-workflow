@@ -1,12 +1,14 @@
 import { createOcrPreview } from "./forms/launcher-ocr-preview.js";
 import { reasoningChoices, syncReasoningSelect } from "../shared/llm-reasoning.js";
+import { createReviewWorkbench } from "./workbench.js";
+import { createComboPresets } from "./combo-presets.js";
 
 export function initLauncherPostprocess(launcherRuntime) {
   "use strict";
 
   const $ = (id) => document.getElementById(id);
   const panels = { waveform: "toolboxWaveformPanel", match: "toolboxMatchPanel", timestamps: "toolboxTimestampsPanel", scriptAlignment: "toolboxScriptAlignmentPanel", ocr: "toolboxOcrPanel", llm: "toolboxLlmPanel", replace: "toolboxReplacePanel", ffconcat: "toolboxFfconcatPanel", alignment: "toolboxAlignmentPanel", burnSubtitle: "toolboxBurnSubtitlePanel", extractAudio: "toolboxExtractAudioPanel" };
-  const TASK_PROMPT_KEYS = { ai_cleanup: "toolbox_task_cleanup", proofread: "toolbox_task_proofread", resegment: "toolbox_task_resegment", translate_en: "toolbox_task_translate_en", translate_zh: "toolbox_task_translate_zh" };
+  const TASK_PROMPT_KEYS = { ai_cleanup: "toolbox_task_cleanup", proofread: "toolbox_task_proofread", resegment: "toolbox_task_resegment", combo: "combo_prompt", translate_en: "toolbox_task_translate_en", translate_zh: "toolbox_task_translate_zh" };
   const SUBTITLE_EXTS = new Set([".mosp", ".json", ".srt"]);
   const SUBTITLE_BURN_EXTS = new Set([".srt", ".ass", ".ssa", ".mosp", ".json"]);
   const ALIGNMENT_PROJECT_EXTS = new Set([".mosp", ".json"]);
@@ -23,6 +25,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     resegment: "resegment",
     custom: "custom",
     ai_cleanup: "cleanup",
+    combo: "combo",
   });
   const ALIGNMENT_GAP_REMOVE_KEY = "maw.launcher.alignment.gap_remove";
   const ALIGNMENT_GAP_REMOVE_DEFAULTS = Object.freeze({
@@ -77,6 +80,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let modelChoicesOpen = false;
   let llmPrompts = {};
   let activeLlmOperation = "";
+  let recordingTaskId = "";
   let llmProviderByTask = {};
   let activeToolId = "";
   let runningToolId = "";
@@ -94,9 +98,54 @@ export function initLauncherPostprocess(launcherRuntime) {
   let scriptPreviewRequest = 0;
   let splitPreviewRequest = 0;
   let redesignUI = null;
+  let comboPresets = null;
+  let comboComparison = false;
+  let otherComparison = false;
+  let otherProvider = "";
+  let comboPrompt = "";
 
   function t(key) {
     return launcherRuntime.translate(key);
+  }
+
+  function comboParameters() {
+    const raw = $("comboMaxChars").value.trim();
+    const maximum = !$("comboResegment").checked || !raw ? 0 : /^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500 ? Number(raw) : NaN;
+    return { proofread: $("comboProofread").checked, resegment: $("comboResegment").checked,
+      bold: $("comboBold").checked, maxChars: maximum,
+      customPrompt: $("postprocessPrompt").value, generateComparison: $("postprocessGenerateComparison").checked };
+  }
+
+  function syncComboAvailability() {
+    const p = comboParameters();
+    const selected = p.proofread || p.resegment || p.bold;
+    $("comboMaxChars").disabled = busy || !p.resegment;
+    $("comboBoldHint").hidden = !p.bold;
+    ["comboProofread", "comboResegment", "comboBold"].forEach((id) => { $(id).disabled = busy; });
+    $("runLlmPostprocess").disabled = busy || (activeLlmOperation === "combo" && !selected);
+  }
+
+  function applyComboParameters(p) {
+    if (!p || ["proofread", "resegment", "bold", "generateComparison"].some((key) => typeof p[key] !== "boolean") ||
+        !(p.proofread || p.resegment || p.bold) || !Number.isInteger(p.maxChars) || p.maxChars < 0 || p.maxChars > 500 ||
+        typeof p.customPrompt !== "string" || Array.from(p.customPrompt).length > 2000) throw new Error("Invalid workflow");
+    $("comboProofread").checked = p.proofread;
+    $("comboResegment").checked = p.resegment;
+    $("comboBold").checked = p.bold;
+    $("comboMaxChars").value = p.maxChars ? String(p.maxChars) : "";
+    $("postprocessPrompt").value = p.customPrompt;
+    $("postprocessGenerateComparison").checked = p.generateComparison;
+    comboComparison = p.generateComparison;
+    persistLlmPrompt("combo");
+    syncComboAvailability();
+  }
+
+  function autoComparison() {
+    return activeLlmOperation === "combo" ? otherComparison : Boolean($("postprocessGenerateComparison")?.checked);
+  }
+
+  function comboStatsText(stats) {
+    return ["batches", "successful", "failed", "unattempted", "requests"].reduce((text, key) => text.replace(`{${key}}`, String(stats[key] ?? 0)), t("combo_stats"));
   }
 
   function resegmentMaxCharsValid() {
@@ -104,9 +153,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     return !raw || (/^\d+$/.test(raw) && Number(raw) >= 1 && Number(raw) <= 500);
   }
 
-  function taskPromptText(operation = $("postprocessOperation").value) {
+  function taskPromptText(operation = $("postprocessOperation").value, forModel = false) {
     const key = TASK_PROMPT_KEYS[operation];
-    return key ? t(key) : "";
+    return key ? (forModel ? launcherRuntime.taskPrompt(key) : t(key)) : "";
   }
 
   function renderTaskPrompt(operation = $("postprocessOperation").value) {
@@ -118,6 +167,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (promptLabel) promptLabel.textContent = t(operation === "custom" ? "redesign_custom_prompt" : "toolbox_prompt");
     $("postprocessCleanupOptions")?.classList.toggle("hidden", operation !== "ai_cleanup");
     $("postprocessResegmentOptions")?.classList.toggle("hidden", operation !== "resegment");
+    $("postprocessComboOptions")?.classList.toggle("hidden", operation !== "combo");
     const translateOperation = ["translate_zh", "translate_en"].includes(operation);
     $("postprocessTranslationOptions")?.classList.toggle("hidden", !translateOperation);
     $("postprocessBilingualOrder")?.classList.toggle("hidden", !(translateOperation && $("postprocessMergeBilingual")?.checked));
@@ -208,7 +258,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   /** 某个 LLM 步骤实际使用的供应商：优先该任务记住的，否则用当前选中项。 */
   function stepProviderId(stepId) {
-    const fallback = $("postprocessProvider").value || "deepseek";
+    const fallback = (activeLlmOperation === "combo" ? otherProvider : $("postprocessProvider").value) || "deepseek";
     if (stepId === "cleanup") {
       const saved = providerIdForTask("ai_cleanup");
       return saved && customSlotVisibleInToolbox(provider(saved)) ? saved : fallback;
@@ -299,12 +349,14 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function getLlmPrompt(operation = $("postprocessOperation").value) {
+    if (operation === "combo") return comboPrompt;
     return String(llmPrompts[operation] || "");
   }
 
   function persistLlmPrompt(operation = activeLlmOperation || $("postprocessOperation").value) {
     const field = $("postprocessPrompt");
     if (!operation || !field) return;
+    if (operation === "combo") { comboPrompt = field.value; return; }
     llmPrompts[operation] = field.value;
     saveLlmPrompts();
   }
@@ -318,20 +370,38 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (!next) return;
     rememberProviderForTask(activeLlmOperation || $("postprocessOperation").value, $("postprocessProvider").value);
     persistLlmPrompt(activeLlmOperation || $("postprocessOperation").value);
+    if (activeLlmOperation !== "combo" && next === "combo") {
+      otherComparison = $("postprocessGenerateComparison").checked;
+      otherProvider = $("postprocessProvider").value;
+      $("postprocessGenerateComparison").checked = comboComparison;
+    } else if (activeLlmOperation === "combo" && next !== "combo") {
+      comboComparison = $("postprocessGenerateComparison").checked;
+      $("postprocessGenerateComparison").checked = otherComparison;
+      if ([...$("postprocessProvider").options].some((option) => option.value === otherProvider)) {
+        $("postprocessProvider").value = otherProvider;
+        renderProvider(otherProvider);
+      }
+    }
     $("postprocessOperation").value = next;
     activeLlmOperation = next;
     loadLlmPrompt(next);
     renderTaskPrompt(next);
     setFieldError("postprocessPrompt", "");
     restoreProviderForTask(next);
+    comboPresets?.activate(next === "combo");
+    syncComboAvailability();
     redesignUI?.select(activeToolId, next);
     syncSharedOutputVisibility();
-    renderAutoPostprocessState();
-    persistAutoPlanSoon();
+    if (next !== "combo") { renderAutoPostprocessState(); persistAutoPlanSoon(); }
   }
 
   function initializeLlmPrompts() {
     llmPrompts = loadLlmPrompts();
+    if (Object.hasOwn(llmPrompts, "combo")) {
+      comboPrompt = typeof llmPrompts.combo === "string" ? llmPrompts.combo : "";
+      delete llmPrompts.combo;
+      saveLlmPrompts();
+    }
     activeLlmOperation = $("postprocessOperation").value;
     loadLlmPrompt(activeLlmOperation);
   }
@@ -534,6 +604,8 @@ export function initLauncherPostprocess(launcherRuntime) {
     return {
       version: 2,
       enabled: false,
+      manualReview: false,
+      reviewBold: false,
       retainIntermediate: true,
       steps: [
         { id: "match", enabled: false, scriptPath: "", scriptSourceMode: "file", scriptText: "", matchMode: "script", extraSplitPunctuation: ["，", "。", "？", "！", "；", ",", ".", ";", "?", "!"], preservePunctuation: ["？", "！", "?", "!"], cleanMarkdownSymbols: false },
@@ -892,7 +964,7 @@ export function initLauncherPostprocess(launcherRuntime) {
 
   function alignmentModelLabel(model) {
     const id = String(model?.id || model?.modelId || "");
-    if (document.documentElement.lang === "en") {
+    if (document.documentElement.lang !== "zh-CN") {
       if (id === "qwen3-forced-aligner-0.6b") return "Qwen3-ForcedAligner 0.6B";
       if (id === "firered-asr2-ctc") return "FireRedASR2-CTC (CPU)";
     }
@@ -1050,6 +1122,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (targetTab?.classList.contains("hidden")) return;
     const section = toolboxSectionForTool(tool);
     activeToolId = tool;
+    comboPresets?.activate(tool === "llm" && activeLlmOperation === "combo");
     activeToolboxSection = section;
     $("toolboxPostprocessView").classList.toggle("hidden", section !== "postprocess");
     $("toolboxUtilitiesContent").classList.toggle("hidden", section !== "utilities");
@@ -1293,10 +1366,13 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("toolboxProgress").classList.toggle("hidden", !busy);
     ["toolboxScriptAlignmentModel", "runScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
     ["toolboxTimestampScriptPath", "toolboxTimestampScriptText", "toolboxTimestampScriptModeText", "toolboxTimestampScriptModeFile", "pickToolboxTimestampScript", "toolboxTimestampLanguage", "toolboxTimestampSilenceMs", "toolboxTimestampSilenceDb", "toolboxTimestampAnchorsPath", "pickToolboxTimestampAnchors", "toolboxTimestampAudioTrack", "toolboxTimestampOutputDirectory", "pickToolboxTimestampOutput", "checkScriptAlignment"].forEach((id) => { $(id).disabled = busy; });
-    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
+    ["generateWaveform", "runWaveform", "toolboxGenerateSpectral", "runScriptMatch", "runTimestampAlignment", "runOcrDedup", "runLlmPostprocess", "runFixedProcess", "runFfconcatRebuild", "runBurnSubtitle", "runExtractAudio", "runToolboxAlignment", "stopToolboxAlignment", "saveLlmSettings", "testLlmConnection", "getLlmModels", "toolboxInputPath", "pickToolboxInput", "toolboxUtilityMediaPath", "pickToolboxUtilityMedia", "toolboxTimestampModel", "toolboxTimestampMode", "toolboxTimestampMediaPath", "pickToolboxTimestampMedia", "toolboxBurnSubtitlePath", "pickToolboxBurnSubtitle", "toolboxGreenScreen", "toolboxGreenScreenIncludeAudio", "toolboxGreenScreenSize", "toolboxAudioTrack", "toolboxAlignmentProjectPath", "pickToolboxAlignmentProject", "toolboxAlignmentScriptPath", "toolboxAlignmentScriptText", "toolboxAlignmentScriptModeText", "toolboxAlignmentScriptModeFile", "pickToolboxAlignmentScript", "toolboxAlignmentGapMinimum", "toolboxAlignmentGapThreshold", "toolboxAlignmentGapLeadIn", "toolboxAlignmentGapLeadOut", "postprocessProvider", "postprocessCleanupScriptPath", "pickPostprocessCleanupScript", "postprocessResegmentMaxChars", "postprocessGenerateComparison", "postprocessManualReview", "llmProvider", "llmApiKey", "llmBaseUrl", "llmModel", "llmModelChoicesToggle", "llmReasoningMode", "llmCustomDisplayName", "ocrModel", "openOcrSettings", "ocrVideoPath", "pickOcrVideo", "ocrRegionMode", "ocrRegionX1", "ocrRegionY1", "ocrRegionX2", "ocrRegionY2", "ocrThreshold", "ocrThresholdRange", "ocrThresholdReset", "ocrReport", "postprocessConversion"].forEach((id) => {
       $(id).disabled = busy;
     });
     syncLlmActionButtons();
+    comboPresets?.setBusy(busy);
+    $("postprocessPrompt").disabled = busy && activeLlmOperation === "combo";
+    syncComboAvailability();
     syncUtilityMediaFieldState();
     renderOcrModel();
     renderTimestampModel();
@@ -1450,17 +1526,22 @@ export function initLauncherPostprocess(launcherRuntime) {
           transcription.audioTrack = launcherRuntime.getAudioTrackForMedia(paths.mediaPath);
         }
         const scriptSource = paths.scriptText === undefined ? { scriptPath: paths.scriptPath } : { scriptText: paths.scriptText };
-        const started = await bridge("start_recording_review", { ...scriptSource, transcription });
+        const started = await (launcherRuntime.startBackgroundTask || bridge)("start_recording_review", { ...scriptSource, transcription });
         if (!started.ok) { setResult(started.error || postprocessErrorText(started), "error"); return; }
+        recordingTaskId = started.taskId || "";
         $("cancelRecordingPreparation").classList.remove("hidden");
         let prepared;
         try {
           do {
             await new Promise(resolve => setTimeout(resolve, 400));
-            prepared = await bridge("recording_review_status");
+            prepared = await bridge("recording_review_status", recordingTaskId ? { taskId: recordingTaskId } : {});
+            if (!prepared?.ok || (recordingTaskId && prepared.taskId !== recordingTaskId)) {
+              setResult(postprocessErrorText(prepared?.ok ? { code: "background_task_unavailable" } : prepared), "error");
+              return;
+            }
             setResult(prepared.message || "", "info");
           } while (prepared.status === "running");
-        } finally { $("cancelRecordingPreparation").classList.add("hidden"); }
+        } finally { $("cancelRecordingPreparation").classList.add("hidden"); recordingTaskId = ""; }
         if (prepared.status !== "ready") { setResult(prepared.message || "ASR 准备失败", "error"); return; }
         inputs = {projectPath:prepared.projectPath, ...(scriptSource.scriptText !== undefined ? scriptSource : { scriptPath:prepared.scriptPath }), mediaPath:prepared.mediaPath};
         $("toolboxAlignmentProjectPath").value = prepared.projectPath;
@@ -1468,7 +1549,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
       const result = await bridge("start_alignment_server", {
         ...inputs, autoMarkSilence, ...(gapRemove ? { gapRemove } : {}),
-        guiLang: document.documentElement.lang === "en" ? "en" : "zh",
+        ...launcherRuntime.languagePayload(),
       });
       if (!result.ok) {
         if (result.code?.startsWith("alignment_server_")) {
@@ -1587,6 +1668,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (kind === "ocr") return t("toolbox_chain_ocr");
     if (kind === "fixed" || kind === "replace") return t("toolbox_chain_replace");
     const operationKeys = {
+      combo: "toolbox_combo",
       proofread: "toolbox_chain_llm_proofread",
       resegment: "toolbox_chain_llm_resegment",
       translate_en: "toolbox_chain_llm_translate",
@@ -1773,6 +1855,51 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (result.srtPath) comparisonByInput.set(result.srtPath, comparison);
   }
 
+  // Keep only validated counts and fixed labels for the live workflow's language refresh.
+  // Never forward receipt IDs, per-cue results, or arbitrary provider text to the UI.
+  function formatAiSummary({ translation, applied, kept, mode, action, before, after, main }, t) {
+    const lines = [t(translation ? "ai_result_translation" : "ai_result_edits")
+      .replace("{applied}", String(applied)).replace("{kept}", String(kept))];
+    if (mode === "srt_only") lines.push(t("ai_result_srt"));
+    if (main) lines.push(t("ai_result_backfill").replace("{count}", String(main)));
+    if (action && action !== "unchanged") {
+      lines.push(t("ai_result_" + action).replace("{before}", String(before)).replace("{after}", String(after)));
+    }
+    return lines.join(" · ");
+  }
+
+  function aiReceiptSummary(receipt, operation, trigger, hasProject) {
+    const translation = trigger === "pipeline" ? operation === "translate" : ["translate_en", "translate_zh"].includes(operation);
+    if (!translation && operation !== "proofread" && !(trigger === "direct" && operation === "combo")) return;
+    const count = n => Number.isSafeInteger(n) && n >= 0;
+    const read = (obj, key) => obj && typeof obj === "object" && !Array.isArray(obj)
+      ? Object.getOwnPropertyDescriptor(obj, key)?.value : undefined;
+    const applied = read(receipt, "appliedCount"), kept = read(receipt, "skippedCount");
+    const total = read(receipt, "total"), status = read(receipt, "status");
+    if (read(receipt, "host") !== "launcher" || read(receipt, "source") !== "internal"
+      || read(receipt, "trigger") !== trigger || read(receipt, "policy") !== (translation ? "atomic" : "partial")
+      || !count(total) || !count(applied) || !count(kept) || applied + kept !== total) return;
+    const output = read(receipt, "output");
+    const mode = read(output, "mode"), action = read(output, "secondaryAction");
+    const before = read(output, "secondaryBefore"), after = read(output, "secondaryAfter"), main = read(output, "mainChanged");
+    if (!translation || !hasProject) {
+      if (translation ? mode !== "srt_only" : output !== undefined) return;
+      if (action !== undefined || before !== undefined || after !== undefined || main !== undefined) return;
+    } else {
+      if (!count(before) || !count(after) || !count(main) || main > total) return;
+      if (mode === "secondary") {
+        if (main || after > total || !["created", "replaced", "cleared", "unchanged"].includes(action)
+          || (action === "created" && before) || (action === "cleared" && (!before || after))
+          || (action === "replaced" && before && !after)
+          || (action === "unchanged" && before !== after)) return;
+      } else if (mode !== "backfill" || after || !["removed", "unchanged"].includes(action)
+        || (action === "unchanged" && before)) return;
+    }
+    const changed = applied || main || (action && action !== "unchanged");
+    if (status !== (changed ? "applied" : "skipped")) return;
+    return formatAiSummary.bind(null, { translation, applied, kept, mode, action, before, after, main });
+  }
+
   function applySubtitleResult(result, chain, input) {
     rememberComparison(input, result);
     if (result.projectPath) {
@@ -1805,7 +1932,11 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (result.comparisonPath) warnings.push(`${t("toolbox_comparison_path")} ${result.comparisonPath}`);
     if (result.diagnosticPath) warnings.push(`${t(chain?.operation === "resegment" ? "toolbox_resegment_record_path" : "toolbox_cleanup_record_path")} ${result.diagnosticPath}`);
     if (result.reportPath) warnings.push(`${t("toolbox_ocr_report_path")} ${result.reportPath}`);
-    setResult(`${t("toolbox_done")}${warnings.length ? `\n${warnings.join("\n")}` : ""}`, "success", { revealWarning: warnings.length > 0 });
+    const stats = chain?.operation === "combo" && result.stats ? `\n${comboStatsText(result.stats)}` : "";
+    const summary = chain?.kind === "llm" && (result.projectPath || result.srtPath)
+      ? aiReceiptSummary(result.aiReceipt, chain.operation, "direct", Boolean(result.projectPath)) : null;
+    setResult([`${t("toolbox_done")}${stats}`, ...(summary ? [summary(t)] : []), ...warnings].join("\n"),
+      "success", { revealWarning: warnings.length > 0 });
   }
 
   // AI 整理统计：五个分项计数；有待复核时只陈述事实并提示确认，不宣称已完成人工校对。
@@ -1941,16 +2072,19 @@ export function initLauncherPostprocess(launcherRuntime) {
       steps: [
         // 始终上报用户的单文件勾选；批量运行由后端统一跳过文稿匹配，前端不改写、不持久化批量态。
         { id: "match", enabled: Boolean($("autoStepMatch")?.checked), scriptPath: $("postprocessScriptPath").value.trim(), scriptSourceMode: $("postprocessScriptMode").value, scriptText: $("postprocessScriptText").value, matchMode: $("postprocessMatchMode").value, extraSplitPunctuation: punctuationLines("postprocessExtraSplitPunctuation"), preservePunctuation: punctuationLines("postprocessPreservePunctuation"), cleanMarkdownSymbols: Boolean($("postprocessCleanMarkdownSymbols")?.checked) },
-        { id: "cleanup", enabled: Boolean($("autoStepCleanup")?.checked), scriptPath: $("postprocessCleanupScriptPath").value.trim(), providerId: stepProviderId("cleanup"), customPrompt: getLlmPrompt("ai_cleanup"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked), reviewEnabled: Boolean($("postprocessCleanupReviewEnabled")?.checked) },
+        { id: "cleanup", enabled: Boolean($("autoStepCleanup")?.checked), scriptPath: $("postprocessCleanupScriptPath").value.trim(), providerId: stepProviderId("cleanup"), customPrompt: getLlmPrompt("ai_cleanup"), generateComparison: autoComparison(), reviewEnabled: Boolean($("postprocessCleanupReviewEnabled")?.checked) },
         { id: "replace", enabled: Boolean($("autoStepReplace")?.checked), replacements: parseReplacements(), replacementSeparator: $("postprocessReplacementSeparator").value, replacementTrim: $("postprocessReplacementTrim").checked, replacementCustomSeparator: $("postprocessReplacementCustomSeparator").value, conversion: $("postprocessConversion").value },
-        { id: "proofread", enabled: Boolean($("autoStepProofread")?.checked), providerId: stepProviderId("proofread"), customPrompt: getLlmPrompt("proofread"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked) },
-        { id: "resegment", maxChars: $("postprocessResegmentMaxChars").value.trim(), enabled: Boolean($("autoStepResegment")?.checked), providerId: stepProviderId("resegment"), customPrompt: getLlmPrompt("resegment"), generateComparison: Boolean($("postprocessGenerateComparison")?.checked) },
+        { id: "proofread", enabled: Boolean($("autoStepProofread")?.checked), providerId: stepProviderId("proofread"), customPrompt: getLlmPrompt("proofread"), generateComparison: autoComparison() },
+        { id: "resegment", maxChars: $("postprocessResegmentMaxChars").value.trim(), enabled: Boolean($("autoStepResegment")?.checked), providerId: stepProviderId("resegment"), customPrompt: getLlmPrompt("resegment"), generateComparison: autoComparison() },
         { id: "ocr", enabled: Boolean($("autoStepOcr")?.checked), videoPath: ocrVideoManual ? $("ocrVideoPath").value.trim() : "", videoPathMode: ocrVideoManual ? "manual" : "auto", ...ocr, threshold: Number($("ocrThreshold").value), report: Boolean($("ocrReport").checked) },
-        { id: "translate", enabled: Boolean($("autoStepTranslate")?.checked), providerId: stepProviderId("translate"), target: $("autoTranslateTarget").value || "zh", mergeBilingual: Boolean($("autoTranslateMergeBilingual")?.checked), embedTranslations: Boolean($("autoTranslateBackfill")?.checked), bilingualLineOrder: $("autoTranslateBilingualOrder")?.value || "", customPrompt: getLlmPrompt(autoLlmOperation("translate")), generateComparison: Boolean($("postprocessGenerateComparison")?.checked), skipTargetLanguage: $("autoTranslateSkipTarget").checked },
+        { id: "translate", enabled: Boolean($("autoStepTranslate")?.checked), providerId: stepProviderId("translate"), target: $("autoTranslateTarget").value || "zh", mergeBilingual: Boolean($("autoTranslateMergeBilingual")?.checked), embedTranslations: Boolean($("autoTranslateBackfill")?.checked), bilingualLineOrder: $("autoTranslateBilingualOrder")?.value || "", customPrompt: getLlmPrompt(autoLlmOperation("translate")), generateComparison: autoComparison(), skipTargetLanguage: $("autoTranslateSkipTarget").checked },
         { id: "burn", enabled: Boolean($("autoStepBurn")?.checked), videoEncoder: "auto" },
       ],
     };
     plan.steps.forEach((step) => { if (redesignUI && !redesignUI.isVisible(step.id)) step.enabled = false; });
+    plan.manualReview = Boolean($("autoManualReview")?.checked);
+    plan.reviewBold = plan.manualReview && Boolean($("autoReviewBold")?.checked)
+      && plan.steps.some(step => step.enabled && ["proofread", "resegment"].includes(step.id));
     return plan;
   }
 
@@ -2063,8 +2197,17 @@ export function initLauncherPostprocess(launcherRuntime) {
     return false;
   }
 
-  function autoStepLabel(stepId) {
+  function autoStepLabel(stepId, options) {
+    if (stepId === "combo") {
+      const parts = ["proofread", "resegment", "bold"].filter(key => options?.[key]).map(key => t("combo_" + key));
+      return [t("toolbox_combo"), parts.join(" + ")].filter(Boolean).join(" · ");
+    }
     return t({ match: "auto_step_match", cleanup: "auto_step_cleanup", replace: "auto_step_replace", proofread: "auto_step_proofread", resegment: "auto_step_resegment", ocr: "auto_step_ocr", translate: "auto_step_translate", burn: "auto_step_burn" }[stepId] || stepId);
+  }
+
+  function renderBatchReviewHint() {
+    const reviewSrt = batchMode && $("autoPostprocessEnabled").checked && $("autoManualReview").checked && $("batchSrtOnly")?.checked;
+    $("batchReviewSrtHint")?.classList.toggle("hidden", !reviewSrt);
   }
 
   function renderAutoPostprocessState() {
@@ -2101,6 +2244,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     redesignUI?.refresh();
     const enabled = Boolean($("autoPostprocessEnabled")?.checked);
     $("autoPostprocessOptions")?.classList.toggle("hidden", !enabled);
+    const canBold = selected.some(id => ["proofread", "resegment"].includes(id) && (!redesignUI || redesignUI.isVisible(id)));
+    $("autoReviewBoldField").classList.toggle("hidden", !canBold || !$("autoManualReview").checked);
+    renderBatchReviewHint();
     const translateEnabled = Boolean($("autoStepTranslate")?.checked);
     const mergeBilingual = Boolean($("autoTranslateMergeBilingual")?.checked);
     $("autoTranslateTargetField")?.classList.toggle("hidden", !translateEnabled);
@@ -2216,6 +2362,8 @@ export function initLauncherPostprocess(launcherRuntime) {
   function applyAutoPostprocessPlan(rawPlan) {
     const plan = rawPlan && typeof rawPlan === "object" ? rawPlan : defaultAutoPlan();
     $("autoPostprocessEnabled").checked = Boolean(plan.enabled);
+    $("autoManualReview").checked = plan.manualReview === true;
+    $("autoReviewBold").checked = plan.reviewBold === true;
     $("autoPostprocessRetain").checked = plan.retainIntermediate === undefined ? true : Boolean(plan.retainIntermediate);
     const byId = new Map(Array.isArray(plan.steps) ? plan.steps.map((step) => [step.id, step]) : []);
     const legacyMatch = byId.get("match");
@@ -2359,7 +2507,10 @@ export function initLauncherPostprocess(launcherRuntime) {
     scrollToolboxContentToTop();
     let cancelled = false;
     try {
+      const manualReview = $("postprocessManualReview").checked;
+      if (manualReview) launcherRuntime.reviewWorkbench.watch("toolbox", true, paths.outputMode);
       const result = await bridge("run_ai_cleanup", {
+        manualReview,
         ...paths,
         operationId,
         scriptPath,
@@ -2374,6 +2525,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       else if (result.code === "postprocess_cancelled") setResult(t("toolbox_ai_cancelled"));
       else setResult(postprocessErrorText(result), "error");
     } finally {
+      launcherRuntime.reviewWorkbench.watch("toolbox", false);
       finishAiPostprocessOperation(operationId, cancelled);
       setBusy(false);
     }
@@ -2752,6 +2904,17 @@ export function initLauncherPostprocess(launcherRuntime) {
       await runAiCleanup(paths, $("postprocessCleanupScriptPath").value.trim());
       return;
     }
+    if (operation === "combo") {
+      const p = comboParameters();
+      const raw = $("comboMaxChars").value.trim();
+      if (!(p.proofread || p.resegment || p.bold)) { setResult(t("combo_empty"), "error"); return; }
+      if (p.resegment && raw && (!/^\d+$/.test(raw) || Number(raw) < 1 || Number(raw) > 500)) {
+        setFieldError("comboMaxChars", t("toolbox_resegment_max_invalid"));
+        setResult(t("toolbox_resegment_max_invalid"), "error");
+        return;
+      }
+      setFieldError("comboMaxChars", "");
+    }
     if (operation === "resegment" && !resegmentMaxCharsValid()) {
       setFieldError("postprocessResegmentMaxChars", t("toolbox_resegment_max_invalid"));
       setResult(t("toolbox_resegment_max_invalid"), "error");
@@ -2772,12 +2935,16 @@ export function initLauncherPostprocess(launcherRuntime) {
     scrollToolboxContentToTop();
     let cancelled = false;
     try {
+      const manualReview = $("postprocessManualReview").checked;
+      if (manualReview) launcherRuntime.reviewWorkbench.watch("toolbox", true, paths.outputMode);
       const result = await bridge("run_llm_postprocess", {
+        manualReview,
         ...paths,
         operationId,
         operation,
-        taskPrompt: taskPromptText(operation),
-        maxChars: operation === "resegment" ? $("postprocessResegmentMaxChars").value.trim() : 0,
+        taskPrompt: taskPromptText(operation, true),
+        maxChars: operation === "resegment" ? $("postprocessResegmentMaxChars").value.trim() : operation === "combo" && $("comboResegment").checked ? $("comboMaxChars").value.trim() : 0,
+        ...(operation === "combo" ? { comboOptions: { proofread: $("comboProofread").checked, resegment: $("comboResegment").checked, bold: $("comboBold").checked } } : {}),
         generateComparison: Boolean($("postprocessGenerateComparison")?.checked),
         customPrompt,
         // Read the saved effort alongside this provider's model on the backend.
@@ -2796,9 +2963,10 @@ export function initLauncherPostprocess(launcherRuntime) {
           : postprocessErrorText(result);
         const field = postprocessFieldId(result.field);
         if (field) setFieldError(field, message);
-        setResult(message, "error");
+        setResult(operation === "combo" && result.stats ? `${message}\n${comboStatsText(result.stats)}` : message, "error");
       }
     } finally {
+      launcherRuntime.reviewWorkbench.watch("toolbox", false);
       finishAiPostprocessOperation(operationId, cancelled);
       setBusy(false);
     }
@@ -3071,6 +3239,13 @@ export function initLauncherPostprocess(launcherRuntime) {
     render: renderAutoPostprocessState, persist: persistAutoPlanSoon,
     onClose: () => { toolboxOpenMode = "manual"; pendingAutoStep = ""; },
   });
+  comboPresets = createComboPresets({ $, t, bridge, confirm: (message) => launcherRuntime.confirm(message),
+    parameters: comboParameters, apply: applyComboParameters, changed: syncComboAvailability });
+  ["comboProofread", "comboResegment", "comboBold", "comboMaxChars"].forEach((id) => $(id).addEventListener("input", () => {
+    setFieldError("comboMaxChars", "");
+    comboPresets.edited();
+    syncComboAvailability();
+  }));
   function syncTranslationControls(source, { persist = true } = {}) {
     const pairs = [["autoTranslateMergeBilingual", "postprocessMergeBilingual"], ["autoTranslateBackfill", "postprocessBackfill"], ["autoTranslateBilingualOrder", "postprocessBilingualOrder"]];
     pairs.forEach(([autoId, toolId]) => {
@@ -3113,7 +3288,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) moveToolFocus(event);
     });
   });
-  $("postprocessProvider").addEventListener("change", () => { renderProvider(); rememberProviderForTask($("postprocessOperation").value, $("postprocessProvider").value); renderAutoPostprocessState(); persistAutoPlanSoon(); });
+  $("postprocessProvider").addEventListener("change", () => { renderProvider(); rememberProviderForTask($("postprocessOperation").value, $("postprocessProvider").value); if (activeLlmOperation !== "combo") { renderAutoPostprocessState(); persistAutoPlanSoon(); } });
   $("postprocessOperation").addEventListener("change", () => switchLlmOperation($("postprocessOperation").value));
   $("llmProvider").addEventListener("change", () => { renderProvider($("llmProvider").value, { syncToolbox: false }); });
   $("saveLlmSettings").addEventListener("click", () => { void runLlmAction(saveSettings); });
@@ -3126,7 +3301,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("toolboxRecordingInputMode").addEventListener("change", () => {
     $("toolboxAlignmentProjectDropZone").classList.toggle("hidden", $("toolboxRecordingInputMode").value === "recording");
   });
-  $("cancelRecordingPreparation").addEventListener("click", () => { void bridge("cancel_recording_review"); });
+  $("cancelRecordingPreparation").addEventListener("click", () => { void bridge("cancel_recording_review", { taskId: recordingTaskId }); });
   $("runToolboxAlignment").addEventListener("click", () => { void runToolboxAlignment(); });
   $("stopToolboxAlignment").addEventListener("click", () => { void stopToolboxAlignment(); });
   $("runTimestampAlignment").addEventListener("click", () => { void runTimestampAlignment(); });
@@ -3142,7 +3317,10 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("postprocessPreservePunctuation").addEventListener("input", () => { validateMatchPunctuation(); void refreshScriptPreview(); persistAutoPlanSoon(); });
   $("postprocessMatchMode").addEventListener("change", () => { validateMatchPunctuation(); void refreshScriptPreview(); persistAutoPlanSoon(); });
   $("postprocessCleanupScriptPath").addEventListener("input", () => { renderAutoPostprocessState(); persistAutoPlanSoon(); });
-  $("postprocessGenerateComparison").addEventListener("change", persistAutoPlanSoon);
+  $("postprocessGenerateComparison").addEventListener("change", () => {
+    if (activeLlmOperation === "combo") { comboComparison = $("postprocessGenerateComparison").checked; comboPresets.edited(); }
+    else persistAutoPlanSoon();
+  });
   $("postprocessCleanupReviewEnabled").addEventListener("change", persistAutoPlanSoon);
   $("postprocessResegmentMaxChars").addEventListener("input", () => { setFieldError("postprocessResegmentMaxChars", ""); renderAutoPostprocessState(); persistAutoPlanSoon(); });
   $("pickPostprocessCleanupScript").addEventListener("click", async () => {
@@ -3298,6 +3476,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   $("postprocessPrompt").addEventListener("input", () => {
     persistLlmPrompt();
     setFieldError("postprocessPrompt", "");
+    if (activeLlmOperation === "combo") { comboPresets.edited(); return; }
     renderAutoPostprocessState();
     persistAutoPlanSoon();
   });
@@ -3339,12 +3518,15 @@ export function initLauncherPostprocess(launcherRuntime) {
     $(id).addEventListener("input", () => { renderAutoPostprocessState(); maybeEnablePendingAutoStep(); persistAutoPlanSoon(); });
     $(id).addEventListener("change", () => { renderAutoPostprocessState(); maybeEnablePendingAutoStep(); persistAutoPlanSoon(); });
   });
+  $("batchSrtOnly")?.addEventListener("change", renderBatchReviewHint);
   $("autoPostprocessEnabled").addEventListener("change", () => {
     if ($("autoPostprocessEnabled").checked) setAutoStepsExpanded(true);
     renderAutoPostprocessState();
     persistAutoPlanSoon();
   });
-  $("autoPostprocessRetain").addEventListener("change", () => { renderAutoPostprocessState(); persistAutoPlanSoon(); });
+  for (const id of ["autoPostprocessRetain", "autoManualReview", "autoReviewBold"]) {
+    $(id).addEventListener("change", () => { renderAutoPostprocessState(); persistAutoPlanSoon(); });
+  }
   $("autoTranslateTarget").addEventListener("change", () => {
     if (["translate_zh", "translate_en"].includes(activeLlmOperation)) switchLlmOperation(autoLlmOperation("translate"));
     // 切换翻译目标时行序回到该目标的默认，回填文案跟随目标语言。
@@ -3468,12 +3650,18 @@ export function initLauncherPostprocess(launcherRuntime) {
   launcherRuntime.onPostprocessStatus = renderPostprocessStatus;
   launcherRuntime.onMediaToolLog = renderMediaToolLog;
   launcherRuntime.onPostprocessStream = renderPostprocessStream;
+  launcherRuntime.aiStepSummary = event => aiReceiptSummary(event.aiReceipt, event.step, "pipeline", true);
+  launcherRuntime.autoStepLabel = autoStepLabel;
   launcherRuntime.onPostprocessPipeline = (event) => {
     if (postprocessCancelling) return;
-    if (event.stage === "step_start") setResult(`${autoStepLabel(event.step)}：${t("toolbox_running")}`);
-    if (event.stage === "step_done") setResult(`${autoStepLabel(event.step)}：${t("toolbox_done")}`, "success");
+    if (event.stage === "step_start") setResult(`${autoStepLabel(event.step, event.comboOptions)}：${t("toolbox_running")}`);
+    if (event.stage === "step_done") {
+      const summary = launcherRuntime.aiStepSummary(event);
+      setResult(`${autoStepLabel(event.step, event.comboOptions)}：${t("toolbox_done")}${summary ? "\n" + summary(t) : ""}`, "success");
+    }
     if (event.stage === "done" && event.warnings?.length) setResult(`${t("toolbox_done")}\n${event.warnings.join("\n")}`, "success", { revealWarning: true });
   };
+  launcherRuntime.reviewWorkbench = createReviewWorkbench({ bridge, t, ready: () => launcherRuntime.backend !== "pending" });
   launcherRuntime.getAutoPostprocessPayload = autoPlanFromControls;
   launcherRuntime.openDroppedMosp = (path) => {
     if (busy || mediaToolRunning) return false;
@@ -3492,6 +3680,23 @@ export function initLauncherPostprocess(launcherRuntime) {
     setOpen(true);
     selectTool("llm");
   };
+  launcherRuntime.openWorkbenchTool = (intent) => {
+    if (intent !== "script" && intent !== "retakes") return;
+    launcherRuntime.openToolbox();
+    if (intent === "script") {
+      selectTool("scriptAlignment");
+      $("toolboxScriptAlignmentTab").focus();
+    } else {
+      selectTool("alignment");
+      // Do not mutate the inputs of work already running.
+      const mode = $("toolboxRecordingInputMode");
+      if (!busy && !alignmentRunning && mode.value !== "recording") {
+        mode.value = "recording";
+        mode.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      $("toolboxAlignmentTab").focus();
+    }
+  };
   launcherRuntime.openToolbox = (projectPath) => {
     redesignUI.close({ focus: false });
     toolboxOpenMode = "manual";
@@ -3504,6 +3709,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     }
   };
   launcherRuntime.onLanguageChanged = () => {
+    launcherRuntime.reviewWorkbench.translate();
+    comboPresets?.translate();
+    renderTaskPrompt();
     syncInputName();
     syncUtilityMediaName();
     clearScriptAlignmentCheck();
