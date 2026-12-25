@@ -18,7 +18,7 @@ class ManualAlignmentPathsTests(unittest.TestCase):
     def setUp(self):
         self.temp = TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
         self.env = self.root / '.env'
         self.cache = self.root / 'cache'
         self.env.write_text(f'MAW_MODEL_CACHE_ROOT={self.cache}\n', encoding='utf-8')
