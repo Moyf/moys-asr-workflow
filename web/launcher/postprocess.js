@@ -88,6 +88,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   let alignmentGapRemove = null;
   let mediaToolRunning = false;
   let mediaToolOperationId = "";
+  let displayedMediaToolOperationId = "";
   let mediaToolCancelling = false;
   let mediaToolLogLines = [];
   let audioTracks = [];
@@ -1192,7 +1193,7 @@ export function initLauncherPostprocess(launcherRuntime) {
   }
 
   function renderMediaToolLog(event) {
-    if (event?.operationId && (event.operationId !== mediaToolOperationId || mediaToolCancelling)) return;
+    if (event?.operationId && (event.operationId !== displayedMediaToolOperationId || mediaToolCancelling)) return;
     const message = String(event?.message || "").trim();
     const box = $("toolboxMediaLog");
     const text = $("toolboxMediaLogText");
@@ -2958,6 +2959,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     beginMediaToolLog();
     mediaToolRunning = true;
     mediaToolOperationId = newPostprocessOperationId();
+    displayedMediaToolOperationId = mediaToolOperationId;
     mediaToolCancelling = false;
     setBusy(true, "toolbox_stage_waiting");
     try {
@@ -2984,6 +2986,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         const doneMessage = `${t(greenScreen ? "toolbox_green_screen_done" : "toolbox_burn_done")}\n${result.mediaPath}`;
         setResult(fontWarnings.length ? `${doneMessage}\n${fontWarnings.join("\n")}` : doneMessage, "success");
       } else {
+        if (result.code === "media_tool_cancelled") displayedMediaToolOperationId = "";
         const message = mediaToolErrorMessage(result);
         if (result.field) setFieldError(result.field, message);
         setResult(message, result.code === "media_tool_cancelled" ? "" : "error");
@@ -3022,6 +3025,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     beginMediaToolLog();
     mediaToolRunning = true;
     mediaToolOperationId = newPostprocessOperationId();
+    displayedMediaToolOperationId = mediaToolOperationId;
     mediaToolCancelling = false;
     setBusy(true, "toolbox_stage_waiting");
     try {
@@ -3033,6 +3037,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         void refreshAudioTracks();
         setResult(`${t("toolbox_extract_audio_done")}\n${result.mediaPath}`, "success");
       } else {
+        if (result.code === "media_tool_cancelled") displayedMediaToolOperationId = "";
         const message = mediaToolErrorMessage(result);
         if (result.field) setFieldError(result.field, message);
         setResult(message, result.code === "media_tool_cancelled" ? "" : "error");

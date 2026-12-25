@@ -1460,6 +1460,32 @@ test('toolbox burn displays actual stages without stale or premature success', a
     type: 'media_tool_stage', operationId: window.__mediaStageId, stage: 'subtitle_prep',
   }));
   await expect(result).toContainText('captions.green-screen.mp4');
+  const log = page.locator('#toolboxMediaLogText');
+  await page.evaluate(() => {
+    window.__previousMediaStageId = window.__mediaStageId;
+    window.MAWLauncher.onBackendEvent({
+      type: 'media_tool_log', operationId: window.__mediaStageId, message: 'time=00:00:02.00 speed=1.5x',
+    });
+  });
+  await expect(log).toContainText('speed=1.5x');
+  await page.locator('#runBurnSubtitle').click();
+  await page.waitForFunction(() => window.__mediaStageId !== window.__previousMediaStageId);
+  await page.evaluate(() => {
+    window.MAWLauncher.onBackendEvent({
+      type: 'media_tool_log', operationId: window.__previousMediaStageId, message: 'stale final log',
+    });
+    window.MAWLauncher.onBackendEvent({
+      type: 'media_tool_log', operationId: window.__mediaStageId, message: 'current progress',
+    });
+  });
+  await expect(log).toContainText('current progress');
+  await expect(log).not.toContainText('stale final log');
+  await page.evaluate(() => window.__finishMedia({ ok: false, code: 'media_tool_cancelled' }));
+  await expect(page.locator('#runBurnSubtitle')).toBeEnabled();
+  await page.evaluate(() => window.MAWLauncher.onBackendEvent({
+    type: 'media_tool_log', operationId: window.__mediaStageId, message: 'cancelled final log',
+  }));
+  await expect(log).not.toContainText('cancelled final log');
 });
 
 test('green-screen burn accepts subtitles without a video source and optional source audio', async ({ page }, testInfo) => {
