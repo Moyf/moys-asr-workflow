@@ -43,7 +43,7 @@ function openSettings(sectionId = "", focusId = "") {
   showPage("settings");
   const settings = $("pageSettings");
   const notice = $("errorNotice");
-  const reportScroll = state.errorReport?.localRuntimeInstall && !notice.classList.contains("hidden")
+  const reportScroll = (state.errorReport?.localRuntimeInstall || state.errorReport?.downloadKind) && !notice.classList.contains("hidden")
     ? placeErrorNoticeInSettings(notice) : null;
   if (reportScroll) reportScroll.scrollTop = 0;
   refreshFfmpeg();
@@ -91,10 +91,10 @@ function closeSettings() {
   if (activePage !== "settings") return;
   navigateTo(settingsReturnPage);
 }
-async function openServerEditor({ allowBlank = false } = {}) {
+async function openServerEditor({ allowBlank = false, agentPairing = false } = {}) {
   clearErrors();
   $("htmlMenu").classList.add("hidden");
-  if (state.serverStarting) return;
+  if (state.serverStarting || (agentPairing && state.serverStopping)) return;
   const projectInput = $("jsonPath");
   const requestedPayload = serverPayload();
   const projectPath = requestedPayload.jsonPath;
@@ -114,6 +114,11 @@ async function openServerEditor({ allowBlank = false } = {}) {
     return;
   }
   const currentUrl = state.detectedServerUrl || `http://127.0.0.1:${$("port").value || "8250"}/?lang=${state.lang}`;
+  if (agentPairing && (state.serverRunning || state.detectedServerUrl)) {
+    showPage("projects");
+    showErrorNotice(t("agent_pairing_running"));
+    return;
+  }
   if (!$("serverMediaPath").value.trim() && ((state.serverRunning && projectPath === state.serverProjectPath) || (state.detectedServerUrl && !projectPath))) { await openEditorInBrowser(currentUrl); return; }
   // All entry points share this guard, including result cards and batch outputs.
   if (state.detectedServerUrl && projectPath) {
@@ -136,12 +141,27 @@ async function openServerEditor({ allowBlank = false } = {}) {
         return fail("jsonPath", errText(mediaState.code, mediaState.detail));
       }
       if ((!mediaState.hasMedia || !mediaState.mediaExists) && !$("serverMediaPath").value.trim()) {
-        expandServer();
+        expandServer("serverMediaPath");
         return fail("serverMediaPath", errText("server_media_missing", ""));
       }
     }
     serverStatusRequest += 1;
-    const result = await bridge("start_server", allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload);
+    const payload = allowBlank ? { ...requestedPayload, allowBlank: true } : requestedPayload;
+    const result = agentPairing ? await bridge("start_server_with_agent", payload) : await bridge("start_server", payload);
+    if (agentPairing && (result.agentPairingError || result.serverAlreadyRunning)) {
+      if (result.agentPairingError === "cancelled") return;
+      showPage("projects");
+      if (result.serverAlreadyRunning || result.agentPairingError === "running") {
+        showErrorNotice(t("agent_pairing_running"));
+        return;
+      }
+      showErrorNotice(t(result.agentPairingError === "display_failed" ? "agent_pairing_display_failed" : "agent_pairing_unavailable"));
+      if (!result.ok) return;
+    }
+    if (agentPairing && result.ok && !result.url) {
+      showErrorNotice(t("server_start_failed_hint"));
+      return;
+    }
     if (result.ok) {
       $("serverMediaPath").value = "";
       serverRestartProjectPath = null;
@@ -153,7 +173,7 @@ async function openServerEditor({ allowBlank = false } = {}) {
       renderServerButton();
       // HTTP 可用时工程仍可能在后台加载；由状态监控在 ready 后刷新最近工程。
       if (result.url) {
-        if (restartProjectPath !== null && projectPath === restartProjectPath) {
+        if (!agentPairing && restartProjectPath !== null && projectPath === restartProjectPath) {
           // 断线重启：编辑器页面通常还开着且 URL 不变，不重复打开新页面，
           // 只更新提示；用户刷新原页面即可继续编辑（未保存内容仍在页面里）。
           startServerStatusMonitor();
@@ -173,9 +193,34 @@ async function openServerEditor({ allowBlank = false } = {}) {
   }
 }
 
+async function openSampleProject() {
+  if (state.serverStarting || state.serverStopping) return;
+  hideErrorNotice();
+  state.serverStarting = true;
+  renderServerButton();
+  try {
+    const result = await bridge("start_sample_project", { port: currentServerPort(), guiLang: state.lang });
+    if (!result.ok) return applyErrorResult(result);
+    serverStatusRequest += 1;
+    serverRestartProjectPath = null;
+    state.serverRunning = true;
+    state.serverProjectPath = result.projectPath;
+    state.detectedServerUrl = "";
+    setJsonPath(result.projectPath);
+    $("openMawe").classList.remove("attention");
+    setServerStatus(result.url);
+    startServerStatusMonitor();
+    await openEditorInBrowser(result.url);
+  } finally {
+    state.serverStarting = false;
+    renderServerButton();
+  }
+}
+
 async function openEditorInBrowser(url) {
   const result = await bridge("open_url", { url, editor: true });
-  if (!result.ok) applyErrorResult(result);
+  if (result.code === "editor_browser_failed") showErrorNotice(t("editor_browser_failed"));
+  else if (!result.ok) applyErrorResult(result);
 }
 
 function refreshStartupState() {
@@ -236,10 +281,11 @@ async function init() {
   $("maxLen").value = state.config.maxLen || "";
   $("minWords").value = state.config.minWords || "";
   $("maxWords").value = state.config.maxWords || "";
-  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderChevron("serverCard"); renderLanguage();
+  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage();
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
   revealLauncher();
+  initializeLauncherOnboarding();
   window.dispatchEvent(new CustomEvent("mawlauncherready"));
   initializeLauncherWorkflow();
   initializeLauncherProjects();

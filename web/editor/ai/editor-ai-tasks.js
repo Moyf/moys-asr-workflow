@@ -11,6 +11,7 @@ import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { MaweAiPreview } from './editor-ai-preview.js';
+import { hasAiReview } from './editor-ai-review.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiStructureTasks } from './editor-ai-structure-tasks.js';
 import { MaweAiTextTasks } from './editor-ai-text-tasks.js';
@@ -378,7 +379,7 @@ export function initMaweAiTasks() {
     if (active && !active.settled) {
       return Promise.reject(new Error('已有 AI 任务进行中，请等它完成或取消后再试'));
     }
-    if (MaweAiPreview?.hasPending()) {
+    if (MaweAiPreview?.hasPending() || hasAiReview()) {
       return Promise.reject(new Error('请先处理或丢弃已有的 AI 建议'));
     }
     hideProgress();

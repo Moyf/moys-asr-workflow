@@ -1,10 +1,14 @@
 import { MaweBoot } from '../boot/editor-boot.js';
+import { MaweProjectLoad } from '../io/editor-project-load.js';
+import { MaweServerSave } from '../io/editor-server-save.js';
+import { createScopedUndoNotice } from './editor-scoped-undo.js';
 import { MaweCueListAnchor } from '../cues/editor-cue-list-anchor.js';
 import { renderCurrentCuePanel, renderAll } from '../cues/editor-cue-panel.js';
 import { MaweInlineEdit } from '../cues/editor-inline-edit.js';
 import { MaweSelection } from '../cues/editor-selection.js';
 import { MaweWordTiming } from '../cues/editor-word-timing.js';
 import { MaweAudioProcessing } from '../media/editor-audio-processing.js';
+import { MaweGapPlayback } from '../media/editor-gap-playback.js';
 import { MawePlaybackLoop } from '../media/editor-playback-loop.js';
 import { MawePreviewGeometry } from '../media/editor-preview-geometry.js';
 import { MaweAppearance } from '../styles/editor-appearance.js';
@@ -43,6 +47,22 @@ export function initMaweHistory() {
 
 
   const editorHistory = AsrEditorUtils.createHistoryStack(UNDO_LIMIT);
+  let nextAiBatchId = 0;
+  const aiBatchListeners = new Set();
+  // IDs are local to this editor session; retain them across undo/redo mirrors.
+  // Subscribers receive { id, state: 'applied' | 'undone' | 'redone' }.
+  function onAiBatchHistory(listener) {
+    if (typeof listener !== 'function') throw new TypeError('Expected a history listener');
+    aiBatchListeners.add(listener);
+    return () => aiBatchListeners.delete(listener);
+  }
+  function notifyAiBatch(record, state) {
+    if (record.kind !== 'ai_batch') return;
+    for (const listener of aiBatchListeners) {
+      try { listener({ id: record.id, state }); } catch (error) { console.error('AI history listener failed', error); }
+    }
+  }
+  const cloneValue = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 
 
 
@@ -80,9 +100,39 @@ export function initMaweHistory() {
     return record;
   }
 
+  /** @param {string} label @param {{onSerialized?: (json: string) => void}} [options] */
+  function captureAiBatchRecord(label, { onSerialized } = {}) {
+    const record = captureSegmentsRecord(label, { captureView: true, onSerialized });
+    record.kind = 'ai_batch';
+    record.id = ++nextAiBatchId;
+    record.markers = cloneValue(MaweBoot.DATA.markers);
+    record.gapRemove = cloneValue(MaweBoot.DATA.gap_remove);
+    record.hasMarkers = Object.hasOwn(MaweBoot.DATA, 'markers');
+    record.hasGapRemove = Object.hasOwn(MaweBoot.DATA, 'gap_remove');
+    record.projectChanges = { projectImportDirty: MaweState.changes.projectImportDirty,
+      markersDirty: MaweState.changes.markersDirty, gapRemoveDirty: MaweState.changes.gapRemoveDirty };
+    return record;
+  }
+
+  function refreshAiBatchViews() {
+    const hadMarkers = Object.hasOwn(MaweBoot.DATA, 'markers');
+    const markers = MaweBoot.DATA.markers;
+    afterExternalMarkersChange();
+    if (!Array.isArray(markers)) {
+      if (hadMarkers) MaweBoot.DATA.markers = markers;
+      else delete MaweBoot.DATA.markers;
+    }
+    MaweGapRemoveUi.updateGapRemoveUi();
+    MaweGapPlayback?.refresh();
+    MawePlaybackLoop.refreshSubtitlePreview();
+  }
+
   function commitRecord(record) {
     editorHistory.push(record);
-    updateUndoRedoButtons();
+    // A UI or subscriber error must not turn a published record into a failed
+    // transaction. History remains authoritative once pushed.
+    try { updateUndoRedoButtons(); } catch (error) { console.error('History buttons failed', error); }
+    notifyAiBatch(record, 'applied');
     return record;
   }
 
@@ -151,6 +201,11 @@ export function initMaweHistory() {
 
   // 按记录 kind 拍下当前状态，作为对端栈的镜像（label 沿用原记录）
   function snapshotCurrentForKind(kind, label, sourceRecord = null) {
+    if (kind === 'ai_batch') {
+      const current = captureAiBatchRecord(label);
+      current.id = sourceRecord.id;
+      return current;
+    }
     if (kind === 'audio_processing') {
       return { kind, label, audioProcessing: MaweAudioProcessing.settings() };
     }
@@ -205,6 +260,16 @@ export function initMaweHistory() {
 
   function applyHistoryRecord(record) {
   MaweWordTiming.clearSelection();
+  if (record.kind === 'ai_batch') {
+    if (record.hasMarkers) MaweBoot.DATA.markers = cloneValue(record.markers);
+    else delete MaweBoot.DATA.markers;
+    if (record.hasGapRemove) MaweBoot.DATA.gap_remove = cloneValue(record.gapRemove);
+    else delete MaweBoot.DATA.gap_remove;
+    // Apply the segment snapshot through the same path as ordinary edits.
+    applyHistoryRecord({ ...record, kind: 'segments' });
+    refreshAiBatchViews();
+    return true;
+  }
   if (record.kind === 'audio_processing') {
     MaweAudioProcessing.change(record.audioProcessing, { recordHistory: false });
     return true;
@@ -286,6 +351,66 @@ export function initMaweHistory() {
   }
 
 
+  function toastUndoBlocked() {
+    const waveform = MaweCoreState.waveformEditor;
+    return historyGuarded() || MaweServerSave.projectSaveInFlight || MaweServerSave.projectCheckpointInFlight
+      || MaweAssCuePosition?.dragging || Boolean(waveform?.drag || waveform?.wordDrag || waveform?.markerDrag
+        || waveform?.createCueDrag || waveform?.markerCreateDrag || waveform?.cueQuickEdit)
+      || Boolean(MaweInlineEdit.editingState || MaweInlineEdit.extensionEditingState
+        || MaweCuePanelState.cuePanelUndoRecord || MaweCuePanelState.cuePanelUndoPushed);
+  }
+
+  function applyToastUndo(record) {
+    const current = snapshotCurrentForKind(record.kind, record.label, record);
+    const version = editorHistory.version();
+    try {
+      if (!applyHistoryRecord(record) || editorHistory.version() !== version) {
+        throw new Error('Undo snapshot did not restore against its original history');
+      }
+    } catch (error) {
+      if (editorHistory.version() === version) {
+        try { applyHistoryRecord(current); } catch (rollbackError) { console.error('Undo rollback failed', rollbackError); }
+      }
+      updateUndoRedoButtons();
+      MaweHint.flashHint('撤销失败', 'warning', { error });
+      return false;
+    }
+    editorHistory.popUndo(current);
+    MaweState.markProjectDirty();
+    MaweViewUpdates.invalidate({ save: true });
+    MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success', { passive: true });
+    updateUndoRedoButtons();
+    return true;
+  }
+
+  const undoNotice = createScopedUndoNotice({
+    top: editorHistory.peekUndo,
+    revision: editorHistory.version,
+    scope: () => MaweState.projectLoadPending ? null : [
+      MaweState.projectEpoch, MaweState.projectLoadGeneration, MaweProjectLoad.projectBindingEpoch,
+      MaweBoot.SERVER_CONFIG?.bindingGeneration, MaweBoot.SERVER_CONFIG?.sourceMediaId,
+      MaweServerSave.projectFileHandle,
+    ],
+    fingerprint: MaweState.projectFingerprint,
+    blocked: toastUndoBlocked,
+    apply: applyToastUndo,
+  });
+  let noticeRefreshQueued = false;
+  MaweState.onProjectDirtyChange(() => {
+    if (noticeRefreshQueued) return;
+    noticeRefreshQueued = true;
+    queueMicrotask(() => {
+      noticeRefreshQueued = false;
+      undoNotice.refresh(true);
+    });
+  });
+  MaweState.observeProjectLoad(() => undoNotice.refresh());
+
+  function notifyDeleted(record, count, message) {
+    const undoAction = count > 1 && record?.kind === 'segments' ? undoNotice.issue(record) : null;
+    MaweHint.flashHint(message, 'success', undoAction ? { undoAction } : {});
+  }
+
   function performUndo() {
     if (cancelActiveTimelineGesture()) { updateUndoRedoButtons(); return; }
     const top = editorHistory.peekUndo();
@@ -299,6 +424,7 @@ export function initMaweHistory() {
     const record = editorHistory.popUndo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    notifyAiBatch(record, 'undone');
     // 撤销可能变脏也可能变清洁，两种方向都立即刷新指示器（事件回调整体重算）。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已撤销：${record.label}（剩 ${editorHistory.undoLength()} 步）`, 'success', { passive: true });
@@ -319,6 +445,7 @@ export function initMaweHistory() {
     const record = editorHistory.popRedo(current);
     if (!record) return;
     applyHistoryRecord(record);
+    notifyAiBatch(record, 'redone');
     // 与撤销一致：重做两个方向都立即刷新指示器。
     MaweState.markProjectDirty();
     MaweHint.flashHint(`已重做：${record.label}（剩 ${editorHistory.redoLength()} 步）`, 'success', { passive: true });
@@ -349,6 +476,7 @@ export function initMaweHistory() {
 
 
   function updateUndoRedoButtons() {
+    undoNotice.refresh();
     if (undoBtn) undoBtn.disabled = !editorHistory.canUndo();
     if (redoBtn) redoBtn.disabled = !editorHistory.canRedo();
   }
@@ -361,6 +489,9 @@ export function initMaweHistory() {
     snapshotSegments,
     snapshotEditorSelection,
     captureSegmentsRecord,
+    captureAiBatchRecord,
+    refreshAiBatchViews,
+    onAiBatchHistory,
     commitRecord,
     pushLayoutUndo,
     pushGapRemoveUndo,
@@ -373,6 +504,7 @@ export function initMaweHistory() {
     applyHistoryRecord,
     performUndo,
     performRedo,
+    notifyDeleted,
     historyGuarded,
     undoBtn,
     redoBtn,

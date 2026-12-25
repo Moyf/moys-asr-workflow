@@ -6,6 +6,7 @@ import { MaweHint } from '../ui/editor-hint.js';
 import { MaweSettingsPanels } from '../ui/editor-settings-panels.js';
 import { MaweAiSettings } from './editor-ai-settings.js';
 import { MaweAiTasks } from './editor-ai-tasks.js';
+import { MAWE_I18N } from '../../shared/editor-i18n.js';
 
 export let MaweAi;
 
@@ -68,7 +69,7 @@ export function initMaweAiWiring() {
       toggle.checked = MaweSettings.EDITOR_SETTINGS.aiEnabled === true;
       toggle.addEventListener('change', () => {
         MaweSettings.updateEditorSettings({ aiEnabled: toggle.checked });
-        MaweHint.flashHint(toggle.checked ? '已启用 AI 功能' : '已关闭 AI 功能', 'success');
+        MaweHint.flashHint(MAWE_I18N.translateText(toggle.checked ? '已启用内置 AI 功能' : '已关闭内置 AI 功能；外部访问需另行撤销授权'), 'success');
       });
     }
 
@@ -77,36 +78,44 @@ export function initMaweAiWiring() {
       MaweAiSettings.applyProviderSelection(providerSelect.value);
     });
 
-    element('ai-settings-save')?.addEventListener('click', async () => {
-      try {
-        await saveCurrentForm();
-        setStatus('已保存；编辑器与 Launcher 工具箱共用这份配置。', false);
-      } catch (error) {
-        setStatus(error.message || String(error), true);
-      }
+    element('ai-model-input')?.addEventListener('input', () => MaweAiSettings.syncReasoning(undefined, true));
+    element('ai-base-url-input')?.addEventListener('input', () => {
+      MaweAiSettings.fillModelDatalist([]);
+      MaweAiSettings.syncReasoning(undefined, true);
     });
 
-    element('ai-settings-test')?.addEventListener('click', async () => {
-      try {
-        const settings = await saveCurrentForm();
-        setStatus(`正在用 ${settings.model || '当前模型'} 测试连接…`, false);
-        const result = await MaweAiTasks.begin('test-connection', {}, '测试 AI 连接');
-        setStatus(`连接成功：${result.model || settings.model || '当前模型'}`, false);
-      } catch (error) {
-        setStatus(error.message || String(error), true);
-      }
-    });
+    // All three actions save the shared form before continuing. Keep its
+    // provider and credentials stable until both save and follow-up finish.
+    function bindSettingsAction(id, action) {
+      element(id)?.addEventListener('click', async () => {
+        const fields = ['ai-provider-select', 'ai-base-url-input', 'ai-model-input', 'ai-api-key-input',
+          'ai-reasoning-select', 'ai-settings-save', 'ai-settings-test', 'ai-models-refresh']
+          .map(name => /** @type {HTMLInputElement|HTMLSelectElement|HTMLButtonElement|null} */ (element(name)))
+          .filter(control => control && !control.disabled);
+        fields.forEach(control => { control.disabled = true; });
+        try {
+          await action(await saveCurrentForm());
+        } catch (error) {
+          setStatus(error.message || String(error), true);
+        } finally {
+          fields.forEach(control => { control.disabled = false; });
+        }
+      });
+    }
 
-    element('ai-models-refresh')?.addEventListener('click', async () => {
-      try {
-        const settings = await saveCurrentForm();
-        setStatus('正在拉取模型列表…', false);
-        const models = await MaweAiSettings.fetchModels(settings.providerId);
-        MaweAiSettings.fillModelDatalist(models);
-        setStatus(`已拉取 ${models.length} 个模型，输入模型时可从下拉列表选择。`, false);
-      } catch (error) {
-        setStatus(error.message || String(error), true);
-      }
+    bindSettingsAction('ai-settings-save', () => {
+      setStatus('已保存；编辑器与 Launcher 工具箱共用这份配置。', false);
+    });
+    bindSettingsAction('ai-settings-test', async settings => {
+      setStatus(`正在用 ${settings.model || '当前模型'} 测试连接…`, false);
+      const result = await MaweAiTasks.begin('test-connection', {}, '测试 AI 连接');
+      setStatus(`连接成功：${result.model || settings.model || '当前模型'}`, false);
+    });
+    bindSettingsAction('ai-models-refresh', async settings => {
+      setStatus('正在拉取模型列表…', false);
+      const models = await MaweAiSettings.fetchModels(settings.providerId);
+      MaweAiSettings.fillModelDatalist(models);
+      setStatus(`已拉取 ${models.length} 个模型，输入模型时可从下拉列表选择。`, false);
     });
 
     element('ai-task-progress-cancel')?.addEventListener('click', () => {

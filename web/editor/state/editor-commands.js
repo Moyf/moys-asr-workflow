@@ -41,11 +41,14 @@ export function createEditorCommands(dependencies) {
   }
   function begin(label, options = {}) {
     for (const listener of beforeBeginListeners) listener(label, options);
+    if (options.aiBatch && options.guard && !options.guard()) throw new Error('ai_panel_busy');
     const snapshot = capture(label, options);
     let finished = false;
     let committed = false;
+    let record = null;
     return Object.freeze({
       get committed() { return committed; },
+      get record() { return record; },
       commit(invalidation = {}) {
         if (finished) return false;
         if (!hasChanges(snapshot)) {
@@ -53,10 +56,13 @@ export function createEditorCommands(dependencies) {
           finished = true;
           return false;
         }
-        publish(snapshot);
+        // AI batches render before publication so a rendering exception can still
+        // cancel the entire transaction without leaving a history entry behind.
+        if (options.aiBatch) refresh(invalidation, snapshot);
+        record = publish(snapshot) ?? null;
         finished = true;
         committed = true;
-        refresh(invalidation);
+        if (!options.aiBatch) refresh(invalidation, snapshot);
         return true;
       },
       cancel() {
@@ -72,7 +78,15 @@ export function createEditorCommands(dependencies) {
   function run(label, mutate, options = {}) {
     const command = begin(label, options);
     try {
-      const result = mutate(command);
+      // A batch must not publish partway through its mutation callback.
+      const target = options.aiBatch ? Object.freeze({
+        get committed() { return command.committed; },
+        get record() { return command.record; },
+        commit() { throw new Error('AI batch commits after its mutation returns'); },
+        cancel() { throw new Error('AI batch cancellation is managed by run'); },
+        discard() { throw new Error('AI batch cancellation is managed by run'); },
+      }) : command;
+      const result = mutate(target);
       if (result && typeof result.then === 'function') throw new TypeError('Editor mutations must be synchronous');
       command.commit(options.invalidate);
       return result;
@@ -105,32 +119,52 @@ export function initMaweCommands() {
     capture(label, options) {
       MaweCueListAnchor.rememberCueListMutation();
       let snapshotJson;
-      const record = MaweHistory.captureSegmentsRecord(label, {
+      const record = MaweHistory[options.aiBatch ? 'captureAiBatchRecord' : 'captureSegmentsRecord'](label, {
         ...options, onSerialized(json) { snapshotJson = json; },
       });
       // With no dirty keys, the JSON used to clone the snapshot is already its fingerprint.
       const baseline = snapshotJson !== undefined && !snapshotJson.includes('"_dirty":')
         ? snapshotJson : fingerprint(record.segs);
-      return { record, fingerprint: baseline, selection: record.view ?? MaweHistory.snapshotEditorSelection() };
+      const snapshot = { record, fingerprint: baseline, selection: record.view ?? MaweHistory.snapshotEditorSelection(),
+        extrasFingerprint: options.aiBatch ? fingerprint({
+          hasMarkers: Object.hasOwn(MaweState.project, 'markers'), markers: MaweState.project.markers,
+          hasGapRemove: Object.hasOwn(MaweState.project, 'gap_remove'), gapRemove: MaweState.project.gap_remove,
+        }) : null };
+      if (options.aiBatch) snapshot.unlockHistory = MaweHistory.editorHistory.lockMutations();
+      return snapshot;
     },
     hasChanges: snapshot => {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
-      return fingerprint(projectSegments()) !== snapshot.fingerprint;
+      return fingerprint(projectSegments()) !== snapshot.fingerprint || (snapshot.record.kind === 'ai_batch'
+        && fingerprint({ hasMarkers: Object.hasOwn(MaweState.project, 'markers'), markers: MaweState.project.markers,
+          hasGapRemove: Object.hasOwn(MaweState.project, 'gap_remove'), gapRemove: MaweState.project.gap_remove }) !== snapshot.extrasFingerprint);
     },
     publish(snapshot) {
       AsrEditorUtils.refreshSubtitleGroupViews(MaweState.project);
-      MaweHistory.commitRecord(snapshot.record);
-      MaweState.changes.projectImportDirty = true;
+      if (fingerprint(projectSegments()) !== snapshot.fingerprint) MaweState.changes.projectImportDirty = true;
+      if (snapshot.record.kind === 'ai_batch') {
+        if (fingerprint(MaweState.project.markers) !== fingerprint(snapshot.record.markers)) MaweState.changes.markersDirty = true;
+        if (fingerprint(MaweState.project.gap_remove) !== fingerprint(snapshot.record.gapRemove)) MaweState.changes.gapRemoveDirty = true;
+      }
+      snapshot.unlockHistory?.();
+      const record = MaweHistory.commitRecord(snapshot.record);
+      return record;
     },
     restore(snapshot, { dirtyOnly }) {
-      if (dirtyOnly) restoreDirtyFlags(projectSegments(), snapshot.record.segs);
+      snapshot.unlockHistory?.();
+      if (dirtyOnly && snapshot.record.kind !== 'ai_batch') restoreDirtyFlags(projectSegments(), snapshot.record.segs);
       else MaweHistory.applyHistoryRecord({ ...snapshot.record, view: snapshot.selection });
       Object.assign(MaweState.changes, snapshot.record.projectChanges);
       // 恢复（命令取消/无实效提交/面板撤销）会把脏标志拨回快照状态，可能变脏
       // 也可能变清洁；事件只表示「脏态可能已变」，指示器回调按当前状态整体重算。
       MaweState.markProjectDirty();
     },
-    refresh: invalidation => MaweViewUpdates.invalidate({ save: true, ...invalidation }),
+    refresh: (invalidation, snapshot) => {
+      if (snapshot.record.kind === 'ai_batch') MaweHistory.refreshAiBatchViews();
+      MaweViewUpdates.invalidate(snapshot.record.kind === 'ai_batch'
+        ? { ...invalidation, cueList: true, preview: 'refresh', save: true }
+        : { save: true, ...invalidation });
+    },
   });
   MaweCommands = Object.freeze({ ...transactions, inspectExternal });
 }

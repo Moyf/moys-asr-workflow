@@ -41,6 +41,7 @@ export function initModuleSource(relativeWebPath, { isolate = true } = {}) {
     for (const raw of names.split(',')) {
       const [name, localName = name] = raw.trim().split(/\s+as\s+/);
       if (!name) continue;
+      if (target === 'editor-sticker-revision') continue; // supplied as real pure functions by the fixture
       if (privateFixtureFacadeForExport(targetSrc, name, path.posix.join(path.posix.dirname(relativeWebPath), `${target}.js`))) continue;
       const facade = fixtureFacadeForExport(targetSrc, name);
       if (facade) shims.push(`var ${localName} = (...args) => (globalThis.${facade} ?? window.${facade}).${name}(...args);`);

@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { launcherFixtureUrl } from '../helpers/launcher-browser-fixture.mjs';
-import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
+import { completeStaticLauncherDiscovery, disableLauncherStartupCard } from './launcher-ready.mjs';
 
 async function open(page) {
+  await disableLauncherStartupCard(page);
   await page.goto(launcherFixtureUrl());
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
@@ -82,11 +83,14 @@ test('all editor-open entries confirm before replacing the current project', asy
     await window.MAWLauncher.openServerEditor();
   });
   await page.locator('#navProjects').click();
+  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\next.mosp');
+  await page.keyboard.press('Escape');
   await page.locator('#projectOpenEditor').click();
   await expect(page.locator('#batchConfirmModal')).toBeVisible();
   expect(await page.evaluate(() => window.serverStarts)).toEqual(['D:\\Demo\\current.mosp']);
   await page.locator('#batchConfirmNo').click();
+  await page.locator('#projectChoose').click();
   await page.locator('#projectOpenSelected').click();
   await expect(page.locator('#batchConfirmModal')).toBeVisible();
   await page.locator('#batchConfirmNo').click();
@@ -104,11 +108,13 @@ test('all editor-open entries confirm before replacing the current project', asy
   await expect.poll(() => page.evaluate(() => window.serverStarts)).toEqual(['D:\\Demo\\current.mosp', 'D:\\Demo\\result.mosp']);
   // A changed target during an awaited probe must not bypass that confirmation.
   await page.locator('#navProjects').click();
+  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\approved.mosp');
   await page.evaluate(() => { window.holdMediaCheck = true; });
   await page.locator('#projectOpenSelected').click();
   await page.locator('#batchConfirmYes').click();
   await page.waitForFunction(() => typeof window.finishMediaCheck === 'function');
+  await page.locator('#projectChoose').click();
   await page.locator('#jsonPath').fill('D:\\Demo\\unapproved.mosp');
   await page.evaluate(() => { window.holdMediaCheck = false; window.finishMediaCheck(); });
   await expect(page.locator('#projectOpenEditor')).toBeEnabled();
@@ -154,10 +160,10 @@ test('project stop failures show the actionable error report on the Projects pag
   }, config);
   await page.reload();
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
-  await page.locator('#navProjects').click();
-  await page.locator('#projectOpenEditor').click();
+  await page.locator('#openMawe').click();
   await expect(page.locator('#jsonPathError')).toHaveText('请先选择或拖入工程文件，再打开编辑器。');
   await expect(page.locator('#projectStopServer')).toBeHidden();
+  await page.keyboard.press('Escape');
   await page.locator('#projectOpenBlank').click();
   await page.locator('#projectStopServer').click();
   await page.waitForFunction(() => window.stopRequested);
@@ -183,11 +189,14 @@ test('immediately refused automatic-postprocess retry leaves running state', asy
     const original = window.MAWLauncher.callBackend;
     window.MAWLauncher.callBackend = async (method, payload) => method === 'retry_postprocess'
       ? { ok: false, code: 'postprocess_failed', detail: 'demo retry refused' } : original(method, payload);
-    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'postprocess_failed', canRetry: true });
+    window.MAWLauncher.onBackendEvent({ type: 'error', code: 'postprocess_failed', canRetry: true,
+      originalSrtPath: 'D:\\Demo\\clip.srt' });
   });
+  await expect(page.locator('#openFolder')).toBeVisible();
   await page.locator('#retryPostprocess').click();
   await expect(page.locator('#errorNotice')).toBeVisible();
   await expect(page.locator('#transcriptionArtwork')).toHaveAttribute('data-state', 'failed');
+  await expect(page.locator('#openFolder')).toBeVisible();
   await expect(page.locator('#workflowStages')).toBeHidden();
   await expect(page.locator('#stop')).toBeHidden();
 });

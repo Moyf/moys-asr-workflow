@@ -19,6 +19,11 @@
 
 [MAW 命令行与自动化](user/CLI.md)
 
+<a name="user-external-ai"></a>
+### 编辑器外部 AI 协作
+
+[本机配对、发送任务与核对建议](user/EXTERNAL_AI.md)
+
 <a name="user-mcp"></a>
 ### 用户 MCP 指南（规划中）
 
@@ -87,6 +92,11 @@
 [打开正文](user/WORKFLOW.md)
 
 ## 工程说明
+
+<a name="engineering-editor-agent"></a>
+### 编辑器外部 AI 协议
+
+[窗口授权、命令与批次回执](engineering/EDITOR_AGENT_PROTOCOL.md)
 
 <a name="engineering-pr-tracker"></a>
 ### 用一个 Issue 跟踪开放 PR

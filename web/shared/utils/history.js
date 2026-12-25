@@ -1,3 +1,20 @@
+// In-memory identities are never serialized and cannot be supplied by imports.
+const cueIdentities = new WeakMap();
+export function cueIdentity(cue) {
+  if (!cue || typeof cue !== 'object') return null;
+  let token = cueIdentities.get(cue);
+  if (!token) { token = Object.freeze({}); cueIdentities.set(cue, token); }
+  return token;
+}
+export function existingCueIdentity(cue) { return cue && typeof cue === 'object' ? cueIdentities.get(cue) : undefined; }
+function transferCueIdentities(source, target) {
+  if (!Array.isArray(source?.tracks) || !Array.isArray(target?.tracks) || source.tracks.length !== target.tracks.length) return;
+  source.tracks.forEach((track, i) => {
+    const from = track?.segments, to = target.tracks[i]?.segments;
+    if (!Array.isArray(from) || !Array.isArray(to) || from.length !== to.length) return;
+    from.forEach((cue, j) => { const token = existingCueIdentity(cue); if (token && to[j]) cueIdentities.set(to[j], token); });
+  });
+}
 // history: private helpers; dependencies are injected by editor-utils.js.
 export function createUtilsModule(dependencies) {
   'use strict';
@@ -9,14 +26,17 @@ export function createUtilsModule(dependencies) {
   });
 
   function buildSegmentsHistorySnapshot(project, onSerialized = undefined) {
-    return cloneJsonValue({ tracks: project.tracks, bindings: project.bindings,
+    const result = cloneJsonValue({ tracks: project.tracks, bindings: project.bindings,
       bilingual: project.bilingual, subtitle_groups: project.subtitle_groups,
       ...Object.fromEntries(['styles', 'speakers', 'annotation_mode', 'palette_size', 'speaker_shortcuts']
         .filter(field => Object.hasOwn(project, field)).map(field => [field, project[field]])) }, onSerialized);
+    transferCueIdentities(project, result);
+    return result;
   }
 
   function restoreSegmentsHistorySnapshot(project, snapshot) {
     const restored = cloneJsonValue(snapshot);
+    transferCueIdentities(snapshot, restored);
     const existing = new Map(project.tracks.map(track => [track.id, track]));
     const tracks = restored.tracks.map(value => {
       const track = existing.get(value.id);
@@ -45,6 +65,7 @@ export function createUtilsModule(dependencies) {
     const record = { kind: recordKind, label: label || HISTORY_RECORD_DEFAULT_LABELS[recordKind] };
     if (recordKind === 'segments') {
       record.segs = clone ? cloneJsonValue(payload) : payload;
+      if (clone) transferCueIdentities(payload, record.segs);
       if (view) record.view = cloneJsonValue(view);
     } else if (recordKind === 'layout') record.layout = payload || null;
     else if (recordKind === 'gap_remove') {
@@ -67,34 +88,50 @@ export function createUtilsModule(dependencies) {
     const max = Math.max(1, Math.round(Number(limit) || 100));
     const undo = [];
     const redo = [];
+    let version = 0;
+    let locked = false;
+    const assertUnlocked = () => { if (locked) throw new Error('History is locked by an AI batch'); };
     const trim = () => { while (undo.length > max) undo.shift(); };
     return {
+      version: () => version,
       undoLength: () => undo.length,
       redoLength: () => redo.length,
       canUndo: () => undo.length > 0,
       canRedo: () => redo.length > 0,
       peekUndo: () => undo[undo.length - 1] || null,
       peekRedo: () => redo[redo.length - 1] || null,
+      lockMutations: () => {
+        assertUnlocked();
+        locked = true;
+        let released = false;
+        return () => { if (!released) { released = true; locked = false; } };
+      },
       push: (record) => {
+        assertUnlocked();
+        version++;
         undo.push(record);
         trim();
         redo.length = 0;
       },
       popUndo: (currentSnapshot) => {
+        assertUnlocked();
         if (!undo.length) return null;
+        version++;
         const record = undo.pop();
         redo.push(currentSnapshot);
         return record;
       },
       popRedo: (currentSnapshot) => {
+        assertUnlocked();
         if (!redo.length) return null;
+        version++;
         const record = redo.pop();
         undo.push(currentSnapshot);
         trim();
         return record;
       },
-      clear: () => { undo.length = 0; redo.length = 0; },
-      clearRedo: () => { redo.length = 0; },
+      clear: () => { assertUnlocked(); version++; undo.length = 0; redo.length = 0; },
+      clearRedo: () => { assertUnlocked(); if (redo.length) version++; redo.length = 0; },
     };
   }
 

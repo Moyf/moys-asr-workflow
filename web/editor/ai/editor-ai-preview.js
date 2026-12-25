@@ -4,6 +4,7 @@ import { MaweSplitCore } from '../cues/editor-split-core.js';
 import { MaweHint } from '../ui/editor-hint.js';
 import { MAWE_I18N } from '../../shared/editor-i18n.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
+import { hasAiReview } from './editor-ai-review.js';
 
 export let MaweAiPreview;
 
@@ -31,7 +32,8 @@ export function initMaweAiPreview() {
         source: String(row.source ?? ''),
         before: String(row.before ?? ''),
         after: String(row.after ?? ''),
-        checked: !row.conflict && row.checked !== false,
+        checked: !row.conflict && (row.restoreChecked || row.checked !== false),
+        restoreChecked: Boolean(row.draftInvalid && row.restoreChecked),
       };
     });
   }
@@ -170,17 +172,24 @@ export function initMaweAiPreview() {
 
       const candidateLabel = document.createElement('label');
       candidateLabel.className = 'ai-preview-field-label';
-      candidateLabel.textContent = row.translation ? text('建议（可编辑）', 'Suggestion (editable)') : text('建议', 'Suggestion');
+      const editable = row.translation || row.editable === true;
+      candidateLabel.textContent = editable ? text('建议（可编辑）', 'Suggestion (editable)') : text('建议', 'Suggestion');
+      if (row.formatPreset === 'ai-bold') candidateLabel.textContent += text(
+        ' · 只能新增成对的 **，保留原文和已有加粗位置。',
+        ' · Add paired ** only. Keep the original text and existing emphasis in place.');
+      if (row.formatPreset === 'ai-emoji') candidateLabel.textContent += text(
+        ' · 仅在原文前添加一个 Emoji 和一个空格。',
+        ' · Prefix the unchanged text with one emoji and one space.');
       const editor = document.createElement('textarea');
       editor.id = `ai-preview-candidate-${index}`;
       editor.className = 'ai-preview-candidate';
       editor.value = row.after;
-      editor.readOnly = !row.translation;
+      editor.readOnly = !editable;
       editor.rows = Math.min(6, Math.max(2, row.after.split('\n').length));
       editor.disabled = Boolean(pending.busy);
       editor.setAttribute('data-ai-preview-content', '');
       candidateLabel.htmlFor = editor.id;
-      editor.setAttribute('aria-label', row.translation
+      editor.setAttribute('aria-label', editable
         ? text(`第 ${index + 1} 条建议（可编辑）`, `Cue ${index + 1} suggestion (editable)`)
         : text(`第 ${index + 1} 条建议`, `Cue ${index + 1} suggestion`));
       const feedback = document.createElement('div');
@@ -197,30 +206,28 @@ export function initMaweAiPreview() {
           feedback.appendChild(contentNode('p', typeof row.conflict === 'string' ? `${warning} ${translate(row.conflict)}` : warning, 'ai-preview-conflict'));
         }
       };
-      editor.addEventListener('input', () => {
+      if (editable) editor.addEventListener('input', () => {
         row.after = editor.value;
-        if (row.translation) {
-          try {
-            if (typeof pending?.refresh === 'function') {
-              const updatedRows = normalizeRows(pending.refresh(snapshot([row])));
-              const updated = updatedRows.find((item) => item.id === row.id);
-              if (!updated) throw new Error('The suggestion is no longer available');
-              // Keep the live row and textarea identities: validation may change
-              // selection/conflicts, but must not replace an in-progress edit.
-              Object.assign(row, updated, { after: editor.value });
-            }
-            setStatus('');
-          } catch (error) {
-            row.conflict = true;
-            row.checked = false;
-            row.reason = text(`无法检查建议：${error.message || error}`, `Could not check suggestions: ${error.message || error}`);
+        try {
+          if (typeof pending?.refresh === 'function') {
+            const updatedRows = normalizeRows(pending.refresh(snapshot([row])));
+            const updated = updatedRows.find((item) => item.id === row.id);
+            if (!updated) throw new Error('The suggestion is no longer available');
+            // Remember intent during incomplete edits, never across target conflicts.
+            if (row.editable && row.checked && updated.draftInvalid) updated.restoreChecked = true;
+            Object.assign(row, updated, { after: editor.value });
           }
-          syncRowFeedback();
-          syncSelection();
-          return;
+          setStatus('');
+        } catch (error) {
+          row.conflict = true;
+          row.checked = row.restoreChecked = false;
+          row.reason = text(`无法检查建议：${error.message || error}`, `Could not check suggestions: ${error.message || error}`);
         }
-        if (row.before.length + row.after.length > 4000) return;
-        const updated = AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after);
+        syncRowFeedback();
+        syncSelection();
+        if (row.translation) return;
+        const updated = row.before.length + row.after.length <= 4000
+          ? AsrEditorUtils?.buildTimedTextDiff?.(row.before, row.after) : null;
         beforeLine.replaceChildren();
         appendField(beforeLine, text('原文', 'Original'), row.before, updated?.before);
       });
@@ -333,6 +340,10 @@ export function initMaweAiPreview() {
       renderRows();
       const processed = await current.apply(snapshot(selected));
       if (pending !== current) return;
+      if (processed === false) {
+        setStatus(text('请先完成面板编辑，重新核对后再试。', 'Finish editing in the panel, then review and try again.'));
+        return;
+      }
       const selectedIds = new Set(selected.map((row) => row.id));
       const processedIds = new Set(Array.isArray(processed) ? processed.filter((id) => selectedIds.has(id)) : []);
       current.rows = current.rows.filter((row) => !processedIds.has(row.id));
@@ -356,7 +367,7 @@ export function initMaweAiPreview() {
   // refresh(rows) is synchronous; apply(selectedRows) resolves to processed IDs.
   /** @param {{label?: string, rows?: Array<object>, refresh?: Function, apply?: Function, onDiscard?: Function}} [options] */
   function present({ label, rows, refresh, apply, onDiscard } = {}) {
-    if (hasPending() || typeof apply !== 'function' || !element('dialog')) return false;
+    if (hasPending() || hasAiReview() || typeof apply !== 'function' || !element('dialog')) return false;
     const normalized = normalizeRows(rows);
     if (!normalized.length) return false;
     pending = { identity: Symbol('ai-preview'), label: String(label || text('AI 建议', 'AI suggestions')), rows: normalized, refresh, apply, onDiscard, busy: false,

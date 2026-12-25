@@ -24,7 +24,10 @@ export function initMaweSelection() {
     if (sticker.rel) {
       if (MaweBoot.STICKER_URL_PREFIX) {
         const url = `${MaweBoot.STICKER_URL_PREFIX.replace(/\/$/, '')}/${sticker.rel.split('/').map(encodeURIComponent).join('/')}`;
-        return MaweStickerOverlay.stickerAssetRevision ? `${url}?root=${MaweStickerOverlay.stickerAssetRevision}` : url;
+        const params = new URLSearchParams();
+        if (MaweStickerOverlay.stickerAssetRevision) params.set('root', String(MaweStickerOverlay.stickerAssetRevision));
+        if (MaweBoot.SERVER_CONFIG?.stickerRevision) params.set('stickerRevision', MaweBoot.SERVER_CONFIG.stickerRevision);
+        return params.size ? `${url}?${params}` : url;
       }
       if (!MaweBoot.STICKER_ROOT) return sticker.rel;
       let root = MaweBoot.STICKER_ROOT;
@@ -302,12 +305,17 @@ export function initMaweSelection() {
 }
 
 
-  function selectRange(a, b) {
+  function selectRange(a, b, { onlyVisibleListRows = false } = {}) {
   hideCueSplitPreview();
   releaseTemporaryVisibleSplitCuesUnless('main', b);
   const lo = Math.min(a, b), hi = Math.max(a, b);
+  // 字幕列表的屏外行仍在 DOM 中；波形的主轨不依赖当前列表显示哪一轨。
+  const visibleIndices = onlyVisibleListRows
+    ? new Set([...MaweCoreState.container.querySelectorAll(':scope > .cue:not(.hidden)')]
+      .map(el => Number(el.dataset.mainIdx ?? el.dataset.idx)))
+    : null;
   for (let i = lo; i <= hi; i++) {
-    if (isHiddenDisabled(i)) continue;  // 跳过隐藏禁用项
+    if ((visibleIndices && !visibleIndices.has(i)) || isHiddenDisabled(i)) continue;
     if (!selectedIdxs.has(i)) {
       MaweState.selection.add('main', i);
     }

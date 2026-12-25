@@ -149,11 +149,12 @@ class LauncherThumbnailQueue:
         self.cancel = threading.Event()
         self.lock = threading.Lock()
         self.pending = deque()
+        self.observers = {}
         self.active = None
         self.thread = None
         self.heartbeat = None
 
-    def submit(self, path, *, exact, duration_limit_sec=None, ffmpeg_path=None):
+    def submit(self, path, *, exact, duration_limit_sec=None, ffmpeg_path=None, on_state=None):
         path = Path(path)
         identity = source_key(path)
         with self.lock:
@@ -161,12 +162,19 @@ class LauncherThumbnailQueue:
                 return False
             key = (identity, exact, duration_limit_sec)
             if key == self.active or any(item[0] == key for item in self.pending):
+                # Only the latest single-file run displays this shared job.
+                if on_state:
+                    self.observers[key] = on_state
+                    if key == self.active:
+                        on_state("running")
                 return True
             if len(self.pending) >= 32:
                 return False
             if self.coordinator is None:
                 self.coordinator = ThumbnailCoordinator()
             self.coordinator.mark_background(identity, self.owner, pending=True)
+            if on_state:
+                self.observers[key] = on_state
             self.pending.append((key, path, ffmpeg_path))
             if self.heartbeat is None:
                 self.heartbeat = threading.Thread(target=self._renew, name="thumbnail-queue-lease", daemon=True)
@@ -200,29 +208,40 @@ class LauncherThumbnailQueue:
                     return
                 key, path, ffmpeg_path = self.pending.popleft()
                 self.active = key
+                observer = self.observers.get(key)
             identity, exact, limit = key
+            outcome = "skipped"
             try:
+                if observer:
+                    observer("running")
                 if not self.cancel.is_set() and source_key(path) == identity:
                     cleanup_base_cache(path, self.progress)
-                    build_base(path, exact=exact, duration_limit_sec=limit, ffmpeg_path=ffmpeg_path,
-                               coordinator=self.coordinator, cancel=self.cancel, progress=self.progress,
-                               background_batches=True)
+                    result = build_base(path, exact=exact, duration_limit_sec=limit, ffmpeg_path=ffmpeg_path,
+                                        coordinator=self.coordinator, cancel=self.cancel, progress=self.progress,
+                                        background_batches=True)
+                    if isinstance(result, dict):
+                        outcome = {"ready": "done", "partial": "partial"}.get(result.get("state"), "skipped")
             except (OSError, RuntimeError, ValueError, sqlite3.Error) as error:
                 if not self.cancel.is_set():
+                    outcome = "failed"
                     self.progress(f"[thumbnails] 后台画面缓存未完成：{error}")
             finally:
                 with self.lock:
                     self.active = None
+                    observer = self.observers.pop(key, None)
                     if not any(item[0][0] == identity for item in self.pending):
                         try:
                             self.coordinator.mark_background(identity, self.owner, pending=False)
                         except (OSError, sqlite3.Error):
                             pass  # bounded lease expires on its own
+                if observer and not self.cancel.is_set():
+                    observer(outcome)
 
     def close(self):
         self.cancel.set()
         with self.lock:
             self.pending.clear()
+            self.observers.clear()
             if self.coordinator is not None:
                 try:
                     self.coordinator.clear_background(self.owner)
