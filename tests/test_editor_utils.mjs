@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { marked } from 'marked';
 import { TextDecoder, TextEncoder } from 'node:util';
 import vm from 'node:vm';
 import { exposeWindowGlobals } from './helpers/vm-window-globals.mjs';
@@ -2486,6 +2487,63 @@ test('only balanced unescaped Markdown labels protect link destinations from typ
   assert.equal(full('匹配 ](失败!) 后继续.'), '匹配 ]（失败！） 后继续。');
   assert.equal(helpers.applyTextProcessing('匹配 ](失败A) 后继续', { spaceChineseEnglish: { letters: true } }),
     '匹配 ](失败 A) 后继续');
+});
+
+test('Markdown code-span brackets do not terminate or open link labels', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const full = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'full' });
+  const hrefs = (text) => Array.from(marked.parseInline(text).matchAll(/<a href="([^"]*)"/gu), (match) => match[1]);
+  const cases = [
+    ['[键 `]`](./失败！)。', '[键 `]`](./失败！).'],
+    ['[键 `[`](./失败！)。', '[键 `[`](./失败！).'],
+    ['[键 ``] ` ``](./失败！)。', '[键 ``] ` ``](./失败！).'],
+    ['[键 ````` ` [ ] `` ``` `````](./失败！)。', '[键 ````` ` [ ] `` ``` `````](./失败！).'],
+    ['[键 `]\\`](./失败！)。', '[键 `]\\`](./失败！).'],
+    ['[键 \\`](./失败！)。', '[键 \\`](./失败！).'],
+    ['[键 \\``]`](./失败！)。', '[键 \\``]`](./失败！).'],
+    ['[键 `` `](./失败！)。', '[键 `` `](./失败！).'],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(half(input), expected, input);
+    assert.equal(half(expected), expected, input);
+    assert.deepEqual(hrefs(input), ['./%E5%A4%B1%E8%B4%A5%EF%BC%81'], input);
+    assert.deepEqual(hrefs(half(input)), hrefs(input), input);
+  }
+  const additionalLinks = [
+    ['[键 ``]``](<./图 A！>)。', '[键 ``]``](<./图 A！>).', './%E5%9B%BE%20A%EF%BC%81'],
+    ['[键 `]`](mailto:邮箱！@example.com)。', '[键 `]`](mailto:邮箱！@example.com).', 'mailto:%E9%82%AE%E7%AE%B1%EF%BC%81@example.com'],
+  ];
+  for (const [input, expected, href] of additionalLinks) {
+    assert.equal(half(input), expected, input);
+    assert.equal(half(expected), expected, input);
+    assert.deepEqual(hrefs(input), [href], input);
+    assert.deepEqual(hrefs(half(input)), [href], input);
+  }
+  assert.equal(half('`[`匹配 ](失败！)。'), '`[`匹配 ](失败!).');
+  assert.equal(half('匹配 `` ](失败！)。'), '匹配 `` ](失败!).');
+  // A matched code span outside a label is visible text, not a link.
+  assert.equal(half('`[假](失败！)`。'), '`[假](失败!)`.');
+  assert.deepEqual(hrefs(half('`[假](失败！)`。')), []);
+  assert.equal(full('[图! `]`](./失败!)!'), '[图！ `]`](./失败!)！');
+  assert.equal(helpers.applyTextProcessing('[图A `]`](./图A)和B', { spaceChineseEnglish: { letters: true } }),
+    '[图 A `]`](./图A)和 B');
+});
+
+test('an unmatched backtick run must not swallow a link on a later subtitle line', () => {
+  const half = (text) => helpers.applyTextProcessing(text, { punctuationWidth: 'half' });
+  const hrefs = (text) => Array.from(marked.parse(text).matchAll(/<a href="([^"]*)"/gu), (match) => match[1]);
+  for (const input of [
+    '`未闭\n\n[图](./失败！) `文字。',
+    '[外 `未闭\n\n[图](./失败！) `尾。',
+    '`未闭\n### [图](./失败！) `文字。',
+    '`未闭\n- [图](./失败！) `文字。',
+    '`未闭\r\n\r\n[图](./失败！) `文字。',
+    '`a\n`[图](./失败！)`b\n`。',
+  ]) {
+    assert.equal(half(input), input.slice(0, -1) + '.', input);
+    assert.deepEqual(hrefs(input), ['./%E5%A4%B1%E8%B4%A5%EF%BC%81'], input);
+    assert.deepEqual(hrefs(half(input)), hrefs(input), input);
+  }
 });
 
 test('a separate ASS override ends both URL host and path protection', () => {
