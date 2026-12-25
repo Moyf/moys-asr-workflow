@@ -300,6 +300,16 @@ def _execution_steps(plan: Mapping[str, object], manifest: Mapping[str, object] 
     return steps
 
 
+def preview_steps(raw_plan: object) -> list[dict]:
+    """Use the new-run compiler without exposing prompts, file paths or settings."""
+    plan = normalize_plan(raw_plan)
+    if not plan["enabled"]:
+        return []
+    return [{"id": step["id"], "review": bool(plan["manualReview"] and step["id"] in _REVIEW_STEPS),
+             **({"comboOptions": step["comboOptions"]} if "comboOptions" in step else {})}
+            for step in _execution_steps(plan)]
+
+
 def _step_identity(step: dict) -> dict:
     identity = {"id": step["id"]}
     if step["id"] == "combo":

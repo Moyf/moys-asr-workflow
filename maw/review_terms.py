@@ -220,11 +220,11 @@ def _directory(root: Path, *, create: bool):
         yield fd, _identity(info)
 
 
-def _read(path: Path, fd: int | None):
+def _read_bytes(path: Path, fd: int | None, limit: int):
     info = _target_info(path, fd)
     if info is None:
-        return {}, None
-    if info.st_size > _MAX_BYTES:
+        return None, None
+    if info.st_size > limit:
         raise _Error("invalid_store")
     with ExitStack() as stack:
         if os.name == "nt":
@@ -235,20 +235,25 @@ def _read(path: Path, fd: int | None):
             opened = os.fstat(handle)
             if not os.path.samestat(info, opened) or opened.st_nlink != 1:
                 raise ValueError
-            data = stream.read(_MAX_BYTES + 1)
-            if len(data) > _MAX_BYTES:
+            data = stream.read(limit + 1)
+            if len(data) > limit:
                 raise _Error("invalid_store")
-    return _parse(data), _snapshot(info)
+    return data, _snapshot(info)
 
 
-def _publish(path, fd, identity, original, rows):
-    temporary = path.with_name(f".review-terms-{secrets.token_hex(16)}.tmp")
+def _read(path: Path, fd: int | None):
+    data, original = _read_bytes(path, fd, _MAX_BYTES)
+    return ({} if data is None else _parse(data)), original
+
+
+def _publish_json(path, fd, identity, original, document):
+    temporary = path.with_name(f".{path.stem}-{secrets.token_hex(16)}.tmp")
     temp = temporary if fd is None else temporary.name
     dest = path if fd is None else path.name
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump({"schema": _SCHEMA, "terms": rows}, stream, ensure_ascii=False)
+            json.dump(document, stream, ensure_ascii=False)
             stream.write("\n")
             stream.flush()
             os.fsync(handle)
@@ -299,7 +304,7 @@ def review_terms(root: Path, method: str, payload: dict) -> dict:
                 _update(terms, method, *change)
             rows = _rows(terms)
             if change:
-                _publish(path, fd, identity, original, rows)
+                _publish_json(path, fd, identity, original, {"schema": _SCHEMA, "terms": rows})
             # Inactive rows still count toward capacity and duplicate/cycle
             # checks. Only the separate management list may expose them.
             result = {"ok": True, "terms": []}

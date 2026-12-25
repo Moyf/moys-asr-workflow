@@ -301,6 +301,70 @@ class LauncherReviewTests(unittest.TestCase):
         self.assertEqual(self.api.run_ai_cleanup({"manualReview": True})["code"], "review_unavailable")
         self.assertEqual(self.api.run_ai_cleanup({"manualReview": "false"})["code"], "invalid_review")
 
+    def test_local_draft_is_opt_in_bound_to_view_and_discarded_after_confirmation(self):
+        with (tempfile.TemporaryDirectory() as directory,
+              patch("maw.gui_web.default_app_data_root", return_value=Path(directory))):
+            def begin(data):
+                future = self.workers.submit(self.api._ai_review.wait, data, cancel=Event())
+                return self.pending()["reviewId"], future
+
+            token, task = begin(view())
+            def draft(action="load", **extra):
+                return self.api.review_draft({"action": action, "reviewId": token, **extra})
+
+            self.assertIsNone(draft()["state"])
+            self.assertFalse(list(Path(directory).iterdir()))
+            state = {"focus": "g1", "changes": [{"id": "g1", "choice": "keep"}]}
+            self.assertFalse(draft("save", state=state, path="private")["ok"])
+            self.assertFalse(draft("save", state={**state, "focus": "missing"})["ok"])
+            self.assertFalse(draft("save", state={**state, "changes": state["changes"] * 2})["ok"])
+            self.api._trusted_launcher_source = lambda: False
+            self.assertFalse(draft("save", state=state)["ok"])
+            self.api._trusted_launcher_source = lambda: True
+            self.assertTrue(draft("save", state=state)["ok"])
+            self.submit(token, {"action": "cancel"})
+            task.result(timeout=2)
+            self.assertFalse(draft()["ok"])
+            changed = view()
+            changed["groups"][0]["suggested"][0]["text"] = "不同"
+            token, task = begin(changed)
+            self.assertIsNone(draft()["state"])
+            self.submit(token, {"action": "cancel"})
+            task.result(timeout=2)
+            token, task = begin(view())
+            self.assertEqual(draft()["state"], state)
+            self.assertTrue(draft("delete")["ok"])
+            self.assertIsNone(draft()["state"])
+            self.assertTrue(draft("save", state=state)["ok"])
+            self.submit(token, answer())
+            task.result(timeout=2)
+            self.assertFalse(list(Path(directory).rglob("*.json")))
+
+    def test_concurrent_draft_cannot_overwrite_or_delete_newer_edits(self):
+        from maw.review_drafts import ReviewDraft
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, other = (ReviewDraft(root, ["same-input"]) for _ in range(2))
+            data = _public_view(view())
+            for session in (first, other):
+                self.assertFalse(session.load())
+                session.attach(data)
+            save = {"action": "save", "reviewId": "only-in-memory",
+                    "state": {"focus": "g1", "changes": [{"id": "g1", "choice": "keep"}]}}
+            first.update(data, save)
+            with self.assertRaises(ValueError):
+                other.update(data, save)
+            self.assertTrue(other.load())
+            first.update(data, {**save, "state": {"focus": "g1", "changes": []}})
+            with self.assertRaises(ValueError):
+                other.discard()
+            current = ReviewDraft(root, ["same-input"])
+            self.assertTrue(current.load())
+            current.attach(data)
+            self.assertEqual(current.update(data, {"action": "load", "reviewId": "new"})["state"]["changes"], [])
+            self.assertNotIn("only-in-memory", current.path.read_text(encoding="utf-8"))
+
     def test_review_terms_use_only_the_trusted_local_store_and_explicit_actions(self):
         pair = {"source": "阿莫", "target": "阿墨"}
         updated = {**pair, "target": "阿默"}

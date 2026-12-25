@@ -718,6 +718,8 @@ class LauncherApi:
         self._last_media_tool_log_at = 0.0
         self._postprocess_operations_lock = Lock()
         self._postprocess_operations: dict[str, _PostprocessOperation] = {}
+        self._combo_lock = Lock()
+        self._combo_retry = None
         self._ai_review = LauncherReview()
         self.pump = EventPump(window_getter=self.window_getter)
         self.thumbnail_queue = LauncherThumbnailQueue(lambda message: self._emit({"type": "log", "message": message}))
@@ -737,6 +739,14 @@ class LauncherApi:
         if not self._review_available():
             return {"ok": False, "code": "review_unavailable", "detail": "核验会话不可用。"}
         return self._ai_review.submit(payload)
+
+    def review_draft(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._review_available() or not isinstance(payload, dict):
+            return {"ok": False, "code": "review_unavailable"}
+        try:
+            return self._ai_review.draft(default_app_data_root(), payload)
+        except (OSError, TypeError, ValueError, RecursionError):
+            return {"ok": False, "code": "draft_failed"}
 
     def _review_terms(self, method: str, payload: Mapping[str, object]) -> dict[str, object]:
         if not self._review_available():
@@ -1350,6 +1360,13 @@ class LauncherApi:
             return _error_result("comboPreset", "combo_preset_failed", "Workflow rename failed; check the workflow list.")
         return {"ok": True, "name": name}
 
+    def preview_postprocess_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.postprocess_pipeline import preview_steps
+        try:
+            return {"ok": True, "steps": preview_steps(payload.get("plan"))}
+        except ValueError:
+            return {"ok": False, "code": "incompatible_plan"}
+
     def validate_postprocess_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
         media = Path(str(payload.get("mediaPath") or "")).expanduser()
         plan = payload.get("plan", default_postprocess_plan())
@@ -1878,6 +1895,25 @@ class LauncherApi:
     def _run_llm_postprocess(
         self, payload: Mapping[str, object], operation_state: _PostprocessOperation
     ) -> dict[str, object]:
+        if payload.get("operation") != "combo":
+            if "retryId" in payload:
+                return _error_result("postprocessInput", "invalid_combo_retry", "重试只适用于组合处理。")
+            return self._execute_llm(payload, operation_state)
+        if not self._combo_lock.acquire(blocking=False):
+            return _error_result("postprocessInput", "toolbox_failed", "组合处理正在运行。")
+        try:
+            retry = None
+            if "retryId" in payload:
+                if not self._combo_retry or payload["retryId"] != self._combo_retry[0]:
+                    return _error_result("postprocessInput", "invalid_combo_retry", "上次组合处理已失效。")
+                retry = self._combo_retry[1]
+            else:
+                self._combo_retry = None
+            return self._execute_llm(payload, operation_state, retry)
+        finally:
+            self._combo_lock.release()
+
+    def _execute_llm(self, payload, operation_state, retry=None):
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         operation = str(payload.get("operation") or "proofread")
         from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
@@ -1916,10 +1952,9 @@ class LauncherApi:
             model=str(payload.get("model") or "").strip() or file_values["model"] or preset.model,
             reasoning_mode=reasoning_mode,
         )
-        if not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
-            return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
-        if not settings.base_url or not settings.model:
-            return {"ok": False, "field": "postprocessProvider", "code": "toolbox_failed", "detail": "LLM API URL and model are required.", "error": "LLM API URL and model are required."}
+        restoring = payload.get("restoreDraft") is True
+        if restoring and (not payload.get("manualReview") or retry):
+            return _error_result("manualReview", "draft_failed", "请使用原核验任务恢复草稿。")
         batch_number = 0
 
         def emit_status(key: str, details: Mapping[str, int] | None = None) -> None:
@@ -1944,19 +1979,34 @@ class LauncherApi:
                 batch_number += 1
             current_batch = batch_number
             completion = complete_boundaries if operation == "resegment" else complete_subtitle_groups
-            return completion(
-                settings,
-                prompt,
-                cues,
-                on_delta=lambda kind, text: emit_delta(kind, text, current_batch),
-                is_cancelled=operation_state.cancel_event.is_set,
-                on_response=operation_state.observe_response,
-            )
+            def send():
+                return completion(
+                    settings, prompt, cues,
+                    on_delta=lambda kind, text: emit_delta(kind, text, current_batch),
+                    is_cancelled=operation_state.cancel_event.is_set,
+                    on_response=operation_state.observe_response,
+                )
+            return journal.complete(prompt, cues, send) if journal else send()
 
         try:
             emit_status("toolbox_status_reading")
             gate = self._toolbox_review_gate(payload, operation_state.cancel_event, operation,
                                              combo_resegment=bool(combo_options and combo_options.resegment))
+            journal = None
+            if gate is not None and retry is None:
+                from maw.review_drafts import ReviewDraft
+                identity = [gate.inputs.fingerprint(), operation, combo_raw, max_chars, custom_prompt,
+                            payload.get("taskPrompt"), payload.get("skipTargetLanguage", True)]
+                journal = ReviewDraft(default_app_data_root(), identity)
+                if journal.load() and not restoring:
+                    return {"ok": False, "code": "review_draft_available"}
+                if restoring:
+                    journal.resume()
+                gate.review = partial(self._ai_review.wait, cancel=operation_state.cancel_event, draft=journal)
+            if not restoring and not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
+                return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
+            if not restoring and (not settings.base_url or not settings.model):
+                return _error_result("postprocessProvider", "toolbox_failed", "LLM API URL and model are required.")
 
             def begin_commit() -> bool:
                 return (gate is None or gate.begin_commit()) and operation_state.begin_commit()
@@ -1979,7 +2029,9 @@ class LauncherApi:
                 )
             if operation == "combo":
                 from maw.postprocess_combo import run_file
+                partial_results = []
                 result = run_file(request, combo_options, settings, on_status=emit_status,
+                                  retry=retry, on_partial=partial_results.append, journal=journal,
                                   is_cancelled=operation_state.cancel_event.is_set, begin_commit=begin_commit,
                                   on_delta=lambda kind, text: emit_delta(kind, text, batch_number), on_response=operation_state.observe_response)
             else:
@@ -1987,6 +2039,11 @@ class LauncherApi:
                                                  is_cancelled=operation_state.cancel_event.is_set, begin_commit=begin_commit)
             if gate is not None:
                 gate.begin_commit()
+            if journal is not None:
+                try:
+                    journal.discard()
+                except ValueError:
+                    result = replace(result, warnings=(*result.warnings, "核验已完成，本机草稿未清除。"))
             if operation_state.cancel_event.is_set():
                 return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
         except (LlmClientError, PostprocessStepError) as error:
@@ -2001,7 +2058,16 @@ class LauncherApi:
             if operation == "combo" and isinstance(getattr(error, "stats", None), Mapping):
                 result["stats"] = dict(error.stats)
             return result
-        return _subtitle_artifact_result(result)
+        response = _subtitle_artifact_result(result)
+        if operation == "combo":
+            self._combo_retry = None
+            if partial_results:
+                snapshot = partial_results[0]
+                token = secrets.token_urlsafe(24)
+                self._combo_retry = (token, snapshot)
+                response["comboPartial"] = {"retryId": token, "completed": snapshot.completed,
+                                            "total": snapshot.total, "pending": len(snapshot.pending)}
+        return response
 
     def run_ffconcat_rebuild(self, payload: Mapping[str, object]) -> dict[str, object]:
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
