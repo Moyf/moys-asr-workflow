@@ -518,6 +518,18 @@ export function initMaweCuePanel() {
 
   document.addEventListener('mawe:languagechange', () => syncCuePanelSpeakerField(getCurrentCuePanelTarget()));
 
+  function updateCuePanelMetrics(target) {
+    const seg = target.segment;
+    const splitMode = target.kind === 'extension'
+      ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)
+      : MaweMultiSubtitleCore.getMainSubtitleSplitMode(seg);
+    const metrics = AsrEditorUtils.cueMetrics(
+      seg.text || '', seg.start, seg.end, splitMode,
+    );
+    MaweDom.cuePanelTotalLength.textContent = String(metrics.totalLength);
+    MaweDom.cuePanelCharsPerSecond.textContent = metrics.charsPerSecond.toFixed(2);
+  }
+
   function renderCurrentCuePanel() {
   if (!MaweDom.cuePanel) return;
   const target = getCurrentCuePanelTarget();
@@ -563,14 +575,7 @@ export function initMaweCuePanel() {
       MaweSettings.EDITOR_SETTINGS.timelineTimecodeSeparator,
     )
     : ((seg.end - seg.start) / 1000).toFixed(3);
-  const splitMode = target.kind === 'extension'
-    ? MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(target.track, seg)
-    : MaweMultiSubtitleCore.getMainSubtitleSplitMode(seg);
-  const metrics = AsrEditorUtils.cueMetrics(
-    seg.text || '', seg.start, seg.end, splitMode,
-  );
-  MaweDom.cuePanelTotalLength.textContent = String(metrics.totalLength);
-  MaweDom.cuePanelCharsPerSecond.textContent = metrics.charsPerSecond.toFixed(2);
+  updateCuePanelMetrics(target);
   MaweDom.cuePanelSticker.replaceChildren();
   const stickerView = MaweMultiSubtitleCore.segmentPresentation(seg);
   if (stickerView.sticker) {
@@ -887,6 +892,7 @@ export function initMaweCuePanel() {
     ensureCuePanelUndo,
     commitCuePanelEdit,
     renderCurrentCuePanel,
+    updateCuePanelMetrics,
     focusCuePanelText,
     dirtyFlagSnapshot,
     restoreDirtyFlag,
@@ -911,6 +917,7 @@ export function setCurrentCuePanelIndex(...args) { return MaweCuePanel.setCurren
 export function setCurrentCuePanelExtensionIndex(...args) { return MaweCuePanel.setCurrentCuePanelExtensionIndex(...args); }
 export function ensureCuePanelUndo(...args) { return MaweCuePanel.ensureCuePanelUndo(...args); }
 export function commitCuePanelEdit(...args) { return MaweCuePanel.commitCuePanelEdit(...args); }
+export function updateCuePanelMetrics(target) { return MaweCuePanel.updateCuePanelMetrics(target); }
 export function renderCurrentCuePanel(...args) { return MaweCuePanel.renderCurrentCuePanel(...args); }
 export function focusCuePanelText(...args) { return MaweCuePanel.focusCuePanelText(...args); }
 export function dirtyFlagSnapshot(...args) { return MaweCuePanel.dirtyFlagSnapshot(...args); }

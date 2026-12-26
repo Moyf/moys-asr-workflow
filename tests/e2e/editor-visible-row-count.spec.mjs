@@ -132,6 +132,11 @@ async function editSecondaryInline(page, row, text, cancel = false) {
   await expect(field).not.toHaveAttribute('contenteditable', 'plaintext-only');
 }
 
+async function expectSecondaryPanel(page, text, length, speed) {
+  await expect(page.locator('#cue-panel-text')).toHaveValue(text);
+  await expect(page.locator('#cue-panel-total-length, #cue-panel-chars-per-second')).toHaveText([length, speed]);
+}
+
 test('secondary inline clearing refreshes counts and exports in place and can be undone', async ({ page }) => {
   await openSecondaryOnly(page);
   const row = page.locator('.multi-extension-cue[data-ext-idx="0"]');
@@ -140,6 +145,7 @@ test('secondary inline clearing refreshes counts and exports in place and can be
   await counts(page, 1, 1);
   const original = await row.elementHandle();
   await editSecondaryInline(page, row, '', true);
+  await expectSecondaryPanel(page, 'sub0', '1', '1.00');
   await expect(row.locator('.text')).toHaveText('sub0');
   await counts(page, 1, 1);
   await expect(secondary).toHaveAttribute('aria-disabled', 'false');
@@ -149,11 +155,13 @@ test('secondary inline clearing refreshes counts and exports in place and can be
   await counts(page, 0, 1);
   await expect(secondary).toHaveAttribute('aria-disabled', 'true');
   await expect(bilingual).toHaveAttribute('aria-disabled', 'true');
+  await expectSecondaryPanel(page, '', '0', '0.00');
   await page.screenshot({ path: test.info().outputPath('inline-cleared.png') });
   await page.locator('#undo-btn').click();
   await counts(page, 1, 1);
   await expect(row.locator('.text')).toHaveText('sub0');
   await expect(secondary).toHaveAttribute('aria-disabled', 'false');
+  await expectSecondaryPanel(page, 'sub0', '1', '1.00');
   await page.locator('#redo-btn').click();
   await counts(page, 0, 1);
   await expect(bilingual).toHaveAttribute('aria-disabled', 'true');
@@ -163,6 +171,7 @@ test('secondary inline text retires the new draft before another inline edit', a
   await openSecondaryOnly(page, true);
   const draft = page.locator('.multi-extension-cue[data-ext-idx="1"]');
   await editSecondaryInline(page, draft, 'first');
+  await expectSecondaryPanel(page, 'first', '1', '1.00');
   await expect(draft.locator('.text')).toHaveText('first');
   await editSecondaryInline(page, draft, '');
   await counts(page, 1, 2);

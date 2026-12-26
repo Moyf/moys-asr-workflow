@@ -14,7 +14,7 @@ import { MaweExportSrt } from '../io/editor-export-srt.js';
 import { applySearch } from './editor-search.js';
 import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
-import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
+import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex, updateCuePanelMetrics } from './editor-cue-panel.js';
 import { hideCueSplitPreview, scheduleCueSplitPreview } from './editor-nav-preview.js';
 import { selectExtensionRange, selectOnlyExtension, toggleExtensionSelection } from './editor-selection.js';
 import { toggleDisabled } from './editor-sticker-picker.js';
@@ -98,6 +98,7 @@ export function syncCuePanelAfterInlineEdit(kind, index, trackId = null) {
   if (kind === 'extension' && target.trackId !== trackId) return;
   if (MaweDom.cuePanelText && document.activeElement !== MaweDom.cuePanelText) {
     MaweDom.cuePanelText.value = target.segment?.text || '';
+    if (kind === 'extension') updateCuePanelMetrics(target);
   }
 }
 
