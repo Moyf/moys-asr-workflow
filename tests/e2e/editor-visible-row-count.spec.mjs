@@ -91,4 +91,27 @@ test('save validation reveals a hidden disabled cue and refreshes counts', async
   await page.evaluate(() => MaweServerSave.focusProjectValidationTarget({ segmentIndex: 3, segment: MaweBoot.DATA.segments[3] }));
   await expect(page.locator('#search')).toHaveValue('');
   await counts(page, 9, 9);
+
+  await expect(page.locator('#sel-count')).toHaveText('1');
+  await page.locator('#cue-list-settings-toggle').click();
+  await page.locator('#cue-list-show-index').click();
+  await expect(page.locator('#hide-disabled-toggle')).toBeChecked();
+  await counts(page, 8, 9);
+  await expect(page.locator('#cues-container > .cue:visible')).toHaveCount(8);
+  expect(await page.evaluate(() => ({
+    preference: MaweSettings.EDITOR_SETTINGS.cueListHideDisabled,
+    selected: [...MaweSelection.selectedIdxs],
+    target: MaweCuePanelState.currentCuePanelIdx,
+  }))).toEqual({ preference: true, selected: [], target: -1 });
+  await expect(page.locator('.multi-dual-cue[data-main-idx="3"]')).toBeHidden();
+  await expect(page.locator('#sel-count')).toHaveText('0');
+
+  await page.locator('#cue-list-settings-toggle').click();
+  await page.locator('#search').fill('main3');
+  await page.evaluate(() => MaweServerSave.focusProjectValidationTarget({ segmentIndex: 3, segment: MaweBoot.DATA.segments[3] }));
+  await counts(page, 1, 9);
+  await page.evaluate(() => MaweCuePanel.renderAll());
+  await expect(page.locator('#search')).toHaveValue('main3');
+  await counts(page, 0, 9);
+  await expect(page.locator('#sel-count')).toHaveText('0');
 });

@@ -78,7 +78,7 @@ export function initMaweCuePanel() {
   rows.sort((a, b) => a.start - b.start || a.order - b.order);
   rows.forEach((row) => cueFragment.appendChild(row.el));
   MaweCoreState.container.appendChild(cueFragment);
-  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
+  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false, renderingCues: true });
   refreshColorFilterUi();
   MaweDom.totalCountEl.textContent = rows.length;
   // buildCueEl/buildMultiCueColumn 已经按当前搜索词生成了文本；这里仅
