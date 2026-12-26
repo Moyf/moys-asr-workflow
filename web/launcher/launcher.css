@@ -587,7 +587,8 @@ body:not(.launcher-ready) .shell {
 #pageBatch .page-scroll { padding-inline: max(24px, calc((100% - 760px) / 2)); }
 #pageBatch .card { padding: 18px 20px; container-type: inline-size; line-height: 1.55; }
 #pageBatch .card h2 { margin: 0; font-weight: 650; }
-#pageBatch [hidden], .batch-queue:empty { display: none; }
+#pageBatch [hidden] { display: none !important; }
+.batch-queue:empty { display: none; }
 .batch-media { display: grid; gap: 12px; }
 .batch-toolbar, .batch-toolbar > div {
   display: flex;
@@ -717,6 +718,29 @@ body:not(.launcher-ready) .shell {
   justify-content: flex-end;
   gap: 8px;
 }
+#batchReceipt { gap: 8px; }
+#pageBatch .card #batchOpenReport { padding-inline: 0; }
+#pageBatch .card #batchRetryFailed { margin-left: auto; }
+.batch-row.running .batch-path { color: var(--text-secondary); }
+.batch-row-actions progress {
+  appearance: none;
+  width: min(120px, 20cqw);
+  height: 6px;
+  border: 0;
+  background: none;
+}
+.batch-row-actions progress::-webkit-progress-bar { border-radius: 5px; background: var(--bg-raised); }
+.batch-row-actions progress::-webkit-progress-value { border-radius: 5px; background: var(--accent); }
+.batch-row-actions progress:indeterminate { appearance: auto; accent-color: var(--accent); }
+.batch-details pre { overflow-wrap: anywhere; }
+.batch-row-body button.batch-path {
+  max-width: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+.batch-row-body button.batch-path:hover { color: var(--accent); text-decoration: underline; }
 #batchDropZone {
   display: flex;
   justify-content: center;
@@ -779,7 +803,12 @@ body:not(.launcher-ready) .shell {
 #batchKeyStatus:disabled { opacity: 1; cursor: default; }
 #batchKeyStatus:not(:disabled):hover { text-decoration: underline; }
 #batchOptions.limited { color: var(--amber); }
-#pageBatch .card #batchEditSettings { margin-left: auto; padding-inline: 2px; }
+#pageBatch .card #batchEditSettings {
+  margin-left: auto;
+  padding-inline: 2px;
+  height: auto;
+  white-space: normal;
+}
 #pageBatch .asr-pipeline { display: none; }
 #pageBatch .batch-srt-only {
   display: flex;
@@ -816,17 +845,22 @@ body:not(.launcher-ready) .shell {
   #pageBatch .card #batchEditSettings { margin-left: 0; }
   .batch-row { gap: 8px; grid-template-columns: 18px 30px minmax(0, 1fr) auto; padding: 10px 8px; }
   .batch-thumb { width: 30px; height: 30px; }
+}
+@container (max-width: 610px) {
   .batch-row-actions:has(button + button) { grid-column: 3 / -1; flex-wrap: wrap; }
   .batch-row-actions:has(button + button) .batch-chip { margin-right: auto; }
 }
 @container (max-width: 370px) {
   .batch-row { grid-template-columns: 18px minmax(0, 1fr) auto; }
   .batch-thumb { display: none; }
+  #pageBatch .card .batch-row-actions .inline-link { padding-inline: 4px; }
   .batch-row-actions:has(button + button) { grid-column: 2 / -1; }
 }
 @container (max-width: 250px) {
   .batch-row { grid-template-columns: 18px minmax(0, 1fr); }
-  .batch-row-actions { grid-column: 2; flex-wrap: wrap; }
+  .batch-row .batch-row-actions { grid-column: 1 / -1; flex-wrap: wrap; }
+  .batch-summary { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .batch-summary > strong:not(:first-child) { margin-top: 4px; }
   .batch-row-actions .batch-chip { margin-right: auto; }
   .batch-toolbar-actions { gap: 8px; }
   .batch-toolbar .batch-chip { white-space: normal; }
@@ -4414,6 +4448,10 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
   .actions > button svg, .actions .split-main svg { display: none; }
   .actions > :is(#stop, #stopBatch) { min-width: 0; }
   .actions .split-caret { flex: none; }
+  #pageBatch .workflow-status-detail { max-height: 6em; }
+}
+@media (max-width: 390px) {
+  #pageBatch #toggleTaskLog svg { display: none; }
 }
 .transcription-result {
   display: grid;

@@ -588,6 +588,9 @@ os._exit(9)
         self.assertEqual(bad["result"], {})
         self.assertEqual(self.ledger.snapshot(task.id)["result"]["failed"], 2)
         self.assertNotIn("never-persisted", target.read_text(encoding="utf-8"))
+        terminal = [event for event in events if event["type"] == "batch_item" and event["status"] != "running"]
+        self.assertEqual([event["batchTaskId"] for event in terminal], [task.id] * len(items))
+        self.assertEqual([event["taskId"] for event in terminal], [outcome["taskId"] for outcome in outcomes])
         self.assertEqual(events[-1]["outcomes"][2]["error"], "UI-only error detail")
         receipt = json.loads(target.read_text(encoding="utf-8"))
         for key in ("items", "outcomes"):

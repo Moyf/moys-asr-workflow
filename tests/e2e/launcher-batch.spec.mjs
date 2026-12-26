@@ -86,7 +86,7 @@ test('batch duration probe follows files across reorder and clear, never invents
   await expect(page.locator('#batchAddFiles')).toBeFocused();
   await expect(page.locator('#batchDropZone')).toHaveText('拖入视频或音频，或点击添加文件');
   await page.locator('#batchDropZone').press('Enter');
-  await expect(page.locator('.batch-file-name')).toHaveText('clip.mp4');
+  await expect(page.locator('.batch-file-name')).toHaveText(['clip.mp4', 'interview.mp4', 'podcast.m4a']);
 });
 
 test('batch queue, append target and settings fit light and dark widths', async ({ page }, info) => {
@@ -267,4 +267,232 @@ test('a stale batch preset load or deletion cannot start a different configurati
   await expect(page.locator('#startBatch')).toBeDisabled();
   await selectPreset(page, '');
   await expect(page.locator('#startBatch')).toBeEnabled();
+});
+
+async function events(page, ...messages) {
+  await page.evaluate(messages => messages.forEach(message => window.MAWLauncher.onBackendEvent(message)), messages);
+}
+
+async function batchRun(page) {
+  await configure(page);
+  await add(page);
+  await page.evaluate(() => {
+    const api = window.MAWLauncher;
+    window.opened = [];
+    window.runs = [];
+    const bridge = api.callBackend;
+    api.callBackend = async (method, payload) => {
+      if (method === 'start_batch_transcription') {
+        window.runs.push(payload.items.map(item => item.id));
+        return { ok: true, taskId: 'job-' + window.runs.length };
+      }
+      if (['open_file', 'open_containing_folder'].includes(method)) {
+        window.opened.push([method, payload.path]);
+        return { ok: true };
+      }
+      return bridge(method, payload);
+    };
+  });
+  await page.locator('#startBatch').click();
+  await events(page, { type: 'batch_started', taskId: 'job-1', total: 3 });
+}
+
+test('batch reports actual stages, keeps focus and rejects late progress after cancellation', async ({ page }, info) => {
+  await batchRun(page);
+  const active = page.locator('.batch-row').nth(1);
+  const bar = active.locator('progress');
+  await events(page,
+    { type: 'batch_item', id: 'batch-1', taskId: 'child-1', status: 'done', srtPath: 'E:\\a.srt' },
+    { type: 'batch_item', id: 'batch-2', taskId: 'job-1', status: 'running' });
+  await expect(bar).not.toHaveAttribute('value');
+  await page.locator('.batch-row').first().getByRole('button', { name: '打开文件夹' }).focus();
+  const stage = { type: 'batch_item_stage', taskId: 'job-1', id: 'batch-2' };
+  await events(page, { ...stage, stage: 'prepare' }, { ...stage, stage: 'queued' },
+    { ...stage, stage: 'asr' }, { ...stage, stage: 'server' },
+    { ...stage, stage: 'write', taskId: 'stale' },
+    { type: 'batch_item', id: 'batch-2', taskId: 'other-child', batchTaskId: 'stale', status: 'failed' });
+  await expect(bar).toHaveAttribute('max', '5');
+  await expect(bar).toHaveAttribute('value', '3');
+  await expect(active.locator('.batch-path')).toContainText('生成转写 · 3/5');
+  await expect(page.locator('#status')).toContainText('第 2/3 个文件');
+  await expect(page.locator('.batch-row').first().getByRole('button', { name: '打开文件夹' })).toBeFocused();
+  await page.screenshot({ path: info.outputPath('running.png'), animations: 'disabled' });
+  await events(page,
+    { type: 'batch_item_log', index: 1, message: 'one' },
+    { type: 'batch_item_log', index: 1, message: 'two' });
+  await active.locator('summary').click();
+  await expect(active.locator('pre')).toHaveText('one\ntwo');
+  await events(page, { ...stage, stage: 'waveform_skipped' }, { type: 'batch_done', taskId: 'stale', outcomes: [] });
+  await expect(bar).toHaveAttribute('value', '4');
+  await expect(active.locator('pre')).toBeVisible();
+  await page.locator('#stopBatch').click();
+  await expect(active.locator('.batch-status')).toHaveText('已取消');
+  await events(page, { ...stage, stage: 'write' });
+  await expect(bar).toHaveCount(0);
+  await expect(page.locator('.batch-row.done')).toHaveCount(1);
+  await expect(page.locator('.batch-row.cancelled')).toHaveCount(2);
+});
+
+test('batch retries just the failed file and keeps earlier deliveries and the right row index', async ({ page }, info) => {
+  await batchRun(page);
+  await events(page, { type: 'batch_done', taskId: 'job-1', status: 'partial', manifestPath: 'E:\\report.json',
+    outcomes: [
+      { id: 'batch-1', status: 'done', result: { srt_path: 'E:\\first.srt', project_path: 'E:\\first.mosp' } },
+      { id: 'batch-2', status: 'partial', srtPath: 'E:\\second.srt', videoPath: 'E:\\second.mp4', jsonPath: 'E:\\second.mosp' },
+      { id: 'batch-3', status: 'failed', error: 'fixture failure' },
+    ] });
+  const rows = page.locator('.batch-row');
+  await expect(rows.nth(2).locator('details')).toContainText('fixture failure');
+  await expect(page.locator('#status')).toContainText('成功 1 个，部分完成 1 个，失败 1 个');
+  await rows.first().getByRole('button', { name: '打开字幕 · first.srt' }).click();
+  await rows.first().getByRole('button', { name: '打开文件夹' }).click();
+  await rows.nth(1).getByRole('button', { name: '打开烧录视频' }).click();
+  await page.locator('#batchOpenReport').click();
+  expect(await page.evaluate(() => window.opened)).toEqual([
+    ['open_file', 'E:\\first.srt'], ['open_containing_folder', 'E:\\first.mosp'],
+    ['open_file', 'E:\\second.mp4'], ['open_file', 'E:\\report.json'],
+  ]);
+  for (const width of [1040, 660, 500, 390, 320]) {
+    await page.setViewportSize({ width, height: 960 });
+    await page.emulateMedia({ colorScheme: width === 1040 || width === 390 ? 'dark' : 'light' });
+    await page.screenshot({ path: info.outputPath('receipt-' + width + '.png'), animations: 'disabled' });
+    const overflowing = await page.locator('#batchQueueCard').evaluate(node =>
+      [...node.querySelectorAll('.batch-row, .batch-row-actions, .batch-toolbar, .batch-queue')]
+        .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className));
+    expect.soft(overflowing, String(width)).toEqual([]);
+  }
+  await page.locator('#batchRetryFailed').click();
+  expect(await page.evaluate(() => window.runs)).toEqual([['batch-1', 'batch-2', 'batch-3'], ['batch-3']]);
+  await events(page, { type: 'batch_started', taskId: 'job-2', total: 1 },
+    { type: 'batch_item', index: 0, status: 'running' },
+    { type: 'batch_item_stage', index: 0, stage: 'prepare', srtOnly: true, align: 'before_cache', postprocess: true },
+    { type: 'batch_item_stage', index: 0, stage: 'align' });
+  await expect(rows.last().locator('.batch-path')).toContainText('时间码对齐 · 4/6');
+  await expect(page.locator('#status')).toContainText('第 1/1 个文件');
+  await expect(page.locator('#workflowReadiness')).toContainText('1 个文件');
+  await expect(page.locator('#status')).toContainText('播客-番外.m4a');
+  await events(page, { type: 'batch_item_stage', index: 0, stage: 'write' });
+  await expect(rows.last().locator('.batch-path')).toContainText('写入字幕 · 5/6');
+  await events(page, { type: 'batch_item_stage', index: 0, stage: 'post' });
+  await expect(rows.last().locator('progress')).toHaveAttribute('value', '6');
+  await events(page, { type: 'batch_done', taskId: 'job-2', outcomes: [{ status: 'done', srtPath: 'E:\\third.srt' }] });
+  await expect(rows.first().locator('.batch-path')).toContainText('first.srt');
+  await expect(rows.nth(1)).toHaveClass(/partial/);
+  await expect(rows.last().locator('.batch-path')).toContainText('third.srt');
+  await expect(page.locator('#status')).toContainText('成功 1 个，失败 0 个');
+  await expect(page.locator('#batchRetryFailed')).toBeHidden();
+  await expect(page.locator('#batchOpenReport')).toBeHidden();
+});
+
+test('batch preflight failure preserves prior output and skipping completed files uses run-relative indices', async ({ page }) => {
+  await batchRun(page);
+  await events(page, { type: 'batch_done', status: 'cancelled', taskId: 'job-1', manifestPath: 'E:\\first-report.json',
+    outcomes: [{ id: 'batch-1', status: 'done', srtPath: 'E:\\kept.srt' }, { id: 'batch-2', status: 'cancelled' }] });
+  await page.evaluate(() => {
+    const api = window.MAWLauncher;
+    const submit = api.startBackgroundTask;
+    api.startBackgroundTask = async () => {
+      api.startBackgroundTask = submit;
+      return { ok: false, code: 'batch_items_invalid', error: 'invalid input' };
+    };
+  });
+  await page.locator('#startBatch').click();
+  await page.locator('#batchConfirmNo').click();
+  await expect(page.locator('.batch-row.done .batch-path')).toContainText('kept.srt');
+  await expect(page.locator('#batchOpenReport')).toBeVisible();
+  await expect(page.locator('.batch-row.cancelled')).toHaveCount(2);
+  await page.locator('#startBatch').click();
+  await page.locator('#batchConfirmYes').click();
+  expect(await page.evaluate(() => window.runs.at(-1))).toEqual(['batch-2', 'batch-3']);
+  await events(page, { type: 'batchStarted', taskId: 'job-2', total: 2 });
+  await expect(page.locator('#status')).toContainText('第 1/2 个文件');
+  await expect(page.locator('#status')).toContainText('访谈-第二期.mp4');
+  await events(page, { type: 'batchDone', taskId: 'job-2', code: 'background_batch_manifest_failed',
+    outcomes: [{ index: 0, status: 'done', srtPath: 'E:\\second.srt' }, { index: 1, status: 'failed' }] });
+  await expect(page.locator('.batch-row.done .batch-path').first()).toContainText('kept.srt');
+  await expect(page.locator('.batch-row.done .batch-path').last()).toContainText('second.srt');
+  await expect(page.locator('#batchOpenReport')).toBeHidden();
+  await expect(page.locator('#status')).toContainText('报告');
+});
+
+test('batch progress follows a long queue without moving the page or an open log', async ({ page }) => {
+  await configure(page);
+  await add(page, Array.from({ length: 14 }, (_, i) => 'D:\\test\\clip-' + i + '.wav'));
+  await page.evaluate(() => {
+    window.MAWLauncher.startBackgroundTask = async () => ({ ok: true, taskId: 'long' });
+  });
+  await page.locator('#startBatch').click();
+  const list = page.locator('#batchQueue');
+  const scroll = () => list.evaluate(el => [el.scrollTop, el.closest('.page-scroll').scrollTop]);
+  const [, outer] = await scroll();
+  await events(page, { type: 'batch_started', taskId: 'long', total: 14 },
+    { type: 'batch_item', index: 9, status: 'running' }, { type: 'batch_item_log', index: 9, message: 'recent event' });
+  const [inner, unchanged] = await scroll();
+  expect(inner).toBeGreaterThan(0);
+  expect(unchanged).toBe(outer);
+  await list.locator('summary').click();
+  const [reading] = await scroll();
+  await events(page, { type: 'batch_item', index: 9, status: 'done' },
+    { type: 'batch_item', index: 13, status: 'running' });
+  await expect(list.locator('details[open]')).toHaveCount(1);
+  expect((await scroll())[0]).toBe(reading);
+});
+
+test('batch skips partial deliveries and does not submit a paid job for an empty subset', async ({ page }) => {
+  await batchRun(page);
+  await events(page, { type: 'batch_done', taskId: 'job-1', outcomes: [
+    { status: 'partial', srtPath: 'E:\\partial.srt' }, { status: 'done' }, { status: 'done' },
+  ] });
+  await page.locator('#startBatch').click();
+  await expect(page.locator('#batchConfirmMessage')).toContainText('部分完成');
+  await page.locator('#batchConfirmYes').click();
+  await expect(page.locator('#startBatch')).toBeVisible();
+  await expect(page.locator('.batch-row.partial .batch-path')).toContainText('partial.srt');
+  expect(await page.evaluate(() => window.runs)).toHaveLength(1);
+});
+
+test('batch offline preview stops the previous run and honours SRT-only output on restart', async ({ page }) => {
+  await configure(page);
+  await page.locator('#navBatch').click();
+  await page.locator('#batchAddFiles').click();
+  await expect(page.locator('.batch-row')).toHaveCount(3);
+  await page.locator('#startBatch').click();
+  await expect(page.locator('.batch-row.running progress')).toHaveAttribute('max', '5');
+  await page.locator('#stopBatch').click();
+  await expect(page.locator('.batch-row.cancelled')).toHaveCount(3);
+  await page.locator('#batchSrtOnly').check();
+  await page.locator('#startBatch').click();
+  await expect(page.locator('.batch-row.running progress')).toHaveAttribute('max', '4');
+  await expect(page.locator('.batch-row.done button.batch-path')).toHaveCount(3);
+  await expect(page.locator('#batchOpenReport')).toBeVisible();
+  await expect(page.locator('#batchRetryFailed')).toBeHidden();
+  await expect(page.locator('.batch-row-actions .inline-link')).toHaveCount(0);
+  await expect(page.locator('#status')).toContainText('成功 3 个');
+});
+
+test('batch receipts and settings fit when switching languages on small windows', async ({ page }, info) => {
+  await batchRun(page);
+  await events(page, { type: 'batch_done', taskId: 'job-1', manifestPath: 'E:\\receipt.json',
+    outcomes: [
+      { status: 'done', srtPath: 'E:\\result.srt', jsonPath: 'E:\\result.mosp' },
+      { status: 'partial', videoPath: 'E:\\video.mp4', jsonPath: 'E:\\review.mosp' },
+      { status: 'failed', error: 'long-error-'.repeat(12) },
+    ] });
+  await page.locator('.batch-row.failed summary').click();
+  for (const lang of ['en', 'ja', 'zh-TW']) {
+    await page.locator('#interfaceLanguage').selectOption(lang, { force: true });
+    await expect(page.locator('html')).toHaveAttribute('lang', lang);
+    await expect(page.locator('.batch-row.failed details')).toHaveAttribute('open');
+    if (lang === 'en') await expect(page.locator('#status')).toContainText('1 partial');
+    for (const width of [660, 390, 320]) {
+      await page.setViewportSize({ width, height: 950 });
+      const overflow = await page.locator('#pageBatch').evaluate(el =>
+        [...el.querySelectorAll('.card, .batch-toolbar, .batch-queue, .batch-row, .batch-row-actions, .batch-summary, .batch-srt-only')]
+          .filter(n => n.scrollWidth > n.clientWidth + 1).map(n => [n.id || n.className, n.scrollWidth - n.clientWidth]));
+      expect.soft(overflow, lang + '/' + width).toEqual([]);
+      expect.soft(await page.locator('#status').evaluate(el => el.scrollHeight - el.clientHeight),
+        lang + '/' + width + ' footer').toBeLessThanOrEqual(1);
+      if (lang === 'en' && width === 320) await page.screenshot({ path: info.outputPath('receipt-en-320.png'), animations: 'disabled' });
+    }
+  }
 });

@@ -68,6 +68,7 @@ def run_batch(
     manifest_path: Path,
     cancel_event: Event,
     on_event: BatchEvent | None = None,
+    stage_for_line: Callable[[str, str], str] | None = None,
     transcribe: TranscribeRunner = run_transcription,
     postprocess: PostprocessRunner | None = None,
     env_path: Path | None = None,
@@ -105,7 +106,8 @@ def run_batch(
         _update_manifest(manifest, index, stored, manifest_target)
         if task is not None:
             task.update("items", details=counts)
-        _emit(on_event, {"type": "batch_item", **outcome})
+        # Terminal events carry a child task ID. Also identify the run that owns the queue row.
+        _emit(on_event, {"type": "batch_item", **outcome, **({"batchTaskId": task.id} if task is not None else {})})
 
     for index, item in enumerate(items):
         child = task.child() if task is not None else None
@@ -139,21 +141,26 @@ def run_batch(
             reserved.update(_artifact_paths(request.srt_path, item.request.media_path))
             item_t0 = time.perf_counter()
             managed = None
+            progress = {}
+            if stage_for_line is not None and on_event is not None:
+                progress["on_event"] = _item_progress(on_event, item.item_id, index, request, stage_for_line)
             if child is not None:
                 from maw.launcher_task_workflow import ManagedOutput
 
                 request = replace(request, postprocess_plan=_batch_postprocess_plan(request.postprocess_plan)
                                   if request.postprocess_plan else None)
                 managed = ManagedOutput.create(child, request)
-                managed, result = managed.recognize(request, transcribe)
+                managed, result = managed.recognize(request, transcribe, **progress)
             else:
-                result = transcribe(request, cancel_event=cancel_event)
+                result = transcribe(request, cancel_event=cancel_event, **progress)
             transcription_elapsed = time.perf_counter() - item_t0
             if request.postprocess_plan:
                 assert postprocess is not None
                 sanitized_plan = _batch_postprocess_plan(request.postprocess_plan)
                 active = enabled_steps(sanitized_plan)
                 if active:
+                    if progress:
+                        _emit(on_event, {"type": "batch_item_stage", "id": item.item_id, "index": index, "stage": "post"})
                     reviewing = sanitized_plan.get("manualReview") is True and any(
                         step["id"] in _REVIEW_STEPS for step in active
                     )
@@ -333,6 +340,33 @@ def _write_manifest(path: Path, manifest: Mapping[str, object]) -> None:
 def _emit(on_event: BatchEvent | None, event: Mapping[str, object]) -> None:
     if on_event is not None:
         on_event(event)
+
+
+def _item_progress(
+    emit: BatchEvent,
+    item_id: str,
+    index: int,
+    request: TranscriptionRequest,
+    stage_for_line: Callable[[str, str], str],
+) -> Callable[[str], None]:
+    """Forward the same named milestones as single transcription, never raw process output."""
+    event = {"type": "batch_item_stage", "id": item_id, "index": index}
+    align = ""
+    if request.alignment_model:
+        align = "after_write" if str(request.engine or "").strip().casefold() == "moss" else "before_cache"
+    plan = _batch_postprocess_plan(request.postprocess_plan) if request.postprocess_plan else None
+    emit({**event, "stage": "prepare", "local": request.provider == "local", "align": align,
+          "srtOnly": request.srt_only, "postprocess": bool(plan and enabled_steps(plan))})
+    previous = "prepare"
+
+    def report(line: str) -> None:
+        nonlocal previous
+        stage = stage_for_line(line, request.provider)
+        if stage and stage != previous:
+            previous = stage
+            emit({**event, "stage": stage})
+
+    return report
 
 
 def _emit_item_log(on_event: BatchEvent | None, item: BatchItem, index: int, event: Mapping[str, object]) -> None:

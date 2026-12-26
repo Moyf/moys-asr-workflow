@@ -140,9 +140,11 @@ function createBatchSettings() {
   function refresh(count, locked) {
     source.disabled = $("batchSrtOnly").disabled = $("batchEditSettings").disabled = locked;
     const key = $("batchKeyStatus"), start = $("startBatch");
+    const total = t(count === 1 ? "batch_one_file" : "batch_file_count").replace("{count}", count);
+    const ready = [total, label(source.value), $("batchSrtOnly").checked ? t("batch_srt_only") : ""].filter(Boolean).join(" · ");
     if (locked) {
       key.disabled = start.disabled = true;
-      return $("workflowReadiness").textContent;
+      return ready;
     }
     const selection = resolve();
     const { settings, service, model, error, needsKey, keyError, draft, current } = selection;
@@ -172,9 +174,7 @@ function createBatchSettings() {
     start.disabled = !count || Boolean(error);
     start.dataset.title = error || "";
     if (!count) return t("batch_add_first");
-    const total = t(count === 1 ? "batch_one_file" : "batch_file_count").replace("{count}", count);
-    if (error) return total + " · " + error;
-    return [total, label(source.value), settings.batchSrtOnly ? t("batch_srt_only") : ""].filter(Boolean).join(" · ");
+    return error ? total + " · " + error : ready;
   }
 
   source.addEventListener("change", loadSelection);

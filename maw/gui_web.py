@@ -3850,6 +3850,7 @@ class LauncherApi:
                 manifest_path=manifest_path,
                 cancel_event=cancel_event,
                 on_event=self._emit,
+                stage_for_line=_transcription_stage,
                 transcribe=self._transcribe_with_background_thumbnails,
                 **({"postprocess": self._run_reviewed_batch_item} if any(
                     item.request and (item.request.postprocess_plan or {}).get("manualReview") for item in items

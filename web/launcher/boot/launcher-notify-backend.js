@@ -116,6 +116,7 @@ function handleBackendEvent(event) {
     } else handleRoutedDrop(event.paths?.[0] || "");
     return;
   }
+  if (event.type?.startsWith("batch") && launcherRuntime.acceptBatchEvent?.(event) === false) return;
   onPreparePlanEvent(event);
   if (event.taskId && ["batch_done", "batchDone", "modelPrepared", "localPrepareCancelled", "alignmentModelPrepared",
     "alignmentPrepareCancelled", "localRuntimeReady", "localRuntimeCancelled", "ocrRuntimeReady", "ocrRuntimeCancelled"].includes(event.type)) {
@@ -140,7 +141,10 @@ function handleBackendEvent(event) {
   if (event.type === "batch_item" || event.type === "batchItem") rememberBatchNotificationEvent(event);
   if (event.type === "done") notifySingleComplete(event.result, event.taskState);
   if (event.type === "batch_done" || event.type === "batchDone") notifyBatchComplete(event);
-  if (["batchStarted", "batchItem", "batchItemLog", "batchDone", "batch_started", "batch_item", "batch_item_log", "batch_done"].includes(event.type)) launcherRuntime?.onBatchEvent?.(event);
+  if (["batchStarted", "batchItem", "batchItemLog", "batchItemStage", "batchDone",
+    "batch_started", "batch_item", "batch_item_log", "batch_item_stage", "batch_done"].includes(event.type)) {
+    launcherRuntime?.onBatchEvent?.(event);
+  }
   if (event.type === "log") appendLog(event.message);
   if (event.type === "postprocess_status") launcherRuntime?.onPostprocessStatus?.(event);
   if (event.type === "postprocess_stream") launcherRuntime?.onPostprocessStream?.(event);

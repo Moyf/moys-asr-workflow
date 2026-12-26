@@ -605,6 +605,10 @@
             </div>
             <p id="batchDropNotice" class="hint warn hidden" aria-live="polite"></p>
             <div id="batchQueue" class="batch-queue" role="list" aria-label="批量转写队列" data-i18n-aria-label="batch_queue_label"></div>
+            <div id="batchReceipt" class="batch-toolbar" hidden>
+              <button id="batchOpenReport" class="inline-link" type="button" data-i18n="batch_open_report" hidden>打开批量报告</button>
+              <button id="batchRetryFailed" class="ghost" type="button" data-i18n="batch_retry_failed" data-i18n-title="batch_retry_hint" hidden>只重试失败项</button>
+            </div>
             <button id="batchDropZone" class="drop-zone" type="button"><svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg><span id="batchDropLabel" data-i18n="batch_drop_zone">拖入视频或音频，或点击添加文件</span></button>
           </div>
         </section>
@@ -635,7 +639,7 @@
             <input id="batchSrtOnly" type="checkbox" class="auto-head-switch">
           </label>
           <p id="batchReviewSrtHint" class="hint hidden" role="status" data-i18n="review_srt_hint">仅改文字时只生成 SRT。核验中若添加标记、调整局部样式或剪辑，还会另存工程。</p>
-          <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量不支持逐文件指定文稿，将跳过文稿匹配。单文件设置不受影响。</span></p>
+          <p id="batchManuscriptNotice" class="toolbox-notice hidden" role="note"><svg class="i" aria-hidden="true"><use href="#i-doc"></use></svg><span data-i18n="batch_manuscript_disabled">批量转写会跳过文稿匹配和口播整理，单文件设置不受影响。</span></p>
         </section>
         <div id="batchFeedbackMount"></div>
       </div>

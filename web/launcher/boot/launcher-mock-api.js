@@ -50,6 +50,7 @@ function mockApi() {
   const spellingPairs = new Map();
   const mockTerms = () => ({ ok: true, terms: Array.from(spellingPairs, ([source, target]) => ({ source, target })) });
   let reviewSerial = 0;
+  let batchRun = 0;
   function mockReview(operation, owner, comboOptions) {
     const row = (text, start, end, bold = []) => ({ text, start, end, bold, colors: [] });
     const translating = operation.startsWith("translate_");
@@ -428,7 +429,9 @@ function mockApi() {
       { audioIndex: 1, streamIndex: 2, title: "Voice", channels: 2, sampleRate: 48000, default: false },
       { audioIndex: 2, streamIndex: 3, title: "OriginSound", channels: 2, sampleRate: 48000, default: false },
     ] }) : ({ ok: true, tracks: [], metadata: { durationSeconds: 180, sampleRate: 48000 } }),
-    choose_file: async ({ kind }) => ({ ok: true, path: kind === "json" ? "D:\\Demo\\project.json" : (kind === "subtitle" ? "D:\\Demo\\project.mosp" : (kind === "subtitle-burn" ? "D:\\Demo\\clip.srt" : (kind === "video" ? "D:\\Demo\\clip.mp4" : (kind === "ffconcat" ? "D:\\Demo\\clip.ffconcat" : (kind === "script" ? "D:\\Demo\\script.txt" : (kind === "hotwords" ? "D:\\Demo\\hotwords.txt" : "D:\\Demo\\clip.mp4")))))) }),
+    choose_file: async ({ kind, multiple }) => kind === "media" && multiple
+      ? { ok: true, paths: ["D:\\Demo\\clip.mp4", "D:\\Demo\\interview.mp4", "D:\\Demo\\podcast.m4a"] }
+      : ({ ok: true, path: kind === "json" ? "D:\\Demo\\project.json" : (kind === "subtitle" ? "D:\\Demo\\project.mosp" : (kind === "subtitle-burn" ? "D:\\Demo\\clip.srt" : (kind === "video" ? "D:\\Demo\\clip.mp4" : (kind === "ffconcat" ? "D:\\Demo\\clip.ffconcat" : (kind === "script" ? "D:\\Demo\\script.txt" : (kind === "hotwords" ? "D:\\Demo\\hotwords.txt" : "D:\\Demo\\clip.mp4")))))) }),
     read_script_preview: async () => ({ ok: true, path: "D:\\Demo\\script.txt", preview: "第一行\n第二行", truncated: false }),
     read_hotword_file: async () => ({ ok: true, path: "D:\\Demo\\hotwords.txt", text: "张三\n阿里云百炼\n专业术语\n" }),
     test_and_save_asr_settings: async () => ({ ok: false, errorCode: "probe_demo" }),
@@ -599,32 +602,43 @@ save_local_settings: async ({ runtimePath }) => { state.config.localRuntime = { 
       if (stopReview("single")) return { ok: true };
       setTimeout(() => launcherRuntime.onBackendEvent({ type: "error", code: "transcription_cancelled", detail: "Transcription cancelled" }), 120); return { ok: true }; },
     start_batch_transcription: async ({ items, settings }) => {
-      if (settings?.autoPostprocess?.enabled && settings.autoPostprocess.manualReview) {
-        launcherRuntime.onBackendEvent({ type: "batchStarted", total: items.length });
-        void (async () => {
-          for (const [index, item] of items.entries()) {
-            if (!await mockPlan(settings.autoPostprocess, "batch")) {
-              launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true });
-              return;
+      const current = ++batchRun;
+      const emit = event => launcherRuntime.onBackendEvent(event);
+      const plan = settings?.autoPostprocess;
+      const srtOnly = Boolean(settings?.batchSrtOnly);
+      const config = { local: settings?.providerId === "local", srtOnly, postprocess: Boolean(plan?.enabled) };
+      emit({ type: "batchStarted", total: items.length });
+      void (async () => {
+        for (const [index, item] of items.entries()) {
+          const identity = { itemId: item.id, index };
+          emit({ type: "batchItem", ...identity, status: "running" });
+          for (const stage of transcriptionStages(config)) {
+            emit({ type: "batchItemStage", ...identity, stage, ...config });
+            if (stage === "post" && plan.manualReview) {
+              if (!await mockPlan(plan, "batch")) {
+                if (current === batchRun) emit({ type: "batchDone", cancelled: true });
+                return;
+              }
+            } else {
+              await new Promise(resolve => setTimeout(resolve, 180));
             }
-            launcherRuntime.onBackendEvent({ type: "batchItem", itemId: item.id, index, mediaPath: item.mediaPath, status: "done", result: { srtPath: "demo.srt", jsonPath: "demo.mosp" } });
+            if (current !== batchRun) return;
           }
-          launcherRuntime.onBackendEvent({ type: "batchDone", total: items.length, cancelled: false });
-        })();
-        return { ok: true };
-      }
-      launcherRuntime.onBackendEvent({ type: "batchStarted", total: items.length });
-      items.forEach((item, index) => {
-        setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchItem", itemId: item.id, index, mediaPath: item.mediaPath, status: "running" }), index * 650 + 100);
-        setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchItemLog", itemId: item.id, index, message: `[mock] ${item.mediaPath}` }), index * 650 + 250);
-        setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchItem", itemId: item.id, index, mediaPath: item.mediaPath, status: "done", result: { srtPath: item.mediaPath.replace(/\.[^.\\/]+$/u, ".srt"), jsonPath: item.mediaPath.replace(/\.[^.\\/]+$/u, ".mosp") } }), index * 650 + 550);
-      });
-      setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchDone", total: items.length, cancelled: false }), items.length * 650 + 600);
+          const base = item.mediaPath.replace(/\.[^.\\/]+$/u, "");
+          const result = { srtPath: base + ".srt" };
+          if (!srtOnly) result.jsonPath = base + ".mosp";
+          emit({ type: "batchItem", ...identity, status: "done", result });
+        }
+        emit({ type: "batchDone", total: items.length, manifestPath: "D:\\Demo\\batch.json" });
+      })();
       return { ok: true };
     },
     cancel_batch_transcription: async () => {
-      if (stopReview("batch")) return { ok: true };
-      setTimeout(() => launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true }), 120); return { ok: true }; },
+      ++batchRun;
+      stopReview("batch");
+      launcherRuntime.onBackendEvent({ type: "batchDone", cancelled: true });
+      return { ok: true };
+    },
     open_output_folder: async () => ({ ok: true }),
     open_postprocess_folder: async ({ directory }) => ({ ok: Boolean(directory) }),
     open_log_folder: async () => ({ ok: true }),

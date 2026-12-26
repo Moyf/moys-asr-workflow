@@ -7,6 +7,18 @@ function chipEntry(value) {
   return match && match[1].trim() ? { text: match[1].trim(), title: label } : { text: label };
 }
 
+// Use stage ordinals, never an estimate of elapsed time or of the number of ASR chunks.
+const detailStage = { upload: "server", queued: "server", parse: "asr", waveform_skipped: "waveform" };
+function transcriptionStages(progress) {
+  const stages = ["prepare", "server", "asr"];
+  if (progress.align === "before_cache") stages.push("align");
+  if (!progress.srtOnly) stages.push("waveform");
+  stages.push("write");
+  if (progress.align === "after_write") stages.push("align");
+  if (progress.postprocess) stages.push("post");
+  return stages;
+}
+
 function initializeLauncherWorkflow() {
   const $ = (id) => document.getElementById(id);
   const controls = transcriptionControls();
@@ -30,16 +42,6 @@ function initializeLauncherWorkflow() {
   let progress = null;
   let timer = null;
   const stageLabel = key => t("task_progress_" + key);
-  const detailStage = { upload: "server", queued: "server", parse: "asr", waveform_skipped: "waveform" };
-  function mainStages() {
-    const stages = ["prepare", "server", "asr"];
-    if (progress.align === "before_cache") stages.push("align");
-    stages.push("waveform", "write");
-    if (progress.align === "after_write") stages.push("align");
-    if (progress.postprocess) stages.push("post");
-    return stages;
-  }
-
   function updateElapsed() {
     const total = Math.floor((performance.now() - startedAt) / 1000);
     const clock = [Math.floor(total / 60), total % 60].map(n => String(n).padStart(2, "0")).join(":");
@@ -85,7 +87,7 @@ function initializeLauncherWorkflow() {
       row.textContent = ["waiting", "active", "done"].includes(status) ? title : row.title;
       fragment.append(row);
     }
-    const stages = mainStages();
+    const stages = transcriptionStages(progress);
     const postLabel = activeStep === "combo" ? t("toolbox_combo") : activeStep && stepLabel(activeStep);
     for (const key of stages) {
       const state = key === "waveform" && progress.waveformSkipped ? "skipped"
@@ -122,7 +124,7 @@ function initializeLauncherWorkflow() {
       }
       if (progress.runId !== event.runId) return;
       const next = detailStage[event.stage] || event.stage;
-      const stages = mainStages();
+      const stages = transcriptionStages(progress);
       if (stages.indexOf(next) < stages.indexOf(progress.current)) return;
       if (event.stage === "waveform_skipped") progress.waveformSkipped = true;
       progress.current = next;
@@ -478,7 +480,8 @@ function initializeLauncherWorkflow() {
   document.addEventListener("input", () => requestAnimationFrame(refresh));
   document.addEventListener("change", () => requestAnimationFrame(refresh));
   new MutationObserver(() => refresh()).observe($("autoPostprocessSummary"), { childList: true, characterData: true, subtree: true });
-  new MutationObserver(refresh).observe($("batchQueueCount"), { childList: true, characterData: true, subtree: true });
+  // A retry changes the submitted count without changing the visible queue.
+  launcherRuntime.onBatchQueueChanged = refresh;
   ["localModelStatus", "localRuntimeCheckStatus"].forEach((id) => {
     if ($(id)) new MutationObserver(refresh).observe($(id), { childList: true, characterData: true, subtree: true });
   });

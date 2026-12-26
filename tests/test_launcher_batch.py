@@ -71,6 +71,31 @@ class BatchRunnerTests(unittest.TestCase):
         self.assertEqual(max_active, 1)
         self.assertEqual([item["status"] for item in result["outcomes"]], ["done"] * 3)
 
+    def test_stage_events_are_scoped_to_the_item_and_exclude_child_output(self) -> None:
+        events = []
+
+        def transcribe(request, *, cancel_event, on_event):
+            on_event("unknown diagnostic that must stay private")
+            on_event("[upload] private media path")
+            on_event("[upload] still working")
+            on_event("[filetrans] 任务状态: RUNNING")
+            on_event("[输出] 正在生成 SRT")
+            return TranscriptionResult(request.srt_path, request.srt_path.with_suffix(".mosp"), None)
+
+        api = LauncherApi(paths=LauncherPaths(self.root, self.root / ".env", self.root / "launcher.html"),
+                          window_getter=lambda: None)
+        with mock.patch.object(api, "_emit", side_effect=events.append), \
+                mock.patch.object(api, "_ocr_runtime_status", return_value=SimpleNamespace(path=self.root)), \
+                mock.patch("maw.gui_web._postprocess_ffmpeg", return_value=None), \
+                mock.patch("maw.gui_web.run_transcription", side_effect=transcribe):
+            api._batch_main(self._items(2), {}, self.root / "batch.json", threading.Event())
+        self.assertEqual(events[-1]["status"], "done")
+        stages = [event for event in events if event["type"] == "batch_item_stage"]
+        self.assertEqual([(stage["id"], stage["index"], stage["stage"]) for stage in stages],
+                         [(str(i), i, key) for i in range(2) for key in ("prepare", "upload", "asr", "write")])
+        self.assertNotIn("private", str(events))
+        self.assertNotIn("batch_item_stage", (self.root / "batch.json").read_text(encoding="utf-8"))
+
     def test_failure_isolated_and_later_item_runs(self) -> None:
         started: list[str] = []
 
