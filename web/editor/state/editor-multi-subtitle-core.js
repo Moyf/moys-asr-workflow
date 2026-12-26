@@ -356,11 +356,14 @@ export function initMaweMultiSubtitleCore() {
     const selectedIds = active ? new Set([...MaweSelection.selectedExtensionIdxs]
       .map((index) => track.segments[index]?.id)
       .filter(Boolean)) : new Set();
+    const passiveIds = new Set([...MaweSelection.selectedExtensionIdxs]
+      .filter(index => active && MaweState.selection.isPassiveExtension(index))
+      .map(index => track.segments[index]?.id).filter(Boolean));
     const currentId = active && MaweCuePanelState.currentCuePanelKind === 'extension'
       && MaweCuePanelState.currentCuePanelTrackId === track.id
       ? track.segments[MaweCuePanelState.currentCuePanelIdx]?.id : null;
     const lastClickedId = active ? track.segments[MaweSelection.lastClickedExtensionIdx]?.id || null : null;
-    return { active, selectedIds, currentId, lastClickedId };
+    return { active, selectedIds, passiveIds, currentId, lastClickedId };
   }
 
 
@@ -370,7 +373,7 @@ export function initMaweMultiSubtitleCore() {
   MaweState.selection.clear('extension');
   snapshot.selectedIds.forEach((id) => {
     const index = track.segments.findIndex((segment) => segment?.id === id);
-    if (index >= 0) MaweState.selection.add('extension', index);
+    if (index >= 0) MaweState.selection.add('extension', index, snapshot.passiveIds?.has(id));
   });
   if (snapshot.currentId && MaweCuePanelState.currentCuePanelKind === 'extension'
       && MaweCuePanelState.currentCuePanelTrackId === track.id) {
