@@ -83,6 +83,7 @@ MaweDom.hideDisabledToggle?.addEventListener('change', () => {
   MaweSettings.updateEditorSettings({ cueListHideDisabled: MaweDom.hideDisabled });
   MaweCoreState.container.classList.toggle('hide-disabled', MaweDom.hideDisabled);
   if (MaweDom.hideDisabled) MaweSelection.pruneHiddenSelections();
+  MaweSearch.applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
   if (MaweCoreState.waveformEditor) MaweCoreState.waveformEditor.updateDisabledVisibility();
   MaweCueListAnchor.restoreCueListRenderAnchor(cueListAnchor);
 });

@@ -1,0 +1,94 @@
+import { expect } from '@playwright/test';
+import { test } from './multitrack-selection-fixture.mjs';
+
+const turn = async (page, selector) => page.locator(selector).evaluate(el => { el.click(); el.blur(); });
+const counts = async (page, visible, total) => {
+  await expect(page.locator('#visible-count')).toHaveText(String(visible));
+  await expect(page.locator('#total-count')).toHaveText(String(total));
+};
+
+test('row counts follow binding, display modes, search and selection', async ({ page, editor }) => {
+  await page.evaluate(() => {
+    const d = MaweBoot.DATA;
+    d.multi_subtitle.bindings = [];
+    d.multi_subtitle.tracks[0].segments.pop();
+    d.overlay_track.segments.pop();
+    MaweCuePanel.renderAll();
+  });
+  await counts(page, 10, 10);
+  await editor.row('main', 0).click();
+  await expect(page.locator('#sel-count')).toHaveText('1');
+  await page.locator('#search').fill('main0');
+  await counts(page, 1, 10);
+  await expect(page.locator('.multi-dual-cue[data-main-idx="1"]')).toBeHidden();
+  await page.locator('#search').fill('');
+  await counts(page, 10, 10);
+  await page.evaluate(() => {
+    MaweBoot.DATA.multi_subtitle.bindings = [{ id: 'pair', track_id: 'translation', main_segment_ids: ['main0'], extension_segment_ids: ['sub0'], start_offset_ms: 0, end_offset_ms: 0 }];
+    MaweCuePanel.renderAll();
+  });
+  await counts(page, 9, 9);
+  await editor.row('main', 0).click();
+  await expect(page.locator('#sel-count')).toHaveText('2');
+  await counts(page, 9, 9);
+  await page.evaluate(() => { MaweBoot.DATA.multi_subtitle.display_mode = 'main'; MaweCuePanel.renderAll(); });
+  await counts(page, 7, 7);
+  await page.evaluate(() => { MaweBoot.DATA.multi_subtitle.display_mode = 'extension'; MaweCuePanel.renderAll(); });
+  await counts(page, 6, 6);
+  await turn(page, '#overlay-track-toggle');
+  await counts(page, 3, 3);
+  await page.evaluate(() => {
+    MaweBoot.DATA.multi_subtitle.tracks[0].segments = [];
+    MaweCuePanel.renderAll();
+  });
+  await counts(page, 0, 0);
+});
+
+test('hidden disabled rows and search count the rows actually shown', async ({ page, editor }) => {
+  await page.evaluate(() => {
+    const d = MaweBoot.DATA;
+    d.segments[0].disabled = true;
+    d.multi_subtitle.tracks[0].segments[0].disabled = true;
+    d.segments[1].disabled = true;
+    d.segments[3].disabled = true;
+    d.overlay_track.segments[0].disabled = true;
+    MaweCuePanel.renderAll();
+  });
+  await turn(page, '#hide-disabled-toggle');
+  await counts(page, 6, 9);
+  await expect(page.locator('.multi-dual-cue[data-main-idx="3"]')).toBeHidden();
+  await expect(page.locator('.multi-dual-cue[data-main-idx="0"]')).toBeHidden();
+  await expect(page.locator('.multi-dual-cue[data-main-idx="1"]')).toBeVisible();
+  await expect(page.locator('.overlay-track-cue[data-overlay-idx="0"]')).toBeHidden();
+  await page.locator('#search').fill('main1');
+  await counts(page, 0, 9);
+  await expect(page.locator('.multi-dual-cue[data-main-idx="1"]')).toBeHidden();
+  await page.locator('#search').fill('overlay');
+  await counts(page, 3, 9);
+  await turn(page, '#hide-disabled-toggle');
+  await counts(page, 4, 9);
+  await expect(page.locator('.overlay-track-cue[data-overlay-idx="0"] .text mark')).toHaveText('overlay');
+  await page.locator('#search').fill('');
+  await counts(page, 9, 9);
+});
+
+test('save validation reveals a hidden disabled cue and refreshes counts', async ({ page, editor }) => {
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments[3].disabled = true;
+    MaweCuePanel.renderAll();
+  });
+  await turn(page, '#hide-disabled-toggle');
+  await counts(page, 8, 9);
+  await page.locator('#search').fill('main3');
+  await counts(page, 0, 9);
+  await page.evaluate(() => MaweServerSave.focusProjectValidationTarget({ segmentIndex: 3, segment: MaweBoot.DATA.segments[3] }));
+  await expect(page.locator('#hide-disabled-toggle')).not.toBeChecked();
+  await expect(page.locator('#search')).toHaveValue('main3');
+  await counts(page, 1, 9);
+  await expect(page.locator('.multi-dual-cue[data-main-idx="3"]')).toBeVisible();
+  await turn(page, '#hide-disabled-toggle');
+  await page.locator('#search').fill('main0');
+  await page.evaluate(() => MaweServerSave.focusProjectValidationTarget({ segmentIndex: 3, segment: MaweBoot.DATA.segments[3] }));
+  await expect(page.locator('#search')).toHaveValue('');
+  await counts(page, 9, 9);
+});

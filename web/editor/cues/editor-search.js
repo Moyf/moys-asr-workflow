@@ -38,30 +38,12 @@ export function initMaweSearch() {
         ? extensionTrack.segments[extIdx] : null;
       const overlaySeg = Number.isInteger(overlayIdx) && overlayIdx >= 0
         ? getOverlayTrack()?.segments?.[overlayIdx] : null;
-      const searchableText = [mainSeg?.text, extensionSeg?.text, overlaySeg?.text]
+      // Search and count only columns actually shown when disabled cues are hidden.
+      const shownMain = mainSeg && (!MaweDom.hideDisabled || !mainSeg.disabled) ? mainSeg : null;
+      const shownExtension = extensionSeg && (!MaweDom.hideDisabled || !extensionSeg.disabled) ? extensionSeg : null;
+      const shownOverlay = overlaySeg && (!MaweDom.hideDisabled || !overlaySeg.disabled) ? overlaySeg : null;
+      const searchableText = [shownMain?.text, shownExtension?.text, shownOverlay?.text]
         .filter(Boolean).join('\n');
-      if (!searchableText) {
-        el.classList.add('hidden');
-        return;
-      }
-      let matched = !re || re.test(searchableText);
-      if (re) re.lastIndex = 0;
-      if (matched && MaweColorFilter.colorFilterSelection && !colorFilterSuspended()) {
-        matched = MaweColorFilter.colorFilterSelection.has(effectiveCueColorKey(mainSeg || extensionSeg || overlaySeg));
-      }
-      const keepTemporaryVisible = filterOver
-        && MaweSettings.EDITOR_SETTINGS.cueListKeepSplitVisible
-        && cueElementHasTemporarySplitVisibility(el);
-      if (matched && filterOver && !keepTemporaryVisible) {
-        const count = (mainSeg ? calcCharWidth(mainSeg.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(mainSeg)) : 0)
-          + (extensionSeg
-            ? calcCharWidth(extensionSeg.text, MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(extensionTrack, extensionSeg))
-            : 0)
-          + (overlaySeg ? calcCharWidth(overlaySeg.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(overlaySeg)) : 0);
-        matched = count > threshold;
-      }
-      el.classList.toggle('hidden', !matched);
-      if (matched) visible++;
       if (refreshText && !el.classList.contains('editing')) {
         const mainTextEl = el.querySelector('.multi-cue-column.main .text');
         const extensionTextEl = el.querySelector('.multi-cue-column.extension .text');
@@ -69,9 +51,32 @@ export function initMaweSearch() {
         if (extensionTextEl && extensionSeg) setTextHtml(extensionTextEl, extensionSeg.text, trimmed);
         if (!mainTextEl && !extensionTextEl) {
           const textEl = el.querySelector('.text');
-          if (textEl) setTextHtml(textEl, searchableText, trimmed);
+          if (textEl) setTextHtml(textEl, [mainSeg?.text, extensionSeg?.text, overlaySeg?.text].filter(Boolean).join('\n'), trimmed);
         }
       }
+      if (!searchableText) {
+        el.classList.add('hidden');
+        return;
+      }
+      let matched = !re || re.test(searchableText);
+      if (re) re.lastIndex = 0;
+      if (matched && MaweColorFilter.colorFilterSelection && !colorFilterSuspended()) {
+        matched = MaweColorFilter.colorFilterSelection.has(effectiveCueColorKey(shownMain || shownExtension || shownOverlay));
+      }
+      const keepTemporaryVisible = filterOver
+        && MaweSettings.EDITOR_SETTINGS.cueListKeepSplitVisible
+        && cueElementHasTemporarySplitVisibility(el);
+      if (matched && filterOver && !keepTemporaryVisible) {
+        const count = (shownMain ? calcCharWidth(shownMain.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(shownMain)) : 0)
+          + (shownExtension
+            ? calcCharWidth(shownExtension.text, MaweMultiSubtitleCore.getExtensionSubtitleSplitMode(extensionTrack, shownExtension))
+            : 0)
+          + (shownOverlay ? calcCharWidth(shownOverlay.text, MaweMultiSubtitleCore.getMainSubtitleSplitMode(shownOverlay)) : 0);
+        matched = count > threshold;
+      }
+      el.classList.toggle('hidden', !matched);
+      if (matched) visible++;
+
     });
     MaweDom.visibleCountEl.textContent = visible;
   } finally {
