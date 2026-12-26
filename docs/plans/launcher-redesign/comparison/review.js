@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const scenes=[
   ["empty","未选择文件"],["ready","已选择文件"],["nokey","缺少密钥"],["sheet","配置处理步骤"],
   ["running","转写中"],["postprocess","后处理中"],["done","已完成"],["batch","批量队列"],["queue","批量处理中"],
-  ["ai5","AI 校对"],["ocr","OCR 去重"],["burn","烧录字幕"],["settings","通用设置"],
+  ["match","文稿修正"],["ai5","AI 校对"],["ocr","OCR 去重"],["burn","烧录字幕"],["settings","通用设置"],
   ["runtime","运行环境"],["llm","AI 模型设置"],["projects","工程"],["workbench","工作台"],["onboarding","新手引导"]
 ];
 const batches=[
@@ -15,6 +15,7 @@ const batches=[
  ["P5","工作台与工程","首次使用、素材分流、最近工程与继续编辑。","已有功能待评审"]
 ];
 const notes={
+ match:"展开处理选项，切换换行来源和 Markdown 清理开关。点击齿轮入口可查看断句与保留符号设置。",
  empty:"空态沿用拖放入口和吉祥物。选好媒体后核对音轨及 SRT 输出。",
  ready:"在「整合后」点击「转写模型」右侧的「配置」，可切换服务、模型和语言，调整热词或上下文。展开「转写配置」可调整预览、频谱、说话人配色，或开启快速测试和调试模式。修改后可更新预设或另存。",
  nokey:"在「整合后」点击「转写模型」右侧的「配置」会打开模型侧栏并聚焦密钥输入框。仅使用虚构值。",
@@ -37,13 +38,13 @@ const linkedPanel=()=>["#models","#presets","#options","#config","#terms","#api"
 const linkedScene=()=>{
  if(linkedPanel())return ({subtitles:"projects",blank:"projects",editor:"empty","editor-settings":"settings"})[linkedPanel()]||"ready";
  const hash=location.hash.replace(/^(#(?:running|postprocess|done))-(?:top|compact|bottom)$/,"$1");
- return ["#onboarding","#ocr","#empty","#ready","#nokey","#sheet","#running","#postprocess","#done","#batch","#queue","#projects"].includes(hash)?hash.slice(1):"";
+ return ["#onboarding","#match","#ocr","#empty","#ready","#nokey","#sheet","#running","#postprocess","#done","#batch","#queue","#projects"].includes(hash)?hash.slice(1):"";
 };
 $("scene").value=linkedScene()||"ready";
 function supported(v,scene){
  if(scene==="postprocess")return v==="integrated";
  if(v==="previous")return previousScenes.has(scene);
- return v!=="early"||!["onboarding","workbench"].includes(scene);
+ return v!=="early"||!["onboarding","workbench","match"].includes(scene);
 }
 function render(force=false,open=""){
  const scene=$("scene").value,theme=$("theme").value;

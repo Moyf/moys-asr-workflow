@@ -11,7 +11,7 @@ export async function buildPrevious(read, local, replace) {
    .replace('guiLang: ""','guiLang: "zh"').replace('theme: null','theme: "dark"').replace('deepseek-flash','deepseek-v4-flash')
    .replace('version: 1, enabled: false, retainIntermediate','version: 1, enabled: true, retainIntermediate')
    .replace('path: kind === "json"', 'path: kind === "media" ? "D:/视频/工作室日记/04/工作室日记 · 第四期.mp4" : kind === "json"')
-   .replace(/start_transcription: async \(\) => .+/, 'start_transcription: async () => { window.simulateJob(launcherRuntime); return { ok:true }; },')
+   .replace(/start_transcription: async [\s\S]*?(?=\n    cancel_transcription:)/, 'start_transcription: async () => { window.simulateJob(launcherRuntime); return { ok:true }; },')
    .replace('cancel_transcription: async () => {','cancel_transcription: async () => { clearTimeout(window.demoTimer);');
    if(path.endsWith('/postprocess.js'))return src.replace('function initializeAutoPostprocess() {',local('preview-plan.js')+'\nfunction initializeAutoPostprocess() {');
    return src;

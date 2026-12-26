@@ -26,6 +26,10 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
   return [s,scenes,...extras.map(local)].join('\n');
  }
  if(!integrated)return s;
+ if(file.startsWith('launcher/i18n/')){
+  s=s.replace(/(toolbox_punct_open_settings"?:\s*")([^"]+)"/g,(_,key,label)=>
+    key+label.replace('⚙️ ','').replace(/^在 /u,'在')+'"');
+ }
  if(file==='launcher/batch.js'){
   const end='    $("startBatch").disabled = state.running || state.items.length === 0;';
   s=replace(s,end,end+'\n    launcherRuntime.reviewBatch?.render(state.items, state.running, renderQueue);');
@@ -46,7 +50,7 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
   const dispatch='  function onEvent(event) {';
   s=replace(s,dispatch,dispatch+'\n    launcherRuntime.reviewStepProgress?.onEvent(event);');
   // 全局阶段保留「后处理」，具体步骤和批次由卡片与可定位的进度标题显示。
-  s=replace(s,'add(key, key === "post" && activeStep ? t("auto_step_" + activeStep) : label(key), state);','add(key, label(key), state);');
+  s=replace(s,'add(key, key === "post" && activeStep ? stepLabel(activeStep, activeCombo) : label(key), state);','add(key, label(key), state);');
   s=replace(s,'readiness = t("running");','readiness = activeStep ? "后处理中…" : t("running");');
   s=replace(s,'      activeStep = event.step;','      if (event.step) activeStep = event.step;');
   s=replace(s,'readiness = t("batch_queue") + " · " + $("batchQueueCount").textContent;',
@@ -105,7 +109,7 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
   s=replace(s,row,row+'\n      launcherRuntime.reviewProjects?.decorate(row, entry, update);');
   const status='    $("projectOpenSelected").disabled = state.serverStarting || !$("jsonPath").value.trim();';
   s=replace(s,status,status+'\n    launcherRuntime.reviewProjects?.sync(running);');
-  s=replace(s,'$("projectOpenEditor").addEventListener("click", () => { void openServerEditor(); });',
+  s=replace(s,'$("projectOpenEditor").addEventListener("click", () => { void openServerEditor({ allowBlank: state.serverRunning || Boolean(state.detectedServerUrl) }); });',
     '$("projectOpenEditor").addEventListener("click", () => { if (state.serverRunning || state.detectedServerUrl) void openEditorInBrowser(state.detectedServerUrl || "http://127.0.0.1:"+currentServerPort()+"/"); else void openServerEditor(); });');
  }
  // 只在离线评审页放行无媒体场景，保留工程本身的错误检查和已有的服务切换确认。
@@ -166,6 +170,7 @@ const {code}=await buildLauncher(process.cwd(),{transform(file,s){
   s=local('guide.js');
  }
  if(file==='launcher/i18n/launcher-strings.js'){
+  s=replace(s,'行内代码和 ==高亮== 标记','行内代码和高亮标记');
   s=replace(s,'请展开识别设置，配置 API Key','请在「转写模型」中配置密钥');
   s=replace(s,'Open recognition settings to configure the API key','Configure the API key in Transcription model');
   s=replace(s,'另有 {count} 个步骤未显示（在工具箱中开启）','另有 {count} 个步骤未显示');
@@ -236,6 +241,8 @@ const startup=local('storage.js')+'\n'+local('live-bridge.js');
 // The sandbox blocks page-load autofocus. expandServer focuses this field on opening the dialog.
 let app=original.replace('id="jsonPath" autofocus','id="jsonPath"').replace('<head>','<head><script>'+startup+'</script>').replace(/<link rel="stylesheet" href="([^"]+)">/g,(_,path)=>'<style>'+read(resolve(base,path))+'</style>').replace('</head>',()=>'<style>'+rules+'</style></head>').replace(/<script src="([^"]+)"([^>]*)><\/script>/g,(_,path,attrs)=>'<script'+attrs+'>'+(path.includes('bundle')?code:read(resolve(base,path))).replace(/<\/script/gi,'<\\/script')+'</script>').replaceAll('../../assets/show.webp','data:image/webp;base64,'+readFileSync('assets/show.webp').toString('base64')).replaceAll('../../assets/support-qr.png','data:image/png;base64,'+readFileSync('assets/support-qr.png').toString('base64'));
 if(integrated){
+ app=replace(app,' data-i18n="toolbox_punct_open_settings">在 ⚙️ 设置中配置断句与保留符号</button>',
+   '><svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg><span data-i18n="toolbox_punct_open_settings">在设置中配置断句与保留符号</span></button>');
  // 仅在整合稿移除这两步的警示标记和悬停提示，保留 LLM 标签。
  for(const step of ['proofread','resegment']){
    app=replace(app,` auto-step-caution" data-auto-step-row="${step}"`,`" data-auto-step-row="${step}"`);

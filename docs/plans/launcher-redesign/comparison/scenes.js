@@ -110,6 +110,10 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(() => {
   } else if (Object.hasOwn(routes,scene)) {
     $("navToolbox").click();
     $(routes[scene]).click();
+    if(scene==="match"){
+      $("matchOptions").open=true;
+      requestAnimationFrame(()=>$("matchOptions").scrollIntoView({block:"nearest"}));
+    }
   } else if (["projects","workbench","batch"].includes(scene)) navigateTo(scene);
   if (scene==="ready" || scene==="running" || reviewSheet || reviewBatch || postDemo || doneDemo) {
     $("postprocessReplacements").value="m o s e => MOSE";
