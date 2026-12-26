@@ -19,6 +19,10 @@ export function initMaweSearch() {
     if (!segment.text) newExtensionDrafts.add(segment);
   }
 
+  function isNewExtensionDraft(segment) {
+    return !segment.text && newExtensionDrafts.has(segment);
+  }
+
   // === 搜索 ===
   function applySearch(query, { refreshText = true, preserveCueListScroll = true } = {}) {
   const cueListAnchor = preserveCueListScroll ? captureCueListRenderAnchor() : null;
@@ -61,7 +65,7 @@ export function initMaweSearch() {
       if (extensionSeg?.text) newExtensionDrafts.delete(extensionSeg);
       // 独显副轨时，已清空的字幕仍保留行节点，但不占用可见行。
       const emptySecondaryRow = shownExtension && !shownExtension.text
-        && el.classList.contains('multi-extension-cue') && !newExtensionDrafts.has(shownExtension);
+        && el.classList.contains('multi-extension-cue') && !isNewExtensionDraft(shownExtension);
       if (emptySecondaryRow || (!shownMain && !shownExtension && !shownOverlay)) {
         el.classList.add('hidden');
         return;
@@ -99,6 +103,7 @@ export function initMaweSearch() {
   global.MaweSearch = Object.freeze({
     applySearch,
     markNewExtensionDraft,
+    isNewExtensionDraft,
     get searchDebounce() { return searchDebounce; },
     set searchDebounce(v) { searchDebounce = v; },
   });
@@ -106,4 +111,5 @@ export function initMaweSearch() {
 }
 
 export function applySearch(...args) { return window.MaweSearch.applySearch(...args); }
+export function isNewExtensionDraft(segment) { return window.MaweSearch.isNewExtensionDraft(segment); }
 export function markNewExtensionDraft(segment) { return window.MaweSearch.markNewExtensionDraft(segment); }

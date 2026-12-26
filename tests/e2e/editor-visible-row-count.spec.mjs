@@ -147,6 +147,106 @@ test('a new secondary-only draft can be filtered and edited before its first com
   await expect(page.locator('#download-multi-srt')).toHaveAttribute('aria-disabled', 'false');
 });
 
+async function openSecondaryOnly(page, addDraft = false) {
+  await page.evaluate(addDraft => {
+    MaweBoot.DATA.overlay_track.enabled = false;
+    MaweBoot.DATA.multi_subtitle.display_mode = 'extension';
+    MaweBoot.DATA.multi_subtitle.tracks[0].segments.splice(1);
+    MaweBoot.DATA.multi_subtitle.bindings.splice(1);
+    MaweCuePanel.renderAll();
+    if (addDraft) MaweAddCue.addExtensionAtWaveformTime(9000);
+  }, addDraft);
+  if (addDraft) await page.locator('.waveform-cue-quick-edit textarea').press('ControlOrMeta+Enter');
+}
+
+async function editSecondaryInline(page, row, text, cancel = false) {
+  const field = row.locator('.text');
+  await row.dblclick();
+  await expect(field).toHaveAttribute('contenteditable', 'plaintext-only');
+  await field.press('ControlOrMeta+a');
+  if (text) await page.keyboard.insertText(text);
+  else await field.press('Backspace');
+  if (cancel) await field.press('Escape');
+  else await page.locator('#now').click();
+  await expect(field).not.toHaveAttribute('contenteditable', 'plaintext-only');
+}
+
+test('secondary inline clearing refreshes counts and exports in place and can be undone', async ({ page, editor }) => {
+  await openSecondaryOnly(page);
+  const row = page.locator('.multi-extension-cue[data-ext-idx="0"]');
+  const secondary = page.locator('#download-multi-srt');
+  const bilingual = page.locator('#download-bilingual-srt');
+  await counts(page, 1, 1);
+  const original = await row.elementHandle();
+  await editSecondaryInline(page, row, '', true);
+  await expect(row.locator('.text')).toHaveText('sub0');
+  await counts(page, 1, 1);
+  await expect(secondary).toHaveAttribute('aria-disabled', 'false');
+  await editSecondaryInline(page, row, '');
+  expect(await row.evaluate((el, previous) => el === previous, original)).toBe(true);
+  await expect(row).toBeHidden();
+  await counts(page, 0, 1);
+  await expect(secondary).toHaveAttribute('aria-disabled', 'true');
+  await expect(bilingual).toHaveAttribute('aria-disabled', 'true');
+  await page.screenshot({ path: test.info().outputPath('inline-cleared.png') });
+  await page.locator('#undo-btn').click();
+  await counts(page, 1, 1);
+  await expect(row.locator('.text')).toHaveText('sub0');
+  await expect(secondary).toHaveAttribute('aria-disabled', 'false');
+  await page.locator('#redo-btn').click();
+  await counts(page, 0, 1);
+  await expect(bilingual).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('secondary inline text retires the new draft before another inline edit', async ({ page, editor }) => {
+  await openSecondaryOnly(page, true);
+  const draft = page.locator('.multi-extension-cue[data-ext-idx="1"]');
+  await editSecondaryInline(page, draft, 'first');
+  await expect(draft.locator('.text')).toHaveText('first');
+  await editSecondaryInline(page, draft, '');
+  await counts(page, 1, 2);
+  await expect(draft).toBeHidden();
+  await page.locator('#undo-btn').click();
+  await expect(draft.locator('.text')).toHaveText('first');
+  await counts(page, 2, 2);
+});
+
+test('secondary draft identity stays out of a saved project with identical cue IDs', async ({ page, editor }) => {
+  await openSecondaryOnly(page, true);
+  await counts(page, 2, 2);
+  const lastId = () => page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments[1].id);
+  const id = await lastId();
+  await editor.saveAndReopen();
+  expect(await lastId()).toBe(id);
+  await counts(page, 1, 2);
+  await expect(page.locator('#undo-btn')).toBeDisabled();
+});
+
+test('secondary draft survives redo of creation and undo of another edit', async ({ page, editor }) => {
+  await openSecondaryOnly(page, true);
+  const draft = page.locator('.multi-extension-cue[data-ext-idx="1"]');
+  await counts(page, 2, 2);
+  await page.locator('#undo-btn').click();
+  await counts(page, 1, 1);
+  await page.locator('#redo-btn').click();
+  await counts(page, 2, 2);
+  await expect(draft).toBeVisible();
+  await editSecondaryInline(page, page.locator('.multi-extension-cue[data-ext-idx="0"]'), 'other');
+  await page.locator('#undo-btn').click();
+  await counts(page, 2, 2);
+  await draft.click();
+  const panel = page.locator('#cue-panel-text');
+  await expect(panel).toBeEditable();
+  await expect(panel).toHaveValue('');
+  await page.screenshot({ path: test.info().outputPath('draft-restored.png') });
+  await panel.fill('restored');
+  await panel.press('Tab');
+  await expect(draft.locator('.text')).toHaveText('restored');
+  await page.locator('#undo-btn').click();
+  await counts(page, 2, 2);
+  await expect(draft.locator('.text')).toHaveText('');
+});
+
 test('hidden disabled rows and search count the rows actually shown', async ({ page, editor }) => {
   await page.evaluate(() => {
     const d = MaweBoot.DATA;

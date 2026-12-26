@@ -1,3 +1,4 @@
+import { applySearch } from './editor-search.js';
 import { applyCharCount, setTextHtml } from './editor-cue-elements.js';
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { getCurrentCuePanelTarget, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
@@ -123,6 +124,8 @@ export function initMaweInlineEdit() {
           MaweMultiSubtitleCore.markMultiSubtitleDirty();
 
         });
+        applySearch(MaweDom.searchEl.value, { refreshText: false });
+        MaweExportSrt.updateSubtitleExportUi();
       }
     }
     if (segment) {
