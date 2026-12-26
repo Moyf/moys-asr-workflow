@@ -461,6 +461,7 @@ export function initMaweMultiSubtitleCore() {
           return;
         }
         adjust(segment, nextStart, segment.end);
+        squeezedCount += 1;
       }
       if (!previousPreferred || Number(segment.end) > Number(previousPreferred.end)) {
         previousPreferred = segment;
@@ -514,15 +515,13 @@ export function initMaweMultiSubtitleCore() {
       clampExtensionRange(cue, start, end);
       return cue;
     });
-    const trimmed = new Set();
-    const { removed } = resolveExtensionCollisions({ segments: [...copies.values()] }, preferred, (cue, start, end) => {
-      clampExtensionRange(cue, start, end);
-      trimmed.add(cue);
-    }, { overlapsOnly: true });
+    const { removed, squeezedCount } = resolveExtensionCollisions(
+      { segments: [...copies.values()] }, preferred, clampExtensionRange, { overlapsOnly: true },
+    );
     const removedIds = new Set([...removed].map(cue => cue.id).filter(Boolean));
     const unboundCount = (getMultiSubtitleState().bindings || []).filter(binding =>
       binding.extension_segment_ids?.some(id => removedIds.has(id))).length;
-    return { trim: trimmed.size, remove: removed.size, unbind: unboundCount };
+    return { trim: squeezedCount, remove: removed.size, unbind: unboundCount };
   }
 
   function reconcileExtensionTrack(
