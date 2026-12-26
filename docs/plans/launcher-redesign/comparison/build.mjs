@@ -53,7 +53,6 @@ const {code}=await buildLauncher(root,{transform(file,s){
  }
   if(!integrated && !p2)return s;
   if(file==='launcher/i18n/launcher-strings.js'){
-   if(p2)s=replace(s,'行内代码和 ==高亮== 标记','行内代码和高亮标记');
    const words=JSON.parse(local('labels.json'));
    if(integrated)words.settings_startup_page=['启动时打开页面','Open on startup'];
    for(const [i,label] of ['查看内置提示词','View built-in prompt'].entries()){

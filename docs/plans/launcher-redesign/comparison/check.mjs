@@ -268,6 +268,8 @@ try {
   await $('[data-startup-page=transcribe][aria-pressed=true]').waitFor();
   await page.locator('[data-version=current]').click();
   await $('[data-startup-page=workbench]').click();
+  // The sandbox reports a saved preference asynchronously to the review window.
+  await page.waitForFunction(() => startupPage === 'workbench');
   await page.locator('[data-version=integrated]').click();
   await $('[data-startup-page=workbench][aria-pressed=true]').waitFor();
   await screenshot('startup-settings');
@@ -284,6 +286,7 @@ try {
   await $('#pageWorkbench').waitFor();
   await $('#settingsButton').click();
   await $('[data-startup-page=transcribe]').click();
+  await page.waitForFunction(() => startupPage === 'transcribe' && document.querySelector('#scene').value === 'settings');
   await page.selectOption('#scene','startup');
   await $('#pageTranscribe').waitFor();
   await page.locator('[data-version=integrated]').click();

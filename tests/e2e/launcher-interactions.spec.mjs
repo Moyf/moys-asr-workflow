@@ -3242,6 +3242,9 @@ test('batch mode disables manuscript matching without changing its saved single-
   await match.check();
   await expect(match).toBeChecked();
   await expect(page.locator('#pageToolbox')).toBeHidden();
+  await expect(page.locator('#postprocessSheetBody #matchOptions')).toBeVisible();
+  await page.locator('#postprocessSheetDone').click();
+  await expect(page.locator('#postprocessSheet')).not.toHaveClass(/\bopen\b/);
   await page.evaluate(() => {
     window.__savedPlans = [];
     const callBackend = window.MAWLauncher.callBackend;

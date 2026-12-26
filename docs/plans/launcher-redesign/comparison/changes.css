@@ -61,7 +61,7 @@
 .revised .toolbox-page #toolHeading{font-weight:650;line-height:1.45}
 .revised .toolbox-page .toolbox-input{margin-top:0;margin-bottom:17px}
 .revised .toolbox-page .toolbox-input-heading{align-items:center}
-.revised #pageToolbox .toolbox-page .toolbox-input>.hint,.revised .toolbox-page .toolbox-input>.input-source:has(textarea){margin-top:9px}
+.revised #pageToolbox .toolbox-page .toolbox-input:not(.manuscript-source)>.hint,.revised .toolbox-page .toolbox-input:not(.manuscript-source)>.input-source:has(textarea){margin-top:9px}
 .revised .toolbox-page #toolboxAlignmentInputs{gap:0}
 .revised .toolbox-page .toolbox-panel .adv-group .toolbox-input{margin-bottom:0}
 .revised .toolbox-page #toolboxAlignmentGapSettings{margin-top:0}
@@ -152,5 +152,5 @@
  .revised .toolbox-page>.toolbox-content{overflow:visible}
 }
 .revised #toolboxLlmPanel .adv-group:has(#postprocessProvider):not(:has(:is(#postprocessComboOptions,#postprocessCleanupOptions,#postprocessResegmentOptions,#postprocessTranslationOptions):not(.hidden))){display:none}
-.revised #toolboxLlmPanel .field:has(>#postprocessPrompt),.revised #toolboxLlmPanel .adv-group:has(#postprocessPrompt),.revised .toolbox-page .field.toolbox-input{gap:0}
+.revised #toolboxLlmPanel .field:has(>#postprocessPrompt),.revised #toolboxLlmPanel .adv-group:has(#postprocessPrompt),.revised .toolbox-page .field.toolbox-input:not(.manuscript-source){gap:0}
 .revised .toolbox-page>:is(.toolbox-sticky,.toolbox-content){scrollbar-gutter:stable;scrollbar-width:thin}

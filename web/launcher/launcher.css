@@ -1731,10 +1731,6 @@ textarea::placeholder {
   gap: 6px;
 }
 
-.field.manuscript-source {
-  gap: 8px;
-}
-
 #qwenAudioHotwordsSection {
   margin-top: 2px;
   padding-top: 12px;
@@ -1879,10 +1875,6 @@ textarea::placeholder {
 }
 
 /* 断句提示行紧跟 .field（.field 只有 margin-top），提示行必须自带间隔。 */
-#postprocessPunctHint {
-  margin-top: 8px;
-}
-
 .match-stats.success {
   color: var(--green);
 }
@@ -4405,34 +4397,37 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .toolbox-page .toolbox-panel > .field { margin-top: 18px; }
 #toolboxScriptAlignmentGuidance { margin: 8px 0 16px; font-size: 13px; }
 .toolbox-page .match-previews:has(> .hidden + .hidden) { display: none; }
-.toolbox-page .toolbox-panel > .manuscript-source { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.toolbox-page .manuscript-source > label { margin: 0 auto 0 0; }
-.toolbox-page .manuscript-source > :is(#postprocessScriptFileField,#postprocessScriptTextField,p,.match-previews) { flex: 1 0 100%; min-width: 0; margin: 0; }
+/* 工具箱和转写抽屉共用表单。标题与选项同行，输入区和说明各占一行。 */
+.toolbox-panel .field:has(> .choices) { display: flex; align-items: center; flex-wrap: wrap; gap: 9px 12px; min-width: 0; }
+.toolbox-panel .field > .choices { margin-inline-start: auto; max-width: 100%; }
+.toolbox-panel .field > .choices:not(.segmented) { flex: 1 1 170px; max-width: min(100%, 340px); }
+.toolbox-panel .field:has(> .choices) > :is(.input-source, .hint, .match-previews) { flex: 1 0 100%; min-width: 0; margin: 0; }
+.toolbox-panel .manuscript-source .toolbox-input-name { flex-basis: 100%; text-align: start; }
 #postprocessScriptText { min-height: 132px; }
 .toolbox-panel details.tune {
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 12px;
-  overflow: hidden;
-  padding: 0;
+  padding: 0 14px;
   background: var(--bg-raised);
-  margin: 18px 0;
+  margin: 16px 0 18px;
 }
 .toolbox-panel .tune summary {
   display: flex;
   align-items: center;
   gap: 10px;
   cursor: pointer;
-  padding: 14px 16px;
+  min-height: 46px;
+  padding: 11px 0;
   list-style: none;
-  color: inherit;
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 600;
 }
 .tune summary::-webkit-details-marker { display: none; }
-.tune summary:hover { background: var(--accent-soft); }
-.tune summary svg { color: var(--accent); }
+.tune summary svg { width: 16px; height: 16px; color: var(--text-muted); }
 .tune summary::after {
   content: "";
+  color: var(--text-muted);
   width: 7px;
   height: 7px;
   border-right: 1.6px solid currentColor;
@@ -4444,11 +4439,11 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .tune summary small {
   margin-left: auto;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 400;
   text-align: right;
 }
-.tune-body { margin: 0 16px; padding: 16px 0; border-top: 1px solid var(--border); }
+.tune-body { padding: 12px 0 14px; border-top: 1px solid var(--border-subtle); }
 .toolbox-panel .choices {
   display: grid;
   grid-auto-flow: column;
@@ -4481,7 +4476,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   padding: 2px;
   border: 1px solid var(--border-subtle);
   border-radius: 9px;
-  background: var(--bg-raised);
+  background: #e3e3e7;
 }
 [data-theme="light"] .toolbox-panel .choices button {
   padding: 3px 12px;
@@ -4495,7 +4490,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
 }
 .toolbox-panel .choices button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.toolbox-input > .choices, #toolboxRecordingInputMode + .choices { margin-top: 9px; }
 .tune .flip {
   display: flex;
   align-items: center;
@@ -4529,8 +4523,17 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .tune .flip input[type=checkbox]:checked::before { transform: translateX(14px); background: var(--accent-text); }
 .tune .flip input { order: 1; }
 .tune .tune-body .field:first-child { margin-top: 0; }
-.tune .tune-body .hint { margin-top: 9px; }
-#matchModeTitle { display: block; margin-bottom: 8px; }
+.tune-body .hint { line-height: 1.55; }
+.tune-body .flip + .hint { margin-top: 9px; }
+#matchModeTitle { margin: 0; font-size: 14px; font-weight: 550; line-height: 1.5; }
+#postprocessPunctHint { margin-top: 12px; }
+#openPunctSettings { display: inline-flex; align-items: center; gap: 6px; padding: 0; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+#openPunctSettings:hover { color: var(--accent); text-decoration: none; }
+#openPunctSettings .i { width: 15px; height: 15px; flex: none; }
+#openPunctSettings span { text-align: start; text-wrap: balance; }
+@media (max-width: 560px) {
+  #postprocessMatchModeField .choices button { padding-inline: clamp(2px, 5vw - 14px, 5px); }
+}
 @media (max-width: 840px) {
   .toolbox-page > .toolbox-sticky, .toolbox-page > .toolbox-content, .toolbox-page > .toolbox-footer { padding-inline: 14px; }
   .toolbox-directory { padding-right: 8px; }
@@ -4550,6 +4553,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   .project-toolbar { gap: 8px; }
   .toolbox-page > .toolbox-sticky { max-height: none; }
   .tune summary small { display: none; }
+  .tune summary::after { margin-inline-start: auto; }
 }
 
 /* OCR 工作区与自动后处理抽屉共用同一组选区控件。 */

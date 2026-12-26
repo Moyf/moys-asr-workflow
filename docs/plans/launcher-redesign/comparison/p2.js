@@ -109,7 +109,6 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
     run.classList.toggle("p2-away", supported);
     if (document.activeElement !== input) syncFile();
     syncModel();
-    labelPunctLink();
   }
   launcherRuntime.reviewToolbox = { refresh:render };
   new MutationObserver(syncModel).observe(provider, {attributes:true,attributeFilter:["disabled"]});
@@ -118,18 +117,6 @@ window.addEventListener("mawlauncherready", () => requestAnimationFrame(() => {
   const promptGroup = byId("postprocessPrompt")?.closest(".adv-group");
   promptGroup?.classList.add("p2-prompt");
   byId("postprocessComboOptions")?.classList.add("p2-combo");
-  function labelPunctLink() {
-    const link = byId("openPunctSettings");
-    if (!link || link.querySelector(".p2-link-icon")) return;
-    const text = link.textContent.replace(/[\u2699\uFE0F]+/gu, " ").replace(/\s+/g, " ").replace(/在 设置/gu, "在设置").trim();
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("class", "i p2-link-icon");
-    svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS(svg.namespaceURI, "use");
-    use.setAttribute("href", "#i-gear");
-    svg.append(use);
-    link.replaceChildren(svg, text);
-  }
   render();
 
   document.body.insertAdjacentHTML("beforeend", `

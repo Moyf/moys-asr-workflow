@@ -177,6 +177,19 @@ for (const theme of ['light', 'dark']) test(`production toolbox choices share se
     await expect(visible).toHaveCount(tool === 'ScriptAlignment' ? 1 : 2);
     for (const group of await visible.all()) {
       await expect(group).toHaveCSS('display', 'grid');
+      const layout = await group.evaluate(node => {
+        const label = document.getElementById(node.getAttribute('aria-labelledby')).getBoundingClientRect();
+        const choices = node.getBoundingClientRect(), field = node.parentElement;
+        const style = getComputedStyle(field);
+        return {
+          center: (choices.top + choices.bottom - label.top - label.bottom) / 2,
+          gap: choices.left - label.right,
+          right: field.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) - choices.right,
+        };
+      });
+      expect(Math.abs(layout.center)).toBeLessThan(1);
+      expect(layout.gap).toBeGreaterThanOrEqual(8);
+      expect(Math.abs(layout.right)).toBeLessThan(1);
       for (const index of [1, 0]) {
         const choice = group.locator('button').nth(index);
         await choice.click();
@@ -185,7 +198,7 @@ for (const theme of ['light', 'dark']) test(`production toolbox choices share se
         const idle = group.locator('[aria-pressed=false]');
         await expect(idle).toHaveCSS('box-shadow', 'none');
         if (theme === 'light') {
-          await expect(group).toHaveCSS('background-color', 'rgb(246, 246, 247)');
+          await expect(group).toHaveCSS('background-color', 'rgb(227, 227, 231)');
           await expect(group).toHaveCSS('border', '1px solid rgb(230, 230, 233)');
           await expect(choice).toHaveCSS('background-color', 'rgb(255, 255, 255)');
           await expect(choice).toHaveCSS('color', 'rgb(29, 29, 32)');
@@ -201,6 +214,25 @@ for (const theme of ['light', 'dark']) test(`production toolbox choices share se
       }
     }
   }
+});
+
+test('manuscript options link to punctuation settings and preserve the selected source', async ({ page }) => {
+  await openProduction(page);
+  await toolbox(page, 'toolboxMatchTab');
+  await page.locator('#matchOptions summary').click();
+  await page.locator('[data-match-mode=text]').click();
+  await expect(page.locator('#matchOptions')).toHaveCSS('border-top-width', '0px');
+  await expect(page.locator('#matchOptions .flip + .hint')).toHaveText(
+    '匹配前移除粗体、斜体、删除线、行内代码和高亮标记，只保留可见文字。');
+  const settings = page.locator('#openPunctSettings');
+  await expect(settings).toHaveAccessibleName('在设置中配置断句与保留符号');
+  await expect(settings.locator('svg use[href="#i-gear"]')).toHaveCount(1);
+  await settings.press('Enter');
+  await expect(page.locator('#settingsProcessingTab')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#punctuationSettingsSection')).toBeVisible();
+  await page.locator('#settingsButton').click();
+  await expect(page.locator('#toolboxMatchPanel')).toBeVisible();
+  await expect(page.locator('[data-match-mode=text]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('production translation drawer keeps the live bilingual checkbox and its change behavior', async ({ page }) => {

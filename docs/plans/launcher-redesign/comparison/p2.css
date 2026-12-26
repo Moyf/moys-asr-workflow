@@ -24,7 +24,7 @@
 /* 媒体工具的输入卡与共享字幕卡片保持同一底色和圆角。 */
 .revised #pageToolbox .toolbox-page .toolbox-input:not(#toolboxInputDropZone) { background:var(--bg-raised); border:0; border-radius:12px; padding:10px 12px; }
 .revised #pageToolbox .toolbox-input:not(#toolboxInputDropZone,.manuscript-source) .toolbox-input-heading { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:0 0 8px; }
-.revised #pageToolbox .toolbox-input-heading label { font-size:13px; font-weight:550; color:var(--text-secondary); }
+.revised #pageToolbox .toolbox-input-heading label, .revised #pageToolbox #toolboxAlignmentScriptLabel { font-size:13px; font-weight:550; color:var(--text-secondary); }
 .revised #pageToolbox .toolbox-input-name { font-size:12.5px; color:var(--text-muted); }
 
 /* 工具说明与分组标题。 */
@@ -83,32 +83,7 @@
 .revised #pageToolbox .toolbox-action-slot > button.primary { height:38px; min-height:38px; padding:0 18px; border-radius:10px; font-weight:600; }
 .revised #pageToolbox .toolbox-action-slot > button.ghost { height:38px; min-height:38px; }
 
-/* 处理选项：同一张灰底卡片，分段控件不再占满整行，设置入口改为次级链接。 */
-.revised #pageToolbox #matchOptions.tune { margin:16px 0 18px; padding:0 14px; border:0; border-radius:12px; background:var(--bg-raised); }
-.revised #pageToolbox #matchOptions > summary { padding:11px 0; min-height:46px; font-size:14px; font-weight:600; color:var(--text-primary); border-radius:0; }
-.revised #pageToolbox #matchOptions > summary:hover { background:transparent; }
-.revised #pageToolbox #matchOptions > summary svg { width:16px; height:16px; color:var(--text-muted); }
-.revised #pageToolbox #matchOptions > summary small { font-size:12.5px; color:var(--text-muted); }
-.revised #pageToolbox #matchOptions > summary::after { color:var(--text-muted); }
-.revised #pageToolbox #matchOptions .tune-body { margin:0; padding:12px 0 14px; border-top:1px solid var(--border-subtle); }
-.revised #pageToolbox #matchOptions .tune-body > .field:first-child { margin:0; }
-.revised #pageToolbox #matchOptions #matchModeTitle { margin:0; font-size:14px; font-weight:550; }
-.revised[data-theme="light"] #pageToolbox .choices { background:#e3e3e7; }
-/* 工具箱选项同行靠右，输入区和说明独占下一行。 */
-.revised #pageToolbox .field:has(> .choices) { display:flex; align-items:center; flex-wrap:wrap; gap:9px 12px; min-width:0; }
-.revised #pageToolbox .field > .choices { margin:0 0 0 auto; max-width:100%; }
-.revised #pageToolbox .field > .choices:not(.segmented) { flex:1 1 170px; max-width:min(100%,340px); }
-.revised #pageToolbox .toolbox-page .field:has(> .choices) > :is(.input-source,.hint,.match-previews) { flex:1 0 100%; min-width:0; margin:0; }
 .revised #pageToolbox .manuscript-source .workspace-file { margin-top:0; }
-.revised #pageToolbox .manuscript-source > .toolbox-input-heading { display:contents; }
-.revised #pageToolbox .manuscript-source .toolbox-input-name { order:1; flex-basis:100%; text-align:left; }
-.revised #pageToolbox .manuscript-source:has(> .toolbox-input-heading) > :is(.input-source,.hint) { order:2; }
-/* 口播输入说明原有内联上边距，改由选项行的 gap 统一控制。 */
-.revised #pageToolbox #toolboxRecordingInputMode ~ .hint { margin-top:0 !important; }
-.revised #pageToolbox #postprocessPunctHint { margin:12px 0 0; }
-.revised #pageToolbox #openPunctSettings.inline-link { display:inline-flex; align-items:center; gap:6px; padding:0; font-size:13px; font-weight:500; color:var(--text-secondary); }
-.revised #pageToolbox #openPunctSettings.inline-link:hover { color:var(--accent); text-decoration:none; }
-.revised #pageToolbox #openPunctSettings .p2-link-icon { width:15px; height:15px; flex:none; }
 
 /* 试跑结果：原文与改文对照，改动处高亮。 */
 #p2Result {
@@ -134,7 +109,6 @@
 .p2-actions button { height:36px; min-height:36px; padding:0 16px; border-radius:10px; }
 
 @media (max-width:560px) {
-  .revised #pageToolbox #postprocessMatchModeField .choices button { padding-inline:5px; }
   .revised #pageToolbox #postprocessComboOptions.p2-combo { grid-template-columns:minmax(0, 1fr); }
   .revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetSelect),
   .revised #pageToolbox #postprocessComboOptions.p2-combo > .field:has(#comboPresetName) { grid-column:1 / -1; }

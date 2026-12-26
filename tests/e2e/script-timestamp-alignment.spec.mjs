@@ -143,8 +143,10 @@ test('both alignment tools accept pasted manuscripts and keep their file inputs'
     await expect(page.locator(`#${prefix}ModeText`)).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(`#${prefix}Path`)).toBeHidden();
     await page.locator(`#${prefix}Text`).fill(draft);
-    const spacing = await page.locator(`#${prefix}Text`).evaluate(node =>
-      node.getBoundingClientRect().top - node.parentElement.previousElementSibling.getBoundingClientRect().bottom);
+    const spacing = await page.locator(`#${prefix}Text`).evaluate(node => {
+      const choices = node.closest('.manuscript-source').querySelector('.choices');
+      return node.getBoundingClientRect().top - choices.getBoundingClientRect().bottom;
+    });
     expect(spacing).toBeGreaterThanOrEqual(8);
     console.log(`${prefix} switch → textarea: ${spacing}px`);
     await page.locator(`#${prefix}Text`).locator('xpath=ancestor::div[contains(@class, "manuscript-source")]').screenshot({

@@ -896,7 +896,7 @@
             <button type="button" data-recording-mode="project" aria-pressed="true" data-i18n="toolbox_recording_input_project">使用已有原始 ASR 工程</button>
             <button type="button" data-recording-mode="recording" aria-pressed="false" data-i18n="toolbox_recording_input_audio">从录音开始</button>
           </div>
-          <p class="hint" style="margin-top:10px" data-i18n="toolbox_recording_input_hint">从录音开始会使用主界面当前 ASR 提供者、模型、音轨和输出位置；不执行文稿替换或 AI 自动后处理。额外内容默认保留。</p>
+          <p class="hint" data-i18n="toolbox_recording_input_hint">从录音开始会使用主界面当前 ASR 提供者、模型、音轨和输出位置；不执行文稿替换或 AI 自动后处理。额外内容默认保留。</p>
           <button id="cancelRecordingPreparation" class="ghost hidden" type="button" style="margin-top:10px" data-i18n="toolbox_recording_stop">停止转写</button>
         </div>
         <div id="toolboxAlignmentInputs" class="toolbox-alignment-inputs">
@@ -913,15 +913,13 @@
             <p id="toolboxAlignmentProjectPathError" class="field-error"></p>
           </div>
           <div class="field toolbox-input manuscript-source">
-            <div class="toolbox-input-heading">
-              <label id="toolboxAlignmentScriptLabel" for="toolboxAlignmentScriptPath" data-i18n="toolbox_alignment_input_script">校对文稿</label>
-              <span id="toolboxAlignmentScriptName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
-            </div>
+            <label id="toolboxAlignmentScriptLabel" for="toolboxAlignmentScriptPath" data-i18n="toolbox_alignment_input_script">校对文稿</label>
             <input type="hidden" id="toolboxAlignmentScriptMode" value="file">
             <div class="segmented choices" role="group" aria-labelledby="toolboxAlignmentScriptLabel">
               <button type="button" class="segment" id="toolboxAlignmentScriptModeText" aria-pressed="false" data-i18n="input_source_text">直接输入</button>
               <button type="button" class="segment active" id="toolboxAlignmentScriptModeFile" aria-pressed="true" data-i18n="input_source_file">从文件读取</button>
             </div>
+            <span id="toolboxAlignmentScriptName" class="toolbox-input-name empty" aria-live="polite" data-i18n="toolbox_input_empty">未选择文件</span>
             <div id="toolboxAlignmentScriptTextField" class="input-source hidden">
               <textarea id="toolboxAlignmentScriptText" rows="4" autocomplete="off" aria-describedby="toolboxAlignmentScriptTextError" data-i18n-placeholder="toolbox_script_text_placeholder" placeholder="在此输入或粘贴文稿"></textarea>
               <p id="toolboxAlignmentScriptTextError" class="field-error"></p>
@@ -1136,9 +1134,14 @@
                 <input id="postprocessCleanMarkdownSymbols" type="checkbox" role="switch">
                 <span data-i18n="toolbox_clean_markdown_symbols">清理 Markdown 符号</span>
               </label>
-              <p class="hint" data-i18n="toolbox_clean_markdown_symbols_hint">匹配前移除粗体、斜体、删除线、行内代码和 ==高亮== 标记，只保留可见文字。</p>
+              <p class="hint" data-i18n="toolbox_clean_markdown_symbols_hint">匹配前移除粗体、斜体、删除线、行内代码和高亮标记，只保留可见文字。</p>
             </div>
-           <p class="hint" id="postprocessPunctHint"><button id="openPunctSettings" class="inline-link" type="button" data-i18n="toolbox_punct_open_settings">在 ⚙️ 设置中配置断句与保留符号</button></p>
+            <p class="hint" id="postprocessPunctHint">
+              <button id="openPunctSettings" class="inline-link" type="button">
+                <svg class="i" aria-hidden="true"><use href="#i-gear"></use></svg>
+                <span data-i18n="toolbox_punct_open_settings">在设置中配置断句与保留符号</span>
+              </button>
+            </p>
           </div>
         </details>
       </section>
