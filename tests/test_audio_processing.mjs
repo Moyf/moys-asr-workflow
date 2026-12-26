@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { createScopedUndoNotice } from '../web/editor/state/editor-scoped-undo.js';
 import test from 'node:test';
 import { loadEditorModule } from './helpers/editor-module-loader.mjs';
 
@@ -57,7 +58,7 @@ function fixture(transport = async () => response(result())) {
       routes.push(route); return route;
     }
   }
-  const context = vm.createContext({ URL, AbortController, DOMException, setTimeout, clearTimeout, AudioContext,
+  const context = vm.createContext({ createScopedUndoNotice, queueMicrotask, URL, AbortController, DOMException, setTimeout, clearTimeout, AudioContext,
     location: { href: 'http://localhost/', origin: 'http://localhost' },
     document: { getElementById(id) { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); }, addEventListener() {} },
     MaweBoot: { DATA: editorUtils.makeProject([]), SERVER_CONFIG: { requestToken: 'token', bindingGeneration: 1, sourceMediaId: 'source-a' } },

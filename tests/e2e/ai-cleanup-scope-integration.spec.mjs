@@ -20,6 +20,7 @@ const INITIAL_ITEMS = [
 let directory;
 let server;
 let projectPath;
+let fontCoverage;
 
 function cue(id, start, end, text) {
   return { id, start, end, text, items: [{ text, start, end }] };
@@ -86,6 +87,22 @@ test.beforeEach(async ({ page }, testInfo) => {
   const withNeighbor = testInfo.title.startsWith('S3-T03');
   writeFileSync(projectPath, JSON.stringify(projectData({ neighbor: withNeighbor })), 'utf-8');
   server = await startServer(projectPath, mediaPath, await findFreePort());
+  // Projection cases share only this worker's installed fonts. Keep a real
+  // first scan when run alone, and let explicit rescans hit the new server.
+  const coverageUrl = new URL('/api/ass-font-coverage', server.url).href;
+  if (fontCoverage && /^S3-T0[456] /.test(testInfo.title)) {
+    await page.route(coverageUrl, route => route.request().method() === 'GET'
+      ? route.fulfill({ json: fontCoverage }) : route.continue(), { times: 1 });
+  } else if (!fontCoverage) {
+    page.on('response', async response => {
+      if (response.status() !== 200 || response.url() !== coverageUrl || response.request().method() !== 'GET') return;
+      const data = await response.json().catch(() => null);
+      if (data?.schema === 'moy.asr.font_coverage.v1' && Array.isArray(data.faces) && data.faces.length
+          && Array.isArray(data.cmaps) && Array.isArray(data.fallbacks)) {
+        fontCoverage = data;
+      }
+    });
+  }
   await disableOnboarding(page);
   await page.addInitScript(() => {
     localStorage.setItem('moy.asr.editor.settings.v1', JSON.stringify({ autoSaveProject: false }));

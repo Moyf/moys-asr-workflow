@@ -150,17 +150,10 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     server.shutdown()
                     thread.join(timeout=5)
 
-    def test_about_release_url_targets_the_build_tag_and_dev_release_list(self) -> None:
-        version = edit.get_app_version()
-        self.assertEqual(
-            edit.get_app_release_url(),
-            f"https://github.com/Moyf/moys-asr-workflow/releases/tag/v{version}",
-        )
-        with mock.patch("edit.get_app_version", return_value="1.9.0-dev.2"):
-            self.assertEqual(
-                edit.get_app_release_url(),
-                "https://github.com/Moyf/moys-asr-workflow/releases",
-            )
+    def test_about_release_url_targets_the_website_release_list(self) -> None:
+        project = server_editor.load_blank_project(str(self.stickers))
+        page = server_editor.build_server_page(project).decode("utf-8")
+        self.assertIn('href="https://moyf.github.io/moys-asr-workflow/releases/"', page)
 
     def test_gap_removed_intervals_are_ordered_integer_milliseconds(self) -> None:
         self.assertEqual(
@@ -2570,6 +2563,11 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertTrue(result["ok"])
                 self.assertEqual(result["onboardingStatus"], "completed")
                 self.assertEqual(server.settings.onboarding_status, "completed")
+                self.assertEqual(server_editor.read_server_settings(settings_path).onboarding_status, "completed")
+
+                status, result = post("/api/settings", {"onboardingStatus": "skipped"})
+                self.assertEqual(status, 200)
+                self.assertEqual(result["onboardingStatus"], "completed")
                 self.assertEqual(server_editor.read_server_settings(settings_path).onboarding_status, "completed")
 
                 status, result = post("/api/settings", {"onboardingStatus": "unknown"})

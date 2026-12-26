@@ -1,0 +1,1071 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MAW · 工具箱与工程交互设计稿</title>
+<style>
+*{box-sizing:border-box} :root{color-scheme:dark;--bg:#1c1c20;--card:#26262c;--field:#303037;--edge:#393940;--text:#f2f0ef;--sub:#b4b0ac;--acc:#f59d4a;--tint:#40342e}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;flex:none}.icon-sprite{position:absolute;width:0;height:0}
+button,input,textarea,select{font:inherit;color:inherit;border:1px solid #46464e;background:var(--field);border-radius:9px;padding:8px 13px;min-width:0}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap;transition:background .15s}button:hover{background:#404047}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.flat{background:transparent;border-color:transparent;color:var(--sub);padding:6px 9px}button.flat:hover{background:#ffffff0c;color:var(--text)}button.main{color:#24170b;background:var(--acc);border-color:transparent;font-weight:650;padding-inline:19px}button.main:hover{background:#ffb266}
+button.link{color:var(--acc);background:none;border:0;padding:4px}small,.dim{color:var(--sub);font-size:13px}b{font-weight:600}.line,header,footer,.bar,.row,.item{display:flex;align-items:center;gap:12px}.grow{flex:1;min-width:0}h1,h2,h3,p{margin:0}h1{font-size:25px}h2{font-size:18px}h3{font-size:15px}hr{border:0;border-top:1px solid var(--edge);margin:20px 0}
+nav{width:72px;position:fixed;inset:0 auto 0 0;display:flex;align-items:center;flex-direction:column;gap:4px;padding:14px 7px;background:var(--card);border-right:1px solid var(--edge)}nav img{width:42px;border-radius:13px;margin-bottom:14px}nav button{background:none;border:0;color:var(--sub);width:100%;height:54px;flex-direction:column;gap:3px;font-size:12px}nav svg{width:19px;height:19px}nav button.on,.on{color:var(--acc);background:var(--tint);font-weight:600}
+main{margin-left:72px}header{height:60px;padding:0 24px;gap:22px;font-size:13px}header strong{font-size:17px}header small{margin-left:8px;font-weight:400}header span{display:inline-flex;align-items:center;gap:6px}
+#view{width:min(100% - 60px,864px);margin:22px auto 52px}.bar{margin-bottom:24px;gap:10px}.card,dialog{background:var(--card);border:1px solid var(--edge);border-radius:15px;box-shadow:0 3px 6px #0002}.pad{padding:22px 24px}.count{font-size:13px;background:var(--field);color:var(--sub);padding:1px 8px;border-radius:15px}.search{display:flex;align-items:center;gap:8px;background:#1e1e23;border:1px solid #404047;color:var(--sub);padding:0 12px;border-radius:9px}.search input{width:196px;background:none;border:0;padding:7px 0;color:var(--text)}
+#list{padding:0 24px}.row{padding:15px 0;gap:15px;border-top:1px solid var(--edge)}.row:hover{background:#ffffff03}.file{width:39px;height:43px;display:grid;place-items:center;color:#edab6c;background:#f59d4a10;border-radius:9px}.file svg{width:22px;height:22px}.row small,.clip{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.row small{margin-top:3px;font-size:12px}.row time{font-size:13px;color:var(--sub);min-width:76px;text-align:right}.row button{padding:5px 13px;font-size:13px}.row button.more{padding:5px 7px;font-size:18px;line-height:20px}.missing .file,.missing time{color:#dfa899;background:none}.missing b{color:var(--sub)}.note{border-top:1px solid var(--edge);margin:0 24px;padding:13px 0;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--sub)}.note button{font-size:12px}
+footer{margin-top:16px;color:var(--sub);font-size:13px;gap:8px}footer i{display:block;background:#939098;width:7px;height:7px;border-radius:50%}dialog{width:min(480px,95%);padding:24px;color:inherit}dialog::backdrop{background:#09090bab}dialog h2{overflow-wrap:anywhere}dialog p{color:var(--sub);margin:10px 0 20px}dialog .action{display:flex;width:100%;margin-top:7px;justify-content:start}dialog input:not([type=checkbox]),textarea{width:100%;margin-top:8px}input[type=checkbox],input[type=radio]{accent-color:var(--acc)}label{display:block;margin-top:13px}
+.split{display:grid;grid-template-columns:192px minmax(0,1fr);align-items:start;gap:23px}.tools{padding-right:16px;border-right:1px solid var(--edge)}.tools h3{font-size:12px;font-weight:500;color:var(--sub);margin:0 10px 8px;letter-spacing:.08em}.tools h3:not(:first-child){margin-top:23px}.tools button{width:100%;justify-content:start;background:transparent;color:#d7d4d1;padding:8px 12px;gap:12px;border:0;margin:1px 0}.tools button:hover{background:var(--field)}.tools button.on{color:var(--acc);background:var(--tint)}.tools button:not(.on) svg{color:var(--sub)}
+.work{padding:25px 27px}.work h2{font-size:21px}.work p{color:var(--sub);font-size:13px;margin-top:6px}.work h3{margin:23px 0 10px}.item{border:1px solid #424249;background:#2c2c32;padding:12px 14px;border-radius:10px}.item>svg{color:var(--acc)}.item button{font-size:13px;padding:5px 10px}
+textarea{padding:14px;resize:vertical;height:158px;line-height:1.9;background:#202025;border-color:#414148}details{margin-top:19px;border-top:1px solid var(--edge);padding:16px 0}summary{cursor:pointer;color:#ddd9d6}summary small{float:right}details label{font-size:13px;color:var(--sub)}.bottom{border-top:1px solid var(--edge);padding-top:18px;margin-top:4px}.empty{padding:56px;text-align:center;color:var(--sub)}#toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);border:1px solid #55545d;border-radius:12px;background:#38383e;padding:12px 22px;box-shadow:0 6px 18px #0004;z-index:9}#toast:empty{display:none}
+@media(max-width:900px){#view{width:calc(100% - 36px);margin-top:12px}.split{grid-template-columns:150px minmax(0,1fr);gap:16px}.tools{padding-right:10px}.work{padding:18px}.row{gap:9px}.bar{gap:6px}.bar button{padding-inline:9px}.work summary small{display:none}header{gap:12px}}
+@media(max-width:720px){nav{width:54px}main{margin-left:54px}header>span,header small,.row time,.row .file,.note>svg{display:none}.bar,.line,footer,.note{flex-wrap:wrap}.split{display:block}.tools{display:flex;overflow:auto;border:none;margin-bottom:14px}.tools h3{display:none}.pad,#list{padding-inline:12px}.search{width:100%}.search input{width:100%}.note{margin-inline:12px}.bar h1{font-size:21px}.work{padding:14px}#view{width:calc(100% - 20px)}.row button{padding:6px}.row{gap:4px}.row b{font-size:13px}}
+details.tune{border:1px solid var(--border,#424249);border-radius:12px;overflow:hidden;padding:0;background:var(--bg-raised,#2d2d33);margin:18px 0}
+.tune summary{display:flex;align-items:center;gap:10px;cursor:pointer;padding:14px 16px;list-style:none;color:inherit;font-size:14px;font-weight:600}
+.tune summary::-webkit-details-marker{display:none}
+.tune summary:hover{background:var(--accent-soft,#ffffff08)}
+.tune summary svg{color:var(--accent,#f59d4a)}
+.tune summary::after{content:"";width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);margin:-4px 3px 0}
+.tune[open] summary::after{transform:rotate(225deg);margin-top:4px}
+.tune summary small{margin-left:auto;color:var(--text-muted,#bab7b5);font-size:12px;font-weight:400;text-align:right}
+.tune-body{margin:0 16px;padding:16px 0;border-top:1px solid var(--border,#44444d)}
+.choices{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);max-width:100%;gap:4px;border-radius:10px;background:var(--bg-app,#1e1e22);padding:4px}
+.choices button{min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance;font-size:13px;padding:8px;border:none;border-radius:7px;color:var(--text-secondary,#bdb9b5);background:transparent}
+@media (hover:hover){
+ .choices button[aria-pressed=false]:enabled:hover{background:#ffffff12;color:var(--text)}
+}
+.choices button[aria-pressed=true]{color:var(--accent,#f59d4a);background:var(--accent-soft,#44372c)}
+.tune .flip{display:flex;align-items:center;justify-content:space-between;margin-top:17px;gap:8px;cursor:pointer}
+.tune .flip input[type=checkbox]{appearance:none;width:34px;height:20px;min-width:34px;padding:3px;margin:0;border:0;border-radius:12px;background:#75757e;display:block;cursor:pointer}
+.tune .flip input[type=checkbox]:checked{background:var(--accent,#f59d4a)}
+.tune .flip input[type=checkbox]::before{content:"";display:block;width:14px;height:14px;background:white;border-radius:50%}
+.tune .flip input[type=checkbox]:checked::before{transform:translateX(14px);background:#29201a}
+.tune-body small{display:block;margin-top:7px}
+.folder-row{display:flex;gap:9px;margin-top:8px}.folder-row input{margin-top:0!important}.folder-row.hover input{outline:2px dashed var(--acc)}.folder-row button{color:var(--acc)} :root{--stroke:#46464e;--muted:#aaa8ae;--bg2:#212126}
+[hidden]{display:none!important}
+#view:has(.studio){width:min(930px,100% - 44px);margin:0 auto}
+.studio{height:calc(100dvh - 76px);grid-template-columns:186px minmax(0,1fr);gap:22px;align-items:stretch;min-height:380px}
+.studio .tools,.pane{overflow:auto;scrollbar-width:thin;scrollbar-color:#55545c transparent;overscroll-behavior:contain}
+.studio .tools{padding:5px 10px 14px 0}
+.tools .directory{margin:0 0 16px 10px;font-size:20px}
+.studio .tools h3{margin:16px 10px 6px;font-weight:600}
+.studio .tools button{padding:7px 11px;gap:10px;font-size:14px;min-height:35px}
+.studio .tools svg{width:17px;height:17px}
+.dot{width:7px;height:7px;border:1px solid #706f78;margin-left:auto;border-radius:50%;flex:none}
+.dot.lit{background:var(--acc);border-color:var(--acc)}
+.tools .key{display:block;margin:12px 8px 0;font-size:12px;line-height:1.7}
+.studio .work{padding:0;display:grid;grid-template-rows:minmax(0,1fr) auto;overflow:hidden}
+.pane{padding:22px 25px 24px;min-width:0}
+.studio .bottom{margin:0;padding:14px 24px;box-shadow:0 -3px 12px #14141820;flex-wrap:wrap;background:#29292f}
+.bottom label,.studio label,.config label{margin:0;font-size:13px;color:#dddade}
+.bottom label{display:flex;align-items:center;gap:10px}
+.bottom select{width:auto;margin:0}
+.work .lead{margin:6px 0 22px;font-size:14px}
+.studio h3,.config h3{font-size:14px;font-weight:600;margin:0}
+.group{margin-top:20px}
+.studio .item,.config .item{padding:8px 10px 8px 14px;gap:10px;min-height:48px}
+.studio .item button,.config .item button{padding:5px 8px}
+.studio .item button svg,.config .item button svg{width:17px;height:17px}
+.studio .item>span{font-size:14px}
+.studio small,.config small{font-size:12.5px;display:block;line-height:1.55}
+.work .hint,.config .hint{margin-top:7px}
+.work .sect,.config .sect{display:flex;align-items:center;gap:10px;margin-bottom:9px;min-height:22px;flex-wrap:wrap}
+.sect > .choices{flex:none;gap:2px;padding:3px;border-radius:8px}
+.sect > .choices button{white-space:nowrap;line-height:18px;padding:3px 10px;border-radius:5px}
+.pair,.quad,.region{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.quad{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.region{grid-template-columns:minmax(0,1fr) 43%;align-items:center}
+.studio :is(input:not([type=checkbox]),select,textarea),.config :is(input:not([type=checkbox]),select,textarea){width:100%;margin:7px 0 0;padding:8px 10px;font-size:14px}
+.studio .bottom select{margin:0;width:auto}
+.studio textarea,.config textarea{height:104px;display:block;line-height:1.65;min-height:62px}
+button:disabled{opacity:.5;cursor:default}
+.studio .link,.config .link{font-size:13px;padding:0;white-space:normal;text-align:left}
+.studio .link:hover,.config .link:hover{text-decoration:underline}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;min-height:26px}
+.switch input{appearance:none;width:34px;height:20px;flex:none;border:1px solid #626169;border-radius:24px;background:#38383e;padding:2px;margin:0;cursor:pointer}
+.switch input:before{content:'';display:block;width:14px;height:14px;border-radius:50%;background:#b9b7b4;transition:transform .14s}
+.switch input:checked{background:var(--acc);border-color:var(--acc)}
+.switch input:checked:before{transform:translateX(14px);background:#332211}
+.switch span{color:var(--text);font-size:14px}
+.studio .tune{margin:19px 0 0}
+.studio .tune summary{font-size:14px;padding:12px 14px;gap:9px}
+.studio .tune summary small{font-size:12px;display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.tune-body>:first-child{margin-top:0}
+.tune-body p{white-space:pre-line;margin:0}
+.surface{padding:14px 16px;border-radius:11px;background:var(--bg2);border:1px solid var(--edge);overflow-wrap:anywhere;line-height:1.7}
+.surface .line+.line{border-top:1px solid var(--edge);margin-top:9px;padding-top:9px}
+.studio .subtle{padding:5px 9px;font-size:13px}
+.accent,.studio .accent{color:var(--acc)}
+.ok{color:#8ed4b7}
+.error{color:#ffad9c}
+.tag{font-size:12px;display:inline-flex;align-items:center;gap:6px;color:#f4b371;background:#f59d4a14;border-radius:6px;padding:3px 8px}
+header .tag{margin-left:12px;font-weight:400}
+.frame{border-radius:8px;aspect-ratio:16/9;position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(#384357,#97786d 65%,#343745 66%);box-shadow:inset 0 0 0 1px #ffffff20}
+.frame svg{position:absolute;width:100%;height:100%;stroke:none}
+.frame .caption{position:absolute;bottom:9%;font-size:12px;left:0;width:100%;text-align:center;color:white;text-shadow:0 1px 3px #000,0 1px 2px #000}
+#rect{position:absolute;border:1.5px solid var(--acc);box-shadow:0 0 0 600px #11111acc;background:#ffa24b09;border-radius:2px}
+#rect::before,#rect::after{content:'';position:absolute;width:6px;height:6px;background:var(--acc);border-radius:1px}
+#rect::before{left:-1px;top:-1px}#rect::after{right:-1px;bottom:-1px}
+.frame code{position:absolute;font-size:10px;top:7px;left:8px;border-radius:4px;padding:1px 5px;background:#131316a6;color:#eee}
+#thresh{padding:0;accent-color:var(--acc);margin:0;cursor:pointer}
+#threshold{max-width:84px;margin:0;padding:6px 8px;font-variant-numeric:tabular-nums}
+#decision{margin-top:7px}
+.studio .detail{font-size:13px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
+.line.wrap{flex-wrap:wrap;gap:8px}
+.studio .result{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.result button{padding:4px 9px;font-size:12px;max-width:100%}
+.config .main{margin-top:21px}
+.config .line{flex-wrap:wrap}
+.config .action small{margin-left:auto}
+.config .surface{margin-top:14px}
+.config small{margin-top:6px}
+.config .saved{padding-top:8px}
+.studio .sample{color:var(--acc);font-variant-numeric:tabular-nums;font-size:13px}
+.studio .spectrum{height:72px;display:flex;align-items:center;gap:2px;margin:12px 0}
+.spectrum i{flex:1;background:#f6ac65;border-radius:2px}
+.spectrum.heat{background:linear-gradient(#392839,#883e44,#bd6140,#ffd175);align-items:start;gap:0;transform:scaleY(-1)}
+.spectrum.heat i{border-radius:0;background:#1d1d23}
+dialog{max-height:90dvh;scrollbar-width:thin;overflow-wrap:anywhere}
+@media(max-width:920px){
+ #view:has(.studio){width:calc(100% - 26px)}
+ .studio{grid-template-columns:152px minmax(0,1fr);gap:12px}
+ .studio .tools button{gap:8px;padding:7px 8px}
+ .pane{padding:18px}
+ .studio .bottom{padding:12px 16px;gap:8px}
+ .region,.pair{gap:11px}
+ .quad{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .studio .bottom .main{padding-inline:11px}
+}
+@media(max-width:720px){
+ .studio{height:auto;display:block}
+ .studio .tools{display:flex;padding:0 0 7px;gap:3px}
+ .tools .directory,.tools .key,.tools .dot{display:none}
+ .studio .tools button{width:auto;flex:none}
+ .studio .work{display:block}
+ .studio .pane{overflow:visible;padding:14px}
+ .region,.pair{grid-template-columns:1fr}
+ .studio .bottom{padding:12px}
+ .studio .bottom .grow:empty{display:none}
+ .studio .tune summary small{white-space:normal}
+ .frame{max-width:320px}
+}
+.studio .bookmark{fill:var(--acc);stroke:none;width:14px;height:16px;flex:none}
+.studio .tools button .bookmark{margin-left:auto;width:14px;height:15px}
+.studio .tools button:not(.on) svg.bookmark{color:var(--acc)}
+.config select{width:100%;margin-top:8px}
+
+.studio .tools h3{margin:13px 10px 5px}
+.studio .tools button{padding-block:6px;min-height:33px}
+.studio .tools{padding-bottom:4px}
+.studio .tools .directory{margin-bottom:12px}
+.studio .pane{padding-top:20px}
+.studio .pane>.group{margin-top:18px}
+.studio .lead{margin-bottom:18px}
+.studio .bottom label{flex:none}
+.studio .bottom select{padding:8px}
+dialog .bookmark{color:var(--acc);fill:currentColor}
+#toast{pointer-events:none}
+@media(max-width:890px){
+ .studio .bottom label{gap:7px}
+ .studio .bottom select{padding-inline:6px;font-size:13px}
+}
+@media(max-width:810px){
+ .studio .bottom{padding-inline:12px}
+ .studio .bottom .main{padding-inline:9px;font-size:13px}
+}
+@media(max-width:720px){
+ .studio .bottom{gap:10px}
+}
+.studio .tool-pin{gap:8px;border-radius:9px;padding:6px 9px;min-height:34px;background:#ffffff08}
+.studio .tool-pin:hover{background:#ffffff10}
+.studio .tool-pin span{font-size:13px;color:var(--sub)}
+.studio .tool-pin .bookmark{fill:none;stroke:var(--sub);stroke-width:2}
+.studio .tool-pin:has(:checked) .bookmark{fill:var(--acc);stroke:var(--acc)}
+.studio .tool-pin:has(:checked) span{color:var(--text)}
+.studio .tool-pin input{margin-left:3px}
+
+.interactive-region{border-radius:2px;touch-action:none;user-select:none;-webkit-user-select:none}
+.interactive-region code{pointer-events:none}
+.interactive-region #rect{border:0;box-shadow:inset 0 0 0 1.5px var(--acc),0 0 0 600px #11111acc}
+.interactive-region #rect:before,.interactive-region #rect:after{display:none}
+.interactive-region #rect i{position:absolute;width:7px;height:7px;border:solid var(--acc);border-width:3px 0 0 3px;border-radius:2px 0 0;pointer-events:none}
+.interactive-region #rect i:nth-child(1){left:0;top:0}
+.interactive-region #rect i:nth-child(2){right:0;top:0;transform:rotate(90deg)}
+.interactive-region #rect i:nth-child(3){right:0;bottom:0;transform:rotate(180deg)}
+.interactive-region #rect i:nth-child(4){left:0;bottom:0;transform:rotate(270deg)}
+.interactive-region.dragging #rect{background:#ffa24b1f}
+.studio .region-tip{margin:10px 0 0;color:var(--sub);font-size:12.5px}
+.region-tip+.group{margin-top:10px}
+#bounds:empty{display:none}
+
+
+.pane:has([data-k=green]){scrollbar-gutter:stable}
+.studio .item[aria-disabled=true]{opacity:.56;cursor:not-allowed}
+.studio .item[aria-disabled=true] > *{pointer-events:none}
+
+:root{--bg-overlay: #2e2e34;--border-strong: #55555e;--text-primary: #f3f1ee;}
+.mawe-tooltip {
+  position: fixed;
+  left: 0; top: 0;
+  z-index: 1200;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.mawe-tooltip.show { opacity: 1; transform: translate(0, 0); }
+.mawe-tooltip .mawe-tooltip-text {
+  position: fixed;
+  left: 0; top: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 320px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-overlay);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+}
+.mawe-tooltip .mawe-tooltip-arrow {
+  position: fixed;
+  left: 0; top: 0;
+  width: 14px; height: 14px;
+  pointer-events: none;
+}
+.mawe-tooltip .mawe-tooltip-arrow::before {
+  content: "";
+  position: absolute;
+  left: 2px; top: 2px;
+  width: 10px; height: 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-overlay);
+  transform: rotate(45deg);
+}
+/* 保留指向目标的那半菱形：below=气泡在下、箭头朝上；above 反之；
+   right=气泡在右、箭头朝左；left 反之。多留 1px 由 JS 侧偏移覆盖气泡边框线。 */
+.mawe-tooltip .mawe-tooltip-arrow.below { clip-path: polygon(0px 7px, 14px 7px, 7px 0px); }
+.mawe-tooltip .mawe-tooltip-arrow.above { clip-path: polygon(0px 7px, 14px 7px, 7px 14px); }
+.mawe-tooltip .mawe-tooltip-arrow.right { clip-path: polygon(7px 0px, 7px 14px, 0px 7px); }
+.mawe-tooltip .mawe-tooltip-arrow.left  { clip-path: polygon(7px 0px, 7px 14px, 14px 7px); }
+.ai .tools .empty-preset{padding:4px 10px;color:#aaa8ae;font-size:12px}
+.ai .tools button .clip{max-width:100%}
+.ai .tools h3:not(:first-child){margin-top:23px}
+.ai h2{overflow-wrap:anywhere}
+.ai .file{width:34px;height:36px}
+.ai .ai-input{border-block:1px solid var(--edge);margin:16px 0 0;padding:14px 0}
+.ai .ai-input small{margin-top:3px}
+.ai .sect .link>svg{width:16px;height:16px}
+.ai #instruction{height:106px;padding:12px 14px}
+.ai #scope{width:auto;margin:0;padding:5px 9px;font-size:13px}
+.ai .policy{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ai .policy label{padding:12px 12px;display:flex;align-items:flex-start;gap:10px;border:1px solid var(--edge);background:var(--bg2);border-radius:10px;cursor:pointer}
+.ai .policy label:has(input:checked){background:#322e2c;border-color:#6e5240}
+.ai .policy b{color:var(--text);font-size:14px}
+.ai .policy small{margin-top:4px}
+.ai .policy input,.ai .pick input{width:16px;height:16px;accent-color:var(--acc);flex:none;margin:2px 0 0;cursor:pointer}
+.ai .proposal{padding:14px 16px;border:1px solid #414147;border-radius:11px;background:#2b2b32}
+.ai .proposal:has(input:checked){border-color:#866246}
+.ai .proposal+.proposal{margin-top:12px}
+.ai .proposal .line{flex-wrap:wrap;gap:10px}
+.ai .pick{display:flex;gap:8px;align-items:center;cursor:pointer}
+.ai .proposal small{font-variant-numeric:tabular-nums}
+.ai .explain{margin-top:10px}
+.ai .diff,.ai .timeline{margin-top:12px;background:#222227;padding:10px 12px;border-radius:8px}
+.ai .diff ins,.ai .diff del{display:inline-block;padding:0 5px;border-radius:4px}
+.ai .diff ins{color:#95e0c1;background:#244138;text-decoration:none;margin-right:2px}
+.ai .diff del{color:#f4aa9a;background:#4a302f;margin-right:5px}
+.ai .blocked{color:#f5ba7e;font-size:13px}
+.ai .timeline{display:grid;grid-template-columns:1fr auto 1.15fr;align-items:center;gap:10px}
+.ai .timeline>div{background:#30413d;border-left:2px solid #79baab;border-radius:4px;color:#d1eee5;padding:6px 10px}
+.ai .timeline small{font-size:12px;color:#bbcdc9}
+.ai .timeline>small{color:#e6c9ac}
+.ai .bottom small{margin-top:2px}
+.ai .bottom button:disabled{cursor:not-allowed}
+.config pre{font-size:13px;white-space:pre-wrap}
+@media(max-width:920px){.ai .policy label{padding:10px;gap:8px}.ai .timeline{padding:7px;gap:6px}.ai .timeline>div{padding:5px 6px}.ai .proposal{padding:12px}.ai #instruction{height:122px}}
+@media(max-width:720px){.ai .tools .empty-preset{display:none}.ai .policy{grid-template-columns:1fr}.ai .timeline{grid-template-columns:1fr}.ai .tools .clip{max-width:130px}.ai .ai-input{flex-wrap:nowrap}}
+
+.config label:has(#timeDelta){margin-top:14px}
+
+</style>
+<svg class="icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-stack" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5"/></symbol>
+    <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><path d="M8 2l1.9 1.9M16 2l-1.9 1.9M9 7.1V6a3 3 0 0 1 6 0v1.1M12 20a6 6 0 0 1-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3a6 6 0 0 1-6 6zM12 20v-9M6.5 13H3M21 13h-3.5M4 21a4 4 0 0 1 3-3.4M20 21a4 4 0 0 0-3-3.4M4 7a4 4 0 0 0 3 3.4M20 7a4 4 0 0 1-3 3.4"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2.5M15 22v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12 12 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V22"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+    <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+    <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+    <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></symbol>
+    <symbol id="i-language" viewBox="0 0 24 24"><path d="M3 5h12M9 3v2M5 5c0 6 7 10 7 10M13 5c0 6-7 10-10 10M14 21l4-10 4 10M15.5 17h5"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13M9 8l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M3 10v4M7 6v12M12 3v18M17 7v10M21 10v4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V4h6l3 3h9v13H3z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></symbol></svg>
+<nav id="rail"></nav><main><header><strong>Moy's ASR Workflow <small>v2.0</small><span class="tag">交互演示</span></strong><div class="grow"></div><span>新功能</span><span><svg><use href="#i-heart"/></svg>支持 MAW</span><span><svg><use href="#i-sun"/></svg></span></header><div id="view"></div></main>
+<dialog id="modal" closedby="any"></dialog><div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s),ic=s=>'<svg aria-hidden="true"><use href="#i-'+s+'"/></svg>',v=$('#view'),m=$('#modal');
+let wrapDemo=0,cleanDemo=true;let timer,active=0,chosen='',source='Orca 与 Paseo · 粗剪.mosp',enabled=true,draft='我们今天来聊聊 Orca 和 Paseo。\n这两款工具，我在剪辑时都会用到。\n先从我最常用的工作流程说起。',fileMode=false;
+function tell(t='设计稿演示，不会操作本地文件'){clearTimeout(timer);$('#toast').textContent=t;timer=setTimeout(()=>$('#toast').textContent='',2600)}
+function pop(title,body){m.innerHTML='<div class="line"><h2 class="grow">'+title+'</h2><button class="flat" aria-label="关闭" onclick="m.close()">'+ic('x')+'</button></div>'+body;m.append(sharedTip);m.showModal()}
+function act(t,a){return '<button class="action" onclick="m.close();'+a+'">'+t+'</button>'}
+function go(to){
+ $('#rail').innerHTML='<img alt="MAW" src="__LOGO__">'+['转写','批量','工具箱','工程','帮助','设置'].map((x,i)=>(i===4?'<div class="grow"></div>':'')+'<button class="'+(to===i?'on':'')+'" onclick="'+([0,1,2,3].includes(i)?'go('+i+')':i===5?'openSettingsMenu()':'tell()')+'">'+ic(['mic','stack','tool','doc','help','gear'][i])+x+'</button>').join('');
+
+ const aiButton=document.createElement('button');aiButton.id='navAI';aiButton.innerHTML=ic('spark')+'AI 处理';aiButton.classList.toggle('on',to===6);aiButton.onclick=()=>go(6);
+ $('#rail button:nth-of-type(3)').after(aiButton);
+ if(to===0||to===1)task(to===1);else{
+  exitTask();
+  if(to===6){if(!aiOpened)return pickAI('k0');drawAI()}
+  else if(to===3)projects();
+  else {if(active>=4&&active<=8)active=lastTool;toolbox()}
+ }window.scrollTo(0,0)
+}
+let entries=[
+ ['Orca 与 Paseo · 粗剪.mosp','D:/剪辑/工具对比/工程','刚刚'],
+ ['MAW 剪辑教程 · 文稿校对.mosp','D:/剪辑/MAW 教程/字幕','32 分钟前'],
+ ['桌面工作流 · 第三期.mosp','D:/视频/桌面工作流/03','昨天'],
+ ['访谈录音 · 字幕精修.mosp','E:/访谈/冬季特辑','12 月 16 日'],
+ ['Orca 与 Paseo · 粗剪.mosp','D:/归档/工具对比/初版',''],
+ ['外景补录 · 原始转写.mosp','E:/外景/录音','',true]];
+function projects(){v.innerHTML=`<div class="bar"><h1>工程</h1><div class="grow"></div><button class="flat" onclick="tell('演示 · 打开示例工程')">示例工程</button><button onclick="tell('演示 · 打开空白编辑器')">空白编辑器</button><button class="main" onclick="openFile()">${ic('folder')}打开工程…</button></div>
+<div class="card"><div class="line pad"><h2>最近工程</h2><span class="count" id="count"></span><div class="grow"></div><label style="margin:0" class="search">${ic('search')}<input id="q" type="search" placeholder="搜索文件名或路径" oninput="listing()" aria-label="搜索文件名或路径"></label></div><div id="list"></div>
+<div class="note">${ic('clock')}<span class="grow">仅在本机记录，最多保留 30 条。</span><button class="link" onclick="historyOptions()">管理记录</button></div></div>
+<footer><i></i>本机编辑器未启动<span class="grow"></span><button class="flat" onclick="server()">${ic('sliders')}服务设置</button></footer>`;listing()}
+function listing(){let out='',n=0;entries.forEach(([name,path,time,lost],i)=>{if(!enabled||!(path+'/'+name).toLowerCase().includes($('#q').value.toLowerCase()))return;n++;
+out+=`<div class="row ${lost?'missing':''}"><div class="file">${ic('doc')}</div><div class="grow"><b class="clip" data-title="${esc(name)}">${esc(name)}</b><small data-title="${esc(path)}">${esc(path)}</small></div><time>${lost?'文件丢失':time}</time><button onclick="${lost?'relocate('+i+')':'launch('+i+')'}">${lost?'重新定位':'打开'}</button><button class="flat more" aria-label="更多操作" onclick="more(${i})">···</button></div>`});
+$('#count').textContent=n;$('#list').innerHTML=out||'<div class="empty">'+(!enabled?'已关闭最近工程记录':$('#q').value?'没有匹配的工程':'还没有最近工程。打开工程后会显示在这里。')+'</div>'}
+function launch(i){if(entries[i]===fresh)return checkEditor();tell('演示 · 打开 '+entries[i][0])}
+function more(i){let [name,path,,lost]=entries[i];pop(name,'<p>'+path+'</p>'+(lost?'':act(ic('sliders')+'填入路径并设置媒体…','openFile('+i+')')+act(ic('tool')+'在工具箱中使用','useTool('+i+')')+act(ic('folder')+'打开所在文件夹','tell()'))+act(ic('x')+'从最近工程移除','entries.splice('+i+',1);listing()'))}
+function useTool(i){source=entries[i][0];chain.length=0;active=0;go(2)}
+function relocate(i){pop('重新定位工程','<p>'+entries[i][0]+'</p>'+act('模拟选择新位置','entries['+i+'][1]=\'D:/新位置\';entries['+i+'][3]=false;listing()'))}
+function openFile(i){pop('打开工程',`<label for="fileEntry">工程文件</label><div class="folder-row" ondragover="event.preventDefault();this.classList.add('hover')" ondragleave="this.classList.remove('hover')" ondrop="event.preventDefault();this.classList.remove('hover');pickDemo(event.dataTransfer.files)"><input id="fileEntry" placeholder="拖入 .mosp 工程或粘贴路径" value="${esc(entries[i]?entries[i][1]+'/'+entries[i][0]:chosen)}"><button data-tooltip-focus aria-label="选择工程文件" onclick="$('#nativeFile').click()">${ic('folder')}</button></div><input type="file" id="nativeFile" hidden accept=".mosp,.json" onchange="pickDemo(this.files)"><small id="picked"></small><details><summary>关联媒体（可选）</summary><label>媒体文件<input placeholder="工程找不到媒体时，可手动指定"></label><label><input type="checkbox"> 记住关联，更新工程并保留备份</label></details><button class="main" onclick="chosen=m.querySelector('input').value;m.close();tell()">打开工程</button>`)}
+function historyOptions(){pop('管理最近工程','<p>启动器与编辑器中的同一路径只显示一次。清除后不再显示旧记录，不会删除工程文件。</p>'+act(enabled?'关闭记录':'开启记录','enabled=!enabled;listing()')+act('清除记录','entries=[];listing()'))}
+function server(){pop('本机编辑器','<label>端口<input value="8250"></label>'+act('刷新状态','tell()')+act('打开编辑器','tell()'))}
+
+__TOOLTIP__
+initMaweTooltip();
+const sharedTip=document.querySelector(".mawe-tooltip");
+m.addEventListener("close",()=>{if(!m.open)document.body.append(sharedTip)});
+const tools=[
+ ['文稿修正','text','用文稿修正已有字幕，保留原时间码。','生成预览','match'],
+ ['固定替换','language','按顺序替换字幕中的用词，再按需转换简繁。','执行替换','replace'],
+ ['OCR 去重','eye','识别视频里的文字，禁用与画面重复的字幕。原文和时间码保持不变。','执行 OCR 去重','ocr'],
+ ['生成时间码','clock','对照原声，为已有工程补齐或重新生成字词时间码。','生成时间码','timestamps'],
+ ['口播整理','spark','清理重录、真重复和句内磕巴。保留原话，把存疑片段标为待核查。','开始整理','cleanup'],
+ ['AI 校对','check','按上下文修正错别字和专有名词，保留原有分段和时间码。','开始校对','proofread'],
+ ['重新断句','cut','按语义重新划分字幕，使用词级时间码定位断点。','重新断句','resegment'],
+ ['翻译','language','按目标语言翻译字幕，可生成双语字幕或直接回填译文。','开始翻译','translate'],
+ ['自定义','text','用自己的提示词处理字幕。可以先用一小段字幕试试效果。','开始处理','custom'],
+ ['文稿匹配','mic','将准确文稿逐行对齐到录音，生成新字幕。无需已有工程。','生成字幕','script'],
+ ['烧录字幕','play','将字幕绘制到新视频，或单独生成带字幕的绿幕视频。','烧录字幕','burn'],
+ ['口播对齐','cut','用校对文稿定位多次重录的片段，试听并选择要保留的版本。','打开口播对齐','takes'],
+ ['提取音频','music','从媒体中提取一个音轨，另存为 AAC 编码的 M4A 文件。','提取音频','audio'],
+ ['生成波形','wave','只生成带波形的媒体工程，无需字幕或转写。','生成波形文件','wave'],
+ ['媒体重组','stack','按 FFconcat 清单拼接当前媒体。此入口仅供设计预览，正式版从编辑器导出。','生成新媒体','concat'],
+ ['转写对比','doc','对照原始输入和处理结果的字幕文字。仅比较主轨，不会修改文件。','查看文字差异','diff'],
+ ['时间码对比','clock','对照两份工程的字词时间，SRT 仅有字幕级时间码。','查看时间差异','time']
+];
+const autoOrder=[0,4,1,5,6,2,7,10],pins=new Set([1,5,6,7]),runSteps=new Set();
+const bookmark='<svg class="bookmark" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v16l-6-4-6 4Z"/></svg>';
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
+const opt={"region": ["100% 完整画面", "底部 30%", "自定义百分比区域"], "separator": ["=>", "中英文逗号", "Tab 制表符", "自定义"], "conversion": ["不转换", "转为简体", "转为繁体（通用）", "转为繁体（台湾）", "转为繁体（台湾增强）", "转为繁体（香港）"], "output": ["工程 + SRT", "仅工程", "仅 SRT"], "order": ["译文在上", "原文在上"], "scriptLang": ["中文 / Chinese", "English", "粤语 / Cantonese", "日本語", "한국어", "Français", "Deutsch", "Español"], "size": ["1080P（1920×1080）", "2K（2560×1440）", "4K（3840×2160）"], "encoder": ["自动（优先硬件）", "CPU（libx264）", "NVIDIA NVENC", "AMD AMF", "Intel QSV"], "preset": ["veryfast", "fast", "medium", "slow", "veryslow"], "rate": ["96 kbps", "128 kbps", "160 kbps", "192 kbps", "224 kbps", "256 kbps", "320 kbps"], "regen": ["只补缺失时间码", "全部重新生成"]}, presets={"cleanup": "按完整表达整理口播：清理作废 take、真重复、过程话和句内磕巴，守住信息与承接。不改写原文；参考文稿可选。模型编辑文字稿，本地脚本转换为可恢复的空隙和待核查区段，再做漏清扫描与剪后审计。", "proofread": "校对字幕中的错别字、漏字和明显识别错误，不扩写事实。", "resegment": "按完整意群与阅读节奏调整字幕边界，合并过碎短句、拆分过长表达，保留全部原文与标点；不要拆开人名、数字单位或否定结构。", "translate_en": "翻译为自然英文。必须保持原字幕的段数、顺序和每段时间范围，一条输入字幕只能对应一条输出字幕；不得合并、拆分或重排相邻字幕。", "translate_zh": "翻译为自然中文。必须保持原字幕的段数、顺序和每段时间范围，一条输入字幕只能对应一条输出字幕；不得合并、拆分或重排相邻字幕。"};
+const s={region:0,model:0,x1:0,y1:70,x2:100,y2:100,threshold:0.5,ocrReady:true,
+ media:'访谈 · 主机位.mp4',video:'访谈 · 主机位.mp4',subtitle:'访谈 · 校对版.srt',track:0,reference:'',lang:0,
+ replace:'奥卡 => Orca\n派搜 => Paseo\n那个那个 =>',trim:true,separator:0,delim:'|',conversion:0,
+ output:0,skip:true,order:0,encoder:0,preset:2,rate:3,size:2,crf:21,
+ silence:500,db:-35,minGap:400,level:-28,lead:120,tail:80,clean:true,wrap:0,align:0,
+ prompt8:'统一产品名称的大小写，保留原文中的英文缩写。',punct:'，。！？；,.!?;',keep:'！？!?',
+ ocrPath:'D:/Models/MAW/ocr-runtime',cache:'D:/Models/MAW',compareFile:'访谈 · 校对版.mosp',list:'访谈 · 去空隙.ffconcat',audioIndex:'',limit:''};
+const folds={},chain=[];
+let original=source;
+function group(title,body,right=''){return `<div class="group">${title?`<div class="sect"><h3 class="grow">${title}</h3>${right}</div>`:''}${body}</div>`}
+const hint=t=>`<small class="hint">${t}</small>`;
+const pair=(...items)=>`<div class="pair">${items.join('')}</div>`;
+const link=(title,fn)=>`<button class="link" onclick="${fn}">${title}</button>`;
+const row=(k,label,body)=>`<label>${label}${body}</label>`;
+function select(k,label,values=opt[k]){return row(k,label,`<select data-k="${k}">${values.map((x,i)=>`<option value="${i}" ${+s[k]===i?'selected':''}>${esc(x)}</option>`).join('')}</select>`)}
+function num(k,label,min,max,step=1,placeholder=''){return row(k,label,`<input data-k="${k}" type="number" min="${min}" max="${max}" step="${step}" value="${s[k]}" placeholder="${placeholder}" ${placeholder?'':'required'}>`)}
+function field(k,title,placeholder='',area=false){return row(k,title,area?`<textarea data-k="${k}" placeholder="${placeholder}">${esc(s[k])}</textarea>`:`<input type="text" data-k="${k}" value="${esc(s[k])}" placeholder="${placeholder}">`)}
+function toggle(k,title){return `<label class="switch"><span>${title}</span><input type="checkbox" role="switch" data-k="${k}" ${s[k]?'checked':''}></label>`}
+function segments(k,arr){
+ return `<div class="choices">${arr.map((a,i)=>`<button type="button" aria-pressed="${+s[k]===i}" onclick="change('${k}',${i})">${esc(a)}</button>`).join('')}</div>`
+}
+function tune(k,title,summary,body,opened=false,icon='sliders'){return `<details class="tune" data-fold="${k}" ${(folds[k]??opened)?'open':''}><summary>${ic(icon)}${title}<small>${esc(summary)}</small></summary><div class="tune-body">${body}</div></details>`}
+const files={
+ media:['访谈 · 主机位.mp4','工作室日记 · 第四期.mp4','口播录音.wav'],
+ video:['访谈 · 主机位.mp4','工作室日记 · 第四期.mp4','访谈 · 侧机位.mov'],
+ subtitle:['访谈 · 校对版.srt','访谈 · 已排版.ass','访谈 · 英文.ssa','访谈.mosp'],
+ reference:['校对文稿.txt','录音大纲.md',''],
+ manuscript:['校对文稿.txt','工作室日记.md','逐字稿.markdown'],
+ anchors:['人工锚点.json',''],dir:['D:/剪辑/输出','E:/访谈/精校',''],
+ list:['访谈 · 去空隙.ffconcat','访谈 · 精剪.ffconcat'],
+ compareFile:['访谈 · 校对版.mosp','访谈 · 初稿.srt','访谈 · 重分段.mosp']
+};
+function file(k,empty='选择文件',icon='doc'){
+ const name=k==='source'?(active>=15?original:source):s[k];
+ return `<div class="item" data-file="${k}">${ic(icon)}<span class="grow clip ${name?'':'dim'}" data-title="${esc(name)}">${esc(name||empty)}</span><button data-tooltip-focus aria-label="${empty}" onclick="choose('${k}')">${ic('folder')}</button></div>`
+}
+function choose(k){
+ const examples=k==='source'||k==='project'?[...entries.filter(e=>!e[3]).map(e=>e[0]),...(k==='source'?['访谈 · 初稿.srt','旧工程.json']:[])]:files[k]||files.manuscript;
+ pop('选择示例文件','<p>仅用示例演示选择和切换，不读取本地内容。</p>'+examples.map((name,i)=>act(ic(name?'doc':'x')+esc(name||'清除选择'),`pickExample(${i})`)).join(''));
+ window.pickExample=i=>{if(k==='source'){source=original=examples[i];chain.length=0;delete s.project}else s[k]=examples[i];refresh()}
+}
+function manuscript(k,title){
+ s[k+'Mode']??=0;s[k+'File']??='校对文稿.txt';s[k]??=draft;
+ return group(title,s[k+'Mode']?file(k+'File','选择文稿')+hint('支持 UTF-8 的 .txt、.md 和 .markdown 文件。'):`<textarea aria-label="${title}" data-k="${k}" placeholder="在此输入或粘贴文稿">${esc(s[k])}</textarea>`,segments(k+'Mode',['直接输入','从文件读取']))
+}
+function change(k,value){
+ s[k]=value;
+ if(k==='merge'&&value)s.fill=false;
+ if(k==='fill'&&value)s.merge=false;
+ if(k==='pin'){if(value)pins.add(active);else {pins.delete(active);runSteps.delete(active)}}
+ if(k.startsWith('auto-'))return;
+ if(k==='separator'&&s.replace===s.lastExample)fillRules();
+ refresh(k);
+ if(k==='region'&&value===2)revealRegion()
+}
+function revealRegion(){
+ const pane=$('.pane'),grid=$('.quad');
+ const hidden=grid.getBoundingClientRect().bottom-pane.getBoundingClientRect().bottom+16;
+ if(hidden>0)pane.scrollTop+=Math.min(hidden,$('.region').getBoundingClientRect().top-pane.getBoundingClientRect().top-10)
+}
+document.addEventListener('input',e=>{
+ const n=e.target,k=n.dataset.k;if(!k||n.tagName==='SELECT'||n.type==='checkbox')return;
+ s[k]=n.type==='number'&&n.value!==''?+n.value:n.value;
+ if(k==='replace')s.editedRules=true;if(k==='replace'||k==='delim')renderRules();
+ if(active===2)drawRegion();
+ if(k==='scriptText')refreshDraft();
+ if(k==='limit')setSplit();
+});
+document.addEventListener('change',e=>{
+ const n=e.target,k=n.dataset.k;if(!k)return;
+ if(n.type==='checkbox')change(k,n.checked);
+ else if(n.tagName==='SELECT')change(k,+n.value);
+});
+function openSettingsMenu(){
+ pop('工具设置','<p>在这里预览各项设置，改动只在当前页面生效。</p>'+act(ic('brain')+'AI 模型设置','openTool(5);settings(\'ai\')')+act(ic('eye')+'OCR 设置','settings(\'ocr\')')+act(ic('cpu')+'管理对齐模型','settings(\'align\')')+act(ic('text')+'断句与保留符号','settings(\'punct\')')+act(bookmark+'自动后处理步骤','autoList()'))
+}
+function openTool(i){if(i>=4&&i<=8)return pickAI('b'+i);
+ active=i;go(2);
+}
+function toolbox(){
+ if(!chain.length)original=source;
+ v.innerHTML=`<div class="split studio"><aside class="tools" aria-label="工具目录"><h2 class="directory">工具箱</h2>
+ ${tools.map(([name,icon,,,id],i)=>i>=4&&i<=8?'':((({0:'字幕处理',9:'媒体工具',15:'对比工具'})[i])?`<h3>${({0:'字幕处理',9:'媒体工具',15:'对比工具'})[i]}</h3>`:'')+`<button data-index="${i}" id="tool-${id}" onclick="switchTool(${i})">${ic(icon)}${name}</button>`).join('')}
+ </aside><section class="work card"><div class="pane"></div><div class="bottom line"></div></section></div>`;
+ refresh();
+ $('.tools .on').scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function switchTool(i){if(i>=4&&i<=8)return pickAI('b'+i);active=i;refresh();$('.pane').scrollTop=0;$('.tools .on').scrollIntoView({block:'nearest',inline:'nearest'})}
+function autoList(){
+ const list=autoOrder.filter(i=>pins.has(i));
+ pop('自动后处理',`<div class="config"><p>书签表示这一步已显示在转写页。打开右侧开关后，转写完成时才会按下列顺序执行。</p>${list.map((i,j)=>{s['auto-'+i]=runSteps.has(i);return group('',toggle('auto-'+i,`<span class="sample">0${j+1}　</span>${tools[i][0]}`))}).join('')||hint('还没有加入步骤。在工具右上角打开「自动后处理」开关。')}<button class="main" onclick="applyPlan()">完成</button></div>`)
+}
+function applyPlan(){
+ runSteps.clear();autoOrder.filter(i=>pins.has(i)&&s['auto-'+i]).forEach(i=>runSteps.add(i));m.close();
+ queuedMaster=runSteps.size>0
+}
+function pinSwitch(i){
+ const tip='在转写页显示此步骤。关闭会同时停用此步骤。';
+ return `<label class="switch tool-pin" data-title="${tip}">${bookmark}<span>自动后处理</span><input type="checkbox" role="switch" data-k="pin" aria-label="在转写页的自动后处理中显示${tools[i][0]}" aria-description="${tip}" data-title="${tip}" data-tooltip-on-focus ${pins.has(i)?'checked':''}></label>`
+}
+function refresh(focus){
+ if($('.ai')){
+  if(focus==='pin'){drawAI()}else renderAI();
+  if(focus)document.querySelector('[data-k="'+focus+'"]')?.focus({preventScroll:true});
+  return
+ }
+ const pane=$('.pane');if(!pane)return;
+ const y=pane.scrollTop;
+ pane.querySelectorAll('details').forEach(d=>folds[d.dataset.fold]=d.open);
+ const [name,icon,desc,action,id]=tools[active];
+ const sub=active<9,ai=active>=4&&active<=8;
+ s.pin=pins.has(active);
+ document.querySelectorAll('.tools button').forEach(b=>{
+ const i=Number(b.dataset.index);
+ b.classList.toggle('on',active===i);b.setAttribute('aria-current',active===i?'page':'false');
+ b.querySelector('.bookmark')?.remove();
+ if(pins.has(i))b.insertAdjacentHTML('beforeend',bookmark);
+ b.dataset.title=pins.has(i)?'已显示在自动后处理列表':tools[i][0];
+ b.setAttribute('aria-label',tools[i][0]+(pins.has(i)?'，已显示在自动后处理列表':''))
+ });
+ const unusedMedia=active===10&&s.green&&!s.withAudio;
+ const input=sub||active>=15?group(active>=15?'原始输入':'处理文件',file('source','更换工程或字幕')+chainView()):active===11?'':group('媒体文件',file('media','选择媒体文件','play'),unusedMedia?'<small>本次不使用</small>':active===10&&s.green?'<small>仅使用音轨</small>':'');
+ pane.innerHTML=`<div class="line wrap"><h2 class="grow">${name}</h2>${autoOrder.includes(active)?pinSwitch(active):''}</div><p class="lead">${desc}</p>${input}${ai?aiPanel():panels[id]()}`;
+ if(unusedMedia){
+  const media=pane.querySelector('[data-file="media"]');
+  media.setAttribute('aria-disabled','true');
+  media.querySelector('button').disabled=true;
+  media.dataset.title='绿幕视频使用字幕生成画面。勾选「附带音轨」可使用该文件的音频。';
+ }
+ $('.bottom').innerHTML=`${active===9?'<button onclick="checkChunks()">检查输入与分块</button>':''}<span class="grow"></span>${sub?select('output','输出'):''}${active===13?'<button onclick="result(true)">生成并打开编辑器</button>':''}<button class="main" onclick="result()">${active===10&&s.green?'生成绿幕视频':action}</button>`;
+ if(active===2){drawRegion();if(s.region===2)enableRegionDrag()}if(active===1)renderRules();if(active===0)refreshDraft();if(active===6)setSplit();
+ pane.scrollTop=y;
+ // Collapsing options near the end of the pane must not clamp the switch upwards or downwards.
+ if(focus==='green' && pane.scrollTop<y){
+  const space=document.createElement('div');
+  pane.append(space);
+  const contentHeight=space.getBoundingClientRect().top-pane.getBoundingClientRect().top+pane.scrollTop+parseFloat(getComputedStyle(pane).paddingBottom);
+  space.style.height=Math.ceil(y+pane.clientHeight-contentHeight)+'px';
+  pane.scrollTop=y;
+ }
+ if(focus)document.querySelector(`[data-k="${focus}"]`)?.focus({preventScroll:true})
+}
+function chainView(){
+ if(!chain.length)return '';
+ return '<div class="result"><small>处理结果</small>'+[original,...chain].map((x,i)=>`<button class="${x===source?'on':''}" data-tooltip-on-focus data-title="${esc(x)}" onclick="source=[original,...chain][${i}];refresh()"><span class="clip">${esc(i?x:'原始输入')}</span></button>`).join('')+'</div>'
+}
+
+const panels={
+ ocr(){
+ const frame=`<div class="frame" aria-label="识别区域示意图"><svg viewBox="0 0 320 180" preserveAspectRatio="none">
+ <circle cx="239" cy="68" r="25" fill="#ffcb8a"/><path d="M0 82L52 61 113 94 189 73 224 94 296 64 320 70V122H0" fill="#756169"/>
+ <path d="M0 65L60 81 81 80 146 112 264 89 320 51V125H0" fill="#4c495b"/>
+ <path d="M0 118H320V180H0" fill="#646075"/><path d="M183 121H278L214 125 260 130 208 132" fill="#ffbe8077"/>
+ <path d="M0 88L45 107 82 113 113 131 149 140 320 155V180H0M320 100L263 122 315 126 320 129" fill="#292a3a"/>
+ </svg><div class="caption">我们沿着海岸一直走</div><div id="rect"><i></i><i></i><i></i><i></i></div><code>示意画面</code></div>`;
+ return group('视频画面',file('video','选择视频文件','play'),'<small>优先使用工程视频</small>')+
+ group('识别区域与模型',`<div class="region"><div>${select('region','识别区域')}${group('',select('model','OCR 模型',['PP-OCRv6 tiny（CPU）','PP-OCRv6 small（CPU）']))}</div>${frame}</div>`+
+ (s.region===2?'<p class="region-tip">按住框内拖动可移动选区，拖动边线或四角可调整大小。</p>'+group('',`<div class="quad">${['左 X1 (%)','上 Y1 (%)','右 X2 (%)','下 Y2 (%)'].map((a,i)=>num(['x1','y1','x2','y2'][i],a,0,100)).join('')}</div><small class="error hint" id="bounds"></small>`):'')+
+ hint(s.ocrReady?(s.model?'small 更适合小字和复杂背景。':'tiny 速度更快，占用更低。'):'尚未安装 OCR 支持。'),link(ic('gear')+'OCR 设置',"settings('ocr')"))+
+ group('相似度阈值',`<div class="line"><input type="range" aria-label="调整相似度阈值" id="thresh" min="0" max="1" step=".05" oninput="s.threshold=+this.value;$('#threshold').value=this.value;drawRegion()"><input aria-label="相似度阈值" type="number" data-k="threshold" id="threshold" required min="0" max="1" step=".05" value="${s.threshold}"></div><small id="decision" aria-live="polite"></small>`,link('恢复默认',`s.threshold=.5;refresh()`))+
+ group('',toggle('report','生成判定报告（CSV）')+(s.report?hint('逐条记录相似度和禁用原因，便于抽查。'):''));},
+ match(){return manuscript('scriptText','校对文稿')+
+ tune('match','处理选项','运行时更新',`${segments('wrap',['按文稿换行','只更正文本'])}${hint(s.wrap?'保留现有分段，只改正字幕文字。':'按文稿中的换行和断句符号重新分段。')}${group('',toggle('clean','清理 Markdown 符号')+hint('移除粗体、斜体、删除线、行内代码和高亮标记。'))}${group('',link('配置断句与保留符号',"settings('punct')"))}`).replace('<small>运行时更新',`<small id="opts">${s.wrap?'只更正文本':'按文稿换行'}${s.clean?' · 清理 Markdown':''}`)+
+ group('拆分预览','<div class="surface detail" id="draftPreview"></div>',link('打开完整对照','review()'))+
+ hint('只有录音和文稿？试试 '+link('文稿匹配','switchTool(9)'))},
+ replace(){return group('',field('replace','批量替换规则','每行一条规则，替换为空即删除',true))+
+ group('',pair(select('separator','分隔符'),s.separator===3?field('delim','自定义分隔符'):select('conversion','简繁转换')))+
+ (s.separator===3?group('',select('conversion','简繁转换')):'')+
+ group('',toggle('trim','自动去除前后空白'))+
+ group('规则预览','<div id="rules" class="surface"></div>'+hint('先替换，再转换简繁。文本变化后会移除失真的逐词时间。'),link('填入示例','fillRules();refresh()'))},
+ timestamps(){return group('媒体来源',file('media','选择媒体文件','play')+hint('默认使用工程关联的音视频。'))+
+ group('对齐模型',select('align','',['Qwen3-ForcedAligner 0.6B','FireRedASR2-CTC'])+hint(s.align?'适用于中文和英文。':'可复用 Qwen Local 的模型缓存。'),link('管理对齐模型',"settings('align')"))+
+ group('处理方式',segments('regen',['只补缺失时间码','全部重新生成'])+hint(s.regen?'重新对齐所有字幕，已有时间码也会更新。':'已有字词时间码保持不变。'))}
+};
+s.regen=0;s.lastExample=s.replace;
+function enableRegionDrag(){
+ const rect=$('#rect'),frame=rect.parentElement;
+ frame.classList.add('interactive-region');
+ frame.dataset.title='拖动框内移动，拖动边线或四角调整范围，Esc 取消本次拖动';
+ const keys=['x1','y1','x2','y2'];
+ const fields=keys.map(key=>document.querySelector('[data-k="'+key+'"]'));
+ const clamp=(v,min,max)=>Math.max(min,Math.min(v,max));
+ let drag=null;
+ function hit(e){
+  if(rect.hidden)return '';
+  const r=rect.getBoundingClientRect(), x=e.clientX,y=e.clientY;
+  const pad=e.pointerType==='touch'?12:7;
+  if(x<r.left-pad||x>r.right+pad||y<r.top-pad||y>r.bottom+pad)return '';
+  const near=(v,start,end)=>v<=start+Math.min(pad,(end-start)*.28)?-1:v>=end-Math.min(pad,(end-start)*.28)?1:0;
+  const h=near(x,r.left,r.right),v=near(y,r.top,r.bottom);
+  return (v<0?'n':v>0?'s':'')+(h<0?'w':h>0?'e':'')||'move'
+ }
+ function cursor(e){
+  const mode=drag?.mode||hit(e);
+  frame.style.cursor=!mode?'':mode==='move'?(drag?'grabbing':'grab'):mode+'-resize';
+ }
+ function setBounds(values){
+  values.forEach((v,i)=>{s[keys[i]]=v;fields[i].value=v});
+  drawRegion()
+ }
+ function update(e){
+  if(!drag||drag.id!==e.pointerId)return;
+  const {mode,start,x,y,width,height}=drag;
+  const dx=Math.round((e.clientX-x)*100/width),dy=Math.round((e.clientY-y)*100/height);
+  const [l,t,r,b]=start;
+  if(mode==='move'){
+   const mx=clamp(dx,-l,100-r),my=clamp(dy,-t,100-b);
+   setBounds([l+mx,t+my,r+mx,b+my])
+  }else{
+   setBounds([mode.includes('w')?clamp(l+dx,0,r-1):l,mode.includes('n')?clamp(t+dy,0,b-1):t,
+    mode.includes('e')?clamp(r+dx,l+1,100):r,mode.includes('s')?clamp(b+dy,t+1,100):b])
+  }
+ }
+ function finish(cancel){
+  if(!drag)return;
+  const {id,start}=drag;drag=null;
+  if(cancel)setBounds(start);
+  frame.classList.remove('dragging');frame.style.cursor='';
+  if(frame.hasPointerCapture(id))frame.releasePointerCapture(id);
+  document.removeEventListener('keydown',escape,true);
+  window.removeEventListener('blur',abort)
+ }
+ function abort(){finish(true)}
+ function escape(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();abort()}}
+ frame.addEventListener('pointerdown',e=>{
+  const mode=hit(e);if(!mode||drag||e.button!==0||!e.isPrimary)return;
+  e.preventDefault();frame.setPointerCapture(e.pointerId);
+  const {width,height}=frame.getBoundingClientRect();
+  drag={id:e.pointerId,mode,start:keys.map(k=>s[k]),x:e.clientX,y:e.clientY,width,height};
+  frame.classList.add('dragging');cursor(e);
+  document.addEventListener('keydown',escape,true);
+  window.addEventListener('blur',abort)
+ });
+ frame.addEventListener('pointermove',e=>{cursor(e);update(e)});
+ frame.addEventListener('pointerup',e=>{if(drag?.id===e.pointerId){update(e);finish(false);cursor(e)}});
+ for(const event of ['pointercancel','lostpointercapture'])frame.addEventListener(event,e=>{if(drag?.id===e.pointerId)abort()})
+}
+
+
+function drawRegion(){
+ if(!$('#rect'))return;
+ const [a,b,c,d]=s.region===2?[s.x1,s.y1,s.x2,s.y2]:[0,s.region?70:0,100,100];
+ const valid=[a,b,c,d].every(x=>Number.isInteger(x)&&x>=0&&x<=100)&&a<c&&b<d;
+ $('#rect').hidden=!valid;
+ $('#rect').style.inset=`${b}% ${100-c}% ${100-d}% ${a}%`;
+ if($('#bounds'))$('#bounds').textContent=valid?'':'请填写 0–100 的整数，左要小于右，上要小于下。';
+ $('#thresh').value=s.threshold;
+ $('#decision').innerHTML=!$('#threshold').validity.valid?'请输入 0 到 1 之间的数值，步长 0.05。':`示例相似度 0.75　→　<strong class="${s.threshold<=.75?'accent':'ok'}">${s.threshold<=.75?'禁用此条字幕':'保留此条字幕'}</strong>　阈值越高，判定越保守。`
+}
+function processed(){
+ let text=s.scriptTextMode?draft:s.scriptText;
+ if(s.clean)text=text.replace(/(\*\*|~~|==|\x60|\*)(.+?)\1/g,'$2');
+ return s.wrap?text.replace(/\n/g,' '):Array.from(text).map(ch=>s.punct.includes(ch)?(s.keep.includes(ch)?ch:'')+'\n':ch).join('').replace(/\n+/g,'\n').trim()
+}
+function refreshDraft(){$('#draftPreview').textContent=processed().slice(0,240)||'请输入文稿'}
+function fillRules(){
+ const sep=[' => ',',','\t',s.delim][s.separator];
+ s.lastExample=s.replace=['奥卡'+sep+'Orca','派搜'+sep+'Paseo','那个那个'+sep].join('\n')
+}
+function renderRules(){
+ const sep=['=>',/[,，]/,'\t',s.delim][s.separator];
+ let rows=s.replace.split('\n').filter(x=>x.trim()).map((line,i)=>{
+ const parts=sep?line.split(sep):[];
+ let [a,b]=s.trim?parts.map(x=>x.trim()):parts;
+ if(!a||parts.length!==2)return `<small class="error">第 ${i+1} 行请检查分隔符和原词</small>`;
+ return `<div class="line"><span class="grow">${esc(a)}</span><small>→</small><span class="grow accent">${esc(b)||'删除'}</span></div>`
+ });
+ $('#rules').innerHTML=rows.join('')||'暂无规则'
+}
+const providers=['DeepSeek','智谱 Coding Plan','阿里云 Qwen','自定义 API / 本地模型','自定义 API #2','自定义 API #3'];
+const models=['deepseek-v4-flash','glm-5.2','qwen-plus','local-model','custom-model-2','custom-model-3'];
+function aiPanel(){
+ s['provider'+active]??=0;
+ const provider=s['provider'+active];
+ const key=active===7?(s.lang?'translate_en':'translate_zh'):tools[active][4];
+ const extra={
+ 4:group('参考文稿（可选）',file('reference','选择参考文稿')+hint('没有文稿时，按转写内容和上下文判断。'),s.reference?link('清除',"change('reference','')"):'')+
+ group('',toggle('review','追加 AI 复查')+hint(s.review?'追加漏清扫描和剪后安全审计，会增加模型请求次数。':'仅执行首次整理，保留本地保护校验。')),
+ 6:group('',num('limit','每条字幕最大字数（可选）',1,500,1,'留空按自然语义断句')+hint('中英文和标点逐字符计数，空白不计。无法安全拆分时保留原句。'))+
+ group('断句示意','<div class="surface detail" id="splitDemo"></div>'),
+ 7:group('目标语言',segments('lang',['翻译成中文','翻译成英文']))+
+ group('',toggle('merge','合并双语字幕')+(s.merge?group('',select('order','字幕顺序'))+hint('SRT 上下合并，MOSP 保留可编辑的主副双轨。'):''))+
+ group('',toggle('fill',s.lang?'将译文回填到原字幕':'只翻译外文语句')+(s.fill?hint('译文直接替换对应的原文，与双语合并互斥。'):''))+
+ group('',toggle('skip','跳过已是目标语言的字幕'))+
+ group('效果示意',`<div class="surface detail">${translated()}</div>`)
+ }[active]||'';
+ const promptKey='prompt'+(active===7?key:active);
+ return group('AI 模型',`<div class="item">${ic('brain')}<span class="grow clip">${esc(providers[provider])}　<small style="display:inline">${esc(models[provider])}</small></span><button onclick="settings('ai')">${ic('gear')}配置</button></div>`)+extra+
+ group('',field(promptKey,active===8?'自定义提示词':'追加要求（可选）',active===8?'填写处理任务和输出要求':'例如，保留英文产品名称和技术术语',true))+
+ (active===8?'':tune('preset'+active,'内置提示词','只读',`<p>${esc(presets[key])}</p>`,false,'book'))+
+ group('',toggle('reportAI','生成处理前后对比结果')+hint('额外生成本地 HTML，查看原文、处理结果和待核查原因。'))
+}
+function translated(){
+ const lines=['今天带大家看看我的工作室。','Let me show you around my studio.'];
+ if(s.lang)lines.reverse();if(s.order)lines.reverse();
+ return s.merge?lines.join('\n'):lines[+!!s.order]
+}
+function setSplit(){
+ const sample='先从这张剪辑桌开始，右手边是我平时用的调音台。';
+ $('#splitDemo').textContent=sample.split(/(?<=，)/).map(line=>line.match(new RegExp('.{1,'+(Number.isInteger(s.limit)&&s.limit>0&&s.limit<=500?s.limit:500)+'}','g')).join('\n')).join('\n')
+}
+
+Object.assign(s,{takesMode:0,scriptLang:0,gap:false,cmp:0,resolution:0,track:0,trackName:'',scriptAudio:'',dir:'',anchors:''});
+Object.assign(panels,{
+ script(){return group('对齐模型',`<div class="item">${ic('cpu')}Qwen3-ForcedAligner 0.6B</div>`,link('管理对齐模型',"settings('align')"))+
+ manuscript('alignmentText','准确文稿')+hint('每个非空行生成一条字幕，保留标点。')+
+ group('',pair(select('scriptLang','对齐语言'),num('audioIndex','音轨序号（从 0 开始）',0,999,1,'默认音轨')))+
+ tune('chunks','长录音分块',s.anchors?'人工锚点':`${s.silence} ms · ${s.db} dB`,
+ pair(num('silence','最短停顿（ms）',80,10000),num('db','静音阈值（dB）',-100,-1))+
+ group('人工锚点 JSON（可选）',file('anchors','选择锚点文件'))+hint('5 分钟以内整段对齐。更长的录音按静音分块，提供锚点后不做静音检测。'))+
+ group('输出目录（可选）',file('dir','默认使用文稿或媒体所在目录','folder')+hint('另存为新的 MOSP 和 SRT。'))},
+ burn(){return group('字幕文件',file('subtitle','选择字幕文件')+hint(/\.(ass|ssa)$/i.test(s.subtitle)?'沿用字幕文件的样式和画布坐标。':'使用编辑器中的 SRT 烧录样式。'))+
+ group('',toggle('green','生成绿幕视频')+(s.green?group('',pair(select('size','视频尺寸'),`<div style="padding-top:27px">${toggle('withAudio','附带音轨')}</div>`))+hint('按字幕长度生成绿色画布，30 fps。'):''))+
+ group('',pair(select('encoder','视频编码器'),num('crf','画质 CRF',0,51)))+hint('CRF 越小画质越高，常用 16–23。自动模式优先硬件，不可用时回退 CPU。')+
+ group('',pair(select('preset','编码预设（仅 CPU）'),select('rate','音频码率')))+
+ group('',link('保存为默认参数',"s.burnDefault=[s.crf,s.preset,s.rate];tell('已在本次演示中保存画质、编码预设和音频码率');refresh()")+(s.burnDefault?'　'+link('恢复已保存参数','[s.crf,s.preset,s.rate]=s.burnDefault;refresh()'):''))
+ +tune('logs','FFmpeg 日志',s.burnLog?'演示已完成':'等待开始',hint(s.burnLog||'开始烧录后可查看编码进度。'),false,'doc')},
+ takes(){
+ s.project??=source;
+ return group('输入方式',segments('takesMode',['使用已有原始 ASR 工程','从录音开始']))+
+ (s.takesMode?group('录音',file('media','更换媒体','mic')+hint('沿用转写页的识别模型、音轨和输出位置。跳过自动后处理。')):group('MAW 工程',file('project','选择原始 ASR 工程')+hint('使用工程中的 ASR 时间码，不能只使用 SRT。')))+
+ manuscript('takesText','校对文稿')+hint('每个非空行作为一行校对文稿。')+
+ group('',toggle('gap','自动标记静音'))+
+ (s.gap?group('',pair(num('minGap','最短静音（ms）',100,60000,50),num('level','音量阈值（dB）',-96,0),num('lead','句首保留（ms）',0,2000,10),num('tail','句尾保留（ms）',0,2000,10))+hint('仅用于这次口播对齐导出的自动空隙，不影响编辑器设置。')):'')},
+ audio(){return tracks()+group('输出预览',`<div class="surface">${esc(stem(s.media))}.audio.m4a${hint('AAC · '+tracksList()[s.track])}</div>`)},
+ wave(){return tracks()+group('',toggle('spectral','生成频谱数据')+hint('默认生成 reapeaks 波形层，额外生成频谱会增加耗时和文件体积。'))+group('波形示意',`<div class="surface">${wave()}${s.spectral?wave(true):''}</div>`)},
+ concat(){return group('FFconcat 清单',file('list','选择 FFconcat')+hint('清单只允许引用当前媒体，不会改写字幕时间轴。'))+group('保留区间示意','<div class="surface detail">01　00:00.000 → 00:06.480<br>02　00:08.100 → 00:12.660<br>03　00:14.000 → 00:25.840</div>')},
+ diff(){return compare(false)},time(){return compare(true)}
+});
+const stem=f=>f.replace(/\.[^.]+$/,'');
+function tracksList(){return s.media.endsWith('.wav')?['0 · 原声 · PCM · 单声道']:['0 · 中文 · 人声 · AAC · 立体声','1 · 英文 · 旁白 · AAC · 单声道','2 · 配乐 · AAC · 立体声']}
+function tracks(){if(s.track>=tracksList().length)s.track=0;return group('音轨',select('track','',tracksList())+hint('已读取 '+tracksList().length+' 条示例音轨。'))}
+function wave(heat=false){return `<div class="spectrum ${heat?'heat':''}">${Array.from({length:100},(_,i)=>`<i style="height:${Math.round(8+85*Math.abs(Math.cos(i*(.45+s.track*.3))*Math.sin(i*.132)))}%"></i>`).join('')}</div>`}
+function comparisonRows(time){
+ const pairs=time?[['00:01.240 – 00:03.860','00:01.320 – 00:03.840'],['00:04.020 – 00:06.960','00:04.020 – 00:06.960'],['00:07.010 – 00:09.520','00:07.100 – 00:09.520']]:[['我们今天来聊聊奥卡。','我们今天来聊聊 Orca。'],['先从剪辑工作流说起。','先从剪辑工作流说起。'],['再来看看派搜。','再来看看 Paseo。']];
+ return '<div class="surface detail">'+pair('<small>原始输入</small>','<small>处理结果</small>')+pairs.filter(([a,b])=>!s.cmp||a!==b).map(([a,b])=>`<div style="padding-top:12px">${pair(a,`<span class="${a!==b?'accent':''}">${b}</span>`)}</div>`).join('')+'</div>'
+}
+function compare(time){return group('对比文件',file('compareFile','选择对比文件')+hint('正式启动器会在独立对比页打开原始输入和相应的处理结果。'))+group('示例对照',comparisonRows(time),segments('cmp',['全部','仅看差异']))}
+function checkChunks(){
+ let n=s.alignmentTextMode?3:s.alignmentText.split('\n').filter(x=>x.trim()).length;
+ pop('输入与分块检查',`<p>演示结果 · 无需下载模型</p><div class="surface">有效文稿　${n} 行<br>对齐语言　${opt.scriptLang[s.scriptLang]}<br>分块策略　${s.anchors?'人工锚点':s.media.endsWith('.wav')?'整段对齐（示例时长 03:20）':'静音检测 · '+s.silence+' ms / '+s.db+' dB'}<br>预计分块　${n?(s.anchors||!s.media.endsWith('.wav')?n:1):0} 块</div>${hint(n?'仅检查输入，不写入字幕。':'请输入准确文稿。')}`)
+}
+function review(){
+ pop('文稿修正预览',`<div class="config"><p>示例对照 · 第 1 条字幕</p><small>原字幕</small><div class="surface" id="before">${source.includes('工作室')?'今天带大家看看我的工作室。':'我们今天来聊聊奥卡和派搜。'}</div>${group('修正后','<textarea id="after"></textarea>',link('恢复原字幕',"$('#after').value=$('#before').textContent"))}<button class="main" onclick="m.close();complete()">另存为新工程</button></div>`);
+ $('#after').value=processed().split('\n')[0]
+}
+function result(editor=false){
+ const invalid=$('.pane :invalid');if(invalid)return invalid.reportValidity();
+ if(active===2&&$('#rect').hidden)return tell('请先修正识别区域。');
+ if(active===2&&!s.ocrReady)return settings('ocr');
+ if(active===1&&($('#rules .error')||(!s.replace.trim()&&!s.conversion)))return tell('请检查替换规则或选择简繁转换。');
+ if(active===8&&!s.prompt8.trim())return tell('请先输入自定义提示词。');
+ if(active===0)return processed().trim()?review():tell('请先输入文稿。');
+ if(active===9&&!s.alignmentTextMode&&!s.alignmentText.trim())return tell('请输入准确文稿。');
+ if(active===11&&!s.takesTextMode&&!s.takesText.trim())return tell('请输入校对文稿。');
+ if(active>=15)return pop(tools[active][0],'<p>对照示例 · 只读</p>'+comparisonRows(active===16));
+ if(active===11)return pop('口播对齐','<p>示例 · 选择一个录音版本</p>'+['01　今天，今天我们来……','02　今天我们来聊聊剪辑工作流。'].map((t,i)=>act(t,`tell('演示 · 保留第 ${i+1} 版，另存为 source.aligned.mosp')`)).join(''));
+ if(active===10&&!s.green&&s.media.endsWith('.wav'))return tell('请更换为视频文件，或开启绿幕视频。');
+ if(active===10)s.burnLog=`[演示] ${opt.encoder[s.encoder]} · CRF ${s.crf} · 100%`;
+ complete(editor)
+}
+function complete(editor=false){
+ const [name,,,action,id]=tools[active],sub=active<9;
+ const base=stem(sub?source:s.media);
+ const suffix=['文稿匹配','固定替换','OCR去重','时间码','口播整理','校对','重新断句','翻译','自定义','文稿对齐'][active];
+ const out=sub||active===9?[...((active===9||s.output!==2)?[base+'.'+suffix+'.mosp']:[]),...((active===9||s.output!==1)?[base+'.'+suffix+'.srt']:[])]:[active===10&&s.green?stem(s.subtitle)+'.green.mp4':base+({10:'.subtitled.mp4',12:'.audio.m4a',13:'.mosp',14:'.gap-removed.mp4'})[active]];
+ if(sub||active===9){
+ if(active===9){original=out[0];chain.length=0;delete s.project}
+ else {if(!chain.length)original=source;for(const x of out)if(!chain.includes(x))chain.push(x)}
+ source=out[0];s.compareFile=source;
+ if(active===2&&s.report)out.push(base+'.ocr-dedup.csv');
+ if(active>=4&&active<=8&&s.reportAI)out.push(base+'.compare.html')
+ }
+ let info=({1:'按顺序执行替换和简繁转换',2:opt.region[s.region]+' · 阈值 '+s.threshold,3:opt.regen[s.regen],4:s.review?'包含漏清扫描与剪后审计':'仅首次整理',6:s.limit?'每条不超过 '+s.limit+' 字':'按自然语义断句',7:translated().replaceAll('\n',' / '),9:'每个非空行生成一条字幕',10:s.burnLog,12:tracksList()[s.track],13:(s.spectral?'波形及频谱':'波形')+(editor?' · 在编辑器中打开':'')})[active];
+ refresh();
+ pop(name+' · 结果预览',`<div class="config"><p>${esc(info||'处理完成')}<br>仅为示例，不会写入磁盘或调用服务。</p>${out.map(x=>`<div class="surface">${esc(x)}</div>`).join('')}${sub?act('转写对比','switchTool(15)')+act('时间码对比','switchTool(16)'):''}${active===9?act('继续校对','switchTool(5)'):''}<button class="main" onclick="m.close()">${sub?'继续处理':'完成'}</button></div>`)
+}
+
+function settings(type){
+ const p=s['provider'+active]||0;
+ const body={
+ ocr:`<label>OCR 运行环境目录<input id="path" value="${esc(s.ocrPath)}"></label><div class="surface"><b id="installed">${s.ocrReady?'OCR 支持已安装':'尚未安装'}</b>${hint('PP-OCRv6 tiny / small · CPU')}<div id="scan" class="hint"></div></div><div class="line group"><button onclick="$('#scan').textContent='模拟扫描完成'">重新扫描</button><button onclick="$('#installed').textContent='OCR 支持已安装';$('#scan').textContent='模拟安装完成'">安装 OCR 支持</button></div>`,
+ align:`<label>模型缓存目录<input id="path" value="${esc(s.cache)}"></label>${['Qwen3-ForcedAligner 0.6B','FireRedASR2-CTC'].map((name,i)=>`<div class="surface line"><span class="grow">${name}</span><button onclick="this.textContent='已就绪'">${i?'下载模型':'已就绪'}</button></div>`).join('')}`,
+ punct:`<label>断句符号<input id="punct" value="${esc(s.punct)}"></label><label>句尾保留符号<input id="keep" value="${esc(s.keep)}"></label>${hint('换行始终生效。保留符号会出现在拆分预览中。')}`,
+ ai:`<label>供应商<select id="provider" onchange="showProvider()">${providers.map((x,i)=>`<option value="${i}" ${p===i?'selected':''}>${x}</option>`).join('')}</select></label><div id="providerDetails"></div>`
+ };
+ pop(({ocr:'OCR 设置',ai:'AI 模型设置',align:'管理对齐模型',punct:'断句与保留符号'})[type],`<div class="config"><p>演示设置只在当前页面生效。</p>${body[type]}<button class="main" onclick="saveSettings('${type}')">保存设置</button></div>`);
+ if(type==='ai')showProvider()
+}
+const configs=providers.map((_,i)=>({url:['https://api.deepseek.com','https://open.bigmodel.cn/api/coding/paas/v4','https://dashscope.aliyuncs.com/compatible-mode/v1'][i]||'http://127.0.0.1:8000/v1',effort:0}));
+function showProvider(){
+ const n=+$('#provider').value,c=configs[n];
+ $('#providerDetails').innerHTML=`${n>=3?`<label>显示名称<input id="nickname" value="${esc(providers[n])}"></label>`:''}<label>Base URL<input id="url" value="${esc(c.url)}"></label><label>API Key<input disabled placeholder="演示模式，无需填写密钥"></label><label>模型<input id="modelName" value="${esc(models[n])}"></label><label>思考强度<select id="effort">${['关闭','自动','低','中','高'].map((a,i)=>`<option ${i===c.effort?'selected':''}>${a}</option>`).join('')}</select></label><button class="action" onclick="this.textContent='模拟连接正常'">测试连接（模拟）</button>`
+}
+function saveSettings(type){
+ if(type==='ai'){
+ const n=+$('#provider').value;
+ s['provider'+active]=n;
+ if(n>=3&&$('#nickname').value.trim())providers[n]=$('#nickname').value.trim();
+ models[n]=$('#modelName').value.trim()||models[n];
+ configs[n]={url:$('#url').value,effort:$('#effort').selectedIndex}
+ }
+ if(type==='align')s.cache=$('#path').value;
+ if(type==='ocr'){s.ocrPath=$('#path').value;s.ocrReady=$('#installed').textContent.includes('已安装')}
+ if(type==='punct'){s.punct=$('#punct').value;s.keep=$('#keep').value}
+ m.close();refresh();tell('已更新演示设置')
+}
+function pickDemo(files){
+ const valid=files.length===1&&/\.(mosp|json)$/i.test(files[0].name);
+ if(valid)$('#fileEntry').value=files[0].name;
+ $('#picked').textContent=valid?'演示仅显示文件名，不读取内容。':'请拖入一个 .mosp 或 .json 工程。'
+}
+
+const lab=__AI_DATA__, baseCues=lab.outputs[0].tracks[0].segments;
+const permissions=[
+ [1,'改正文字','保留句子起止时间，只替换有对应关系的原词。','text'],
+ [2,'重新断句','从原有字词边界选切点，保留停顿。','cut'],
+ [4,'跳过重复口播','只写可恢复的跳过区间，必须逐项确认。','wave'],
+ [8,'标记待核查','原文和时间不变，在编辑器中标出疑点。','eye']
+];
+const kits=[
+ {name:'口播精修',prompt:'把产品名「奥卡」统一为 Orca。在自然停顿处拆分长句，找出重复的起头。没有可靠切点的地方请标记，留给我回听。',mask:15,icon:'mic'},
+ {name:'只改专名',prompt:'将识别成「奥卡」的产品名改为 Orca。保留原句、原时间和口语表达。',mask:1,icon:'text'},
+ {name:'只标疑点',prompt:'标出缺少字词时间码、需要回听确认断点的句子。不要改动字幕。',mask:8,icon:'eye'}
+];
+const keyAI='maw.preview.ai.presets.v1';
+let mine=[],aiSelected='k0',aiTask=8,aiMask=15,aiScope=0,selectedEdits=0,aiReview=false;
+const aiKeys=['review','limit','merge','fill','skip','lang','order','reportAI','prompt4','prompt5','prompt6','prompt8','prompttranslate_zh','prompttranslate_en','provider4','provider5','provider6','provider7','provider8'];
+try{
+ const rows=JSON.parse(localStorage.getItem(keyAI)||'[]');
+ if(Array.isArray(rows))mine=rows.filter(x=>x&&typeof x.name==='string'&&Number.isInteger(x.task)&&x.task>=4&&x.task<=8&&Number.isInteger(x.mask)&&x.mask>=0&&x.mask<=15&&x.options&&typeof x.options==='object');
+}catch{}
+const aiTitle=()=>aiSelected[0]==='k'?kits[+aiSelected.slice(1)].name:aiSelected[0]==='u'?mine[+aiSelected.slice(1)].name:tools[aiTask][0];
+const aiPromptKey=()=>aiTask===7?'prompttranslate_'+(s.lang?'en':'zh'):'prompt'+aiTask;
+function pickAI(id){
+ aiOpened=true;aiSelected=id;aiScope=0;aiReview=false;
+ if(id[0]==='k'){
+  const kit=kits[+id.slice(1)];aiTask=8;s.prompt8=kit.prompt;aiMask=kit.mask
+ }else if(id[0]==='u'){
+  const preset=mine[+id.slice(1)];aiTask=preset.task;aiMask=preset.mask;
+  for(const k of aiKeys)if(Object.hasOwn(preset.options,k)){
+   const val=preset.options[k];
+   if(k.startsWith('prompt')&&typeof val==='string')s[k]=val;
+   else if(k.startsWith('provider')&&Number.isInteger(val)&&providers[val])s[k]=val;
+   else if((k==='lang'||k==='order')&&[0,1].includes(val))s[k]=val;
+   else if(k==='limit'&&(val===''||Number.isInteger(val)&&val>=1&&val<=500))s[k]=val;
+   else if(typeof val==='boolean'&&['merge','fill','skip','review','reportAI'].includes(k))s[k]=val
+  }
+ }else{
+  aiTask=Number(id.slice(1));aiMask=({4:4,5:1,6:10,7:0,8:1})[aiTask];
+  if(aiTask===8)s.prompt8='';if(aiTask===7)s.lang=1
+ }
+ go(6)
+}
+function persistMine(rows){
+ try{localStorage.setItem(keyAI,JSON.stringify(rows));mine=rows;return true}
+ catch{document.querySelector('#presetError').textContent='浏览器不允许保存本地数据。本次未写入。';return false}
+}
+function savePreset(){
+ const editing=aiSelected[0]==='u';
+ pop('保存 AI 预设',`<div class="config"><label>预设名称<input id="presetName" maxlength="36" value="${esc(editing?aiTitle():aiTitle()+' · 副本')}"></label>
+ <p>仅在本浏览器保存任务说明、模型配置引用、处理参数和操作权限。不会保存工程、选区、文稿路径或密钥。</p>
+ <div id="presetError" role="alert" class="error"></div><div class="line"><button class="main" onclick="storePreset()">${editing?'保存更改':'保存预设'}</button>${editing?'<button onclick="storePreset(true)">另存为</button><button class="flat" onclick="deletePreset()">删除…</button>':''}</div></div>`)
+ $('#presetName').focus();$('#presetName').select()
+}
+function storePreset(copy=false){
+ const name=$('#presetName').value.trim(),index=aiSelected[0]==='u'&&!copy?+aiSelected.slice(1):mine.length;
+ if(!name||mine.some((x,i)=>x.name===name&&i!==index))return $('#presetError').textContent='请填写未使用的预设名称。';
+ const options={},keys=[aiPromptKey(),'provider'+aiTask,'reportAI',...({4:['review'],6:['limit'],7:['merge','order','skip','lang','fill']}[aiTask]||[])];
+ for(const k of keys)options[k]=s[k]??'';
+ const next=mine.slice();next[index]={name,mask:aiMask,task:aiTask,options};
+ if(persistMine(next)){m.close();aiSelected='u'+index;drawAI();tell('已保存到我的预设')}
+}
+function deletePreset(){
+ m.close();pop('删除预设？',`<p>只移除「${esc(aiTitle())}」，不会影响已有工程。</p><div id="presetError"></div><button onclick="if(persistMine(mine.filter((_,i)=>i!==Number(aiSelected.slice(1))))){m.close();pickAI('k0')}">确认删除</button>`)
+}
+function aiNavItem(id,name,icon){
+ const pos=Number(id.slice(1));
+ return `<button data-preset="${id}" class="${aiSelected===id?'on':''}" onclick="pickAI('${id}')" data-title="${esc(name)}" data-tooltip-on-focus>${ic(icon)}<span class="clip">${esc(name)}</span>${id[0]==='b'&&pins.has(pos)?bookmark:''}</button>`
+}
+let aiOpened=false,lastTool=0;
+function drawAI(){
+ aiOpened=true;if(active<4||active>8)lastTool=active;
+ active=aiTask;
+ v.innerHTML=`<div class="split studio ai"><aside class="tools"><h2 class="directory">AI 工作台</h2>
+ <h3>常用任务</h3>${[4,5,6,7,8].map(i=>aiNavItem('b'+i,tools[i][0],tools[i][1])).join('')}
+ <h3>示例预设</h3>${kits.map((x,i)=>aiNavItem('k'+i,x.name,x.icon)).join('')}
+ <h3>我的预设</h3>${mine.map((x,i)=>aiNavItem('u'+i,x.name,'book')).join('')||'<small class="empty-preset">保存后可在这里复用</small>'}
+ </aside><section class="work card"><div class="pane"></div><div class="bottom line"></div></section></div>`;
+ renderAI()
+}
+function aiScopeMask(){
+ const filter=[15,1,2,4,8][aiScope];
+ return aiTask===7?32:((aiMask&filter)|((filter&8)&&(aiMask&2)?16:0))
+}
+function setPermission(bit,checked){
+ aiMask=checked?aiMask|bit:aiMask&~bit;
+ $('#previewEdits').disabled=!aiScopeMask();$('#noEdits').hidden=!!aiScopeMask()
+}
+function aiInput(){
+ return `<div class="ai-input line"><span class="file">${ic('doc')}</span><div class="grow"><b>工作流讲解 · 样例.mosp</b><small>主字幕 · 4 句　/　3 句有字词时间码</small></div>${link(ic('clock')+'偏移试算','trialOffset()')}${link('查看原文','showOriginal()')}</div>`
+}
+function showOriginal(){
+ pop('源字幕 · 主轨',`<div class="config"><p>离线样例。时间均为源媒体时间。</p>${baseCues.map((r,i)=>`<div class="surface"><small>0${i+1}　${spanTime(r)} · ${r.items?r.items.length+' 个词项':'仅句级时间'}</small>${r.text}</div>`).join('')}<button class="main" onclick="downloadCase(0)">下载原始样例</button></div>`)
+}
+function renderAI(){
+ const pane=$('.ai .pane'),y=pane.scrollTop;
+ if(aiReview)return reviewAI();
+ const custom=aiTask===8;
+ s['provider'+aiTask]??=0;const modelId=s['provider'+aiTask];
+ const perms=`<div class="policy">${permissions.map(([bit,label,description,icon])=>`<label><input type="checkbox" data-cap="${bit}" ${aiMask&bit?'checked':''} onchange="setPermission(${bit},this.checked)"><span><b>${label}</b><small>${description}</small></span></label>`).join('')}</div>`;
+ const scope=`<select aria-label="处理范围" id="scope" onchange="aiScope=+this.value;renderAI()">${['全部 4 句','第 1 句 · 专名','第 2 句 · 断句','第 3 句 · 重复','第 4 句 · 缺词码'].map((x,i)=>`<option value="${i}" ${aiScope===i?'selected':''}>${x}</option>`).join('')}</select>`;
+ const auto=custom||aiSelected[0]==='u'?'':pinSwitch(aiTask);
+ pane.innerHTML=`<div class="line wrap"><h2 class="grow">${esc(aiTitle())}</h2>${auto}<button id="saveAs" class="subtle" onclick="savePreset()">${ic('book')}保存预设</button></div>
+ ${aiInput()}
+ ${custom?group('任务说明',`<textarea id="instruction" aria-label="任务说明" data-k="prompt8" placeholder="这次要怎样处理字幕？">${esc(s.prompt8)}</textarea>`,link(ic('brain')+esc(models[modelId])+ic('gear'),"settings('ai')"))+
+ group('允许的操作',perms,scope)+hint('模型只能选择原句和词项，不能填写时间或覆盖工程。'):aiPanel()+
+ (aiTask!==7?group('处理范围',scope):'')}`;
+ $('.ai .bottom').innerHTML=`<div class="grow"><small>离线演示 · 使用固定示例回复</small><small id="noEdits" class="error" ${aiScopeMask()?'hidden':''}>当前范围没有符合权限的样例。</small><small>${aiTask===7?'演示英译副轨，其他翻译选项仅供布局预览。':'可逐项确认，原工程保持不变。'}</small></div><button id="previewEdits" class="main" onclick="startAI()" ${aiScopeMask()?'':'disabled'}>${ic('eye')}预览修改</button>`;
+ if(aiTask===6)setSplit();
+ pane.scrollTop=y
+}
+function startAI(){
+ if(aiTask===8&&!s.prompt8.trim())return tell('请先填写任务说明。');
+ if($('.ai :invalid'))return $('.ai :invalid').reportValidity();
+ aiReview=true;selectedEdits=aiScopeMask()&1;reviewAI();$('.ai .pane').scrollTop=0
+}
+const tc=t=>'00:'+String(Math.floor(t/1000)).padStart(2,'0')+'.'+String(t%1000).padStart(3,'0');
+const spanTime=r=>tc(r.start)+' – '+tc(r.end);
+function downloadCase(n){
+ if(!lab.outputs[n])return;
+ const url=URL.createObjectURL(new Blob([JSON.stringify(lab.outputs[n],null,2)+'\n'],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='工作流讲解.'+(n?'AI-'+n:'原稿')+'.mosp';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)
+}
+function inspectCall(bit){
+ const cmd=lab.commands[bit];
+ const info={1:'只替换第 2 个词项。沿用 1270–1840 ms 的范围，不为新拼写的字母分配时间。',2:'读取左侧末词的 end 和右侧首词的 start。两个端点独立，停顿不分给任何一句。',4:'两次「我们」是不同词项。只跳过第一处，保留原字幕、词码和源音频。',8:'本地引用整句范围写入待核查标记。不会改变字幕。',16:'c4 没有可验证的 w1。拒绝本次拆分，不能用字数比例推算。'};
+ pop('查看操作依据',`<div class="config"><p>示例模型指令 · 只包含临时编号与任务参数</p><pre class="surface">${esc(JSON.stringify(cmd,null,2))}</pre><b>本地处理</b><p>${info[bit]}</p><small>原句词项</small><div class="surface">${(baseCues[Number(cmd.cue.slice(1))-1].items||[]).map((it,i)=>`<div class="line"><span class="grow">w${i+1}　${it.text}</span><small>${spanTime(it)}</small></div>`).join('')||'无字词时间码'}</div></div>`)
+}
+function chooseEdit(bit,on){
+ selectedEdits=on?selectedEdits|bit:selectedEdits&~bit;
+ updateDecision()
+}
+function updateDecision(){
+ const chosen=[1,2,4,8,32].filter(bit=>bit&selectedEdits);
+ $('#decisionCount').textContent='已选择 '+chosen.length+' 项';
+ $('#downloadAI').disabled=!chosen.length;
+ $('#decisionMeta').textContent=selectedEdits===32?'新增英文副轨 · 主轨不变':(selectedEdits&2?'主轨 4 → 5 句':'主轨 4 句')+(selectedEdits&4?' · 跳过 310 ms':'')+(selectedEdits&8?' · 1 处待核查':'');
+}
+function reviewAI(){
+ const mask=aiScopeMask(),pane=$('.ai .pane');
+ const entry=(bit,i,title,detail,foot)=>`<article class="proposal"><div class="line"><b>${title}</b><small class="grow">${spanTime(baseCues[i])}</small>${bit===16?'<span class="blocked">已拦截</span>':`<label class="pick"><input type="checkbox" data-edit="${bit}" onchange="chooseEdit(${bit},this.checked)" ${selectedEdits&bit?'checked':''}>${bit===8?'添加标记':'采纳'}</label>`}</div>${detail}<div class="line explain"><small class="grow">${foot}</small>${link('查看依据',`inspectCall(${bit})`)}</div></article>`;
+ let cards='';
+ if(mask&1)cards+=entry(1,0,'改正专名','<div class="diff">用<del>奥卡</del><ins>Orca</ins>管理剪辑任务。</div>','仅改词项文字，原有时间全部保留。');
+ if(mask&2)cards+=entry(2,1,'拆成两句','<div class="timeline"><div>先导入录音，<small>04.200 – 05.620</small></div><small>180 ms</small><div>再检查时间码。<small>05.800 – 07.430</small></div></div>','在「录音，」之后拆分，保留中间的停顿。');
+ if(mask&4)cards+=entry(4,2,'跳过重复口播','<div class="diff"><del>我们</del>我们试一遍。</div>','跳过 08.300 – 08.610，共 310 ms。源字幕和音频保留。');
+ if(mask&16)cards+=entry(16,3,'无法精确拆句','<div class="diff">检查完毕，<span class="blocked">┆</span>开始导出。</div>','只有整句时间，无法确认断点。请先补齐词码或手动定位。');
+ if(mask&8)cards+=entry(8,3,'标记待核查','<div class="diff">检查完毕，开始导出。</div>','在原句范围添加回听标记，不拆句。');
+ if(mask&32)cards=`<article class="proposal"><div class="line"><b class="grow">英译样例 · 新增副轨</b><label class="pick"><input data-edit="32" type="checkbox" onchange="chooseEdit(32,this.checked)">采纳整轨</label></div>${lab.outputs[32].tracks[1].segments.map((x,i)=>`<div class="diff">${baseCues[i].text}<small>${x.text}</small></div>`).join('')}${hint('4 组一对一绑定，译文沿用主轨句级时间。')}</article>`;
+ pane.innerHTML=`<div class="line"><button class="flat" aria-label="返回配置" onclick="aiReview=false;renderAI();$('.ai .pane').scrollTop=0">${ic('back')}</button><h2 class="grow">修改预览</h2><small>${esc(aiTitle())}</small></div><p class="lead">工作流讲解 · 样例.mosp　/　主轨　/　源媒体时间</p>${cards}`;
+ $('.ai .bottom').innerHTML=`<div class="grow"><b id="decisionCount"></b><small id="decisionMeta"></small></div><button id="downloadAI" class="main" onclick="downloadCase(selectedEdits)">下载样例副本</button>`;updateDecision()
+}
+
+function trialOffset(){
+ pop('时间偏移试算',`<div class="config"><p>第 2 句 · 先导入录音，再检查时间码。<br>仅试算，不加入本次修改。</p>
+ <label>这次要调什么？<select id="timeKind" onchange="showTrial()"><option>只调字幕出现时间</option><option>整句和字词时间一起平移</option></select></label>
+ <label>偏移量（毫秒）<input type="number" required step="1" id="timeDelta" value="-120" oninput="showTrial()"></label>
+ <div class="line group"><button onclick="$('#timeDelta').value=-120;showTrial()">提前 120 ms</button><button onclick="$('#timeDelta').value=-1100;showTrial()">试试提前 1.1 秒</button></div>
+ <div id="trial" role="status"></div></div>`);showTrial()
+}
+function showTrial(){
+ const delta=$('#timeDelta').valueAsNumber,move=$('#timeKind').selectedIndex===1;
+ const [prev,r,next]=baseCues,out=$('#trial');
+ if(!Number.isSafeInteger(delta)){out.innerHTML='<p>请输入整数毫秒。</p>';return}
+ const start=r.start+delta,end=r.end+(move?delta:0);
+ let problem='';
+ if(start<prev.end)problem='与上一句结尾冲突，最多可提前 '+(r.start-prev.end)+' ms。';
+ else if(end>next.start)problem='与下一句开头冲突，最多可延后 '+(next.start-r.end)+' ms。';
+ else if(!move&&start>r.items[0].start)problem='第一个词会落在句子外。请检查词码，或改为整句平移。';
+ if(problem){out.innerHTML=`<div class="surface error">已拦截 · ${problem}<small>相邻字幕保持原位。</small></div>`;return}
+ const first=r.items[0].start+(move?delta:0);
+ out.innerHTML=`<div class="surface"><small>原始范围</small>${spanTime(r)}<small>调整后</small><span class="ok">${spanTime({start,end})}</span><small>首词起点　${tc(r.items[0].start)} → ${tc(first)}</small></div><p>${move?'4 个词项都移动相同的毫秒数，句子时长不变。':'只改起点，原有词码与字幕结束时间都不动。'}</p>`
+}
+
+
+function demoStart(){
+ const id=location.hash.slice(1);
+ if(id==='ai')return go(6);
+ const idx=tools.findIndex(t=>t[4]===id);
+ if(idx!==-1||id==='tools')openTool(Math.max(0,idx));else if(id==='transcribe')go(0);else if(id==='result'||(!id&&false))stage(2);else go(3)
+}
+window.addEventListener('hashchange',demoStart);
+
+
+const fresh=['工作室日记 · 第四期.qwen-audio.mosp','D:/视频/工作室日记/04','刚刚'];
+const stepIndex={match:0,cleanup:4,replace:1,proofread:5,resegment:6,ocr:2,translate:7,burn:10};
+const stepIds=()=>Object.keys(stepIndex).filter(id=>pins.has(stepIndex[id]));
+const controlKeys={
+ value:{postprocessReplacements:'replace',postprocessReplacementCustomSeparator:'delim',postprocessResegmentMaxChars:'limit',ocrRegionX1:'x1',ocrRegionY1:'y1',ocrRegionX2:'x2',ocrRegionY2:'y2',ocrThreshold:'threshold'},
+ selectedIndex:{postprocessReplacementSeparator:'separator',postprocessConversion:'conversion',ocrRegionMode:'region',autoTranslateTarget:'lang',autoTranslateBilingualOrder:'order',postprocessMatchMode:'wrap'},
+ checked:{postprocessReplacementTrim:'trim',ocrReport:'report',postprocessCleanMarkdownSymbols:'clean',postprocessCleanupReviewEnabled:'review',autoTranslateMergeBilingual:'merge',autoTranslateBackfill:'fill',autoTranslateSkipTarget:'skip',postprocessGenerateComparison:'reportAI'}
+};
+let frame=null,frameReady=false,previewBatch=false,replay=false,queuedMaster=false,latestResult=false;
+const seedRules=s.replace;
+function makePlan(){
+ const keys={},plan={ids:stepIds(),enabled:stepIds().filter(id=>runSteps.has(stepIndex[id])),master:queuedMaster,keys};
+ for(const [field,group] of Object.entries(controlKeys)){
+  const out={};
+  for(const [id,prop] of Object.entries(group)){
+   keys[id]=field;
+   if(prop==='replace'&&s.replace===seedRules&&!runSteps.has(1)&&!s.editedRules)continue;
+   if(s[prop]!=null)out[id]=s[prop]
+  }
+  plan[({value:'values',checked:'checks',selectedIndex:'indices'})[field]]=out;
+ }
+ queuedMaster=false;return plan
+}
+function receivePlan(plan){
+ runSteps.clear();for(const id of plan.enabled)if(pins.has(stepIndex[id]))runSteps.add(stepIndex[id]);
+ for(const group of Object.values(controlKeys))for(const [id,k] of Object.entries(group)){
+  const val=plan.fields[id];
+  if(val==null||val===-1)continue;
+  if(k==='replace'&&!val&&!s.editedRules&&s.replace===seedRules)continue;
+  s[k]=['x1','x2','y1','y2','threshold','limit'].includes(k)&&val!==''?Number(val):val;
+ }
+}
+function sendPlan(){
+ frame.contentWindow.postMessage({studio:'show',batch:previewBatch,replay,plan:makePlan()},'*');
+ replay=false
+}
+function task(batch=false){
+ previewBatch=batch;
+ if(!frame){
+  frame=document.createElement('iframe');frame.setAttribute('aria-label','MAW 启动器 · 本地演示');
+  frame.id='launcher-demo';frame.setAttribute('sandbox','allow-scripts');
+  frame.style.cssText='display:block;position:fixed;inset:0;border:none;width:100%;height:100%;z-index:50;background:#1c1c20';
+  frame.srcdoc=__LAUNCHER__;
+  document.body.append(frame)
+ }
+ frame.hidden=false;document.body.style.overflow='hidden';
+ document.querySelector('main').inert=true;$('#rail').inert=true;
+ if(frameReady)sendPlan()
+}
+function exitTask(){
+ if(frame)frame.hidden=true;
+ document.body.style.overflow='';document.querySelector('main').inert=false;$('#rail').inert=false
+}
+function stage(n){
+ replay=n===2;
+ if(frame)frame.remove();frame=null;frameReady=false;
+ go(0)
+}
+window.addEventListener('message',e=>{
+ if(!frame||e.source!==frame.contentWindow)return;
+ const {studio,plan}=e.data||{};
+ if(studio==='ready'){frameReady=true;if(!frame.hidden)sendPlan();return}
+ if(studio==='done'){
+  latestResult=true;
+  if(enabled)entries=[fresh,...entries.filter(x=>x[0]!==fresh[0]||x[1]!==fresh[1])];
+  return
+ }
+ if(!plan)return;
+ receivePlan(plan);
+ if(studio==='restart'){latestResult=false;stage(0);return}
+ if(studio==='review'){pop('在编辑器中校对','<p>离线演示 · '+fresh[0]+'</p><div class="item"><small>00:00:01</small>今天带大家看看我的工作室。</div><br><div class="item"><small>00:00:04</small>先从这张剪辑桌开始。</div>');return}
+ if(studio==='projects'){go(3);return}if(studio==='ai'){go(6);return}
+ if(studio==='use'||(studio==='tools'&&latestResult)){
+  source=fresh[0];chain.length=0;delete s.project;delete s.scriptText;
+  draft='今天带大家看看我的工作室。\n先从这张剪辑桌开始。';s.media=s.video='工作室日记 · 第四期.mp4';
+  if(studio==='use')active=0
+ }
+ if(studio==='manage')active=0;
+ go(2)
+});
+
+
+demoStart()
+</script></html>

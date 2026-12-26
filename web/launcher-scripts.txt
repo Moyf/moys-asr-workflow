@@ -16,12 +16,16 @@ launcher/server/launcher-server-monitor.js
 launcher/boot/launcher-theme-bridge.js
 launcher/forms/launcher-form-sync.js
 launcher/local/launcher-local-models.js
+launcher/local/launcher-model-cache.js
+launcher/forms/launcher-key-probe.js
 launcher/forms/launcher-provider-language.js
+launcher/local/launcher-prepare-plan.js
 launcher/presets/launcher-presets.js
 launcher/forms/launcher-prefs-zoom.js
 launcher/forms/launcher-media-form.js
 launcher/server/launcher-media-server.js
 launcher/boot/launcher-navigation.js
+launcher/boot/launcher-onboarding.js
 launcher/boot/launcher-postprocess-ui.js
 launcher/boot/launcher-workflow-ui.js
 launcher/boot/launcher-projects-ui.js
@@ -30,5 +34,8 @@ launcher/boot/launcher-notify-backend.js
 launcher/batch.js
 launcher/postprocess.js
 shared/new-feats/gallery.js
+launcher/launcher-release-data.js
+launcher/boot/launcher-release-notes.js
+launcher/boot/launcher-release-updates.js
 launcher/boot/launcher-new-features.js
 launcher/boot/launcher-wiring.js

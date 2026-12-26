@@ -13,6 +13,7 @@ import sys
 # alone does not establish that every shell test exercises each imported feature.
 PYTHON_SHELLS = {'edit.py', 'maw_gui.py', 'maw/cli.py', 'maw/gui_web.py',
                  'maw/gui_workflow.py', 'server-editor/serve.py'}
+ASS_PIXEL_ORACLE = 'tests/helpers/ass-stacking-pixel-oracle.py'
 READ = re.compile(r'\b(?:read_text|read_bytes|readFileSync|readFile|loadEditorModule|(?:invokedInit|init|plain)ModuleSource|import|require)\b')
 
 
@@ -302,6 +303,11 @@ def file_consumers(root: Path, changed: list[str]) -> dict[str, set[str]]:
     texts = _texts(root, paths)
     reverse = defaultdict(set)
     for name, source in texts.items():
+        if ASS_PIXEL_ORACLE in changed:
+            # The Python unit loads the hyphenated script via spec_from_file_location.
+            if name == 'tests/test_ass_stacking_pixel_oracle.py' or (
+                    name.endswith('.spec.mjs') and _runs_pixel_oracle(source)):
+                reverse[ASS_PIXEL_ORACLE].add(name)
         if name.endswith('.py'):
             if 'read_text' in source or 'read_bytes' in source:
                 for target in _python_file_reads(name, source):
@@ -563,8 +569,30 @@ def _js_ffmpeg_executable(argument: list[str]) -> bool:
 
 
 @lru_cache(maxsize=128)
+def _runs_pixel_oracle(source: str) -> bool:
+    """Recognize Python [resolve(oracle), ...] calls, not diagnostic strings."""
+    if ASS_PIXEL_ORACLE not in source:
+        return False
+    tokens = _js_tokens(source)
+    for i, token in enumerate(tokens[:-1]):
+        if token not in JS_PROCESS_CALLS or tokens[i + 1] != '(':
+            continue
+        executable = _js_expression(tokens, i + 2, {',', ')'})
+        if not executable or _js_string(executable[-1]) != 'python':
+            continue
+        start = i + 2 + len(executable)
+        args = tokens[start:start + 6]
+        if (len(args) == 6 and args[:4] == [',', '[', 'resolve', '(']
+                and args[5] == ')' and _js_string(args[4]) == ASS_PIXEL_ORACLE):
+            return True
+    return False
+
+
+@lru_cache(maxsize=128)
 def browser_ffmpeg_consumed(source: str) -> bool:
-    """Find FFmpeg or FFprobe used as the executable in a subprocess call."""
+    """Find direct media commands and the Python helper that renders with libass."""
+    if _runs_pixel_oracle(source):
+        return True
     if not any(name in source for name in ('ffmpeg', 'ffprobe', 'FFMPEG_PATH')):
         return False
     tokens = _js_tokens(source)
