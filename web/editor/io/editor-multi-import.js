@@ -371,6 +371,8 @@ const expectedName = AsrEditorUtils.fileBasename(MaweBoot.DATA.media);
       // 工程未被服务器接管（无媒体可定位 / 接管失败）：服务器仍绑定旧工程，
       // 当前内容不能再写回它；后续保存退化为「导出工程」，直到重新经服务器打开。
       if (MaweBoot.SERVER_CONFIG?.saveUrl) MaweProjectLoad.detachServerProjectSaving();
+      await MaweProjectLoad.markLocalProtocolProject();
+      if (!current()) return false;
       if (expectedName && !suppressMediaPrompt) {
         MaweProjectMediaInputs.pendingProjectMediaSelection = { projectReady: true };
         MaweProjectMediaInputs.showProjectMediaModal();

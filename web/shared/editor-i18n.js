@@ -14,6 +14,8 @@ export function initEditorI18n() {
   // the DOM boundary; project content is excluded from traversal below.
   const EN_TEXT = {
     'MAW 工程链接': 'MAW project link',
+    '是否在当前本地工程定位到链接时间？': 'Seek to the linked time in the current local project?',
+    '跳转到时间': 'Seek to time',
     '尚未打开工程，请先打开工程后重新点击链接': 'No project is open. Open a project and click the link again.',
     '是否打开链接中的工程？': 'Open the project from this link?',
     '当前工程有未保存的修改。请先保存，再打开链接中的工程。': 'Save the current changes before opening the linked project.',

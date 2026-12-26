@@ -460,6 +460,14 @@ export function initMaweServerSave() {
   }
   if (typeof MaweState !== 'undefined') MaweState.observeProjectLoad?.(notifyProjectSwitch);
 
+  async function localProtocolScope() {
+    const intent = serverSwitchIntent;
+    const generation = MaweState.projectLoadGeneration;
+    if (serverBindingUnknown || !intent || !await intent.ready || serverBindingUnknown
+        || intent !== serverSwitchIntent || generation !== MaweState.projectLoadGeneration) return null;
+    return { ...serverBinding, ...intent.payload };
+  }
+
   function queueServerProjectSwitch(url, payload, isCurrent) {
     const intent = serverSwitchIntent || notifyProjectSwitch();
     const task = serverSwitchQueue.then(async () => {
@@ -747,6 +755,7 @@ export function initMaweServerSave() {
     scheduleAutoSaveFlush,
     openRecentProject,
     openProtocolProject,
+    localProtocolScope,
     attachProjectToServer,
     renderMissingRecentProjectItem,
     markRecentProjectMissing,

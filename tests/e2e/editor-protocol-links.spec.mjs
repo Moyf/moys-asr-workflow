@@ -8,6 +8,133 @@ import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempD
 
 const run = promisify(execFile);
 
+test('local projects confirm time links and cancel without blocking the next request', async ({ page }, testInfo) => {
+  const directory = makeTempDir('editor-protocol-local');
+  const settings = join(directory, 'settings');
+  let server;
+  const dispatchLink = async (query) => {
+    await run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+      'from maw import editor_protocol',
+      'from maw_gui import run_entrypoint',
+      'editor_protocol._show_message = lambda *args, **kwargs: None',
+      'raise SystemExit(run_entrypoint())',
+    ].join('\n'), '--protocol-uri', `maw://editor?${query}`], {
+      timeout: 8000, env: { ...process.env, MAW_APP_DATA_ROOT: settings },
+    });
+  };
+  const dispatch = time => dispatchLink(`time=${time}`);
+  try {
+    mkdirSync(settings);
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    await page.goto(server.url);
+    await page.bringToFront();
+    await page.locator('#new-project').click();
+    await expect(page.locator('#json-name')).toHaveText('untitled.mosp');
+    const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+    await dispatch(625);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('625 ms');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    const { makeProject } = createUtilsModule();
+    const project = makeProject([{ start: 0, end: 3000, text: '本地字幕' }]);
+    project.speakers = [];
+    await page.locator('#open-project-file').setInputFiles({ name: 'local.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#json-name')).toHaveText('local.mosp');
+    await page.locator('#cues-container .cue .text').first().dblclick();
+    await page.locator('#cues-container [contenteditable="plaintext-only"]').fill('未保存的本地字幕');
+    await dispatch(1250);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('1250 ms');
+    const gap = await dialog.evaluate(element => element.querySelector('.actions').getBoundingClientRect().top
+      - element.querySelector('code').getBoundingClientRect().bottom);
+    expect(gap).toBeGreaterThanOrEqual(8);
+    await dialog.screenshot({ path: testInfo.outputPath('local-time-confirmation.png') });
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#now')).toHaveText('00:01.250');
+    await expect(page.locator('#json-name')).toHaveText('local.mosp');
+    await expect(page.locator('#cues-container').getByText('未保存的本地字幕', { exact: true })).toBeVisible();
+
+    await dispatch(1600);
+    await expect(dialog).toBeVisible();
+    const afterSwitchPeek = page.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'peek' && r.ok());
+    page.once('dialog', prompt => prompt.accept());
+    await page.locator('#open-project-file').setInputFiles({ name: 'switched.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#json-name')).toHaveText('switched.mosp');
+    await afterSwitchPeek;
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('1600 ms');
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toBeHidden();
+
+    await dispatch(1800);
+    await expect(dialog).toBeVisible();
+    const other = await page.context().newPage();
+    await disableOnboarding(other);
+    await other.goto(server.url);
+    // Headless Chromium can report focus in both pages; model the blur event
+    // explicitly while retaining real server and browser interactions.
+    await page.evaluate(() => {
+      document.hasFocus = () => false;
+      window.dispatchEvent(new Event('blur'));
+    });
+    await other.bringToFront();
+    await expect(dialog).toBeHidden();
+    await expect(other.getByText('尚未打开工程，请先打开工程后重新点击链接', { exact: true })).toBeVisible();
+    await other.close();
+
+    await page.bringToFront();
+    await page.evaluate(() => { delete document.hasFocus; });
+    const target = join(directory, 'server-target.mosp');
+    writeFileSync(target, JSON.stringify(project));
+    const newer = await page.context().newPage();
+    await disableOnboarding(newer);
+    await newer.goto(server.url);
+    await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+    await newer.bringToFront();
+    await dispatchLink(`file=${encodeURIComponent(target)}`);
+    const newerDialog = newer.getByRole('dialog', { name: 'MAW 工程链接' });
+    await expect(newerDialog).toBeVisible();
+    await newerDialog.getByRole('button', { name: '打开工程' }).click();
+    await expect(newer.locator('#json-name')).toHaveText('server-target.mosp');
+    await newer.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+    await page.bringToFront();
+    await page.evaluate(() => { delete document.hasFocus; });
+    await dispatch(2100);
+    await expect(dialog).toBeVisible();
+    const staleResponse = page.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'local-seek');
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    expect((await staleResponse).status()).toBe(409);
+    await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+    const accepted = newer.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'seek');
+    await newer.bringToFront();
+    await newer.evaluate(() => { delete document.hasFocus; window.dispatchEvent(new Event('focus')); });
+    expect((await accepted).status()).toBe(200);
+    await expect(newer.locator('#now')).toHaveText('00:02.100');
+    await newer.close();
+    await page.bringToFront();
+    await page.evaluate(() => { delete document.hasFocus; });
+    await page.route('**/api/project/switch-intent', route => route.fulfill({ status: 500, json: { ok: false } }));
+    await page.locator('#open-project-file').setInputFiles({ name: 'failed-binding.mosp', mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#json-name')).toHaveText('failed-binding.mosp');
+    await dispatch(2200);
+    await expect(page.getByText('无法确认工程切换，请先导出当前工程后刷新页面重试', { exact: true })).toBeVisible();
+    await expect(dialog).toBeHidden();
+  } finally {
+    await server?.stop();
+    cleanupTempDir(directory);
+  }
+});
+
 test('cold MAW link waits for confirmation before opening the project', async ({ page }) => {
   const directory = makeTempDir('editor-protocol-cold');
   let server;

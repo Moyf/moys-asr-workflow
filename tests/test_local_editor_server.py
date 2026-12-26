@@ -146,6 +146,26 @@ class LocalEditorServerTests(CompactContainerAssertions, unittest.TestCase):
                     self.assertEqual(post("seek", requestId=time_id, **{key: current[key] for key in keys}),
                                      (200, {"ok": True, "timeMs": 625}))
                     self.assertIsNone(post("peek")[1]["link"])
+
+                    local_scope = {**{key: current[key] for key in keys}, "switchPageId": "local", "switchGeneration": 2}
+                    server.advance_project_switch(local_scope)
+                    inbox.publish("maw://editor?time=800")
+                    local_id = post("peek")[1]["link"]["id"]
+                    stale = {**local_scope, "bindingGeneration": local_scope["bindingGeneration"] - 1}
+                    self.assertEqual(post("local-seek", requestId=local_id, **stale)[0], 409)
+                    stale_intent = {**local_scope, "switchGeneration": 1}
+                    self.assertEqual(post("local-dismiss", requestId=local_id, **stale_intent)[0], 409)
+                    self.assertEqual(post("peek")[1]["link"]["id"], local_id)
+                    self.assertEqual(post("local-dismiss", requestId=local_id, **local_scope)[0], 200)
+                    self.assertEqual(post("local-dismiss", requestId=local_id, **local_scope)[0], 409)
+                    file_id = publish(target)
+                    self.assertEqual(post("local-seek", requestId=file_id, **local_scope)[0], 400)
+                    self.assertEqual(post("peek")[1]["link"]["id"], file_id)
+                    self.assertEqual(post("dismiss", requestId=file_id)[0], 200)
+                    inbox.publish("maw://editor?time=900")
+                    local_id = post("peek")[1]["link"]["id"]
+                    self.assertEqual(post("local-seek", requestId=local_id, **local_scope),
+                                     (200, {"ok": True, "timeMs": 900}))
                 finally:
                     server.shutdown()
                     thread.join(timeout=5)
