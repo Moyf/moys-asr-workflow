@@ -171,8 +171,12 @@ export function createUtilsModule() {
           if (!Array.isArray(value.text) || value.text.length > 110) invalid();
           else for (const step of value.text) {
             if (!object(step) || typeof step.type !== 'string' || step.type.length > 32 || (own(step, 'enabled') && !bool(step.enabled))) { invalid(); continue; }
-            if (['trim', 'capitalize', 'convertChineseNumbers', 'stripMarkdown'].includes(step.type)) continue;
-            if (step.type === 'replace') {
+            if (['trim', 'capitalize', 'convertChineseNumbers', 'stripMarkdown', 'collapseSpaces'].includes(step.type)) continue;
+            if (step.type === 'spaceChineseEnglish') {
+              if (!bool(step.letters) || !bool(step.numbers)) invalid();
+            } else if (step.type === 'punctuationWidth') {
+              if (!['full', 'half'].includes(step.direction)) invalid();
+            } else if (step.type === 'replace') {
               if (!text(step.find) || !text(step.replacement) || !bool(step.regex) || !bool(step.caseSensitive)) invalid();
             } else if (step.type === 'wrap') {
               if (!Array.isArray(step.wraps) || step.wraps.length > 100) invalid();
