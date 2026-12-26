@@ -81,6 +81,28 @@ test('selection views stay live while every mutation goes through the owner', ()
   assert.equal(selection.overlayAnchor, -1);
 });
 
+test('linked provenance never replaces an explicit choice and survives reindexing on either track', () => {
+  for (const kind of ['main', 'extension']) {
+    const { selection } = loadState();
+    const isLinked = kind === 'main' ? selection.isPassiveMain : selection.isPassiveExtension;
+    selection.add(kind, 0);
+    selection.add(kind, 0, true);
+    assert.equal(isLinked(0), false);
+    selection.add(kind, 2, true);
+    selection.removeAndShift(kind, 1);
+    assert.equal(isLinked(1), true);
+    assert.equal(isLinked(2), false);
+    selection.add(kind, 1);
+    assert.equal(isLinked(1), false);
+    selection.add(kind, 2, true);
+    selection.replace(kind, [2]);
+    assert.equal(isLinked(2), false);
+    selection.add(kind, 3, true);
+    selection.reset();
+    assert.equal(isLinked(3), false);
+  }
+});
+
 test('separate editor instances share neither selection nor runtime or preference state', () => {
   const first = loadState(), second = loadState();
   first.selection.add('overlay', 1);

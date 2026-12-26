@@ -1,6 +1,6 @@
 // Order determines both archive paging and recommendation priority.
 export const features = [
-  { id: 'new-feats-hub', surface: 'editor', sinceVersion: null, promoted: true,
+  { id: 'new-feats-hub', surface: 'editor', sinceVersion: '1.14.0', promoted: true,
     copy: 'editorHub', demo: 'editorHub', action: 'helpEntry' },
   { id: 'export-without-gaps', surface: 'editor', sinceVersion: '1.13.0', promoted: true,
     copy: 'gaps', demo: 'gaps', action: 'addGap' },
@@ -34,14 +34,12 @@ export const features = [
     copy: 'noticeStack', demo: 'notices' },
   { id: 'editor-performance-report', surface: 'editor', sinceVersion: '1.14.0', promoted: false,
     copy: 'editorPerformanceReport', demo: 'performanceReport', action: 'diagnosticsSettings' },
-  { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: null, promoted: true,
+  { id: 'launcher-new-feats-hub', surface: 'launcher', sinceVersion: '1.14.0', promoted: true,
     copy: 'launcherHub', demo: 'hub', action: 'browse' },
   { id: 'transcript-comparison', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     action: 'comparisonEntry', copy: 'transcriptComparison', demo: 'compare' },
   { id: 'sample-project', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     copy: 'sampleProject', action: 'sampleEntry' },
-  { id: 'test-and-save-key', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
-    copy: 'testAndSaveKey', action: 'keyEntry' },
   { id: 'local-prepare-plan', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
     copy: 'localPreparePlan', demo: 'prepare', action: 'localPlanEntry' },
   { id: 'launcher-updates', surface: 'launcher', sinceVersion: '1.14.0', promoted: false,
@@ -52,10 +50,18 @@ function parseVersion(version) {
   return typeof version === 'string' && /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(version.trim());
 }
 
+export function releaseSeries(version) {
+  const parsed = parseVersion(version);
+  return parsed ? `${parsed[1]}.${parsed[2]}` : null;
+}
 export function sameReleaseSeries(left, right) {
-  const a = parseVersion(left);
-  const b = parseVersion(right);
-  return Boolean(a && b && a[1] === b[1] && a[2] === b[2]);
+  const series = releaseSeries(left);
+  return series !== null && series === releaseSeries(right);
+}
+
+export function featureReleaseSeries(cards) {
+  const series = cards.map(card => releaseSeries(card.sinceVersion)).filter(value => value !== null);
+  return [...new Set(series)].sort((a, b) => compareVersions(`${b}.0`, `${a}.0`));
 }
 
 export function compareVersions(left, right) {

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const launcherPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/launcher/index.html');
 
 async function gotoLauncher(page, { reload = false, realTimeStartup = false } = {}) {
+  await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   if (reload) await page.reload();
   else await page.goto(`file://${launcherPath}`);
   if (!realTimeStartup) {
@@ -34,8 +35,10 @@ async function mockLauncherUpdateHost(page) {
         state.opened.push(payload.url);
         return { ok: true };
       }
-      if (method !== 'release_update_json') return { ok: true };
-      state.requests.push(payload.url);
+       if (method !== 'release_update_json') return { ok: true };
+       state.requests.push(payload.url);
+       if (payload.url.startsWith('https://api.github.com/') && state.rateLimit) return { ok: false, code: 'github_rate_limit' };
+       if (payload.url.startsWith('https://api.github.com/') && state.forbidden) return { ok: false, code: 'github_unavailable' };
       if (state.offline) return { ok: false };
       if (payload.url === releases + 'index.json') return { ok: true, data: {
         schema_version: 1, latest_stable: state.latest, releases: [{ version: state.latest, date: '2026-11-25', downloads: [
@@ -123,6 +126,14 @@ test('Launcher persists update settings, checks Beta only after opt-in, and hand
   await page.locator('#launcherCheckUpdates').click();
   await expect(page.locator('#launcherUpdateStatus')).toContainText(/失败|无法|重试/);
   await page.evaluate(() => { window.testUpdateHost.offline = false; });
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = true; });
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(page.locator('#launcherUpdateStatus')).toHaveText('GitHub 请求次数已达上限，请稍后重试。');
+  await page.evaluate(() => { window.testUpdateHost.rateLimit = false; });
+  await page.evaluate(() => { window.testUpdateHost.forbidden = true; });
+  await page.locator('#launcherCheckUpdates').click();
+  await expect(page.locator('#launcherUpdateStatus')).toHaveText('无法读取 GitHub 发布信息，请稍后重试。');
+  await page.evaluate(() => { window.testUpdateHost.forbidden = false; });
   await page.locator('#launcherIncludeBeta').uncheck();
   await page.locator('#launcherCheckUpdates').click();
   await expect(badge).toContainText('1.13.0');
@@ -278,6 +289,8 @@ async function mockLocalRuntimeBackend(page) {
       value: { writeText: async (text) => window.__runtimeReports.push(text) },
     });
     window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async (payload) => {
+      if (method === 'send_notification') (window.__taskNotifications ??= []).push(payload);
+      if (method === 'cancel_transcription') window.__cancelledTranscription = true;
       if (method === 'get_config') return initialConfig;
       if (method === 'get_local_runtime') {
         window.__runtimeRequests.push(payload);
@@ -295,6 +308,30 @@ async function mockLocalRuntimeBackend(page) {
 async function openRuntimeSettings(page) {
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
+}
+
+for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
+  test('concurrent OCR event leaves transcription active and cancellable: ' + code, async ({ page }) => {
+    await mockLocalRuntimeBackend(page);
+    await page.evaluate(() => { window.MAWLauncher.config.notifyOnComplete = true; });
+    await page.locator('#mediaPath').fill('D:\\Demo\\clip.mp4');
+    await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
+    await page.locator('#apiKey').fill('sk-mock-key');
+    await page.locator('#start').click();
+    await expect(page.locator('#stop')).toBeEnabled();
+    await openRuntimeSettings(page);
+    const install = page.locator('#installOcrRuntime');
+    await install.click();
+    await expect(install).toHaveText('取消安装');
+    await page.evaluate(code => window.MAWLauncher.onBackendEvent({ type: 'error', code, detail: 'OCR only' }), code);
+    await expect(install).not.toHaveText('取消安装');
+    if (code.endsWith('_failed')) await expect(page.locator('#errorNotice')).toBeVisible();
+    await page.locator('#settingsClose').click();
+    await expect(page.locator('#stop')).toBeVisible();
+    expect(await page.evaluate(() => window.__taskNotifications || [])).toEqual([]);
+    await page.locator('#stop').click();
+    await expect.poll(() => page.evaluate(() => window.__cancelledTranscription)).toBe(true);
+  });
 }
 
 test('a stalled download reports silence, retries the same target and allows an acknowledged cancel', async ({ page }) => {
@@ -1658,6 +1695,78 @@ test('keeps local runtime events working after the page learns that installation
 
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'localRuntimeReady' }));
   await expect(page.locator('#status')).toHaveText('本地模型支持已安装完成');
+});
+
+test('alignment refresh preserves the independently installed local MOSS runtime', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    const runtime = { ok: true, ready: true, status: 'ready', path: 'moss-runtime' };
+    window.pywebview = { api: new Proxy({}, { get: (_, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return { ...initial, localRuntime: runtime };
+      if (method === 'get_local_runtime') return runtime;
+      if (method === 'get_local_models') return { ok: true, runtime, models: [] };
+      if (method === 'get_alignment_models') return { ok: true,
+        models: initial.alignmentModels.map(model => ({ ...model, runtimeAvailable: false, status: 'missing' })),
+        runtime: { ready: false, path: 'default-runtime' }, modelCacheRoot: '/alignment-scanned' };
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#provider').selectOption('local');
+  await page.locator('#model').selectOption('moss-transcribe-diarize-local');
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.localRuntime.path)).toBe('moss-runtime');
+  await page.evaluate(() => {
+    window.MAWLauncher.config.modelCacheRoot = '/before-refresh';
+    window.MAWLauncher.openSettings('alignmentModelSettingsSection');
+  });
+  await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.modelCacheRoot)).toBe('/alignment-scanned');
+  expect(await page.evaluate(() => window.MAWLauncher.config.localRuntime)).toMatchObject({ ready: true, path: 'moss-runtime' });
+});
+
+test('runtime rescan retains inventory during delayed success and failure', async ({ page }) => {
+  await gotoLauncher(page);
+  const config = await page.evaluate(() => window.MAWLauncher.config);
+  await page.addInitScript(initial => {
+    localStorage.setItem('maw.new-features.launcher.v1', JSON.stringify({ enabled: false, seen: [], recent: '' }));
+    const state = window.scanTest = { pending: false, version: '1.0', fail: false };
+    window.pywebview = { api: new Proxy({}, { get: (_target, method) => method === 'then' ? undefined : async () => {
+      if (method === 'get_config') return initial;
+      if (method === 'get_local_runtime') return { ok: true, status: 'ready', ready: true };
+      if (method === 'get_local_runtime_inventory') {
+        if (state.pending) await new Promise(resolve => { state.release = resolve; });
+        return state.fail ? { ok: false, error: 'scan failed' } : {
+          ok: true, inventory: { status: 'ready', runtimeVersionInstalled: state.version,
+            components: [{ name: 'torch', installed: true }] },
+        };
+      }
+      return { ok: true };
+    } }) };
+  }, config);
+  await gotoLauncher(page, { reload: true });
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsRuntimeTab').click();
+  await page.locator('#toggleLocalRuntimeInventory').click();
+  const inventory = page.locator('#localRuntimeInventory');
+  await expect(inventory).toContainText('1.0');
+  await page.evaluate(() => { window.scanTest.pending = true; window.scanTest.version = '2.0'; });
+  const settingsScroll = page.locator('.settings-scroll');
+  await page.locator('#refreshLocalRuntime').click();
+  await expect.poll(() => page.evaluate(() => typeof window.scanTest.release)).toBe('function');
+  const scrollBefore = await settingsScroll.evaluate(node => node.scrollTop);
+  await expect(inventory).toContainText('1.0');
+  await expect(page.locator('#toggleLocalRuntimeInventory')).toHaveAttribute('aria-expanded', 'true');
+  expect(await settingsScroll.evaluate(node => node.scrollTop)).toBe(scrollBefore);
+  await page.evaluate(() => window.scanTest.release());
+  await expect(inventory).toContainText('2.0');
+  await page.evaluate(() => { window.scanTest.release = null; window.scanTest.fail = true; });
+  await page.locator('#refreshLocalRuntime').click();
+  await expect.poll(() => page.evaluate(() => typeof window.scanTest.release)).toBe('function');
+  await expect(inventory).toContainText('2.0');
+  await page.evaluate(() => window.scanTest.release());
+  await expect(inventory).toContainText('scan failed');
+  await expect(inventory.locator('.field-error')).toBeVisible();
+  await expect(inventory).toContainText('2.0');
 });
 
 test('local runtime check sits above the local model settings entry and deep-links to the Runtime tab top', async ({ page }) => {

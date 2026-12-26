@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       expected_tag:
-        description: Published stable tag to verify (optional)
+        description: Published release tag to verify (vX.Y.Z or vX.Y.Z-beta.N, optional)
         required: false
         type: string
   workflow_call:
@@ -135,7 +135,11 @@ jobs:
         id: verify_site
         env:
           EXPECTED_TAG: ${{ inputs.expected_tag || '' }}
-        run: python scripts/run_check.py --timeout 360 -- python scripts/verify_release_site.py --base-url "${SITE_URL}${BASE_PATH}" --expected-tag "$EXPECTED_TAG" --timeout 300 --retry-interval 10
+        run: |
+          if [[ "$EXPECTED_TAG" == *-beta.* ]]; then
+            EXPECTED_TAG="$(python -c "import json; print('v' + json.load(open('website/public/releases/index.json', encoding='utf-8'))['beta_channel']['latest']['version'])")"
+          fi
+          python scripts/run_check.py --timeout 360 -- python scripts/verify_release_site.py --base-url "${SITE_URL}${BASE_PATH}" --expected-tag "$EXPECTED_TAG" --timeout 300 --retry-interval 10
 
       - name: Report website synchronization failure and recovery
         if: failure() && steps.verify_site.outcome == 'failure'
@@ -155,8 +159,8 @@ jobs:
               echo 'Website verification failed. This Pages run does not establish whether installation packages are published.'
             fi
             echo 'The public index, notes or detail page did not verify within the bounded wait; inspect the verification artifact for the last error.'
-            echo 'Retry only the Pages workflow from Actions → Deploy MAW website to GitHub Pages → Run workflow (main), entering the published stable expected_tag.'
-            echo 'CLI alternative (replace vVERSION with the published stable tag):'
+            echo 'Retry only the Pages workflow from Actions → Deploy MAW website to GitHub Pages → Run workflow (main), entering the published expected_tag.'
+            echo 'CLI alternative (replace vVERSION with the published tag):'
             echo '```sh'
             printf 'gh workflow run deploy-editor-pages.yml --ref main -f expected_tag=%q\n' "${EXPECTED_TAG:-vVERSION}"
             echo '```'

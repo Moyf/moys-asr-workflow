@@ -165,6 +165,16 @@ __WAVEFORM_CSS__
     <option value="cinema">大荧幕布局</option>
   </select>
   <button type="button" id="layout-edit-toggle" title="显示面板标题条和拖动预览">编辑布局</button>
+  <details id="layout-visible-control" class="layout-visible-control">
+    <summary>显示分区</summary>
+    <fieldset aria-labelledby="layout-visibility-title">
+      <span id="layout-visibility-title">至少保留一个分区</span>
+      <label><input type="checkbox" data-layout-visible="cues" checked> 字幕列表</label>
+      <label><input type="checkbox" data-layout-visible="panel" checked> 字幕编辑区</label>
+      <label><input type="checkbox" data-layout-visible="wave" checked> 波形区</label>
+      <label><input type="checkbox" data-layout-visible="player" checked> 视频预览区</label>
+    </fieldset>
+  </details>
   <button type="button" id="layout-reset" title="恢复当前内置工作区的默认状态" hidden>重置工作区</button>
   <button type="button" id="workspace-save" title="保存到当前工作区" hidden>保存工作区</button>
   <button type="button" id="workspace-save-as" title="将当前工作区另存为新的工作区" hidden>另存为工作区</button>
@@ -1490,7 +1500,7 @@ __WAVEFORM_CSS__
     <label class="editor-settings-item">
       消息提示显示位置
       <select id="editor-toast-position">
-        <option value="top-center">上方</option>
+        <option value="top-center">正上方</option>
         <option value="top-right">右上方</option>
         <option value="bottom-right">右下方</option>
       </select>
@@ -1585,6 +1595,12 @@ __WAVEFORM_CSS__
 <label hidden class="toggle editor-settings-item" title="启用后，在波形空白区域按住左键拖动时，播放指针会实时跟随鼠标位置">
       <input type="checkbox" id="waveform-drag-playhead" checked> 允许拖动指针
     </label>
+<div class="editor-settings-field">
+    <label class="toggle editor-settings-item">
+      <input type="checkbox" id="allow-cue-drag-overlap" aria-describedby="allow-cue-drag-overlap-hint"> 允许拖动字幕覆盖
+    </label>
+    <small class="editor-settings-hint" id="allow-cue-drag-overlap-hint">开启后，直接拖动字幕块可越过同轨相邻字幕的边界，并缩短被覆盖的部分；不改变手柄或 Shift 换轨。</small>
+    </div>
 <div class="editor-settings-field">
     <label class="editor-settings-item" title="设置相接字幕边界的拖动方式：新模式拖动贴合中缝时两侧联动，传统模式沿用自动吸附开关">      边界拖动
       <select id="adjacent-boundary-mode">
@@ -1761,6 +1777,9 @@ __WAVEFORM_CSS__
       <input type="checkbox" id="quick-edit-after-merge" aria-describedby="quick-edit-after-merge-hint" checked> 合并后自动打开快捷编辑
     </label>
     <small class="editor-settings-hint" id="quick-edit-after-merge-hint">关闭后，合并不会弹窗；仍可双击波形上的字幕块进行快捷编辑。</small>
+    <label class="toggle editor-settings-item">
+      <input type="checkbox" id="merge-identical-captions" checked> 合并相同字幕时只保留一次
+    </label>
     </div>
   </div>
   <span class="editor-settings-group-heading" id="merge-join-settings-title">合并字幕时插入字符</span>
@@ -2335,7 +2354,7 @@ __WAVEFORM_CSS__
       <div class="cue-panel-text-wrap">
         <div class="cue-panel-text-header">
           <div class="cue-panel-target" id="cue-panel-target">未选择</div>
-          <label id="cue-ass-style-controls" class="cue-ass-style-controls">单句 ASS 样式
+          <label id="cue-ass-style-controls" class="cue-ass-style-controls"><span id="cue-ass-style-label">单句 ASS 样式</span>
             <select id="cue-ass-style" aria-label="单句 ASS 样式"></select>
           </label>
         </div>
@@ -2991,7 +3010,7 @@ __WAVEFORM_CSS__
     <div class="sticker-grid" id="sticker-grid"></div>
     <div class="actions">
       <button id="sticker-cancel">取消</button>
-      <button id="sticker-clear" class="danger">清除当前</button>
+      <button id="sticker-clear" class="danger">移除表情包</button>
     </div>
   </div>
 </div>
@@ -3003,7 +3022,7 @@ __WAVEFORM_CSS__
     <div id="sticker-preview-name" style="color: #aaa; font-size: 12px;"></div>
     <div style="display: flex; gap: 8px;">
       <button id="sticker-preview-replace">替换</button>
-      <button id="sticker-preview-delete" class="danger" style="background:#5a3a3a;color:#ffcccc;border:1px solid #804040;border-radius:4px;padding:4px 12px;cursor:pointer;">删除</button>
+      <button id="sticker-preview-delete" class="danger" style="background:#5a3a3a;color:#ffcccc;border:1px solid #804040;border-radius:4px;padding:4px 12px;cursor:pointer;">移除</button>
       <button id="sticker-preview-close">关闭</button>
     </div>
   </div>

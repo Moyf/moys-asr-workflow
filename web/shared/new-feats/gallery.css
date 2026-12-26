@@ -19,6 +19,9 @@
 }
 .maw-feature-dialog[open] { display: block; }
 .maw-feature-dialog[data-surface="launcher"] { inline-size: min(32rem, calc(100% - 24px)); }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) {
+  block-size: min(32.5rem, calc(100% - 24px));
+}
 .maw-feature-dialog[data-surface="editor"]:has(.maw-feature-layout) {
   inline-size: min(56rem, calc(100% - 24px));
   block-size: min(34rem, calc(100% - 24px));
@@ -72,6 +75,10 @@
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) h2 { font-size: 1.65rem; }
+@container (max-width: 27rem) {
+  .maw-feature-dialog[data-surface="launcher"] .maw-feature-title-row h2 { font-size: clamp(1.15rem, 4.2cqi, 1.65rem); }
+}
 .maw-feature-dialog :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -82,6 +89,11 @@
   box-sizing: border-box;
   block-size: 100%;
   grid-template-rows: auto minmax(2rem, 1fr) auto;
+}
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) .maw-feature-frame {
+  box-sizing: border-box;
+  block-size: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .maw-feature-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .maw-feature-header > div { display: grid; gap: 6px; min-inline-size: 0; }
@@ -115,11 +127,42 @@
   overflow: auto;
   min-block-size: 0;
 }
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-content:has(.maw-feature-layout) {
+  overflow: auto;
+  min-block-size: 0;
+  block-size: 100%;
+  mask-image: linear-gradient(to bottom, transparent 0, black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)), transparent 100%);
+}
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-content[data-fade-top] { --fade-top: 16px; }
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-content[data-fade-bottom] { --fade-bottom: 16px; }
+.maw-feature-scroll-frame { position: relative; min-block-size: 0; }
+.maw-feature-scroll-frame::before, .maw-feature-scroll-frame::after {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  block-size: 16px;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+  visibility: hidden;
+}
+.maw-feature-scroll-frame::before {
+  inset-block-start: 0;
+  mask-image: linear-gradient(to bottom, black, transparent);
+}
+.maw-feature-scroll-frame::after {
+  inset-block-end: 0;
+  mask-image: linear-gradient(to top, black, transparent);
+}
+.maw-feature-scroll-frame[data-fade-top]::before,
+.maw-feature-scroll-frame[data-fade-bottom]::after { visibility: visible; }
 .maw-feature-layout { display: grid; gap: 16px; align-items: start; }
 .maw-feature-layout:not(:has(.maw-feature-demo)) { max-inline-size: 38rem; }
 .maw-feature-description { color: var(--feature-text); overflow-wrap: anywhere; }
 .maw-feature-paragraphs { display: grid; gap: 8px; }
-.maw-feature-dialog[data-surface="editor"] .maw-feature-story {
+.maw-feature-dialog[data-surface="editor"] .maw-feature-story,
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-story {
   padding-block-start: 12px;
   font-size: 16px;
   line-height: 1.7;
@@ -132,17 +175,16 @@
   justify-self: end;
   align-self: end;
 }
-.maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-story .maw-feature-paragraphs,
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-story .maw-feature-paragraphs { gap: 10px; }
 .maw-feature-description strong { margin-inline: .14em; }
-.maw-feature-dialog[data-surface="editor"] .maw-feature-description strong { color: var(--accent); }
-.maw-feature-dialog .maw-feature-description .maw-feature-quote strong { color: inherit; }
+.maw-feature-dialog[data-surface="editor"] .maw-feature-description strong,
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-description strong { color: var(--accent); }
 .maw-feature-quote {
-  border-inline-start: 2px solid var(--border-strong, var(--border));
-  padding-inline-start: 10px;
   display: grid;
   gap: 8px;
   margin: 0;
-  font-size: calc(1em - 2px);
+  font-size: inherit;
   color: var(--feature-muted);
 }
 .maw-feature-description kbd, .maw-feature-command-result kbd {
@@ -174,7 +216,6 @@
   color: var(--feature-text);
   background: var(--green-soft, color-mix(in srgb, var(--green) 14%, transparent));
   border-color: var(--green);
-  box-shadow: inset 3px 0 var(--green);
 }
 .maw-feature-dialog .maw-feature-restart {
   font-size: 12px;
@@ -190,6 +231,8 @@
   margin-inline-start: auto;
 }
 .maw-feature-archive-preferences .maw-feature-preference { margin-inline-start: 0; }
+.maw-feature-all-control { position: relative; }
+.maw-feature-all-tooltip,
 .maw-feature-restart-tooltip {
   position: absolute;
   z-index: 1;
@@ -205,6 +248,9 @@
   font-size: 12px;
   visibility: hidden;
 }
+.maw-feature-all-tooltip { inset-inline: 0 auto; }
+.maw-feature-all-control button:is(:hover, :focus-visible) + .maw-feature-all-tooltip,
+.maw-feature-all-tooltip:hover,
 .maw-feature-restart:is(:hover, :focus-visible) + .maw-feature-restart-tooltip,
 .maw-feature-restart-tooltip:hover { visibility: visible; }
 
@@ -313,6 +359,16 @@
 .maw-feature-footer-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .maw-feature-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .maw-feature-footer-controls:has(.maw-feature-detail-pager) { display: grid; }
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) .maw-feature-footer-controls {
+  display: flex;
+  gap: 8px;
+}
+.maw-feature-dialog[data-surface="launcher"] .maw-feature-detail-pager {
+  order: -1; flex-basis: 100%; display: flex; justify-content: center;
+}
+.maw-feature-dialog[data-surface="launcher"]:has(.maw-feature-layout) .maw-feature-footer-controls > .maw-feature-preference {
+  margin-inline-start: auto;
+}
 .maw-feature-paged-archive .maw-feature-row > span:first-child {
   display: flex;
   align-items: center;
@@ -328,7 +384,7 @@
 .maw-feature-paged-archive {
   /* Keep the six-row overview and its final partial page the same size. */
   box-sizing: border-box;
-  block-size: min(42.5rem, calc(100dvh - 26px));
+  block-size: min(34rem, calc(100dvh - 26px));
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .maw-feature-paged-archive .maw-feature-content {
