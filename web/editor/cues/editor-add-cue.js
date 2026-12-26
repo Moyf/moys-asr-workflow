@@ -1,6 +1,7 @@
 import { scrollCueToCenter } from './editor-cue-list-anchor.js';
 import { timelineFrameAlignedMilliseconds } from './editor-timeline.js';
 import { commitCuePanelEdit, focusCuePanelText, setCurrentCuePanelExtensionIndex } from './editor-cue-panel.js';
+import { markNewExtensionDraft } from './editor-search.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 import { getOverlayTrack, addOverlayRangeFromWaveform } from './overlay-track.js';
 
@@ -65,6 +66,7 @@ export function initMaweAddCue() {
         items: [],
         _dirty: true,
       });
+      markNewExtensionDraft(track.segments[index]);
       // 副轨 color_ref 是数组下标引用：插入点及其后的 head 右移一位。
       window.AsrEditorUtils.shiftGroupReferenceIndices(track.segments, index, 1);
       MaweMultiSubtitleCore.markMultiSubtitleDirty();
@@ -220,6 +222,7 @@ export function initMaweAddCue() {
         _dirty: true,
       };
       track.segments.splice(index, 0, segment);
+      markNewExtensionDraft(track.segments[index]);
       // 副轨 color_ref 是数组下标引用：插入点及其后的 head 右移一位。
       window.AsrEditorUtils.shiftGroupReferenceIndices(track.segments, index, 1);
       MaweMultiSubtitleCore.markMultiSubtitleDirty();

@@ -831,7 +831,7 @@ test('groups SRT, color-split SRT and styled ASS exports in order', async ({ pag
 });
 
 test('exports main, secondary and combined bilingual SRT from one menu', async ({ page }) => {
-  await disableOnboarding(page);
+  await disableOnboarding(page, { skipNewFeatures: true });
   await stubSavePicker(page);
   await page.goto(server.url);
   await page.evaluate(() => {
@@ -913,7 +913,7 @@ test('exports main, secondary and combined bilingual SRT from one menu', async (
 });
 
 test('shows disabled secondary export entries when bilingual mode has no second track', async ({ page }) => {
-  await disableOnboarding(page);
+  await disableOnboarding(page, { skipNewFeatures: true });
   await stubSavePicker(page);
   await page.goto(server.url);
   await expect.poll(() => page.evaluate(() => (MaweBoot.DATA.multi_subtitle?.tracks || []).length)).toBe(0);

@@ -78,6 +78,75 @@ test('a new unbound empty cue stays editable in dual columns until filtered or h
   await counts(page, 9, 10);
 });
 
+test('clearing the last secondary-only text hides its row and disables export until undo', async ({ page, editor }) => {
+  await page.evaluate(() => {
+    const data = MaweBoot.DATA;
+    data.overlay_track.enabled = false;
+    data.multi_subtitle.display_mode = 'extension';
+    data.multi_subtitle.tracks[0].segments.splice(1);
+    data.multi_subtitle.bindings.splice(1);
+    MaweCuePanel.renderAll();
+  });
+  const row = page.locator('.multi-extension-cue[data-ext-idx="0"]');
+  const secondary = page.locator('#download-multi-srt');
+  const bilingual = page.locator('#download-bilingual-srt');
+  await counts(page, 1, 1);
+  await expect(secondary).toHaveAttribute('aria-disabled', 'false');
+  await expect(bilingual).toHaveAttribute('aria-disabled', 'false');
+  const payload = () => page.evaluate(() => MaweExportSrt.buildExtensionSrt());
+  const before = await payload();
+  expect(before).toContain('sub0');
+  await row.click();
+  await expect(editor.panel).toHaveValue('sub0');
+  await editor.panel.press('ControlOrMeta+a');
+  await editor.panel.press('Backspace');
+  await editor.panel.press('Tab');
+  await expect(row).toHaveCount(1);
+  await expect(row).toBeHidden();
+  await counts(page, 0, 1);
+  await expect(secondary).toHaveAttribute('aria-disabled', 'true');
+  await expect(bilingual).toHaveAttribute('aria-disabled', 'true');
+  await expect(editor.panel).toBeEditable();
+  expect((await editor.snapshot()).extension).toEqual(['']);
+
+  await page.locator('#undo-btn').click();
+  await expect(row.locator('.text')).toHaveText('sub0');
+  await counts(page, 1, 1);
+  await expect(secondary).toHaveAttribute('aria-disabled', 'false');
+  await expect(bilingual).toHaveAttribute('aria-disabled', 'false');
+  expect(await payload()).toBe(before);
+  await page.locator('#redo-btn').click();
+  await counts(page, 0, 1);
+  await expect(secondary).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('a new secondary-only draft can be filtered and edited before its first commit', async ({ page, editor }) => {
+  await page.evaluate(() => {
+    MaweBoot.DATA.multi_subtitle.display_mode = 'extension';
+    MaweCuePanel.renderAll();
+    MaweAddCue.addExtensionAtWaveformTime(9000);
+  });
+  const draft = page.locator('.multi-extension-cue[data-ext-idx="4"]');
+  await expect(draft).toBeVisible();
+  await counts(page, 9, 9);
+  const quickEdit = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(quickEdit).toHaveValue('');
+  await quickEdit.press('ControlOrMeta+Enter');
+  await page.locator('#search').fill('sub0');
+  await counts(page, 1, 9);
+  await page.locator('#search').fill('');
+  await counts(page, 9, 9);
+  await draft.click();
+  await editor.panel.fill('draft');
+  await editor.panel.press('Tab');
+  await expect(draft.locator('.text')).toHaveText('draft');
+  await editor.panel.fill('');
+  await editor.panel.press('Tab');
+  await expect(draft).toBeHidden();
+  await counts(page, 8, 9);
+  await expect(page.locator('#download-multi-srt')).toHaveAttribute('aria-disabled', 'false');
+});
+
 test('hidden disabled rows and search count the rows actually shown', async ({ page, editor }) => {
   await page.evaluate(() => {
     const d = MaweBoot.DATA;
