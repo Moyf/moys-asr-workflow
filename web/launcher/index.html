@@ -2014,7 +2014,23 @@
         </div>
       </section>
       <section id="settingsAboutPanel" class="settings-panel hidden" role="tabpanel" aria-labelledby="settingsAboutTab" data-settings-panel="about" aria-hidden="true">
-        <div class="settings-section about-launcher"><img src="artwork/dictation-1.webp" alt="MAW" class="about-mascot"><h2>Moy's ASR Workflow</h2><p id="aboutAppVersion" class="hint"></p><p data-i18n="redesign_about_description">从本地媒体到字幕工程，再到浏览器校对。保持简单，专注字幕。</p><div class="project-open-actions"><button id="aboutSupport" class="primary" type="button" data-i18n="support_maw">支持 MAW</button><button id="aboutGithub" class="ghost" type="button" data-i18n="help_github">GitHub</button><button id="aboutGuide" class="inline-link" type="button" data-i18n="help_guide">使用指南</button></div></div>
+        <div class="settings-section about-launcher">
+          <div class="about-header">
+            <img src="artwork/dictation-1.webp" alt="" class="about-mascot" draggable="false">
+            <div class="about-copy">
+              <h2>Moy's ASR Workflow</h2>
+              <p class="hint"><span id="aboutAppVersion"></span><span data-i18n="hero_desc">让字幕制作变得超级轻松！</span></p>
+            </div>
+            <button id="aboutCheckUpdates" class="ghost" type="button" data-i18n="release_check" aria-describedby="aboutUpdateStatus">立即检查更新</button>
+          </div>
+          <p id="aboutUpdateStatus" class="hint" role="status"></p>
+          <div class="about-links">
+            <button id="aboutGithub" class="ghost small" type="button"><svg class="i" aria-hidden="true"><use href="#i-github"></use></svg><span data-i18n="help_github">GitHub</span></button>
+            <button id="aboutGuide" class="ghost small" type="button"><svg class="i" aria-hidden="true"><use href="#i-book"></use></svg><span data-i18n="help_guide">使用指南</span></button>
+            <button id="aboutTutorial" class="ghost small" type="button"><svg class="i" aria-hidden="true"><use href="#i-play"></use></svg><span data-i18n="help_tutorial">教程视频</span></button>
+            <button id="aboutSupport" class="primary small" type="button"><svg class="i" aria-hidden="true"><use href="#i-heart"></use></svg><span data-i18n="support_maw">支持 MAW</span></button>
+          </div>
+        </div>
       </section>
       </div>
     </div>

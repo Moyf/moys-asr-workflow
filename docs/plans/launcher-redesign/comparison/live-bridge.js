@@ -22,3 +22,16 @@ window.addEventListener('message',e=>{
    document.getElementById(routes[route])?.click();
  }
 });
+
+// Both review variants are offline. Keep manual checks inside the preview.
+document.addEventListener('click',event=>{
+  const button=event.target.closest?.('#launcherCheckUpdates,#aboutCheckUpdates');
+  if(!button)return;
+  event.stopImmediatePropagation();
+  const label={
+    en:'The offline preview does not check for updates.',
+    ja:'オフラインプレビューでは更新を確認できません。',
+    'zh-TW':'離線預覽不會檢查更新。'
+  }[document.documentElement.lang]||'离线预览不会检查更新。';
+  document.getElementById(button.id==='launcherCheckUpdates'?'launcherUpdateStatus':'aboutUpdateStatus').textContent=label;
+},true);

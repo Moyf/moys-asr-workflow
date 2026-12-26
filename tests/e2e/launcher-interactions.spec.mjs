@@ -43,6 +43,7 @@ async function mockLauncherUpdateHost(page) {
       }
        if (method !== 'release_update_json') return { ok: true };
        state.requests.push(payload.url);
+       if (state.holdCheck) await new Promise(resolve => { state.resume = resolve; });
        if (payload.url.startsWith('https://api.github.com/') && state.rateLimit) return { ok: false, code: 'github_rate_limit' };
        if (payload.url.startsWith('https://api.github.com/') && state.forbidden) return { ok: false, code: 'github_unavailable' };
       if (state.offline) return { ok: false };
@@ -148,6 +149,53 @@ async function openLauncher(page, options) {
   await page.locator("#recognitionExpand").click();
   await page.locator('#navToolbox').click();
 }
+
+test('About and General share one update request and restore the initiating button', async ({ page }) => {
+  await mockLauncherUpdateHost(page);
+  await page.locator('#settingsButton').click();
+  const about = page.locator('#settingsAboutTab');
+  const general = page.locator('#settingsGeneralTab');
+  const check = page.locator('#aboutCheckUpdates');
+  const dialog = page.locator('#launcherUpdateDialog');
+  await about.click();
+  await expect(page.locator('#aboutAppVersion')).toHaveText('v1.12.1');
+  await check.click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#launcherUpdateNew')).toHaveText('v1.13.0');
+  await page.keyboard.press('Escape');
+  await expect(check).toBeFocused();
+  await page.evaluate(() => { window.testUpdateHost.offline = true; });
+  await check.click();
+  await expect(page.locator('#aboutUpdateStatus')).toContainText(/失败|无法|重试/);
+  await page.evaluate(() => Object.assign(window.testUpdateHost, { offline: false, holdCheck: true, requests: [] }));
+  await check.click();
+  await expect(check).toBeDisabled();
+  await expect(page.locator('#aboutUpdateStatus')).toContainText('正在检查');
+  await general.click();
+  await expect(page.locator('#launcherCheckUpdates')).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => window.testUpdateHost.requests.length)).toBe(1);
+  await page.evaluate(() => {
+    window.testUpdateHost.holdCheck = false;
+    window.testUpdateHost.resume();
+  });
+  await expect(page.locator('#launcherCheckUpdates')).toBeEnabled();
+  await expect(dialog).toBeHidden();
+  await expect(general).toBeFocused();
+  await about.click();
+  await page.locator('#aboutTutorial').click();
+  await page.locator('#aboutGithub').click();
+  await page.locator('#aboutGuide').click();
+  const targets = await page.evaluate(() => window.testUpdateHost.opened);
+  expect(targets).toEqual([
+    expect.stringMatching(/^https:\/\/www\.bilibili\.com\/video\//),
+    'https://github.com/Moyf/moys-asr-workflow',
+    expect.stringMatching(/^https:\/\/moyf\.github\.io\/moys-asr-workflow\//i),
+  ]);
+  await page.locator('#aboutSupport').click();
+  await expect(page.locator('#supportModal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#supportModal')).toBeHidden();
+});
 
 test('punctuation settings start with question and exclamation marks preserved', async ({ page }) => {
   await gotoLauncher(page);

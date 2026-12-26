@@ -396,7 +396,7 @@ svg.i {
 @media (max-width: 760px) {
   .app-nav { flex-basis: 64px; padding-block: 8px; }
   .nav-item { width: 56px; padding: 6px 0; }
-  .topbar { padding-inline: 13px; gap: 6px; }
+  .topbar { padding-inline: 13px; gap: 8px; }
   .topbar-link { padding-inline: 5px; }
   .topbar .wordmark { font-size: 16px; }
 }
@@ -3921,6 +3921,45 @@ summary.component-row:is(:hover,:focus-visible) .component-action { background: 
   line-height: 1.4;
 }
 
+/* About and support share the same update channel as General. */
+.about-launcher { container: about / inline-size; text-align: start; }
+.about-header {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.about-header .about-mascot { width: 72px; height: 72px; object-fit: contain; margin: 0; }
+.about-launcher .about-copy h2 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.4; }
+.about-launcher .about-copy .hint, #aboutUpdateStatus { margin: 6px 0 0; font-size: 13px; color: var(--text-secondary); }
+#aboutAppVersion:not(:empty)::after { content: " · "; }
+#aboutUpdateStatus:empty { display: none; }
+.about-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.about-links button, #aboutCheckUpdates {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 32px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.about-links button { padding: 7px 11px; line-height: 1.25; }
+.about-links .i { flex: none; width: 15px; height: 15px; }
+#aboutCheckUpdates { min-height: 36px; }
+@container about (max-width: 420px) {
+  .about-header { grid-template-columns: 60px minmax(0, 1fr); gap: 12px; }
+  .about-header .about-mascot { width: 60px; height: 60px; }
+  #aboutCheckUpdates { grid-column: 1 / -1; }
+  .about-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); }
+}
+@container about (max-width: 225px) {
+  .about-header { grid-template-columns: minmax(0, 1fr); text-align: center; }
+  .about-header .about-mascot { justify-self: center; }
+}
+
 /* Keep preset actions accessible when advanced options are collapsed. */
 .advanced-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .advanced-header .accordion-header { width: auto; flex: 1; min-width: max-content; }
@@ -4129,11 +4168,7 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .recent-project-row.missing .hint { color: var(--amber); }
 .project-open-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 #recentProjectsSettings > button { margin-top: 14px; }
-.about-launcher { text-align: center; }
-.about-mascot { display: block; width: min(200px, 100%); height: 200px; object-fit: contain; margin: 12px auto 20px; }
-.about-launcher .project-open-actions { justify-content: center; }
-.about-launcher p { margin-top: 14px; font-size: 14px; color: var(--text-secondary); }
-.about-launcher h2 { font-size: 20px; }
+
 @media (max-width: 700px) {
   .recent-project-row { align-items: flex-start; flex-wrap: wrap; }
   .recent-project-meta { flex-basis: calc(100% - 32px); }

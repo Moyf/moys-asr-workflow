@@ -181,7 +181,9 @@ function initializeLauncherProjects() {
   });
   $("jsonPath").addEventListener("input", renderServer);
   $("jsonPath").addEventListener("change", renderServer);
-  $("aboutAppVersion").textContent = state.config?.appVersion || "";
+  const aboutVersion = String(state.config?.appVersion || $("appVersion").textContent).replace(/^v/, "");
+  $("aboutAppVersion").textContent = aboutVersion ? "v" + aboutVersion : "";
+  $("aboutTutorial").addEventListener("click", () => $("tutorialVideoLink").click());
   $("aboutSupport").addEventListener("click", () => $("supportLink").click());
   $("aboutGithub").addEventListener("click", () => $("homeLink").click());
   $("aboutGuide").addEventListener("click", () => $("helpGuide").click());

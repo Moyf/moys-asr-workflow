@@ -328,6 +328,11 @@ try {
   await $('#localRuntimePath').waitFor();
   await $('#manageAlignmentModels').click();
   await $('#alignmentSettingsTitle').waitFor();
+  await $('#settingsAboutTab').click();
+  await $('.about-mascot').evaluate(image=>image.decode());
+  await $('#aboutTutorial').waitFor();
+  await $('#aboutCheckUpdates').click();
+  assert.equal(await $('#aboutUpdateStatus').innerText(),'离线预览不会检查更新。');
   await $('#settingsGeneralTab').click();
   console.log('Integrated settings: appearance, preferences, segmentation, AI verification and runtime');
   await page.selectOption('#scene','startup');

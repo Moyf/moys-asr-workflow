@@ -350,3 +350,33 @@ test('runtime links reveal the expanded component without scrolling the settings
     await page.locator('#navTranscribe').click();
   }
 });
+
+test('About keeps branding, release controls and links readable in both themes', async ({ page }, info) => {
+  await general(page);
+  for (const [width, locale] of [[1040, 'en'], [884, 'zh'], [660, 'ja'], [390, 'zh-TW'], [320, 'en']]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.locator('#settingsGeneralTab').click();
+    await page.locator('#interfaceLanguage').selectOption(locale);
+    await page.locator(width === 1040 || width === 390 ? '#themeDark' : '#themeLight').click();
+    await page.locator('#settingsAboutTab').click();
+    const card = page.locator('.about-launcher');
+    await card.locator('img').evaluate(img => img.decode());
+    await card.screenshot({ path: info.outputPath('about-' + width + '.png') });
+    const metrics = await card.evaluate(el => {
+      const rect = selector => el.querySelector(selector).getBoundingClientRect();
+      const logo = rect('.about-mascot'), copy = rect('.about-copy'), check = rect('#aboutCheckUpdates');
+      const buttons = [...el.querySelectorAll('.about-links button')].map(node => node.getBoundingClientRect());
+      const gap = (a, b) => Math.max(b.left - a.right, b.top - a.bottom);
+      return {
+        overflow: el.scrollWidth - el.clientWidth,
+        gaps: [gap(logo, copy), gap(copy, check), gap(rect('.about-header'), buttons[0]),
+          ...buttons.slice(1).map((b, index) => gap(buttons[index], b))],
+        bottom: Math.max(...buttons.map(b => b.bottom)) - el.getBoundingClientRect().bottom,
+      };
+    });
+    console.log('About', width, metrics);
+    expect(metrics.overflow).toBeLessThanOrEqual(1);
+    expect(Math.min(...metrics.gaps)).toBeGreaterThanOrEqual(8);
+    expect(metrics.bottom).toBeLessThan(0);
+  }
+});

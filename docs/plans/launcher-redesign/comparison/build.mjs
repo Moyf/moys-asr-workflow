@@ -34,7 +34,7 @@ if(integrated){
   original=plainHighlight(original);
   const live=read('web/launcher/index.html');
   const logo=live.match(/<img class="workbench-logo"[^>]+>/)[0];
-  const panels=/<section id="settingsGeneralPanel"[\s\S]*?(?=<section id="settingsAboutPanel")/;
+  const panels=/<section id="settingsGeneralPanel"[\s\S]*?<section id="settingsAboutPanel"[\s\S]*?<\/section>/;
   const bench='<div class="page-scroll workbench">';
   original=replace(original,bench,bench+'\n'+logo);
   original=replace(original,original.match(panels)[0],live.match(panels)[0]);
@@ -66,7 +66,7 @@ const {code}=await buildLauncher(root,{transform(file,s){
     s=s.replace(pattern,()=>groups.shift());
   }
  }
- if(integrated && ['launcher/boot/launcher-workbench.js','launcher/forms/launcher-prefs-zoom.js','launcher/local/launcher-local-models.js'].includes(file))return read('web/'+file);
+ if(integrated && ['launcher/boot/launcher-workbench.js','launcher/forms/launcher-prefs-zoom.js','launcher/local/launcher-local-models.js','launcher/boot/launcher-release-updates.js'].includes(file))return read('web/'+file);
  if(integrated && file==='launcher/boot/launcher-theme-bridge.js'){
   const apply=/function applyTheme\(\)[\s\S]*?(?=function setTheme)/;
   s=replace(s,s.match(apply)[0],livePart(file,apply));
@@ -197,6 +197,8 @@ const {code}=await buildLauncher(root,{transform(file,s){
     '  if (panel.contains($("serverCard"))) { if (!panel.open) panel.showModal(); }\n  else launcherRuntime.reviewProjects.expand();');
  }
  if(file==='launcher/boot/launcher-projects-ui.js'){
+  const about=livePart(file,/  const aboutVersion = [\s\S]*?(?=  \$\("aboutSupport"\)\.addEventListener)/);
+  s=replace(s,s.match(/^  \$\("aboutAppVersion"\)\.textContent = .+\n/m)[0],about);
   const history='    $("recordRecentProjects").disabled = updating;';
   s=replace(s,history,history+'\n    launcherRuntime.reviewEditor?.syncPreference();');
   s=replace(s,'bridge("choose_file", { kind: "json" })','bridge("choose_file", { kind: "json", previousPath: entry.path })');
