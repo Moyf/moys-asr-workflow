@@ -408,6 +408,37 @@ test('media edges and existing overwrite gestures do not consume the overlap hin
   await expect(overlapHint(page)).toHaveCount(0);
 });
 
+test('playhead snap does not consume the overlap hint', async ({ page }) => {
+  await seed(page);
+  await page.evaluate(waveform => {
+    MaweProjectLoad.applyCanonicalProject({
+      segments: [{ id: 'left', start: 1000, end: 2000, text: 'left' },
+        { id: 'right', start: 2500, end: 3500, text: 'right' }], waveform,
+    }, 'single.mosp');
+    const wave = MaweCoreState.waveformEditor;
+    wave.currentTimeMs = () => 2500;
+    wave.render();
+  }, generateWaveformPayload(60000));
+  const drag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(drag.x + 530 / drag.msPerPixel, drag.y, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.map(({ start }) => start))).toEqual([1500, 2500]);
+  await expect(overlapHint(page)).toHaveCount(0);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.locator('#undo-btn').click();
+  await page.keyboard.down('Alt');
+  const altDrag = await grab(page, '.waveform-cue-block[data-track="main"]');
+  await page.mouse.move(altDrag.x + 530 / altDrag.msPerPixel, altDrag.y, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  expect(await page.evaluate(() => MaweBoot.DATA.segments.map(({ start }) => start))).toEqual([1500, 2500]);
+  expect(await overlapHintSeen(page)).toBeNull();
+  await page.locator('#undo-btn').click();
+  await dragTowardsNeighbor(page);
+  await page.mouse.up();
+  await expect(overlapHint(page)).toBeVisible();
+});
+
 test('single-cue waveform drag uses the Option label on a Mac platform', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'MacIntel' });

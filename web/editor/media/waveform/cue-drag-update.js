@@ -338,10 +338,15 @@ export function createWaveformModule(dependencies) {
       if (!hitLeft && !hitRight) return false;
       // Reuse the drag's actual squeeze limits. Alt cannot help at a media edge,
       // at a minimum-duration cue, or when another selected track is still blocked.
-      const plans = (drag.moveTracks || [drag]).map((move) => this.moveDragDelta(move, rawDelta, true, true));
+      const plans = (drag.moveTracks || [drag]).map((move) =>
+        this.moveDragDelta(move, rawDelta, drag.track === 'extension' || drag.independent === true, true));
       const squeezeMin = Math.max(...plans.map((plan) => plan.minDelta));
       const squeezeMax = Math.min(...plans.map((plan) => plan.maxDelta));
-      const allowedDelta = clamp(requested, squeezeMin, squeezeMax);
+      const snaps = plans.map((plan) => plan.snapDelta).filter((value) =>
+        value !== null && value >= squeezeMin && value <= squeezeMax);
+      const nearest = snaps.length ? snaps.reduce((best, value) =>
+        Math.abs(value - rawDelta) < Math.abs(best - rawDelta) ? value : best) : requested;
+      const allowedDelta = drag.moveTracks ? clamp(nearest, squeezeMin, squeezeMax) : plans[0].delta;
       return hitLeft ? allowedDelta < delta : allowedDelta > delta;
     }
 
