@@ -110,7 +110,8 @@
     const item = data.beta_channel.latest;
     if (item === null) return null;
     if (!item || !beta.test('v' + item.version) || typeof item.published_at !== 'string'
-        || !Number.isFinite(Date.parse(item.published_at)) || typeof item.body !== 'string' || !Array.isArray(item.downloads)
+        || !Number.isFinite(Date.parse(item.published_at)) || typeof item.body !== 'string' || !item.body.trim()
+        || !Array.isArray(item.downloads) || !item.downloads.length
         || item.downloads.some(asset => !asset || !platformNames[asset.platform] || !['full', 'lite'].includes(asset.variant)
           || asset.arch !== platformNames[asset.platform].arch || !Number.isSafeInteger(asset.size_bytes) || asset.size_bytes <= 0
           || typeof asset.url !== 'string' || !asset.url.startsWith(github + 'download/v' + item.version + '/')))
@@ -154,9 +155,10 @@
       if (item?.draft !== false || item.prerelease !== true || !item.published_at) continue;
       const version = beta.exec(item.tag_name)?.[1];
       if (!version || (best && compareVersions(version, best.version) <= 0)) continue;
+      if (typeof item.body !== 'string' || !item.body.trim()) continue;
       best = release(version, true, item.published_at);
       // The publisher prepends a download/install guide to GitHub notes. The preview should start at the changelog.
-      const body = typeof item.body === 'string' ? item.body : '';
+      const body = item.body;
       const heading = body.indexOf('\n## [' + version + ']');
       best.notesMarkdown = heading >= 0 && body.startsWith('## 下载哪个版本？') ? body.slice(heading + 1) : body;
       best.downloadUrl = download(version, options, item.assets, true) || best.githubUrl;

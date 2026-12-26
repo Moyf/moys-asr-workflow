@@ -187,8 +187,10 @@
     "确认标记、删除标记和修改空隙是不同操作；确认复核状态不会实际剪切媒体。导出前检查保留区间。": "Confirming a marker, deleting it and modifying gaps are separate operations. Confirming review status does not cut the media. Check the retained ranges before export.",
     "FFmpeg 将重新编码源视频并烧录当前字幕；长视频可能需要较长时间。": "FFmpeg will re-encode the source video with current subtitles; long videos may take a while.",
     "将当前字幕烧录进源视频；关闭 ASS 模式时使用样式库指定的 SRT 烧录样式，输出 MP4。": "Burn current subtitles into the source video as MP4; with ASS mode off, use the library’s assigned SRT burn style.",
+    '逐句 ASS 定位': 'ASS cue positioning',
     '主字幕 ASS 定位': 'Main ASS cue positioning',
     '副字幕 ASS 定位': 'Secondary ASS cue positioning',
+    '叠加字幕 ASS 定位': 'Overlay ASS cue positioning',
     '选择副字幕，选中后拖动 ASS 位置': 'Select the secondary cue, then drag its ASS position',
     '烧录编码设置': 'Burn encoding settings',
     '画质 CRF': 'Quality CRF',
@@ -1355,6 +1357,9 @@
     '保存工作区': 'Save workspace', '另存为工作区': 'Save workspace as', '删除工作区': 'Delete workspace',
     '工作区配置 ▾': 'Workspace configuration ▾', '导出工作区配置': 'Export workspace configuration', '导入工作区配置': 'Import workspace configuration',
     '开启后，拖动或微调同轨相邻字幕时默认保持联动；按住 {alt} 临时解除。关闭后默认独立调整；按住 {alt} 临时联动': 'When enabled, dragging or fine-tuning adjacent cues on the same track links them by default; hold {alt} to temporarily separate them. When disabled, they adjust independently by default; hold {alt} to temporarily link them.',
+    '允许拖动字幕覆盖': 'Allow subtitle drag overlap',
+    '已停在相邻字幕边界。按住 {alt} 拖动可覆盖。': 'Stopped at the adjacent subtitle boundary. Hold {alt} while dragging to overwrite.',
+    '开启后，直接拖动字幕块可越过同轨相邻字幕的边界，并缩短被覆盖的部分；不改变手柄或 Shift 换轨。': 'When enabled, drag subtitle blocks directly past neighboring cues on the same track and shorten the covered portions. Handles and Shift track switching are unchanged.',
     '关闭后默认独立调整相邻字幕；按住 {alt} 临时反转为联动。开启后默认吸附联动；按住 {alt} 临时解除。': 'When disabled, adjacent cues adjust independently by default; hold {alt} to temporarily link them. When enabled, linking is the default; hold {alt} to temporarily separate them.',
     '当前为相邻字幕自动吸附模式，按住 {alt} 可以临时解除吸附。': 'Auto-snap between adjacent subtitles is on. Hold {alt} to temporarily disable it.',
     '当前未启用相邻字幕自动吸附，按住 {alt} 可以临时启用。': 'Auto-snap between adjacent subtitles is off. Hold {alt} to temporarily enable it.',
@@ -1698,6 +1703,9 @@
     '删除预设': 'Delete preset', '导出库': 'Export library', '导入库': 'Import library',
     '替换规则（按顺序执行，之后执行下方操作）': 'Replacement rules (run in order before the operations below)',
     '添加规则': 'Add rule', '启用': 'Enabled', '正则': 'Regex', '上移': 'Move up', '下移': 'Move down',
+    '多种样式': 'Mixed styles', '不支持': 'N/A',
+    '部分字幕无法定位，请检查 ASS 预览后重试': 'Could not position all cues. Check ASS preview and retry.',
+    '选中的字幕没有可调整的位置': 'The selected cues have no positions to adjust.',
     '单句 ASS 样式': 'Cue ASS style', '继承默认样式': 'Inherit default style',
     '（工程内保存）': ' (saved in project)',
     '工程内句子的样式与样式库不一致': 'Cue styles in the project differ from the style library',
@@ -2434,6 +2442,13 @@
       const [, count, details] = match;
       const message = `Moved ${count} subtitle${count === '1' ? '' : 's'}`;
       return details ? `${message}, ${details.split('，').map(detail => translateText(detail, EN)).join(', ')}` : message;
+    }
+    match = /^ASS 样式 · (\d+) 条(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) return `ASS style · ${match[1]} cues` + (match[2] ? `, ${match[2]} skipped` : '');
+    match = /^已修改 (\d+) 条字幕的 ASS (样式|位置|大小)(?:，跳过 (\d+) 条)?$/.exec(text);
+    if (match) {
+      const field = { 样式: 'style', 位置: 'position', 大小: 'scale' }[match[2]];
+      return `Updated ASS ${field} for ${match[1]} cue${match[1] === '1' ? '' : 's'}` + (match[3] ? `, ${match[3]} skipped` : '');
     }
     match = /^已清除 (\d+) 条字幕的颜色$/.exec(text);
     if (match) return `Cleared color from ${match[1]} subtitle${match[1] === '1' ? '' : 's'}`;

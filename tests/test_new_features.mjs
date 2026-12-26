@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { compareVersions, features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from '../web/shared/new-feats/registry.js';
+import { compareVersions, features, featureReleaseSeries, latestFeatures, listFeatures, recommendFeature, releaseSeries, sameReleaseSeries } from '../web/shared/new-feats/registry.js';
 import { compileFeatureCard, compileSources, readFeatureCardHeader } from '../scripts/build-editor.mjs';
 
 const cardPath = (id, language) => `../web/shared/new-feats/cards/${language}/${id}.md`;
@@ -33,13 +33,21 @@ test('registry has stable unique IDs and disjoint surfaces', () => {
   assert.deepEqual(listFeatures({ ...editor, available: () => false }), []);
 });
 
+test('archive version options collapse patches and prereleases, omit invalid metadata and sort numerically', () => {
+  const cards = ['1.9.0', 'v1.10.2-beta.1+preview', '1.10.8', '2.0.0', '1.14.0-beta.1',
+    null, 'dev', '1.13', '1.09.0'].map(sinceVersion => ({ sinceVersion }));
+  assert.deepEqual(featureReleaseSeries(cards), ['2.0', '1.14', '1.10', '1.9']);
+  assert.equal(releaseSeries(' v1.10.2-beta.1+preview '), '1.10');
+  for (const v of [null, 'dev', '1.13', '1.09.0']) assert.equal(releaseSeries(v), null);
+});
+
 test('first public version and current capabilities independently gate the archive', () => {
   for (const version of ['v1.9.10', '1.12.100']) {
-    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub']);
+    assert.deepEqual(ids(listFeatures({ ...editor, version })), []);
   }
   for (const version of ['v1.13.0-rc.1', 'v1.13.0', 'v1.13.1']) {
-    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['new-feats-hub', 'export-without-gaps']);
-    assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), ['launcher-new-feats-hub']);
+    assert.deepEqual(ids(listFeatures({ ...editor, version })), ['export-without-gaps']);
+    assert.deepEqual(ids(listFeatures({ ...editor, surface: 'launcher', version })), []);
   }
   assert.deepEqual(ids(listFeatures({ ...editor, version: 'dev', available: card => card.action !== 'addGap' })),
     ['new-feats-hub', ...editorUpdates]);
