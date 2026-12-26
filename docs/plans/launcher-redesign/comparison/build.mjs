@@ -56,7 +56,11 @@ const {code}=await buildLauncher(root,{transform(file,s){
   // Keep the snapshot's transcription copy. Pick up the settings strings in each locale.
   const current=read('web/'+file);
   const appearance=/^ *"?settings_appearance"?: .+?[\s\S]*?^ *"?theme_system"?: .+$/gm;
-  for(const pattern of [appearance,/^ *"?show_rare_langs"?: .+$/gm,/^ *"?stickers_explain"?: .+$/gm]){
+  const preferences=[
+    'show_rare_langs','stickers_explain','settings_llm','settings_llm_hint','settings_punctuation_title',
+    'segmentation_hint','llm_get_models','llm_base_url_hint','llm_local_model_hint','settings_ocr_hint'
+  ].map(key=>new RegExp('^ *"?'+key+'"?: .+$','gm'));
+  for(const pattern of [appearance,...preferences]){
     const groups=current.match(pattern)||[];
     if(groups.length!==(s.match(pattern)||[]).length)throw Error('Settings locale mismatch: '+file);
     s=s.replace(pattern,()=>groups.shift());
@@ -68,8 +72,14 @@ const {code}=await buildLauncher(root,{transform(file,s){
   s=replace(s,s.match(apply)[0],livePart(file,apply));
  }
  if(integrated && file==='launcher/boot/launcher-notify-backend.js'){
+  const split=livePart(file,/const segmentationInputs = [\s\S]*?(?=\$\("testRun"\)\.addEventListener)/);
+  s=replace(s,s.match(/^\["gapSplit", "minLen".+\n/m)[0],split);
   const controls=livePart(file,/\$\("interfaceLanguage"\)\.addEventListener[\s\S]*?(?=\$\("themeLight"\)\.addEventListener)/);
   s=replace(s,s.match(/document\.querySelectorAll\("\[data-ui-language\]"\)[\s\S]*?(?=\$\("themeLight"\)\.addEventListener)/)[0],controls);
+ }
+ if(integrated && file==='launcher/local/launcher-local-models.js'){
+  const hint=/function renderOcrRuntimeHint[\s\S]*?(?=function renderLocalRuntimeHint)/;
+  s=replace(s,s.match(hint)[0],livePart(file,hint));
  }
  if(integrated && file==='launcher/forms/launcher-provider-language.js'){
   const language=livePart(file,/\$\("interfaceLanguage"\)\.value = state\.langPreference;/);
@@ -103,6 +113,17 @@ const {code}=await buildLauncher(root,{transform(file,s){
    s=replace(s,target,target+(integrated?'\n    renderWorkspace();':'\n    renderControls(!currentStep,ai);\n    launcherRuntime.reviewToolbox?.refresh();'));
   }
   if(integrated && file==='launcher/postprocess.js'){
+   // Only pass edited/verified feedback to P1. Its historical drawer still owns the save action.
+   const feedback=livePart(file,/  function renderLlmVerification[\s\S]*?(?=  async function loadPostprocessApiKey)/);
+   const header=feedback.slice(0,feedback.indexOf('    const toolboxProvider = provider();'));
+   s=replace(s,s.match(/  function renderProviderKeyStatus[\s\S]*?(?=    const toolboxProvider = provider\(\);)/)[0],header);
+   const edit=livePart(file,/  \$\("llmSettingsSection"\)\.addEventListener\("input"[\s\S]*?\n  }\);/);
+   const name='  $("llmCustomDisplayName").addEventListener("input", () => {';
+   s=replace(s,name,edit+'\n'+name);
+   s=s.replace(/renderProviderKeyStatus\(item\);(?=\s*(?:void loadPostprocessApiKey|renderAutoPostprocessState\(\);|setSettingsSaveStatus\(result\.saved))/g,'renderProviderKeyStatus(item, "loaded");');
+   s=replace(s,'syncReasoning(undefined, changed);','syncReasoning(undefined, changed);\n        if (changed) renderLlmVerification("edited");');
+   s=replace(s,'renderSettingsError(result);\n        const docs = {','renderLlmVerification("failed");\n        renderSettingsError(result);\n        const docs = {');
+   s=replace(s,'setSettingsSaveStatus(t("llm_models_loaded").replace("{count}", String(models.length)), "success", 4200);','setSettingsSaveStatus("");');
    s=replace(s,'.toolbox-tab:not(.hidden):not(:disabled)', '.toolbox-tab:not(.hidden):not(.off-workspace):not(:disabled)');
  }
  if(!integrated)return s;

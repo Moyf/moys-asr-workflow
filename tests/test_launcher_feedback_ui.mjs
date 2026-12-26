@@ -376,7 +376,7 @@ function providerOwnershipHarness({ remembered = {} } = {}) {
   const functions = [
     "provider", "isCustomSlot", "customSlotLabelKey", "customSlotVisibleInToolbox",
     "fillProviderSelects", "syncProviderOptionLabels", "providerLabel", "providerKeyStatusText",
-    "renderProviderKeyStatus", "loadPostprocessApiKey",
+    "autoLlmReady", "renderLlmVerification", "renderProviderKeyStatus", "loadPostprocessApiKey",
     "updateCustomDisplayName", "syncReasoning", "renderProvider", "knownProviderId", "llmTaskGroup",
     "loadLlmProviderByTask", "saveLlmProviderByTask", "providerIdForTask", "rememberProviderForTask", "stepProviderId", "manuscriptInput", "setManuscriptMode", "applyAutoPostprocessPlan", "initializeAutoPostprocess", "autoComparison", "autoPlanFromControls",
   ];
@@ -630,7 +630,7 @@ function providerGateHarness({ providers, storedTaskMemory = {}, backendProvider
     AUTO_STEP_CHECKBOXES: { cleanup: "autoStepCleanup", proofread: "autoStepProofread" },
     setTestConnectionAttention() {}, setSettingsSaveStatus() {}, clearSettingsErrors() {}, fillProviderSelects() {},
     providerLabel: (item) => item.label,
-    renderProviderKeyStatus() {},
+    renderProviderKeyStatus() {}, renderLlmVerification() {},
     renderAutoPostprocessState() {},
     persistAutoPlanSoon() {},
   });

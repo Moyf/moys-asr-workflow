@@ -382,7 +382,8 @@ function renderLocalModelCachePathLine(runtime) {
 function renderOcrRuntimeHint(runtime) {
   const container = $("ocrRuntimeHint");
   container.replaceChildren();
-  const detail = runtimeHintText(runtime, "ocr_runtime_ready", "settings_ocr_hint");
+  // The heading and status already contain the usage hint and readiness.
+  const detail = runtime.detail;
   if (detail) appendMessageText(container, detail);
   if (!runtime.path) return;
   if (detail) container.append(document.createElement("br"));

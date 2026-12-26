@@ -849,11 +849,6 @@ body:not(.launcher-ready) .shell {
   margin: 10px 0 2px;
 }
 
-/* 设置页：本地模型地址提示（紧跟在 API URL 的 HTTPS 规则之后，需自带垂直间距）。 */
-.llm-local-model-hint {
-  margin-top: 8px;
-}
-
 .provider-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -2554,14 +2549,6 @@ textarea::placeholder {
   gap: 8px;
 }
 
-.settings-grid-actions {
-  align-self: start;
-}
-
-.settings-grid-action-label {
-  line-height: 1;
-}
-
 .toolbox-action-slot code {
   min-width: 0;
   max-width: 240px;
@@ -3797,6 +3784,115 @@ select[multiple] option {
   .settings-resources .preset-root-current { flex-wrap: wrap; }
   #startupPageSettings { column-gap: 8px; }
   #startupPageSettings .segment { font-size: 12px; }
+}
+
+/* The AI model form moves between the settings tab and the left drawer. */
+#llmSettingsSection { container-type: inline-size; }
+#llmSettingsSection .settings-heading { flex-wrap: wrap; justify-content: space-between; }
+.settings-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.settings-badge[hidden] { display: none; }
+.settings-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.settings-badge[data-state="verified"] { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+.settings-badge[data-state="failed"] { color: var(--red); background: var(--red-soft); }
+.settings-badge[data-state="edited"] { color: var(--amber-hover); background: var(--amber-soft); }
+#llmSettingsSection .settings-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+#llmSettingsSection .settings-grid .field { margin: 0; min-width: 0; }
+#llmSettingsSection > .field { margin-top: 14px; min-width: 0; }
+#llmSettingsSection .settings-grid:has(#llmCustomDisplayNameField.hidden) { grid-template-columns: minmax(0, 1fr); }
+#llmSettingsSection :is(input,select,button) { min-width: 0; }
+#llmSettingsSection .settings-actions button, #llmSettingsSection #getLlmModels { min-height: 36px; height: auto; }
+.llm-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+#llmSettingsSection .llm-model-picker { min-width: 0; }
+#llmSettingsSection .llm-model-options { width: max-content; min-width: 100%; max-width: min(100cqw, 320px); right: 0; left: auto; }
+#llmSettingsSection .llm-endpoint-hint { line-height: 1.55; }
+#llmSettingsSection .llm-model-status { grid-column: 1 / -1; margin: 0; }
+#llmSettingsSection .settings-save-status:empty { display: none; }
+#llmSettingsSection :is(.llm-key-row, .llm-model-row) { gap: 8px; }
+#llmSettingsSection .llm-key-row { display: flex; flex-wrap: wrap; }
+#llmSettingsSection .llm-key-row > :first-child { flex: 1 1 110px; min-width: 0; }
+#llmSettingsSection .llm-key-row .settings-actions {
+  margin-inline-start: auto; max-width: 100%; justify-content: end; flex-wrap: wrap;
+}
+@container (max-width: 470px) {
+  #llmSettingsSection .settings-grid { grid-template-columns: minmax(0, 1fr); }
+  #llmSettingsSection .llm-model-options { max-width: 100cqw; right: auto; left: 0; }
+}
+@container (max-width: 265px) {
+  #llmSettingsSection .llm-model-row { grid-template-columns: minmax(0, 1fr); }
+  #llmSettingsSection #getLlmModels { justify-self: end; }
+  #llmSettingsSection .settings-actions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* Split rules and runtime management use the available panel width, including at high zoom. */
+#segmentationField { gap: 14px; }
+#segmentationField .settings-heading { margin: 0; justify-content: space-between; flex-wrap: wrap; }
+#segmentationField .hint { margin: 0; }
+#segmentationField .segmentation-word-options { display: grid; gap: 8px; }
+#punctuationSettingsSection .punctuation-settings-fields { align-items: start; gap: 14px; }
+#punctuationSettingsSection textarea { min-height: 124px; line-height: 1.5; }
+#settingsRuntimePanel .settings-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+#settingsRuntimePanel .runtime-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 14px; }
+#settingsRuntimePanel .settings-section :is(h3,.hint,.field,.local-status-row,.task-progress,#installOcrRuntime) { margin: 0; }
+#settingsRuntimePanel .field .hint { margin-top: 8px; }
+#settingsRuntimePanel .settings-actions { min-width: 0; flex-wrap: wrap; }
+#settingsRuntimePanel :is(.settings-actions, .repair-row) button, #installOcrRuntime {
+  max-width: 100%; height: auto; white-space: normal; overflow-wrap: anywhere;
+}
+#settingsRuntimePanel .local-status-row { flex-wrap: wrap; }
+#settingsRuntimePanel .local-status, #settingsRuntimePanel .repair-row .hint { overflow-wrap: anywhere; }
+#settingsRuntimePanel :is(.settings-actions, .repair-row) button { min-height: 30px; }
+#settingsRuntimePanel :is(#installLocalRuntime, #installOcrRuntime) { min-height: 36px; padding-block: 8px; }
+#settingsRuntimePanel .repair-row .hint { flex: 1 1 230px; }
+#settingsRuntimePanel .ffmpeg-line :is(span,small), #settingsRuntimePanel .local-status.ready { color: var(--green); }
+[data-theme="light"] :is(#settingsRuntimePanel .ffmpeg-line span, #settingsRuntimePanel .ffmpeg-line small, #settingsRuntimePanel .local-status.ready, .settings-badge[data-state="verified"]) {
+  color: #186640;
+}
+#settingsRuntimePanel #installOcrRuntime { justify-self: start; }
+#settingsLlmPanel .local-model-list {
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 340px;
+  gap: 8px;
+  padding: 2px;
+  margin: 0 0 12px;
+}
+#settingsLlmPanel .local-model-list-item { border-radius: var(--radius-md); padding: 12px; }
+#settingsLlmPanel .local-model-list-main { gap: 6px; }
+#settingsLlmPanel .local-model-list-title { flex-wrap: wrap; gap: 4px 10px; }
+#settingsLlmPanel :is(.local-model-list-label,.local-model-list-note,.local-model-list-status) {
+  overflow: visible; white-space: normal; overflow-wrap: anywhere;
+}
+#settingsLlmPanel .local-model-list-status { flex: 0 1 auto; text-align: end; }
+#settingsLlmPanel .local-model-list-title .local-model-list-label { flex: 0 1 auto; }
+#settingsLlmPanel .local-status-row { flex-wrap: wrap; }
+@container (max-width: 440px) {
+  #settingsProcessingPanel .punctuation-settings-fields,
+  #settingsProcessingPanel .segmentation-row { grid-template-columns: minmax(0, 1fr); }
+  #settingsLlmPanel .local-model-list-item { flex-direction: column; align-items: stretch; gap: 8px; }
+  #settingsLlmPanel .local-model-list-status { text-align: start; }
+  #settingsLlmPanel :is(.path-row:not(.llm-key-row),.port-row),
+  #settingsRuntimePanel .path-row { grid-template-columns: minmax(0, 1fr); }
+  #settingsRuntimePanel .path-row button, #settingsLlmPanel .path-row > button { justify-self: end; }
+  #settingsLlmPanel .local-status-row > button { max-width: 100%; height: auto; white-space: normal; }
 }
 
 /* 表情包区块：当前值一行收紧，代码值带底纹。 */

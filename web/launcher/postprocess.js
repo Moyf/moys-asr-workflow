@@ -720,7 +720,22 @@ export function initLauncherPostprocess(launcherRuntime) {
         : t("redesign_key_missing");
   }
 
-  function renderProviderKeyStatus(item) {
+  // The badge describes the current form. A saved key alone cannot establish verification.
+  function renderLlmVerification(action) {
+    const badge = $("llmVerification");
+    const selected = $("llmProvider").value;
+    badge.hidden = !selected;
+    if (!selected) return;
+    if (action) badge.dataset.form = action;
+    const draft = badge.dataset.form;
+    const status = draft === "edited" || draft === "failed"
+      ? draft : autoLlmReady(selected) ? "verified" : "unverified";
+    badge.dataset.state = status;
+    badge.textContent = t("llm_badge_" + status);
+  }
+
+  function renderProviderKeyStatus(item, action) {
+    renderLlmVerification(action);
     const keyStatus = providerKeyStatusText(item);
     $("llmKeyStatus").textContent = keyStatus;
     $("llmKeyStatus").hidden = item.apiKeyRequired !== false || Boolean(item.maskedApiKey);
@@ -787,6 +802,7 @@ export function initLauncherPostprocess(launcherRuntime) {
         const changed = $("llmModel").value.trim() !== model;
         $("llmModel").value = model;
         syncReasoning(undefined, changed);
+        if (changed) renderLlmVerification("edited");
         setFieldError("llmModel", "");
         setModelChoicesOpen(false);
         $("llmModel").focus();
@@ -1071,7 +1087,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("llmCustomDisplayName").value = isCustomSlot(item) ? item.displayName || "" : "";
     clearSettingsErrors();
     setSettingsSaveStatus("");
-    renderProviderKeyStatus(item);
+    renderProviderKeyStatus(item, "loaded");
     void loadPostprocessApiKey(item.id, item.maskedApiKey || "");
   }
 
@@ -2853,7 +2869,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       rememberProviderForTask(activeLlmOperation, item.id);
       persistAutoPlanSoon();
     }
-    renderProviderKeyStatus(item);
+    renderProviderKeyStatus(item, "loaded");
     renderAutoPostprocessState();
     if (!$("asrApiSheet").open) maybeEnablePendingAutoStep(pendingRequest);
     setSettingsSaveStatus(t("toolbox_saved"), "success");
@@ -2895,13 +2911,14 @@ export function initLauncherPostprocess(launcherRuntime) {
           rememberProviderForTask(activeLlmOperation, item.id);
           persistAutoPlanSoon();
         }
-        renderProviderKeyStatus(item);
+        renderProviderKeyStatus(item, "loaded");
         setSettingsSaveStatus(result.saved ? t("llm_connection_saved") : t("llm_connection_success"), "success");
         renderAutoPostprocessState();
         maybeEnablePendingAutoStep(pendingRequest);
         autoApi.verified(pendingRequest);
       }
       else {
+        renderLlmVerification("failed");
         renderSettingsError(result);
         const docs = {
           deepseek: "https://api-docs.deepseek.com/quick_start/error_codes/",
@@ -2922,6 +2939,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       return result;
     } catch {
       if (settingsRequest === llmSettingsRequest && settingsState === llmSettingsState()) {
+        renderLlmVerification("failed");
         setSettingsSaveStatus(t("llm_test_hint_bridge"), "error", 0);
       }
     } finally {
@@ -2964,7 +2982,7 @@ export function initLauncherPostprocess(launcherRuntime) {
       }
       item.availableModels = models;
       renderModelChoices(models);
-      setSettingsSaveStatus(t("llm_models_loaded").replace("{count}", String(models.length)), "success", 4200);
+      setSettingsSaveStatus("");
     } catch (error) {
       if (current()) setSettingsSaveStatus(String(error?.message || error || t("failed")), "error", 0);
     } finally {
@@ -3739,6 +3757,9 @@ export function initLauncherPostprocess(launcherRuntime) {
     if (activeLlmOperation === "combo") { comboPresets.edited(); return; }
     renderAutoPostprocessState();
     persistAutoPlanSoon();
+  });
+  $("llmSettingsSection").addEventListener("input", (event) => {
+    if (event.target.id !== "llmProvider") renderLlmVerification("edited");
   });
   $("llmCustomDisplayName").addEventListener("input", () => {
     updateCustomDisplayName($("llmCustomDisplayName").value);

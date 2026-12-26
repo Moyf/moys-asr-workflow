@@ -305,7 +305,22 @@ try {
   await $('#reviewReopenLast').click();
   assert.equal(await $('#reviewReopenLast').isChecked(),false);
   await $('#reviewReopenLast').click();
-  console.log('Integrated settings: theme, zoom, language and editor preference');
+  await $('#settingsProcessingTab').click();
+  await $('#gapSplit').fill('825');
+  await $('#postprocessExtraSplitPunctuation').fill('。\n！');
+  await $('#resetSegmentation').click();
+  assert.equal(await $('#gapSplit').inputValue(),'');
+  assert.equal(await $('#postprocessExtraSplitPunctuation').inputValue(),'。\n！');
+  await $('#settingsLlmTab').click();
+  await $('#llmVerification').waitFor();
+  assert.ok(['verified','unverified'].includes(await $('#llmVerification').getAttribute('data-state')));
+  await $('#llmModel').fill('preview-model');
+  assert.equal(await $('#llmVerification').innerText(),'未保存');
+  await $('#settingsRuntimeTab').click();
+  const ocrHint=await $('[data-i18n=settings_ocr_hint]').innerText();
+  assert.equal((await $('#ocrSettingsSection').innerText()).split(ocrHint).length,2);
+  await $('#settingsGeneralTab').click();
+  console.log('Integrated settings: appearance, preferences, segmentation, AI verification and runtime');
   await page.selectOption('#scene','startup');
   await $('#pageWorkbench').waitFor();
   const logo = await $('.workbench-logo').evaluate(async img => {

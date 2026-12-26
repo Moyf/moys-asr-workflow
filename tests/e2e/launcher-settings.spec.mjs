@@ -110,3 +110,122 @@ test('general settings keep preview tiles, grouped preferences and switches usab
     await page.screenshot({ path: info.outputPath('general-' + width + '.png') });
   }
 });
+
+test('AI settings distinguish saved verification, edits, fetched models and a failed test', async ({ page }) => {
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsLlmTab').click();
+  const badge = page.locator('#llmVerification');
+  const provider = page.locator('#llmProvider');
+  await expect(badge).toHaveAttribute('data-state', 'unverified');
+  await page.evaluate(() => {
+    const original = window.MAWLauncher.callBackend;
+    window.MAWLauncher.callBackend = async (method, payload) => {
+      if (method === 'test_postprocess_connection' && payload.save && payload.model === 'deepseek-flash') {
+        return { ok: true, saved: true, verified: true, maskedApiKey: 'demo…' };
+      }
+      return original(method, payload);
+    };
+  });
+  await page.locator('#llmApiKey').fill('demo-only');
+  await expect(badge).toHaveAttribute('data-state', 'edited');
+  await page.locator('#testLlmConnection').click();
+  await expect(badge).toHaveAttribute('data-state', 'verified');
+  await page.locator('#getLlmModels').click();
+  await expect(page.locator('#llmModelStatus')).toContainText('已获取 2 个模型');
+  await expect(page.locator('#llmSettingsSaveStatus')).toBeEmpty();
+  await page.locator('#llmModelChoicesToggle').click();
+  await expect(badge).toHaveAttribute('data-state', 'verified');
+  await page.locator('#llmModelOptions [role=option]').last().click();
+  await expect(badge).toHaveAttribute('data-state', 'edited');
+  await page.locator('#testLlmConnection').click();
+  await expect(badge).toHaveAttribute('data-state', 'failed');
+  await page.locator('#llmBaseUrl').fill('https://example.test/v1');
+  await expect(badge).toHaveAttribute('data-state', 'edited');
+  await provider.selectOption('qwen');
+  await expect(badge).toHaveAttribute('data-state', 'unverified');
+  await provider.selectOption('deepseek');
+  await expect(badge).toHaveAttribute('data-state', 'verified');
+});
+
+test('reset saves all five default segmentation values while preserving custom punctuation', async ({ page }) => {
+  await openLauncherStorageFixture(page, launcherFixtureUrl());
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsProcessingTab').click();
+  const values = { gapSplit: '900', minLen: '7', maxLen: '22', minWords: '5', maxWords: '16' };
+  const saved = () => page.evaluate(async ids => {
+    const config = await window.MAWLauncher.callBackend('get_config', {});
+    return Object.fromEntries(ids.map(id => [id, config[id]]));
+  }, Object.keys(values));
+  for (const [id, value] of Object.entries(values)) await page.locator('#' + id).fill(value);
+  await page.locator('#postprocessExtraSplitPunctuation').fill('。\n！');
+  await page.locator('#postprocessPreservePunctuation').fill('！');
+  await expect.poll(saved).toMatchObject(values);
+  await page.locator('#resetSegmentation').click();
+  await expect.poll(saved).toMatchObject(Object.fromEntries(Object.keys(values).map(id => [id, ''])));
+  await page.locator('#navTranscribe').click();
+  await page.locator('#settingsButton').click();
+  await page.locator('#settingsProcessingTab').click();
+  for (const id of Object.keys(values)) await expect(page.locator('#' + id)).toHaveValue('');
+  await expect(page.locator('#postprocessExtraSplitPunctuation')).toHaveValue('。\n！');
+  await expect(page.locator('#postprocessPreservePunctuation')).toHaveValue('！');
+});
+
+test('settings keep model controls, split rules and runtime actions separated across widths', async ({ page }, info) => {
+  await general(page);
+  const panels = {
+    Llm: [['llmModel', 'getLlmModels'], ['llmApiKey', 'saveLlmSettings'], ['saveLlmSettings', 'testLlmConnection']],
+    Processing: [['resetSegmentation', 'segmentationSummary'], ['segmentationSummary', 'gapSplit'], ['gapSplit', 'minLen']],
+    Runtime: [['toggleLocalRuntimeInventory', 'refreshLocalRuntime'], ['refreshOcrRuntime', 'ocrRuntimePath']],
+  };
+  for (const [width, locale] of [[884, 'zh'], [1040, 'en'], [660, 'ja'], [390, 'zh-TW'], [320, 'en']]) {
+    await page.setViewportSize({ width, height: 880 });
+    await page.locator('#settingsGeneralTab').click();
+    await page.locator('#interfaceLanguage').selectOption(locale);
+    await page.locator(width === 1040 || width === 390 ? '#themeDark' : '#themeLight').click();
+    for (const [tab, pairs] of Object.entries(panels)) {
+      await page.locator('#settings' + tab + 'Tab').click();
+      if (tab === 'Llm') await page.locator('#llmProvider').selectOption(width === 1040 ? 'custom' : 'deepseek');
+      if (tab === 'Runtime') {
+        const hint = await page.locator('[data-i18n=settings_ocr_hint]').innerText();
+        expect((await page.locator('#ocrSettingsSection').innerText()).split(hint)).toHaveLength(2);
+        await page.locator('#toggleLocalRuntimeInventory').click();
+        await expect(page.locator('#localRuntimeInventory')).toBeVisible();
+      }
+      const scroll = page.locator('.settings-scroll');
+      await scroll.evaluate(el => { el.scrollTop = 0; });
+      await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished.catch(() => {}))));
+      const metrics = await scroll.evaluate((el, pairs) => {
+        const box = id => document.getElementById(id).getBoundingClientRect();
+        const gaps = pairs.map(([first, second]) => {
+          const a = box(first), b = box(second);
+          return Math.max(b.left - a.right, b.top - a.bottom);
+        });
+        const inner = [...el.querySelectorAll('.local-model-list,.local-model-list-item,.settings-section,button')]
+          .filter(node => node.clientWidth && node.scrollWidth - node.clientWidth > 1)
+          .map(node => [node.id || node.className, node.scrollWidth - node.clientWidth]);
+        return { overflow: el.scrollWidth - el.clientWidth, inner, gaps };
+      }, pairs);
+      console.log('Settings', tab, width, metrics);
+      await page.screenshot({ path: info.outputPath(tab + '-' + width + '.png') });
+      expect.soft(metrics.overflow, tab + ' ' + width).toBeLessThanOrEqual(1);
+      expect.soft(metrics.inner, tab + ' ' + width).toEqual([]);
+      expect.soft(Math.min(...metrics.gaps), tab + ' ' + width).toBeGreaterThanOrEqual(8);
+      if (tab === 'Llm') {
+        await page.locator('#getLlmModels').click();
+        await page.locator('#llmModelChoicesToggle').click();
+        const options = page.locator('#llmModelOptions');
+        await expect(options).toBeVisible();
+        const fits = await options.evaluate(menu => {
+          const frame = menu.closest('.settings-scroll').getBoundingClientRect();
+          const box = menu.getBoundingClientRect();
+          return box.left >= frame.left && box.right <= frame.right && menu.scrollWidth <= menu.clientWidth + 1;
+        });
+        expect.soft(fits, 'Model list ' + width).toBeTruthy();
+        await page.screenshot({ path: info.outputPath('model-list-' + width + '.png') });
+        await options.locator('[role=option]').first().click();
+      }
+      if (tab === 'Runtime') await page.locator('#toggleLocalRuntimeInventory').click();
+    }
+  }
+});

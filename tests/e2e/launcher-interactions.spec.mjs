@@ -406,8 +406,9 @@ for (const code of ['ocr_runtime_install_failed', 'ocr_runtime_cancelled']) {
     await page.evaluate(() => { window.MAWLauncher.config.notifyOnComplete = true; });
     await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
     await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
-    await page.locator('#recognitionExpand').click();
+    await page.locator('#asrConfigure').click();
     await page.locator('#apiKey').fill('sk-mock-key');
+    await page.locator('#asrModelDone').click();
     await page.locator('#start').click();
     await expect(page.locator('#stop')).toBeEnabled();
     await openRuntimeSettings(page);
@@ -773,7 +774,9 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
     };
   });
   await page.locator('#navTranscribe').click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
+  await page.locator('#asrModelDone').click();
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
 
@@ -808,6 +811,7 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
   const recognitionModel = await page.evaluate(() => window.MAWLauncher.config.providers
     .find((item) => item.id === 'local').models.find((model) => !model.supportsWordTimestamps).id);
   await page.locator('#navTranscribe').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#model').selectOption(recognitionModel);
   await page.evaluate(() => {
     const select = document.getElementById('recognitionAlignmentModel');
@@ -816,6 +820,7 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
   });
   await expect(page.locator('#recognitionAlignmentModelStatus')).toContainText('未下载 · 缺少依赖');
   await expect(page.locator('#recognitionAlignmentModelStatus button')).toHaveText('本地运行环境');
+  await page.locator('#asrModelDone').click();
   await page.evaluate(() => window.MAWLauncher.openSettings('alignmentModelSettingsSection'));
   await page.locator('#alignmentModelSettingsSection').screenshot({ path: testInfo.outputPath('alignment-model-dependency-status.png') });
 });
@@ -2015,8 +2020,9 @@ test('keeps local runtime events working after the page learns that installation
   await page.addInitScript(() => localStorage.setItem('maw.new-features.launcher.v1',
     JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await gotoLauncher(page);
-  await page.locator("#recognitionExpand").click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
+  await page.locator('#asrModelDone').click();
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
   await expect(page.locator('#localRuntimePanel')).toBeVisible();
@@ -2093,9 +2099,10 @@ test('alignment refresh preserves the independently installed local MOSS runtime
     } }) };
   }, config);
   await gotoLauncher(page, { reload: true });
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
   await page.locator('#model').selectOption('moss-transcribe-diarize-local');
+  await page.locator('#asrModelDone').click();
   await expect.poll(() => page.evaluate(() => window.MAWLauncher.config.localRuntime.path)).toBe('moss-runtime');
   await page.evaluate(() => {
     window.MAWLauncher.config.modelCacheRoot = '/before-refresh';
@@ -2406,8 +2413,8 @@ test('LLM tests beside the key explain provider failures and open only official 
   for (const width of [1280, 420]) {
     await page.setViewportSize({ width, height: 800 });
     const [inputBox, testBox, saveBox] = await Promise.all([key, testButton, page.locator('#saveLlmSettings')].map(el => el.boundingBox()));
-    expect(inputBox.x + inputBox.width).toBeLessThanOrEqual(testBox.x);
-    expect(testBox.x + testBox.width).toBeLessThanOrEqual(saveBox.x);
+    expect(saveBox.x - (inputBox.x + inputBox.width)).toBeGreaterThanOrEqual(8);
+    expect(testBox.x - (saveBox.x + saveBox.width)).toBeGreaterThanOrEqual(8);
     expect(Math.abs(inputBox.y - testBox.y)).toBeLessThan(12);
   }
   await key.fill('demo-only-candidate');
