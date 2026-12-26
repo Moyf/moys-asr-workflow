@@ -21,6 +21,37 @@ export function initMaweContextMenus() {
 
   const altClickHint = () => `${global.AsrEditorUtils.altKeyLabel()}+点击`;
 
+  // 右键菜单不是模态框。执行前确认目标仍是原轨原行，避免把旧下标用到新选区。
+  function trackMenuScope(kind, track, indices) {
+    const overlay = kind === 'overlay';
+    const selected = [...MaweState.selection.indices(kind)];
+    const linked = new Set(overlay ? [] : selected.filter(i => MaweState.selection.isPassiveExtension(i)));
+    const cues = indices.map(i => track.segments[i]);
+    const disabled = cues.map(cue => Boolean(cue.disabled));
+    const guard = fn => () => {
+      const currentTrack = overlay ? getOverlayTrack() : MaweMultiSubtitleCore.getActiveExtensionTrack();
+      const current = MaweState.selection.indices(kind);
+      if (track !== currentTrack || !(overlay ? track.enabled : MaweMultiSubtitleCore.multiSubtitleVisible())
+          || current.size !== selected.length || selected.some(i => !current.has(i)
+            || (!overlay && linked.has(i) !== MaweState.selection.isPassiveExtension(i)))
+          || indices.some((i, k) => track.segments[i] !== cues[k] || MaweSelection.isHiddenDisabled(i, track)
+            || Boolean(cues[k].disabled) !== disabled[k])) {
+        MaweHint.flashHint('字幕或选区已变更，请重新打开菜单', 'warning');
+        return;
+      }
+      fn();
+    };
+    // 同主轨：全禁用才显示“启用”。混合选区只写入实际发生变化的行。
+    const enable = disabled.every(Boolean);
+    const changed = indices.filter((_, k) => disabled[k] === enable);
+    const batch = indices.length > 1;
+    const statusLabel = overlay
+      ? (batch ? (enable ? '启用选中的叠加字幕' : '禁用选中的叠加字幕') : (enable ? '启用此条' : '禁用此条'))
+      : (batch ? (enable ? '启用选中的副字幕' : '禁用选中的副字幕') : (enable ? '启用副字幕' : '禁用副字幕'));
+    const toggle = guard(() => MaweStickerPicker.toggleDisabled(changed, overlay ? 'overlay' : track));
+    return { batch, guard, statusLabel, toggle };
+  }
+
   let updateWaveformGapItem;
   window.addEventListener('keydown', event => updateWaveformGapItem?.(event));
   window.addEventListener('keyup', event => updateWaveformGapItem?.(event));
@@ -547,9 +578,9 @@ export function initMaweContextMenus() {
   function showExtensionContextMenu(x, y, index, timeMs = null, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
     if (!MaweMultiSubtitleCore.multiSubtitleVisible()) return;
     const segment = track?.segments?.[index];
-    if (!segment) return;
+    if (!segment || MaweSelection.isHiddenDisabled(index, track)) return;
     MaweDom.ctxmenu.innerHTML = '';
-    const addItem = (label, fn, danger = false, disabled = false, kbd = '') => {
+    const addItem = (label, fn, danger = false, disabled = false, kbd = '', reason = '请先解绑当前副字幕') => {
       const item = document.createElement('div');
       item.className = `item${danger ? ' danger' : ''}${disabled ? ' disabled' : ''}`;
       const text = document.createElement('span');
@@ -561,7 +592,8 @@ export function initMaweContextMenus() {
       item.appendChild(key);
       if (disabled) {
         item.setAttribute('aria-disabled', 'true');
-        item.title = '请先解绑当前副字幕';
+        item.title = reason;
+        item.setAttribute('aria-description', window.MAWE_I18N?.translateText?.(reason) || reason);
       } else item.addEventListener('click', () => {
         MaweDom.ctxmenu.classList.remove('show');
         fn();
@@ -575,25 +607,23 @@ export function initMaweContextMenus() {
     };
     const binding = MaweMultiSubtitleCore.bindingForExtensionIndex(index, track);
     addItem('在鼠标位置拆分', () => MaweSplitCore.openExtensionSplitModal(index, timeMs, track), false, false, 'B');
-    const extensionSelectionOnly = MaweSelection.selectedExtensionIdxs.size > 1
-      && MaweSelection.selectedExtensionIdxs.has(index);
-    if (!extensionSelectionOnly) addSplitMergeSubmenu('extension', index, { timeMs, track });
-    addItem(
+    // 被动联选只提示绑定关系。明确右键该行时，只处理点中的一条。
+    const active = MaweSelection.activeExtensionIndices();
+    const deleteIndices = active.includes(index) ? active.sort((a, b) => a - b) : [index];
+    const scope = trackMenuScope('extension', track, deleteIndices);
+    if (!scope.batch) addSplitMergeSubmenu('extension', index, { timeMs, track });
+    const contiguous = scope.batch && deleteIndices.every((value, i) => value === deleteIndices[0] + i);
+    const addScopedItem = (label, fn, ...options) => addItem(label, scope.guard(fn), ...options);
+    addScopedItem(
       '合并副字幕块',
-      () => MaweSegmentOps.mergeExtensionSegments([...MaweSelection.selectedExtensionIdxs], track),
+      () => MaweSegmentOps.mergeExtensionSegments(deleteIndices, track),
       false,
-      !extensionSelectionOnly,
+      !contiguous,
       'C',
+      scope.batch ? '选中的副字幕必须连续' : '请选择至少两个副字幕块',
     );
-    addItem(
-      segment.disabled ? '启用副字幕' : '禁用副字幕',
-      () => MaweStickerPicker.toggleDisabled([index], track),
-      false,
-      false,
-      altClickHint(),
-    );
-    const deleteIndices = extensionSelectionOnly ? [...MaweSelection.selectedExtensionIdxs] : [index];
-    addItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
+    addItem(scope.statusLabel, scope.toggle, false, false, scope.batch ? '' : altClickHint());
+    addScopedItem(deleteIndices.length > 1 ? `删除 ${deleteIndices.length} 条副字幕` : '删除副字幕',
       () => MaweSegmentOps.deleteExtensionSegments(deleteIndices, track), true, false, 'Delete');
     // 被动联选只提示绑定关系。右键该行时，换轨和配对操作只处理点中的副字幕。
     const isPassive = (idx) => MaweState.selection.isPassiveExtension?.(idx) === true;
@@ -673,6 +703,7 @@ export function initMaweContextMenus() {
     set ctxLastClickY(v) { ctxLastClickY = v; },
     showContextMenu,
     showExtensionContextMenu,
+    trackMenuScope,
     showGapContextMenu,
     addWrapCharsSubmenu,
     addSplitMergeSubmenu,

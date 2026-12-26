@@ -1840,6 +1840,16 @@
     '移出颜色组': 'Remove from color group', '已移出颜色组': 'Removed from color group',
     '切换主字幕语言': 'Change main subtitle language',
     '启用此条': 'Enable this subtitle', '禁用此条': 'Disable this subtitle',
+    '启用选中的副字幕': 'Enable selected secondary subtitles', '禁用选中的副字幕': 'Disable selected secondary subtitles',
+    '启用选中的叠加字幕': 'Enable selected overlay subtitles', '禁用选中的叠加字幕': 'Disable selected overlay subtitles',
+    '删除选中的叠加字幕': 'Delete selected overlay subtitles', '编辑此条文本': 'Edit this subtitle',
+    '仅将此条转为主字幕': 'Convert only this subtitle to primary',
+    '仅为此条分配表情包…': 'Assign a sticker to this subtitle only…', '更换此组表情包…': 'Replace group sticker…',
+    '仅移除此条表情包': 'Remove sticker from this subtitle only',
+    '请直接选中主字幕或叠加字幕，再分配表情包': 'Select a primary or overlay subtitle directly to assign a sticker',
+    '字幕或选区已变更，请重新打开菜单': 'Subtitles or selection changed. Reopen the menu.',
+    '请选择至少两个副字幕块': 'Select at least two secondary subtitles',
+    '选中的副字幕必须连续': 'Select consecutive secondary subtitles',
     '删除字幕': 'Delete subtitle', '延长表情包': 'Extend sticker duration',
     '替换选中字幕…': 'Replace selected subtitles…',
     '启用选中': 'Enable selection', '禁用选中': 'Disable selection',
@@ -2440,6 +2450,10 @@
     }
     match = /^合并\s+(\d+)\s+条字幕$/.exec(text);
     if (match) return `Merge ${match[1]} subtitles`;
+    match = /^已(禁用|启用) (\d+) 条$/.exec(text);
+    if (match) return `${match[1] === '禁用' ? 'Disabled' : 'Enabled'} ${match[2]} subtitle${match[2] === '1' ? '' : 's'}`;
+    match = /^已删除 (\d+) 条叠加字幕$/.exec(text);
+    if (match) return `Deleted ${match[1]} overlay subtitle${match[1] === '1' ? '' : 's'}`;
     match = /^已合并\s+(\d+)\s+条副字幕(，原绑定已解除)?$/.exec(text);
     if (match) return `Merged ${match[1]} secondary subtitle${match[1] === '1' ? '' : 's'}${match[2] ? '; previous bindings were removed' : ''}`;
     match = /^(已)?删除\s+(\d+)\s+条副字幕$/.exec(text);
