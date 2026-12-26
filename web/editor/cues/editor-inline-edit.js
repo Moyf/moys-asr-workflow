@@ -209,11 +209,22 @@ export function initMaweInlineEdit() {
   el.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     startExtensionEdit(el, index, track, event.clientX, event.clientY, { deferCaret: true });
+  });
+  // 面板失焦会重绘双语行；鼠标按下时就失焦会让 Chromium 把右键菜单发给
+  // 重绘前后的共同父节点（主字幕）。先确定副字幕目标，再提交旧面板。
+  el.addEventListener('mousedown', (event) => {
+    if (event.button === 2 && document.activeElement === MaweDom.cuePanelText) event.preventDefault();
   });
   el.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (document.activeElement === MaweDom.cuePanelText) {
+      const target = track.segments[index];
+      MaweDom.cuePanelText.blur();
+      if (track !== MaweMultiSubtitleCore.getActiveExtensionTrack() || track.segments[index] !== target) return;
+    }
     MaweContextMenus.showExtensionContextMenu(event.clientX, event.clientY, index, null, track);
   });
 }

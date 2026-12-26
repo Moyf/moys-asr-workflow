@@ -175,9 +175,12 @@ def build(root: Path, facts: list[dict] | None, site_url: str, base: str,
             match = re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)-beta\.(0|[1-9]\d*)', tag)
             if match and fact.get('draft') is False and fact.get('prerelease') is True and fact.get('published_at'):
                 downloads = downloads_for(fact, tag)
+                if not downloads or not isinstance(fact.get('body'), str) or not fact['body'].strip():
+                    notices.append(f'{tag}: omitted due to missing beta notes or attachments')
+                    continue
                 betas.append((tuple(map(int, match.groups())), {
                     'version': tag[1:], 'published_at': fact['published_at'],
-                    'body': fact.get('body') if isinstance(fact.get('body'), str) else '',
+                    'body': fact['body'],
                     'downloads': downloads,
                 }))
             if fact.get('draft') is not False or fact.get('prerelease') is not False:

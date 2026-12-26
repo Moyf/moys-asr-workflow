@@ -184,6 +184,9 @@ if (MaweDom.timelineTimecodeSeparatorInput) {
 if (MaweDom.autoSnapAdjacentCuesToggle) {
   MaweDom.autoSnapAdjacentCuesToggle.checked = MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues;
 }
+if (MaweDom.allowCueDragOverlapToggle) {
+  MaweDom.allowCueDragOverlapToggle.checked = MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap;
+}
 if (MaweDom.adjacentBoundaryModeSelect) MaweDom.adjacentBoundaryModeSelect.value = MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode;
 MaweTimeline.refreshAdjacentBoundaryModeUi();
 if (MaweDom.cueEditorCancelOnEscapeToggle) {

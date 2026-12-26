@@ -227,6 +227,7 @@ export function initMaweSettings() {
   hoverSeekPreview: false,
   // 是否默认让同轨相邻字幕随边界调整一起联动；Alt 始终临时反转该行为。
   autoSnapAdjacentCues: true,
+  allowCueDragOverlap: false,
   // 娱乐彩蛋：成功拆分时的音效与刀光反馈，并把分割工具图标换成 🔪。
   ninjaMode: true,
   mergeForgeEffect: true,
