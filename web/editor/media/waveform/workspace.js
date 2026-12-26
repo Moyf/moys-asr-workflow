@@ -3,6 +3,28 @@ export function createWaveformModule(dependencies) {
   'use strict';
   const { BUILTIN_WORKSPACES, DEFAULT_RIGHT_LAYOUT_TREE, DEFAULT_SETTINGS, MODULE_LABELS, ROW_HEIGHT_PRESETS, WORKSPACE_SCHEMA, clamp, cloneLayoutTree, directionLabel, insertLayoutModuleAtEdge, insertLayoutModuleAtRootEdge, isCompleteLayoutTree, layoutDropIntent, layoutDropPreviewRect, layoutRootDropIntent, normalizeLayoutData, normalizeLayoutRows, saveSettings, swapLayoutTreeModules } = dependencies;
 
+  // Grid dividers update percentages, not the inactive tree. Project them once
+  // when entering the tree renderer, before any modules are hidden.
+  /** @param {import('./waveform-types.js').WaveformSettings} settings */
+  function useCustomLayout(settings) {
+    if (settings.layout === 'custom') return;
+    if (settings.layout === 'wave-right') {
+      const tree = cloneLayoutTree(DEFAULT_RIGHT_LAYOUT_TREE);
+      const [top, middle, bottom] = normalizeLayoutRows(settings.layoutRows);
+      tree.ratio = settings.layoutColumnPercent;
+      tree.children[0].ratio = top;
+      tree.children[0].children[1].ratio = 100 * middle / (middle + bottom);
+      settings.layoutTree = tree;
+    } else if (settings.layout === 'classic' && settings.mode === 'multi') {
+      const tree = normalizeLayoutData({ preset: 'classic' }).tree;
+      const split = tree.children[1].children[1];
+      if (settings.side === 'right') split.children.reverse();
+      split.ratio = settings.side === 'right' ? 100 - settings.splitPercent : settings.splitPercent;
+      settings.layoutTree = tree;
+    }
+    settings.layout = 'custom';
+  }
+
   class WaveformMethods {
 
 
@@ -248,7 +270,7 @@ export function createWaveformModule(dependencies) {
     /** @this {import('./waveform-types.js').WaveformInstance} */
     toggleLayoutEditMode() {
       if (this.settings.layout !== 'custom') {
-        this.settings.layout = 'custom';
+        useCustomLayout(this.settings);
         this.settings.layoutEditing = true;
       } else {
         this.settings.layoutEditing = !this.settings.layoutEditing;
@@ -402,7 +424,7 @@ export function createWaveformModule(dependencies) {
           return;
         }
         this.recordLayoutUndo('调整分区显示');
-        this.settings.layout = 'custom';
+        useCustomLayout(this.settings);
         this.settings.hiddenModules = hidden;
         this.applyLayout();
         this.render();
@@ -600,7 +622,7 @@ export function createWaveformModule(dependencies) {
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
     applyCustomSplitRatio(first, ratio) {
-      first.style.flex = `0 0 calc(${clamp(Number(ratio) || 50, 20, 80)}% - 3.5px)`;
+      first.style.flex = `0 0 calc(${ratio}% - 3.5px)`;
     }
 
 
@@ -610,7 +632,8 @@ export function createWaveformModule(dependencies) {
       divider.addEventListener('pointerdown', (event) => {
         if (this.settings.layout !== 'custom') return;
         event.preventDefault();
-        drag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false };
+        drag = { pointerId: event.pointerId, snapshot: this.getLayoutHistorySnapshot(), changed: false,
+          initialRatio: node.ratio };
         divider.classList.add('dragging');
         divider.setPointerCapture?.(event.pointerId);
       });
@@ -620,7 +643,8 @@ export function createWaveformModule(dependencies) {
         const position = node.direction === 'row'
           ? ((event.clientX - rect.left) / Math.max(1, rect.width)) * 100
           : ((event.clientY - rect.top) / Math.max(1, rect.height)) * 100;
-        const nextRatio = clamp(position, 20, 80);
+        // A compact grid row may already be outside the normal drag range.
+        const nextRatio = clamp(position, Math.min(20, drag.initialRatio), Math.max(80, drag.initialRatio));
         if (nextRatio === node.ratio) return;
         if (!drag.changed) {
           this.recordLayoutUndo('调整自定义布局尺寸', drag.snapshot);

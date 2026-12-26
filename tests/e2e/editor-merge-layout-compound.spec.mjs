@@ -90,9 +90,115 @@ test('default dedup preserves the combined range, setting off persists and old j
   await expect.poll(() => snapshot(page).then(v => v[0].text)).toBe('暮色暮色');
 });
 
+test('panel visibility keeps dragged grid proportions through save, switch and reload', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  const workspace = await page.locator('#editor-workspace').boundingBox();
+  const drag = async (selector, x, y) => {
+    const box = await page.locator(selector).boundingBox();
+    const startX = box.x + box.width / 2;
+    const startY = box.y + box.height / 2;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(x ?? startX, y ?? startY, { steps: 5 });
+    await page.mouse.up();
+  };
+  await drag('#layout-resizer-v', workspace.x + workspace.width * 0.6);
+  await drag('#layout-resizer-h1', null, workspace.y + workspace.height * 0.36);
+  await drag('#layout-resizer-h2', null, workspace.y + workspace.height * 0.65);
+  const layout = () => page.evaluate(() => MaweCoreState.waveformEditor.getLayoutData());
+  const grid = await layout();
+  expect(grid.columnPercent).toBeCloseTo(60, 1);
+  expect(grid.rows[0]).toBeCloseTo(36, 1);
+  expect(grid.rows[1]).toBeCloseTo(29, 1);
+  const player = page.locator('[data-dock-module="player"]');
+  const original = await player.boundingBox();
+  const checkWidth = async () => {
+    // The tree places half its 7px divider on either side of the split.
+    expect(Math.abs((await player.boundingBox()).width - original.width)).toBeLessThan(4);
+  };
+  const summary = page.locator('#layout-visible-control summary');
+  const panel = page.locator('[data-layout-visible="panel"]');
+  await summary.click();
+  await panel.uncheck();
+  await checkWidth();
+  await panel.check();
+  await checkWidth();
+  const { tree } = await layout();
+  expect(tree.ratio).toBeCloseTo(60, 1);
+  expect(tree.children[0].ratio).toBeCloseTo(36, 1);
+  expect(tree.children[0].children[1].ratio).toBeCloseTo(100 * 29 / 64, 1);
+  await summary.click();
+  if (!(await page.locator('#workspace-save-as').isVisible())) await page.locator('#layout-edit-toggle').click();
+  page.once('dialog', dialog => dialog.accept('分栏'));
+  await page.locator('#workspace-save-as').click();
+  await expect(workspaces(page)).toHaveValue('saved:分栏');
+  await workspaces(page).selectOption('classic');
+  await expect.poll(async () => (await layout()).tree).not.toEqual(tree);
+  const activated = page.waitForResponse(response =>
+    response.request().method() === 'POST' && response.request().postData()?.includes('activeWorkspaceName')
+    && response.request().postDataJSON().activeWorkspaceName === '分栏');
+  await workspaces(page).selectOption('saved:分栏');
+  expect((await activated).ok()).toBe(true);
+  await checkWidth();
+  await page.reload();
+  await expect(workspaces(page)).toHaveValue('saved:分栏');
+  expect((await layout()).tree).toEqual(tree);
+  await checkWidth();
+
+  // A later custom resize must win over the original grid percentages.
+  await drag('.free-layout-root > .layout-split > .layout-split-divider', workspace.x + workspace.width * 0.5);
+  await summary.click();
+  await panel.uncheck();
+  await panel.check();
+  expect((await layout()).tree.ratio).toBeCloseTo(50, 1);
+});
+
+test('compact grid rows survive entering layout edit mode and restoring its tree', async ({ page }) => {
+  await page.evaluate(() => MaweCoreState.waveformEditor.setLayoutData({
+    preset: 'wave-right', rows: [15, 10, 75],
+  }));
+  await page.locator('#layout-edit-toggle').click();
+  const tree = await page.evaluate(() => {
+    const editor = MaweCoreState.waveformEditor;
+    editor.setLayoutData(editor.getLayoutData());
+    return editor.getLayoutData().tree;
+  });
+  expect(tree.children[0].ratio).toBe(15);
+  expect(tree.children[0].children[1].ratio).toBeCloseTo(100 * 10 / 85);
+});
+
+test('panel visibility respects a reversed classic grid and preserves an existing custom tree', async ({ page }) => {
+  await page.evaluate(() => MaweCoreState.waveformEditor.setLayoutData({
+    preset: 'classic', waveformMode: 'multi', waveformSettings: { side: 'right' }, splitPercent: 64,
+  }));
+  const toggle = async () => {
+    await page.locator('#layout-visible-control summary').click();
+    const player = page.locator('[data-layout-visible="player"]');
+    await player.uncheck();
+    await player.check();
+    await page.keyboard.press('Escape');
+  };
+  await toggle();
+  const tree = () => page.evaluate(() => MaweCoreState.waveformEditor.getLayoutData().tree);
+  const bottom = (await tree()).children[1].children[1];
+  expect(bottom.children.map(node => node.id)).toEqual(['cues', 'wave']);
+  expect(bottom.ratio).toBe(36);
+  await workspaces(page).selectOption('three-fold');
+  await expect.poll(async () => (await tree()).direction).toBe('row');
+  const custom = await tree();
+  await toggle();
+  expect(await tree()).toEqual(custom);
+});
+
 test('hide three modules, retain one, and restore from saved workspace after switching and reload', async ({ page }) => {
   await photo(page, 'before-layout');
   await page.locator('#layout-visible-control summary').click();
+  const gaps = await page.locator('#layout-visible-control label').evaluateAll(labels => {
+    const rows = labels.map(label => label.getBoundingClientRect());
+    return rows.slice(1).map((row, i) => row.top - rows[i].bottom);
+  });
+  expect(gaps).toHaveLength(3);
+  for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(8);
   for (const id of ['player', 'panel', 'wave']) {
     await page.locator('[data-layout-visible="' + id + '"]').uncheck();
     await expect(page.locator('[data-dock-module="' + id + '"]')).toBeHidden();

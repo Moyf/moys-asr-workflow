@@ -235,6 +235,8 @@
 .layout-visible-control summary:hover,
 .layout-visible-control[open] summary { background: var(--accent-tint); }
 .layout-visible-control fieldset {
+  display: grid;
+  row-gap: 8px;
   position: absolute;
   inset-inline-start: 0;
   z-index: 30;
@@ -249,7 +251,8 @@
   border: 1px solid var(--border);
   box-shadow: var(--shadow-3);
 }
-.layout-visible-control label { display: block; padding-block: 3px; }
+.layout-visible-control label { display: flex; align-items: center; gap: 6px; }
+.layout-visible-control input { margin: 0; }
 .free-layout-root,
 .layout-split,
 .layout-child,

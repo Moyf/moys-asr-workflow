@@ -209,11 +209,30 @@ export function createWaveformModule(dependencies) {
   }
 
 
+  // The right-column grid permits shorter rows than a free split. Keep those
+  // proportions through cloning and restore without relaxing unrelated splits.
+  function clampLayoutRatio(direction, ratio, first, second) {
+    const value = Number(ratio) || 50;
+    if (direction === 'column') {
+      if (first?.id === 'panel' && second?.id === 'cues') {
+        // After the top row (at least 12%), the remaining rows share at
+        // most 88% of the height, with minima of 6% and 12% respectively.
+        return clamp(value, 100 * 6 / 88, 100 * 76 / 88);
+      }
+      if (first?.id === 'player' && second?.direction === 'column'
+          && second.children[0]?.id === 'panel' && second.children[1]?.id === 'cues') {
+        return clamp(value, 12, 80);
+      }
+    }
+    return clamp(value, 20, 80);
+  }
+
+
   function splitLayoutNode(direction, ratio, first, second) {
     return {
       type: 'split',
       direction: direction === 'column' ? 'column' : 'row',
-      ratio: clamp(Number(ratio) || 50, 20, 80),
+      ratio: clampLayoutRatio(direction, ratio, first, second),
       children: [first, second],
     };
   }
