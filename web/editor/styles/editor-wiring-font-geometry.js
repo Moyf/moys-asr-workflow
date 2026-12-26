@@ -98,8 +98,10 @@ function createFontFamilyCombobox({ input, toggle, options, getEntries, allowCus
     );
     const typed = query.trim();
     const selected = normalize(committed);
-    if (allowCustom && typed && normalize(typed) !== selected
-        && !entries.some((entry) => normalize(entry.label) === normalize(typed))) {
+    const preferred = typed ? normalize(typed) : selected;
+    // Match before appending the custom action, which requires explicit selection.
+    const exactIndex = entries.findIndex((entry) => normalize(entry.label) === preferred);
+    if (allowCustom && typed && preferred !== selected && exactIndex < 0) {
       entries = [...entries, { label: typed, custom: true }];
     }
     options.replaceChildren();
@@ -122,9 +124,8 @@ function createFontFamilyCombobox({ input, toggle, options, getEntries, allowCus
       option.addEventListener('click', () => selectEntry(index));
       options.append(option);
     });
-    const currentIndex = entries.findIndex((entry) => !entry.custom && normalize(entry.label) === selected);
     const firstMatch = entries.findIndex((entry) => !entry.custom);
-    setActive(typed ? firstMatch : currentIndex, { scroll: true });
+    setActive(typed && exactIndex < 0 ? firstMatch : exactIndex, { scroll: true });
     if (activeIndex < 0) options.scrollTop = 0;
   }
   function selectEntry(index) {

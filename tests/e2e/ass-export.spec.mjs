@@ -242,6 +242,32 @@ test('preview font search opens the full list and commits only a selected option
   expect(await font()).not.toBe(stored);
 });
 
+test('preview font Enter prefers an exact scanned name over a preset prefix', async ({ page }) => {
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.addInitScript(() => {
+    window.queryLocalFonts = async () => [{ family: 'Arial' }];
+  });
+  await page.goto(server.url);
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#subtitle-font-family-scan').click();
+  const input = page.locator('#subtitle-font-family');
+  const list = page.locator('#subtitle-font-family-options');
+  await input.click();
+  await input.pressSequentially('Arial');
+  await expect(list.getByRole('option')).toHaveText(['Arial / Segoe UI', 'Arial']);
+  await input.press('Enter');
+  expect(await page.evaluate(() => MaweBoot.DATA.preview.subtitle.font_family)).toBe('Arial');
+  await expect(input).toHaveValue('Arial');
+  await input.click();
+  await expect(list.getByRole('option', { selected: true })).toHaveText('Arial');
+  await input.fill('  aRiAL  ');
+  await expect(list.locator('.active')).toHaveText('Arial');
+  await input.fill('Ari');
+  await expect(list.locator('.active')).toHaveText('Arial / Segoe UI');
+  await input.press('Escape');
+  await expect(input).toHaveValue('Arial');
+});
+
 test('ASS font search leaves style and linked cue untouched until explicit selection', async ({ page }) => {
   await disableOnboarding(page, { skipNewFeatures: true });
   await page.goto(server.url);
@@ -292,6 +318,9 @@ test('ASS font search leaves style and linked cue untouched until explicit selec
   await input.fill('Demo Custom Typeface');
   const useCustom = list.getByRole('option', { name: '使用此字体名称：Demo Custom Typeface' });
   await expect(useCustom).toBeVisible();
+  await input.press('Enter');
+  await expect(useCustom).toBeVisible();
+  expect(await fonts()).toEqual([original, original]);
   await page.screenshot({ path: test.info().outputPath('ass-font-search-after.png') });
   expect(postRequests).toHaveLength(0);
   const saved = page.waitForResponse((res) =>
