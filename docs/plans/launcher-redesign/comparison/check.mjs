@@ -318,6 +318,10 @@ try {
   assert.equal(await $('#llmVerification').innerText(),'未保存');
   await $('#settingsRuntimeTab').click();
   assert.equal(await $('#runtimeComponents .component-row').count(),4);
+  const missingIcons=await $('.settings-panel use').evaluateAll(nodes=>nodes
+    .map(node=>node.getAttribute('href'))
+    .filter(ref=>!ref||!document.getElementById(ref.slice(1))));
+  assert.deepEqual(missingIcons,[],'Missing settings icons in the integrated preview');
   await $('#ffmpegDir').waitFor();
   await $('#ocrSettingsSection > summary').click();
   await $('#ocrRuntimePath').waitFor();

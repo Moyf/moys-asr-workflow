@@ -37,8 +37,11 @@ if(integrated){
   const panels=/<section id="settingsGeneralPanel"[\s\S]*?<section id="settingsAboutPanel"[\s\S]*?<\/section>/;
   const bench='<div class="page-scroll workbench">';
   original=replace(original,bench,bench+'\n'+logo);
-  original=replace(original,original.match(panels)[0],live.match(panels)[0]);
-  const icons=live.match(/<symbol id="i-(?:palette|bell)"[^\n]+/g);
+  const settings=live.match(panels)[0];
+  original=replace(original,original.match(panels)[0],settings);
+  const icons=[...live.matchAll(/<symbol id="(i-[\w-]+)"[^>]*>[\s\S]*?<\/symbol>/g)]
+    .filter(([,id])=>settings.includes('href="#'+id+'"')&&!original.includes('<symbol id="'+id+'"'))
+    .map(([symbol])=>symbol);
   original=replace(original,'<symbol id="i-folder"',icons.join('\n')+'<symbol id="i-folder"');
   const css=read('web/launcher/launcher.css');
   liveStyles=[
