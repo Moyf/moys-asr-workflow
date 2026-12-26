@@ -3884,3 +3884,11 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #localPlanRows .plan-path:is(:hover, :focus) + .plan-path-tooltip,
 #localPlanRows .plan-path-tooltip:hover { visibility: visible; }
 #localPreparePlan > .field { margin-top: 0; padding-top: 12px; }
+
+
+/* Alignment download information also fits compact settings windows. */
+.alignment-model-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.alignment-model-download-help { margin: 12px 0; }
+.alignment-model-download-help .hint, #alignmentModelLocation, #alignmentModelElapsed { margin-top: 8px; overflow-wrap: anywhere; }
+#localAlignmentModelDetails .path-row { flex-wrap: wrap; gap: 8px; }
+#alignmentModelPath { min-width: 0; flex: 1 1 180px; }

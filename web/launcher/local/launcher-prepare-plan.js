@@ -11,7 +11,8 @@ const preparePlanSteps = {
 function preparePlanSelection() {
   const modelId = $("model").value;
   return { modelId, modelPath: state.localModelPaths?.[modelId] || "", alignmentModel: $("recognitionAlignmentModel").value,
-    fireredPunc: $("fireRedPunc").value, device: $("localDevice").value };
+    fireredPunc: $("fireRedPunc").value, device: $("localDevice").value,
+    alignmentModelPaths: { ...state.alignmentModelPaths } };
 }
 function planSameSelection(job) {
   return isLocalProvider() && JSON.stringify(job.selection) === JSON.stringify(preparePlanSelection());
@@ -97,7 +98,15 @@ function onPreparePlanEvent(event) {
 }
 function planActivity(action, target, active) {
   if (action === "model") { state.localPreparing = active; renderLocalModelStatus(); }
-  if (action === "alignment") { state.alignmentPreparing = active ? target : ""; renderLocalAlignmentModel(); }
+  if (action === "alignment") {
+    if (active) {
+      state.alignmentModelManagementId = target;
+      startDownload("alignment");
+      state.alignmentProgressMessage = t("alignment_model_preparing");
+    } else finishDownload("alignment");
+    state.alignmentPreparing = active ? target : "";
+    renderLocalAlignmentModel();
+  }
   if (action === "runtime") { state.localRuntimeInstalling = active; renderLocalRuntime(); }
 }
 // A cancelled runtime shortcut can finish without an event. Use the lightweight
