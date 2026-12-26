@@ -210,7 +210,9 @@ for (const language of ['zh', 'en']) {
       await page.locator('#navTranscribe').click();
       await enterKey(page, key);
       await page.locator('#navBatch').click();
-      await page.locator('#startBatch').click();
+      await expect(page.locator('#startBatch')).toBeDisabled();
+      await expect(page.locator('#batchKeyStatus')).not.toContainText('sk-test-only-private-1234');
+      await page.locator('#batchKeyStatus').click();
       await expect(page.locator('#apiKeyError')).toContainText(language === 'zh' ? 'API Key' : 'API key');
       await page.locator('#asrModelDone').click();
     }

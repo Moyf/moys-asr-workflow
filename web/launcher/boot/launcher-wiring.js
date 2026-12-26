@@ -123,5 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
 document.addEventListener("keydown", handleZoomKeydown);
 document.addEventListener("wheel", handleZoomWheel, { passive: false });
 
-initLauncherBatch(launcherRuntime, { mediaExtensions: MEDIA_EXTS, videoExtensions: VIDEO_EXTS });
+initLauncherBatch(launcherRuntime, {
+  mediaExtensions: MEDIA_EXTS, videoExtensions: VIDEO_EXTS, batchSettings: createBatchSettings(),
+});
 initLauncherPostprocess(launcherRuntime);

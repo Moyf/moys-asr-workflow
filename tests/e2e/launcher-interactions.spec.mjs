@@ -1509,6 +1509,7 @@ test('batch failure notifications summarize outcomes', async ({ page }) => {
   await gotoLauncher(page);
   await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
   await page.evaluate(() => {
+    document.getElementById('apiKey').value = 'test-key';
     window.MAWLauncher.config.notifyOnComplete = true;
     window.__mockNotifications = [];
     window.MAWLauncher.callBackend = async () => ({ ok: true });
@@ -3355,7 +3356,7 @@ test('batch stop waits for admission and cannot relock a finished queue', async 
   await page.locator('#navBatch').click();
   await page.evaluate(() => {
     const api = window.MAWLauncher;
-    api.validateApiKey = () => true;
+    document.getElementById('apiKey').value = 'test-key';
     api.addBatchPaths(['D:\\Demo\\first.mp3']);
     api.startBackgroundTask = () => new Promise(resolve => { window.admitBatch = resolve; });
     api.callBackend = (method, payload) => {
@@ -3410,8 +3411,7 @@ test('batch start delegates output allocation and batchDone reconciles every ter
   await page.locator("#navBatch").click();
   await page.evaluate(() => {
     window.__batchCalls = [];
-    // mock 环境没有 API Key：#208 起 startBatch 会先做 Key 校验，桩掉它以免静默早退。
-    window.MAWLauncher.validateApiKey = () => true;
+    document.getElementById('apiKey').value = 'test-key';
     const spy = async (method, payload) => {
       window.__batchCalls.push({ method, payload });
       return { ok: true, taskId: 'd'.repeat(32) };
@@ -3472,8 +3472,7 @@ test('batchDone fails rows that never reported when the batch was not cancelled'
   await gotoLauncher(page);
   await page.locator("#navBatch").click();
   await page.evaluate(() => {
-    // mock 环境没有 API Key：#208 起 startBatch 会先做 Key 校验，桩掉它以免静默早退。
-    window.MAWLauncher.validateApiKey = () => true;
+    document.getElementById('apiKey').value = 'test-key';
     window.MAWLauncher.startBackgroundTask = async () => ({ ok: true, taskId: 'e'.repeat(32) });
     const drop = new Event('drop', { bubbles: true, cancelable: true });
     Object.defineProperty(drop, 'dataTransfer', {

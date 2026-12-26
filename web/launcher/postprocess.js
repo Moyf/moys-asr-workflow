@@ -2353,6 +2353,7 @@ export function initLauncherPostprocess(launcherRuntime) {
     $("autoTranslateSkipTargetField")?.classList.toggle("hidden", !translateEnabled);
     const summary = $("autoPostprocessSummary");
     if (!summary) return;
+    summary.classList.toggle("needs-config", enabled && invalid.length > 0);
     if (!enabled) {
       summary.textContent = t(batchMode ? "auto_summary_disabled" : "asr_summary_disabled");
     } else if (!selected.length) {

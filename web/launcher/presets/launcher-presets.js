@@ -111,9 +111,12 @@ function collectAsrPreset() {
   ASR_PRESET_BOOL_FIELDS.forEach((id) => { options[id] = $(id).checked; });
   return options;
 }
+function validAsrPresetOptions(options) {
+  return options && ASR_PRESET_TEXT_FIELDS.every(id => typeof options[id] === "string") &&
+    ASR_PRESET_BOOL_FIELDS.every(id => typeof options[id] === "boolean");
+}
 function applyAsrPreset(options) {
-  if (!options || ASR_PRESET_TEXT_FIELDS.some((id) => typeof options[id] !== "string") ||
-      ASR_PRESET_BOOL_FIELDS.some((id) => typeof options[id] !== "boolean")) throw new Error(t("preset_failed"));
+  if (!validAsrPresetOptions(options)) throw new Error(t("preset_failed"));
   ASR_PRESET_TEXT_FIELDS.forEach((id) => { if (id !== "language" && id !== "recognitionAlignmentModel" && id !== "promptContext") $(id).value = options[id]; });
   syncLocalDeviceOptions();
   setSharedPromptContext(options.promptContext);

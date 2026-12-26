@@ -608,10 +608,28 @@
             <button id="batchDropZone" class="drop-zone" type="button"><svg class="i" aria-hidden="true"><use href="#i-upload"></use></svg><span id="batchDropLabel" data-i18n="batch_drop_zone">拖入视频或音频，或点击添加文件</span></button>
           </div>
         </section>
-        <section class="card batch-shared-settings">
-          <div id="batchRecognitionSummary" class="summary-chips"></div>
-          <p id="batchPostprocessSummary" class="hint"></p>
-          <button id="batchEditSettings" class="inline-link" type="button" data-i18n="redesign_edit_shared_settings">到转写页调整设置</button>
+        <section class="card batch-shared-settings" aria-labelledby="batchSettingsHeading">
+          <div class="batch-toolbar">
+            <h2 id="batchSettingsHeading" data-i18n="batch_settings">本次批量设置</h2>
+            <select id="batchSource" aria-label="本次批量使用的转写配置" data-i18n-aria-label="batch_source">
+              <option value="" data-i18n="batch_current">当前转写配置</option>
+            </select>
+          </div>
+          <p id="batchSourceNotice" class="hint warn" role="status" hidden></p>
+          <div class="batch-summary" aria-live="polite">
+            <strong data-i18n="asr_model">转写模型</strong>
+            <div id="batchRecognitionSummary">
+              <span id="batchProvider"></span><code id="batchModel"></code>
+              <button id="batchKeyStatus" type="button" class="batch-chip" hidden></button>
+            </div>
+            <strong data-i18n="asr_settings">转写配置</strong>
+            <span id="batchOptions"></span>
+            <strong data-i18n="auto_postprocess_title">自动后处理</strong>
+            <div>
+              <span id="batchPostprocessSummary"></span>
+              <button id="batchEditSettings" class="inline-link" type="button" data-i18n="batch_edit">在转写页修改</button>
+            </div>
+          </div>
           <label class="check-field batch-srt-only" for="batchSrtOnly">
             <span><strong data-i18n="batch_srt_only">只生成字幕</strong><small data-i18n="batch_srt_description">仅输出 SRT，跳过工程和波形。</small></span>
             <input id="batchSrtOnly" type="checkbox" class="auto-head-switch">

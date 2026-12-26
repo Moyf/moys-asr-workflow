@@ -1,5 +1,12 @@
 // 转写页状态与摘要。进度来自后端事件，费用只在本次任务有时长和适用单价时估算。
 let launcherWorkflow = null;
+// 胶囊只显示主名：后端 label 的「（备注）」拆到悬浮提示，避免胶囊过长。
+function chipEntry(value) {
+  const label = String(value ?? "");
+  const match = label.match(/^(.*?)[（(]([^（()]*)[）)]$/u);
+  return match && match[1].trim() ? { text: match[1].trim(), title: label } : { text: label };
+}
+
 function initializeLauncherWorkflow() {
   const $ = (id) => document.getElementById(id);
   const controls = transcriptionControls();
@@ -130,7 +137,6 @@ function initializeLauncherWorkflow() {
   const artifacts = [];
   const footer = document.querySelector("#pageTranscribe > .actions");
   const singleScroll = document.querySelector("#pageTranscribe > .shell-scroll");
-  const batchScroll = document.querySelector("#pageBatch > .page-scroll");
   $("status").classList.add("workflow-status-detail");
   const footerStatus = footer.querySelector(".workflow-footer-status");
   footerStatus.append($("status"), $("progress"));
@@ -232,12 +238,6 @@ function initializeLauncherWorkflow() {
   });
   $("batchDropZone").addEventListener("click", () => $("batchAddFiles").click());
   const optionsText = (id) => [...$(id).selectedOptions].map((option) => option.textContent).join(" / ");
-  // 胶囊只显示主名：后端 label 的「（备注）」拆到悬浮提示，避免胶囊过长。
-  function chipEntry(value) {
-    const label = String(value ?? "");
-    const match = label.match(/^(.*?)[（(]([^（()]*)[）)]$/u);
-    return match && match[1].trim() ? { text: match[1].trim(), title: label } : { text: label };
-  }
   function fillSummary(node, entries) {
     node.replaceChildren();
     entries.filter(Boolean).forEach((entry) => {
@@ -275,7 +275,7 @@ function initializeLauncherWorkflow() {
     let readiness = missing || t("redesign_ready");
     let indicator = missing ? "waiting" : "ready";
     if (batchPage) {
-      readiness = t("batch_queue") + " · " + $("batchQueueCount").textContent;
+      readiness = launcherRuntime.refreshBatchSettings();
       indicator = "batch";
     } else if (state.running) {
       readiness = activeStep ? t("asr_post_running") : t("running");
@@ -336,8 +336,6 @@ function initializeLauncherWorkflow() {
     }
     recognition.refresh();
     mediaCard.refresh(media, lastResult && !resultDismissed);
-    fillSummary($("batchRecognitionSummary"), summary);
-    $("batchPostprocessSummary").textContent = $("autoPostprocessSummary").textContent;
     setExpanded(!$("recognitionSettingsBody").classList.contains("hidden"));
     $("openResultFolder").classList.toggle("hidden", !outputPath());
     $("reviewTranscription").classList.toggle("hidden", !lastResult?.jsonPath);
@@ -467,7 +465,7 @@ function initializeLauncherWorkflow() {
       // 两个任务页共享控件，但不能把单文件的「已完成」误显示为批量状态。
       pageStatusNodes[footerPage] = [...$("status").childNodes];
       if (pageStatusNodes[page].length) $("status").replaceChildren(...pageStatusNodes[page]);
-      else renderMessage($("status"), t(batch ? "mode_batch_hint" : "ready"));
+      else renderMessage($("status"), t("ready"));
       footerPage = page;
     }
     $(batch ? "pageBatch" : "pageTranscribe").append(footer);

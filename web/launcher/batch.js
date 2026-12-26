@@ -1,7 +1,7 @@
-export function initLauncherBatch(launcherRuntime, extensions) {
+export function initLauncherBatch(launcherRuntime, options) {
   "use strict";
 
-  const { mediaExtensions, videoExtensions } = extensions;
+  const { mediaExtensions, videoExtensions, batchSettings } = options;
   const $ = (id) => document.getElementById(id);
   const state = { mode: "single", running: false, cancelling: false, taskId: "", items: [], nextId: 1, progress: { total: 0, finished: 0, done: 0, failed: 0 } };
 
@@ -297,7 +297,7 @@ export function initLauncherBatch(launcherRuntime, extensions) {
     badge.classList.toggle("hidden", !state.running || !state.items.length);
     $("batchDropZone").hidden = state.running;
     $("batchClear").disabled = state.running || state.items.length === 0;
-    $("startBatch").disabled = state.running || state.items.length === 0;
+    if (state.mode === "batch") launcherRuntime.refreshBatchSettings();
   }
 
   function addPaths(paths) {
@@ -343,8 +343,6 @@ export function initLauncherBatch(launcherRuntime, extensions) {
         control.disabled = locked;
       });
     });
-    $("batchSrtOnly").disabled = locked;
-    $("batchEditSettings").disabled = locked;
     $("startBatch").classList.toggle("hidden", state.mode !== "batch" || locked);
     $("stopBatch").classList.toggle("hidden", state.mode !== "batch" || !locked);
     $("stopBatch").disabled = state.cancelling || admitting;
@@ -380,7 +378,6 @@ export function initLauncherBatch(launcherRuntime, extensions) {
 
   async function startBatch() {
     if (!state.items.length || state.running) return;
-    if (launcherRuntime.validateApiKey?.() === false) return;
     const completed = state.items.filter((item) => item.status === "done");
     let itemsToRun = state.items;
     if (completed.length && await launcherRuntime.confirm(t("batch_skip_completed_confirm"))) {
@@ -388,6 +385,11 @@ export function initLauncherBatch(launcherRuntime, extensions) {
     }
     if (!itemsToRun.length) {
       $("status").textContent = t("batch_complete");
+      return;
+    }
+    const settings = batchSettings.prepare();
+    if (!settings) {
+      launcherRuntime.refreshBatchSettings();
       return;
     }
     itemsToRun.forEach((item) => { item.status = "queued"; item.detail = ""; item.rawDetail = ""; item.errorCode = ""; item.logs = []; item.result = null; });
@@ -400,10 +402,6 @@ export function initLauncherBatch(launcherRuntime, extensions) {
     launcherRuntime.onBatchStart?.();
     lockControls(true);
     $("status").textContent = t("batch_starting");
-    // 单文件的媒体/输出路径不进批量载荷：每个条目的输出由后端按媒体权威分配。
-    const { mediaPath: _singleMediaPath, srtPath: _singleSrtPath, audioTrack: _singleAudioTrack, defaultAudioTrack: _singleDefaultAudioTrack, audioTrackCount: _singleAudioTrackCount, ...settings } = launcherRuntime.getTranscriptionPayload();
-    settings.generateHtml = false;
-    settings.batchSrtOnly = Boolean($("batchSrtOnly")?.checked);
     const items = itemsToRun.map((item) => ({ id: item.id, mediaPath: item.mediaPath }));
     const payload = { items, settings };
     const result = await (launcherRuntime.startBackgroundTask || launcherRuntime.callBackend)("start_batch_transcription", payload);
@@ -560,6 +558,10 @@ export function initLauncherBatch(launcherRuntime, extensions) {
     $("stopBatch").addEventListener("click", stopBatch);
     $("mediaCard").addEventListener("drop", handleDrop, true);
     $("batchQueueCard").addEventListener("drop", handleDrop, true);
+    launcherRuntime.refreshBatchSettings = () => batchSettings.refresh(state.items.length, state.running);
+    window.addEventListener("mawpagechange", () => {
+      if (launcherRuntime.getActivePage() === "batch" && !state.running) void batchSettings.refreshLibrary();
+    });
     launcherRuntime.onBatchEvent = handleBatchEvent;
     launcherRuntime.setTranscribeMode = setMode;
     launcherRuntime.getTranscribeMode = () => state.mode;
@@ -588,6 +590,7 @@ export function initLauncherBatch(launcherRuntime, extensions) {
     const previousLanguageChanged = launcherRuntime.onLanguageChanged;
     launcherRuntime.onLanguageChanged = () => {
       previousLanguageChanged?.();
+      batchSettings.renderSources();
       setMode(state.mode);
       renderQueue();
     };

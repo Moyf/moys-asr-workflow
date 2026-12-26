@@ -117,7 +117,8 @@ test('Workbench reveals the destination of dropped media and projects without su
   await expect(page.locator('#navBatch')).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.batch-row.queued')).toHaveCount(1);
   await expect(page.locator('.batch-row.queued')).toContainText('queued.wav');
-  await expect(page.locator('#startBatch')).toBeEnabled();
+  await expect(page.locator('#batchKeyStatus')).toHaveAttribute('data-state', 'missing');
+  await expect(page.locator('#startBatch')).toBeDisabled();
 
   await workbench.click();
   await page.evaluate(() => {
@@ -143,7 +144,8 @@ test('Workbench shows multi-file drops and preserves the single input when a run
   }));
   await expect(page.locator('#pageBatch')).toBeVisible();
   await expect(page.locator('.batch-row.queued')).toHaveCount(2);
-  await expect(page.locator('#startBatch')).toBeEnabled();
+  await expect(page.locator('#batchKeyStatus')).toHaveAttribute('data-state', 'missing');
+  await expect(page.locator('#startBatch')).toBeDisabled();
 
   // Only inject a host notification. No job or credentials needed.
   await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'batchStarted', total: 2 }));
