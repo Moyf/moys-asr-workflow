@@ -12,6 +12,8 @@ export function initWiringAssCuePositionModule() {
   const handles = new Map();
   const idleAnchors = new WeakMap();
   let drag = null;
+  let selectGesture = null;
+  const SELECT_DRAG_THRESHOLD_PX = 5;
   let scaleDrag = null;
   let scaleWheel = null;
   const target = () => global.MaweCuePanel.getCurrentCuePanelTarget();
@@ -198,17 +200,54 @@ export function initWiringAssCuePositionModule() {
     global.MawePlaybackLoop.refreshSubtitlePreview();
     sync();
   }
+  function previewCueVisible(box, segment, kind) {
+    const overlay = global.MaweDom.overlayEl;
+    const record = recordFor(segment, kind);
+    return enabled() && global.MaweDom.overlayToggle.checked && overlay.dataset.assMode === 'true'
+      && !overlay.classList.contains('hidden') && box.isConnected && !box.hidden
+      && record?.opacity > 0 && Boolean(record.bounds) && box.getClientRects().length > 0;
+  }
+
+  function trackSelectMovement(event) {
+    if (!event.isTrusted || event.pointerId !== selectGesture?.pointerId) return;
+    const dx = event.clientX - selectGesture.x, dy = event.clientY - selectGesture.y;
+    if (Math.hypot(dx, dy) >= SELECT_DRAG_THRESHOLD_PX) selectGesture.moved = true;
+  }
+
+  function finishSelectGesture(event) {
+    if (event.pointerId !== selectGesture?.pointerId) return;
+    if (event.type === 'pointerup') trackSelectMovement(event);
+    const previous = selectGesture;
+    selectGesture = null;
+    if (!event.isTrusted || event.type !== 'pointerup' || !previous.moved) return;
+    const current = target();
+    if (current?.segment !== previous.segment || current.kind !== previous.kind
+        || !previewCueVisible(previous.box, previous.segment, previous.kind)) return;
+    global.MaweHint.flashContextHintOnce('ass-preview-select-drag',
+      '已选中这句。再拖一次可调整 ASS 位置。');
+  }
+
   function start(event, kind, id, box) {
     if (!enabled() || event.button !== 0 || drag || scaleDrag) return;
     if (scaleWheel) finishScaleWheel();
+    selectGesture = null;
     const located = locateSegment(kind, id);
     if (!located) return;
     global.MaweCuePanel.commitCuePanelEdit();
     global.MaweGapPlayback?.cancelPendingPlayback();
     global.MaweCoreState.player?.pause();
-    // The first gesture only selects. A second gesture can move the cue.
+    // The first gesture only selects. Track an actual drag attempt without
+    // taking pointer capture or opening a position edit on that gesture.
     if (!targetMatches(kind, id)) {
+      const wasUnselected = !global.MaweState.selection.indices(kind).has(located.index);
+      const shouldTrack = event.isTrusted && wasUnselected
+        && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+        && previewCueVisible(box, located.segment, kind);
       selectCue(kind, located.index);
+      if (shouldTrack && target()?.segment === located.segment && target()?.kind === kind) {
+        selectGesture = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+          segment: located.segment, kind, box, moved: false };
+      }
       event.preventDefault(); event.stopPropagation();
       return;
     }
@@ -350,6 +389,8 @@ export function initWiringAssCuePositionModule() {
     if (scaleWheel && (!enabled() || scaleWheel.segment !== current?.segment)) finishScaleWheel();
     if (drag && (!enabled() || !trackSegments(drag.kind).includes(drag.segment))) finish(true);
     if (scaleDrag && (!enabled() || !trackSegments(scaleDrag.kind).includes(scaleDrag.segment))) finishScaleDrag(true);
+    if (selectGesture && (current?.segment !== selectGesture.segment
+        || !previewCueVisible(selectGesture.box, selectGesture.segment, selectGesture.kind))) selectGesture = null;
     // A playback frame changes the boxes, not the selected set. Don't scan
     // a large multi-selection on each frame. Edits and panel renders sync both.
     if (!enabled() || !current) panel.hidden = true;
@@ -443,7 +484,12 @@ export function initWiringAssCuePositionModule() {
   document.addEventListener('wheel', wheelScale, { capture: true, passive: false });
   // One pointer gesture owns one snapshot. Keyboard navigation cannot publish
   // a second edit while the pointer is held; Escape and focus loss cancel it.
+  global.addEventListener('pointermove', trackSelectMovement, true);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    global.addEventListener(type, finishSelectGesture, true);
+  }
   global.addEventListener('keydown', event => {
+    if (event.key === 'Escape') selectGesture = null;
     const active = drag || scaleDrag;
     if (active) {
       event.preventDefault(); event.stopImmediatePropagation();
@@ -480,6 +526,7 @@ export function initWiringAssCuePositionModule() {
     nudge(delta[0] * step, delta[1] * step, element);
   }, true);
   global.addEventListener('blur', () => {
+    selectGesture = null;
     finish(true); finishScaleDrag(true); finishScaleWheel();
   });
   document.addEventListener('mawe:languagechange', () => sync());
