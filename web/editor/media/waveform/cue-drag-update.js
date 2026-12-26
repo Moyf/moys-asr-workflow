@@ -54,8 +54,9 @@ export function createWaveformModule(dependencies) {
       // Shift+拖动全程禁用吸附，与重叠开关无关，
       // 否则刚拖出重叠区就会被吸回邻居边界。
       const disableSnap = drag.independent === true || drag.shiftOverlay === true || keepKeyboardPosition;
-      if (drag.moveTracks) this.applySelectedMoveDrag(drag, deltaTime, disableSnap);
-      else if (drag.kind === 'move') this.applyMoveDrag(drag, deltaTime, disableSnap, drag.allowSqueeze);
+      drag.overlapHintBlocked = false;
+      if (drag.moveTracks) this.applySelectedMoveDrag(drag, deltaTime, disableSnap, !keepKeyboardPosition);
+      else if (drag.kind === 'move') this.applyMoveDrag(drag, deltaTime, disableSnap, drag.allowSqueeze, null, !keepKeyboardPosition);
       else if (drag.kind === 'resize-boundary') this.applyBoundaryDrag(drag, deltaTime, drag.independent);
       else if (drag.kind === 'resize-boundary-independent') this.applyIndependentBoundaryDrag(drag, deltaTime);
       else this.applyResizeDrag(drag, deltaTime, drag.independent);
@@ -87,7 +88,7 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    applyMoveDrag(drag, rawDelta, disableSnap, allowSqueeze = false, fixedDelta = null) {
+    applyMoveDrag(drag, rawDelta, disableSnap, allowSqueeze = false, fixedDelta = null, trackOverlapHint = false) {
       const grid = resolveTiming(drag.timing || this.cueTiming());
       // 仅将指针位移对齐到 10ms 网格。写回时，平移、换轨、挤压和还原
       // 快照都用原始毫秒 setter；相邻字幕的字词也按最终边界映射到整数毫秒。
@@ -195,8 +196,11 @@ export function createWaveformModule(dependencies) {
           if (!moved.has(idx)) restoreSegment(idx, original);
         });
       }
-      const plannedDelta = fixedDelta ?? this.moveDragDelta(drag, rawDelta, disableSnap, allowSqueeze).delta;
-      const delta = moveDelta(plannedDelta);
+      const plan = fixedDelta === null ? this.moveDragDelta(drag, rawDelta, disableSnap, allowSqueeze) : null;
+      if (trackOverlapHint && plan) {
+        drag.overlapHintBlocked = this.canSqueezePastMoveLimit(drag, rawDelta, plan.delta, plan.minDelta, plan.maxDelta);
+      }
+      const delta = moveDelta(fixedDelta ?? plan.delta);
       for (const idx of drag.indices) {
         translate(segments[idx], drag.originals.get(idx), delta);
       }
@@ -323,7 +327,32 @@ export function createWaveformModule(dependencies) {
 
 
     /** @this {import('./waveform-types.js').WaveformInstance} */
-    applySelectedMoveDrag(drag, rawDelta, disableSnap) {
+    canSqueezePastMoveLimit(drag, rawDelta, delta, minDelta, maxDelta) {
+      if (drag.shiftOverlay || drag.allowSqueeze || !this.options.onCueDragOverlapBlocked
+          || this.options.getAllowCueDragOverlap?.() === true
+          || !this.isAdjacentCueAdjustmentIndependent(true)) return false;
+      const clock = resolveTiming(drag.timing || this.cueTiming());
+      const requested = clock.round(rawDelta);
+      const hitLeft = requested < minDelta && delta === minDelta;
+      const hitRight = requested > maxDelta && delta === maxDelta;
+      if (!hitLeft && !hitRight) return false;
+      // Reuse the drag's actual squeeze limits. Alt cannot help at a media edge,
+      // at a minimum-duration cue, or when another selected track is still blocked.
+      const plans = (drag.moveTracks || [drag]).map((move) =>
+        this.moveDragDelta(move, rawDelta, drag.track === 'extension' || drag.independent === true, true));
+      const squeezeMin = Math.max(...plans.map((plan) => plan.minDelta));
+      const squeezeMax = Math.min(...plans.map((plan) => plan.maxDelta));
+      const snaps = plans.map((plan) => plan.snapDelta).filter((value) =>
+        value !== null && value >= squeezeMin && value <= squeezeMax);
+      const nearest = snaps.length ? snaps.reduce((best, value) =>
+        Math.abs(value - rawDelta) < Math.abs(best - rawDelta) ? value : best) : requested;
+      const allowedDelta = drag.moveTracks ? clamp(nearest, squeezeMin, squeezeMax) : plans[0].delta;
+      return hitLeft ? allowedDelta < delta : allowedDelta > delta;
+    }
+
+
+    /** @this {import('./waveform-types.js').WaveformInstance} */
+    applySelectedMoveDrag(drag, rawDelta, disableSnap, trackOverlapHint = false) {
       const moves = drag.moveTracks;
       const clock = resolveTiming(drag.timing || this.cueTiming());
       const beforeSegments = moves.map((move) => [...this.options.getSegments(move.track)]);
@@ -341,6 +370,7 @@ export function createWaveformModule(dependencies) {
         Math.abs(delta - rawDelta) < Math.abs(best - rawDelta) ? delta : best)
         : rawDelta;
       const delta = clamp(snaps.length ? nearest : clock.round(nearest), minDelta, maxDelta);
+      drag.overlapHintBlocked = trackOverlapHint && this.canSqueezePastMoveLimit(drag, rawDelta, delta, minDelta, maxDelta);
       const mainMove = moves.find((move) => move.track === 'main');
       const extensionTrackId = drag.allowSqueeze && this.options.getActiveExtensionTrackId?.();
       moves.forEach((move) => {
@@ -521,6 +551,14 @@ export function createWaveformModule(dependencies) {
         });
       this.refreshCueOverlay();
       restorePointerLine();
+      // Save can finalize a held drag with a synthetic pointerup. Only teach
+      // on the user's release, after the drag actually ends at the limit.
+      if (event.type === 'pointerup' && event.isTrusted && !event.altKey
+          && drag.overlapHintBlocked && !drag.allowSqueeze
+          && this.options.getAllowCueDragOverlap?.() !== true
+          && this.isAdjacentCueAdjustmentIndependent(true)) {
+        this.options.onCueDragOverlapBlocked?.();
+      }
     }
   }
   const descriptors = Object.getOwnPropertyDescriptors(WaveformMethods.prototype);
