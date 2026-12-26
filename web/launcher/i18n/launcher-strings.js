@@ -358,7 +358,7 @@ Object.assign(STRINGS.zh, {
   audio_track_sample_rate: "{rate} kHz",
   audio_track_id: "ID {id}"
 });
-Object.assign(STRINGS.zh, { toolbox_ffmpeg_log: "FFmpeg 日志", toolbox_ffmpeg_waiting: "FFmpeg 已启动，等待最新进度……" });
+Object.assign(STRINGS.zh, { toolbox_ffmpeg_log: "FFmpeg 日志", toolbox_ffmpeg_waiting: "等待 FFmpeg 处理进度……" });
 Object.assign(STRINGS.en, {
   audio_track: "Audio track",
   audio_track_hint: "This file has multiple audio tracks. Choose one.",
@@ -370,7 +370,7 @@ Object.assign(STRINGS.en, {
   audio_track_sample_rate: "{rate} kHz",
   audio_track_id: "ID {id}"
 });
-Object.assign(STRINGS.en, { toolbox_ffmpeg_log: "FFmpeg log", toolbox_ffmpeg_waiting: "FFmpeg started; waiting for the latest progress…" });
+Object.assign(STRINGS.en, { toolbox_ffmpeg_log: "FFmpeg log", toolbox_ffmpeg_waiting: "Waiting for FFmpeg progress…" });
 Object.assign(STRINGS.zh, {
   toolbox_burn_subtitle: "烧录字幕", toolbox_burn_subtitle_hint: "将 SRT / ASS 字幕或 .mosp / .json 工程直接绘制进新的视频文件；会重新编码视频，不覆盖源文件。", toolbox_burn_subtitle_input: "字幕文件", toolbox_burn_subtitle_placeholder: "选择或拖入 .srt / .ass / .ssa 字幕或 .mosp 工程", toolbox_burn_subtitle_input_hint: "默认跟随当前的 SRT 输出，也支持手动选择 ASS / SSA / 工程。", toolbox_burn_subtitle_invalid: "请选择 .srt、.ass、.ssa 字幕或 .mosp、.json 工程文件。", toolbox_burn_done: "字幕烧录完成，已切换到新媒体：", toolbox_extract_audio: "提取音频", toolbox_extract_audio_hint: "从视频或音频中提取一个音轨，输出新的 AAC/M4A 文件；不会修改源文件。", toolbox_audio_track: "音轨", toolbox_audio_track_choose: "先选择媒体，MAW 会读取可用音轨。", toolbox_audio_tracks_reading: "正在读取音轨……", toolbox_audio_tracks_found: "已找到 {count} 条音轨。", toolbox_audio_tracks_none: "没有检测到可用音轨。", toolbox_audio_track_item: "音轨", toolbox_audio_track_default: "默认", toolbox_audio_track_invalid: "所选音轨无效，请重新选择。", toolbox_extract_audio_done: "音频提取完成，已切换到新媒体：", toolbox_utility_video_required: "烧录字幕需要包含视频画面的媒体文件。", toolbox_burn_notice: "SRT 字幕会使用默认 SRT 烧录样式（可在编辑器中配置）；选择 .mosp / .json 工程时，按工程自身的基础样式烧录。需要完整 ASS 效果时，先在编辑器中导出 ASS 字幕再烧录。", toolbox_status_burning: "正在烧录字幕并重新编码视频……", toolbox_status_extracting: "正在提取音频……", toolbox_stop_media: "停止媒体处理", toolbox_status_cancelling: "正在停止媒体处理……"
 });
@@ -1695,4 +1695,23 @@ Object.assign(STRINGS.en, {
   release_current: 'Current version', release_new: 'New version', release_github: 'View on GitHub',
   release_download: 'Go to download', release_later: 'Later', release_loading: 'Loading release notes…',
   release_notes_failed: 'The release notes could not be loaded. You can view them on GitHub.', release_notes_empty: 'No release notes were provided.',
+});
+
+Object.assign(STRINGS.zh, {
+  toolbox_stage_waiting: "正在等待媒体处理服务响应……",
+  toolbox_stage_encoder_probe: "正在检查可用视频编码器……",
+  toolbox_stage_media_probe: "正在探测媒体信息……",
+  toolbox_stage_subtitle_prep: "正在准备字幕及字体……",
+  toolbox_stage_encoding: "正在使用 {encoder} 编码视频……",
+  toolbox_stage_encoding_retry: "上一编码器处理未成功，正在改用 {encoder} 重试……",
+  toolbox_stage_output_commit: "正在写入最终输出文件……",
+});
+Object.assign(STRINGS.en, {
+  toolbox_stage_waiting: "Waiting for the media processing service…",
+  toolbox_stage_encoder_probe: "Checking available video encoders…",
+  toolbox_stage_media_probe: "Inspecting media…",
+  toolbox_stage_subtitle_prep: "Preparing subtitles and fonts…",
+  toolbox_stage_encoding: "Encoding video with {encoder}…",
+  toolbox_stage_encoding_retry: "Previous encoder did not complete; retrying with {encoder}…",
+  toolbox_stage_output_commit: "Writing the final output file…",
 });
