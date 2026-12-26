@@ -36,22 +36,18 @@ MaweAppearance.relabelSubtitleFontFamilyOptions();
 
 
 
-// 字体 combobox：文本输入 + 可筛选下拉列表，交互对齐 Launcher「模型」输入框。
-// getEntries() 返回 [{ value, label }]；选项点击或 Enter 写入 label 并派发 change，
-// 由既有映射（subtitleFontFamilyInputToStored / assStyleForm change 委托）落库。
-// 上下方向键在高亮项间移动（含首尾回绕前的边界钳制），输入仍可保留自定义值。
-// 下拉面板打开时 portal 到 body 并按输入框矩形 fixed 定位：不参与设置面板的
-// 滚动区（不撑高容器、不被面板边缘裁剪），宽度锁定与输入框同宽，贴底时上翻。
-// 实例惰性创建：启动早期（relabelSubtitleFontFamilyOptions 于模块求值时被调用）
-// 也可能触发重建，惰性创建避免引用后置声明造成暂时性死区。
-function createFontFamilyCombobox({ input, toggle, options, getEntries }) {
+// Only an explicit option selection emits mawe-font-commit. The text box
+// is also the search field, but its native input/change never saves settings.
+function createFontFamilyCombobox({ input, toggle, options, getEntries, allowCustom = false }) {
   if (!input || !options) return { refresh() {}, setOpen() {} };
   let open = false;
   let entries = [];
   let activeIndex = -1;
-  let blurTimer = 0;
-  let reposition = null;
+  let committed = '';
+  let query = '';
+  let composing = false;
   const picker = options.parentElement;
+  const normalize = (value) => value.trim().toLocaleLowerCase();
   function optionId(index) {
     return options.id ? `${options.id}-option-${index}` : `font-combobox-option-${index}`;
   }
@@ -75,20 +71,16 @@ function createFontFamilyCombobox({ input, toggle, options, getEntries }) {
       options.style.maxHeight = `${Math.max(120, Math.min(cap, spaceBelow))}px`;
     }
   }
-  function attachReposition() {
-    reposition = () => positionPanel();
-    window.addEventListener('resize', reposition);
-    // capture 捕获任意祖先（设置面板体、模态框等）的滚动，浮层跟随输入框。
-    document.addEventListener('scroll', reposition, true);
+  function outsidePointer(event) {
+    if (!picker?.contains(event.target) && !options.contains(event.target)) setOpen(false);
   }
-  function detachReposition() {
-    if (!reposition) return;
-    window.removeEventListener('resize', reposition);
-    document.removeEventListener('scroll', reposition, true);
-    reposition = null;
+  function listenWhileOpen(method) {
+    window[method]('resize', positionPanel);
+    document[method]('scroll', positionPanel, true);
+    document[method]('pointerdown', outsidePointer, true);
   }
   function setActive(index, { scroll = false } = {}) {
-    activeIndex = entries.length ? Math.max(0, Math.min(index, entries.length - 1)) : -1;
+    activeIndex = entries.length && index >= 0 ? Math.max(0, Math.min(index, entries.length - 1)) : -1;
     Array.from(options.children).forEach((child, childIndex) => {
       child.classList?.toggle('active', childIndex === activeIndex);
     });
@@ -99,121 +91,149 @@ function createFontFamilyCombobox({ input, toggle, options, getEntries }) {
       input.removeAttribute('aria-activedescendant');
     }
   }
-  function activeIndexOfValue() {
-    const current = input.value.trim().toLocaleLowerCase();
-    return entries.findIndex((entry) => entry.label.toLocaleLowerCase() === current);
-  }
-  function render(query = '') {
+  function render() {
     entries = window.AsrEditorUtils.filterFontFamilyOptions(
       window.AsrEditorUtils.mergeFontFamilyOptions(getEntries()),
       query,
     );
+    const typed = query.trim();
+    const selected = normalize(committed);
+    const preferred = typed ? normalize(typed) : selected;
+    // Match before appending the custom action, which requires explicit selection.
+    const exactIndex = entries.findIndex((entry) => normalize(entry.label) === preferred);
+    if (allowCustom && typed && preferred !== selected && exactIndex < 0) {
+      entries = [...entries, { label: typed, custom: true }];
+    }
     options.replaceChildren();
     if (!entries.length) {
       const empty = document.createElement('span');
       empty.className = 'font-combobox-empty';
-      empty.textContent = '无匹配字体';
+      empty.textContent = window.MAWE_I18N?.translateText?.('无匹配字体') || '无匹配字体';
       options.append(empty);
     }
     entries.forEach((entry, index) => {
       const option = document.createElement('button');
       option.type = 'button';
+      option.tabIndex = -1;
       option.id = optionId(index);
       option.className = 'font-combobox-option';
       option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', String(entry.label === input.value.trim()));
-      option.textContent = entry.label;
+      option.setAttribute('aria-selected', String(!entry.custom && normalize(entry.label) === selected));
+      const useName = window.MAWE_I18N?.translateText?.('使用此字体名称') || '使用此字体名称';
+      option.textContent = entry.custom ? `${useName}：${entry.label}` : entry.label;
       option.addEventListener('click', () => selectEntry(index));
       options.append(option);
     });
-    setActive(activeIndexOfValue());
+    const firstMatch = entries.findIndex((entry) => !entry.custom);
+    setActive(typed && exactIndex < 0 ? firstMatch : exactIndex, { scroll: true });
+    if (activeIndex < 0) options.scrollTop = 0;
   }
   function selectEntry(index) {
     const entry = entries[index];
-    if (!entry) return;
-    input.value = entry.label;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!entry || input.disabled || composing) return;
+    const changed = normalize(entry.label) !== normalize(committed);
+    if (changed) committed = entry.label;
     setOpen(false);
-    input.focus();
+    if (changed) input.dispatchEvent(new Event('mawe-font-commit', { bubbles: true }));
   }
-  function setOpen(next, query = '') {
-    open = Boolean(next);
+  function setOpen(next, previousValue = input.value) {
+    if (next === open || (next && input.disabled)) return;
+    open = next;
     input.setAttribute('aria-expanded', String(open));
     if (open) {
-      render(query);
-      // portal 到 body 脱离设置面板的滚动/裁剪上下文，先定位再显示避免闪跳。
+      committed = previousValue;
+      query = '';
       if (options.parentElement !== document.body) document.body.appendChild(options);
       positionPanel();
-      attachReposition();
       options.hidden = false;
+      listenWhileOpen('addEventListener');
+      render();
     } else {
+      input.value = committed;
+      query = '';
       entries = [];
       setActive(-1);
-      detachReposition();
+      listenWhileOpen('removeEventListener');
       options.hidden = true;
-      // 关闭后归还到 picker 内，保持模板 DOM 结构整洁。
       if (picker && options.parentElement !== picker) picker.appendChild(options);
-      input.removeAttribute('aria-activedescendant');
     }
   }
   function moveActive(step) {
-    if (!open) setOpen(true, input.value);
+    if (!open) {
+      setOpen(true);
+      if (activeIndex >= 0) return;
+    }
     if (!entries.length) return;
     setActive(activeIndex < 0 ? (step > 0 ? 0 : entries.length - 1) : activeIndex + step, { scroll: true });
   }
-  function cancelPendingClose() {
-    if (blurTimer) {
-      window.clearTimeout(blurTimer);
-      blurTimer = 0;
-    }
+  function updateQuery() {
+    if (!open && document.activeElement !== input) return;
+    if (!open) setOpen(true, committed);
+    query = input.value;
+    render();
   }
-  // 失焦延迟关闭：选项与箭头 mousedown preventDefault 不夺焦点，.blur 只在真正
-  // 离开组件（点击外部 / Tab）时触发；延迟窗口内重获焦点则取消关闭。
   input.addEventListener('focus', () => {
-    cancelPendingClose();
     setOpen(true);
+    input.select();
+  });
+  input.addEventListener('click', () => {
+    if (!open) setOpen(true);
+    if (!query) input.select();
   });
   input.addEventListener('blur', () => {
-    cancelPendingClose();
-    blurTimer = window.setTimeout(() => {
-      blurTimer = 0;
-      if (open) setOpen(false);
-    }, 120);
+    setOpen(false);
+    composing = false;
   });
-  // 容器整体拦截 mousedown，点击面板空白处也不夺走输入框焦点。
   options.addEventListener('mousedown', (event) => event.preventDefault());
-  input.addEventListener('input', () => setOpen(true, input.value));
+  input.addEventListener('beforeinput', () => setOpen(true));
+  input.addEventListener('compositionstart', () => {
+    setOpen(true);
+    composing = true;
+  });
+  input.addEventListener('compositionend', () => {
+    composing = false;
+    if (open) updateQuery();
+  });
+  input.addEventListener('input', (event) => {
+    if (!composing && !event.isComposing) updateQuery();
+  });
   input.addEventListener('keydown', (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.key === 'ArrowDown') {
+    if (event.isComposing || composing || event.keyCode === 229) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      moveActive(1);
-    } else if (event.key === 'ArrowUp') {
+      moveActive(event.key === 'ArrowDown' ? 1 : -1);
+    } else if (event.key === 'Enter' && open) {
       event.preventDefault();
-      moveActive(-1);
-    } else if (event.key === 'Enter') {
-      if (!open) return;
-      event.preventDefault();
+      event.stopPropagation();
       if (activeIndex >= 0) selectEntry(activeIndex);
-      else setOpen(false);
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    } else if (event.key === 'Tab') {
       setOpen(false);
     }
   });
   if (toggle) {
     toggle.addEventListener('mousedown', (event) => event.preventDefault());
     toggle.addEventListener('click', () => {
-      cancelPendingClose();
-      setOpen(!open, input.value);
+      if (open) {
+        setOpen(false);
+      } else {
+        setOpen(true);
+        input.focus();
+        input.select();
+      }
     });
   }
   return {
     refresh() {
-      if (open) render(input.value);
+      if (open && !composing) render();
     },
     setOpen,
   };
 }
+
 function subtitleFontFamilyComboboxEntries() {
   const entries = window.AsrEditorUtils.SUBTITLE_FONT_FAMILY_PRESETS.map((preset) => {
     const label = MaweAppearance.subtitleFontFamilyPresetLabel(preset);
@@ -267,6 +287,7 @@ function getAssFontNameCombobox() {
       toggle: assStyleFontToggle,
       options: assStyleFontOptions,
       getEntries: assFontNameComboboxEntries,
+      allowCustom: true,
     });
   }
   return getMaweDomPanels().assFontNameCombobox;

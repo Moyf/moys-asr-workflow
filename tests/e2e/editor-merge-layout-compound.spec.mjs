@@ -133,6 +133,7 @@ test('split then merge each direction with a single undo; no mutation until conf
     await option.click();
     await expect(splitDialog(page)).toBeVisible();
     await expect(page.locator('#multi-subtitle-split-duplicate')).toBeHidden();
+    await expect(page.locator('#multi-subtitle-split-auto-submit')).toBeHidden();
     expect(await snapshot(page)).toEqual(original);
     await page.locator('#multi-subtitle-split-confirm').click();
     await expect(splitDialog(page)).toBeHidden();
