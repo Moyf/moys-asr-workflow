@@ -555,9 +555,9 @@ body:not(.launcher-ready) .shell {
   font-size: 14px; font-weight: 650; line-height: 1.3; white-space: nowrap;
 }
 .media-drop-bubble::after {
-  content: ""; position: absolute; left: -2px; bottom: -8px;
-  width: 21px; height: 12px; background: inherit;
-  clip-path: polygon(10px 0, 100% 0, 0 100%);
+  content: ""; position: absolute; left: 3px; bottom: -4px;
+  width: 14px; height: 9px; background: inherit;
+  clip-path: path("M 3 0 H 14 Q 10 6 1 9 Q 0 9 0.5 8 Q 3 4 3 0 Z");
 }
 .media-drop-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .media-drop-title { font-size: 16px; font-weight: 600; }

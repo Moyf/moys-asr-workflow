@@ -27,8 +27,8 @@ const integrated=variant==='integrated', p2=variant==='p2';
 const root=integrated?snapshot:process.cwd();
 const base=resolve(root,'web/launcher');
 let original=read(resolve(base,'index.html'));
-// P1 保留旧转写流程，工作台和启动页偏好跟随当前实现。
-let startupStyles='';
+// P1 保留旧转写流程，媒体气泡、工作台和启动页偏好跟随当前实现。
+let liveStyles='';
 if(integrated){
   original=plainHighlight(original);
   const live=read('web/launcher/index.html');
@@ -38,7 +38,11 @@ if(integrated){
   const language='<div id="settingsLanguageSection"';
   original=replace(original,bench,bench+'\n'+logo);
   original=replace(original,language,preference+'\n'+language);
-  startupStyles=read('web/launcher/launcher.css').match(/\.workbench-logo \{[\s\S]*?(?=\.workbench-grid \{)/)[0];
+  const css=read('web/launcher/launcher.css');
+  liveStyles=[
+    css.match(/\.media-drop-bubble::after \{[^}]*\}/)[0],
+    css.match(/\.workbench-logo \{[\s\S]*?(?=\.workbench-grid \{)/)[0]
+  ].join('\n');
 }
 const {code}=await buildLauncher(root,{transform(file,s){
  if(integrated && file.startsWith('launcher/i18n/'))s=plainHighlight(s);
@@ -270,7 +274,7 @@ const {code}=await buildLauncher(root,{transform(file,s){
  }
  return s;
 }});
-const rules=integrated?[workspaceStyles,startupStyles,...['guide','transcribe','recognition','ai-drawer','library','step-progress','task-panel','editor-preview'].map(name=>local(name+'.css'))].join('\n'):p2?local('changes.css')+'\n'+local('p2.css'):'';
+const rules=integrated?[workspaceStyles,liveStyles,...['guide','transcribe','recognition','ai-drawer','library','step-progress','task-panel','editor-preview'].map(name=>local(name+'.css'))].join('\n'):p2?local('changes.css')+'\n'+local('p2.css'):'';
 const startup=(p2?'window.p2Preview=true;\n':'')+local('storage.js')+'\n'+local('live-bridge.js');
 // The sandbox blocks page-load autofocus. expandServer focuses this field on opening the dialog.
 let app=original.replace('id="jsonPath" autofocus','id="jsonPath"').replace('<head>','<head><script>'+startup+'</script>').replace(/<link rel="stylesheet" href="([^"]+)">/g,(_,path)=>'<style>'+read(resolve(base,path))+'</style>').replace('</head>',()=>'<style>'+rules+'</style></head>').replace(/<script src="([^"]+)"([^>]*)><\/script>/g,(_,path,attrs)=>'<script'+attrs+'>'+(path.includes('bundle')?code:read(resolve(base,path))).replace(/<\/script/gi,'<\\/script')+'</script>').replaceAll('../../assets/show.webp','data:image/webp;base64,'+readFileSync('assets/show.webp').toString('base64')).replaceAll('../../assets/support-qr.png','data:image/png;base64,'+readFileSync('assets/support-qr.png').toString('base64'));
