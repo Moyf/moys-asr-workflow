@@ -289,7 +289,7 @@ export function createUtilsModule(dependencies) {
     const main = renderTracks.find(track => track.role === 'main');
     const overlay = renderTracks.find(track => track.role === 'overlay');
     const extensions = renderTracks.filter(track => track.role === 'secondary');
-    const projectSegments = gapRemoveCore.projectCleanupRetainedSegments(main?.segments || [], project.gap_remove);
+    const projectSegments = gapRemoveCore.projectCleanupRetainedSegments(main?.segments || [], project.gap_remove, { includeTextCuts: mode === 'gap_removed' });
     const projectOverlaySegments = overlay?.segments || [];
     const extensionColorContexts = new Map();
     extensions.forEach((track) => {

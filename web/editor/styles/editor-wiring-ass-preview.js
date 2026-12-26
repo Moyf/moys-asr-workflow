@@ -287,7 +287,7 @@ function applyAssSubtitlePreviewImpl({ tMs, overlaySegments }) {
     policy.isTrackEnabled(extension, 'preview') ? extension.segments : [],
     policy.isTrackEnabled(overlay, 'preview') ? overlaySegments : []];
   const revision = assStackInputRevision([
-    rawTracks[0].length ? MaweExportSrt.cleanupSegments(rawTracks[0]) : [],
+    rawTracks[0].length ? MaweExportSrt.cleanupPreviewSegments(rawTracks[0]) : [],
     rawTracks[1].length && MaweDom.extensionOverlayToggle?.checked ? MaweExportSrt.cleanupSegments(rawTracks[1]) : [],
     rawTracks[2],
   ], rawTracks);
