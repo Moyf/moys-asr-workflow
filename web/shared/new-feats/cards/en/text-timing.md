@@ -4,8 +4,14 @@ action: Show entry
 
 # Time a script on the waveform
 
-Open **Text timing** and paste one cue per line. **Split at punctuation** uses your split settings.
+Open **Text timing**,
+then paste your script, one line per cue.
 
-Choose **Start continuous input**. Drag across the waveform to time one line, then drag again for the next. Press `Ctrl(Cmd)+Z` to undo one cue.
+> You can also choose **Split at punctuation** after pasting to split lines using your settings.
 
-> Copy any unused lines before you reload or switch projects.
+Then **Start continuous input**
+and drag on the waveform to place a subtitle.
+
+Release to place it, then drag the next one.
+
+> Yes, I finally added manual timing.

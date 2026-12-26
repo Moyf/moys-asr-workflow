@@ -209,6 +209,7 @@ export function initMaweInlineEdit() {
   el.addEventListener('dblclick', (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     startExtensionEdit(el, index, track, event.clientX, event.clientY, { deferCaret: true });
   });
   // 面板失焦会重绘双语行；鼠标按下时就失焦会让 Chromium 把右键菜单发给

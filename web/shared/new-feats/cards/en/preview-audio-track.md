@@ -4,8 +4,12 @@ action: Show entry
 
 # Audition another audio track
 
-Open a project with multiple audio tracks in the local editor. Use **Preview audio track** beside the volume control to switch both sound and waveform.
+The editor now supports **switching audio tracks**!
 
-The first switch may take a moment. The project, transcription and export keep their original track.
+Choose Preview audio track beside the volume control,
+then pick a track to switch both sound and waveform.
 
-> The menu is hidden for single-track media and files dropped directly into the browser.
+The first switch needs time to prepare the preview.
+Listening does not change the project track, transcription or export.
+
+> Single-track media and files dropped directly into the browser are not supported.

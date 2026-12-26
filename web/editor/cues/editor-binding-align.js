@@ -1,6 +1,6 @@
 import { releaseTemporaryVisibleSplitCuesUnless } from './editor-cue-elements.js';
 import { commitCuePanelEdit, setCurrentCuePanelIndex } from './editor-cue-panel.js';
-import { clearSelection, selectOnly, selectOnlyExtension, syncBoundSelection, updateMultiSelectionClasses } from './editor-selection.js';
+import { clearSelection, isHiddenDisabled, selectOnly, selectOnlyExtension, syncBoundSelection, updateMultiSelectionClasses } from './editor-selection.js';
 
 // 绑定对齐：主副字幕绑定、按点击选中与对齐批处理。
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
@@ -219,7 +219,7 @@ export function initMaweBindingAlign() {
       && selected.length === MaweSelection.selectedExtensionIdxs.size
       && selected.every(index => MaweSelection.selectedExtensionIdxs.has(index)
         && active.has(index) === !MaweState.selection.isPassiveExtension?.(index))
-      && indices.every((index, i) => track.segments[index] === cues[i] && !MaweSelection.isHiddenDisabled(index, track));
+      && indices.every((index, i) => track.segments[index] === cues[i] && !isHiddenDisabled(index, track));
   }
 
   function staleAlignment() {

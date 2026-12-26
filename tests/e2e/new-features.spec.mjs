@@ -5,6 +5,8 @@ import { compileFeatureCard } from '../../scripts/build-editor.mjs';
 import { cleanupTempDir, disableOnboarding, findFreePort, generateProjectJson, generateWav, makeTempDir, openSettingsPage, startBlankServer, startServer } from './helpers.mjs';
 import { completeStaticLauncherDiscovery } from './launcher-ready.mjs';
 
+const projectVersion = readFileSync(new URL('../../pyproject.toml', import.meta.url), 'utf8')
+  .match(/^version\s*=\s*"([^"]+)"/m)[1];
 const dialog = page => page.locator('.maw-feature-dialog');
 const coach = page => page.locator('.maw-feature-coach');
 const editorEntry = page => page.locator('#editor-new-features');
@@ -15,6 +17,17 @@ const dots = page => dialog(page).locator('.maw-feature-dot');
 const gapRow = page => dialog(page).locator('[data-feature-row="export-without-gaps"]');
 const archivePager = page => dialog(page).locator('.maw-feature-archive-pager');
 const rowIds = page => rows(page).evaluateAll(nodes => nodes.map(row => row.dataset.featureRow));
+async function expectArchiveHint(page, label, hint) {
+  const all = dialog(page).getByRole('button', { name: label, exact: true });
+  const tooltip = dialog(page).locator('#maw-feature-all-tooltip');
+  await expect(all).toHaveAttribute('aria-describedby', 'maw-feature-all-tooltip');
+  await expect(tooltip).toBeHidden();
+  await all.hover();
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText(hint);
+  await all.click();
+  await expect(title(page)).toHaveText(label);
+}
 // Use Chromium's mouse for both endpoints; pointercancel is explicitly
 // simulated because Playwright cannot ask the OS to cancel a mouse gesture.
 async function expectBackdropGesturesKeepCard(page, outside, readSeen) {
@@ -54,8 +67,8 @@ async function expectPreexistingDragKeepsCard(page, entry) {
 async function expectCardQuote(page, text) {
   const quote = dialog(page).locator('blockquote.maw-feature-quote');
   await expect(quote).toHaveText(text);
-  await expect(quote).toHaveCSS('border-inline-start-width', '2px');
-  await expect(quote).toHaveCSS('padding-inline-start', '10px');
+  await expect(quote).toHaveCSS('border-inline-start-width', '0px');
+  await expect(quote).toHaveCSS('padding-inline-start', '0px');
   const style = await quote.evaluate(element => {
     const quoteStyle = getComputedStyle(element);
     const body = element.previousElementSibling;
@@ -66,7 +79,7 @@ async function expectCardQuote(page, text) {
       gap: element.getBoundingClientRect().top - body.getBoundingClientRect().bottom,
     };
   });
-  expect(style.sizeDifference).toBe(2);
+  expect(style.sizeDifference).toBe(0);
   expect(style.differentColor).toBe(true);
   expect(style.gap).toBeGreaterThanOrEqual(8);
 }
@@ -78,7 +91,7 @@ const editorCardIds = [
   'split-trim-preview', 'merge-forge', 'notice-stack', 'editor-performance-report',
 ];
 const launcherCardIds = [
-  'launcher-new-feats-hub', 'transcript-comparison', 'sample-project', 'test-and-save-key',
+  'launcher-new-feats-hub', 'transcript-comparison', 'sample-project',
   'local-prepare-plan', 'launcher-updates',
 ];
 
@@ -149,14 +162,14 @@ async function expectModalSaveShortcutsBlocked(page) {
   }
 }
 
-test('Editor beta shows its release cards and current-series badge through Help', async ({ page }) => {
-  const root = makeTempDir('feature-beta-editor');
+test('Editor shows its release cards and current-series badge through Help', async ({ page }) => {
+  const root = makeTempDir('feature-editor');
   let server;
   try {
     server = await startBlankServer(await findFreePort(), join(root, '.settings'));
     await disableOnboarding(page);
     await page.goto(`${server.url}?lang=zh`);
-    await expect(page.locator('#editor-about-version')).toHaveText('v1.14.0-beta.1');
+    await expect(page.locator('#editor-about-version')).toHaveText(`v${projectVersion}`);
     await expect(dialog(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await openEditorArchive(page);
@@ -166,6 +179,108 @@ test('Editor beta shows its release cards and current-series badge through Help'
     await card.click();
     await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge'))
       .toHaveAttribute('data-current-series', '');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+      const badge = dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge');
+      expect(await badge.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
+      await dialog(page).screenshot({ path: `.artifacts/qa35-editor-${theme}.png` });
+    }
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Editor and Launcher card typography remains readable on wide and narrow screens', async ({ page }) => {
+  const root = makeTempDir('feature-typography');
+  let server;
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    await chooseEditorCard(page, 'preview-audio-track');
+    await expect(title(page)).toHaveText('不改工程，换条音轨听听');
+    await expect(dialog(page).locator('blockquote')).toContainText('单音轨媒体和直接拖入浏览器的文件不支持这个噢。');
+    await dialog(page).screenshot({ path: '.artifacts/qa19-editor-wide.png' });
+    await page.setViewportSize({ width: 390, height: 680 });
+    await dialog(page).screenshot({ path: '.artifacts/qa19-editor-narrow.png' });
+    await expect(dialog(page).locator('.maw-feature-content')).toHaveJSProperty('scrollLeft', 0);
+    await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+    await chooseEditorCard(page, 'marker-quick-edit');
+    const markerDescription = dialog(page).locator('.maw-feature-description');
+    await expect(markerDescription.locator('strong')).toHaveText(['标记', '双击']);
+    await expect(markerDescription.locator('kbd')).toHaveText(['M', 'Enter']);
+    await expect(markerDescription.locator('blockquote')).toHaveText('要标出一整段区间，在标记轨的空白处拖动即可。');
+    expect(await markerDescription.innerText()).toBe('按 M 或在波形工具栏开启标记轨道功能。\n把鼠标移到每行波形顶部的空白处，双击添加标记。\n\n输入名称后，按 Enter 保存并关闭快速编辑窗。\n\n要标出一整段区间，在标记轨的空白处拖动即可。');
+    await dialog(page).screenshot({ path: '.artifacts/qa25-marker-narrow.png' });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+    await completeStaticLauncherDiscovery(page);
+    await page.keyboard.press('Escape');
+    await page.locator('#launcher-new-features').click();
+    await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+    await dialog(page).locator('[data-feature-row="transcript-comparison"]').click();
+    await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+    await dialog(page).screenshot({ path: '.artifacts/qa19-launcher-wide.png' });
+    await page.setViewportSize({ width: 390, height: 680 });
+    await dialog(page).screenshot({ path: '.artifacts/qa19-launcher-narrow.png' });
+    await dialog(page).getByRole('button', { name: '下一张' }).click();
+    await expect(title(page)).toHaveText('刚上手？快速尝试编辑器');
+  } finally {
+    await server?.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('latest card copy preserves quote emphasis and following paragraphs', async ({ page }) => {
+  const root = makeTempDir('feature-copy');
+  let server;
+  try {
+    server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+    await disableOnboarding(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    await chooseEditorCard(page, 'text-timing');
+    let description = dialog(page).locator('.maw-feature-description');
+    await expect(description.locator('strong')).toHaveText(['文本打轴', '标点换行', '开始连续输入']);
+    await expect(description.locator('blockquote')).toHaveCount(2);
+    expect(await description.innerText()).toBe('打开文本打轴，\n粘贴文稿，每行一句。\n\n也可以粘贴后点标点换行，按拆分设置自动分句。\n\n然后开始连续输入，\n在波形上用左键拖出字幕。\n\n松手上屏后，接着拖下一句。\n\n是的，手动打轴，我最终还是加了（。');
+    await expect(description.locator('blockquote').first().locator('strong')).toHaveText('标点换行');
+    await expect(description.locator('blockquote').last()).toHaveText('是的，手动打轴，我最终还是加了（。');
+    const accent = await description.locator('blockquote strong').evaluate(el => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--accent)';
+      el.append(probe);
+      const matches = getComputedStyle(el).color === getComputedStyle(probe).color;
+      probe.remove();
+      return matches;
+    });
+    expect(accent).toBe(true);
+    await expect(description.locator('blockquote').first().locator('xpath=following-sibling::*[1]'))
+      .toContainText('然后开始连续输入');
+    await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+    await chooseEditorCard(page, 'notice-stack');
+    description = dialog(page).locator('.maw-feature-description');
+    await expect(description.locator('strong')).toHaveText(['全新改进的提示弹窗', '展开', '保持显示']);
+    expect(await description.innerText()).toBe('现在有全新改进的提示弹窗！\n\n多条消息会自动叠加。\n这时候，把鼠标移到提示上，\n就能展开查看并保持显示。\n\n看完把鼠标移开，\n等待片刻，普通限时提示会自行消失\n\n在全局设置的「界面 → 消息提示」中可以配置提示显示的位置');
+    await expect(description.locator('blockquote')).toHaveText('在全局设置的「界面 → 消息提示」中可以配置提示显示的位置');
+    await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+    await chooseEditorCard(page, 'cue-format-shortcuts');
+    await expect(dialog(page).locator('blockquote')).toHaveText('macOS 可使用 ⌘ 代替 Ctrl。适合单个字幕内的调整 🎨');
+    await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+    await completeStaticLauncherDiscovery(page);
+    await page.keyboard.press('Escape');
+    await page.locator('#launcher-new-features').click();
+    await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+    await dialog(page).locator('[data-feature-row="launcher-updates"]').click();
+    description = dialog(page).locator('.maw-feature-description');
+    await expect(description.locator('strong')).toHaveText(['设置 → 通用 → 版本更新', '立即检查更新', '包含预览版（Beta）', '新版本']);
+    expect(await description.innerText()).toBe('在设置 → 通用 → 版本更新里，\n点立即检查更新即可查看新版本情况。\n\n默认只检查正式版；\n如果想试 Beta，可以勾选包含预览版（Beta）。\n\n右上角出现新版本时，\n点开查看更新日志，再决定是否下载。\n\n启动器不会自动下载或安装。');
+    await expect(description.locator('blockquote')).toHaveText('启动器不会自动下载或安装。');
   } finally {
     await server?.stop();
     cleanupTempDir(root);
@@ -337,7 +452,7 @@ test('Launcher cards reveal the right source and update controls without trigger
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   for (const [card, id] of [
-    ['sample-project', 'openSampleProject'], ['test-and-save-key', 'testSaveSettings'],
+    ['sample-project', 'openSampleProject'],
     ['local-prepare-plan', 'provider'], ['launcher-updates', 'launcherCheckUpdates'],
   ]) {
     const target = page.locator('#' + id);
@@ -356,21 +471,150 @@ test('Launcher cards reveal the right source and update controls without trigger
   }
 });
 
-test('Launcher beta shows its release card and current-series badge through its entry', async ({ page }) => {
+test('Launcher shows its release card and current-series badge through its entry', async ({ page }) => {
   const url = new URL('../../web/launcher/index.html', import.meta.url).href;
   await page.goto(url);
   await completeStaticLauncherDiscovery(page);
-  await expect(page.locator('#appVersion')).toHaveText('v1.14.0-beta.1');
+  await expect(page.locator('#appVersion')).toHaveText(`v${projectVersion}`);
   await expect(dialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#launcher-new-features').click();
-  await dialog(page).getByRole('button', { name: '全部新功能' }).click();
+  await expectArchiveHint(page, '全部新功能', '查看过的卡片会自动隐藏，可点此重看。');
+  await expect(rows(page)).toHaveCount(launcherCardIds.length);
+  await expect(dialog(page).locator('[data-feature-row="test-and-save-key"]')).toHaveCount(0);
   const card = dialog(page).locator('[data-feature-row="transcript-comparison"]');
   await expect(card).toBeVisible();
   await expect(card.locator('.maw-feature-version-badge')).toHaveAttribute('data-current-series', '');
   await card.click();
   await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge'))
     .toHaveAttribute('data-current-series', '');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    const badge = dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge');
+    expect(await badge.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none');
+    await dialog(page).screenshot({ path: `.artifacts/qa35-launcher-${theme}.png` });
+  }
+  const description = dialog(page).locator('.maw-feature-description');
+  await expect(description.locator('strong')).toHaveText(['转写对比', '时间码对比']);
+  expect(await description.locator('strong').first().evaluate(el => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--accent)';
+    el.append(probe);
+    const match = getComputedStyle(el).color === getComputedStyle(probe).color;
+    probe.remove();
+    return match;
+  })).toBe(true);
+  await expect(dialog(page).locator('.maw-feature-story')).toHaveCSS('font-size', '16px');
+  await expect(description.locator('blockquote')).toHaveText('藏了很久的实用小工具！');
+  expect(await description.innerText()).toBe(
+    '在工具箱处理后，\n可以在「处理结果」下方找到「对比工具」。\n\n' +
+    '转写对比：\n打开时可查看转写对比，\n直观对比前后修改的内容。\n\n' +
+    '时间码对比：\n专注于对比两份工程的时间码差异，\n方便查看字词时间码等细节时间。\n\n藏了很久的实用小工具！',
+  );
+  await page.screenshot({ path: '.artifacts/launcher-comparison-card.png' });
+  await page.evaluate(() => { delete document.documentElement.dataset.theme; });
+  await page.screenshot({ path: '.artifacts/launcher-comparison-card-dark.png' });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  expect((await dialog(page).boundingBox()).height).toBe(520);
+  await description.locator('blockquote').scrollIntoViewIfNeeded();
+  await expect(description.locator('blockquote')).toBeInViewport();
+  await page.screenshot({ path: '.artifacts/launcher-comparison-card-scrolled.png' });
+  const panel = await dialog(page).boundingBox();
+  await dialog(page).getByRole('button', { name: '下一张' }).click();
+  expect(await dialog(page).boundingBox()).toEqual(panel);
+});
+
+test('Launcher detail keeps paging and footer stable while long content scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(dialog(page)).toBeVisible();
+  const next = dialog(page).getByRole('button', { name: '下一张' });
+  const content = dialog(page).locator('.maw-feature-content');
+  const preference = autoShow(page);
+  const geometry = async () => ({
+    panel: await dialog(page).boundingBox(),
+    next: await next.boundingBox(),
+  });
+  const first = await geometry();
+  expect(first.panel.height).toBe(520);
+  const all = dialog(page).getByRole('button', { name: '全部新功能', exact: true });
+  const pager = dialog(page).locator('.maw-feature-detail-pager');
+  const pagerBox = await pager.boundingBox();
+  expect(pagerBox.y + pagerBox.height).toBeLessThan((await all.boundingBox()).y);
+  const preferenceBox = await preference.locator('..').boundingBox();
+  const allBox = await all.boundingBox();
+  expect(Math.abs(allBox.y + allBox.height / 2 - preferenceBox.y - preferenceBox.height / 2)).toBeLessThan(3);
+  expect(allBox.y - pagerBox.y - pagerBox.height).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: '.artifacts/launcher-feedback-detail.png' });
+  await preference.uncheck();
+  await expect(preference).not.toBeChecked();
+  await preference.check();
+  await content.evaluate(el => {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = '长内容测试 '.repeat(500);
+    el.append(paragraph);
+    el.dispatchEvent(new Event('scroll'));
+  });
+  await expect(content).toHaveAttribute('data-fade-bottom', '');
+  await expect(content).not.toHaveAttribute('data-fade-top');
+  const scrollFrame = dialog(page).locator('.maw-feature-scroll-frame');
+  await expect(scrollFrame).toHaveAttribute('data-fade-bottom', '');
+  expect(await scrollFrame.evaluate(el => getComputedStyle(el, '::after').backdropFilter)).toBe('blur(3px)');
+  await content.evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
+  await expect(content).toHaveAttribute('data-fade-top', '');
+  await expect(content).not.toHaveAttribute('data-fade-bottom');
+  await expect(scrollFrame).toHaveAttribute('data-fade-top', '');
+  expect(await scrollFrame.evaluate(el => getComputedStyle(el, '::before').backdropFilter)).toBe('blur(3px)');
+  await page.screenshot({ path: '.artifacts/launcher-overflow-bottom-520.png' });
+  expect(await content.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  for (let i = 0; i < launcherCardIds.length - 1; i++) {
+    await next.click();
+    const current = await geometry();
+    expect(current.panel).toEqual(first.panel);
+    expect(current.next).toEqual(first.next);
+    expect(await content.evaluate(el => el.scrollTop)).toBe(0);
+  }
+  await all.click();
+  await expect(title(page)).toHaveText('全部新功能');
+  await rows(page).first().click();
+  await page.setViewportSize({ width: 340, height: 480 });
+  await page.evaluate(() => { document.documentElement.style.zoom = '1.25'; });
+  await expect(next).toBeVisible();
+  await expect(all).toBeVisible();
+  await expect(preference).toBeVisible();
+  await page.screenshot({ path: '.artifacts/launcher-feedback-small.png' });
+  await next.click();
+  await all.click();
+  await expect(title(page)).toHaveText('全部新功能');
+});
+
+test('Launcher footer wraps only when its contents cannot fit', async ({ page }) => {
+  await page.setViewportSize({ width: 450, height: 800 });
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await dialog(page).getByRole('button', { name: '下一张' }).click();
+  const measure = () => dialog(page).locator('.maw-feature-footer-controls').evaluate(controls => {
+    const actions = controls.querySelector('.maw-feature-actions').getBoundingClientRect();
+    const pref = controls.querySelector('.maw-feature-preference').getBoundingClientRect();
+    const outer = controls.getBoundingClientRect();
+    return { available: outer.width, needed: actions.width + pref.width + 8,
+      sameRow: Math.abs(actions.top + actions.height / 2 - pref.top - pref.height / 2) < 2 };
+  });
+  const zh = await measure();
+  expect(zh.needed).toBeLessThanOrEqual(zh.available);
+  expect(zh.sameRow).toBe(true);
+  await dialog(page).screenshot({ path: '.artifacts/qa29-footer-426.png' });
+  await page.evaluate(() => { document.documentElement.style.zoom = '1.1'; });
+  const zoom = await measure();
+  expect(zoom.sameRow).toBe(zoom.needed <= zoom.available + 0.5);
+  await page.evaluate(() => document.getElementById('langEn').click());
+  const en = await measure();
+  expect(en.sameRow).toBe(en.needed <= en.available + 0.5);
+  await page.setViewportSize({ width: 280, height: 650 });
+  const narrow = await measure();
+  expect(narrow.sameRow).toBe(narrow.needed <= narrow.available + 0.5);
+  await expect(dialog(page).getByRole('button', { name: 'All new features' })).toBeVisible();
 });
 
 test('Editor card actions locate Help, add an undoable gap and preserve preferences across ports', async ({ page }) => {
@@ -509,7 +753,7 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     await expect(rows(page)).toHaveCount(6);
     expect(await rowIds(page)).toEqual(editorCardIds.slice(0, 6));
     await expect(rows(page).locator('.maw-feature-version-badge')).toHaveText(
-      ['1.13.0', '1.14.0', '1.14.0', '1.14.0', '1.14.0'],
+      ['1.14.0', '1.13.0', '1.14.0', '1.14.0', '1.14.0', '1.14.0'],
     );
     await expect.poll(async () => (await prefs(server.url)).reviewed).toEqual([editorCardIds[0]]);
     const beforePaging = await prefs(server.url);
@@ -519,6 +763,11 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
         return [top, height];
       }));
     const archiveDesktop = await archiveGeometry();
+    const lastRow = await rows(page).last().boundingBox();
+    const footerGap = archiveDesktop[2][0] - lastRow.y - lastRow.height;
+    expect(footerGap).toBeGreaterThanOrEqual(8);
+    expect(footerGap).toBeLessThan(48);
+    await dialog(page).screenshot({ path: test.info().outputPath('editor-archive.png') });
     await expect(archivePager(page).getByRole('button', { name: '上一页' })).toBeDisabled();
     await archivePager(page).getByRole('button', { name: '下一页' }).click();
     await expect(archivePager(page)).toContainText('第 2 / 3 页');
@@ -543,7 +792,7 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     await expect(latestBadge).toHaveCSS('border-radius', '999px');
     await expect(unreadBadge).toHaveCSS('border-radius', '999px');
     await rows(page).first().click();
-    await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge')).toHaveCount(0);
+    await expect(dialog(page).locator('.maw-feature-title-row .maw-feature-version-badge')).toHaveText('1.14.0');
     await expect(dialog(page).locator('.maw-feature-description')).toContainText('右上角「新功能」');
     await expect(dialog(page).locator('.maw-feature-description strong')).toHaveText([
       '新功能卡片', '编辑器入口', '查看全部', '自动弹出',
@@ -696,10 +945,10 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     next = await startServer(project, null, await findFreePort());
     await page.goto(`${next.url}?lang=en`);
     await openEditorCards(page);
-    await expect(title(page)).toHaveText('Edit subtitles before adding media');
+    await expect(title(page)).toHaveText('Discover what’s new');
     await expect(dots(page)).toHaveCount(5);
     await expect(dialog(page).locator('.maw-feature-dot[aria-label*="Remove gaps"]')).toHaveCount(0);
-    await dialog(page).getByRole('button', { name: 'All new features' }).click();
+    await expectArchiveHint(page, 'All new features', 'Viewed cards are automatically hidden. Select here to see them again.');
     await expect(rows(page)).toHaveCount(6);
     await expect(gapRow(page).locator('.maw-feature-version')).toHaveText('Release version: 1.13.0');
     await gapRow(page).click();
@@ -869,7 +1118,7 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     await page.keyboard.press('ArrowLeft');
     await expect(title(page)).toHaveText('Discover what’s new');
     const hubWide = await metrics();
-    await expect(dialog(page).locator('.maw-feature-version')).toHaveCount(0);
+    await expect(dialog(page).locator('.maw-feature-version')).toHaveText('1.14.0');
     expect(frameAndFooter(hubWide)).toEqual(frameAndFooter(wide));
     expect(hubWide.footerTop - await bottom(primary)).toBeCloseTo(24, 1);
     await nextCard.click();
@@ -942,7 +1191,7 @@ test('Editor card actions locate Help, add an undoable gap and preserve preferen
     const heldViewed = new Promise(resolve => { notifyViewed = resolve; });
     const allowViewed = new Promise(resolve => { releaseViewed = resolve; });
     await page.route(prefsUrl(next.url), async route => {
-      if (route.request().method() === 'POST' && route.request().postDataJSON().patch.viewed === 'subtitle-only-timeline') {
+      if (route.request().method() === 'POST' && route.request().postDataJSON().patch.viewed === 'new-feats-hub') {
         notifyViewed();
         await allowViewed;
       }
@@ -1568,6 +1817,9 @@ test('Editor walkthroughs: preview, edit and feedback show their own outcomes in
     expect([afterZ[1], afterX[1]]).toEqual([initial[1], initial[1]]);
 
     await next('marker-quick-edit', '.maw-feature-marker-saved');
+    const markerDescription = dialog(page).locator('.maw-feature-description');
+    await expect(markerDescription.locator('strong')).toHaveText(['Markers', 'double-click']);
+    await expect(markerDescription.locator('kbd')).toHaveText(['M', 'Enter']);
     expect(await sceneAt(stage, [2400, 4200, 6100], [
       '.maw-feature-marker-add', '.maw-feature-marker-popup', '.maw-feature-marker-saved',
     ])).toEqual([[visible, hidden, hidden], [hidden, visible, hidden], [hidden, hidden, visible]]);
@@ -1610,7 +1862,7 @@ test('Launcher walkthroughs: compare timestamps and verify weights without start
   await expect(stage.locator('.maw-feature-compare-result')).toContainText('+200 ms / +0 ms');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(stage.locator('.maw-feature-compare-result')).toBeVisible();
-  for (const id of ['sample-project', 'test-and-save-key', 'local-prepare-plan']) {
+  for (const id of ['sample-project', 'local-prepare-plan']) {
     await page.keyboard.press('ArrowRight');
     await expect(dialog(page)).toHaveAttribute('data-card', id);
   }
@@ -1853,9 +2105,7 @@ test('Editor demo leaves an empty workspace alone and clamps a short source', as
     await expect(page.locator('#onboarding-layer')).toBeVisible();
     await page.keyboard.press('Escape');
     await openEditorCards(page);
-    await expect(dialog(page)).toHaveAttribute('data-card', 'new-feats-hub');
-    await expect(dots(page)).toHaveCount(2); // 1.13: the introduction and gap export.
-    await dialog(page).getByRole('button', { name: '下一张' }).click();
+    await expect(dots(page)).toHaveCount(0); // Only gap export was available in 1.13.
     await expect(dialog(page)).toHaveAttribute('data-card', 'export-without-gaps');
     await dialog(page).getByRole('button', { name: '尝试添加空隙' }).click();
     await expect(dialog(page)).toBeHidden();
@@ -1910,11 +2160,11 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
     await filter.selectOption('current');
     await expect(filter).toBeFocused();
     await expect(archivePager(page)).toContainText('第 1 / 3 页');
-    await expect(rows(page).first()).toHaveAttribute('data-feature-row', 'subtitle-only-timeline');
+    await expect(rows(page).first()).toHaveAttribute('data-feature-row', 'new-feats-hub');
     await archivePager(page).getByRole('button', { name: '下一页' }).click();
-    expect(await rowIds(page)).toEqual(editorCardIds.slice(8, 14));
+    expect(await rowIds(page)).toEqual(editorCardIds.slice(7, 13));
     await archivePager(page).getByRole('button', { name: '下一页' }).click();
-    expect(await rowIds(page)).toEqual(editorCardIds.slice(14));
+    expect(await rowIds(page)).toEqual(editorCardIds.slice(13));
     await filter.selectOption('all');
     await expect(archivePager(page)).toContainText('第 1 / 3 页');
     await filter.selectOption('unread');
@@ -1997,6 +2247,68 @@ test('Whole-gap fill and range restore are taught by the 1.14 Editor card', asyn
   }
 });
 
+test('Editor archives historical series and keeps the filter only until close', async ({ page }, testInfo) => {
+  const root = makeTempDir('feature-archive-series');
+  const server = await startBlankServer(await findFreePort(), join(root, '.settings'));
+  try {
+    await disableOnboarding(page);
+    await useCatalogVersion(page);
+    await page.goto(`${server.url}?lang=zh`);
+    await expect(dialog(page)).toHaveAttribute('data-card', 'new-feats-hub');
+    const all = dialog(page).getByRole('button', { name: '全部新功能', exact: true });
+    await all.click();
+    const filter = dialog(page).getByRole('combobox', { name: '筛选' });
+    await expect(filter).toHaveValue('all');
+    await expect(filter.locator('optgroup')).toHaveAttribute('label', '版本系列');
+    await expect(filter.locator('optgroup option')).toHaveText(['1.14', '1.13']);
+    await expect(rows(page)).toHaveCount(6);
+    await dialog(page).screenshot({ path: testInfo.outputPath('editor-all.png') });
+    await filter.focus();
+    await filter.press('ArrowDown');
+    await expect(filter).toHaveValue('series:1.14');
+    await expect(filter).toBeFocused();
+    await expect(rows(page).locator('.maw-feature-version-badge')).toHaveText(Array(6).fill('1.14.0'));
+    await archivePager(page).getByRole('button', { name: '下一页' }).click();
+    await filter.selectOption('series:1.13');
+    await expect(archivePager(page)).toHaveCount(0);
+    expect(await rowIds(page)).toEqual(['export-without-gaps']);
+    await dialog(page).screenshot({ path: testInfo.outputPath('editor-1.13.png') });
+    await gapRow(page).click();
+    await expect(dialog(page)).toHaveAttribute('data-card', 'export-without-gaps');
+    await expect(archivePager(page)).toHaveCount(0);
+    await all.click();
+    await expect(filter).toHaveValue('series:1.13');
+    expect(await rowIds(page)).toEqual(['export-without-gaps']);
+    await page.keyboard.press('Escape');
+    await openEditorArchive(page);
+    await expect(filter).toHaveValue('all');
+    await expect(rows(page)).toHaveCount(6);
+  } finally {
+    await server.stop();
+    cleanupTempDir(root);
+  }
+});
+
+test('Launcher archive lists only version series available on the Launcher', async ({ page }, testInfo) => {
+  await useCatalogVersion(page);
+  await page.goto(new URL('../../web/launcher/index.html', import.meta.url).href);
+  await completeStaticLauncherDiscovery(page);
+  await expect(dialog(page)).toHaveAttribute('data-card', 'launcher-new-feats-hub');
+  const all = dialog(page).getByRole('button', { name: '全部新功能', exact: true });
+  await all.click();
+  const filter = dialog(page).getByRole('combobox', { name: '筛选' });
+  await expect(filter).toHaveValue('all');
+  await expect(filter.locator('optgroup option')).toHaveText(['1.14']);
+  await filter.selectOption('series:1.14');
+  expect(await rowIds(page)).toEqual(launcherCardIds);
+  await page.setViewportSize({ width: 420, height: 660 });
+  await dialog(page).screenshot({ path: testInfo.outputPath('launcher-1.14.png') });
+  await rows(page).last().click();
+  await expect(dialog(page)).toHaveAttribute('data-card', 'launcher-updates');
+  await all.click();
+  await expect(filter).toHaveValue('series:1.14');
+});
+
 test('Editor does not open What’s New over a command palette opened during a preference read', async ({ page }) => {
   await useCatalogVersion(page, '1.13.0');
   const root = makeTempDir('feature-delayed-read');
@@ -2022,7 +2334,7 @@ test('Editor does not open What’s New over a command palette opened during a p
     await page.keyboard.press('Escape');
     await expect(palette).toBeHidden();
     await openEditorArchive(page);
-    expect(await rowIds(page)).toEqual(['new-feats-hub', 'export-without-gaps']);
+    expect(await rowIds(page)).toEqual(['export-without-gaps']);
     await expect(rows(page).locator('.maw-feature-version-badge')).toHaveText(['1.13.0']);
   } finally {
     release();
@@ -2085,7 +2397,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
   const entry = page.locator('#launcher-new-features');
   await entry.click();
   await expect(title(page)).toHaveText('对比处理前后的文字和时间码');
-  await expectCardQuote(page, '两种对比都不会改写输入文件。');
+  await expectCardQuote(page, '藏了很久的实用小工具！');
   await dialog(page).screenshot({ path: testInfo.outputPath('launcher-card-quote.png') });
   await expect(dots(page)).toHaveCount(launcherCardIds.length - 1);
   await expect(preference).not.toBeChecked();
@@ -2094,7 +2406,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(rows(page)).toHaveCount(launcherCardIds.length);
   const archiveBadge = rows(page).nth(1).locator('.maw-feature-version-badge');
   await expect(rows(page).locator('.maw-feature-version')).toHaveText(
-    Array(launcherCardIds.length - 1).fill('发布版本： 1.14.0'),
+    Array(launcherCardIds.length).fill('发布版本： 1.14.0'),
   );
   await expect(archiveBadge).toHaveAttribute('data-current-series', '');
   await expect(archiveBadge).toHaveAttribute('data-title', '发布版本： 1.14.0 · 与当前应用同系列');
@@ -2129,7 +2441,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
   await expect(entry).toBeFocused();
   await expect(dialog(page)).toBeHidden();
   await entry.click();
-  await expect(title(page)).toHaveText('对比处理前后的文字和时间码'); // Versioned cards come first on reread.
+  await expect(title(page)).toHaveText('新功能，从这里找'); // Same release: keep catalogue order.
   await expect(dialog(page).locator('.maw-feature-page-position')).toHaveText('第 1 / 5 张');
   await dialog(page).getByRole('button', { name: '全部新功能' }).click();
   await filter.selectOption('unread');

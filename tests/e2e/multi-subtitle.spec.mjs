@@ -3410,18 +3410,14 @@ test.describe('alignment scope', () => {
   const ranges = page => page.evaluate(() => MaweBoot.DATA.multi_subtitle.tracks[0].segments
     .map(s => [s.text, s.start, s.end]));
 
-  async function setup(page, conflict, shortCue = null) {
+  async function loadAlignmentProject(page, mainRanges, secondaryRanges) {
     await prepareAlignmentPage(page);
     await page.goto(server.url);
     const cues = (prefix, rows) => rows.map(([start, end], i) => ({
       id: prefix + i, text: prefix + i, start, end, items: [],
     }));
-    const main = cues('main', [[1000, 2500], [3000, 4500], [5000, 6500], [7000, 8500]]);
-    const secondary = cues('sub', [
-      [1150, 1700], conflict ? [2000, 2200] : [3000, 4500],
-      [5150, 6100], conflict ? [6200, 7100] : [6500, 7100],
-      ...(shortCue ? [shortCue] : []),
-    ]);
+    const main = cues('main', mainRanges);
+    const secondary = cues('sub', secondaryRanges);
     const project = {
       segments: main, waveform: generateWaveformPayload(12000),
       multi_subtitle: {
@@ -3438,6 +3434,14 @@ test.describe('alignment scope', () => {
     await dropFiles(page, [{
       name: 'alignment.json', type: 'application/json', base64: Buffer.from(JSON.stringify(project)).toString('base64'),
     }]);
+  }
+
+  async function setup(page, conflict, shortCue = null) {
+    await loadAlignmentProject(page, [[1000, 2500], [3000, 4500], [5000, 6500], [7000, 8500]], [
+      [1150, 1700], conflict ? [2000, 2200] : [3000, 4500],
+      [5150, 6100], conflict ? [6200, 7100] : [6500, 7100],
+      ...(shortCue ? [shortCue] : []),
+    ]);
     await cue(page, 0).click();
     await cue(page, 2).click({ modifiers: ['ControlOrMeta'] });
     await expect(page.locator('#sel-count')).toHaveText('4');
@@ -3488,6 +3492,31 @@ test.describe('alignment scope', () => {
     expect(await ranges(page)).toEqual(after);
     expect(dialogs).toEqual([]);
   });
+
+  for (const trimNeighbor of [false, true]) {
+    test('counts a trimmed alignment target' + (trimNeighbor ? ' and its unselected neighbor' : ' alone'), async ({ page }) => {
+      // The 50 ms primary cue imports intact. Its 100 ms minimum secondary range overlaps the next target.
+      const neighborStart = trimNeighbor ? 4300 : 5150;
+      await loadAlignmentProject(page, [[1000, 1050], [1050, 4500], [5000, 6500]], [
+        [1150, 1700], [2700, 4100], [neighborStart, 6100],
+      ]);
+      await cue(page, 0).click();
+      await cue(page, 1).click({ modifiers: ['ControlOrMeta'] });
+      const before = await state(page);
+      const count = trimNeighbor ? 2 : 1;
+      let warning;
+      page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
+      await page.keyboard.press('h');
+      expect(warning).toContain(`裁短 ${count} 条。`);
+      expect(await ranges(page)).toEqual([
+        ['sub0', 1000, 1100], ['sub1', 1100, 4500], ['sub2', trimNeighbor ? 4500 : 5150, 6100],
+      ]);
+      const notice = page.locator('.hint-card').filter({ hasText: '已批量对齐 2 条副字幕' });
+      await expect(notice).toContainText(`挤压 ${count} 条副字幕`);
+      await notice.locator('.hint-undo').click();
+      expect((await state(page)).project).toEqual(before.project);
+    });
+  }
 
   for (const conflict of [false, true]) {
     test('keeps an unrelated 50 ms subtitle intact ' + (conflict ? 'after confirmation' : 'without prompting'), async ({ page }) => {

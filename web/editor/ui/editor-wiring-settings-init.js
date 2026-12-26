@@ -72,6 +72,7 @@ getMaweDomPanels().overlayTrackToggle?.addEventListener('change', () => {
   const overlay = getOverlayTrack();
   if (!overlay) return;
   overlay.enabled = getMaweDomPanels().overlayTrackToggle.checked;
+  if (!overlay.enabled) MaweSelection.pruneHiddenSelections();
   overlay._dirty = true;
   MaweState.markProjectDirty();
   MaweViewUpdates.invalidate({ save: true });
@@ -123,6 +124,13 @@ const quickEditSplitFocusNextToggle = document.getElementById('quick-edit-split-
 if (quickEditSplitFocusNextToggle) quickEditSplitFocusNextToggle.checked = MaweSettings.EDITOR_SETTINGS.quickEditSplitFocusNext;
 const quickEditAfterMergeToggle = document.getElementById('quick-edit-after-merge');
 if (quickEditAfterMergeToggle) quickEditAfterMergeToggle.checked = MaweSettings.EDITOR_SETTINGS.showQuickEditAfterMerge;
+const mergeIdenticalCaptions = /** @type {HTMLInputElement|null} */ (document.getElementById("merge-identical-captions"));
+if (mergeIdenticalCaptions) {
+  mergeIdenticalCaptions.checked = MaweSettings.EDITOR_SETTINGS.mergeIdenticalCaptions !== false;
+  mergeIdenticalCaptions.addEventListener("change", () => {
+    MaweSettings.updateEditorSettings({ mergeIdenticalCaptions: mergeIdenticalCaptions.checked });
+  });
+}
 if (MaweDom.multiSubtitleSplitAutoSubmit) MaweDom.multiSubtitleSplitAutoSubmit.checked = MaweSettings.EDITOR_SETTINGS.splitAutoSubmit;
 MaweDisplaySettings.applyPlatformKeyLabels();
 MaweSplitMode.refreshSplitKeyHelp();
@@ -177,6 +185,9 @@ if (MaweDom.timelineTimecodeSeparatorInput) {
 if (MaweDom.autoSnapAdjacentCuesToggle) {
   MaweDom.autoSnapAdjacentCuesToggle.checked = MaweSettings.EDITOR_SETTINGS.autoSnapAdjacentCues;
 }
+if (MaweDom.allowCueDragOverlapToggle) {
+  MaweDom.allowCueDragOverlapToggle.checked = MaweSettings.EDITOR_SETTINGS.allowCueDragOverlap;
+}
 if (MaweDom.adjacentBoundaryModeSelect) MaweDom.adjacentBoundaryModeSelect.value = MaweSettings.EDITOR_SETTINGS.adjacentBoundaryMode;
 MaweTimeline.refreshAdjacentBoundaryModeUi();
 if (MaweDom.cueEditorCancelOnEscapeToggle) {
@@ -206,6 +217,7 @@ MaweDom.multiSubtitleToggle?.addEventListener('change', () => {
   return MaweCommands.run(next ? '开启双语字幕' : '关闭双语字幕', (command) => {
     multi.enabled = next;
     if (next) MaweMultiSubtitleCore.ensureEmptyExtensionTrack(multi);
+    else MaweSelection.pruneHiddenSelections();
     multi._dirty = true;
     // 开关会改变波形是否需要副字幕 lane，因此这里才执行完整波形重建。
     command.commit({ cueList: true, waveform: 'full', preview: 'refresh' });

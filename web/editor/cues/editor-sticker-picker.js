@@ -1,6 +1,6 @@
 import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
 import { refreshColorAssignmentUi, refreshStickerAssignmentUi } from './editor-color-filter.js';
-import { stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
+import { pruneHiddenSelections, stickerUrl } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
 import { updateOverlayColors, getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
 
@@ -121,19 +121,26 @@ export function initMaweStickerPicker() {
       MaweDisplaySettings.applyCueEditorDisplaySettings();
     }
     refreshStickerAssignmentUi();
-    MaweHint.flashHint(`已分配「${sticker.name}」`, 'success');
+    MaweHint.flashHint(`已分配表情包「${sticker.name}」`, 'success');
   });
 }
 
 
 
   function clearStickerOnTargets() {
-    return MaweCommands.run('清除表情包', () => {
+    const overlay = overlaySticker.stickerTargetTrack === 'overlay' ? getOverlayTrack() : null;
+    const segments = overlaySticker.stickerTargetTrack === 'overlay' ? overlay?.segments : MaweBoot.DATA.segments;
+    if (!Array.isArray(segments)) return;
+    return MaweCommands.run('移除表情包', () => {
       // 一次性切除所有目标 idx，触发组拆分
-      splitGroupsAtCutPoints(new Set(stickerTargetIdxs), 'sticker', 'sticker_ref');
+      splitGroupsAtCutPoints(new Set(stickerTargetIdxs), 'sticker', 'sticker_ref', segments);
+      if (overlay) {
+        overlay._dirty = true;
+        segments.forEach(segment => { segment._dirty = true; });
+      }
       MaweDom.stickerModal.classList.remove('show');
       refreshStickerAssignmentUi();
-      MaweHint.flashHint('已清除', 'success');
+      MaweHint.flashHint('已移除表情包', 'success');
     });
   }
 
@@ -160,7 +167,7 @@ export function initMaweStickerPicker() {
   // - 如果 idx 是 head，清掉所有 headIdx===idx 的 sticker_ref
   // - 如果 idx 是 ref，仅清自己（不影响 head）
   function removeStickerCascade(idx, { overlay = false } = {}) {
-  return MaweCommands.run('删除表情包', () => {
+  return MaweCommands.run('移除表情包', () => {
     // 走组拆分：被切除的 idx 后面的同 group ref 自动晋升新 head
     splitGroupsAtCutPoints(
       new Set([idx]), 'sticker', 'sticker_ref',
@@ -347,35 +354,11 @@ export function initMaweStickerPicker() {
         if (targets.size) boundExtensionTargets.set(boundTrack, targets);
       });
     }
-    if (isExtension || boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isExtension) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+    else if (boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    if (isOverlay) overlayTrackObj._dirty = true;
     command.commit({ cueList: true });
-    // 隐藏开关开启时，刚禁用的项需从选中集移除（保持状态一致）
-    if (MaweDom.hideDisabled && !allDisabled) {
-      if (isOverlay) {
-        validIdxs.forEach((index) => {
-          MaweState.selection.remove('overlay', index);
-          MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.remove('selected');
-        });
-      } else {
-        const mainDisabled = new Set();
-        if (!isExtension) validIdxs.forEach((index) => mainDisabled.add(index));
-        const extensionDisabled = isExtension
-          ? new Map([[extensionTrack, new Set(validIdxs)]])
-          : boundExtensionTargets;
-        mainDisabled.forEach((index) => {
-          MaweState.selection.remove('main', index);
-          MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.remove('selected');
-        });
-        extensionDisabled.forEach((indexes) => indexes.forEach((index) => {
-          MaweState.selection.remove('extension', index);
-          MaweCoreState.container.querySelectorAll(
-            `.multi-cue[data-ext-idx="${index}"], .multi-extension-cue[data-ext-idx="${index}"]`,
-          ).forEach((el) => el.classList.remove('selected'));
-        }));
-        updateMultiSelectionClasses();
-        window.MaweCuePanelWiring.updateSelectionCountText();
-      }
-    }
+    if (MaweDom.hideDisabled && nextDisabled) pruneHiddenSelections();
     const action = allDisabled ? '启用' : '禁用';
     const extensionCount = [...boundExtensionTargets.values()]
       .reduce((total, indexes) => total + indexes.size, 0);
@@ -387,7 +370,7 @@ export function initMaweStickerPicker() {
     MaweHint.flashHint(`已${action} ${detail}`, 'success');
     // 禁用状态同时决定当前时间的预览可见性；列表重绘不会自动触发播放头刷新。
     MaweViewUpdates.invalidate({ preview: 'update' });
-  });
+  }, { captureView: isExtension || isOverlay });
 }
 
   global.MaweStickerPicker = Object.freeze({
