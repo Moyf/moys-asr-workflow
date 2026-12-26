@@ -3537,6 +3537,7 @@
   .multi-cue-column.disabled .text { color: var(--text-muted); }
   .multi-cue-empty { color: var(--text-faint); font-style: italic; }
   .cue.multi-dual-cue { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; }
+  .cue.multi-dual-cue.hidden { display: none; }
   .cue.multi-dual-cue .multi-cue-column { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cue.multi-dual-cue .multi-cue-column-header {
     display: flex; align-items: flex-start; gap: 6px; min-width: 0;

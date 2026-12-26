@@ -1,7 +1,6 @@
 import { editorDialogs } from '../../shared/editor-dialogs.js';
 import { MaweBoot } from '../boot/editor-boot.js';
 import { MaweCommands } from '../state/editor-commands.js';
-import { MaweCoreState } from '../state/editor-core-state.js';
 import { MaweMultiSubtitleCore } from '../state/editor-multi-subtitle-core.js';
 import { MaweSettings } from '../state/editor-settings.js';
 import { MaweState } from '../state/editor-state.js';
@@ -11,10 +10,9 @@ import { MaweSpeakerLabels } from '../styles/editor-speaker-labels.js';
 import { MaweDisplaySettings } from '../ui/editor-display-settings.js';
 import { MaweDom } from '../ui/editor-dom.js';
 import { MaweHint } from '../ui/editor-hint.js';
-import { updateSelectionCountText } from './editor-overlay-cue-selection.js';
 import { splitGroupsAtCutPoints } from './editor-segment-ops.js';
 import { refreshColorAssignmentUi, refreshStickerAssignmentUi } from './editor-color-filter.js';
-import { stickerUrl, updateMultiSelectionClasses } from './editor-selection.js';
+import { pruneHiddenSelections, stickerUrl } from './editor-selection.js';
 import { getOverlayTrack, stickerSegmentsForTrack, overlaySticker } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
@@ -307,33 +305,7 @@ export function toggleDisabled(idxs, track = 'main', { successDetail = null } = 
     }
     if (isExtension || boundExtensionTargets.size) MaweMultiSubtitleCore.markMultiSubtitleDirty();
     command.commit({ cueList: true });
-    // 隐藏开关开启时，刚禁用的项需从选中集移除（保持状态一致）
-    if (MaweDom.hideDisabled && !allDisabled) {
-      if (isOverlay) {
-        validIdxs.forEach((index) => {
-          MaweState.selection.remove('overlay', index);
-          MaweCoreState.container.querySelector(`.cue[data-overlay-idx="${index}"]`)?.classList.remove('selected');
-        });
-      } else {
-        const mainDisabled = new Set();
-        if (!isExtension) validIdxs.forEach((index) => mainDisabled.add(index));
-        const extensionDisabled = isExtension
-          ? new Map([[extensionTrack, new Set(validIdxs)]])
-          : boundExtensionTargets;
-        mainDisabled.forEach((index) => {
-          MaweState.selection.remove('main', index);
-          MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.remove('selected');
-        });
-        extensionDisabled.forEach((indexes) => indexes.forEach((index) => {
-          MaweState.selection.remove('extension', index);
-          MaweCoreState.container.querySelectorAll(
-            `.multi-cue[data-ext-idx="${index}"], .multi-extension-cue[data-ext-idx="${index}"]`,
-          ).forEach((el) => el.classList.remove('selected'));
-        }));
-        updateMultiSelectionClasses();
-        updateSelectionCountText();
-      }
-    }
+    if (MaweDom.hideDisabled && nextDisabled) pruneHiddenSelections();
     const action = allDisabled ? '启用' : '禁用';
     const extensionCount = [...boundExtensionTargets.values()]
       .reduce((total, indexes) => total + indexes.size, 0);

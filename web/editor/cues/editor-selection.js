@@ -11,7 +11,7 @@ import { syncOverlaySelectionClasses, updateSelectionCountText } from './editor-
 export let MaweSelection;
 import { releaseTemporaryVisibleSplitCuesUnless } from './editor-cue-elements.js';
 import { hideCueSplitPreview } from './editor-nav-preview.js';
-import { commitCuePanelEdit, renderCurrentCuePanel, setCurrentCuePanelExtensionIndex, setCurrentCuePanelIndex } from './editor-cue-panel.js';
+import { commitCuePanelEdit, getCurrentCuePanelTarget, renderCurrentCuePanel, setCuePanelTarget, setCurrentCuePanelExtensionIndex, setCurrentCuePanelIndex } from './editor-cue-panel.js';
 import { getOverlayTrack } from './overlay-track.js';
 import { AsrEditorUtils } from '../../shared/editor-utils.js';
 
@@ -151,6 +151,36 @@ export function initMaweSelection() {
 }
 
 
+
+  function pruneHiddenSelections() {
+    const target = getCurrentCuePanelTarget();
+    const targetHidden = Boolean(target?.segment?.disabled);
+    const tracks = {
+      main: AsrEditorUtils.getMainTrack(MaweBoot.DATA),
+      extension: MaweMultiSubtitleCore.getActiveExtensionTrack(),
+      overlay: getOverlayTrack(),
+    };
+    for (const [kind, track] of Object.entries(tracks)) {
+      const anchorName = `${kind}Anchor`;
+      const anchor = MaweState.selection[anchorName];
+      if (track?.segments?.[anchor]?.disabled) MaweState.selection[anchorName] = -1;
+      for (const index of [...MaweState.selection.indices(kind)]) {
+        if (!track?.segments?.[index]?.disabled) continue;
+        MaweState.selection.remove(kind, index);
+        if (kind === 'main') MaweCoreState.container.querySelector(`.cue[data-idx="${index}"]`)?.classList.remove('selected');
+      }
+    }
+    updateMultiSelectionClasses();
+    syncOverlaySelectionClasses();
+    MaweCoreState.waveformEditor?.updateSelection();
+    if (targetHidden) {
+      const ref = MaweState.selection.getCurrentCueRef();
+      const track = MaweBoot.DATA.tracks.find(item => item.id === ref?.track_id);
+      const index = track?.segments?.findIndex(item => item.id === ref.segment_id) ?? -1;
+      const kind = track?.role === 'secondary' ? 'extension' : track?.role === 'overlay' ? 'overlay' : 'main';
+      setCuePanelTarget(kind, index, kind === 'extension' ? track.id : null);
+    }
+  }
 
   function updateMultiSelectionClasses() {
     MaweCoreState.container.querySelectorAll('.multi-cue, .multi-cue-column').forEach((element) => {
@@ -477,6 +507,7 @@ export function initMaweSelection() {
     isHiddenDisabled,
     cancelPendingExtensionBinding,
     clearSelection,
+    pruneHiddenSelections,
     updateMultiSelectionClasses,
     addMainIndexToSelection,
     addExtensionIndexToSelection,
@@ -503,6 +534,7 @@ export function temporaryVisibleSplitCueKeys(...args) { return MaweSelection.tem
 export function isHiddenDisabled(...args) { return MaweSelection.isHiddenDisabled(...args); }
 export function cancelPendingExtensionBinding(...args) { return MaweSelection.cancelPendingExtensionBinding(...args); }
 export function clearSelection(...args) { return MaweSelection.clearSelection(...args); }
+export function pruneHiddenSelections() { return MaweSelection.pruneHiddenSelections(); }
 export function updateMultiSelectionClasses(...args) { return MaweSelection.updateMultiSelectionClasses(...args); }
 export function addMainIndexToSelection(...args) { return MaweSelection.addMainIndexToSelection(...args); }
 export function addExtensionIndexToSelection(...args) { return MaweSelection.addExtensionIndexToSelection(...args); }

@@ -86,9 +86,7 @@ export function initMaweCuePanel() {
   rows.sort((a, b) => a.start - b.start || a.order - b.order);
   rows.forEach((row) => cueFragment.appendChild(row.el));
   MaweCoreState.container.appendChild(cueFragment);
-  MaweDom.totalCountEl.textContent = multiVisible && displayMode === 'extension'
-    ? (MaweMultiSubtitleCore.getActiveExtensionTrack()?.segments.length || 0) + overlaySegments.length
-    : AsrEditorUtils.getMainTrack(MaweBoot.DATA).segments.length + overlaySegments.length;
+  MaweDom.totalCountEl.textContent = rows.length;
 }
 
   /** @param {Pick<ViewInvalidation, 'waveform' | 'preserveCueListScroll' | 'cueListAnchor'> & { panelTextOnly?: boolean }} [options] */
@@ -102,7 +100,7 @@ export function initMaweCuePanel() {
   invalidateCueListVisualAnchorRestore();
   MaweStickerOverlay.stickerOverlayDataVersion += 1;
   if (!panelTextOnly || !patchPanelTextRow(getCurrentCuePanelTarget())) rebuildCueList();
-  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false });
+  MaweDisplaySettings.applyCueListDisplaySettings({ preserveCueListScroll: false, renderingCues: true });
   refreshColorFilterUi();
   // 文字节点已按搜索词更新；这里只重算隐藏状态及数量。
   applySearch(MaweDom.searchEl.value, { refreshText: false, preserveCueListScroll: false });
