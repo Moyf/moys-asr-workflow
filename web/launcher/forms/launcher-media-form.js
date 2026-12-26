@@ -53,15 +53,23 @@ async function refreshAudioTracks(path) {
   state.audioTrackPath = key;
   state.audioTracks = [];
   state.audioTrackCount = null;
+  state.mediaMetadata = null;
   state.audioTrack = null;
-  if (!value || !VIDEO_EXTS.has(ext(value))) {
+  if (!value || !MEDIA_EXTS.has(ext(value))) {
     renderAudioTracks([]);
     return;
   }
-  showAudioTrackLoading();
-  const result = await bridge("get_audio_tracks", { mediaPath: value });
+  const video = VIDEO_EXTS.has(ext(value));
+  if (video) showAudioTrackLoading();
+  else renderAudioTracks([]);
+  const result = await bridge("get_audio_tracks", { mediaPath: value, includeMetadata: true });
   if (token !== state.audioTrackProbeToken || key !== audioTrackPathKey($("mediaPath").value)) return;
   const tracks = result?.ok && Array.isArray(result.tracks) ? result.tracks : [];
+  state.mediaMetadata = result?.ok ? result.metadata : null;
+  if (!video) {
+    launcherWorkflow?.refresh();
+    return;
+  }
   state.audioTracks = tracks;
   // Only a successful, well-formed probe can establish that there are zero tracks.
   state.audioTrackCount = result?.ok && Array.isArray(result.tracks)
@@ -78,10 +86,11 @@ function scheduleAudioTrackProbe(path) {
   state.audioTrackPath = audioTrackPathKey(value);
   state.audioTracks = [];
   state.audioTrackCount = null;
+  state.mediaMetadata = null;
   state.audioTrack = null;
   if (VIDEO_EXTS.has(ext(value))) showAudioTrackLoading();
   else renderAudioTracks([]);
-  if (!value || !VIDEO_EXTS.has(ext(value))) return;
+  if (!value || !MEDIA_EXTS.has(ext(value))) return;
   state.audioTrackProbeTimer = window.setTimeout(() => { void refreshAudioTracks(value); }, 280);
 }
 function audioTrackPathKey(path) { return String(path || "").trim().replace(/[\\/]+/gu, "\\").toLocaleLowerCase(); }
@@ -104,7 +113,10 @@ function setMedia(path, { refreshOcrVideo = false } = {}) { clearTimeout(state.a
 function setDroppedPath(field, path, eventType = "input") {
   const value = String(path || "").trim();
   const input = $(field);
-  if (input?.closest("#recognitionSettingsBody")) { navigateTo("transcribe"); launcherWorkflow?.expandRecognition(); }
+  if (input?.closest("#asrModelSheet")) {
+    navigateTo("transcribe");
+    launcherWorkflow?.openModel(field);
+  }
   for (let parent = input?.parentElement; parent; parent = parent.parentElement) {
     if (parent.classList.contains("collapsed")) { parent.classList.remove("collapsed"); if (parent.id) renderChevron(parent.id); }
   }
@@ -152,6 +164,11 @@ function fail(field, message) {
   setStatus(message);
   const input = $(field);
   if (input?.closest("#singleMediaFields")) launcherWorkflow?.revealMediaFields();
+  if (input?.closest("#asrModelSheet")) {
+    navigateTo("transcribe");
+    launcherWorkflow?.openModel(field);
+    return false;
+  }
   const settingsSection = input?.closest?.(".settings-section");
   if (settingsSection?.id) openSettings(settingsSection.id, field);
   else if (input?.scrollIntoView) input.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -171,4 +188,80 @@ function expandServer(field = "jsonPath") {
   const panel = $("projectDialog");
   if (!panel.open) panel.showModal();
   $(field).focus();
+}
+
+// A single probe supplies both the audio selector and the descriptive line.
+// A response is never reused after the path changes, including manual edits.
+function setupSelectedMedia({ make }) {
+  const path = $("asrMediaPath"), toggle = $("toggleMediaPath");
+  function showPath(visible) {
+    path.hidden = !visible;
+    toggle.setAttribute("aria-expanded", String(visible));
+  }
+  toggle.onclick = () => {
+    showPath(path.hidden);
+    if (!path.hidden) $("mediaPath").focus();
+  };
+  $("mediaPath").addEventListener("keydown", event => {
+    if (event.key === "Escape" && $("mediaPath").value.trim()) {
+      showPath(false);
+      toggle.focus();
+    }
+  });
+  $("editOutputDirectory").onclick = () => {
+    const output = $("srtPath");
+    output.focus();
+    output.setSelectionRange(0, Math.max(0, output.value.lastIndexOf("\\"), output.value.lastIndexOf("/")));
+  };
+  const pipeline = make("div");
+  pipeline.className = "asr-pipeline";
+  $("workflowReadiness").after(pipeline);
+  function renderMeta(media) {
+    const format = ext(media), video = VIDEO_EXTS.has(format);
+    const info = state.audioTrackPath === audioTrackPathKey(media) ? state.mediaMetadata : null;
+    const values = [];
+    if (info?.durationSeconds > 0 && Number.isFinite(info.durationSeconds)) {
+      const total = Math.round(info.durationSeconds);
+      const parts = [Math.floor(total / 60) % 60, total % 60].map(n => String(n).padStart(2, "0"));
+      if (total >= 3600) parts.unshift(String(Math.floor(total / 3600)));
+      values.push(parts.join(":"));
+    }
+    if (video && info?.width && info?.height) values.push(info.width + "×" + info.height);
+    else if (info?.sampleRate) values.push(info.sampleRate / 1000 + " kHz");
+    if (Number.isFinite(info?.sizeBytes) && info.sizeBytes >= 0) {
+      const unit = info.sizeBytes >= 1e9 ? 3 : info.sizeBytes >= 1e6 ? 2 : info.sizeBytes >= 1000 ? 1 : 0;
+      values.push(Number((info.sizeBytes / 1000 ** unit).toFixed(1)) + " " + ["B", "KB", "MB", "GB"][unit]);
+    }
+    if (video && state.audioTrackPath === audioTrackPathKey(media) && Number.isInteger(state.audioTrackCount)) {
+      values.push(t("asr_tracks").replace("{count}", String(state.audioTrackCount)));
+    }
+    if (!values.length && MEDIA_EXTS.has(format)) values.push(format.slice(1).toUpperCase());
+    const meta = $("mediaProperties");
+    if (meta.textContent !== values.join("")) meta.replaceChildren(...values.map(value => make("span", value)));
+    $("selectedMediaSummary").querySelector("use").setAttribute("href", video ? "#i-film" : "#i-music");
+  }
+  return { showPath, refresh(media, hasResult) {
+    renderMeta(media);
+    $("singleMediaFields").classList.toggle("asr-selected", Boolean(media));
+    $("mediaCard").classList.toggle("asr-complete", Boolean(media));
+    if ($("mediaPathError").textContent.trim() || !$("mediaPathFlvHint").classList.contains("hidden")) showPath(true);
+    else if (!media && document.activeElement !== $("mediaPath")) showPath($("mediaCard").classList.contains("media-fields-visible"));
+    const rows = [...$("autoPostprocessSteps").querySelectorAll("[data-auto-step-row]")];
+    $("autoPostprocessHiddenCount").hidden = !rows.some(row => row.classList.contains("hidden"));
+    const enabled = rows.filter(row => row.querySelector(".auto-step-switch").checked);
+    pipeline.dataset.label = t("asr_sequence");
+    pipeline.textContent = media && !state.running && !hasResult && $("autoPostprocessEnabled").checked
+      ? enabled.map(row => row.querySelector(".auto-step-name [data-i18n]").textContent.trim()).join(" → ") : "";
+    pipeline.hidden = !pipeline.textContent;
+  }};
+}
+
+function estimateTranscriptionFee(payload, metadata, rate) {
+  if (!payload || payload.providerId !== "qwen" || payload.region !== "beijing" ||
+      (payload.lengthLimit && !payload.testRun) || !Number.isFinite(rate) || rate <= 0 ||
+      !["qwen-audio-3.0-asr-flash-filetrans", "qwen3-asr-flash-filetrans", "fun-asr"].includes(payload.modelId)) return null;
+  const seconds = metadata?.trackDurations?.[payload.audioTrack ?? 0] ?? metadata?.durationSeconds;
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const duration = payload.testRun ? Math.min(seconds, 120) : seconds;
+  return { seconds: duration, yuan: duration * rate };
 }

@@ -13,7 +13,7 @@ window.addEventListener('mawlauncherready', () => {
   function showComparisonEntry() {
     const compare = $('openTranscriptCompare');
     const inToolbox = launcherRuntime.getActivePage() === 'toolbox';
-    const target = inToolbox ? compare : $('navToolbox');
+    const target = inToolbox && gallery.visible(compare) ? compare : $('navToolbox');
     const [title, message, dismissLabel] = {
       en: ['Comparison tools', 'Find Transcript compare and Timestamp compare under Comparison tools in Toolbox.', 'Got it'],
       zh: ['对比工具', '在工具箱左侧的「对比工具」里，可以打开「转写对比」和「时间码对比」。', '知道了'],

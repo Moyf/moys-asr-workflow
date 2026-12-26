@@ -299,9 +299,9 @@ test("provider key status prefers a loaded key, then local no-key, then missing"
   const context = vm.createContext({ t: (key) => key });
   vm.runInContext(launcherFunction("providerKeyStatusText"), context);
   const status = context.providerKeyStatusText;
-  assert.equal(status({ maskedApiKey: "sk-…1", apiKeyRequired: true }), "toolbox_key_loaded");
+  assert.equal(status({ maskedApiKey: "sk-…1", apiKeyRequired: true }), "redesign_key_ready");
   assert.equal(status({ maskedApiKey: "", apiKeyRequired: false }), "toolbox_key_not_required");
-  assert.equal(status({ maskedApiKey: "", apiKeyRequired: true }), "toolbox_key_empty");
+  assert.equal(status({ maskedApiKey: "", apiKeyRequired: true }), "redesign_key_missing");
   assert.match(strings, /toolbox_key_not_required:\s*"本地服务，无需密钥"/);
   assert.match(strings, /toolbox_key_not_required:\s*"Local service; no API key needed"/);
 });
@@ -421,7 +421,7 @@ test("editing an unconfigured settings slot preserves the toolbox provider and l
   await new Promise(setImmediate);
   assert.equal(ui.element("llmApiKey").value, "test-second-slot-key");
   assert.match(ui.element("postprocessProviderStatus").textContent, /DeepSeek/);
-  assert.match(ui.element("llmKeyStatus").textContent, /toolbox_key_loaded/);
+  assert.equal(ui.element("llmKeyStatus").textContent, "redesign_key_ready");
 });
 
 test("late settings key responses cannot replace another settings slot", async () => {

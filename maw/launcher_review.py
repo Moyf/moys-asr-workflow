@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 from collections.abc import Callable, Mapping
@@ -41,6 +42,9 @@ class ReviewInputs:
         for path, digest in self._digests.items():
             verify_source(path, digest)
 
+    def fingerprint(self) -> str:
+        return hashlib.sha256(repr([(str(p.resolve()), d) for p, d in self._digests.items()]).encode()).hexdigest()
+
 
 class ReviewGate:
     """Require one decision per engine call, before the existing commit fence."""
@@ -63,6 +67,8 @@ class ReviewGate:
         self.called = True
         if self.inputs is not None:
             self.inputs.verify()
+        if self.inputs is not None:
+            view = {**view, "_inputFingerprint": self.inputs.fingerprint()}
         answer = self.review(view) if not self.cancel.is_set() else {"action": "cancel"}
         if self.cancel.is_set() or answer.get("action") == "cancel":
             self.cancel.set()
@@ -252,6 +258,9 @@ class _Pending:
     cancel: Event
     ready: Event = field(default_factory=Event)
     answer: dict | None = None
+    draft: object | None = None
+    scope: str = ""
+    managed_draft: bool = False
 
 
 def _error(code: str, detail: str) -> dict:
@@ -280,8 +289,11 @@ class LauncherReview:
         if self._pending and monotonic() - self._last_poll >= _POLL_TIMEOUT:
             self._cancel_all()
 
-    def wait(self, view: dict, *, cancel: Event) -> dict:
-        pending = _Pending(_public_view(view), cancel)
+    def wait(self, view: dict, *, cancel: Event, draft=None) -> dict:
+        pending = _Pending(_public_view(view), cancel, draft=draft, scope=view.get("_inputFingerprint", ""),
+                           managed_draft=draft is not None)
+        if draft is not None:
+            draft.attach(pending.view)
         token = secrets.token_urlsafe(24)
         with self._lock:
             if self.closed.is_set() or cancel.is_set() or len(self._pending) >= _MAX_PENDING:
@@ -324,6 +336,23 @@ class LauncherReview:
                 return {"ok": True, "pending": True, "reviewId": token, "unchanged": True}
         return {"ok": True, "pending": True, "reviewId": token, "view": deepcopy(pending.view)}
 
+    def draft(self, root, payload):
+        from maw.review_drafts import ReviewDraft
+        with self._lock:
+            self._expire()
+            token = payload.get("reviewId")
+            if not isinstance(token, str) or token != next(iter(self._pending), None):
+                return _error("stale_review", "核验已结束。")
+            pending = self._pending[token]
+            if pending.cancel.is_set():
+                return _error("stale_review", "核验已取消。")
+            if pending.draft is None:
+                draft = ReviewDraft(root, [pending.scope, pending.view])
+                draft.load()
+                draft.attach(pending.view)
+                pending.draft = draft
+            return pending.draft.update(pending.view, payload)
+
     def submit(self, payload: Mapping[str, object]) -> dict:
         stale = _error("stale_review", "核验已结束或已取消。")
         if not isinstance(payload, Mapping) or set(payload) != {"reviewId", "answer"}:
@@ -350,6 +379,11 @@ class LauncherReview:
             del self._pending[token]
             if answer["action"] == "cancel":
                 pending.cancel.set()
+            elif pending.draft is not None and not pending.managed_draft:
+                try:
+                    pending.draft.discard()
+                except ValueError:
+                    pass  # Never block an approved answer on a stale local cache.
             pending.answer = answer
             pending.ready.set()
         return {"ok": True}

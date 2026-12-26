@@ -2,7 +2,9 @@ import copy
 import json
 import tempfile
 import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
@@ -109,6 +111,178 @@ class ComboHttpTests(unittest.TestCase):
         self.assertEqual(sum("Orca" in row["text"] for row in cues), 40)
         self.assertTrue(any("未请求" in warning for warning in result["warnings"]))
         self.assertEqual(self.source.read_bytes(), self.source_bytes)
+
+    def test_retry_retains_successes_and_consumes_ticket_only_on_success(self):
+        self.policy = "later429"
+        result = self.api.run_llm_postprocess(self.payload())
+        info = result["comboPartial"]
+        self.assertEqual((info["completed"], info["pending"], info["total"]), (40, 44, 84))
+        payload = {**self.payload(), "retryId": info["retryId"]}
+        self.policy = 429
+        self.assertFalse(self.api.run_llm_postprocess(payload)["ok"])
+        self.policy = "ok"
+        self.seen.clear()
+        done = self.api.run_llm_postprocess(payload)
+        self.assertTrue(done["ok"], done)
+        self.assertNotIn("comboPartial", done)
+        self.assertEqual(done["stats"], {"batches": 2, "successful": 2, "failed": 0, "unattempted": 0, "requests": 2})
+        self.assertEqual(len(self.seen), 2)
+        sent = [a["text"] for body in self.seen for a in json.loads(body["messages"][-1]["content"])[0]["atoms"]]
+        self.assertEqual(sent, [f"欧卡{i}号" for i in range(40, 84)])
+        rows = get_main_track(read_project(Path(done["projectPath"])))["segments"]
+        self.assertEqual([r["text"] for r in rows], [f"Orca{i}号" for i in range(84)])
+        self.assertNotEqual(result["projectPath"], done["projectPath"])
+        self.assertFalse(self.api.run_llm_postprocess(payload)["ok"])
+        self.assertEqual(len(self.seen), 2)
+
+    def test_retry_rejects_changed_inputs_and_only_requests_missing_cue(self):
+        self.policy = "missing"
+        result = self.api.run_llm_postprocess(self.payload())
+        payload = {**self.payload(), "retryId": result["comboPartial"]["retryId"]}
+        self.seen.clear()
+        self.policy = "ok"
+        self.assertFalse(self.api.run_llm_postprocess({**payload, "customPrompt": "changed"})["ok"])
+        self.source.write_bytes(self.source_bytes + b" ")
+        self.assertFalse(self.api.run_llm_postprocess(payload)["ok"])
+        self.source.write_bytes(self.source_bytes)
+        target = Path(result["projectPath"])
+        original = target.read_bytes()
+        target.write_bytes(original + b" ")
+        self.assertFalse(self.api.run_llm_postprocess(payload)["ok"])
+        target.write_bytes(original)
+        self.assertFalse(self.seen)
+        done = self.api.run_llm_postprocess(payload)
+        self.assertTrue(done["ok"], done)
+        self.assertEqual(len(self.seen), 1)
+        atoms = json.loads(self.seen[0]["messages"][-1]["content"])[0]["atoms"]
+        self.assertEqual([a["text"] for a in atoms], ["欧卡1号"])
+
+    def test_preview_uses_execution_order_and_excludes_private_fields(self):
+        steps = [{"id": key, "enabled": True, "customPrompt": "personal"}
+                 for key in ("translate", "resegment", "proofread", "replace")]
+        plan = {"enabled": True, "manualReview": True, "steps": steps}
+        preview = self.api.preview_postprocess_plan({"plan": plan})
+        self.assertEqual([s["id"] for s in preview["steps"]], ["replace", "combo", "translate"])
+        self.assertEqual([s["review"] for s in preview["steps"]], [False, True, True])
+        self.assertNotIn("personal", str(preview))
+        steps[1]["providerId"] = "custom"
+        self.assertEqual(len(self.api.preview_postprocess_plan({"plan": plan})["steps"]), 4)
+        plan["reviewBold"] = True
+        self.assertFalse(self.api.preview_postprocess_plan({"plan": plan})["ok"])
+
+    def test_review_reopens_after_restart_without_resending_and_keeps_edits_on_retry(self):
+        def pending(api, future):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline and not future.done():
+                snapshot = api.get_ai_review({})
+                if snapshot.get("pending"):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(future.result() if future.done() else "No review")
+
+        self.policy = "later429"
+        payload = {**self.payload(), "manualReview": True, "customPrompt": "private instructions"}
+        with patch("maw.gui_web.default_app_data_root", return_value=self.root), ThreadPoolExecutor(1) as workers:
+            self.api._trusted_launcher_source = lambda: True
+            future = workers.submit(self.api.run_llm_postprocess, payload)
+            try:
+                first = pending(self.api, future)
+                token = first["reviewId"]
+                key = first["view"]["groups"][0]["id"]
+                state = {"focus": key, "changes": [{"id": key, "choice": "edit",
+                         "rows": [{"text": "手改", "bold": [], "colors": []}]}]}
+                self.assertTrue(self.api.review_draft({"action": "save", "reviewId": token, "state": state})["ok"])
+            finally:
+                self.api._ai_review.close()
+            self.assertFalse(future.result(timeout=3)["ok"])
+            self.assertEqual(len(self.seen), 2)
+            files = list((self.root / "review-drafts").glob("*.json"))
+            self.assertEqual(len(files), 1)
+            saved = files[0].read_text(encoding="utf-8")
+            for private in ("private instructions", "http://", "source.mosp", token):
+                self.assertNotIn(private, saved)
+            api = LauncherApi(paths=self.api.paths, window_getter=lambda: None)
+            api._trusted_launcher_source = lambda: True
+            api.pump.start = lambda: None
+            api._emit = lambda event: None
+            try:
+                self.assertEqual(api.run_llm_postprocess(payload)["code"], "review_draft_available")
+                resume = {**payload, "restoreDraft": True}
+                self.source.write_bytes(self.source_bytes + b" ")
+                self.assertFalse(api.run_llm_postprocess(resume)["ok"])
+                self.source.write_bytes(self.source_bytes)
+                job = workers.submit(api.run_llm_postprocess, resume)
+                restored = pending(api, job)
+                self.assertNotEqual(restored["reviewId"], token)
+                self.assertFalse(api.review_draft({"action": "load", "reviewId": token})["ok"])
+                current = restored["reviewId"]
+                self.assertEqual(api.review_draft({"action": "load", "reviewId": current})["state"], state)
+                def approve(review, edits):
+                    decisions = [{"id": g["id"], "choice": "keep" if g["locked"] else "accept"}
+                                 for g in review["view"]["groups"]]
+                    decisions[:len(edits)] = edits
+                    self.assertTrue(api.submit_ai_review({"reviewId": review["reviewId"],
+                        "answer": {"action": "apply", "decisions": decisions}})["ok"])
+                approve(restored, state["changes"])
+                result = job.result(timeout=3)
+                self.assertTrue(result["ok"], result)
+                self.assertFalse(files[0].exists())
+                self.assertEqual(len(self.seen), 2)
+                self.assertEqual(result["stats"]["requests"], 0)
+                self.policy = "ok"
+                job = workers.submit(api.run_llm_postprocess, {**payload, "retryId": result["comboPartial"]["retryId"]})
+                final = pending(api, job)
+                self.assertTrue(final["view"]["groups"][0]["locked"])
+                approve(final, [])
+                result = job.result(timeout=3)
+                self.assertTrue(result["ok"], result)
+                rows = get_main_track(read_project(Path(result["projectPath"])))["segments"]
+                self.assertEqual(rows[0]["text"], "手改")
+                self.assertEqual(rows[-1]["text"], "Orca83号")
+                self.assertEqual(len(self.seen), 4)
+            finally:
+                api._ai_review.close()
+
+    def test_single_task_review_replays_through_original_validation_without_model(self):
+        self.api._trusted_launcher_source = lambda: True
+        self.source.write_text(json.dumps({"segments": [{"id": "orig", "text": "你好", "start": 0, "end": 500}]}),
+                               encoding="utf-8")
+        with (patch("maw.gui_web.default_app_data_root", return_value=self.root),
+              patch("maw.gui_web.complete_subtitle_groups", return_value={
+                  "groups": [{"source_ids": ["c0001"], "text": "Hello"}]}) as text,
+              patch("maw.postprocess_resegment.complete_boundaries", return_value={"draft": "[c0001]"}) as breaks,
+              ThreadPoolExecutor(1) as workers):
+            try:
+                for operation in ("proofread", "translate_en", "custom", "resegment"):
+                    with self.subTest(operation=operation):
+                        payload = {**self.payload(), "operation": operation, "manualReview": True,
+                                   "customPrompt": "short", "skipTargetLanguage": False}
+                        del payload["comboOptions"]
+                        for restore in (False, True):
+                            future = workers.submit(self.api.run_llm_postprocess, {**payload, "restoreDraft": restore})
+                            deadline = time.monotonic() + 4
+                            while not future.done() and time.monotonic() < deadline:
+                                snapshot = self.api.get_ai_review({})
+                                if snapshot.get("pending"):
+                                    break
+                                time.sleep(0.01)
+                            else:
+                                self.fail(future.result() if future.done() else "No review")
+                            token = snapshot["reviewId"]
+                            state = {"focus": "g1", "changes": []}
+                            if not restore:
+                                self.assertTrue(self.api.review_draft({"reviewId": token, "action": "save", "state": state})["ok"])
+                                attempts = (text.call_count, breaks.call_count)
+                                answer = {"action": "cancel"}
+                            else:
+                                self.assertEqual((text.call_count, breaks.call_count), attempts)
+                                self.assertEqual(self.api.review_draft({"reviewId": token, "action": "load"})["state"], state)
+                                answer = {"action": "apply", "decisions": [{"id": "g1", "choice": "accept"}]}
+                            self.assertTrue(self.api.submit_ai_review({"reviewId": token, "answer": answer})["ok"])
+                            result = future.result(timeout=3)
+                            self.assertEqual(result["ok"], restore, result)
+            finally:
+                self.api._ai_review.close()
 
     def test_missing_id_accepts_only_complete_cues_without_retry(self):
         self.policy = "missing"

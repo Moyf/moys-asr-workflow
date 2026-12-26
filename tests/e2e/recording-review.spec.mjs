@@ -110,7 +110,7 @@ test('Launcher recording mode reuses selected ASR settings and opens its raw pro
   await page.waitForFunction(()=>window.MAWLauncher?.config?.postprocessProviders?.length>0);
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxAlignmentTab').click();
-  await page.locator('#toolboxRecordingInputMode').selectOption('recording');
+  await page.locator('[data-recording-mode="recording"]').click();
   await expect(page.locator('#toolboxAlignmentProjectDropZone')).toBeHidden();
   await page.locator('#toolboxAlignmentScriptPath').fill('/tmp/script.txt');
   await page.evaluate(()=>{

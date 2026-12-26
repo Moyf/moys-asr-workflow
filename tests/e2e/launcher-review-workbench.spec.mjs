@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function start(page, tab = 'toolboxComboTab', outputMode) {
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#' + tab).click();
   await page.locator('#toolboxInputPath').fill('source.srt');
   if (outputMode) await page.locator('#postprocessOutputMode').selectOption(outputMode);
@@ -29,6 +29,30 @@ async function start(page, tab = 'toolboxComboTab', outputMode) {
   await page.locator('#runLlmPostprocess').click();
   await expect(page.locator('#aiReview')).toBeVisible();
 }
+
+test('autosaved edits reopen without applying, and opting out clears the checkpoint', async ({ page }, info) => {
+  await start(page);
+  await page.locator('#reviewAutosave').check();
+  await page.locator('#reviewEdit').click();
+  await page.locator('.review-input').last().fill('保留这次手改');
+  await expect(page.locator('#reviewDraftStatus')).toContainText('已保存');
+  await page.locator('#reviewCancel').click();
+  await expect(page.locator('#aiReview')).toBeHidden();
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#reviewDraftStatus')).toContainText('已恢复');
+  await expect(page.locator('.review-input').last()).toHaveValue('保留这次手改');
+  await expect(page.locator('#reviewAutosave')).toBeChecked();
+  await expect(page.locator('#reviewTools')).toHaveCSS('gap', '8px');
+  await page.screenshot({ path: info.outputPath('restored.png') });
+  await page.locator('#reviewAutosave').uncheck();
+  await expect(page.locator('#reviewDraftStatus')).toBeEmpty();
+  await page.locator('#reviewCancel').click();
+  await expect(page.locator('#aiReview')).toBeHidden();
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#aiReview')).toBeVisible();
+  await expect(page.locator('#reviewAutosave')).not.toBeChecked();
+  await expect(page.locator('.review-input')).toHaveCount(0);
+});
 
 test('review is independent of comparison, survives Escape and submits unfiltered decisions once', async ({ page }) => {
   await start(page);
@@ -410,6 +434,28 @@ async function startTerms(page) {
   });
   await start(page);
 }
+
+test('a saved spelling is offered across reviews and applied only after preview', async ({ page }, info) => {
+  await startTerms(page);
+  await page.locator('#reviewTerms summary').click();
+  await page.locator('#reviewTermSource').fill('阿莫');
+  await page.locator('#reviewTermTarget').fill('阿墨');
+  await page.locator('#reviewTermSave').click();
+  await page.locator('#reviewTermAuto').check();
+  await page.locator('#reviewCancel').click();
+  await expect(page.locator('#aiReview')).toBeHidden();
+  await page.locator('#runLlmPostprocess').click();
+  await expect(page.locator('#reviewTerms summary')).toContainText('匹配 1 对');
+  await page.locator('#reviewTerms summary').click();
+  await expect(page.locator('#reviewTermMatches button')).toContainText('阿莫 → 阿墨 ×3');
+  await page.locator('#reviewTermMatches button').click();
+  await expect(page.locator('#reviewManuscript')).not.toContainText('阿墨');
+  await expect(page.locator('.review-terms')).toHaveCSS('gap', '8px');
+  await page.locator('#reviewTerms').screenshot({ path: info.outputPath('term-hits.png') });
+  await page.locator('#reviewTermApply').click();
+  await expect(page.locator('#reviewManuscript')).toContainText('阿墨');
+  await expect(page.locator('#reviewManuscript [data-group=g3]')).toContainText('阿莫');
+});
 
 test('an edited name plus punctuation cannot offer the discarded model spelling', async ({ page }) => {
   await page.evaluate(() => {
@@ -973,6 +1019,56 @@ test('batch SRT hints follow explicit manual review before starting and in the l
   await expect(page.locator('#aiReview')).toBeHidden();
 });
 
+test('one combined review occupies one progress row and preserves both switches', async ({ page }, info) => {
+  await page.evaluate(() => {
+    const runtime = window.MAWLauncher;
+    for (const provider of runtime.config.postprocessProviders) {
+      Object.assign(provider, { verified: true, apiKeyRequired: false, hasModel: true, hasBaseUrl: true });
+    }
+    runtime.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
+  });
+  await page.locator('#asrConfigure').click();
+  await page.locator('#apiKey').fill('fixture');
+  await page.locator('#asrModelDone').click();
+  for (const id of ['autoPostprocessEnabled', 'autoStepProofread', 'autoStepResegment', 'autoManualReview', 'autoReviewBold']) {
+    await page.locator('#' + id).check();
+    if (id.startsWith('autoStep')) await page.locator('#postprocessSheetDone').click();
+  }
+  const options = page.locator('#autoPostprocessCard .review-options');
+  await expect(page.locator('#autoExecutionPreview')).toContainText('AI 校对 + 重新断句 + 加粗关键词 → 人工核验');
+  const gaps = await options.evaluate(el => [...el.children].slice(1).map(item =>
+    item.getBoundingClientRect().top - item.previousElementSibling.getBoundingClientRect().bottom));
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(8);
+  await options.screenshot({ path: info.outputPath('review-options.png') });
+  await page.locator('#start').click();
+  await expect(page.locator('#aiReview')).toBeVisible();
+  await page.locator('#reviewCollapse').click();
+  await expect(page.locator('#asrStepCount')).toHaveText('第 1 / 1 步');
+  await expect(page.locator('.asr-step-run')).toHaveCount(1);
+  await expect(page.locator('.asr-step-run [aria-current=step]')).toContainText('加粗关键词');
+  await expect(options).toBeHidden();
+  await page.locator('#autoPostprocessCard').screenshot({ path: info.outputPath('combined-progress.png') });
+  await page.screenshot({ path: info.outputPath('combined-running.png') });
+  await page.setViewportSize({ width: 420, height: 800 });
+  await expect(page.locator('#reviewReturn')).toBeInViewport();
+  const returnGap = () => page.evaluate(() =>
+    document.querySelector('#stop').getBoundingClientRect().top -
+    document.querySelector('#reviewReturn').getBoundingClientRect().bottom);
+  expect(await returnGap()).toBeGreaterThanOrEqual(8);
+  await page.screenshot({ path: info.outputPath('combined-narrow.png') });
+  await page.locator('#asrExpandTask').click();
+  expect(await returnGap()).toBeGreaterThanOrEqual(8);
+  await page.locator('#asrExpandTask').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('#reviewReturn').click();
+  await page.locator('#reviewApply').click();
+  await expect(page.locator('#transcriptionResultTitle')).toContainText('1/1 完成');
+  await expect(page.locator('#transcriptionResultChain')).toContainText('AI 组合处理');
+  await expect(page.locator('#autoStepProofread')).toBeChecked();
+  await expect(page.locator('#autoStepResegment')).toBeChecked();
+  await expect(options).toBeVisible();
+});
+
 test('automatic plan enables emphasis only with manual review and a compatible step', async ({ page }) => {
   await page.locator('#navTranscribe').click();
   const plan = () => page.evaluate(() => window.MAWLauncher.getAutoPostprocessPayload());
@@ -986,6 +1082,7 @@ test('automatic plan enables emphasis only with manual review and a compatible s
   await page.locator('#autoManualReview').check();
   await expect(page.locator('#autoReviewBold')).toBeHidden();
   await page.locator('#autoStepProofread').check();
+  await page.locator('#postprocessSheetDone').click();
   await page.locator('#autoReviewBold').check();
   expect(await plan()).toMatchObject({ manualReview: true, reviewBold: true });
   await page.locator('#autoManualReview').uncheck();

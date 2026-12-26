@@ -2,8 +2,8 @@ import {buildLauncher} from '../../../../scripts/build-launcher.mjs';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 
-export async function buildPrevious(read, local, replace) {
-  const {code}=await buildLauncher(undefined,{transform(path,src){
+export async function buildPrevious(read, local, replace, root) {
+  const {code}=await buildLauncher(root,{transform(path,src){
    if(path.endsWith('launcher-settings-startup.js'))return src.replace('await waitForBackend()','null');
    if(path.endsWith('launcher-postprocess-ui.js'))return src.replace('const visibleSteps =', 'window.setPreviewPins = ids => { pins = new Set(ids); hasPreference=true; }; const visibleSteps =');
    if(path.endsWith('launcher-mock-api.js'))return src
@@ -11,7 +11,7 @@ export async function buildPrevious(read, local, replace) {
    .replace('guiLang: ""','guiLang: "zh"').replace('theme: null','theme: "dark"').replace('deepseek-flash','deepseek-v4-flash')
    .replace('version: 1, enabled: false, retainIntermediate','version: 1, enabled: true, retainIntermediate')
    .replace('path: kind === "json"', 'path: kind === "media" ? "D:/视频/工作室日记/04/工作室日记 · 第四期.mp4" : kind === "json"')
-   .replace(/start_transcription: async [\s\S]*?(?=\n    cancel_transcription:)/, 'start_transcription: async () => { window.simulateJob(launcherRuntime); return { ok:true }; },')
+   .replace(/start_transcription: async \(\) => .+/, 'start_transcription: async () => { window.simulateJob(launcherRuntime); return { ok:true }; },')
    .replace('cancel_transcription: async () => {','cancel_transcription: async () => { clearTimeout(window.demoTimer);');
    if(path.endsWith('/postprocess.js'))return src.replace('function initializeAutoPostprocess() {',local('preview-plan.js')+'\nfunction initializeAutoPostprocess() {');
    return src;

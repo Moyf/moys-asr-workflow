@@ -48,11 +48,11 @@ function deferOrIgnoreTaskTerminal(event) {
   return !state.running || event.taskId !== launcherTaskIds.get("transcription");
 }
 
-async function submitLauncherTask(mediaPath, submit) {
+async function submitLauncherTask(mediaPath, submit, payload) {
   // Ignore any pending editor-status probe from the previous result.
   serverStatusRequest += 1;
   launcherTaskIds.delete("transcription");
-  setRunning(true, mediaPath);
+  setRunning(true, mediaPath, payload);
   // A resumed task uses its recorded plan, independent of the current form.
   if (mediaPath == null) launcherRuntime.reviewWorkbench?.watch("single", true);
   $("stop").disabled = true;

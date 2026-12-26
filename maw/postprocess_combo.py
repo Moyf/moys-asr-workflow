@@ -335,12 +335,24 @@ def _frame_status(segment: Mapping[str, object], timebase: object) -> str:
     return "derived"
 
 
+def _skip_reason(segment, index, protected_ids, options, frame_status):
+    text = segment["text"]
+    return ("关联、剪辑或批次大小保护" if segment["id"] in protected_ids else
+            "禁用" if segment.get("disabled") else "空文字" if not text.strip() else
+            "已有格式、粗体或局部颜色" if _has_format(text) or protected_inline_style(segment) else
+            "帧码" if frame_status == "protected" and options.resegment else
+            "控制字符" if any(unicodedata.category(c) in {"Cc", "Cs"} and c not in "\n\t" for c in text) else
+            "字词时间不可靠" if segment.get("items") and any(u.item is None for u in source_units(segment, index)) else "")
+
+
 def run_batch(
     segments: Sequence[dict], options: Options, settings: LlmSettings, *,
     max_chars: int = 0, instructions: str = "", protected_ids: frozenset[str] = frozenset(),
     timebase: Mapping[str, object] | None = None,
     is_cancelled: Callable[[], bool] | None = None,
     reserved_ids: frozenset[str] = frozenset(),
+    only_ids: frozenset[str] | None = None,
+    journal=None,
     on_request: Callable[[], None] | None = None,
     on_delta: Callable[[str, str], None] | None = None,
     on_response: Callable[[object | None], None] | None = None,
@@ -368,20 +380,13 @@ def run_batch(
     frame_status = [_frame_status(segment, timebase) for segment in sources]
     warnings: list[str] = []
     for index, segment in enumerate(sources):
-        text = segment["text"]
-        reason = ("关联、剪辑或批次大小保护" if segment["id"] in protected_ids else
-                  "禁用" if segment.get("disabled") else "空文字" if not text.strip() else
-                  "已有格式、粗体或局部颜色" if _has_format(text) or protected_inline_style(segment) else
-                  "帧码" if frame_status[index] == "protected" and options.resegment else
-                  "控制字符" if any(unicodedata.category(c) in {"Cc", "Cs"} and c not in "\n\t" for c in text) else "")
+        if only_ids is not None and segment["id"] not in only_ids:
+            continue
+        reason = _skip_reason(segment, index, protected_ids, options, frame_status[index])
         if reason:
             warnings.append(f"第 {index + 1} 条字幕因{reason}已保留。")
             continue
-        units = source_units(segment, index)
-        if segment.get("items") and any(unit.item is None for unit in units):
-            warnings.append(f"第 {index + 1} 条字幕字词时间不可靠，已保留。")
-            continue
-        by_source[index] = units
+        by_source[index] = source_units(segment, index)
     decisions = [("", "protected") for _ in sources]
     if not by_source:
         return BatchResult(tuple(sources), tuple(() for _ in sources), tuple(warnings), decisions=tuple(decisions))
@@ -416,12 +421,15 @@ def run_batch(
     prompt, payload = build_request(atoms, original, legal, options, instructions=instructions, required_ends=[end for end in legal if end in required])
     prompt += (f" 校对只修正明显识别错误，不增删事实。自然断句保持意群和原字词；最大字数为 {maximum or '不限制'}（不计空白），无法安全满足时不要猜造时间。"
                " 加粗仅选择少量关键词，不改变文字、颜色或字号。")
-    if on_request is not None:
-        on_request()
-    body = _request_completion(settings, prompt, [payload], on_delta=on_delta, use_json_format=False, is_cancelled=is_cancelled, on_response=on_response)
+    def send():
+        if on_request is not None:
+            on_request()
+        body = _request_completion(settings, prompt, [payload], on_delta=on_delta, use_json_format=False, is_cancelled=is_cancelled, on_response=on_response)
+        return _decode_response(_response_content(body))
+
+    response = journal.complete(prompt, [payload], send) if journal else send()
     if is_cancelled and is_cancelled():
         raise LlmClientError("操作已取消。", category="cancelled", operation="completion")
-    response = _decode_response(_response_content(body))
     rejected: set[int] = set()
     if options.proofread and not options.resegment and not options.bold:
         plan, partial_warnings, rejected = _partial_proofread(response, atoms, original, sources, by_source)
@@ -659,7 +667,19 @@ def _gap_protected_ids(gap_remove: object, segments: Sequence[dict]) -> set[str]
     return {s["id"] for s in segments if any(s["start"] < end and s["end"] > start for start, end in ranges)}
 
 
-def run_file(request: object, options: Options, settings: LlmSettings, *, on_status: Callable | None = None, is_cancelled: Callable[[], bool] | None = None, begin_commit: Callable[[], bool] | None = None, on_delta: Callable[[str, str], None] | None = None, on_response: Callable[[object | None], None] | None = None):
+@dataclass(frozen=True)
+class ComboRetry:
+    """Host-only snapshot, after user review. Never trust cue IDs from the UI."""
+    binding: tuple
+    project: dict
+    pending: frozenset[str]
+    total: int
+    completed: int
+    artifacts: tuple
+
+
+def run_file(request: object, options: Options, settings: LlmSettings, *, on_status: Callable | None = None, is_cancelled: Callable[[], bool] | None = None, begin_commit: Callable[[], bool] | None = None, on_delta: Callable[[str, str], None] | None = None, on_response: Callable[[object | None], None] | None = None,
+             retry: ComboRetry | None = None, on_partial: Callable[[ComboRetry], None] | None = None, journal=None):
     """Process a MOSP or SRT in bounded batches, saving only new artifacts.
 
     `request` is the existing LlmPostprocessRequest. The caller can use
@@ -680,11 +700,21 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
     source_path = Path(request.project_path or request.srt_path).expanduser().resolve()
     _raise_if_cancelled(is_cancelled)
     before = _digest_file(source_path)
+    binding = (source_path, before, options, request.max_chars, request.custom_prompt, request.output_mode,
+               request.review is not None, request.media_path, settings.provider_id, settings.model,
+               settings.base_url, settings.reasoning_mode)
+    if retry is not None:
+        if retry.binding != binding:
+            raise ValueError("源字幕或处理设置已变化，无法继续上次组合处理。")
+        for path, digest in retry.artifacts:
+            verify_source(path, digest)
     _notify_status(on_status, "toolbox_status_reading")
     try:
         project, source_project, source_srt = _load_input(request.project_path, request.srt_path)
     finally:
         verify_source(source_path, before)
+    if retry is not None:
+        project = copy.deepcopy(retry.project)
     source_segments = _segments(project)
     task = LauncherTask(source_segments, trigger=request.trigger, srt_only=not options.bold and request.output_mode == OutputMode.SRT)
     aliases = {id(row): key for key, row in task.sources.items()}
@@ -728,7 +758,19 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
     if pending:
         batches.append(pending)
     protected.update(too_large)
+    only_ids = retry.pending if retry else None
+    completed = retry.completed if retry else 0
+    remaining: set[str] = set()
+
     output: list[dict] = []
+    def retain(batch):
+        output.extend(copy.deepcopy(batch))
+        for i, row in enumerate(batch):
+            if only_ids is not None and row["id"] not in only_ids:
+                continue
+            if not _skip_reason(row, i, protected, options, _frame_status(row, project.get("timebase"))):
+                remaining.add(row["id"])
+
     warnings: list[str] = []
     successful = failed = requests = unattempted = 0
     stop_reason = ""
@@ -737,17 +779,27 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
         nonlocal requests
         requests += 1
     _notify_status(on_status, "toolbox_status_preparing_llm")
-    for number, batch in enumerate(batches, 1):
+    # Keep previous cues in place for assembly, but never count them as new work.
+    active = [only_ids is None or any(s["id"] in only_ids for s in batch) for batch in batches]
+    total_batches = sum(active)
+    number = 0
+    for batch, needed in zip(batches, active, strict=True):
         _raise_if_cancelled(is_cancelled)
+        if not needed:
+            output.extend(copy.deepcopy(batch))
+            for row in batch:
+                reasons[aliases[id(row)]] = "protected"
+            continue
+        number += 1
         if stop_reason:
             unattempted += 1
-            output.extend(copy.deepcopy(batch))
+            retain(batch)
             warnings.append(f"第 {number} 批未请求：{stop_reason}，已保留原字幕。")
             continue
-        _notify_status(on_status, "toolbox_status_llm_batch", current=number, total=len(batches))
+        _notify_status(on_status, "toolbox_status_llm_batch", current=number, total=total_batches)
         try:
             result = run_batch(batch, options, settings, max_chars=request.max_chars, instructions=request.custom_prompt,
-                               timebase=project.get("timebase"),
+                               timebase=project.get("timebase"), only_ids=only_ids, journal=journal,
                                protected_ids=frozenset(protected), reserved_ids=frozenset(reserved), is_cancelled=is_cancelled, on_request=count_request,
                                on_delta=on_delta, on_response=on_response)
         except (ValueError, LlmClientError) as error:
@@ -757,7 +809,7 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
             failed += 1
             detail = " ".join(str(error)[:500].split())[:240]
             warnings.append(f"第 {number} 批处理失败，已保留原字幕：{detail}")
-            output.extend(copy.deepcopy(batch))
+            retain(batch)
             if isinstance(error, LlmClientError) and error.status_code in {401, 403, 404, 429}:
                 stop_reason = f"供应商返回 HTTP {error.status_code}"
         else:
@@ -766,6 +818,10 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
             else:
                 unattempted += 1
             for original, (action, reason) in zip(batch, result.decisions, strict=True):
+                if reason == "not_processed":
+                    remaining.add(original["id"])
+                elif reason != "protected":
+                    completed += 1
                 key = aliases[id(original)]
                 if reason:
                     reasons[key] = reason
@@ -779,10 +835,10 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
                 output.append(row)
                 reserved.add(row["id"])
             warnings.extend(f"第 {number} 批：{warning}" for warning in result.warnings)
-        _notify_status(on_status, "toolbox_status_llm_batch_done", current=number, total=len(batches))
+        _notify_status(on_status, "toolbox_status_llm_batch_done", current=number, total=total_batches)
     if not successful:
         message = "没有成功处理的批次，未写出结果。" + " ".join(warnings)[:1000]
-        stats = {"batches": len(batches), "successful": successful, "failed": failed, "unattempted": unattempted, "requests": requests}
+        stats = {"batches": total_batches, "successful": successful, "failed": failed, "unattempted": unattempted, "requests": requests}
         if last_provider_error is not None:
             failure = _postprocess_step_error(message, last_provider_error)
             failure.stats = stats
@@ -817,7 +873,11 @@ def run_file(request: object, options: Options, settings: LlmSettings, *, on_sta
         output_directory=request.output_directory, media_path=request.media_path,
         comparison_source=project if request.generate_comparison else None,
         expected_source_digest=before,
-        stats={"batches": len(batches), "successful": successful, "failed": failed,
+        stats={"batches": total_batches, "successful": successful, "failed": failed,
                "unattempted": unattempted, "requests": requests},
     )
+    if remaining and on_partial is not None:
+        files = tuple((path, _digest_file(path)) for path in (artifact.project_path, artifact.srt_path) if path)
+        on_partial(ComboRetry(binding, processed, frozenset(remaining),
+                              retry.total if retry else len(source_segments), completed, files))
     return replace(artifact, ai_receipt=task.committed())

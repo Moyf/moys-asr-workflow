@@ -92,7 +92,7 @@ from maw.launcher_release_feed import fetch_release_json
 from maw.gui_workflow import TEST_RUN_KEYFRAME_LIMIT_SEC
 from maw.thumbnail_jobs import LauncherThumbnailQueue
 from maw.launcher_recent import RecentProjects
-from maw.output_naming import format_elapsed, maw_root
+from maw.output_naming import DASHSCOPE_PRICE_PER_SECOND, format_elapsed, maw_root
 from maw.ui_locale import UI_LOCALES, normalize_ui_preference, ui_message
 from maw.local_log import LocalLogSink, TeeWriter, default_log_directory, install_stdio_tee, redact_sensitive_text
 from maw.diagnostics import app_version, error_context
@@ -185,7 +185,6 @@ OPEN_DIALOG = 10
 SAVE_DIALOG = 30
 FOLDER_DIALOG = 20
 _FILE_DIALOG_LOCK = Lock()
-WINDOW_TITLE = "MAW Launcher"
 MEDIA_EXTS: Final = frozenset({".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m4v", ".mp3", ".wav", ".m4a", ".flac", ".aac", ".ogg"})
 # 服务端先监听再在后台准备工程；这里的窗口只负责兜底探测进程是否已响应。
 SERVER_START_TIMEOUT: Final = 30.0
@@ -595,6 +594,13 @@ def _alignment_server_child_environment() -> dict[str, str]:
     return environment
 
 
+def _launcher_title(lang: str) -> str:
+    return ui_message(
+        lang, zh="MAW 启动器", traditional="MAW 啟動器",
+        ja="MAW ランチャー", en="MAW Launcher",
+    )
+
+
 def _launcher_icon_path() -> Path:
     """返回当前平台的 Launcher 图标，避免 macOS 使用 Windows ICO。"""
 
@@ -712,6 +718,8 @@ class LauncherApi:
         self._last_media_tool_log_at = 0.0
         self._postprocess_operations_lock = Lock()
         self._postprocess_operations: dict[str, _PostprocessOperation] = {}
+        self._combo_lock = Lock()
+        self._combo_retry = None
         self._ai_review = LauncherReview()
         self.pump = EventPump(window_getter=self.window_getter)
         self.thumbnail_queue = LauncherThumbnailQueue(lambda message: self._emit({"type": "log", "message": message}))
@@ -731,6 +739,14 @@ class LauncherApi:
         if not self._review_available():
             return {"ok": False, "code": "review_unavailable", "detail": "核验会话不可用。"}
         return self._ai_review.submit(payload)
+
+    def review_draft(self, payload: Mapping[str, object]) -> dict[str, object]:
+        if not self._review_available() or not isinstance(payload, dict):
+            return {"ok": False, "code": "review_unavailable"}
+        try:
+            return self._ai_review.draft(default_app_data_root(), payload)
+        except (OSError, TypeError, ValueError, RecursionError):
+            return {"ok": False, "code": "draft_failed"}
 
     def _review_terms(self, method: str, payload: Mapping[str, object]) -> dict[str, object]:
         if not self._review_available():
@@ -985,6 +1001,7 @@ class LauncherApi:
             "includeBetaUpdates": config.include_beta_updates,
             "standaloneEditorSupported": standalone_editor_supported(),
             "asrPresetRoot": str(asr_preset_root),
+            "dashscopePricePerSecond": DASHSCOPE_PRICE_PER_SECOND,
             "asrPresetRootConfigured": asr_preset_root_configured,
             "stickerDir": config.sticker_dir,
             "showRareLangs": config.show_rare_langs,
@@ -1140,6 +1157,13 @@ class LauncherApi:
         except new_features.STORAGE_ERRORS:
             return {"ok": False}
         return {"ok": True, "preferences": result}
+
+    def launcher_title_locale(self, locale: str) -> None:
+        language = normalize_ui_preference(locale)
+        if language in UI_LOCALES:
+            window = self.window_getter()
+            if window is not None:
+                window.set_title(_launcher_title(language))
 
     def save_prefs(self, payload: Mapping[str, object]) -> dict[str, object]:
         updates: dict[str, str] = {}
@@ -1335,6 +1359,13 @@ class LauncherApi:
         except (OSError, UnicodeError, ValueError):
             return _error_result("comboPreset", "combo_preset_failed", "Workflow rename failed; check the workflow list.")
         return {"ok": True, "name": name}
+
+    def preview_postprocess_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
+        from maw.postprocess_pipeline import preview_steps
+        try:
+            return {"ok": True, "steps": preview_steps(payload.get("plan"))}
+        except ValueError:
+            return {"ok": False, "code": "incompatible_plan"}
 
     def validate_postprocess_plan(self, payload: Mapping[str, object]) -> dict[str, object]:
         media = Path(str(payload.get("mediaPath") or "")).expanduser()
@@ -1864,6 +1895,25 @@ class LauncherApi:
     def _run_llm_postprocess(
         self, payload: Mapping[str, object], operation_state: _PostprocessOperation
     ) -> dict[str, object]:
+        if payload.get("operation") != "combo":
+            if "retryId" in payload:
+                return _error_result("postprocessInput", "invalid_combo_retry", "重试只适用于组合处理。")
+            return self._execute_llm(payload, operation_state)
+        if not self._combo_lock.acquire(blocking=False):
+            return _error_result("postprocessInput", "toolbox_failed", "组合处理正在运行。")
+        try:
+            retry = None
+            if "retryId" in payload:
+                if not self._combo_retry or payload["retryId"] != self._combo_retry[0]:
+                    return _error_result("postprocessInput", "invalid_combo_retry", "上次组合处理已失效。")
+                retry = self._combo_retry[1]
+            else:
+                self._combo_retry = None
+            return self._execute_llm(payload, operation_state, retry)
+        finally:
+            self._combo_lock.release()
+
+    def _execute_llm(self, payload, operation_state, retry=None):
         preset = preset_by_id(str(payload.get("providerId") or "deepseek"))
         operation = str(payload.get("operation") or "proofread")
         from maw.postprocess_resegment import complete_boundaries, normalize_max_chars
@@ -1902,10 +1952,9 @@ class LauncherApi:
             model=str(payload.get("model") or "").strip() or file_values["model"] or preset.model,
             reasoning_mode=reasoning_mode,
         )
-        if not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
-            return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
-        if not settings.base_url or not settings.model:
-            return {"ok": False, "field": "postprocessProvider", "code": "toolbox_failed", "detail": "LLM API URL and model are required.", "error": "LLM API URL and model are required."}
+        restoring = payload.get("restoreDraft") is True
+        if restoring and (not payload.get("manualReview") or retry):
+            return _error_result("manualReview", "draft_failed", "请使用原核验任务恢复草稿。")
         batch_number = 0
 
         def emit_status(key: str, details: Mapping[str, int] | None = None) -> None:
@@ -1930,19 +1979,34 @@ class LauncherApi:
                 batch_number += 1
             current_batch = batch_number
             completion = complete_boundaries if operation == "resegment" else complete_subtitle_groups
-            return completion(
-                settings,
-                prompt,
-                cues,
-                on_delta=lambda kind, text: emit_delta(kind, text, current_batch),
-                is_cancelled=operation_state.cancel_event.is_set,
-                on_response=operation_state.observe_response,
-            )
+            def send():
+                return completion(
+                    settings, prompt, cues,
+                    on_delta=lambda kind, text: emit_delta(kind, text, current_batch),
+                    is_cancelled=operation_state.cancel_event.is_set,
+                    on_response=operation_state.observe_response,
+                )
+            return journal.complete(prompt, cues, send) if journal else send()
 
         try:
             emit_status("toolbox_status_reading")
             gate = self._toolbox_review_gate(payload, operation_state.cancel_event, operation,
                                              combo_resegment=bool(combo_options and combo_options.resegment))
+            journal = None
+            if gate is not None and retry is None:
+                from maw.review_drafts import ReviewDraft
+                identity = [gate.inputs.fingerprint(), operation, combo_raw, max_chars, custom_prompt,
+                            payload.get("taskPrompt"), payload.get("skipTargetLanguage", True)]
+                journal = ReviewDraft(default_app_data_root(), identity)
+                if journal.load() and not restoring:
+                    return {"ok": False, "code": "review_draft_available"}
+                if restoring:
+                    journal.resume()
+                gate.review = partial(self._ai_review.wait, cancel=operation_state.cancel_event, draft=journal)
+            if not restoring and not settings.api_key and _postprocess_api_key_required(preset.id, settings.base_url):
+                return _error_result("postprocessApiKey", "api_key_missing", "Post-processing API key is required.")
+            if not restoring and (not settings.base_url or not settings.model):
+                return _error_result("postprocessProvider", "toolbox_failed", "LLM API URL and model are required.")
 
             def begin_commit() -> bool:
                 return (gate is None or gate.begin_commit()) and operation_state.begin_commit()
@@ -1965,7 +2029,9 @@ class LauncherApi:
                 )
             if operation == "combo":
                 from maw.postprocess_combo import run_file
+                partial_results = []
                 result = run_file(request, combo_options, settings, on_status=emit_status,
+                                  retry=retry, on_partial=partial_results.append, journal=journal,
                                   is_cancelled=operation_state.cancel_event.is_set, begin_commit=begin_commit,
                                   on_delta=lambda kind, text: emit_delta(kind, text, batch_number), on_response=operation_state.observe_response)
             else:
@@ -1973,6 +2039,11 @@ class LauncherApi:
                                                  is_cancelled=operation_state.cancel_event.is_set, begin_commit=begin_commit)
             if gate is not None:
                 gate.begin_commit()
+            if journal is not None:
+                try:
+                    journal.discard()
+                except ValueError:
+                    result = replace(result, warnings=(*result.warnings, "核验已完成，本机草稿未清除。"))
             if operation_state.cancel_event.is_set():
                 return {"ok": False, "code": "postprocess_cancelled", "detail": "AI post-processing was cancelled."}
         except (LlmClientError, PostprocessStepError) as error:
@@ -1987,7 +2058,16 @@ class LauncherApi:
             if operation == "combo" and isinstance(getattr(error, "stats", None), Mapping):
                 result["stats"] = dict(error.stats)
             return result
-        return _subtitle_artifact_result(result)
+        response = _subtitle_artifact_result(result)
+        if operation == "combo":
+            self._combo_retry = None
+            if partial_results:
+                snapshot = partial_results[0]
+                token = secrets.token_urlsafe(24)
+                self._combo_retry = (token, snapshot)
+                response["comboPartial"] = {"retryId": token, "completed": snapshot.completed,
+                                            "total": snapshot.total, "pending": len(snapshot.pending)}
+        return response
 
     def run_ffconcat_rebuild(self, payload: Mapping[str, object]) -> dict[str, object]:
         ffmpeg = _postprocess_ffmpeg(self.paths.env_path)
@@ -2039,12 +2119,18 @@ class LauncherApi:
         if tools.ffprobe is None:
             return _error_result("mediaPath", "ffmpeg_missing", "FFprobe was not found.")
         try:
-            tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe)
+            metadata = {}
+            if payload.get("includeMetadata") is True:
+                metadata["sizeBytes"] = media_path.stat().st_size
+                tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe, metadata=metadata)
+            else:
+                tracks = inspect_audio_tracks(media_path, ffprobe_path=tools.ffprobe)
         except (MediaToolError, OSError, RuntimeError, ValueError) as error:
             return _error_result("mediaPath", "audio_tracks_unavailable", str(error))
         return {
             "ok": True,
             "mediaPath": str(media_path),
+            **({"metadata": metadata} if metadata else {}),
             "tracks": [_audio_track_payload(track) for track in tracks],
         }
 
@@ -2360,12 +2446,13 @@ class LauncherApi:
             action = str(payload.get("action") or "")
             name = payload.get("name")
             if action == "create":
-                safe_name = create_preset(root, name, payload.get("options"), payload.get("description", ""))
+                safe_name = create_preset(root, name, payload.get("options"), payload.get("description", ""),
+                                          binding=payload.get("binding"))
                 return {"ok": True, "name": safe_name}
             if action == "preview":
                 path = preset_path(root, name)
                 document = read_preset_document(path)
-                return {"ok": True, "name": path.stem, "options": document["options"]}
+                return {"ok": True, "name": path.stem, "options": document["options"], "binding": document["binding"]}
             if action == "load":
                 path = preset_path(root, name)
                 document = read_preset_document(path)
@@ -2375,10 +2462,11 @@ class LauncherApi:
                     "ok": True,
                     "name": path.stem,
                     "description": document["description"],
+                    "binding": document["binding"],
                     "options": options,
                     "missingHotwords": bool(hotwords and not Path(hotwords).is_file()),
                 }
-            if action in {"save_info", "update", "copy", "delete"}:
+            if action in {"save_info", "update", "bind", "copy", "delete"}:
                 path = preset_path(root, name)
                 if action == "delete":
                     send2trash(str(path))
@@ -2387,14 +2475,15 @@ class LauncherApi:
                 if action == "save_info":
                     safe_name = rename_preset(root, name, payload.get("newName"), payload.get("description", ""))
                     return {"ok": True, "name": safe_name}
-                if action == "update":
-                    options = validate_options(payload.get("options"))
-                    write_preset(path, options, document["description"])
+                if action in {"bind", "update"}:
+                    options = document["options"] if action == "bind" else validate_options(payload.get("options"))
+                    binding = payload.get("binding", document["binding"])
+                    write_preset(path, options, document["description"], binding=binding)
                     return {"ok": True, "name": path.stem}
                 if action == "copy":
                     requested_name = payload.get("newName")
                     if requested_name:
-                        safe_name = create_preset(root, requested_name, document["options"], document["description"])
+                        safe_name = create_preset(root, requested_name, document["options"], document["description"], binding=document["binding"])
                     else:
                         suffix = str(payload.get("suffix") or "copy")
                         if suffix not in {"copy", "副本"}:
@@ -2405,7 +2494,7 @@ class LauncherApi:
                         while not safe_name:
                             candidate = base if counter == 1 else f"{base[:MAX_NAME_LENGTH - len(f' ({counter})')].rstrip()} ({counter})"
                             if not any(item.name.casefold() == f"{candidate}.json".casefold() for item in root.iterdir()):
-                                safe_name = create_preset(root, candidate, document["options"], document["description"])
+                                safe_name = create_preset(root, candidate, document["options"], document["description"], binding=document["binding"])
                             else:
                                 counter += 1
                     return {"ok": True, "name": safe_name}
@@ -2677,6 +2766,11 @@ class LauncherApi:
 
         command = [sys.executable]
         if not getattr(sys, "frozen", False):
+            # A Windows venv launcher can spawn a second, console-enabled interpreter.
+            if os.name == "nt" and Path(sys.executable).name.lower() == "python.exe":
+                pythonw = Path(sys.executable).with_name("pythonw.exe")
+                if pythonw.is_file():
+                    command[0] = str(pythonw)
             command.append(str(self.paths.root / "maw_gui.py"))
         command.append("--desktop-editor")
         if normalize_ui_preference(payload.get("guiLang")) == "system":
@@ -2705,7 +2799,7 @@ class LauncherApi:
                     stderr=subprocess.DEVNULL,
                     # The Editor must survive the Launcher; don't register it as an owned worker.
                     creationflags=(
-                        subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS if os.name == "nt" else 0
+                        subprocess.CREATE_NEW_PROCESS_GROUP | creationflags() if os.name == "nt" else 0
                     ),
                     start_new_session=os.name != "nt",
                 )
@@ -5264,6 +5358,11 @@ class LauncherApi:
             self.pump.flush()
 
     def _emit(self, event: Mapping[str, object]) -> None:
+        result = event.get("result")
+        if event.get("type") == "done" and isinstance(result, Mapping):
+            count = _delivered_cue_count(result.get("srtPath"))
+            if count is not None:
+                event = {**event, "result": {**result, "segmentCount": count}}
         if task := TASK.get():
             kind = event.get("type")
             if kind in {"localRuntimeReady", "ocrRuntimeReady", "modelPrepared", "alignmentModelPrepared"}:
@@ -5490,8 +5589,9 @@ def run_app(
     api = LauncherApi(paths=paths, default_server_port=server_port, log_sink=log_sink, webview_editor=webview_editor, task_ledger=ledger)
     install_stdio_tee(log_sink)
     launcher_url = paths.launcher_html.resolve().as_uri()
+    title = _launcher_title(effective_config(paths.env_path).gui_lang)
     window = webview.create_window(
-        WINDOW_TITLE,
+        title,
         url=launcher_url,
         js_api=api,
         width=1080,
@@ -5506,7 +5606,7 @@ def run_app(
         api._native_burn_picker = partial(_pick_burn_target, window, api=api)
         window.events.closing += lambda: api.shutdown()
         # 在窗口首次显示时就同步标题栏颜色，避免内容尚未绘制时露出白色原生标题栏。
-        window.events.shown += lambda: apply_dark_title_bar(WINDOW_TITLE)
+        window.events.shown += lambda: apply_dark_title_bar(title)
 
         def _on_loaded() -> None:
             api.pump.start()
@@ -6649,6 +6749,23 @@ def _postprocess_ffmpeg_tools(env_path: Path) -> FfmpegTools:
         platform=sys.platform,
         search_path=_ffmpeg_search_path() or "",
     )
+
+
+def _delivered_cue_count(output: object) -> int | None:
+    """Count timing lines in the final generated SRT, including postprocessing edits."""
+    if not isinstance(output, str) or not output.lower().endswith(".srt"):
+        return None
+    path = Path(output)
+    try:
+        # Cosmetic metadata must never hold up delivery or reopen a large project.
+        if not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+            return None
+        timing = re.compile(rb"^\d{2,}:\d\d:\d\d,\d{3} --> \d{2,}:\d\d:\d\d,\d{3}\s*$")
+        with path.open("rb") as lines:
+            count = sum(1 for line in lines if timing.match(line))
+        return count or None
+    except (OSError, ValueError):
+        return None
 
 
 def _audio_track_payload(track: object) -> dict[str, object]:

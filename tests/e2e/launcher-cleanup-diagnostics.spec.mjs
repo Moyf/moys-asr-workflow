@@ -34,7 +34,7 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
   });
   await openLauncherStorageFixture(page, launcherUrl);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxCleanupTab').click();
   await expect(page.locator('#postprocessCleanupReviewEnabled')).not.toBeChecked();
   await page.evaluate(() => {
@@ -104,7 +104,7 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
   await page.reload();
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxCleanupTab').click();
   await expect(page.locator('#postprocessCleanupReviewEnabled')).toBeChecked();
   await page.evaluate(() => document.getElementById('langEn').click());

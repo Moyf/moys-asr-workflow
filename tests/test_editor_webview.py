@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -315,6 +316,10 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                     args = ["--desktop-editor", "--blank", "--lang", lang]
                     self.assertEqual(maw_gui.main(args), 0)
                     options = view.create_window.call_args.kwargs
+                    self.assertEqual(view.create_window.call_args.args[0], {
+                        "ja": "MAWE 字幕エディター", "zh-TW": "MAWE 字幕編輯器",
+                        "en": "MAWE Subtitle Editor", "zh": "MAWE 字幕编辑器",
+                    }[lang])
                     self.assertIn(f"?lang={lang}&maw-webview=1", options["url"])
                     self.assertIn(prompt, options["localization"]["global.quitConfirmation"])
                     if lang == "ja":
@@ -561,13 +566,19 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
         self.assertTrue(view.create_window.call_args.kwargs['confirm_close'])
         self.assertEqual(view.create_window.call_args.kwargs['localization']['global.quitConfirmation'], '关闭编辑器？未保存的更改可能会丢失。')
         window.evaluate_js.assert_not_called()
-        view.start.assert_called_once_with(gui='edgechromium')
+        self.assertEqual(view.create_window.call_args.args[0], "MAWE 字幕编辑器")
+        icon = Path(__file__).resolve().parents[1] / "assets" / "mose.ico"
+        self.assertTrue(icon.is_file())
+        view.start.assert_called_once_with(gui="edgechromium", icon=str(icon))
 
-    def test_launcher_opt_in_spawns_detached_editor_with_selected_project_and_media(self) -> None:
-        with mock.patch("maw.gui_web.run_app") as launcher:
-            self.assertEqual(maw_gui.main(["--webview-editor"]), 0)
-            launcher.assert_called_once_with(debug=False, devtools=False, server_port=None, webview_editor=True)
+    def test_launcher_defaults_to_webview_and_preserves_browser_fallback(self) -> None:
+        for argv, enabled in (([], True), (["--webview-editor"], True), (["--browser-editor"], False)):
+            with self.subTest(argv=argv), mock.patch("maw.gui_web.run_app") as launcher:
+                self.assertTrue(maw_gui._is_gui_invocation(argv))
+                self.assertEqual(maw_gui.main(argv), 0)
+                launcher.assert_called_once_with(debug=False, devtools=False, server_port=None, webview_editor=enabled)
 
+    def test_launcher_spawns_detached_editor_with_selected_project_and_media(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             project = root / "project with spaces.mosp"
@@ -600,6 +611,29 @@ class EditorWebviewTests(CompactContainerAssertions, unittest.TestCase):
                 self.assertEqual(popen.call_args.args[0][2:], [
                     "--desktop-editor", "--follow-system-language", "--lang", "zh-TW", "--blank",
                 ])
+
+    @unittest.skipUnless(os.name == "nt", "Windows console handling")
+    def test_blank_editor_uses_windowed_python_and_no_console_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as temp, mock.patch("maw.gui_web.subprocess.Popen") as popen:
+            root = Path(temp)
+            paths = LauncherPaths(root, root / ".env", root / "launcher.html")
+            popen.return_value.wait.return_value = 0
+            (root / "pythonw.exe").touch()
+            for frozen, exe, expected in (
+                (False, "python.exe", "pythonw.exe"),
+                (True, "MAW.exe", "MAW.exe"),
+                (False, "other.exe", "other.exe"),
+            ):
+                with self.subTest(exe=exe), mock.patch.object(sys, "executable", str(root / exe)), mock.patch.object(
+                    sys, "frozen", frozen, create=True,
+                ):
+                    api = LauncherApi(paths=paths, webview_editor=True)
+                    self.assertTrue(api.open_webview_editor({"blank": True})["ok"])
+                    self.assertEqual(popen.call_args.args[0][0], str(root / expected))
+                    self.assertEqual(
+                        popen.call_args.kwargs["creationflags"],
+                        subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
+                    )
 
     def test_launcher_validates_project_and_media_before_spawning_webview(self) -> None:
         with tempfile.TemporaryDirectory() as temp, mock.patch("maw.gui_web.subprocess.Popen") as popen:

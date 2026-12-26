@@ -189,6 +189,22 @@ export function reviewDraft(view) {
   return {
     groups, translation, cleanup, choices, undo, redo, history, resultRows, format, highlightTargets, paint, canPaint,
     termsEnabled,
+    checkpoint(focus) {
+      return { focus: groups[focus]?.id ?? groups[0]?.id,
+        changes: choices.filter((choice, i) => choice !== initial[i]) };
+    },
+    restore(state) {
+      const indexes = new Map(groups.map((g, i) => [g.id, i]));
+      if (!indexes.has(state?.focus) || !Array.isArray(state.changes)) return;
+      const entries = [];
+      for (const item of state.changes) {
+        const i = indexes.get(item.id);
+        if (i === undefined || groups[i].locked) return;
+        entries.push([i, item.choice, item.rows, item.alternativeId]);
+      }
+      change(entries);
+      return indexes.get(state.focus);
+    },
     matches(i, filter) {
       const g = groups[i];
       if (filter === "Changed") return Boolean(g.changed || ["edit", "alternative"].includes(choices[i].choice));
@@ -401,6 +417,47 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
   const filterKeys = ["All", "Changed", "Risk"];
   let draft, reviewId, focus, visible, filter, termPanel, composing = false;
   let submitting = false, polling = false, queued = false, timer, expiredTimer;
+  let saveTimer, savedState, savedFocus, savedEdit, writing = false, saving = Promise.resolve();
+  const autosave = $("Autosave");
+  const draftStatus = key => { $("DraftStatus").textContent = key ? label("draft_" + key) : ""; };
+  function saveDraft(action = "save") {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (!draft || (action === "save" && !autosave.checked)) return saving;
+    const token = reviewId;
+    const state = action === "save" ? draft.checkpoint(focus) : undefined;
+    const encoded = JSON.stringify(state);
+    savedFocus = focus;
+    savedEdit = draft.undo.at(-1);
+    if (state && encoded === savedState) {
+      if (!writing) draftStatus("saved");
+      return saving;
+    }
+    savedState = encoded;
+    draftStatus("saving");
+    writing = true;
+    saving = saving.then(async () => {
+      if (token !== reviewId) return;
+      const result = await bridge("review_draft", { action, reviewId: token, ...(state && { state }) });
+      if (token !== reviewId || savedState !== encoded) return;
+      writing = false;
+      if (!result?.ok) {
+        savedState = undefined;
+        draftStatus("failed");
+      } else if (!state || (savedFocus === focus && savedEdit === draft.undo.at(-1))) draftStatus(state ? "saved" : "");
+    }).catch(() => {
+      if (token === reviewId) { writing = false; savedState = undefined; draftStatus("failed"); }
+    });
+    return saving;
+  }
+  function scheduleSave() {
+    if (!autosave.checked || submitting || !draft) return;
+    if (savedState && savedFocus === focus && savedEdit === draft.undo.at(-1) && !saveTimer) return;
+    draftStatus("saving");
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = undefined; void saveDraft(); }, 350);
+  }
+  autosave.onchange = () => { void saveDraft(autosave.checked ? "save" : "delete"); };
   const watching = new Map();
   const playback = reviewPlayback($, label, () => draft?.groups[focus]);
   const buttons = new Map();
@@ -424,6 +481,7 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
   }
 
   function count() {
+    scheduleSave();
     const { choices, undo, redo } = draft;
     const pending = choices.filter(d => d.choice === "pending").length;
     const used = choices.filter(d => d.choice === "accept").length;
@@ -735,6 +793,7 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
     const old = buttons.get(focus);
     if (old) { old.setAttribute("aria-current", "false"); old.tabIndex = -1; }
     focus = i;
+    scheduleSave();
     const next = buttons.get(i);
     next.setAttribute("aria-current", "true");
     next.tabIndex = 0;
@@ -855,6 +914,7 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
   }
   function close() {
     if (submitting || !draft) return;
+    void saveDraft();
     dismissCuts();
     playback.stop();
     termPanel?.collapse();
@@ -870,6 +930,11 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
   $("Return").onclick = () => draft ? open() : void poll();
 
   function clear(expired) {
+    clearTimeout(saveTimer);
+    savedState = savedFocus = savedEdit = saveTimer = undefined;
+    writing = false;
+    autosave.checked = false;
+    draftStatus("");
     dismissCuts();
     playback.release();
     buttons.clear();
@@ -910,6 +975,8 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
         return;
       }
       const next = reviewDraft(result.view);
+      const local = await bridge("review_draft", { reviewId: result.reviewId, action: "load" });
+      if (generation !== request) return;
       clear(false);
       reviewId = result.reviewId;
       draft = { ...next, operation: result.view.operation };
@@ -922,7 +989,15 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
         draft, bridge, label, part, tool, time: preciseTime, focus: () => focus, visible: () => visible,
         navigate: i => select(i, false), render, undo: () => history(true),
       });
-      focus = next.groups.findIndex(g => g.changed && !g.locked);
+      const restored = local?.state ? draft.restore(local.state) : undefined;
+      focus = restored ?? next.groups.findIndex(g => g.changed && !g.locked);
+      if (restored !== undefined) {
+        autosave.checked = true;
+        savedFocus = focus;
+        savedEdit = draft.undo.at(-1);
+        savedState = JSON.stringify(draft.checkpoint(focus));
+        draftStatus("restored");
+      } else if (!local?.ok || local.state) draftStatus("failed");
       filter = "All";
       translate();
       open();
@@ -1024,6 +1099,7 @@ export function createReviewWorkbench({ bridge, t, ready = () => true }) {
     dialog.inert = true;
     dialog.setAttribute("aria-busy", "true");
     try {
+      await saveDraft();
       const result = await bridge("submit_ai_review", { reviewId, answer });
       if (result?.ok === true || (result?.ok === false && result.code === "stale_review")) clear(!result.ok);
       else $("Error").textContent = label(result?.code === "invalid_review_answer" && !draft.cleanup

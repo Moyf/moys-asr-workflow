@@ -11,7 +11,7 @@ test('resegment exposes optional limits, persists the plan and measures field sp
   await page.goto(launcherUrl);
   await completeStaticLauncherDiscovery(page);
   await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length);
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator('#toolboxResegmentTab').click();
   const options = page.locator('#postprocessResegmentOptions');
   const maximum = page.locator('#postprocessResegmentMaxChars');

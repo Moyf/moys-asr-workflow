@@ -39,7 +39,7 @@ const PROVIDER_NOTES_EN = {
   moss: "Multi-speaker cloud transcription: media is uploaded directly to MOSS (MOSS Intelligence platform); a single task must be ≤60 minutes; language is auto-detected and cannot be specified.",
   tencent: "Requires TENCENT_SECRET_ID and TENCENT_SECRET_KEY; use a COS URL for media larger than 5 MB.",
   bcut: "Unofficial free endpoint: no API key, Chinese only, 2-hour per-file limit. The endpoint may change, break, or rate-limit at any time; avoid high-frequency calls. For important or batch tasks, prefer the official providers above.",
-  deepseek: "🐳 The big blue fish now has speech recognition, but it only returns plain text — no timestamps, 2 minutes max per request — so it can't make subtitles. But you can use it for translation in the AI processing of the toolbox.",
+  deepseek: "🐳 The big blue fish now has speech recognition, but it only returns plain text — no timestamps, 2 minutes max per request — so it can't make subtitles. You can use it for translation in the AI workspace.",
 };
 const MODEL_LABELS_EN = {
   "qwen-audio-3.1-asr-flash-filetrans": "qwen-audio-3.1-asr (dialect / hotwords / context)",
@@ -157,7 +157,7 @@ function renderProviderNote(providerItem) {
     link.textContent = t("toolbox_llm");
     link.addEventListener("click", () => { launcherRuntime?.openToolboxAiProcessing?.(); });
     noteElement.append(link);
-    appendNoteText(noteElement, displayCopy("deepseek_link_suffix", en ? " of the toolbox." : " 中使用它来翻译啥的。"));
+    appendNoteText(noteElement, displayCopy("deepseek_link_suffix", en ? "." : " 中使用它来翻译啥的。"));
     noteElement.classList.remove("hidden");
     return;
   }

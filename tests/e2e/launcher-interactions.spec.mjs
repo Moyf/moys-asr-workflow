@@ -1170,6 +1170,7 @@ test('waveform tool sends the selected and container-default audio tracks', asyn
 test('translation merge option follows manual and automatic translation controls', async ({ page }) => {
   await openLauncher(page);
   await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#navAI').click();
   await page.locator('#toolboxProofreadTab').click();
 
   const manualOptions = page.locator('#postprocessTranslationOptions');
@@ -1197,9 +1198,10 @@ test('translation merge option follows manual and automatic translation controls
   });
   await page.locator('#autoPostprocessEnabled').check();
   await page.locator('#autoStepTranslate').check();
-  // 卡片不再内嵌翻译参数（原型图1）；合并/行序/回填在抽屉的翻译面板配置。
-  await page.locator('#navToolbox').click();
-  await page.locator('#toolboxLlmTab').click();
+  // 已配置的翻译步骤开启后直接打开抽屉，从这里跳回同一个 AI 表单。
+  await page.locator('#postprocessSheetToolbox').click();
+  await expect(page.locator('#navAI')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#toolboxLlmTab')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#postprocessTranslationOptions')).toBeVisible();
   await expect(page.locator('#postprocessMergeBilingual')).not.toBeChecked();
 
@@ -1226,6 +1228,7 @@ test('translation merge option follows manual and automatic translation controls
 
 test('translation language filter defaults on, persists, syncs and reaches requests', async ({ page }) => {
   await openLauncher(page);
+  await page.locator('#navAI').click();
   await page.evaluate(() => {
     Object.assign(window.MAWLauncher.config.postprocessProviders.find(p => p.id === 'deepseek'),
       { verified: true, hasApiKey: true, hasBaseUrl: true, hasModel: true });
@@ -1266,8 +1269,7 @@ test('translation language filter defaults on, persists, syncs and reaches reque
     });
   });
   await page.locator('#autoStepTranslate').check();
-  // Automatic translation parameters now live in the shared configuration drawer.
-  await page.locator('#configureAutoTranslate').click();
+  // Enabling an already verified step opens its configuration drawer.
   await expect(page.locator('#postprocessSheet')).toBeVisible();
   await page.locator('#postprocessSkipTarget').check();
   await expect(page.locator('#autoTranslateSkipTarget')).toBeChecked();
@@ -1740,7 +1742,7 @@ test('Utilities use the vertical grouped tool navigation with arrow-key navigati
   await openLauncher(page);
   await page.locator('#toolboxAlignmentTab').click();
   await expect(page.locator('#toolboxToolNav')).toHaveAttribute('aria-orientation', 'vertical');
-  await expect(page.locator('#toolboxToolNav .toolbox-tab')).toHaveCount(14);
+  await expect(page.locator('#toolboxToolNav .toolbox-tab:visible')).toHaveCount(9);
 
   // 媒体工具依次为文稿匹配、烧录、口播对齐、提取音频、生成波形；隐藏的媒体重组不参与键盘导航。
   await page.locator('#toolboxAlignmentTab').focus();
@@ -2194,6 +2196,7 @@ test('local runtime accepts a custom root directory in Settings', async ({ page 
 
 test('LLM settings refill the saved key and save only after a successful connection test', async ({ page }) => {
   await openLauncher(page);
+  await page.locator('#navAI').click();
   await page.locator('#toolboxLlmTab').click();
   await page.locator('#openLlmSettings').click();
   await page.evaluate(async () => {
@@ -2211,7 +2214,8 @@ test('LLM settings refill the saved key and save only after a successful connect
   });
 
   await expect(page.locator('#llmApiKey')).toHaveValue('sk-saved-for-test');
-  await expect(page.locator('#llmKeyStatus')).toHaveText('已从本地环境读取密钥 sk-…mock');
+  await expect(page.locator('#llmKeyStatus')).toBeHidden();
+  await expect(page.locator('#postprocessProviderStatus')).toHaveText('DeepSeek · 密钥已配置');
   await page.locator('#llmApiKey').fill('sk-entered-for-test');
   await page.evaluate(() => {
     const callBackend = window.MAWLauncher.callBackend;
@@ -2236,6 +2240,7 @@ test('LLM settings refill the saved key and save only after a successful connect
 
 test('Get models reports invalid key format beside the key without a bridge traceback', async ({ page }) => {
   await openLauncher(page);
+  await page.locator('#navAI').click();
   await page.locator('#toolboxLlmTab').click();
   await page.locator('#openLlmSettings').click();
   await page.evaluate(() => {
@@ -2254,6 +2259,7 @@ test('Get models reports invalid key format beside the key without a bridge trac
 
 test('Custom provider labels and missing-key errors follow the selected language', async ({ page }) => {
   await openLauncher(page);
+  await page.locator('#navAI').click();
 
   const customOption = page.locator('#postprocessProvider option[value="custom"]');
   const settingsCustomOption = page.locator('#llmProvider option[value="custom"]');
@@ -2487,6 +2493,7 @@ test('LLM native bridge failure does not echo a candidate key into status or log
 
 test('LLM HTTP failures give provider-aware actions without showing the key', async ({ page }) => {
   await openLauncher(page);
+  await page.locator('#navAI').click();
   await page.locator('#toolboxLlmTab').click();
   await page.locator('#openLlmSettings').click();
   await page.locator('#llmApiKey').fill('test-only-key');
@@ -3512,11 +3519,14 @@ test('left navigation switches pages, keeps batch mode in sync, and returns from
   await page.locator('#navToolbox').click();
   await expect(page.locator('#toolboxBackToTranscribe')).toBeHidden();
   await expect(page.locator('#toolboxConfigOnlyHint')).toBeHidden();
+  await expect(page.locator('#toolboxMatchTab')).toHaveAttribute('aria-selected', 'true');
+  await page.locator('#toolboxReplaceTab').click();
   await expect(page.locator('#runFixedProcess')).toBeVisible();
 });
 
 test('AI cleanup notes persist in the automatic plan and reach the manual request', async ({ page }) => {
   await openLauncher(page);
+  await page.locator('#navAI').click();
   await page.evaluate(() => {
     Object.assign(window.MAWLauncher.config.postprocessProviders.find(p => p.id === 'deepseek'),
       { verified: true, hasApiKey: true, hasBaseUrl: true, hasModel: true });
@@ -3550,6 +3560,7 @@ test('AI cleanup notes persist in the automatic plan and reach the manual reques
 
 async function prepareDeferredAiLauncher(page, entry) {
   await openLauncher(page);
+  await page.locator('#navAI').click();
   await page.evaluate(() => {
     Object.assign(window.MAWLauncher.config.postprocessProviders.find(p => p.id === 'deepseek'),
       { verified: true, hasApiKey: true, hasBaseUrl: true, hasModel: true });

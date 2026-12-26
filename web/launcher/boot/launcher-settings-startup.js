@@ -40,7 +40,7 @@ function moveSettingsFocus(event) {
 }
 function openSettings(sectionId = "", focusId = "") {
   selectSettingsTab(settingsTabForSection(sectionId) || activeSettingsTab);
-  if (activePage !== "settings") settingsReturnPage = activePage;
+  if (activePage !== "settings") settingsReturnPage = currentNavPage();
   showPage("settings");
   const settings = $("pageSettings");
   const notice = $("errorNotice");
@@ -319,7 +319,7 @@ async function init() {
   $("maxLen").value = state.config.maxLen || "";
   $("minWords").value = state.config.minWords || "";
   $("maxWords").value = state.config.maxWords || "";
-  syncTestRun(); syncThumbnailFields(); renderChevron("advancedCard"); renderLanguage({ syncPaths: true });
+  syncTestRun(); syncThumbnailFields(); renderLanguage({ syncPaths: true });
   appendLog(launcherRuntime.backend === "real" ? "MAW launcher ready." : "[mock] Static browser demo mode enabled.");
   setStatus(t("ready"));
   revealLauncher();

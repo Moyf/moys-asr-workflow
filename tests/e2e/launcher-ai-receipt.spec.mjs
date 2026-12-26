@@ -16,7 +16,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function runTool(page, tab, response) {
-  await page.locator('#navToolbox').click();
+  await page.locator('#navAI').click();
   await page.locator(tab).click();
   await page.locator('#toolboxInputPath').fill('source.mosp');
   await page.evaluate(data => {
@@ -65,8 +65,9 @@ test('automatic translation remains visible in the completed workflow after late
     };
     runtime.onBackendEvent({ type: 'dropMedia', path: 'D:\\Demo\\one.wav' });
   });
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('fixture');
+  await page.locator('#asrModelDone').click();
   await page.locator('#start').click();
   const send = data => page.evaluate(event => window.MAWLauncher.onBackendEvent(event), data);
   await send({ type: 'postprocess_pipeline', step: 'translate', stage: 'step_done',
@@ -81,4 +82,7 @@ test('automatic translation remains visible in the completed workflow after late
   await expect(chain).not.toContainText('private-');
   await expect(chain.locator('span').filter({ hasText: '2 → 0' })).toHaveCount(1);
   await chain.screenshot({ path: info.outputPath('translation-chain.png') });
+  await page.setViewportSize({ width: 420, height: 800 });
+  expect(await chain.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await chain.screenshot({ path: info.outputPath('translation-chain-narrow.png') });
 });

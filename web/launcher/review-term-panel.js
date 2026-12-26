@@ -34,8 +34,16 @@ export function reviewTermLists(terms, inactiveTerms = []) {
   return { active, inactive };
 }
 
-// One panel per review. Its only durable operation is an explicit bridge call
-// carrying a short pair. Re-rendering the manuscript never loads a dictionary.
+export function matchingTerms(draft, terms, visible) {
+  const text = visible.filter(i => draft.canUnify(i))
+    .map(i => draft.resultRows(i)[0].text).join("\n");
+  return terms.filter(pair => text.includes(pair.source))
+    .map(pair => ({ pair, count: planTerm(draft, pair, visible).count }))
+    .filter(hit => hit.count > 0).sort((a, b) => b.count - a.count);
+}
+
+// The preference contains only an opt-in flag; the pairs stay in the native store.
+const autoKey = "maw.review.matchLocalTerms";
 export function createTermPanel({ draft, bridge, label, part, tool, time, focus, visible, navigate, render, undo }) {
   const name = key => label("term_" + key);
   const root = part("details", "review-options-list");
@@ -111,6 +119,39 @@ export function createTermPanel({ draft, bridge, label, part, tool, time, focus,
     recover.hidden = true;
   });
   const refresh = control("Load", "library", () => request("list_review_terms", {}));
+  const heading = part("summary", "", name("title"));
+  const matches = part("div", "review-term-matches");
+  matches.id = "reviewTermMatches";
+  const automatic = part("input", "");
+  automatic.type = "checkbox";
+  automatic.id = "reviewTermAuto";
+  try { automatic.checked = localStorage.getItem(autoKey) === "1"; } catch { /* session only */ }
+  const preference = part("label", "check-field");
+  preference.append(automatic, part("span", "", name("auto")));
+  automatic.onchange = () => {
+    try { localStorage.setItem(autoKey, automatic.checked ? "1" : "0"); } catch { /* session only */ }
+    if (automatic.checked) void request("list_review_terms", {});
+  };
+  let mounted = false, lastScope, lastChange, lastTerms;
+  function scanLibrary() {
+    const scope = visible(), change = draft.undo.at(-1);
+    if (lastScope === scope && lastChange === change && lastTerms === terms) return;
+    lastScope = scope;
+    lastChange = change;
+    lastTerms = terms;
+    matches.replaceChildren();
+    const hits = terms.length ? matchingTerms(draft, terms, scope) : [];
+    heading.textContent = name("title") + (hits.length ? " · " + name("hits").replace("{count}", hits.length) : "");
+    matches.hidden = !hits.length;
+    for (const { pair, count } of hits) {
+      const button = tool(`${pair.source} → ${pair.target} ×${count}`, () => {
+        if (!button.isConnected || disposed) return;
+        stored.value = String(terms.indexOf(pair));
+        stored.onchange();
+      });
+      matches.append(button);
+    }
+  }
   const save = control("Save", "save", () => {
     if (!valid()) return;
     if (inactive.some(item => item.source === pair().source)) {
@@ -224,6 +265,7 @@ export function createTermPanel({ draft, bridge, label, part, tool, time, focus,
       rows.forEach((term, index) => select.add(new Option(term.source + " → " + term.target, String(index))));
     }
     options(stored, terms, "choose");
+    scanLibrary();
     stored.hidden = !terms.length;
     options(picker, inactive, "inactive_choose");
     toggle.textContent = name("inactive").replace("{count}", inactive.length);
@@ -267,9 +309,9 @@ export function createTermPanel({ draft, bridge, label, part, tool, time, focus,
   };
   buttons.append(suggest, preview, save);
   library.append(refresh, remove);
-  body.append(source, target, buttons, library, stored, toggle, manager, prompt, status,
+  body.append(preference, matches, source, target, buttons, library, stored, toggle, manager, prompt, status,
     part("span", "review-context", name("scope")), summary, apply, recover, locations);
-  root.append(part("summary", "", name("title")), body);
+  root.append(heading, body);
   root.ontoggle = () => {
     prompt.replaceChildren();
     if (!root.open || disposed) return expand(false);
@@ -291,6 +333,9 @@ export function createTermPanel({ draft, bridge, label, part, tool, time, focus,
   return {
     mount(container) {
       container.append(root);
+      scanLibrary();
+      if (!mounted && automatic.checked) void request("list_review_terms", {});
+      mounted = true;
       update();
     },
     update,

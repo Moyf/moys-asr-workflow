@@ -32,20 +32,70 @@ function localizedPresetError(detail) {
 }
 function copyPresetOptions(options) { return JSON.parse(JSON.stringify(options)); }
 function stablePresetString(options) { return JSON.stringify(options, Object.keys(options).sort()); }
+function currentModelBinding() {
+  return {
+    providerId: $("provider").value,
+    modelId: $("model").value,
+    custom: isCustomOpenAiModel() ? $("openaiModel").value.trim() : "",
+  };
+}
+function bindingLabel(binding) {
+  const service = state.config.providers.find(item => item.id === binding.providerId);
+  const model = service?.models.find(item => item.id === binding.modelId);
+  const label = service ? localizedSelectLabel("provider", service) : binding.providerId;
+  return [...new Set([label, binding.custom || model?.label || binding.modelId])].join(" · ");
+}
+function matchesCurrentModel(binding) {
+  const current = currentModelBinding();
+  return current.providerId === binding.providerId && current.modelId === binding.modelId &&
+    current.custom === (binding.custom || "");
+}
+function activatePresetModel(binding) {
+  if (!binding || matchesCurrentModel(binding)) return;
+  const service = state.config.providers.find(item => item.id === binding.providerId);
+  const option = [...$("provider").options].find(item => item.value === binding.providerId);
+  if ($("provider").disabled || !option || option.disabled || !service?.models.some(item => item.id === binding.modelId)) {
+    throw new Error(t("asr_missing_model"));
+  }
+  if ($("provider").value !== binding.providerId) {
+    $("provider").value = binding.providerId;
+    $("provider").dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  if ($("model").value !== binding.modelId) {
+    $("model").value = binding.modelId;
+    $("model").dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  if (isCustomOpenAiModel()) {
+    $("openaiModel").value = binding.custom || "";
+    $("openaiModel").dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+function presetModified() {
+  return Boolean(currentAsrPreset.snapshot && (
+    (currentAsrPreset.binding && !matchesCurrentModel(currentAsrPreset.binding)) ||
+    stablePresetString(collectAsrPreset()) !== stablePresetString(currentAsrPreset.snapshot)
+  ));
+}
 function renderCurrentAsrPreset() {
-  const hasPreset = Boolean(currentAsrPreset.name);
-  $("currentAsrPresetPrefix").classList.toggle("hidden", !hasPreset);
-  $("currentAsrPresetName").textContent = currentAsrPreset.name || t("preset_unselected");
-  const modified = Boolean(currentAsrPreset.name && currentAsrPreset.snapshot && stablePresetString(collectAsrPreset()) !== stablePresetString(currentAsrPreset.snapshot));
+  const name = currentAsrPreset.name || t("asr_preset_menu");
+  const modified = presetModified();
+  const choice = $("asrPresetChoice");
+  const label = $("currentAsrPresetName");
+  if (label.textContent !== name) label.textContent = name;
   $("currentAsrPresetModified").classList.toggle("hidden", !modified);
-  $("currentAsrPresetName").classList.toggle("preset-is-modified", modified);
+  const description = modified ? presetMessage("asr_changed", { name }) : name;
+  choice.setAttribute("aria-label", t("preset_manage_title") + " · " + description);
+  if (modified) choice.dataset.title = description;
+  else delete choice.dataset.title;
+  $("saveAsrPresetAs").textContent = t(currentAsrPreset.name ? "asr_save_as" : "asr_save");
   $("updateCurrentAsrPreset").classList.toggle("hidden", !modified);
 }
-function setCurrentAsrPreset(name, options) {
-  currentAsrPreset = { name: String(name || ""), snapshot: options ? copyPresetOptions(options) : null };
+function setCurrentAsrPreset(name, options, binding = null) {
+  currentAsrPreset = { name: String(name || ""), snapshot: options ? copyPresetOptions(options) : null, binding };
   renderCurrentAsrPreset();
   renderAsrPresetList();
   updatePresetActionAvailability();
+  launcherWorkflow?.refresh();
 }
 function clearCurrentAsrPreset() { setCurrentAsrPreset("", null); }
 function showAsrPresetStatus(message = "") {
@@ -173,6 +223,7 @@ function selectedAsrPreset() { return presetManager.items.find((item) => item.na
 function updatePresetActionAvailability() {
   const item = selectedAsrPreset();
   const selected = Boolean(item);
+  renderPresetBinding(item);
   ["loadAsrPreset", "updateAsrPreset", "copyAsrPreset", "deleteAsrPreset"].forEach((id) => { $(id).disabled = !selected; });
   if (!selected) return;
   const active = item.name === currentAsrPreset.name;
@@ -322,44 +373,142 @@ async function openAsrPresetManager() {
   }
 }
 function closeAsrPresetManager() {
+  ++presetLoadId;
   $("asrPresetModal").classList.add("hidden");
   const previous = presetManager.previousFocus;
   presetManager.previousFocus = null;
   if (previous?.isConnected) previous.focus();
 }
-function nextDefaultPresetName() {
-  const base = t("preset_default_name");
-  for (let index = 1; index <= 50; index++) {
-    const candidate = index === 1 ? base : `${base} ${index}`;
-    if (!presetManager.items.some((item) => item.name.toLocaleLowerCase() === candidate.toLocaleLowerCase())) return candidate;
-  }
-  return `${base} ${Date.now()}`;
+function openAsrSaveDialog() {
+  const dialog = $("asrSaveDialog");
+  $("asrSaveForm").reset();
+  $("asrNewName").setCustomValidity("");
+  $("asrBindingPreview").textContent = bindingLabel(currentModelBinding());
+  dialog.showModal();
+  $("asrNewName").focus();
 }
-async function createPresetFromForm() {
-  const name = $("asrPresetName").value.trim() || nextDefaultPresetName();
+$("asrSaveCancel").onclick = () => $("asrSaveDialog").close();
+$("asrNewName").oninput = () => $("asrNewName").setCustomValidity("");
+$("asrSaveForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const name = $("asrNewName"), save = $("asrSaveApply");
+  if (save.disabled || !name.reportValidity()) return;
   const options = collectAsrPreset();
-  const result = await bridge("recognition_presets", { action: "create", name, description: $("asrPresetDescription").value, options });
-  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
-  await refreshAsrPresetLibrary({ keepSelection: false });
-  selectAsrPreset(result.name);
-  setSharedPromptContext(options.promptContext);
-  setCurrentAsrPreset(result.name, options);
-  showAsrPresetStatus(`${t("preset_saved")}：${result.name}`);
-  setPresetManagerStatus(`${t("preset_saved")}：${result.name}`);
-  $("asrPresetName").focus();
-  $("asrPresetName").select();
-}
-async function loadSelectedAsrPreset() {
-  const item = selectedAsrPreset();
-  if (!item) { setPresetManagerStatus(t("preset_select_required")); return; }
-  const result = await bridge("recognition_presets", { action: "load", name: item.name });
-  if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
-  try { applyAsrPreset(result.options); }
-  catch (error) { setPresetManagerStatus(`${t("preset_failed")}: ${error.message}`); return; }
-  setCurrentAsrPreset(result.name, result.options);
+  const binding = $("asrBind").checked ? currentModelBinding() : null;
+  save.disabled = true;
+  try {
+    const result = await bridge("recognition_presets", {
+      action: "create", name: name.value.trim(), description: $("asrNewDescription").value, options, binding,
+    });
+    if (!result.ok) {
+      name.setCustomValidity(localizedPresetError(result.detail) || t("preset_failed"));
+      name.reportValidity();
+      return;
+    }
+    $("asrSaveDialog").close();
+    setCurrentAsrPreset(result.name, options, binding);
+    const message = t("preset_saved") + " · " + result.name;
+    if (!$("asrPresetModal").classList.contains("hidden")) {
+      $("asrPresetSearch").value = "";
+      await refreshAsrPresetLibrary({ keepSelection: false });
+      selectAsrPreset(result.name);
+      setPresetManagerStatus(message);
+    } else showAsrPresetStatus(message);
+  } finally { save.disabled = false; }
+});
+let presetLoadId = 0;
+async function loadAsrPresetByName(name, manager = false) {
+  const message = manager ? setPresetManagerStatus : showAsrPresetStatus;
+  if (presetModified() && !await confirmAction(presetMessage("asr_discard", { name: currentAsrPreset.name }))) return;
+  const request = ++presetLoadId;
+  const result = await bridge("recognition_presets", { action: "load", name });
+  if (request !== presetLoadId || (manager && selectedAsrPreset()?.name !== name)) return;
+  if (!result.ok) { message(t("preset_failed") + " · " + localizedPresetError(result.detail)); return; }
+  try {
+    activatePresetModel(result.binding);
+    applyAsrPreset(result.options);
+  } catch (error) { message(t("preset_failed") + " · " + error.message); return; }
+  setCurrentAsrPreset(result.name, result.options, result.binding);
   showAsrPresetStatus(result.missingHotwords ? t("preset_missing") : "");
-  closeAsrPresetManager();
+  if (manager) closeAsrPresetManager();
 }
+function loadSelectedAsrPreset() {
+  const item = selectedAsrPreset();
+  if (item) return loadAsrPresetByName(item.name, true);
+  setPresetManagerStatus(t("preset_select_required"));
+}
+function renderPresetBinding(item) {
+  $("asrBindingRow").hidden = !item;
+  if (!item) return;
+  const binding = item.binding;
+  $("asrBindingName").textContent = binding ? presetMessage("asr_bound", { model: bindingLabel(binding) }) : t("asr_follow");
+  const bind = $("asrBindCurrent");
+  bind.hidden = Boolean(binding && matchesCurrentModel(binding));
+  bind.textContent = t(binding ? "asr_rebind" : "asr_bind_current");
+  bind.title = bindingLabel(currentModelBinding());
+  $("asrUnbind").hidden = !binding;
+}
+async function changePresetBinding(binding) {
+  const item = selectedAsrPreset();
+  if (!item) return;
+  const result = await bridge("recognition_presets", { action: "bind", name: item.name, binding });
+  if (!result.ok) { setPresetManagerStatus(localizedPresetError(result.detail)); return; }
+  if (currentAsrPreset.name === item.name) currentAsrPreset.binding = binding;
+  item.binding = binding;
+  renderCurrentAsrPreset();
+  updatePresetActionAvailability();
+  setPresetManagerStatus(binding ? presetMessage("asr_bound", { model: bindingLabel(binding) }) : t("asr_follow"));
+}
+$("asrBindCurrent").onclick = () => changePresetBinding(currentModelBinding());
+$("asrUnbind").onclick = () => changePresetBinding(null);
+
+function setupAsrPresetMenu() {
+  const menu = $("asrPresetMenu"), trigger = $("asrPresetChoice"), list = $("asrPresetChoices");
+  let revision = 0;
+  function position() {
+    const rect = trigger.getBoundingClientRect();
+    const above = innerHeight - rect.bottom < 240 && rect.top > innerHeight - rect.bottom;
+    menu.style.right = Math.max(8, innerWidth - rect.right) + "px";
+    menu.style.top = above ? "auto" : rect.bottom + 8 + "px";
+    menu.style.bottom = above ? innerHeight - rect.top + 8 + "px" : "auto";
+    menu.style.maxHeight = (above ? rect.top : innerHeight - rect.bottom) - 16 + "px";
+  }
+  menu.addEventListener("beforetoggle", async event => {
+    const generation = ++revision;
+    if (event.newState !== "open") return;
+    position();
+    list.replaceChildren();
+    const result = await bridge("asr_preset_library");
+    if (revision !== generation) return;
+    if (!result.ok) showAsrPresetStatus(localizedPresetError(result.detail) || t("preset_failed"));
+    const names = (result.items || []).filter(item => item.valid).map(item => item.name);
+    for (const name of [...names, ""]) {
+      const entry = document.createElement("button");
+      entry.type = "button";
+      entry.textContent = name || t("asr_preset_off");
+      entry.setAttribute("aria-pressed", String(name === currentAsrPreset.name));
+      entry.onclick = () => {
+        if (!name) { ++presetLoadId; clearCurrentAsrPreset(); }
+        else if (name !== currentAsrPreset.name || presetModified()) void loadAsrPresetByName(name);
+      };
+      list.append(entry);
+    }
+    if (menu.matches(":popover-open")) list.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
+  menu.addEventListener("click", event => {
+    if (event.target.closest("button")) { menu.hidePopover(); trigger.focus(); }
+  }, true);
+  menu.addEventListener("keydown", event => {
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+    event.preventDefault();
+    const items = [...menu.querySelectorAll("button")].filter(item => item.offsetHeight);
+    const index = items.indexOf(document.activeElement);
+    items[(index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+  });
+  window.addEventListener("resize", () => { if (menu.matches(":popover-open")) position(); });
+  $("saveAsrPresetAs").onclick = openAsrSaveDialog;
+}
+setupAsrPresetMenu();
 let presetInfoSaving = false;
 async function saveSelectedPresetInfoOnBlur() {
   if (presetInfoSaving) return;
@@ -389,25 +538,27 @@ async function updateSelectedAsrPreset() {
   if (!item) { setPresetManagerStatus(t("preset_select_required")); return; }
   if (item.name !== currentAsrPreset.name && !await confirmAction(presetMessage("preset_confirm_update", { name: item.name }))) return;
   const options = collectAsrPreset();
-  const result = await bridge("recognition_presets", { action: "update", name: item.name, options });
+  const binding = item.binding ? currentModelBinding() : null;
+  const result = await bridge("recognition_presets", { action: "update", name: item.name, options, binding });
   if (!result.ok) { setPresetManagerStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`); return; }
   await refreshAsrPresetLibrary();
   setSharedPromptContext(options.promptContext);
-  setCurrentAsrPreset(item.name, options);
+  setCurrentAsrPreset(item.name, options, binding);
   setPresetManagerStatus(`${t("preset_updated")}：${item.name}`);
 }
 async function updateCurrentAsrPresetFromForm() {
   const name = currentAsrPreset.name;
   if (!name || !currentAsrPreset.snapshot) return;
   const options = collectAsrPreset();
-  const result = await bridge("recognition_presets", { action: "update", name, options });
+  const binding = currentAsrPreset.binding ? currentModelBinding() : null;
+  const result = await bridge("recognition_presets", { action: "update", name, options, binding });
   if (!result.ok) {
     if (/preset not found/iu.test(String(result.detail || ""))) clearCurrentAsrPreset();
     showAsrPresetStatus(`${t("preset_failed")}: ${localizedPresetError(result.detail)}`);
     return;
   }
   setSharedPromptContext(options.promptContext);
-  setCurrentAsrPreset(name, options);
+  setCurrentAsrPreset(name, options, binding);
   showAsrPresetStatus(`${t("preset_updated")}：${name}`);
 }
 async function copySelectedAsrPreset() {
@@ -498,7 +649,7 @@ $("asrPresetList").addEventListener("click", (event) => {
   if (isDoubleClick) { void loadSelectedAsrPreset(); return; }
   selectAsrPreset(name);
 });
-$("saveAsrPreset").addEventListener("click", () => { void createPresetFromForm(); });
+$("saveAsrPreset").addEventListener("click", () => { openAsrSaveDialog(); });
 $("loadAsrPreset").addEventListener("click", () => { void loadSelectedAsrPreset(); });
 $("asrPresetName").addEventListener("blur", () => { void saveSelectedPresetInfoOnBlur(); });
 $("asrPresetDescription").addEventListener("blur", () => { void saveSelectedPresetInfoOnBlur(); });
@@ -508,7 +659,7 @@ $("deleteAsrPreset").addEventListener("click", () => { void deleteSelectedAsrPre
 $("asrPresetModal").addEventListener("keydown", (event) => {
   if (event.key === "Escape") { event.preventDefault(); closeAsrPresetManager(); return; }
   if (event.key !== "Tab") return;
-  const focusable = Array.from($("asrPresetModal").querySelectorAll("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])")).filter((element) => !element.closest(".hidden"));
+  const focusable = Array.from($("asrPresetModal").querySelectorAll("button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])")).filter((element) => !element.closest(".hidden,[hidden]"));
   if (!focusable.length) return;
   const first = focusable[0]; const last = focusable[focusable.length - 1];
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -518,7 +669,7 @@ $("asrPresetModal").addEventListener("wheel", (event) => {
   event.stopPropagation();
   if (!event.target.closest(".asr-preset-list, .asr-preset-details, textarea")) event.preventDefault();
 }, { passive: false });
-["advancedOptionsGrid", "qwenAudioOptions", "sonioxContextOptions", "openaiAdvancedOptions"].forEach((id) => {
+["advancedOptionsGrid", "asrModelSheet"].forEach((id) => {
   $(id)?.addEventListener("input", renderCurrentAsrPreset);
   $(id)?.addEventListener("change", renderCurrentAsrPreset);
 });

@@ -292,6 +292,14 @@ MAWE_EDITOR_BRIDGE = Object.freeze({
 });
 setOnboardingEditor(MAWE_EDITOR_BRIDGE);
 if (new URLSearchParams(window.location.search).get('maw-webview') === '1') {
+  const syncNativeTitle = async () => {
+    try {
+      await window.pywebview?.api?.editor_title_locale?.(document.documentElement.lang);
+    } catch (_) { /* Keep the initial title if the window is closing. */ }
+  };
+  window.addEventListener('pywebviewready', syncNativeTitle);
+  document.addEventListener('mawe:languagechange', syncNativeTitle);
+  void syncNativeTitle();
   const enableNativeClose = async () => {
     try {
       if (await window.pywebview?.api?.editor_close_available?.() !== true) return;

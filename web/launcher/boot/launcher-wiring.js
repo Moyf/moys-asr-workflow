@@ -37,7 +37,7 @@ $("start").addEventListener("click", async () => {
   if (lastDelivery?.media === payload.mediaPath && payload.srtPath === lastDelivery.output) {
     payload.srtPath = lastDelivery.requested;
   }
-  const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload));
+  const result = await submitLauncherTask(payload.mediaPath, () => startBackgroundTask("start_transcription", payload), payload);
   if (result.ok && result.taskId && result.outputPath) {
     lastDelivery = { media: payload.mediaPath, requested: payload.srtPath, output: result.outputPath };
   }

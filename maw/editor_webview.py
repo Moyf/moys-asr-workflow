@@ -14,7 +14,8 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 
 from maw.file_mutex import file_mutex
-from maw.ui_locale import ui_message
+from maw.gui_platform import asset_path
+from maw.ui_locale import UI_LOCALES, normalize_ui_preference, ui_message
 
 # Destinations of the Editor About links. Never forward arbitrary navigation
 # or query parameters to the OS and never load an external page in this window.
@@ -175,6 +176,13 @@ def editor_instance(path: Path) -> Iterator[None]:
         yield
 
 
+def _editor_title(lang: str) -> str:
+    return ui_message(
+        lang, zh="MAWE 字幕编辑器", traditional="MAWE 字幕編輯器",
+        ja="MAWE 字幕エディター", en="MAWE Subtitle Editor",
+    )
+
+
 def _bind_project_drop(view, server, allowed_pages, guarded):
     """Receive WebView2's native File objects, never a path supplied by page script."""
     def receive(_sender, args):
@@ -239,7 +247,7 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: 
                 webview.settings.pop(key, None)
     try:
         window = webview.create_window(
-            "MAW Editor · WebView",
+            _editor_title(lang),
             url=url,
             width=1280,
             height=860,
@@ -267,7 +275,10 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: 
         worker = Thread(target=server.serve_forever, name="maw-webview-editor-server", daemon=True)
         worker.start()
         try:
-            webview.start(gui=gui)
+            if protected_host:
+                webview.start(gui=gui, icon=str(asset_path("assets/mose.ico")))
+            else:
+                webview.start(gui=gui)
         finally:
             server.shutdown()
             worker.join()
@@ -281,10 +292,15 @@ def run_editor_window(server: ThreadingHTTPServer, lang: str, *, follow_system: 
         except Exception:
             return False
 
-    # An individually exposed function avoids giving pywebview an object whose
+    def editor_title_locale(locale):
+        language = normalize_ui_preference(locale)
+        if language in UI_LOCALES and editor_close_available():
+            window.set_title(_editor_title(language))
+
+    # Individually exposed functions avoid giving pywebview an object whose
     # arbitrary dotted attributes can be resolved by the JS API dispatcher.
     try:
-        window.expose(editor_close_available)
+        window.expose(editor_close_available, editor_title_locale)
     except Exception:
         restore_settings()
         serve_window()

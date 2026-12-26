@@ -1,4 +1,4 @@
-"""Portable, model-independent Launcher recognition presets (no credentials)."""
+"""Portable Launcher recognition presets with an optional model binding (no credentials)."""
 
 from __future__ import annotations
 
@@ -96,6 +96,23 @@ def validate_options(options: object) -> dict:
     return dict(options)
 
 
+def validate_model_binding(binding: object) -> dict[str, str] | None:
+    """Keep the portable identifier separate from service settings and credentials."""
+    if binding is None:
+        return None
+    fields = ("providerId", "modelId", "custom")
+    if not isinstance(binding, dict) or set(binding) - set(fields):
+        raise ValueError("Invalid preset model binding")
+    values = {}
+    for key in fields:
+        value = binding.get(key, "")
+        if (not isinstance(value, str) or len(value) > 512 or not value.isprintable()
+                or "://" in value or (key != "custom" and not value.strip())):
+            raise ValueError("Invalid preset model binding")
+        values[key] = value.strip()
+    return values
+
+
 def _read_document(path: Path) -> dict:
     if path.is_symlink() or not path.is_file():
         raise ValueError("Preset must be a regular file")
@@ -106,6 +123,7 @@ def _read_document(path: Path) -> dict:
         raise ValueError("Unsupported preset format")
     return {
         "options": validate_options(data.get("options")),
+        "binding": validate_model_binding(data.get("binding")),
         "description": validate_description(data.get("description", "")),
     }
 
@@ -119,13 +137,15 @@ def read_preset_document(path: Path) -> dict:
     return _read_document(Path(path))
 
 
-def write_preset(path: Path, options: object, description: str = "", *, overwrite: bool = True) -> None:
+def write_preset(path: Path, options: object, description: str = "", *, overwrite: bool = True, binding: object = None) -> None:
     target = Path(path)
     data = {
         "schema": SCHEMA,
         "description": validate_description(description),
         "options": validate_options(options),
     }
+    if binding is not None:
+        data["binding"] = validate_model_binding(binding)
     text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     if len(text.encode("utf-8")) > MAX_PRESET_BYTES:
         raise ValueError("Preset is too large")
@@ -187,7 +207,7 @@ def _find_name_collision(directory: Path, name: str, *, exclude: Path | None = N
     return ""
 
 
-def create_preset(directory: Path, name: object, options: object, description: object = "") -> str:
+def create_preset(directory: Path, name: object, options: object, description: object = "", *, binding: object = None) -> str:
     root = Path(directory).expanduser().resolve(strict=True)
     safe_name = validate_preset_name(name)
     clean_description = validate_description(description)
@@ -196,7 +216,7 @@ def create_preset(directory: Path, name: object, options: object, description: o
     if collision:
         raise FileExistsError(f"A preset named {collision[:-5]} already exists")
     target = preset_path(root, safe_name, allow_missing=True)
-    write_preset(target, safe_options, clean_description, overwrite=False)
+    write_preset(target, safe_options, clean_description, overwrite=False, binding=binding)
     return safe_name
 
 
@@ -218,6 +238,7 @@ def list_presets(directory: Path) -> list[dict]:
             validate_preset_name(name)
             document = read_preset_document(path)
             entry["description"] = document["description"]
+            entry["binding"] = document["binding"]
             entry["valid"] = True
         except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as error:
             entry["detail"] = str(error) or "Invalid preset file"
@@ -338,7 +359,7 @@ def rename_preset(directory: Path, old_name: object, new_name: object, descripti
         raise FileExistsError(f"A preset named {collision[:-5]} already exists")
     new_path = root / f"{safe_new_name}.json"
     if old_path.name == new_path.name:
-        write_preset(old_path, document["options"], clean_description)
+        write_preset(old_path, document["options"], clean_description, binding=document["binding"])
         return safe_new_name
 
     if old_path.name.casefold() == new_path.name.casefold():
@@ -347,7 +368,7 @@ def rename_preset(directory: Path, old_name: object, new_name: object, descripti
         try:
             temporary.rename(new_path)
             try:
-                write_preset(new_path, document["options"], clean_description)
+                write_preset(new_path, document["options"], clean_description, binding=document["binding"])
             except BaseException:
                 new_path.rename(old_path)
                 raise
@@ -357,7 +378,7 @@ def rename_preset(directory: Path, old_name: object, new_name: object, descripti
             raise
         return safe_new_name
 
-    write_preset(new_path, document["options"], clean_description, overwrite=False)
+    write_preset(new_path, document["options"], clean_description, overwrite=False, binding=document["binding"])
     try:
         old_path.unlink()
     except OSError:
