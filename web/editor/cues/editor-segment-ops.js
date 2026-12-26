@@ -2,6 +2,7 @@ import { captureForgeSeam, showForgeSeam } from '../ui/editor-forge.js';
 import { captureVisibleCueListVisualAnchor } from './editor-cue-list-anchor.js';
 import { commitCuePanelEdit } from './editor-cue-panel.js';
 import { finishEdit } from './editor-inline-edit.js';
+import { prepareOverlayDeletion } from './overlay-track.js';
 import { commitMergeAndCapture, showMergeSeparatorNotice } from './editor-merge-separator.js';
 import { clearSelection, selectOnly, selectOnlyExtension } from './editor-selection.js';
 import { syncTimelineGroupRanges } from './editor-text-cleanup.js';
@@ -740,7 +741,7 @@ export function initMaweSegmentOps() {
   //   当被删的是 head：前段为空，整段后段重组（与之前的"head 晋升"语义吻合）
   //   当被删的是 ref：head 仍是 head，但 group 被切成两块——这是用户原话
   //     "删除中间的 3 → 4 变 head，5 改 ref→4"
-  function deleteSegments(idxs, extensionSelection = null) {
+  function deleteSegments(idxs, extensionSelection = null, overlaySelection = []) {
     const sorted = [...new Set(idxs)].filter(index => Number.isInteger(index) && index >= 0 && index < MaweBoot.DATA.segments.length)
       .sort((a, b) => a - b);
     if (!sorted.length) return;
@@ -769,7 +770,8 @@ export function initMaweSegmentOps() {
         });
       }
     }
-    const count = sorted.length + extensionIndices.size;
+    const overlay = overlaySelection.length ? prepareOverlayDeletion(overlaySelection) : null;
+    const count = sorted.length + extensionIndices.size + (overlay?.count || 0);
     return MaweCommands.run(`删除 ${count} 条字幕`, (command) => {
       // Hidden or unselected secondary cues stay in the project; only their orphaned bindings are removed.
       const removedBindings = removeDeletedCueBindings(multi, mainIds, extensionTrack, extensionIndices);
@@ -810,29 +812,33 @@ export function initMaweSegmentOps() {
       // 同样修正"刚被晋升为新 head 的段中"指向它的 ref：
       // splitGroups 写入的 refField.headIdx 是删除前的 idx，需要同样位移
       // 上面 shiftHeadIdx 已经覆盖（它扫所有 segments 的所有 ref）
+      overlay?.apply();
       clearSelection({ silent: true });
       MawePlaybackLoop.lastActive = -1;
-      command.commit({ cueList: true }, { text: `已删除 ${count} 条字幕`, undo: count > 1 });
+      command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) }, { text: `已删除 ${count} 条字幕`, undo: count > 1 });
     }, { captureView: true });
   }
 
 
 
-  function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.getActiveExtensionTrack()) {
+  function deleteExtensionSegments(indices, track = MaweMultiSubtitleCore.getActiveExtensionTrack(), overlaySelection = []) {
     if (!track || !indices?.length) return;
     const removeSet = new Set(indices.filter(index => Number.isInteger(index) && index >= 0 && index < track.segments.length));
     if (!removeSet.size) return;
+    const overlay = overlaySelection.length ? prepareOverlayDeletion(overlaySelection) : null;
+    const count = removeSet.size + (overlay?.count || 0);
     resetCuePanelBeforeDeletion();
-    return MaweCommands.run(`删除 ${removeSet.size} 条副字幕`, (command) => {
+    return MaweCommands.run(overlay ? `删除 ${count} 条字幕` : `删除 ${count} 条副字幕`, (command) => {
       // Pair selection is visual; an explicit secondary delete never touches the main track.
       const removedBindings = removeDeletedCueBindings(MaweMultiSubtitleCore.getMultiSubtitleState(), new Set(), track, removeSet);
       spliceDeletedExtensionSegments(track, removeSet);
+      overlay?.apply();
       clearSelection({ silent: true });
-      const message = `已删除 ${removeSet.size} 条副字幕`;
-      command.commit({ cueList: true }, {
-        text: removedBindings.length
-          ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message,
-        undo: removeSet.size > 1,
+      const message = `已删除 ${count} 条副字幕`;
+      const detail = removedBindings.length
+        ? `${message}，已解除 ${removedBindings.length} 组绑定，主字幕已保留` : message;
+      command.commit({ cueList: true, ...(overlay ? { waveform: 'full' } : {}) }, {
+        text: overlay ? `已删除 ${count} 条字幕` : detail, undo: count > 1,
       });
     }, { captureView: true });
   }
