@@ -3571,6 +3571,27 @@ test.describe('alignment scope', () => {
     });
   }
 
+  test('H keeps the trimmed unselected member colored when its group head is removed', async ({ page }) => {
+    await setup(page, true);
+    await page.evaluate(() => {
+      const segments = MaweMultiSubtitleCore.getActiveExtensionTrack().segments;
+      segments[1].color = { name: 'green', value: '#2ecc71', start: segments[1].start, end: segments[3].end };
+      for (const i of [2, 3]) segments[i].color_ref = { name: 'green', headIdx: 1 };
+      MaweMultiSubtitleCore.markMultiSubtitleDirty();
+    });
+    const before = await state(page);
+    const original = await extensionColorRefState(page);
+    page.once('dialog', dialog => dialog.accept());
+    await page.keyboard.press('h');
+    expect(await ranges(page)).toEqual([['sub0', 1000, 2500], ['sub2', 5000, 6500], ['sub3', 6500, 7100]]);
+    expect((await extensionColorRefState(page)).invalid).toEqual([]);
+    expect(await page.evaluate(() => MaweMultiSubtitleCore.getActiveExtensionTrack().segments[2].color))
+      .toEqual({ name: 'green', value: '#2ecc71', start: 6500, end: 7100 });
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await extensionColorRefState(page)).toEqual(original);
+    expect((await state(page)).project).toEqual(before.project);
+  });
+
   test('mixed binding selection aligns only bound cues even when opening the menu on the unbound member', async ({ page }) => {
     await setup(page, false);
     await cue(page, 3).click({ modifiers: ['ControlOrMeta'] });
