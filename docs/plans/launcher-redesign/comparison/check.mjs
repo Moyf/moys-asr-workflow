@@ -25,6 +25,24 @@ try {
     await $('#toolboxPanel').waitFor();
     await $('#p2File').waitFor({state:'attached'});
   };
+  const checkChoiceLayout = async (panel, count, key) => {
+    const groups = $('#'+panel+' .choices:visible');
+    assert.equal(await groups.count(),count,key);
+    for (const group of await groups.all()) {
+      const layout = await group.evaluate(node=>{
+        const label = document.getElementById(node.getAttribute('aria-labelledby')).getBoundingClientRect();
+        const box = node.getBoundingClientRect(), field = node.parentElement, style = getComputedStyle(field);
+        return {
+          gap:box.left-label.right,
+          center:(box.top+box.bottom-label.top-label.bottom)/2,
+          right:field.getBoundingClientRect().right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth)-box.right,
+          overflow:field.scrollWidth-field.clientWidth
+        };
+      });
+      assert.ok(layout.gap>=8 && Math.abs(layout.center)<1 && Math.abs(layout.right)<1 && layout.overflow<=1,
+        key+' '+JSON.stringify(layout));
+    }
+  };
   // Compare the rendered light theme against the original target-language control.
   const choiceStyle = async node => {
     await Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished));
@@ -209,14 +227,8 @@ try {
             assert.ok(pinBox.x >= hintBox.x+hintBox.width+8 || pinBox.y >= hintBox.y+hintBox.height+8,key);
           }
         }
-        if (width >= 390 && ['Match','ScriptAlignment','Alignment'].includes(name)) {
-          const offsets = await $('#'+panel+' .choices:visible').evaluateAll(groups=>groups.map(group=>{
-            const label = document.getElementById(group.getAttribute('aria-labelledby')).getBoundingClientRect();
-            const box = group.getBoundingClientRect(), field = group.parentElement;
-            const right = field.getBoundingClientRect().right - parseFloat(getComputedStyle(field).paddingRight);
-            return [Math.round(box.right-right), Math.round(box.y+box.height/2-label.y-label.height/2)];
-          }));
-          assert.deepEqual(offsets,name==='ScriptAlignment'?[[0,0]]:[[0,0],[0,0]],key);
+        if (['Match','ScriptAlignment','Alignment'].includes(name)) {
+          await checkChoiceLayout(panel,name==='ScriptAlignment'?1:2,key);
         }
         assert.equal(await $('#toolboxPanelSlot .check-field input[type=checkbox]:visible:not([role=switch])').count(),0,key);
         assert.equal(await $('#p2File').isVisible(),nav==='navAI'||['Match','Replace','Ocr','Timestamps'].includes(name),key);
@@ -292,6 +304,56 @@ try {
   await page.locator('[data-version=integrated]').click();
   await $('#pageTranscribe').waitFor();
   console.log('Startup preference and centered Workbench logo',logo);
+
+  // Workbench tiles used to bypass the new toolbox and show the snapshot's stacked fields.
+  await page.selectOption('#scene','workbench');
+  await $('#pageWorkbench').waitFor();
+  await $('[data-intent=retakes]').click();
+  await $('#p2File').waitFor({state:'attached'});
+  await $('[data-recording-mode=recording][aria-pressed=true]').waitFor();
+  await checkChoiceLayout('toolboxAlignmentPanel',2,'Workbench / retakes');
+  await screenshot('workbench-retakes');
+  await $('#toolboxAlignmentScriptModeText').click();
+  await $('#toolboxAlignmentScriptText').fill('保留校对文稿');
+  await $('#navWorkbench').click();
+  await $('#pageWorkbench').waitFor();
+  await $('[data-intent=script]').click();
+  await $('#toolboxScriptAlignmentPanel').waitFor();
+  await page.waitForFunction(()=>document.querySelector('#scene').value==='script');
+  await checkChoiceLayout('toolboxScriptAlignmentPanel',1,'Workbench / script');
+  await $('#navWorkbench').click();
+  await $('#pageWorkbench').waitFor();
+  await $('[data-intent=retakes]').click();
+  await $('#toolboxAlignmentScriptText').waitFor();
+  assert.equal(await $('#toolboxAlignmentScriptText').inputValue(),'保留校对文稿');
+  await page.selectOption('#scene','onboarding');
+  await $('[data-go=asr]').click();
+  await checkChoiceLayout('pageOnboarding',1,'Guide / task');
+  await $('[data-go=home]').click();
+  await $('[data-go=align]').click();
+  await $('#toolboxScriptAlignmentPanel').waitFor();
+  await checkChoiceLayout('toolboxScriptAlignmentPanel',1,'Guide / script');
+  await tab('Alignment').click();
+  await checkChoiceLayout('toolboxAlignmentPanel',2,'Guide / retakes');
+  console.log('Workbench and guide: inline choices and retained draft');
+
+  await page.selectOption('#scene','ready');
+  await $('#reviewKeyLink').click();
+  await $('.review-model-tabs button:last-child').click();
+  await $('#qwenAudioHotwords').waitFor();
+  await checkChoiceLayout('qwenAudioHotwordsField',1,'Model drawer / hotwords');
+  await page.keyboard.press('Escape');
+  await $('#navToolbox').click();
+  await $('#p2File').waitFor({state:'attached'});
+  await tab('Match').click();
+  await $('#toolboxAutoAvailable').check();
+  await $('#navTranscribe').click();
+  await $('#pageTranscribe').waitFor();
+  await $('#configureAutoMatch').click();
+  await $('#postprocessSheetBody #matchOptions summary').click();
+  await checkChoiceLayout('postprocessSheetBody',2,'Transcription drawer / match');
+  assert.ok((await $('#matchOptions .flip + .hint').innerText()).includes('行内代码和高亮标记'));
+  console.log('Model and transcription drawers: inline sources and matching options');
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

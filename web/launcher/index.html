@@ -33,6 +33,7 @@
     }
   </style>
   <link rel="stylesheet" href="launcher.css">
+  <link rel="stylesheet" href="choices.css">
   <link rel="stylesheet" href="transcription.css">
   <link rel="stylesheet" href="workbench.css">
   <link rel="stylesheet" href="../shared/new-feats/gallery.css">
@@ -2046,11 +2047,11 @@
           <div id="qwenAudioOptions" class="adv-group qwen-audio-options hidden">
             <h3 data-i18n="qwen_audio_options_title">热词与提示</h3>
             <div id="qwenAudioHotwordsSection">
-              <h3 data-i18n="qwen_audio_hotwords">热词</h3>
               <div class="qwen-audio-options-grid">
                 <div id="qwenAudioHotwordsField" class="field">
+                  <h3 id="qwenAudioHotwordsLabel" data-i18n="qwen_audio_hotwords">热词</h3>
                   <input type="hidden" id="qwenAudioHotwordsMode" value="text">
-                  <div class="segmented" role="group">
+                  <div class="segmented choices" role="group" aria-labelledby="qwenAudioHotwordsLabel">
                     <button type="button" class="segment active" id="qwenAudioHotwordsModeText" aria-pressed="true" data-i18n="input_source_text">直接输入</button>
                     <button type="button" class="segment" id="qwenAudioHotwordsModeFile" aria-pressed="false" data-i18n="input_source_file">从文件读取</button>
                   </div>

@@ -50,10 +50,6 @@
 .guide-panel label,.guide-label{display:block;font-size:14px;font-weight:600;color:var(--text-primary);margin:0;line-height:1.55}
 .guide-panel label small{color:var(--text-muted);font-weight:400;margin-left:5px;font-size:12px}
 .guide-panel :is(select,input){width:100%;min-width:0;height:39px;margin:8px 0 0;font-size:14px}
-.guide-panel .guide-choice{display:grid;grid-template-columns:1fr 1fr;gap:4px;border-radius:10px;padding:4px;background:var(--bg-base);margin-top:8px}
-.guide-choice button{height:34px;padding:0 10px;border-radius:7px;background:transparent;color:var(--text-secondary);border:none;font-weight:400}
-.guide-choice button[aria-pressed=true]{color:var(--accent);background:var(--accent-soft)}
-.guide-choice button[aria-pressed=false]:hover{background:var(--btn-bg-hover);color:var(--text-primary)}
 .guide-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .guide-pair,.guide-model,.guide-key{margin-top:20px}
 .guide-model>div,.guide-pair>div{min-width:0}
@@ -110,7 +106,7 @@
 .guide-panel>.guide-actions{margin-top:auto}
 .guide-panel>:nth-last-child(2){margin-bottom:18px}
 .guide-panel>.guide-actions button{height:40px}
-.guide-panel>.guide-actions .primary{min-width:140px}
+.guide-panel>.guide-actions .primary{min-width:min(140px,55%)}
 @media(max-height:750px){
  .guide-content.flow{padding-top:6px}
  .guide-progress{margin-bottom:12px}

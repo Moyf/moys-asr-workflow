@@ -163,6 +163,72 @@ test('production review and trim switches use the whole row and keep state when 
   await expect(page.locator('#autoManualReview')).toBeChecked();
 });
 
+async function expectInlineChoices(page, groups) {
+  const original = page.viewportSize();
+  for (const width of [original.width, 320]) {
+    await page.setViewportSize({ ...original, width });
+    for (const group of await groups.all()) {
+      await expect(group).toHaveCSS('display', 'grid');
+      const layout = await group.evaluate(node => {
+        const label = document.getElementById(node.getAttribute('aria-labelledby')).getBoundingClientRect();
+        const choices = node.getBoundingClientRect(), field = node.parentElement;
+        const style = getComputedStyle(field);
+        return {
+          center: (choices.top + choices.bottom - label.top - label.bottom) / 2,
+          gap: choices.left - label.right,
+          right: field.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) - choices.right,
+          overflow: field.scrollWidth - field.clientWidth,
+        };
+      });
+      expect(Math.abs(layout.center)).toBeLessThan(1);
+      expect(layout.gap).toBeGreaterThanOrEqual(8);
+      expect(Math.abs(layout.right)).toBeLessThan(1);
+      expect(layout.overflow).toBeLessThanOrEqual(1);
+    }
+  }
+  await page.setViewportSize(original);
+}
+
+test('production choices keep the startup page and onboarding task beside their labels', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#settingsButton').click();
+  await expectInlineChoices(page, page.locator('#startupPage'));
+  await page.locator('#settingsButton').click();
+  await page.locator('#helpButton').click();
+  await page.locator('#helpOnboarding').click();
+  await page.locator('#pageOnboarding [data-go=asr]').click();
+  const task = page.locator('#pageOnboarding .choices');
+  await expect(task).toHaveAccessibleName('转写任务');
+  await expectInlineChoices(page, task);
+  await task.locator('[data-go=batch]').click();
+  await expect(task.locator('[data-go=batch]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('production choices keep hotwords and manuscript sources beside their labels in drawers', async ({ page }) => {
+  await openProduction(page);
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrTermsTab').click();
+  const hotwords = page.locator('#qwenAudioHotwordsField .choices');
+  await expect(hotwords).toHaveAccessibleName('热词');
+  await expectInlineChoices(page, hotwords);
+  await page.locator('#qwenAudioHotwords').fill('音频工程');
+  await page.locator('#qwenAudioHotwordsModeFile').click();
+  await expect(page.locator('#qwenAudioHotwordsFile')).toBeVisible();
+  await page.locator('#qwenAudioHotwordsModeText').click();
+  await expect(page.locator('#qwenAudioHotwords')).toHaveValue('音频工程');
+  await page.locator('#asrModelDone').click();
+
+  await toolbox(page, 'toolboxMatchTab');
+  await page.locator('#toolboxAutoAvailable').check();
+  await page.locator('#navTranscribe').click();
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoMatch').click();
+  await page.locator('#postprocessSheetBody #matchOptions summary').click();
+  const choices = page.locator('#postprocessSheetBody .choices:visible');
+  await expect(choices).toHaveCount(2);
+  await expectInlineChoices(page, choices);
+});
+
 for (const theme of ['light', 'dark']) test(`production toolbox choices share selected styling and follow the recording input mode (${theme})`, async ({ page }) => {
   await page.emulateMedia({ colorScheme: theme });
   await openProduction(page);
@@ -175,21 +241,8 @@ for (const theme of ['light', 'dark']) test(`production toolbox choices share se
     await page.locator(`#toolbox${tool}Tab`).click();
     const visible = page.locator('#pageToolbox .choices:visible');
     await expect(visible).toHaveCount(tool === 'ScriptAlignment' ? 1 : 2);
+    await expectInlineChoices(page, visible);
     for (const group of await visible.all()) {
-      await expect(group).toHaveCSS('display', 'grid');
-      const layout = await group.evaluate(node => {
-        const label = document.getElementById(node.getAttribute('aria-labelledby')).getBoundingClientRect();
-        const choices = node.getBoundingClientRect(), field = node.parentElement;
-        const style = getComputedStyle(field);
-        return {
-          center: (choices.top + choices.bottom - label.top - label.bottom) / 2,
-          gap: choices.left - label.right,
-          right: field.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth) - choices.right,
-        };
-      });
-      expect(Math.abs(layout.center)).toBeLessThan(1);
-      expect(layout.gap).toBeGreaterThanOrEqual(8);
-      expect(Math.abs(layout.right)).toBeLessThan(1);
       for (const index of [1, 0]) {
         const choice = group.locator('button').nth(index);
         await choice.click();

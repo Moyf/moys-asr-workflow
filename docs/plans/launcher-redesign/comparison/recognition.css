@@ -205,10 +205,9 @@
 #reviewModelSheet .review-context :is(.qwen-audio-options-grid,.soniox-context-options-grid) {grid-template-columns:minmax(0,1fr)}
 #reviewModelSheet .review-context textarea {min-height:88px;resize:vertical}
 #reviewModelSheet .review-context .hint {font-size:13px;line-height:1.55}
-#reviewModelSheet #qwenAudioHotwordsSection>h3 {font-size:14px;margin:0 0 8px}
 #reviewModelSheet #qwenAudioHotwordsSection {border:none;margin:0;padding:0}
 #reviewModelSheet :is(select,input) {min-width:0;font-size:13.5px}
-#reviewModelSheet .field {min-width:0;grid-template-columns:minmax(0,1fr)}
+#reviewModelSheet .field:not(:has(> .choices)) {min-width:0;grid-template-columns:minmax(0,1fr)}
 #reviewModelSheet #languageGroup {grid-template-columns:minmax(0,1fr);gap:8px;padding:0;border:0}
 #reviewModelSheet #languageGroupTitle {font-size:14px;font-weight:400;letter-spacing:0;color:var(--text-primary)}
 #reviewModelSheet #language {background-color:var(--bg-panel)}

@@ -83,7 +83,10 @@ function initializeLauncherOnboarding() {
   const primary = (action, title) => `<button type="button" class="primary" data-go="${action}">${title}${action === "console" ? "" : next}</button>`;
   const title = (heading, sub) => `<h1 id="guideTitle" tabindex="-1">${heading}</h1><p class="guide-lead">${sub}</p>`;
   const section = (heading, contents) => `<h2>${heading}</h2><div class="guide-list">${contents}</div>`;
-  const group = (heading, contents) => `<div class="guide-label">${heading}</div><div class="guide-choice choices" role="group" aria-label="${heading}">${contents}</div>`;
+  const group = (heading, contents) => `<div class="field">
+    <h3 id="guideTaskLabel" class="guide-label">${heading}</h3>
+    <div id="guideTask" class="choices" role="group" aria-labelledby="guideTaskLabel">${contents}</div>
+  </div>`;
   const choice = (action, caption, on) => `<button data-go="${action}" aria-pressed="${on}">${caption}</button>`;
   const field = (id, caption) => `<div><label for="${id}">${caption}</label><select id="${id}"></select></div>`;
   const row = (caption, id) => `<div class="guide-kv"><span>${caption}</span><b id="${id}"></b></div>`;
@@ -355,7 +358,7 @@ function initializeLauncherOnboarding() {
     if (["home", "asr", "key", "edit"].includes(action)) return render(action);
     if (action === "single" || action === "batch") {
       draft.batch = action === "batch";
-      for (const b of guide.querySelectorAll(".guide-choice button")) {
+      for (const b of guide.querySelectorAll("#guideTask button")) {
         b.setAttribute("aria-pressed", String(b.dataset.go === action));
       }
     }

@@ -19,15 +19,18 @@ execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
 const historical=p=>read(p.startsWith('web/')?resolve(snapshot,p):p);
 const prototype=read(dir+'../prototype.html');
 // Only the historical snapshot needs the old navigation and choice adapters.
-const workspaceStyles=['choices','navigation','changes'].map(name=>local(name+'.css')).join('\n');
+const workspaceStyles=[local('navigation.css'),local('changes.css'),read('web/launcher/choices.css'),local('choices.css')].join('\n');
+// The P1 drawer still uses the snapshot's localized Markdown hint.
+const plainHighlight=s=>s.replaceAll(' ==高亮== ','高亮').replaceAll('==highlight==','highlight').replaceAll('==ハイライト== ','ハイライト');
 async function launcherPage(variant) {
 const integrated=variant==='integrated', p2=variant==='p2';
 const root=integrated?snapshot:process.cwd();
 const base=resolve(root,'web/launcher');
 let original=read(resolve(base,'index.html'));
-// P1 仍演示旧转写流程，只同步工作台标志和启动页偏好。
+// P1 保留旧转写流程，工作台和启动页偏好跟随当前实现。
 let startupStyles='';
 if(integrated){
+  original=plainHighlight(original);
   const live=read('web/launcher/index.html');
   const logo=live.match(/<img class="workbench-logo"[^>]+>/)[0];
   const preference=live.match(/<section id="startupPageSettings"[\s\S]*?<\/section>/)[0];
@@ -38,6 +41,7 @@ if(integrated){
   startupStyles=read('web/launcher/launcher.css').match(/\.workbench-logo \{[\s\S]*?(?=\.workbench-grid \{)/)[0];
 }
 const {code}=await buildLauncher(root,{transform(file,s){
+ if(integrated && file.startsWith('launcher/i18n/'))s=plainHighlight(s);
  if(integrated && file==='launcher/boot/launcher-workbench.js')return read('web/'+file);
  if(file==='launcher/boot/launcher-wiring.js'){
   if(integrated)s=replace(s,'$("openMawe").addEventListener("click", openServerEditor);',

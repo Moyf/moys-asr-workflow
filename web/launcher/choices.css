@@ -1,0 +1,91 @@
+/* 分段选项的标签和控件始终同排。窄窗口只折行文字，输入区与说明另起一行。 */
+:root .field:has(> .choices),
+#startupPageSettings {
+  display: grid;
+  grid-template-columns: fit-content(35%) minmax(0, 1fr);
+  align-items: center;
+  gap: 9px 12px;
+  min-width: 0;
+}
+
+#startupPageSettings { grid-template-columns: fit-content(40%) minmax(0, 1fr); }
+#startupPageSettings #startupPage { min-width: min(100%, 132px); }
+#qwenAudioHotwordsField > h3 { margin: 0; font-size: 14px; }
+
+:root .field:has(> .choices) > :is(label, h3),
+#startupPageTitle {
+  grid-area: 1 / 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.field > .choices,
+#startupPage {
+  grid-area: 1 / 2;
+  justify-self: end;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root .field:has(> .choices) > :not(label, h3, .choices),
+#startupPageError {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+:root .field:has(> .choices) > :is(.input-source, .hint, .match-previews) { margin: 0; }
+.toolbox-panel .manuscript-source .toolbox-input-name { text-align: start; }
+.field > .choices:not(.segmented) { width: min(100%, 340px); }
+
+.field > .choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  border-radius: 10px;
+  background: var(--bg-base);
+  padding: 4px;
+}
+.field > .choices button {
+  min-width: 0;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  box-shadow: none;
+  font-size: 13px;
+  padding: 8px;
+  border: none;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  background: transparent;
+}
+.field > .choices button[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
+.field > .choices button[aria-pressed=false]:enabled:hover { background: var(--btn-bg-hover); color: var(--text-primary); }
+.field > .segmented.choices { padding: 3px; border: 0; gap: 2px; }
+.field > .segmented.choices button { min-height: 24px; height: auto; padding: 3px 10px; line-height: 18px; border-radius: 5px; }
+/* 亮色沿用早期原型「目标语言」的 .seg，保留工具箱的等宽与换行。 */
+[data-theme="light"] .field > .choices {
+  gap: 0;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: #e3e3e7;
+}
+[data-theme="light"] .field > .choices button {
+  padding: 3px 12px;
+  line-height: 1.55;
+  border-radius: 7px;
+}
+[data-theme="light"] .field > .choices button[aria-pressed=true] {
+  color: var(--text-primary);
+  font-weight: 600;
+  background: var(--bg-panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+.field > .choices button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 560px) {
+  :root .field > .choices button { padding-inline: clamp(2px, 5vw - 14px, 5px); }
+  :root .field > .segmented.choices button { padding-inline: 4px; }
+}

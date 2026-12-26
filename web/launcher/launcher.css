@@ -4397,12 +4397,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .toolbox-page .toolbox-panel > .field { margin-top: 18px; }
 #toolboxScriptAlignmentGuidance { margin: 8px 0 16px; font-size: 13px; }
 .toolbox-page .match-previews:has(> .hidden + .hidden) { display: none; }
-/* 工具箱和转写抽屉共用表单。标题与选项同行，输入区和说明各占一行。 */
-.toolbox-panel .field:has(> .choices) { display: flex; align-items: center; flex-wrap: wrap; gap: 9px 12px; min-width: 0; }
-.toolbox-panel .field > .choices { margin-inline-start: auto; max-width: 100%; }
-.toolbox-panel .field > .choices:not(.segmented) { flex: 1 1 170px; max-width: min(100%, 340px); }
-.toolbox-panel .field:has(> .choices) > :is(.input-source, .hint, .match-previews) { flex: 1 0 100%; min-width: 0; margin: 0; }
-.toolbox-panel .manuscript-source .toolbox-input-name { flex-basis: 100%; text-align: start; }
 #postprocessScriptText { min-height: 132px; }
 .toolbox-panel details.tune {
   border: 0;
@@ -4444,52 +4438,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
   text-align: right;
 }
 .tune-body { padding: 12px 0 14px; border-top: 1px solid var(--border-subtle); }
-.toolbox-panel .choices {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 4px;
-  border-radius: 10px;
-  background: var(--bg-base);
-  padding: 4px;
-}
-.toolbox-panel .choices button {
-  min-width: 0;
-  font-weight: 400;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  box-shadow: none;
-  font-size: 13px;
-  padding: 8px;
-  border: none;
-  border-radius: 7px;
-  color: var(--text-secondary);
-  background: transparent;
-}
-.toolbox-panel .choices button[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
-.toolbox-panel .choices button[aria-pressed=false]:enabled:hover { background: var(--btn-bg-hover); color: var(--text-primary); }
-.toolbox-panel .segmented.choices { padding: 3px; border: 0; gap: 2px; }
-.toolbox-panel .segmented.choices button { min-height: 24px; height: auto; padding: 3px 10px; line-height: 18px; border-radius: 5px; }
-/* 亮色沿用早期原型「目标语言」的 .seg，保留工具箱的等宽与换行。 */
-[data-theme="light"] .toolbox-panel .choices {
-  gap: 0;
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 9px;
-  background: #e3e3e7;
-}
-[data-theme="light"] .toolbox-panel .choices button {
-  padding: 3px 12px;
-  line-height: 1.55;
-  border-radius: 7px;
-}
-[data-theme="light"] .toolbox-panel .choices button[aria-pressed=true] {
-  color: var(--text-primary);
-  font-weight: 600;
-  background: var(--bg-panel);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
-}
-.toolbox-panel .choices button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tune .flip {
   display: flex;
   align-items: center;
@@ -4531,9 +4479,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 #openPunctSettings:hover { color: var(--accent); text-decoration: none; }
 #openPunctSettings .i { width: 15px; height: 15px; flex: none; }
 #openPunctSettings span { text-align: start; text-wrap: balance; }
-@media (max-width: 560px) {
-  #postprocessMatchModeField .choices button { padding-inline: clamp(2px, 5vw - 14px, 5px); }
-}
 @media (max-width: 840px) {
   .toolbox-page > .toolbox-sticky, .toolbox-page > .toolbox-content, .toolbox-page > .toolbox-footer { padding-inline: 14px; }
   .toolbox-directory { padding-right: 8px; }
@@ -4773,26 +4718,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 }
 .guide-panel label small { color: var(--text-muted); font-weight: 400; margin-left: 5px; font-size: 12px; }
 .guide-panel :is(select, input) { width: 100%; min-width: 0; height: 39px; margin: 8px 0 0; font-size: 14px; }
-.guide-panel .guide-choice {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  border-radius: 10px;
-  padding: 4px;
-  background: var(--bg-base);
-  margin-top: 8px;
-}
-.guide-choice button {
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--text-secondary);
-  border: none;
-  font-weight: 400;
-}
-.guide-choice button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
-.guide-choice button[aria-pressed=false]:hover { background: var(--btn-bg-hover); color: var(--text-primary); }
 .guide-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .guide-pair, .guide-model, .guide-key { margin-top: 20px; }
 .guide-model > div, .guide-pair > div { min-width: 0; }
@@ -4875,7 +4800,7 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .guide-panel > .guide-actions { margin-top: auto; }
 .guide-panel > :nth-last-child(2) { margin-bottom: 18px; }
 .guide-panel > .guide-actions button { height: 40px; }
-.guide-panel > .guide-actions .primary { min-width: 140px; }
+.guide-panel > .guide-actions .primary { min-width: min(140px, 55%); }
 @media (max-height: 750px) {
   .guide-content.flow { padding-top: 6px; }
   .guide-progress { margin-bottom: 12px; }
@@ -4889,11 +4814,9 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 
 /* Workbench reuses Launcher cards, colors and focus styling. */
 .workbench-logo { display: block; width: clamp(88px, min(17vh, 30vw), 136px); height: auto; margin: 0 auto 12px; }
-#startupPageSettings { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 14px; }
 #startupPageSettings h3 { margin: 0; letter-spacing: normal; text-transform: none; }
-#startupPageError { flex-basis: 100%; }
-#startupPage { margin-inline-start: auto; flex-wrap: wrap; background: var(--bg-base); }
-#startupPage .segment { flex: 1 0 auto; min-width: 62px; }
+#startupPage { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--bg-base); }
+#startupPage .segment { min-width: 0; min-height: 26px; height: auto; padding: 3px clamp(2px, 5vw - 14px, 9px); white-space: normal; overflow-wrap: anywhere; }
 #startupPage .segment.active { background: var(--accent-tint); }
 [data-theme="light"] #startupPage { background: #e3e3e7; border-color: var(--border-subtle); }
 [data-theme="light"] #startupPage .segment.active { background: var(--bg-panel); color: var(--text-primary); }
