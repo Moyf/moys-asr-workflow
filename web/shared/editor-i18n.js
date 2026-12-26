@@ -737,6 +737,7 @@ export function initEditorI18n() {
     '导出带上说话人': 'Include speaker names in exports',
     '需要启用「将颜色映射为说话人」；勾选「': 'Enable “Map colors to speakers”; check “',
     '字幕预览中的说话人名称开启后会自动勾选；导出 SRT 时会附加对应名称及分隔符，只影响导出的 SRT，不会改动工程里的字幕文本。': 'This is checked automatically when speaker names are enabled in the subtitle preview; exported SRT includes the matching name and separator, while the project subtitle text remains unchanged.',
+    '导出工作台': 'Export workbench',
     '导出字幕': 'Export subtitles', '导出字幕 ▾': 'Export subtitles ▾',
     '导出 SRT/ASS 字幕，或按颜色拆分导出': 'Export SRT/ASS subtitles or split by color',
     '导出完整字幕': 'Export full subtitles', '导出完整字幕（SRT）': 'Export full subtitles (SRT)',

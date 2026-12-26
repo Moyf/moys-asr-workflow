@@ -31,10 +31,12 @@ from contextlib import nullcontext
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
+from hashlib import sha256
 from hmac import compare_digest
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -424,6 +426,81 @@ class AssFrameError(ValueError):
     def __init__(self, message: str, *, code: str = "ASS_FRAME_RENDER_FAILED") -> None:
         super().__init__(message)
         self.code = code
+
+
+class WorkbenchMediaProbeError(ValueError):
+    """Bound video source is absent, unreadable, or ambiguous."""
+
+
+def probe_workbench_source(path: Path, ffprobe_path: Path) -> dict:
+    """Inspect the same single ordinary video stream used by the exporters."""
+    command = [
+        str(ffprobe_path), "-v", "error", "-show_entries",
+        "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate"
+        ":stream_disposition=attached_pic:stream_tags=timecode:format=duration:format_tags=timecode",
+        "-of", "json", str(path),
+    ]
+    try:
+        completed = subprocess.run(
+            command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10, check=True, startupinfo=startupinfo(), creationflags=creationflags(),
+        )
+        payload = json.loads(completed.stdout)
+        streams = payload["streams"]
+        raw_duration = payload["format"]["duration"]
+        if not isinstance(raw_duration, str):
+            raise ValueError("invalid source duration")
+        seconds = Decimal(raw_duration)
+        if (not isinstance(streams, list) or not all(isinstance(stream, dict) for stream in streams)
+                or not seconds.is_finite() or not 0 < seconds < 9_000_000_000_000):
+            raise ValueError("invalid source stream metadata")
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError, InvalidOperation) as error:
+        raise WorkbenchMediaProbeError("source-probe-unavailable") from error
+
+    video = [stream for stream in streams if stream.get("codec_type") == "video"]
+    disposition = video[0].get("disposition") if len(video) == 1 else None
+    if not isinstance(disposition, dict) or disposition.get("attached_pic") != 0:
+        raise WorkbenchMediaProbeError("not-single-video")
+
+    def ratio(value) -> Fraction | None:
+        if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,8}/[1-9][0-9]{0,8}", value):
+            return Fraction(value)
+        return None
+
+    def positive(value) -> int | None:
+        if type(value) is int and 0 < value <= 10_000_000:
+            return value
+        if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,6}", value):
+            return int(value)
+        return None
+
+    stream = video[0]
+    average, nominal = [ratio(stream.get(field)) for field in ("avg_frame_rate", "r_frame_rate")]
+    observed = average or nominal
+    metadata = {}
+    if observed is not None:
+        metadata.update(video_fps=float(observed), video_fps_ratio=f"{observed.numerator}/{observed.denominator}")
+    width, height = [positive(stream.get(field)) for field in ("width", "height")]
+    if width and height:
+        metadata.update(video_width=width, video_height=height)
+    metadata["audio_tracks"] = [
+        {"audio_index": index, "channels": positive(audio.get("channels")), "sample_rate": positive(audio.get("sample_rate"))}
+        for index, audio in enumerate(stream for stream in streams if stream.get("codec_type") == "audio")
+    ]
+    # Container rate fields are useful evidence but not a frame-by-frame CFR
+    # proof. An agreeing pair still requires confirmation before XML export.
+    disagreement = average is not None and nominal is not None and average != nominal
+    timecode_tags = [entry.get("tags") for entry in [*streams, payload["format"]]]
+    nonzero_timecode = any(
+        isinstance(tags, dict) and isinstance(value, str)
+        and re.fullmatch(r"[0-9]{2}:[0-9]{2}:[0-9]{2}[:;][0-9]{2}", value.strip())
+        and value.strip() not in {"00:00:00:00", "00:00:00;00"}
+        for tags in timecode_tags if isinstance(tags, dict)
+        for key, value in tags.items() if key.lower() == "timecode"
+    )
+    return {"mediaMetadata": metadata, "durationMs": int(seconds * 1000),
+            "nonzeroTimecode": nonzero_timecode,
+            "rateEvidence": "rates-disagree" if disagreement else "cadence-not-verified"}
 
 
 class GapRemovedVideoExportError(ValueError):
@@ -1987,6 +2064,7 @@ class EditorServer(ThreadingHTTPServer):
         self.source_media_id = secrets.token_urlsafe(24)
         self.reapeaks_lock = threading.Lock()
         self.ass_frame_lock = threading.Lock()
+        self.workbench_probe_lock = threading.Lock()
         self.gap_removed_video_lock = threading.Lock()
         self.media_jobs = MediaJobManager(self.gap_removed_video_lock)
         self.native_burn: NativeBurnJobs | None = None
@@ -2149,6 +2227,14 @@ class EditorServer(ThreadingHTTPServer):
                     raise ProjectBindingChangedError("工程或所选音轨已变更，请重新选择导出文件")
             return GapRemovedMediaSource(source,
                 "video" if source.suffix.lower() in VIDEO_EXTENSIONS else "audio", audio_track)
+
+    @staticmethod
+    def workbench_source_revision(source: Path, source_id: str) -> str:
+        # This is an ephemeral check for one bound export, not persisted media
+        # identity. Read only stat data and do not expose source paths or IDs.
+        stat = source.stat()
+        evidence = (source_id, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        return sha256(repr(evidence).encode("utf-8")).hexdigest()
 
     def ensure_libass_supported(self, ffmpeg: Path) -> bool:
         """Probe and cache whether this FFmpeg build can render libass frames."""
@@ -3324,6 +3410,8 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.export_sticker_otioz()
         elif path == "/api/exports/timeline-otioz":
             self.export_timeline_otioz()
+        elif path == "/api/exports/workbench-source":
+            self.read_workbench_source()
         elif path == "/api/exports/gap-removed-video":
             self.export_gap_removed_video()
         elif path == "/api/exports/gap-removed-video/jobs":
@@ -3829,6 +3917,53 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})
 
+    def read_workbench_source(self) -> None:
+        try:
+            # Bound, same-origin read only. A request never supplies a file path.
+            check_native_origin(self)
+            request = self.read_json_request(max_bytes=8192)
+            self._check_request_token(request)
+            if set(request) - {"requestToken", "bindingGeneration", "sourceMediaId", "sourceRevision"}:
+                raise ValueError("unexpected workbench source fields")
+            server = self.editor_server
+            source = server.gap_removed_media_source_snapshot(request)
+            if source.kind != "video":
+                raise ValueError("no-bound-video")
+            source_id = request["sourceMediaId"]
+            revision = server.workbench_source_revision(source.path, source_id)
+            expected = request.get("sourceRevision")
+            if expected is not None:
+                if expected != revision or server.gap_removed_media_source_snapshot(request) != source:
+                    raise ProjectBindingChangedError("project-changed")
+                self.send_json(HTTPStatus.OK, {"ok": True})
+                return
+
+            if not server.workbench_probe_lock.acquire(blocking=False):
+                self.send_json(HTTPStatus.CONFLICT, {"ok": False, "code": "source-probe-busy"})
+                return
+            try:
+                tools = editor_ffmpeg_tools()
+                if tools.ffprobe is None:
+                    raise OSError("ffprobe unavailable")
+                evidence = probe_workbench_source(source.path, tools.ffprobe)
+                if (server.gap_removed_media_source_snapshot(request) != source
+                        or revision != server.workbench_source_revision(source.path, source_id)):
+                    raise ProjectBindingChangedError("project-changed")
+            finally:
+                server.workbench_probe_lock.release()
+            self.send_json(HTTPStatus.OK, {"ok": True, "revision": revision, **evidence})
+        except PermissionError:
+            self.send_json(HTTPStatus.FORBIDDEN, {"ok": False, "code": "no-bound-video"})
+        except ProjectBindingChangedError:
+            self.send_json(HTTPStatus.CONFLICT, {"ok": False, "code": "project-changed"})
+        except WorkbenchMediaProbeError as error:
+            status = HTTPStatus.BAD_REQUEST if str(error) == "not-single-video" else HTTPStatus.SERVICE_UNAVAILABLE
+            self.send_json(status, {"ok": False, "code": str(error)})
+        except OSError:
+            self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False, "code": "source-probe-unavailable"})
+        except (ValueError, UnicodeDecodeError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "code": "no-bound-video"})
+
     def start_burn_video_job(self) -> None:
         """Burn the current project's ASS subtitles into a private MP4 export."""
         job = None
@@ -3888,6 +4023,11 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             if source_snapshot.kind != "video" and not green_screen:
                 raise BurnVideoExportError("当前工程绑定的是音频，烧录视频需要视频源")
             source = source_snapshot.path
+            workbench_revision = request.get("workbenchSourceRevision")
+            if workbench_revision is not None and workbench_revision != self.editor_server.workbench_source_revision(
+                source, request["sourceMediaId"],
+            ):
+                raise ProjectBindingChangedError("源视频在预检后已变更，请重新预检。")
             tools = editor_ffmpeg_tools()
             if tools.ffmpeg is None or tools.ffprobe is None:
                 self.send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
@@ -3904,6 +4044,10 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             binding = (request["bindingGeneration"], request["sourceMediaId"])
 
             def burn(job: MediaJob) -> None:
+                if workbench_revision is not None and workbench_revision != self.editor_server.workbench_source_revision(
+                    job.source, request["sourceMediaId"],
+                ):
+                    raise ProjectBindingChangedError("源视频在预检后已变更，请重新预检。")
                 options = ({"green_screen": True, "include_audio": include_audio,
                             "audio_track": source_snapshot.audio_track} if green_screen else {})
                 burn_ass_video(job.source, list(job.intervals), ass_text, job.output,
