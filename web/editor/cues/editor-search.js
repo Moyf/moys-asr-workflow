@@ -54,7 +54,8 @@ export function initMaweSearch() {
           if (textEl) setTextHtml(textEl, [mainSeg?.text, extensionSeg?.text, overlaySeg?.text].filter(Boolean).join('\n'), trimmed);
         }
       }
-      if (!searchableText) {
+      // 新建的未绑定字幕尚无文字，只有整行没有可显示的字幕时才直接隐藏。
+      if (!shownMain && !shownExtension && !shownOverlay) {
         el.classList.add('hidden');
         return;
       }

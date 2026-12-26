@@ -5,6 +5,7 @@ const turn = async (page, selector) => page.locator(selector).evaluate(el => { e
 const counts = async (page, visible, total) => {
   await expect(page.locator('#visible-count')).toHaveText(String(visible));
   await expect(page.locator('#total-count')).toHaveText(String(total));
+  await expect(page.locator('#cues-container > .cue:visible')).toHaveCount(visible);
 };
 
 test('row counts follow binding, display modes, search and selection', async ({ page, editor }) => {
@@ -42,6 +43,39 @@ test('row counts follow binding, display modes, search and selection', async ({ 
     MaweCuePanel.renderAll();
   });
   await counts(page, 0, 0);
+});
+
+test('a new unbound empty cue stays editable in dual columns until filtered or hidden', async ({ page, editor }) => {
+  await counts(page, 9, 9);
+  await page.evaluate(() => MaweAddCue.addCueRangeFromWaveform(9000, 10000));
+  const draft = page.locator('.multi-dual-cue[data-main-idx="4"]');
+  const column = draft.locator('.multi-cue-column.main');
+  await expect(draft).toBeVisible();
+  await counts(page, 10, 10);
+  const quickEdit = page.locator('.waveform-cue-quick-edit textarea');
+  await expect(quickEdit).toHaveValue('');
+  await quickEdit.press('Control+Enter');
+
+  await editor.row('main', 0).click();
+  await column.click();
+  await expect(page.locator('#sel-count')).toHaveText('1');
+  await expect(editor.panel).toHaveValue('');
+  await editor.panel.fill('draft');
+  await expect(editor.row('main', 4)).toHaveText('draft');
+  await editor.panel.fill('');
+  await page.locator('#search').fill('main0');
+  await expect(draft).toBeHidden();
+  await counts(page, 1, 10);
+  await page.locator('#search').fill('');
+  await expect(draft).toBeVisible();
+  await counts(page, 10, 10);
+  expect((await editor.snapshot()).main[4]).toBe('');
+
+  await column.click({ modifiers: ['Alt'] });
+  await expect(column).toHaveClass(/disabled/);
+  await turn(page, '#hide-disabled-toggle');
+  await expect(draft).toBeHidden();
+  await counts(page, 9, 10);
 });
 
 test('hidden disabled rows and search count the rows actually shown', async ({ page, editor }) => {
@@ -97,7 +131,6 @@ test('save validation reveals a hidden disabled cue and refreshes counts', async
   await page.locator('#cue-list-show-index').click();
   await expect(page.locator('#hide-disabled-toggle')).toBeChecked();
   await counts(page, 8, 9);
-  await expect(page.locator('#cues-container > .cue:visible')).toHaveCount(8);
   expect(await page.evaluate(() => ({
     preference: MaweSettings.EDITOR_SETTINGS.cueListHideDisabled,
     selected: [...MaweSelection.selectedIdxs],
