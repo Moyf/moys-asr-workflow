@@ -99,16 +99,29 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   await extension.click();
   const text = page.locator('#cue-panel-text');
   await expect(text).toHaveValue('A');
+  const visible = page.locator('#cues-container > .cue:visible');
+  await expect(visible).toHaveCount(2);
   const sameRows = await rememberCueRows(page);
   await text.press('ControlOrMeta+a');
   await text.press('Backspace');
   await text.press('Tab');
   await sameRows();
   await expect(extension).toHaveClass(/\bhidden\b/);
+  await expect(extension).toBeHidden();
+  await expect(visible).toHaveCount(1);
+  await expect(page.locator('#visible-count')).toHaveText('1');
+  await expect(page.locator('#total-count')).toHaveText('2');
   await expect(exportSecondary).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#download-bilingual-srt')).toHaveAttribute('aria-disabled', 'true');
+  // 清空文字不删除字幕，当前面板仍可继续输入。
+  await expect(text).toBeEditable();
+  await expect(text).toHaveValue('');
+  expect(await page.evaluate(() => [...MaweState.selection.indices('extension')])).toEqual([0]);
 
   const overlay = page.locator('.overlay-track-cue[data-overlay-idx="0"]');
   await overlay.click();
+  await expect(page.locator('#sel-count')).toHaveText('1');
+  expect(await page.evaluate(() => [...MaweState.selection.indices('extension')])).toEqual([]);
   const sameOverlayRows = await rememberCueRows(page);
   await text.fill('叠加修改');
   await text.press('Tab');
@@ -117,6 +130,19 @@ test('cue panel text commit refreshes the secondary export and updates the overl
   expect((await projectContent(page)).tracks[1].segments[0]).toMatchObject({
     id: 'overlay-1', start: 1200, end: 1800, text: '叠加修改',
   });
+
+  await page.locator('#undo-btn').click();
+  await expect(overlay.locator('.text')).toHaveText('注');
+  await expect(extension).toBeHidden();
+  await page.locator('#undo-btn').click();
+  await expect(extension).toBeVisible();
+  await expect(extension.locator('.text')).toHaveText('A');
+  await expect(visible).toHaveCount(2);
+  await expect(page.locator('#visible-count')).toHaveText('2');
+  await expect(exportSecondary).toHaveAttribute('aria-disabled', 'false');
+  await page.locator('#redo-btn').click();
+  await expect(extension).toBeHidden();
+  await expect(exportSecondary).toHaveAttribute('aria-disabled', 'true');
 });
 
 
