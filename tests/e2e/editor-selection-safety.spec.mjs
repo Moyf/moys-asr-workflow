@@ -107,3 +107,48 @@ test('rapid modifier clicks toggle repeatedly without starting editing; plain do
   await row('main', 0).dblclick();
   await expect(row('main', 0)).toHaveAttribute('contenteditable', 'plaintext-only');
 });
+
+test('pending duration survives deselecting another subtitle and undoes once', async ({ page, editor }) => {
+  await page.evaluate(() => MaweSettings.updateEditorSettings({ selectBoundSubtitlePair: false }));
+  await editor.row('extension', 0).click();
+  await editor.row('extension', 2).click(toggle);
+  await page.locator('#cue-editor-settings-toggle').click();
+  await page.locator('#cue-editor-show-time-actions').check();
+  await page.locator('#cue-editor-settings-toggle').click();
+  const before = await page.evaluate(() => MaweHistory.editorHistory.undoLength());
+  await page.locator('#cue-panel-duration').fill('1.2');
+  await editor.row('extension', 0).click(toggle);
+  await editor.row('extension', 2).click();
+  expect(await page.evaluate(() => MaweBoot.DATA.multi_subtitle.tracks[0].segments[2].end)).toBe(6200);
+  expect(await page.evaluate(() => MaweHistory.editorHistory.undoLength())).toBe(before + 1);
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await page.evaluate(() => MaweBoot.DATA.multi_subtitle.tracks[0].segments[2].end)).toBe(6500);
+});
+
+test('waveform activation preserves an explicitly selected bound main', async ({ page, editor }) => {
+  await editor.row('main', 0).click();
+  await editor.row('extension', 0).click(toggle);
+  await editor.row('extension', 0).click(toggle);
+  const block = page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="0"]').first();
+  await block.click();
+  await editor.row('extension', 0).click(toggle);
+  expect(await page.evaluate(() => ({ main: [...MaweSelection.selectedIdxs], active: MaweSelection.activeMainIndices() })))
+    .toEqual({ main: [0], active: [0] });
+});
+test('waveform activation retains passive main provenance', async ({ page, editor }) => {
+  await editor.row('extension', 0).click();
+  const block = page.locator('.waveform-cue-block[data-track="extension"][data-ext-idx="0"]').first();
+  await block.click();
+  await editor.row('extension', 0).click(toggle);
+  expect(await page.evaluate(() => [...MaweSelection.selectedIdxs])).toEqual([]);
+});
+test('main waveform activation preserves an explicitly selected bound extension', async ({ page, editor }) => {
+  await editor.row('extension', 0).click();
+  await editor.row('main', 0).click(toggle);
+  await editor.row('main', 0).click(toggle);
+  const block = page.locator('.waveform-cue-block[data-track="main"][data-idx="0"]').first();
+  await block.click();
+  await editor.row('main', 0).click(toggle);
+  expect(await page.evaluate(() => ({ extension: [...MaweSelection.selectedExtensionIdxs], passive: MaweState.selection.isPassiveExtension(0) })))
+    .toEqual({ extension: [0], passive: false });
+});

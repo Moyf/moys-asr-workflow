@@ -237,6 +237,7 @@ export function initMaweSelection() {
       && !(kind === 'main' && MaweState.selection.isPassiveMain(index))
       && !(kind === 'extension' && MaweState.selection.isPassiveExtension(index));
     if (current && active(current.kind, current.index)) {
+      commitCuePanelEdit();
       renderCurrentCuePanel();
       return;
     }
