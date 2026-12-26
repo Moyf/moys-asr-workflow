@@ -108,6 +108,7 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(async () => {
     return {ok:true};
   };
   setTheme(theme);
+  if (version==="current" && ["projects","workbench"].includes(scene)) setupReviewProjectBackend();
   const reviewBatch = ["batch","queue"].includes(scene);
   if (["ready", "nokey", "running", "done", "sheet"].includes(scene) || reviewBatch || postDemo) {
     setMedia(media);
@@ -135,6 +136,8 @@ window.addEventListener("mawlauncherready", () => queueMicrotask(async () => {
   } else if (["settings", "runtime", "llm"].includes(scene)) {
     $("settingsButton").click();
     if (scene !== "settings") $(scene==="runtime"?"settingsRuntimeTab":"settingsLlmTab").click();
+    if (version==="current" && window.reviewOptions.open==="editor-settings")
+      requestAnimationFrame(()=>openSettings("recentProjectsSettings","reopenLastProject"));
   } else if (Object.hasOwn(routes,scene)) {
     $("navToolbox").click();
     $(routes[scene]).click();
@@ -222,3 +225,72 @@ window.addEventListener("message",event=>{
     renderStartupPageSetting(page);
   }
 });
+
+function setupReviewProjectBackend() {
+  // Keep editor and folder handoffs inside this isolated preview.
+  const strip=document.querySelector(".project-server-strip");
+  const card=$("serverCard"), media=$("serverMediaField");
+  const notice=document.createElement("p");
+  notice.className="hint review-project-notice";
+  if(window.reviewOptions.version==="current"){
+    const visit=api.open_url;
+    api.open_url=async request=>request.editor?
+      notify("离线演示 · "+(state.serverProjectPath?baseName(state.serverProjectPath):"空白编辑器")):visit(request);
+  }
+  notice.setAttribute("role","status");
+  strip.after(notice);
+  let hide;
+  function notify(text){
+    clearTimeout(hide);
+    notice.textContent=text;
+    hide=setTimeout(()=>notice.textContent="",3500);
+    return {ok:true};
+  }
+  const choose=api.choose_file, check=api.check_server_media;
+  const subtitles="D:\\字幕\\纯字幕示例.mosp";
+  const missing="D:\\Videos\\课程\\课程-第 5 讲.mosp";
+  api.choose_file=async request=>request.kind==="json"?
+    {ok:true,path:request.previousPath?missing:subtitles}:choose(request);
+  const linked=new Set();
+  api.check_server_media=async request=>{
+    if(!PROJECT_EXTS.has(ext(request.jsonPath)))return {ok:false,field:"jsonPath",code:"server_project_unreadable"};
+    if(!linked.has(request.jsonPath)) {
+      if(baseName(request.jsonPath)===baseName(subtitles))return {ok:true,canEditWithoutMedia:true,hasMedia:false,mediaExists:false};
+      if(baseName(request.jsonPath)===baseName(missing))return {ok:true,canEditWithoutMedia:true,hasMedia:true,mediaExists:false};
+    }
+    return check(request);
+  };
+  const folder=api.open_containing_folder;
+  api.open_containing_folder=async request=>reviewRoute()==="projects"?
+    notify("离线演示 · 所在文件夹 "+request.path.slice(0,Math.max(request.path.lastIndexOf("\\"),request.path.lastIndexOf("/")))):folder(request);
+  const onlyCaptions=window.reviewOptions.open==="subtitles";
+  let servicePort=window.reviewOptions.scene==="projects" && !onlyCaptions && window.reviewOptions.open!=="blank"?currentServerPort():"";
+  if(servicePort){
+    // Ignore the outstanding startup check from before the review's mock was installed.
+    serverStatusRequest+=1;
+    state.serverRunning=true;
+    state.serverProjectPath="D:\\Videos\\访谈\\访谈-第三期.mosp";
+    state.detectedServerUrl="";
+  }
+  api.get_server_status=async ({port})=>({ok:true,running:Boolean(servicePort) && String(port)===servicePort,url:"http://127.0.0.1:"+port+"/"});
+  const launch=api.start_server;
+  api.start_server=async request=>{
+    const {port,jsonPath,mediaPath,rememberMedia}=request;
+    if(window.reviewOptions.version==="current")await launch(request);
+    if(jsonPath && mediaPath && rememberMedia) {
+      linked.add(jsonPath);
+      media.classList.add("hidden");
+    }
+    servicePort=String(port);
+    return {ok:true,url:"http://127.0.0.1:"+port+"/"};
+  };
+  api.start_sample_project=async request=>({...await api.start_server(request),projectPath:"D:\\Demo\\示例工程.mosp"});
+  api.start_workbench_blank=async request=>servicePort?{ok:false,code:"sample_project_editor_active"}:api.start_server(request);
+  api.stop_server=async ()=>{servicePort="";return {ok:true};};
+  launcherProjects.renderServer();
+  void launcherProjects.load();
+  if(onlyCaptions)requestAnimationFrame(()=>{
+    setJsonPath(subtitles);
+    requestAnimationFrame(()=>card.scrollIntoView({block:"nearest"}));
+  });
+}

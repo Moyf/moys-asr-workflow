@@ -14,7 +14,7 @@
 }
 .revised #recentProjectsSettings .check-field {display:flex;width:fit-content;align-items:center;gap:8px;cursor:pointer}
 .revised #recentProjectsSettings .check-field:has(:disabled) {color:var(--text-muted);cursor:not-allowed}
-.revised #recentProjectsSettings .check-field:has(#reviewReopenLast) {
+.revised #recentProjectsSettings .check-field:has(#reopenLastProject) {
   width:100%;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);border-radius:0
 }
 .revised #recentProjectsSettings .check-field + .hint {margin-top:8px;padding-inline-start:27px}

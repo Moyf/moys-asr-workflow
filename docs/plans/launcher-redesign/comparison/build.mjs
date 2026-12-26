@@ -99,7 +99,14 @@ const {code}=await buildLauncher(root,{transform(file,s){
   }
   return [s,scenes,...extras.map(local)].join('\n');
  }
-  if(!integrated && !p2)return s;
+  if(!integrated && !p2){
+    // Give the current picker the same offline relocation and missing-file samples.
+    if(file==='launcher/boot/launcher-projects-ui.js')
+      return replace(s,'bridge("choose_file", { kind: "json" })','bridge("choose_file", { kind: "json", previousPath: entry.path })');
+    if(file==='launcher/boot/launcher-mock-api.js')
+      return replace(s,'({ ...entry, exists: true })','({ ...entry, exists: entry.exists !== false })');
+    return s;
+  }
   if(file==='launcher/i18n/launcher-strings.js'){
    const words=JSON.parse(local('labels.json'));
    for(const [i,label] of ['查看内置提示词','View built-in prompt'].entries()){

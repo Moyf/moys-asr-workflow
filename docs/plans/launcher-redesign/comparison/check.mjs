@@ -352,9 +352,9 @@ try {
   await $('#interfaceLanguage').selectOption('zh');
   await $('#interfaceZoom').selectOption('100');
   await $('#themeLight').click();
-  await $('#reviewReopenLast').click();
-  assert.equal(await $('#reviewReopenLast').isChecked(),false);
-  await $('#reviewReopenLast').click();
+  await $('#reopenLastProject').click();
+  assert.equal(await $('#reopenLastProject').isChecked(),false);
+  await $('#reopenLastProject').click();
   await $('#settingsProcessingTab').click();
   await $('#gapSplit').fill('825');
   await $('#postprocessExtraSplitPunctuation').fill('。\n！');
@@ -458,6 +458,25 @@ try {
   await checkChoiceLayout('postprocessSheetBody',2,'Transcription drawer / match');
   assert.ok((await $('#matchOptions .flip + .hint').innerText()).includes('行内代码和高亮标记'));
   console.log('Model and transcription drawers: inline sources and matching options');
+  for (const version of ['current','integrated']) {
+    await page.goto(url + '?version=' + version + '#projects');
+    await $('#recentProjectList .recent-project-row:visible').first().waitFor();
+    assert.equal(await $('#recentProjectList .recent-project-row:visible').count(),4);
+    await $(version==='current' ? '#showMoreProjects' : '#reviewShowProjects').click();
+    assert.equal(await $('#recentProjectList .recent-project-row:visible').count(),12);
+    await $('#recentProjectSearch').fill('第 5 讲');
+    await $('#recentProjectList .missing button').first().click();
+    await $('#recentProjectList .recent-project-row:not(.missing)').waitFor();
+    await page.goto(url + '?version=' + version + '#subtitles');
+    await $('#serverMediaHint').waitFor();
+    assert.match(await $('#jsonPath').inputValue(),/纯字幕示例/);
+    assert.equal(await $('#serverRememberMedia').isVisible(),false);
+    await screenshot('projects-subtitles-' + version);
+    await page.goto(url + '?version=' + version + '#editor-settings');
+    await $('#reopenLastProject').waitFor();
+    assert.equal(await $('#recentProjectsSettings input[type=checkbox]').count(),2);
+  }
+  console.log('P5 projects, media, history and editor preferences in both versions');
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();
