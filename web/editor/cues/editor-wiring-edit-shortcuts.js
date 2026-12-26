@@ -76,7 +76,7 @@ document.addEventListener('keydown', (e) => {
       MawePlaybackLoop.update();
       MaweCoreState.waveformEditor?.updatePlayback();
       MaweMediaPlayback.syncMediaControls();
-      MaweHint.flashHint('已停止');
+      MaweHint.flashHint('已停止播放');
       return;
     }
     if (!MaweMediaPlayback.hasLoadedMedia()) {

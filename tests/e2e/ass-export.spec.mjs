@@ -215,18 +215,141 @@ test('style form groups basic controls and labels background box fields consiste
   await expect(page.locator('#ass-style-outline-color-label')).toHaveText('描边颜色');
 });
 
+test('preview font search opens the full list and commits only a selected option', async ({ page }) => {
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.goto(server.url);
+  await openSettingsPage(page, 'subtitle-style');
+  const input = page.locator('#subtitle-font-family');
+  const list = page.locator('#subtitle-font-family-options');
+  const font = () => page.evaluate(() => MaweAppearance.getSubtitleAppearance().font_family);
+  const original = await input.inputValue();
+  const stored = await font();
+  // Direct arrow opening must not use the current font as a search term.
+  await page.locator('#subtitle-font-family-toggle').click();
+  await expect(list.getByRole('option', { name: '黑体', exact: true })).toBeVisible();
+  await expect(list.getByRole('option', { selected: true })).toHaveText(original);
+  await input.fill('not-a-font');
+  await expect(list).toContainText('无匹配字体');
+  await input.press('Tab');
+  await expect(list).toBeHidden();
+  await expect(input).toHaveValue(original);
+  expect(await font()).toBe(stored);
+  await input.click();
+  await input.fill('黑体');
+  await list.getByRole('option', { name: '黑体', exact: true }).click();
+  await expect(list).toBeHidden();
+  await expect(input).toHaveValue('黑体');
+  expect(await font()).not.toBe(stored);
+});
+
+test('preview font Enter prefers an exact scanned name over a preset prefix', async ({ page }) => {
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.addInitScript(() => {
+    window.queryLocalFonts = async () => [{ family: 'Arial' }];
+  });
+  await page.goto(server.url);
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#subtitle-font-family-scan').click();
+  const input = page.locator('#subtitle-font-family');
+  const list = page.locator('#subtitle-font-family-options');
+  await input.click();
+  await input.pressSequentially('Arial');
+  await expect(list.getByRole('option')).toHaveText(['Arial / Segoe UI', 'Arial']);
+  await input.press('Enter');
+  expect(await page.evaluate(() => MaweBoot.DATA.preview.subtitle.font_family)).toBe('Arial');
+  await expect(input).toHaveValue('Arial');
+  await input.click();
+  await expect(list.getByRole('option', { selected: true })).toHaveText('Arial');
+  await input.fill('  aRiAL  ');
+  await expect(list.locator('.active')).toHaveText('Arial');
+  await input.fill('Ari');
+  await expect(list.locator('.active')).toHaveText('Arial / Segoe UI');
+  await input.press('Escape');
+  await expect(input).toHaveValue('Arial');
+});
+
+test('ASS font search leaves style and linked cue untouched until explicit selection', async ({ page }) => {
+  await disableOnboarding(page, { skipNewFeatures: true });
+  await page.goto(server.url);
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-style-manager-open').click();
+  await page.locator('#ass-style-list [data-ass-selection-id="ass"]').click();
+  const input = page.locator('#ass-style-font-name');
+  const list = page.locator('#ass-font-name-options');
+  const original = await input.inputValue();
+  const postRequests = [];
+  page.on('request', (req) => {
+    if (req.url().endsWith('/api/ass-styles') && req.method() === 'POST') postRequests.push(req);
+  });
+  await page.evaluate(() => {
+    MaweBoot.DATA.segments[0].assStyle = JSON.parse(JSON.stringify(
+      ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass'),
+    ));
+  });
+  const fonts = () => page.evaluate(() => [
+    ASS_STYLE_LIBRARY.styles.find(style => style.id === 'ass').fontName,
+    MaweBoot.DATA.segments[0].assStyle.fontName,
+  ]);
+  await input.fill('Micr');
+  await expect(list).toBeVisible();
+  expect(await fonts()).toEqual([original, original]);
+  await input.press('Escape');
+  await expect(input).toHaveValue(original);
+  await expect(list).toBeHidden();
+  await input.fill('not intended');
+  await page.locator('#ass-style-basic-heading').click();
+  await expect(list).toBeHidden();
+  await expect(input).toHaveValue(original);
+  expect(await fonts()).toEqual([original, original]);
+  await input.fill('unfinished');
+  await input.press('Tab');
+  await expect(input).toHaveValue(original);
+  expect(await fonts()).toEqual([original, original]);
+
+  await input.focus();
+  await input.evaluate((el) => {
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    el.value = '苹';
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, isComposing: true }));
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '苹' }));
+  });
+  expect(await fonts()).toEqual([original, original]);
+  await input.fill('Demo Custom Typeface');
+  const useCustom = list.getByRole('option', { name: '使用此字体名称：Demo Custom Typeface' });
+  await expect(useCustom).toBeVisible();
+  await input.press('Enter');
+  await expect(useCustom).toBeVisible();
+  expect(await fonts()).toEqual([original, original]);
+  await page.screenshot({ path: test.info().outputPath('ass-font-search-after.png') });
+  expect(postRequests).toHaveLength(0);
+  const saved = page.waitForResponse((res) =>
+    res.url().endsWith('/api/ass-styles') && res.request().method() === 'POST');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(input).toHaveValue('Demo Custom Typeface');
+  expect(await fonts()).toEqual(['Demo Custom Typeface', 'Demo Custom Typeface']);
+  expect((await saved).ok()).toBe(true);
+  expect(postRequests).toHaveLength(1);
+  await page.reload();
+  await openSettingsPage(page, 'subtitle-style');
+  await page.locator('#ass-style-manager-open').click();
+  await page.locator('#ass-style-list [data-ass-selection-id="ass"]').click();
+  await expect(input).toHaveValue('Demo Custom Typeface');
+});
+
 test('exports ASS from the default profile style and keeps enabled subtitle text', async ({ page }) => {
-  await disableOnboarding(page);
+  await disableOnboarding(page, { skipNewFeatures: true });
   await stubSavePicker(page);
   await page.goto(server.url);
 
   await openSettingsPage(page, 'subtitle-style');
   await openSettingsPage(page, 'subtitle-style');
   await expect(page.locator('#editor-settings-page-subtitle-style')).toBeVisible();
-  // 预览字体是带 datalist 搜索的输入框；预览设置只影响播放器画面，
-  // 不应写进按样式库导出的 ASS。
+  // 预览设置只影响播放器画面，不应写进按样式库导出的 ASS。
   await page.locator('#subtitle-font-family').fill('黑体');
-  await page.locator('#subtitle-font-family').blur();
+  await page.locator('#subtitle-font-family-options').getByRole('option', { name: '黑体', exact: true }).click();
   await page.locator('#subtitle-font-size').selectOption('40');
   await page.locator('#subtitle-color').evaluate((input) => {
     input.value = '#12abef';

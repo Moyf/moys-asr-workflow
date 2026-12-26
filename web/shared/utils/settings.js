@@ -59,6 +59,7 @@ export function createUtilsModule(dependencies) {
 
 
   const DEFAULT_EDITOR_SETTINGS = Object.freeze({
+    mergeIdenticalCaptions: true,
     splitKey: 'enter', splitUseWordTimestamps: true, splitAutoSubmit: true, quickEditSplitFocusNext: true, showQuickEditAfterMerge: true,
     mainSplitModeOverride: null,
     splitTrimSymbols: [...DEFAULT_SPLIT_TRIM_SYMBOLS],
@@ -91,7 +92,8 @@ export function createUtilsModule(dependencies) {
     keyboardOperationReference: 'pointer', jklPlaybackMode: 'direction', mediaSeekStepMs: 1000,
     mediaSeekStepFrames: 1, cueMoveStepMs: 50, cueMoveStepFrames: 1,
     timelineSnapToFrame: true, timelineTimecodeSeparator: DEFAULT_TIMELINE_TIMECODE_SEPARATOR,
-    hoverSeekPreview: false, autoSnapAdjacentCues: true, adjacentBoundaryMode: 'dual', ninjaMode: true, mergeForgeEffect: true,
+    hoverSeekPreview: false, autoSnapAdjacentCues: true, allowCueDragOverlap: false,
+    adjacentBoundaryMode: 'dual', ninjaMode: true, mergeForgeEffect: true,
     ninjaSound: true, ninjaSlashEffect: true, ninjaSlashLengthPercent: 80,
     ninjaSlashRotateAmplitude: 6, crossTrackSnap: true, selectBoundSubtitlePair: true,
     multiSubtitleAutoSyncDuration: true, multiSubtitleShowTrackBadges: false, theme: 'dark',
@@ -135,6 +137,7 @@ export function createUtilsModule(dependencies) {
       splitUseWordTimestamps: savedSettings.splitUseWordTimestamps !== false,
       quickEditSplitFocusNext: savedSettings.quickEditSplitFocusNext !== false,
       showQuickEditAfterMerge: savedSettings.showQuickEditAfterMerge !== false,
+      mergeIdenticalCaptions: savedSettings.mergeIdenticalCaptions !== false,
       splitAutoSubmit: savedSettings.splitAutoSubmit !== false,
       // 主字幕拆分类型手动指定偏好：word / continuous / null（跟随工程与检测）。
       mainSplitModeOverride: isSettingChoice(['word', 'continuous'], savedSettings.mainSplitModeOverride)
@@ -239,6 +242,7 @@ export function createUtilsModule(dependencies) {
       timelineTimecodeSeparator: normalizeTimelineTimecodeSeparator(savedSettings.timelineTimecodeSeparator),
       hoverSeekPreview: savedSettings.hoverSeekPreview === true,
       autoSnapAdjacentCues: savedSettings.autoSnapAdjacentCues !== false,
+      allowCueDragOverlap: savedSettings.allowCueDragOverlap === true,
       // 相接字幕边界拖动方式：dual（中缝联动，达芬奇式，默认）/ classic（自动吸附开关 + Alt 反转）。
       adjacentBoundaryMode: savedSettings.adjacentBoundaryMode === 'classic' ? 'classic' : 'dual',
       ninjaMode: savedSettings.ninjaMode !== false,

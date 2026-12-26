@@ -1,10 +1,11 @@
-import { features, latestFeatures, listFeatures, recommendFeature, sameReleaseSeries } from './registry.js';
+import { features, featureReleaseSeries, latestFeatures, listFeatures, recommendFeature, releaseSeries, sameReleaseSeries } from './registry.js';
 import { newFeatureStrings } from './copy.js';
 import { renderFeatureDemo } from './demos.js';
 import { dismissCoachMark, showCoachMark } from './coach-mark.js';
 
 const ARCHIVE_PAGE_SIZE = 6;
 const DETAIL_DOT_LIMIT = 6;
+const SERIES_FILTER = 'series:';
 
 export function featureBrowserStorage(surface) {
   const key = `maw.new-features.${surface}.v1`;
@@ -47,6 +48,7 @@ export function initMawNewFeatures() {
 export function mountGallery({ surface, version, runtimeVersion, entry, shortcut, fallbackFocus, onFirstClose, storage, language, readyAndIdle, actions, used, languageEvent, mascotUrl, modKeyLabel }) {
   if (!entry) return;
   const isEditor = surface === 'editor';
+  let contentObserver;
   const copy = () => newFeatureStrings(language());
   const available = card => !card.action || actions[card.action]?.available();
   const list = () => listFeatures({ surface, version, available });
@@ -146,6 +148,10 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
 
   function archiveCards(cards = list()) {
     if (archiveFilter === 'current') return cards.filter(card => sameReleaseSeries(card.sinceVersion, runtimeVersion));
+    if (archiveFilter.startsWith(SERIES_FILTER)) {
+      const series = archiveFilter.slice(SERIES_FILTER.length);
+      return cards.filter(card => releaseSeries(card.sinceVersion) === series);
+    }
     if (archiveFilter === 'read' || archiveFilter === 'unread') {
       return cards.filter(card => isUnread(card.id) === (archiveFilter === 'unread'));
     }
@@ -395,7 +401,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       }
       const all = button(labels.all, showArchive);
       all.dataset.featureControl = 'archive';
-      actionsRow.append(all);
+      const allHint = el('span', 'maw-feature-all-tooltip', labels.allHint);
+      allHint.id = 'maw-feature-all-tooltip';
+      allHint.setAttribute('role', 'tooltip');
+      all.setAttribute('aria-describedby', allHint.id);
+      actionsRow.append(el('div', 'maw-feature-all-control', all, allHint));
       controls.append(actionsRow);
       const index = playback.indexOf(card);
       if (playback.length > 1 && index >= 0) {
@@ -428,6 +438,11 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     } else {
       dialog.removeAttribute('aria-describedby');
       const availableCards = list();
+      const series = featureReleaseSeries(availableCards);
+      if (archiveFilter.startsWith(SERIES_FILTER) && !series.includes(archiveFilter.slice(SERIES_FILTER.length))) {
+        archiveFilter = 'all';
+        archivePage = 0;
+      }
       const cards = archiveCards(availableCards);
       pagedArchive = availableCards.length > ARCHIVE_PAGE_SIZE;
       const pageCount = Math.ceil(cards.length / pageSize);
@@ -435,13 +450,20 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
       const start = archivePage * pageSize;
       const filter = el('select', '');
       filter.dataset.featureControl = 'filter';
-      for (const [value, label] of [['all', labels.archiveAll], ['unread', labels.archiveUnread],
-        ['read', labels.archiveRead], ['current', labels.archiveCurrent]]) {
-        const option = el('option', '', label);
-        option.value = value;
-        option.disabled = !preferences && (value === 'read' || value === 'unread');
-        filter.append(option);
+      const option = (value, label) => {
+        const item = el('option', '', label);
+        item.value = value;
+        item.disabled = !preferences && (value === 'read' || value === 'unread');
+        return item;
+      };
+      filter.append(option('all', labels.archiveAll));
+      if (series.length) {
+        const group = el('optgroup', '', ...series.map(value => option(SERIES_FILTER + value, value)));
+        group.label = labels.archiveSeries;
+        filter.append(group);
       }
+      filter.append(option('unread', labels.archiveUnread), option('read', labels.archiveRead),
+        option('current', labels.archiveCurrent));
       filter.value = archiveFilter;
       filter.addEventListener('change', () => {
         archiveFilter = filter.value;
@@ -497,16 +519,30 @@ export function mountGallery({ surface, version, runtimeVersion, entry, shortcut
     );
     footer.append(controls);
     main.append(status);
+    const contentSlot = card && !isEditor ? el('div', 'maw-feature-scroll-frame', main) : main;
     const frame = el('div', pagedArchive ? 'maw-feature-frame maw-feature-paged-archive' : 'maw-feature-frame',
       el('header', 'maw-feature-header',
         el('div', '', el('p', 'maw-feature-kicker', `${labels.title} / ${labels[surface]}`),
            el('div', 'maw-feature-title-row', title, releaseVersion(card, true))), closeButton),
-      main, footer);
+      contentSlot, footer);
     if (filterLabel) {
       if (isEditor) closeButton.before(filterLabel);
       else main.firstElementChild.after(filterLabel);
     }
+    contentObserver?.disconnect();
     dialog.replaceChildren(...(card && mascot ? [mascot, frame] : [frame]));
+    if (card && !isEditor) {
+      const updateFade = () => {
+        main.toggleAttribute('data-fade-top', main.scrollTop > 1);
+        main.toggleAttribute('data-fade-bottom', main.scrollTop + main.clientHeight < main.scrollHeight - 1);
+        contentSlot.toggleAttribute('data-fade-top', main.hasAttribute('data-fade-top'));
+        contentSlot.toggleAttribute('data-fade-bottom', main.hasAttribute('data-fade-bottom'));
+      };
+      main.addEventListener('scroll', updateFade, { passive: true });
+      requestAnimationFrame(updateFade);
+      contentObserver = new ResizeObserver(updateFade);
+      contentObserver.observe(main);
+    }
     refreshDialogState();
     if (!card && dialog.open && fitArchive(anchorIndex, previousFocus)) return;
     if (keepFocus) {

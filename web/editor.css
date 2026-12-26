@@ -3442,8 +3442,9 @@
     display: flex; align-items: center; gap: 6px; margin: 0; color: var(--text-muted);
     cursor: pointer; user-select: none; white-space: nowrap;
   }
+  .modal .multi-subtitle-split-auto-submit[hidden] { display: none; }
   .multi-subtitle-split-auto-submit input { margin: 0; accent-color: var(--accent); }
-  .multi-subtitle-split-footer .actions { margin-top: 0; flex-wrap: wrap; }
+  .multi-subtitle-split-footer .actions { margin-top: 0; margin-inline-start: auto; flex-wrap: wrap; }
   .multi-subtitle-split-key-hints {
     display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
     margin-top: 12px; color: var(--text-muted); font-size: 11px;
@@ -4210,14 +4211,6 @@
     top: 64px; left: 16px; right: auto; width: min(388px, calc(100vw - 16px));
     transition: border-color var(--t-fast), box-shadow var(--t-fast);
   }
-  .gap-remove-panel.text-timing-panel[data-state="armed"] {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--border-subtle));
-    box-shadow: var(--shadow-3), 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent) inset;
-  }
-  .text-timing-panel[data-state="armed"] .gap-remove-panel-header {
-    border-bottom-color: color-mix(in srgb, var(--accent) 32%, var(--border-subtle));
-    box-shadow: inset 0 2px 0 var(--accent);
-  }
   .text-timing-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .text-timing-badge {
     flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px;
@@ -4269,23 +4262,14 @@
     background: var(--bg-panel);
     transition: background-color var(--t-fast), border-color var(--t-fast);
   }
-  .text-timing-stage::before {
-    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-    background: var(--border); transition: background-color var(--t-fast);
-  }
-  .text-timing-panel[data-state="ready"] .text-timing-stage::before {
-    background: color-mix(in srgb, var(--accent) 55%, var(--border));
-  }
   .text-timing-panel[data-state="armed"] .text-timing-stage {
     border-color: color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
     background: color-mix(in srgb, var(--accent) 9%, var(--bg-panel));
   }
-  .text-timing-panel[data-state="armed"] .text-timing-stage::before { background: var(--accent); }
   .text-timing-panel[data-state="done"] .text-timing-stage {
     border-color: color-mix(in srgb, var(--green) 36%, var(--border-subtle));
     background: color-mix(in srgb, var(--green) 8%, var(--bg-panel));
   }
-  .text-timing-panel[data-state="done"] .text-timing-stage::before { background: var(--green); }
   .text-timing-stage-meta {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
@@ -4716,6 +4700,11 @@
     /* 在滚动容器裁剪完成后按整叠卡片的轮廓投影，避免逐层阴影叠黑。 */
     filter: drop-shadow(0 3px 5px rgb(0 0 0 / 24%));
   }
+  /* The moving back cards can briefly expand scrollable overflow during
+     collapse; keep scrolling available without flashing a native scrollbar. */
+  :is(#hint-stack, #hint-stack-bottom-right):has(.hint-transient[data-expanded="false"]):not(:has(.hint-transient[data-expanded="true"])) {
+    scrollbar-width: none;
+  }
   [data-theme="light"] :is(#hint-stack, #hint-stack-bottom-right) {
     filter: drop-shadow(0 3px 5px rgb(15 23 35 / 14%));
   }
@@ -5071,6 +5060,7 @@
   .modal .preview,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview),
   .settings-panel,
+  .font-combobox-options,
   .editor-settings-pages,
   .editor-settings-nav,
   .multi-subtitle-import-preview,
@@ -5093,6 +5083,7 @@
   .modal .preview::-webkit-scrollbar,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar,
   .settings-panel::-webkit-scrollbar,
+  .font-combobox-options::-webkit-scrollbar,
   .multi-subtitle-import-preview::-webkit-scrollbar,
   .gap-remove-list::-webkit-scrollbar,
   .gap-remove-panel-body::-webkit-scrollbar,
@@ -5110,6 +5101,7 @@
   .modal .preview::-webkit-scrollbar-track,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-track,
   .settings-panel::-webkit-scrollbar-track,
+  .font-combobox-options::-webkit-scrollbar-track,
   .multi-subtitle-import-preview::-webkit-scrollbar-track,
   .gap-remove-list::-webkit-scrollbar-track,
   .gap-remove-panel-body::-webkit-scrollbar-track,
@@ -5127,6 +5119,7 @@
   .modal .preview::-webkit-scrollbar-thumb,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb,
   .settings-panel::-webkit-scrollbar-thumb,
+  .font-combobox-options::-webkit-scrollbar-thumb,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb,
   .gap-remove-list::-webkit-scrollbar-thumb,
   .gap-remove-panel-body::-webkit-scrollbar-thumb,
@@ -5147,6 +5140,7 @@
   .modal .preview::-webkit-scrollbar-thumb:hover,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-thumb:hover,
   .settings-panel::-webkit-scrollbar-thumb:hover,
+  .font-combobox-options::-webkit-scrollbar-thumb:hover,
   .multi-subtitle-import-preview::-webkit-scrollbar-thumb:hover,
   .gap-remove-list::-webkit-scrollbar-thumb:hover,
   .gap-remove-panel-body::-webkit-scrollbar-thumb:hover,
@@ -5158,6 +5152,7 @@
   .ass-frame-window-body::-webkit-scrollbar-thumb:hover,
   .ass-frame-image-wrap.ass-frame-native::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); background-clip: padding-box; }
 
+  .font-combobox-options::-webkit-scrollbar-button,
   :is(.text-process-modal, .text-process-step-scroll, .text-preset-import-preview)::-webkit-scrollbar-button { display: none; }
 
 /* === 标记与区段管理窗 —— 复用 .gap-remove-panel 家族样式，只补充自有差异 ===
