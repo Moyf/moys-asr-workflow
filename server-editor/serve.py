@@ -4377,6 +4377,7 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {"ok": True, "timeMs": time_ms, **binding_result})
 
     def attach_project(self) -> None:
+        request = None
         try:
             request = self.read_json_request()
             file_name = request.get("fileName")
@@ -4389,6 +4390,18 @@ class EditorRequestHandler(BaseHTTPRequestHandler):
             project = self.editor_server.attach_project(file_name, project_data, binding=request, binding_result=binding_result, switch_intent=request)
         except ProjectBindingChangedError as error:
             self.send_json(HTTPStatus.CONFLICT, {"ok": False, "error": str(error)})
+            return
+        except AttachProjectError as error:
+            proof = {}
+            try:
+                self._check_request_token(request or {})
+                with self.editor_server.settings_lock:
+                    self.editor_server._check_project_switch_locked(request)
+                    self.editor_server._check_project_binding_locked(request)
+                    proof = {"notApplied": True, **self.editor_server._project_binding_payload_locked()}
+            except (PermissionError, ProjectBindingChangedError):
+                pass
+            self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error), **proof})
             return
         except (UnicodeDecodeError, json.JSONDecodeError, FileNotFoundError, ValueError) as error:
             self.send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": str(error)})

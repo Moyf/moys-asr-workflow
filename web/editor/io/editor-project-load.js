@@ -331,6 +331,7 @@ function applyCanonicalProject(data, filename, { repaired = false, loadGeneratio
     // open a save picker as part of importing a subtitle.
     applyCanonicalProject(buildBlankProject(), suggestedProjectName(file));
     detachServerProjectSaving();
+    await markLocalProtocolProject();
     return true;
   }
 

@@ -498,6 +498,10 @@ export function initMaweServerSave() {
         }
         serverBinding = { bindingGeneration: result.bindingGeneration, sourceMediaId: result.sourceMediaId };
         serverBindingUnknown = false;
+      } else if (url === MaweBoot.SERVER_CONFIG.attachUrl && response.status === 400
+          && result.notApplied === true && result.bindingGeneration === serverBinding.bindingGeneration
+          && result.sourceMediaId === serverBinding.sourceMediaId && isCurrent()) {
+        serverBindingUnknown = false;
       }
       return { response, result };
     });
@@ -597,7 +601,9 @@ export function initMaweServerSave() {
     const current = isCurrent || (() => epoch === MaweProjectLoad.projectBindingEpoch && generation === MaweState.projectLoadGeneration);
     try {
       const outcome = await MaweState.waitForProjectLoad(
-        queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, { fileName, project: projectData }, current), generation);
+        queueServerProjectSwitch(MaweBoot.SERVER_CONFIG.attachUrl, {
+          fileName, project: projectData, requestToken: MaweBoot.SERVER_CONFIG.requestToken,
+        }, current), generation);
       if (!outcome || !current()) return false;
       const { response, result } = outcome;
       if (!response.ok || !result.ok) return false;

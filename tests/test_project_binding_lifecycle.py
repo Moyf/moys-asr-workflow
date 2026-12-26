@@ -236,6 +236,23 @@ class ProjectBindingLifecycleTests(unittest.TestCase):
         self.assertEqual(self.post("/api/project/attach", {
             **payload, **intent, "switchGeneration": 3})[0], 200)
 
+    def test_rejected_attach_proves_only_the_original_valid_binding(self):
+        self.start_http()
+        binding = self.server.project_binding_payload()
+        payload = {**binding, "fileName": "local.mosp", "project": {"media": "relative.wav"}}
+        status, result = self.post('/api/project/attach', {**payload, "requestToken": "wrong"})
+        self.assertEqual(status, 400)
+        self.assertNotIn('notApplied', result)
+        status, result = self.post('/api/project/attach', {**payload, "requestToken": self.server.request_token})
+        self.assertEqual(status, 400)
+        self.assertIs(result['notApplied'], True)
+        self.assertEqual(result['bindingGeneration'], binding['bindingGeneration'])
+        self.assertEqual(result['sourceMediaId'], binding['sourceMediaId'])
+        stale = {**payload, 'bindingGeneration': binding['bindingGeneration'] - 1,
+                 'requestToken': self.server.request_token}
+        self.assertEqual(self.post('/api/project/attach', stale)[0], 409)
+        self.assertEqual(self.server.project_binding_payload(), binding)
+
     def test_other_pages_intents_do_not_cancel_this_page_but_binding_cas_still_applies(self):
         self.start_http()
         binding = self.server.project_binding_payload()

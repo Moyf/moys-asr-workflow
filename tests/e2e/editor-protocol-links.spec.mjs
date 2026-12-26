@@ -8,6 +8,179 @@ import { cleanupTempDir, disableOnboarding, findFreePort, generateWav, makeTempD
 
 const run = promisify(execFile);
 
+test('local time confirmation survives rejected attach and committed blur', async ({ page }) => {
+  const directory = makeTempDir('protocol-rejected-attach');
+  const settings = join(directory, 'settings');
+  let server;
+  const dispatch = async time => run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+    'from maw import editor_protocol', 'from maw_gui import run_entrypoint',
+    'editor_protocol._show_message = lambda *a, **k: None', 'raise SystemExit(run_entrypoint())',
+  ].join('\n'), '--protocol-uri', `maw://editor?time=${time}`], {
+    timeout: 8000, env: { ...process.env, MAW_APP_DATA_ROOT: settings },
+  });
+  try {
+    mkdirSync(settings);
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    await page.bringToFront();
+    const { makeProject } = createUtilsModule();
+    const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+    for (const [index, media] of ['missing.wav', 'Z:\\missing\\missing.wav'].entries()) {
+      const project = makeProject([{ start: 0, end: 3000, text: `本地 ${index}` }], { projectFields: { media } });
+      project.speakers = [];
+      const rejected = page.waitForResponse(r => r.url().endsWith('/api/project/attach') && r.status() === 400);
+      await page.locator('#open-project-file').setInputFiles({ name: `missing-${index}.mosp`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+      await rejected;
+      const mediaModal = page.locator('#project-media-modal');
+      if (await mediaModal.isVisible()) await page.keyboard.press('Escape');
+      const skip = page.getByRole('button', { name: /跳过/ });
+      if (await skip.isVisible()) await skip.click();
+      await dispatch(625 + index);
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: '取消' }).click();
+      await expect(dialog).toBeHidden();
+    }
+    await page.addInitScript(() => { window.showSaveFilePicker = undefined; });
+    await page.reload();
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['1\n00:00:00,000 --> 00:00:03,000\n拖入字幕\n'], 'dropped.srt', { type: 'text/plain' }));
+      return data;
+    });
+    await page.dispatchEvent('body', 'drop', { dataTransfer: transfer });
+    await expect(page.locator('#json-name')).toHaveText('导入字幕：dropped.srt');
+    await dispatch(900);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(page.locator('#now')).toHaveText('00:00.900');
+  } finally { await server?.stop(); cleanupTempDir(directory); }
+});
+
+test('confirmed local time survives a delayed response while unfocused', async ({ page }) => {
+  const directory = makeTempDir('protocol-blur-response');
+  const settings = join(directory, 'settings');
+  let server;
+  try {
+    mkdirSync(settings);
+    server = await startBlankServer(await findFreePort(), settings, { production: true, isolateAiSettings: true });
+    await disableOnboarding(page);
+    await page.goto(server.url);
+    await page.bringToFront();
+    const { makeProject } = createUtilsModule();
+    const dialog = page.getByRole('dialog', { name: 'MAW 工程链接' });
+    const dispatch = async time => run(PYTHON_RUNNER.command, [...PYTHON_RUNNER.prefixArgs, '-B', '-c', [
+      'from maw import editor_protocol', 'from maw_gui import run_entrypoint',
+      'editor_protocol._show_message = lambda *a, **k: None', 'raise SystemExit(run_entrypoint())',
+    ].join('\n'), '--protocol-uri', `maw://editor?time=${time}`], {
+      timeout: 8000, env: { ...process.env, MAW_APP_DATA_ROOT: settings },
+    });
+    const project = makeProject([{ start: 0, end: 3000, text: '延迟响应' }]); project.speakers = [];
+    await page.locator('#open-project-file').setInputFiles({ name: 'delayed.mosp', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#json-name')).toHaveText('delayed.mosp');
+    await dispatch(1250);
+    await expect(dialog).toBeVisible();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let received;
+    const accepted = new Promise(resolve => { received = resolve; });
+    const delayResponse = async route => {
+      if (route.request().postDataJSON()?.action !== 'local-seek') return route.fallback();
+      const response = await route.fetch(); received(); await gate; await route.fulfill({ response });
+    };
+    await page.route('**/api/project/protocol-link', delayResponse);
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await accepted;
+    await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+    const completed = page.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'local-seek');
+    release();
+    expect((await completed).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#now')).toHaveText('00:00.000');
+    await page.evaluate(() => { delete document.hasFocus; window.dispatchEvent(new Event('focus')); });
+    await expect(page.locator('#now')).toHaveText('00:01.250');
+    await page.unroute('**/api/project/protocol-link', delayResponse);
+
+    const wave = generateWav(join(directory, 'source.wav'), 3);
+    await page.locator('#load-media-file').setInputFiles(wave);
+    await expect.poll(() => page.locator('#player').evaluate(media => media.readyState)).toBeGreaterThanOrEqual(1);
+    await page.locator('#player').evaluate(media => {
+      Object.defineProperty(media, 'readyState', { configurable: true, get: () => 0 });
+    });
+    await dispatch(900);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(dialog).toBeHidden();
+    await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+    const beforeMetadata = await page.locator('#now').textContent();
+    await page.locator('#player').evaluate(media => {
+      delete media.readyState;
+      media.dispatchEvent(new Event('loadedmetadata'));
+    });
+    await expect(page.locator('#now')).toHaveText(beforeMetadata);
+    await page.evaluate(() => { delete document.hasFocus; window.dispatchEvent(new Event('focus')); });
+    await expect(page.locator('#now')).toHaveText('00:00.900');
+
+    await page.locator('#player').evaluate(media => {
+      Object.defineProperty(media, 'readyState', { configurable: true, get: () => 0 });
+    });
+    await dispatch(1300);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(dialog).toBeHidden();
+    await dispatch(1500);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(dialog).toBeHidden();
+    await page.locator('#player').evaluate(media => {
+      delete media.readyState;
+    });
+    await expect.poll(() => page.locator('#player').evaluate(media => media.readyState)).toBeGreaterThanOrEqual(1);
+    await page.locator('#player').evaluate(media => media.dispatchEvent(new Event('loadedmetadata')));
+    await expect(page.locator('#now')).toHaveText('00:01.500');
+    await page.locator('#player').evaluate(media => {
+      Object.defineProperty(media, 'readyState', { configurable: true, get: () => 0 });
+    });
+    await dispatch(1700);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: '跳转到时间' }).click();
+    await expect(dialog).toBeHidden();
+    page.once('dialog', prompt => prompt.accept());
+    await page.locator('#open-project-file').setInputFiles({ name: 'replacement.mosp', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(project)) });
+    await expect(page.locator('#json-name')).toHaveText('replacement.mosp');
+    await page.locator('#player').evaluate(media => {
+      delete media.readyState;
+      media.dispatchEvent(new Event('loadedmetadata'));
+    });
+    await expect(page.locator('#now')).not.toHaveText('00:01.700');
+
+    await dispatch(2000);
+    await expect(dialog).toBeVisible();
+    let releaseCancel, cancelAccepted;
+    const cancelGate = new Promise(resolve => { releaseCancel = resolve; });
+    const cancelSent = new Promise(resolve => { cancelAccepted = resolve; });
+    const delayCancel = async route => {
+      if (route.request().postDataJSON()?.action !== 'local-dismiss') return route.fallback();
+      const response = await route.fetch(); cancelAccepted(); await cancelGate; await route.fulfill({ response });
+    };
+    await page.route('**/api/project/protocol-link', delayCancel);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await cancelSent;
+    await page.evaluate(() => { document.hasFocus = () => false; window.dispatchEvent(new Event('blur')); });
+    const cancelResponse = page.waitForResponse(r => r.url().endsWith('/protocol-link')
+      && r.request().postDataJSON()?.action === 'local-dismiss');
+    releaseCancel();
+    expect((await cancelResponse).status()).toBe(200);
+    await page.unroute('**/api/project/protocol-link', delayCancel);
+    await page.evaluate(() => { delete document.hasFocus; window.dispatchEvent(new Event('focus')); });
+    await dispatch(2200);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('2200 ms');
+    await dialog.getByRole('button', { name: '取消' }).click();
+  } finally { await server?.stop(); cleanupTempDir(directory); }
+});
+
 test('local projects confirm time links and cancel without blocking the next request', async ({ page }, testInfo) => {
   const directory = makeTempDir('editor-protocol-local');
   const settings = join(directory, 'settings');
