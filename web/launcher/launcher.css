@@ -4198,7 +4198,14 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .postprocess-step-rail { width: 150px; flex: none; display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; background: var(--bg-raised); border-right: 1px solid var(--border-subtle); overflow-y: auto; }
 .postprocess-step-rail button { display: flex; align-items: center; gap: 8px; padding: 8px; text-align: left; background: transparent; border: 0; font-size: 13px; }
 .postprocess-step-rail button.active { background: var(--bg-panel); color: var(--accent); box-shadow: var(--shadow-1); }
-.postprocess-step-rail button.active .step-number { background: var(--accent); color: var(--accent-text); }
+/* 行底色标出正在查看的步骤，序号填充只跟随启用开关。 */
+:root #postprocessSheetSteps button:not(.inactive) { color: var(--text-primary); font-weight: 600; }
+:root #postprocessSheetSteps button.inactive { color: color-mix(in srgb, var(--text-muted) 85%, var(--text-faint)); font-weight: 400; }
+#postprocessSheetSteps .step-number { display: grid; background: var(--accent); color: var(--accent-text); }
+#postprocessSheetSteps .inactive .step-number { background: transparent; color: inherit; border: 1px solid var(--border-strong); }
+@media (max-width: 600px) {
+  #postprocessSheet #postprocessSheetSteps button { flex: 1 0 0; flex-direction: column; padding: 6px; }
+}
 .postprocess-sheet-pane { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .postprocess-pane-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 0; }
 .postprocess-pane-head h3 { margin: 4px 0 0; font-size: 16px; }
@@ -4215,7 +4222,6 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 }
 @media (max-width: 480px) {
   .postprocess-step-rail { width: 106px; }
-  .postprocess-step-rail .step-number { display: none; }
   .postprocess-sheet-body, .postprocess-pane-head { padding-left: 12px; padding-right: 12px; }
   .auto-step-row { grid-template-columns: 22px minmax(0, 1fr) auto; }
   .auto-step-row > button { grid-column: 3; }

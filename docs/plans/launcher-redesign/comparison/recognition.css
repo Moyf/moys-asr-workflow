@@ -190,8 +190,6 @@
 #reviewModelSheet footer button {flex:none}
 #reviewModelSheet .provider-row {display:none}
 #reviewModelSheet .postprocess-step-rail[inert] {opacity:.6}
-.revised #postprocessSheetSteps .step-dot {display:none}
-.revised #postprocessSheetSteps button:has(> .step-dot:not(.on)) {color:var(--text-muted)}
 #reviewModelSheet .postprocess-sheet-body>h3 {margin:0;font-size:16px}
 #reviewModelSheet .review-connection>:is(.field,.hint,.adv-group) {margin-top:18px}
 .review-model-tabs {

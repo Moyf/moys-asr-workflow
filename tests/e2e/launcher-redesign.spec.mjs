@@ -337,6 +337,50 @@ test('production translation drawer keeps the live bilingual checkbox and its ch
   await expect(page.locator('#pageToolbox #postprocessBackfill')).not.toBeChecked();
 });
 
+for (const theme of ['light', 'dark']) test(`production step rail distinguishes enabled steps from the current step (${theme})`, async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: theme });
+  await openProduction(page);
+  await page.locator('#autoPostprocessEnabled').check();
+  await page.locator('#configureAutoReplace').click();
+  await page.locator('#postprocessReplacements').fill('old => new');
+  const enabled = page.locator('#postprocessSheetEnabled');
+  const steps = page.locator('#postprocessSheetSteps button');
+  const replace = steps.filter({ hasText: '固定替换' });
+  const translate = steps.filter({ hasText: '翻译' });
+  const clear = 'rgba(0, 0, 0, 0)';
+  await enabled.check();
+  await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
+  await translate.click();
+  await expect(enabled).not.toBeChecked();
+  await expect(translate).toHaveAttribute('aria-current', 'step');
+  await expect(translate).toHaveAccessibleDescription('未启用');
+  await expect(translate).not.toHaveCSS('background-color', clear);
+  await expect(translate.locator('.step-number')).toHaveCSS('background-color', clear);
+  await expect(translate.locator('.step-number')).toHaveCSS('border-style', 'solid');
+  await expect(replace).toHaveAttribute('aria-current', 'false');
+  await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
+  for (const width of [1040, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(replace.locator('.step-number')).toBeInViewport({ ratio: 1 });
+    await expect(translate.locator('.step-number')).toBeInViewport({ ratio: 1 });
+    const gap = await translate.evaluate(button => {
+      const [number, label] = [...button.children].map(child => child.getBoundingClientRect());
+      return Math.max(label.left - number.right, label.top - number.bottom);
+    });
+    expect(gap).toBeGreaterThanOrEqual(8);
+    await page.locator('#postprocessSheet').screenshot({ path: info.outputPath(`steps-${theme}-${width}.png`) });
+  }
+  await replace.click();
+  await expect(enabled).toBeChecked();
+  await enabled.uncheck();
+  await expect(replace).toHaveAttribute('aria-current', 'step');
+  await expect(replace).toHaveAccessibleDescription('未启用');
+  await expect(replace.locator('.step-number')).toHaveCSS('background-color', clear);
+  await enabled.check();
+  await expect(replace).toHaveAccessibleDescription('');
+  await expect(replace.locator('.step-number')).not.toHaveCSS('background-color', clear);
+});
+
 test('configuration drawer moves the same form, traps focus and restores it on Escape', async ({ page }) => {
   await open(page);
   await page.locator('#autoPostprocessEnabled').check();

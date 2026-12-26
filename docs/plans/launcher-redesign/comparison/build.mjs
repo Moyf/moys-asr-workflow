@@ -41,6 +41,7 @@ if(integrated){
   const css=read('web/launcher/launcher.css');
   liveStyles=[
     css.match(/\.media-drop-bubble::after \{[^}]*\}/)[0],
+    css.match(/^:root #postprocessSheetSteps [\s\S]*?(?=^\.postprocess-sheet-pane )/m)[0],
     css.match(/\.workbench-logo \{[\s\S]*?(?=\.workbench-grid \{)/)[0]
   ].join('\n');
 }
@@ -248,6 +249,9 @@ const {code}=await buildLauncher(root,{transform(file,s){
   s=replace(s,keyStatus,keyStatus+'\n    $("llmKeyStatus").hidden = item.apiKeyRequired !== false || !!item.maskedApiKey;');
  }
  if(file==='launcher/boot/launcher-postprocess-ui.js'){
+  // 整合稿与实际抽屉共用步骤的选中和启用状态。
+  const sheet=/  function renderSheet\(\) \{[\s\S]*?\n  \}/;
+  s=replace(s,s.match(sheet)[0],read('web/'+file).match(sheet)[0]);
   // 导航重绘后，定位到当前步骤。连续使用上一步或下一步时保留按钮焦点。
   s=replace(s,'    $("postprocessSheetClose").focus({ preventScroll: true });',`    const active = $("postprocessSheetSteps").querySelector(".active");
     active.scrollIntoView({ block: "nearest", inline: "nearest" });

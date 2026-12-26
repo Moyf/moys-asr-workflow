@@ -343,7 +343,6 @@
 #asrModelSheet .provider-row {display:none}
 #asrModelSheet .postprocess-step-rail[inert] {opacity:.6}
 
-:root #postprocessSheetSteps button.inactive {color:var(--text-muted)}
 #asrModelSheet .postprocess-sheet-body>h3 {margin:0;font-size:16px}
 #asrModelSheet .asr-connection>:is(.field,.hint,.adv-group) {margin-top:18px}
 .asr-model-tabs {

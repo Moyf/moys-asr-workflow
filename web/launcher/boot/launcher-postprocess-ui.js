@@ -163,7 +163,10 @@ function createLauncherPostprocessUI({ steps, checkboxes, tools, panels, label, 
       button.setAttribute("aria-current", id === currentStep ? "step" : "false");
       const n = document.createElement("span"); n.className = "step-number"; n.textContent = String(index + 1);
       const text = document.createElement("span"); text.textContent = label(id);
-      button.classList.toggle("inactive", !$(checkboxes[id]).checked);
+      if (!$(checkboxes[id]).checked) {
+        button.classList.add("inactive");
+        button.setAttribute("aria-description", tr("auto_status_disabled"));
+      }
       button.append(n, text);
       button.addEventListener("click", () => open(id));
       rail.append(button);
