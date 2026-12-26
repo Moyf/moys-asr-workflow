@@ -1775,6 +1775,29 @@
         <div id="localAlignmentModelField" class="field">
           <div id="localAlignmentModelList" class="local-model-list" role="list" data-i18n-aria-label="local_alignment_model_list_label" aria-label="对齐模型列表"></div>
           <div id="localAlignmentModelDetails" class="local-model-panel">
+                <div class="field">
+                  <label for="alignmentModelPath" data-i18n="local_model_path">已有模型目录（可选）</label>
+                  <div class="path-row">
+                    <input id="alignmentModelPath" type="text" autocomplete="off">
+                    <button id="pickAlignmentModelPath" class="ghost" type="button" data-i18n="choose_folder">选择文件夹</button>
+                  </div>
+                </div>
+                <div class="alignment-model-actions">
+                  <button id="clearAlignmentModelPath" class="ghost small" type="button" data-i18n="local_model_path_clear">清除自定义目录</button>
+                  <button id="refreshAlignmentModels" class="ghost small" type="button" data-i18n="local_refresh">重新扫描</button>
+                  <button id="openAlignmentModelCache" class="ghost small" type="button" data-i18n="alignment_open_cache">打开缓存目录</button>
+                </div>
+                <p id="alignmentModelLocation" class="hint"></p>
+                <details class="alignment-model-download-help">
+                  <summary data-i18n="alignment_manual_download">自行下载模型</summary>
+                  <p id="alignmentModelInstructions" class="hint"></p>
+                  <div id="alignmentModelDownloadLinks" class="alignment-model-actions"></div>
+                </details>
+                <div id="alignmentModelProgress" class="task-progress hidden">
+                  <div id="alignmentModelProgressTrack" role="progressbar" aria-labelledby="alignmentModelProgressMessage" class="task-progress-track indeterminate"><span id="alignmentModelProgressBar"></span></div>
+                  <p id="alignmentModelProgressMessage" class="hint" aria-live="polite"></p>
+                  <p id="alignmentModelElapsed" class="hint"></p>
+                </div>
             <div class="local-status-row">
               <p id="localAlignmentModelStatus" class="local-status" aria-live="polite"></p>
             </div>

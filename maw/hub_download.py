@@ -283,14 +283,24 @@ def prepare_hub_snapshot(
     if cancel_event is not None and cancel_event.is_set():
         raise RuntimeError("模型准备已取消。")
 
+    progress = _prepare_progress.get()
+    if progress:
+        progress({"kind": "phase", "phase": "check_cache", "component": repo_id,
+                  "message": f"正在检查本地模型缓存：{repo_id}……"})
     cached = _find_cached_snapshot(repo_id, model_cache_root)
     if cached is not None:
         notify(f"[hub] 复用本地已缓存快照：{repo_id}")
+        if progress:
+            progress({"kind": "phase", "phase": "cached", "component": repo_id,
+                      "message": f"复用本地已缓存快照：{repo_id}"})
         return HubSnapshot(cached, "cache")
 
     hub_error: Exception | None = None
     try:
         notify(f"[hub] 正在从 Hugging Face 下载 {repo_id}……")
+        if progress:
+            progress({"kind": "phase", "phase": "connect", "source": "Hugging Face",
+                      "component": repo_id, "message": "正在等待 Hugging Face 下载响应……"})
         tracked = _prepare_progress.get() or snapshot_pending(model_cache_root, "huggingface", repo_id)
         receipt = snapshot_attempt(model_cache_root, "huggingface", repo_id) if tracked else nullcontext()
         with receipt as interrupted:
@@ -314,6 +324,9 @@ def prepare_hub_snapshot(
         raise RuntimeError("模型准备已取消。")
     try:
         mirror_id = modelscope_repo_id(repo_id)
+        if progress:
+            progress({"kind": "phase", "phase": "connect", "source": "ModelScope",
+                      "component": mirror_id, "message": "正在等待 ModelScope 下载响应……"})
         tracked = _prepare_progress.get() or snapshot_pending(model_cache_root, "modelscope", mirror_id)
         with snapshot_attempt(model_cache_root, "modelscope", mirror_id) if tracked else nullcontext():
             path = _modelscope_snapshot_download(repo_id, model_cache_root, notify)

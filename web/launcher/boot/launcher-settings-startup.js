@@ -236,6 +236,7 @@ async function init() {
   $("demoBadge").classList.toggle("hidden", launcherRuntime.backend !== "mock");
   state.config = await bridge("get_config");
   state.localModelPaths = { ...(state.config.localModelPaths || {}) };
+  state.alignmentModelPaths = { ...(state.config.alignmentModelPaths || {}) };
   const configuredServerPort = Number(state.config.serverPort);
   if (Number.isInteger(configuredServerPort) && configuredServerPort >= 1 && configuredServerPort <= 65535) {
     $("port").value = String(configuredServerPort);
