@@ -5743,6 +5743,12 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         for provider, line, stage in (
             ("local", "转写开始: 2026-01-01", "server"),
             ("local", "[local] loading FireRedASR2-CTC: model", "server"),
+            ("local", "[local-stage] media_probe", "media_probe"),
+            ("local", "[local-stage] runtime_import", "runtime_import"),
+            ("local", "[local] loading QwenASR: model (mps)", "weights_loading"),
+            ("local", "[local] transcribing: demo.wav", "inference_wait"),
+            ("local", "[local-stage] unknown/path", ""),
+            ("qwen", "[local-stage] runtime_import", ""),
             ("local", "[local] FireRedASR2-CTC 正在识别：audio.wav", "asr"),
             ("local", "字词时间码对齐开始：model", "align"),
             ("local", "[waveform] 未生成可用波形缓存", "waveform_skipped"),
@@ -5752,6 +5758,43 @@ class GuiWebBridgeTests(CompactContainerAssertions, unittest.TestCase):
         ):
             with self.subTest(line=line):
                 self.assertEqual(_transcription_stage(line, provider), stage)
+
+    def test_local_measurement_is_scoped_and_rejects_invalid_values(self) -> None:
+        from maw.gui_web import _transcription_measurement
+
+        valid = "[local-progress] 1/2 audio=30.000000s processing=9.000000s total=60.000000s"
+        self.assertEqual(_transcription_measurement(valid), {
+            "index": 1, "total": 2, "audioSeconds": 30, "processingSeconds": 9, "totalAudioSeconds": 60,
+        })
+        for invalid in (valid.replace("1/2", "3/2"), valid.replace("9.000000", "0.000000"),
+                        valid.replace("9.000000", "nan"), valid + " private", valid.replace("60.000000", "10.000000")):
+            self.assertIsNone(_transcription_measurement(invalid))
+
+    def test_worker_local_measurement_and_failure_are_associated_with_run(self) -> None:
+        request = TranscriptionRequest(media_path=self.root / "demo.wav", srt_path=self.root / "out.srt",
+                                       provider="local", generate_keyframes=False)
+        events = []
+
+        def transcribe(_request, *, on_event, on_process_start, **kwargs):
+            on_process_start(42)
+            on_event("[local-stage] media_probe")
+            on_event("[local] transcribing: private.wav")
+            on_event("[local-progress] 1/2 audio=30.000000s processing=9.000000s total=60.000000s")
+            on_event("[local-progress] 3/2 audio=30.000000s processing=9.000000s total=60.000000s")
+            raise RuntimeError("stop fixture")
+
+        with mock.patch.object(self.api, "_emit", side_effect=events.append), mock.patch(
+            "maw.gui_web.run_transcription", side_effect=transcribe
+        ):
+            self.api._worker_main(request, threading.Event())
+        stages = [event for event in events if event["type"] == "transcription_stage"]
+        self.assertEqual([event["stage"] for event in stages], ["prepare", "worker_starting", "media_probe", "inference_wait"])
+        measurements = [event for event in events if event["type"] == "transcription_measurement"]
+        self.assertEqual(len(measurements), 1)
+        self.assertEqual(measurements[0]["runId"], stages[0]["runId"])
+        self.assertNotIn("private", str(measurements))
+        self.assertEqual(events[-1]["runId"], stages[0]["runId"])
+        self.assertEqual(events[-1]["lastStage"], "inference_wait")
 
     def test_worker_emits_scoped_transcription_stages_without_provider_output(self) -> None:
         request = TranscriptionRequest(media_path=self.root / "demo.mp4", srt_path=self.root / "out.srt",

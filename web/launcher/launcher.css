@@ -3981,6 +3981,7 @@ input:not([type="checkbox"]):not([type="radio"]), select:not([multiple]) { min-h
 .task-stages-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; }
 .task-stages-heading h2 { font-size: 14px; font-weight: 650; margin: 0; }
 #taskProgressDetail { color: var(--accent-strong); font-size: 13px; overflow-wrap: anywhere; }
+#taskProgressMetrics { color: var(--text-muted); font-size: 12px; overflow-wrap: anywhere; }
 #taskProgressElapsed { margin-inline-start: auto; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 #taskProgressSteps { margin: 14px 0 0; padding: 0; display: flex; list-style: none; gap: 8px; }
 .task-step {

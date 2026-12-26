@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import platform
 import re
@@ -527,8 +528,37 @@ def _launcher_icon_path() -> Path:
     return asset_path("assets/maw.ico")
 
 
+_LOCAL_STAGES = frozenset({"tool_lookup", "media_probe", "media_prepare", "runtime_import",
+                           "device_check", "cache_lookup", "asr_probe", "chunk_extract"})
+_LOCAL_MEASUREMENT = re.compile(
+    r"\[local-progress\] ([0-9]{1,9})/([0-9]{1,9}) audio=([0-9]{1,15}\.[0-9]{6})s "
+    r"processing=([0-9]{1,15}\.[0-9]{6})s total=([0-9]{1,15}\.[0-9]{6})s"
+)
+
+
+def _transcription_measurement(line: str) -> dict[str, int | float] | None:
+    match = _LOCAL_MEASUREMENT.fullmatch(line)
+    if not match:
+        return None
+    index, total = map(int, match.groups()[:2])
+    audio, elapsed, duration = map(float, match.groups()[2:])
+    if not (0 < index <= total and 0 < audio <= duration and elapsed > 0
+            and all(math.isfinite(value) for value in (audio, elapsed, duration))):
+        return None
+    return {"index": index, "total": total, "audioSeconds": audio,
+            "processingSeconds": elapsed, "totalAudioSeconds": duration}
+
+
 def _transcription_stage(line: str, provider: str) -> str:
     """Convert only known child-process milestones to fixed UI identifiers."""
+    if provider == "local":
+        if line.startswith("[local-stage] "):
+            marker = line.removeprefix("[local-stage] ")
+            return marker if marker in _LOCAL_STAGES else ""
+        if line.startswith("[local] loading QwenASR:"):
+            return "weights_loading"
+        if line.startswith("[local] transcribing:"):
+            return "inference_wait"
     if line.startswith("转写开始:"):
         if provider == "qwen":
             return ""  # FileTrans reports its own upload and queue milestones.
@@ -3784,8 +3814,14 @@ class LauncherApi:
 
         def on_child_event(line: str) -> None:
             stage(_transcription_stage(line, request.provider))
+            if request.provider == "local" and (measurement := _transcription_measurement(line)):
+                self._emit({"type": "transcription_measurement", "runId": run_id, **measurement})
             child_output.append(line)
             self._emit({"type": "log", "message": redact_asr_text(line, request.api_key)})
+
+        def on_started(pid: int) -> None:
+            stage("worker_starting")
+            self._emit({"type": "log", "message": f"[info] 转写进程已启动 (pid {pid})"})
 
         try:
             stage("prepare", local=request.provider == "local", align=align,
@@ -3797,10 +3833,10 @@ class LauncherApi:
                 on_frames=frames,
                 on_event=on_child_event,
                 cancel_event=cancel_event,
-                on_process_start=lambda pid: self._emit({"type": "log", "message": f"[info] 转写进程已启动 (pid {pid})"}),
+                on_process_start=on_started,
             )
         except TranscriptionCancelledError as error:
-            self._emit({"type": "error", "code": "transcription_cancelled", "detail": redact_asr_text(error, request.api_key)})
+            self._emit({"type": "error", "runId": run_id, "lastStage": last_stage, "code": "transcription_cancelled", "detail": redact_asr_text(error, request.api_key)})
             if self.worker is threading.current_thread():
                 self.worker = None
             self.pump.flush()
@@ -3808,31 +3844,31 @@ class LauncherApi:
         except TranscriptionProcessError as error:
             if _is_ffmpeg_missing_failure(child_output):
                 self._emit({
-                    "type": "error",
+                    "type": "error", "runId": run_id, "lastStage": last_stage,
                     "code": "ffmpeg_missing",
                     "detail": redact_asr_text(error, request.api_key),
                 })
             elif _is_ffprobe_start_failure(child_output):
                 self._emit({
-                    "type": "error",
+                    "type": "error", "runId": run_id, "lastStage": last_stage,
                     "code": "ffprobe_start_failed",
                     "detail": redact_asr_text(error, request.api_key),
                 })
             elif _is_ffmpeg_start_failure(child_output):
                 self._emit({
-                    "type": "error",
+                    "type": "error", "runId": run_id, "lastStage": last_stage,
                     "code": "ffmpeg_start_failed",
                     "detail": redact_asr_text(error, request.api_key),
                 })
             else:
-                self._emit({"type": "error", "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key)})
+                self._emit({"type": "error", "runId": run_id, "lastStage": last_stage, "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key)})
             if self.worker is threading.current_thread():
                 self.worker = None
             self.pump.flush()
             return
         # The pywebview worker boundary must report every backend failure to JS.
         except Exception as error:  # noqa: BLE001
-            self._emit({"type": "error", "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key)})
+            self._emit({"type": "error", "runId": run_id, "lastStage": last_stage, "code": file_error_code(error) or asr_error_code(error, provider=request.provider) or "transcription_failed", "detail": redact_asr_text(error, request.api_key)})
             if self.worker is threading.current_thread():
                 self.worker = None
             self.pump.flush()
@@ -3844,7 +3880,7 @@ class LauncherApi:
             except (LocalRuntimeCancelled, TimestampAlignmentError, LocalRuntimeError, OSError, ValueError) as error:
                 if isinstance(error, LocalRuntimeCancelled) or cancel_event.is_set():
                     self._emit({
-                        "type": "error",
+                        "type": "error", "runId": run_id, "lastStage": last_stage,
                         "code": "transcription_cancelled",
                         "detail": str(error),
                         "originalProjectPath": str(result.json_path),
@@ -3852,7 +3888,7 @@ class LauncherApi:
                     })
                 else:
                     self._emit({
-                        "type": "error",
+                        "type": "error", "runId": run_id, "lastStage": last_stage,
                         "code": "alignment_failed",
                         "detail": str(error),
                         "originalProjectPath": str(result.json_path),

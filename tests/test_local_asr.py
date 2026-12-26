@@ -663,7 +663,7 @@ class LocalAsrFlowTests(unittest.TestCase):
                     with prepared_audio(input_path, 2.0, on_event=events.append):
                         pass
 
-            self.assertEqual(events, ["[local] 正在准备加载模型……"])
+            self.assertEqual(events, ["[local-stage] media_prepare", "[local-stage] media_probe", "[local] 正在准备加载模型……"])
 
     def test_prepared_audio_passes_selected_track_to_video_extraction(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -959,6 +959,11 @@ class LocalAsrFlowTests(unittest.TestCase):
         self.assertEqual(result.text, "hello hello hello")
         self.assertTrue(any("将分为 3 段识别" in event for event in events))
         self.assertTrue(any("长音频分块识别完成" in event for event in events))
+        measurements = [event for event in events if event.startswith("[local-progress] ")]
+        self.assertEqual(len(measurements), 3)
+        for number, duration, measurement in zip((1, 2, 3), (30, 60, 65), measurements):
+            self.assertIn(f"{number}/3 audio={duration:.6f}s", measurement)
+            self.assertTrue(measurement.endswith("total=65.000000s"))
 
     def test_engine_factory_does_not_import_optional_runtime(self) -> None:
         qwen = create_local_engine("qwen-asr")

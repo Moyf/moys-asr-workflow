@@ -225,6 +225,7 @@ function refreshStartupState() {
 
 async function init() {
   state.initializing = true;
+  setStatus(t("startup_wait_backend"));
   const realApi = await waitForBackend();
   api = realApi || mockApi();
   window.addEventListener("focus", () => { void loadRecentProjects(); });
@@ -234,6 +235,7 @@ async function init() {
   applyTheme();
   $("lengthLimitField")?.classList.toggle("hidden", !SHOW_LENGTH_LIMIT_FIELD);
   $("demoBadge").classList.toggle("hidden", launcherRuntime.backend !== "mock");
+  setStatus(t("startup_read_config"));
   state.config = await bridge("get_config");
   state.localModelPaths = { ...(state.config.localModelPaths || {}) };
   const configuredServerPort = Number(state.config.serverPort);

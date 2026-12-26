@@ -231,9 +231,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.debug_raw
         else None
     )
+    print("[local-stage] tool_lookup", flush=True)
     ffmpeg_tools = resolve_ffmpeg_tools()
     ffmpeg_path = ffmpeg_tools.ffmpeg
     ffprobe_path = ffmpeg_tools.ffprobe
+    print("[local-stage] media_probe", flush=True)
     default_audio_track = resolve_default_audio_track(
         input_path,
         args.default_audio_track,
