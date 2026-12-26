@@ -437,15 +437,13 @@ export function initMaweMultiSubtitleCore() {
 
 
 
-  function reconcileExtensionTrack(track, preferredSegments = [], { sortSegments = true, onImpact = null } = {}) {
-    const empty = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
-    if (!track?.segments?.length) return empty;
-
+  // 预检与实际写入共用同一次序、最短时长和最长剩余片段规则。
+  // adjust 必须同步更新传入段的起止位置；预检传入的是只含时间的副本。
+  function resolveExtensionCollisions(track, preferredSegments, adjust, { overlapsOnly = false } = {}) {
     const preferred = preferredSegments.filter((segment) => track.segments.includes(segment));
     const preferredSet = new Set(preferred);
     const removed = new Set();
-    const snapshot = extensionTrackSelectionSnapshot(track);
-    const result = { ...empty };
+    let squeezedCount = 0;
 
     // 优先保护正在对齐/联动的字幕；主字幕轨的时间范围不能被副字幕反向修改。
     const orderedPreferred = preferred.slice().sort((left, right) => (
@@ -462,9 +460,8 @@ export function initMaweMultiSubtitleCore() {
           removed.add(segment);
           return;
         }
-        onImpact?.(segment, 'shorten', track.id);
-        const changed = setExtensionSegmentRange(segment, nextStart, segment.end).changed;
-        if (changed) result.changed = true;
+        adjust(segment, nextStart, segment.end);
+        squeezedCount += 1;
       }
       if (!previousPreferred || Number(segment.end) > Number(previousPreferred.end)) {
         previousPreferred = segment;
@@ -491,6 +488,9 @@ export function initMaweMultiSubtitleCore() {
         if (rangeStart > cursor) pieces.push([cursor, Math.min(rangeStart, candidateEnd)]);
         cursor = Math.max(cursor, rangeEnd);
       });
+      // H 只处理确实发生交叠的字幕。外部导入的短字幕可以小于新增字幕的
+      // 最短时长；没有任何保护区间推进游标时，不做时长校验或数据重写。
+      if (overlapsOnly && cursor === candidateStart) return;
       if (cursor < candidateEnd) pieces.push([cursor, candidateEnd]);
       const viable = pieces.filter(([start, end]) => end - start >= SUBTITLE_MIN_DURATION_MS);
       if (!viable.length) {
@@ -500,13 +500,41 @@ export function initMaweMultiSubtitleCore() {
       viable.sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]) || left[0] - right[0]);
       const [nextStart, nextEnd] = viable[0];
       if (nextStart !== candidateStart || nextEnd !== candidateEnd) {
-        onImpact?.(candidate, 'shorten', track.id);
-        setExtensionSegmentRange(candidate, nextStart, nextEnd);
-        result.squeezedCount += 1;
-        result.changed = true;
+        adjust(candidate, nextStart, nextEnd);
+        squeezedCount += 1;
       }
     });
 
+    return { removed, squeezedCount };
+  }
+
+  function previewExtensionAlignment(track, targets) {
+    const copies = new Map(track.segments.map(cue => [cue, { id: cue.id, start: cue.start, end: cue.end }]));
+    const preferred = targets.map(({ extension, start, end }) => {
+      const cue = copies.get(extension);
+      clampExtensionRange(cue, start, end);
+      return cue;
+    });
+    const { removed, squeezedCount } = resolveExtensionCollisions(
+      { segments: [...copies.values()] }, preferred, clampExtensionRange, { overlapsOnly: true },
+    );
+    const removedIds = new Set([...removed].map(cue => cue.id).filter(Boolean));
+    const unboundCount = (getMultiSubtitleState().bindings || []).filter(binding =>
+      binding.extension_segment_ids?.some(id => removedIds.has(id))).length;
+    return { trim: squeezedCount, remove: removed.size, unbind: unboundCount };
+  }
+
+  function reconcileExtensionTrack(
+    track, preferredSegments = [], { sortSegments = true, onImpact = null, overlapsOnly = false } = {},
+  ) {
+    const result = { changed: false, squeezedCount: 0, removedCount: 0, unboundCount: 0 };
+    if (!track?.segments?.length) return result;
+    const snapshot = extensionTrackSelectionSnapshot(track);
+    const { removed, squeezedCount } = resolveExtensionCollisions(track, preferredSegments, (segment, start, end) => {
+      onImpact?.(segment, 'shorten', track.id);
+      if (setExtensionSegmentRange(segment, start, end).changed) result.changed = true;
+    }, { overlapsOnly });
+    result.squeezedCount = squeezedCount;
     if (removed.size) {
       const removedIds = new Set([...removed].map((segment) => segment.id).filter(Boolean));
       const multi = getMultiSubtitleState();
@@ -731,6 +759,7 @@ export function initMaweMultiSubtitleCore() {
     restoreExtensionTrackSelection,
     sortExtensionTrackSegments,
     reconcileExtensionTrack,
+    previewExtensionAlignment,
     resolveExtensionFollowerRange,
     constrainCueRangeToTrack,
     syncBoundExtensionForMain,

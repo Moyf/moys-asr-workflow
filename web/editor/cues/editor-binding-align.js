@@ -1,6 +1,6 @@
 import { releaseTemporaryVisibleSplitCuesUnless } from './editor-cue-elements.js';
 import { commitCuePanelEdit, setCurrentCuePanelIndex } from './editor-cue-panel.js';
-import { clearSelection, selectOnly, selectOnlyExtension, syncBoundSelection, updateMultiSelectionClasses } from './editor-selection.js';
+import { clearSelection, isHiddenDisabled, selectOnly, selectOnlyExtension, syncBoundSelection, updateMultiSelectionClasses } from './editor-selection.js';
 
 // 绑定对齐：主副字幕绑定、按点击选中与对齐批处理。
 // 由 split-cluster codemod 自 editor.js 拆出：状态为本模块私有，外部仅经
@@ -189,6 +189,41 @@ export function initMaweBindingAlign() {
 
 
 
+  // 旧版没有区分主动与联选的副字幕，保留原有 H 行为；新版只对齐主动选中的行。
+  // 如果明确右键了一条联选行或选区外的行，目标就是点击的那一条。
+  function alignmentIndices(clicked = null) {
+    const active = [...MaweSelection.selectedExtensionIdxs]
+      .filter(index => !MaweState.selection.isPassiveExtension?.(index));
+    return clicked !== null && !active.includes(clicked) ? [clicked] : active;
+  }
+
+  function alignmentScope(track, indices) {
+    const project = MaweBoot.DATA;
+    const selected = [...MaweSelection.selectedExtensionIdxs];
+    const active = new Set(alignmentIndices());
+    const cues = indices.map(index => track.segments[index]);
+    return () => project === MaweBoot.DATA && MaweMultiSubtitleCore.multiSubtitleVisible()
+      && track === MaweMultiSubtitleCore.getActiveExtensionTrack()
+      && selected.length === MaweSelection.selectedExtensionIdxs.size
+      && selected.every(index => MaweSelection.selectedExtensionIdxs.has(index)
+        && active.has(index) === !MaweState.selection.isPassiveExtension?.(index))
+      && indices.every((index, i) => track.segments[index] === cues[i] && !isHiddenDisabled(index, track));
+  }
+
+  function staleAlignment() {
+    MaweHint.flashHint(window.MAWE_I18N.language === 'en'
+      ? 'Project or selection changed. Align again.' : '工程或选区已变更，请重新对齐', 'warning');
+    return false;
+  }
+
+  function menuAlignmentAction(indices, track) {
+    const current = alignmentScope(track, indices);
+    return () => {
+      if (!current()) return staleAlignment();
+      return alignExtensionToMainTimeRanges(indices, track, { batch: indices.length > 1 });
+    };
+  }
+
   function alignExtensionToMainTimeRanges(
     indices,
     track = MaweMultiSubtitleCore.getActiveExtensionTrack(),
@@ -234,14 +269,46 @@ export function initMaweBindingAlign() {
       return false;
     }
 
+    // 绑定命令内部的联动不是独立的 H 操作。这里只预检用户发起的时间对齐，
+    // 取消或确认内容失效均不发布命令，不写字幕、脏标记或撤销历史。
+    let confirmed;
+    if (pushHistory) {
+      const { trim, remove, unbind } = MaweMultiSubtitleCore.previewExtensionAlignment(track, targets);
+      if (trim || remove) {
+        const english = window.MAWE_I18N.language === 'en';
+        const details = [];
+        if (trim) details.push(english ? 'Trim: ' + trim : '裁短 ' + trim + ' 条');
+        if (remove) details.push(english ? 'Delete: ' + remove : '删除 ' + remove + ' 条');
+        if (unbind) details.push(english ? 'Unlink: ' + unbind : '解除 ' + unbind + ' 组绑定');
+        const current = alignmentScope(track, uniqueIndices);
+        const before = MaweState.segmentsFingerprint();
+        const view = JSON.stringify(MaweHistory.snapshotEditorSelection());
+        const limit = MaweCoreState.waveformEditor?.cueEditLimitMs();
+        confirmed = () => current() && before === MaweState.segmentsFingerprint()
+          && view === JSON.stringify(MaweHistory.snapshotEditorSelection())
+          && limit === MaweCoreState.waveformEditor?.cueEditLimitMs();
+        const warning = english
+          ? 'Some overlapping subtitles may be outside your selection.\n'
+            + details.join(' · ') + '\nContinue?'
+          : '对齐还会影响时间冲突的副字幕，可能包含未选中的条目。\n'
+            + details.join('，') + '。\n继续对齐？';
+        if (!window.confirm(warning)) return false;
+        if (!confirmed()) return staleAlignment();
+      }
+    }
+
     const mutate = (command) => {
+      if (confirmed && !confirmed()) return staleAlignment();
       // 先写入全部目标范围，再统一处理其它副字幕的冲突；主字幕范围不会被改写。
       targets.forEach(({ extension, start, end }) => MaweMultiSubtitleCore.setExtensionSegmentRange(extension, start, end));
-      const resolved = MaweMultiSubtitleCore.reconcileExtensionTrack(track, targets.map(({ extension }) => extension));
-      MaweMultiSubtitleCore.markMultiSubtitleDirty();
+      const resolved = MaweMultiSubtitleCore.reconcileExtensionTrack(
+        track, targets.map(({ extension }) => extension), { overlapsOnly: pushHistory },
+      );
+      // setExtensionSegmentRange 已精准标记写入的行，不把无关行也标成已修改。
+      if (pushHistory) MaweMultiSubtitleCore.markMultiSubtitleStateDirty();
+      else MaweMultiSubtitleCore.markMultiSubtitleDirty();
       MaweMultiSubtitleCore.syncBindingOffsets();
-      command.commit({ cueList: true, preview: 'update' });
-
+      const view = { cueList: true, preview: 'update' };
       const details = [];
       if (resolved.squeezedCount) details.push(`挤压 ${resolved.squeezedCount} 条副字幕`);
       if (resolved.removedCount) details.push(`删除 ${resolved.removedCount} 条副字幕`);
@@ -252,11 +319,22 @@ export function initMaweBindingAlign() {
         const suffix = details.length
           ? `，${details.join('，')}${resolved.unboundCount ? '并解除绑定' : ''}`
           : skippedUnbound ? `，跳过 ${skippedUnbound} 条未绑定副字幕` : '';
-        MaweHint.flashHint(`${prefix}${suffix}`, details.length ? 'warning' : 'success');
-      }
+        let text = prefix + suffix;
+        if (window.MAWE_I18N.language === 'en') {
+          const message = ['Aligned: ' + targets.length];
+          if (resolved.squeezedCount) message.push('Trimmed: ' + resolved.squeezedCount);
+          if (resolved.removedCount) message.push('Deleted: ' + resolved.removedCount);
+          if (resolved.unboundCount) message.push('Unlinked: ' + resolved.unboundCount);
+          if (!details.length && skippedUnbound) message.push('Skipped unbound: ' + skippedUnbound);
+          text = message.join(' · ');
+        }
+        command.commit(view, { text, type: details.length ? 'warning' : 'success', undo: Boolean(confirmed) });
+      } else command.commit(view);
       return true;
     };
-    return pushHistory ? MaweCommands.run(batch || targets.length > 1 ? '批量对齐副字幕' : '对齐副字幕时间范围', mutate) : mutate({ commit: options => MaweViewUpdates.invalidate(options) });
+    return pushHistory
+      ? MaweCommands.run(batch || targets.length > 1 ? '批量对齐副字幕' : '对齐副字幕时间范围', mutate, { captureView: true })
+      : mutate({ commit: options => MaweViewUpdates.invalidate(options) });
   }
 
 
@@ -274,7 +352,7 @@ export function initMaweBindingAlign() {
   function alignSelectedExtensionSubtitleRanges() {
     if (!MaweMultiSubtitleCore.multiSubtitleVisible()) return false;
     const track = MaweMultiSubtitleCore.getActiveExtensionTrack();
-    const indices = [...MaweSelection.selectedExtensionIdxs];
+    const indices = alignmentIndices();
     if (!indices.length) {
       MaweHint.flashHint('请先选中至少一条副字幕', 'invalid');
       return false;
@@ -292,6 +370,8 @@ export function initMaweBindingAlign() {
     bindSelectedSubtitlePair,
     unbindSelectedSubtitlePair,
     alignExtensionToMainTimeRanges,
+    alignmentIndices,
+    menuAlignmentAction,
     alignExtensionToMainTimeRange,
     alignSelectedExtensionSubtitleRanges
   });
