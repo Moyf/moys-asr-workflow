@@ -76,7 +76,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.maw-feature-dialog h2:focus { outline: none; }
+.maw-feature-dialog h2:focus { outline: none; box-shadow: none; }
 .maw-feature-frame { display: grid; gap: 16px; padding: clamp(14px, 4cqi, 26px); }
 .maw-feature-dialog[data-surface="editor"]:has(.maw-feature-layout) .maw-feature-frame {
   box-sizing: border-box;

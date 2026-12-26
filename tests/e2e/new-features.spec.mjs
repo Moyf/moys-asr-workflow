@@ -1755,6 +1755,9 @@ test('Launcher closes the startup card from the backdrop without touching host c
   await completeStaticLauncherDiscovery(page);
   await expect(dialog(page)).toBeVisible(); // The startup tip owns the moment.
   await expect(title(page)).toHaveText('新功能，从这里找');
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).toHaveCSS('box-shadow', 'none');
+  await expect(title(page)).toHaveCSS('outline-style', 'none');
   // Click the blank backdrop right over the settings button: it closes the
   // card and must not activate the host control underneath.
   const settings = page.locator('#settingsButton');
