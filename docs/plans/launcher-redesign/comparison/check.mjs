@@ -287,7 +287,25 @@ try {
   await page.waitForFunction(() => startupPage === 'workbench');
   await page.locator('[data-version=integrated]').click();
   await $('[data-startup-page=workbench][aria-pressed=true]').waitFor();
+  await $('#settingsAppearance').waitFor();
+  assert.equal(await $('.theme-choice').count(),3);
+  assert.equal(await $('#settingsGeneralPanel .settings-toggle').count(),9);
   await screenshot('startup-settings');
+  await $('#themeDark').click();
+  await $('#themeDark[aria-pressed=true]').waitFor();
+  await $('#interfaceZoom').selectOption('110');
+  assert.equal(await $('html').evaluate(node=>node.style.zoom),'110%');
+  await $('#interfaceLanguage').selectOption('en');
+  await $('html[lang="en"]').waitFor();
+  assert.equal(await $('#themeSystem').innerText(),'Use system theme');
+  assert.equal(await $('label[for="interfaceZoom"]').innerText(),'Interface zoom');
+  await $('#interfaceLanguage').selectOption('zh');
+  await $('#interfaceZoom').selectOption('100');
+  await $('#themeLight').click();
+  await $('#reviewReopenLast').click();
+  assert.equal(await $('#reviewReopenLast').isChecked(),false);
+  await $('#reviewReopenLast').click();
+  console.log('Integrated settings: theme, zoom, language and editor preference');
   await page.selectOption('#scene','startup');
   await $('#pageWorkbench').waitFor();
   const logo = await $('.workbench-logo').evaluate(async img => {

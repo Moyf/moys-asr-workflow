@@ -253,7 +253,7 @@ test('batch entry, multiple-file drop and language switching do not erase the dr
   await expect(page.locator('#pageBatch')).toBeVisible();
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#dropZone .media-drop-art')).toHaveAttribute('src', 'artwork/ready.webp');
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.locator('#mediaDropTitle')).toHaveText('Drop video or audio');
   await expect(page.locator('.media-drop-bubble')).toHaveText('Gimme!');
   await expect(page.locator('#dropZone .media-drop-art')).toBeVisible();

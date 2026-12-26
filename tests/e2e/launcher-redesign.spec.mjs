@@ -906,7 +906,7 @@ test('completed transcription replaces the stages, opens the output directory an
     await page.screenshot({ path: info.outputPath('completed-' + width + '.png') });
   }
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navTranscribe').click();
   await expect(close).toHaveAccessibleName('Close transcription result');
   await expect(panel.locator('#openResultFolder')).toHaveText('Open folder');
@@ -1005,7 +1005,7 @@ test('transcription stages omit audio thumbnails, handle local ASR, language and
   await send({ type: 'transcription_stage', runId: 'local', stage: 'align' });
   await expect(panel.locator('[aria-current="step"] span:visible')).toHaveText('时间码对齐');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navTranscribe').click();
   await expect(panel).toContainText('Alignment');
   await expect(panel.locator('[data-step="waveform"]')).toHaveAttribute('data-state', 'waiting');
@@ -1086,7 +1086,7 @@ test('workflow footer aligns actions and keeps the log readable across window si
   await footer.screenshot({ path: info.outputPath('done.png') });
   await page.locator('#settingsButton').click();
   await page.locator('#themeLight').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#status')).toBeHidden();
   for (const width of [880, 420]) {

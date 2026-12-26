@@ -13,10 +13,15 @@ async function openLauncher(page, language) {
   await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
   if (language === 'en') {
     await page.evaluate(() => window.MAWLauncher.openSettings());
-    await page.locator('#langEn').click();
+    await page.locator('#interfaceLanguage').selectOption('en');
     await page.locator('#navTranscribe').click();
   }
-  await page.locator('#recognitionExpand').click();
+}
+
+async function enterKey(page, value) {
+  await page.locator('#asrConfigure').click();
+  await page.locator('#apiKey').fill(value);
+  await page.locator('#asrModelDone').click();
 }
 
 for (const language of ['zh', 'en']) {
@@ -35,6 +40,7 @@ for (const language of ['zh', 'en']) {
         if (method === 'default_output') return async ({ mediaPath }) => ({ ok: true, path: mediaPath.replace(/\.[^.]+$/u, '.srt') });
         if (method === 'get_audio_tracks') return async (payload) => {
           window.__probes.push(payload.mediaPath);
+          if (payload.mediaPath.endsWith('voice.mp3')) return { ok: true, tracks: [] };
           if (window.__probeMode === 'pending') return new Promise(resolve => { window.__releaseProbe = resolve; });
           window.__probeDone += 1;
           if (window.__probeMode === 'failed') return { ok: false, tracks: [], code: 'audio_tracks_unavailable' };
@@ -55,8 +61,7 @@ for (const language of ['zh', 'en']) {
     await completeStaticLauncherDiscovery(page);
     await page.waitForFunction(() => window.MAWLauncher?.config?.providers?.length > 0);
     await page.waitForFunction(() => document.body.dataset.workflowReady === 'true');
-    await page.locator('#recognitionExpand').click();
-    await page.locator('#apiKey').fill('sk-test');
+    await enterKey(page, 'sk-test');
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path: 'C:/media/no-audio.mp4' }));
     await expect.poll(() => page.evaluate(() => window.MAWLauncher.getTranscriptionPayload().audioTrackCount)).toBe(0);
     await expect(page.locator('#start')).toBeDisabled();
@@ -67,7 +72,7 @@ for (const language of ['zh', 'en']) {
     await page.locator('.actions').screenshot({ path: testInfo.outputPath('no-audio-' + language + '.png') });
     for (const [index, mode] of ['failed', 'invalid'].entries()) {
       await page.evaluate(mode => { window.__probeMode = mode; }, mode);
-      await page.locator('#mediaPath').fill('C:/media/' + mode + '.mp4');
+      await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'C:/media/' + mode + '.mp4');
       await page.waitForFunction(count => window.__probeDone === count, index + 2);
       expect(await page.evaluate(() => window.MAWLauncher.getTranscriptionPayload().audioTrackCount)).toBeNull();
       await page.locator('#start').click();
@@ -90,7 +95,9 @@ for (const language of ['zh', 'en']) {
     await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'C:/media/voice.mp3');
     await page.evaluate(() => window.__releaseProbe({ ok: true, tracks: [] }));
     expect(await page.evaluate(() => window.MAWLauncher.getTranscriptionPayload().audioTrackCount)).toBeNull();
-    expect(await page.evaluate(() => window.__probes.length)).toBe(4);
+    // Audio also requests metadata, but must never adopt the old video's track count.
+    expect(await page.evaluate(() => window.__probes)).toEqual(
+      ['no-audio.mp4', 'failed.mp4', 'invalid.mp4', 'pending.mp4', 'voice.mp3'].map(file => 'C:/media/' + file));
   });
 
   test('empty recognition uses existing track metadata (' + language + ')', async ({ page }, testInfo) => {
@@ -183,7 +190,7 @@ for (const language of ['zh', 'en']) {
       ['Bearer sk-test-only-private-1234', language === 'zh' ? '检查 API Key 格式' : 'Check the API key format'],
       ['https://example.test/keys', language === 'zh' ? '检查 API Key 格式' : 'Check the API key format'],
     ]) {
-      await page.locator('#apiKey').fill(key);
+      await enterKey(page, key);
       await expect(page.locator('#start')).toBeDisabled();
       await expect(page.locator('#workflowReadiness')).toContainText(expected);
       await expect(page.locator('#stop')).toBeHidden();
@@ -201,10 +208,11 @@ for (const language of ['zh', 'en']) {
     });
     for (const key of ['', 'Bearer sk-test-only-private-1234']) {
       await page.locator('#navTranscribe').click();
-      await page.locator('#apiKey').fill(key);
+      await enterKey(page, key);
       await page.locator('#navBatch').click();
       await page.locator('#startBatch').click();
       await expect(page.locator('#apiKeyError')).toContainText(language === 'zh' ? 'API Key' : 'API key');
+      await page.locator('#asrModelDone').click();
     }
     expect(await page.evaluate(() => window.__batchStarts)).toBe(0);
     expect(networkRequests).toEqual([]);

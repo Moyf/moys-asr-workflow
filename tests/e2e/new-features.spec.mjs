@@ -1646,7 +1646,7 @@ test('Launcher browses only its own cards and retains its automatic preference',
     .toEqual({ enabled: true, seen: [], recent: '' });
   await page.keyboard.press('Escape');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.keyboard.press('Escape');
   await entry.click();
   await dialog(page).getByRole('button', { name: 'All new features' }).click();

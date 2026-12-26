@@ -14,7 +14,7 @@ for (const language of ['zh', 'en']) {
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
     if (language === 'en') {
       await page.evaluate(() => window.MAWLauncher.openSettings());
-      await page.locator('#langEn').click();
+      await page.locator('#interfaceLanguage').selectOption('en');
       await page.locator('#navTranscribe').click();
     }
     await page.evaluate(() => {
@@ -77,7 +77,7 @@ for (const width of [1100, 380]) {
     await completeStaticLauncherDiscovery(page);
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
     await page.evaluate(() => window.MAWLauncher.openSettings());
-    await page.locator('#langEn').click();
+    await page.locator('#interfaceLanguage').selectOption('en');
     await page.locator('#navTranscribe').click();
     await page.evaluate(() => window.MAWLauncher.onBackendEvent({
       type: 'error', code: 'intermediate_file_failed', canRetry: true,

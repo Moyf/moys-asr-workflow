@@ -7,13 +7,17 @@ function setupReviewEditor({make,button,icon}) {
   preference.id="reviewReopenLast";
   preference.setAttribute("aria-describedby","reviewReopenHint");
   const label=make("label","");
-  label.className="check-field";
-  label.append(preference,make("span","打开编辑器时恢复上次编辑的工程"));
-  const hint=make("p","");
+  label.className="check-field settings-toggle";
+  preference.className="auto-head-switch";
+  const copy=make("span","");
+  copy.className="settings-toggle-copy";
+  const hint=make("span","");
   hint.id="reviewReopenHint";
   hint.className="hint";
   reviewLabel(section.querySelector(".hint"),"只在本机保存工程路径和时间，最多保留 30 条。");
-  $("clearRecentProjects").before(label,hint);
+  copy.append(make("span","打开编辑器时恢复上次编辑的工程"),hint);
+  label.append(copy,preference);
+  $("clearRecentProjects").before(label);
   let resume=options.reopenLast!==false;
   function syncPreference(){
     preference.disabled=!history.checked || history.disabled;

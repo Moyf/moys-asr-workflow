@@ -123,7 +123,7 @@ test('OCR passes only valid edits to the task and localizes the preview', async 
   expect(await page.evaluate(() => window.ocrCalls)).toEqual([]);
   await page.locator('#ocrRegionX1').fill('15');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxOcrTab').click();
   await expect(page.locator('#ocrDecision')).toHaveText('Keep subtitle');

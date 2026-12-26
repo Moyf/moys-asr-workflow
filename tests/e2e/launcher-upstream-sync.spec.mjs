@@ -126,9 +126,9 @@ test('projects portable entry obeys the standalone retirement flag', async ({ pa
   await open(page);
   await page.evaluate(() => {
     window.MAWLauncher.config.standaloneEditorSupported = false;
-    // Re-render all version-dependent entry points through the production language path.
-    document.getElementById('langEn').click();
   });
+  // Re-render all version-dependent entry points through the production language path.
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.locator('#navProjects').click();
   await expect(page.locator('#projectOpenPortable')).toBeHidden();
   await expect(page.locator('#openBlankHtml')).toBeHidden();

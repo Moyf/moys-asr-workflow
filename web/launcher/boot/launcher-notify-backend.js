@@ -415,9 +415,11 @@ document.addEventListener("maw:backend-events", event => {
   if (Array.isArray(event.detail)) handleBackendEvents(event.detail);
 });
 
-document.querySelectorAll("[data-ui-language]").forEach((button) => {
-  button.addEventListener("click", () => setLanguage(button.dataset.uiLanguage));
-});
+$("interfaceLanguage").addEventListener("change", (event) => setLanguage(event.target.value));
+for (let percent = ZOOM_MIN; percent <= ZOOM_MAX; percent += ZOOM_STEP) {
+  $("interfaceZoom").add(new Option(String(percent) + "%", String(percent)));
+}
+$("interfaceZoom").addEventListener("change", (event) => persistZoomPercent(event.target.value));
 
 $("themeLight").addEventListener("click", () => setTheme("light")); $("themeDark").addEventListener("click", () => setTheme("dark")); $("themeSystem").addEventListener("click", () => setTheme("system"));
 document.querySelectorAll("[data-settings-tab]").forEach((tab) => {

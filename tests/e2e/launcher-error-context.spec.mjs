@@ -16,7 +16,7 @@ for (const [language, width] of [['zh', 900], ['en', 760], ['en', 520]]) {
     await page.waitForFunction(() => window.MAWLauncher?.config?.postprocessProviders?.length > 0);
     if (language === 'en') {
       await page.evaluate(() => window.MAWLauncher.openSettings());
-      await page.locator('#langEn').click();
+      await page.locator('#interfaceLanguage').selectOption('en');
       await page.locator('#navTranscribe').click();
     }
     await page.evaluate((context) => {
@@ -87,7 +87,7 @@ test('switching language refreshes context labels without changing the error tim
     ['zh', '版本：1.8.0-beta.1\n发生时间：2026-10-03 23:59:59+08:00'],
   ]) {
     await page.evaluate(() => window.MAWLauncher.openSettings());
-    await page.locator(language === 'en' ? '#langEn' : '#langZh').click();
+    await page.locator('#interfaceLanguage').selectOption(language);
     await page.locator('#navTranscribe').click();
     await expect(page.locator('#errorNoticeContext')).toHaveText(expected);
     await expect(page.locator('#log')).toHaveText(log);

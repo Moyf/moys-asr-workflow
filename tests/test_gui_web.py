@@ -7243,8 +7243,11 @@ class LauncherAssetContractTests(CompactContainerAssertions, unittest.TestCase):
         self.assertNotIn('id="langToggle"', page)
         self.assertIn('id="settingsButton" class="nav-item" type="button" data-nav-page="settings"', page)
         self.assertIn('data-i18n="nav_settings"', page)
+        languages = page.split('<select id="interfaceLanguage">', 1)[1].split("</select>", 1)[0]
         for preference in ("system", "zh", "zh-TW", "ja", "en"):
-            self.assertIn(f'data-ui-language="{preference}"', page)
+            self.assertIn(f'<option value="{preference}"', languages)
+        self.assertIn('$("interfaceLanguage").value = state.langPreference', script)
+        self.assertIn('$("interfaceZoom").value = String(zoomPercent)', script)
         self.assertIn("refreshLanguagePreference(state.config.guiLang)", script)
         self.assertIn('bridge("save_prefs", { guiLang: preference })', script)
         self.assertNotIn('bridge("save_prefs", { guiLang: state.lang })', script)

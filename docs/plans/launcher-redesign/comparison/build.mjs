@@ -27,27 +27,55 @@ const integrated=variant==='integrated', p2=variant==='p2';
 const root=integrated?snapshot:process.cwd();
 const base=resolve(root,'web/launcher');
 let original=read(resolve(base,'index.html'));
-// P1 保留旧转写流程，媒体气泡、工作台和启动页偏好跟随当前实现。
+// P1 保留旧转写流程，设置页直接取正式版的表单、偏好控件与样式。
+const livePart=(file,pattern)=>read('web/'+file).match(pattern)[0];
 let liveStyles='';
 if(integrated){
   original=plainHighlight(original);
   const live=read('web/launcher/index.html');
   const logo=live.match(/<img class="workbench-logo"[^>]+>/)[0];
-  const preference=live.match(/<section id="startupPageSettings"[\s\S]*?<\/section>/)[0];
+  const panels=/<section id="settingsGeneralPanel"[\s\S]*?(?=<section id="settingsAboutPanel")/;
   const bench='<div class="page-scroll workbench">';
-  const language='<div id="settingsLanguageSection"';
   original=replace(original,bench,bench+'\n'+logo);
-  original=replace(original,language,preference+'\n'+language);
+  original=replace(original,original.match(panels)[0],live.match(panels)[0]);
+  const icons=live.match(/<symbol id="i-(?:palette|bell)"[^\n]+/g);
+  original=replace(original,'<symbol id="i-folder"',icons.join('\n')+'<symbol id="i-folder"');
   const css=read('web/launcher/launcher.css');
   liveStyles=[
+    css.match(/^\.settings-scroll \{[^}]+\}/m)[0],
+    css.match(/^\.settings-page \.settings-panel \{[\s\S]*?(?=^\/\* Keep preset actions)/m)[0],
+    css.match(/^\.check-field input\.auto-head-switch \{[^}]*\}/m)[0],
     css.match(/\.media-drop-bubble::after \{[^}]*\}/)[0],
     css.match(/^:root #postprocessSheetSteps [\s\S]*?(?=^\.postprocess-sheet-pane )/m)[0],
     css.match(/\.workbench-logo \{[\s\S]*?(?=\.workbench-grid \{)/)[0]
   ].join('\n');
 }
 const {code}=await buildLauncher(root,{transform(file,s){
- if(integrated && file.startsWith('launcher/i18n/'))s=plainHighlight(s);
- if(integrated && file==='launcher/boot/launcher-workbench.js')return read('web/'+file);
+ if(integrated && file.startsWith('launcher/i18n/')){
+  s=plainHighlight(s);
+  // Keep the snapshot's transcription copy. Pick up the settings strings in each locale.
+  const current=read('web/'+file);
+  const appearance=/^ *"?settings_appearance"?: .+?[\s\S]*?^ *"?theme_system"?: .+$/gm;
+  for(const pattern of [appearance,/^ *"?show_rare_langs"?: .+$/gm,/^ *"?stickers_explain"?: .+$/gm]){
+    const groups=current.match(pattern)||[];
+    if(groups.length!==(s.match(pattern)||[]).length)throw Error('Settings locale mismatch: '+file);
+    s=s.replace(pattern,()=>groups.shift());
+  }
+ }
+ if(integrated && ['launcher/boot/launcher-workbench.js','launcher/forms/launcher-prefs-zoom.js'].includes(file))return read('web/'+file);
+ if(integrated && file==='launcher/boot/launcher-theme-bridge.js'){
+  const apply=/function applyTheme\(\)[\s\S]*?(?=function setTheme)/;
+  s=replace(s,s.match(apply)[0],livePart(file,apply));
+ }
+ if(integrated && file==='launcher/boot/launcher-notify-backend.js'){
+  const controls=livePart(file,/\$\("interfaceLanguage"\)\.addEventListener[\s\S]*?(?=\$\("themeLight"\)\.addEventListener)/);
+  s=replace(s,s.match(/document\.querySelectorAll\("\[data-ui-language\]"\)[\s\S]*?(?=\$\("themeLight"\)\.addEventListener)/)[0],controls);
+ }
+ if(integrated && file==='launcher/forms/launcher-provider-language.js'){
+  const language=livePart(file,/\$\("interfaceLanguage"\)\.value = state\.langPreference;/);
+  s=replace(s,s.match(/document\.querySelectorAll\("\[data-ui-language\]"\)[\s\S]*?(?=\$\("demoBadge"\)\.textContent)/)[0],language+'\n  ');
+ }
+
  if(file==='launcher/boot/launcher-wiring.js'){
   if(integrated)s=replace(s,'$("openMawe").addEventListener("click", openServerEditor);',
     '$("openMawe").addEventListener("click", () => launcherRuntime.reviewEditor.open());');
@@ -63,7 +91,6 @@ const {code}=await buildLauncher(root,{transform(file,s){
   if(!integrated && !p2)return s;
   if(file==='launcher/i18n/launcher-strings.js'){
    const words=JSON.parse(local('labels.json'));
-   if(integrated)words.settings_startup_page=['启动时打开页面','Open on startup'];
    for(const [i,label] of ['查看内置提示词','View built-in prompt'].entries()){
     const marker='redesign_builtin_prompt: "' +label+ '",';
     s=replace(s,marker,marker+'\n  '+Object.entries(words).map(([k,v])=>k+': '+JSON.stringify(v[i])+',').join('\n  '));

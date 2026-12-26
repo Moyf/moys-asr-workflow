@@ -13,24 +13,24 @@ test('Launcher tracks the OS only under System; switching preserves inputs and l
   });
   await mockLauncher(page);
   await expect(page.locator('html')).toHaveAttribute('lang','ja');
-  await expect(page.locator('#langSystem')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#interfaceLanguage')).toHaveValue('system');
   const sample = 'D:/字幕/{take} 日本語.mosp';
   await page.locator('#jsonPath').evaluate((el,path) => { el.value=path; },sample);
-  const pick = id => page.locator(id).evaluate(el=>el.click());
+  const pick = value => page.locator('#interfaceLanguage').selectOption(value, { force: true });
   const change = tag => page.evaluate(value=>{window.testLanguages=[value];window.dispatchEvent(new Event('languagechange'));},tag);
   await change('zh-HK');
   await expect(page.locator('html')).toHaveAttribute('lang','zh-TW');
   await expect(page.locator('#navProjects')).toContainText('專案');
-  for (const [id, lang] of [['#langZh','zh-CN'], ['#langEn','en'], ['#langJa','ja'], ['#langZhTw','zh-TW'], ['#langEn','en']]) {
+  for (const [id, lang] of [['zh','zh-CN'], ['en','en'], ['ja','ja'], ['zh-TW','zh-TW'], ['en','en']]) {
     await pick(id); await expect(page.locator('html')).toHaveAttribute('lang',lang);
-    await expect(page.locator(id)).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#interfaceLanguage')).toHaveValue(id);
     await expect(page.locator('#jsonPath')).toHaveValue(sample);
   }
   await change('ja-JP');
   await expect(page.locator('html')).toHaveAttribute('lang','en');
   await page.reload(); await completeStaticLauncherDiscovery(page);
   await expect(page.locator('html')).toHaveAttribute('lang','en');
-  await pick('#langSystem'); await expect(page.locator('html')).toHaveAttribute('lang','ja');
+  await pick('system'); await expect(page.locator('html')).toHaveAttribute('lang','ja');
   await expect(page.locator('#navProjects')).toContainText('プロジェクト');
   await expect.poll(()=>page.evaluate(()=>window.MAWLauncher.languagePayload())).toEqual({guiLang:'system',uiLocale:'ja'});
 });
@@ -52,7 +52,7 @@ for (const [returned,expected] of [
     },{config,returned});
     await page.reload();
     await expect(page.locator('#status a')).toHaveAttribute('href',returned);
-    await page.locator('#langZhTw').evaluate(el=>el.click());
+    await page.locator('#interfaceLanguage').selectOption('zh-TW', { force: true });
     await page.locator('#status a').evaluate(el=>el.click());
     await expect.poll(()=>page.evaluate(()=>window.openedEditor)).toEqual({url:expected,editor:true});
   });

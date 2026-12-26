@@ -45,7 +45,7 @@ test('resegment exposes optional limits, persists the plan and measures field sp
     writeFileSync(path.join(directory, 'ui-spacing.json'), JSON.stringify(distances, null, 2));
     await page.screenshot({ path: path.join(directory, 'launcher-resegment.png') });
   }
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.locator('label[for="postprocessResegmentMaxChars"]')).toHaveText('Maximum characters per subtitle (optional)');
   if (directory) await page.screenshot({ path: path.join(directory, 'launcher-resegment-en.png') });
   await page.setViewportSize({ width: 720, height: 900 });

@@ -243,7 +243,7 @@ test('script controls have measured spacing and bilingual labels', async ({ page
   });
   for (const gap of Object.values(spacing)) expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#toolboxTimestampScriptInputs').screenshot({ path: test.info().outputPath('script-controls.png') });
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.locator('#toolboxScriptAlignmentTab')).toHaveText('Script matching');
   await expect(page.locator('#toolboxMatchTab')).toHaveText('Script correction');
   await expect(page.locator('#runScriptMatch')).toHaveText('Correct subtitles from script');
@@ -277,7 +277,7 @@ test('script matching guidance is bilingual, spaced and opens the standalone too
   expect(gap).toBeGreaterThanOrEqual(8);
   console.log(`Script guidance bottom spacing: ${gap}px`);
   await page.locator('#toolboxMatchPanel').screenshot({ path: test.info().outputPath('script-matching-guidance.png') });
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(guidance).toContainText('Have only audio and a manuscript? Try');
   await expect(hint).toHaveText('Correct text while keeping timing');
   await expect(page.locator('#openScriptAlignmentTool')).toHaveText('Media tools / Script matching');

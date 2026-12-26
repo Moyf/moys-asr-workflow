@@ -3255,6 +3255,7 @@ textarea::placeholder {
 }
 
 .settings-scroll {
+  container-type: inline-size;
   min-block-size: 0;
   min-width: 0;
   flex: 1 1 auto;
@@ -3301,12 +3302,6 @@ textarea::placeholder {
   margin: 0 0 9px;
   color: var(--text-secondary);
   font-size: 13px;
-}
-
-.settings-language-switch .segmented { flex-wrap: wrap; }
-
-.settings-language-switch {
-  margin-bottom: 14px;
 }
 
 code {
@@ -3637,8 +3632,11 @@ select[multiple] option {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-panel);
-  padding: 16px 18px 18px;
+  padding: 18px 20px;
   margin-top: 0;
+  min-width: 0;
+  box-shadow: var(--shadow-2);
+  overflow-wrap: anywhere;
 }
 
 .settings-page .settings-section:first-of-type {
@@ -3646,12 +3644,23 @@ select[multiple] option {
 }
 
 .settings-page .settings-section h3 {
-  margin: 0 0 10px;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
+  margin: 0 0 14px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+
+.settings-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings-heading .i {
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
 }
 
 .settings-page .settings-section .hint {
@@ -3677,20 +3686,117 @@ select[multiple] option {
   flex: 0 0 auto;
 }
 
-/* 语言复选行：弹窗内不使用整行输入框外观，改为普通复选行 + 缩进说明。 */
-.settings-page .check-field {
-  height: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  white-space: normal;
-  color: var(--btn-text);
-  font-size: 13px;
+/* 通用设置：主题色板始终预览目标主题，选择框与开关复用正式偏好。 */
+.settings-themes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
-.settings-page .check-field + .hint {
-  margin-top: 6px;
-  padding-left: 23px;
+.theme-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition: border-color var(--t-fast), box-shadow var(--t-fast);
+}
+
+.theme-choice:hover { border-color: var(--border-strong); }
+.theme-choice.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-tint); }
+.theme-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.theme-swatch {
+  display: grid;
+  grid-template-columns: 1fr 1fr .35fr;
+  width: 100%;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+.theme-swatch::before, .theme-swatch::after { content: ""; }
+.theme-swatch::before { background: #fff; }
+.theme-swatch i { background: #f6f6f8; }
+.theme-swatch::after { background: #ce4343; }
+#themeDark .theme-swatch::before { background: #1c1c20; }
+#themeDark .theme-swatch i { background: #26262b; }
+#themeDark .theme-swatch::after { background: #f09a50; }
+#themeSystem .theme-swatch i { background: #1c1c20; }
+#themeSystem .theme-swatch::after { border-top: 21px solid #ce4343; background: #f09a50; }
+
+.settings-language-switch {
+  margin-bottom: 14px;
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.settings-page .settings-section .settings-language-switch > .field {
+  min-width: 0;
+  margin-top: 0;
+}
+
+.settings-language-switch select { width: 100%; min-width: 0; height: 36px; }
+.settings-preference { padding: 4px 0 12px; }
+.settings-page .settings-preference h3 { margin: 0; font-size: 13px; }
+
+.settings-page .settings-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 0;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.settings-toggle-copy { display: grid; gap: 8px; min-width: 0; }
+.settings-toggle-copy .hint { margin: 0; font-weight: 400; }
+.settings-page .settings-toggle:has(:disabled) { color: var(--text-muted); }
+.settings-page .settings-toggle + .settings-toggle,
+.settings-preference + .settings-toggle, #recentProjectsSettings {
+  border-top: 1px solid var(--border-subtle);
+}
+.settings-resources > .hint:not(:empty) { margin-top: 8px; }
+.settings-resources > .field { padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+#recentProjectsSettings { padding-bottom: 4px; }
+#launcherUpdateSettings .settings-actions { margin-top: 8px; align-items: center; flex-wrap: wrap; }
+
+@media (max-width: 540px) {
+  .settings-page .settings-section { padding: 14px; }
+  .settings-themes { gap: 8px; }
+  .theme-choice { padding: 6px; font-size: 12px; }
+  .settings-language-switch { gap: 10px; }
+}
+
+@container (max-width: 280px) {
+  .settings-themes, .settings-language-switch { grid-template-columns: minmax(0, 1fr); }
+  .theme-choice { flex-direction: row; align-items: center; gap: 10px; }
+  .theme-swatch { width: 38%; flex-shrink: 0; }
+  .settings-resources .path-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .settings-resources .path-row button { justify-self: end; }
+  .settings-resources .preset-root-current { flex-wrap: wrap; }
+  #startupPageSettings { column-gap: 8px; }
+  #startupPageSettings .segment { font-size: 12px; }
 }
 
 /* 表情包区块：当前值一行收紧，代码值带底纹。 */
@@ -4331,8 +4437,6 @@ html[data-theme="light"] .mawe-tooltip .mawe-tooltip-text {
 .release-notes a { color: var(--accent); }
 .release-dialog footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--border); }
 #launcherUpdateGithub { margin-inline-end: auto; }
-#launcherUpdateSettings .check-field + .hint { margin: 8px 0 12px; }
-#launcherUpdateStatus { margin-inline-start: 8px; }
 
 /* Keep long cache paths inside the settings sheet and actions distinct. */
 #localPreparePlan { margin-block: 12px; }

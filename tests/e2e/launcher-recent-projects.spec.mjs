@@ -131,7 +131,7 @@ test('Workbench subtitle import opens a blank WebView without a selected project
 test('a WebView startup exit stays visible even if it precedes the launch response', async ({page}) => {
   await openLauncher(page, projects, true);
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.keyboard.press('Escape');
   const open = page.locator('#projectOpenBlank');
   await open.click();
@@ -207,7 +207,7 @@ test('recent projects select paths, check media and translate missing badges', a
   expect(await page.evaluate(() => window.__mediaChecks)).toEqual(projects.map(item => item.path));
   await page.keyboard.press('Escape');
   await page.locator('#pageProjects').screenshot({path: testInfo.outputPath('recent-projects-zh.png')});
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(rows.last()).toContainText('File moved or deleted');
   await page.locator('#pageProjects').screenshot({path: testInfo.outputPath('recent-projects-en.png')});
 });

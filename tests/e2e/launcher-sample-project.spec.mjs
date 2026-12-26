@@ -71,7 +71,7 @@ test('opens a temporary sample without replacing the chosen project', async ({ p
   });
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#pageProjects').screenshot({ path: testInfo.outputPath('sample-project-launcher.png') });
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.getByRole('button', { name: 'Open sample project' })).toBeVisible();
   await page.locator('#navTranscribe').click();
   await expect(page.locator('#stopServer')).toBeVisible();

@@ -215,7 +215,7 @@ test('Workbench routes all intents without starting a cloud job', async ({ page 
   await expect(page.locator('#projectDialog')).toBeVisible();
   await page.keyboard.press('Escape');
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.setViewportSize({ width: 500, height: 654 });
   await workbench.click();
   await expect(page.getByRole('heading', { name: 'What are you starting with?' })).toBeVisible();

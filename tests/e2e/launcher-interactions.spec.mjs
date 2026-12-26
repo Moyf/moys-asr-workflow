@@ -247,13 +247,13 @@ test('Launcher background history resumes a saved task only after consent', asyn
   await expect(panel.locator("li")).toHaveCount(3);
   await expect(panel.getByText(/prior-cloud.wav.*计费状态待核对/)).toBeVisible();
   await expect(panel.getByText(/部分完成.*1\/2/)).toBeVisible();
-  for (const [button, name, label] of [
-    ["langJa", "バックグラウンドタスク", "料金の確認が必要"],
-    ["langZhTw", "背景工作", "待確認計費狀態"],
-    ["langEn", "Background tasks", "Billing needs review"],
-    ["langZh", "后台任务", "计费状态待核对"],
+  for (const [language, name, label] of [
+    ["ja", "バックグラウンドタスク", "料金の確認が必要"],
+    ["zh-TW", "背景工作", "待確認計費狀態"],
+    ["en", "Background tasks", "Billing needs review"],
+    ["zh", "后台任务", "计费状态待核对"],
   ]) {
-    await page.locator("#" + button).evaluate(node => node.click());
+    await page.locator('#interfaceLanguage').selectOption(language, { force: true });
     await expect(panel.locator("summary")).toHaveText(name);
     await expect(panel.locator("li").nth(1)).toContainText(label);
     await expect(panel.locator("li").nth(1)).toContainText("prior-cloud.wav");
@@ -299,7 +299,9 @@ test('alignment model shortcut opens the selected model without changing the ASR
     JSON.stringify({ enabled: false, seen: [], recent: '' })));
   await openLauncher(page);
   await page.locator('#navTranscribe').click();
-  await page.locator('#provider').selectOption('qwen');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="qwen"]').click();
+  await page.locator('#asrModelDone').click();
   await page.locator('#navToolbox').click();
   await page.locator('#toolboxTimestampsTab').click();
   const provider = await page.locator('#provider').inputValue();
@@ -319,7 +321,7 @@ test('alignment model shortcut opens the selected model without changing the ASR
 
   const shortcut = page.locator('#openAlignmentModelSettings');
   await expect(shortcut).toHaveText('管理对齐模型');
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(shortcut).toHaveText('Manage alignment models');
   await shortcut.click();
   await expect(page.locator('#settingsLlmTab')).toHaveAttribute('aria-selected', 'true');
@@ -634,8 +636,6 @@ test('local ASR runtime installation failure is visible inside settings and retu
 test('reopening settings shows the same local ASR install report without another failure', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 480, height: 560 });
   await mockLocalRuntimeBackend(page);
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#advancedToggle').click();
   await openRuntimeSettings(page);
   await page.locator('#installLocalRuntime').click();
   await page.locator('#navTranscribe').click();
@@ -666,6 +666,8 @@ test('reopening settings shows the same local ASR install report without another
   await expect(mainAlert.getByRole('button', { name: '已复制' })).toBeVisible();
   await expect(page.locator('#settingsButton')).toBeFocused();
 
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="qwen"]').click();
   await page.locator('#openDashscopeRegionSettings').press('Enter');
   await expect(page.locator('#settingsLlmTab')).toBeFocused();
   await expect(alert.getByRole('button', { name: '已复制' })).toBeVisible();
@@ -820,12 +822,12 @@ test('runtime upgrade and alignment model states distinguish files, validation, 
 
 test('MOSS API key and credit links share one callout', async ({ page }, testInfo) => {
   await gotoLauncher(page);
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.evaluate(() => {
     window.openedKeyUrls = [];
     window.open = url => { window.openedKeyUrls.push(url); };
   });
-  await page.locator('#provider').selectOption('moss');
+  await page.locator('#asrProviders [data-provider="moss"]').click();
   const callout = page.locator('.key-hint-callout');
   await expect(callout).toHaveText('在 MOSS 控制台 获取或查看 API Key；在 MOSS Create 可领取免费积分 ↗', { useInnerText: true });
   await callout.locator('#openKeyUrl').click();
@@ -834,17 +836,21 @@ test('MOSS API key and credit links share one callout', async ({ page }, testInf
     'https://platform.moss.cn/app/api-keys', 'https://create.moss.cn/',
   ]);
   const gap = await callout.evaluate(node => node.getBoundingClientRect().top
-    - document.getElementById('keyStatus').getBoundingClientRect().bottom);
+    - document.getElementById('saveSettings').getBoundingClientRect().bottom);
   expect(gap).toBeGreaterThanOrEqual(8);
   await page.locator('#apiKeyField').screenshot({ path: testInfo.outputPath('moss-key-callout.png') });
+  await page.locator('#asrModelDone').click();
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.keyboard.press('Escape');
+  await page.locator('#asrConfigure').click();
   await expect(callout).toHaveText('Get or view an API Key from MOSS Console and claim free credits at MOSS Create ↗', { useInnerText: true });
+  await page.locator('#asrModelDone').click();
   await page.locator('#settingsButton').click();
-  await page.locator('#langZh').click();
+  await page.locator('#interfaceLanguage').selectOption('zh');
   await page.keyboard.press('Escape');
-  await page.locator('#provider').selectOption('qwen');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="qwen"]').click();
   await expect(callout.locator('#mossCreditsUrl')).toBeHidden();
   await expect(callout).toContainText('获取或查看 API Key ↗');
 });
@@ -965,7 +971,7 @@ test('project and official website hero links open their configured URLs', async
     'https://moyf.github.io/moys-asr-workflow/',
   ]);
   await page.locator('#settingsButton').click();
-  await page.locator('#langEn').click();
+  await page.locator('#interfaceLanguage').selectOption('en');
   await page.keyboard.press('Escape');
   await expect(website).toHaveText('Website');
 });
@@ -1169,7 +1175,7 @@ test('waveform tool sends the selected and container-default audio tracks', asyn
 
 test('translation merge option follows manual and automatic translation controls', async ({ page }) => {
   await openLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
   await page.locator('#navAI').click();
   await page.locator('#toolboxProofreadTab').click();
 
@@ -1396,7 +1402,7 @@ test('blank LLM form fields use the effective connection and save response', asy
 
 test('system notifications are disabled by default and announce enabling', async ({ page }) => {
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
 
   await expect(page.locator('#notifyOnComplete')).not.toBeChecked();
   await page.locator('#settingsButton').click();
@@ -1412,7 +1418,7 @@ test('system notifications are disabled by default and announce enabling', async
 
 test('single transcription notifications report completion and failure', async ({ page }) => {
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
   await page.evaluate(() => {
     window.MAWLauncher.config.notifyOnComplete = true;
     window.__mockNotifications = [];
@@ -1420,8 +1426,9 @@ test('single transcription notifications report completion and failure', async (
 
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
   await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#start').click();
   await expect.poll(() => page.evaluate(() => window.__mockNotifications || [])).toEqual([
     { title: '转写完成', message: '已生成 clip.srt' },
@@ -1446,7 +1453,7 @@ test('single transcription notifications report completion and failure', async (
 
 test('batch failure notifications summarize outcomes', async ({ page }) => {
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
   await page.evaluate(() => {
     window.MAWLauncher.config.notifyOnComplete = true;
     window.__mockNotifications = [];
@@ -1720,7 +1727,7 @@ test('resuming a different task with the same filename leaves the selected media
 
 test('cancelling a transcription stays quiet', async ({ page }) => {
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
   await page.evaluate(() => {
     window.MAWLauncher.config.notifyOnComplete = true;
     window.__mockNotifications = [];
@@ -1728,8 +1735,9 @@ test('cancelling a transcription stays quiet', async ({ page }) => {
 
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\cancelled.mp4');
   await page.locator('#srtPath').fill('D:\\Demo\\cancelled.srt');
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#start').click();
   await page.locator('#stop').click();
   await expect(page.locator('#status')).toHaveText('转写已停止。');
@@ -1850,7 +1858,7 @@ test('green-screen burn accepts subtitles without a video source and optional so
 
 test('Launcher settings switch between accessible tabs and deep links', async ({ page }) => {
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
 
   await page.locator('#settingsButton').click();
 
@@ -1915,7 +1923,7 @@ test('Launcher settings switch between accessible tabs and deep links', async ({
 test('Qwen regional settings use a narrow advanced link and live at the bottom of LLM settings', async ({ page }, testInfo) => {
   await page.addInitScript(() => sessionStorage.setItem('maw.new-features.launcher.session.v1', 'done'));
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langZh').click());
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
 
   await page.locator('#asrConfigure').click();
   await page.locator('#asrProviders [data-provider="qwen"]').click();
@@ -1970,8 +1978,9 @@ test('segmentation settings live under Processing and validation opens that tab'
 
   await page.evaluate(path => window.MAWLauncher.onBackendEvent({ type: 'dropMedia', path }), 'D:\\Demo\\clip.mp4');
   await page.locator('#srtPath').fill('D:\\Demo\\clip.srt');
-  await page.locator('#recognitionExpand').click();
+  await page.locator('#asrConfigure').click();
   await page.locator('#apiKey').fill('sk-mock-key');
+  await page.locator('#asrModelDone').click();
   await page.locator('#start').click();
 
   await expect(page.locator('#pageSettings')).toBeVisible();
@@ -2143,8 +2152,8 @@ test('runtime rescan retains inventory during delayed success and failure', asyn
 
 test('local runtime check sits above the local model settings entry and deep-links to the Runtime tab top', async ({ page }) => {
   await gotoLauncher(page);
-  await page.locator("#recognitionExpand").click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
   await expect(page.locator('#localRuntimeCheckField')).toBeVisible();
   const checkRow = await page.locator('#localRuntimeCheckField').boundingBox();
   const modelEntry = await page.locator('#localModelSettingsEntry').boundingBox();
@@ -2162,9 +2171,9 @@ test('local runtime check sits above the local model settings entry and deep-lin
 
 test('English mode localizes provider, model, and language labels from the backend config', async ({ page }) => {
   await gotoLauncher(page);
-  await page.evaluate(() => document.getElementById('langEn').click());
-  await page.locator('#recognitionExpand').click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
 
   await expect(page.locator('#provider option[value="local"]')).toHaveText('Local models (Beta)');
   await expect(page.locator('#model option[value="qwen3-asr-local"]')).toHaveText('Qwen3-ASR 0.6B (recommended)');
@@ -2174,8 +2183,9 @@ test('English mode localizes provider, model, and language labels from the backe
 
 test('local runtime accepts a custom root directory in Settings', async ({ page }) => {
   await gotoLauncher(page);
-  await page.locator("#recognitionExpand").click();
-  await page.locator('#provider').selectOption('local');
+  await page.locator('#asrConfigure').click();
+  await page.locator('#asrProviders [data-provider="local"]').click();
+  await page.locator('#asrModelDone').click();
   await page.locator('#settingsButton').click();
   await page.locator('#settingsRuntimeTab').click();
   await expect(page.locator('#localRuntimePath')).toBeVisible();
@@ -2266,7 +2276,7 @@ test('Custom provider labels and missing-key errors follow the selected language
   await expect(customOption).toHaveText('自定义接口（或本地模型）');
   await expect(settingsCustomOption).toHaveText('自定义接口（或本地模型）');
 
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(customOption).toHaveText('Custom API (or local model)');
   await expect(settingsCustomOption).toHaveText('Custom API (or local model)');
   await page.locator('#toolboxLlmTab').click();
@@ -3040,7 +3050,7 @@ test('artifact rows localize type labels while preserving MOSP-first and SRT-onl
   await expect(artifacts.nth(0)).toHaveAttribute('data-title', 'source.fixed.mosp\nD:\\Demo\\source.fixed.mosp');
   await expect(artifacts.nth(0)).toHaveAttribute('aria-label', /MOSP 工程.*source\.fixed\.mosp.*D:\\Demo\\source\.fixed\.mosp/);
 
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(artifacts.nth(0)).toHaveText('MOSP project');
   await expect(artifacts.nth(1)).toHaveText('SRT subtitles');
 
@@ -3084,7 +3094,7 @@ test('server media accepts a dropped file even when batch mode is selected', asy
 test('artifact context menu exposes exactly three actions and closes on every required path', async ({ page }) => {
   await openLauncher(page);
   await runReplacement(page);
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.evaluate(() => {
     window.__artifactCalls = [];
     const callBackend = window.MAWLauncher.callBackend;
@@ -3123,7 +3133,7 @@ test('artifact context menu exposes exactly three actions and closes on every re
   await expect(srt).toBeFocused();
 
   await srt.click({ button: 'right' });
-  await page.locator('#toolboxPanel').click();
+  await page.locator('#toolboxInputDropZone').click({ position: { x: 5, y: 5 } });
   await expect(menu).toBeHidden();
 
   await srt.click({ button: 'right' });
@@ -3142,7 +3152,7 @@ test('artifact context menu exposes exactly three actions and closes on every re
 test('artifact context menu remains inside the viewport and reports failed bridge actions', async ({ page }) => {
   await openLauncher(page);
   await runReplacement(page);
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await page.evaluate(() => {
     window.MAWLauncher.callBackend = async (method) => (
       method === 'open_file' ? { ok: false, error: 'File does not exist' } : { ok: true }
@@ -3319,8 +3329,8 @@ test('batch stop waits for admission and cannot relock a finished queue', async 
 
 test('batch notifications count partial outputs and never announce a missing report as complete', async ({ page }) => {
   await gotoLauncher(page);
+  await page.locator('#interfaceLanguage').selectOption('zh', { force: true });
   await page.evaluate(() => {
-    document.getElementById('langZh').click();
     window.MAWLauncher.config.notifyOnComplete = true;
     window.__mockNotifications = [];
     const event = data => window.MAWLauncher.onBackendEvent(data);

@@ -237,6 +237,6 @@ test('skipping onboarding keeps system language without showing the guide at eve
   await expect(page.locator('#pageOnboarding')).toBeHidden({ timeout: 2500 });
   await expect(page.locator('#pageTranscribe')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('test.firstLang'))).toBe('system');
-  await expect(page.locator('#langSystem')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#interfaceLanguage')).toHaveValue('system');
   expect(await page.evaluate(() => window.prefs)).toEqual([]);
 });

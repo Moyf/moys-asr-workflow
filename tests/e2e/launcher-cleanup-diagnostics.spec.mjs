@@ -115,7 +115,7 @@ test('cleanup review defaults off, persists and reaches requests; reports never 
   await page.locator('#navAI').click();
   await page.locator('#toolboxCleanupTab').click();
   await expect(page.locator('#postprocessCleanupReviewEnabled')).toBeChecked();
-  await page.evaluate(() => document.getElementById('langEn').click());
+  await page.locator('#interfaceLanguage').selectOption('en', { force: true });
   await expect(page.locator('#postprocessCleanupReviewEnabled')).toHaveAccessibleName('Run additional AI review');
   expect(errors).toEqual([]);
 });
